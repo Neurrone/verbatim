@@ -319,21 +319,21 @@ impl AncestryEntry {
         self.identity.clone()
     }
 
-    /// What the presentability rules read of it: by its identity, the API
-    /// that read it, with UI Automation's content flag or MSAA's address and
+    /// What the presentability rules read of it: by the API that read it, with UI Automation's content flag or MSAA's address and
     /// its window's system menu, a failed read of either taken as absent.
     pub(super) fn shape(&self) -> Shape {
         let flag = |read: Result<Option<&bool>, _>| read.or_empty() == Some(&true);
-        match self.identity.as_ref().map(Identity::event_ids) {
-            Some(Some(at)) => Shape::Object {
-                at,
+        let identity = self.identity.as_ref();
+        match self.api {
+            NodeApi::Msaa | NodeApi::Ia2 => Shape::Object {
+                at: identity.and_then(Identity::event_ids),
                 system_menu: flag(self.read.system_menu()),
                 page: self.composed.has(Is::PageObject),
             },
-            Some(None) => Shape::Element {
+            NodeApi::Uia if identity.is_some() => Shape::Element {
                 content: flag(self.read.is_content()),
             },
-            None => Shape::Unknown,
+            NodeApi::Uia | NodeApi::Window => Shape::Unknown,
         }
     }
 

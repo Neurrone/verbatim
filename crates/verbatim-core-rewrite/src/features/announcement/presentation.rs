@@ -33,17 +33,18 @@ pub enum Shape {
         /// Both a control and a content element.
         content: bool,
     },
-    /// An MSAA object at these ids.
+    /// An MSAA object.
     Object {
-        /// Its ids.
-        at: EventIds,
+        /// Its event ids, none for one with no address of its own.
+        at: Option<EventIds>,
         /// Whether its window has a system menu (`WS_SYSMENU`).
         system_menu: bool,
         /// Whether it is an object of a web page
         /// ([`Is::PageObject`](crate::objects::behaviours::Is::PageObject)).
         page: bool,
     },
-    /// No identity tells which API read it: no override applies.
+    /// A plain window, an element that nothing tells from another, or a control
+    /// outside the focus ancestry: no override applies.
     Unknown,
 }
 
@@ -140,7 +141,9 @@ pub(super) fn presentable(presented: &Presented, shape: Shape) -> bool {
         if page && presented.role == Some(Role::Row) {
             return false;
         }
-        if let Some(verdict) = iaccessible::presentable(presented.role, at, system_menu) {
+        if let Some(at) = at
+            && let Some(verdict) = iaccessible::presentable(presented.role, at, system_menu)
+        {
             return verdict;
         }
     }

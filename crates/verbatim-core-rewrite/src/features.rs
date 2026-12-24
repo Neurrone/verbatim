@@ -171,7 +171,6 @@ property_set! {
         control_id: props::WindowControlId,
         parent_window_class: props::ParentWindowClass,
         ia2_attributes: props::Ia2Attributes,
-        ia2_unique_id: props::Ia2UniqueId,
     }
 }
 
@@ -206,7 +205,6 @@ property_set! {
         control_id: props::WindowControlId,
         parent_window_class: props::ParentWindowClass,
         ia2_attributes: props::Ia2Attributes,
-        ia2_unique_id: props::Ia2UniqueId,
     }
 }
 

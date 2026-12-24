@@ -172,6 +172,14 @@ fn keep_asked<R: Slot>(read: &mut ReaderNodeAnswer<R>) {
         Some(answer.id) == identity
             || ReadSet::<NodeRef>::of(&[answer.id]).asked_of(api) == [answer.id]
     });
+    // An `IAccessible2` object a test gives no unique id says it has none.
+    let numbered = |answer: &PropertyRead| answer.id == PropertyId::Ia2UniqueId;
+    if api == NodeApi::Ia2 && !read.values.0.iter().any(numbered) {
+        read.values.0.push(PropertyRead {
+            id: PropertyId::Ia2UniqueId,
+            value: Ok(Some(verbatim_model::property::PropertyValue::Integer(0))),
+        });
+    }
 }
 
 /// `outcome` with each node read as a reader answers it ([`as_answered`]).

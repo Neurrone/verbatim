@@ -66,6 +66,55 @@ fn address(held: Option<HeldIds>) -> PropertyRead {
     }
 }
 
+/// A unique id's answer.
+fn unique(id: i32) -> PropertyRead {
+    PropertyRead {
+        id: PropertyId::Ia2UniqueId,
+        value: Ok(Some(PropertyValue::Integer(id))),
+    }
+}
+
+/// The identity of an `IAccessible2` object in window `window`, its unique id
+/// read as `id`: at child id `child` of its event's window, or reached from
+/// another and so with no event ids.
+fn ia2_identity(window: u64, child: Option<i32>, id: PropertyRead) -> Option<Identity> {
+    let event = child.map(|child| msaa(child).event_ids());
+    let held_child = 0;
+    let node = ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Ia2(sent(7, window)));
+    let read = read_of(node, &[address(Some(HeldIds { event, held_child })), id]);
+    let ask = step::Read::<Named>::of(focus_subject::<NodeRef>()).with_node();
+    let answer = result(request(3), StepOutcome::Done(Done::Read(read)));
+    answer_to(ask, answer).unwrap().unwrap().identity
+}
+
+/// NVDA's `_isEqual` (`NVDAObjects/IAccessible/__init__.py` 905 to 924): the
+/// unique ids decide between two objects that have one, within one window, and
+/// the event ids everywhere else, against an event too.
+#[test]
+fn ia2_objects_are_told_apart_by_their_unique_ids() {
+    let at = |window, child, id| ia2_identity(window, child, unique(id)).unwrap();
+    let field = at(1, Some(1), -5);
+    assert!(field.is(&at(1, Some(2), -5)));
+    assert!(field.is(&at(1, None, -5)));
+    assert!(!field.is(&at(1, Some(1), -6)));
+    assert!(!field.is(&at(2, Some(1), -5)));
+    assert!(at(1, None, -5).event_ids().is_none());
+    // An event says no unique id, and 0 is none.
+    assert!(field.is(&msaa_identity(msaa(1))));
+    assert!(!field.is(&msaa_identity(msaa(2))));
+    assert!(field.is(&at(1, Some(1), 0)));
+    assert!(!at(1, Some(1), 0).is(&at(1, Some(2), 0)));
+    assert!(ia2_identity(1, None, unique(0)).is_none());
+    let failed = PropertyRead {
+        id: PropertyId::Ia2UniqueId,
+        value: Err(AppFailure::Unreadable),
+    };
+    assert!(ia2_identity(1, None, failed).is_none());
+    // A repeated focus event is told by its event ids alone.
+    assert!(msaa_identity(msaa(1)).repeats(&field));
+    assert!(!msaa_identity(msaa(1)).repeats(&at(1, None, -5)));
+}
+
 fn identity_read(runtime_id: &[i32], held: Option<HeldIds>) -> Option<Identity> {
     let node = match held {
         Some(held) => read_of(msaa_node(7, 1), &[address(Some(held))]),
@@ -173,8 +222,8 @@ fn a_node_read_has_the_identity_of_its_objects_events() {
 }
 
 /// A node's identity is read from the property of its reference's API
-/// alone: an element's runtime id, an MSAA object's address, and neither of
-/// a plain window's. The other's is not asked, so an answer of it, or a
+/// alone: an element's runtime id, an MSAA object's address, with its unique id
+/// if it is an `IAccessible2` one, and none of a plain window's. The other's is not asked, so an answer of it, or a
 /// missing answer of its own, is malformed.
 #[test]
 fn a_node_reads_its_identity_by_its_references_api() {
@@ -196,7 +245,8 @@ fn a_node_reads_its_identity_by_its_references_api() {
     assert!(element.unwrap().unwrap().event_ids().is_none());
     let object = parsed(msaa_node(7, 1), &[address(held)]).unwrap().unwrap();
     assert_eq!(object.event_ids(), Some(msaa(3).event_ids()));
-    let object = parsed(ia2(), &[address(held)]).unwrap().unwrap();
+    let object = parsed(ia2(), &[address(held), unique(-3)]);
+    let object = object.unwrap().unwrap();
     assert_eq!(object.event_ids(), Some(msaa(3).event_ids()));
     assert!(parsed(plain(), &[]).unwrap().is_none());
     for (node, identity) in [
@@ -207,6 +257,9 @@ fn a_node_reads_its_identity_by_its_references_api() {
         (msaa_node(7, 1), vec![runtime(None)]),
         (msaa_node(7, 1), vec![address(None), runtime(None)]),
         (msaa_node(7, 1), vec![]),
+        (msaa_node(7, 1), vec![address(held), unique(-3)]),
+        (ia2(), vec![address(held)]),
+        (node(7, 1), vec![runtime(None), unique(-3)]),
         (plain(), vec![runtime(None)]),
         (plain(), vec![address(None)]),
     ] {

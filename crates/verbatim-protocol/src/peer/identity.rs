@@ -2,7 +2,9 @@
 
 use super::batch::{Known, Malformed};
 use super::read::{PropertyReads, Reading};
-use super::reference::ReaderNodeRef;
+use super::reference::{ReaderMsaaNodeRef, ReaderNodeRef};
+use std::num::NonZeroI32;
+use verbatim_model::WindowHandle;
 use verbatim_model::objects::{ElementKey, EventIds, HeldIds, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_windows_calls::failure::AppFailure;
@@ -36,7 +38,17 @@ pub struct Identity(Which);
 enum Which {
     /// An element of UI Automation's.
     Element(ElementKey),
-    /// An MSAA object.
+    /// An `IAccessible2` object with a unique id, which one reached from
+    /// another has though it has no event ids.
+    Ia2 {
+        /// Its window, within which the id is its own.
+        window: WindowHandle,
+        unique_id: NonZeroI32,
+        ids: Option<EventIds>,
+        /// The child id its reader holds it by.
+        held_child: i32,
+    },
+    /// Any other MSAA object.
     Object {
         ids: EventIds,
         /// The child id its reader holds it by, `None` from an event.
@@ -46,7 +58,11 @@ enum Which {
 
 impl Identity {
     /// The properties a node's identity is read from.
-    pub(super) const PROPERTIES: [PropertyId; 2] = [PropertyId::RuntimeId, PropertyId::MsaaAddress];
+    pub(super) const PROPERTIES: [PropertyId; 3] = [
+        PropertyId::RuntimeId,
+        PropertyId::MsaaAddress,
+        PropertyId::Ia2UniqueId,
+    ];
 
     /// The element with this runtime id.
     pub(super) const fn element(runtime_id: ElementKey) -> Self {
@@ -65,8 +81,8 @@ impl Identity {
     /// properties gives it follows from the API its reference names, so
     /// that an identity's kind is the reference's, never held beside it. A
     /// UI Automation element is told by its runtime id, an MSAA object by
-    /// its address, and a plain window by neither; the property of another
-    /// API is not asked of it.
+    /// its address and an `IAccessible2` one by its unique id too, and a plain
+    /// window by none; the property of another API is not asked of it.
     ///
     /// # Errors
     ///
@@ -76,10 +92,22 @@ impl Identity {
         node: &ReaderNodeRef,
         values: &mut PropertyReads,
     ) -> Result<Option<Self>, Malformed> {
-        let [runtime_id, held] = Self::PROPERTIES.map(|id| {
+        let [runtime_id, held, unique_id] = Self::PROPERTIES.map(|id| {
             let place = values.0.iter().position(|answer| answer.id == id);
             place.map(|place| values.0.remove(place).value)
         });
+        let ia2 = matches!(node, ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Ia2(_)));
+        if ia2 != unique_id.is_some() {
+            return Err(Malformed::Properties);
+        }
+        let unique_id = match unique_id.map(|read| Self::read(Some(read))) {
+            Some(read) => match read? {
+                Some(PropertyValue::Integer(id)) => NonZeroI32::new(id),
+                Some(_) => return Err(Malformed::Properties),
+                None => None,
+            },
+            None => None,
+        };
         Ok(match (node, runtime_id, held) {
             (ReaderNodeRef::Uia(_), runtime_id @ Some(_), None) => match Self::read(runtime_id)? {
                 Some(PropertyValue::RuntimeId(id)) => ElementKey::of(id).map(Self::element),
@@ -88,10 +116,18 @@ impl Identity {
             },
             (ReaderNodeRef::Msaa(_), None, held @ Some(_)) => match Self::read(held)? {
                 Some(PropertyValue::MsaaAddress(HeldIds { event, held_child })) => {
-                    event.map(|ids| {
-                        let held_child = Some(held_child);
-                        Self(Which::Object { ids, held_child })
-                    })
+                    match (unique_id, node.window()) {
+                        (Some(unique_id), Some(window)) => Some(Self(Which::Ia2 {
+                            window: window.handle,
+                            unique_id,
+                            ids: event,
+                            held_child,
+                        })),
+                        _ => event.map(|ids| {
+                            let held_child = Some(held_child);
+                            Self(Which::Object { ids, held_child })
+                        }),
+                    }
                 }
                 Some(_) => return Err(Malformed::Properties),
                 None => None,
@@ -120,7 +156,12 @@ impl Identity {
     /// (`compareElements` in `UIAHandler/__init__.py`, and
     /// `liveNVDAObjectTable` in `IAccessibleHandler/__init__.py`).
     ///
-    /// "No" is not final for an MSAA object, which can be reached by other
+    /// Two `IAccessible2` objects in one window that both have a unique id are
+    /// told apart by it, whatever ids reached them, and those in two windows
+    /// are never one (`_isEqual`, `NVDAObjects/IAccessible/__init__.py` 905 to
+    /// 924).
+    ///
+    /// "No" is not final for another MSAA object, which can be reached by other
     /// ids: NVDA then compares by calls (`processGenericWinEvent`), as
     /// [`step::IsOneOf`](super::step::IsOneOf) does.
     ///
@@ -140,9 +181,24 @@ impl Identity {
     pub fn is(&self, other: &Self) -> bool {
         match (&self.0, &other.0) {
             (Which::Element(one), Which::Element(other)) => one == other,
-            (Which::Object { ids: one, .. }, Which::Object { ids: other, .. }) => one == other,
-            _ => false,
+            (
+                Which::Ia2 {
+                    window, unique_id, ..
+                },
+                Which::Ia2 {
+                    window: other_window,
+                    unique_id: other_id,
+                    ..
+                },
+            ) => (window, unique_id) == (other_window, other_id),
+            _ => self.has_ids_of(other),
         }
+    }
+
+    /// Whether both are MSAA objects with the same event ids.
+    fn has_ids_of(&self, other: &Self) -> bool {
+        self.event_ids()
+            .is_some_and(|ids| other.event_ids() == Some(ids))
     }
 
     /// Whether a focus event on this MSAA object repeats the last focus
@@ -159,16 +215,21 @@ impl Identity {
             Which::Object {
                 held_child: Some(child),
                 ..
-            } => child <= 0 && self.is(last),
+            }
+            | Which::Ia2 {
+                held_child: child, ..
+            } => child <= 0 && self.has_ids_of(last),
             Which::Element(_) | Which::Object { .. } => false,
         }
     }
 
     /// An MSAA object's ids: those its event named, or the address it was
-    /// read at; `None` for an element.
+    /// read at; `None` for an element, and for an `IAccessible2` object that
+    /// was reached from another.
     #[must_use]
     pub const fn event_ids(&self) -> Option<EventIds> {
         match self.0 {
+            Which::Ia2 { ids, .. } => ids,
             Which::Object { ids, .. } => Some(ids),
             Which::Element(_) => None,
         }
@@ -180,7 +241,7 @@ impl Identity {
     pub fn known(&self) -> Option<Known> {
         match &self.0 {
             Which::Element(key) => Some(Known::Runtime(key.runtime_id().clone())),
-            Which::Object { .. } => None,
+            Which::Ia2 { .. } | Which::Object { .. } => None,
         }
     }
 }

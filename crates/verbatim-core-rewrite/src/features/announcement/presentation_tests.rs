@@ -24,7 +24,7 @@ fn msaa(object: i32, child: i32, system_menu: bool) -> Shape {
         child,
     };
     Shape::Object {
-        at: at.event_ids(),
+        at: Some(at.event_ids()),
         system_menu,
         page: false,
     }
@@ -40,15 +40,10 @@ fn a_pages_landmark_is_content_and_its_row_is_not_said() {
     assert!(presentable(&form, object));
     let row = of(Some("Anne Smith"), Role::Row);
     assert!(presentable(&row, object));
-    let Shape::Object {
-        at, system_menu, ..
-    } = object
-    else {
-        panic!("an object");
-    };
+    // Reached from its cell, so it has no event ids.
     let page = Shape::Object {
-        at,
-        system_menu,
+        at: None,
+        system_menu: false,
         page: true,
     };
     assert!(!presentable(&row, page));

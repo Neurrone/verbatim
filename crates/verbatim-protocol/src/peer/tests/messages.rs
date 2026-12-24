@@ -181,7 +181,8 @@ fn the_focus_jobs_plans_travel_and_return_the_same() {
         plan::completion::<Named, Named>(WindowHandle::of::<5>(), stop()).with_verdicts(verdicts);
     let object = plan::of_msaa_event::<Named>(msaa(0), Redirect::ListChild).with_verdicts(verdicts);
     // The set each reads and the node the walk ends at.
-    let set = r#"{"common":["Name"],"uia":["RuntimeId"],"msaa":["MsaaAddress"],"ia2":[]}"#;
+    let set =
+        r#"{"common":["Name"],"uia":["RuntimeId"],"msaa":["MsaaAddress"],"ia2":["Ia2UniqueId"]}"#;
     let before = r#"[{"Node":{"Uia":{"id":{"keeper":"Root","number":8},"window":{"handle":1,"top_level":1,"root_owner":1,"process":{"Process":{"Run":{"pid":40,"created":1}}},"program":{"Owner":{"key":{"Run":{"pid":40,"created":1}},"name":"NotRead"}},"thread":1}}}}]"#;
     let completion_text = format!(
         r#"{{"steps":[{{"Read":{{"step":{{"subject":"Focus","set":{set}}}}}}},{{"Ancestors":{{"step":{{"Raw":{{"start":{{"MsaaWindow":5}},"up":"Container","include_start":true,"stop":{{"before":{before},"at":null,"most":6}},"reads":{{"always":{set},"when":[]}}}}}}}}}}],"verdicts":[{{"window":9,"backend":"Msaa"}}]}}"#
