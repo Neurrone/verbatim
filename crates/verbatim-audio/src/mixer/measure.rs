@@ -2,8 +2,8 @@
 //! it must fit: run with
 //! `cargo test -p verbatim-audio --release --lib -- --ignored --nocapture audio_pass`.
 //!
-//! The worst case is the mixer's one format ([`MIX`]) on a 40 ms device queue
-//! with the speech source holding all it may: every pass
+//! The worst case is the mixer's one format ([`MIX`]) on the device's queue
+//! ([`DEVICE_QUEUE_MS`](crate::DEVICE_QUEUE_MS)) with the speech source holding all it may: every pass
 //! drains a lane holding as many frames as it plays, copies
 //! them into the store, and mixes and writes a whole device queue, since
 //! the device here plays everything between passes. It is measured with no
@@ -23,10 +23,8 @@ use super::timed::{REPORTS, Timed};
 use super::{
     MixerBuilder, OUTBOUND, OutputGeneration, Played, RING, RoomNumber, recover, source_capacity,
 };
+use crate::silent::BUFFER_FRAMES as BUFFER;
 use crate::{AudioDevice, AudioError, DeviceEvents, MIX, SilentWake};
-
-/// The device's queue: 40 ms.
-const BUFFER: NonZeroU32 = NonZeroU32::new(1_920).unwrap();
 
 /// What a pass must fit: one device period of 10 ms, the period the
 /// store's margin is sized for (`store::RESERVE_MS`).
@@ -74,12 +72,22 @@ impl AudioDevice for Drained {
 #[ignore = "a measurement: run in release, as the module says"]
 fn the_audio_pass_fits_a_device_period_at_its_worst() {
     for sound in [Sound::NoTap, Sound::Off, Sound::On] {
-        fits(sound);
+        let what = format!("{} channels, sound file {sound:?}", MIX.channels);
+        judge(&what, whole_queues(sound));
     }
     a_cut_fits();
 }
 
-fn fits(sound: Sound) {
+/// A pass that comes only once the device has played all it held gives it a
+/// whole queue again, though the source lets go of what played after it takes
+/// more.
+#[test]
+fn a_late_pass_fills_the_devices_queue_again() {
+    whole_queues(Sound::NoTap);
+}
+
+/// The time of each pass that mixes and writes a whole device queue.
+fn whole_queues(sound: Sound) -> Vec<Duration> {
     let events = SilentWake::default();
     let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, move || Box::new(Drained));
     let (mut lane, _control) = builder.parts(Box::new(|_| {}));
@@ -127,9 +135,7 @@ fn fits(sound: Sound) {
     }
     // Every pass mixed and wrote a whole device queue.
     assert_eq!(audio.queue.written, (PASSES + 1) * u64::from(BUFFER.get()));
-
-    let what = format!("{channels} channels, sound file {sound:?}");
-    judge(&what, times);
+    times
 }
 
 /// The reducer's ring full of thirty-two parts, cut once the source holds all it

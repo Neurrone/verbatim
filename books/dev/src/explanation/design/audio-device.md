@@ -35,6 +35,17 @@ A source of the mixer, speech's or a sound's, **wants to play** when it is not p
 
 A failed wait of the audio thread or the delivery thread, which only a broken handle causes, panics, so that Core is started again. A call into the device that takes too long is logged, and nothing watches for one that never returns ([ADR 0010](../../reference/adr/0010-the-guardian.md)).
 
+## The queue
+
+The device is asked to hold 80 ms (`DEVICE_QUEUE_MS`), and the silent device of the tests holds as much. NVDA asks for 400 (30). The length weighs two things, measured on 2026-12-24 on a silent and a real device, at least 20 runs a case, the lengths side by side:
+
+- **Gaps.** With every processor busy, Windows at times does not run the audio thread for 40 to 60 ms, though it has Pro Audio priority and more speech at hand; a thread at the same priority that did nothing else was held up as long, in part at the same moments. At 40 ms, 11 of 80 runs had a gap, of at most 16 ms. None of 40 had one at 80 ms, nor any at 100, 200 or 400. An idle machine had none at 40.
+- **A sound that starts while speech plays.** All sources share one stream, so what is queued plays first: such a sound is late by the queue's length, 35 ms at 40, 77 at 80 and 395 at 400. NVDA gives sounds a player of their own.
+
+A key's cut stops and resets the device, so it takes the same at every length, 0.4 ms at the median, and what is said next is given to the device as soon.
+
+To mix a new sound into what is queued, the device could be stopped, reset and refilled. That was tried and is not built: the engine at times takes a period during it, heard as a click or 10 ms of silence.
+
 ## Where it differs from NVDA
 
 What a user hears differently is in [the parity entry](https://github.com/Neurrone/verbatim/blob/main/docs/parity/speech-audio.md), "An audio device lost or missing". Three things NVDA does are faults not ported:

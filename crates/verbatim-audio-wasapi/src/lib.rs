@@ -3,9 +3,9 @@
 //! An event-driven shared-mode stream on the system's default render device, in
 //! the mixer's format ([`MIX`]), which Windows converts for the device: it
 //! inserts a channel matrixer and a sample rate converter between any
-//! uncompressed format and the engine's. The buffer is small (about 40 ms) so a
-//! discarded queue is a short one; the mixer measures underruns to check that it
-//! is not too small.
+//! uncompressed format and the engine's. The buffer it asks for is
+//! `DEVICE_QUEUE_MS` long, whose docs say why; the mixer counts underruns to
+//! check that it is not too short.
 //!
 //! The device registers once, on the audio thread at its first open, for
 //! Windows' endpoint notifications, and keeps one: how often the default render
@@ -53,7 +53,8 @@ use verbatim_log::{self as log, Category};
 use verbatim_recording::recorder::{Carrier, Observed, Recorder, SpeechLines as _, carrier};
 
 use verbatim_audio::{
-    AudioDevice, AudioError, ClockReading, DeviceEvents, MIX, MixerBuilder, Signal, Waker,
+    AudioDevice, AudioError, ClockReading, DEVICE_QUEUE_MS, DeviceEvents, MIX, MixerBuilder,
+    Signal, Waker,
 };
 use windows::Win32::Foundation::{HANDLE, RPC_E_CHANGED_MODE, WAIT_EVENT, WAIT_FAILED};
 use windows::Win32::Media::Audio::{
@@ -74,8 +75,8 @@ use windows::core::{GUID, HRESULT, PCWSTR};
 
 use watcher::DeviceWatcher;
 
-/// Requested render buffer, in 100-nanosecond units: about 40 ms.
-const BUFFER_DURATION_HNS: i64 = 400_000;
+/// WASAPI's units of time, of 100 nanoseconds, in a millisecond.
+const UNITS_PER_MS: i64 = 10_000;
 
 /// `WAVE_FORMAT_EXTENSIBLE`, the format tag of a [`WAVEFORMATEXTENSIBLE`].
 const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
@@ -423,7 +424,7 @@ impl WasapiDevice {
                 AUDCLNT_STREAMFLAGS_EVENTCALLBACK
                     | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
                     | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-                BUFFER_DURATION_HNS,
+                i64::from(DEVICE_QUEUE_MS).saturating_mul(UNITS_PER_MS),
                 0,
                 (&raw const format).cast(),
                 None,

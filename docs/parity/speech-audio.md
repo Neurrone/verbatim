@@ -42,6 +42,14 @@ Verbatim:
 
 **Approved** (Dickson, 2026-12-24): these differences, of which the first words after a loss heard with no key first, the first after a device arrives, and a pause that a loss does not end, are faults of NVDA's not ported. [The audio device](../../books/dev/src/explanation/design/audio-device.md), "Where it differs from NVDA", gives each with NVDA's lines.
 
+### A sound that starts while speech plays
+
+NVDA gives a sound a player of its own (`playWaveFile`, `nvwave.py` 80 to 157), so it is mixed over speech as it starts, however much speech is queued.
+
+Verbatim plays both through one stream, so what is already queued plays first: a sound that starts while speech plays is heard about 80 ms later than in NVDA. [The audio device](../../books/dev/src/explanation/design/audio-device.md), "The queue", says what that length is weighed against.
+
+**Pending**.
+
 ### A long text is synthesized in pieces
 
 NVDA gives the synthesizer an utterance's text whole, however long: OneCore as one SSML document (`synthDrivers/oneCore.py`, `speak`, 304 to 322), eSpeak NG in one call (`synthDrivers/espeak.py` 243 and 244; `synthDrivers/_espeak.py`, `_speak`, 228 to 241).

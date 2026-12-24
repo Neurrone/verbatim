@@ -11,10 +11,11 @@ use std::time::{Duration, Instant};
 use crate::numbers::{count_u64, float_to_u32, u64_to_f64};
 use std::num::NonZeroU32;
 
-use crate::{AudioDevice, AudioError, DeviceEvents, MIX, Waker};
+use crate::{AudioDevice, AudioError, DEVICE_QUEUE_MS, DeviceEvents, MIX, Waker};
 
-/// Its queue: 40 ms, like the WASAPI device's.
-const BUFFER_FRAMES: NonZeroU32 = NonZeroU32::new(1_920).unwrap();
+/// Its queue, as long as the WASAPI device's: [`DEVICE_QUEUE_MS`] of [`MIX`].
+pub(crate) const BUFFER_FRAMES: NonZeroU32 =
+    NonZeroU32::new(MIX.sample_rate.get() * DEVICE_QUEUE_MS / 1_000).unwrap();
 
 /// How often a running silent device wakes its waiter: 10 ms, a typical
 /// device period.

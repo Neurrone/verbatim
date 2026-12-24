@@ -118,6 +118,16 @@ pub const MIX: PcmFormat = PcmFormat {
     channels: NonZeroU16::new(2).unwrap(),
 };
 
+/// How much audio the device is asked to hold, whichever device plays, in
+/// milliseconds. On a machine with every processor busy Windows may not run
+/// even a Pro Audio thread for 40 to 60 ms, and at 40 every such stretch was a
+/// gap; at 80 none was, over 40 runs. NVDA asks for 400
+/// (`nvda/nvdaHelper/local/wasapi.cpp`, `BUFFER_MS`), but gives sounds a player
+/// of their own: here what is queued plays before a sound that starts while
+/// speech plays, so a longer queue has each such sound heard later (Claude,
+/// 2026-12-24).
+pub const DEVICE_QUEUE_MS: u32 = 80;
+
 /// Error from audio output.
 #[derive(Debug)]
 pub enum AudioError {

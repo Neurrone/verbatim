@@ -17,8 +17,9 @@ use rtrb::Producer;
 use super::state::DeviceReport;
 use crate::{AudioDevice, AudioError, ClockReading, Signal};
 
-/// How long a call into the device may take before it is told: longer than
-/// the device's own queue lasts, so a call this slow is a gap in what plays.
+/// How long a call into the device may take before it is told: most of what
+/// the device's queue lasts ([`DEVICE_QUEUE_MS`](crate::DEVICE_QUEUE_MS)), so one
+/// little slower is a gap in what plays.
 pub(crate) const STALLED: Duration = Duration::from_millis(50);
 
 /// The reports the ring holds.

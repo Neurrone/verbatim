@@ -81,7 +81,7 @@ use std::thread::JoinHandle;
 
 use verbatim_model::{UtteranceEnding, UtteranceId};
 
-use crate::{PcmFormat, Signal, Waker};
+use crate::{DEVICE_QUEUE_MS, PcmFormat, Signal, Waker};
 
 pub use builder::MixerBuilder;
 pub use lane::Lane;
@@ -93,9 +93,10 @@ pub use part_lane::{
 #[cfg(test)]
 mod measure;
 
-/// How much a source may hold unplayed: a device queue of 40 ms and 40 ms
-/// beyond it.
-const CAPACITY_MS: u32 = 80;
+/// How much a source may hold unplayed: two device queues, since a pass takes
+/// more before it lets go of what has played, and one that comes late has a
+/// whole queue to fill again.
+const CAPACITY_MS: u32 = 2 * DEVICE_QUEUE_MS;
 
 /// Records a lane that only plays sounds holds: earcons come at most a few
 /// a second, so these fill only when the audio thread has stalled.
