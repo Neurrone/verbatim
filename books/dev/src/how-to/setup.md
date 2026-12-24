@@ -208,13 +208,15 @@ its portable part, so `ci`, `docs`, `map`, `parity`, `scenario replay`,
 `ownership` are its only commands there (`scenario replay` runs the
 `verbatim-scenario-replay` binary, so xtask itself builds no Core); the
 documentation-only `docs` job runs on Linux for that reason, as it builds
-less. To check xtask's Linux build from this machine, which has no Linux
-C compiler, run a check-only build, which produces no binary:
-`cargo clippy -p xtask --all-targets --target x86_64-unknown-linux-gnu
---target-dir <scratch> -- -D warnings` after `rustup target add
-x86_64-unknown-linux-gnu`; crates that reach `verbatim-text` cannot be
-checked this way, because its `zstd-sys` needs a Linux C toolchain, so
-GitHub's `ci-linux` run is their check.
+less. To check xtask's Linux build from Windows, run a check-only build, which
+produces no binary: `cargo clippy -p xtask --all-targets --target
+x86_64-unknown-linux-gnu --target-dir <scratch> -- -D warnings` after `rustup
+target add x86_64-unknown-linux-gnu`. xtask reaches `zstd-sys`, whose build
+script compiles C, so this needs a C compiler and archiver for Linux, named by
+`CC_x86_64_unknown_linux_gnu` and `AR_x86_64_unknown_linux_gnu`; nothing is
+linked, so stand-ins that only write the files asked for are enough. Without
+them, GitHub's `ci-linux` run is the check, for xtask as for every crate that
+reaches `verbatim-text`.
 
 On Windows the unit tests run under cargo-nextest, which runs every test
 as a process of its own, as many at once as the machine has processors,
