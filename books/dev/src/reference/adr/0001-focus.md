@@ -69,7 +69,7 @@ Evaluated and discarded, because the application is not responding anyway and an
 - Speaking a partial read when a walk takes too long, completing the rest of the ancestry from Windows' state.
 - Bounding the checks before a read by a time budget, after which cached values stand in for live ones: every check reads live, as NVDA's.
 - Abandoning the reader's thread as soon as its window is reported hung: once one call waits on a busy UI thread, every UI Automation call into that process waits too (`books/dev/src/explanation/windows/uia.md`), so a fresh thread gains almost nothing; Core gives the request up and the thread is left alone.
-- Saying a held application's window title, or answering a request for the focus from a hung window's text, before the application answers: NVDA says nothing until it answers.
+- Saying a held application's window title, or answering a request for the focus from a hung window's text, before the application answers: NVDA says nothing for a focus event until it answers. A read of the focus that NVDA makes itself is apart: it calls Windows alone ([ADR 0003](0003-readers-tell-core-asks.md), "A frozen window").
 
 Focus events waiting behind a slow read wait in Core's event queue, merged and limited as NVDA's limiter does ([ADR 0003](0003-readers-tell-core-asks.md), "Flood limiters and the merge"), and each is read in its turn, as NVDA reads its queue, even though the last focus is then spoken late.
 

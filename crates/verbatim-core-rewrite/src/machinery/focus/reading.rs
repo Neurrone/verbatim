@@ -134,9 +134,11 @@ pub(super) async fn read_and_commit(
 
 /// Goes on with a plain window's walk, which ended at `end`, adding the
 /// windows above to `walked`, each read as NVDA's plain `Window` by the
-/// listener's plain worker, as `Window._get_parent` makes each
+/// listener's plain worker, as `Window._get_parent` makes each hung one
 /// (`NVDAObjects/window/__init__.py` 287 to 293): where the walk ends then, or
-/// `None` when the job's due has passed.
+/// `None` when the job's due has passed. One whose own thread answers is read
+/// plain too, where NVDA reads it through its API (`docs/parity/focus-events.md`,
+/// "Reads of the focus NVDA makes itself").
 async fn plain_above(
     cx: &mut Cx,
     held: &Walk,
