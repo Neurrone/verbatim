@@ -126,6 +126,10 @@ fn bound() -> Duration {
 /// The guardian's executable, which cargo builds for this test.
 const GUARDIAN: &str = env!("CARGO_BIN_EXE_verbatim-guardian");
 
+/// The folder beside the guardian that holds each test's logs, which
+/// `.github/workflows/ci.yml` keeps of a failed run.
+const TEST_LOGS: &str = "guardian-test-logs";
+
 /// Core's executable beside the guardian's, with every other program the
 /// guardian's manifest declares that it runs there too.
 fn core() -> PathBuf {
@@ -153,6 +157,11 @@ struct Names {
     folder: TempFolder,
     /// The dumps' folder, which the first dump makes.
     dumps: PathBuf,
+    /// Where the build's guardian makes `logs` for the test's launches, which
+    /// keeps the newest ten of them, and those of the test's earlier runs. It is
+    /// not in `folder`: a killed guardian's children may still have their logs
+    /// open as that is removed.
+    logs: PathBuf,
     /// The size of each traced process's ring, in bytes, or Core's and then,
     /// after a comma, each reader's.
     ring: &'static str,
@@ -166,6 +175,7 @@ impl Names {
             control: format!(r"\\.\pipe\verbatim-guardian-{instance}"),
             instance,
             dumps: folder.join("dumps"),
+            logs: Path::new(GUARDIAN).with_file_name(TEST_LOGS).join(test),
             folder,
             // Rings of 4 MiB, so that each dump writes little.
             ring: "4194304",
@@ -315,13 +325,20 @@ impl Guardian {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
+        // A copy's logs are beside it, in the test's own folder.
+        let parent = if exe == Path::new(GUARDIAN) {
+            command.env("VERBATIM_GUARDIAN_TEST_LOGS", &names.logs);
+            names.logs.as_path()
+        } else {
+            exe.parent().expect("the copy's folder")
+        };
         match fault {
             Some(fault) => command.env("VERBATIM_TEST_FAULT", fault),
             None => command.env_remove("VERBATIM_TEST_FAULT"),
         };
         let launched = file_clock();
         let child = command.spawn().expect("the guardian starts");
-        let logs = exe.with_file_name("logs").join(child.id().to_string());
+        let logs = parent.join("logs").join(child.id().to_string());
         let process = ProcessHandle::open(child.id(), Access::Watch).expect("the guardian opens");
         let (send, lines) = channel();
         let folder = logs.clone();

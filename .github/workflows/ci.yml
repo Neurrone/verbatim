@@ -163,12 +163,15 @@ jobs:
       # (crates/verbatim-process/src/launch_logs.rs, launch_log_dir), never to the
       # job log; a failed job keeps those logs so a host that did not
       # become ready shows the step where it stopped (docs/roadmap.md).
+      # The guardian's tests each have a folder of logs of their own.
       - name: Upload the child-process logs of the unit tests
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: verbatim-ci-logs-${{ runner.arch }}
-          path: target/debug/logs/
+          path: |
+            target/debug/logs/
+            target/debug/guardian-test-logs/
           if-no-files-found: ignore
 
   # The same checks on an ARM64 runner: nothing names a target, so this
@@ -217,12 +220,15 @@ jobs:
       # (crates/verbatim-process/src/launch_logs.rs, launch_log_dir), never to the
       # job log; a failed job keeps those logs so a host that did not
       # become ready shows the step where it stopped (docs/roadmap.md).
+      # The guardian's tests each have a folder of logs of their own.
       - name: Upload the child-process logs of the unit tests
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: verbatim-ci-logs-${{ runner.arch }}
-          path: target/debug/logs/
+          path: |
+            target/debug/logs/
+            target/debug/guardian-test-logs/
           if-no-files-found: ignore
 
   # `cargo xtask ci` on Linux: the dependency check, the scans and the

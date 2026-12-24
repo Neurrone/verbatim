@@ -57,6 +57,11 @@ const TEST_INSTANCE: &str = "VERBATIM_GUARDIAN_TEST_INSTANCE";
 /// executable, for a test that reads them; a release build reads none.
 const TEST_DUMPS: &str = "VERBATIM_GUARDIAN_TEST_DUMPS";
 
+/// A debug build's folder to make `logs` in, in place of the executable's, so
+/// that a test's launches are pruned by no other test's beside it; a release
+/// build reads none (Claude, 2026-12-24).
+const TEST_LOGS: &str = "VERBATIM_GUARDIAN_TEST_LOGS";
+
 /// A debug build's value of the variable `name`, which a release build
 /// never reads.
 fn test_setting(name: &str) -> Option<std::ffi::OsString> {
@@ -153,7 +158,7 @@ fn main() -> ExitCode {
         Launch::Guardian(pipe, met) => (pipe, met),
         Launch::Failed => return ExitCode::FAILURE,
     };
-    start_log(&folder);
+    start_log(&test_setting(TEST_LOGS).map_or_else(|| folder.clone(), PathBuf::from));
     met.log();
     for argument in rest {
         verbatim_log::warning!(
@@ -217,13 +222,13 @@ fn since_created() -> Option<std::time::Duration> {
     Some(std::time::Duration::from_nanos(ago.saturating_mul(100)))
 }
 
-/// Starts the guardian's log, in the launch's folder beside the executables
-/// in `own_folder`, made and pruned here, once, before any Core starts, and
+/// Starts the guardian's log, in the launch's folder in `parent`, which is the
+/// executables' own but in a test ([`TEST_LOGS`]), made and pruned here, once, before any Core starts, and
 /// handed to each Core generation (ADR 0011, "Logging and latency"). From here the guardian's standard error is the launch's
 /// `verbatim.log`, which Core and the recording process inherit, or still
 /// the one it was given when the folder or the file could not be made.
-fn start_log(own_folder: &Path) {
-    let (logs, unmade) = match verbatim_process::make_launch_logs(own_folder) {
+fn start_log(parent: &Path) {
+    let (logs, unmade) = match verbatim_process::make_launch_logs(parent) {
         Ok(path) => (LogFolder::Folder(path), None),
         Err(error) => (LogFolder::Unmade, Some(error)),
     };
