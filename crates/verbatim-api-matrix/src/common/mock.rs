@@ -115,6 +115,12 @@ impl MockApp {
         Self::launch(first.api, "focus.json", &[], None)
     }
 
+    /// The same over a heading, an edit field and a list item that have
+    /// `IAccessible2` (`fixtures/ia2.json`).
+    pub fn start_ia2() -> Self {
+        Self::start_over(Api::Msaa, "ia2.json")
+    }
+
     fn start_over(api: Api, fixture: &str) -> Self {
         Self::start_as(api, fixture, &[])
     }

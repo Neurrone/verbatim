@@ -235,7 +235,7 @@ read Role
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_role
   messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: planned skeleton
+  ia2: supported ia2::read_role
   java: planned java
   office: not applicable, not an object model property
 
@@ -253,7 +253,7 @@ read States
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_states
   messages: planned events-objects
-  ia2: planned skeleton
+  ia2: supported ia2::read_states
   java: planned java
   office: not applicable, not an object model property
 
@@ -280,7 +280,7 @@ read PositionInSet
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_position_in_set
   messages: planned events-objects
-  ia2: planned skeleton
+  ia2: supported ia2::read_position_in_set
   java: planned java
   office: not applicable, not an object model property
 
@@ -289,7 +289,7 @@ read SetSize
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_set_size
   messages: planned events-objects
-  ia2: planned skeleton
+  ia2: supported ia2::read_set_size
   java: planned java
   office: not applicable, not an object model property
 
@@ -298,7 +298,7 @@ read Level
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_level
   messages: planned events-objects
-  ia2: planned skeleton
+  ia2: supported ia2::read_level
   java: planned java
   office: not applicable, not an object model property
 
@@ -597,7 +597,7 @@ read Ia2Attributes
   uia-remote: not applicable, IAccessible2's own
   msaa: not applicable, IAccessible2's own
   messages: not applicable, read by IAccessible2, never by a window message
-  ia2: planned skeleton
+  ia2: supported ia2::read_ia2_attributes
   java: not applicable, IAccessible2's own
   office: not applicable, not an object model property
 
@@ -606,7 +606,7 @@ read Ia2UniqueId
   uia-remote: not applicable, IAccessible2's own
   msaa: not applicable, IAccessible2's own
   messages: not applicable, read by IAccessible2, never by a window message
-  ia2: planned skeleton
+  ia2: supported ia2::read_ia2_unique_id
   java: not applicable, IAccessible2's own
   office: not applicable, not an object model property
 

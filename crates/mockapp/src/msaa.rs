@@ -10,9 +10,13 @@
 //! object id, so [`verbatim_uia::raw_probe`] finds no provider and the
 //! window arbitrates to MSAA.
 //!
+//! A node whose fixture gives it an `ia2` has `IAccessible2` too ([`ia2`]).
+//!
 //! Roles and states are the inverse of the tables in `verbatim_ia2::map`.
 
 mod handler;
+mod ia2;
+mod passed_on;
 
 use verbatim_model::{Role, State, StateSet};
 use windows::Win32::Foundation::HWND;
@@ -49,12 +53,22 @@ pub(crate) fn node_accessible(tree: &SharedTree, hwnd: HWND, index: usize) -> IA
             .borrow_mut()
             .entry((hwnd.0 as isize, index))
             .or_insert_with(|| {
-                NodeAccessible {
+                let plain: IAccessible = NodeAccessible {
                     tree: tree.clone(),
                     hwnd,
                     index,
                 }
-                .into()
+                .into();
+                let more = tree
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .nodes[index]
+                    .ia2
+                    .clone();
+                match more {
+                    Some(answers) => ia2::with(plain, *answers),
+                    None => plain,
+                }
             })
             .clone()
     })

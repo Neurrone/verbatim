@@ -97,6 +97,29 @@ const fn one() -> u32 {
     1
 }
 
+/// What a node's `IAccessible2` answers (`ia2` in a fixture), in the
+/// interface's own numbers, as an application gives them.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FixtureIa2 {
+    /// `role`: one of MSAA's or an `IA2_ROLE_*`, 0 unless the fixture says.
+    #[serde(default)]
+    pub(crate) role: i32,
+    /// `states`, the `IA2_STATE_*` bits.
+    #[serde(default)]
+    pub(crate) states: i32,
+    /// `groupPosition`: the level, the size of the set and the place in it. No
+    /// value is valid (`S_FALSE`) when left out.
+    #[serde(default)]
+    pub(crate) group_position: Option<[i32; 3]>,
+    /// `uniqueID`.
+    pub(crate) unique_id: i32,
+    /// `attributes`, as an application writes them, none (`S_FALSE`) when left
+    /// out.
+    #[serde(default)]
+    pub(crate) attributes: Option<String>,
+}
+
 /// The raw JSON shape, deserialized before role and state names are
 /// validated against the normalized vocabulary.
 #[derive(Deserialize)]
@@ -189,6 +212,8 @@ struct RawNode {
     control: bool,
     #[serde(default)]
     client_role: bool,
+    #[serde(default)]
+    ia2: Option<Box<FixtureIa2>>,
     /// Its MSAA location, left, top, width and height.
     #[serde(default)]
     location: [i32; 4],
@@ -367,6 +392,8 @@ pub(crate) struct FixtureNode {
     /// `ROLE_SYSTEM_CLIENT`, a window's client area's, as a Windows Forms
     /// form's client area does, rather than its role's own MSAA role.
     pub(crate) client_role: bool,
+    /// What its `IAccessible2` answers; none for a node that has only MSAA.
+    pub(crate) ia2: Option<Box<FixtureIa2>>,
     /// Its location, left, top, width and height (fixture
     /// `location`, all 0 when left out).
     pub(crate) location: [i32; 4],
@@ -532,6 +559,7 @@ fn convert(
         content: raw.content,
         control: raw.control,
         client_role: raw.client_role,
+        ia2: raw.ia2,
         location: raw.location,
         children,
     };

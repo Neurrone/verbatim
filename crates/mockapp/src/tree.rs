@@ -94,6 +94,9 @@ pub(crate) struct NodeData {
     /// Whether MSAA reads the node's role as a window's client area's
     /// (the fixture's `client_role`).
     pub(crate) client_role: bool,
+    /// What its `IAccessible2` answers; none for a node that has only MSAA
+    /// (the fixture's `ia2`).
+    pub(crate) ia2: Option<Box<crate::fixture::FixtureIa2>>,
 }
 
 /// A text's formatting: stretches that are spelling errors, that are bold,
@@ -301,6 +304,7 @@ fn insert(
         content: node.content,
         control: node.control,
         client_role: node.client_role,
+        ia2: node.ia2,
     });
     by_fixture_id.insert(node.id, index);
     if let Some(controlled) = node.controller_for {
@@ -381,6 +385,7 @@ mod tests {
             content: true,
             control: true,
             client_role: false,
+            ia2: None,
             location: [0; 4],
             children,
         }

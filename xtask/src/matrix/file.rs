@@ -148,7 +148,8 @@ impl Row {
     /// Automation every read of an element first fills its cache in one
     /// call, whatever property it names, and through MSAA a read that is a
     /// call to the object fails as every such call does
-    /// ([`MsaaRead::calls_the_object`]). How each failure
+    /// ([`MsaaRead::calls_the_object`]). `IAccessible2` reads only an object
+    /// that MSAA reached, so its `gone` is the `msaa` column's. How each failure
     /// becomes the step's outcome is `verbatim-reader-rules-rewrite`'s unit
     /// test `a_read_of_any_one_property_of_a_node_gone_is_not_there`.
     #[must_use]
@@ -165,6 +166,7 @@ impl Row {
         match COLUMNS.get(column) {
             Some(&"uia") => entry.apis.uia,
             Some(&"msaa") => api_reads::msaa(entry.id).is_some_and(MsaaRead::calls_the_object),
+            Some(&"ia2") => true,
             _ => false,
         }
     }
@@ -183,6 +185,7 @@ impl Row {
                 api_reads::uia(entry.id).is_none_or(api_reads::UiaRead::can_miss)
             }
             Some(&"msaa") => api_reads::msaa(entry.id).is_none_or(MsaaRead::can_miss),
+            Some(&"ia2") => api_reads::ia2(entry.id).is_none(),
             _ => true,
         }
     }

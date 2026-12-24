@@ -6,8 +6,8 @@
 //!   ([`file::Row::outcomes`]). A read that cannot miss
 //!   through the cell's API has no `missing`. A read whose `gone` is its
 //!   column's `step Read`'s (`Row::gone_is_step_reads`) has no `gone`, and
-//!   that row's cell in its column must be supported, since its module's
-//!   `gone` test covers it. A read of a property the `step Read` module's
+//!   that row's cell in its column, `msaa`'s for `ia2`, must be supported, since
+//!   its module's `gone` test covers it. A read of a property the `step Read` module's
 //!   `SET` holds has no `value`, which that module's `value` test reads and
 //!   asserts. The modules
 //!   are those the crate compiles: each `mod <name>;` from `lib.rs` down,
@@ -328,7 +328,8 @@ fn scan(
 /// test of each: its row's, but for a read of a property the column's
 /// `step Read` module's `SET` holds, whose `value` that module's test reads
 /// and asserts. A read whose `gone` is `step Read`'s has a problem when
-/// that row's cell in its column is not supported, as nothing tests it.
+/// that row's cell in its column, `msaa`'s for `ia2`, is not supported, as
+/// nothing tests it.
 fn cell_outcomes(
     (rows, modules): (&[Row], &BTreeMap<String, String>),
     row: &Row,
@@ -339,19 +340,28 @@ fn cell_outcomes(
     if row.kind != RowKind::Read {
         return outcomes;
     }
-    let step_read = rows
-        .iter()
-        .find(|each| each.kind == RowKind::Step && each.name == "Read")
-        .and_then(|each| match each.cells.get(column) {
-            Some(Status::Supported { module }) => Some(module),
-            _ => None,
-        });
-    if row.gone_is_step_reads(column) && step_read.is_none() {
+    let step_read = |name| {
+        rows.iter()
+            .find(|each| each.kind == RowKind::Step && each.name == "Read")
+            .and_then(|each| {
+                match each
+                    .cells
+                    .get(file::COLUMNS.iter().position(|column| *column == name)?)
+                {
+                    Some(Status::Supported { module }) => Some(module),
+                    _ => None,
+                }
+            })
+    };
+    let name = file::COLUMNS.get(column).copied().unwrap_or_default();
+    // An object is reached through MSAA before `IAccessible2` is asked.
+    let reached_by = if name == "ia2" { "msaa" } else { name };
+    if row.gone_is_step_reads(column) && step_read(reached_by).is_none() {
         problems.push(format!(
             "{at}: its `gone` is `step Read`'s, whose cell in its column is not supported"
         ));
     }
-    let read_by_step = step_read
+    let read_by_step = step_read(name)
         .and_then(|module| modules.get(module))
         .is_some_and(|source| read_set(source).contains(&row.name));
     if read_by_step {
