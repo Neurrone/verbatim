@@ -345,7 +345,7 @@ mod tests {
             lines("crates/mockapp/tests/events.rs", waits),
             [1, 2, 3, 4, 5, 6, 7]
         );
-        assert!(lines("crates/mockapp/src/main.rs", waits).is_empty());
+        assert_eq!(lines("crates/mockapp/src/main.rs", waits), [] as [usize; 0]);
         let module = format!("fn a() {{}}\n#[cfg(test)]\nmod tests {{\n{waits}}}\n");
         assert_eq!(
             lines("crates/mockapp/src/main.rs", &module),
