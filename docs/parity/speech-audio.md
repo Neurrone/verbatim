@@ -8,7 +8,7 @@ NVDA queues an empty utterance for the empty line after the text's final line br
 
 Verbatim leaves it out.
 
-**Pending**: built with no recorded decision.
+**Approved** (Dickson, 2026-12-24).
 
 ### Speech settings model
 
@@ -24,7 +24,7 @@ Verbatim:
 - does not write a corrected voice back: a value the synthesizer refused is logged, and the settings file keeps what the user wrote. Verbatim cannot change or save a speech setting, or change the synthesizer, while it runs, until [the speech reducer's phase](../roadmap/speech-reducer.md) builds that;
 - uses the synthesizer's own default voice.
 
-**Pending**: built with no recorded decision, but where one is given.
+**Approved** (Dickson, 2026-12-24).
 
 ### An audio device lost or missing
 
@@ -46,7 +46,7 @@ Verbatim:
 
 NVDA gives the synthesizer an utterance's text whole, however long: OneCore as one SSML document (`synthDrivers/oneCore.py`, `speak`, 304 to 322), eSpeak NG in one call (`synthDrivers/espeak.py` 243 and 244; `synthDrivers/_espeak.py`, `_speak`, 228 to 241).
 
-Verbatim gives it a text over 1,000 characters in pieces of at most 1,000, cut at the last sentence end, else clause, else word, else between two characters, and asks for a piece only as the audio before it nears its end. So the first words of a long line are not held up by the synthesis of all of it, and a cut inside a sentence is heard as a sentence's end.
+Verbatim gives it a text over 1,000 characters in pieces of at most 1,000, cut at the last sentence end, else clause, else word, else between two characters, and asks for a piece only as the audio before it nears its end. So the first words of a long line are not held up by the synthesis of all of it, and a cut inside a sentence is heard as a sentence's end. With OneCore a sentence's end that falls at a cut has a pause of about 50 ms, against 450 ms in the same text whole, and a cut between two words has some 40 ms more; both stay until the second part of [the speech reducer's phase](../roadmap/speech-reducer.md).
 
 **Approved** (Dickson, 2026-12-24).
 
@@ -64,7 +64,7 @@ NVDA's Select Synthesizer dialog's OK calls `setSynth` on the GUI thread (`Synth
 
 Verbatim: the switch does not block the GUI thread, since a synthesizer host can take its time limit to start, so the settings dialog can be closed meanwhile, and the switch's outcome decides what is saved: OK or Apply saves the synthesizer the switch ended with; Cancel restores the previous synthesizer's committed values when the switch fails, while a synthesizer that started keeps the values it started with. This describes the settings dialog as it returns: Verbatim cannot change or save a speech setting, or change the synthesizer, while it runs, until [the speech reducer's phase](../roadmap/speech-reducer.md) builds it again.
 
-**Pending**: chosen 2026-10-08; who chose it is not recorded.
+**Approved** (Dickson, 2026-12-24).
 
 ### Sonification
 
@@ -73,7 +73,7 @@ NVDA reports a spelling error by speech alone by default ([Sonification](../nvda
 Verbatim:
 
 - In the default theme a spelling error is reported by speech and sound: where an error starts the sound plays and then "spelling error" is spoken; where it ends only the words "out of spelling error" are spoken. **Approved**.
-- A key press that cancels speech also stops an in-stream sound already playing. **Pending**: built with no recorded decision.
+- A key press that cancels speech also stops an in-stream sound already playing. **Approved** (Dickson, 2026-12-24).
 
 ### Which text attributes are fetched
 
