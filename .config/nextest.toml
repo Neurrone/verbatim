@@ -11,6 +11,8 @@
 # - The unit tests of `verbatim-agent`, `verbatim-ia2` and `verbatim-win32`,
 #   which make windows of their own on the desktop the run was started
 #   from, which may be in use.
+# - `verbatim-gui`'s fault tests, which open a modal dialog and a popup menu on
+#   that desktop.
 # - `verbatim-guardian`'s that start a Verbatim on the desktop that is shown, to
 #   record a video of it, show a tray icon or refuse a process at Low integrity.
 #   While its other tests run, and for some seconds after, that desktop's window

@@ -7,7 +7,7 @@
 //! not, and every untracked file that git does not ignore. A change to one
 //! of the workspace's build settings or to a file the plan cannot place
 //! runs the whole of `ci` ([`reach::plan`]). Otherwise it runs the
-//! repository checks as `ci` does; then, when a package's own files changed
+//! repository checks as `ci` does; then, when a package's code changed
 //! ([`steps`]):
 //!
 //! - rustfmt and Clippy of the workspace, as `ci` runs them, so every
@@ -20,9 +20,11 @@
 //! - the replay of every recording, when the change reaches the replay
 //!   program ([`Reach::replays`]).
 //!
-//! A change that only some package's tests read, as a document is, has no
-//! code to lint or compile anew, so of these only those packages' tests run,
-//! and the replay when it reads the file (Claude, 2026-12-24).
+//! Rust that no package holds but some read, as those that compile it by
+//! `#[path]` do, counts as those packages' own. Of any other change that
+//! packages only read, as a document is, there is nothing to lint, so only
+//! those packages' tests run, and the replay when it reads the file (Claude,
+//! 2026-12-24).
 //!
 //! The tests of what only depends on them, the fault tests and the
 //! workspace-hack checks are left to GitHub's run (Dickson, 2026-12-24),
@@ -348,16 +350,18 @@ fn selection(packages: &BTreeSet<String>) -> Vec<String> {
 }
 
 /// The cargo steps for `reach` in `workspace`, as the module's docs list
-/// them: none when no package is tested, no lint or doctest when no package
-/// changed, and the programs the tested packages declare that they run built
-/// before their tests.
+/// them: none when no package is tested, no lint or doctest when neither a
+/// package nor Rust that one reads changed, and the programs the tested
+/// packages declare that they run built before their tests.
 fn steps(reach: &Reach, workspace: &Workspace) -> Vec<Step> {
     let tested = &reach.tested;
     if tested.is_empty() {
         return Vec::new();
     }
     let mut steps = Vec::new();
-    let code_changed = !reach.changed.is_empty();
+    let mut read = reach.readers.values().flatten();
+    let code_changed = !reach.changed.is_empty()
+        || read.any(|file| Path::new(file).extension() == Some("rs".as_ref()));
     if code_changed {
         steps.extend([
             ("rustfmt", args(&["fmt", "--all", "--check"])),
@@ -429,14 +433,18 @@ mod tests {
     /// The steps for a change to `tested`, in a workspace of a library
     /// each, whose guardian runs Core's program and the recorder's.
     fn steps_for(tested: &[&str], replays: bool) -> Vec<Step> {
-        steps_reached(tested, &[], replays)
+        steps_reached(tested, (&[], ""), replays)
     }
 
-    /// The steps for a change to `changed` that `readers` read, in that
-    /// workspace.
-    fn steps_reached(changed: &[&str], readers: &[&str], replays: bool) -> Vec<Step> {
-        let files_of = |packages: &[&str]| -> BTreeMap<String, Vec<String>> {
-            let file = |package: &&str| ((*package).to_owned(), vec!["a file".to_owned()]);
+    /// The steps for a change to `changed`, and to the file `read` that no
+    /// package holds and `readers` read, in that workspace.
+    fn steps_reached(
+        changed: &[&str],
+        (readers, read): (&[&str], &str),
+        replays: bool,
+    ) -> Vec<Step> {
+        let files_of = |packages: &[&str], file: &str| -> BTreeMap<String, Vec<String>> {
+            let file = |package: &&str| ((*package).to_owned(), vec![file.to_owned()]);
             packages.iter().map(file).collect()
         };
         let set = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
@@ -455,8 +463,8 @@ mod tests {
             ..Workspace::default()
         };
         let reach = Reach {
-            changed: files_of(changed),
-            readers: files_of(readers),
+            changed: files_of(changed, "a file"),
+            readers: files_of(readers, read),
             tested: set(&[changed, readers].concat()),
             replays,
             ..Reach::default()
@@ -533,21 +541,26 @@ mod tests {
     /// A change of files no package holds, as a document read by some
     /// package's test, lints nothing and runs no doctest: the readers' tests
     /// alone run, with the programs they run, though a library is among them.
+    /// Rust that its readers compile by `#[path]` is linted as their own is.
     #[test]
     fn a_change_only_read_runs_its_readers_tests_alone() {
+        let names = |changed: &[&str], readers: &[&str], read: &str| -> Vec<&str> {
+            let steps = steps_reached(changed, (readers, read), false);
+            steps.into_iter().map(|(name, _)| name).collect()
+        };
+        let readers = ["verbatim-guardian", "xtask"];
+        let tests = [
+            "programs the tests run",
+            "unit tests that run one at a time",
+            "unit tests",
+        ];
+        let document = "docs/flaky-tests.md";
+        assert_eq!(names(&[], &readers, document), tests);
+        assert!(names(&["xtask"], &["verbatim-guardian"], document).contains(&"clippy"));
         assert_eq!(
-            lines(&steps_reached(&[], &["verbatim-guardian", "xtask"], false))
-                .iter()
-                .map(|line| line.split(':').next().unwrap_or_default().to_owned())
-                .collect::<Vec<_>>(),
-            [
-                "programs the tests run",
-                "unit tests that run one at a time",
-                "unit tests"
-            ]
+            names(&[], &readers, "build-support/source_commit.rs"),
+            [&["rustfmt", "clippy"][..], &tests, &["doctests"]].concat()
         );
-        let both = steps_reached(&["xtask"], &["verbatim-guardian"], false);
-        assert_eq!(named(&both, "clippy").len(), 1);
     }
 
     /// The changed crates with a `faults` feature are linted with it in one
