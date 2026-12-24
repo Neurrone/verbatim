@@ -7,9 +7,9 @@ use std::sync::Arc;
 use serde::Deserialize;
 
 use super::call::Call;
-use super::shape::Shape;
+use super::shape::{Replays, ShapeIn};
 use super::{Halt, Hands, Only, Refusal, Sends, Stamp, Stamped, Turns};
-use super::{Ids, Objects, callback};
+use super::{Misses, callback};
 use crate::blob::Hash;
 use crate::ids::PipePlace;
 use crate::json::Json;
@@ -171,18 +171,7 @@ impl<S> Replayed<S> {
     }
 }
 
-impl<S> Objects for Replayed<S> {
-    type Element = ObjectId;
-    type Range = ObjectId;
-    type Object = ObjectId;
-    type Ia2 = ObjectId;
-    type Process = ObjectId;
-    type Request = ObjectId;
-    type Walker = ObjectId;
-    type Condition = ObjectId;
-    type Pattern = ObjectId;
-    type Ending = ObjectId;
-    type Blob = Arc<[u8]>;
+impl<S> Misses for Replayed<S> {
     type Miss = Missed;
 }
 
@@ -348,12 +337,12 @@ impl<S: Source> Replayed<S> {
     ///
     /// [`Missed`] as [`answer`](Self::answer) gives it, or when a blob the
     /// answer names is not in the store.
-    pub fn answer_shaped<T: Shape>(&mut self, call: &Call) -> Result<T::At<Self>, Missed>
+    pub fn answer_shaped<T: Replays<S>>(&mut self, call: &Call) -> Result<ShapeIn<T, Self>, Missed>
     where
-        T::At<Ids>: for<'de> Deserialize<'de>,
+        T::Line: for<'de> Deserialize<'de>,
     {
-        let at: T::At<Ids> = self.answer(call)?;
+        let at: T::Line = self.answer(call)?;
         let source = &mut self.source;
-        T::resolved::<S>(at, &mut |hash| source.blob(call, hash)).ok_or(Missed(()))
+        T::resolved(at, &mut |hash| source.blob(call, hash)).ok_or(Missed(()))
     }
 }

@@ -11,7 +11,7 @@ use verbatim_model::{Message, Origin, Role, SegmentContent, TextFormat};
 use verbatim_recording::files::Disk;
 use verbatim_recording::recorder::testing::by;
 use verbatim_test_temp::TempFolder;
-use verbatim_windows_calls::api::{FolderRead, Objects};
+use verbatim_windows_calls::api::{FilesObjects, FolderRead, Misses};
 use verbatim_windows_calls::start::FileRead;
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -160,19 +160,12 @@ fn a_renderer_read_back_renders_alike() {
 /// cannot be opened.
 struct Held<'a>(&'a Path);
 
-impl Objects for Held<'_> {
-    type Element = Infallible;
-    type Range = Infallible;
-    type Object = Infallible;
-    type Ia2 = Infallible;
-    type Process = Infallible;
-    type Request = Infallible;
-    type Walker = Infallible;
-    type Condition = Infallible;
-    type Pattern = Infallible;
-    type Ending = Infallible;
-    type Blob = Vec<u8>;
+impl Misses for Held<'_> {
     type Miss = Infallible;
+}
+
+impl FilesObjects for Held<'_> {
+    type Blob = Vec<u8>;
 }
 
 impl FilesApi for Held<'_> {

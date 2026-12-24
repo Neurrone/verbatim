@@ -15,10 +15,14 @@
 //!   recording's lines.
 //!
 //! A method's arguments and answer are written as shapes ([`Shape`]): a
-//! plain value [`P`], an object ([`El`], [`Rn`], [`Ob`] or [`Pr`]), or an
-//! `Option`, `Vec`, `Result` or pair of shapes. A shape names one type for
-//! each set of [`Objects`]: the live API's, [`Recorded`]'s, which pairs each
-//! object with its recording id, and the recording's own, [`Ids`].
+//! plain value [`P`], an object, such as [`El`], or an `Option`, `Vec`,
+//! `Result` or pair of shapes. A shape names one type in each API: the live
+//! one's, [`Recorded`]'s, which pairs each object with its recording id, and
+//! [`Replayed`]'s; and one in a line ([`Wire`]), its objects as their ids.
+//!
+//! `objects!` declares the kinds of object one API hands out, as a trait of
+//! handle types that the API's trait extends, such as [`UiaObjects`], so
+//! that a new kind touches its own API's implementations alone.
 //!
 //! The recorder that writes the lines is the recording crate's, behind
 //! [`Writes`], so that this module, which the readers' deciding layer on a
@@ -33,6 +37,7 @@ mod ends;
 mod gate;
 mod replay;
 pub mod route;
+#[macro_use]
 mod shape;
 mod turn;
 mod witnessed;
@@ -43,7 +48,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use serde::{Deserialize, Serialize};
 use verbatim_model::{Pid, ThreadId, WindowHandle};
 
-use crate::blob::{BlobRef, Hash, Kept};
+use crate::blob::BlobRef;
 use crate::ids::PipePlace;
 use crate::json::Json;
 use crate::object::{ObjectId, RefId};
@@ -53,13 +58,16 @@ pub use callback::{
     Asked, Callback, EventNumbers, Handled, HookScope, MsaaCallback, Registration, ReplayedSink,
     Route, TreeScope, UiaCallback, UiaEventApi, UiaSink, WinEventApi, WinEventSink,
 };
-pub use msaa::{Ia2Api, MsaaApi, MsaaCall, MsaaKind};
+pub use msaa::{I2, Ia2Api, MsaaApi, MsaaCall, MsaaKind, MsaaObjects, Ob, Reach};
 pub use others::{
-    ClockApi, EntryKind, FilesApi, FilesCall, FolderEntry, FolderRead, Injected, LinkApi, MenuApi,
-    MenuAt, MenuCall, MenuEnded, MenuKind, MenuPosted, ProcessApi, ProcessCall, ShellApi,
-    ShellCall, ShellKind, Signalled, TestFault,
+    Bl, ClockApi, En, EntryKind, FilesApi, FilesCall, FilesObjects, FolderEntry, FolderRead,
+    Injected, LinkApi, MenuApi, MenuAt, MenuCall, MenuEnded, MenuKind, MenuObjects, MenuPosted, Pr,
+    ProcessApi, ProcessCall, ProcessObjects, ShellApi, ShellCall, ShellKind, Signalled, TestFault,
 };
-pub use uia::{UiaApi, UiaCacheApi, UiaCacheCall, UiaCacheKind, UiaCall, UiaKind};
+pub use uia::{
+    Cd, El, Named, Pt, Rn, Rq, UiaApi, UiaCacheApi, UiaCacheCall, UiaCacheKind, UiaCall, UiaKind,
+    UiaObjects, Wk,
+};
 
 pub use call::Call;
 pub use carrier::{Hands, Sends};
@@ -69,7 +77,7 @@ pub use gate::{Count, Counted, Gate, Gated, Unmade};
 pub use replay::Unrecorded;
 pub use replay::{Missed, Replayed, ReplayedTurns, Source};
 pub use route::HandOff;
-pub use shape::{Arg, Bl, Cd, El, En, I2, Lent, Named, Ob, P, Pr, Pt, Reach, Rn, Rq, Shape, Wk};
+pub use shape::{Arg, Lent, P, Records, Replays, Shape, ShapeIn, Wire};
 #[cfg(feature = "test-support")]
 pub use turn::At;
 pub use turn::{
@@ -226,63 +234,19 @@ impl ObjectRef {
     }
 }
 
-/// The kinds of object an API hands out, one type each.
-pub trait Objects {
-    /// A UI Automation element.
-    type Element: Clone + Debug;
-    /// A UI Automation text range.
-    type Range: Clone + Debug;
-    /// An MSAA object.
-    type Object: Clone + Debug;
-    /// An `IAccessible2` object, which only [`MsaaApi::ia2_of`] gives, so
-    /// that no `IAccessible2` call can be made on a plain MSAA object.
-    type Ia2: Clone + Debug;
-    /// An open process.
-    type Process: Debug;
-    /// A UI Automation cache request.
-    type Request: Clone + Debug;
-    /// A UI Automation tree walker.
-    type Walker: Clone + Debug;
-    /// A UI Automation condition.
-    type Condition: Clone + Debug;
-    /// A UI Automation text pattern.
-    type Pattern: Clone + Debug;
-    /// The GUI's end, asked for and not yet waited for: what
-    /// [`MenuApi::end`] answers and [`MenuApi::ended`] waits on, so that no
-    /// wait can be written without its end.
-    type Ending: Debug;
-    /// A blob: a large value the recording keeps once, by its hash, in its
-    /// blob store, such as a file's bytes.
-    type Blob: Debug;
-    /// What a call that cannot be answered gives: nothing a live call can
-    /// ([`std::convert::Infallible`]), and the replay's [`Missed`].
+/// What a call that cannot be answered gives, one for every API a type
+/// implements, so that a caller of several names one miss.
+pub trait Misses {
+    /// Nothing a live call can ([`std::convert::Infallible`]), and the
+    /// replay's [`Missed`].
     type Miss: Into<Missed> + Debug;
 }
 
-/// The recording's objects: each its recording id.
-#[derive(Debug)]
-pub enum Ids {}
+/// An API whose calls Windows answers, so that none misses. Only such an
+/// API is recorded: a replay is not recorded again.
+pub trait Live: Misses<Miss = std::convert::Infallible> {}
 
-impl Objects for Ids {
-    type Element = ObjectId;
-    type Range = ObjectId;
-    type Object = ObjectId;
-    type Ia2 = ObjectId;
-    type Process = ObjectId;
-    type Request = ObjectId;
-    type Walker = ObjectId;
-    type Condition = ObjectId;
-    type Pattern = ObjectId;
-    type Ending = ObjectId;
-    type Blob = Hash;
-    type Miss = Missed;
-}
-
-/// A live API's objects: its blobs are their bytes. Only a live API is
-/// recorded, so only its blobs are stored.
-pub trait Live: Objects<Blob = Vec<u8>> {}
-
-impl<T: Objects<Blob = Vec<u8>>> Live for T {}
+impl<T: Misses<Miss = std::convert::Infallible>> Live for T {}
 
 /// A live object with its recording id, which each clone keeps, and the
 /// reference's own number, so that a clone's release is told from another
@@ -379,18 +343,7 @@ impl<A> Recorded<A> {
     }
 }
 
-impl<A: Objects> Objects for Recorded<A> {
-    type Element = Held<A::Element>;
-    type Range = Held<A::Range>;
-    type Object = Held<A::Object>;
-    type Ia2 = Held<A::Ia2>;
-    type Process = Held<A::Process>;
-    type Request = Held<A::Request>;
-    type Walker = Held<A::Walker>;
-    type Condition = Held<A::Condition>;
-    type Pattern = Held<A::Pattern>;
-    type Ending = Held<A::Ending>;
-    type Blob = Kept;
+impl<A: Misses> Misses for Recorded<A> {
     type Miss = A::Miss;
 }
 
@@ -436,8 +389,8 @@ macro_rules! gate {
         /// Only a replayed call, when the recording does not answer it.
         pub fn $method(
             &mut self,
-            $($arg: &<$arg_shape as $crate::api::Shape>::At<A>),*
-        ) -> Result<<$answer as $crate::api::Shape>::At<A>, A::Miss> {
+            $($arg: &$crate::api::ShapeIn<$arg_shape, A>),*
+        ) -> Result<$crate::api::ShapeIn<$answer, A>, A::Miss> {
             self.api.$method($($arg),*)
         }
     };
@@ -455,8 +408,8 @@ macro_rules! gate {
         /// for a replayed call the recording does not answer.
         pub fn $method(
             &mut self,
-            $($arg: &<$arg_shape as $crate::api::Shape>::At<A>),*
-        ) -> Result<<$answer as $crate::api::Shape>::At<A>, $crate::api::Unmade<A::Miss>> {
+            $($arg: &$crate::api::ShapeIn<$arg_shape, A>),*
+        ) -> Result<$crate::api::ShapeIn<$answer, A>, $crate::api::Unmade<A::Miss>> {
             self.admit($crate::api::Counted::$counted)?;
             self.api.$method($($arg),*).map_err($crate::api::Unmade::Missed)
         }
@@ -469,8 +422,8 @@ macro_rules! gate {
             $(
                 fn $method(
                     &mut self,
-                    $($arg: &<$arg_shape as $crate::api::Shape>::At<Self>),*
-                ) -> Result<<$answer as $crate::api::Shape>::At<Self>, Self::Miss> {
+                    $($arg: &$crate::api::ShapeIn<$arg_shape, Self>),*
+                ) -> Result<$crate::api::ShapeIn<$answer, Self>, Self::Miss> {
                     self.api.$method($($arg),*)
                 }
             )*
@@ -504,10 +457,14 @@ macro_rules! acts {
 /// holds after it reacted to, so that a replay must make it where the run made
 /// it; `acts if` names an argument and its method that says so. The macro has
 /// no form without one, so a method that leaves it out does not compile.
+///
+/// `over` names the trait of the handle types its shapes name, which the API
+/// extends: [`Misses`] when they name none. `recorded over` bounds further
+/// the API that is recorded.
 macro_rules! api {
     (
         $(#[$meta:meta])*
-        pub trait $api:ident, calls $calls:ident, kinds $kinds:ident, in $wrap:ident, $gate:tt {
+        pub trait $api:ident, calls $calls:ident, kinds $kinds:ident, in $wrap:ident, $gate:tt, over $over:path $(, recorded over $recorded:path)? {
             $(
                 $(#[$method_meta:meta])*
                 $variant:ident => fn $method:ident($($arg:ident: $arg_shape:ty),* $(,)?) -> $answer:ty, $act:ident $(if $on:ident.$when:ident)? $(, counts $counted:ident)?;
@@ -515,7 +472,7 @@ macro_rules! api {
         }
     ) => {
         $(#[$meta])*
-        pub trait $api: $crate::api::Objects + Sized {
+        pub trait $api: $over + Sized {
             $(
                 $(#[$method_meta])*
                 ///
@@ -524,8 +481,8 @@ macro_rules! api {
                 /// Only a replayed call, when the recording does not answer it.
                 fn $method(
                     &mut self,
-                    $($arg: &<$arg_shape as $crate::api::Shape>::At<Self>),*
-                ) -> Result<<$answer as $crate::api::Shape>::At<Self>, Self::Miss>;
+                    $($arg: &$crate::api::ShapeIn<$arg_shape, Self>),*
+                ) -> Result<$crate::api::ShapeIn<$answer, Self>, Self::Miss>;
             )*
         }
 
@@ -552,7 +509,7 @@ macro_rules! api {
                 $variant {
                     $(
                         #[doc = concat!("`", stringify!($arg), "`.")]
-                        $arg: <$arg_shape as $crate::api::Shape>::At<$crate::api::Ids>
+                        $arg: <$arg_shape as $crate::api::Wire>::Line
                     ),*
                 }
             ),*
@@ -637,7 +594,7 @@ macro_rules! api {
                 match self {
                     $(
                         Self::$variant { $($arg),* } => {
-                            $(<$arg_shape as $crate::api::Shape>::ids($arg, into);)*
+                            $(<$arg_shape as $crate::api::Wire>::ids($arg, into);)*
                         }
                     )*
                 }
@@ -652,7 +609,7 @@ macro_rules! api {
                 match self {
                     $(
                         Self::$variant { $($arg),* } => {
-                            $(<$arg_shape as $crate::api::Shape>::ids_mut($arg, change);)*
+                            $(<$arg_shape as $crate::api::Wire>::ids_mut($arg, change);)*
                         }
                     )*
                 }
@@ -671,9 +628,9 @@ macro_rules! api {
                 match self {
                     $(
                         Self::$variant { .. } => {
-                            let answer: <$answer as $crate::api::Shape>::At<$crate::api::Ids> =
+                            let answer: <$answer as $crate::api::Wire>::Line =
                                 serde_json::from_str(answer.text())?;
-                            <$answer as $crate::api::Shape>::ids(&answer, &mut out);
+                            <$answer as $crate::api::Wire>::ids(&answer, &mut out);
                         }
                     )*
                 }
@@ -693,9 +650,9 @@ macro_rules! api {
                 match self {
                     $(
                         Self::$variant { .. } => {
-                            let answer: <$answer as $crate::api::Shape>::At<$crate::api::Ids> =
+                            let answer: <$answer as $crate::api::Wire>::Line =
                                 serde_json::from_str(answer.text())?;
-                            <$answer as $crate::api::Shape>::blobs(&answer, &mut out);
+                            <$answer as $crate::api::Wire>::blobs(&answer, &mut out);
                         }
                     )*
                 }
@@ -703,28 +660,26 @@ macro_rules! api {
             }
         }
 
-        impl<A: $api + $crate::api::Live> $api for $crate::api::Recorded<A> {
+        impl<A: $api + $crate::api::Live $(+ $recorded)?> $api for $crate::api::Recorded<A> {
             $(
                 fn $method(
                     &mut self,
-                    $($arg: &<$arg_shape as $crate::api::Shape>::At<Self>),*
-                ) -> Result<<$answer as $crate::api::Shape>::At<Self>, Self::Miss> {
+                    $($arg: &$crate::api::ShapeIn<$arg_shape, Self>),*
+                ) -> Result<$crate::api::ShapeIn<$answer, Self>, Self::Miss> {
                     let (api, recorder) = self.parts();
                     let typed = recorder.typed(
                         &mut || {
                             Some($crate::api::Call::$wrap($calls::$variant {
-                                $($arg: <$arg_shape as $crate::api::Shape>::wire::<A>($arg)?),*
+                                $($arg: <$arg_shape as $crate::api::Records<A>>::wire($arg)?),*
                             }))
                         },
                         $crate::api::Only(()),
                     );
                     let result = api
-                        .$method($(&*<$arg_shape as $crate::api::Arg>::inner::<A>($arg)),*)
-                        .map(|answer| <$answer as $crate::api::Shape>::held::<A>(answer, recorder));
-                    // A miss, which only a replayed API gives, has no answer
-                    // to write.
+                        .$method($(&*<$arg_shape as $crate::api::Arg<A>>::inner($arg)),*)
+                        .map(|answer| <$answer as $crate::api::Records<A>>::held(answer, recorder));
                     if let (Some(call), Ok(answer)) = (typed, &result) {
-                        if let Some(answer) = <$answer as $crate::api::Shape>::wire::<A>(answer) {
+                        if let Some(answer) = <$answer as $crate::api::Records<A>>::wire(answer) {
                             recorder.returned(
                                 call,
                                 $crate::json::Json::of(&answer),
@@ -741,10 +696,10 @@ macro_rules! api {
             $(
                 fn $method(
                     &mut self,
-                    $($arg: &<$arg_shape as $crate::api::Shape>::At<Self>),*
-                ) -> Result<<$answer as $crate::api::Shape>::At<Self>, Self::Miss> {
+                    $($arg: &$crate::api::ShapeIn<$arg_shape, Self>),*
+                ) -> Result<$crate::api::ShapeIn<$answer, Self>, Self::Miss> {
                     let call = $crate::api::Call::$wrap($calls::$variant {
-                        $($arg: <$arg_shape as $crate::api::Arg>::replayed::<S>($arg)),*
+                        $($arg: Clone::clone($arg)),*
                     });
                     self.answer_shaped::<$answer>(&call)
                 }
@@ -808,7 +763,7 @@ api! {
     /// Windows answers 0 for none. A read that can fail answers its
     /// failure as `GetLastError`'s code as an `HRESULT`, 0 when the call
     /// failed and set none.
-    pub trait WindowsApi, calls WindowsCall, kinds WindowsKind, in Windows, open {
+    pub trait WindowsApi, calls WindowsCall, kinds WindowsKind, in Windows, open, over Misses {
         /// `IsWindow`.
         IsWindow => fn is_window(window: P<WindowHandle>) -> P<bool>, reads;
         /// `GetClassNameW`'s text; every class has a name, so an empty

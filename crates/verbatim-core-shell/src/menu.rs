@@ -7,7 +7,7 @@ use std::convert::Infallible;
 use std::time::{Duration, Instant};
 
 use verbatim_gui::{Ended, Ending, MenuHandle, Placement, Posted};
-use verbatim_windows_calls::api::{MenuApi, MenuAt, MenuEnded, MenuPosted, Objects};
+use verbatim_windows_calls::api::{MenuApi, MenuAt, MenuEnded, MenuObjects, MenuPosted, Misses};
 
 /// The GUI's handle.
 #[derive(Debug)]
@@ -30,19 +30,12 @@ pub struct GuiEnding {
     until: Instant,
 }
 
-impl Objects for Gui {
-    type Element = Infallible;
-    type Range = Infallible;
-    type Object = Infallible;
-    type Ia2 = Infallible;
-    type Process = Infallible;
-    type Request = Infallible;
-    type Walker = Infallible;
-    type Condition = Infallible;
-    type Pattern = Infallible;
-    type Ending = GuiEnding;
-    type Blob = Vec<u8>;
+impl Misses for Gui {
     type Miss = Infallible;
+}
+
+impl MenuObjects for Gui {
+    type Ending = GuiEnding;
 }
 
 /// The post's answer, as the recording holds it.

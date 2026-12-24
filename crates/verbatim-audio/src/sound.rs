@@ -390,19 +390,12 @@ mod tests {
     /// replay whose recording lacks it does.
     struct OneFile(Utf16, FileRead<Vec<u8>>);
 
-    impl verbatim_windows_calls::api::Objects for OneFile {
-        type Element = std::convert::Infallible;
-        type Range = std::convert::Infallible;
-        type Object = std::convert::Infallible;
-        type Ia2 = std::convert::Infallible;
-        type Process = std::convert::Infallible;
-        type Request = std::convert::Infallible;
-        type Walker = std::convert::Infallible;
-        type Condition = std::convert::Infallible;
-        type Pattern = std::convert::Infallible;
-        type Ending = std::convert::Infallible;
-        type Blob = Vec<u8>;
+    impl verbatim_windows_calls::api::Misses for OneFile {
         type Miss = verbatim_windows_calls::api::Missed;
+    }
+
+    impl verbatim_windows_calls::api::FilesObjects for OneFile {
+        type Blob = Vec<u8>;
     }
 
     impl FilesApi for OneFile {

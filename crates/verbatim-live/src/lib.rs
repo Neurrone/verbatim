@@ -55,8 +55,8 @@ use verbatim_uia::{ById, IdRequest, InMta, Uia};
 use verbatim_win32::process::QueryHandle;
 use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::api::{
-    Ancestor, ClockApi, GuiThreadOf, LinkApi, Objects, ProcessApi, Route, ThreadWindows,
-    WindowOwner, WindowsApi,
+    Ancestor, ClockApi, GuiThreadOf, LinkApi, Misses, MsaaObjects, ProcessApi, ProcessObjects,
+    Route, ThreadWindows, UiaObjects, WindowOwner, WindowsApi,
 };
 use verbatim_windows_calls::failure::{Call, CallError};
 
@@ -233,35 +233,44 @@ pub struct Condition(IUIAutomationCondition);
 #[derive(Clone, Debug)]
 pub struct Pattern(IUIAutomationTextPattern);
 
-impl Objects for Live {
+impl Misses for Live {
+    type Miss = Infallible;
+}
+
+impl UiaObjects for Live {
     type Element = Element;
     type Range = Range;
-    type Object = Object;
-    type Ia2 = Ia2;
-    type Process = Process;
     type Request = Request;
     type Walker = Walker;
     type Condition = Condition;
     type Pattern = Pattern;
-    type Ending = Infallible;
-    type Blob = Vec<u8>;
-    type Miss = Infallible;
+}
+
+impl MsaaObjects for Live {
+    type Object = Object;
+    type Ia2 = Ia2;
+}
+
+impl ProcessObjects for Live {
+    type Process = Process;
 }
 
 /// A handler is given elements and opens processes; it has no other object.
-impl Objects for CallbackCalls {
+impl Misses for CallbackCalls {
+    type Miss = Infallible;
+}
+
+impl UiaObjects for CallbackCalls {
     type Element = Element;
     type Range = Infallible;
-    type Object = Infallible;
-    type Ia2 = Infallible;
-    type Process = Process;
     type Request = Infallible;
     type Walker = Infallible;
     type Condition = Infallible;
     type Pattern = Infallible;
-    type Ending = Infallible;
-    type Blob = Vec<u8>;
-    type Miss = Infallible;
+}
+
+impl ProcessObjects for CallbackCalls {
+    type Process = Process;
 }
 
 impl Apis for Live {

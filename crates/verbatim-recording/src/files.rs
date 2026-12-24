@@ -7,25 +7,20 @@ use std::path::PathBuf;
 
 use crate::start::FileRead;
 use crate::utf16::Utf16;
-use verbatim_windows_calls::api::{EntryKind, FilesApi, FolderEntry, FolderRead, Objects};
+use verbatim_windows_calls::api::{
+    EntryKind, FilesApi, FilesObjects, FolderEntry, FolderRead, Misses,
+};
 
 /// The process's disk.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Disk;
 
-impl Objects for Disk {
-    type Element = Infallible;
-    type Range = Infallible;
-    type Object = Infallible;
-    type Ia2 = Infallible;
-    type Process = Infallible;
-    type Request = Infallible;
-    type Walker = Infallible;
-    type Condition = Infallible;
-    type Pattern = Infallible;
-    type Ending = Infallible;
-    type Blob = Vec<u8>;
+impl Misses for Disk {
     type Miss = Infallible;
+}
+
+impl FilesObjects for Disk {
+    type Blob = Vec<u8>;
 }
 
 impl FilesApi for Disk {

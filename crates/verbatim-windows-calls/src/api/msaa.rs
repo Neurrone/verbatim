@@ -1,10 +1,14 @@
 //! MSAA's and `IAccessible2`'s calls, and Windows' messages to a window: each one
 //! call, answered raw.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 use verbatim_model::WindowHandle;
 
-use super::{I2, Ob, Objects, P, Reach};
+use super::{P, Recorded, Records, Replays, Shape, ShapeIn, Wire, Writes};
+use crate::blob::Hash;
+use crate::object::ObjectId;
 use crate::raw::Raw;
 use crate::utf16::Utf16;
 
@@ -89,9 +93,70 @@ pub enum IntegerMessage {
     TextLength,
 }
 
+objects! {
+    /// The objects MSAA's and `IAccessible2`'s calls hand out.
+    pub trait MsaaObjects {
+        /// An MSAA object.
+        Ob => Object: Clone;
+        /// An `IAccessible2` object, which only [`MsaaApi::ia2_of`] gives,
+        /// so that no `IAccessible2` call can be made on a plain MSAA
+        /// object.
+        I2 => Ia2: Clone;
+    }
+}
+
+/// An MSAA object reached from another ([`Reached`]).
+pub enum Reach {}
+
+impl Wire for Reach {
+    type Line = Reached<ObjectId>;
+
+    fn ids(at: &Self::Line, out: &mut Vec<ObjectId>) {
+        if let Reached::Object(object) = at {
+            out.push(*object);
+        }
+    }
+
+    fn ids_mut(at: &mut Self::Line, change: &mut dyn FnMut(&mut ObjectId)) {
+        if let Reached::Object(object) = at {
+            change(object);
+        }
+    }
+
+    fn blobs(_: &Self::Line, _: &mut Vec<Hash>) {}
+}
+
+impl<O: MsaaObjects> Shape<O> for Reach {
+    type At = Reached<O::Object>;
+}
+
+impl<A: MsaaObjects> Records<A> for Reach {
+    fn held(at: ShapeIn<Self, A>, recorder: &'static dyn Writes) -> ShapeIn<Self, Recorded<A>> {
+        at.map(|object| <Ob as Records<A>>::held(object, recorder))
+    }
+
+    fn wire(at: &ShapeIn<Self, Recorded<A>>) -> Option<Self::Line> {
+        Some(match at {
+            Reached::Nothing => Reached::Nothing,
+            Reached::Child(child) => Reached::Child(*child),
+            Reached::Object(object) => Reached::Object(<Ob as Records<A>>::wire(object)?),
+            Reached::Other => Reached::Other,
+        })
+    }
+}
+
+impl<S> Replays<S> for Reach {
+    fn resolved(
+        at: Self::Line,
+        _: &mut dyn FnMut(Hash) -> Option<Arc<[u8]>>,
+    ) -> Option<Self::Line> {
+        Some(at)
+    }
+}
+
 api! {
     /// MSAA's calls.
-    pub trait MsaaApi, calls MsaaCall, kinds MsaaKind, in Msaa, gated {
+    pub trait MsaaApi, calls MsaaCall, kinds MsaaKind, in Msaa, gated, over MsaaObjects {
         /// `AccessibleObjectFromEvent`: the object and the child id it
         /// gives.
         ObjectFromEvent => fn object_from_event(window: P<WindowHandle>, object: P<i32>, child: P<i32>) -> Result<(Ob, P<i32>), P<i32>>, reads, counts Msaa;
@@ -177,7 +242,7 @@ api! {
 /// `IAccessible` is [`MsaaApi`]'s, on the `IAccessible` the reader holds
 /// beside it. It declares no call yet: each is added by `api!` with the
 /// first port that makes it, since no call NVDA never makes is declared.
-pub trait Ia2Api: Objects {}
+pub trait Ia2Api: MsaaObjects {}
 
 impl<A: Ia2Api + super::Live> Ia2Api for super::Recorded<A> {}
 

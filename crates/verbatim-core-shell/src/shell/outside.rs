@@ -23,7 +23,7 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber};
 use verbatim_speech::reducer::{Say, ToSpeech};
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::{
-    Hands, MenuAt, MenuPosted, Objects, Recorded, Sends, ShellApi as _, Signalled, TestFault,
+    Hands, MenuAt, MenuPosted, ProcessObjects, Recorded, Sends, ShellApi as _, Signalled, TestFault,
 };
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
@@ -40,7 +40,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     type Parts = Live;
     type Miss = Infallible;
     type Windows = W;
-    type Process = <Recorded<verbatim_live::System> as Objects>::Process;
+    type Process = <Recorded<verbatim_live::System> as ProcessObjects>::Process;
     type Acts = Acts;
     type Copying = Option<OwnCopying>;
     type Judged = ();

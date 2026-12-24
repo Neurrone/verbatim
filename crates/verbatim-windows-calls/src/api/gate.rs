@@ -4,7 +4,7 @@ use std::fmt::Debug;
 
 use super::others::LinkApi;
 use super::replay::Replayed;
-use super::{Objects, Witnessed};
+use super::{Misses, Witnessed};
 
 /// What a counted call counts as: each gated API's kinds say it, by one
 /// exhaustive match.
@@ -112,17 +112,6 @@ impl<A: LinkApi, C: Count> Gated<A, C> {
     }
 }
 
-impl<A: Objects, C> Objects for Gated<A, C> {
-    type Element = A::Element;
-    type Range = A::Range;
-    type Object = A::Object;
-    type Ia2 = A::Ia2;
-    type Process = A::Process;
-    type Request = A::Request;
-    type Walker = A::Walker;
-    type Condition = A::Condition;
-    type Pattern = A::Pattern;
-    type Ending = A::Ending;
-    type Blob = A::Blob;
+impl<A: Misses, C> Misses for Gated<A, C> {
     type Miss = A::Miss;
 }

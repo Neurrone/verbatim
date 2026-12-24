@@ -11,7 +11,7 @@ use std::mem::ManuallyDrop;
 use std::sync::Arc;
 
 use verbatim_recording::utf16::Utf16;
-use verbatim_windows_calls::api::{Objects, ProcessApi};
+use verbatim_windows_calls::api::{Misses, ProcessApi, ProcessObjects};
 use windows::Win32::Foundation::{
     ERROR_INSUFFICIENT_BUFFER, FILETIME, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
@@ -148,19 +148,12 @@ impl AsRawHandle for QueryHandle {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Live;
 
-impl Objects for Live {
-    type Element = Infallible;
-    type Range = Infallible;
-    type Object = Infallible;
-    type Ia2 = Infallible;
-    type Process = QueryHandle;
-    type Request = Infallible;
-    type Walker = Infallible;
-    type Condition = Infallible;
-    type Pattern = Infallible;
-    type Ending = Infallible;
-    type Blob = Vec<u8>;
+impl Misses for Live {
     type Miss = Infallible;
+}
+
+impl ProcessObjects for Live {
+    type Process = QueryHandle;
 }
 
 impl ProcessApi for Live {

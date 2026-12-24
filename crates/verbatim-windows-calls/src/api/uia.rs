@@ -2,11 +2,15 @@
 //! a walker, a text pattern or a range, answered raw, a failure as its
 //! `HRESULT` and a value as its `VARIANT`'s tag and payload.
 
+use std::sync::Arc;
+
 use serde::{Deserialize, Serialize};
 use verbatim_model::WindowHandle;
 
 use super::program::{Answered, ProgramFailure, Shapes};
-use super::{Cd, El, Ids, Named, P, Pt, Rn, Rq, Wk};
+use super::{Arg, Held, Lent, P, Recorded, Records, Replays, Shape, ShapeIn, Wire, Writes};
+use crate::blob::Hash;
+use crate::object::ObjectId;
 use crate::raw::{F64Bits, Raw};
 use crate::utf16::Utf16;
 
@@ -167,14 +171,90 @@ pub enum ElementsOr<E> {
     Value(Raw),
 }
 
-/// The recording's form of [`ElementsOr`], for [`Named`].
-pub(crate) type NamedIds = ElementsOr<<Ids as super::Objects>::Element>;
+objects! {
+    /// The objects UI Automation's calls hand out.
+    pub trait UiaObjects {
+        /// A UI Automation element.
+        El => Element: Clone;
+        /// A UI Automation text range.
+        Rn => Range: Clone;
+        /// A UI Automation cache request.
+        Rq => Request: Clone;
+        /// A UI Automation tree walker.
+        Wk => Walker: Clone;
+        /// A UI Automation condition.
+        Cd => Condition: Clone;
+        /// A UI Automation text pattern.
+        Pt => Pattern: Clone;
+    }
+}
+
+/// A list of ranges, as a remote program imports them.
+impl<A: UiaObjects> Arg<A> for Vec<Rn> {
+    fn inner(at: &Vec<Held<A::Range>>) -> Lent<'_, Vec<A::Range>> {
+        Lent::Owned(at.iter().map(|at| at.inner.clone()).collect())
+    }
+}
+
+/// The elements a property's value names, or another value ([`ElementsOr`]).
+pub enum Named {}
+
+impl Wire for Named {
+    type Line = ElementsOr<ObjectId>;
+
+    fn ids(at: &Self::Line, out: &mut Vec<ObjectId>) {
+        if let ElementsOr::Elements(elements) = at {
+            out.extend(elements);
+        }
+    }
+
+    fn ids_mut(at: &mut Self::Line, change: &mut dyn FnMut(&mut ObjectId)) {
+        if let ElementsOr::Elements(elements) = at {
+            elements.iter_mut().for_each(change);
+        }
+    }
+
+    fn blobs(_: &Self::Line, _: &mut Vec<Hash>) {}
+}
+
+impl<O: UiaObjects> Shape<O> for Named {
+    type At = ElementsOr<O::Element>;
+}
+
+impl<A: UiaObjects> Records<A> for Named {
+    fn held(at: ShapeIn<Self, A>, recorder: &'static dyn Writes) -> ShapeIn<Self, Recorded<A>> {
+        match at {
+            ElementsOr::Elements(elements) => {
+                ElementsOr::Elements(<Vec<El> as Records<A>>::held(elements, recorder))
+            }
+            ElementsOr::Value(value) => ElementsOr::Value(value),
+        }
+    }
+
+    fn wire(at: &ShapeIn<Self, Recorded<A>>) -> Option<Self::Line> {
+        Some(match at {
+            ElementsOr::Elements(elements) => {
+                ElementsOr::Elements(<Vec<El> as Records<A>>::wire(elements)?)
+            }
+            ElementsOr::Value(value) => ElementsOr::Value(value.clone()),
+        })
+    }
+}
+
+impl<S> Replays<S> for Named {
+    fn resolved(
+        at: Self::Line,
+        _: &mut dyn FnMut(Hash) -> Option<Arc<[u8]>>,
+    ) -> Option<Self::Line> {
+        Some(at)
+    }
+}
 
 api! {
     /// The read of an element's cache, which calls nothing in an
     /// application: apart from [`UiaApi`], so that a UI Automation
     /// handler's API has it and none of the others.
-    pub trait UiaCacheApi, calls UiaCacheCall, kinds UiaCacheKind, in UiaCache, open {
+    pub trait UiaCacheApi, calls UiaCacheCall, kinds UiaCacheKind, in UiaCache, open, over UiaObjects {
         /// `GetCachedPropertyValueEx`.
         Cached => fn cached(element: El, property: P<UiaPropertyId>, ignore_default: P<bool>) -> Result<P<Raw>, P<CachedFailure>>, reads;
     }
@@ -183,7 +263,7 @@ api! {
 api! {
     /// UI Automation's calls but the read of an element's cache, which is
     /// [`UiaCacheApi`]'s.
-    pub trait UiaApi, calls UiaCall, kinds UiaKind, in Uia, gated {
+    pub trait UiaApi, calls UiaCall, kinds UiaKind, in Uia, gated, over UiaObjects {
         /// `CreateCacheRequest` with these properties cached and the
         /// element mode full.
         CacheRequest => fn cache_request(properties: P<Vec<UiaPropertyId>>) -> Result<Rq, P<i32>>, reads, counts nothing;

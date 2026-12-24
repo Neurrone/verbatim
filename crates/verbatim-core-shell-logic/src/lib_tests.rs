@@ -16,7 +16,8 @@ use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::{PeerGeneration, ProcessKey, ProcessRun};
 use verbatim_recording::recorder::unrecorded;
 use verbatim_windows_calls::api::{
-    Ancestor, GuiThreadOf, Objects, ProcessApi, Recorded, ThreadWindows, WindowOwner, WindowsApi,
+    Ancestor, GuiThreadOf, Misses, ProcessApi, ProcessObjects, Recorded, ThreadWindows,
+    WindowOwner, WindowsApi,
 };
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -137,19 +138,12 @@ const fn runs(created: u64) -> Process {
     }
 }
 
-impl Objects for Desk {
-    type Element = Infallible;
-    type Range = Infallible;
-    type Object = Infallible;
-    type Ia2 = Infallible;
-    type Process = Pid;
-    type Request = Infallible;
-    type Walker = Infallible;
-    type Condition = Infallible;
-    type Pattern = Infallible;
-    type Ending = Infallible;
-    type Blob = Vec<u8>;
+impl Misses for Desk {
     type Miss = Infallible;
+}
+
+impl ProcessObjects for Desk {
+    type Process = Pid;
 }
 
 impl WindowsApi for Desk {

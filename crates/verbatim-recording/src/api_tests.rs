@@ -12,26 +12,29 @@ use crate::recorder::testing::TestLines as _;
 use crate::recorder::{Carrier, GuardianLines as _};
 use crate::utf16::Utf16;
 use verbatim_windows_calls::api::{
-    MsaaCallback, Objects, ProcessApi, Recorded, WinEventApi, WinEventSink,
+    Misses, MsaaCallback, ProcessApi, ProcessObjects, Recorded, UiaObjects, WinEventApi,
+    WinEventSink,
 };
 
 /// A live process API whose processes are their names.
 #[derive(Debug)]
 pub(crate) struct Fake;
 
-impl Objects for Fake {
+impl Misses for Fake {
+    type Miss = std::convert::Infallible;
+}
+
+impl UiaObjects for Fake {
     type Element = String;
     type Range = String;
-    type Object = String;
-    type Ia2 = String;
-    type Process = String;
     type Request = String;
     type Walker = String;
     type Condition = String;
     type Pattern = String;
-    type Ending = std::convert::Infallible;
-    type Blob = Vec<u8>;
-    type Miss = std::convert::Infallible;
+}
+
+impl ProcessObjects for Fake {
+    type Process = String;
 }
 
 impl ProcessApi for Fake {

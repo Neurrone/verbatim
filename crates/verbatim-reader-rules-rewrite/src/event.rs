@@ -28,7 +28,7 @@ use crate::platform::{Access, Ancestor, UnopenedElement, Value, Windows};
 use crate::platform::{CallError, CallbackApis, WindowReads, cached};
 use crate::values::{self, Nearest, Unread, uia};
 use verbatim_windows_calls::api::{
-    ClockApi, EventNumbers, Missed, Objects, ProcessApi, WindowsApi, Witnessed,
+    ClockApi, EventNumbers, Missed, Misses, ProcessApi, WindowsApi, Witnessed,
 };
 
 use check::facet;
@@ -522,7 +522,7 @@ fn property_changed<P: CallbackApis + Witnessed>(
 /// `None` for an event whose process Windows does not name, as for a window
 /// that has gone: nothing tells Core of an event of a process it was not
 /// told of.
-fn stamped<A: WindowsApi + ProcessApi + ClockApi<Unread = <A as Objects>::Miss> + Witnessed>(
+fn stamped<A: WindowsApi + ProcessApi + ClockApi<Unread = <A as Misses>::Miss> + Witnessed>(
     platform: &mut WindowReads<'_, A>,
     said: Said,
     (process, window): (Option<Pid>, Option<WindowHandle>),

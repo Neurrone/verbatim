@@ -11,9 +11,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use super::Writes;
-use super::uia::TextUnit;
-use super::{Live, Objects, Recorded, Replayed, Shape as ApiShape};
+use super::uia::{TextUnit, UiaObjects};
+use super::{Recorded, Records, Replays, Shape as ApiShape, ShapeIn, Wire, Writes};
 use crate::blob::Hash;
 use crate::object::ObjectId;
 use crate::utf16::Utf16;
@@ -607,22 +606,8 @@ impl<R> ProgramAnswer<R> {
 /// A program's answer as a shape: its ranges are objects.
 pub enum Answered {}
 
-impl ApiShape for Answered {
-    type At<O: Objects> = ProgramAnswer<O::Range>;
-
-    /// Each range minted its own id: a clone of the live reference, whose
-    /// original is let go with the answer.
-    fn held<A: Live>(at: Self::At<A>, recorder: &'static dyn Writes) -> Self::At<Recorded<A>> {
-        let Ok(held) = at.through(&mut |range: &A::Range| {
-            Ok::<_, Infallible>(super::Held::minted(range.clone(), recorder))
-        });
-        held
-    }
-
-    fn wire<A: Objects>(at: &Self::At<Recorded<A>>) -> Option<ProgramAnswer<ObjectId>> {
-        at.through(&mut |range: &super::Held<A::Range>| range.id().ok_or(()))
-            .ok()
-    }
+impl Wire for Answered {
+    type Line = ProgramAnswer<ObjectId>;
 
     fn ids(at: &ProgramAnswer<ObjectId>, out: &mut Vec<ObjectId>) {
         let Ok(_) = at.through(&mut |id: &ObjectId| {
@@ -641,11 +626,33 @@ impl ApiShape for Answered {
     }
 
     fn blobs(_: &ProgramAnswer<ObjectId>, _: &mut Vec<Hash>) {}
+}
 
-    fn resolved<R>(
-        at: ProgramAnswer<ObjectId>,
+impl<O: UiaObjects> ApiShape<O> for Answered {
+    type At = ProgramAnswer<O::Range>;
+}
+
+impl<A: UiaObjects> Records<A> for Answered {
+    /// Each range minted its own id: a clone of the live reference, whose
+    /// original is let go with the answer.
+    fn held(at: ShapeIn<Self, A>, recorder: &'static dyn Writes) -> ShapeIn<Self, Recorded<A>> {
+        let Ok(held) = at.through(&mut |range: &A::Range| {
+            Ok::<_, Infallible>(super::Held::minted(range.clone(), recorder))
+        });
+        held
+    }
+
+    fn wire(at: &ShapeIn<Self, Recorded<A>>) -> Option<Self::Line> {
+        at.through(&mut |range: &super::Held<A::Range>| range.id().ok_or(()))
+            .ok()
+    }
+}
+
+impl<S> Replays<S> for Answered {
+    fn resolved(
+        at: Self::Line,
         _: &mut dyn FnMut(Hash) -> Option<std::sync::Arc<[u8]>>,
-    ) -> Option<Self::At<Replayed<R>>> {
+    ) -> Option<Self::Line> {
         Some(at)
     }
 }

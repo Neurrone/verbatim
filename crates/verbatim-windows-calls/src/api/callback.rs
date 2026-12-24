@@ -22,7 +22,9 @@ use super::uia::UiaPropertyId;
 use serde::{Deserialize, Serialize};
 use verbatim_model::Pid;
 
-use super::{Call, Held, Missed, ObjectRef, Objects, Only, Recorded, Replayed, Source, Writes};
+use super::{
+    Call, Held, Missed, Misses, ObjectRef, Only, Recorded, Replayed, Source, UiaObjects, Writes,
+};
 use crate::json::Json;
 use crate::object::ObjectId;
 use crate::raw::Raw;
@@ -250,7 +252,7 @@ pub enum HookScope {
 
 /// MSAA's registration: `SetWinEventHook`, out of context, on the calling
 /// thread, which must run a message loop for the hook's events to arrive.
-pub trait WinEventApi: Objects {
+pub trait WinEventApi: Misses {
     /// A hook set, removed when it is dropped, on the thread that set it.
     type Hook: std::fmt::Debug;
 
@@ -318,7 +320,7 @@ impl<A: WinEventApi> WinEventApi for Recorded<A> {
 /// UI Automation's registrations: event handler groups, the handlers added
 /// to them, each with a sink, and the focus handler, on the client of the
 /// thread that makes them, the registration thread.
-pub trait UiaEventApi: Objects {
+pub trait UiaEventApi: UiaObjects {
     /// An event handler group (`IUIAutomationEventHandlerGroup`).
     type Group: std::fmt::Debug;
     /// A handler added to a group, which the group holds.
@@ -495,7 +497,7 @@ fn write_made<T>(
 
 impl<A> UiaEventApi for Recorded<A>
 where
-    A: UiaEventApi<Sink = UiaSink<<A as Objects>::Element>>,
+    A: UiaEventApi<Sink = UiaSink<<A as UiaObjects>::Element>>,
     A::Element: 'static,
 {
     type Group = Held<A::Group>;

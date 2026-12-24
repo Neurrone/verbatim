@@ -5,7 +5,7 @@
 
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::{Program, Time};
-use verbatim_windows_calls::api::{ClockApi, Objects, ProcessApi, WindowsApi, Witnessed};
+use verbatim_windows_calls::api::{ClockApi, Misses, ProcessApi, WindowsApi, Witnessed};
 
 use super::{Ancestor, PlainRead, ThreadWindows, WindowFacts, Windows};
 use crate::answers::windows as facts;
@@ -22,7 +22,7 @@ impl<'a, A: Witnessed> WindowReads<'a, A> {
     }
 }
 
-impl<A: WindowsApi + ProcessApi + ClockApi<Unread = <A as Objects>::Miss> + Witnessed>
+impl<A: WindowsApi + ProcessApi + ClockApi<Unread = <A as Misses>::Miss> + Witnessed>
     WindowReads<'_, A>
 {
     /// The time now.

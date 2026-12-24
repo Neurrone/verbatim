@@ -23,9 +23,9 @@ use verbatim_recording::threads;
 use verbatim_recording::utf16::Utf16;
 use verbatim_windows_calls::api::program::{Ends, Shape as Step, Shapes, Spot};
 use verbatim_windows_calls::api::{
-    Ancestor, GuiThreadOf, Injected, LinkApi, MenuApi, MenuAt, MenuEnded, MenuPosted, Objects,
-    ProcessApi, Recorded, Replayed, ShellApi, Signalled, TestFault, ThreadWindows, WindowOwner,
-    WindowsApi,
+    Ancestor, GuiThreadOf, Injected, LinkApi, MenuApi, MenuAt, MenuEnded, MenuObjects, MenuPosted,
+    Misses, ProcessApi, ProcessObjects, Recorded, Replayed, ShellApi, Signalled, TestFault,
+    ThreadWindows, UiaObjects, WindowOwner, WindowsApi,
 };
 use verbatim_windows_calls::api::{Call, UiaCall};
 use verbatim_windows_calls::object::ObjectId;
@@ -47,19 +47,25 @@ pub(crate) struct Fake {
     opened: u64,
 }
 
-impl Objects for Fake {
+impl Misses for Fake {
+    type Miss = Infallible;
+}
+
+impl UiaObjects for Fake {
     type Element = u32;
     type Range = u32;
-    type Object = u32;
-    type Ia2 = u32;
-    type Process = u32;
     type Request = u32;
     type Walker = u32;
     type Condition = u32;
     type Pattern = u32;
+}
+
+impl ProcessObjects for Fake {
+    type Process = u32;
+}
+
+impl MenuObjects for Fake {
     type Ending = ();
-    type Blob = Vec<u8>;
-    type Miss = Infallible;
 }
 
 impl ProcessApi for Fake {

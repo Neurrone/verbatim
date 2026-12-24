@@ -15,7 +15,7 @@ fn object(n: u32) -> ObjectId {
 }
 
 /// The ids an answer of `S` names, in order, then renumbered by ten.
-fn ids_of<S: crate::api::Shape>(at: &mut S::At<crate::api::Ids>) -> Vec<ObjectId> {
+fn ids_of<S: crate::api::Wire>(at: &mut S::Line) -> Vec<ObjectId> {
     let mut named = Vec::new();
     S::ids(at, &mut named);
     S::ids_mut(at, &mut |id| *id = object(id.n.get() + 10));
@@ -33,7 +33,7 @@ fn ids_of<S: crate::api::Shape>(at: &mut S::At<crate::api::Ids>) -> Vec<ObjectId
 fn an_answer_names_and_renumbers_its_objects_by_its_shape() {
     use crate::api::msaa::Reached;
     use crate::api::uia::ElementsOr;
-    use crate::api::{El, Named, Ob, Reach, Shape};
+    use crate::api::{El, Named, Ob, Reach, Replays};
     let mut some = Some(object(1));
     assert_eq!(ids_of::<Option<El>>(&mut some), [object(1)]);
     assert_eq!(some, Some(object(11)));
@@ -59,15 +59,15 @@ fn an_answer_names_and_renumbers_its_objects_by_its_shape() {
     }
     let mut no_blob = |_| None;
     assert_eq!(
-        <(El, Option<Ob>)>::resolved::<()>(pair, &mut no_blob),
+        <(El, Option<Ob>) as Replays<()>>::resolved(pair, &mut no_blob),
         Some((object(12), Some(object(13))))
     );
     assert_eq!(
-        <Reach>::resolved::<()>(reached, &mut no_blob),
+        <Reach as Replays<()>>::resolved(reached, &mut no_blob),
         Some(Reached::Object(object(16)))
     );
     assert_eq!(
-        <Named>::resolved::<()>(named.clone(), &mut no_blob),
+        <Named as Replays<()>>::resolved(named.clone(), &mut no_blob),
         Some(named)
     );
 }
@@ -77,7 +77,7 @@ fn an_answer_names_and_renumbers_its_objects_by_its_shape() {
 /// is replayed as it is.
 #[test]
 fn a_list_or_a_result_names_and_renumbers_its_objects() {
-    use crate::api::{El, P, Shape};
+    use crate::api::{El, P, Replays};
     let mut list = vec![object(1), object(2), object(3)];
     assert_eq!(
         ids_of::<Vec<El>>(&mut list),
@@ -92,15 +92,15 @@ fn a_list_or_a_result_names_and_renumbers_its_objects() {
     assert_eq!(failed, Err(-5));
     let mut no_blob = |_| None;
     assert_eq!(
-        <Vec<El>>::resolved::<()>(list.clone(), &mut no_blob),
+        <Vec<El> as Replays<()>>::resolved(list.clone(), &mut no_blob),
         Some(list)
     );
     assert_eq!(
-        <Result<El, P<i32>>>::resolved::<()>(found, &mut no_blob),
+        <Result<El, P<i32>> as Replays<()>>::resolved(found, &mut no_blob),
         Some(Ok(object(14)))
     );
     assert_eq!(
-        <Result<El, P<i32>>>::resolved::<()>(failed, &mut no_blob),
+        <Result<El, P<i32>> as Replays<()>>::resolved(failed, &mut no_blob),
         Some(Err(-5))
     );
 }
@@ -255,7 +255,7 @@ fn each_kind_of_object_is_written_by_its_id() {
             &holding,
             r#"release {"reference":"r1.2","object":"o1.2"}"#,
             r#"typed ["test others","o1.7","o1.8","o1.9","o1.10"]"#,
-            r#"returned [8,null]"#,
+            "returned [8,null]",
             r#"release {"reference":"r1.11","object":"o1.11"}"#,
             r#"release {"reference":"r1.12","object":"o1.12"}"#,
             r#"release {"reference":"r1.13","object":"o1.13"}"#,

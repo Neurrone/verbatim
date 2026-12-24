@@ -19,7 +19,7 @@ use verbatim_recording::recorder::unrecorded;
 use verbatim_speech::reducer::Say;
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::{
-    Hands, Injected, MenuAt, MenuPosted, Objects, Recorded, Sends, ShellApi, Signalled, TestFault,
+    Hands, Injected, MenuAt, MenuPosted, Misses, Recorded, Sends, ShellApi, Signalled, TestFault,
 };
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
@@ -75,18 +75,7 @@ pub(crate) struct Acts {
     seen: Seen,
 }
 
-impl Objects for Acts {
-    type Element = Infallible;
-    type Range = Infallible;
-    type Object = Infallible;
-    type Ia2 = Infallible;
-    type Process = Infallible;
-    type Request = Infallible;
-    type Walker = Infallible;
-    type Condition = Infallible;
-    type Pattern = Infallible;
-    type Ending = Infallible;
-    type Blob = Vec<u8>;
+impl Misses for Acts {
     type Miss = Infallible;
 }
 

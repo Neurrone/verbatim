@@ -601,7 +601,7 @@ mod tests {
     use std::sync::Arc;
 
     use verbatim_windows_calls::api::{
-        Call, Objects, Replayed, ReplayedSink, Source, WinEventSink, WindowsCall,
+        Call, Misses, ProcessObjects, Replayed, ReplayedSink, Source, WinEventSink, WindowsCall,
     };
     use verbatim_windows_calls::json::Json;
     use verbatim_windows_calls::object::ObjectId;
@@ -621,19 +621,12 @@ mod tests {
         code: Result<u32, i32>,
     }
 
-    impl Objects for OneProcess {
-        type Element = Infallible;
-        type Range = Infallible;
-        type Object = Infallible;
-        type Ia2 = Infallible;
-        type Process = ();
-        type Request = Infallible;
-        type Walker = Infallible;
-        type Condition = Infallible;
-        type Pattern = Infallible;
-        type Ending = Infallible;
-        type Blob = Vec<u8>;
+    impl Misses for OneProcess {
         type Miss = Infallible;
+    }
+
+    impl ProcessObjects for OneProcess {
+        type Process = ();
     }
 
     impl ProcessApi for OneProcess {

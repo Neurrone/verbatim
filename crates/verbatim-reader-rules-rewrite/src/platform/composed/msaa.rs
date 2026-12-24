@@ -9,7 +9,7 @@ use verbatim_model::WindowHandle;
 use verbatim_model::objects::{EventIds, HeldIds, MsaaIds};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_windows_calls::api::msaa::{IntegerMessage, Reached, TextField};
-use verbatim_windows_calls::api::{Objects, Unmade};
+use verbatim_windows_calls::api::{MsaaObjects, Unmade};
 
 use super::{Acquired, Apis, CHILDID_SELF, Platform, unmade_error};
 use crate::answers::{self, Api};
@@ -20,7 +20,7 @@ use crate::platform::{Call, CallError, CallErrorExt as _, Field, Read, Step, Ste
 /// `IAccessible2` once, of an object at its own child id.
 /// Made by no saved form of its own: its holder restores it through
 /// [`saved_object`], in a restore's scope alone.
-pub struct MsaaObject<A: Objects> {
+pub struct MsaaObject<A: MsaaObjects> {
     kind: MsaaKind<A>,
     acquired: Acquired,
 }
@@ -59,7 +59,7 @@ pub struct MsaaObject<A: Objects> {
     serialize = "A::Object: serde::Serialize, A::Ia2: serde::Serialize",
     deserialize = "A::Object: serde::de::DeserializeOwned, A::Ia2: serde::de::DeserializeOwned"
 ))]
-pub enum MsaaKind<A: Objects> {
+pub enum MsaaKind<A: MsaaObjects> {
     /// A plain MSAA object, at a child id.
     Plain {
         /// Its `IAccessible`.
@@ -114,27 +114,27 @@ impl From<i32> for ChildId {
 pub(crate) mod saved_object {
     use serde::de::DeserializeOwned;
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
-    use verbatim_windows_calls::api::Objects;
+    use verbatim_windows_calls::api::MsaaObjects;
 
     use super::{Acquired, MsaaKind, MsaaObject};
 
     #[derive(Serialize)]
     #[serde(bound(serialize = "A::Object: Serialize, A::Ia2: Serialize"))]
-    struct Form<'a, A: Objects> {
+    struct Form<'a, A: MsaaObjects> {
         kind: &'a MsaaKind<A>,
         acquired: &'a Acquired,
     }
 
     #[derive(Deserialize)]
     #[serde(bound(deserialize = "A::Object: DeserializeOwned, A::Ia2: DeserializeOwned"))]
-    struct Read<A: Objects> {
+    struct Read<A: MsaaObjects> {
         kind: MsaaKind<A>,
         acquired: Acquired,
     }
 
     pub(crate) fn serialize<A, S>(object: &MsaaObject<A>, serializer: S) -> Result<S::Ok, S::Error>
     where
-        A: Objects<Object: Serialize, Ia2: Serialize>,
+        A: MsaaObjects<Object: Serialize, Ia2: Serialize>,
         S: Serializer,
     {
         let form = Form {
@@ -146,7 +146,7 @@ pub(crate) mod saved_object {
 
     pub(crate) fn deserialize<'de, A, D>(deserializer: D) -> Result<MsaaObject<A>, D::Error>
     where
-        A: Objects<Object: DeserializeOwned, Ia2: DeserializeOwned>,
+        A: MsaaObjects<Object: DeserializeOwned, Ia2: DeserializeOwned>,
         D: Deserializer<'de>,
     {
         let Read { kind, acquired } = Read::deserialize(deserializer)?;
@@ -156,7 +156,7 @@ pub(crate) mod saved_object {
 }
 
 #[cfg(test)]
-impl<A: Objects> MsaaObject<A> {
+impl<A: MsaaObjects> MsaaObject<A> {
     /// An object as a test holds it, at its held child id, plain: by an
     /// event's ids; reached with the identity `identity`, for ids that name
     /// no window, which no event has; or reached with none.
@@ -176,7 +176,7 @@ impl<A: Objects> MsaaObject<A> {
     }
 }
 
-impl<A: Objects> MsaaObject<A> {
+impl<A: MsaaObjects> MsaaObject<A> {
     /// Its `IAccessible`, which every MSAA call takes.
     pub(super) const fn object(&self) -> &A::Object {
         match &self.kind {
@@ -198,7 +198,7 @@ impl<A: Objects> MsaaObject<A> {
     }
 }
 
-impl<A: Objects> Clone for MsaaKind<A> {
+impl<A: MsaaObjects> Clone for MsaaKind<A> {
     fn clone(&self) -> Self {
         match self {
             Self::Plain { object, child } => Self::Plain {
@@ -213,7 +213,7 @@ impl<A: Objects> Clone for MsaaKind<A> {
     }
 }
 
-impl<A: Objects> Debug for MsaaKind<A> {
+impl<A: MsaaObjects> Debug for MsaaKind<A> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Plain { object, child } => formatter
@@ -230,7 +230,7 @@ impl<A: Objects> Debug for MsaaKind<A> {
     }
 }
 
-impl<A: Objects> Clone for MsaaObject<A> {
+impl<A: MsaaObjects> Clone for MsaaObject<A> {
     fn clone(&self) -> Self {
         Self {
             kind: self.kind.clone(),
@@ -239,7 +239,7 @@ impl<A: Objects> Clone for MsaaObject<A> {
     }
 }
 
-impl<A: Objects> Debug for MsaaObject<A> {
+impl<A: MsaaObjects> Debug for MsaaObject<A> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("MsaaObject")
@@ -250,7 +250,7 @@ impl<A: Objects> Debug for MsaaObject<A> {
 }
 
 /// An MSAA object is written in a hand-off's content as its API object.
-impl<A: Objects> serde::Serialize for MsaaObject<A>
+impl<A: MsaaObjects> serde::Serialize for MsaaObject<A>
 where
     A::Object: serde::Serialize,
 {

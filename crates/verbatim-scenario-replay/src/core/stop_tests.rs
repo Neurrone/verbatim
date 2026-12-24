@@ -473,18 +473,7 @@ struct FaultActs {
     returns: bool,
 }
 
-impl verbatim_windows_calls::api::Objects for FaultActs {
-    type Element = Infallible;
-    type Range = Infallible;
-    type Object = Infallible;
-    type Ia2 = Infallible;
-    type Process = Infallible;
-    type Request = Infallible;
-    type Walker = Infallible;
-    type Condition = Infallible;
-    type Pattern = Infallible;
-    type Ending = Infallible;
-    type Blob = Vec<u8>;
+impl verbatim_windows_calls::api::Misses for FaultActs {
     type Miss = Infallible;
 }
 

@@ -6,8 +6,8 @@ use std::convert::Infallible;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_recording::utf16::Utf16;
 use verbatim_windows_calls::api::{
-    Ancestor, ClockApi, GuiThreadOf, HookScope, Objects, ProcessApi, ThreadWindows, WinEventApi,
-    WinEventSink, WindowOwner, WindowsApi,
+    Ancestor, ClockApi, GuiThreadOf, HookScope, Misses, ProcessApi, ProcessObjects, ThreadWindows,
+    WinEventApi, WinEventSink, WindowOwner, WindowsApi,
 };
 
 use verbatim_win32::window::GuiOf;
@@ -19,19 +19,12 @@ use crate::{Hook, Process};
 #[derive(Clone, Copy, Debug, Default)]
 pub struct System;
 
-impl Objects for System {
-    type Element = Infallible;
-    type Range = Infallible;
-    type Object = Infallible;
-    type Ia2 = Infallible;
-    type Process = Process;
-    type Request = Infallible;
-    type Walker = Infallible;
-    type Condition = Infallible;
-    type Pattern = Infallible;
-    type Ending = std::convert::Infallible;
-    type Blob = Vec<u8>;
+impl Misses for System {
     type Miss = Infallible;
+}
+
+impl ProcessObjects for System {
+    type Process = Process;
 }
 
 impl WindowsApi for System {

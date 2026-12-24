@@ -16,8 +16,9 @@ use super::others::LinkApi;
 use super::program::{CaretAnswer, ProgramAnswer, StepAnswer, StepRead};
 use super::uia::ElementsOr;
 use super::{
-    Call, Callback, Cd, Count, Counted, El, En, Gate, Gated, I2, Named, Ob, ObjectRef, Objects,
-    Only, P, Pr, Pt, Reach, Recorded, Replayed, Rn, Rq, Source, Stamp, Unmade, Wk, Writes,
+    Call, Callback, Cd, Count, Counted, El, En, FilesObjects, Gate, Gated, I2, MenuObjects, Misses,
+    MsaaObjects, Named, Ob, ObjectRef, Only, P, Pr, ProcessObjects, Pt, Reach, Recorded, Replayed,
+    Rn, Rq, Source, Stamp, UiaObjects, Unmade, Wk, Writes,
 };
 use crate::blob::{BlobRef, Hash};
 use crate::ids::PipePlace;
@@ -25,9 +26,17 @@ use crate::json::Json;
 use crate::object::{ObjectId, RefId, ThreadNo, as_text};
 use crate::start::FileRead;
 
+/// Every API's kinds of object, which the test API's shapes name.
+pub trait TestObjects:
+    UiaObjects + MsaaObjects + ProcessObjects + MenuObjects + FilesObjects
+{
+}
+
+impl<T: UiaObjects + MsaaObjects + ProcessObjects + MenuObjects + FilesObjects> TestObjects for T {}
+
 api! {
     /// An API of windows that each hold one element, for these tests.
-    pub trait TestApi, calls TestCall, kinds TestKind, in Test, gated {
+    pub trait TestApi, calls TestCall, kinds TestKind, in Test, gated, over TestObjects, recorded over FilesObjects<Blob = Vec<u8>> {
         /// The element of a window.
         ElementOf => fn element_of(window: P<isize>) -> Result<El, P<i32>>, reads, counts UiaConnecting;
         /// An element's name.
@@ -339,19 +348,34 @@ type EachKind = (
 #[derive(Debug)]
 struct Fake;
 
-impl Objects for Fake {
+impl Misses for Fake {
+    type Miss = std::convert::Infallible;
+}
+
+impl UiaObjects for Fake {
     type Element = String;
     type Range = String;
-    type Object = String;
-    type Ia2 = String;
-    type Process = String;
     type Request = String;
     type Walker = String;
     type Condition = String;
     type Pattern = String;
+}
+
+impl MsaaObjects for Fake {
+    type Object = String;
+    type Ia2 = String;
+}
+
+impl ProcessObjects for Fake {
+    type Process = String;
+}
+
+impl MenuObjects for Fake {
     type Ending = String;
+}
+
+impl FilesObjects for Fake {
     type Blob = Vec<u8>;
-    type Miss = std::convert::Infallible;
 }
 
 impl TestApi for Fake {

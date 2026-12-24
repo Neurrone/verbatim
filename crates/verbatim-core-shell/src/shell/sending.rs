@@ -68,9 +68,7 @@ mod tests {
     use verbatim_protocol::peer::{ProcessRun, Time};
     use verbatim_recording::recorder::unrecorded;
     use verbatim_recording::utf16::Utf16;
-    use verbatim_windows_calls::api::{
-        Injected, Objects, Recorded, ShellApi, Signalled, TestFault,
-    };
+    use verbatim_windows_calls::api::{Injected, Misses, Recorded, ShellApi, Signalled, TestFault};
 
     /// A `ShellApi` that keeps the keys each act is given, and makes no
     /// other act.
@@ -79,18 +77,7 @@ mod tests {
         sent: Vec<Vec<SentTransition>>,
     }
 
-    impl Objects for Kept {
-        type Element = Infallible;
-        type Range = Infallible;
-        type Object = Infallible;
-        type Ia2 = Infallible;
-        type Process = Infallible;
-        type Request = Infallible;
-        type Walker = Infallible;
-        type Condition = Infallible;
-        type Pattern = Infallible;
-        type Ending = Infallible;
-        type Blob = Vec<u8>;
+    impl Misses for Kept {
         type Miss = Infallible;
     }
 

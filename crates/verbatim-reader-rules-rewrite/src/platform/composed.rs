@@ -27,8 +27,8 @@ use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::Time;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{
-    ClockApi, Count, Counted, Gated, Held, Ia2Api, LinkApi, Missed, MsaaApi, Objects, ProcessApi,
-    Recorded, Replayed, Source, UiaApi, UiaCacheApi, Unmade, WindowsApi, Witnessed,
+    ClockApi, Count, Counted, Gated, Held, Ia2Api, LinkApi, Missed, Misses, MsaaApi, ProcessApi,
+    Recorded, Replayed, Source, UiaApi, UiaCacheApi, UiaObjects, Unmade, WindowsApi, Witnessed,
 };
 use verbatim_windows_calls::object::ObjectId;
 
@@ -59,8 +59,8 @@ pub trait CallbackApis:
     UiaCacheApi
     + WindowsApi
     + ProcessApi
-    + ClockApi<Unread = <Self as Objects>::Miss>
-    + Objects<Element: Send + 'static>
+    + ClockApi<Unread = <Self as Misses>::Miss>
+    + UiaObjects<Element: Send + 'static>
 {
     /// Runs `release` on a thread that may block, after everything asked of
     /// that thread before.

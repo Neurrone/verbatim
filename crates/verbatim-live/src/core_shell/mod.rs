@@ -20,25 +20,14 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_recording::utf16::Utf16;
 use verbatim_win32::keyboard;
-use verbatim_windows_calls::api::{Injected, Objects, ShellApi, Signalled, TestFault};
+use verbatim_windows_calls::api::{Injected, Misses, ShellApi, Signalled, TestFault};
 
 /// Core's shell's acts on its process and its harness, as Windows makes
 /// them.
 #[derive(Debug, Default)]
 pub struct Shell;
 
-impl Objects for Shell {
-    type Element = Infallible;
-    type Range = Infallible;
-    type Object = Infallible;
-    type Ia2 = Infallible;
-    type Process = Infallible;
-    type Request = Infallible;
-    type Walker = Infallible;
-    type Condition = Infallible;
-    type Pattern = Infallible;
-    type Ending = Infallible;
-    type Blob = Vec<u8>;
+impl Misses for Shell {
     type Miss = Infallible;
 }
 

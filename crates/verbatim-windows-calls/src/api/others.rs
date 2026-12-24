@@ -8,17 +8,26 @@ use verbatim_model::stroke::{SentTransition, Stroke};
 use std::sync::Arc;
 
 use super::{
-    Bl, En, Live, Missed, Objects, Only, P, Pr, Recorded, Replayed, Shape, Source, Writes,
+    Gated, Missed, Misses, Only, P, Recorded, Records, Replayed, Replays, Shape, Source, Wire,
+    Writes,
 };
-use crate::blob::Hash;
+use crate::blob::{BlobRef, Hash, Kept};
 use crate::object::ObjectId;
 use crate::start::FileRead;
 use crate::utf16::Utf16;
 
+objects! {
+    /// The objects the calls about processes hand out.
+    pub trait ProcessObjects {
+        /// An open process.
+        Pr => Process;
+    }
+}
+
 api! {
     /// kernel32's process calls. A process opened is closed when its
     /// object is dropped.
-    pub trait ProcessApi, calls ProcessCall, kinds ProcessKind, in Process, open {
+    pub trait ProcessApi, calls ProcessCall, kinds ProcessKind, in Process, open, over ProcessObjects {
         /// `OpenProcess` for limited query and to be waited on, since every
         /// rule of whether a run has ended waits on it (`run_state`).
         Open => fn open(pid: P<Pid>) -> Result<Pr, P<i32>>, reads;
@@ -78,7 +87,7 @@ impl<S: Source> ClockApi for Replayed<S> {
 /// worker was abandoned, is asked by the gate before each counted call
 /// ([`super::Gated`]), and is written only when it refuses, as a `refused`
 /// line, so that a call let through writes nothing more.
-pub trait LinkApi: Objects {
+pub trait LinkApi: Misses {
     /// Whether the calling worker was abandoned, so that it makes no
     /// further call into an application.
     ///
@@ -105,7 +114,7 @@ impl<S: Source> LinkApi for Replayed<S> {
     }
 }
 
-impl<A: ClockApi, C> ClockApi for super::Gated<A, C> {
+impl<A: ClockApi, C> ClockApi for Gated<A, C> {
     type Unread = A::Unread;
 
     fn now(&mut self) -> Result<u64, A::Unread> {
@@ -113,10 +122,30 @@ impl<A: ClockApi, C> ClockApi for super::Gated<A, C> {
     }
 }
 
+/// What the files' calls hand out: a blob, which a line names by its hash
+/// and not by an object's id, so `objects!` does not declare it.
+pub trait FilesObjects: Misses {
+    /// A blob: a large value the recording keeps once, by its hash, in its
+    /// blob store, such as a file's bytes. A live API's is its bytes.
+    type Blob: std::fmt::Debug;
+}
+
+impl<A: FilesObjects> FilesObjects for Recorded<A> {
+    type Blob = Kept;
+}
+
+impl<S> FilesObjects for Replayed<S> {
+    type Blob = Arc<[u8]>;
+}
+
+impl<A: FilesObjects, C> FilesObjects for Gated<A, C> {
+    type Blob = A::Blob;
+}
+
 api! {
     /// The files a process reads while it runs, beside those its start
     /// reads (`Start`): a file's bytes and a folder's list.
-    pub trait FilesApi, calls FilesCall, kinds FilesKind, in Files, open {
+    pub trait FilesApi, calls FilesCall, kinds FilesKind, in Files, open, over FilesObjects, recorded over FilesObjects<Blob = Vec<u8>> {
         /// Reads the file at `path`, whole: its bytes a blob.
         Read => fn read(path: P<Utf16>) -> Rd, reads;
         /// Lists the folder at `folder`.
@@ -127,25 +156,8 @@ api! {
 /// A file's read as a shape: its bytes are a blob ([`Bl`]).
 pub enum Rd {}
 
-impl Shape for Rd {
-    type At<O: Objects> = FileRead<O::Blob>;
-
-    fn held<A: Live>(
-        at: FileRead<Vec<u8>>,
-        recorder: &'static dyn Writes,
-    ) -> Self::At<Recorded<A>> {
-        let Ok(held) =
-            at.try_map(|bytes| Ok::<_, std::convert::Infallible>(Bl::held::<A>(bytes, recorder)));
-        held
-    }
-
-    fn wire<A: Objects>(at: &Self::At<Recorded<A>>) -> Option<FileRead> {
-        Some(match at {
-            FileRead::Blob(kept) => FileRead::Blob(Bl::wire::<A>(kept)?),
-            FileRead::Code(code) => FileRead::Code(*code),
-            FileRead::Text(text) => FileRead::Text(text.clone()),
-        })
-    }
+impl Wire for Rd {
+    type Line = FileRead;
 
     fn ids(_: &FileRead, _: &mut Vec<ObjectId>) {}
 
@@ -156,13 +168,79 @@ impl Shape for Rd {
             Bl::blobs(hash, out);
         }
     }
+}
 
-    fn resolved<R>(
+impl<O: FilesObjects> Shape<O> for Rd {
+    type At = FileRead<O::Blob>;
+}
+
+impl<A: FilesObjects<Blob = Vec<u8>>> Records<A> for Rd {
+    fn held(at: FileRead<Vec<u8>>, recorder: &'static dyn Writes) -> FileRead<Kept> {
+        let Ok(held) = at.try_map(|bytes| {
+            Ok::<_, std::convert::Infallible>(<Bl as Records<A>>::held(bytes, recorder))
+        });
+        held
+    }
+
+    fn wire(at: &FileRead<Kept>) -> Option<FileRead> {
+        Some(match at {
+            FileRead::Blob(kept) => FileRead::Blob(<Bl as Records<A>>::wire(kept)?),
+            FileRead::Code(code) => FileRead::Code(*code),
+            FileRead::Text(text) => FileRead::Text(text.clone()),
+        })
+    }
+}
+
+impl<S> Replays<S> for Rd {
+    fn resolved(
         at: FileRead,
         blob: &mut dyn FnMut(Hash) -> Option<Arc<[u8]>>,
     ) -> Option<FileRead<Arc<[u8]>>> {
-        at.try_map(|hash| Bl::resolved::<R>(hash, blob).ok_or(()))
+        at.try_map(|hash| <Bl as Replays<S>>::resolved(hash, blob).ok_or(()))
             .ok()
+    }
+}
+
+/// A blob: its bytes in a live API, the bytes with what the
+/// recorder made of them in a recorded one, its hash in a line, and the
+/// bytes the store gave back in a replay. It is an answer's shape only: no
+/// call sends a blob out today.
+pub enum Bl {}
+
+impl Wire for Bl {
+    type Line = Hash;
+
+    fn ids(_: &Hash, _: &mut Vec<ObjectId>) {}
+
+    fn ids_mut(_: &mut Hash, _: &mut dyn FnMut(&mut ObjectId)) {}
+
+    fn blobs(at: &Hash, out: &mut Vec<Hash>) {
+        out.push(*at);
+    }
+}
+
+impl<O: FilesObjects> Shape<O> for Bl {
+    type At = O::Blob;
+}
+
+impl<A: FilesObjects<Blob = Vec<u8>>> Records<A> for Bl {
+    /// Stored through the recorder, as an object is given its id.
+    fn held(at: Vec<u8>, recorder: &'static dyn Writes) -> Kept {
+        let stored = recorder.store(&at, Only(()));
+        Kept::new(at, stored)
+    }
+
+    fn wire(at: &Kept) -> Option<Hash> {
+        match at.stored() {
+            BlobRef::Stored(hash) => Some(hash),
+            BlobRef::Off => None,
+        }
+    }
+}
+
+impl<S> Replays<S> for Bl {
+    fn resolved(at: Hash, blob: &mut dyn FnMut(Hash) -> Option<Arc<[u8]>>) -> Option<Arc<[u8]>> {
+        blob(at)
     }
 }
 
@@ -200,13 +278,23 @@ pub enum EntryKind {
     Other,
 }
 
+objects! {
+    /// The objects the menu's calls hand out.
+    pub trait MenuObjects {
+        /// The GUI's end, asked for and not yet waited for: what
+        /// [`MenuApi::end`] answers and [`MenuApi::ended`] waits on, so that
+        /// no wait can be written without its end.
+        En => Ending;
+    }
+}
+
 api! {
     /// Core's posts to the GUI's thread, which pops Verbatim's menu and
     /// ends it: each a call whose answer Core's shell acts on, so that the
     /// replay checks it where it is made and answers it from the log. The
     /// GUI's own drawing is not replayed. Its end and the wait for it read,
     /// since they come after Core's last step.
-    pub trait MenuApi, calls MenuCall, kinds MenuKind, in Menu, open {
+    pub trait MenuApi, calls MenuCall, kinds MenuKind, in Menu, open, over MenuObjects {
         /// Asks the GUI to pop the menu, as `at` says.
         Show => fn show(at: P<MenuAt>) -> P<MenuPosted>, acts;
         /// Asks the GUI to end, its end to be waited for up to `within`
@@ -225,7 +313,7 @@ api! {
     /// What Core's link reads and launches
     /// reaches Core's thread as stamped hand-off lines, so it is no call
     /// here, and no fact is written twice.
-    pub trait ShellApi, calls ShellCall, kinds ShellKind, in Shell, open {
+    pub trait ShellApi, calls ShellCall, kinds ShellKind, in Shell, open, over Misses {
         /// Sets the harness's ready event named `name`.
         Ready => fn ready(name: P<Utf16>) -> P<Signalled>, acts;
         /// Acts a test's fault on the calling thread: its `call` line is

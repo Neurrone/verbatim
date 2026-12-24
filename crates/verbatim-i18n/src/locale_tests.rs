@@ -4,14 +4,14 @@
 //! load.
 
 use std::collections::BTreeMap;
-use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 
 use unic_langid::LanguageIdentifier;
 use verbatim_recording::start::FileRead;
 use verbatim_recording::utf16::Utf16;
 use verbatim_windows_calls::api::{
-    EntryKind, FilesApi, FolderEntry, FolderRead, Missed, Objects, Replayed, Unrecorded,
+    EntryKind, FilesApi, FilesObjects, FolderEntry, FolderRead, Missed, Misses, Replayed,
+    Unrecorded,
 };
 
 use crate::{Language, LocaleError, new_loader};
@@ -56,19 +56,12 @@ impl Folders {
     }
 }
 
-impl Objects for Folders {
-    type Element = Infallible;
-    type Range = Infallible;
-    type Object = Infallible;
-    type Ia2 = Infallible;
-    type Process = Infallible;
-    type Request = Infallible;
-    type Walker = Infallible;
-    type Condition = Infallible;
-    type Pattern = Infallible;
-    type Ending = Infallible;
-    type Blob = Vec<u8>;
+impl Misses for Folders {
     type Miss = Missed;
+}
+
+impl FilesObjects for Folders {
+    type Blob = Vec<u8>;
 }
 
 impl FilesApi for Folders {
