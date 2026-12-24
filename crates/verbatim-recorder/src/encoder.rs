@@ -1,13 +1,15 @@
 //! Which of ffmpeg's two AAC encoders a join uses, decided once before it.
 //!
-//! Windows' own, through Media Foundation, encodes 300 seconds of sound in a
-//! fraction of the time ffmpeg's takes, and nearer to the source (Claude,
-//! 2026-12-24). An N edition of Windows without its Media Feature Pack has none,
-//! and ffmpeg lists it there all the same, so it is asked to encode something.
+//! Windows' own, through Media Foundation, encodes 300 seconds of speech in 1.5
+//! seconds to 8.7 of ffmpeg's on GitHub's x64 runner and in 2.7 to 22 on its ARM64
+//! one (Claude, 2026-12-24), and sounds the same (Dickson, 2026-12-24). An N
+//! edition of Windows without its Media Feature Pack has none, and ffmpeg lists it
+//! there all the same, so it is asked to encode something first.
 
 use std::ffi::OsString;
 use std::path::Path;
 use std::process::Stdio;
+use std::time::Duration;
 
 use verbatim_log::{self as log, Category};
 
@@ -28,20 +30,26 @@ pub enum Encoder {
 /// have most.
 const TAKEN: u32 = 48_000;
 
+/// How long the trial may take, which ends in a small part of a second: a stop is
+/// answered only after it, so an encoder of Windows' that hangs is ended and not
+/// used (Claude, 2026-12-24).
+const TRIAL_LIMIT: Duration = Duration::from_secs(5);
+
 impl Encoder {
     /// The one to use here: Windows', if it encodes a tenth of a second of
-    /// silence, and otherwise ffmpeg's. What ffmpeg says is written to `log`,
-    /// which the join then writes over.
+    /// silence within [`TRIAL_LIMIT`], and otherwise ffmpeg's. What ffmpeg says is
+    /// written to `log`, which the join then writes over.
     ///
     /// # Errors
     ///
     /// Why ffmpeg could not be run at all.
     pub fn here(log: &Path) -> Result<Self, String> {
-        Self::by_trial(TAKEN, log)
+        Self::by_trial(TAKEN, TRIAL_LIMIT, log)
     }
 
-    /// [`Self::here`], the silence having `rate` samples a second.
-    fn by_trial(rate: u32, log: &Path) -> Result<Self, String> {
+    /// [`Self::here`], the silence having `rate` samples a second and the trial
+    /// `within` to end.
+    fn by_trial(rate: u32, within: Duration, log: &Path) -> Result<Self, String> {
         let source = format!("anullsrc=r={rate}:cl=stereo");
         let mut args: Vec<OsString> = ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i"]
             .map(OsString::from)
@@ -50,8 +58,8 @@ impl Encoder {
         args.extend(["-t", "0.1"].map(OsString::from));
         args.extend(Self::Windows.arguments().map(OsString::from));
         args.extend(["-f", "null", "-"].map(OsString::from));
-        let status = Ffmpeg::start(args, log, Stdio::null())?.wait()?;
-        if status.success() {
+        let status = Ffmpeg::start(args, log, Stdio::null())?.ends_within(within)?;
+        if status.is_some_and(|status| status.success()) {
             log::info!(
                 Category::Recording,
                 "the video's sound is encoded by Windows' encoder"
@@ -63,7 +71,9 @@ impl Encoder {
         let why = said.lines().next().unwrap_or_default();
         log::info!(
             Category::Recording,
-            %status, why, "the video's sound is encoded by ffmpeg's encoder, since Windows' did not encode a trial"
+            ?status,
+            why,
+            "the video's sound is encoded by ffmpeg's encoder, since Windows' did not encode a trial"
         );
         Ok(Self::Ffmpeg)
     }
@@ -98,13 +108,22 @@ mod tests {
 
     /// Windows' encoder is used where it encodes the trial, and ffmpeg's where it
     /// refuses, here for a rate it does not take, as it does without Media
-    /// Foundation.
+    /// Foundation, or has not ended in time, here none.
     #[test]
     fn the_encoder_is_the_one_a_trial_shows() {
         let folder = TempFolder::new("recorder-encoder");
         let log = folder.path().join("trial.log");
-        assert_eq!(Encoder::here(&log), Ok(Encoder::Windows));
-        assert_eq!(Encoder::by_trial(8_000, &log), Ok(Encoder::Ffmpeg));
+        let here = Encoder::here(&log);
+        let said = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(
+            here,
+            Ok(Encoder::Windows),
+            "this test needs Windows' AAC encoder, which an N edition has in its Media Feature Pack: {said}"
+        );
+        let none = Encoder::by_trial(TAKEN, Duration::ZERO, &log);
+        assert_eq!(none, Ok(Encoder::Ffmpeg));
+        let refused = Encoder::by_trial(8_000, TRIAL_LIMIT, &log);
+        assert_eq!(refused, Ok(Encoder::Ffmpeg));
         let why = std::fs::read_to_string(&log).unwrap();
         assert!(why.contains("aac_mf"), "{why}");
     }

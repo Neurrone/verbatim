@@ -1,13 +1,16 @@
 //! ffmpeg as the recording process runs it, for the video's encoder, its join
-//! and the trial of the join's encoder: started in a job that ends it with the recording process, its
-//! output to a log of its own, and waited for until it exits.
+//! and the trial of the join's encoder: started in a job that ends it with the
+//! recording process, its output to a log of its own, and waited for until it
+//! exits, or, the trial, for a time.
 
 use std::ffi::OsString;
 use std::fs::File;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::time::Duration;
 
 use verbatim_process::KillOnClose;
+use verbatim_process::guardian::job::{Access, ProcessHandle};
 
 /// A running ffmpeg, ended with its job.
 pub struct Ffmpeg {
@@ -54,5 +57,18 @@ impl Ffmpeg {
         self.child
             .wait()
             .map_err(|error| format!("ffmpeg's exit could not be waited for: {error}"))
+    }
+
+    /// Waits for ffmpeg's exit for up to `within`: none when it still runs then,
+    /// and is ended.
+    ///
+    /// # Errors
+    ///
+    /// Why the process could not be waited for.
+    pub fn ends_within(mut self, within: Duration) -> Result<Option<ExitStatus>, String> {
+        let exited = ProcessHandle::open(self.child.id(), Access::Watch)
+            .and_then(|process| process.wait_exit(within))
+            .map_err(|error| format!("ffmpeg's exit could not be waited for: {error}"))?;
+        exited.then(|| self.wait()).transpose()
     }
 }
