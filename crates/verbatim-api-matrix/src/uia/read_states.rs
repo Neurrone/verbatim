@@ -10,7 +10,8 @@ use crate::common::{Api, Child, MockApp, property, states};
 
 /// The value the fixture gives the node, and beside it one whose states are
 /// answered by the patterns of a selection, of an item of one and of a drag,
-/// and by its annotations.
+/// and by its annotations. In the fixture of details, a text with no value,
+/// which its document says is read-only.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
@@ -29,15 +30,10 @@ fn value() {
             State::Dragging,
         ])
     );
-}
-
-/// A text with no value, which its document says is read-only.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn read_only_document() {
-    let app = MockApp::start_details(Api::Uia);
+    drop(app);
+    let details = MockApp::start_details(Api::Uia);
     assert_eq!(
-        property(&app, Child::Level, PropertyId::States),
+        property(&details, Child::Level, PropertyId::States),
         states(&[State::ReadOnly])
     );
 }

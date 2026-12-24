@@ -1,7 +1,7 @@
 //! `read ParentWindowClass` through MSAA: the class of the parent of the
-//! object's window, read from Windows. Only the desktop window has no parent,
-//! so it has no `missing` outcome.
+//! object's window, read from Windows.
 
+use verbatim_model::WindowHandle;
 use verbatim_model::property::PropertyId;
 
 use crate::common::{
@@ -35,4 +35,14 @@ fn gone() {
         read(node, &[PropertyId::ParentWindowClass])
     });
     assert_eq!(values(&outcome), [text("#32769")]);
+}
+
+/// The desktop window, the one window with no parent.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn missing() {
+    let desktop = verbatim_win32::window::desktop_window().and_then(WindowHandle::new);
+    let desktop = Api::Msaa.window(desktop.expect("a desktop window"));
+    let read = answer_alone(read(desktop, &[PropertyId::ParentWindowClass]));
+    assert_eq!(values(&read), [None]);
 }

@@ -1,6 +1,5 @@
-//! `read ControlType` through UI Automation: UI Automation's own number. An element that
-//! gives none has UI Automation's default, a custom control's, so it has no
-//! `missing` outcome. Its `gone` is
+//! `read ControlType` through UI Automation: one read of the property per
+//! outcome of its own, over mockapp's fixture of details. Its `gone` is
 //! `step_read`'s: UI Automation fills the element's cache in one call
 //! whatever property it names.
 
@@ -21,4 +20,13 @@ fn value() {
         property(&app, Child::Level, PropertyId::ControlType),
         integer(50024)
     );
+}
+
+/// An element whose provider gives none, for which UI Automation's default, a
+/// custom control's, is not taken as its answer.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn missing() {
+    let app = MockApp::start_details(Api::Uia);
+    assert_eq!(property(&app, Child::Bare, PropertyId::ControlType), None);
 }

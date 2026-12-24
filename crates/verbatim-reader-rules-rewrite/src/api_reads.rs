@@ -70,12 +70,20 @@ impl UiaRead {
     /// Whether an element that is there can have none, which a text but the
     /// value answers as an empty one:
     /// false for a read of the nearest window's facts from Windows, absent
-    /// only when that window is gone.
+    /// only when that window is gone, but for its parent's class; for whether
+    /// it is content, which it is unless it says not; and for the description
+    /// of its provider, which UI Automation makes for every element.
     #[must_use]
     pub const fn can_miss(self) -> bool {
         !matches!(
             self,
-            Self::Cached(CachedId::WindowClass | CachedId::WindowShown)
+            Self::Cached(
+                CachedId::WindowClass
+                    | CachedId::WindowShown
+                    | CachedId::WindowControlId
+                    | CachedId::IsContent
+                    | CachedId::ProviderDescription
+            )
         )
     }
 }

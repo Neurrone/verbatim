@@ -59,9 +59,11 @@ const SHARED: [&str; 9] = [
     "CheckedLock",
 ];
 
-/// Whether the type `ty` names shared state.
+/// Whether the type `ty` names shared state. `props::Cell`, a grid's cell in
+/// the property table, is none.
 pub(crate) fn is_shared(ty: &str) -> bool {
-    words(ty).any(|word| word.starts_with("Atomic") || SHARED.contains(&word))
+    words(&ty.replace("props::Cell", ""))
+        .any(|word| word.starts_with("Atomic") || SHARED.contains(&word))
 }
 
 /// The declarations of shared state in `source`: fields, variants' fields
@@ -276,7 +278,7 @@ mod tests {
 
     #[test]
     fn atomics_cells_locks_and_once_values_are_counted_and_other_types_are_not() {
-        let source = "struct Notices {\n    property_changed: AtomicBool,\n    shared: Arc<Mutex<Vec<u8>>>,\n    cell: OnceLock<u8>,\n    held: Lock<Mailbox>,\n    reads: Arc<Reads>,\n    locked: Locked,\n}\nstatic STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);\nstatic NAMES: [&str; 1] = [\"a\"];\n";
+        let source = "struct Notices {\n    property_changed: AtomicBool,\n    shared: Arc<Mutex<Vec<u8>>>,\n    cell: OnceLock<u8>,\n    held: Lock<Mailbox>,\n    reads: Arc<Reads>,\n    grid: props::Cell,\n    locked: Locked,\n}\nstatic STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);\nstatic NAMES: [&str; 1] = [\"a\"];\n";
         let keys: Vec<String> = shared_declarations(source)
             .iter()
             .map(Declaration::key)

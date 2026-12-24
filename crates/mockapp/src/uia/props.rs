@@ -4,7 +4,7 @@
 
 use std::mem::ManuallyDrop;
 
-use verbatim_model::State;
+use verbatim_model::{Role, State};
 use windows::Win32::Foundation::E_INVALIDARG;
 use windows::Win32::Foundation::{HWND, VARIANT_FALSE, VARIANT_TRUE};
 use windows::Win32::System::Com::SAFEARRAY;
@@ -305,7 +305,12 @@ pub(super) fn get_property_value(
             .as_deref()
             .map_or_else(empty_variant, bstr_variant)
     } else if id == UIA_ControlTypePropertyId.0 {
-        i32_variant(role_to_control_type(node.role))
+        // A node of no role gives no control type.
+        if node.role == Role::Unknown {
+            empty_variant()
+        } else {
+            i32_variant(role_to_control_type(node.role))
+        }
     } else if id == UIA_ValueValuePropertyId.0 {
         node.value
             .as_deref()

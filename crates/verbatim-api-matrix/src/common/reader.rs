@@ -167,7 +167,7 @@ pub enum Api {
 
 impl Api {
     /// `window`'s own object through this API.
-    pub(super) fn window(self, window: WindowHandle) -> Subject<NodeRef> {
+    pub fn window(self, window: WindowHandle) -> Subject<NodeRef> {
         match self {
             Self::Uia => Subject::<CoreRef<UiaNode>>::window(window).into(),
             Self::Msaa => Subject::<MsaaNodeRef>::window(window).into(),

@@ -45,8 +45,8 @@ impl MockApp {
     /// (`fixtures/details.json`): in `Notes`'s place a list with a shortcut, a
     /// class, an automation id and a framework, in `Level`'s a tree item with a
     /// shortcut, a place among its siblings, a level, a
-    /// place in a grid and a read-only text, and in `Bare`'s a group that is no
-    /// content.
+    /// place in a grid and a read-only text, and in `Bare`'s a node of no control type
+    /// that is no content.
     pub fn start_details(api: Api) -> Self {
         Self::start_over(api, "details.json")
     }
