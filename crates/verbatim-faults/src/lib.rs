@@ -2,8 +2,8 @@
 //!
 //! A fault point is a call to [`hit`] placed immediately before the
 //! operation it stands for, with a subject naming that call: the item
-//! posted, the thread and generation started, the registration and element
-//! or handler. When a test has armed the point with [`arm`] and its
+//! posted, the worker whose job runs, or the registration whose call ended.
+//! When a test has armed the point with [`arm`] and its
 //! selector picks the subject, `hit` answers true and the code takes the
 //! path the real failure takes, with the error the real call returns, so
 //! the test runs the production failure path rather than a copy of it.

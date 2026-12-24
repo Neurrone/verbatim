@@ -6,10 +6,10 @@
 //!
 //! Only a test on a desktop of its own runs a copy ([`copy_into`] holds it to
 //! that). Of a program whose window is on the desktop that is shown, Explorer
-//! opens the file, for its button on the taskbar, and at times had it still a few
-//! milliseconds after the program's exit, so the copy could not be removed: 7
-//! times of 1,000, eight at once, and Windows named `explorer.exe` as the file's
-//! user during the refusal. No event tells when Explorer is done
+//! opens the file, and at times had it still a few milliseconds after the
+//! program's exit. The copy could then not be removed, 7 times of 1,000, eight at
+//! once; during one of those refusals Windows named `explorer.exe` as the file's
+//! user. No event tells when Explorer is done
 //! (Claude, 2026-12-24).
 
 use std::path::{Path, PathBuf};

@@ -605,8 +605,8 @@ pub(super) fn windows_steps(programs: &BTreeSet<String>) -> Vec<Step> {
 /// run: the build of `programs`, those the tests run ([`programs_step`]),
 /// then the tests under cargo-nextest: [`SERIAL_TESTS`] one at a time, and
 /// after them the rest, many at once. In this order because each Verbatim the
-/// rest start gives Windows' compositor (`dwm.exe`) about 0.3 seconds of work
-/// where it draws without a graphics card, and it is still at that work up to
+/// rest start gives Windows' compositor (`dwm.exe`) about 0.3 seconds of work,
+/// and on this project's virtual machine it is still at that work up to
 /// 14 seconds after them, or longer after several runs: until it is done the
 /// window in front answers no message, and a listener's focus registration
 /// waits for that window (Claude, 2026-12-24). `command` is `nextest run`

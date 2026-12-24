@@ -132,7 +132,10 @@ alone or as the last part of a path, without declaring it, or declares a name th
 program.
 
 `check` prints the packages it tests first, those holding or reading a changed
-file, then runs the repository checks below and, when there is such a package, these steps:
+file, then runs the repository checks below and, when there is such a package, the steps
+below. When no package holds a changed file, and some only read one, the lints and the
+doctests are left out, and the replay runs only when the replay program reads the file,
+or when a package it is built from reads one that is no document:
 
 - rustfmt and Clippy of the whole workspace, as `ci` runs them, so every package
   that depends on the change is still compiled;

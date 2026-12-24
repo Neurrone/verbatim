@@ -1700,9 +1700,9 @@ crates/mockapp/tests/executors_agree.rs	faulted_text_operations_agree	Faulted te
 crates/mockapp/tests/failure_paths.rs	a_probe_that_timed_out_is_not_told_and_one_that_answered_is	A probe that timed out is not told and one that answered is.	matrix	slice	
 crates/mockapp/tests/failure_paths.rs	an_activation_whose_invoke_fetch_timed_out_fails_and_tries_nothing_else	An activation whose invoke fetch timed out fails and tries nothing else.	matrix	later	
 crates/mockapp/tests/failure_paths.rs	a_first_worker_that_cannot_start_answers_its_program_and_starts_with_the_next	A first worker that cannot start answers its program and starts with the next.	simulator	slice	
-crates/mockapp/tests/failure_paths.rs	a_group_a_move_failed_to_remove_is_removed_at_close	A group a move failed to remove is removed at close.	kept	slice	
-crates/mockapp/tests/failure_paths.rs	a_group_whose_removals_all_failed_is_removed_when_the_registering_thread_ends	A group whose removals all failed is removed when the registering thread ends.	kept	slice	
-crates/mockapp/tests/failure_paths.rs	a_focus_handler_left_by_a_failed_setting_up_is_kept_until_the_registering_thread_ends	A focus handler left by a failed setting up is kept until the registering thread ends.	kept	slice	
+crates/mockapp/tests/failure_paths.rs	a_group_a_move_failed_to_remove_is_removed_at_close	A group a move failed to remove is removed at close.	obsolete	slice	Dickson approved the test's deletion, 2026-12-24.
+crates/mockapp/tests/failure_paths.rs	a_group_whose_removals_all_failed_is_removed_when_the_registering_thread_ends	A group whose removals all failed is removed when the registering thread ends.	obsolete	slice	Dickson approved the test's deletion, 2026-12-24.
+crates/mockapp/tests/failure_paths.rs	a_focus_handler_left_by_a_failed_setting_up_is_kept_until_the_registering_thread_ends	A focus handler left by a failed setting up is kept until the registering thread ends.	obsolete	slice	Dickson approved the test's deletion, 2026-12-24.
 crates/mockapp/tests/failure_paths.rs	a_failed_controller_for_read_is_a_failed_step	A failed controller for read is a failed step.	matrix	later	
 crates/mockapp/tests/find_text.rs	a_failing_search_finds_nothing	A failing search finds nothing.	matrix	later	
 crates/mockapp/tests/find_text.rs	a_failing_search_goes_on_in_the_other_direction	A failing search goes on in the other direction.	matrix	later	

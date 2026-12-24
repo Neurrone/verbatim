@@ -331,8 +331,8 @@ impl Run<'_> {
         })
     }
 
-    /// Those of `places` that nothing notices the lack of, tried on every
-    /// processor.
+    /// Those of `places` that nothing notices the lack of, tried many at
+    /// once ([`each`]).
     fn unnoticed(&self, places: &[(usize, usize)]) -> BTreeSet<(usize, usize)> {
         let noticed = each(places, |at| (*at, self.notices(*at)));
         let unnoticed = noticed.into_iter().filter(|(_, noticed)| !noticed);
