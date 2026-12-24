@@ -283,7 +283,7 @@ impl AncestryEntry {
             behaviours,
         } = object;
         Self {
-            api: class.api,
+            api: class.api(),
             identity,
             window,
             app,

@@ -26,13 +26,14 @@ use verbatim_model::{TraceId, UtteranceId};
 use verbatim_protocol::peer::StepFailed;
 use verbatim_protocol::peer::UiaFocusTell;
 use verbatim_protocol::peer::plan::{completion, focus_of};
-use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::walk::Steps;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{
     CoreRef, EventKind, NodeWindow, ProcessKey, ProcessRun, ProgramOf, Token,
 };
-use verbatim_protocol::peer::{Identity, NodeApi, NodeRef, NotRead, Unanswered};
+use verbatim_protocol::peer::{Identity, NodeRef, NotRead, Unanswered};
+#[cfg(any(test, feature = "sim"))]
+use verbatim_protocol::peer::{NodeApi, step::Found};
 #[cfg(any(test, feature = "sim"))]
 use verbatim_protocol::peer::{PropertyRead, PropertyReads, PropertySet};
 
@@ -131,7 +132,7 @@ impl Commit<Object> {
         let last = self.walked.last().map_or(&self.focus, |(entry, _)| entry);
         Some(Decision::NeverEndingAncestry {
             role: last.read.role().or_empty().copied(),
-            window_class: last.class.window_class.clone(),
+            window_class: last.class.window_class().map(str::to_owned),
             program: last.window.program.clone(),
         })
     }

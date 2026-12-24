@@ -174,41 +174,84 @@ impl Composed {
 /// What NVDA's predicates read of a control to choose its behaviours: the one
 /// input of [`of`], made where they are chosen, from a read or the values
 /// cached with a tell, and never kept. Each field but the API is `None` when
-/// the control has none. A new fact is a field here, so each place that makes
-/// one says where it reads the fact.
+/// the control has none. A new fact is a field here and an argument of
+/// [`ClassRead::new`], so each place that makes one says where it reads the
+/// fact.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClassRead {
     /// The API its node was read through: an `IAccessible2` object takes no
     /// class of its window's (`NVDAObjects/IAccessible/__init__.py` 760 to
     /// 768).
-    pub(crate) api: NodeApi,
+    api: NodeApi,
     /// Its role.
-    pub(crate) role: Option<Role>,
+    role: Option<Role>,
     /// Its nearest window's class, as read.
-    pub(crate) window_class: Option<String>,
+    window_class: Option<String>,
     /// Whether it has a UI Automation text pattern, which only UI Automation
     /// answers.
-    pub(crate) text_pattern: Option<bool>,
+    text_pattern: Option<bool>,
     /// The MSAA object it is, as its identity holds it: `None` for an element,
     /// or an object with no address.
-    pub(crate) msaa: Option<EventIds>,
+    msaa: Option<EventIds>,
     /// A generic client's count of children, as the reader reads
     /// [`props::ClientChildCount`](verbatim_model::property::props::ClientChildCount):
     /// `None` for any other control, or one whose count was not read.
-    pub(crate) client_children: Option<u32>,
+    client_children: Option<u32>,
 }
 
 impl ClassRead {
-    /// A control read through `api`, of which only the role was read.
-    pub(crate) const fn of_role(api: NodeApi, role: Option<Role>) -> Self {
+    /// Every fact of a control, in the order of the fields.
+    pub(crate) const fn new(
+        api: NodeApi,
+        role: Option<Role>,
+        window_class: Option<String>,
+        text_pattern: Option<bool>,
+        msaa: Option<EventIds>,
+        client_children: Option<u32>,
+    ) -> Self {
         Self {
             api,
             role,
-            window_class: None,
-            text_pattern: None,
-            msaa: None,
-            client_children: None,
+            window_class,
+            text_pattern,
+            msaa,
+            client_children,
         }
+    }
+
+    /// A control read through `api`, of which only the role was read.
+    pub(crate) const fn of_role(api: NodeApi, role: Option<Role>) -> Self {
+        Self::new(api, role, None, None, None, None)
+    }
+
+    /// The API its node was read through.
+    pub(crate) const fn api(&self) -> NodeApi {
+        self.api
+    }
+
+    /// Its role.
+    pub(super) const fn role(&self) -> Option<Role> {
+        self.role
+    }
+
+    /// Its nearest window's class, as read.
+    pub(crate) fn window_class(&self) -> Option<&str> {
+        self.window_class.as_deref()
+    }
+
+    /// Whether it has a UI Automation text pattern.
+    pub(super) const fn text_pattern(&self) -> Option<bool> {
+        self.text_pattern
+    }
+
+    /// The MSAA object it is.
+    pub(super) const fn msaa(&self) -> Option<EventIds> {
+        self.msaa
+    }
+
+    /// A generic client's count of children.
+    pub(super) const fn client_children(&self) -> Option<u32> {
+        self.client_children
     }
 
     /// Whether it is an `IAccessible2` object.

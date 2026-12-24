@@ -231,7 +231,7 @@ fn a_fresh_read_of_an_ia2_object_chooses_no_classic_edit() {
             let focus = focus.expect("a focus is committed");
             let fresh = uncorrected(&mut cx, &On::Focus(focus)).await?;
             let (object, _) = fresh.expect("a fresh read");
-            let field = object.behaviours.has(Is::EditableText);
+            let field = object.behaviours().has(Is::EditableText);
             cx.say(if field { "field" } else { "none" });
             Ok(())
         });

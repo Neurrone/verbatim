@@ -17,7 +17,6 @@
 //! timer.
 
 use std::collections::VecDeque;
-use std::io;
 
 use verbatim_input::{DecidedKey, FromHook, KeySpeechEffect};
 use verbatim_model::KeySeq;
@@ -173,11 +172,17 @@ struct Posts<C, S> {
 enum Refusals {
     /// None since a post last went, or the last run was told.
     None,
-    /// The first of the run was refused for this: told behind the first post
-    /// that goes.
-    Untold(io::Error),
+    /// The first of the run was refused with this error of the system's: told
+    /// behind the first post that goes.
+    Untold(Option<i32>),
     /// The report is the next post for Core.
     Telling,
+}
+
+/// An item Core's port refused, given back, with the system's error.
+struct CoreRefused<C> {
+    item: C,
+    os_error: Option<i32>,
 }
 
 /// A post for Core, stamped, with the key it is of.
@@ -251,10 +256,9 @@ where
         }
         while let Some(ForCore { item, key_seq }) = self.kept_core.pop_front() {
             match self.try_core(item, key_seq) {
-                Ok(()) | Err(Unposted::Gone(_)) => {
+                Ok(()) => {
                     // The report goes next, behind the first item to go.
-                    if let Refusals::Untold(error) = &self.refused {
-                        let os_error = error.raw_os_error();
+                    if let Refusals::Untold(os_error) = self.refused {
                         self.refused = Refusals::Telling;
                         let report = FromHook::WakeRefused { os_error };
                         let item = C::from(self.place(None).stamp(report));
@@ -266,10 +270,10 @@ where
                         self.refused = Refusals::None;
                     }
                 }
-                Err(Unposted::Refused(item, error)) => {
+                Err(CoreRefused { item, os_error }) => {
                     self.kept_core.push_front(ForCore { item, key_seq });
                     if matches!(self.refused, Refusals::None) {
-                        self.refused = Refusals::Untold(error);
+                        self.refused = Refusals::Untold(os_error);
                     }
                     return;
                 }
@@ -293,14 +297,21 @@ where
         }
     }
 
-    /// Posts `item`, of key `key_seq`, for Core.
-    fn try_core(&self, item: C, key_seq: Option<KeySeq>) -> Result<(), Unposted<C>> {
+    /// Posts `item`, of key `key_seq`, for Core; one whose port has closed is
+    /// dropped.
+    fn try_core(&self, item: C, key_seq: Option<KeySeq>) -> Result<(), CoreRefused<C>> {
         if refused(false, key_seq) {
             // The system's code for no memory left.
-            let error = io::Error::from_raw_os_error(8);
-            return Err(Unposted::Refused(item, error));
+            let os_error = Some(8);
+            return Err(CoreRefused { item, os_error });
         }
-        self.core.send(item)
+        match self.core.send(item) {
+            Ok(()) | Err(Unposted::Gone(_)) => Ok(()),
+            Err(Unposted::Refused(item, error)) => Err(CoreRefused {
+                item,
+                os_error: error.raw_os_error(),
+            }),
+        }
     }
 }
 

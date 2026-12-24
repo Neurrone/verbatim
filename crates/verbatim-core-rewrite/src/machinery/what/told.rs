@@ -109,14 +109,14 @@ fn class_told(window: &TellWindow, told: &Cached) -> Option<ClassRead> {
     };
     // Only UI Automation caches a text pattern, and its element has no MSAA
     // ids.
-    Some(ClassRead {
-        api: NodeApi::Uia,
-        role: cached::<props::Role>(told).ok()?,
+    Some(ClassRead::new(
+        NodeApi::Uia,
+        cached::<props::Role>(told).ok()?,
         window_class,
-        text_pattern: cached::<props::HasTextPattern>(told).ok()?,
-        msaa: None,
-        client_children: None,
-    })
+        cached::<props::HasTextPattern>(told).ok()?,
+        None,
+        None,
+    ))
 }
 
 /// Its kind caches no value of the property.

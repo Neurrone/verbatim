@@ -245,14 +245,14 @@ macro_rules! kept {
                 is_content: $read.is_content().map(<Option<&_>>::copied),
                 system_menu: $read.system_menu().map(<Option<&_>>::copied),
             }),
-            behaviours::ClassRead {
-                api: $api,
-                role: $read.role().or_empty().copied(),
-                window_class: $read.window_class().or_empty().cloned(),
-                text_pattern: $read.text_pattern().or_empty().copied(),
-                msaa: $identity.and_then(Identity::event_ids),
-                client_children: $client_children,
-            },
+            behaviours::ClassRead::new(
+                $api,
+                $read.role().or_empty().copied(),
+                $read.window_class().or_empty().cloned(),
+                $read.text_pattern().or_empty().copied(),
+                $identity.and_then(Identity::event_ids),
+                $client_children,
+            ),
         )
     };
 }

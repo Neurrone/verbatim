@@ -39,7 +39,7 @@ pub(crate) struct Object {
     pub(in crate::machinery) class: ClassRead,
     /// Its kind: chosen from `class`, or kept by the focus ancestry since its
     /// commit.
-    pub(crate) behaviours: Behaviours,
+    pub(in crate::machinery) behaviours: Behaviours,
 }
 
 /// A node as a step answered it, or its API alone, as the listener's
@@ -79,9 +79,14 @@ impl Object {
         }
     }
 
+    /// Its kind.
+    pub(crate) const fn behaviours(&self) -> Behaviours {
+        self.behaviours
+    }
+
     /// What it is presented as.
     fn presented(&self) -> Presented {
-        let behaviours = Judged::chosen(self.behaviours);
+        let behaviours = Judged::chosen(self.behaviours());
         Presented::of(&self.read, &self.placed, behaviours, &Rules::loaded())
     }
 }
@@ -102,7 +107,7 @@ pub(in crate::machinery) async fn correct<'a>(
         let own = object.read.description().or_empty();
         let blank = own.is_none_or(|own| own.trim().is_empty());
         if blank
-            && object.behaviours.has(Is::Dialog)
+            && object.behaviours().has(Is::Dialog)
             && let Some(text) = dialogs::text(cx, object, node).await?
         {
             object.read = object.read.described(text);
@@ -132,7 +137,7 @@ pub(crate) async fn presented(cx: &mut Cx, on: &On) -> Result<Option<(Presented,
     correct(cx, [(&mut object, node.as_ref())]).await?;
     Ok(Some((
         object.presented(),
-        Judged::chosen(object.behaviours),
+        Judged::chosen(object.behaviours()),
     )))
 }
 
