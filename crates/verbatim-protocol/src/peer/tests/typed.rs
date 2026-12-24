@@ -5,7 +5,9 @@
 use super::super::batch::{Earlier, Malformed, Redirect, StepPlace};
 use super::super::fixtures::{focus_subject, sent};
 use super::super::matcher::{ApiMatcher, Is, IsAnyOf, MsaaMatcher, WrongKind};
-use super::super::properties::{CommonProperty, MsaaProperty, NodeApi, ReadSet, UiaProperty};
+use super::super::properties::{
+    CommonProperty, Ia2Property, MsaaProperty, NodeApi, ReadSet, UiaProperty,
+};
 use super::super::{
     ActionNodeRef, CoreRef, Ia2Node, Matcher, MsaaNodeRef, Named, NodeRef, NonEmpty, PlainMsaaNode,
     PlainWindow, ReaderNodeRef, ReaderTextNodeRef, Subject, TextNodeRef, Token, UiaNode,
@@ -240,10 +242,14 @@ fn each_property_is_of_the_apis_that_read_it() {
         let both = entry.apis.uia && entry.apis.msaa;
         assert_eq!(CommonProperty::of(id).is_some(), both, "{id:?}");
         assert_eq!(UiaProperty::of(id).is_some(), entry.apis.uia, "{id:?}");
-        assert!(entry.apis.uia || entry.apis.msaa, "{id:?}");
+        assert_eq!(Ia2Property::of(id).is_some(), entry.apis.ia2, "{id:?}");
+        assert!(
+            entry.apis.uia || entry.apis.msaa || entry.apis.ia2,
+            "{id:?}"
+        );
     }
-    // The table's split: eighteen common, eighteen UI Automation's alone
-    // and five MSAA's alone.
+    // The table's split: eighteen common, eighteen UI Automation's alone,
+    // five MSAA's alone and two `IAccessible2`'s alone.
     assert_eq!(common, 18);
 }
 

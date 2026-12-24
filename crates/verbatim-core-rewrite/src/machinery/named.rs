@@ -125,6 +125,8 @@ impl Named {
             | PropertyId::IsContent
             | PropertyId::SystemMenu
             | PropertyId::FrameworkId
+            | PropertyId::Ia2Attributes
+            | PropertyId::Ia2UniqueId
             | PropertyId::ProviderDescription
             | PropertyId::ControlType
             | PropertyId::RowSpan

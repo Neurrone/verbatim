@@ -33,14 +33,14 @@ fn every_property_has_one_entry_in_the_table_in_order() {
             1
         );
     }
-    assert_eq!(PROPERTIES.len(), 41);
+    assert_eq!(PROPERTIES.len(), 43);
 }
 
 #[test]
 fn every_property_is_read_by_some_interface() {
     for entry in PROPERTIES {
         assert!(
-            entry.apis.uia || entry.apis.msaa,
+            entry.apis.uia || entry.apis.msaa || entry.apis.ia2,
             "{} is read by no interface",
             entry.name
         );

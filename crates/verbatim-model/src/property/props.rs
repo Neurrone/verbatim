@@ -243,3 +243,15 @@ marker!(
     String,
     Text
 );
+marker!(
+    /// [`PropertyId::Ia2Attributes`].
+    Ia2Attributes,
+    super::Attributes,
+    Attributes
+);
+marker!(
+    /// [`PropertyId::Ia2UniqueId`].
+    Ia2UniqueId,
+    i32,
+    Integer
+);

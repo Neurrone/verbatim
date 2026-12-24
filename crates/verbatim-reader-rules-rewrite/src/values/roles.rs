@@ -1,5 +1,5 @@
 //! NVDA's tables of roles and states, by UI Automation's control types and by
-//! MSAA's numbers.
+//! MSAA's and `IAccessible2`'s numbers.
 
 use verbatim_model::{Role, State, StateSet};
 
@@ -63,6 +63,70 @@ pub(super) fn transform_role_states(role: Role, mut states: StateSet) -> (Role, 
         return (Role::BusyIndicator, states);
     }
     (role, states)
+}
+
+/// NVDA's `IAccessibleRolesToNVDARoles` for a number of `IAccessible2`'s
+/// `role`, which is an MSAA role or one of its own, from `IA2_ROLE_CANVAS`
+/// up. NVDA has none for `IA2_ROLE_COMPLEMENTARY_CONTENT` and
+/// `IA2_ROLE_LEVEL_BAR`.
+fn role_of_ia2(role: i32) -> Option<Role> {
+    const FIRST: i32 = 0x401;
+    const ROLES: [Role; 52] = [
+        Role::Canvas,
+        Role::Caption,
+        Role::CheckMenuItem,
+        Role::ColorChooser,
+        Role::DateEditor,
+        Role::DesktopIcon,
+        Role::DesktopPane,
+        Role::DirectoryPane,
+        Role::EditBar,
+        Role::EmbeddedObject,
+        Role::Endnote,
+        Role::FileChooser,
+        Role::FontChooser,
+        Role::Footer,
+        Role::Footnote,
+        Role::Form,
+        Role::Frame,
+        Role::GlassPane,
+        Role::Header,
+        Role::Heading,
+        Role::Icon,
+        Role::ImageMap,
+        Role::InputWindow,
+        Role::InternalFrame,
+        Role::Label,
+        Role::LayeredPane,
+        Role::Note,
+        Role::OptionPane,
+        Role::Page,
+        Role::Paragraph,
+        Role::RadioMenuItem,
+        Role::RedundantObject,
+        Role::RootPane,
+        Role::Ruler,
+        Role::ScrollPane,
+        Role::Section,
+        Role::Shape,
+        Role::SplitPane,
+        Role::TearOffMenu,
+        Role::Terminal,
+        Role::TextFrame,
+        Role::ToggleButton,
+        Role::Viewport,
+        Role::Unknown,
+        Role::Landmark,
+        Role::Unknown,
+        Role::DeletedContent,
+        Role::InsertedContent,
+        Role::BlockQuote,
+        Role::MarkedContent,
+        Role::Suggestion,
+        Role::Comment,
+    ];
+    let place = role.checked_sub(FIRST)?;
+    ROLES.get(usize::try_from(place).ok()?).copied()
 }
 
 /// NVDA's `IAccessibleRolesToNVDARoles`, from role 1 up.
@@ -139,12 +203,13 @@ pub(super) fn role_of_msaa(role: i32) -> Role {
     place
         .and_then(|place| ROLES.get(place))
         .copied()
+        .or_else(|| role_of_ia2(role))
         .unwrap_or(Role::Unknown)
 }
 
 /// NVDA's `IAccessibleStatesToNVDAStates`.
 pub(crate) fn states_of_msaa(bits: i32) -> StateSet {
-    const STATES: [(i32, State); 18] = [
+    const STATES: [(i32, State); 19] = [
         (0x1, State::Disabled),
         (0x2, State::Selected),
         (0x4, State::Focused),
@@ -161,14 +226,36 @@ pub(crate) fn states_of_msaa(bits: i32) -> StateSet {
         (0x20_0000, State::Selectable),
         (0x40_0000, State::Linked),
         (0x80_0000, State::Visited),
+        (0x100_0000, State::MultiSelectable),
         (0x2000_0000, State::Protected),
         (0x4000_0000, State::HasPopup),
     ];
-    let mut states = StateSet::new();
-    for (bit, state) in STATES {
-        if bits & bit != 0 {
-            states.insert(state);
-        }
-    }
-    states
+    states_by_bit(&STATES, bits)
+}
+
+/// `IA2_STATE_DEFUNCT`, which NVDA takes for states that could not be asked
+/// (`NVDAObjects/IAccessible/__init__.py` 2243 to 2250).
+pub(super) const IA2_STATE_DEFUNCT: i32 = 0x4;
+
+/// NVDA's `IAccessible2StatesToNVDAStates`.
+pub(super) fn states_of_ia2(bits: i32) -> StateSet {
+    const STATES: [(i32, State); 10] = [
+        (IA2_STATE_DEFUNCT, State::Defunct),
+        (0x8, State::Editable),
+        (0x20, State::Iconified),
+        (0x40, State::InvalidEntry),
+        (0x100, State::Modal),
+        (0x200, State::Multiline),
+        (0x800, State::Required),
+        (0x8000, State::Autocomplete),
+        (0x4_0000, State::Checkable),
+        (0x8_0000, State::Pinned),
+    ];
+    states_by_bit(&STATES, bits)
+}
+
+/// The states of `table` whose bit is in `bits`.
+fn states_by_bit(table: &[(i32, State)], bits: i32) -> StateSet {
+    let set = table.iter().filter(|(bit, _)| bits & bit != 0);
+    set.fold(StateSet::new(), |states, (_, state)| states.with(*state))
 }

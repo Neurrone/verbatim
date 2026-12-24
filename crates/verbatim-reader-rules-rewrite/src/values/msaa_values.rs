@@ -1,14 +1,17 @@
 //! Each property's value read from an MSAA object.
 
 use verbatim_model::objects::objid;
-use verbatim_model::property::PropertyValue;
+use verbatim_model::property::{Attributes, PropertyValue};
 use verbatim_model::{Role, State, StateSet, WindowHandle};
-use verbatim_protocol::peer::MsaaProperty;
+use verbatim_protocol::peer::{Ia2Property, MsaaProperty};
 use verbatim_windows_calls::api::msaa::IntegerMessage;
 
-use super::roles::{role_of_msaa, states_of_msaa, transform_role_states};
+use super::ia2_attributes::split;
+use super::roles::{
+    IA2_STATE_DEFUNCT, role_of_msaa, states_of_ia2, states_of_msaa, transform_role_states,
+};
 use super::{facts, read_window, rect};
-use crate::api_reads::{MsaaRead, PlacePart, msaa_read};
+use crate::api_reads::{Ia2Read, MsaaRead, PlacePart, ia2_read, msaa_read};
 use crate::platform::{
     Apis, Call, CallError, CallErrorExt as _, Field, GoneBy, MsaaObject, Platform, Read, Value,
     Windows,
@@ -26,6 +29,9 @@ pub(super) struct Msaa<'a, P: Apis> {
     /// The item's place as this read made it, once, since its index and
     /// total are counted together.
     pub(super) place: Option<Call<Place>>,
+    /// `IAccessible2`'s attributes as this read made them, once: a level can
+    /// be one of them.
+    pub(super) attributes: Option<Call<Attributes>>,
 }
 
 /// An MSAA item's place among its siblings and its level, each none where
@@ -132,6 +138,7 @@ impl<P: Apis> Msaa<'_, P> {
             role_field: None,
             state_field: None,
             place: None,
+            attributes: None,
         }
     }
 
@@ -148,12 +155,21 @@ impl<P: Apis> Msaa<'_, P> {
         })
     }
 
-    /// `accRole`, read once per read of the object.
+    /// The role's number, read once per read of the object, as NVDA's
+    /// `IAccessibleRole` (1046 to 1061): `IAccessible2`'s for an object that has
+    /// it, else, or when that is 0 or cannot be read, `accRole`.
     fn role_field(&mut self) -> Call<Option<i32>> {
         if let Some(read) = self.role_field {
             return read;
         }
-        let read = self.number(Field::Role);
+        let of_ia2 = match self.object.ia2() {
+            Some(ia2) => beside(self.platform.ia2_role(ia2).map(Some))?.filter(|&role| role != 0),
+            None => None,
+        };
+        let read = match of_ia2 {
+            Some(role) => Ok(Some(role)),
+            None => self.number(Field::Role),
+        };
         self.role_field = Some(read);
         read
     }
@@ -182,6 +198,33 @@ impl<P: Apis> Msaa<'_, P> {
         let mut states = transform_role_states(role, states).1;
         if self.multiline_edit()? {
             states.insert(State::Multiline);
+        }
+        self.with_ia2_states(states)
+    }
+
+    /// `states` with what `IAccessible2` adds, NVDA's `_get_states` from 1103 to
+    /// 1140, for an object that has it.
+    // TODO(port): the states its attributes tell, draggable, dragging, drop
+    // target and sorted (1117 to 1135), which a candidate's read would pay a
+    // call for; Core has the attributes of a focus and its ancestors.
+    fn with_ia2_states(&mut self, mut states: StateSet) -> Call<StateSet> {
+        let Some(ia2) = self.object.ia2() else {
+            return Ok(states);
+        };
+        // NVDA takes states it cannot ask as a defunct object's.
+        let bits = beside(self.platform.ia2_states(ia2).map(Some))?.unwrap_or(IA2_STATE_DEFUNCT);
+        for state in states_of_ia2(bits).iter() {
+            states.insert(state);
+        }
+        let list = matches!(self.role_beside()?, Some(Role::List | Role::ListItem));
+        if !list && states.contains(State::ReadOnly) {
+            states.remove(State::Editable);
+        }
+        if states.contains(State::Autocomplete) {
+            states.remove(State::HasPopup);
+        }
+        if states.contains(State::Mixed) {
+            states.remove(State::Checked);
         }
         Ok(states)
     }
@@ -220,9 +263,6 @@ impl<P: Apis> Msaa<'_, P> {
     /// `NVDAObjects/IAccessible/__init__.py` 760 to 777): read only of a client
     /// object whose MSAA role is client, its role read first, and none of any
     /// other, so no other object pays the call.
-    // TODO(port): the editable state that only `IAccessible2` gives an MSAA
-    // object (`IAccessibleHandler` `__init__.py` 246), once Verbatim reads
-    // any object through it.
     fn client_children(&mut self) -> Call<Option<u32>> {
         /// `ROLE_SYSTEM_CLIENT`.
         const ROLE_CLIENT: i32 = 10;
@@ -295,6 +335,65 @@ impl<P: Apis> Msaa<'_, P> {
         })
     }
 
+    /// One of `IAccessible2`'s own properties; none for an object without it,
+    /// which none is asked of.
+    pub(super) fn read_ia2(&mut self, property: Ia2Property) -> Call<Option<PropertyValue>> {
+        let Some(ia2) = self.object.ia2() else {
+            return Ok(None);
+        };
+        Ok(Some(match ia2_read(property).ok_or(CallError::Defect)? {
+            Ia2Read::Attributes => PropertyValue::Attributes(self.attributes()?),
+            Ia2Read::UniqueId => PropertyValue::Integer(self.platform.ia2_unique_id(ia2)?),
+        }))
+    }
+
+    /// `IAccessible2`'s attributes, read once per read of the object, none for
+    /// an object without it.
+    fn attributes(&mut self) -> Call<Attributes> {
+        if let Some(read) = &self.attributes {
+            return read.clone();
+        }
+        let read = match self.object.ia2() {
+            Some(ia2) => self.platform.ia2_attributes(ia2).map(|text| split(&text)),
+            None => Ok(Attributes::default()),
+        };
+        self.attributes = Some(read.clone());
+        read
+    }
+
+    /// An `IAccessible2` object's place (`_get_positionInfo`, 1782 to 1802): a
+    /// number that is 0 or less is none, and a level it does not give is its
+    /// attribute `level`.
+    // TODO(port): NVDA gives no index and total to an object that has
+    // `IAccessibleTableCell`, which no call here asks for: here to one whose
+    // role is a cell's, a row's header or a column's.
+    fn ia2_place(&mut self, ia2: &P::Ia2) -> Call<Place> {
+        let (level, total, index) = self.platform.ia2_group_position(ia2)?;
+        let given = |number: i32| u32::try_from(number).ok().filter(|&number| number != 0);
+        let level = match given(level) {
+            Some(level) => Some(level),
+            // Attributes that cannot be read are none (1451 to 1454).
+            None => match self.attributes() {
+                Ok(attributes) => attributes
+                    .text("level")
+                    .and_then(|it| it.trim().parse().ok()),
+                Err(error) => {
+                    beside(Err(error))?;
+                    None
+                }
+            },
+        };
+        let cell = matches!(
+            self.role_beside()?,
+            Some(Role::Cell | Role::ColumnHeader | Role::RowHeader)
+        );
+        Ok(Place {
+            index: given(index).filter(|_| !cell),
+            total: given(total).filter(|_| !cell),
+            level,
+        })
+    }
+
     /// The item's place, read once per read of the object.
     fn place(&mut self) -> Call<Place> {
         if let Some(read) = self.place {
@@ -310,9 +409,7 @@ impl<P: Apis> Msaa<'_, P> {
     /// 2862 to 2886), never by the child id alone, so that a list's scroll
     /// bar is no item.
     // TODO(port): `IAccessible._get_positionInfo`'s other routes
-    // (`NVDAObjects/IAccessible/__init__.py` 1782 to 1816): IAccessible2's
-    // group position, once an object is read through `IAccessible2`; the
-    // encoded descriptions of the Qt class and the app modules that set
+    // (`NVDAObjects/IAccessible/__init__.py` 1803 to 1816): the encoded descriptions of the Qt class and the app modules that set
     // them; and the child id with its parent's child count, for
     // `allowIAccessibleChildIDAndChildCountForPositionInfo`, which no
     // class Verbatim reads sets, and `guessObjectPositionInformationWhenUnavailable`,
@@ -335,7 +432,10 @@ impl<P: Apis> Msaa<'_, P> {
         if self.tree_view_item()? && self.child_id()? > 0 {
             return self.tree_view_place();
         }
-        Ok(Place::default())
+        match self.object.ia2() {
+            Some(ia2) => self.ia2_place(ia2),
+            None => Ok(Place::default()),
+        }
     }
 
     /// The child id NVDA's object has: the event's, else the one it is

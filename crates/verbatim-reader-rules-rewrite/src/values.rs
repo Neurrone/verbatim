@@ -2,6 +2,7 @@
 //! of the property table ([`crate::api_reads`]), with NVDA's rules for
 //! roles and states.
 
+mod ia2_attributes;
 mod msaa_values;
 mod roles;
 mod uia_values;
@@ -12,8 +13,8 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Rect, Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::{
-    AppFailure, CachedId, CommonProperty, MsaaProperty, NodeRef, PropertyRead, PropertyReads,
-    ReadSet, UiaProperty,
+    AppFailure, CachedId, CommonProperty, Ia2Property, MsaaProperty, NodeRef, PropertyRead,
+    PropertyReads, ReadSet, UiaProperty,
 };
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{UiaCacheApi, Witnessed};
@@ -255,9 +256,16 @@ pub fn read<P: Apis>(
                 role_field: None,
                 state_field: None,
                 place: None,
+                attributes: None,
             };
-            let set = set.of_msaa();
-            answers(set.into_iter().map(|p| (p.id(), p)), |p| msaa.read(p))
+            let of_msaa = set.of_msaa().into_iter().map(MsaaPart::Msaa);
+            let ia2 = if object.is_ia2() { set.of_ia2() } else { &[] };
+            let of_ia2 = ia2.iter().copied().map(MsaaPart::Ia2);
+            let parts = of_msaa.chain(of_ia2).map(|part| (part.id(), part));
+            answers(parts, |part| match part {
+                MsaaPart::Msaa(property) => msaa.read(property),
+                MsaaPart::Ia2(property) => msaa.read_ia2(property),
+            })
         }
         Source::Window(set) => answers(set.0.iter().copied(), |fact| match fact {
             WindowAnswer::Fact(fact) => read_window(platform, window, fact),
@@ -356,6 +364,8 @@ pub fn read_plain<P: Apis>(
             | PropertyId::UiaProvider
             | PropertyId::ClientChildCount
             | PropertyId::FrameworkId
+            | PropertyId::Ia2Attributes
+            | PropertyId::Ia2UniqueId
             | PropertyId::ProviderDescription
             | PropertyId::ControlType
             | PropertyId::RowSpan
@@ -533,6 +543,23 @@ fn answers<T>(
     Ok(PropertyReads(values))
 }
 
+/// A property an MSAA object is read for: MSAA's, or one of `IAccessible2`'s
+/// own, which an object without it is not asked.
+#[derive(Clone, Copy)]
+enum MsaaPart {
+    Msaa(MsaaProperty),
+    Ia2(Ia2Property),
+}
+
+impl MsaaPart {
+    const fn id(self) -> PropertyId {
+        match self {
+            Self::Msaa(property) => property.id(),
+            Self::Ia2(property) => property.id(),
+        }
+    }
+}
+
 /// A set read through MSAA of a window's own object whose every property
 /// is a fact of the window or the object's address, so that it needs no
 /// object. An empty set needs none.
@@ -564,24 +591,31 @@ fn client_address(window: WindowHandle) -> PropertyValue {
 }
 
 impl WindowSet {
-    /// `set`'s facts, `None` when a property in it needs the object.
+    /// What of `set` an MSAA object is read for, `None` when a property in it
+    /// needs the object, as each of `IAccessible2`'s own does.
     #[must_use]
-    pub fn of(set: &[MsaaProperty]) -> Option<Self> {
-        let facts = set.iter().map(|&property| match msaa_read(property)? {
-            MsaaRead::OfWindow(fact) => Some((property.id(), WindowAnswer::Fact(fact))),
-            MsaaRead::Address => Some((property.id(), WindowAnswer::Address)),
-            MsaaRead::Name
-            | MsaaRead::Role
-            | MsaaRead::Value
-            | MsaaRead::State
-            | MsaaRead::Description
-            | MsaaRead::KeyboardShortcut
-            | MsaaRead::ListShortcut
-            | MsaaRead::ClientChildCount
-            | MsaaRead::Location
-            | MsaaRead::TreeViewChildCount
-            | MsaaRead::Place(_) => None,
-        });
+    pub fn of<R>(set: &ReadSet<R>) -> Option<Self> {
+        if !set.of_ia2().is_empty() {
+            return None;
+        }
+        let facts = set
+            .of_msaa()
+            .into_iter()
+            .map(|property| match msaa_read(property)? {
+                MsaaRead::OfWindow(fact) => Some((property.id(), WindowAnswer::Fact(fact))),
+                MsaaRead::Address => Some((property.id(), WindowAnswer::Address)),
+                MsaaRead::Name
+                | MsaaRead::Role
+                | MsaaRead::Value
+                | MsaaRead::State
+                | MsaaRead::Description
+                | MsaaRead::KeyboardShortcut
+                | MsaaRead::ListShortcut
+                | MsaaRead::ClientChildCount
+                | MsaaRead::Location
+                | MsaaRead::TreeViewChildCount
+                | MsaaRead::Place(_) => None,
+            });
         facts.collect::<Option<_>>().map(Self)
     }
 }

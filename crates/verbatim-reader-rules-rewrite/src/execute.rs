@@ -774,7 +774,7 @@ impl<P: Apis> Segment<'_, P> {
             }
             Reached::Node(node) => node,
             Reached::Window(window) => {
-                if let Some(facts) = WindowSet::of(&set.of_msaa()) {
+                if let Some(facts) = WindowSet::of(set) {
                     let source = Source::Window(&facts);
                     let values = values::read(platform, window.window.handle, source)?;
                     return Ok(self.read_window(window, values, found));

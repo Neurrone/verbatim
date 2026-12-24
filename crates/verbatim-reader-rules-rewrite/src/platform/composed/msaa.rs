@@ -194,7 +194,15 @@ impl<A: MsaaObjects> MsaaObject<A> {
 
     /// Whether it is an `IAccessible2` object.
     pub(crate) const fn is_ia2(&self) -> bool {
-        matches!(self.kind, MsaaKind::Ia2 { .. })
+        self.ia2().is_some()
+    }
+
+    /// Its `IAccessible2`, none for a plain object.
+    pub(crate) const fn ia2(&self) -> Option<&A::Ia2> {
+        match &self.kind {
+            MsaaKind::Ia2 { ia2, .. } => Some(ia2),
+            MsaaKind::Plain { .. } => None,
+        }
     }
 }
 
@@ -484,6 +492,37 @@ impl<A: Apis> Platform<A> {
                 Ok(Value::I4s(vec![left, top, width, height]))
             }
         }
+    }
+
+    /// `role` of an object's `IAccessible2`.
+    pub(crate) fn ia2_role(&mut self, ia2: &A::Ia2) -> Call<i32> {
+        let read = self.api.ia2_role(ia2);
+        Self::msaa(read)
+    }
+
+    /// `states` of an object's `IAccessible2`.
+    pub(crate) fn ia2_states(&mut self, ia2: &A::Ia2) -> Call<i32> {
+        let read = self.api.ia2_states(ia2);
+        Self::msaa(read)
+    }
+
+    /// `uniqueID` of an object's `IAccessible2`.
+    pub(crate) fn ia2_unique_id(&mut self, ia2: &A::Ia2) -> Call<i32> {
+        let read = self.api.ia2_unique_id(ia2);
+        Self::msaa(read)
+    }
+
+    /// `groupPosition` of an object's `IAccessible2`: its level, the size of
+    /// its group and its place in it, each 0 for none.
+    pub(crate) fn ia2_group_position(&mut self, ia2: &A::Ia2) -> Call<(i32, i32, i32)> {
+        let read = self.api.ia2_group_position(ia2);
+        Ok(Self::msaa(read)?.unwrap_or_default())
+    }
+
+    /// `attributes` of an object's `IAccessible2`, as written.
+    pub(crate) fn ia2_attributes(&mut self, ia2: &A::Ia2) -> Call<String> {
+        let read = self.api.ia2_attributes(ia2);
+        Self::msaa(read)
     }
 
     /// `object` at `child`, reached from another object, its identity read

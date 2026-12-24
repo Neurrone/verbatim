@@ -201,9 +201,7 @@ pub struct Object(Accessible);
 
 /// An object's `IAccessible2`.
 #[derive(Clone, Debug)]
-pub struct Ia2(
-    #[expect(dead_code, reason = "no IAccessible2 call is ported yet")] verbatim_ia2::Ia2,
-);
+pub struct Ia2(verbatim_ia2::Ia2);
 
 /// A process opened for query, closed when dropped.
 #[derive(Debug)]

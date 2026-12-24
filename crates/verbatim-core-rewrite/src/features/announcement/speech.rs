@@ -321,6 +321,16 @@ fn positive_states(role: Role, states: StateSet, reason: Reason, positive: State
     // (`docs/roadmap/skeleton.md`, "The common reads").
     said.remove(State::HasComment);
     said.remove(State::Dragging);
+    // NVDA says neither (64 and 65).
+    said.remove(State::Defunct);
+    said.remove(State::Modal);
+    // TODO(port): NVDA says "has auto complete", "iconified" and "pinned", and
+    // "editable" of what is no edit field (31, 32 and 84 to 93). Read already,
+    // as the two above.
+    said.remove(State::Autocomplete);
+    said.remove(State::Iconified);
+    said.remove(State::Pinned);
+    said.remove(State::Editable);
     if role == Role::ComboBox {
         said.remove(State::HasPopup);
     }
@@ -434,6 +444,12 @@ const fn nvda_order(state: State) -> u8 {
         State::Focusable => 24,
         State::Checkable => 27,
         State::Dragging => 29,
+        State::Defunct => 16,
+        State::Modal => 18,
+        State::Autocomplete => 19,
+        State::Iconified => 21,
+        State::Editable => 26,
+        State::Pinned => 35,
         State::HasComment => 37,
         State::HalfPressed => 45,
         State::MultiSelectable => 52,

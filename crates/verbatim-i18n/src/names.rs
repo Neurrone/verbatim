@@ -258,7 +258,13 @@ pub fn state_name(loader: &FluentLanguageLoader, state: verbatim_model::State) -
         | State::Checkable
         | State::MultiSelectable
         | State::HasComment
-        | State::Dragging => return None,
+        | State::Dragging
+        | State::Editable
+        | State::Modal
+        | State::Autocomplete
+        | State::Iconified
+        | State::Pinned
+        | State::Defunct => return None,
     })
 }
 
@@ -297,7 +303,13 @@ pub fn negated_state_name(
         | State::HalfPressed
         | State::MultiSelectable
         | State::HasComment
-        | State::Dragging => return None,
+        | State::Dragging
+        | State::Editable
+        | State::Modal
+        | State::Autocomplete
+        | State::Iconified
+        | State::Pinned
+        | State::Defunct => return None,
     })
 }
 

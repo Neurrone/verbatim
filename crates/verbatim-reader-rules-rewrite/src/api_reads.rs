@@ -13,7 +13,7 @@
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::property::{PROPERTIES, PropertyId, ValueKind};
-use verbatim_protocol::peer::{CachedId, MsaaProperty, UiaProperty};
+use verbatim_protocol::peer::{CachedId, Ia2Property, MsaaProperty, UiaProperty};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use crate::values::uia;
@@ -326,10 +326,28 @@ impl MsaaRead {
     }
 }
 
-/// How `IAccessible2` reads a property. Empty until `IAccessible2` is read
-/// (milestone M7).
+/// How `IAccessible2` reads a property that MSAA has none of. Neither can
+/// miss: an object that gives no attributes answers an empty set. What both
+/// read, the role, the states and the place, is an [`MsaaRead`], which asks an
+/// `IAccessible2` object through it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Ia2Read {}
+pub enum Ia2Read {
+    /// `attributes`, taken apart as NVDA's `splitIA2Attribs` does.
+    Attributes,
+    /// `uniqueID`.
+    UniqueId,
+}
+
+impl Ia2Read {
+    /// The kind of value it gives, which its entry's kind must be.
+    #[must_use]
+    pub const fn gives(self) -> ValueKind {
+        match self {
+            Self::Attributes => ValueKind::Attributes,
+            Self::UniqueId => ValueKind::Integer,
+        }
+    }
+}
 
 /// How the cached property `id` is read: exhaustive, so a new one names its
 /// read here.
@@ -473,7 +491,9 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
         | PropertyId::MsaaAddress
         | PropertyId::SystemMenu
         | PropertyId::UiaProvider
-        | PropertyId::ClientChildCount => return None,
+        | PropertyId::ClientChildCount
+        | PropertyId::Ia2Attributes
+        | PropertyId::Ia2UniqueId => return None,
     })
 }
 
@@ -521,15 +541,62 @@ pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
         | PropertyId::ProviderDescription
         | PropertyId::ControlType
         | PropertyId::RowSpan
-        | PropertyId::ColumnSpan => return None,
+        | PropertyId::ColumnSpan
+        | PropertyId::Ia2Attributes
+        | PropertyId::Ia2UniqueId => return None,
     })
 }
 
-/// How `IAccessible2` reads `id`: none yet, as [`Ia2Read`] has no variant.
+/// How `IAccessible2` reads `id`, `None` when it adds nothing to MSAA's read,
+/// if there is one: exhaustive, so a new
+/// property names its read here.
 #[must_use]
 pub const fn ia2(id: PropertyId) -> Option<Ia2Read> {
-    let _ = id;
-    None
+    match id {
+        PropertyId::Ia2Attributes => Some(Ia2Read::Attributes),
+        PropertyId::Ia2UniqueId => Some(Ia2Read::UniqueId),
+        PropertyId::Name
+        | PropertyId::Role
+        | PropertyId::Value
+        | PropertyId::States
+        | PropertyId::Description
+        | PropertyId::KeyboardShortcut
+        | PropertyId::PositionInSet
+        | PropertyId::SetSize
+        | PropertyId::Level
+        | PropertyId::Rect
+        | PropertyId::ClassName
+        | PropertyId::AutomationId
+        | PropertyId::NativeWindow
+        | PropertyId::Process
+        | PropertyId::RuntimeId
+        | PropertyId::HasKeyboardFocus
+        | PropertyId::HasTextPattern
+        | PropertyId::RangeValue
+        | PropertyId::Cell
+        | PropertyId::TableCounts
+        | PropertyId::ValueFromSelection
+        | PropertyId::Suggestions
+        | PropertyId::HasValuePattern
+        | PropertyId::WindowClass
+        | PropertyId::ComboBoxList
+        | PropertyId::ParentAutomationId
+        | PropertyId::ChildCount
+        | PropertyId::MsaaAddress
+        | PropertyId::WindowShown
+        | PropertyId::IsContent
+        | PropertyId::SystemMenu
+        | PropertyId::UiaProvider
+        | PropertyId::ListShortcut
+        | PropertyId::ClientChildCount
+        | PropertyId::FrameworkId
+        | PropertyId::ProviderDescription
+        | PropertyId::ControlType
+        | PropertyId::RowSpan
+        | PropertyId::ColumnSpan
+        | PropertyId::WindowControlId
+        | PropertyId::ParentWindowClass => None,
+    }
 }
 
 // Each API's reads agree with the table's `apis`: an API reads a property
@@ -570,6 +637,18 @@ pub fn msaa_read(property: MsaaProperty) -> Option<MsaaRead> {
     read
 }
 
+/// How `IAccessible2` reads `property`. Its `None` is a defect arm, as
+/// [`uia_read`]'s is.
+#[must_use]
+pub fn ia2_read(property: Ia2Property) -> Option<Ia2Read> {
+    let read = ia2(property.id());
+    if read.is_none() {
+        log::defect!(Category::Msaa, id = ?property.id(),
+            "an IAccessible2 property has no IAccessible2 read");
+    }
+    read
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -583,7 +662,8 @@ mod tests {
             .filter(|entry| {
                 let of_uia = uia(entry.id).is_some_and(|read| read.gives() != entry.kind);
                 let of_msaa = msaa(entry.id).is_some_and(|read| read.gives() != entry.kind);
-                of_uia || of_msaa
+                let of_ia2 = ia2(entry.id).is_some_and(|read| read.gives() != entry.kind);
+                of_uia || of_msaa || of_ia2
             })
             .map(|entry| entry.name)
             .collect();

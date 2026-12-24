@@ -330,6 +330,22 @@ pub(super) const PARENT_WINDOW_CLASS: PropertyEntry = PropertyEntry {
     detail: None,
 };
 
+pub(super) const IA2_ATTRIBUTES: PropertyEntry = PropertyEntry {
+    id: PropertyId::Ia2Attributes,
+    name: "IAccessible2 attributes",
+    kind: ValueKind::Attributes,
+    apis: PropertyApis::IA2,
+    detail: None,
+};
+
+pub(super) const IA2_UNIQUE_ID: PropertyEntry = PropertyEntry {
+    id: PropertyId::Ia2UniqueId,
+    name: "IAccessible2 unique id",
+    kind: ValueKind::Integer,
+    apis: PropertyApis::IA2,
+    detail: None,
+};
+
 /// The whole table, in [`PropertyId`] order.
 pub const PROPERTIES: &[PropertyEntry] = &[
     NAME,
@@ -373,4 +389,6 @@ pub const PROPERTIES: &[PropertyEntry] = &[
     COLUMN_SPAN,
     WINDOW_CONTROL_ID,
     PARENT_WINDOW_CLASS,
+    IA2_ATTRIBUTES,
+    IA2_UNIQUE_ID,
 ];

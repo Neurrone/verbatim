@@ -58,7 +58,7 @@ pub use callback::{
     Asked, Callback, EventNumbers, Handled, HookScope, MsaaCallback, Registration, ReplayedSink,
     Route, TreeScope, UiaCallback, UiaEventApi, UiaSink, WinEventApi, WinEventSink,
 };
-pub use msaa::{I2, Ia2Api, MsaaApi, MsaaCall, MsaaKind, MsaaObjects, Ob, Reach};
+pub use msaa::{I2, Ia2Api, Ia2Call, Ia2Kind, MsaaApi, MsaaCall, MsaaKind, MsaaObjects, Ob, Reach};
 pub use others::{
     Bl, ClockApi, En, EntryKind, FilesApi, FilesCall, FilesObjects, FolderEntry, FolderRead,
     Injected, LinkApi, MenuApi, MenuAt, MenuCall, MenuEnded, MenuKind, MenuObjects, MenuPosted, Pr,

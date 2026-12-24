@@ -3,6 +3,7 @@
 //! platform: each conversion as the table describes it
 //! (`crate::api_reads::UiaConversion`), each answer asserted whole.
 
+mod ia2_values;
 mod msaa_values;
 mod uia_values;
 
@@ -11,9 +12,7 @@ use verbatim_model::objects::{HeldIds, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, State, StateSet, WindowHandle};
-use verbatim_protocol::peer::{
-    AppFailure, CachedId, MsaaProperty, PropertyReads, ReadSet, UiaProperty,
-};
+use verbatim_protocol::peer::{AppFailure, CachedId, NodeRef, PropertyReads, ReadSet, UiaProperty};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use super::{Nearest, Object, Source, WindowSet, cache_for, read, read_element, uia};
@@ -29,14 +28,6 @@ fn of_uia(ids: &[PropertyId]) -> Vec<UiaProperty> {
     let each = ids
         .iter()
         .map(|&id| UiaProperty::of(id).expect("a UI Automation property"));
-    each.collect()
-}
-
-/// `ids` as MSAA reads them, each one it has a read of.
-fn of_msaa(ids: &[PropertyId]) -> Vec<MsaaProperty> {
-    let each = ids
-        .iter()
-        .map(|&id| MsaaProperty::of(id).expect("an MSAA property"));
     each.collect()
 }
 
@@ -212,7 +203,7 @@ fn a_window_gone_fails_a_read_of_its_facts() {
         PropertyId::Process,
         PropertyId::WindowControlId,
     ] {
-        let set = WindowSet::of(&of_msaa(&[id])).expect("the window's facts");
+        let set = WindowSet::of(&ReadSet::<NodeRef>::of(&[id])).expect("the window's facts");
         let mut script = scripted();
         script
             .world()
@@ -227,8 +218,10 @@ fn a_window_gone_fails_a_read_of_its_facts() {
 
 #[test]
 fn a_window_set_is_only_of_the_windows_own_facts() {
-    assert!(WindowSet::of(&of_msaa(&[PropertyId::Name])).is_none());
-    let set = WindowSet::of(&of_msaa(&[
+    for objects_own in [PropertyId::Name, PropertyId::Ia2UniqueId] {
+        assert!(WindowSet::of(&ReadSet::<NodeRef>::of(&[objects_own])).is_none());
+    }
+    let set = WindowSet::of(&ReadSet::<NodeRef>::of(&[
         PropertyId::NativeWindow,
         PropertyId::WindowShown,
         PropertyId::MsaaAddress,

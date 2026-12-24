@@ -521,11 +521,24 @@ pub enum State {
     HasComment,
     /// Is being dragged.
     Dragging,
+    /// Its text can be edited, by `IAccessible2`'s word.
+    Editable,
+    /// Takes all input until it is closed.
+    Modal,
+    /// Offers completions of what is typed.
+    Autocomplete,
+    /// Minimised.
+    Iconified,
+    /// Pinned in its place, as a browser's tab.
+    Pinned,
+    /// No longer stands for anything on the screen, by `IAccessible2`'s word
+    /// or because its states could not be asked.
+    Defunct,
 }
 
 impl State {
     /// Every state, in declaration order; the basis for [`StateSet::iter`].
-    pub const ALL: [State; 26] = [
+    pub const ALL: [State; 32] = [
         State::Focused,
         State::Focusable,
         State::Selected,
@@ -552,6 +565,12 @@ impl State {
         State::MultiSelectable,
         State::HasComment,
         State::Dragging,
+        State::Editable,
+        State::Modal,
+        State::Autocomplete,
+        State::Iconified,
+        State::Pinned,
+        State::Defunct,
     ];
 
     /// The state's position in declaration order, which is its bit in a
@@ -585,6 +604,12 @@ impl State {
             Self::MultiSelectable => 23,
             Self::HasComment => 24,
             Self::Dragging => 25,
+            Self::Editable => 26,
+            Self::Modal => 27,
+            Self::Autocomplete => 28,
+            Self::Iconified => 29,
+            Self::Pinned => 30,
+            Self::Defunct => 31,
         }
     }
 
@@ -848,7 +873,7 @@ mod tests {
             .map(|&state| (state, u32::from(state as u8)))
             .collect();
         assert_eq!(indexes, declared);
-        let positions: Vec<u32> = (0..26).collect();
+        let positions: Vec<u32> = (0..32).collect();
         assert_eq!(
             indexes
                 .iter()

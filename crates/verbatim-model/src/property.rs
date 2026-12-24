@@ -28,13 +28,15 @@ pub use table::PROPERTIES;
 use table::{
     AUTOMATION_ID, CELL, CHILD_COUNT, CLASS_NAME, CLIENT_CHILD_COUNT, COLUMN_SPAN, COMBO_BOX_LIST,
     CONTROL_TYPE, DESCRIPTION, FRAMEWORK_ID, HAS_KEYBOARD_FOCUS, HAS_TEXT_PATTERN,
-    HAS_VALUE_PATTERN, IS_CONTENT, KEYBOARD_SHORTCUT, LEVEL, LIST_SHORTCUT, MSAA_ADDRESS, NAME,
-    NATIVE_WINDOW, PARENT_AUTOMATION_ID, PARENT_WINDOW_CLASS, POSITION_IN_SET, PROCESS,
-    PROVIDER_DESCRIPTION, RANGE_VALUE, RECT, ROLE, ROW_SPAN, RUNTIME_ID, SET_SIZE, STATES,
-    SUGGESTIONS, SYSTEM_MENU, TABLE_COUNTS, UIA_PROVIDER, VALUE, VALUE_FROM_SELECTION,
-    WINDOW_CLASS, WINDOW_CONTROL_ID, WINDOW_SHOWN,
+    HAS_VALUE_PATTERN, IA2_ATTRIBUTES, IA2_UNIQUE_ID, IS_CONTENT, KEYBOARD_SHORTCUT, LEVEL,
+    LIST_SHORTCUT, MSAA_ADDRESS, NAME, NATIVE_WINDOW, PARENT_AUTOMATION_ID, PARENT_WINDOW_CLASS,
+    POSITION_IN_SET, PROCESS, PROVIDER_DESCRIPTION, RANGE_VALUE, RECT, ROLE, ROW_SPAN, RUNTIME_ID,
+    SET_SIZE, STATES, SUGGESTIONS, SYSTEM_MENU, TABLE_COUNTS, UIA_PROVIDER, VALUE,
+    VALUE_FROM_SELECTION, WINDOW_CLASS, WINDOW_CONTROL_ID, WINDOW_SHOWN,
 };
-pub use value::{Number, PropertyAnswer, PropertyValue, PropertyValues, SetMismatch};
+pub use value::{
+    Attribute, Attributes, Number, PropertyAnswer, PropertyValue, PropertyValues, SetMismatch,
+};
 
 /// One property of the table, as a request names it and an answer carries
 /// it.
@@ -167,6 +169,12 @@ pub enum PropertyId {
     /// nearest ancestor's, none for a window with no parent: read from
     /// Windows with no call into the application.
     ParentWindowClass,
+    /// The attributes an `IAccessible2` object gives of itself, NVDA's
+    /// `IA2Attributes` (`NVDAObjects/IAccessible/__init__.py` 1447 to 1457).
+    Ia2Attributes,
+    /// An `IAccessible2` object's number in its window, NVDA's `IA2UniqueID`
+    /// (825).
+    Ia2UniqueId,
 }
 
 impl PropertyId {
@@ -215,6 +223,8 @@ impl PropertyId {
             Self::ColumnSpan => &COLUMN_SPAN,
             Self::WindowControlId => &WINDOW_CONTROL_ID,
             Self::ParentWindowClass => &PARENT_WINDOW_CLASS,
+            Self::Ia2Attributes => &IA2_ATTRIBUTES,
+            Self::Ia2UniqueId => &IA2_UNIQUE_ID,
         }
     }
 
@@ -263,6 +273,8 @@ pub enum ValueKind {
     MsaaAddress,
     /// A [`Probe`].
     Probe,
+    /// `IAccessible2`'s attributes.
+    Attributes,
 }
 
 /// Which APIs can read a property: a name-level fact, by which a read is
@@ -290,6 +302,13 @@ impl PropertyApis {
         uia: true,
         msaa: false,
         ia2: false,
+    };
+    /// MSAA alone.
+    /// `IAccessible2` alone.
+    pub const IA2: Self = Self {
+        uia: false,
+        msaa: false,
+        ia2: true,
     };
     /// MSAA alone.
     pub const MSAA: Self = Self {

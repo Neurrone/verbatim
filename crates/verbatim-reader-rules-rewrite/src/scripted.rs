@@ -605,6 +605,7 @@ impl Source for Script {
             | Call::Uia(_)
             | Call::UiaCache(_)
             | Call::Msaa(_)
+            | Call::Ia2(_)
             | Call::Process(_) => {}
             Call::Registration(_) => panic!("the test scripted no hook"),
             Call::Files(_) => panic!("a reader reads no file while it runs"),

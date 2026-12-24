@@ -3,7 +3,7 @@
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{EventIds, HeldIds, MsaaIds};
 use verbatim_windows_calls::api::Call;
-use verbatim_windows_calls::api::msaa::{MsaaCall, Reached, TextField};
+use verbatim_windows_calls::api::msaa::{Ia2Call, MsaaCall, Reached, TextField};
 use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -56,6 +56,19 @@ impl Script {
         let answer = Self::result(By::Msaa, answer);
         let call = Call::Msaa(MsaaCall::Ia2Of { object });
         self.put(fact, &call, &answer);
+        self
+    }
+
+    /// The answer of a call of an object's `IAccessible2`.
+    #[track_caller]
+    pub(crate) fn ia2_answers<T: serde::Serialize + std::fmt::Debug>(
+        &mut self,
+        call: Ia2Call,
+        answer: Answer<T>,
+    ) -> &mut Self {
+        let fact = self.fact(format!("{call:?}: {answer:?}"));
+        let answer = Self::result(By::Msaa, answer);
+        self.put(fact, &Call::Ia2(call), &answer);
         self
     }
 

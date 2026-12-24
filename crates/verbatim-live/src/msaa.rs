@@ -27,7 +27,31 @@ pub(super) const fn message(message: IntegerMessage) -> verbatim_ia2::IntegerMes
     }
 }
 
-impl Ia2Api for Live {}
+impl Ia2Api for Live {
+    fn ia2_role(&mut self, object: &Ia2) -> Result<Result<i32, i32>, Infallible> {
+        code(object.0.role())
+    }
+
+    fn ia2_states(&mut self, object: &Ia2) -> Result<Result<i32, i32>, Infallible> {
+        code(object.0.states())
+    }
+
+    fn ia2_unique_id(&mut self, object: &Ia2) -> Result<Result<i32, i32>, Infallible> {
+        code(object.0.unique_id())
+    }
+
+    fn ia2_group_position(
+        &mut self,
+        object: &Ia2,
+    ) -> Result<Result<Option<(i32, i32, i32)>, i32>, Infallible> {
+        let place = object.0.group_position();
+        code(place.map(|place| place.map(|at| (at.level, at.similar, at.position))))
+    }
+
+    fn ia2_attributes(&mut self, object: &Ia2) -> Result<Result<String, i32>, Infallible> {
+        code(object.0.attributes())
+    }
+}
 
 impl MsaaApi for Live {
     fn object_from_event(

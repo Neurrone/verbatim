@@ -236,16 +236,25 @@ api! {
     }
 }
 
-/// `IAccessible2`'s calls. Each takes an [`I2`], which only
-/// [`MsaaApi::ia2_of`] gives, so that none is made on a plain MSAA object
-/// or a UI Automation element; a call `IAccessible2` inherits from
-/// `IAccessible` is [`MsaaApi`]'s, on the `IAccessible` the reader holds
-/// beside it. It declares no call yet: each is added by `api!` with the
-/// first port that makes it, since no call NVDA never makes is declared.
-pub trait Ia2Api: MsaaObjects {}
-
-impl<A: Ia2Api + super::Live> Ia2Api for super::Recorded<A> {}
-
-impl<S: super::Source> Ia2Api for super::Replayed<S> {}
-
-impl<A: Ia2Api, C> Ia2Api for super::Gated<A, C> {}
+api! {
+    /// `IAccessible2`'s calls. Each takes an [`I2`], which only
+    /// [`MsaaApi::ia2_of`] gives, so that none is made on a plain MSAA object
+    /// or a UI Automation element; a call `IAccessible2` inherits from
+    /// `IAccessible` is [`MsaaApi`]'s, on the `IAccessible` the reader holds
+    /// beside it. Each is added with the first port that makes it, since no
+    /// call NVDA never makes is declared.
+    pub trait Ia2Api, calls Ia2Call, kinds Ia2Kind, in Ia2, gated, over MsaaObjects {
+        /// `IAccessible2::role`: an MSAA role, or one of `IA2_ROLE_*`.
+        Role => fn ia2_role(object: I2) -> Result<P<i32>, P<i32>>, reads, counts Msaa;
+        /// `IAccessible2::states`: the `IA2_STATE_*` bits.
+        States => fn ia2_states(object: I2) -> Result<P<i32>, P<i32>>, reads, counts Msaa;
+        /// `IAccessible2::uniqueID`.
+        UniqueId => fn ia2_unique_id(object: I2) -> Result<P<i32>, P<i32>>, reads, counts Msaa;
+        /// `IAccessible2::groupPosition`: the level, the size of the group and
+        /// the place in it, none when the application says no number is valid
+        /// (`S_FALSE`).
+        GroupPosition => fn ia2_group_position(object: I2) -> Result<P<Option<(i32, i32, i32)>>, P<i32>>, reads, counts Msaa;
+        /// `IAccessible2::attributes`, as the application wrote them.
+        Attributes => fn ia2_attributes(object: I2) -> Result<P<String>, P<i32>>, reads, counts Msaa;
+    }
+}

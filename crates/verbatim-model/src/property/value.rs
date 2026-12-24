@@ -1,5 +1,7 @@
 //! A property's value, an answer's values, and why an answer does not parse.
 
+use std::collections::BTreeMap;
+
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -70,6 +72,31 @@ impl PartialEq for Number {
 
 impl Eq for Number {}
 
+/// The attributes an `IAccessible2` object gives of itself, by name.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Attributes(pub BTreeMap<String, Attribute>);
+
+impl Attributes {
+    /// The text of the attribute `name`, none for one that is not there or is
+    /// made of parts.
+    #[must_use]
+    pub fn text(&self, name: &str) -> Option<&str> {
+        match self.0.get(name)? {
+            Attribute::Text(text) => Some(text),
+            Attribute::Parts(_) => None,
+        }
+    }
+}
+
+/// What an attribute of [`Attributes`] holds.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Attribute {
+    /// A text.
+    Text(String),
+    /// Attributes of its own, by name.
+    Parts(BTreeMap<String, String>),
+}
+
 /// One property's value, as an answer carries it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PropertyValue {
@@ -104,6 +131,8 @@ pub enum PropertyValue {
     MsaaAddress(HeldIds),
     /// A window's provider probe.
     Probe(Probe),
+    /// `IAccessible2`'s attributes.
+    Attributes(Attributes),
 }
 
 impl PropertyValue {
@@ -126,6 +155,7 @@ impl PropertyValue {
             Self::TableCounts(_) => ValueKind::TableCounts,
             Self::MsaaAddress(_) => ValueKind::MsaaAddress,
             Self::Probe(_) => ValueKind::Probe,
+            Self::Attributes(_) => ValueKind::Attributes,
         }
     }
 }
