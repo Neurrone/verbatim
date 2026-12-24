@@ -8,7 +8,6 @@ license.workspace = true
 
 [dependencies]
 verbatim-log.workspace = true
-verbatim-faults = { workspace = true, optional = true }
 verbatim-model.workspace = true
 verbatim-process.workspace = true
 verbatim-reader-rules-rewrite.workspace = true
@@ -21,14 +20,9 @@ windows-core.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [dev-dependencies]
-verbatim-faults.workspace = true
 verbatim-protocol.workspace = true
 
 [features]
-# The subscription's observation point for a call ended by the connection
-# timeout, for mockapp's `time_limits` tests; only `cargo xtask faults`
-# turns it on.
-faults = ["dep:verbatim-faults"]
 # Calls of a registered focus handler, `FocusHandle::call`.
 test-support = []
 

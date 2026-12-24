@@ -114,8 +114,7 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             // The rewrite's Core process: its reducer served by its shell.
             "verbatim-core-shell",
             "verbatim-ext",
-            // Only tests build it: every fault point is behind `cfg(test)`
-            // or a crate's `faults` feature.
+            // Only tests build it: every fault point is behind `cfg(test)`.
             "verbatim-faults",
             "verbatim-gui",
             // The guardian: one Verbatim per session, Core started, judged

@@ -19,9 +19,9 @@ type Edges = BTreeMap<(String, String), Value>;
 /// Anything it cannot tell is a change that is not settled.
 ///
 /// A member's dependency counts only as `workspace = true` with at most
-/// `features`: every such feature but `faults` is on in every test build
-/// already (`crates/verbatim-test-features`), so it changes no other
-/// package's build.
+/// `features`: every such feature is on in every test build already
+/// (`crates/verbatim-test-features`), so it changes no other package's
+/// build.
 pub fn settled(file: &str, before: &str, after: &str, members: &BTreeSet<&str>) -> bool {
     let (Ok(before), Ok(after)) = (before.parse::<Table>(), after.parse::<Table>()) else {
         return false;
@@ -53,17 +53,13 @@ fn manifest_settled(mut before: Table, mut after: Table, members: &BTreeSet<&str
 }
 
 /// Whether `edge`, a dependency on a member, is only the workspace's, with
-/// at most features of its own, `faults` not among them.
+/// at most features of its own.
 fn is_plain(edge: &Value) -> bool {
     edge.as_table().is_some_and(|edge| {
         edge.get("workspace") == Some(&Value::Boolean(true))
-            && edge.iter().all(|(key, value)| match key.as_str() {
-                "workspace" => true,
-                "features" => value
-                    .as_array()
-                    .is_some_and(|on| on.iter().all(|f| f.as_str().is_some_and(|f| f != "faults"))),
-                _ => false,
-            })
+            && edge
+                .keys()
+                .all(|key| matches!(key.as_str(), "workspace" | "features"))
     })
 }
 
@@ -176,7 +172,6 @@ mod tests {
         for after in [
             "[package]\nname = \"a\"\n[dependencies]\nb.workspace = true\nserde.workspace = true\n",
             "[package]\nname = \"a\"\n[dependencies]\nb = { workspace = true, features = [\"sim\"] }\n",
-            "[package]\nname = \"a\"\n[dependencies]\nb.workspace = true\nc = { workspace = true, features = [\"faults\"] }\n",
             "[package]\nname = \"a\"\n[dependencies]\nb.workspace = true\nc = { workspace = true, optional = true }\n",
             "[package]\nname = \"a\"\n[dependencies]\nb.workspace = true\nc = { package = \"serde\", version = \"1\" }\n",
             "[package]\nname = \"a\"\n[dependencies]\nb.workspace = true\n[features]\nsim = []\n",

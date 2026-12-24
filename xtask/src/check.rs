@@ -12,8 +12,7 @@
 //!
 //! - rustfmt and Clippy of the workspace, as `ci` runs them, so every
 //!   dependent is still compiled;
-//! - Clippy of the changed crates with a `faults` feature with it on, and
-//!   of Core without its `sim` feature when Core changed;
+//! - Clippy of Core without its `sim` feature when Core changed;
 //! - the tests and doctests of those packages and of any that read a changed
 //!   file, after the programs they run are built, first the tests that run
 //!   one at a time;
@@ -26,8 +25,8 @@
 //! those packages' tests run, and the replay when it reads the file (Claude,
 //! 2026-12-24).
 //!
-//! The tests of what only depends on them, the fault tests and the
-//! workspace-hack checks are left to GitHub's run (Dickson, 2026-12-24),
+//! The tests of what only depends on them and the workspace-hack checks
+//! are left to GitHub's run (Dickson, 2026-12-24),
 //! because they took most of a check's four minutes.
 //!
 //! A step over some packages passes `verbatim-test-features` beside them,
@@ -47,8 +46,8 @@ use std::process::{Command, ExitCode};
 use std::time::Instant;
 
 use crate::ci::{
-    SERIAL_TESTS, Step, args, cargo, ci_after_metadata, fault_clippy_of, has_serial_tests,
-    logs_folder, nextest_step, programs_step, repository_checks, run_steps, unit_test_filter,
+    SERIAL_TESTS, Step, args, cargo, ci_after_metadata, has_serial_tests, logs_folder,
+    nextest_step, programs_step, repository_checks, run_steps, unit_test_filter,
     without_the_sim_feature,
 };
 use crate::reach::{self, Plan, Reach, Whole, Workspace};
@@ -377,7 +376,6 @@ fn steps(reach: &Reach, workspace: &Workspace) -> Vec<Step> {
                 ]),
             ),
         ]);
-        steps.extend(fault_clippy_of(tested, test_features::PACKAGE));
         if tested.contains("verbatim-core-rewrite") {
             steps.push(without_the_sim_feature());
         }
@@ -502,7 +500,7 @@ mod tests {
 
     /// Core's change runs Core's tests and doctests alone, with the features
     /// crate beside it, and the replay; no other crate's tests that run one
-    /// at a time, the guardian's among them, and no fault step.
+    /// at a time, the guardian's among them.
     #[test]
     fn a_change_runs_the_tests_of_its_own_package() {
         assert_eq!(
@@ -563,18 +561,10 @@ mod tests {
         );
     }
 
-    /// The changed crates with a `faults` feature are linted with it in one
-    /// command, and their fault tests are left to `ci`; a program has no
-    /// doctests; a change that reaches no package runs no step.
+    /// A program has no doctests, and a change that reaches no package runs
+    /// no step.
     #[test]
-    fn the_fault_crates_are_linted_in_one_command_and_their_tests_left_to_ci() {
-        let steps = steps_for(&["mockapp", "verbatim-gui", "verbatim-uia", "xtask"], false);
-        assert_eq!(
-            lines(&steps)[2],
-            "fault clippy: clippy -p verbatim-uia -p mockapp -p verbatim-test-features --features faults --all-targets -- -D warnings"
-        );
-        assert_eq!(named(&steps, "fault clippy").len(), 1);
-        assert_eq!(named(&steps, "fault tests").len(), 0);
+    fn a_program_has_no_doctests_and_no_package_no_step() {
         assert_eq!(
             lines(&steps_for(&["xtask"], false))
                 .iter()

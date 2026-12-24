@@ -2,25 +2,24 @@
 //!
 //! A fault point is a call to [`hit`] placed immediately before the
 //! operation it stands for, with a subject naming that call: the item
-//! posted, the worker whose job runs, or the registration whose call ended.
+//! posted, or the worker whose job runs.
 //! When a test has armed the point with [`arm`] and its
 //! selector picks the subject, `hit` answers true and the code takes the
 //! path the real failure takes, with the error the real call returns, so
 //! the test runs the production failure path rather than a copy of it.
 //!
-//! Points are compiled only under `cfg(any(test, feature = "faults"))` in
+//! Points are compiled only under `cfg(test)` in
 //! the crates that place them, so a crate's own unit tests reach its points
 //! with no feature, and a release build or the end-to-end build has none.
 //! The table of armed points is process-wide, under one lock: tests that
 //! arm points run one at a time in their binary, or select subjects no
 //! other test of the binary makes.
 //!
-//! Tier: Windows-specific by the tier list; it depends only on `workspace-hack`, and only tests build it: every point is compiled under `cfg(any(test, feature = "faults"))` in the crate that places it, so a release build and the end-to-end build carry none. Start reading at `Fault`, which declares every point, and `arm`.
+//! Tier: Windows-specific by the tier list; it depends only on `workspace-hack`, and only tests build it: every point is compiled under `cfg(test)` in the crate that places it, so a release build and the end-to-end build carry none. Start reading at `Fault`, which declares every point, and `arm`.
 //!
 //! - A fault point stands for the operation's failure, not for the system's state behind it.
-//! - `arm` returns a `Guard` whose drop disarms the point and asserts it fired exactly the times armed, since a fault that never fired proves nothing. An observation point, `reach`, counts as a firing where nothing fails, so a test can wait for evidence that the code got there.
+//! - `arm` returns a `Guard` whose drop disarms the point and asserts it fired exactly the times armed, since a fault that never fired proves nothing.
 //! - One process-wide table of armed points sits under one lock; tests that arm points run one at a time in their binary or select subjects no other test of the binary makes.
-//! - Nothing turns a `faults` feature on but `cargo xtask faults`, which `cargo xtask ci` runs (`FAULT_CRATES` and `FAULT_TESTS` in `xtask/src/ci.rs`).
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
@@ -61,11 +60,6 @@ pub enum Fault {
     /// in an event handler, in a modal dialog's loop or in the popup menu's
     /// loop. Subject: the failure, `verbatim-gui`'s `GuiFault`.
     GuiFails,
-    /// An observation point ([`reach`]): one of `verbatim-uia`'s
-    /// registration calls into an application ended by UIA's connection
-    /// timeout, as its time past the timeout shows, since such a call
-    /// reports success. Subject: the registration's id.
-    RegistrationCallPassedTimeout,
     /// A reader's worker's job panics before it runs, as a defect in a job
     /// does (`verbatim-live`'s reader worker). Subject: the worker's
     /// number, a `u64`.
@@ -165,30 +159,6 @@ pub fn hit<S: Any>(fault: Fault, subject: &S) -> bool {
     true
 }
 
-/// An observation point: what a point calls when the code reaches the
-/// place it stands for, where nothing fails. It counts as a firing of each
-/// armed point whose selector picks the subject, even past the times it
-/// was armed for, so a test waits with [`Guard::wait_fired`] for the
-/// evidence that the code got there, and a guard's drop fails a test whose
-/// code got there more often than it was armed for; the code goes on
-/// either way.
-pub fn reach<S: Any>(fault: Fault, subject: &S) {
-    let mut table = table();
-    let mut fired = false;
-    for armed in table
-        .armed
-        .iter_mut()
-        .filter(|armed| armed.fault == fault && (armed.selects)(subject))
-    {
-        armed.left = armed.left.saturating_sub(1);
-        armed.fired = armed.fired.saturating_add(1);
-        fired = true;
-    }
-    if fired {
-        FIRED.notify_all();
-    }
-}
-
 /// An armed fault point ([`arm`]).
 #[must_use = "dropping the guard disarms the point and checks it fired"]
 pub struct Guard {
@@ -268,28 +238,6 @@ mod tests {
         assert_eq!(guard.fired(), 1);
         drop(guard);
         assert!(!hit(Fault::KeyPostRefused, &7_u32), "disarmed");
-    }
-
-    #[test]
-    fn an_observation_point_reached_counts_as_a_firing() {
-        let guard = arm(
-            Fault::RegistrationCallPassedTimeout,
-            |subject: &u32| *subject == 3,
-            1,
-        );
-        reach(Fault::RegistrationCallPassedTimeout, &4_u32);
-        assert_eq!(guard.fired(), 0, "another subject");
-        reach(Fault::RegistrationCallPassedTimeout, &3_u32);
-        assert!(guard.wait_fired(Duration::ZERO));
-    }
-
-    #[test]
-    #[should_panic(expected = "fired 2 times, not 1")]
-    fn an_observation_point_reached_past_its_times_fails_the_test() {
-        let guard = arm(Fault::RegistrationCallPassedTimeout, |_: &u64| true, 1);
-        reach(Fault::RegistrationCallPassedTimeout, &3_u64);
-        reach(Fault::RegistrationCallPassedTimeout, &3_u64);
-        assert_eq!(guard.fired(), 2);
     }
 
     #[test]

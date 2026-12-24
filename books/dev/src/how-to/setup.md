@@ -139,13 +139,12 @@ or when a package it is built from reads one that is no document:
 
 - rustfmt and Clippy of the whole workspace, as `ci` runs them, so every package
   that depends on the change is still compiled;
-- Clippy of the changed crates that have a `faults` feature with it on, and of
-  Core without its `sim` feature when Core changed;
+- Clippy of Core without its `sim` feature when Core changed;
 - those packages' own tests and doctests, after the programs they run are built;
 - the replay of every recording, when the replay program is built from one of them.
 
-The tests of packages that only depend on the change, the fault tests and the
-workspace-hack checks are left to GitHub's run.
+The tests of packages that only depend on the change and the workspace-hack
+checks are left to GitHub's run.
 
 A cargo command over some packages turns on only the features those ask for, so
 it would build the packages below them again, apart from the whole workspace's
@@ -193,13 +192,9 @@ check, the workspace-hack check above, rustfmt, and pedantic Clippy with
 warnings denied, the build of every program a package declares under `runs` in
 its manifest, and unit tests for the whole workspace (below), the replay of every
 scenario's recording (`cargo xtask scenario replay`, which the Linux job runs with
-`--checks`), then the fault step,
-`cargo xtask faults` (Clippy of each crate with a `faults` feature with that
-feature on, one package at a time, then the fault test targets;
-[the verbatim-faults guide](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-faults/src/lib.rs)), all for the host's
+`--checks`), all for the host's
 own architecture into `target/debug`; no build names a target, so an ARM64
-machine checks ARM64. The fault step rebuilds the crates whose feature it
-turns on. On Linux, where the `ci-linux` job runs it on
+machine checks ARM64. On Linux, where the `ci-linux` job runs it on
 `ubuntu-latest`, it runs the tier check, the scans and the
 documentation check, then Clippy and unit tests only for the crates in
 `LINUX_CRATES` (`xtask/src/ci.rs`), the tests instrumented as the
@@ -271,8 +266,8 @@ thread of its own:
   read of a UIA element goes through `verbatim-uia`'s shape module. The
   readers read by property ids chosen as they run
   (`crates/verbatim-uia/src/shape/by_id.rs`); the typed shapes beside it
-  are the old reading layer, which only `verbatim-event-record` and
-  mockapp's tests still use. A raw cached read
+  are the old reading layer, which only `verbatim-event-record` still
+  uses. A raw cached read
   (an identifier starting `GetCached`, or a `.Cached` getter such as
   `.CachedName(`) fails it anywhere but `verbatim-uia`'s shape module and
   the cached-children read in its `client.rs`; a raw cache refill

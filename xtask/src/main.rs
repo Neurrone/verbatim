@@ -26,9 +26,8 @@
 //! other step turns on. Everything builds for the host's own
 //! architecture.
 //!
-//! On Windows `ci` ends with the fault step, [`faults`]. Every step runs
-//! whichever fails before it, and `ci` fails at the end naming each step
-//! that failed. Each step prints one line, and its whole output goes to
+//! Every step of `ci` runs whichever fails before it, and `ci` fails at the
+//! end naming each step that failed. Each step prints one line, and its whole output goes to
 //! `target/logs` ([`run_steps`](crate::ci::run_steps)). The tier check and the scans, which build nothing, run at
 //! once, each on a thread of its own ([`repository_checks`](crate::ci::repository_checks)).
 //!
@@ -68,12 +67,6 @@
 //! patterns the rules name that no Clippy lint catches, merge-conflict
 //! markers in every tracked file, and the builder's checklist to answer.
 //! See `xtask/src/selfcheck.rs`.
-//!
-//! `faults` builds and runs the fault tests: clippy
-//! of every crate with a `faults` feature with that feature on, one package
-//! at a time, then each fault test target, into `target/debug`. No other
-//! command turns a `faults` feature on, so the ordinary steps build and
-//! lint exactly the shipped configuration.
 //!
 //! `nvda` builds the NVDA transcript add-on, captures what NVDA speaks, and
 //! compares an end-to-end scenario with NVDA.
@@ -218,8 +211,6 @@ use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
 use ci::ci;
-#[cfg(windows)]
-use ci::faults;
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -261,8 +252,6 @@ fn main() -> ExitCode {
         Some("clean-targets") => clean_targets::run(&args[1..]),
         #[cfg(windows)]
         Some("flaky") => flaky::run(&args[1..]),
-        #[cfg(windows)]
-        Some("faults") => faults(),
         #[cfg(windows)]
         Some("park") => park::run(),
         #[cfg(windows)]
@@ -308,7 +297,7 @@ fn usage() {
         "  e2e-plan  print the CI e2e job's matrix of groups, sized by xtask/e2e-durations.txt (--coverage for a coverage run's instrumented build)"
     );
     eprintln!(
-        "  coverage  line coverage of the unit and fault tests into target/coverage; report <name> <profiles> and merge <dir> for a coverage run (books/dev/src/how-to/coverage.md)"
+        "  coverage  line coverage of the unit tests into target/coverage; report <name> <profiles> and merge <dir> for a coverage run (books/dev/src/how-to/coverage.md)"
     );
     eprintln!(
         "  docs  check that the documents' links and backticked repository paths exist, that docs/readme.md indexes every document under docs, and that each book under books lists its pages and links nothing outside itself"
@@ -346,10 +335,6 @@ fn usage() {
     #[cfg(windows)]
     eprintln!(
         "  flaky  match a GitHub Actions run's failed tests and scenarios to docs/flaky-tests.md by exact name, changing nothing (cargo xtask flaky <run-id>; xtask/src/flaky.rs)"
-    );
-    #[cfg(windows)]
-    eprintln!(
-        "  faults  clippy with the faults feature, then the fault tests, into target/debug (books/dev/src/reference/testing.md)"
     );
     #[cfg(windows)]
     eprintln!(

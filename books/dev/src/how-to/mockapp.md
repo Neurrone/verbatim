@@ -30,4 +30,4 @@ target\debug\mockapp.exe --fixture crates\verbatim-api-matrix\fixtures\focus.jso
 
 A blank line is ignored, and any other line, one that is not UTF-8 included, is rejected in its place. A failed read of stdin is reported on stderr, and no command is read after it.
 
-No mockapp test uses the interactive desktop: each runs on a desktop of its own ([its test runner](https://github.com/Neurrone/verbatim/blob/main/crates/mockapp/tests/common/harness.rs)). The real-API matrix's tests do use it, and run under the desktop rules ([verbatim-api-matrix](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-api-matrix/src/lib.rs)).
+The real-API matrix's tests, which start it, use the interactive desktop and run under the desktop rules ([verbatim-api-matrix](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-api-matrix/src/lib.rs)).

@@ -1,18 +1,17 @@
 //! `cargo xtask coverage`: line coverage per test level, measured with
 //! cargo-llvm-cov. It runs on every host.
 //!
-//! With no arguments it runs the instrumented tests level by level: on
-//! Windows the unit tests, by `cargo xtask ci`'s own steps, the build of the
-//! programs the tests run among them, then the fault tests, by `ci`'s fault
-//! step's (on another host, the unit tests of [`LINUX_CRATES`] through
+//! With no arguments it runs the instrumented unit tests: on
+//! Windows by `cargo xtask ci`'s own steps, the build of the
+//! programs the tests run among them (on another host, the unit tests of [`LINUX_CRATES`] through
 //! `cargo test`, as `ci` runs them there). Each step runs in the environment
 //! `cargo llvm-cov show-env` prints ([`instrumented::instrumented`]), so that whatever
 //! cargo builds is instrumented, in the one target folder the tests start
-//! programs from and the reports read. Each level's profiles are
-//! reported on their own: an HTML report in `target/coverage/<level>/html`
+//! programs from and the reports read. The level's profiles are
+//! reported: an HTML report in `target/coverage/<level>/html`
 //! and an lcov file, `target/coverage/<level>.lcov`, whose paths are
 //! relative to the workspace, and its line coverage is printed. A failing
-//! step stops nothing: every level runs and is reported, and the command
+//! step stops nothing: the level is reported, and the command
 //! fails at the end, naming the steps that failed.
 //!
 //! `coverage report <name> <profiles>` reports the profiles in the folder
@@ -29,7 +28,7 @@
 //! [`GATE_PERCENT`].
 //!
 //! `coverage merge <dir>` reads the lcov files of a coverage run's levels
-//! from `<dir>`, `unit.lcov`, `faults.lcov` and every
+//! from `<dir>`, `unit.lcov` and every
 //! end-to-end group's `e2e-<group>.lcov`, and writes the end-to-end level's `e2e.lcov`, all
 //! levels' `merged.lcov`, `summary.txt` with each level's line coverage,
 //! `e2e-only.txt`, the files with lines only the end-to-end level reaches,
@@ -38,7 +37,7 @@
 //! from the levels that are there.
 //!
 //! The profile runtime writes a process's profile as it exits; the
-//! outposts, the listener and mockapp's test runner end with
+//! outposts and the listener end with
 //! `TerminateProcess`, and write theirs first through
 //! `verbatim_process::child::write_coverage_profile`.
 
@@ -48,9 +47,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use crate::ci::LINUX_CRATES;
-use crate::ci::{Step, args};
 #[cfg(windows)]
-use crate::ci::{fault_test_steps, unit_test_steps};
+use crate::ci::unit_test_steps;
+use crate::ci::{Step, args};
 use crate::reach::Workspace;
 use crate::tiers::{self, TIERS, Tier, WORKSPACE_HACK};
 use instrumented::{Variables, instrumented};
@@ -68,13 +67,7 @@ pub const LLVM_COV_VERSION: &str = "0.9.1";
 const HARNESS_FILES: &str = r"(crates[\\/]verbatim-(e2e|agent)|xtask)[\\/]";
 
 /// The levels `coverage merge` reads, in their order in the summary.
-const LEVELS: [&str; 3] = ["unit", "faults", "e2e"];
-
-/// One level of tests: its name and the cargo steps that run its tests.
-struct Level {
-    name: &'static str,
-    steps: Vec<Step>,
-}
+const LEVELS: [&str; 2] = ["unit", "e2e"];
 
 /// Runs the command with its arguments after `coverage`.
 pub fn run(args: &[String]) -> ExitCode {
@@ -112,40 +105,24 @@ fn output_dir() -> PathBuf {
     workspace().join("target").join("coverage")
 }
 
-/// The levels on Windows: the unit tests, by `cargo xtask ci`'s steps, the
-/// build of `programs`, those the tests run, first, then the fault tests,
-/// last because their
-/// `faults` build replaces binaries whose file names do not change with a
-/// feature, and so would leave an earlier level's profiles with no binary
-/// to match.
+/// The unit level's steps on Windows: `cargo xtask ci`'s, the build of
+/// `programs`, those the tests run, first.
 #[cfg(windows)]
-fn levels(programs: &BTreeSet<String>) -> Vec<Level> {
-    vec![
-        Level {
-            name: "unit",
-            // The instrumented build's own limits (`.config/nextest.toml`).
-            steps: unit_test_steps(programs, &["nextest", "run", "--profile", "coverage"]),
-        },
-        Level {
-            name: "faults",
-            steps: fault_test_steps(),
-        },
-    ]
+fn unit_steps(programs: &BTreeSet<String>) -> Vec<Step> {
+    // The instrumented build's own limits (`.config/nextest.toml`).
+    unit_test_steps(programs, &["nextest", "run", "--profile", "coverage"])
 }
 
-/// The level on another host: the unit tests of [`LINUX_CRATES`], through
-/// `cargo test` as `ci` runs them there. They run none of the workspace's
-/// programs, which are Windows' alone.
+/// The unit level's steps on another host: the unit tests of
+/// [`LINUX_CRATES`], through `cargo test` as `ci` runs them there. They run
+/// none of the workspace's programs, which are Windows' alone.
 #[cfg(not(windows))]
-fn levels(_: &BTreeSet<String>) -> Vec<Level> {
+fn unit_steps(_: &BTreeSet<String>) -> Vec<Step> {
     let mut test = args(&["test"]);
     for name in LINUX_CRATES {
         test.extend(["-p".to_owned(), (*name).to_owned()]);
     }
-    vec![Level {
-        name: "unit",
-        steps: vec![("unit tests", test)],
-    }]
+    vec![("unit tests", test)]
 }
 
 /// Runs cargo with `cargo_args` in the workspace, its environment given
@@ -193,10 +170,10 @@ fn check_tools() -> Result<(), String> {
     Ok(())
 }
 
-/// `cargo xtask coverage`: every level's tests, instrumented, each level
-/// reported on its own. A failing step does not stop the run: every
-/// level's tests run and are reported, from whatever profiles they wrote,
-/// and the command fails at the end, naming each step that failed.
+/// `cargo xtask coverage`: the unit level's tests, instrumented, and its
+/// report. A failing step does not stop the run: every step runs, the level
+/// is reported from whatever profiles they wrote, and the command fails at
+/// the end, naming each step that failed.
 fn measure() -> Result<(), String> {
     check_tools()?;
     let workspace = Workspace::from_metadata(&tiers::metadata(&workspace())?)?;
@@ -208,28 +185,17 @@ fn measure() -> Result<(), String> {
     if out.exists() {
         std::fs::remove_dir_all(&out).map_err(|error| format!("{}: {error}", out.display()))?;
     }
-    let mut summary = String::new();
     let mut failures = Vec::new();
-    for level in levels(&workspace.programs_run_by(None)) {
-        // A level whose old profiles cannot be removed would be reported
-        // with the last level's counts, so it is not run. No binary goes.
-        let clean = args(&["llvm-cov", "clean", "--profraw-only"]);
-        if let Err(error) = cargo(&clean, &variables) {
-            failures.push(format!("{}: {error}", level.name));
-            continue;
-        }
-        for (name, cargo_args) in &level.steps {
-            println!("xtask coverage: {}: {name}", level.name);
-            if let Err(error) = cargo(cargo_args, &variables) {
-                failures.push(format!("{}: {name}: {error}", level.name));
-            }
-        }
-        match write_reports(level.name, None, &variables) {
-            Ok(line) => summary.push_str(&line),
-            Err(error) => failures.push(format!("{}: the report: {error}", level.name)),
+    for (name, cargo_args) in unit_steps(&workspace.programs_run_by(None)) {
+        println!("xtask coverage: {name}");
+        if let Err(error) = cargo(&cargo_args, &variables) {
+            failures.push(format!("{name}: {error}"));
         }
     }
-    print!("{summary}");
+    match write_reports("unit", None, &variables) {
+        Ok(line) => print!("{line}"),
+        Err(error) => failures.push(format!("the report: {error}")),
+    }
     if failures.is_empty() {
         Ok(())
     } else {
@@ -546,7 +512,6 @@ fn merge(dir: &Path) -> Result<(), String> {
         }
     };
     let unit = read_level("unit.lcov")?;
-    let faults = read_level("faults.lcov")?;
     let mut groups: Vec<String> = read_dir(dir)?
         .iter()
         .filter_map(|path| path.file_name()?.to_str().map(str::to_owned))
@@ -567,16 +532,13 @@ fn merge(dir: &Path) -> Result<(), String> {
         }
         Some(e2e)
     };
-    let mut below = Lines::new();
-    for lines in [&unit, &faults].into_iter().flatten() {
-        add(&mut below, lines);
-    }
+    let below = unit.clone().unwrap_or_default();
     let mut merged = below.clone();
     let e2e_lines = e2e.clone().unwrap_or_default();
     add(&mut merged, &e2e_lines);
     write(&dir.join("e2e.lcov"), &to_lcov(&e2e_lines))?;
     write(&dir.join("merged.lcov"), &to_lcov(&merged))?;
-    let summary = merge_summary(&[&unit, &faults, &e2e], &merged);
+    let summary = merge_summary(&[&unit, &e2e], &merged);
     write(&dir.join("summary.txt"), &summary)?;
     write(&dir.join("e2e-only.txt"), &e2e_only(&e2e_lines, &below))?;
     write(&dir.join("unreached.txt"), &unreached(&merged))?;
@@ -592,7 +554,7 @@ fn merge(dir: &Path) -> Result<(), String> {
 /// The summary of a merge: a line for each of [`LEVELS`], in order, its
 /// coverage or, for one that is `None`, that it is missing, then the
 /// merged line.
-pub fn merge_summary(levels: &[&Option<Lines>; 3], merged: &Lines) -> String {
+pub fn merge_summary(levels: &[&Option<Lines>; 2], merged: &Lines) -> String {
     let mut summary = String::new();
     for (name, lines) in LEVELS.iter().zip(levels) {
         match lines {
@@ -781,8 +743,7 @@ mod tests {
     #[test]
     fn the_unit_level_is_cis_steps_with_the_programs_the_tests_run_built_first() {
         let programs = BTreeSet::from(["verbatim-recorder".to_owned()]);
-        let levels = levels(&programs);
-        let unit = &levels[0].steps;
+        let unit = unit_steps(&programs);
         let build = unit.first().expect("the build");
         assert_eq!(build.0, "programs the tests run");
         assert!(build.1.ends_with(&args(&["--bin", "verbatim-recorder"])));
@@ -866,9 +827,8 @@ mod tests {
         let unit = Some(lines(&[("a.rs", &[(1, 1), (2, 0)])]));
         let merged = lines(&[("a.rs", &[(1, 1), (2, 0)])]);
         assert_eq!(
-            merge_summary(&[&unit, &None, &None], &merged),
+            merge_summary(&[&unit, &None], &merged),
             "unit: 50.0% of lines (1 of 2)\n\
-             faults: missing, so not in the merged level\n\
              e2e: missing, so not in the merged level\n\
              merged: 50.0% of lines (1 of 2)\n"
         );

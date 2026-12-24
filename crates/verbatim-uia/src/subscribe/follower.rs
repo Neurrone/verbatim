@@ -144,7 +144,7 @@ impl Follower {
             let added =
                 unsafe { uia.client().AddFocusChangedEventHandler(&cache, &handler) }.called();
             let elapsed_ms = started.elapsed().as_millis();
-            if timed_out(id, started.elapsed()) {
+            if timed_out(started.elapsed()) {
                 log::handled!(
                     Category::Uia,
                     registration = id,
@@ -334,7 +334,7 @@ impl Follower {
                 unsafe { client.uia.client().RemoveFocusChangedEventHandler(&handler) }.called();
             let elapsed = started.elapsed();
             let elapsed_ms = elapsed.as_millis();
-            if timed_out(self.id, elapsed) {
+            if timed_out(elapsed) {
                 log::handled!(
                     Category::Uia,
                     registration = self.id,

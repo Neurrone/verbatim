@@ -10,19 +10,9 @@ with cargo-llvm-cov, per test level:
 - unit: every test of the workspace, run by `cargo xtask ci`'s own steps,
   the build of the programs the tests run first
   (`books/dev/src/how-to/setup.md`, "What cargo xtask ci runs").
-- faults: the fault tests as `cargo xtask faults` runs them, the
-  `FAULT_TESTS` of `xtask/src/ci.rs`, each target through `cargo test`
-  with its package's `faults` feature.
 - e2e: the end-to-end suite as CI runs it, in groups, against an
   instrumented build; GitHub only.
 - merged: all of them together.
-
-The fault tests are a level of their own, measured last, rather than
-part of the unit level, because their build replaces binaries whose
-file names do not change with a feature: a report made after it finds
-no binary for the profiles the ordinary build's processes wrote. The
-lines only the fault tests run, such as `verbatim-uia`'s observation
-point, are reached by this level alone.
 
 The doctests are not measured, since instrumenting them needs a nightly
 compiler.
@@ -180,11 +170,11 @@ Download the report with `gh run download <run id> -n coverage-report`.
 It holds:
 
 - `summary.txt`: each level's line coverage, and the merged one's.
-- `unit`, `faults`, `e2e` and `merged`: each level's HTML report, in its
+- `unit`, `e2e` and `merged`: each level's HTML report, in its
   `html` folder, and its lcov file beside it, as `<level>.lcov`.
 - `e2e-only.txt`: each file with lines only the end-to-end suite runs, as
   the number of those lines then the path, the most first. These are the
-  logic that should get unit or fault tests.
+  logic that should get unit tests.
 - `unreached.txt`: each file of which no level runs a line.
 
 ## What the end-to-end level shows

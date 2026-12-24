@@ -1118,12 +1118,7 @@ dependencies = [
  "clap",
  "serde",
  "serde_json",
- "verbatim-faults",
  "verbatim-model",
- "verbatim-process",
- "verbatim-uia",
- "verbatim-win32",
- "verbatim-windows-calls",
  "windows",
  "windows-core",
  "workspace-hack",
@@ -2786,7 +2781,6 @@ dependencies = [
 name = "verbatim-uia"
 version = "0.1.0"
 dependencies = [
- "verbatim-faults",
  "verbatim-log",
  "verbatim-model",
  "verbatim-process",

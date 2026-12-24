@@ -1959,9 +1959,7 @@ crates/mockapp/tests/text.rs	uia_text_reads_moves_and_answers_caret_keys	Uia tex
 crates/mockapp/tests/text.rs	edit_control_text_reads_moves_and_answers_caret_keys	Edit control text reads moves and answers caret keys.	matrix	slice	
 crates/mockapp/tests/text.rs	version_6_edit_control_text_reads_moves_and_answers_caret_keys	Version 6 edit control text reads moves and answers caret keys.	matrix	slice	
 crates/mockapp/tests/text.rs	uia_say_all_speaks_by_sentence_without_a_sentence_unit	Uia say all speaks by sentence without a sentence unit.	scenario	slice	
-crates/mockapp/tests/time_limits.rs	a_held_property_read_ends_at_the_transaction_timeout	A held property read ends at the transaction timeout.	kept	slice	
-crates/mockapp/tests/time_limits.rs	a_held_subscription_move_returns_at_the_connection_timeout	A held subscription move returns at the connection timeout.	kept	slice	
-crates/mockapp/tests/time_limits.rs	a_second_registrations_commands_wait_behind_the_firsts_held_move	A second registrations commands wait behind the firsts held move.	kept	slice	
+crates/mockapp/tests/time_limits.rs	a_second_registrations_commands_wait_behind_the_firsts_held_move	A second registrations commands wait behind the firsts held move.	obsolete	slice	Dickson approved the test's deletion, 2026-12-24.
 crates/mockapp/tests/time_limits.rs	a_tree_walk_held_at_a_child_step_fails_with_the_timeout	A tree walk held at a child step fails with the timeout.	kept	slice	
 crates/mockapp/tests/uia_bugs/a_cache_request_fails_while_uias_first_time_setup_runs_on_another_thread.rs	clients_created_at_once_in_a_fresh_process_all_build_cache_requests	Clients created at once in a fresh process all build cache requests.	kept	slice	
 crates/mockapp/tests/uia_bugs/focus_events_cannot_be_limited_to_one_application.rs	a_focus_handler_on_one_window_is_refused	A focus handler on one window is refused.	kept	slice	

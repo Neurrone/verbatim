@@ -1,5 +1,5 @@
 //! Holds no code: its manifest turns on every feature that a workspace
-//! member declares for tests or for the replay, all but `faults`.
+//! member declares for tests or for the replay.
 //!
 //! Tier: tool. No package depends on it.
 //!

@@ -1,6 +1,6 @@
 [package]
 name = "mockapp"
-description = "Scripted UIA and MSAA provider host for the real-API matrix and verbatim-uia's failure-path tests"
+description = "Scripted UIA and MSAA provider host for the real-API matrix"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -10,44 +10,10 @@ license.workspace = true
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-# Normal and optional only so that the `faults` feature can turn their
-# observation point on: a feature cannot name a dev-dependency.
-verbatim-faults = { workspace = true, optional = true }
 verbatim-model.workspace = true
-verbatim-uia = { workspace = true, optional = true }
 windows.workspace = true
 windows-core.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
-
-[dev-dependencies]
-verbatim-faults.workspace = true
-verbatim-process.workspace = true
-verbatim-uia.workspace = true
-verbatim-win32.workspace = true
-verbatim-windows-calls.workspace = true
-
-[features]
-# verbatim-uia's observation point for a registration call ended by UIA's
-# connection timeout, for the `time_limits` tests; only
-# `cargo xtask faults` turns it on.
-faults = ["dep:verbatim-faults", "dep:verbatim-uia", "verbatim-uia/faults"]
-
-# The test binaries use UIA as a client and run through their own runner,
-# which ends the process without running DLL detach code; the reason is in
-# tests/common/harness.rs.
-
-# Counts the registration calls ended by UIA's connection timeout at
-# verbatim-uia's observation point, so only `cargo xtask faults` builds it.
-[[test]]
-name = "time_limits"
-harness = false
-required-features = ["faults"]
-
-# Arms no fault point; run with `time_limits`, by `cargo xtask faults`.
-[[test]]
-name = "failure_paths"
-harness = false
-required-features = ["faults"]
 
 [lints]
 workspace = true

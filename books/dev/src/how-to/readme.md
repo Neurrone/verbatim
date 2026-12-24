@@ -49,8 +49,8 @@ downstream.
   recording a video and reading a failure.
 - [Look inside a recording](recordings.md): opening one, and its views for
   questions in SQL.
-- [Code coverage](coverage.md): `cargo xtask coverage` for the unit and
-  fault tests on this machine, the CI workflow's coverage run, which
+- [Code coverage](coverage.md): `cargo xtask coverage` for the unit
+  tests on this machine, the CI workflow's coverage run, which
   adds the end-to-end suite, its reports, and what the end-to-end level
   can and cannot show.
 - [Recording what NVDA says](nvda.md): the transcript add-on,

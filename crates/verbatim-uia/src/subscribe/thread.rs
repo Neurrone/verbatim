@@ -501,22 +501,11 @@ fn serve(
     crate::com::leave_mta();
 }
 
-/// Whether registration `registration`'s call into an application, which
-/// took `elapsed`, ended by UIA's connection timeout: such a call reports
-/// success, so its time past the timeout is the only sign. Each one is
-/// an observation point for a test that counts them.
-pub(super) fn timed_out(registration: u64, elapsed: Duration) -> bool {
-    let timed_out = elapsed > crate::UIA_CONNECTION_TIMEOUT;
-    #[cfg(any(test, feature = "faults"))]
-    if timed_out {
-        verbatim_faults::reach(
-            verbatim_faults::Fault::RegistrationCallPassedTimeout,
-            &registration,
-        );
-    }
-    #[cfg(not(any(test, feature = "faults")))]
-    let _ = registration;
-    timed_out
+/// Whether a registration's call into an application, which took `elapsed`,
+/// ended by UIA's connection timeout: such a call reports success, so its
+/// time past the timeout is the only sign.
+pub(super) fn timed_out(elapsed: Duration) -> bool {
+    elapsed > crate::UIA_CONNECTION_TIMEOUT
 }
 
 /// Logs one registration call into an application, `call` on `element`,
@@ -536,7 +525,7 @@ pub(super) fn log_call(
 ) {
     // The runtime id is read only for a line that is written.
     let elapsed_ms = elapsed.as_millis();
-    if timed_out(registration, elapsed) {
+    if timed_out(elapsed) {
         log::handled!(
             Category::Uia,
             registration,

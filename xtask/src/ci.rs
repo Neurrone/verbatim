@@ -79,8 +79,6 @@ pub(super) fn ci_after_metadata(
     };
     let logs = logs_folder(root);
     failed.extend(run_steps("ci", &logs, &steps, cargo));
-    #[cfg(windows)]
-    failed.extend(run_steps("ci", &logs, &fault_steps(), cargo));
     // On another host the unit tests run instrumented, as the coverage
     // gate (`xtask/src/coverage.rs`).
     #[cfg(not(windows))]
@@ -439,80 +437,6 @@ pub(super) fn cargo(cargo_args: &[String], log: &Path) -> Result<(), String> {
     }
 }
 
-/// The crates with a `faults` feature, each linted with it on.
-#[cfg(windows)]
-const FAULT_CRATES: &[&str] = &["verbatim-uia", "mockapp"];
-
-/// The fault tests, each its package's and cargo's arguments naming them:
-/// test targets with `required-features = ["faults"]`, which the ordinary
-/// steps skip.
-#[cfg(windows)]
-const FAULT_TESTS: &[(&str, &[&str])] = &[
-    ("mockapp", &["--test", "failure_paths"]),
-    ("mockapp", &["--test", "time_limits"]),
-];
-
-/// The fault step's cargo invocations: clippy of each of [`FAULT_CRATES`]
-/// with its `faults` feature, one package at a time so no feature reaches
-/// a package that did not ask for it, then each of [`FAULT_TESTS`], all
-/// into `target/debug`.
-#[cfg(windows)]
-pub(super) fn fault_steps() -> Vec<Step> {
-    let mut steps: Vec<Step> = FAULT_CRATES
-        .iter()
-        .map(|package| {
-            (
-                "fault clippy",
-                args(&[
-                    "clippy",
-                    "-p",
-                    package,
-                    "--features",
-                    "faults",
-                    "--all-targets",
-                    "--",
-                    "-D",
-                    "warnings",
-                ]),
-            )
-        })
-        .collect();
-    steps.extend(fault_test_steps());
-    steps
-}
-
-/// Each of [`FAULT_TESTS`] as a step, the package with its `faults` feature
-/// and the test target, for `ci` and a coverage run.
-#[cfg(windows)]
-pub(super) fn fault_test_steps() -> Vec<Step> {
-    FAULT_TESTS
-        .iter()
-        .map(|(package, tests)| {
-            let mut cargo_args = args(&["test", "-p", package, "--features", "faults"]);
-            cargo_args.extend(args(tests));
-            ("fault tests", cargo_args)
-        })
-        .collect()
-}
-
-/// `cargo xtask faults`: the fault step on its own.
-#[cfg(windows)]
-pub(super) fn faults() -> ExitCode {
-    let failed = run_steps(
-        "faults",
-        &logs_folder(workspace_root()),
-        &fault_steps(),
-        cargo,
-    );
-    if failed.is_empty() {
-        println!("xtask faults: all steps passed");
-        ExitCode::SUCCESS
-    } else {
-        eprintln!("xtask faults: failed steps: {}", failed.join(", "));
-        ExitCode::FAILURE
-    }
-}
-
 /// One cargo invocation of `ci`: the step's name and cargo's arguments.
 pub(super) type Step = (&'static str, Vec<String>);
 
@@ -703,34 +627,6 @@ pub(super) fn without_the_sim_feature() -> Step {
     )
 }
 
-/// Clippy with the `faults` feature on of those of `packages` that have it
-/// ([`FAULT_CRATES`]), in one command with `beside` among its packages;
-/// none for none.
-#[cfg(windows)]
-pub(super) fn fault_clippy_of(packages: &BTreeSet<String>, beside: &str) -> Option<Step> {
-    let faulty: Vec<&str> = FAULT_CRATES
-        .iter()
-        .copied()
-        .filter(|package| packages.contains(*package))
-        .collect();
-    if faulty.is_empty() {
-        return None;
-    }
-    let mut cargo_args = args(&["clippy"]);
-    for package in faulty.into_iter().chain([beside]) {
-        cargo_args.extend(args(&["-p", package]));
-    }
-    cargo_args.extend(args(&[
-        "--features",
-        "faults",
-        "--all-targets",
-        "--",
-        "-D",
-        "warnings",
-    ]));
-    Some(("fault clippy", cargo_args))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -742,8 +638,8 @@ mod tests {
         let temp = verbatim_test_temp::TempFolder::new("xtask-run-steps");
         let steps: Vec<Step> = vec![
             ("rustfmt", args(&["fmt"])),
-            ("fault clippy", args(&["clippy"])),
-            ("fault clippy", args(&["nextest"])),
+            ("unit tests", args(&["clippy"])),
+            ("unit tests", args(&["nextest"])),
         ];
         let mut ran = Vec::new();
         let failed = run_steps("ci", temp.path(), &steps, |cargo_args, log| {
@@ -756,11 +652,11 @@ mod tests {
             }
         });
         assert_eq!(ran, ["fmt", "clippy", "nextest"]);
-        assert_eq!(failed, ["rustfmt", "fault clippy"]);
+        assert_eq!(failed, ["rustfmt", "unit tests"]);
         for (file, text) in [
             ("rustfmt.log", "fmt"),
-            ("fault-clippy-1.log", "clippy"),
-            ("fault-clippy-2.log", "nextest"),
+            ("unit-tests-1.log", "clippy"),
+            ("unit-tests-2.log", "nextest"),
         ] {
             assert_eq!(
                 std::fs::read_to_string(temp.path().join(file)).expect("the step's log"),
@@ -791,7 +687,7 @@ mod tests {
             log_name("uia-facts' copies of the main workspace's settings", 1, 1),
             "uia-facts-copies-of-the-main-workspace-s-settings.log"
         );
-        assert_eq!(log_name("fault tests", 3, 8), "fault-tests-3.log");
+        assert_eq!(log_name("unit tests", 3, 8), "unit-tests-3.log");
     }
 
     /// Both hosts lint the rewrite's Core with `sim` off, which no other

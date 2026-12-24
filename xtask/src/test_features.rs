@@ -1,5 +1,5 @@
 //! The check that `verbatim-test-features` turns on every feature the
-//! workspace's members declare, but `faults`.
+//! workspace's members declare.
 //!
 //! `cargo xtask check` passes that crate beside each `-p`, so that what it
 //! builds is what a build of the whole workspace builds; a feature missing
@@ -10,9 +10,8 @@ use serde_json::Value;
 /// The crate that turns the features on.
 pub const PACKAGE: &str = "verbatim-test-features";
 
-/// The features no ordinary build turns on: `default`, which cargo does, and
-/// `faults`, whose steps turn it on for themselves.
-const LEFT_OUT: [&str; 2] = ["default", "faults"];
+/// The feature the crate need not name, since cargo turns it on.
+const LEFT_OUT: &str = "default";
 
 /// Checks `metadata`, `cargo metadata`'s JSON.
 ///
@@ -47,7 +46,7 @@ pub fn check(metadata: &Value) -> Result<(), String> {
                         .as_array()
                         .is_some_and(|on| on.iter().any(|on| on == feature))
             });
-            if !named && !LEFT_OUT.contains(&feature.as_str()) {
+            if !named && feature != LEFT_OUT {
                 missing.push(format!(
                     "crates/{PACKAGE}/Cargo.toml does not turn on {}'s feature {feature}",
                     package["name"]
@@ -68,8 +67,8 @@ pub fn check(metadata: &Value) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    /// A member's feature the crate does not name fails the check; `faults`,
-    /// `default` and a third-party package's do not.
+    /// A member's feature the crate does not name fails the check; `default`
+    /// and a third-party package's do not.
     #[test]
     fn a_members_feature_the_crate_does_not_name_fails() {
         let metadata = |on: &[&str]| {
@@ -77,7 +76,7 @@ mod tests {
                 "workspace_members": ["a", "t"],
                 "packages": [
                     {"id": "a", "name": "a", "dependencies": [],
-                     "features": {"default": [], "faults": [], "sim": [], "rig": []}},
+                     "features": {"default": [], "sim": [], "rig": []}},
                     {"id": "s", "name": "serde", "dependencies": [], "features": {"derive": []}},
                     {"id": "t", "name": PACKAGE, "features": {},
                      "dependencies": [{"name": "a", "features": on}]},
