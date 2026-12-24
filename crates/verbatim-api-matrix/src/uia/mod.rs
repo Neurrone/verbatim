@@ -1,8 +1,10 @@
-//! The cells of the `uia` column.
+//! The cells of the `uia` column. `facts` pins how a registration and a
+//! read end when the application has closed or never answers.
 
 mod ask_follow;
 mod event_uia_focus;
 mod event_uia_text_selection_changed;
+mod facts;
 mod read_description;
 mod read_has_text_pattern;
 mod read_name;

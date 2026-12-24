@@ -18,7 +18,8 @@ pub struct MockApp {
     lines: mpsc::Receiver<String>,
     window: WindowHandle,
     pub(super) api: Api,
-    _turn: MutexGuard<'static, ()>,
+    /// The matrix's turn; none for one started beside the test's first.
+    _turn: Option<MutexGuard<'static, ()>>,
 }
 
 impl MockApp {
@@ -89,12 +90,27 @@ impl MockApp {
         Self::start_as(Api::Msaa, "focus.json", &["--show", "--no-ghosting"])
     }
 
+    /// A second application over the matrix's fixture, beside `first`,
+    /// which holds the matrix's turn: the test drops this one before it.
+    pub fn start_beside(first: &Self) -> Self {
+        Self::launch(first.api, "focus.json", &[], None)
+    }
+
     fn start_over(api: Api, fixture: &str) -> Self {
         Self::start_as(api, fixture, &[])
     }
 
     fn start_as(api: Api, fixture: &str, flags: &[&str]) -> Self {
         let turn = turn();
+        Self::launch(api, fixture, flags, Some(turn))
+    }
+
+    fn launch(
+        api: Api,
+        fixture: &str,
+        flags: &[&str],
+        turn: Option<MutexGuard<'static, ()>>,
+    ) -> Self {
         let exe = mockapp_exe();
         let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("fixtures")
