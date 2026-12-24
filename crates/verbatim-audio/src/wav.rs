@@ -18,8 +18,10 @@
 //! [`SLACK_MS`], and is answered once the file is closed, with why it lacks sound
 //! if it does.
 //!
-//! The header is brought up to date after every write, so the file is valid even
-//! when Verbatim is ended without warning.
+//! The header is brought up to date before every write, so where Verbatim is ended
+//! without warning the file holds no more than its header says. Sound past what the
+//! header says is read by ffmpeg as chunks, eight bytes at a time: 41 MB of silence
+//! took it 47 seconds (run 51581924165).
 //!
 //! [`MixerBuilder::record_sound`]: crate::MixerBuilder::record_sound
 
@@ -366,12 +368,17 @@ impl Writer {
         let ends_at = now.saturating_mul(rate) / 1_000;
         let starts_at = ends_at.saturating_sub(block);
         let slack = SLACK_MS.saturating_mul(rate) / 1_000;
-        if starts_at > self.frames.saturating_add(slack) {
+        let silent = starts_at > self.frames.saturating_add(slack);
+        if silent {
+            self.frames = starts_at;
+        }
+        self.frames = self.frames.saturating_add(block);
+        self.write_header()?;
+        if silent {
             // A file is lengthened with zeros, which are silence.
             let frame = channels.get().saturating_mul(2);
             self.file
                 .set_len(HEADER.saturating_add(starts_at.saturating_mul(frame)))?;
-            self.frames = starts_at;
         }
         let mut bytes =
             Vec::with_capacity(first.len().saturating_add(second.len()).saturating_mul(2));
@@ -379,16 +386,14 @@ impl Writer {
             let value = float_to_i16(f64::from(sample.clamp(-1.0, 1.0) * f32::from(i16::MAX)));
             bytes.extend_from_slice(&value.to_le_bytes());
         }
-        self.frames = self.frames.saturating_add(block);
         self.file.seek(SeekFrom::End(0))?;
-        self.file.write_all(&bytes)?;
-        self.write_header()
+        self.file.write_all(&bytes)
     }
 
-    /// Writes the header for the data written so far.
+    /// Writes the header for `frames`, which the file holds or is about to.
     fn write_header(&mut self) -> io::Result<()> {
-        let end = self.file.seek(SeekFrom::End(0))?.max(HEADER);
-        let data_bytes = u32::try_from(end.saturating_sub(HEADER)).unwrap_or(u32::MAX);
+        let frame = u64::from(self.format.channels.get()).saturating_mul(2);
+        let data_bytes = u32::try_from(self.frames.saturating_mul(frame)).unwrap_or(u32::MAX);
         let channels = self.format.channels.get();
         let rate = self.format.sample_rate.get();
         let block_align = channels.saturating_mul(2);
