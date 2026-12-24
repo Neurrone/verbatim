@@ -16,6 +16,7 @@ Designs:
   - What a reader may keep: [ADR 0002](../../books/dev/src/reference/adr/0002-no-screen-reader-per-outpost.md) says nothing between requests, and the place on a page is held in the helper. Where the place remembered for a page's address lives, once the page has gone.
   - Which window, process and outpost serve WebView2, Electron and Thunderbird, whose page can belong to another process than the window in front.
   - Recording and replaying what is read inside the browser.
+  - How the helper checks that Chromium recognised it, and what happens when it did not, or when the helper leaves and loads again ([ADR 0013](../../books/dev/src/reference/adr/0013-the-helper-in-applications.md)).
   - The version check of X8, which cannot use the file's own version while the file has NVDA's name, and an update while a browser holds the file.
 
 Waiting for Dickson:
