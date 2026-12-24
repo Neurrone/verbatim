@@ -503,7 +503,7 @@ pub(super) fn args(list: &[&str]) -> Vec<String> {
     list.iter().map(|arg| (*arg).to_owned()).collect()
 }
 
-/// The tests that run one at a time, after the rest, as a cargo-nextest
+/// The tests that run one at a time, before the rest, as a cargo-nextest
 /// filter; `.config/nextest.toml` says why each is here.
 pub(super) const SERIAL_TESTS: &str = concat!(
     "binary_id(verbatim-synth-host::protocol)",
@@ -603,26 +603,31 @@ pub(super) fn windows_steps(programs: &BTreeSet<String>) -> Vec<Step> {
 
 /// The whole workspace's unit tests on Windows, for `ci` and a coverage
 /// run: the build of `programs`, those the tests run ([`programs_step`]),
-/// then the tests under cargo-nextest, many at once, but for
-/// [`SERIAL_TESTS`], which run after them, one at a time. `command` is
-/// `nextest run` with its options.
+/// then the tests under cargo-nextest: [`SERIAL_TESTS`] one at a time, and
+/// after them the rest, many at once. In this order because each Verbatim the
+/// rest start gives Windows' compositor (`dwm.exe`) about 0.3 seconds of work
+/// where it draws without a graphics card, and it is still at that work up to
+/// 14 seconds after them, or longer after several runs: until it is done the
+/// window in front answers no message, and a listener's focus registration
+/// waits for that window (Claude, 2026-12-24). `command` is `nextest run`
+/// with its options.
 pub(super) fn unit_test_steps(programs: &BTreeSet<String>, command: &[&str]) -> Vec<Step> {
     let workspace = args(&["--workspace"]);
     let mut steps = Vec::from_iter(programs_step(&args(&["--workspace", "--tests"]), programs));
     steps.extend([
-        nextest_step(
-            "unit tests",
-            command,
-            &workspace,
-            &unit_test_filter(),
-            false,
-        ),
         nextest_step(
             "unit tests that run one at a time",
             command,
             &workspace,
             SERIAL_TESTS,
             true,
+        ),
+        nextest_step(
+            "unit tests",
+            command,
+            &workspace,
+            &unit_test_filter(),
+            false,
         ),
     ]);
     steps

@@ -222,7 +222,7 @@ On Windows the unit tests run under cargo-nextest, which runs every test
 as a process of its own, as many at once as the machine has processors,
 and reports a failed test once, with no retry, and ends one that hangs
 (`.config/nextest.toml`).
-One set is left out of that run and run after it, one at a time
+One set is left out of that run and run before it, one at a time
 (`.config/nextest.toml` names each test and why): the synthesizer host's
 `protocol`, which uses the real Windows speech platform,
 `verbatim-audio`'s `mixer`, which failed under load, the unit tests of

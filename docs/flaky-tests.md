@@ -46,6 +46,13 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - Cause: Verbatim's own, shown by the run's recording. Core reads the focus once as it starts (`with_focus::initial`). Windows named a window in front that was gone at the next call, 0.1 ms later, so the read ended with no object (`FocusWindowRead::Gone`). Nothing reads it again before the next focus event, and a test's empty desktop has none, so Core commits no focus and never says that it is ready. In a run that passes, no window is in front and the desktop window is read. Whose window it was is not shown.
 - Fix: none yet; what Core does when that window goes is a question of behaviour beside NVDA's, whose `_setInitialFocus` also reads once.
 
+## Core not ready where the window in front is not responding
+
+- Tests: `verbatim-guardian`'s that start a Verbatim on the desktop that is shown, seen in `a_video_has_the_sound_of_its_recording` and `a_crash_leaves_its_sound_and_the_next_cores_in_one_video`, locally, in 3 of 4 rounds on 2026-12-24, each just after rounds of `guardian`'s other tests.
+- How: the log stops after "synthesizer started" with every process up, and the test's 10 seconds run out. At Core's debug-warning level it has "Core decided decision=NoObject(Hung)".
+- Cause: the tests' own load. Each Verbatim gives Windows' compositor, which draws on the processor on this virtual machine, about 0.3 seconds of work, and each window shown about 1 second. After many it is behind by 14 to 36 seconds, and a window that calls it, here Windows Terminal's in front, waits and answers no message. Windows then calls that window not responding, and Core reads no focus from such a window, as NVDA does not. Core was ready 0.1 seconds after the Terminal answered.
+- Fix: these tests run before the others (`unit_test_steps` in `xtask/src/ci.rs`). A recurrence means that something else kept the compositor busy just before, as runs of `guardian` back to back do.
+
 ## A killed child's exit code missing from the agent's job
 
 - Test: `verbatim-agent`'s `process::tests::killing_a_launched_child_ends_what_it_started_and_the_job_records_both_exits`, locally, once on 2026-12-09 during a guardian build's `cargo xtask check`; it passed on the rerun and in the check after.

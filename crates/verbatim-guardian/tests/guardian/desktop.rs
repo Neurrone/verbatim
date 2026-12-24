@@ -10,7 +10,7 @@
 //! on one desktop at once, their listeners were held 5 to 10 seconds inside
 //! `AddFocusChangedEventHandler`, in which UI Automation sends to the desktop's
 //! windows (Claude, 2026-12-24). Left on the machine's own desktop are the tests
-//! of its tray, its screen and Low integrity, which run one at a time after the
+//! of its tray, its screen and Low integrity, which run one at a time before the
 //! rest (`SERIAL_TESTS` in `xtask/src/ci.rs`), and those with no Verbatim that
 //! comes that far.
 //!

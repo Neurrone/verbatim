@@ -1,7 +1,7 @@
 # cargo-nextest's settings, for `cargo xtask ci`'s unit tests
 # (`books/dev/src/how-to/setup.md`, "What cargo xtask ci runs"). nextest runs every
 # test as a process of its own, many at once. One set is left out of that
-# run, by a filter in `xtask/src/ci.rs`, and run after it, one at a time
+# run, by a filter in `xtask/src/ci.rs`, and run before it, one at a time
 # (`SERIAL_TESTS`):
 #
 # - `verbatim-synth-host`'s `protocol`, which activates the real Windows
@@ -13,10 +13,11 @@
 #   from, which may be in use.
 # - `verbatim-guardian`'s that start a Verbatim on the desktop that is shown, to
 #   record a video of it, show a tray icon or refuse a process at Low integrity.
-#   While its other tests run, that desktop's Windows Terminal answers no
-#   message for seconds at a time, and the listener's registration waits for it:
-#   beside them Core was not ready in 10 seconds, and alone in 0.2 (Claude,
-#   2026-12-24).
+#   While its other tests run, and for some seconds after, that desktop's window
+#   in front answers no message, as Windows' compositor is behind
+#   (`unit_test_steps` in `xtask/src/ci.rs`), and the listener's registration
+#   waits for that window: beside them or just after them Core was not ready in
+#   10 seconds, and alone in 0.2 (Claude, 2026-12-24).
 
 # The version `cargo xtask ci` runs, the one GitHub Actions installs
 # (`.github/workflows/ci.yml`): an older one refuses to run.

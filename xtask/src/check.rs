@@ -375,13 +375,7 @@ fn steps(reach: &Reach, workspace: &Workspace) -> Vec<Step> {
     ));
     let nextest = ["nextest", "run", "--no-tests=pass"];
     let packages = selection(tested);
-    steps.push(nextest_step(
-        "unit tests",
-        &nextest,
-        &packages,
-        &unit_test_filter(),
-        false,
-    ));
+    // First, as in `ci`: [`unit_test_steps`](crate::ci::unit_test_steps).
     if has_serial_tests(tested) {
         steps.push(nextest_step(
             "unit tests that run one at a time",
@@ -391,6 +385,13 @@ fn steps(reach: &Reach, workspace: &Workspace) -> Vec<Step> {
             true,
         ));
     }
+    steps.push(nextest_step(
+        "unit tests",
+        &nextest,
+        &packages,
+        &unit_test_filter(),
+        false,
+    ));
     if reach.replays {
         // By its program alone and no package, which has cargo turn on the
         // whole workspace's features: `--package`, as `ci` runs it, would
@@ -497,10 +498,10 @@ mod tests {
             [
                 "programs the tests run: build -p verbatim-core-shell -p verbatim-recorder -p verbatim-test-features --bin verbatim-core-rewrite --bin verbatim-recorder".to_owned(),
                 format!(
-                    "unit tests: nextest run --no-tests=pass -p verbatim-guardian -p verbatim-test-features -E not ({SERIAL_TESTS})"
+                    "unit tests that run one at a time: nextest run --no-tests=pass -p verbatim-guardian -p verbatim-test-features --test-threads 1 -E {SERIAL_TESTS}"
                 ),
                 format!(
-                    "unit tests that run one at a time: nextest run --no-tests=pass -p verbatim-guardian -p verbatim-test-features --test-threads 1 -E {SERIAL_TESTS}"
+                    "unit tests: nextest run --no-tests=pass -p verbatim-guardian -p verbatim-test-features -E not ({SERIAL_TESTS})"
                 ),
                 "doctests: test --doc -p verbatim-guardian -p verbatim-test-features".to_owned(),
             ]
