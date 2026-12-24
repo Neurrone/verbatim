@@ -65,6 +65,15 @@ impl MockApp {
         Self::start_over(api, "tree.json")
     }
 
+    /// The same over a document of two paragraphs with links and a picture and
+    /// a nested list between them (`fixtures/page.json`), its elements in the
+    /// order and with the spans seen in Microsoft Edge
+    /// (`crates/mockapp/src/uia/text.rs`), each found by its id as its
+    /// automation id.
+    pub fn start_page() -> Self {
+        Self::start_over(Api::Uia, "page.json")
+    }
+
     /// The same over a group whose text "Pears" lies as deep below it as a
     /// walk down goes (`fixtures/deep.json`), or a level `deeper`
     /// (`fixtures/deeper.json`).
@@ -225,6 +234,14 @@ impl MockApp {
     /// Holds the next provider call made to mockapp until [`Self::release`].
     pub fn hold(&mut self) {
         self.apply("hold");
+    }
+
+    /// Lets the held call go on, `command` waiting for the window's thread
+    /// since before it did.
+    pub fn release_then(&mut self, command: &str) {
+        self.write(command);
+        self.release();
+        self.expect("applied");
     }
 
     /// Waits for the call [`Self::hold`] holds to begin: the evidence that

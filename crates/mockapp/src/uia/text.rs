@@ -52,6 +52,22 @@
 //! backward moves answer with a positive count
 //! (`backward_moves_positive`), as some providers do.
 //!
+//! The nodes below the text's that have a `span` are elements in the text,
+//! with the order and the edges seen in Microsoft Edge 159.0.4402.78 over a
+//! page of two paragraphs with links and a picture and a nested list
+//! between them (2026-12-25, the matrix's `page.json`):
+//!
+//! - A range's enclosing element is the deepest whose span holds it, the
+//!   text's own node when none does. Where two spans meet at an empty range,
+//!   the earlier has it.
+//! - A range's children are the enclosing element's own, those that touch
+//!   the range: one it starts or ends inside, and one it only meets at an
+//!   edge. Plain text and a node out of the control view, such as Edge's
+//!   paragraph, are left out, so a range over two paragraphs does not answer
+//!   the links in them.
+//! - The range of a child is its span, and of the text's own element the
+//!   whole text; any other element fails, with `E_INVALIDARG`.
+//!
 //! Every provider method counts a hit ([`crate::hits`]), so the tests pin a
 //! text operation's provider work exactly.
 
@@ -66,7 +82,8 @@ mod range;
 
 use std::cell::Cell;
 
-use windows::Win32::Foundation::{HWND, RPC_E_SERVERFAULT};
+use verbatim_model::Role;
+use windows::Win32::Foundation::{E_INVALIDARG, HWND, RPC_E_SERVERFAULT};
 use windows::Win32::System::Com::SAFEARRAY;
 use windows::Win32::System::Variant::VT_UNKNOWN;
 use windows::Win32::UI::Accessibility::{
@@ -78,7 +95,7 @@ use windows::core::Result as WinResult;
 use windows_core::{Error, IUnknown, implement};
 
 use crate::hits::{self, Method};
-use crate::tree::{Formats, SharedTree};
+use crate::tree::{Formats, SharedTree, Tree};
 
 use range::{TextRange, range_array, units};
 
@@ -146,9 +163,19 @@ impl ITextProvider_Impl for TextProvider_Impl {
     }
     fn RangeFromChild(
         &self,
-        _child: windows_core::Ref<IRawElementProviderSimple>,
+        child: windows_core::Ref<IRawElementProviderSimple>,
     ) -> WinResult<ITextRangeProvider> {
-        Err(Error::empty())
+        hits::hit(Method::TextRangeFromChild);
+        let child = child.as_ref().ok_or_else(|| Error::from(E_INVALIDARG))?;
+        let child = super::props::index_of(child)?;
+        if child == self.index {
+            let length = text_of(&self.tree, self.index).len();
+            return Ok(self.range(0, length));
+        }
+        super::props::alive(&self.tree, child)?;
+        let (start, end) =
+            span_in(&self.tree, self.index, child).ok_or_else(|| Error::from(E_INVALIDARG))?;
+        Ok(self.range(start, end))
     }
     fn RangeFromPoint(&self, _point: &UiaPoint) -> WinResult<ITextRangeProvider> {
         Err(Error::empty())
@@ -219,6 +246,55 @@ fn formats_of(tree: &SharedTree, index: usize) -> Formats {
         .nodes[index]
         .formats
         .clone()
+}
+
+/// Where node `child` lies in the text of node `index`, if it is an
+/// element in it.
+fn span_in(tree: &SharedTree, index: usize, child: usize) -> Option<(usize, usize)> {
+    let guard = tree
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let node = &guard.nodes[child];
+    let mut above = node.parent;
+    // The nearest node above it with a text has it.
+    while let Some(parent) = above.filter(|&parent| guard.nodes[parent].text.is_none()) {
+        above = guard.nodes[parent].parent;
+    }
+    node.span.filter(|_| above == Some(index))
+}
+
+/// The deepest element in the text of node `index` that holds the range
+/// from `start` to `end`: node `index` itself when none in it does.
+fn enclosing(tree: &Tree, index: usize, (start, end): (usize, usize)) -> usize {
+    let mut at = index;
+    while let Some(&deeper) = tree.nodes[at].children.iter().find(|&&child| {
+        tree.nodes[child]
+            .span
+            .is_some_and(|(from, to)| from <= start && end <= to)
+    }) {
+        at = deeper;
+    }
+    at
+}
+
+/// The children of the range from `start` to `end` of the text of node
+/// `index`: those of its enclosing element that touch it, but plain text
+/// and nodes out of the control view.
+fn children(tree: &Tree, index: usize, (start, end): (usize, usize)) -> Vec<usize> {
+    let within = enclosing(tree, index, (start, end));
+    tree.nodes[within]
+        .children
+        .iter()
+        .copied()
+        .filter(|&child| {
+            let node = &tree.nodes[child];
+            node.control
+                && node.role != Role::StaticText
+                && node
+                    .span
+                    .is_some_and(|(from, to)| from <= end && start <= to)
+        })
+        .collect()
 }
 
 /// The spans of `unit` in the node's text: the format unit's from its

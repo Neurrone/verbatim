@@ -21,16 +21,16 @@ use verbatim_model::Role;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{
     IRawElementProviderFragment, IRawElementProviderSimple, UIA_AutomationFocusChangedEventId,
-    UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId, UIA_ComboBoxControlTypeId, UIA_EVENT_ID,
-    UIA_EditControlTypeId, UIA_GroupControlTypeId, UIA_HyperlinkControlTypeId,
-    UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_MenuBarControlTypeId,
-    UIA_MenuControlTypeId, UIA_MenuItemControlTypeId, UIA_NamePropertyId, UIA_PROPERTY_ID,
-    UIA_PaneControlTypeId, UIA_ProgressBarControlTypeId, UIA_RadioButtonControlTypeId,
-    UIA_SliderControlTypeId, UIA_SpinnerControlTypeId, UIA_StatusBarControlTypeId,
-    UIA_TabControlTypeId, UIA_TabItemControlTypeId, UIA_Text_TextSelectionChangedEventId,
-    UIA_TextControlTypeId, UIA_ToolBarControlTypeId, UIA_TreeControlTypeId,
-    UIA_TreeItemControlTypeId, UIA_WindowControlTypeId, UiaRaiseAutomationEvent,
-    UiaRaiseAutomationPropertyChangedEvent,
+    UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId, UIA_ComboBoxControlTypeId,
+    UIA_DocumentControlTypeId, UIA_EVENT_ID, UIA_EditControlTypeId, UIA_GroupControlTypeId,
+    UIA_HyperlinkControlTypeId, UIA_ImageControlTypeId, UIA_ListControlTypeId,
+    UIA_ListItemControlTypeId, UIA_MenuBarControlTypeId, UIA_MenuControlTypeId,
+    UIA_MenuItemControlTypeId, UIA_NamePropertyId, UIA_PROPERTY_ID, UIA_PaneControlTypeId,
+    UIA_ProgressBarControlTypeId, UIA_RadioButtonControlTypeId, UIA_SliderControlTypeId,
+    UIA_SpinnerControlTypeId, UIA_StatusBarControlTypeId, UIA_TabControlTypeId,
+    UIA_TabItemControlTypeId, UIA_Text_TextSelectionChangedEventId, UIA_TextControlTypeId,
+    UIA_ToolBarControlTypeId, UIA_TreeControlTypeId, UIA_TreeItemControlTypeId,
+    UIA_WindowControlTypeId, UiaRaiseAutomationEvent, UiaRaiseAutomationPropertyChangedEvent,
 };
 use windows_core::Interface;
 
@@ -122,10 +122,25 @@ pub(crate) fn apply_command(
         TreeCommand::ClientIdentity => {
             return Err("client-identity is not supported on the uia backend".into());
         }
-        TreeCommand::Disconnect(id) => tree
+        TreeCommand::Disconnect(id, None) => tree
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .disconnect(&id)?,
+        TreeCommand::Disconnect(id, Some(method)) => {
+            let tree = tree.clone();
+            crate::hits::run_in(
+                method,
+                Box::new(move || {
+                    let gone = tree
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .disconnect(&id);
+                    if let Err(why) = gone {
+                        eprintln!("mockapp: {why}");
+                    }
+                }),
+            );
+        }
         TreeCommand::Loop(id, to) => tree
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -232,6 +247,8 @@ fn role_to_control_type(role: Role) -> i32 {
         Role::TabControl => UIA_TabControlTypeId.0,
         Role::Tab => UIA_TabItemControlTypeId.0,
         Role::Link => UIA_HyperlinkControlTypeId.0,
+        Role::Graphic => UIA_ImageControlTypeId.0,
+        Role::Document => UIA_DocumentControlTypeId.0,
         Role::ToolBar => UIA_ToolBarControlTypeId.0,
         Role::StatusBar => UIA_StatusBarControlTypeId.0,
         Role::Group => UIA_GroupControlTypeId.0,
@@ -244,7 +261,6 @@ fn role_to_control_type(role: Role) -> i32 {
         | Role::SplitButton
         | Role::DropDownButton
         | Role::MenuButton
-        | Role::Graphic
         | Role::ScrollBar
         | Role::Table
         | Role::Row
@@ -259,7 +275,6 @@ fn role_to_control_type(role: Role) -> i32 {
         | Role::ToolTip
         | Role::TitleBar
         | Role::Separator
-        | Role::Document
         | Role::Application
         | Role::Alert
         | Role::HotkeyField

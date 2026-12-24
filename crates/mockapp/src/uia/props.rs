@@ -5,9 +5,12 @@
 use std::mem::ManuallyDrop;
 
 use verbatim_model::State;
+use windows::Win32::Foundation::E_INVALIDARG;
 use windows::Win32::Foundation::{HWND, VARIANT_FALSE, VARIANT_TRUE};
 use windows::Win32::System::Com::SAFEARRAY;
-use windows::Win32::System::Ole::{SafeArrayCreateVector, SafeArrayDestroy, SafeArrayPutElement};
+use windows::Win32::System::Ole::{
+    SafeArrayCreateVector, SafeArrayDestroy, SafeArrayGetElement, SafeArrayPutElement,
+};
 use windows::Win32::System::Variant::{
     VARENUM, VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_ARRAY, VT_BOOL, VT_BSTR, VT_I4,
     VT_UNKNOWN,
@@ -206,9 +209,15 @@ pub(super) fn selection_container(role: verbatim_model::Role) -> bool {
 /// The children of `index` in the `selected` state, as a `VT_UNKNOWN`
 /// array of their providers, which the caller owns.
 pub(super) fn selected_children(tree: &SharedTree, hwnd: HWND, index: usize) -> *mut SAFEARRAY {
-    let providers: Vec<IRawElementProviderSimple> = selected_indices(tree, index)
-        .into_iter()
-        .filter_map(|child| child_provider(tree, hwnd, child))
+    children_array(tree, hwnd, &selected_indices(tree, index))
+}
+
+/// The providers of `nodes` as a `VT_UNKNOWN` array, which the caller
+/// owns.
+pub(super) fn children_array(tree: &SharedTree, hwnd: HWND, nodes: &[usize]) -> *mut SAFEARRAY {
+    let providers: Vec<IRawElementProviderSimple> = nodes
+        .iter()
+        .filter_map(|&child| child_provider(tree, hwnd, child))
         .collect();
     provider_array(&providers)
 }
@@ -466,6 +475,25 @@ pub(super) fn get_runtime_id(index: usize) -> WinResult<*mut SAFEARRAY> {
         return Err(Error::empty());
     }
     Ok(array)
+}
+
+/// The index of the node `provider` is for, one of mockapp's own, from the
+/// runtime id [`get_runtime_id`] makes.
+pub(super) fn index_of(provider: &IRawElementProviderSimple) -> WinResult<usize> {
+    let fragment: IRawElementProviderFragment = provider.cast()?;
+    // SAFETY: a provider of this process; the caller owns what it answers.
+    let id = unsafe { fragment.GetRuntimeId() }?;
+    if id.is_null() {
+        return Ok(0);
+    }
+    let (at, mut index) = (1_i32, 0_i32);
+    // SAFETY: the `VT_I4` vector of two that `get_runtime_id` makes, its
+    // second read into an `i32`.
+    let read = unsafe { SafeArrayGetElement(id, &raw const at, (&raw mut index).cast()) };
+    // SAFETY: the array is owned here and not used again.
+    let _ = unsafe { SafeArrayDestroy(id) };
+    read?;
+    usize::try_from(index).map_err(|_| Error::from(E_INVALIDARG))
 }
 
 pub(super) fn get_focus(tree: &SharedTree, hwnd: HWND) -> WinResult<IRawElementProviderFragment> {

@@ -16,7 +16,7 @@ target\debug\mockapp.exe --fixture crates\verbatim-api-matrix\fixtures\focus.jso
 - `select <id> <start> [<end> [end]]` does what `caret` does, then raises UI Automation's text selection change, on UIA only.
 - `focus <id>` moves the focus to a node and raises the backend's focus change: UI Automation's, or `EVENT_OBJECT_FOCUS` naming the node.
 - `focus-edit` gives the edit control the keyboard focus, so that it has a caret, on MSAA only.
-- `disconnect <id>` makes a node gone where it stands: its parent still lists it, but every call on it fails, `UIA_E_ELEMENTNOTAVAILABLE` on UIA and `RPC_E_DISCONNECTED` on MSAA.
+- `disconnect <id>` makes a node gone where it stands: its parent still lists it, but every call on it fails, `UIA_E_ELEMENTNOTAVAILABLE` on UIA and `RPC_E_DISCONNECTED` on MSAA. `disconnect <id> <method>`, such as `disconnect news RangeGetText`, has it go in the next provider call to that method, before the call answers, and so in the middle of a remote program's run (UIA only).
 - `loop <id> <to>` makes a node give another, or itself, as its last child too, so that the tree loops.
 - `client-identity` makes the root answer as Windows' own client object does: `IAccIdentity` with the window's `OBJID_CLIENT` address, and the window object as its parent (MSAA only).
 - `answer-property <property id> <fail|empty|usual>` makes every UIA `GetPropertyValue` for that property fail, answer empty, or answer as usual again; `answer-acc-role <fail|empty|usual>` does the same for MSAA's role.

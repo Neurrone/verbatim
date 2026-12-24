@@ -679,6 +679,14 @@ fn table() -> Vec<(I, Vec<u8>)> {
         table.push((instruction, words(&[opcode, 1, 2])));
     }
     table.push((
+        I::TextPatternRangeFromChild {
+            result: id(1),
+            target: id(2),
+            child: id(3),
+        },
+        words(&[(10014 << 10) | 4, 1, 2, 3]),
+    ));
+    table.push((
         I::TextPattern2GetCaretRange {
             result: id(1),
             target: id(2),

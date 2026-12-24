@@ -173,6 +173,21 @@ impl Builder {
         })
     }
 
+    /// The range of `child`, an element in the text, or of the text's own
+    /// element, the whole text. The instruction fails on any other element.
+    #[track_caller]
+    pub fn text_pattern_range_from_child(
+        &mut self,
+        pattern: Reg<TextPattern>,
+        child: Reg<Element>,
+    ) -> Reg<TextRange> {
+        self.produce(|result| Instruction::TextPatternRangeFromChild {
+            result,
+            target: pattern.id,
+            child: child.id,
+        })
+    }
+
     /// The selected ranges, an array of text ranges: one collapsed at the
     /// caret when nothing is selected, none when the text has no caret.
     #[track_caller]

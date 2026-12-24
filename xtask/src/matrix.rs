@@ -16,7 +16,8 @@
 //!   `mod <name> { ... }`, is refused, as its tests are not read.
 //! - Each test in the matrix crate is in a module a cell names, under one
 //!   of that row kind's outcomes, but for a column's `facts` module
-//!   (`<column>::facts`, such as `messages::facts`), whose tests pin how
+//!   (`<column>::facts`, such as `messages::facts`, and `contract::facts`
+//!   for `uia-remote`), whose tests pin how
 //!   Windows answers the single calls its column's cells rest on, named by
 //!   what they pin. A test is `#[test]` alone on its line, with any other
 //!   attributes on their own lines, and then `fn <name>(`; any other
@@ -146,10 +147,11 @@ fn declared(line: &str) -> Option<(&str, bool)> {
 }
 
 /// Whether the module at `path` is a column's `facts`, `<column>::facts`,
-/// whose tests no cell names.
+/// whose tests no cell names; the `uia-remote` column's module is
+/// `contract`.
 fn is_facts(path: &str) -> bool {
     path.strip_suffix("::facts")
-        .is_some_and(|column| file::COLUMNS.contains(&column))
+        .is_some_and(|column| column == "contract" || file::COLUMNS.contains(&column))
 }
 
 /// The text of each heading line of a Markdown document.
@@ -451,10 +453,13 @@ mod tests {
         let facts = "#[test]\nfn a_line_break_is_on_the_line_it_ends() {}\n";
         let held =
             |path| with_step_read(&[("", ""), ("uia::read_name", READ_TESTS), (path, facts)]);
-        assert_eq!(
-            scan(&rows, &held("messages::facts"), &[], &[]),
-            Vec::<String>::new()
-        );
+        for path in ["messages::facts", "contract::facts"] {
+            assert_eq!(
+                scan(&rows, &held(path), &[], &[]),
+                Vec::<String>::new(),
+                "{path}"
+            );
+        }
         for path in [
             "messages::notes",
             "facts",

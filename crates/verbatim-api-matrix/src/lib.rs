@@ -16,7 +16,7 @@
 //! Tier: Windows-specific, a test crate with no thread of its own beyond each test's workers. Each test holds one lock for its whole run, so the tests run one at a time. `cargo xtask ci` holds the modules and the cells to each other (`xtask/src/matrix.rs`; the file's format is read by `xtask/src/matrix/file.rs`):
 //!
 //! - A cell `supported a::b` names the module at `src/a/b.rs` or `src/a/b/mod.rs`, which holds a test function named after each outcome its row's kind requires (`Row::outcomes`).
-//! - Every test is in a module a cell names, but for a column's `facts` module, whose tests are named by what they pin.
+//! - Every test is in a module a cell names, but for a column's `facts` module, whose tests are named by what they pin; the `uia-remote` column's is `contract::facts`.
 //! - Each kind of the readers' emitter table has its `uia-remote` cell `supported contract` and a case `contract` in `src/contract/`, so a new kind of program cannot reach the outposts without its case.
 
 // Unit tests may panic, index, cast and compute freely.

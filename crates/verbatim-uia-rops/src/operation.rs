@@ -313,6 +313,7 @@ impl Operation {
                 | Instruction::TextRangeClone { .. }
                 | Instruction::GetTextPattern { .. }
                 | Instruction::GetTextPattern2 { .. }
+                | Instruction::TextPatternRangeFromChild { .. }
                 | Instruction::TextPatternGetSelection { .. }
                 | Instruction::TextPatternGetVisibleRanges { .. }
                 | Instruction::TextPatternGetDocumentRange { .. }
@@ -689,6 +690,7 @@ mod tests {
             | Instruction::TextRangeClone { .. }
             | Instruction::GetTextPattern { .. }
             | Instruction::GetTextPattern2 { .. }
+            | Instruction::TextPatternRangeFromChild { .. }
             | Instruction::TextPatternGetSelection { .. }
             | Instruction::TextPatternGetVisibleRanges { .. }
             | Instruction::TextPatternGetDocumentRange { .. }

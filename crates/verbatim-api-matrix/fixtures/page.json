@@ -1,0 +1,184 @@
+{
+ "id": "root",
+ "role": "window",
+ "name": "Matrix Window",
+ "children": [
+  {
+   "id": "page",
+   "automation_id": "page",
+   "role": "document",
+   "name": "Probe page",
+   "text": "Read the news and \n￼\n today.\n• Fruit\n◦ Apple\n◦ Pear\n• Bread\nEnd bold link",
+   "bold": [
+    [
+     64,
+     68
+    ]
+   ],
+   "children": [
+    {
+     "id": "first",
+     "automation_id": "first",
+     "role": "group",
+     "name": "",
+     "span": [
+      0,
+      28
+     ],
+     "control": false,
+     "children": [
+      {
+       "id": "read",
+       "automation_id": "read",
+       "role": "static_text",
+       "name": "Read ",
+       "span": [
+        0,
+        5
+       ]
+      },
+      {
+       "id": "news",
+       "automation_id": "news",
+       "role": "link",
+       "name": "the news",
+       "span": [
+        5,
+        13
+       ]
+      },
+      {
+       "id": "and",
+       "automation_id": "and",
+       "role": "static_text",
+       "name": " and ",
+       "span": [
+        13,
+        18
+       ]
+      },
+      {
+       "id": "picture",
+       "automation_id": "picture",
+       "role": "graphic",
+       "name": "a red square",
+       "span": [
+        19,
+        20
+       ]
+      },
+      {
+       "id": "today",
+       "automation_id": "today",
+       "role": "static_text",
+       "name": " today.",
+       "span": [
+        21,
+        28
+       ]
+      }
+     ]
+    },
+    {
+     "id": "list",
+     "automation_id": "list",
+     "role": "list",
+     "name": "",
+     "span": [
+      29,
+      59
+     ],
+     "children": [
+      {
+       "id": "fruit",
+       "automation_id": "fruit",
+       "role": "list_item",
+       "name": "Fruit◦ Apple◦ Pear",
+       "span": [
+        29,
+        51
+       ],
+       "children": [
+        {
+         "id": "inner",
+         "automation_id": "inner",
+         "role": "list",
+         "name": "",
+         "span": [
+          37,
+          51
+         ],
+         "children": [
+          {
+           "id": "apple",
+           "automation_id": "apple",
+           "role": "list_item",
+           "name": "Apple",
+           "span": [
+            37,
+            44
+           ]
+          },
+          {
+           "id": "pear",
+           "automation_id": "pear",
+           "role": "list_item",
+           "name": "Pear",
+           "span": [
+            45,
+            51
+           ]
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": "bread",
+       "automation_id": "bread",
+       "role": "list_item",
+       "name": "Bread",
+       "span": [
+        52,
+        59
+       ]
+      }
+     ]
+    },
+    {
+     "id": "last",
+     "automation_id": "last",
+     "role": "group",
+     "name": "",
+     "span": [
+      60,
+      73
+     ],
+     "control": false,
+     "children": [
+      {
+       "id": "end",
+       "automation_id": "end",
+       "role": "static_text",
+       "name": "End ",
+       "span": [
+        60,
+        64
+       ]
+      },
+      {
+       "id": "bold",
+       "automation_id": "bold",
+       "role": "link",
+       "name": "bold link",
+       "span": [
+        64,
+        73
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

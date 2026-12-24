@@ -165,6 +165,7 @@ pub enum Opcode {
     // `(patternId << 10) | vtableIndex` (`pattern_method`).
     GetTextPattern = 10014,
     GetTextPattern2 = 10024,
+    TextPatternRangeFromChild = (10014 << 10) | 4,
     TextPatternGetSelection = (10014 << 10) | 5,
     TextPatternGetVisibleRanges = (10014 << 10) | 6,
     TextPatternGetDocumentRange = (10014 << 10) | 7,
@@ -173,7 +174,7 @@ pub enum Opcode {
 
 impl Opcode {
     /// Every opcode in the table.
-    pub const ALL: [Self; 110] = [
+    pub const ALL: [Self; 111] = [
         Self::Nop,
         Self::Set,
         Self::ForkIfTrue,
@@ -280,6 +281,7 @@ impl Opcode {
         Self::TextRangeShowContextMenu,
         Self::GetTextPattern,
         Self::GetTextPattern2,
+        Self::TextPatternRangeFromChild,
         Self::TextPatternGetSelection,
         Self::TextPatternGetVisibleRanges,
         Self::TextPatternGetDocumentRange,
@@ -449,11 +451,16 @@ mod tests {
 
     #[test]
     fn text_pattern_opcodes_follow_the_pattern_formulas() {
-        // `IUIAutomationTextPattern`'s vtable: `GetSelection` is 5,
-        // `GetVisibleRanges` 6, and `DocumentRange` 7; `IUIAutomationTextPattern2` adds
+        // `IUIAutomationTextPattern`'s vtable: `RangeFromChild` is 4,
+        // `GetSelection` 5, `GetVisibleRanges` 6, and `DocumentRange` 7;
+        // `IUIAutomationTextPattern2` adds
         // `RangeFromAnnotation` at 9 and `GetCaretRange` at 10.
         assert_eq!(Opcode::GetTextPattern.code(), 10014);
         assert_eq!(Opcode::GetTextPattern2.code(), 10024);
+        assert_eq!(
+            Opcode::TextPatternRangeFromChild.code(),
+            pattern_method(10014, 4)
+        );
         assert_eq!(
             Opcode::TextPatternGetSelection.code(),
             pattern_method(10014, 5)

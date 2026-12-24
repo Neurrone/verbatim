@@ -2,7 +2,7 @@
 //!
 //! Commands are one per line: `set-name <id> <text>`,
 //! `caret <id> <start> [<end> [end]]`, `select <id> <start> [<end> [end]]`,
-//! `focus <id>`, `focus-edit`, `disconnect <id>`,
+//! `focus <id>`, `focus-edit`, `disconnect <id> [<method>]`,
 //! `client-identity`, `slow <ms>`,
 //! `answer-property <property id> <fail|empty|usual>`,
 //! `answer-acc-role <fail|empty|usual>`, `thread-window`,
@@ -18,6 +18,8 @@
 
 use std::io::BufRead;
 use std::sync::mpsc::Sender;
+
+use crate::hits::Method;
 
 /// How every UIA provider answers `GetPropertyValue` for the property
 /// `answer-property` names.
@@ -134,8 +136,11 @@ pub(crate) enum TreeCommand {
     /// still lists it, but every call on it fails as on an object that is
     /// gone, `UIA_E_ELEMENTNOTAVAILABLE` on UIA and `RPC_E_DISCONNECTED`
     /// on MSAA, as an element of a menu that closed after its parent named
-    /// it does. Raises no event.
-    Disconnect(String),
+    /// it does. Raises no event. `disconnect <id> <method>`, such as
+    /// `disconnect news RangeGetText`, has it die in the next provider call
+    /// to that method ([`Method`]), before the call answers, and so in the
+    /// middle of a remote program's run. UIA-only with a method.
+    Disconnect(String, Option<Method>),
     /// `loop <id> <to>`: node `id` gives node `to` as its last child too,
     /// so that with a node above it, or itself, the tree loops, as a broken
     /// application's does. Raises no event.
@@ -234,8 +239,12 @@ fn command(line: &str) -> Option<Line> {
         "focus" if !rest.is_empty() && !rest.contains(' ') => {
             tree(TreeCommand::Focus(rest.to_owned()))
         }
-        "disconnect" if !rest.is_empty() && !rest.contains(' ') => {
-            tree(TreeCommand::Disconnect(rest.to_owned()))
+        "disconnect" if !rest.is_empty() => {
+            let (id, method) = match rest.split_once(' ') {
+                Some((id, method)) => (id, Some(serde_json::from_value(method.into()).ok()?)),
+                None => (rest, None),
+            };
+            tree(TreeCommand::Disconnect(id.to_owned(), method))
         }
         "loop" => {
             let (id, to) = rest.split_once(' ')?;
@@ -380,9 +389,16 @@ mod tests {
     fn parses_disconnect_and_client_identity() {
         assert_eq!(
             tree("disconnect notes"),
-            Some(TreeCommand::Disconnect("notes".into()))
+            Some(TreeCommand::Disconnect("notes".into(), None))
         );
         assert_eq!(tree("disconnect"), None);
+        assert_eq!(
+            tree("disconnect notes RangeGetText"),
+            Some(TreeCommand::Disconnect(
+                "notes".into(),
+                Some(Method::RangeGetText)
+            ))
+        );
         assert_eq!(tree("disconnect notes level"), None);
         assert_eq!(tree("client-identity"), Some(TreeCommand::ClientIdentity));
         assert_eq!(tree("client-identity now"), None);

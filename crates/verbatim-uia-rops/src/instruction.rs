@@ -388,6 +388,11 @@ pub enum Instruction {
         result: OperandId,
         target: OperandId,
     },
+    TextPatternRangeFromChild {
+        result: OperandId,
+        target: OperandId,
+        child: OperandId,
+    },
     TextPatternGetSelection {
         result: OperandId,
         target: OperandId,
@@ -573,6 +578,7 @@ impl Instruction {
             Self::TextRangeClone { .. } => Opcode::TextRangeClone,
             Self::GetTextPattern { .. } => Opcode::GetTextPattern,
             Self::GetTextPattern2 { .. } => Opcode::GetTextPattern2,
+            Self::TextPatternRangeFromChild { .. } => Opcode::TextPatternRangeFromChild,
             Self::TextPatternGetSelection { .. } => Opcode::TextPatternGetSelection,
             Self::TextPatternGetVisibleRanges { .. } => Opcode::TextPatternGetVisibleRanges,
             Self::TextPatternGetDocumentRange { .. } => Opcode::TextPatternGetDocumentRange,

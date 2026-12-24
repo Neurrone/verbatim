@@ -264,6 +264,11 @@ impl Instruction {
                 target: b,
                 max_length: c,
             }
+            | I::TextPatternRangeFromChild {
+                result: a,
+                target: b,
+                child: c,
+            }
             | I::TextPattern2GetCaretRange {
                 result: a,
                 target: b,

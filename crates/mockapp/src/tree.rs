@@ -61,6 +61,9 @@ pub(crate) struct NodeData {
     fixture_cell: Option<FixtureCell>,
     /// The node's text as UTF-16, served through UIA's text pattern.
     pub(crate) text: Option<Vec<u16>>,
+    /// Where the node lies in the text of the node above it that has one,
+    /// UTF-16 offsets, if it is in one (the fixture's `span`).
+    pub(crate) span: Option<(usize, usize)>,
     /// The text's selection, start and end as UTF-16 offsets; the caret is
     /// at its start, and a collapsed selection is the caret alone.
     pub(crate) selection: (usize, usize),
@@ -263,6 +266,7 @@ fn insert(
         cell: None,
         fixture_cell: node.cell,
         text: node.text.map(|text| text.encode_utf16().collect()),
+        span: node.span,
         selection: (0, 0),
         caret_at_end: false,
         formats: Formats {
@@ -342,6 +346,7 @@ mod tests {
             controller_for: None,
             cell: None,
             text: None,
+            span: None,
             spelling_errors: Vec::new(),
             bold: Vec::new(),
             italic: Vec::new(),

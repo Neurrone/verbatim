@@ -123,6 +123,8 @@ struct RawNode {
     #[serde(default)]
     text: Option<String>,
     #[serde(default)]
+    span: Option<(usize, usize)>,
+    #[serde(default)]
     spelling_errors: Vec<(usize, usize)>,
     #[serde(default)]
     bold: Vec<(usize, usize)>,
@@ -265,6 +267,11 @@ pub(crate) struct FixtureNode {
     /// The node's text, served through UIA's text pattern, or for the MSAA
     /// backend by a real Win32 edit control (milestone M4).
     pub(crate) text: Option<String>,
+    /// Where the node lies in the text of the node above it that has one, a
+    /// start and an end UTF-16 offset: an element in the text, such as a
+    /// link, which UIA's `GetChildren`, `GetEnclosingElement` and
+    /// `RangeFromChild` answer (`crate::uia::text`).
+    pub(crate) span: Option<(usize, usize)>,
     /// Stretches of the text that are spelling errors, as UTF-16 offsets
     /// from a start up to an end, served as UIA's annotation types.
     pub(crate) spelling_errors: Vec<(usize, usize)>,
@@ -480,6 +487,7 @@ fn convert(
         controller_for: raw.controller_for,
         cell: raw.cell,
         text: raw.text,
+        span: raw.span,
         spelling_errors: raw.spelling_errors,
         bold: raw.bold,
         italic: raw.italic,
@@ -558,6 +566,8 @@ fn role_from_fixture_str(name: &str) -> Option<Role> {
         "static_text" => Role::StaticText,
         "editable_text" => Role::EditableText,
         "link" => Role::Link,
+        "graphic" => Role::Graphic,
+        "document" => Role::Document,
         "tool_bar" => Role::ToolBar,
         "status_bar" => Role::StatusBar,
         "tree" => Role::Tree,
@@ -663,6 +673,8 @@ mod tests {
             ("static_text", Role::StaticText),
             ("editable_text", Role::EditableText),
             ("link", Role::Link),
+            ("graphic", Role::Graphic),
+            ("document", Role::Document),
             ("tool_bar", Role::ToolBar),
             ("status_bar", Role::StatusBar),
             ("tree", Role::Tree),

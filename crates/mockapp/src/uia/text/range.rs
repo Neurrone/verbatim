@@ -22,7 +22,9 @@ use windows_core::{AsImpl, Error, implement};
 use super::attributes::{
     ANNOTATION_SPELLING_ERROR, culture, int_variant, sentinel_variant, styled,
 };
-use super::{Miss, formats_of, server_fault, spans_of, text_of, touches, within};
+use super::{
+    Miss, children, enclosing, formats_of, server_fault, spans_of, text_of, touches, within,
+};
 use crate::hits::{self, Method};
 use crate::tree::SharedTree;
 
@@ -424,7 +426,16 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
         Ok(unsafe { crate::uia::props::filled_vector(VT_R8, &pointers) })
     }
     fn GetEnclosingElement(&self) -> WinResult<IRawElementProviderSimple> {
-        crate::uia::props::provider_for(self.tree.clone(), self.hwnd, self.index).cast()
+        hits::hit(Method::RangeGetEnclosingElement);
+        self.usable()?;
+        let at = {
+            let tree = self
+                .tree
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            enclosing(&tree, self.index, (self.start.get(), self.end.get()))
+        };
+        crate::uia::props::provider_for(self.tree.clone(), self.hwnd, at).cast()
     }
     fn GetText(&self, maxlength: i32) -> WinResult<BSTR> {
         hits::hit(Method::RangeGetText);
@@ -550,7 +561,18 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
         Ok(())
     }
     fn GetChildren(&self) -> WinResult<*mut SAFEARRAY> {
-        Ok(std::ptr::null_mut())
+        hits::hit(Method::RangeGetChildren);
+        self.usable()?;
+        let found = {
+            let tree = self
+                .tree
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            children(&tree, self.index, (self.start.get(), self.end.get()))
+        };
+        Ok(crate::uia::props::children_array(
+            &self.tree, self.hwnd, &found,
+        ))
     }
 }
 

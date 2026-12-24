@@ -2,15 +2,18 @@
 //! applied here, each call answered that much later ([`set_delay`]); and
 //! the `hold` command's hold: the next call, or the next message a client
 //! sends the edit control, announces itself as `held <method>` and waits
-//! until `release` ([`hold_next`], [`release`]).
+//! until `release` ([`hold_next`], [`release`]); and a `disconnect` that
+//! waits for a call ([`run_in`]).
 
 use std::io::Write as _;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex};
 
+use serde::Deserialize;
+
 /// A provider method, named as its interface names it, which a held call
 /// is announced by.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 pub(crate) enum Method {
     /// `WM_GETOBJECT`, answered by the host window.
     GetObject,
@@ -136,6 +139,8 @@ pub(crate) enum Method {
     TextGetSelection,
     /// `ITextProvider::GetVisibleRanges`.
     TextGetVisibleRanges,
+    /// `ITextProvider::RangeFromChild`.
+    TextRangeFromChild,
     /// `ITextProvider::DocumentRange`.
     TextDocumentRange,
     /// `ITextProvider2::GetCaretRange`.
@@ -154,6 +159,10 @@ pub(crate) enum Method {
     RangeGetAttributeValue,
     /// `ITextRangeProvider::GetBoundingRectangles`.
     RangeGetBoundingRectangles,
+    /// `ITextRangeProvider::GetChildren`.
+    RangeGetChildren,
+    /// `ITextRangeProvider::GetEnclosingElement`.
+    RangeGetEnclosingElement,
     /// `ITextRangeProvider::GetText`.
     RangeGetText,
     /// `ITextRangeProvider::Move`.
@@ -174,8 +183,16 @@ static DELAY_MS: AtomicU64 = AtomicU64::new(0);
 /// call is answered that much later, as by an application busy
 /// building a window; or, when the `hold` command asked for it, says
 /// `held <method>` on stdout and waits until `release`, so a test knows a
-/// client's call is in progress and decides when it ends.
+/// client's call is in progress and decides when it ends. What [`run_in`]
+/// left for the method is done first.
 pub(crate) fn hit(method: Method) {
+    let left = LEFT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take_if(|(of, _)| *of == method);
+    if let Some((_, work)) = left {
+        work();
+    }
     if take_hold() {
         held(&format!("{method:?}"));
     }
@@ -183,6 +200,22 @@ pub(crate) fn hit(method: Method) {
     if delay > 0 {
         std::thread::sleep(std::time::Duration::from_millis(delay));
     }
+}
+
+/// What is left to do in a provider call.
+type Work = Box<dyn FnOnce() + Send>;
+
+/// What the next call to a method does before it answers, if anything.
+static LEFT: Mutex<Option<(Method, Work)>> = Mutex::new(None);
+
+/// Leaves `work` for the next provider call to `method`, which does it
+/// before it answers: the application's own change in the middle of a
+/// client's call, as no command reaches the window thread while a remote
+/// program runs on it.
+pub(crate) fn run_in(method: Method, work: Work) {
+    *LEFT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((method, work));
 }
 
 /// Whether the next provider call, or the next message a client sends the

@@ -145,7 +145,10 @@ pub(crate) fn apply_command(
             crate::tree::check_selection(start, end, crate::edit::length(edit)?)?;
             crate::edit::select(edit, start, end);
         }
-        TreeCommand::Disconnect(id) => tree
+        TreeCommand::Disconnect(_, Some(_)) => {
+            return Err("disconnect in a method is not supported on the msaa backend".into());
+        }
+        TreeCommand::Disconnect(id, None) => tree
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .disconnect(&id)?,
