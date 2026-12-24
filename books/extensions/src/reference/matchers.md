@@ -1,53 +1,55 @@
 # Matchers
 
-A matcher says which windows, events or controls something applies to. One grammar serves every place a matcher appears: rules, hook registrations, and the `find-descendant` and `find-ancestor` reads. Which properties and forms are allowed depends on where the matcher is used, and is checked when the extension is loaded.
+A matcher says which windows, events or controls a [rule](rules.md) or hook is about: a table of facts that must all be true. The ways to test a fact are in [Rules](rules.md), "Matching". Letters' case counts, and there are no regular expressions.
 
-This page describes matchers as designed for the extensions phase.
+## Facts of a window
 
-## Forms
+Any rule may use these; none costs a call to the application.
 
-| Form | Matches when | Example |
-|---|---|---|
-| `property = "text"` | the property equals the text | `automation-id = "LineNumberBox"` |
-| `property = ["a", "b"]` | the property equals any of them | `class = ["ForegroundStaging", "LauncherTipWnd"]` |
-| several keys in one table | every one of them matches | `{ role = "button", name = "Volume" }` |
-| `all = [ … ]` | every matcher in the list matches, for two conditions on one property | `all = [{ states = "selected" }, { states = "focused" }]` |
-| `any = [ … ]` | at least one matcher in the list matches | `any = [{ automation-id = "A" }, { automation-id = "B" }]` |
-| `not = { … }` | the matcher does not match | `not = { class = "Start" }` |
-| `property = { prefix = "text" }` | the property starts with the text | `name = { prefix = "Search" }` |
-| `property = { regex = "…" }` | the property matches a regular expression | `name = { regex = "^\\d+ results$" }` |
-| `property = { at-least = n }` | a number is at least `n` | `windows-build = { at-least = 26200 }` |
-| `property = { below = n }` | a number is below `n` | `windows-build = { below = 26200 }` |
+- `window-class`, `parent-window-class`, `top-level-window-class`: after any `read-class-as` rule. `raw-window-class` is always the real name.
+- `unwrapped-window-class`: only for a rule that gives a class a fixed name.
+- `control-id`: a number.
+- `windows-version`: the build, such as `{ at-least = 22000 }`.
+- `application-version`: text, such as `{ at-least = "16.0.15000" }`, compared part by part.
 
-For `states`, which is a set, a value matches when the control has that state; a list matches when it has any of them.
+## Facts of a control
 
-Regular expressions run in time proportional to the text, with a limit on their size, so no expression can stall Verbatim.
+In both backends:
 
-## Properties
+- `role`, `states`, `name`, `value`, `description`.
+- `presentation`: `"layout"` or `"content"`.
+- `is-window-content = true`: the control that fills its window.
 
-| Property | Of | Values |
-|---|---|---|
-| `role` | a control | a role name, such as `"button"` or `"edit"`; `"caret"` and `"cursor"` name an MSAA caret or mouse pointer object, as NVDA names them |
-| `states` | a control | state names, such as `"selected"`, `"focused"` or `"unavailable"` |
-| `name`, `value`, `description` | a control | text |
-| `window-class` | a control | its window's class, after any `normalize-class` rule |
-| `automation-id`, `uia-class-name`, `framework` | a UI Automation control | text |
-| `control-type` | a UI Automation control | a control type name, such as `"Button"` |
-| `runtime-id` | a UI Automation control | a list of numbers; `prefix` takes a list, such as `{ prefix = [14] }` |
-| `control-id` | an MSAA control | a number |
-| `msaa-role` | an MSAA control | a number |
-| `class`, `root-class` | a window, in window rules | text: the window's class, and its top-level window's class |
-| `kind`, `activity-id` | an event, in event rules | an event kind ([Events](events.md)), and a notification's activity id |
-| `windows-build`, `windows-revision` | the computer | numbers |
+With `backend = "uia"`: `automation-id`, `uia-class-name`, `framework`, `provider-description`, `control-type`, and `supports`, which takes `value`, `text`, `selection` or `table`.
 
-## Where each form may be used
+With `backend = "msaa"`: `attributes`, a table of IAccessible2's attributes, as in `attributes = { tag = "blockquote" }`. A misspelt attribute cannot be refused; the focus report lists those a control has.
 
-| Used in | Properties | Forms |
-|---|---|---|
-| Window rules | `class`, `root-class`, the Windows version | exact text and lists, `all`, `any`, `not`, `at-least`, `below`; at least one property named directly at the top level, not only inside `not` |
-| Event rules | `kind`, `class`, `activity-id`, the Windows version | the same as window rules |
-| Node rules, hook registrations, the find reads | every control property of the backend the rule or hook names, the Windows version | every form |
+## Facts of an event
 
-Window and event rules are looked up in a table on every event, which is why they take exact text and need one property named directly: Verbatim finds the candidates by that property, then checks the rest.
+- `kind`: always written.
+- With `uia`: `property`, for a change, and `activity`, for a notification.
+- With `msaa`: `object-id` and `child-id`, numbers a program chooses.
 
-A node rule or a hook names its backend, `uia` or `msaa`, and a property of the other backend is refused, so it is always clear which backend a rule is about. A fix needed under both backends is two rules.
+An event does not carry every fact of its control. A rule that names one it lacks is refused, with the fact named.
+
+## Facts of an MSAA focus before it is accepted
+
+- `current-focus`: a matcher on the control that has the focus now, in the same program.
+- `is-current-focus`, `in-current-focus-window`: this control, or its window, has the focus now.
+- `focus-inside`: the control says that something inside it has the focus.
+- `window-focused`: its window has the keyboard.
+
+## Nearby controls
+
+- `parent`, `previous`, `next`, `first-child` and `last-child` each name one control. `ancestor` and `child` match if any one does; `child` looks at the first 4,096.
+- They nest once, so at most two steps away.
+- Looking at one costs a read, so the rule must also say directly which controls it is about, by `role`, `states`, `name`, `value`, `presentation`, `control-type`, `automation-id`, `uia-class-name`, `is-window-content = true` or `attributes`. The same holds for `focus-inside` and for `supports` with `selection` or `table`. A rule on a focus may name `parent` or `ancestor` without it.
+
+## Missing, empty and unreadable
+
+- `missing = "name"`: the control has none. In `uia` a name is never missing, only empty.
+- `name = ""`: it gives a text of no characters.
+- `blank = "name"`: any of these, or only spaces. This is what most authors want.
+- A control that no longer answers matches no test at all, so a `not` around a test matches.
+
+[The design of the rules](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md) has the names of roles, states and event kinds, and what each event carries.

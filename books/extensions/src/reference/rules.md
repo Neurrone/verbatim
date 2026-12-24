@@ -1,100 +1,169 @@
 # Rules
 
-A rule is "match this, do that": a [matcher](matchers.md) and an action, which Verbatim applies itself, without running your code. A module made only of rules costs nothing per event beyond a table lookup, so prefer a rule wherever one can express your fix.
+A **correction** makes up for something an application reports wrongly. A **rule** is a correction written as text. Verbatim applies it itself, running none of the author's code.
 
-This page describes rules as designed for the extensions phase.
+## One correction
 
-Every rule has:
-
-- an `id`, unique within its module; the focus report and the log name a rule as `<module>/<rule id>` wherever it took effect;
-- a `subject`, `window`, `event` or `node`, which fixes the properties it may match and the actions it may take;
-- a `match`, a matcher.
-
-A rule applies only to the applications its module claims, so global modules have no rules.
-
-## Window rules
-
-Decide how a window is read, before anything in it is.
-
-| Action | Effect |
-|---|---|
-| `backend = "uia"` or `"msaa"` | Read this window through UI Automation, or through MSAA. |
-| `silent = ["focus", "foreground"]` | A focus or foreground change to this window cuts speech and says nothing, for windows that only stage another. |
-| `normalize-class = "Name"` | Treat the window's class as another, so everything after sees the normalized class. |
+At the desktop, Windows can focus a nameless background window. Without a correction, you hear "pane"; NVDA says nothing. As a rule:
 
 ```toml
 [[rules]]
-id = "shell-roots-are-uia"
-subject = "window"
-match = { root-class = ["Shell_TrayWnd", "XamlExplorerHostIslandWindow"],
-          not = { class = "Start" } }
-action = { backend = "uia" }
+id = "desktop-background-is-silent"
+backend = "msaa"
+action = "silent"
+[rules.match]
+kind = ["focus", "foreground"]
+window-class = "WorkerW"
+role = "pane"
+missing = "name"
 ```
 
-## Event rules
+Leave out the announcement of a nameless pane in a `WorkerW` window. A **window class** is a program's name for a type of window.
 
-Decide whether an event is handled at all.
+`backend` says which of Windows' two accessibility interfaces the rule is about. Only `msaa`, the older one, can say that a control has no name. The newer, `uia`, gives an empty name.
 
-| Action | Effect |
-|---|---|
-| `action = "accept"` | Handle this event even when its application does not have the focus, which Verbatim otherwise filters out; Verbatim starts reading the application if it was not. |
-| `action = "drop"` | Ignore the event. |
+## The file
+
+Rules live in [`module.toml`](manifests.md), in TOML. At the top:
+
+- `applications`: a list of program names without `.exe` or `.bin`, or `"any"`.
+- `sleep-mode`, optional: Verbatim stays silent in those programs.
+- `typing-echo`, optional: typed keys are spoken outside edit fields too.
+
+Each rule starts with `[[rules]]` and has:
+
+- `id`: its name.
+- `match`: the facts that must all be true.
+- `action`: what to do.
+- `backend`, optional: `uia` or `msaa`. Left out, the rule covers both, and uses only facts both have. A rule on a window never has it.
+
+Write `id`, `backend` and a one-word `action` above `[rules.match]`: TOML takes every line below that heading as part of the match.
+
+## Matching
+
+[Matchers](matchers.md) lists every fact.
+
+About a window: its class, its parent's and top-level window's classes, its control id (a number the program gives it), and versions of the program and Windows.
+
+About a control: `role`, `states`, `name`, `value` and `description`, and `is-window-content`, true for the control that fills its window. `uia` adds others, such as `automation-id` (the developer's name for it) and `framework` (the toolkit the program is built with). `msaa` adds `attributes`, from web browsers.
+
+About an event: `kind`, such as `focus` or `name-change`. A rule on an event must write it; `"any"` means all.
+
+A fact can be tested in these ways:
+
+- Equal: `role = "pane"`.
+- Any of several: `role = ["cell", "row-header"]`.
+- Part of a text: `name = { prefix = "Search" }` for its start, `{ contains = "Search" }` for anywhere, `{ has-word = "Search" }` for a whole word.
+- A number: `{ at-least = 10 }`, `{ below = 20 }`. A program's version is written as text, `"16.0"`.
+- `states`, `supports`, `missing` and `blank` can hold several at once, so a list must say which it means: `states = { all-of = ["focused", "selected"] }`, or `any-of`.
+- Nothing to say: `blank = "name"`, for a name that is absent, empty or only spaces. `missing = "name"`, in MSAA, is for one absent, only spaces, or whose one reading failed; an empty name is not missing.
+- `not`, `any-of` and `all-of` also combine whole groups of facts.
+- `parent`, `previous`, `next`, `first-child`, `last-child`, `ancestor` and `child` describe a nearby control. Looking at one costs time, so the rule must also say which controls it is about, as by `role`; a window's class is not enough.
+- Five facts, such as `is-current-focus`, describe an MSAA focus before it is accepted.
+
+If a control no longer answers, no test of it matches, so a `not` does.
+
+With `applications = "any"`, every rule must name a class, framework, automation id or notification's `activity`.
+
+**Rules see what the application said, before any correction.** If Verbatim says "edit" because another rule changed it, matching `editable-text` fails. The focus report shows both. The one exception is window classes, which rules see after `read-class-as`.
+
+## Actions
+
+**On a window, one of:**
+
+- `read-with`: which interface reads it.
+- `read-class-as`: treat its class as another, `"Edit"`, or as part of its own name. Windows Forms calls an edit field `WindowsForms10.EDIT.app.0`; `{ after = ".", before = ".app." }` gives `EDIT`. If a mark is absent, nothing changes.
+
+**On an event, one of:**
+
+- `refuse`: it never happened.
+- `silent`, only when the focus moves: it moves, and new containers are announced, but not the control itself. `silent-in-speech` still shows it in braille.
+- `accept`: take it although Verbatim would leave it out for where it comes from, such as a program not in front.
+- `trust-focus`: skip checking that the control says it is focused.
+- `allow-repeat`: the same control reported again is no repeat, unless no key came and it reads the same.
+
+**On a control, one or more:**
+
+- `set.name`, `set.value`, `set.description`: to a text; to `{ message = "taskbar" }`, a text you supply in each language; or to another fact, as in `{ from = "automation-id" }`. `{ from = "name", of = "previous" }` takes it from a neighbour.
+- `set.role`, `set.level`.
+- `set.announced-as-container`: whether you hear it when the focus enters it.
+- `set.presentation`: `"layout"`, which is skipped, or `"content"`.
+- `clear`: empty its name, value, description or position ("2 of 5").
+- `transform`: tidy a text: remove ampersands or outer spaces.
+- `add-states`, `remove-states`.
+- `add-behaviours`, `remove-behaviours`: something Verbatim does for a type of control, such as `dialog`: reading its text as you enter. A new role brings none.
+- `redirect-focus`: to its `parent` or `active-child`, the one focused or selected.
+
+Roles and states have the names theme files use. [The design of the rules](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md) has the lists of names and behaviours, and says exactly when each rule is judged.
+
+## A worked file: File Explorer
 
 ```toml
+applications = ["explorer"]
+
+# Read these windows through UI Automation.
 [[rules]]
-id = "snap-results-are-spoken"
-subject = "event"
-match = { kind = "notification", activity-id = "Windows.Shell.SnapComponent.SnapHotKeyResults" }
-action = "accept"
+id = "frame-window-uses-uia"
+[rules.match]
+window-class = "ApplicationFrameWindow"
+[rules.action]
+read-with = "uia"
+
+# The pane around the search box also reports a focus.
+[[rules]]
+id = "search-pane-repeats-the-box"
+backend = "msaa"
+action = "refuse"
+[rules.match]
+kind = "focus"
+window-class = ["Search Box", "UniversalSearchBand"]
+role = "pane"
+
+# Context menus have untrustworthy names.
+# Their parent, or their window's, is the desktop, which has none.
+[[rules]]
+id = "context-menu-has-no-name"
+[rules.match]
+window-class = "#32768"
+role = ["menu", "window"]
+[rules.match.parent]
+missing = "parent"
+[rules.action]
+clear = "name"
+
+# The Start button says that it is a list, and selected.
+[[rules]]
+id = "start-is-a-button"
+backend = "msaa"
+[rules.match]
+window-class = "Start"
+role = ["list", "button"]
+[rules.action]
+set.role = "button"
+remove-states = "selected"
 ```
 
-## Node rules
+## A correction for every program
 
-Fix what a control says, on every control Verbatim reads in your applications. A node rule names its `backend`.
-
-| Action | Effect |
-|---|---|
-| `set = { role = "edit" }` | Set the role, name, value or description to a value. |
-| `set = { name = { from = "description" } }` | Set a property from another of the control's properties. |
-| `clear = ["description"]` | Clear the name, value or description. |
-| `transform = { name = "strip-ampersand" }` | Apply a named text transform: `strip-ampersand`, `strip-bidi-marks` or `trim`. |
-| `add-states = [ … ]`, `remove-states = [ … ]` | Add or remove states. |
-| `check-state = "checked"` | Set the check state: `unchecked`, `checked` or `mixed`. |
-| `expansion = "collapsed"` | Set the expansion state: `expanded` or `collapsed`. |
-| `presentation = "layout"` | Hide the control from navigation and announcement, or `"content"` to show it. |
-| `position = "suppress"` | Do not report its position, such as "3 of 7". |
-| `drop = "event"` or `"notifications"` | Ignore this event, or every notification from this control. |
-| `veto-focus = true` | Ignore a focus event on this control. |
-| `redirect-focus = "parent"` | Announce another control as the focus: `"parent"`, `"first-child"`, or `{ automation-id = "…" }` for a descendant. |
+This needs its own file. A text view in WPF reports changes every second.
 
 ```toml
+applications = "any"
+
 [[rules]]
-id = "goto-line-is-edit"
-subject = "node"
+id = "wpf-text-view-floods"
 backend = "uia"
-match = { automation-id = "LineNumberBox" }
-action = { set = { role = "edit" } }
+action = "refuse"
+[rules.match]
+kind = ["name-change", "state-change"]
+uia-class-name = "WpfTextView"
 ```
 
-## Where rules run and what they cost
+## What to expect
 
-| Rule | Runs | Cost |
-|---|---|---|
-| Window `backend` | where Verbatim first reads the window | a table lookup |
-| Window `normalize-class` | everywhere Verbatim judges a window's class, so every rule matching `window-class` sees the normalized class | a table lookup |
-| Window `silent` | where Verbatim decides what to say | a table lookup |
-| Event `drop` | as early as its properties allow: before Verbatim reads the control when the matcher names only the event's own properties | a table lookup |
-| Event `accept` | where Verbatim decides what to say | a table lookup, and starting to read the application if needed |
-| Focus veto | before Verbatim reads the focus, when the matcher names only class, automation id, control type, framework, name, runtime id or window, and also on every focus Verbatim reads by itself, such as after a menu closes; otherwise on the read control | none extra, or the read Verbatim makes anyway |
-| Other node rules, redirects | on the read control | a check of properties already read; a redirect adds the read of its target |
-
-Verbatim chooses where each rule runs from the properties it names. Every property works in every node rule; only the cost differs.
-
-## Order and conflicts
-
-- Within one module, rules apply in the order written, and a later rule wins a property an earlier one set.
-- Overlapping rules are never refused or warned of: where two rules of one module set the same property, the later one wins, and the focus report names both.
-- Across layers, the developer folder or an installed extension applies after the built-in, so its rule wins a property both set.
-- A drop from any layer stands.
-
-The focus report shows each property with where it came from, for example "role: edit, set by notepad/goto-line-is-edit, was dialog from UIA".
+- **One mistake refuses the whole file,** by name; an earlier version keeps running. Misspelt program names cannot be caught.
+- **One rule may make several changes to one control,** all or none. Changes by several rules add up; on the same property, installed beats built-in, an application's beats `"any"`, then the later wins. A `refuse` from anywhere stands.
+- **`kind` is always written,** so forgetting it cannot silence everything.
+- **Names may change until version 1.0,** and Verbatim's own files change with them. After it, working files keep working.
+- **Installed rules never change Verbatim's own windows,** so none can silence the dialog where you turn an extension off.
+- **The focus report shows where each property came from,** for example "role: edit, set by notepad/goto-line-is-edit, raw: dialog".

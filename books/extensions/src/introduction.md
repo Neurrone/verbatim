@@ -2,6 +2,8 @@
 
 This guide is for people writing extensions for Verbatim: support for an application, a voice, a braille display, or a change to what Verbatim says, such as translation.
 
+**Most of this guide predates the present design.** Only [Rules](reference/rules.md), [Matchers](reference/matchers.md) and [The manifests](reference/manifests.md) describe extensions as they are now designed. Every other page is rewritten when the extension host is built; until then [the design](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md) wins wherever they differ.
+
 Extensions are being built. App modules, global modules and synthesizers come first, in the extensions phase; speech-text stages, recognisers, the network and the data folder follow; braille drivers come last. The pages describe extensions as they are designed for the extensions phase, and say so where something is not settled yet; the tutorials are drafts until the guest SDK exists.
 
 ## How this guide is organized

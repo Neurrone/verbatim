@@ -1,5 +1,5 @@
 # Rules that Verbatim does not ship. They show that the format serves these programs, and the checker reads them.
-# Each file's first line names the record that leaves its program out, or says that its scope is not settled. File names
+# Each file's first line names the record or ruling that leaves its program out. File names
 # and line numbers in the comments are as in the part the rule came from.
 
 [[file]]
@@ -16,7 +16,7 @@ role = "tree-item"
 add-behaviours = "position-in-description"
 
 [[file]]
-# Scope not settled: no record places this program. Recommended: leave it out. From apps-a-to-l.
+# Left out (Dickson, 2026-12-24). From apps-a-to-l.
 applications = ["azardi-2.0"]
 
 # azardi20.py 15, 16, 40 to 42. The book is called a document, not a grouping or a frame; browse mode for it waits.
@@ -28,7 +28,7 @@ role = ["group", "frame"]
 set.role = "document"
 
 [[file]]
-# Scope not settled: no record places this program. Recommended: leave it out. From apps-a-to-l.
+# Left out (Dickson, 2026-12-24). From apps-a-to-l.
 applications = ["calc", "win32calc"]
 
 # calc.py 19 to 26. The display is announced although it never says that it is focused.
@@ -88,7 +88,7 @@ parent = { role = "window" }
 set.name = { from = "name", of = "parent" }
 
 [[file]]
-# Scope not settled: no record places this program. Recommended: leave it out. From apps-a-to-l.
+# Left out (Dickson, 2026-12-24). From apps-a-to-l.
 applications = ["loudtalks"]
 
 # loudtalks.py 15 to 18, 33 to 36. You hear "link", without a web address as its value.
@@ -143,7 +143,7 @@ is-window-content = true
 role = "pane"
 
 [[file]]
-# Scope not settled: no record places this program. Recommended: leave it out. From apps-m-to-z.
+# Left out (Dickson, 2026-12-24). From apps-m-to-z.
 applications = ["miranda32", "miranda64"]
 
 # miranda32.py 93, 94, 102, 103, 204 to 210. Heard: "button". The window object above each button has
@@ -420,7 +420,7 @@ kind = "menu-start"
 attributes = { xml-roles = "menu" }
 
 [[file]]
-# Scope not settled: no record places this program. Recommended: leave it out. From apps-m-to-z.
+# Left out (Dickson, 2026-12-24). From apps-m-to-z.
 applications = ["tween"]
 
 # tween.py 60 to 69. Heard: "property page", with the tab's name, not "pane". Both classes are

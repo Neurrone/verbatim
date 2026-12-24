@@ -28,7 +28,7 @@ parent-window-class = "ToastChildWindowClass"
 
 # IAccessibleHandler/__init__.py 603 to 609, NVDAObjects/IAccessible/msOffice.py 65 to 84. In Office's old
 # dialogs, such as Word's Font, you hear the real edit field, named by the dialog's label, and can read in it.
-# The object ids are NVDA's limit (NVDAObjects/IAccessible/__init__.py 669 to 673). Differences: the proposal, "A window inside a dialog".
+# The object ids are NVDA's limit (NVDAObjects/IAccessible/__init__.py 669 to 673). Differences: docs/design/extension-rules.md, "A window inside a dialog".
 [[file.rules]]
 id = "office-dialog-field"
 backend = "msaa"

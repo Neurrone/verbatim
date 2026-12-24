@@ -843,7 +843,7 @@ is-window-content = true
 
 [[file]]
 # browsers: Firefox's and Chromium's controls. These reach the focus and the controls Core reads one at a time. In a page's text
-# browse mode's own reading does the corrections, by NVDA's buffer, whose tests differ (proposal, decision 2d).
+# browse mode's own reading does the corrections, by NVDA's buffer, whose tests differ (docs/design/extension-rules.md, "Rules in documents").
 applications = "any"
 
 # mozilla.py 199 to 205. Hear: what is in the embedded window, not the element around it.

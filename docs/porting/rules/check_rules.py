@@ -1,4 +1,4 @@
-"""Applies the load checks of the proposed rule file format (extension-proposal.md, section 4).
+"""Applies the load checks of the rule file format (docs/design/extension-rules.md).
 
 A study tool, not product code.
 
@@ -12,7 +12,7 @@ an action only for Verbatim's own rules is a mistake.
 A block of a .md file may leave out `applications`. If the text between its heading and the block
 says `any` in backticks, as extension-cases.md does, it is checked as an any-application file.
 
-decisions.md says why each form is as it is.
+The design gives the reason for each form.
 """
 
 import difflib
@@ -27,7 +27,7 @@ def words(text):
     return tuple(text.split())
 
 
-# --- The lists of section 4 -------------------------------------------------------------------
+# --- The design's lists ---------------------------------------------------------------------
 
 # Those the skeleton adds are included.
 ROLES = words("""
@@ -586,7 +586,7 @@ class MatchCheck:
 
 
 def seen_class(name):
-    """The class rules see for a raw class name, by section 4's three steps."""
+    """The class rules see for a raw class name, by the design's three steps."""
     if name.startswith("WindowsForms") and "." in name:
         middle, mark, _ = name.partition(".")[2].rpartition(".app.")
         name = middle if mark and middle else name
@@ -945,7 +945,7 @@ def check_text(place, text, needs_applications=True, any_application=False, inst
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:
         return [Problem(place, "", "", "toml", f"is not valid TOML: {error}")], 0
-    if not data:  # Only comments: a part of the sweep that found no rule to write.
+    if not data:  # Only comments: a part of NVDA with no rule to write.
         return [], 0
     if "file" not in data:
         report = Report(place, installed=installed)
