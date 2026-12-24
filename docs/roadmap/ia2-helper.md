@@ -14,7 +14,8 @@ Designs:
   - Cancelling. Commands sent while the browser's thread is stopped still run when it returns, and move the user's place unheard, unless the helper drops the cancelled ones first.
   - The order of a focus event, which comes through the listener, and the helper's answers, which come through the outpost.
   - What a reader may keep: [ADR 0002](../../books/dev/src/reference/adr/0002-no-screen-reader-per-outpost.md) says nothing between requests, and the place on a page is held in the helper. Where the place remembered for a page's address lives, once the page has gone.
-  - Which window, process and outpost serve WebView2, Electron and Thunderbird, whose page can belong to another process than the window in front.
+  - Which window, process and outpost serve WebView2 and Electron, whose page can belong to another process than the window in front.
+  - A command to the helper: a waiting request of Core's, a new kind, so that a stopped browser holds no thread of the outpost.
   - Recording and replaying what is read inside the browser.
   - How the helper checks that Chromium recognised it, and what happens when it did not, or when the helper leaves and loads again ([ADR 0013](../../books/dev/src/reference/adr/0013-the-helper-in-applications.md)).
   - The version check of X8, which cannot use the file's own version while the file has NVDA's name, and an update while a browser holds the file.
@@ -35,10 +36,11 @@ Waiting for Dickson:
   - Each row holds its HTML and every fact expected, and the pages are generated from the rows. A failure prints the browser's raw role, states and attributes beside Verbatim's facts, which tells a browser's fault from Verbatim's.
   - The rows start from the web platform tests' `core-aam/aamtests` and `html-aam/aamtests`, copied with their BSD notice. Most of their IAccessible2 expectations are comments no test has run, so each is checked by hand.
   - What to cover comes from the ARIA specification's roles read beside NVDA's (`nvda/source/aria.py`, `nvda/source/IAccessibleHandler/__init__.py`, `nvda/source/virtualBuffers/gecko_ia2.py`, `nvda/source/NVDAObjects/IAccessible/ia2Web.py`). A row where NVDA maps something differently from ARIA cites NVDA's line.
+- [ ] Before the helper is built, a trial of loading it into everyday programs: Office, a WebView2 host, Electron programs, Thunderbird, Store applications, 32-bit programs, a game that guards against foreign code, and a program beside NVDA. Whether each loads it, what loading costs, and whether the program still works and closes cleanly.
 - [ ] The injection helper in its two stages, out-of-process then in-process, with its architecture matrix and signing.
 - [ ] Events from a windowless embedded Chromium document accepted when the keyboard focus is on its Chrome embedding window, as NVDA's acceptance rule does (`nvda/source/eventHandler.py:567`).
 - [ ] Chromium documents read through IAccessible2 rather than UI Automation when the injection helper can be loaded, as NVDA's window choice does (`nvda/source/UIAHandler/__init__.py:1321`).
-- [ ] The helper loaded narrowly, handed its channel, version-checked and treated as hostile ([ADR 0013](../../books/dev/src/reference/adr/0013-the-helper-in-applications.md); [security model](../design/security-model.md), X8), tested with a mismatched helper and malformed messages.
+- [ ] The helper loaded into every application the user goes to, handed its channel, version-checked and treated as hostile ([ADR 0013](../../books/dev/src/reference/adr/0013-the-helper-in-applications.md); [security model](../design/security-model.md), X8), tested with a mismatched helper and malformed messages.
 
 ### IAccessible2, Firefox and Chromium
 

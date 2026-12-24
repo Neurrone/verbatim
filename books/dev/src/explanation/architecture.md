@@ -169,7 +169,7 @@ decision without a name beside its date is listed for Dickson to credit.
 - **D2, the in-process helper.** An in-process helper, NVDA's nvdaHelper
   analog, ships with browse mode ([the browse phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/browse.md))
   and is required. How it reads web pages is [ADR 0012](../reference/adr/0012-reading-web-pages.md)'s;
-  why it is needed, which applications it goes into and how far it is
+  why it is needed, why it goes into every application and how far it is
   trusted are [ADR 0013](../reference/adr/0013-the-helper-in-applications.md)'s.
   Until it ships, Verbatim injects nothing into another process. Decided
   2026-11-13, the two records 2026-12-24 (Dickson).
