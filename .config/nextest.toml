@@ -45,9 +45,9 @@ slow-timeout = { period = "10s", terminate-after = 3 }
 # four processors, six on twelve. As one each, four shared those four
 # processors, a hung Core's dump, written below normal priority, and the next
 # Core's start took seconds, and tests ended at 8 to 9.8 of their 10 seconds, one
-# past its last wait (Claude, 2026-12-24). As three each they end about a second
-# sooner still, and the whole step takes twice as long as with one. A test counts
-# as two in its group as well, so 16 is at most eight at once, whatever the
+# past its last wait (Claude, 2026-12-24). As two each the whole step takes about
+# a quarter longer there, and as three each nearly twice as long. A test counts as
+# two in its group as well, so 16 is at most eight at once, whatever the
 # machine's processors. Every profile uses this.
 [test-groups]
 guardian = { max-threads = 16 }
