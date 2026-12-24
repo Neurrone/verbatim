@@ -134,10 +134,7 @@ For example:
 
 The total is everything from the key or the reader's observing the event
 to the audio engine taking the first sample, except time spent waiting
-behind earlier speech, which is reported separately. When no start of the
-utterance's synthesis was stamped, its wait is not known and stays in the
-time to sound, and the line says "counting a wait behind earlier speech of
-unknown length". The stages, in
+behind earlier speech, which is reported separately. The stages, in
 milliseconds:
 
 - Hook to Core: for a key, from the keyboard hook seeing it to Core taking

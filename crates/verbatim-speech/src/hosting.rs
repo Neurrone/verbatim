@@ -94,7 +94,8 @@ impl Serialize for Samples {
 /// A message from a synthesizer host to Core. Everything said about a part
 /// names it, so Core can tell a cancelled part's last frames, still on their
 /// way when the next is asked for, from the next one's. `Audio` is what is
-/// held of a chunk: its samples, or, as the reducer takes it, its measure.
+/// held of a chunk: its samples, their place in a frame's raw section, or, as the
+/// reducer takes it, its measure.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum FromHost<Audio = Samples> {
     /// The synthesizer started; the first message a host sends.
@@ -175,30 +176,17 @@ pub struct HostTiming {
     pub sent_at_us: u64,
 }
 
-/// [`FromHost`] as its frame's JSON body gives it: PCM's samples are in
-/// the frame's raw section, and the body gives their place there.
-#[derive(Serialize, Deserialize)]
-enum Wire {
-    Ready(HostDescription),
-    FirstAudio(OutputGeneration, HostTiming),
-    Unavailable(String),
-    Pcm {
-        generation: OutputGeneration,
-        /// Parsed at the decode: a frame naming no rate or no channels is
-        /// malformed.
-        sample_rate: std::num::NonZeroU32,
-        channels: std::num::NonZeroU16,
-        /// Where the samples start in the raw section, in bytes, and how
-        /// many bytes they take: always the whole section.
-        samples: (usize, usize),
-    },
-    Mark(OutputGeneration, IndexMark),
-    Done(OutputGeneration),
-    Failed(OutputGeneration, String),
-    SettingApplied {
-        refused: Option<String>,
-        values: Values,
-    },
+/// A chunk's audio as its frame's JSON body gives it: the samples are in the
+/// frame's raw section, and the body gives their place there.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+struct Placed {
+    /// Parsed at the decode: a frame naming no rate or no channels is
+    /// malformed.
+    sample_rate: std::num::NonZeroU32,
+    channels: std::num::NonZeroU16,
+    /// Where the samples start in the raw section, in bytes, and how many
+    /// bytes they take: always the whole section.
+    samples: (usize, usize),
 }
 
 /// The ids of the synthesizers a synthesizer host can run, shared by Core,
@@ -257,22 +245,10 @@ pub trait Framing {
 ///
 /// Returns the encoding's error, or `frame`'s.
 pub fn put_from_host(message: &FromHost, frame: &mut impl Framing) -> io::Result<()> {
-    let wire = match message {
-        FromHost::Pcm(generation, Samples { format, samples }) => {
-            return put_pcm(*generation, *format, samples, frame);
-        }
-        FromHost::Ready(description) => Wire::Ready(description.clone()),
-        FromHost::FirstAudio(generation, timing) => Wire::FirstAudio(*generation, *timing),
-        FromHost::Unavailable(reason) => Wire::Unavailable(reason.clone()),
-        FromHost::Mark(generation, mark) => Wire::Mark(*generation, *mark),
-        FromHost::Done(generation) => Wire::Done(*generation),
-        FromHost::Failed(generation, reason) => Wire::Failed(*generation, reason.clone()),
-        FromHost::SettingApplied { refused, values } => Wire::SettingApplied {
-            refused: refused.clone(),
-            values: values.clone(),
-        },
-    };
-    frame.body(|body| serde_json::to_writer(body, &wire).map_err(io::Error::other))
+    if let FromHost::Pcm(generation, Samples { format, samples }) = message {
+        return put_pcm(*generation, *format, samples, frame);
+    }
+    frame.body(|body| serde_json::to_writer(body, message).map_err(io::Error::other))
 }
 
 /// Appends the frame of [`FromHost::Pcm`] for the part `generation`'s `samples`
@@ -290,14 +266,14 @@ pub fn put_pcm(
     samples: &[i16],
     frame: &mut impl Framing,
 ) -> io::Result<()> {
-    let wire = Wire::Pcm {
-        generation,
+    let placed = Placed {
         sample_rate: format.sample_rate,
         channels: format.channels,
         samples: (0, size_of_val(samples)),
     };
+    let message = FromHost::Pcm(generation, placed);
     frame.body_and_raw(
-        |body| serde_json::to_writer(body, &wire).map_err(io::Error::other),
+        |body| serde_json::to_writer(body, &message).map_err(io::Error::other),
         |raw| {
             raw.reserve(size_of_val(samples));
             for sample in samples {
@@ -317,34 +293,23 @@ pub fn put_pcm(
 /// PCM frame whose samples are not its whole raw section or are cut short,
 /// and a raw section with any other message.
 pub fn decode_from_host(body: &[u8], raw: Option<&[u8]>) -> io::Result<FromHost> {
-    let message = match parse_json::<Wire>(body)? {
-        Wire::Pcm {
-            generation,
-            sample_rate,
-            channels,
-            samples,
-        } => {
-            let format = PcmFormat {
-                sample_rate,
-                channels,
-            };
-            let samples = pcm_samples(samples, raw)?;
-            return Ok(FromHost::Pcm(generation, Samples { format, samples }));
+    let message: FromHost<Placed> = parse_json(body)?;
+    let samples = match (&message, raw) {
+        (FromHost::Pcm(_, placed), _) => pcm_samples(placed.samples, raw)?,
+        (_, None) => Vec::new(),
+        (_, Some(_)) => {
+            return Err(invalid(
+                "a frame has a raw section its message does not take",
+            ));
         }
-        Wire::Ready(description) => FromHost::Ready(description),
-        Wire::FirstAudio(generation, timing) => FromHost::FirstAudio(generation, timing),
-        Wire::Unavailable(reason) => FromHost::Unavailable(reason),
-        Wire::Mark(generation, mark) => FromHost::Mark(generation, mark),
-        Wire::Done(generation) => FromHost::Done(generation),
-        Wire::Failed(generation, reason) => FromHost::Failed(generation, reason),
-        Wire::SettingApplied { refused, values } => FromHost::SettingApplied { refused, values },
     };
-    if raw.is_some() {
-        return Err(invalid(
-            "a frame has a raw section its message does not take",
-        ));
-    }
-    Ok(message)
+    Ok(message.map_audio(|placed| Samples {
+        format: PcmFormat {
+            sample_rate: placed.sample_rate,
+            channels: placed.channels,
+        },
+        samples,
+    }))
 }
 
 /// The samples a PCM frame's body places at `(start, length)` in its raw
@@ -483,7 +448,7 @@ mod tests {
         put_pcm(OutputGeneration(7), format, &[1, -2], &mut frame).unwrap();
         assert_eq!(
             String::from_utf8(frame.body).unwrap(),
-            r#"{"Pcm":{"generation":7,"sample_rate":22050,"channels":1,"samples":[0,4]}}"#
+            r#"{"Pcm":[7,{"sample_rate":22050,"channels":1,"samples":[0,4]}]}"#
         );
         assert_eq!(frame.raw, Some(vec![1, 0, 0xFE, 0xFF]));
     }
@@ -491,9 +456,7 @@ mod tests {
     #[test]
     fn a_malformed_pcm_frame_is_refused() {
         let pcm = |samples: &str| {
-            format!(
-                r#"{{"Pcm":{{"generation":1,"sample_rate":22050,"channels":1,"samples":{samples}}}}}"#
-            )
+            format!(r#"{{"Pcm":[1,{{"sample_rate":22050,"channels":1,"samples":{samples}}}]}}"#)
         };
         let done = br#"{"Done":1}"#;
         for (body, raw) in [

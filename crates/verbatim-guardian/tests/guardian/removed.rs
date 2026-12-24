@@ -10,7 +10,7 @@ use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
-use verbatim_core_shell_logic::speech::is_shells;
+use verbatim_core_shell_logic::speech::UNPLAYED;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{
     End, Exit, Kind, Line, Origin, Over, Part as Saved, Sent, StopWhy, Take, Unwritten,
@@ -95,7 +95,7 @@ impl Of<'_> {
     /// host's process started or ended, or a sound that was not played.
     fn is_not_the_reducers(&self) -> bool {
         matches!(self.kind(), Kind::Speech(line)
-            if ["host_started", "host_ended"].contains(&&*line.what) || is_shells(line))
+            if ["host_started", "host_ended", UNPLAYED].contains(&&*line.what))
     }
 
     /// Whether it takes the last hand-off taken of those its sender made on one

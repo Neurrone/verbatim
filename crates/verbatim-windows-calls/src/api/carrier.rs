@@ -242,13 +242,6 @@ pub trait Hands {
     /// `item`, to be given to another thread, stamped by the `send` line
     /// that this writes of it.
     fn send<T: HandOff>(&self, item: T) -> Stamped<T>;
-
-    /// The item a channel refused, given back to its sender: its `send` line
-    /// stays, and no `take` ever names it, so the loader refuses a log in which
-    /// a later one of the thread's on its route is taken.
-    fn refused<T>(&self, refused: Stamped<T>) -> T {
-        refused.into_item()
-    }
 }
 
 /// What writes a reader's messages to Core: a [`Turn`](super::Turn), or,

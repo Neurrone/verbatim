@@ -168,14 +168,6 @@ impl Place {
     }
 }
 
-/// A key's effect on speech, for speech's port: its cancel, or
-/// Shift's pause toggle.
-#[derive(Clone, Copy)]
-enum SpeechPost {
-    Cancel(KeySeq),
-    TogglePause,
-}
-
 /// What the hook's fault point is told of a post: which port it is for,
 /// and the key it is of, when it has one.
 #[cfg(test)]
@@ -204,7 +196,7 @@ struct ToCore<S> {
 struct Posts<L: CorePort, S> {
     core: L,
     speech: Poster<S>,
-    kept_speech: VecDeque<(SpeechPost, KeySeq, Place)>,
+    kept_speech: VecDeque<(KeySpeechEffect, Place)>,
     kept_core: VecDeque<(L::Item, Option<KeySeq>, Place)>,
     /// The place of the last post made.
     last: Place,
@@ -244,12 +236,8 @@ impl<L: CorePort, S: From<Stamped<ToSpeech>> + Send + 'static> Posts<L, S> {
     /// Posts a key press's effect on speech, for key `key_seq`, behind
     /// the speech posts kept, then whatever kept for Core may go.
     fn speech(&mut self, effect: KeySpeechEffect, key_seq: KeySeq) {
-        let post = match effect {
-            KeySpeechEffect::Cancel => SpeechPost::Cancel(key_seq),
-            KeySpeechEffect::TogglePause => SpeechPost::TogglePause,
-        };
         let place = self.place(Some(key_seq));
-        self.kept_speech.push_back((post, key_seq, place));
+        self.kept_speech.push_back((effect, place));
         self.flush();
     }
 
@@ -265,9 +253,9 @@ impl<L: CorePort, S: From<Stamped<ToSpeech>> + Send + 'static> Posts<L, S> {
     /// the speech posts first, then, once none is kept, the items for
     /// Core. One whose port has closed is dropped, its taker having gone.
     fn flush(&mut self) {
-        while let Some((post, key_seq, place)) = self.kept_speech.pop_front() {
-            if self.try_speech(post, key_seq, place) {
-                self.kept_speech.push_front((post, key_seq, place));
+        while let Some((effect, place)) = self.kept_speech.pop_front() {
+            if self.try_speech(effect, place) {
+                self.kept_speech.push_front((effect, place));
                 return;
             }
         }
@@ -287,13 +275,13 @@ impl<L: CorePort, S: From<Stamped<ToSpeech>> + Send + 'static> Posts<L, S> {
         }
     }
 
-    /// Posts `post`, and whether it is to be kept: refused while
+    /// Posts `effect`, of the key of its `place`, and whether it is to be kept: refused while
     /// speech's port is still taken.
-    fn try_speech(&mut self, post: SpeechPost, key_seq: KeySeq, place: Place) -> bool {
-        if !refused(true, Some(key_seq)) {
-            let item = match post {
-                SpeechPost::Cancel(key) => ToSpeech::KeyPressed(key),
-                SpeechPost::TogglePause => ToSpeech::TogglePause,
+    fn try_speech(&mut self, effect: KeySpeechEffect, place: Place) -> bool {
+        if !refused(true, Some(place.key)) {
+            let item = match effect {
+                KeySpeechEffect::Cancel => ToSpeech::KeyPressed(place.key),
+                KeySpeechEffect::TogglePause => ToSpeech::TogglePause,
             };
             if self.speech.send(place.stamp(item).into()).is_ok() {
                 return false;

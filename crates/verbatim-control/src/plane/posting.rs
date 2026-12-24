@@ -139,8 +139,7 @@ impl Broadcast {
 
     /// [`Frame::SpeechPaused`].
     #[must_use]
-    pub const fn speech_paused(paused: bool, at: ToldAt) -> Self {
-        let at = Time(at.micros());
+    pub const fn speech_paused(paused: bool, at: Time) -> Self {
         Self::speech_frame(Frame::SpeechPaused { paused, at })
     }
 

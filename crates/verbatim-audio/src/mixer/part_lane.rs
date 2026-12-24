@@ -24,7 +24,7 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 use verbatim_model::{SpeechMark, UtteranceId};
 
-use super::lane::{Lane, Refused};
+use super::lane::Lane;
 use super::records::{Block, Framing, Record};
 use super::{Shared, source_capacity};
 use crate::convert::Converter;
@@ -113,10 +113,11 @@ pub enum Played<At = Instant> {
 /// back into the mixer.
 pub type PlayedListener = Box<dyn FnMut(Played) + Send>;
 
-/// Why the lane did not take what it was given.
+/// Why a lane did not take what it was given.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotPushed {
-    /// The ring is full, so what is out was miscounted.
+    /// The lane is full: where it is the speech source's, what is out was
+    /// miscounted.
     Full,
     /// The mixer has stopped.
     Stopped,
@@ -124,12 +125,13 @@ pub enum NotPushed {
     Unconvertible(String),
 }
 
-impl From<Refused> for NotPushed {
-    fn from(refused: Refused) -> Self {
-        match refused {
-            Refused::Stopped => Self::Stopped,
-            Refused::Full => Self::Full,
-        }
+impl std::fmt::Display for NotPushed {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Full => "the mixer's lane is full",
+            Self::Stopped => "the mixer has stopped",
+            Self::Unconvertible(why) => why,
+        })
     }
 }
 
@@ -153,7 +155,7 @@ pub struct PartLane {
 
 impl PartLane {
     fn push(&mut self, record: Record) -> Result<(), NotPushed> {
-        Ok(self.lane.push(record)?)
+        self.lane.push(record)
     }
 
     /// Registers the part `generation`, which comes next.

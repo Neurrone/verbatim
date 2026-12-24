@@ -436,7 +436,7 @@ pub enum ActionName {
     Named(String),
 }
 
-/// An event Verbatim indicates at once, outside the speech queue, named
+/// An event Verbatim indicates at once, outside any utterance, named
 /// semantically so the active theme decides how it is reported: a sound
 /// played immediately on its own mixer source, words spoken, both, or
 /// nothing. Each is an indication of the

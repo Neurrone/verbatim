@@ -24,6 +24,7 @@
 use std::sync::OnceLock;
 
 use verbatim_live::core_shell::door::guardian::{CrashReason, handshake, park_forever};
+use verbatim_live::core_shell::door::link::Unposted;
 use verbatim_live::core_shell::door::process::end_without_detach;
 use verbatim_log::{self as log, Category};
 use verbatim_protocol::peer::end::CoreEnd;
@@ -76,8 +77,11 @@ pub fn restart() -> ! {
 pub fn release(lost: Lost) -> ! {
     match INBOX.get() {
         Some(inbox) => {
-            // Refused only as the process ends.
-            let _ = inbox.send(Item::ReleaseHeldKeys(lost));
+            // A wake refused, as by a system out of memory, would leave Core's
+            // thread asleep; an inbox gone is the process ending already.
+            if let Err(Unposted::Wake(_)) = inbox.send(Item::ReleaseHeldKeys(lost)) {
+                end_without_detach(CoreEnd::Panicked.code());
+            }
             park_forever()
         }
         None => end_without_detach(CoreEnd::Panicked.code()),

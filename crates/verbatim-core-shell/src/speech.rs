@@ -24,13 +24,12 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::Instant;
 
 use verbatim_audio::{Lane, Mixer, MixerBuilder, PassRecorder, SoundRecorder};
-use verbatim_control::plane::{Broadcast, PlaneInbox};
+use verbatim_control::plane::PlaneInbox;
 use verbatim_live::core_shell::door::link::Poster;
 use verbatim_live::core_shell::door::process::this_process;
 use verbatim_live::core_shell::door::run as clock;
 use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
 use verbatim_log::{self as log, Category};
-use verbatim_model::synth::Unstarted;
 use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::Time;
 use verbatim_recording::extra;
@@ -40,9 +39,9 @@ use verbatim_speech::EventSound;
 use verbatim_speech::reducer::ToSpeech;
 
 use crate::harness::Audio;
-use crate::shell::{CoreInbox, Item, ToCore};
+use crate::shell::{CoreInbox, ToCore};
 use children::{HostChildren, HostInbox, HostItem};
-use reducing::ForSpeech;
+use reducing::{ForSpeech, post};
 use telling::{Lines, ToOthers};
 
 /// The synthesizer host beside Core's executable, which runs every native
@@ -94,9 +93,6 @@ pub struct Speech {
     sound: SoundRecorder,
     /// Has the audio passes so far written, while Core is recorded.
     passes: Option<PassRecorder>,
-    /// Core's own inbox, for what the port refuses.
-    core: CoreInbox,
-    plane: PlaneInbox,
     told: ToOthers,
     lines: Lines,
     /// What tells speech what no turn of Core's hands it.
@@ -193,8 +189,6 @@ impl Speech {
             _mixer: mixer,
             sound,
             passes,
-            core: core.clone(),
-            plane: plane.clone(),
             told,
             lines: Lines(Carrier::of(recorder)),
             by: Carrier::of(recorder),
@@ -221,9 +215,7 @@ impl Speech {
     /// Has speech's thread write its part of the root part numbered `root`,
     /// behind all that Core gave it before.
     pub fn checkpoint(&self, root: NonZeroU64) {
-        if self.posts.send(ForSpeech::checkpoint(root)).is_err() && self.posts.is_open() {
-            log::defect!(Category::Speech, "speech's port refused a checkpoint");
-        }
+        post(&self.posts, ForSpeech::checkpoint(root));
     }
 
     /// Takes what is asked of a synthesizer host's process, or came of it.
@@ -236,59 +228,7 @@ impl Speech {
         if let ToSpeech::Say(said) = &item {
             self.awaits(said.handed.id());
         }
-        let refuses = refused_in_a_test(&item);
-        let item = ForSpeech::cores(by.send(item));
-        let posted = if refuses {
-            Err(item)
-        } else {
-            self.posts.send(item)
-        };
-        if let Err(refused) = posted {
-            // Speech's thread gone means that Core is ending.
-            if self.posts.is_open()
-                && let Some(item) = refused.refused(by)
-            {
-                self.refused(item, by);
-            }
-        }
-    }
-
-    /// Answers for `item`, which speech's port refused, as only a system out of
-    /// memory has it do.
-    fn refused(&mut self, item: ToSpeech, by: &impl Hands) {
-        const WHY: &str = "speech's port refused it";
-        log::defect!(Category::Speech, "speech's port refused what Core asked");
-        match item {
-            ToSpeech::Say(said) => {
-                let utterance = said.handed.id();
-                let failed = UtteranceEnding::Failed(WHY.to_owned());
-                let _ = self.plane.post(Broadcast::speech_ended(utterance, failed));
-                if utterance.caller().is_some() {
-                    let _ = self.core.send(Item::Unsaid(utterance), by);
-                } else if let Some(leaving) = &mut self.leaving {
-                    leaving.awaited.remove(&utterance);
-                }
-            }
-            ToSpeech::ApplySpeech { synthesizers, .. } => {
-                let untried = synthesizers.into_iter().map(|wanted| Unstarted {
-                    synthesizer: wanted.synthesizer,
-                    step: "asking speech for it".to_owned(),
-                    why: WHY.to_owned(),
-                });
-                let _ = self.core.send(Item::NoSpeech(untried.collect()), by);
-            }
-            ToSpeech::StopAllSpeech
-            | ToSpeech::DropStaleSpeech(_)
-            | ToSpeech::Launched(_)
-            | ToSpeech::LaunchFailed { .. }
-            | ToSpeech::Exited { .. }
-            | ToSpeech::Quitting
-            | ToSpeech::KeyPressed(_)
-            | ToSpeech::TogglePause
-            | ToSpeech::Played(_)
-            | ToSpeech::Read { .. }
-            | ToSpeech::Lost { .. } => {}
-        }
+        post(&self.posts, ForSpeech::cores(by.send(item)));
     }
 
     /// Plays an event's sound at once, over any speech, which no cut of speech
@@ -297,9 +237,7 @@ impl Speech {
     pub fn play(&mut self, sound: &EventSound) {
         let (id, cue) = (sound.id(), sound.cue());
         let sounding = ForSpeech::sounding(id, cue.indication.clone());
-        if self.posts.send(sounding).is_err() && self.posts.is_open() {
-            log::defect!(Category::Speech, "speech's port refused a sound's name");
-        }
+        post(&self.posts, sounding);
         match self.sounds.play(id, &cue.sound, cue.gain) {
             Ok(()) => {
                 self.awaits(id);
@@ -309,9 +247,7 @@ impl Speech {
             Err(error) => {
                 let ended = UtteranceEnding::Failed(error.to_string());
                 let ended = ForSpeech::sound_ended(id, ended, &self.by);
-                if self.posts.send(ended).is_err() && self.posts.is_open() {
-                    log::defect!(Category::Speech, "speech's port refused a sound's end");
-                }
+                post(&self.posts, ended);
             }
         }
     }
@@ -329,16 +265,7 @@ impl Speech {
     /// Has every event reported from now on be waited for by [`Self::heard`].
     pub fn await_events(&mut self) {
         let (told, ended) = channel();
-        if self
-            .posts
-            .send(ForSpeech::quitting(told, &self.by))
-            .is_err()
-        {
-            log::defect!(
-                Category::Speech,
-                "speech's port refused that Core quits, so its last sound is not waited for"
-            );
-        }
+        post(&self.posts, ForSpeech::quitting(told, &self.by));
         self.leaving = Some(Leaving {
             ended,
             awaited: BTreeSet::new(),
@@ -380,34 +307,6 @@ impl Speech {
         }
         true
     }
-}
-
-/// What a test's refusal of a post to speech picks it by.
-#[cfg(test)]
-#[derive(Debug)]
-enum Subject {
-    Utterance(UtteranceId),
-    Synthesizers(verbatim_protocol::peer::RequestNumber),
-    Other,
-}
-
-/// Whether a test has speech's port refuse `item`.
-#[cfg(test)]
-fn refused_in_a_test(item: &ToSpeech) -> bool {
-    let subject = if let ToSpeech::Say(said) = item {
-        Subject::Utterance(said.handed.id())
-    } else if let ToSpeech::ApplySpeech { request, .. } = item {
-        Subject::Synthesizers(*request)
-    } else {
-        Subject::Other
-    };
-    verbatim_faults::hit(verbatim_faults::Fault::SpeechPostRefused, &subject)
-}
-
-/// Never outside tests.
-#[cfg(not(test))]
-const fn refused_in_a_test(_: &ToSpeech) -> bool {
-    false
 }
 
 /// When `at`, a time of the mixer's, was on the run's clock. One that

@@ -9,12 +9,12 @@ use std::time::Duration;
 use serde_json::json;
 use verbatim_config::{Indication, IndicationSetting, Presentation, SoundSource, Theme};
 use verbatim_control::client::Client;
-use verbatim_control::plane::{Answer, ControlPlane, CoreStatus, Forwarded};
+use verbatim_control::plane::{Answer, Broadcast, ControlPlane, CoreStatus, Forwarded};
 use verbatim_control::protocol::{Frame, LatencyRecord, ReplyPayload, Request};
 use verbatim_core_rewrite::SpeechProgress;
 use verbatim_core_shell_logic::speech;
 use verbatim_live::core_shell::door::link::{RootPort, Woke};
-use verbatim_model::synth::{RunningSynth, SettingId, SynthId, Wanted};
+use verbatim_model::synth::{RunningSynth, SettingId, SynthId, Unstarted, Wanted};
 use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, SpeechMark, TraceId, UtteranceSegment};
 use verbatim_protocol::cause::{Began, Cause, SeenKey};
 use verbatim_protocol::peer::RequestNumber;
@@ -30,6 +30,7 @@ use verbatim_test_temp::TempFolder;
 
 use super::telling::Told;
 use super::*;
+use crate::shell::Item;
 
 #[path = "speech/again_tests.rs"]
 #[expect(
@@ -260,67 +261,10 @@ fn a_synthesizer_that_starts_speaks_and_core_the_plane_and_the_recording_are_tol
     let whats: Vec<&str> = lines.iter().map(|(what, _)| what.as_str()).collect();
     let spoken = whats.iter().filter(|what| !what.starts_with("host_"));
     let spoken: Vec<_> = spoken.copied().collect();
-    let expected = ["fault", "synthesizer", "latency", "start", "end"];
+    let expected = ["unstarted", "synthesizer", "latency", "start", "end"];
     assert_eq!(spoken, expected, "{lines:?}");
     let hosts: Vec<_> = (whats.iter().filter(|what| **what == "host_started")).collect();
     assert_eq!(hosts.len(), 2, "{lines:?}");
-}
-
-/// What speech's port refuses is answered for: an utterance of Core's ends
-/// failed, for the plane and Core; no synthesizer runs; and an event's words
-/// are not waited for as Core quits.
-#[test]
-fn what_speechs_port_refuses_is_answered_for() {
-    let mut rig = Rig::start(unrecorded(), None);
-    let (_client, frames) = subscribed(&rig.pipe);
-    // Numbers no other test uses, so the selector names this test's posts.
-    let (asked, said) = (request(77_001), UtteranceId(77_002));
-    let mut renderer = Renderer::builtin();
-    let words = (0..100).filter_map(|_| renderer.event(Earcon::Exit, TRACE, &by()).words);
-    let words = words.last().expect("the exit's words");
-    let own = words.id();
-    let refusal = verbatim_faults::arm(
-        verbatim_faults::Fault::SpeechPostRefused,
-        move |post: &Subject| match post {
-            Subject::Utterance(id) => *id == said || *id == own,
-            Subject::Synthesizers(request) => *request == asked,
-            Subject::Other => false,
-        },
-        3,
-    );
-    rig.speech
-        .hand(asking(asked, &["espeak", "onecore"]), &by());
-    let told = rig.item();
-    let Item::NoSpeech(tried) = &told else {
-        panic!("no speech: {told:?}");
-    };
-    assert_eq!(tried.len(), 2);
-    let id = said.caller().expect("an id of Core's");
-    rig.speech.hand(say(id, "unheard"), &by());
-    let told = rig.item();
-    assert!(
-        matches!(told, Item::Unsaid(utterance) if utterance == said),
-        "{told:?}"
-    );
-    let ended = frames.recv_timeout(BOUND).expect("its end");
-    assert!(
-        matches!(
-            &ended,
-            Frame::SpeechEnded { utterance, ending: UtteranceEnding::Failed(_) } if *utterance == said
-        ),
-        "{ended:?}"
-    );
-    rig.speech.await_events();
-    let words = ToSpeech::Say(Box::new(Say {
-        handed: words,
-        measured: None,
-    }));
-    rig.speech.hand(words, &by());
-    assert!(
-        rig.speech.heard(crate::tests::instant()),
-        "nothing is waited for"
-    );
-    drop(refusal);
 }
 
 /// How loud a test's sound is, and how many frames it has, at the mixer's rate.
@@ -440,12 +384,12 @@ fn an_events_sound_the_mixer_refuses_is_told_and_not_waited_for() {
         "it is not waited for"
     );
     assert_eq!(ended.recv_timeout(BOUND), Ok(sound.id()));
-    let fault = json!({"SoundUnplayed": {
+    let unplayed = json!({
         "utterance": sound.id(),
         "indication": "exit",
-        "why": "audio stream error: the mixer has stopped",
-    }});
-    assert_eq!(lines(&memory), [("fault".to_owned(), fault)]);
+        "why": "the mixer has stopped",
+    });
+    assert_eq!(lines(&memory), [("unplayed".to_owned(), unplayed)]);
 }
 
 /// An event's words are waited for until they have been heard.
@@ -626,7 +570,7 @@ fn what_speech_tells_is_written_as_speech_lines() {
         );
     }
     lines.sound("start", clock::ToldAt::now(), &told);
-    lines.unplayed(utterance, "exit", "why".to_owned());
+    lines.unplayed(utterance, "exit", "why");
     tell(
         &lines,
         Effect::Plane(ToPlane::Unstarted(Unstarted {
@@ -667,16 +611,16 @@ fn what_speech_tells_is_written_as_speech_lines() {
         ),
         ("sound", json!({"indication": "start", "at": 0})),
         (
-            "fault",
-            json!({"SoundUnplayed": {"utterance": 1, "indication": "exit", "why": "why"}}),
+            "unplayed",
+            json!({"utterance": 1, "indication": "exit", "why": "why"}),
         ),
         (
-            "fault",
-            json!({"Unstarted": {"synth": "espeak", "step": "launch", "why": "why"}}),
+            "unstarted",
+            json!({"synthesizer": "espeak", "step": "launch", "why": "why"}),
         ),
         (
-            "fault",
-            json!({"SettingRefused": {"synth": "espeak", "setting": "rate", "why": "why"}}),
+            "setting_refused",
+            json!({"synthesizer": "espeak", "setting": "rate", "why": "why"}),
         ),
     ];
     assert_eq!(

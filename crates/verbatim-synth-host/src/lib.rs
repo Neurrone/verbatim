@@ -5,27 +5,27 @@
 //! The thread waits only on events. Idle, it waits on the command pipe's
 //! read, which is always in flight while nothing else is read. Woken by a
 //! command, it reads every whole command waiting, then speaks, applies a
-//! setting, or answers an utterance cancelled before it began. While its
+//! setting, or answers a part cancelled before it began. While its
 //! driver synthesizes, it learns of a command from the same event without
 //! another thread: the sink reads the commands waiting each time the
-//! driver pushes audio or asks whether its utterance was cancelled, a
+//! driver pushes audio or asks whether its part was cancelled, a
 //! read that returns at once when nothing has come; and a driver that
 //! waits for its synthesizer, as `OneCore` does, is given the command
-//! event to wait on too ([`serve`]'s `build`). A `Cancel` of the utterance
-//! being spoken stops it at the driver's next push; one of an utterance
+//! event to wait on too ([`serve`]'s `build`). A `Cancel` of the part
+//! being spoken stops it at the driver's next push; one of a part
 //! still waiting answers it with `Done` when its turn comes, unspoken.
 //!
 //! Audio goes to Core by paced writes: a write the pipe cannot take at
 //! once, since speech's thread in Core has not yet read what is ahead of it,
 //! is waited for together with the command event, so commands are read
 //! while it waits. The write is never cancelled, whatever comes: the frame
-//! is finished whole, and only then is a cancelled utterance stopped, so
+//! is finished whole, and only then is a cancelled part stopped, so
 //! the pipe never holds part of a frame.
 //!
 //! Tier: Windows-specific. `verbatim-synth-host.exe` runs one synthesizer in its own process (decision D18); the speech reducer has Core's thread start one for the synthesizer that is to run (`verbatim-core-shell`, `speech::children`), contained in a kill-on-close job, and the two talk over a pair of inherited overlapped pipes, each message a frame of `verbatim_process::transport`, with the protocol in `verbatim_speech::hosting`. The host renders nothing: Core's mixer plays the audio, so recording, device recovery and mixing stay in one place (decision D17). It must sit next to `verbatim.exe` and, for eSpeak NG, `espeak-ng-data`. Start reading at `serve`; the library lets a test run the host with a scripted driver through the same code.
 //!
 //! - It has one thread, the main thread, which waits only on events: the command pipe is read through a `transport::EventReader`, and a write the pipe cannot take at once waits on the write's completion and the command event together, which is the backpressure that paces the driver.
-//! - Every frame about an utterance names it, so the driver writes the next `Speak` right behind a `Cancel` and drops the cancelled utterance's late frames. Cancellation is the arrival of the command itself, never a timer; a `Cancel` of an utterance already ended does nothing, so a cancel crossing its utterance's `Done` never stops the next.
+//! - Every frame about a part names it, so the driver writes the next `Speak` right behind a `Cancel` and drops the cancelled part's late frames. Cancellation is the arrival of the command itself, never a timer; a `Cancel` of a part already ended does nothing, so a cancel crossing its part's `Done` never stops the next.
 //! - A write is never cancelled: a frame larger than the pipe's buffer is finished whole, so the pipe never holds part of a frame.
 //! - The executable embeds a manifest making UTF-8 the process's code page, since eSpeak NG opens its data with the C runtime's narrow file functions and an install folder whose name the ANSI code page cannot represent would otherwise keep the default synthesizer from starting.
 //! - Core redirects the host's standard output and error to `logs\<Verbatim's pid>\synth-<id>.log`, in append mode.
@@ -132,17 +132,17 @@ pub fn serve(
             break;
         };
         let reply = match command {
-            Command::Skip(utterance) => FromHost::Done(utterance),
-            Command::Speak(utterance, sequence, received) => {
+            Command::Skip(part) => FromHost::Done(part),
+            Command::Speak(part, sequence, received) => {
                 let result = log::under(SpanKind::Synthesis, sequence.trace_id, || {
-                    speak(&host, driver.as_mut(), (utterance, &sequence), received)
+                    speak(&host, driver.as_mut(), (part, &sequence), received)
                 });
                 if host.broken.get() {
                     return ExitCode::FAILURE;
                 }
                 match result {
-                    Ok(()) => FromHost::Done(utterance),
-                    Err(error) => FromHost::Failed(utterance, error.to_string()),
+                    Ok(()) => FromHost::Done(part),
+                    Err(error) => FromHost::Failed(part, error.to_string()),
                 }
             }
             Command::SetSetting(id, value) => {
@@ -170,14 +170,14 @@ pub fn serve(
 fn speak(
     host: &Host,
     driver: &mut dyn SynthDriver,
-    (utterance, sequence): (OutputGeneration, &SpeechSequence),
+    (part, sequence): (OutputGeneration, &SpeechSequence),
     received: Received,
 ) -> Result<(), SynthError> {
     log::debug!(Category::Synthesizers, stage = "host request");
-    host.commands.borrow_mut().begin(utterance);
+    host.commands.borrow_mut().begin(part);
     let mut sink = PipeSink {
         host,
-        utterance,
+        part,
         audio: false,
         received,
     };
@@ -281,12 +281,12 @@ impl Host {
         self.written(written)
     }
 
-    /// Writes one PCM frame of `utterance`, after `first` when it is the
-    /// utterance's first audio, as [`send`](Self::send) does.
+    /// Writes one PCM frame of `part`, after `first` when it is the
+    /// part's first audio, as [`send`](Self::send) does.
     fn send_pcm(
         &self,
         first: Option<&FromHost>,
-        utterance: OutputGeneration,
+        part: OutputGeneration,
         format: PcmFormat,
         samples: &[i16],
     ) -> bool {
@@ -299,7 +299,7 @@ impl Host {
                 if let Some(first) = first {
                     put_from_host(first, &mut Frames(buffer))?;
                 }
-                put_pcm(utterance, format, samples, &mut Frames(buffer))
+                put_pcm(part, format, samples, &mut Frames(buffer))
             })
             .and_then(|done| {
                 if done {
@@ -321,9 +321,8 @@ impl Host {
     }
 
     /// Waits for the write in flight to finish, reading every command that
-    /// arrives meanwhile: the paced send of section 4.3. The write is
-    /// never cancelled; a `Cancel` read here takes effect once it has
-    /// finished.
+    /// arrives meanwhile. The write is never cancelled; a `Cancel` read here
+    /// takes effect once it has finished.
     fn paced(&self, writer: &mut EventWriter) -> io::Result<()> {
         loop {
             let ended = self.commands.borrow().ended;
@@ -346,7 +345,7 @@ impl Host {
 /// When a `Speak` was taken in: on the shared clock, for Core's trip to
 /// the host, and on this process's own clock, for the first chunk's time,
 /// which runs from here, so
-/// the time the request waits its turn behind an utterance still ending
+/// the time the request waits its turn behind a part still ending
 /// is counted in it.
 #[derive(Clone, Copy)]
 struct Received {
@@ -367,7 +366,7 @@ impl Received {
 enum Command {
     /// Speak this, taken in at this time.
     Speak(OutputGeneration, SpeechSequence, Received),
-    /// This utterance was cancelled before its turn: it is answered with
+    /// This part was cancelled before its turn: it is answered with
     /// `Done`, unspoken.
     Skip(OutputGeneration),
     /// Change this setting.
@@ -379,7 +378,7 @@ enum Command {
 struct Commands {
     reader: EventReader,
     waiting: VecDeque<Command>,
-    /// The utterance being spoken.
+    /// The part being spoken.
     current: Option<OutputGeneration>,
     /// Its cancel has been read.
     cancelled: bool,
@@ -406,19 +405,19 @@ impl Commands {
             } = self;
             let taken = reader.take(|parts| {
                 match decode_to_host(parts.without_raw()?)? {
-                    ToHost::Cancel(utterance) if *current == Some(utterance) => {
+                    ToHost::Cancel(part) if *current == Some(part) => {
                         *cancelled = true;
                         if let Some(wake) = wake.take() {
                             wake();
                         }
                     }
-                    ToHost::Cancel(utterance) => {
+                    ToHost::Cancel(part) => {
                         // One still waiting is skipped; one already ended
                         // needs nothing.
                         if let Some(command) = waiting.iter_mut().find(|command| {
-                            matches!(command, Command::Speak(waits, ..) if *waits == utterance)
+                            matches!(command, Command::Speak(waits, ..) if *waits == part)
                         }) {
-                            *command = Command::Skip(utterance);
+                            *command = Command::Skip(part);
                         }
                     }
                     ToHost::Speak {
@@ -445,7 +444,7 @@ impl Commands {
                     }
                     self.ended = true;
                     self.clean_end = ended.is_ok();
-                    // Core is gone: the utterance being spoken is over.
+                    // Core is gone: the part being spoken is over.
                     if let Some(wake) = self.wake.take() {
                         wake();
                     }
@@ -475,8 +474,8 @@ impl Commands {
         }
     }
 
-    fn begin(&mut self, utterance: OutputGeneration) {
-        self.current = Some(utterance);
+    fn begin(&mut self, part: OutputGeneration) {
+        self.current = Some(part);
         self.cancelled = false;
         self.wake = None;
     }
@@ -486,7 +485,7 @@ impl Commands {
         self.wake = None;
     }
 
-    /// Whether the utterance being spoken is cancelled, reading the
+    /// Whether the part being spoken is cancelled, reading the
     /// commands that have come first: Core cancelled it, or Core is gone.
     fn is_cancelled(&mut self) -> bool {
         self.read();
@@ -497,8 +496,8 @@ impl Commands {
 /// Sends the driver's output to Core.
 struct PipeSink<'a> {
     host: &'a Host,
-    /// The utterance being spoken.
-    utterance: OutputGeneration,
+    /// The part being spoken.
+    part: OutputGeneration,
     /// The driver has given audio, for the stage log.
     audio: bool,
     /// When the request was read, for the first audio's timing.
@@ -514,7 +513,7 @@ impl SynthSink for PipeSink<'_> {
             self.audio = true;
             log::debug!(Category::Synthesizers, stage = "host audio");
             FromHost::FirstAudio(
-                self.utterance,
+                self.part,
                 HostTiming {
                     received_at_us: self.received.at_us,
                     first_chunk_us: u64::try_from(self.received.at.elapsed().as_micros())
@@ -527,11 +526,11 @@ impl SynthSink for PipeSink<'_> {
         // backpressure that paces the synthesizer.
         if !self
             .host
-            .send_pcm(first.as_ref(), self.utterance, format, samples)
+            .send_pcm(first.as_ref(), self.part, format, samples)
         {
             return ControlFlow::Break(());
         }
-        // A cancel read while the frame was pended stops the utterance now
+        // A cancel read while the frame was pended stops the part now
         // that the frame is whole.
         if self.host.commands.borrow().cancelled {
             return ControlFlow::Break(());
@@ -540,7 +539,7 @@ impl SynthSink for PipeSink<'_> {
     }
 
     fn index_reached(&mut self, mark: IndexMark) {
-        self.host.send(&[&FromHost::Mark(self.utterance, mark)]);
+        self.host.send(&[&FromHost::Mark(self.part, mark)]);
     }
 
     fn is_cancelled(&self) -> bool {

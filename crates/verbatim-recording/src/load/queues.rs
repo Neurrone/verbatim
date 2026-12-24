@@ -3,12 +3,6 @@
 //! taken behind an earlier one that no line takes means that a `take` is
 //! missing. What is still waiting at the log's end was never taken: its receiver
 //! ended first.
-//!
-//! Limit: speech's queue refuses a post where Windows is out of memory, which
-//! leaves its `send` untaken (`Hands::refused`). Where a later one is taken, the
-//! sound log is refused here too. So is one where what the audio thread did, refused
-//! and kept to be posted again, was overtaken by a sound's end, which is posted
-//! at once (Claude, 2026-12-24).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;

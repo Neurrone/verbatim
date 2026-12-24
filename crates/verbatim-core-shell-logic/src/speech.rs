@@ -12,7 +12,6 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::Time;
 use verbatim_recording_line::line::Recorded;
-use verbatim_speech::SpeechFault;
 use verbatim_speech::hosting::ToHost;
 use verbatim_speech::reducer::{
     Control, Effect, HostNumber, Input, Record, SpeechReducer, ToCore, ToHosts, ToPlane, ToSpeech,
@@ -164,67 +163,18 @@ fn line(told: &ToPlane) -> Result<Recorded, serde_json::Error> {
         }
         ToPlane::Latency(record) => Recorded::of("latency", record),
         ToPlane::Synthesizer(synthesizer) => Recorded::of("synthesizer", synthesizer),
-        ToPlane::Unstarted(unstarted) => fault(&SpeechFault::Unstarted {
-            synth: &unstarted.synthesizer,
-            step: &unstarted.step,
-            why: unstarted.why.clone(),
-        }),
+        ToPlane::Unstarted(unstarted) => Recorded::of("unstarted", unstarted),
         ToPlane::SettingRefused {
             synthesizer,
             setting,
             why,
-        } => fault(&SpeechFault::SettingRefused {
-            synth: synthesizer.clone(),
-            setting,
-            why: why.clone(),
-        }),
+        } => {
+            let line = json!({"synthesizer": synthesizer, "setting": setting, "why": why});
+            Recorded::of("setting_refused", &line)
+        }
     }
 }
 
-/// The `speech` line of `fault`.
-///
-/// # Errors
-///
-/// Its `Serialize` failed.
-pub fn fault(fault: &SpeechFault<'_>) -> Result<Recorded, serde_json::Error> {
-    Recorded::of(FAULT, fault)
-}
-
-const FAULT: &str = "fault";
-
-/// Whether `line`, a `speech` line of speech's thread, is its live shell's own,
-/// which no step gives: that a sound was not played ([`SpeechFault::SoundUnplayed`]),
-/// which only the mixer says.
-#[must_use]
-pub fn is_shells(line: &Recorded) -> bool {
-    #[derive(serde::Deserialize)]
-    enum Shells {
-        SoundUnplayed {},
-    }
-    line.what == FAULT && serde_json::from_str::<Shells>(line.item.text()).is_ok()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Of the faults, only a sound's is the shell's own; and nothing else is.
-    #[test]
-    fn only_an_unplayed_sound_is_the_shells_own() {
-        let why = || "on purpose".to_owned();
-        let synth = verbatim_speech::SynthId::new("espeak");
-        let unplayed = SpeechFault::SoundUnplayed {
-            utterance: UtteranceId(1),
-            indication: "focus",
-            why: why(),
-        };
-        let unstarted = SpeechFault::Unstarted {
-            synth: &synth,
-            step: "SoundUnplayed",
-            why: why(),
-        };
-        assert!(is_shells(&fault(&unplayed).unwrap()));
-        assert!(!is_shells(&fault(&unstarted).unwrap()));
-        assert!(!is_shells(&Recorded::of("end", &unplayed).unwrap()));
-    }
-}
+/// What the `speech` line says that tells that a sound was not played, which only
+/// the mixer says: the one line of speech's thread that no step gives.
+pub const UNPLAYED: &str = "unplayed";

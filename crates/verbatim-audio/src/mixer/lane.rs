@@ -6,16 +6,9 @@ use rtrb::Producer;
 use verbatim_model::UtteranceId;
 
 use super::Shared;
+use super::part_lane::NotPushed;
 use super::records::{NewVoice, Record};
 use crate::{AudioError, Sound};
-
-/// Why a lane refused a record.
-pub(super) enum Refused {
-    /// The mixer has stopped.
-    Stopped,
-    /// The lane is full.
-    Full,
-}
 
 /// One thread's lane of sounds to one source. Its pushes never wait: a
 /// sound that finds the lane full is refused.
@@ -26,11 +19,11 @@ pub struct Lane {
 
 impl Lane {
     /// Pushes `record` and wakes the audio thread.
-    pub(super) fn push(&mut self, record: Record) -> Result<(), Refused> {
+    pub(super) fn push(&mut self, record: Record) -> Result<(), NotPushed> {
         if self.shared.stopped() {
-            return Err(Refused::Stopped);
+            return Err(NotPushed::Stopped);
         }
-        self.records.push(record).map_err(|_full| Refused::Full)?;
+        self.records.push(record).map_err(|_full| NotPushed::Full)?;
         (self.shared.waker)();
         Ok(())
     }
@@ -47,23 +40,10 @@ impl Lane {
     ///
     /// # Errors
     ///
-    /// Returns [`AudioError::Stream`] when the sound cannot be converted to the
-    /// mixer's format, or when the lane is full or the mixer stopped: the
-    /// sound is not played, and its end is not told, so the caller ends it.
-    pub fn play(&mut self, id: UtteranceId, sound: &Sound, gain: f32) -> Result<(), AudioError> {
+    /// [`NotPushed`]: the sound is not played, and its end is not told, so the
+    /// caller ends it.
+    pub fn play(&mut self, id: UtteranceId, sound: &Sound, gain: f32) -> Result<(), NotPushed> {
         let voice = self.voice(sound, gain)?;
         self.push(Record::Play { sound: id, voice })
-            .map_err(|refused| refusal(&refused))
     }
-}
-
-/// The error for a refused sound.
-fn refusal(refused: &Refused) -> AudioError {
-    AudioError::Stream(
-        match refused {
-            Refused::Stopped => "the mixer has stopped",
-            Refused::Full => "the mixer's lane is full",
-        }
-        .to_owned(),
-    )
 }

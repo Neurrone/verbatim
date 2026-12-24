@@ -37,7 +37,6 @@
 )]
 
 mod driver;
-mod events;
 mod host;
 pub mod hosting;
 pub mod reducer;
@@ -49,7 +48,6 @@ mod trim;
 pub use driver::{
     CancelWake, IndexMark, SoundCue, SpeechItem, SpeechSequence, SynthDriver, SynthError, SynthSink,
 };
-pub use events::SpeechFault;
 pub use render::{Event, EventSound, Handed, Renderer};
 pub use theme::ActiveTheme;
 pub use trim::quiet_frames;

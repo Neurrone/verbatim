@@ -121,8 +121,7 @@ impl Default for SpeechReducer {
 }
 
 impl SpeechReducer {
-    /// One with nothing said, no synthesizer asked for and the device still
-    /// to open.
+    /// One with nothing said and no synthesizer asked for.
     #[must_use]
     pub fn new() -> Self {
         let (drops, ends) = channel();

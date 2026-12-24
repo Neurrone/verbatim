@@ -15,8 +15,8 @@
 //!   time is the step's. What it hands on has its line before it is carried
 //!   out, by [`speech::turn`], which the replay runs too: a `send`, or a
 //!   `speech` line. Its state is in a checkpoint, at Core's word.
-//! - The delivery thread's post that the port refuses, as only a system out
-//!   of memory has it do, is kept and posted ahead of the next.
+//! - A post that the port refuses, as only a system out of memory has it do,
+//!   ends Core by a panic ([`post`]), which the guardian starts again.
 //! - The port ends at Core's exit, once its last sound was heard
 //!   ([`ForSpeech::over`]), or once every poster has gone, which only a test and
 //!   the process's end do. A read then still in flight leaks its slot.
@@ -88,17 +88,6 @@ impl ForSpeech {
         Self(Posted::Item(item, Beside::Nothing))
     }
 
-    /// `item` again, refused, its line written by `by`; none for what is not
-    /// one of Core's thread's.
-    pub fn refused(self, by: &impl Hands) -> Option<ToSpeech> {
-        match self.0 {
-            Posted::Item(item, Beside::Nothing) => Some(by.refused(item)),
-            Posted::Item(..) | Posted::Sounding(..) | Posted::Checkpoint(_) | Posted::Over(_) => {
-                None
-            }
-        }
-    }
-
     /// An item from outside Core's turns, its line written by `by`.
     #[must_use]
     pub fn outside(item: ToSpeech, by: &Carrier<carrier::Inbox>) -> Self {
@@ -114,7 +103,7 @@ impl ForSpeech {
 
     /// Core's thread is about to have the mixer play the sound `id`, outside any
     /// utterance, of `indication`, which names it if it is not heard. The
-    /// reducer never learns of it, so no line says that it came: the `fault`
+    /// reducer never learns of it, so no line says that it came: the `unplayed`
     /// line of a sound not heard names it.
     #[must_use]
     pub const fn sounding(id: UtteranceId, indication: String) -> Self {
@@ -154,6 +143,32 @@ impl ForSpeech {
     }
 }
 
+/// What it is, as a refusal names it, with none of the words to speak.
+impl std::fmt::Display for ForSpeech {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match &self.0 {
+            Posted::Item(item, _) => match item.item() {
+                ToSpeech::Say(_) => "an utterance",
+                ToSpeech::ApplySpeech { .. } => "the synthesizers to try",
+                ToSpeech::StopAllSpeech => "a stop",
+                ToSpeech::DropStaleSpeech(_) => "the stale utterances",
+                ToSpeech::Launched(_) => "a host's launch",
+                ToSpeech::LaunchFailed { .. } => "a host's failed launch",
+                ToSpeech::Exited { .. } => "a host's exit",
+                ToSpeech::Quitting => "that Core quits",
+                ToSpeech::KeyPressed(_) => "a key",
+                ToSpeech::TogglePause => "a pause",
+                ToSpeech::Played(_) => "what the audio thread did",
+                ToSpeech::Read { .. } => "a read of a host",
+                ToSpeech::Lost { .. } => "a host's loss",
+            },
+            Posted::Sounding(..) => "a sound's name",
+            Posted::Checkpoint(_) => "a checkpoint",
+            Posted::Over(_) => "Core's exit",
+        })
+    }
+}
+
 /// The keyboard hook's posts, each stamped by its key.
 impl From<Stamped<ToSpeech>> for ForSpeech {
     fn from(item: Stamped<ToSpeech>) -> Self {
@@ -171,60 +186,39 @@ pub fn port() -> io::Result<(Poster<ForSpeech>, PortQueue<ForSpeech>)> {
     port_queue()
 }
 
-/// Where the mixer's delivery thread posts what the audio thread did.
-#[derive(Debug)]
-struct Delivered {
-    speech: Poster<ForSpeech>,
-    by: Carrier<carrier::Inbox>,
-    /// What the port refused, oldest first.
-    refused: VecDeque<ForSpeech>,
-}
-
-impl Delivered {
-    fn post(&mut self, played: Played<Time>) {
-        let refused = &mut self.refused;
-        let first = refused.is_empty();
-        refused.push_back(ForSpeech::outside(ToSpeech::Played(played), &self.by));
-        while let Some(item) = refused.pop_front() {
-            if let Err(item) = self.speech.send(item) {
-                // The thread gone means the process is ending.
-                if self.speech.is_open() {
-                    if first {
-                        log::defect!(
-                            Category::Speech,
-                            "speech's port refused what the audio thread did"
-                        );
-                    }
-                    refused.push_front(item);
-                }
-                return;
-            }
-        }
+/// Posts `item` to `speech`, whose thread gone means that Core is ending.
+///
+/// # Panics
+///
+/// The port refused it.
+#[expect(
+    clippy::panic,
+    reason = "speech or Core would wait for what is lost: Core is started again"
+)]
+pub fn post(speech: &Poster<ForSpeech>, item: ForSpeech) {
+    if let Err(refused) = speech.send(item)
+        && speech.is_open()
+    {
+        panic!("speech's port refused {refused}");
     }
 }
 
-/// The listeners by which the mixer tells speech what the audio thread did:
-/// of the speech source's parts, and of the sounds outside an utterance. A
-/// sound's end the port refuses is not told, and who waits for it goes on at its
-/// bound.
+/// The listeners by which the mixer's delivery thread tells speech what the audio
+/// thread did: of the speech source's parts, and of the sounds outside an
+/// utterance.
 pub fn listeners(
     speech: &Poster<ForSpeech>,
     recorder: &'static Recorder,
 ) -> (PlayedListener, SoundListener) {
     let by = Carrier::of(recorder);
-    let mut to = Delivered {
-        speech: speech.clone(),
-        by,
-        refused: VecDeque::new(),
-    };
-    let sounds = speech.clone();
+    let (parts, sounds) = (speech.clone(), speech.clone());
     (
-        Box::new(move |played| to.post(on_the_runs_clock(played))),
+        Box::new(move |played| {
+            let played = ToSpeech::Played(on_the_runs_clock(played));
+            post(&parts, ForSpeech::outside(played, &by));
+        }),
         Box::new(move |SoundEnded { sound, ending }| {
-            let ended = ForSpeech::sound_ended(sound, ending, &by);
-            if sounds.send(ended).is_err() && sounds.is_open() {
-                log::defect!(Category::Speech, "speech's port refused a sound's end");
-            }
+            post(&sounds, ForSpeech::sound_ended(sound, ending, &by));
         }),
     )
 }
@@ -391,7 +385,7 @@ impl SpeechShell {
                 let indication = self.sounding.remove(&sound);
                 if let UtteranceEnding::Failed(why) = ending {
                     let indication = indication.as_deref().unwrap_or("not told");
-                    self.lines.unplayed(sound, indication, why);
+                    self.lines.unplayed(sound, indication, &why);
                 }
             }
             Beside::Quitting(told) => self.quitting = Some(told),
@@ -442,7 +436,7 @@ impl SpeechShell {
             } => {
                 let pushed = self.lane.sound(generation, &cue.sound, cue.gain);
                 if let Err(NotPushed::Unconvertible(why)) = pushed {
-                    self.lines.unplayed(utterance, &cue.indication, why);
+                    self.lines.unplayed(utterance, &cue.indication, &why);
                     return;
                 }
                 pushed

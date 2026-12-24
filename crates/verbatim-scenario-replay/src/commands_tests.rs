@@ -9,6 +9,7 @@ use verbatim_audio::Sound;
 use verbatim_config::{
     Indication, IndicationSetting, Presentation, SoundSource, Theme, ThemeOptions,
 };
+use verbatim_core_shell_logic::speech::UNPLAYED;
 use verbatim_model::{
     Earcon, KeySeq, Role, SegmentContent, TraceId, UtteranceId, UtteranceSegment,
 };
@@ -19,7 +20,7 @@ use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _, carrier};
 use verbatim_speech::hosting::ToHost;
 use verbatim_speech::reducer::{OutputGeneration, Say, ToSpeech};
-use verbatim_speech::{ActiveTheme, IndexMark, Renderer, SpeechFault, SpeechItem, SpeechSequence};
+use verbatim_speech::{ActiveTheme, IndexMark, Renderer, SpeechItem, SpeechSequence};
 use verbatim_windows_calls::api::route::Route;
 
 use crate::judge::Judge;
@@ -121,12 +122,12 @@ fn log(steps: &[Step]) -> Vec<String> {
                 lines.observe(|| Recorded::of("sound", &played).map(Observed::Speech));
             }
             Unplayed(number) => {
-                let fault = SpeechFault::SoundUnplayed {
-                    utterance: UtteranceId(UtteranceId::PIPELINE_FIRST.0 + number),
-                    indication: "start",
-                    why: "the mixer's lane is full".to_owned(),
-                };
-                lines.observe(|| Recorded::of("fault", &fault).map(Observed::Speech));
+                let unplayed = json!({
+                    "utterance": UtteranceId(UtteranceId::PIPELINE_FIRST.0 + number),
+                    "indication": "start",
+                    "why": "the mixer's lane is full",
+                });
+                lines.observe(|| Recorded::of(UNPLAYED, &unplayed).map(Observed::Speech));
             }
         }
     }

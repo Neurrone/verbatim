@@ -41,7 +41,6 @@ use super::finished::Finished;
 use super::read_back::Line;
 use super::{Spoken, Stopped, number};
 use crate::keys::Hook;
-use crate::recording::Role;
 use crate::world::{Turns, World};
 
 /// Core's shell in the replay: what it applies, read back from the
@@ -173,7 +172,7 @@ impl Replaying {
         let (place, kind) = world.numbered(number)?;
         let told =
             matches!(kind, Kind::Send(Sent::Hand { route, .. }) if *route == Route::SpeechToCore);
-        if told && world.role_at(place) == Some(Role::Speech) {
+        if told {
             world.unmade(place);
         }
         Some(place)

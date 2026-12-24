@@ -39,7 +39,7 @@ enum Record {
     /// The device took its first frame at `played`.
     Playing {
         heard: Heard,
-        speech: Option<Synthesis>,
+        speech: Synthesis,
         played: Time,
     },
 }
@@ -83,7 +83,7 @@ pub(super) struct Records {
 }
 
 /// What a finished record's line is written from.
-type Playing = (Heard, Option<Synthesis>, Time);
+type Playing = (Heard, Synthesis, Time);
 
 impl Records {
     /// `utterance`, whose text is `text`, was queued at `queued`: its record
@@ -182,17 +182,13 @@ impl Records {
     ) -> Option<LatencyRecord> {
         let (at, record) = self.take(utterance)?;
         let record = match record {
-            Record::Queued { heard } => Record::Playing {
-                heard,
-                speech: None,
-                played,
-            },
             Record::Started { heard, speech } => Record::Playing {
                 heard,
-                speech: Some(speech),
+                speech,
                 played,
             },
-            playing @ Record::Playing { .. } => playing,
+            // None is queued still: a part of it was handed on to play.
+            other @ (Record::Queued { .. } | Record::Playing { .. }) => other,
         };
         self.live.insert(at, (utterance, record));
         if clocked { None } else { self.ended(utterance) }
@@ -310,7 +306,7 @@ fn listed(stages: &[LatencyStage]) -> String {
     list
 }
 
-/// The event side's stages, from the cause to speech's queue, each a
+/// The event side's stages, from the cause to the utterance's queueing, each a
 /// difference of two stamps on the run's one clock
 /// (ADR 0011, "Logging and latency").
 fn event_stages(heard: &Heard) -> Result<Vec<LatencyStage>, Backwards> {
@@ -377,29 +373,27 @@ fn event_stages(heard: &Heard) -> Result<Vec<LatencyStage>, Backwards> {
 
 /// The speech side's stages, from synthesis to the device's clock.
 fn speech_stages(
-    speech: Option<Synthesis>,
+    speech: Synthesis,
     played: Time,
     heard: Option<Time>,
 ) -> Result<Vec<LatencyStage>, Backwards> {
     let mut stages = Vec::new();
-    if let Some(speech) = speech {
-        match (speech.timing, speech.audio) {
-            (Some(timing), _) => stages.extend([
-                stage(Kind::ToHost, timing.to_host),
-                stage(Kind::HostFirstChunk, timing.first_chunk),
-                stage(Kind::HostReturn, timing.back),
-            ]),
-            (None, Some(audio)) => {
-                stages.push(stage(Kind::Synthesis, audio.since(speech.began)?));
-            }
-            (None, None) => {}
+    match (speech.timing, speech.audio) {
+        (Some(timing), _) => stages.extend([
+            stage(Kind::ToHost, timing.to_host),
+            stage(Kind::HostFirstChunk, timing.first_chunk),
+            stage(Kind::HostReturn, timing.back),
+        ]),
+        (None, Some(audio)) => {
+            stages.push(stage(Kind::Synthesis, audio.since(speech.began)?));
         }
-        if let (Some(audio), Some(to_mixer)) = (speech.audio, speech.to_mixer) {
-            stages.push(stage(Kind::LeadingSilence, to_mixer.since(audio)?));
-        }
-        if let Some(to_mixer) = speech.to_mixer {
-            stages.push(stage(Kind::MixerAndDevice, played.since(to_mixer)?));
-        }
+        (None, None) => {}
+    }
+    if let (Some(audio), Some(to_mixer)) = (speech.audio, speech.to_mixer) {
+        stages.push(stage(Kind::LeadingSilence, to_mixer.since(audio)?));
+    }
+    if let Some(to_mixer) = speech.to_mixer {
+        stages.push(stage(Kind::MixerAndDevice, played.since(to_mixer)?));
     }
     if let Some(heard) = heard {
         stages.push(stage(Kind::DeviceClock, heard.since(played)?));
@@ -411,15 +405,12 @@ fn speech_stages(
 /// stamps out of order that leave it neither.
 fn finish(
     heard: &Heard,
-    speech: Option<Synthesis>,
+    speech: Synthesis,
     played: Time,
     heard_at: Option<Time>,
 ) -> Result<(String, LatencyRecord), Backwards> {
     let cause = heard.measured.path.cause();
-    let waited_us = match speech {
-        Some(speech) => Some(speech.began.since(heard.queued)?),
-        None => None,
-    };
+    let waited_us = speech.began.since(heard.queued)?;
     let mut stages = event_stages(heard)?;
     stages.extend(speech_stages(speech, played, heard_at)?);
     let record = LatencyRecord {
@@ -427,31 +418,28 @@ fn finish(
         began_at: cause.began().at(),
         speech_queued_at: heard.queued,
         audio_started_at: played,
-        waited_us,
+        waited_us: Some(waited_us),
         stages,
     };
-    let line = line(&record, &heard.text, heard.measured.last_key)?;
+    let line = line(&record, waited_us, &heard.text, heard.measured.last_key)?;
     Ok((line, record))
 }
 
 /// The line of `record`, with the text spoken and the last key, which the
-/// record does not hold, or the two of its moments out of order.
-fn line(record: &LatencyRecord, text: &str, last_key: SeenKey) -> Result<String, Backwards> {
+/// record does not hold, or the two of its moments out of order. It waited
+/// `waited_us` behind earlier speech.
+fn line(
+    record: &LatencyRecord,
+    waited_us: u64,
+    text: &str,
+    last_key: SeenKey,
+) -> Result<String, Backwards> {
     let queued = record.speech_queued_at;
     let to_speech = queued.since(record.began_at)?;
     let to_sound = record
         .audio_started_at
-        .since(Time(queued.0.saturating_add(record.waited_us.unwrap_or(0))))?;
-    let waited = match record.waited_us {
-        Some(waited) => format!(
-            "not counting {} ms waiting behind earlier speech",
-            Tenths(waited)
-        ),
-        // Its synthesis never started: its wait is not known, and is in
-        // the time to sound.
-        None => "counting a wait behind earlier speech of unknown length".to_owned(),
-    };
-    // The event side's stages end at the speech queue.
+        .since(Time(queued.0.saturating_add(waited_us)))?;
+    // The event side's stages end as the utterance is queued.
     let mut sides = record
         .stages
         .split_inclusive(|stage| stage.kind == Kind::ToSpeech);
@@ -465,10 +453,11 @@ fn line(record: &LatencyRecord, text: &str, last_key: SeenKey) -> Result<String,
         SeenKey::NoneYet => String::new(),
     };
     Ok(format!(
-        "{} ms for {text:?}: {} ms to speech and {} ms to sound, {waited}. Event: {}. Speech: {}.{last_key}",
+        "{} ms for {text:?}: {} ms to speech and {} ms to sound, not counting {} ms waiting behind earlier speech. Event: {}. Speech: {}.{last_key}",
         Tenths(to_speech.saturating_add(to_sound)),
         Tenths(to_speech),
         Tenths(to_sound),
+        Tenths(waited_us),
         listed(event),
         listed(speech),
     ))

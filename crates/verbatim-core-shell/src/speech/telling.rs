@@ -10,7 +10,6 @@ use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::UtteranceId;
 use verbatim_recording::line::Recorded;
 use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _, Stamped, carrier};
-use verbatim_speech::SpeechFault;
 use verbatim_speech::reducer::{ToHosts, ToPlane};
 
 use super::children::{HostInbox, HostItem};
@@ -89,14 +88,11 @@ impl Lines {
 
     /// Tells that a sound in the utterance `utterance`, or outside one of that
     /// number, was not played.
-    pub(super) fn unplayed(&self, utterance: UtteranceId, indication: &str, why: String) {
+    pub(super) fn unplayed(&self, utterance: UtteranceId, indication: &str, why: &str) {
         log::warning!(Category::Speech, %utterance, indication, why, "a sound was not played");
         self.observe(|| {
-            speech::fault(&SpeechFault::SoundUnplayed {
-                utterance,
-                indication,
-                why,
-            })
+            let line = json!({"utterance": utterance, "indication": indication, "why": why});
+            Recorded::of(speech::UNPLAYED, &line)
         });
     }
 
@@ -132,9 +128,9 @@ pub(super) fn plane(told: ToPlane, to: &dyn Told) {
             });
             to.broadcast(Broadcast::speech_ended(utterance, ending));
         }
-        ToPlane::Paused { paused, at: _ } => {
+        ToPlane::Paused { paused, at } => {
             log::debug!(Category::Speech, paused, "speech was paused or resumed");
-            to.broadcast(Broadcast::speech_paused(paused, ToldAt::now()));
+            to.broadcast(Broadcast::speech_paused(paused, at));
         }
         ToPlane::Latency(record) => to.latency(*record),
         ToPlane::Synthesizer(synthesizer) => to.synthesizer(synthesizer.0),

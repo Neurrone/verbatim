@@ -474,10 +474,7 @@ impl Step<'_> {
             ?code,
             "a synthesizer host exited"
         );
-        match self.state.ending.remove(&host) {
-            Some(Ending::Finishing { .. }) => self.give(Effect::Hosts(ToHosts::ClosePipe(host))),
-            Some(Ending::Closing { .. } | Ending::Ended) | None => {}
-        }
+        self.state.ending.remove(&host);
     }
 
     /// `host` can be used no longer, for `why`.

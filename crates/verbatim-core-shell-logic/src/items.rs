@@ -88,7 +88,6 @@ fn item_taken<O: Outside, D: Steps>(
             Vec::new()
         }
         Item::Spoke(progress) => spoke(outside, progress, by),
-        Item::Unsaid(utterance) => spoke(outside, SpeechProgress::Ended { utterance }, by),
         Item::SpeechApplied { request, running } => {
             vec![Input::SpeechApplied { request, running }]
         }

@@ -26,7 +26,7 @@ use verbatim_recording::recorder::{Carrier, Observed, Recorder, SpeechLines as _
 use verbatim_speech::reducer::{HostNumber, ToHosts, ToSpeech};
 
 use super::links::HostEnds;
-use super::reducing::ForSpeech;
+use super::reducing::{ForSpeech, post};
 
 /// The buffer of the pipe a host writes its audio to, and how much a read of
 /// it asks for while a frame's length is unknown: about 90 ms of 22 kHz mono,
@@ -183,10 +183,7 @@ impl HostChildren {
                 exit: None,
             },
         );
-        let told = ForSpeech::launched(host, ends, &self.by);
-        if !told_of(&self.speech, told, "that a host was launched") {
-            self.held.remove(&host);
-        }
+        post(&self.speech, ForSpeech::launched(host, ends, &self.by));
     }
 
     /// Waits for the exit of `host`, whose pipe speech lets go of.
@@ -258,28 +255,13 @@ impl HostChildren {
     }
 
     fn tell(&self, item: ToSpeech) {
-        let item = ForSpeech::outside(item, &self.by);
-        told_of(&self.speech, item, "that a host exited");
+        post(&self.speech, ForSpeech::outside(item, &self.by));
     }
 
     fn line(&self, what: &str, item: &serde_json::Value) {
         self.lines
             .observe(|| Recorded::of(what, item).map(Observed::Speech));
     }
-}
-
-/// Tells `speech` `item`, which says `what`; whether it was told. Its thread
-/// gone means that Core is ending, and is no defect.
-fn told_of(speech: &Poster<ForSpeech>, item: ForSpeech, what: &'static str) -> bool {
-    let told = speech.send(item).is_ok();
-    if !told && speech.is_open() {
-        log::defect!(
-            Category::Processes,
-            what,
-            "speech's port refused what came of a host"
-        );
-    }
-    told
 }
 
 /// A launch's failure, told to speech once where the launch gave no host.
@@ -308,7 +290,7 @@ impl Drop for Reply {
         };
         let host = self.host;
         let failed = ForSpeech::outside(ToSpeech::LaunchFailed { host, why }, &self.by);
-        told_of(&self.speech, failed, "that a launch failed");
+        post(&self.speech, failed);
     }
 }
 

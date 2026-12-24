@@ -9,6 +9,7 @@ mod given;
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
+use verbatim_core_shell_logic::speech::UNPLAYED;
 use verbatim_recording::line::{Kind, Line, Sent};
 use verbatim_windows_calls::api::route::Route;
 
@@ -76,19 +77,20 @@ fn neighbours(process: &Process) -> impl Iterator<Item = (&Line, &Line)> {
 }
 
 /// Each event's sound that Core's thread did not give the mixer as soon as it had
-/// written its line: the thread's next line says that it was played, or else a
-/// fault, which speech's thread writes, says why it was not.
+/// written its line: the thread's next line says that it was played, or else an
+/// [`UNPLAYED`] one, which speech's thread writes, says why it was not.
 fn unplayed(process: &Process) -> Vec<String> {
     let mut found = Vec::new();
-    let faults: Vec<Value> = process
+    let refusals: Vec<Value> = process
         .lines
         .iter()
         .filter_map(|line| {
             let Kind::Speech(speech) = &line.kind else {
                 return None;
             };
-            let item = serde_json::from_str::<Value>(speech.item.text()).ok()?;
-            item.pointer("/SoundUnplayed/utterance").cloned()
+            let unplayed = (speech.what == UNPLAYED).then_some(speech.item.text())?;
+            let item = serde_json::from_str::<Value>(unplayed).ok()?;
+            item.get("utterance").cloned()
         })
         .collect();
     for (line, next) in neighbours(process) {
@@ -106,7 +108,7 @@ fn unplayed(process: &Process) -> Vec<String> {
         } else {
             false
         };
-        let refused = event.get("id").is_some_and(|id| faults.contains(id));
+        let refused = event.get("id").is_some_and(|id| refusals.contains(id));
         if !played && !refused {
             found.push(format!("Core reported a sound it never played: {event}"));
         }
