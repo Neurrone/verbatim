@@ -425,11 +425,14 @@ jobs:
       # makes one that ran anyway fail (books/dev/src/explanation/design/e2e.md).
       # A run started by hand for one scenario leaves it 0, since that run
       # is how a local-only scenario's reason is tested on the runner.
-      # The agent is started in the same step as the suite: GitHub's Windows
-      # runner ends the processes a step started when that step finishes, so
-      # an agent started in a step of its own was gone (connection refused)
-      # by the time the suite ran. NVDA's system tests start NVDA inside
-      # their test step for the same reason.
+      # The agent holds none of the step's handles, only its own console and
+      # its two logs. When it held the step's output, and the step's time ran
+      # out, the runner waited five seconds and then ended everything below
+      # the step's shell, Verbatim's recording process included, finding
+      # each process by its parent's id alone, which Windows may have given
+      # to another process since (WindowsKillProcessTree,
+      # src/Runner.Sdk/ProcessInvoker.cs in actions/runner). One such cut left
+      # a job that neither ended nor could be cancelled (run 51573779115).
       # A group's scenarios must finish within 11 minutes, which the plan
       # job's sizing meets by the table, a coverage run's included, with a
       # minute's margin and a minute for a failure's evidence: a minidump
@@ -456,11 +459,8 @@ jobs:
           Remove-Item -Force target\e2e-run.lock -ErrorAction SilentlyContinue
           Remove-Item -Recurse -Force target\coverage-profiles -ErrorAction SilentlyContinue
           Remove-Item -Recurse -Force target\coverage -ErrorAction SilentlyContinue
-          $agent = Start-Process -FilePath "target\debug\verbatim-agent.exe" `
-            -ArgumentList "--bind-address 127.0.0.1 --port 44001" `
-            -RedirectStandardOutput "verbatim-agent-stdout.log" `
-            -RedirectStandardError "verbatim-agent-stderr.log" `
-            -PassThru
+          # Start-Process's own redirection would give it the step's handles.
+          Start-Process cmd.exe '/c target\debug\verbatim-agent.exe --bind-address 127.0.0.1 --port 44001 > verbatim-agent-stdout.log 2> verbatim-agent-stderr.log'
           $ready = $false
           for ($attempt = 0; $attempt -lt 40; $attempt++) {
             $probe = Test-NetConnection -ComputerName 127.0.0.1 -Port 44001 -WarningAction SilentlyContinue
@@ -510,11 +510,12 @@ jobs:
             ./.github/scripts/end-e2e-run.ps1
             if ($LASTEXITCODE -ne 0) { $status = $LASTEXITCODE }
           }
-          Stop-Process -Id $agent.Id -ErrorAction SilentlyContinue
+          Stop-Process -Name verbatim-agent -ErrorAction SilentlyContinue
           exit $status
-      # When the suite's time ran out, the runner ended its step and every
-      # process of it, and the scenario in progress was never collected: its
-      # recording is finalized here. The step's limit bounds that, since the
+      # When the suite's time ran out, the runner ended the step's shell and
+      # the test process in its console, and the scenario in progress was
+      # never collected: its Verbatim, which the agent still runs, is ended
+      # here, and its recording kept. The step's limit bounds that, since the
       # recording process's finishing has none of its own.
       - name: Keep the recording of a scenario cut short
         if: always()

@@ -3,13 +3,13 @@
 # the test process has ended, and again after the suite's step, whose time
 # may have run out. It finds nothing to do the second time.
 #
-# A test process that died leaves its Verbatim running under the agent.
+# A test process that ended before its run did leaves its Verbatim running
+# under the agent.
 # With the guardian ended, Windows ends the rest of that Verbatim, and the
 # recording process, which outlives the guardian, finishes the recording by
 # itself. Two minutes bound that, the margin the harness's own wait has
 # (FINISH_MARGIN, crates/verbatim-e2e/src/run_recording.rs). Every Verbatim
-# on the runner is the suite's, so its processes are found by name. Where the
-# runner ended them all with the step, there is none to wait for.
+# on the runner is the suite's, so its processes are found by name.
 $guardians = Get-Process verbatim-guardian -ErrorAction SilentlyContinue
 if ($guardians) {
   Write-Host "ending the Verbatim a run left: guardian $($guardians.Id -join ', ')"
