@@ -11,10 +11,13 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use super::callback::{ReplayedSink, WinEventSink};
+use super::msaa::Reached;
 use super::others::LinkApi;
+use super::program::{CaretAnswer, ProgramAnswer, StepAnswer, StepRead};
+use super::uia::ElementsOr;
 use super::{
-    Call, Callback, Count, Counted, El, Gate, Gated, ObjectRef, Objects, Only, P, Recorded,
-    Replayed, Source, Stamp, Unmade, Writes,
+    Call, Callback, Cd, Count, Counted, El, En, Gate, Gated, I2, Named, Ob, ObjectRef, Objects,
+    Only, P, Pr, Pt, Reach, Recorded, Replayed, Rn, Rq, Source, Stamp, Unmade, Wk, Writes,
 };
 use crate::blob::{BlobRef, Hash};
 use crate::ids::PipePlace;
@@ -33,6 +36,13 @@ api! {
         Kids => fn kids(element: El) -> Vec<El>, reads, counts nothing;
         /// A window's file: its bytes, a blob, or an error.
         FileOf => fn file_of(window: P<isize>) -> super::others::Rd, reads, counts nothing;
+        /// One object of each kind, in one answer.
+        EachKind => fn each_kind() -> ((El, (Rn, (Rq, (Wk, (Cd, Pt))))), (Ob, (I2, (Pr, En)))), reads, counts nothing;
+        /// The shapes that hold an API's objects inside a type of its own,
+        /// of UI Automation's objects it is given.
+        Holding => fn holding(ranges: Vec<Rn>, request: Rq, walker: Wk, condition: Cd, pattern: Pt) -> (Named, (Reach, super::program::Answered)), reads, counts nothing;
+        /// One call taking each other kind.
+        Others => fn others(object: Ob, ia2: I2, process: Pr, ending: En) -> P<()>, reads, counts nothing;
     }
 }
 
@@ -318,6 +328,13 @@ impl Writes for Written {
     }
 }
 
+/// [`TestApi::each_kind`]'s live answer: UI Automation's objects, then the
+/// others'.
+type EachKind = (
+    (String, (String, (String, (String, (String, String))))),
+    (String, (String, (String, String))),
+);
+
 /// A live API whose elements are their names.
 #[derive(Debug)]
 struct Fake;
@@ -332,7 +349,7 @@ impl Objects for Fake {
     type Walker = String;
     type Condition = String;
     type Pattern = String;
-    type Ending = std::convert::Infallible;
+    type Ending = String;
     type Blob = Vec<u8>;
     type Miss = std::convert::Infallible;
 }
@@ -358,6 +375,54 @@ impl TestApi for Fake {
             0 => FileRead::Code(2),
             _ => FileRead::Blob(format!("file {window}").into_bytes()),
         })
+    }
+
+    fn each_kind(&mut self) -> Result<EachKind, Self::Miss> {
+        let own = str::to_owned;
+        let uia = (
+            own("element"),
+            (
+                own("range"),
+                (
+                    own("request"),
+                    (own("walker"), (own("condition"), own("pattern"))),
+                ),
+            ),
+        );
+        let others = (own("object"), (own("ia2"), (own("process"), own("ending"))));
+        Ok((uia, others))
+    }
+
+    fn holding(
+        &mut self,
+        ranges: &Vec<String>,
+        _: &String,
+        _: &String,
+        _: &String,
+        _: &String,
+    ) -> Result<(ElementsOr<String>, (Reached<String>, ProgramAnswer<String>)), Self::Miss> {
+        let caret = CaretAnswer {
+            has: Ok(true),
+            range: Ok(ranges.first().cloned()),
+            caret: Ok(None),
+            empty: Ok(true),
+            end: Ok(None),
+            from_top: Ok(0),
+            before: None,
+        };
+        let answer = ProgramAnswer {
+            text: Ok(true),
+            steps: vec![StepAnswer {
+                ran: None,
+                read: StepRead::Caret(caret),
+            }],
+        };
+        let named = ElementsOr::Elements(vec!["one".to_owned(), "two".to_owned()]);
+        Ok((named, (Reached::Object("reached".to_owned()), answer)))
+    }
+
+    fn others(&mut self, _: &String, _: &String, _: &String, _: &String) -> Result<(), Self::Miss> {
+        Ok(())
     }
 }
 

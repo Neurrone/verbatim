@@ -2,6 +2,8 @@
 
 use std::num::NonZeroU32;
 
+use super::{Fake, Lines, TestApi, TestKind, Written};
+use crate::api::{Recorded, Replayed};
 use crate::object::{ObjectId, ThreadNo};
 
 /// The object `n` of the first thread.
@@ -206,4 +208,73 @@ fn a_registrations_objects_are_its_arguments_and_its_answers() {
         add.answered(&made).unwrap_err().to_string(),
         r#"invalid type: string "o1.7", expected unit at line 1 column 12"#
     );
+}
+
+/// Makes each call that gives or takes an object of every kind, and lets
+/// each object go.
+fn every_kind<A: TestApi>(api: &mut A) -> Result<(), A::Miss> {
+    let ((element, (range, (request, (walker, (condition, pattern))))), others) =
+        api.each_kind()?;
+    let (object, (ia2, (process, ending))) = others;
+    drop(api.name_of(&element)?);
+    let held = api.holding(&vec![range], &request, &walker, &condition, &pattern)?;
+    api.others(&object, &ia2, &process, &ending)?;
+    drop(held);
+    Ok(())
+}
+
+/// The lines written for an object of each kind an API hands out, given and
+/// taken, alone and inside an API's own type, to the byte: a recording made
+/// before a change of the handle types replays after it. A replay answers
+/// the same calls from those lines.
+#[test]
+fn each_kind_of_object_is_written_by_its_id() {
+    let written = Written::new();
+    every_kind(&mut Recorded::new(Fake, written)).unwrap();
+    let lines: Vec<String> = written
+        .lines()
+        .iter()
+        .map(|kind| format!("{} {}", kind.name(), kind.content().unwrap()))
+        .collect();
+    // An optional range is its id, and a caret's other registers plain.
+    let holding = [
+        r#"returned [5,[{"elements":["o1.11","o1.12"]},[{"object":"o1.13"},"#,
+        r#"{"text":{"Ok":true},"steps":[{"ran":null,"read":{"caret":{"has":{"Ok":true},"#,
+        r#""range":{"Ok":"o1.14"},"caret":{"Ok":null},"empty":{"Ok":true},"#,
+        r#""end":{"Ok":null},"from_top":{"Ok":0},"before":null}}}]}]]]"#,
+    ]
+    .concat();
+    assert_eq!(
+        lines,
+        [
+            r#"typed ["test each_kind"]"#,
+            r#"returned [1,[["o1.1",["o1.2",["o1.3",["o1.4",["o1.5","o1.6"]]]]],["o1.7",["o1.8",["o1.9","o1.10"]]]]]"#,
+            r#"typed ["test name_of","o1.1"]"#,
+            r#"returned [3,{"Ok":"ELEMENT"}]"#,
+            r#"typed ["test holding",["o1.2"],"o1.3","o1.4","o1.5","o1.6"]"#,
+            &holding,
+            r#"release {"reference":"r1.2","object":"o1.2"}"#,
+            r#"typed ["test others","o1.7","o1.8","o1.9","o1.10"]"#,
+            r#"returned [8,null]"#,
+            r#"release {"reference":"r1.11","object":"o1.11"}"#,
+            r#"release {"reference":"r1.12","object":"o1.12"}"#,
+            r#"release {"reference":"r1.13","object":"o1.13"}"#,
+            r#"release {"reference":"r1.14","object":"o1.14"}"#,
+            r#"release {"reference":"r1.10","object":"o1.10"}"#,
+            r#"release {"reference":"r1.9","object":"o1.9"}"#,
+            r#"release {"reference":"r1.8","object":"o1.8"}"#,
+            r#"release {"reference":"r1.7","object":"o1.7"}"#,
+            r#"release {"reference":"r1.6","object":"o1.6"}"#,
+            r#"release {"reference":"r1.5","object":"o1.5"}"#,
+            r#"release {"reference":"r1.4","object":"o1.4"}"#,
+            r#"release {"reference":"r1.3","object":"o1.3"}"#,
+            r#"release {"reference":"r1.1","object":"o1.1"}"#,
+        ]
+    );
+    for kind in [TestKind::EachKind, TestKind::Holding, TestKind::Others] {
+        assert_eq!(kind.counted(), None, "{kind:?} counts nothing");
+    }
+    let mut replayed = Replayed::new(Lines::of(written));
+    every_kind(&mut replayed).unwrap();
+    assert_eq!(replayed.source().misses, Vec::<String>::new());
 }
