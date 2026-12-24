@@ -97,3 +97,23 @@ Verbatim, in the rewrite's readers (`verbatim-core-rewrite`'s pipeline): an MSAA
 What users hear: for an object whose `accParent` fails or gives no `IAccessible`, NVDA goes on to the window's parent and the ancestors above it, while Verbatim stops there: fewer ancestors in a focus's context, and "No containing object" where NVDA moves to the parent window. No capture shows it yet.
 
 **Pending**: a gap found on 2026-12-08, with no decision recorded.
+
+### Which correction wins, and which hooks a refusal stops
+
+NVDA lets global plugins change an object after the application module has (`NVDAObjects/__init__.py`), and calls each handler of an event until one does not pass it on.
+
+Verbatim: not built. The more specific module will win: an extension installed for one application comes after one for every application. A `refuse` rule from any module will stop the event before any hook, those NVDA would still call included.
+
+What users hear: with no extension installed, no difference. With two that correct the same property, NVDA says the global plugin's text and Verbatim the application extension's.
+
+**Pending** (Claude, 2026-12-24).
+
+### Class names wrapped by Windows Forms or ATL
+
+NVDA takes a control's real class from the wrapped name by two patterns (`NVDAObjects/window/__init__.py` 25, 26, 338 to 356).
+
+Verbatim: not built. The rules `windows-forms-class` and `atl-class` will also unwrap a name with other characters than digits after `WindowsForms`, and one holding a line break.
+
+What users hear: a control with such a name is read by NVDA as a plain window and by Verbatim as its inner class. No program with one is known. [The rules of extensions](../design/extension-rules.md), "Wrapped class names", has the comparison.
+
+**Pending** (Claude, 2026-12-24).

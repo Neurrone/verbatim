@@ -101,3 +101,13 @@ NVDA, on the second and third press, spells and then copies the object's name fo
 Verbatim: chooses by role, so only an edit field, a document or a terminal is read for its selection or line; every other object spells and copies its name and value. On an element of another role with the Text pattern, NVDA spells its name and the line it holds, where Verbatim spells its name and its value.
 
 **Pending**: built with no recorded decision.
+
+### Parts of a row in Task Manager under the mouse
+
+NVDA climbs from a part of a layout row and stops at a content container inside the row, so a layout part in that container is left out (`appModules/taskmgr.py` 13 to 36).
+
+Verbatim: not built. The rule `row-contents-are-content` will make every such part content.
+
+What users hear: NVDA says the container; Verbatim also says the part inside it.
+
+**Pending** (Claude, 2026-12-24).

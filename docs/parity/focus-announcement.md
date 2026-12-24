@@ -93,3 +93,33 @@ NVDA leaves out "selected" from a focused object that is selectable, focusable a
 Verbatim, in the rewrite's Core, leaves out "selected" only where the role's own rule does, as for a list item, so a selected, selectable cell or other item whose role has no such rule says "selected" on its focus.
 
 **Pending** (Claude, 2026-12-10).
+
+### The name of Word's spelling field
+
+From Word 2010 on, NVDA keeps the field's own name (`appModules/winword.py:525`).
+
+Verbatim: not built. The rule `office-dialog-field` will put the field in the place of the dialog's item that reports the focus, with that item's name and shortcut, and with the place on the screen MSAA gives.
+
+What users hear: NVDA says the field's own name; Verbatim says the dialog's label for it. [The rules of extensions](../design/extension-rules.md), "A window inside a dialog", has the rest.
+
+**Pending** (Claude, 2026-12-24).
+
+### The focused cell of Microsoft Management Console's disk view
+
+NVDA moves the focus from the table to its first selected cell (`appModules/mmc.py` 16 to 22, 60 to 62).
+
+Verbatim: not built. The rule `graphical-table-to-its-selected-cell` will take a focused cell before a selected one.
+
+What users hear: where the two differ, NVDA says the selected cell and Verbatim the focused one. No such case has been seen.
+
+**Pending** (Claude, 2026-12-24).
+
+### A web page's figure whose tag is written in mixed case
+
+In Chromium, NVDA calls a grouping a figure by its tag, whatever the letters' case (`NVDAObjects/IAccessible/chromium.py:197`).
+
+Verbatim: not built. A rule compares the tag as the page's attributes give it.
+
+What users hear: for a tag not in the expected case, NVDA says "figure" as the focus enters it and Verbatim "grouping".
+
+**Pending** (Claude, 2026-12-24).

@@ -159,3 +159,23 @@ Verbatim:
 NVDA's behaviour for a Windows Forms combo box, `_NetFrameworkWinFormsComboBox`, requests the selection events of its program's `ComboLBox` windows (`NVDAObjects/UIA/__init__.py` 2734 to 2743), and its acceptance accepts a requested event (`eventHandler.py` 481 to 599), so such a selection is said while the focus has left the combo box but not its program.
 
 Verbatim, in the rewrite's Core: its acceptance takes the requested events as an input, but no behaviour of Verbatim's chooses NVDA's combo box class yet, so that selection is refused and not said. **Pending** (Claude, 2026-12-10).
+
+### A focus sent twice by a control that reports every move under the same ids
+
+NVDA counts no focus of Excel's cells, Word's spelling window and three controls of Outlook as a repeat (`isDuplicateIAccessibleEvent` overridden), since they report every move under the same window, object and child ids.
+
+Verbatim: not built. The rule `allow-repeat` will judge such a control as Verbatim judges a list item: a repeat only if no key came since and it reads the same as what was spoken ([ADR 0004](../../books/dev/src/reference/adr/0004-focus-validity.md), "Rules from extensions").
+
+What users hear: a focus sent twice for one move is said twice by NVDA and once by Verbatim. Every move is heard in both.
+
+**Pending** (Claude, 2026-12-24).
+
+### A list item an Office dialog reports without the keyboard, in Outlook
+
+NVDA takes any focus on a list, tree or their items in Outlook without asking whether it is focused (`appModules/outlook.py` 203 to 209).
+
+Verbatim: not built. The rule `lists-are-trusted` will do the same, but `sdm-focus-elsewhere` refuses first an item of Office's older dialogs whose window does not have the keyboard, and a refusal beats trust.
+
+What users hear: NVDA says the item, though the keyboard is elsewhere; Verbatim says nothing for it.
+
+**Pending** (Claude, 2026-12-24).

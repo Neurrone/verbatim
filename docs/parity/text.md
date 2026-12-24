@@ -125,3 +125,13 @@ NVDA removes the left-to-right and right-to-left marks from list view items, Fil
 Verbatim's outposts remove them, and the embeddings, overrides and isolates with them, from every name, value and description they read, through UIA and MSAA alike, so a date reads the same in any application. In text read by character, each is named in the character table: NVDA's two names, and the Unicode names for the others.
 
 **Approved**.
+
+### A selection in Adobe Acrobat's form fields
+
+NVDA reads the caret of such a field and no selection (`AcrobatTextInfo`, `NVDAObjects/IAccessible/adobeAcrobat.py` 278 to 293).
+
+Verbatim: not built. The rule `acrobat-field-is-editable` will make these fields ordinary edit fields, whose selection is reported when the field reports its caret.
+
+What users hear: selecting text with Shift and the arrows is silent in NVDA. Verbatim says the text and "selected".
+
+**Pending** (Claude, 2026-12-24).

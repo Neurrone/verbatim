@@ -2,7 +2,7 @@
 
 This ledger records Verbatim's deliberate differences from NVDA in what users hear and do, and nothing else. Where Verbatim matches NVDA there is no entry; what is built, and what is still to port, lives only in the roadmap's checklists ([the roadmap](../roadmap.md) and its phase files). Matching NVDA needs no decision; a difference is built, recorded here, and waits for Dickson until he approves or reverses it (`CLAUDE.md`, "Who decides").
 
-An entry describes the product as it runs today, on the Core that `verbatim-app` links, unless it names the rewrite's Core (`verbatim-core-rewrite`).
+An entry describes the product as it runs today, on the Core that `verbatim-app` links, unless it names the rewrite's Core (`verbatim-core-rewrite`). An entry that says "not built" is a difference a designed rule of [the extension system](../design/extensions.md) will bring; it is checked by ear when the rule ships.
 
 ## What an entry holds
 

@@ -22,3 +22,23 @@ Verbatim, with no application known that reaches this path:
 - a help balloon raising an alert is not told apart from any other alert.
 
 **Pending**: recorded as gaps rather than fixed, with no recorded decision.
+
+### A notification marked "most recent" from Voice access or a window snapped by the keyboard
+
+NVDA speaks both through its application modules, which never stop earlier speech (`appModules/voiceaccess.py` 37 to 50, `appModules/explorer.py` 519 to 550). For other programs a notification marked "most recent" does stop it (`NVDAObjects/UIA/__init__.py` 2528).
+
+Verbatim: not built. A rule, `accept`, only lets the notification in, so it will be spoken as any other.
+
+What users hear: when one marked "most recent" arrives during speech, NVDA finishes what it was saying and then says it; Verbatim stops and says it at once.
+
+**Pending** (Claude, 2026-12-24).
+
+### The emoji panel as it opens, when File Explorer sends the event
+
+NVDA's File Explorer module hands a window opened in the input panel's process to that process's own module, which announces the panel (`appModules/explorer.py:484`).
+
+Verbatim: not built. No rule or first hook hands one program's event to another program's module.
+
+What users hear: NVDA announces the panel as it opens; Verbatim says nothing until the focus moves in it.
+
+**Pending** (Claude, 2026-12-24).
