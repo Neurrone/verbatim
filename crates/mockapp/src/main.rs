@@ -10,7 +10,7 @@
 //! exercised cross-process with no real applications, on plain CI Windows
 //! runners. See `fixture.rs` for the fixture format.
 //!
-//! Tier: tool. A real, separate-process Win32 application: its window runs on a single-threaded apartment whose message loop must keep pumping, since every provider object is apartment-bound; a stdin thread reads commands. `mockapp --fixture <path.json> --backend <uia|msaa> [--title <title>] [--show] [--count-registrations]` prints `ready` once the provider answers, then applies each stdin command until `quit`, acknowledging it with `applied` or `rejected: <reason>` once it has taken effect. The fixture's fields are documented on `RawNode` in `fixture.rs`, and each command in `stdin.rs`. Used by `verbatim-api-matrix` and by `verbatim-uia`'s failure-path tests, which arm fault points and so need the `faults` feature.
+//! Tier: tool. A real, separate-process Win32 application: its window runs on a single-threaded apartment whose message loop must keep pumping, since every provider object is apartment-bound; a stdin thread reads commands. `mockapp --fixture <path.json> --backend <uia|msaa> [--title <title>] [--show] [--count-registrations] [--no-ghosting]` prints `ready` once the provider answers, then applies each stdin command until `quit`, acknowledging it with `applied` or `rejected: <reason>` once it has taken effect. The fixture's fields are documented on `RawNode` in `fixture.rs`, and each command in `stdin.rs`. Used by `verbatim-api-matrix` and by `verbatim-uia`'s failure-path tests, which arm fault points and so need the `faults` feature.
 
 // The scripted provider sleeps to stand in for a slow application.
 // A test-only crate, which may panic as test code does.

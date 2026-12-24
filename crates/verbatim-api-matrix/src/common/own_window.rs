@@ -11,8 +11,8 @@ use verbatim_model::WindowHandle;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MSG, PostMessageW,
-    PostQuitMessage, RegisterClassW, SW_SHOWNA, ShowWindow, WM_CLOSE, WM_DESTROY, WM_KEYDOWN,
-    WM_KEYUP, WNDCLASSW, WS_EX_TOPMOST, WS_OVERLAPPEDWINDOW,
+    PostQuitMessage, RegisterClassW, SW_SHOWNA, ShowWindow, WINDOW_EX_STYLE, WM_CLOSE, WM_DESTROY,
+    WM_KEYDOWN, WM_KEYUP, WNDCLASSW, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::w;
 
@@ -125,7 +125,7 @@ fn create() -> isize {
     // SAFETY: the class is registered; no parent, menu or creation data.
     let made = unsafe {
         CreateWindowExW(
-            WS_EX_TOPMOST,
+            WINDOW_EX_STYLE::default(),
             w!("VerbatimMatrixOwnWindow"),
             w!("Verbatim Matrix Own Window"),
             WS_OVERLAPPEDWINDOW,

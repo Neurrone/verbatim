@@ -28,11 +28,13 @@
 # refusing every program the foreground (run 51584431223). Nothing opens it
 # before the setup ends, and the setting that keeps Start shut after an
 # upgrade, StartShownOnUpgrade, does not keep it shut here. So the action waits
-# for it and closes it with Escape, as a user does. Of the other ways tried,
-# ending Start's processes leaves no window in front, and ending Explorer
-# brings the setup back (run 51585592500). The step fails, naming the window
-# in front, unless that is then the desktop. An image with no setup keeps the
-# window it had in front, the hosted agent's console on windows-latest.
+# for it and closes it with Escape, as a user does, sent only once the menu is
+# on the screen and its own window or its search box is in front. Of the other
+# ways tried, ending Start's processes leaves no window in front, and ending
+# Explorer brings the setup back (run 51585592500). The step fails, naming the
+# window in front, unless that is then the desktop; when Start did not open,
+# no window in front will do too. An image with no setup keeps the window it
+# had in front, the hosted agent's console on windows-latest.
 #
 # With the desktop in front after that Escape, Windows gave the foreground to
 # every window of the matrix's tests that asked for it (run 51589362212, 26
@@ -87,6 +89,17 @@ runs:
                 return name == "Progman" || name == "WorkerW";
             }
 
+            public static bool NoneInFront() {
+                return GetForegroundWindow() == IntPtr.Zero;
+            }
+
+            // Whether the window in front is one of these processes'.
+            public static bool FrontIsOf(int[] processes) {
+                uint process;
+                GetWindowThreadProcessId(GetForegroundWindow(), out process);
+                return Array.IndexOf(processes, (int)process) >= 0;
+            }
+
             public static string Front() {
                 var window = GetForegroundWindow();
                 if (window == IntPtr.Zero) return "no window";
@@ -127,14 +140,22 @@ runs:
           return $true
         }
         if ($env:SETUP_ENDED -ne 'true') { Write-Host "No setup was ended. In front: $([Desktop]::Front())"; exit 0 }
-        $start = { [Desktop]::Shown([int[]]@(Get-Process StartMenuExperienceHost -ErrorAction SilentlyContinue | ForEach-Object Id)) }
-        if (Wait-Until $start 20) {
+        function Get-Ids([string[]]$Names) {
+          , [int[]]@(Get-Process $Names -ErrorAction SilentlyContinue | ForEach-Object Id)
+        }
+        $start = {
+          [Desktop]::Shown((Get-Ids StartMenuExperienceHost)) -and
+            [Desktop]::FrontIsOf((Get-Ids StartMenuExperienceHost, SearchHost))
+        }
+        $opened = Wait-Until $start 20
+        if ($opened) {
           [Desktop]::PressEscape()
           Write-Host 'Start: opened, and closed with Escape'
         } else {
-          Write-Host 'Start: not opened in 20 seconds'
+          Write-Host 'Start: not opened in front in 20 seconds'
         }
-        if (-not (Wait-Until { [Desktop]::InFront() } 10)) {
+        $clear = { [Desktop]::InFront() -or (-not $opened -and [Desktop]::NoneInFront()) }
+        if (-not (Wait-Until $clear 10)) {
           Write-Host "::error title=Clear the desktop::the desktop is not in front: $([Desktop]::Front())"
           exit 1
         }
