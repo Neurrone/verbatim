@@ -137,7 +137,7 @@ These lists are closed, one per backend, and Core and the readers share them. A 
 
 Caret, terminal and console events are Core's hot path and are not offered.
 
-**Three of these facts join the common reads for the rules** (Dickson, 2026-12-24; not to be built until he says so): the UI Automation class name with a followed control's changes (WPF's and Visual Studio's text views); a window's control id (Media Player Classic, Outlook, Word's spelling field, Explorer, Poedit); and the class of a control's parent window (Explorer's address bar, Excel), which events already carry.
+**Three of these facts join the common reads for the rules** (Dickson, 2026-12-24): the UI Automation class name with a followed control's changes (WPF's and Visual Studio's text views); a window's control id (Media Player Classic, Outlook, Word's spelling field, Explorer, Poedit); and the class of a control's parent window (Explorer's address bar, Excel), which events already carry.
 
 ## Actions
 
