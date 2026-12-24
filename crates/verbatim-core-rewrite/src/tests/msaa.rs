@@ -430,3 +430,58 @@ fn a_found_ui_automation_focus_is_unchanged_with_no_msaa_window() {
         ]
     );
 }
+
+/// A page's row is not said as the focus enters it, though its cell names it
+/// by `accParent`, with no event ids: its unique id is its identity
+/// (`NVDAObjects/IAccessible/ia2Web.py` 187 to 192). Its table is said.
+#[test]
+fn a_pages_row_reached_from_its_cell_is_not_said() {
+    use verbatim_model::Role;
+    use verbatim_model::objects::HeldIds;
+    use verbatim_protocol::peer::{ReaderMsaaNodeRef, ReaderNodeRef};
+    let reached = |number: u64, role: Role, class: &str| {
+        let values = control_of(
+            number,
+            [
+                has(
+                    PropertyId::WindowClass,
+                    PropertyValue::Text(class.to_owned()),
+                ),
+                has(PropertyId::Role, PropertyValue::Role(role)),
+            ],
+        );
+        let mut read =
+            super::inputs::addressed(fixtures::node_read(number, WINDOW, values), client(0));
+        for value in &mut read.values.0 {
+            if value.id == PropertyId::MsaaAddress {
+                let (event, held_child) = (None, 0);
+                let held = HeldIds { event, held_child };
+                value.value = Ok(Some(PropertyValue::MsaaAddress(held)));
+            }
+        }
+        let id = i32::try_from(number).expect("a small number");
+        read.values
+            .0
+            .push(has(PropertyId::Ia2UniqueId, PropertyValue::Integer(-id)));
+        let sent = fixtures::sent(number, WINDOW);
+        read.node = ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Ia2(sent));
+        read
+    };
+    let start = ["work FocusWindow(Foreground)", "stop all speech"];
+    for (class, entered) in [
+        ("MozillaWindowClass", &["say c107 Table"][..]),
+        (UNDECIDED, &["say c107 Table", "say c106 Row"]),
+    ] {
+        let mut rig = Rig::listening_with(&[APP]);
+        assert_eq!(msaa_focus(&mut rig, client(5), "Edit"), ["ask 40 Read"]);
+        drawn(&mut rig, 105, client(5));
+        let row = reached(106, Role::Row, class);
+        let table = reached(107, Role::Table, class);
+        let steps = vec![
+            committed_read(object(105, client(5), true)),
+            super::inputs::walk(vec![row, table], ReaderCrossingWalkEnd::Exhausted),
+        ];
+        let said = [&start[..], entered, &["say c105"]].concat();
+        assert_eq!(answers(&mut rig, steps), said, "{class}");
+    }
+}
