@@ -13,19 +13,19 @@ use verbatim_protocol::peer::fixtures;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::window::Facet;
 use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_protocol::peer::{AppFailure, Cached, NoAnswer, PropertyRead, PropertyReads};
+use verbatim_protocol::peer::{AppFailure, Cached, NoAnswer, NodeApi, PropertyRead, PropertyReads};
 
 use super::APP;
 use super::events::states_now;
-use super::inputs::{control_of, has};
+use super::inputs::{answers, control_of, has};
 use super::inputs::{finds, focuses, identified};
 use super::rig::Did;
 use super::rig::Rig;
-use crate::features::focus_text;
+use crate::features::{AncestryRead, ControlRead, EnteredRead, focus_text};
 use crate::machinery::events::Because;
 use crate::machinery::events::Outcome as Ran;
 use crate::machinery::what::chosen_told;
-use crate::objects::behaviours::{Behaviours, Is, Judged, Rules};
+use crate::objects::behaviours::{self, Behaviours, ClassRead, Is, Judged, Rules};
 use crate::{Decision, Peer, Verdict};
 
 pub(super) use crate::sim::classed as control;
@@ -289,6 +289,39 @@ fn a_control_outside_the_ancestry_has_the_behaviours_its_tells_cached_values_cho
         chosen_told(&Err(NoAnswer::Failed(AppFailure::TimedOut)), &field, &rules),
         Judged::UNREAD
     );
+}
+
+/// One control is of one kind whichever way Core comes to know of it: read as
+/// the focus or for an event, read as an ancestor, or told of with values.
+#[test]
+fn a_control_read_as_the_focus_as_an_ancestor_or_told_of_is_of_one_kind() {
+    fn read<S: AncestryRead>(role: Role, class: &str, text: bool) -> ClassRead {
+        let read = S::parse(answers::<S>([
+            has(PropertyId::Role, PropertyValue::Role(role)),
+            has(
+                PropertyId::WindowClass,
+                PropertyValue::Text(class.to_owned()),
+            ),
+            has(PropertyId::HasTextPattern, PropertyValue::Flag(text)),
+        ]));
+        let (_, _, class) = read.expect("each answered").split(None, NodeApi::Uia);
+        class
+    }
+    let rules = Rules::NONE;
+    for (role, class, text, is) in [
+        (Role::Document, "RichEditD2DPT", true, Is::EditableText),
+        (Role::TreeItem, "SysTreeView32", false, Is::TreeViewItem),
+        (Role::Dialog, "#32770", false, Is::Dialog),
+        (Role::Pane, "#32769", false, Is::Desktop),
+    ] {
+        let kind: Behaviours = [is].into_iter().collect();
+        let focus = read::<ControlRead>(role, class, text);
+        let ancestor = read::<EnteredRead>(role, class, text);
+        assert_eq!(focus, ancestor, "{class}");
+        assert_eq!(behaviours::of(&focus, &rules), kind, "{class}");
+        let told = chosen_told(&Ok(Some(window(class))), &cached(role, text), &rules);
+        assert_eq!(told, Judged::chosen(kind), "{class}");
+    }
 }
 
 #[test]

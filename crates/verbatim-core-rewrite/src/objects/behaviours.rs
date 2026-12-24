@@ -171,88 +171,49 @@ impl Composed {
     }
 }
 
-/// What NVDA's predicates read of a control to choose its behaviours:
-/// made where they are chosen, from a read or the values cached with a
-/// tell, and never kept. Each field is `None` when the control has none.
+/// What NVDA's predicates read of a control to choose its behaviours: the one
+/// input of [`of`], made where they are chosen, from a read or the values
+/// cached with a tell, and never kept. Each field but the API is `None` when
+/// the control has none. A new fact is a field here, so each place that makes
+/// one says where it reads the fact.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClassRead {
     /// The API its node was read through: an `IAccessible2` object takes no
     /// class of its window's (`NVDAObjects/IAccessible/__init__.py` 760 to
     /// 768).
-    api: NodeApi,
-    role: Option<Role>,
-    window_class: Option<String>,
-    text_pattern: Option<bool>,
-    msaa: Option<EventIds>,
-    client_children: Option<u32>,
+    pub(crate) api: NodeApi,
+    /// Its role.
+    pub(crate) role: Option<Role>,
+    /// Its nearest window's class, as read.
+    pub(crate) window_class: Option<String>,
+    /// Whether it has a UI Automation text pattern, which only UI Automation
+    /// answers.
+    pub(crate) text_pattern: Option<bool>,
+    /// The MSAA object it is, as its identity holds it: `None` for an element,
+    /// or an object with no address.
+    pub(crate) msaa: Option<EventIds>,
+    /// A generic client's count of children, as the reader reads
+    /// [`props::ClientChildCount`](verbatim_model::property::props::ClientChildCount):
+    /// `None` for any other control, or one whose count was not read.
+    pub(crate) client_children: Option<u32>,
 }
 
 impl ClassRead {
-    /// A control read through `api`, with `role`, whose nearest window is of `window_class`,
-    /// which has a UI Automation text pattern when `text_pattern` says so
-    /// (only UI Automation answers that), and which is the MSAA object at
-    /// `msaa`, as its identity holds it: `None` for an element, or an object
-    /// with no address.
-    #[must_use]
-    pub const fn new(
-        api: NodeApi,
-        role: Option<Role>,
-        window_class: Option<String>,
-        text_pattern: Option<bool>,
-        msaa: Option<EventIds>,
-    ) -> Self {
+    /// A control read through `api`, of which only the role was read.
+    pub(crate) const fn of_role(api: NodeApi, role: Option<Role>) -> Self {
         Self {
             api,
             role,
-            window_class,
-            text_pattern,
-            msaa,
+            window_class: None,
+            text_pattern: None,
+            msaa: None,
             client_children: None,
         }
-    }
-
-    /// The same, of a generic client with `count` children, as the reader
-    /// reads [`props::ClientChildCount`](verbatim_model::property::props::ClientChildCount):
-    /// `None` for any other control, or one whose count was not read.
-    #[must_use]
-    pub const fn with_client_children(mut self, count: Option<u32>) -> Self {
-        self.client_children = count;
-        self
-    }
-
-    /// Its role.
-    pub(super) const fn role(&self) -> Option<Role> {
-        self.role
-    }
-
-    /// Its nearest window's class, as read.
-    pub(crate) fn window_class(&self) -> Option<&str> {
-        self.window_class.as_deref()
-    }
-
-    /// Whether it has a UI Automation text pattern, when UI Automation said.
-    pub(super) const fn text_pattern(&self) -> Option<bool> {
-        self.text_pattern
-    }
-
-    /// Its MSAA ids, for an MSAA object with an address.
-    pub(super) const fn msaa(&self) -> Option<EventIds> {
-        self.msaa
     }
 
     /// Whether it is an `IAccessible2` object.
     pub(super) const fn is_ia2(&self) -> bool {
         matches!(self.api, NodeApi::Ia2)
-    }
-
-    /// The API its node was read through.
-    pub(crate) const fn api(&self) -> NodeApi {
-        self.api
-    }
-
-    /// Its children's count, for a generic client whose count was read.
-    pub(super) const fn client_children(&self) -> Option<u32> {
-        self.client_children
     }
 }
 
@@ -469,13 +430,11 @@ mod tests {
     }
 
     fn class(role: Role, window_class: &str, text_pattern: Option<bool>) -> ClassRead {
-        ClassRead::new(
-            NodeApi::Uia,
-            Some(role),
-            Some(window_class.to_owned()),
+        ClassRead {
+            window_class: Some(window_class.to_owned()),
             text_pattern,
-            None,
-        )
+            ..ClassRead::of_role(NodeApi::Uia, Some(role))
+        }
     }
 
     /// A control with `role` in a window of class `window_class`, the plain
@@ -491,13 +450,11 @@ mod tests {
             object,
             child,
         };
-        ClassRead::new(
-            api,
-            Some(role),
-            Some(window_class.to_owned()),
-            None,
-            Some(ids.event_ids()),
-        )
+        ClassRead {
+            window_class: Some(window_class.to_owned()),
+            msaa: Some(ids.event_ids()),
+            ..ClassRead::of_role(api, Some(role))
+        }
     }
 
     fn read(role: Role) -> FocusRead {
@@ -652,13 +609,10 @@ mod tests {
         // with no address are not the client object.
         let child = msaa(Role::EditableText, "Edit", CLIENT, 1);
         let element = class(Role::EditableText, "Edit", None);
-        let unaddressed = ClassRead::new(
-            NodeApi::Msaa,
-            Some(Role::EditableText),
-            Some("Edit".to_owned()),
-            None,
-            None,
-        );
+        let unaddressed = ClassRead {
+            window_class: Some("Edit".to_owned()),
+            ..ClassRead::of_role(NodeApi::Msaa, Some(Role::EditableText))
+        };
         for other in [child, element, unaddressed] {
             assert_eq!(super::choose(&other), Behaviours::NONE, "{other:?}");
         }
@@ -734,8 +688,9 @@ mod tests {
     #[test]
     fn a_childless_generic_client_is_one_and_its_role_is_unknown() {
         use verbatim_model::objects::objid::CLIENT;
-        let generic = |class: &str, object: i32, children: Option<u32>| {
-            msaa(Role::Pane, class, object, 0).with_client_children(children)
+        let generic = |class: &str, object: i32, children: Option<u32>| ClassRead {
+            client_children: children,
+            ..msaa(Role::Pane, class, object, 0)
         };
         let frame = generic("wxWindowNR", CLIENT, Some(0));
         assert_eq!(super::choose(&frame), set(&[Is::GenericClient]));
@@ -745,9 +700,14 @@ mod tests {
             generic("wxWindowNR", CLIENT, Some(2)),
             generic("wxWindowNR", CLIENT, None),
             generic("wxWindowNR", 0, Some(0)),
-            msaa_of(NodeApi::Ia2, Role::Pane, "wxWindowNR", CLIENT, 0)
-                .with_client_children(Some(0)),
-            class(Role::Pane, "wxWindowNR", None).with_client_children(Some(0)),
+            ClassRead {
+                client_children: Some(0),
+                ..msaa_of(NodeApi::Ia2, Role::Pane, "wxWindowNR", CLIENT, 0)
+            },
+            ClassRead {
+                client_children: Some(0),
+                ..class(Role::Pane, "wxWindowNR", None)
+            },
         ] {
             assert_eq!(super::choose(&other), Behaviours::NONE, "{other:?}");
         }

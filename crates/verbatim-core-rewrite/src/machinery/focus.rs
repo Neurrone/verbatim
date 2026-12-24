@@ -131,7 +131,7 @@ impl Commit<Object> {
         let last = self.walked.last().map_or(&self.focus, |(entry, _)| entry);
         Some(Decision::NeverEndingAncestry {
             role: last.read.role().or_empty().copied(),
-            window_class: last.class.window_class().map(str::to_owned),
+            window_class: last.class.window_class.clone(),
             program: last.window.program.clone(),
         })
     }

@@ -268,7 +268,7 @@ fn gives_text(role: Option<Role>, states: StateSet) -> bool {
 // TODO(port): an MSAA client of a dialog's window class inside a dialog,
 // whose class the walk does not read.
 fn is_dialog(role: Option<Role>, api: NodeApi) -> bool {
-    let read = ClassRead::new(api, role, None, None, None);
+    let read = ClassRead::of_role(api, role);
     behaviours::of(&read, &Rules::loaded()).has(Is::Dialog)
 }
 

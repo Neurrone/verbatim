@@ -229,10 +229,10 @@ impl CandidateRead {
 
 /// What is kept of an ancestry read `$read`, as it was read, a failure with it,
 /// so that a later rule could tell it from none, then what its behaviours
-/// are chosen from, with the `identity` it was read with and the `api` its
-/// node was read through.
+/// are chosen from, with the `identity` it was read with, the `api` its
+/// node was read through and its `client_children` read.
 macro_rules! kept {
-    ($read:expr, $identity:expr, $api:expr) => {
+    ($read:expr, $identity:expr, $api:expr, $client_children:expr) => {
         (
             FocusRead::new(FocusReadFields {
                 name: $read.name().map(<Option<&_>>::cloned),
@@ -245,13 +245,14 @@ macro_rules! kept {
                 is_content: $read.is_content().map(<Option<&_>>::copied),
                 system_menu: $read.system_menu().map(<Option<&_>>::copied),
             }),
-            behaviours::ClassRead::new(
-                $api,
-                $read.role().or_empty().copied(),
-                $read.window_class().or_empty().cloned(),
-                $read.text_pattern().or_empty().copied(),
-                $identity.and_then(Identity::event_ids),
-            ),
+            behaviours::ClassRead {
+                api: $api,
+                role: $read.role().or_empty().copied(),
+                window_class: $read.window_class().or_empty().cloned(),
+                text_pattern: $read.text_pattern().or_empty().copied(),
+                msaa: $identity.and_then(Identity::event_ids),
+                client_children: $client_children,
+            },
         )
     };
 }
@@ -262,10 +263,8 @@ impl AncestryRead for ControlRead {
         identity: Option<&Identity>,
         api: NodeApi,
     ) -> (FocusRead, Placed, behaviours::ClassRead) {
-        let (kept, class) = kept!(self, identity, api);
-        // Only the focus's count is read: a generic client has no children, so
-        // it is never an entered ancestor.
-        let class = class.with_client_children(self.client_children().or_empty().copied());
+        let client_children = self.client_children().or_empty().copied();
+        let (kept, class) = kept!(self, identity, api, client_children);
         let placed = Placed(Place::Focus {
             keyboard_shortcut: self.keyboard_shortcut().map(<Option<&_>>::cloned),
             level: self.level().map(<Option<&_>>::copied),
@@ -280,7 +279,9 @@ impl AncestryRead for EnteredRead {
         identity: Option<&Identity>,
         api: NodeApi,
     ) -> (FocusRead, Placed, behaviours::ClassRead) {
-        let (kept, class) = kept!(self, identity, api);
+        // A generic client has no children, so it is never an entered ancestor,
+        // whose count is not read.
+        let (kept, class) = kept!(self, identity, api, None);
         let placed = Placed(Place::Entered {
             list_shortcut: self.list_shortcut().map(<Option<&_>>::cloned),
         });
