@@ -6,7 +6,7 @@ Deliberate differences in the text layer: caret and selection reporting, segment
 
 NVDA reads a rich edit control through its object model whenever it can get that model (`ITextDocumentTextInfo` for any `editAPIVersion` other than 0, `NVDAObjects/window/edit.py` 1041 to 1045), whose paragraph is the text between line breaks.
 
-Verbatim reads it through window messages, and its paragraph unit is the line as shown, as in a plain edit control. What users hear: after Control+Up or Control+Down Arrow, which the application moves by its own paragraphs in both, Verbatim speaks the wrapped line where NVDA speaks the paragraph, and its sentences, for say-all and for moving by sentence, stop at a wrapped line's end.
+Verbatim does not read a rich edit control's text yet. What users hear: on focus, its name, role and states with neither its text nor its value, and nothing for a caret key, where NVDA speaks the text. The [text phase](../roadmap/text.md#nvdas-text-and-editing) first reads it through window messages, whose paragraph is the line as shown, as in a plain edit control: after Control+Up or Control+Down Arrow Verbatim will then speak the wrapped line where NVDA speaks the paragraph, and its sentences will stop at a wrapped line's end.
 
 **Pending**: until the product phase reads rich edit controls through their object model.
 
