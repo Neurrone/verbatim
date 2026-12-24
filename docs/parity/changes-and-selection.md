@@ -15,6 +15,16 @@ What users hear:
 
 **Pending** (Claude, 2026-11-19).
 
+### A queued state change whose object left the focus's ancestry and came back
+
+NVDA: an event queued with `queueEvent` holds the object it was queued on. Its state change is spoken only while that very object is the focus or a focus ancestor (`event_stateChange`, `NVDAObjects/__init__.py` 1341 to 1356). When the object left the ancestry and came back before the event's turn, `setFocusObject` holds a new object for it (`api.py` 104 to 140), so NVDA says nothing.
+
+Verbatim (the rewrite's Core): the event finds its object again by identity in the ancestry held at its turn, so its changed states are spoken. NVDA's silence comes from which Python object it holds, not from a rule about what the user should hear, and the state spoken is read at that moment and is true. Matching needs a number on each ancestry entry that tells one stay in the ancestry from the next.
+
+No feature can cause it yet: it needs one that queues a state change of the focus or an ancestor, and two focus changes that run before it. A user would then hear "expanded" of a group they left and came back to, where NVDA is silent.
+
+**Pending** (Claude, 2026-12-25). Recommendation: keep.
+
 ### Selection in a list the focus controls
 
 NVDA speaks the first suggestion, which the Settings app selects itself as its list opens, with the name its event's element carried, which Settings has not set yet: "list item 1 of 22".
