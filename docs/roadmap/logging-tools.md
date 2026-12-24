@@ -79,6 +79,12 @@ The rewrite's own tests, checks, test tooling and cleanup, which no feature depe
 - [ ] The checks print one greppable line per failure.
 - [ ] A missing application window diagnosed from `wait-chains.txt` before any rerun.
 - [ ] `cargo xtask nvda capture` deleted, superseded by each scenario's live NVDA run. The transcript add-on stays, as an exploration tool; compare mode is removed, superseded by `cargo xtask scenario nvda`.
+- [ ] The recording's cases no test reaches, each tested or ruled out with its reason:
+  - `cargo xtask recording open` printing its list of files, and a heading for each Core of a recording of several.
+  - Each of a live run's markers coming before the key it causes.
+  - `cargo xtask e2e --keep-recording` through to the copied file.
+  - A real keyboard hook's records filling half their ring.
+  - A disk that stands still under a whole Verbatim.
 - [ ] No scenario deleted without Dickson's approval, naming what still covers it. A standing rule.
 
 Each kept crate is checked for unwritable invalid states, no value standing for a miss, and no hand-written concurrency:

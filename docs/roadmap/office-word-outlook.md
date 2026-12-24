@@ -70,7 +70,7 @@ The module `outlook` (`nvda/source/appModules/outlook.py:1`, `nvda/source/appMod
 
 ## Verification
 
-- Live scenarios for Word (typing, caret keys, tables, formatting commands, browse mode, comments) and Outlook (the message list, reading, composing with auto-complete, the calendar); the bridge's calls measured for Word's caret keys.
+- Live scenarios for Word (typing, caret keys, tables, formatting commands, browse mode, comments, the review cursor's page commands) and Outlook (the message list, reading, composing with auto-complete, the calendar); the bridge's calls measured for Word's caret keys.
 
 ## Exit
 

@@ -34,7 +34,7 @@ Rules: [the settings design](../design/settings-owner.md) and [the parity ledger
 - [ ] Dialog `MultiCategorySettingsDialog`. `nvda/source/gui/settingsDialogs.py:508`. port: settings dialog.
 - [ ] Settings panel `GeneralSettingsPanel` (General). `nvda/source/gui/settingsDialogs.py:804`. port: settings panel.
 - [ ] Settings panel `SpeechSettingsPanel` (Speech). `nvda/source/gui/settingsDialogs.py:1179`. port: settings panel.
-- [ ] Dialog `SynthesizerSelectionDialog` (Select Synthesizer). `nvda/source/gui/settingsDialogs.py:1262`. port: synthesizer switching (test-coverage).
+- [ ] Dialog `SynthesizerSelectionDialog` (Select Synthesizer). `nvda/source/gui/settingsDialogs.py:1262`. port: synthesizer switching. Legacy: "Synthesizer switching".
 - [ ] Settings panel `VoiceSettingsPanel` (Voice). `nvda/source/gui/settingsDialogs.py:1654`. port: settings panel.
 - [ ] Settings panel `KeyboardSettingsPanel` (Keyboard). `nvda/source/gui/settingsDialogs.py:2044`. port: settings panel.
 - [ ] Settings panel `ReviewCursorPanel` (Review Cursor). `nvda/source/gui/settingsDialogs.py:2303`. port: settings panel.
@@ -94,6 +94,7 @@ Each kept crate is checked for unwritable invalid states, no value standing for 
 ## Verification
 
 - Scenarios: the menu, every settings page and its keys, the theme page, and quitting inside each of Verbatim's dialogs.
+- A settings file that fails to load has no scenario until the harness can start Verbatim over a raw file: today it writes the file from the settings type (`crates/verbatim-e2e/src/scenario/settings.rs`).
 
 ## Exit
 

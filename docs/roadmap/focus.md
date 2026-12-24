@@ -26,8 +26,8 @@ First in this phase, because it changes messages and so the focus recordings.
 - [ ] Class `EditableText`: editable text with the caret scripts. `nvda/source/NVDAObjects/behaviors.py:323`. Legacy: "Caret keys".
 - [ ] Class `EditableTextWithAutoSelectDetection`: editable text whose selection changes are found from caret and text events. `nvda/source/NVDAObjects/behaviors.py:331`. Legacy: "Selecting with Shift".
 - [ ] Class `EditableTextWithoutAutoSelectDetection`: editable text whose selection changes are found by the selection scripts. `nvda/source/NVDAObjects/behaviors.py:361`. Legacy: "Selecting with Shift".
-- [ ] Class `LiveText`: text watched for changes, new lines spoken (the terminal's loop). `nvda/source/NVDAObjects/behaviors.py:372`. Legacy: "Terminals: New output and floods".
-- [ ] Class `Terminal`: a terminal: live text while focused. `nvda/source/NVDAObjects/behaviors.py:511`. Legacy: "Terminals".
+- [ ] Class `LiveText`: text watched for changes, new lines spoken (the terminal's loop). `nvda/source/NVDAObjects/behaviors.py:372`. Legacy: "New output and floods".
+- [ ] Class `Terminal`: a terminal: live text while focused. `nvda/source/NVDAObjects/behaviors.py:511`. Legacy: "New output and floods".
 - [ ] Class `EnhancedTermTypedCharSupport`: terminal typing: characters held and echoed once the terminal shows them. `nvda/source/NVDAObjects/behaviors.py:540`. Legacy: "Typing in terminals".
 - [ ] Class `KeyboardHandlerBasedTypedCharSupport`: typed characters taken from the keyboard rather than the application. `nvda/source/NVDAObjects/behaviors.py:622`. Legacy: "Typing in terminals".
 - [ ] Class `RowWithFakeNavigation`: a list view row read as a table row, with column and row commands. `nvda/source/NVDAObjects/behaviors.py:713`. Legacy: "Table cells". Traversal: typed-protocol site 18.
@@ -51,8 +51,8 @@ First in this phase, because it changes messages and so the focus recordings.
 - [ ] `NVDAObject.event_descriptionChange`: speaks a changed description. `nvda/source/NVDAObjects/__init__.py:1415`. Legacy: "Focus announcement".
 - [x] `NVDAObject.event_controllerForChange`: notices a change of the element it controls. `nvda/source/NVDAObjects/__init__.py:1421`. Legacy: "Selection and controlled lists".
 - [ ] `ProgressBar.event_valueChange`: speaks a changed value. `nvda/source/NVDAObjects/behaviors.py:44`. Legacy: "Value changes and sliders".
-- [ ] `InputFieldWithSuggestions.event_suggestionsOpened`: suggestions opened (sound or speech). `nvda/source/NVDAObjects/behaviors.py:212`. Legacy: "Themes and sounds (suggestion sounds)".
-- [ ] `InputFieldWithSuggestions.event_suggestionsClosed`: suggestions closed (sound). `nvda/source/NVDAObjects/behaviors.py:223`. Legacy: "Themes and sounds (suggestion sounds)".
+- [ ] `InputFieldWithSuggestions.event_suggestionsOpened`: suggestions opened (sound or speech). `nvda/source/NVDAObjects/behaviors.py:212`. Legacy: "Themes and sounds" (suggestion sounds).
+- [ ] `InputFieldWithSuggestions.event_suggestionsClosed`: suggestions closed (sound). `nvda/source/NVDAObjects/behaviors.py:223`. Legacy: "Themes and sounds" (suggestion sounds).
 - [ ] `InputFieldWithSuggestions.event_controllerForChange`: notices a change of the element it controls. `nvda/source/NVDAObjects/behaviors.py:231`. Legacy: "Selection and controlled lists".
 - [ ] `ToolTip.event_show`: speaks a shown tooltip or balloon. `nvda/source/NVDAObjects/behaviors.py:992`. Legacy: "Help balloons and progress bars".
 - [ ] `Notification.event_alert`: speaks an alert. `nvda/source/NVDAObjects/behaviors.py:1008`. Legacy: "Help balloons and progress bars".
@@ -91,7 +91,7 @@ First in this phase, because it changes messages and so the focus recordings.
 - [ ] Toasts read from UI Automation's window-opened event, and NVDA's rule dropping MSAA alert and show events from native UI Automation windows. The `toast` scenario turns Do Not Disturb off for its run and restores what it found.
 - [ ] Selection in a list the focus controls, checked against live NVDA: a stale selection after a second replacement of the list, a selection in a second controlled element, and one raised on the controlled list itself ([changes and selection](../parity/changes-and-selection.md), "Selection in a list the focus controls"). Traversal: typed-protocol site 28, `nvda/source/NVDAObjects/__init__.py:1314`.
 - [ ] Table cells: header texts, spans and a cell's coordinates text, with an unchanged row or column within one table left out ([focus announcement](../parity/focus-announcement.md), "Table cell coordinates"), which brings back the table a cell is in, removed from a cell's read on 2026-12-19. Traversal: typed-protocol site 21, `nvda/source/NVDAObjects/IAccessible/__init__.py:1713`.
-- [ ] A hung window's ghost coming to the front plays the "not responding" sound once, where NVDA plays none, and nothing is said on its release ([focus events](../parity/focus-events.md), "Reads of the focus NVDA makes itself"); the ghost is world data a recording captures.
+- [ ] A hung window's ghost coming to the front plays the "not responding" sound once, where NVDA plays none, and nothing is said on its release ([focus events](../parity/focus-events.md), "Reads of the focus NVDA makes itself"); the ghost is world data a recording captures. Tested live, since a ghost needs a real foreground desktop, also where the ghost comes to the front while the focus listener's read of the focus waits, which is told as its hung window's hang, once. Once the ghost is destroyed, a plain window committed from it stays the focus with no name and the invisible state, and Report focus says "window invisible" (Dickson, 2026-11-19).
 - [ ] File Explorer's checks in its recordings: the listener's first nearest-window lookup on a busy File Explorer measured on GitHub's runner; an item's window title lagging its folder; a late focus on the `DirectUIHWND` pane, captured with NVDA first if heard.
 - [x] An MSAA focus's `accFocus` asked again until it answers the same object, as NVDA's focus handling does (`nvda/source/IAccessibleHandler/__init__.py:746`).
 - [x] A run of MSAA focus events that another kind of event ends handled as NVDA's event pump does, the newest first until one is valid (`nvda/source/IAccessibleHandler/__init__.py:1064`).
@@ -99,7 +99,7 @@ First in this phase, because it changes messages and so the focus recordings.
 - [ ] "selected" left unsaid on a selectable item that is its container's only selected item, the count from UI Automation's `ItemCount` (`nvda/source/speech/speech.py:812`, `nvda/source/NVDAObjects/UIA/__init__.py:1718`).
 - [ ] A UI Automation element's read-only state taken from its text pattern's document range when it does not support `ValueIsReadOnly` (`nvda/source/NVDAObjects/UIA/__init__.py:2106`).
 - [ ] Notepad's window said again when its title changes to the file it opened, and the tab that takes a closed tab's place said.
-- [ ] Switching virtual desktops speaks the new desktop's name, as NVDA does.
+- [ ] Switching virtual desktops speaks the new desktop's name, as NVDA does. A scenario must first keep the harness's own windows from moving with the desktop.
 
 ### Documents
 

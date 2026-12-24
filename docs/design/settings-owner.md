@@ -256,4 +256,4 @@ No recording is involved for the saver half: unit tests and the harness's existi
 ## Documents the build changes
 
 - `books/dev/src/reference/adr/0010-the-guardian.md` (the loss of sequence 6) and 174 (Core reads one file, starts tracing, then the saver's port and thread).
-- `crates/verbatim-core-shell/src/lib.rs`, `verbatim-config.md` and `verbatim-core-rewrite.md` ("Settings"); `books/dev/src/reference/test-coverage.md` rows "Settings persistence" and "A settings file that fails to load".
+- `crates/verbatim-core-shell/src/lib.rs`, `verbatim-config.md` and `verbatim-core-rewrite.md` ("Settings").

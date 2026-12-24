@@ -24,7 +24,6 @@
 # Reference
 
 - [The testing standard](reference/testing.md)
-- [Test coverage](reference/test-coverage.md)
 - [Performance](reference/performance.md)
   - [The readers](reference/performance/readers.md)
   - [Core and input](reference/performance/core.md)

@@ -68,7 +68,6 @@ Everything must read well with a screen reader, rendered and as source: no ASCII
 - `docs/roadmap.md`: the phases in order, each linking its file under `docs/roadmap/`.
 - `docs/porting/readme.md`: how NVDA patterns are written in Verbatim; read before porting.
 - `books/dev/src/reference/testing.md`: the testing standard; read before writing a test.
-- `books/dev/src/reference/test-coverage.md`: every gesture and feature with its tests; update it with them.
 - Each crate's root `//!` docs (`src/lib.rs` or `src/main.rs`): its purpose, tier, thread and cross-crate invariants; keep them current with the crate's public API. Where a list or macro declares a set of calls, kinds or shapes, the docs name that declaration, not its members, because a copied list of shapes drifted.
 - `books/dev/src/how-to/`: driving the project, mockapp, the end-to-end suite, NVDA captures, and `troubleshooting.md`.
 - `books/dev/src/reference/glossary.md`: Verbatim's invented vocabulary.

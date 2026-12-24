@@ -10,7 +10,7 @@ Decided: the integrity guard on held keys stays for standard users, since a stan
 
 ### NVDA's keys and typing
 
-- [ ] `toggleKeyboardLayout`: Toggles between desktop and laptop keyboard layout. `nvda/source/globalCommands.py:621`. Legacy: "Laptop layout (the layout itself; no toggle command)".
+- [ ] `toggleKeyboardLayout`: Toggles between desktop and laptop keyboard layout. `nvda/source/globalCommands.py:621`. Legacy: "Laptop layout" (the layout itself; no toggle command).
 - [ ] `toggleSpeakTypedCharacters`: Cycles through options for when to speak typed characters. `nvda/source/globalCommands.py:640`. Legacy: "Speak typed characters".
 - [ ] `toggleSpeakTypedWords`: Cycles through options for when to speak typed words. `nvda/source/globalCommands.py:656`. Legacy: "Speak typed words".
 - [ ] `toggleSpeakCommandKeys`: Toggles on and off the speaking of command keys. `nvda/source/globalCommands.py:672`.
@@ -60,6 +60,7 @@ Decided: the integrity guard on held keys stays for standard users, since a stan
 ## Verification
 
 - Scenarios: key holding with a busy Core, every caret key in Notepad and the text box, typed echo, and the key workloads measured.
+- One scenario in the laptop layout, since every other uses the desktop layout.
 
 ## Exit
 

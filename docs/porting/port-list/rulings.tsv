@@ -1062,7 +1062,7 @@ control	gui/settingsDialogs.py	AdvancedPanelControls: Registration for UI Automa
 control	gui/settingsDialogs.py	AdvancedPanelControls: Report 'has details' for structured annotations	browse	core	annotations, browse mode
 control	gui/settingsDialogs.py	AdvancedPanelControls: Report aria-description always	browse	core	annotations, browse mode
 control	gui/settingsDialogs.py	AdvancedPanelControls: Report live regions:	braille-core	core	's braille feature; braille setting
-control	gui/settingsDialogs.py	AdvancedPanelControls: Report transparent color values	document-formatting	core	document formatting option (test-coverage: Document formatting)
+control	gui/settingsDialogs.py	AdvancedPanelControls: Report transparent color values	document-formatting	core	document formatting option
 control	gui/settingsDialogs.py	AdvancedPanelControls: Speak new text in Windows Terminal via:	terminals		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Speak passwords in all enhanced terminals (may improve performance)	terminals		
 control	gui/settingsDialogs.py	AdvancedPanelControls: Trim leading silence in speech audio	speech-reducer		
@@ -1119,7 +1119,7 @@ control	gui/settingsDialogs.py	BrowseModePanel: Automatic Say All on page load	b
 control	gui/settingsDialogs.py	BrowseModePanel: Automatic focus mode for caret movement	browse	core	browse mode setting
 control	gui/settingsDialogs.py	BrowseModePanel: Automatic focus mode for focus changes	browse	core	browse mode setting
 control	gui/settingsDialogs.py	BrowseModePanel: Enable browse mode on page load	browse	core	browse mode setting
-control	gui/settingsDialogs.py	BrowseModePanel: Include layout tables	document-formatting	core	document formatting option (test-coverage: Document formatting)
+control	gui/settingsDialogs.py	BrowseModePanel: Include layout tables	document-formatting	core	document formatting option
 control	gui/settingsDialogs.py	BrowseModePanel: Keep search history	browse	core	browse mode setting
 control	gui/settingsDialogs.py	BrowseModePanel: Maximum number of characters on one line	browse	core	browse mode setting
 control	gui/settingsDialogs.py	BrowseModePanel: Native selection mode	browse	core	browse mode setting
@@ -1127,43 +1127,43 @@ control	gui/settingsDialogs.py	BrowseModePanel: Number of lines per page	browse	
 control	gui/settingsDialogs.py	BrowseModePanel: Touch navigation elements:	browse	core	browse mode setting
 control	gui/settingsDialogs.py	BrowseModePanel: Trap all non-command gestures from reaching the document	browse	core	browse mode setting
 control	gui/settingsDialogs.py	BrowseModePanel: Use screen layout (when supported)	browse	core	browse mode setting
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Alignment	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Articles	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Block quotes	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Bookmarks	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Cell borders:	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Cell coordinates	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Clickable	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Colors	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Comments	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Editor revisions	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Emphasis	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Figures and captions	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Font attributes	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Font name	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Font size	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Frames	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Graphics	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Groupings	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Headers	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Headings	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Highlighted (marked) text	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Ignore blank lines for line indentation reporting	document-formatting	core	document formatting option (test-coverage: Document formatting)
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Alignment	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Articles	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Block quotes	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Bookmarks	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Cell borders:	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Cell coordinates	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Clickable	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Colors	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Comments	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Editor revisions	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Emphasis	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Figures and captions	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Font attributes	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Font name	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Font size	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Frames	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Graphics	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Groupings	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Headers	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Headings	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Highlighted (marked) text	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Ignore blank lines for line indentation reporting	document-formatting	core	document formatting option
 control	gui/settingsDialogs.py	DocumentFormattingPanel: Indent tone duration (ms):	document-formatting		
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Landmarks and regions	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Line indentation reporting:	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Line numbers	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Line spacing	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Link type	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Links	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Lists	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Pages	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Paragraph indentation	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Report formatting changes after the cursor (can cause a lag)	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Spelling or grammar errors	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Style	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Superscripts and subscripts	document-formatting	core	document formatting option (test-coverage: Document formatting)
-control	gui/settingsDialogs.py	DocumentFormattingPanel: Tables	document-formatting	core	document formatting option (test-coverage: Document formatting)
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Landmarks and regions	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Line indentation reporting:	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Line numbers	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Line spacing	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Link type	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Links	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Lists	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Pages	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Paragraph indentation	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Report formatting changes after the cursor (can cause a lag)	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Spelling or grammar errors	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Style	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Superscripts and subscripts	document-formatting	core	document formatting option
+control	gui/settingsDialogs.py	DocumentFormattingPanel: Tables	document-formatting	core	document formatting option
 control	gui/settingsDialogs.py	DocumentNavigationPanel: Paragraph style:	document-formatting	core	document navigation option
 control	gui/settingsDialogs.py	DocumentNavigationPanel: Word Segmentation Standard:	text		
 control	gui/settingsDialogs.py	GeneralSettingsPanel: Automatically check for updates to NVDA	installed-copy	core	updater setting
@@ -4040,45 +4040,45 @@ setting	config/configSpec.py	debugLog.synthDriver	logging-tools	core	logging cat
 setting	config/configSpec.py	debugLog.timeSinceInput	logging-tools	core	logging category
 setting	config/configSpec.py	debugLog.vision	curtain	core	logging category
 setting	config/configSpec.py	development.enableScratchpadDir	console	extension	scratchpad: the scripted modules
-setting	config/configSpec.py	documentFormatting.detectFormatAfterCursor	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.fontAttributeReporting	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.ignoreBlankLinesForRLI	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.includeLayoutTables	document-formatting	core	document formatting option (test-coverage: Document formatting)
+setting	config/configSpec.py	documentFormatting.detectFormatAfterCursor	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.fontAttributeReporting	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.ignoreBlankLinesForRLI	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.includeLayoutTables	document-formatting	core	document formatting option
 setting	config/configSpec.py	documentFormatting.indentToneDuration	document-formatting		
-setting	config/configSpec.py	documentFormatting.reportAlignment	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportArticles	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportBlockQuotes	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportBookmarks	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportCellBorders	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportClickable	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportColor	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportComments	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportEmphasis	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportFigures	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportFontName	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportFontSize	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportFrames	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportGraphics	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportGroupings	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportHeadings	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportHighlight	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportLandmarks	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportLineIndentation	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportLineNumber	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportLineSpacing	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportLinkType	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportLinks	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportLists	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportPage	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportParagraphIndentation	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportRevisions	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportSpellingErrors2	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportStyle	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportSuperscriptsAndSubscripts	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportTableCellCoords	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportTableHeaders	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportTables	document-formatting	core	document formatting option (test-coverage: Document formatting)
-setting	config/configSpec.py	documentFormatting.reportTransparentColor	document-formatting	core	document formatting option (test-coverage: Document formatting)
+setting	config/configSpec.py	documentFormatting.reportAlignment	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportArticles	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportBlockQuotes	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportBookmarks	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportCellBorders	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportClickable	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportColor	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportComments	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportEmphasis	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportFigures	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportFontName	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportFontSize	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportFrames	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportGraphics	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportGroupings	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportHeadings	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportHighlight	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportLandmarks	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportLineIndentation	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportLineNumber	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportLineSpacing	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportLinkType	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportLinks	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportLists	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportPage	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportParagraphIndentation	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportRevisions	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportSpellingErrors2	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportStyle	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportSuperscriptsAndSubscripts	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportTableCellCoords	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportTableHeaders	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportTables	document-formatting	core	document formatting option
+setting	config/configSpec.py	documentFormatting.reportTransparentColor	document-formatting	core	document formatting option
 setting	config/configSpec.py	documentNavigation.initWordSegForUnusedLang	document-formatting	core	document navigation option
 setting	config/configSpec.py	documentNavigation.paragraphStyle	document-formatting	core	document navigation option
 setting	config/configSpec.py	documentNavigation.wordSegmentationStandard	text		

@@ -21,17 +21,17 @@ Waiting for Dickson:
 - [ ] Class `ConsoleUIATextInfoWorkaroundEndInclusive`: the older console host's end-inclusive ranges. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:130`. Legacy: "Console windows".
 - [ ] Class `consoleUIAWindow`: the console window around the console's text. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:356`. Legacy: "Console windows".
 - [ ] Class `WinConsoleUIA`: a console read through UI Automation. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:361`. Legacy: "Console windows".
-- [ ] Class `_WinTerminalUIATextInfo`: Windows Terminal's text. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:450`. Legacy: "Terminals".
-- [ ] Class `_DiffBasedWinTerminalUIA`: Windows Terminal read by comparing its text. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:463`. Legacy: "Terminals".
+- [ ] Class `_WinTerminalUIATextInfo`: Windows Terminal's text. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:450`. Legacy: "Review cursor in terminals".
+- [ ] Class `_DiffBasedWinTerminalUIA`: Windows Terminal read by comparing its text. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:463`. Legacy: "New output and floods".
 - [ ] Class `_NotificationsBasedWinTerminalUIA`: Windows Terminal read from its notifications. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:479`.
 - [ ] Class `WinConsole`: a legacy console window. `nvda/source/NVDAObjects/window/winConsole.py:16`.
 - [ ] `toggleReportDynamicContentChanges`: Toggles on and off the reporting of dynamic content changes, such as new text in dos console windows. `nvda/source/globalCommands.py:3374`. Legacy: "Report new output".
 - [ ] `Terminal.event_gainFocus`: speaks the newly focused object. `nvda/source/NVDAObjects/behaviors.py:519`. Legacy: "Focus announcement".
 - [ ] `Terminal.event_loseFocus`: ends what was kept for the focus that left. `nvda/source/NVDAObjects/behaviors.py:523`.
-- [ ] `LiveText.event_textChange`: reads and speaks new text. `nvda/source/NVDAObjects/behaviors.py:420`. Legacy: "Terminals: New output and floods".
-- [ ] `Terminal.event_textChange`: reads and speaks new text. `nvda/source/NVDAObjects/behaviors.py:532`. Legacy: "Terminals: New output and floods".
+- [ ] `LiveText.event_textChange`: reads and speaks new text. `nvda/source/NVDAObjects/behaviors.py:420`. Legacy: "New output and floods".
+- [ ] `Terminal.event_textChange`: reads and speaks new text. `nvda/source/NVDAObjects/behaviors.py:532`. Legacy: "New output and floods".
 - [ ] `EnhancedTermTypedCharSupport.event_typedCharacter`: echoes a typed character and word. `nvda/source/NVDAObjects/behaviors.py:572`. Legacy: "Typed character echo".
-- [ ] `EnhancedTermTypedCharSupport.event_textChange`: reads and speaks new text. `nvda/source/NVDAObjects/behaviors.py:591`. Legacy: "Terminals: New output and floods".
+- [ ] `EnhancedTermTypedCharSupport.event_textChange`: reads and speaks new text. `nvda/source/NVDAObjects/behaviors.py:591`. Legacy: "New output and floods".
 - [ ] `EnhancedTermTypedCharSupport.flush_queuedChars`: Enter, Tab and the like in a terminal: speaks the typed characters held back. `nvda/source/NVDAObjects/behaviors.py:605`. Legacy: "Typing in terminals".
 - [ ] `WinConsoleUIA.event_UIA_notification`: speaks a UI Automation notification. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:431`. Legacy: "UIA notifications".
 - [ ] `_DiffBasedWinTerminalUIA.event_UIA_notification`: speaks a UI Automation notification. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:474`. Legacy: "UIA notifications".
@@ -45,8 +45,8 @@ Waiting for Dickson:
 - [ ] `WinConsole.flush_queuedChars`: Enter, Tab and the like in a terminal: speaks the typed characters held back. `nvda/source/NVDAObjects/window/winConsole.py:107`. Legacy: "Typing in terminals".
 - [ ] Setting `terminals.speakPasswords`, `boolean(default=false)`. `nvda/source/config/configSpec.py:316`. port: terminal setting. Legacy: "Terminal settings". Generated.
 - [ ] Setting `terminals.keyboardSupportInLegacy`, `boolean(default=True)`. `nvda/source/config/configSpec.py:317`. port: terminal setting. Generated.
-- [ ] Setting `terminals.diffAlgo`, `option("auto", "dmp", "difflib", default="auto")`. `nvda/source/config/configSpec.py:318`. covered: Verbatim's terminal model (parity/terminals.md). Legacy: "Terminals". Generated.
-- [ ] Setting `terminals.wtStrategy`, `featureFlag(optionsEnum="WindowsTerminalStrategyFlag", behaviorOfDefault="diffing")`. `nvda/source/config/configSpec.py:319`. covered: Verbatim's terminal model (parity/terminals.md). Legacy: "Terminals". Generated.
+- [ ] Setting `terminals.diffAlgo`, `option("auto", "dmp", "difflib", default="auto")`. `nvda/source/config/configSpec.py:318`. covered: Verbatim's terminal model (parity/terminals.md). Legacy: "New output and floods". Generated.
+- [ ] Setting `terminals.wtStrategy`, `featureFlag(optionsEnum="WindowsTerminalStrategyFlag", behaviorOfDefault="diffing")`. `nvda/source/config/configSpec.py:319`. covered: Verbatim's terminal model (parity/terminals.md). Legacy: "New output and floods". Generated.
 
 ### Verbatim's own features
 
@@ -78,6 +78,8 @@ Waiting for Dickson:
 - [ ] The measurements in [performance](../../books/dev/src/reference/performance.md) for typing, a 20,000-line flood, a Pi stream at its recorded pace, a clock ticking once a second and a full-screen program refreshing rows: processor time, wake-ups, change-to-speech time and memory.
 - [ ] The caret wait's figures in the console host and Windows Terminal, as Notepad's ([Core's pump, drain and waits](../../books/dev/src/explanation/design/pump.md), "The measurements").
 - [ ] [The terminals parity entry](../parity/terminals.md) and the terminal model's explanation brought in line.
+
+- [ ] A review command in a terminal whose whole history is too large for one answer. The old product's Review top then said nothing. What it says is decided with NVDA's speech beside it.
 
 ### Moved from the skeleton
 

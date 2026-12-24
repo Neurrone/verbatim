@@ -67,7 +67,7 @@ Rules: NVDA's behaviour in [document formatting](../nvda/document-formatting.md)
 - [ ] **Setting `documentFormatting.reportLineNumber`**: default boolean(default=False). `nvda/source/config/configSpec.py:259`. Legacy: a theme indication where one exists. Generated.
 - [ ] **Setting `documentFormatting.reportLineIndentation`**: default integer(0, 3, default=0). `nvda/source/config/configSpec.py:261`. Legacy: a theme indication where one exists. Generated.
 - [ ] **Setting `documentFormatting.ignoreBlankLinesForRLI`**: default boolean(default=False). `nvda/source/config/configSpec.py:262`. Legacy: a theme indication where one exists. Generated.
-- [ ] **Setting `documentFormatting.indentToneDuration`**: default integer(min=10, max=2000, default=40). `nvda/source/config/configSpec.py:264`. Covered: audio themes' sounds (test-coverage: Themes and sounds). Legacy: a theme indication where one exists. Generated.
+- [ ] **Setting `documentFormatting.indentToneDuration`**: default integer(min=10, max=2000, default=40). `nvda/source/config/configSpec.py:264`. Covered: audio themes' sounds. Legacy: a theme indication where one exists. Generated.
 - [ ] **Setting `documentFormatting.reportParagraphIndentation`**: default boolean(default=False). `nvda/source/config/configSpec.py:265`. Legacy: a theme indication where one exists. Generated.
 - [ ] **Setting `documentFormatting.reportTables`**: default boolean(default=true). `nvda/source/config/configSpec.py:266`. Legacy: a theme indication where one exists. Generated.
 - [ ] **Setting `documentFormatting.includeLayoutTables`**: default boolean(default=False). `nvda/source/config/configSpec.py:267`. Legacy: a theme indication where one exists. Generated.

@@ -21,7 +21,7 @@ Rules: NVDA's behaviour in [review modes](../nvda/review-modes.md) and [speech](
 - [ ] `navigatorObject_next`: Moves the navigator object to the next object. `nvda/source/globalCommands.py:1769`. Legacy: "Next sibling". Traversal: typed-protocol site 15.
 - [ ] `navigatorObject_previous`: Moves the navigator object to the previous object. `nvda/source/globalCommands.py:1799`. Legacy: "Previous sibling". Traversal: typed-protocol site 15.
 - [ ] `navigatorObject_firstChild`: Moves the navigator object to the first object inside it. `nvda/source/globalCommands.py:1828`. Legacy: "First child". Traversal: typed-protocol site 15.
-- [ ] `review_activate`: Performs the default action on the current navigator object (example: presses it if it is a button). `nvda/source/globalCommands.py:1862`. Legacy: "Activate". Traversal: typed-protocol site 10.
+- [ ] `review_activate`: Performs the default action on the current navigator object (example: presses it if it is a button). `nvda/source/globalCommands.py:1862`. Legacy: "Activate". Traversal: typed-protocol site 10. The walk up tries the object and at most 1,024 parents, where NVDA has no cap, and stops at one visited before, saying "No action" either way (Dickson, 2026-11-21); the difference goes back into [the parity entry](../parity/review.md#object-activation).
 - [ ] `review_top`: Moves the review cursor to the top line of the current navigator object and speaks it. `nvda/source/globalCommands.py:1913`. Legacy: "Top".
 - [ ] `review_previousLine`: Moves the review cursor to the previous line of the current navigator object and speaks it. `nvda/source/globalCommands.py:1939`. Legacy: "Previous line".
 - [ ] `review_currentLine`: Reports the line of the current navigator object where the review cursor is situated. If this key is pressed twice, the current line will be spelled. Pressing three times will spell the line using character descriptions. `nvda/source/globalCommands.py:1975`. Legacy: "Current line".
@@ -71,6 +71,7 @@ Rules: NVDA's behaviour in [review modes](../nvda/review-modes.md) and [speech](
 
 - Recorded here for the first time, since they use this piece's commands: `review_word`, `say_all_in_notepad`, `say_all_stopped`, and `fast_keys_in_notepad`, which also uses the typed character echo of [text](text.md). Its step 2 no longer tests a caret key that moves nothing: Down on Notepad's last line moves the caret to the line's end, 48, and speaks "nine ten", so its wait is `until caret 48` (2026-12-20); covering that case needs a key that really moves nothing, such as a second Down at the end, decided with the scenario's NVDA runs.
 - Scenarios: the review cursor and say-all in Notepad and the text box, object navigation over UI Automation and System Information's tree, and the navigator on a dead object.
+- The review cursor's page commands have no scenario here, since neither Notepad nor the text box has pages; [Word's scenarios](office-word-outlook.md#verification) test them live.
 
 ## Exit
 

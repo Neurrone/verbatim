@@ -18,14 +18,14 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 - [ ] Class `BrokenCommctrl5Item`: a tree item from the broken common controls 5. `nvda/source/NVDAObjects/IAccessible/sysTreeView32.py:229`. Legacy: "Tree view navigation".
 - [ ] Class `SysListViewList`: a native list view through UI Automation. `nvda/source/NVDAObjects/UIA/sysListView32.py:32`. Legacy: "Native controls".
 - [ ] Class `SysListViewItem`: a native list view item through UI Automation. `nvda/source/NVDAObjects/UIA/sysListView32.py:35`. Legacy: "Native controls".
-- [ ] `RowWithFakeNavigation.moveToNextColumn`: Moves the navigator object to the next column. `nvda/source/NVDAObjects/behaviors.py:743`. Legacy: "Table cells (announcement only; no column commands)".
-- [ ] `RowWithFakeNavigation.moveToPreviousColumn`: Moves the navigator object to the previous column. `nvda/source/NVDAObjects/behaviors.py:762`. Legacy: "Table cells (announcement only; no column commands)".
-- [ ] `RowWithFakeNavigation.moveToNextRow`: Moves the navigator object and focus to the next row. `nvda/source/NVDAObjects/behaviors.py:795`. Legacy: "Table cells (announcement only; no column commands)".
-- [ ] `RowWithFakeNavigation.moveToPreviousRow`: Moves the navigator object and focus to the previous row. `nvda/source/NVDAObjects/behaviors.py:804`. Legacy: "Table cells (announcement only; no column commands)".
-- [ ] `RowWithFakeNavigation.moveToFirstColumn`: Moves the navigator object to the first column. `nvda/source/NVDAObjects/behaviors.py:815`. Legacy: "Table cells (announcement only; no column commands)".
-- [ ] `RowWithFakeNavigation.moveToLastColumn`: Moves the navigator object to the last column. `nvda/source/NVDAObjects/behaviors.py:829`. Legacy: "Table cells (announcement only; no column commands)".
-- [ ] `RowWithFakeNavigation.moveToFirstRow`: Moves the navigator object and focus to the first row. `nvda/source/NVDAObjects/behaviors.py:846`. Legacy: "Table cells (announcement only; no column commands)".
-- [ ] `RowWithFakeNavigation.moveToLastRow`: Moves the navigator object and focus to the last row. `nvda/source/NVDAObjects/behaviors.py:857`. Legacy: "Table cells (announcement only; no column commands)".
+- [ ] `RowWithFakeNavigation.moveToNextColumn`: Moves the navigator object to the next column. `nvda/source/NVDAObjects/behaviors.py:743`. Legacy: "Table cells" (announcement only; no column commands).
+- [ ] `RowWithFakeNavigation.moveToPreviousColumn`: Moves the navigator object to the previous column. `nvda/source/NVDAObjects/behaviors.py:762`. Legacy: "Table cells" (announcement only; no column commands).
+- [ ] `RowWithFakeNavigation.moveToNextRow`: Moves the navigator object and focus to the next row. `nvda/source/NVDAObjects/behaviors.py:795`. Legacy: "Table cells" (announcement only; no column commands).
+- [ ] `RowWithFakeNavigation.moveToPreviousRow`: Moves the navigator object and focus to the previous row. `nvda/source/NVDAObjects/behaviors.py:804`. Legacy: "Table cells" (announcement only; no column commands).
+- [ ] `RowWithFakeNavigation.moveToFirstColumn`: Moves the navigator object to the first column. `nvda/source/NVDAObjects/behaviors.py:815`. Legacy: "Table cells" (announcement only; no column commands).
+- [ ] `RowWithFakeNavigation.moveToLastColumn`: Moves the navigator object to the last column. `nvda/source/NVDAObjects/behaviors.py:829`. Legacy: "Table cells" (announcement only; no column commands).
+- [ ] `RowWithFakeNavigation.moveToFirstRow`: Moves the navigator object and focus to the first row. `nvda/source/NVDAObjects/behaviors.py:846`. Legacy: "Table cells" (announcement only; no column commands).
+- [ ] `RowWithFakeNavigation.moveToLastRow`: Moves the navigator object and focus to the last row. `nvda/source/NVDAObjects/behaviors.py:857`. Legacy: "Table cells" (announcement only; no column commands).
 - [ ] `List.event_gainFocus`: speaks the newly focused object. `nvda/source/NVDAObjects/IAccessible/sysListView32.py:254`. Legacy: "Focus announcement".
 - [ ] `GroupingItem.collapseOrExpand`: Left and Right on a list view group: collapses or expands it and speaks the state. `nvda/source/NVDAObjects/IAccessible/sysListView32.py:434`, `nvda/source/NVDAObjects/IAccessible/sysListView32.py:409`. Legacy: "Native controls".
 - [ ] `ListItemWithoutColumnSupport.event_stateChange`: speaks a changed state. `nvda/source/NVDAObjects/IAccessible/sysListView32.py:468`. Legacy: "State changes".
@@ -60,14 +60,14 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 - [ ] `EditableTextWithoutAutoSelectDetection.caret_changeSelection`: Shift with a movement key: speaks what was selected and unselected. Local layouts generated. `nvda/source/editableText.py:480`, `nvda/source/editableText.py:514`. Legacy: "Selecting with Shift".
 - [ ] `reportCurrentLine`: Reports the current line under the application cursor. Pressing this key twice will spell the current line. Pressing three times will spell the line using character descriptions. `nvda/source/globalCommands.py:308`.
 - [ ] `reportCurrentSelection`: Announces the current selection in edit controls and documents. Pressing twice spells this information. Pressing three times spells it using character descriptions. Pressing four times shows it in a browsable message. `nvda/source/globalCommands.py:427`.
-- [ ] `reportCaretLocation`: Reports information about the location of the text at the caret, or location of the currently focused object if there is no caret. `nvda/source/globalCommands.py:1608`. Legacy: "Caret location (with ".Not supported" and "No caret" where NVDA falls back)".
+- [ ] `reportCaretLocation`: Reports information about the location of the text at the caret, or location of the currently focused object if there is no caret. `nvda/source/globalCommands.py:1608`. Legacy: "Caret location" (with ".Not supported" and "No caret" where NVDA falls back).
 - [ ] `reportFocusObjectLocation`: Reports information about the location of the currently focused object. `nvda/source/globalCommands.py:1622`.
 - [ ] `caretPos_currentDimensions`: Reports information about the location of the text or object at the position of system caret. Pressing twice may provide further detail. `nvda/source/globalCommands.py:1653`. Legacy: "Caret location".
 - [ ] `EditableTextBase.event_typedCharacter`: echoes a typed character and word. `nvda/source/NVDAObjects/behaviors.py:303`. Legacy: "Typed character echo".
 - [ ] `EditableTextWithAutoSelectDetection.event_gainFocus`: speaks the newly focused object. `nvda/source/NVDAObjects/behaviors.py:338`. Legacy: "Focus announcement".
 - [ ] `EditableTextWithAutoSelectDetection.event_loseFocus`: ends what was kept for the focus that left. `nvda/source/NVDAObjects/behaviors.py:342`.
 - [ ] `EditableTextWithAutoSelectDetection.event_caret`: speaks the caret's movement. `nvda/source/NVDAObjects/behaviors.py:346`. Legacy: "Caret keys".
-- [ ] `EditableTextWithAutoSelectDetection.event_textChange`: reads and speaks new text. `nvda/source/NVDAObjects/behaviors.py:351`. Legacy: "Terminals: New output and floods".
+- [ ] `EditableTextWithAutoSelectDetection.event_textChange`: reads and speaks new text. `nvda/source/NVDAObjects/behaviors.py:351`. Legacy: "New output and floods".
 - [ ] `EditableTextWithAutoSelectDetection.event_textInsert`: text inserted. `nvda/source/NVDAObjects/behaviors.py:354`.
 - [ ] `EditableTextWithAutoSelectDetection.event_textRemove`: text removed. `nvda/source/NVDAObjects/behaviors.py:357`.
 - [ ] `NVDAObject.event_caret`, with `Edit.event_caret`'s drop of an unchanged selection ([classic edit](../../books/dev/src/explanation/design/classic-edit.md), "Rules"). `nvda/source/NVDAObjects/__init__.py:1424`.

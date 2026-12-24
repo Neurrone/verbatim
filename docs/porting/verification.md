@@ -20,7 +20,7 @@ Assert each fact once, at the cheapest layer that runs the real code and can cat
 - Verbatim's snapshot, its own expected speech, stored beside NVDA's. Each difference between the two is explained by a parity ledger entry, pending until Dickson approves it (CLAUDE.md, "Who decides").
 - A real-API matrix cell, supported, planned or not applicable, for every step, read, event and action the item adds, for each backend; a remote-program kind it adds gets a contract-suite case.
 - For an application, live end-to-end scenarios before it counts as supported.
-- Its row in `books/dev/src/reference/test-coverage.md`.
+- For a case no test reaches, an item with the reason in the roadmap file whose work will close it, even when the feature is built.
 
 ## Replaying a recording
 

@@ -12,7 +12,7 @@ reference and explanation.
 
 - [The Verbatim Development Guide](../books/dev/src/SUMMARY.md): the
   architecture and its decisions of record, the crate
-  guides, the tooling guides, the testing standard, test coverage, the
+  guides, the tooling guides, the testing standard, the
   performance ledger, the faults in UI Automation, the glossary, the
   decision records, the explanations of finished designs and the Windows
   background explainers.
