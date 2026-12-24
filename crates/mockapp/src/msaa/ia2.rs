@@ -9,6 +9,7 @@
 #![allow(
     clippy::inline_always,
     clippy::ref_as_ptr,
+    clippy::transmute_ptr_to_ptr,
     clippy::used_underscore_binding,
     clippy::too_many_arguments
 )]
@@ -92,8 +93,10 @@ impl IServiceProvider_Impl for Ia2Node_Impl {
         interface: *const GUID,
         answer: *mut *mut c_void,
     ) -> WinResult<()> {
-        // SAFETY: the caller's two identifiers, checked for null.
-        let (service, interface) = unsafe { (service.as_ref(), interface.as_ref()) };
+        // SAFETY: null, or an identifier of the caller's.
+        let service = unsafe { service.as_ref() };
+        // SAFETY: the same.
+        let interface = unsafe { interface.as_ref() };
         let (Some(service), Some(interface)) = (service, interface) else {
             return Err(E_POINTER.into());
         };
