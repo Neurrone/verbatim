@@ -21,7 +21,7 @@ Waiting for Dickson:
 
 - [ ] Firefox and Chromium (Edge, Chrome) read through IAccessible2 as the primary source, with a UI Automation comparison where relevant.
 - [ ] IAccessible2 unique ids as identities for objects named by events.
-- [ ] One table in the API matrix for the mapping of ARIA and HTML to Core's roles, states and properties, in Chrome and in Firefox, built with the first IAccessible2 reads; each later role or attribute adds its row.
+- [ ] One table in the API matrix for the mapping of ARIA and HTML to Core's roles, states and properties, in Chrome and in Firefox, its first rows built with [the skeleton's common reads](skeleton.md#the-common-reads); each later role or attribute adds its row.
   - Each row holds its HTML and every fact expected, and the pages are generated from the rows. A failure prints the browser's raw role, states and attributes beside Verbatim's facts, which tells a browser's fault from Verbatim's.
   - The rows start from the web platform tests' `core-aam/aamtests` and `html-aam/aamtests`, copied with their BSD notice. Most of their IAccessible2 expectations are comments no test has run, so each is checked by hand.
   - What to cover comes from the ARIA specification's roles read beside NVDA's (`nvda/source/aria.py`, `nvda/source/IAccessibleHandler/__init__.py`, `nvda/source/virtualBuffers/gecko_ia2.py`, `nvda/source/NVDAObjects/IAccessible/ia2Web.py`). A row where NVDA maps something differently from ARIA cites NVDA's line.

@@ -22,22 +22,23 @@ Waiting for Dickson:
 
 ## Order of the remaining work
 
-What remains is the foundations, under "The work" in their order: code preparation; keys, events and waking; the common reads; text read with its controls and formatting; changes to common speech; recording the scenarios again; and the measure of the goals. Everything that changes what a recording holds comes before the scenarios are recorded, so that each is recorded once.
+What remains is the foundations, under "The work" in their order: code preparation; keys, events, focus and waking; the common reads; text read with its controls and formatting; changes to common speech; recording the scenarios again; and the measure of the goals. Everything that changes what a recording holds comes before the scenarios are recorded, so that each is recorded once.
 
 ## The work
 
 ### Code preparation
 
-- [ ] UI Automation read shapes (`crates/verbatim-uia/src/shape/`), the mapping only they use (`crates/verbatim-uia/src/map.rs`) and `xtask/src/shapes.rs` deleted once reads are table-driven.
+- [ ] UI Automation read shapes (`crates/verbatim-uia/src/shape/`), the mapping only they use (`crates/verbatim-uia/src/map.rs`) and `xtask/src/shapes.rs` deleted once reads are table-driven. `ById`, which `verbatim-live` uses, and `WindowLookup`, which `verbatim-event-record` uses, move out of that folder first.
 - [ ] The unused second WinEvent table deleted (`WinEventKind`, `LISTENER_SUBSCRIPTIONS` and what only they use, in `crates/verbatim-reader-rules-rewrite/src/win_event.rs`). Its test holds the only literal list of ids and kinds, so `each_hooked_event_is_told_as_its_own_kind` becomes a literal list of the live table's 27 rows (`LISTENER_EVENTS`), whose own tests take their expected kinds from the table. Nothing a user hears changes. Before the events phase.
 - [ ] Each API trait in `crates/verbatim-windows-calls/src/api.rs` declares its own handle types (`UiaApi` its element, range, cache request, walker, condition and text pattern; `MsaaApi` its MSAA and IAccessible2 objects; `ProcessApi`, `MenuApi` and `FilesApi` theirs), and the shared `Objects` trait is deleted, so a new object kind touches only that API's implementations. The local branch `handle-types-prototype` shows that the shapes convert, with one handle trait per API that the API trait extends, and that the recording's lines do not change. Built before the first IAccessible2 interface after `IAccessible2` itself.
 - [ ] Each event kind's fixed facts (urgency, acceptance class, job kind) in one table in Core, and the per-kind test fixtures written from `event_kinds!`, so a new kind with no behaviour touches about 5 files instead of 9.
 
-### Keys, events and waking
+### Keys, events, focus and waking
 
 - [ ] Core takes keys and events in the order they arrived. Today an event can be taken before the key that caused it, and its speech is then dropped as older than the key, so a focus is silent, though no recording shows it yet: a wake empties the whole inbox, events whose own wakes come after the key's among them, while keys wait in a ring of their own (`crates/verbatim-process/src/link/root_port.rs`, `crates/verbatim-core-shell/src/shell/waiting.rs`). Each wake carries its own item, as speech's `PortQueue` does, and keys are sent the same way, which removes the ring. Before the phases that add events.
 - [ ] A job queues an event as NVDA's `queueEvent` does (`nvda/source/eventHandler.py:48`), at the back of Core's queue as an event of its kind on its object, so that it is judged and handled as one: a queued focus written as the last queued focus and run by the focus job; and a check for a pending event of a kind on an object, as `isPendingEvents(name, obj)` (`nvda/source/eventHandler.py:90`). Today `cx.queue` queues a job as `Kind::Other`, which no pending check sees. Built before the native lists and text areas that need it.
 - [ ] Why idle threads wake late. In two recordings Core's or speech's idle thread ran 25 to 111 ms after it was woken, so an Escape silenced speech 111 ms late; a busy queue, a late post and the recorder are ruled out, and the recording holds no scheduling data. One run is captured with a Windows scheduling trace to find the cause before any change.
+- [ ] The focus is committed before an entered dialog's text is read. Today, when a dialog opens on its own, such as an error during say-all, the old speech runs on until its text is read, about 380 ms in one recording, and keys are judged against the old focus meanwhile. `read_dialogs` runs before `commit_and_run` (`crates/verbatim-core-rewrite/src/machinery/focus.rs` and `machinery/focus/reading.rs`); it moves after the commit, each text read as its dialog is spoken, as NVDA does (`doPreGainFocus`, `nvda/source/eventHandler.py`), so the focus is also spoken when only the text fails. Before more reads are added ahead of the commit.
 
 ### The common reads
 
@@ -57,12 +58,15 @@ The representation is designed first, then this read is built. What is spoken fr
 ### Changes to common speech
 
 - [ ] A change on a focused classic (MSAA) control is spoken. Today ticking a check box or moving a slider in a classic dialog says nothing, since every WinEvent but the caret's is taken as another object's (`crates/verbatim-core-rewrite/src/machinery/drain.rs`). At the event's turn Core compares its window, object and child ids with those of the committed focus and its MSAA ancestors, as NVDA's `liveNVDAObjectTable` does (`nvda/source/IAccessibleHandler/__init__.py:583`), with no call; only on a match it reads the control from its kept node and says what changed (`machinery/what/run.rs`, where an ancestor has no read yet). The comparison leaves room for IAccessible2's unique ids. It judges by the focus record, so it has a short design, and needs a recording of a user changing a control. With it, the test that sends a tree view item a UI Automation change, which cannot happen (`a_focused_tree_view_item_newly_expanded_says_how_many_items_it_holds_after_the_default`), is rewritten from a recording, and the two tree view tests in `src/tests/commands.rs` take a class UI Automation reads.
-- [ ] The focus is committed before an entered dialog's text is read. Today, when a dialog opens on its own, such as an error during say-all, the old speech runs on until its text is read, about 380 ms in one recording, and keys are judged against the old focus meanwhile. `read_dialogs` runs before `commit_and_run` (`crates/verbatim-core-rewrite/src/machinery/focus.rs` and `machinery/focus/reading.rs`); it moves after the commit, each text read as its dialog is spoken, as NVDA does (`doPreGainFocus`, `nvda/source/eventHandler.py`), so the focus is also spoken when only the text fails. Before more reads are added ahead of the commit.
 
 ### Recording the scenarios again
 
 Every scenario with a recording is recorded again, once, after the last foundation above that changes what a recording holds.
 
+- [ ] A scenario expecting silence after a key waits for evidence that its effects are raised.
+- [ ] Each moved scenario checked for timing races, fixed by waiting for evidence.
+- [ ] One startup and exit scenario, the only place startup speech is asserted.
+- [ ] The startup assertion removed from every scenario, once the startup scenario exists.
 - [ ] `cargo xtask e2e --keep-recording` takes several scenarios, with an option for every scenario whose recording fails its replay. Built before the scenarios are recorded again.
 - [ ] Every scenario replayed on every push and run live on Dickson's machine (Dickson, 2026-12-23).
 

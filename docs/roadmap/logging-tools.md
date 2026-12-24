@@ -74,15 +74,11 @@ The rewrite's own tests, checks, test tooling and cleanup, which no feature depe
 - [ ] `xtask`'s checks run against a tree broken on purpose, and the inline copy in `waits.rs` removed.
 - [ ] The end-to-end end-of-run check failing on a read error. Missing: the listing of the crash dumps made before the run, where an error counts as "not configured" and turns the dump check off in silence (`crash_dumps`, `crates/verbatim-e2e/src/scenario/collected.rs`).
 - [ ] The inexact assertions made exact; the swallowed cleanup errors, the agent's polled start and the elapsed-time bound replaced.
-- [ ] A scenario expecting silence after a key waits for evidence that its effects are raised.
 - [ ] A script that regenerates the known-differences list; the snapshot and its parity citations are built.
 - [ ] Failures grouped by where speech first differs.
-- [ ] Each moved scenario checked for timing races, fixed by waiting for evidence.
 - [ ] The checks print one greppable line per failure.
-- [ ] One startup and exit scenario, the only place startup speech is asserted.
 - [ ] A missing application window diagnosed from `wait-chains.txt` before any rerun.
 - [ ] `cargo xtask nvda capture` deleted, superseded by each scenario's live NVDA run. The transcript add-on stays, as an exploration tool; compare mode is removed, superseded by `cargo xtask scenario nvda`.
-- [ ] The startup assertion removed from every scenario, once the startup scenario exists.
 - [ ] No scenario deleted without Dickson's approval, naming what still covers it. A standing rule.
 
 Each kept crate is checked for unwritable invalid states, no value standing for a miss, and no hand-written concurrency:
