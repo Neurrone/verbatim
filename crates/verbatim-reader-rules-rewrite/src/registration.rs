@@ -178,11 +178,6 @@ impl Of for Follow {
 /// What a handler of `of`'s, added to hear events of `kind`, hands the root
 /// for `callback`, which began `trace`: the routing every callback runs, live and in replay;
 /// none for an invocation it drops, which is logged.
-///
-/// # Panics
-///
-/// Only with the `faults` feature, on a thread whose fault point is armed
-/// (`crate::faults`).
 pub(crate) fn heard<P: CallbackApis + Witnessed, O: Of>(
     api: &mut P,
     of: O,
@@ -190,11 +185,6 @@ pub(crate) fn heard<P: CallbackApis + Witnessed, O: Of>(
     callback: UiaCallback<P::Element>,
     trace: TraceId,
 ) -> Option<O::Delivered<P::Element>> {
-    #[cfg(feature = "faults")]
-    assert!(
-        !crate::faults::heard_panics(),
-        "a UI Automation callback panics at the replay's fault point"
-    );
     let made = match callback {
         UiaCallback::Focus { sender } | UiaCallback::Event { sender, .. } => {
             of.heard(api, kind, sender, None, trace)

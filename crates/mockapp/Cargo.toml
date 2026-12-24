@@ -11,7 +11,7 @@ clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # Normal and optional only so that the `faults` feature can turn their
-# fault points on: a feature cannot name a dev-dependency.
+# observation point on: a feature cannot name a dev-dependency.
 verbatim-faults = { workspace = true, optional = true }
 verbatim-model.workspace = true
 verbatim-uia = { workspace = true, optional = true }
@@ -27,10 +27,9 @@ verbatim-win32.workspace = true
 verbatim-windows-calls.workspace = true
 
 [features]
-# verbatim-uia's subscription fault points and its observation point for a
-# registration call ended by UIA's connection timeout, for the
-# `failure_paths` and `time_limits` tests; only `cargo xtask faults` turns
-# it on.
+# verbatim-uia's observation point for a registration call ended by UIA's
+# connection timeout, for the `time_limits` tests; only
+# `cargo xtask faults` turns it on.
 faults = ["dep:verbatim-faults", "dep:verbatim-uia", "verbatim-uia/faults"]
 
 # The test binaries use UIA as a client and run through their own runner,
@@ -44,7 +43,7 @@ name = "time_limits"
 harness = false
 required-features = ["faults"]
 
-# Arms fault points, so only `cargo xtask faults` builds it.
+# Arms no fault point; run with `time_limits`, by `cargo xtask faults`.
 [[test]]
 name = "failure_paths"
 harness = false

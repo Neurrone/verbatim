@@ -48,9 +48,6 @@ use std::time::Duration;
 /// Each fault point, and the subject it passes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Fault {
-    /// The relay's port refuses its mailbox's wake
-    /// (`verbatim-supervisor`'s `Mailbox::send`). Subject: the item sent.
-    RelayWake,
     /// A port refuses one of the keyboard hook's posts (`verbatim-input-windows`'s
     /// `ports`). Subject: the post.
     KeyPostRefused,
@@ -62,72 +59,13 @@ pub enum Fault {
     /// (`verbatim-gui`'s `GuiCore::show_menu`): a Rust panic in a function
     /// C++ calls, or a C++ exception thrown in a C++ function Rust calls,
     /// in an event handler, in a modal dialog's loop or in the popup menu's
-    /// loop. Subject: the failure, a `verbatim_gui::GuiFault`.
+    /// loop. Subject: the failure, `verbatim-gui`'s `GuiFault`.
     GuiFails,
-    /// A thread on a request's path cannot be started: the listener's
-    /// reading thread, subject `(name, pid, generation)`, and the outpost's
-    /// worker, subject `(name, generation)`.
-    ThreadStart,
-    /// `RemoveEventHandlerGroup` fails (`verbatim-uia`'s subscription).
-    /// Subject: `(registration, runtime id)` of the element.
-    RemoveGroup,
-    /// `AddFocusChangedEventHandler` fails. Subject: `(registration,
-    /// handler index)`.
-    AddFocusHandler,
-    /// `RemoveFocusChangedEventHandler` fails. Subject: `(registration,
-    /// handler index)`.
-    RemoveFocusHandler,
-    /// An observation point, not a failure ([`reach`]): an outpost's
-    /// shutdown begins to wait for the calls in progress
-    /// (`verbatim-outpost`'s `Outpost::shutdown`). Subject: the outpost's
-    /// target process id.
-    ShutdownWaitsForCalls,
     /// An observation point ([`reach`]): one of `verbatim-uia`'s
     /// registration calls into an application ended by UIA's connection
     /// timeout, as its time past the timeout shows, since such a call
     /// reports success. Subject: the registration's id.
     RegistrationCallPassedTimeout,
-    /// An observation point ([`reach`]): `verbatim-ia2` is about to send a
-    /// window message to an application, once its checks have passed.
-    /// Subject: `(window, message, timeout, buffer)`, an
-    /// `(isize, u32, Option<u32>, Option<usize>)`: the message's time limit
-    /// in milliseconds, `None` for none, and the address in the target's
-    /// memory of the buffer it carries, `None` for none.
-    WindowMessageSent,
-    /// A generated remote program fails a step inside its try block
-    /// (`verbatim-uia-rops`'s `batch`). Subject: the step's place in its
-    /// batch, a `u8`.
-    ProgramStepFails,
-    /// A generated remote program stops before a step, outside any try
-    /// block, as an instruction that fails unhandled stops it. Subject: the
-    /// step's place, a `u8`.
-    ProgramStops,
-    /// A generated remote program loops before a step until the platform's
-    /// limit on one run stops it. Subject: the step's place, a `u8`.
-    ProgramOverruns,
-    /// A generated remote program's answer is lost after it ran, as an
-    /// application that stops answering ends a run with no status read.
-    /// Subject: the place of the program's first step, a `u8`.
-    ProgramAnswerLost,
-    /// A batch step run by calls fails with `E_FAIL`, as a call failing
-    /// other than by its element being gone or the provider timing out
-    /// does (`verbatim-uia-rops`'s `batch`, its ordinary-calls executor).
-    /// Subject: the step's place, a `u8`.
-    StepCallsFail,
-    /// A colour program that goes on from the rows an earlier program read
-    /// fails before it runs, with `E_FAIL` (`verbatim-uia-rops`'s
-    /// `terminal_colours::go_on_remote`). Subject: how many rows were read
-    /// before it, a `usize`.
-    ColourProgramFails,
-    /// A live fetch of an element's control pattern ends at UI
-    /// Automation's transaction timeout, `UIA_E_TIMEOUT`, as a busy
-    /// provider's does (`verbatim-uia`'s `ElementExt::current_pattern`).
-    /// Subject: the pattern's id, an `i32`.
-    PatternFetchTimesOut,
-    /// The raw probe of a window for a UI Automation provider gets no
-    /// answer in time, as a busy window's does (`verbatim-uia`'s
-    /// `raw_probe`). Subject: the window's handle, an `isize`.
-    RawProbeTimesOut,
     /// A reader's worker's job panics before it runs, as a defect in a job
     /// does (`verbatim-live`'s reader worker). Subject: the worker's
     /// number, a `u64`.
@@ -251,17 +189,6 @@ pub fn reach<S: Any>(fault: Fault, subject: &S) {
     }
 }
 
-/// [`hit`] with a subject built by `subject` only while `fault` is armed,
-/// for a subject whose making is itself a call the build without fault
-/// points does not make.
-pub fn hit_with<S: Any>(fault: Fault, subject: impl FnOnce() -> S) -> bool {
-    let armed = table()
-        .armed
-        .iter()
-        .any(|armed| armed.fault == fault && armed.left > 0);
-    armed && hit(fault, &subject())
-}
-
 /// An armed fault point ([`arm`]).
 #[must_use = "dropping the guard disarms the point and checks it fired"]
 pub struct Guard {
@@ -329,38 +256,39 @@ mod tests {
 
     #[test]
     fn a_point_fires_only_for_the_subject_selected_and_only_as_often_as_armed() {
-        let guard = arm(Fault::RelayWake, |subject: &u32| *subject == 7, 1);
-        assert!(!hit(Fault::RelayWake, &6_u32), "another subject");
-        assert!(!hit(Fault::RelayWake, &7_i64), "a subject of another type");
-        assert!(!hit(Fault::ThreadStart, &7_u32), "another point");
-        assert!(hit(Fault::RelayWake, &7_u32));
-        assert!(!hit(Fault::RelayWake, &7_u32), "it fired its one time");
+        let guard = arm(Fault::KeyPostRefused, |subject: &u32| *subject == 7, 1);
+        assert!(!hit(Fault::KeyPostRefused, &6_u32), "another subject");
+        assert!(
+            !hit(Fault::KeyPostRefused, &7_i64),
+            "a subject of another type"
+        );
+        assert!(!hit(Fault::HookPanics, &7_u32), "another point");
+        assert!(hit(Fault::KeyPostRefused, &7_u32));
+        assert!(!hit(Fault::KeyPostRefused, &7_u32), "it fired its one time");
         assert_eq!(guard.fired(), 1);
         drop(guard);
-        assert!(!hit(Fault::RelayWake, &7_u32), "disarmed");
+        assert!(!hit(Fault::KeyPostRefused, &7_u32), "disarmed");
     }
 
     #[test]
     fn an_observation_point_reached_counts_as_a_firing() {
         let guard = arm(
-            Fault::ShutdownWaitsForCalls,
+            Fault::RegistrationCallPassedTimeout,
             |subject: &u32| *subject == 3,
             1,
         );
-        reach(Fault::ShutdownWaitsForCalls, &4_u32);
+        reach(Fault::RegistrationCallPassedTimeout, &4_u32);
         assert_eq!(guard.fired(), 0, "another subject");
-        reach(Fault::ShutdownWaitsForCalls, &3_u32);
+        reach(Fault::RegistrationCallPassedTimeout, &3_u32);
         assert!(guard.wait_fired(Duration::ZERO));
     }
 
     #[test]
     #[should_panic(expected = "fired 2 times, not 1")]
     fn an_observation_point_reached_past_its_times_fails_the_test() {
-        type Sent = (isize, u32, Option<u32>, Option<usize>);
-        const SENT: Sent = (0, 0, None, None);
-        let guard = arm(Fault::WindowMessageSent, |_: &Sent| true, 1);
-        reach(Fault::WindowMessageSent, &SENT);
-        reach(Fault::WindowMessageSent, &SENT);
+        let guard = arm(Fault::RegistrationCallPassedTimeout, |_: &u64| true, 1);
+        reach(Fault::RegistrationCallPassedTimeout, &3_u64);
+        reach(Fault::RegistrationCallPassedTimeout, &3_u64);
         assert_eq!(guard.fired(), 2);
     }
 

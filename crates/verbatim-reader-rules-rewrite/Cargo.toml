@@ -11,10 +11,6 @@ license.workspace = true
 replay = ["rig"]
 # A test's side of a reader's root, for reducer tests.
 rig = ["verbatim-protocol/fixtures"]
-# A fault point in code the live reader and the replay share, armed on one
-# thread, for a test that replays a live reader's recording with a panic
-# only the replay has; only `cargo xtask faults` turns it on.
-faults = []
 
 [dependencies]
 serde.workspace = true

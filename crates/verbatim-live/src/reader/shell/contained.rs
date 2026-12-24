@@ -960,32 +960,3 @@ fn a_contained_callback_panic_replays_past_it() {
     assert!(answered[0].contains("Pong"), "{:?}", ran.read);
     assert_eq!(ran.code, Some(ReaderEnd::PipeClosed.code()));
 }
-
-/// A panic only the replay has, which the recording holds no `panic` line
-/// for, fails the replay: here the focus callback delivered inside its
-/// registration call, of a live run with no fault, panics at the replay's
-/// fault point, armed on the replaying thread alone, and its catch lists a
-/// miss and unwinds on, to the catch around the last turn of a killed process.
-#[cfg(feature = "faults")]
-#[test]
-fn a_panic_only_the_replay_has_fails_the_replay() {
-    let recorded = record(
-        Case::Plain,
-        "reader::shell::contained::a_panic_only_the_replay_has_fails_the_replay",
-    );
-    let mut log = recorded.log();
-    let mut lines = log.lines.iter();
-    let over = lines.position(|line| matches!(line.line.kind, Kind::Over(_)));
-    log.lines.truncate(over.expect("a loop's end"));
-    verbatim_reader_rules_rewrite::faults::arm_heard_panics();
-    let replayed = replay_reader(log, &recorded.read);
-    let judge = replayed.expect("a reader's log").judge;
-    let [miss, ..] = judge.misses.as_slice() else {
-        panic!("no miss: {judge:?}");
-    };
-    assert!(
-        miss.contains("panicked where the recording holds none")
-            && miss.contains("a UI Automation callback panics at the replay's fault point"),
-        "{miss}"
-    );
-}

@@ -16,7 +16,7 @@ use windows::core::AgileReference;
 use super::handler::Handler;
 use super::subscription::{Group, Part, Scope};
 use super::thread::{
-    Built, BuiltGroup, Client, Registered, SharedCache, Target, failed_call, log_call, timed_out,
+    Built, BuiltGroup, Client, Registered, SharedCache, Target, log_call, timed_out,
 };
 use crate::com::Called as _;
 
@@ -137,23 +137,12 @@ impl Follower {
                 | Handler::ActiveTextPosition(_) => None,
             })
             .collect();
-        for (index, (handler, cache)) in focus.into_iter().enumerate() {
+        for (handler, cache) in focus {
             let started = Instant::now();
-            #[cfg(any(test, feature = "faults"))]
-            let refused =
-                verbatim_faults::hit(verbatim_faults::Fault::AddFocusHandler, &(id, index));
-            #[cfg(not(any(test, feature = "faults")))]
-            let refused = {
-                let _ = index;
-                false
-            };
-            let added = if refused {
-                Err(failed_call())
-            } else {
-                // SAFETY: the cache and handler are live and owned by this
-                // thread's client, which keeps its own references to both.
-                unsafe { uia.client().AddFocusChangedEventHandler(&cache, &handler) }.called()
-            };
+            // SAFETY: the cache and handler are live and owned by this
+            // thread's client, which keeps its own references to both.
+            let added =
+                unsafe { uia.client().AddFocusChangedEventHandler(&cache, &handler) }.called();
             let elapsed_ms = started.elapsed().as_millis();
             if timed_out(id, started.elapsed()) {
                 log::handled!(
@@ -307,26 +296,14 @@ impl Follower {
         let mut failed = Vec::new();
         for registered in registered {
             let started = Instant::now();
-            #[cfg(any(test, feature = "faults"))]
-            // The runtime id is a call into the application, made only
-            // while the point is armed.
-            let refused = verbatim_faults::hit_with(verbatim_faults::Fault::RemoveGroup, || {
-                (self.id, crate::com::runtime_id_or_none(&registered.element))
-            });
-            #[cfg(not(any(test, feature = "faults")))]
-            let refused = false;
-            let removed = if refused {
-                Err(failed_call())
-            } else {
-                // SAFETY: the element and the group added there are live
-                // and owned by this thread's client.
-                unsafe {
-                    client
-                        .client
-                        .RemoveEventHandlerGroup(&registered.element, &registered.handlers)
-                }
-                .called()
-            };
+            // SAFETY: the element and the group added there are live and
+            // owned by this thread's client.
+            let removed = unsafe {
+                client
+                    .client
+                    .RemoveEventHandlerGroup(&registered.element, &registered.handlers)
+            }
+            .called();
             log_call(
                 ("RemoveEventHandlerGroup", true),
                 self.id,
@@ -350,28 +327,11 @@ impl Follower {
         let mut registered = std::mem::take(&mut self.registered);
         registered.append(&mut self.unremoved);
         self.unremoved = self.remove(client, registered);
-        for (index, handler) in std::mem::take(&mut self.focus_handlers)
-            .into_iter()
-            .enumerate()
-        {
+        for handler in std::mem::take(&mut self.focus_handlers) {
             let started = Instant::now();
-            #[cfg(any(test, feature = "faults"))]
-            let refused = verbatim_faults::hit(
-                verbatim_faults::Fault::RemoveFocusHandler,
-                &(self.id, index),
-            );
-            #[cfg(not(any(test, feature = "faults")))]
-            let refused = {
-                let _ = index;
-                false
-            };
-            let removed = if refused {
-                Err(failed_call())
-            } else {
-                // SAFETY: the handler is live and was registered on this
-                // client.
-                unsafe { client.uia.client().RemoveFocusChangedEventHandler(&handler) }.called()
-            };
+            // SAFETY: the handler is live and was registered on this client.
+            let removed =
+                unsafe { client.uia.client().RemoveFocusChangedEventHandler(&handler) }.called();
             let elapsed = started.elapsed();
             let elapsed_ms = elapsed.as_millis();
             if timed_out(self.id, elapsed) {

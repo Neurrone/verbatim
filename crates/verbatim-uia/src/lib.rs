@@ -112,8 +112,6 @@ pub use shape::{
     SelectedItem, SelectionContainer, Shape, ShellButton, Shortcut, States, SuggestionsRefresh,
     TextAreaPattern, TextEvent, Ungated, ValueSet, WindowLookup,
 };
-#[cfg(feature = "faults")]
-pub use subscribe::kept_for_tests;
 pub use subscribe::{
     ActiveTextPositionCallback, ElementCallback, EventCallback, Group, Keyed, LISTENER_EVENTS,
     NotificationCallback, Part, PropertyCallback, PropertyValueCallback, Registration, Reply,

@@ -1,14 +1,17 @@
 //! The GUI thread's fault point (`verbatim_faults::Fault::GuiFails`), as
 //! it is about to pop the menu: a Rust panic in a function C++ calls, or a
-//! C++ exception in each place one can escape on the GUI thread.
+//! C++ exception in each place one can escape on the GUI thread. Compiled
+//! only into this crate's unit tests.
 
 use verbatim_faults::{Fault, hit};
 
 use crate::bridge::{GuiThread, ffi};
 
+mod tests;
+
 /// How the GUI thread fails, the fault point's subject.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GuiFault {
+pub(crate) enum GuiFault {
     /// A Rust panic in `GuiCore::drain`, which C++ calls.
     Panics,
     /// A C++ exception thrown in a C++ function Rust calls.
@@ -25,10 +28,6 @@ pub enum GuiFault {
 
 /// Fails as an armed [`GuiFault`] says, on the GUI thread `gui`, before the
 /// menu pops: true when the menu is then not popped.
-#[expect(
-    clippy::panic,
-    reason = "the fault point stands for a panic on the GUI thread"
-)]
 pub(crate) fn fail_before_the_menu(gui: GuiThread) -> bool {
     let faults = [
         GuiFault::Panics,

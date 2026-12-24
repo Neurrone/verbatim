@@ -25,10 +25,9 @@ verbatim-faults.workspace = true
 verbatim-protocol.workspace = true
 
 [features]
-# The subscription's fault points, its observation point for a call ended
-# by the connection timeout, and `subscribe::kept_for_tests`, for mockapp's
-# `failure_paths` and `time_limits` tests; only `cargo xtask faults` turns
-# it on.
+# The subscription's observation point for a call ended by the connection
+# timeout, for mockapp's `time_limits` tests; only `cargo xtask faults`
+# turns it on.
 faults = ["dep:verbatim-faults"]
 # Calls of a registered focus handler, `FocusHandle::call`.
 test-support = []

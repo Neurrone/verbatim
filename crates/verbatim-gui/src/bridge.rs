@@ -179,10 +179,10 @@ impl GuiThread {
         unsafe { ffi::shut_down() }
     }
 
-    /// Throws a C++ exception at `at` (`crate::faults`), which only tests
-    /// and the `faults` feature build.
+    /// Throws a C++ exception at `at` (`crate::faults`), which only
+    /// the unit tests build.
     #[cfg_attr(
-        not(any(test, feature = "faults")),
+        not(test),
         expect(dead_code, reason = "called only by the fault point")
     )]
     pub(crate) fn throw_in_gui(self, at: ffi::GuiThrow) {

@@ -122,9 +122,6 @@ crates/verbatim-process/src/transport/sender.rs 1
 # What its threads and callbacks handed its root, until the root takes it, is
 # the bench's too, one list that each sink names.
 crates/verbatim-reader-rules-rewrite/src/bench.rs 5
-# reason: a test's fault point, armed on its own thread alone, so a live
-# child running the same binary and the tests beside it never hit it.
-crates/verbatim-reader-rules-rewrite/src/faults.rs 1
 # reason: the reader rules' rig's checks that a root releases no element as
 # it steps, and that no element in transit is dropped on its way, which a
 # drop can be told only through the thread.
@@ -229,7 +226,7 @@ crates/verbatim-uia/src/shape/mod.rs 1
 crates/verbatim-uia/src/shape/shapes.rs 2
 crates/verbatim-uia/src/subscribe/follower.rs 1
 crates/verbatim-uia/src/subscribe/registration.rs 3
-crates/verbatim-uia/src/subscribe/thread.rs 4
+crates/verbatim-uia/src/subscribe/thread.rs 3
 # NO_COM marks, for the thread's life, a thread that must stay responsive,
 # set by that thread and read only on it by a COM release's debug check:
 # the thread's own fact, which no other record holds.

@@ -1,27 +1,21 @@
 //! A failure on the GUI thread ends Core as a panic on a thread that does
-//! not catch does (`verbatim-gui`'s `bridge` module): the panic hook's
+//! not catch does (`crate::bridge`): the panic hook's
 //! direct line, then Core's release, with nothing unwound into C++. Each
 //! case runs this executable again as a child, since wxWidgets runs once
 //! per process, which installs Core's policy with a release of the test's
 //! own, arms the GUI thread's fault point, and pops the menu.
-
-#![allow(
-    clippy::exit,
-    clippy::expect_used,
-    clippy::panic,
-    reason = "a test, whose child ends by its release"
-)]
 
 use std::io::Read as _;
 use std::os::windows::io::AsRawHandle as _;
 use std::process::{Command, Stdio};
 
 use verbatim_faults::{Fault, arm};
-use verbatim_gui::faults::GuiFault;
-use verbatim_gui::{Placement, menu};
 use verbatim_process::panics::{Policy, install};
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::WaitForSingleObject;
+
+use super::GuiFault;
+use crate::{Placement, menu};
 
 /// Set in a child to the case it runs.
 const CHILD: &str = "VERBATIM_GUI_TERMINATE_TEST_CHILD";
@@ -53,7 +47,11 @@ fn run_child(fault: GuiFault) -> ! {
 /// Runs `fault`'s case in a child, giving its exit code and standard error.
 fn child(fault: GuiFault) -> (u32, String) {
     let mut child = Command::new(std::env::current_exe().expect("this test's executable"))
-        .args(["--exact", "child_runs_its_case", "--nocapture"])
+        .args([
+            "--exact",
+            "faults::tests::child_runs_its_case",
+            "--nocapture",
+        ])
         .env(CHILD, format!("{fault:?}"))
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -65,7 +63,6 @@ fn child(fault: GuiFault) -> (u32, String) {
         let _ = stderr.read_to_string(&mut text);
         text
     });
-    #[expect(unsafe_code, reason = "a bounded wait on the child's process")]
     // SAFETY: the handle is the child's, open while `child` lives.
     let waited = unsafe { WaitForSingleObject(HANDLE(child.as_raw_handle()), HUNG_MS) };
     if waited != WAIT_OBJECT_0 {

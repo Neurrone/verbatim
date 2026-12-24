@@ -123,19 +123,6 @@ pub trait ElementExt {
     ) -> Call<Option<IUIAutomationElement>>;
 }
 
-/// Whether a test made the fetch of `pattern` end at UIA's transaction
-/// timeout (`verbatim_faults::Fault::PatternFetchTimesOut`); never in a
-/// build without fault points.
-fn fetch_times_out(pattern: UIA_PATTERN_ID) -> bool {
-    #[cfg(any(test, feature = "faults"))]
-    return verbatim_faults::hit(verbatim_faults::Fault::PatternFetchTimesOut, &pattern.0);
-    #[cfg(not(any(test, feature = "faults")))]
-    {
-        let _ = pattern;
-        false
-    }
-}
-
 impl ElementExt for IUIAutomationElement {
     fn current_control_type(&self) -> Call<UIA_CONTROLTYPE_ID> {
         count(CallKind::Uia);
@@ -176,16 +163,9 @@ impl ElementExt for IUIAutomationElement {
 
     fn current_pattern<T: Interface>(&self, pattern: UIA_PATTERN_ID) -> Call<Option<T>> {
         count(CallKind::Uia);
-        let fetched = if fetch_times_out(pattern) {
-            Err(windows::core::Error::from(windows::core::HRESULT(
-                windows::Win32::UI::Accessibility::UIA_E_TIMEOUT.cast_signed(),
-            )))
-        } else {
-            // SAFETY: `self` is a live element; the pattern object is
-            // queried for `T`'s own interface id, so the returned value is
-            // a `T`.
-            unsafe { self.GetCurrentPatternAs::<T>(pattern) }
-        };
+        // SAFETY: `self` is a live element; the pattern object is queried
+        // for `T`'s own interface id, so the returned value is a `T`.
+        let fetched = unsafe { self.GetCurrentPatternAs::<T>(pattern) };
         // A pattern the element does not support is answered with a null
         // pointer.
         fetched.found()

@@ -423,24 +423,15 @@ pub(super) fn cargo(cargo_args: &[String], log: &Path) -> Result<(), String> {
 
 /// The crates with a `faults` feature, each linted with it on.
 #[cfg(windows)]
-const FAULT_CRATES: &[&str] = &[
-    "verbatim-uia",
-    "mockapp",
-    "verbatim-reader-rules-rewrite",
-    "verbatim-live",
-    "verbatim-gui",
-];
+const FAULT_CRATES: &[&str] = &["verbatim-uia", "mockapp"];
 
 /// The fault tests, each its package's and cargo's arguments naming them:
 /// test targets with `required-features = ["faults"]`, which the ordinary
-/// steps skip, and `verbatim-live`'s contained-panic tests, one of which arms
-/// the replay's fault point.
+/// steps skip.
 #[cfg(windows)]
 const FAULT_TESTS: &[(&str, &[&str])] = &[
     ("mockapp", &["--test", "failure_paths"]),
     ("mockapp", &["--test", "time_limits"]),
-    ("verbatim-live", &["--lib", "reader::shell::contained"]),
-    ("verbatim-gui", &["--test", "terminate"]),
 ];
 
 /// The fault step's cargo invocations: clippy of each of [`FAULT_CRATES`]

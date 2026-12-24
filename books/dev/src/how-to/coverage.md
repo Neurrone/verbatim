@@ -21,8 +21,8 @@ The fault tests are a level of their own, measured last, rather than
 part of the unit level, because their build replaces binaries whose
 file names do not change with a feature: a report made after it finds
 no binary for the profiles the ordinary build's processes wrote. The
-lines only the `faults` build compiles, the fault points and the hooks
-they call, can be reached by this level alone.
+lines only the fault tests run, such as `verbatim-uia`'s observation
+point, are reached by this level alone.
 
 The doctests are not measured, since instrumenting them needs a nightly
 compiler.

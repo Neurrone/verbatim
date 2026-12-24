@@ -192,37 +192,6 @@ thread_local! {
     pub(super) static REGISTERING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// The error a fault point's call fails with, as a call into an
-/// application that failed returns it.
-pub(super) fn failed_call() -> CallError {
-    failure(Api::Uia, E_FAIL.0)
-}
-
-/// How many closed or failed registrations the registering thread keeps
-/// because a removal of theirs failed, as it last counted them, for a
-/// fault test ([`kept_for_tests`](kept_for_tests)).
-#[cfg(feature = "faults")]
-static KEPT: AtomicU32 = AtomicU32::new(0);
-
-/// Notes how many registrations the registering thread keeps, `kept`, for
-/// [`kept_for_tests`](kept_for_tests), before it answers the command that changed it.
-fn note_kept(kept: usize) {
-    #[cfg(feature = "faults")]
-    KEPT.store(u32::try_from(kept).unwrap_or(u32::MAX), Ordering::SeqCst);
-    #[cfg(not(feature = "faults"))]
-    let _ = kept;
-}
-
-/// How many closed or failed registrations the registering thread keeps
-/// because a removal of theirs failed, as of its last answer, 0 once it
-/// has ended: a desktop-wide focus handler is invisible to an
-/// application's own count of the registrations it was advised of.
-#[cfg(feature = "faults")]
-#[must_use]
-pub fn kept_for_tests() -> usize {
-    usize::try_from(KEPT.load(Ordering::SeqCst)).unwrap_or(usize::MAX)
-}
-
 /// The error for a registering thread that ended before it answered, which
 /// made no registration: a failure, with `E_FAIL`.
 pub(super) fn ended() -> CallError {
@@ -493,7 +462,6 @@ fn serve(
                     for id in ids {
                         close(&client, id, &mut followers, &mut unremoved);
                     }
-                    note_kept(unremoved.len());
                     if let Some(done) = done {
                         let _ = done.send(());
                     }
@@ -528,7 +496,6 @@ fn serve(
     drop(queue);
     drop(followers);
     drop(unremoved);
-    note_kept(0);
     drop(client);
     mta.leave();
     crate::com::leave_mta();
@@ -633,13 +600,11 @@ fn start(
             // made: its focus handlers are removed as a closed one's are.
             Err(error) => {
                 unremoved.extend(follower.close(client));
-                note_kept(unremoved.len());
                 Err(error)
             }
         },
         Err((error, live)) => {
             unremoved.extend(live.map(|live| *live));
-            note_kept(unremoved.len());
             Err(error)
         }
     }
@@ -743,5 +708,4 @@ pub(super) fn close(
     {
         unremoved.push(live);
     }
-    note_kept(unremoved.len());
 }

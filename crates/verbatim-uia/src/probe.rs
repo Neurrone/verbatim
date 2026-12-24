@@ -47,9 +47,7 @@
 //! ([`design-raw-probe.md` at commit e29c8f3a](https://github.com/Neurrone/verbatim/blob/e29c8f3a/experiments/uiahasserversideprovider-says-no-for-a-new-conhost-window-while-another-process-has-an-event-handler/design-raw-probe.md)).
 
 use verbatim_log::{self as log, Category};
-use windows::Win32::Foundation::{
-    ERROR_TIMEOUT, GetLastError, LPARAM, SetLastError, WIN32_ERROR, WPARAM,
-};
+use windows::Win32::Foundation::{GetLastError, LPARAM, SetLastError, WIN32_ERROR, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     SMTO_ABORTIFHUNG, SMTO_BLOCK, SMTO_ERRORONEXIT, SendMessageTimeoutW, WM_GETOBJECT,
 };
@@ -170,9 +168,6 @@ pub fn raw_probe_parts(hwnd: isize) -> ProbeRaw {
     // UIA's first-time setup happens where it always has, though this
     // probe does not use UIA.
     let _ = crate::client::ensure_ready();
-    if times_out(hwnd) {
-        return ProbeRaw::Failed(ERROR_TIMEOUT.0);
-    }
     let mut answer = 0usize;
     // SAFETY: sets this thread's last error, so an error read after a
     // failure is this call's.
@@ -201,23 +196,12 @@ pub fn raw_probe_parts(hwnd: isize) -> ProbeRaw {
     ProbeRaw::Answered(i64::from_ne_bytes(answer.to_ne_bytes()))
 }
 
-/// Whether a test made the probe of `hwnd` get no answer in time
-/// (`verbatim_faults::Fault::RawProbeTimesOut`); never in a build without
-/// fault points.
-fn times_out(hwnd: isize) -> bool {
-    #[cfg(any(test, feature = "faults"))]
-    return verbatim_faults::hit(verbatim_faults::Fault::RawProbeTimesOut, &hwnd);
-    #[cfg(not(any(test, feature = "faults")))]
-    {
-        let _ = hwnd;
-        false
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_INVALID_WINDOW_HANDLE};
+    use windows::Win32::Foundation::{
+        ERROR_ACCESS_DENIED, ERROR_INVALID_WINDOW_HANDLE, ERROR_TIMEOUT,
+    };
 
     #[test]
     fn the_root_object_id_is_uias() {

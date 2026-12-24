@@ -301,7 +301,7 @@ impl GuiCore {
         // from one the GUI showed late.
         log::debug!(Category::Gui, ?at, "popping the Verbatim menu");
         let popped = Instant::now();
-        #[cfg(any(test, feature = "faults"))]
+        #[cfg(test)]
         if crate::faults::fail_before_the_menu(self.gui) {
             return;
         }
