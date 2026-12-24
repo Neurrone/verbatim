@@ -6,8 +6,8 @@
 //! stderr pair, and [`crate::registry`] for where [`ScenarioSummary::write`]
 //! is called.
 //!
-//! The commands that run scenarios as subprocesses (`cargo xtask e2e`,
-//! `demo` and `nvda`) call the same [`artifacts_root`] and
+//! The commands that run scenarios as subprocesses (`cargo xtask e2e`
+//! and `nvda`) call the same [`artifacts_root`] and
 //! [`scenario_dir`] functions a scenario subprocess used, so both sides
 //! agree on where a run's artifacts are.
 

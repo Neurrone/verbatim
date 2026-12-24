@@ -56,7 +56,7 @@ Set these in the terminal that runs `cargo test`; any value not listed fails the
 
 ## Recording a scenario's video
 
-`cargo xtask demo <scenario> [--name <name>]` runs one scenario at the `video` level and copies its video to `videos/demos/<name>.mp4`, the scenario's name with hyphens unless `--name` gives one. Describe it in `videos/readme.md`.
+A run at the `video` level leaves the scenario's video in its artifacts, at `recording/video.mp4`. The [videos' readme](https://github.com/Neurrone/verbatim/blob/main/videos/readme.md) says how one is added to the repository.
 
 ## Hearing a run on another machine
 

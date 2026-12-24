@@ -3,7 +3,7 @@
 Recordings of Verbatim, each of one end-to-end scenario, with Verbatim's
 own speech. They are in two folders:
 
-- `demos` holds what `cargo xtask demo` saves, and the old product's
+- `demos` holds videos of the present scenarios, and the old product's
   demonstrations, whose scenarios are on the `legacy` branch.
 - `tests` holds recordings of the old product's test scenarios.
 
@@ -12,19 +12,14 @@ The videos are stored with Git LFS (`.gitattributes`), so a clone needs
 
 ## Making one
 
-Videos are added only when someone asks for one. An end-to-end run records
-a video into its artifacts, and nothing copies it here. On a Windows
-machine with ffmpeg on `PATH` and an unlocked desktop:
+Videos are added only when someone asks for one, and nothing copies one here
+by itself. On a Windows machine with ffmpeg on `PATH` and an unlocked desktop:
 
-`cargo xtask demo <scenario> [--name <name>]`
-
-This builds and starts an agent of its own, runs the scenario through the
-end-to-end harness while recording it, and saves the result as
-`videos/demos/<name>.mp4`. The name defaults to the scenario's, with hyphens
-for underscores; `cargo xtask demo` with no arguments lists the scenarios. A
-scenario that fails leaves the folder unchanged. Like any local end-to-end
-run, it takes over the desktop while it runs
-(`books/dev/src/how-to/e2e.md`).
+1. Run `cargo xtask e2e <scenario>` (`books/dev/src/how-to/e2e.md`). It takes
+   over the desktop while it runs.
+2. If it passed, copy `target/e2e-artifacts/<scenario>/recording/video.mp4`
+   to `videos/demos`, named after the scenario with hyphens for underscores.
+3. Describe it below.
 
 A video has 15 frames a second. The audio is exactly what Verbatim played,
 recorded by Verbatim itself, so nothing else the machine plays ends up in

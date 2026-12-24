@@ -12,8 +12,7 @@
 //!
 //! Every test here is ignored, so a workspace test run, and `cargo xtask
 //! ci`, lists them as ignored rather than running them; the end-to-end job
-//! runs them with `--ignored`, and `cargo xtask demo` runs a demonstration
-//! with `--include-ignored`.
+//! runs them with `--ignored`.
 //!
 //! The binary has its own `main` (`harness = false`, with `libtest-mimic`
 //! taking libtest's command line), so that once every test has run it
