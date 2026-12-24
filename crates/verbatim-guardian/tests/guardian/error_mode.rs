@@ -54,15 +54,38 @@ fn watched(pid: u32) -> ProcessHandle {
     ProcessHandle::open(pid, Access::Watch).expect("the process opens")
 }
 
-/// The Core just started, the launch's `cores`th, once its GUI, whose start
-/// replaces the error mode, is up, asserted to keep Windows Error Reporting
-/// away before a test makes it fail fast: one that did not would have
-/// Windows write a dump, which pushes an older one out of the user's folder.
+/// The Core just started, the launch's `cores`th, once nothing of its start
+/// can still replace its error mode ([`started_whole`]), asserted to keep
+/// Windows Error Reporting away before a test makes it fail fast: one that did
+/// not would have Windows write a dump, which pushes an older one out of the
+/// user's folder.
 pub fn unreported_core(guardian: &mut Guardian, cores: usize) -> ProcessHandle {
     let core = watched(guardian.core_started());
     guardian.gui_up(cores);
+    started_whole(guardian, cores);
     assert!(keeps_reports_away(&core), "Core's mode was not put back");
     core
+}
+
+/// Waits until the launch's `cores`th Core has started its listener, its first
+/// outpost and its synthesizer's host. `CreateProcessW` clears the mode for a
+/// few milliseconds as it starts a program file Windows has not started before
+/// (`verbatim_process::error_reporting`). Core writes a reader's line once it
+/// has put the mode back, and the host's once the host, which runs only when
+/// that call is done with it, has told that it started.
+fn started_whole(guardian: &mut Guardian, cores: usize) {
+    let core = format!(" core-{cores} ");
+    for said in [
+        ["a child was launched", LISTENER],
+        ["a child was launched", OUTPOST],
+        ["synthesizer started", "synth=espeak"],
+    ] {
+        let is_said =
+            |line: &String| line.contains(&core) && said.iter().all(|part| line.contains(part));
+        while !guardian.log.iter().any(is_said) {
+            guardian.expect(&core);
+        }
+    }
 }
 
 /// Asserts that `process` has ended, and kept its end from Windows Error
