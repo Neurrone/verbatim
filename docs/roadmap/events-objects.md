@@ -6,6 +6,14 @@ Rules: [Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md),
 
 ## The work
 
+### Rules for corrections
+
+Built first, so that this phase's corrections for applications and UI frameworks are written once, as built-in extensions.
+
+- [ ] Rules in the file format extensions use, `module.toml`: the rule types, the parser with its load checks, and the matcher, with the built-in files compiled into Verbatim. A rule may apply to every application, since a framework's bug appears in each program that uses it. The format is a public contract, shown to Dickson with a worked file before the parser is built. Loading installed files stays with [the extension host](extension-host.md).
+- [ ] The facts by which a rule refuses a focus before the commit: the object's own, an ancestor's or a child's, the committed focus's, the last queued focus's, whether the window has its thread's keyboard focus, whether the committed focus is in the same window, and whether something inside the object has the focus. They cover NVDA's `shouldAllowIAccessibleFocusEvent` overrides in its application and toolkit code.
+- [ ] The corrections already in Core and the readers moved into built-in rule files, every recording replaying unchanged: among them Word's caret events, Excel's `EXCEL7` events, the application entries of the API class lists, and Windows Forms', XAML's and old Office dialogs' corrections.
+
 ### Event intake
 
 - [ ] Event `desktopSwitch` from WinEvents: EVENT_SYSTEM_DESKTOPSWITCH raises `event_desktopSwitch`. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:35`. Legacy: "The secure desktop and the lock state".

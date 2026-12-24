@@ -80,7 +80,7 @@ From the rulings:
 
 ## 2. The line between Core and extensions
 
-The test, with Dickson's rulings ([ADR 0007](../../../books/dev/src/reference/adr/0007-the-rewrite.md)): a behaviour is an extension when NVDA implements it in an app module, or an add-on implements it, or it is a command that needs only the extension API's reads and effects. It stays in Core when it is on the hot path, when NVDA implements it in `eventHandler`, `api`, `NVDAObjects`, the API handlers, `review`, `speech`, `sayAll`, `braille` or the keyboard handler, or when it owns state that other features read. Reason: NVDA's own placement settles the doubtful cases, and what add-ons build on must be one owner's.
+The test, with Dickson's rulings ([ADR 0007](../../../books/dev/src/reference/adr/0007-the-rewrite.md)): a behaviour is an extension when it corrects one application or a UI framework's bug, wherever NVDA keeps it, or NVDA implements it in an app module, or an add-on implements it, or it is a command that needs only the extension API's reads and effects. It stays in Core when it is on the hot path, when NVDA implements it in `eventHandler`, `api`, `NVDAObjects`, the API handlers, `review`, `speech`, `sayAll`, `braille` or the keyboard handler, or when it owns state that other features read. Reason: NVDA's own placement settles the doubtful cases, and what add-ons build on must be one owner's.
 
 The hot path, held to the architecture's D15 budget, is these five steps and nothing else:
 

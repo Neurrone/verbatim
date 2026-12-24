@@ -181,6 +181,9 @@ Goals served: one way per pattern, extensions, size (a read adds no message), an
 These rulings stand ([the extensions design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md), "The line between Core and extensions"):
 
 - Anything an NVDA add-on could implement through Verbatim's extension API is an extension.
+- A correction for one application, or for a UI framework's bug (.NET, WPF and the like), is an extension and not hard-coded in Core, wherever NVDA keeps it (Dickson, 2026-12-24). Reading a kind of control through Windows calls, such as Scintilla, may stay in Verbatim. The question to ask: if the application or framework were fixed, would this code go?
+- Built-in extensions are always on, as NVDA's own application modules are with `--disable-addons`; turning extensions off means the installed ones (Dickson, 2026-12-24).
+- An extension refuses a focus by a rule that Core judges before the commit, not by code (Dickson, 2026-12-24). Code there would hold that focus, and the speech of the next key, for a call to another process.
 - What add-ons build on stays in Core.
 - Anything on the hot path stays in Core.
 

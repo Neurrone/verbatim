@@ -5,7 +5,8 @@ Part of [the porting guide](readme.md). How to decide that an NVDA behaviour is 
 ## Core or extension
 
 - Anything an NVDA add-on could implement through Verbatim's extension API is an extension. What add-ons build on stays in Core. Anything on the hot path stays in Core: key intake, caret and typing echo, event intake and the queue, event speech, and the speech pipeline.
-- NVDA's own placement settles a doubtful case: a behaviour in an app module is an extension; one in `eventHandler`, `api`, `NVDAObjects`, the API handlers, `review`, `speech`, `sayAll`, `braille` or the keyboard handler stays in Core.
+- A correction for one application or for a UI framework's bug is an extension, wherever NVDA keeps it ([ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), "What lives in Core and what in extensions"). Where Core needs a mechanism for it, the mechanism has a neutral name and the extension's rule says which controls need it.
+- NVDA's own placement settles any other doubtful case: a behaviour in an app module is an extension; one in `eventHandler`, `api`, `NVDAObjects`, the API handlers, `review`, `speech`, `sayAll`, `braille` or the keyboard handler stays in Core.
 - Core is kept as small as possible. The port list classes every item as Core or extension, with its reason; follow it, and report an item you believe is misclassed rather than moving it.
 - Review and navigation commands, say-all's commands, the status bar, previous and next command, toasts and help balloons stay in Core until Dickson decides whether they move.
 - An extension that needs something the extension API does not offer: write `TODO(port): needs <import or hook>` and report it; every addition to the interface goes to Dickson, as one list per phase.
