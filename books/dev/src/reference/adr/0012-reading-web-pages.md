@@ -18,8 +18,8 @@ Verbatim's in-process helper ([the architecture](../../explanation/architecture.
 
 ## Decisions
 
-- The cache is always maintained while the page is open, not made when a search asks. It is built and updated in short slices that give way to the user, so neither the browser nor a command waits for the whole page.
-- "Not found" is said only when everything the browser has reported so far has been searched.
+- The cache is always maintained while the page is open, not made when a search asks. It is built and updated in short slices that give way to the user, so the browser is not held for the whole page, and only a search that finds nothing waits for it.
+- "Not found" is said only when everything the browser had reported when the key's command began has been searched. Later changes do not reopen the search.
 - One walk and one set of rules serve reading and the cache. Reason: two would disagree about what is on the page, and a search would find what reading does not say.
 - A line read live does not ask its ancestors for their text or formatting; the line's own formatting is asked. Reason: on a large container those are the costly questions, and the line does not need the answers.
 - In Chrome and Edge, formatting is never asked of a huge container, not even for text held directly in one: the run of text is asked instead, which gives its own formatting. In Firefox such a run has no formatting of its own, so the container has to be asked (Claude, 2026-12-24).
@@ -68,7 +68,7 @@ Three figures in a row are Chrome, Edge and Firefox. A search for something abse
   - A lean line in the table, first: 11.7, 11.6 and 5.6 ms. After a change to the table: 13.1 to 14.7, 10.2 to 13.8 and 0.7 to 6.3, worst 21.9, 14.7 and 7.5. Almost all of it is one question for attributes, of whichever part of the table is asked first. The next line then took under 0.5 ms.
   - The whole page searched: 43, 37 and 25 ms for a heading; 149, 158 and 120 for a landmark.
   - A preview box added at the end of the page and removed, with the user on a link: a lean line took 0.21 to 0.43 ms in Chrome and Edge and 1.2 to 1.6 in Firefox. The cache followed ten such changes with 20 to 24 ms of work in all, the longest slice 3.4.
-- **The HTML standard on one page:** 192,677 elements.
+- **The HTML standard on one page:** 192,677 elements as the browser gives them; the page's own count is 342,642.
   - The browser itself needed 12.2 to 13.1 s in Chrome and Edge, and 5.3 to 5.4 in Firefox, to provide the page.
   - A lean line: as in the World War I article.
   - The whole page searched: 499, 524 and 283 ms for a heading; 1,739, 1,792 and 1,133 for a landmark.
@@ -103,5 +103,5 @@ After 150 changes of 15 kinds to a generated page, the cache kept from the brows
 - A line in Tatort's table took 10 to 22 ms in Chrome and Edge, both the first time and after a change to the table, and up to 7.5 in Firefox.
 - In Firefox, formatting of text held directly in a huge container costs about 10 ms after each change to it.
 - Chrome and Edge stall by themselves while a page changes, while they keep the accessibility tree a screen reader reads. With nothing of Verbatim's loaded, their window's thread stopped for up to 492 ms in Chrome and 378 in Edge on a page of 10,000 elements; without the tree, for 13 and 11.
-- While the browser's thread is stopped, a line cannot be read, because every reading asks the live page. NVDA's copy is read on another thread, under a lock (`nvda/nvdaHelper/remote/vbufRemote.cpp`), so NVDA goes on reading during such a stop, though from what the page was. How often a key meets one on real pages is not measured.
+- While the browser's thread is stopped, a line cannot be read, because every reading asks the live page. NVDA fares little better. An arrow or quick navigation key speaks one line from its copy and then sets the selection, which asks the stopped browser for the object and scrolls to it (`nvda/source/cursorManager.py:286`, `nvda/source/browseMode.py:1966`), so its next key waits too; only say-all goes on. While a page loads NVDA has no copy at all. A copy read on another thread would gain that one line a stop, and would be behind just then, since a stop is often the browser applying a change. How often a key meets a stop on real pages is not measured.
 - Chrome and Edge reported no spelling error in a field, even with their window in front and the field focused. Those were new profiles, and the cause is not known. Firefox reports them once a field has had the focus.

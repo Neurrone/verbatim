@@ -9,6 +9,15 @@ Designs:
 - IAccessible2 reads: interface acquisition from an event's `IAccessible`, proxy and stub marshalling from Rust, IAccessible2 roles and states preferred over MSAA's, and unique ids as identities.
 - The injection helper: IAccessible2 call batching and document acceleration, its architecture matrix for x64, ARM64 and x86 applications, antivirus and signing. It is scheduled, not gated on a measurement. What it does for web pages is [ADR 0012](../../books/dev/src/reference/adr/0012-reading-web-pages.md)'s; where it goes, how it loads and its trust are [ADR 0013](../../books/dev/src/reference/adr/0013-the-helper-in-applications.md)'s.
 
+- What the helper's design must settle before it is built, each as a row of the tables `REVIEW.md` asks for:
+  - Its lifetime. Windows frees a hook's file when the process that set the hook ends, so a helper with a live timer or event hook would crash the browser when an outpost dies; NVDA pins its file and leaves by itself (`nvda/nvdaHelper/remote/injection.cpp:150`). How a restarted Verbatim reaches a browser that still holds one.
+  - Cancelling. Commands sent while the browser's thread is stopped still run when it returns, and move the user's place unheard, unless the helper drops the cancelled ones first.
+  - The order of a focus event, which comes through the listener, and the helper's answers, which come through the outpost.
+  - What a reader may keep: [ADR 0002](../../books/dev/src/reference/adr/0002-no-screen-reader-per-outpost.md) says nothing between requests, and the place on a page is held in the helper. Where the place remembered for a page's address lives, once the page has gone.
+  - Which window, process and outpost serve WebView2, Electron and Thunderbird, whose page can belong to another process than the window in front.
+  - Recording and replaying what is read inside the browser.
+  - The version check of X8, which cannot use the file's own version while the file has NVDA's name, and an update while a browser holds the file.
+
 Waiting for Dickson:
 
 - Whether the helper's code runs in Verbatim's own process, for composed text in its dialogs.
