@@ -3,8 +3,8 @@
 //! `cargo test -p verbatim-audio --release --lib -- --ignored --nocapture audio_pass`.
 //!
 //! The worst case is the mixer's one format ([`MIX`]) on the device's queue
-//! ([`DEVICE_QUEUE_MS`](crate::DEVICE_QUEUE_MS)) with the speech source holding all it may: every pass
-//! drains a lane holding as many frames as it plays, copies
+//! ([`DEVICE_QUEUE_MS`](crate::DEVICE_QUEUE_MS)) with the speech source holding
+//! all it may: every pass drains a lane holding as many frames as it plays, copies
 //! them into the store, and mixes and writes a whole device queue, since
 //! the device here plays everything between passes. It is measured with no
 //! tap, and with the sound file's off and on. A pass that a cut has empty the

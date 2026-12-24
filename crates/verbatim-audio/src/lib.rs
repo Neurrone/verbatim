@@ -120,8 +120,8 @@ pub const MIX: PcmFormat = PcmFormat {
 
 /// How much audio the device is asked to hold, whichever device plays, in
 /// milliseconds. On a machine with every processor busy Windows may not run
-/// even a Pro Audio thread for 40 to 60 ms, and at 40 every such stretch was a
-/// gap; at 80 none was, over 40 runs. NVDA asks for 400
+/// even a Pro Audio thread for 40 to 60 ms: a queue of 40 ran dry in 11 of 80
+/// runs, and one of 80 in none of 40. NVDA asks for 400
 /// (`nvda/nvdaHelper/local/wasapi.cpp`, `BUFFER_MS`), but gives sounds a player
 /// of their own: here what is queued plays before a sound that starts while
 /// speech plays, so a longer queue has each such sound heard later (Claude,
