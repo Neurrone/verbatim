@@ -146,7 +146,7 @@ For every property a rule or hook changed, the focus report names the module and
 - `spell`, `cancel-speech`, `tone`, `browseable-message`, `show-list`, `copy-text`, `log`.
 - `click`: built-ins only at first. The tray lists are its one user, and a click from an event could reach a program running as administrator.
 
-Core refuses any effect or read outside the extension's imports, which it lists at load. A hostile DLL shares its host's pipe, so the host's word is not enough. Speech is judged at its turn by Verbatim's own rules: a command's is dropped once another key is pressed, and speech for an application not in front waits and never interrupts. `copy-text`, `show-list` and `browseable-message` are taken only from a command, or while the module's application is in front. `cancel-speech` and `tone` act only while the module's application is in front, or during its command until another key is pressed.
+Core refuses any effect or read outside the extension's imports, which it lists at load. That Core enforces a read's reach, and not the outpost, is recommended and waits for Dickson ([the extension host phase](../roadmap/extension-host.md), "Waiting for Dickson"). A hostile DLL shares its host's pipe, so the host's word is not enough. Speech is judged at its turn by Verbatim's own rules: a command's is dropped once another key is pressed, and speech for an application not in front waits and never interrupts. `copy-text`, `show-list` and `browseable-message` are taken only from a command, or while the module's application is in front. `cancel-speech` and `tone` act only while the module's application is in front, or during its command until another key is pressed.
 
 An effect that needs work after the hook asks for it is owned by the call, and the call's end waits for it, so no effect outlives its call and a cancelled call withdraws it:
 
@@ -346,7 +346,7 @@ A hook that holds an event goes ahead of a waiting command of the same module, a
 
 It stays until its extension is turned off or Verbatim ends.
 
-Staying (Claude, 2026-12-24) serves the first focus of an application that has only just started. It costs about 2.3 MB for each host left running (measured, with one instance), and is looked at again with the first installed extensions.
+That a host stays is recommended and waits for Dickson ([the extension host phase](../roadmap/extension-host.md), "Waiting for Dickson"). Staying serves the first focus of an application that has only just started. It costs about 2.3 MB for each host left running (measured, with one instance), and is looked at again with the first installed extensions.
 
 ### What each disturbance does
 
@@ -436,7 +436,7 @@ For translation, language detection and rewriting; NVDA's `filter_speechSequence
 - It takes each utterance's text and language tags and returns new ones. Its registration names the kinds of utterance it takes, so a translator can leave typed characters alone.
 - The utterances it takes keep their order among themselves. Others pass by, so a toast can be spoken before an earlier utterance still being translated. NVDA keeps the order only by blocking all speech.
 - Whatever cuts an utterance cancels its call. So typing interrupts a slow translation as it interrupts speech.
-- Never sent through a stage: Verbatim's own dialogs, menus and settings, its messages about extensions, and a stage's own failure message. The speech needed to turn a stage off never depends on it.
+- Never sent through a stage: Verbatim's messages about extensions, and a stage's own failure message. Stages do apply to Verbatim's own dialogs, menus and settings (Dickson, 2026-11-06); leaving those out too, so that the speech needed to turn a stage off never depends on it, is recommended and waits for Dickson ([the extension host phase](../roadmap/extension-host.md), "Waiting for Dickson").
 - The original text is never spoken in place of a failed answer; the stage declares what is said instead, such as "Translation failed".
 - What gives speech back from a stage that never answers is not settled, and comes with the stage's own design.
 
@@ -496,7 +496,7 @@ The budget is 10 ms from event to speech queued. [Measured](../../experiments/wh
 Sizes are estimated product lines.
 
 1. **Skeleton.** The fixed list of what each event carries, with class name, automation id and framework, on ancestors too; the focus facts the rules need where a read must carry them. The readers tell a missing text, an empty one and a control that no longer answers apart. `variant_string` (`crates/verbatim-uia/src/com.rs` 120) turns an empty text, a failure and "not supported" all into none, and `text_field` (`crates/verbatim-ia2/src/accessible.rs`) turns a null text into an empty one. What Core speaks must then skip an empty text itself. It changes what a recording holds, so it comes before the scenarios are recorded again. One way to read a control as presented.
-2. **Start of events and objects.** Rules have their files from the start (Dickson, 2026-12-24). The rule types, the `module.toml` parser with its load checks, and the matcher: 900 to 1,300 lines, and about 200 in the readers. Existing corrections move into files under `extensions/builtin/`. The files are compiled into Verbatim as text and read by the same parser an installed module will use; a test loads every one, so a bad file fails the build's tests, not the user's start. Then that phase's 24 open corrections are written as such files from the start. *Of `module.toml`:* `applications`, `[[rules]]` and `sleep-mode`. `{ message = ... }` is refused until the `locale/` folder exists, in the next step.
+2. **Start of events and objects.** Rules have their files from the start (Dickson, 2026-12-24). The rule types, the `module.toml` parser with its load checks, and the matcher: 900 to 1,300 lines, and about 200 in the readers. Existing corrections move into files under `extensions/builtin/` (planned). The files are compiled into Verbatim as text and read by the same parser an installed module will use; a test loads every one, so a bad file fails the build's tests, not the user's start. Then that phase's 24 open corrections are written as such files from the start. *Of `module.toml`:* `applications`, `[[rules]]` and `sleep-mode`. `{ message = ... }` is refused until the `locale/` folder exists, in the next step.
 
    `BehaviourRule` has no matcher in the code, and `Rewrite` cannot set a role; both change here.
 
@@ -507,7 +507,7 @@ Sizes are estimated product lines.
    - *`value-from-selection` takes a second request.* Core asks for the first selected item's name after a rule or Core's own choice has given the control the behaviour, together with any relatives. The reader does not do it: which controls have the behaviour is decided by rules, which Core holds, and the name is a call into the application, which should be made only for those controls. A reader that always asked would call it for every list. The price is 1 to 1.5 ms by an old figure, on these controls only. The reader's `ValueFromSelection` flag, worked out from the role and class, goes; the plain `HasValuePattern` stays.
    - *`value-after-list-selection` takes no request when the box is focused,* since its value is read as usual. When a list item's selection arrives from the box's process with window class `ComboLBox`, and the box is the focus, Core makes one request: which window is the box's own list, and the box's value now. It speaks the value only if that window is the event's. The reader keeps the mechanism (`GetComboBoxInfo`) and loses the test for Windows Forms, which becomes the rule. The rule's own `supports = "selection"` is asked for only when its other facts match.
 3. **Extension host, first proof.** Report title, then Explorer's tab switch, about 5,000 lines before the first word. *Of `module.toml`:* `component`, `reads`, `[[commands]]`, `[[hooks]]`, and the `locale/` folder. From here `refuse` can stop a hook that NVDA would still call: record it in the parity ledger with the first hook, and say it in the guide.
-4. **Extension host, the rest for built-ins,** about 4,000: `on-node`, status bar, lists, reload. *Of `module.toml`:* `pass-through`, `[[settings]]`, `reads-settings`, `typing-echo`.
+4. **Extension host, the rest for built-ins,** about 4,000: `on-node`, status bar, lists, reload, and the read `clipboard-text`, for Report clipboard text. *Of `module.toml`:* `pass-through`, `[[settings]]`, `reads-settings`, `typing-echo`.
 5. **Extension host, for authors,** about 3,500: loading installed files from disk, compiling at install, starting their hosts early, numbered rule sets, `manifest.toml` and packages, install and Extensions dialogs, settings pages, the published SDK and guide. No new part of `module.toml`. Nothing before it needs it, so it could follow browse mode without rework.
 
 At every step the parser refuses a key it does not know, by name, so a file never seems to work when part of it is ignored.
@@ -516,7 +516,7 @@ At every step the parser refuses a key it does not know, by name, so a file neve
 7. **Browse mode:** `browse-mode = "off"`.
 8. **After the deadline:** third-party application modules; the speech-text stage, network and data folder; other programs asking Verbatim to speak; braille and its drivers; the console; and Office's second set, listed whole in `docs/roadmap/office-second-set.md`: acting on controls, setting the focus among it; sending keys; window messages; own windows and controls a module makes up; commands on one control; text supplied by a module, and caret keys; typed characters and caret events; the mouse; packaged sounds and say all; reading every application. Also: send a key, wait until a read differs, the time ends, a key is pressed or a focus arrives, then say which; the control at a place on the screen; and asking Windows again which control has the focus. And:
    - **Timers,** which fire only while the module's application is in front. An hourly chime therefore has no place.
-   - **Reading the clipboard.** NVDA's application modules never do; only its own command does, which is Core's.
+   - **Reading the clipboard beyond its text,** and hearing that it changed. NVDA's application modules never read it.
 
 ## The built-in modules
 
