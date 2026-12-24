@@ -135,11 +135,19 @@ impl Job {
                 let asked = Object::of_on(on, focus);
                 match &self.0 {
                     About::On(event) => Object::of_on(event.object(), focus).is(&asked),
-                    // Sent to the last queued focus: about the committed one
-                    // when its own turn would run it there.
-                    About::Focus(_, reached) => {
-                        reached.is_committed(focus) && asked.place == Some(0)
-                    }
+                    // About the focus it was sent to, committed or not. One
+                    // that nothing tells from another is the focus held when
+                    // that has no identity either and was committed since; two
+                    // such focuses queued one after the other are not told
+                    // apart.
+                    About::Focus(_, to) => match to.identity() {
+                        Some(identity) => Object::of(None, Some(identity)).is(&asked),
+                        None => {
+                            asked.place == Some(0)
+                                && asked.identity.is_none()
+                                && to.is_committed(focus)
+                        }
+                    },
                     About::Raised(_, on) => Object::of_raised(on, focus).is(&asked),
                 }
             })

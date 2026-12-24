@@ -30,11 +30,35 @@ use crate::machinery::reducer::{Decision, Refusal, Shared};
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct LastQueuedFocus(Option<(Reached, QueuedFocus)>);
 
-/// Whether the last queued focus was committed, as it was written: what an
-/// MSAA caret event sent to it carries, to run on the committed focus only
-/// when that is the focus it was sent to.
+/// The last queued focus as an MSAA caret event was sent to it, what the event
+/// carries: which object it is, for [`Cx::event_waits`], and whether it was
+/// committed, by which the event runs on the committed focus only when that is
+/// the focus it was sent to.
+///
+/// [`Cx::event_waits`]: crate::machinery::cx::Cx::event_waits
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct SentTo {
+    /// `None` when nothing tells it from another.
+    identity: Option<Identity>,
+    reached: Reached,
+}
+
+impl SentTo {
+    pub(in crate::machinery) const fn identity(&self) -> Option<&Identity> {
+        self.identity.as_ref()
+    }
+
+    /// Whether it is committed by now, `focus` the focus's record: sure only
+    /// at the event's own turn, when every focus queued before the event has
+    /// been committed or refused.
+    pub(in crate::machinery) fn is_committed(&self, focus: &Focus) -> bool {
+        self.reached.is_committed(focus)
+    }
+}
+
+/// Whether the last queued focus was committed, as it was written.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub(crate) enum Reached {
+enum Reached {
     /// It was committed before it was written: the focus read again and found
     /// to be the one held ([`LastQueuedFocus::retaken`]).
     Already,
@@ -44,10 +68,8 @@ pub(crate) enum Reached {
 }
 
 impl Reached {
-    /// Whether it is committed by now, `focus` the focus's record: at the turn
-    /// of an event sent to it, every focus queued before that event has been
-    /// committed or refused.
-    pub(in crate::machinery) fn is_committed(&self, focus: &Focus) -> bool {
+    /// As [`SentTo::is_committed`].
+    fn is_committed(&self, focus: &Focus) -> bool {
         match self {
             Self::Already => true,
             Self::Since(after) => focus.committed_since(after),
@@ -401,12 +423,18 @@ impl LastQueuedFocus {
         self.0.is_some()
     }
 
-    /// Where an MSAA caret event goes, with whether it was committed, `None`
-    /// when none is queued.
-    pub(crate) fn caret_target(&self) -> Option<(CaretTarget, Reached)> {
-        self.0.as_ref().map(|(reached, focus)| match focus {
-            QueuedFocus::Element { caret, .. }
-            | QueuedFocus::Object(QueuedObject { caret, .. }) => (*caret, reached.clone()),
+    /// Where an MSAA caret event goes, with what the event carries of it,
+    /// `None` when none is queued.
+    pub(crate) fn caret_target(&self) -> Option<(CaretTarget, SentTo)> {
+        self.0.as_ref().map(|(reached, focus)| {
+            let (caret, identity) = match focus {
+                QueuedFocus::Element {
+                    caret, identity, ..
+                } => (*caret, Some(identity.clone())),
+                QueuedFocus::Object(object) => (object.caret, object.identity.clone()),
+            };
+            let reached = reached.clone();
+            (caret, SentTo { identity, reached })
         })
     }
 
@@ -416,6 +444,12 @@ impl LastQueuedFocus {
         let reached = Reached::Since(core.focus.this_commit());
         let queued = QueuedFocus::Object(object);
         core.queue.last_focus.write(queued, reached);
+    }
+
+    /// As [`Self::set`], `object` being the committed focus.
+    #[cfg(test)]
+    pub(crate) fn set_committed(core: &mut Core, object: QueuedObject) {
+        Self::retaken(core, Some(object));
     }
 
     /// Its element's id, for a test.

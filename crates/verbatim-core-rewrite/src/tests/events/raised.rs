@@ -17,7 +17,7 @@ use crate::probe::{self, Job};
 use crate::tests::APP;
 use crate::tests::drain::msaa_focus_committed;
 use crate::tests::inputs::{
-    NodeRead, control_of, finds, first, focuses, has, hears, hears_element, identified, says,
+    NodeRead, control_of, finds, first, focuses, gains, has, hears, hears_element, identified, says,
 };
 use crate::tests::msaa::{ancestor, answers, client, drawn, msaa_focus, object, object_committed};
 use crate::tests::rig::{Did, Rig};
@@ -368,9 +368,9 @@ fn a_waiting_event_is_found_by_its_object_after_another_commit() {
     states(&mut rig, 1, &[]).nothing();
 }
 
-/// The MSAA caret's event, waiting for its turn, is about the committed focus
-/// exactly when its turn would run it there: when the last queued focus was
-/// committed.
+/// The MSAA caret's event is about the committed focus when that was the last
+/// queued focus, and not when it was sent to one that nothing tells from
+/// another and that was never committed.
 #[test]
 fn a_waiting_caret_event_is_about_the_focus_only_once_that_was_committed() {
     for committed in [true, false] {
@@ -406,6 +406,151 @@ fn a_waiting_caret_event_is_about_the_focus_only_once_that_was_committed() {
             &["dropped NeverCommitted"]
         };
         assert_eq!(rig.decided(), dropped);
+    }
+}
+
+/// The MSAA caret's event is about the focus it was sent to, before that is
+/// committed as after: focuses 4 and 5 wait ahead of it, and once 4 is
+/// committed, a job between them is told that the event is about 5, by a handle
+/// of when 5 was the focus before, and not about 4, as NVDA's
+/// `isPendingEvents` counts an event by its object.
+#[test]
+fn a_waiting_caret_event_is_about_the_focus_it_was_sent_to() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let every = ReaderCrossingWalkEnd::Exhausted;
+    let did = gains(&mut rig, 5, (&[], every), 5);
+    let lines = [
+        "ask Listener Read Ancestors",
+        READ,
+        "ask 40 Follow",
+        "work FocusWindow(Foreground)",
+        "stop all speech",
+        "say c5",
+    ];
+    assert_eq!(did, lines);
+    let fifth = entry(&mut rig, 0);
+    let did = gains(&mut rig, 1, (&[], every), 1);
+    let lines = [
+        "ask Listener Read Ancestors",
+        READ,
+        "ask 40 Follow",
+        "work FocusWindow(Foreground)",
+        "cancel 40 Withdrawn",
+        "stop all speech",
+        "say c1",
+    ];
+    assert_eq!(did, lines);
+    let drains = Job::new("probe", |mut cx: Cx| async move {
+        cx.sleep(Duration::from_millis(1)).await;
+        cx.drain(crate::Drain::Only).await;
+        Ok(())
+    });
+    let asks = Job::new("probe", move |mut cx: Cx| async move {
+        let fourth = cx.focus().expect("a focus");
+        let any = cx.event_waits::<Caret>(None);
+        let of = [&fourth, &fifth].map(|on| cx.event_waits::<Caret>(Some(on)));
+        cx.say(format!("waits {any} {of:?}"));
+        Ok(())
+    });
+    rig.step(crate::Input::Probe(drains)).nothing();
+    focuses(&mut rig, 4, 1).nothing();
+    rig.step(crate::Input::Probe(asks)).nothing();
+    focuses(&mut rig, 5, 1).nothing();
+    let caret = crate::tests::drain::ids(9, verbatim_model::objects::objid::CARET, 0);
+    rig.heard(crate::tests::drain::win(EventKind::SystemCaret, caret))
+        .nothing();
+    let did = rig.pass(Duration::from_millis(1));
+    assert_eq!(did, [crate::tests::drain::reads(&[9])]);
+    let did = crate::tests::drain::accepts(&mut rig, &[9]);
+    assert_eq!(did, ["ask Listener Read Ancestors"]);
+    let did = commits(&mut rig, 4, ReaderCrossingWalkEnd::Exhausted);
+    let lines = [
+        "ask 40 Follow",
+        "drop stale 1",
+        "work FocusWindow(Foreground)",
+        "cancel 40 Withdrawn",
+        "stop all speech",
+        "say c4",
+        "say waits true [false, true]",
+        "ask Listener Read Ancestors",
+    ];
+    assert_eq!(did, lines);
+}
+
+/// The MSAA caret's event is found by any handle of the focus it was sent to:
+/// one made before other focuses were committed, and the object as an event of
+/// the desktop names it.
+#[test]
+fn a_waiting_caret_event_is_found_by_every_handle_of_its_focus() {
+    let mut rig = Rig::listening_with(&[APP]);
+    msaa_focus_committed(&mut rig);
+    let older = entry(&mut rig, 0);
+    first(&mut rig);
+    assert_eq!(msaa_focus(&mut rig, client(0), "Edit"), [READ]);
+    drawn(&mut rig, 20, client(0));
+    let did = crate::tests::drain::answers_object(&mut rig, 20, client(0));
+    let lines = [
+        "drop stale 2",
+        "work FocusWindow(Foreground)",
+        "cancel 40 Withdrawn",
+        "stop all speech",
+        "say c20",
+    ];
+    assert_eq!(did, lines);
+    let asks = Job::new("probe", move |mut cx: Cx| async move {
+        cx.drain(crate::Drain::Only).await;
+        let ids = |child| On::Element(crate::EventObject::Msaa(client(child)));
+        let waits = [older, ids(0), ids(3)].map(|on| cx.event_waits::<Caret>(Some(&on)));
+        cx.say(format!("{waits:?}"));
+        Ok(())
+    });
+    let caret = crate::tests::drain::ids(9, verbatim_model::objects::objid::CARET, 0);
+    rig.heard(crate::tests::drain::win(EventKind::SystemCaret, caret))
+        .nothing();
+    let did = rig.step(crate::Input::Probe(asks));
+    assert_eq!(did, [crate::tests::drain::reads(&[9])]);
+    let said = crate::tests::drain::accepts(&mut rig, &[9]);
+    assert_eq!(said, ["say [true, true, false]"]);
+}
+
+/// The MSAA caret's event sent to a focus that nothing tells from another is
+/// about the committed focus when nothing tells that one from another either,
+/// and is not about one that has an identity.
+#[test]
+fn a_waiting_caret_event_sent_to_an_unnamed_focus_is_about_an_unnamed_one() {
+    for named in [true, false] {
+        let mut rig = Rig::listening_with(&[APP]);
+        assert_eq!(msaa_focus(&mut rig, client(0), "Edit"), [READ]);
+        drawn(&mut rig, 20, client(0));
+        let read = if named {
+            object(20, client(0), true)
+        } else {
+            ancestor(20, crate::tests::msaa::WINDOW, true)
+        };
+        let read = crate::tests::inputs::committed_read(read);
+        let walked = crate::tests::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
+        let did = answers(&mut rig, vec![read, walked]);
+        assert_eq!(did, object_committed("c20"));
+        rig.change(|core| {
+            let window = verbatim_model::WindowHandle::of::<9>();
+            let unnamed = QueuedObject::unnamed(window, None, CaretTarget::Takes);
+            LastQueuedFocus::set_committed(core, unnamed);
+        })
+        .nothing();
+        let asks = Job::new("probe", |mut cx: Cx| async move {
+            cx.drain(crate::Drain::Only).await;
+            let focus = cx.focus().expect("a focus");
+            let waits = cx.event_waits::<Caret>(Some(&focus));
+            cx.say(format!("waits {waits}"));
+            Ok(())
+        });
+        let caret = crate::tests::drain::ids(9, verbatim_model::objects::objid::CARET, 0);
+        rig.heard(crate::tests::drain::win(EventKind::SystemCaret, caret))
+            .nothing();
+        let did = rig.step(crate::Input::Probe(asks));
+        assert_eq!(did, [crate::tests::drain::reads(&[9])]);
+        let said = crate::tests::drain::accepts(&mut rig, &[9]);
+        assert_eq!(said, [format!("say waits {}", !named)]);
     }
 }
 

@@ -14,7 +14,7 @@ use verbatim_protocol::peer::{EventKind, NodeRef};
 use super::cx::Cx;
 use super::event::Event;
 use super::failure::GaveUp;
-use super::queue::last_focus::Reached;
+use super::queue::last_focus::SentTo;
 use super::queue::{Entry as Queued, Running};
 use super::reducer::{Decision, Defect, Dropped, PlanFault};
 use super::started::StartedPlace;
@@ -744,7 +744,7 @@ pub struct Job(About);
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum About {
     On(Box<Event<On>>),
-    Focus(Box<Event<()>>, Reached),
+    Focus(Box<Event<()>>, SentTo),
     /// One [`Cx::raise`] queued: its kind and its object, whose data is read at
     /// its turn.
     Raised(RunKind, RaisedOn),
@@ -760,10 +760,10 @@ impl Job {
     /// (`IAccessibleHandler/__init__.py` 634 to 667): at its turn every
     /// focus queued before it has been committed or refused, so it runs on
     /// the committed focus when the last queued focus was committed by then,
-    /// as `reached` tells. One never committed drops it, as NVDA's caret
+    /// as `to` tells. One never committed drops it, as NVDA's caret
     /// handlers act only on the focus object.
-    pub(in crate::machinery) fn on_focus(event: Event<()>, reached: Reached) -> Self {
-        Self(About::Focus(Box::new(event), reached))
+    pub(in crate::machinery) fn on_focus(event: Event<()>, to: SentTo) -> Self {
+        Self(About::Focus(Box::new(event), to))
     }
 }
 
@@ -794,8 +794,8 @@ impl Queued for Job {
     fn run(self, cx: Cx) -> Running {
         match self.0 {
             About::On(event) => Box::pin(told(cx, *event)),
-            About::Focus(event, reached) => {
-                if !cx.read_for(|core, reached| reached.is_committed(&core.focus), reached) {
+            About::Focus(event, to) => {
+                if !cx.read_for(|core, to| to.is_committed(&core.focus), to) {
                     cx.note(Decision::Dropped(Dropped::NeverCommitted));
                     return Box::pin(async { Ok(()) });
                 }
