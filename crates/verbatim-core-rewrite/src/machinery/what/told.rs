@@ -16,6 +16,7 @@ use crate::features::{FocusRead, FocusReadFields, Placed};
 use crate::machinery::cx::Cx;
 use crate::machinery::event::{Event, Said};
 use crate::machinery::failure::OrEmpty as _;
+use crate::machinery::named::Named;
 use crate::objects::behaviours::{self, ClassRead, Judged, Rules};
 
 /// What a tell's kind becomes.
@@ -39,7 +40,7 @@ impl What {
     pub(crate) fn told(cx: &mut Cx, event: &Event<On>) -> Option<(Judged, Self)> {
         let made = MadeByCore(());
         let on = event.object();
-        let change = match becomes(event) {
+        let change = match becomes(event.kind(), event.property()) {
             Becomes::Change(change) => change,
             Becomes::Bare(what) => return Some((told_behaviours(cx, event), what(made))),
             Becomes::Notification => {
@@ -137,105 +138,56 @@ const VALUE: Becomes =
 const DESCRIPTION: Becomes =
     Becomes::Change(|presented, reported| DescriptionChange::of(presented, reported).into());
 
-/// What the kind of `event` becomes.
-fn becomes(event: &Event<On>) -> Becomes {
-    match event.kind() {
-        EventKind::StateChange => STATES,
-        EventKind::NameChange => NAME,
-        EventKind::ValueChange => VALUE,
-        EventKind::DescriptionChange => DESCRIPTION,
-        EventKind::UiaPropertyChanged => match event.said() {
-            Said::Uia(UiaEvent::PropertyChanged(change)) => changed(change.property().id()),
-            Said::Win(_) | Said::UiaFocus | Said::Uia(_) | Said::Terminal | Said::Hung => {
-                Becomes::Nothing
-            }
-        },
-        EventKind::Alert => Becomes::Bare(|made| Alert(made).into()),
-        EventKind::Selection => Becomes::Bare(|made| Selection(made).into()),
-        EventKind::SelectionAdd => Becomes::Bare(|made| SelectionAdd(made).into()),
-        EventKind::SelectionRemove => Becomes::Bare(|made| SelectionRemove(made).into()),
-        EventKind::SelectionWithin => Becomes::Bare(|made| SelectionWithin(made).into()),
-        EventKind::Show => Becomes::Bare(|made| Show(made).into()),
-        EventKind::Hide => Becomes::Bare(|made| Hide(made).into()),
-        EventKind::SystemCaret | EventKind::UiaTextSelectionChanged => {
-            Becomes::Bare(|made| Caret(made).into())
-        }
-        EventKind::UiaTextChanged => Becomes::Bare(|made| TextChange(made).into()),
-        EventKind::UiaElementSelected => Becomes::Bare(|made| ElementSelected(made).into()),
-        EventKind::UiaWindowOpened => Becomes::Bare(|made| WindowOpened(made).into()),
-        EventKind::UiaNotification => Becomes::Notification,
+/// What an event of `kind`, telling a change of `property` when it is a
+/// property's change, becomes, by NVDA's name for it.
+fn becomes(kind: EventKind, property: Option<PropertyId>) -> Becomes {
+    // TODO(port): IAccessible2's caret, with browse mode, and the progress
+    // bar's and the console's intake.
+    if matches!(
+        kind,
+        EventKind::Ia2CaretMoved | EventKind::ConsoleCaret | EventKind::UiaProgress
+    ) {
+        return Becomes::Nothing;
+    }
+    match Named::of(kind, property) {
+        Named::StateChange => STATES,
+        Named::NameChange => NAME,
+        Named::ValueChange => VALUE,
+        Named::DescriptionChange => DESCRIPTION,
+        Named::Alert => Becomes::Bare(|made| Alert(made).into()),
+        Named::Selection => Becomes::Bare(|made| Selection(made).into()),
+        Named::SelectionAdd => Becomes::Bare(|made| SelectionAdd(made).into()),
+        Named::SelectionRemove => Becomes::Bare(|made| SelectionRemove(made).into()),
+        Named::SelectionWithin => Becomes::Bare(|made| SelectionWithin(made).into()),
+        Named::Show => Becomes::Bare(|made| Show(made).into()),
+        Named::Hide => Becomes::Bare(|made| Hide(made).into()),
+        Named::Caret => Becomes::Bare(|made| Caret(made).into()),
+        Named::TextChange => Becomes::Bare(|made| TextChange(made).into()),
+        Named::ElementSelected => Becomes::Bare(|made| ElementSelected(made).into()),
+        Named::WindowOpened => Becomes::Bare(|made| WindowOpened(made).into()),
+        Named::Notification => Becomes::Notification,
         // Focuses, which Core's focus job takes.
         // TODO(port): the foreground, menus and the task switcher, as
         // focuses (ADR 0003, "A focus").
-        EventKind::UiaFocus
-        | EventKind::MsaaFocus
-        | EventKind::Foreground
-        | EventKind::MenuStart
-        | EventKind::MenuEnd
-        | EventKind::PopupStart
-        | EventKind::PopupEnd
-        | EventKind::SwitchEnd
-        | EventKind::UiaMenuOpened
+        Named::GainFocus
+        | Named::FocusEntered
+        | Named::MenuStart
+        | Named::MenuEnd
+        | Named::SwitchEnd
         // The machinery's own.
-        | EventKind::DesktopSwitch
-        | EventKind::Destroy
-        | EventKind::HungWindow
+        | Named::DesktopSwitch
+        | Named::Destroy
         // TODO(port): the scroll's, live region's and IAccessible2's
         // events, with browse mode.
-        | EventKind::ScrollingStart
-        | EventKind::LiveRegionChange
-        | EventKind::Ia2CaretMoved
-        | EventKind::Ia2DocumentLoadComplete
-        | EventKind::Ia2AttributeChanged
-        | EventKind::Ia2PageChanged
-        // TODO(port): the progress bar's and the terminal's intake.
-        | EventKind::UiaProgress
-        | EventKind::ConsoleCaret
-        | EventKind::ConsoleUpdateRegion
-        | EventKind::ConsoleUpdateSimple
-        | EventKind::ConsoleUpdateScroll
-        | EventKind::ConsoleLayout
-        | EventKind::TerminalChanged => Becomes::Nothing,
-    }
-}
-
-/// What a UI Automation property change becomes, by NVDA's
-/// `UIAPropertyIdsToNVDAEventNames` (`UIAHandler/__init__.py` 227 to 239).
-const fn changed(property: PropertyId) -> Becomes {
-    match property {
-        PropertyId::Name => NAME,
-        PropertyId::Description => DESCRIPTION,
-        PropertyId::Value | PropertyId::RangeValue => VALUE,
-        PropertyId::States => STATES,
-        PropertyId::Role
-        | PropertyId::KeyboardShortcut
-        | PropertyId::PositionInSet
-        | PropertyId::SetSize
-        | PropertyId::Level
-        | PropertyId::Rect
-        | PropertyId::ClassName
-        | PropertyId::AutomationId
-        | PropertyId::NativeWindow
-        | PropertyId::Process
-        | PropertyId::RuntimeId
-        | PropertyId::HasKeyboardFocus
-        | PropertyId::HasTextPattern
-        | PropertyId::Cell
-        | PropertyId::TableCounts
-        | PropertyId::ValueFromSelection
-        | PropertyId::Suggestions
-        | PropertyId::HasValuePattern
-        | PropertyId::WindowClass
-        | PropertyId::ComboBoxList
-        | PropertyId::ParentAutomationId
-        | PropertyId::ChildCount
-        | PropertyId::MsaaAddress
-        | PropertyId::WindowShown
-        | PropertyId::UiaProvider
-        | PropertyId::ListShortcut
-        | PropertyId::ClientChildCount
-        | PropertyId::IsContent
-        | PropertyId::SystemMenu => Becomes::Nothing,
+        | Named::ScrollingStart
+        | Named::LiveRegionChange
+        | Named::DocumentLoadComplete
+        | Named::Ia2AttributeChange
+        | Named::PageChange
+        // A hung window, a property NVDA names no change of, and the
+        // terminal's.
+        // TODO(port): the terminal's intake.
+        | Named::Unnamed => Becomes::Nothing,
     }
 }
 
@@ -353,5 +305,76 @@ fn range_value(told: &Cached) -> announcement::Change<Option<String>> {
     match value::<props::RangeValue>(told) {
         announcement::Change::To(range) => announcement::Change::To(range.map(Number::rounded)),
         announcement::Change::Keep => announcement::Change::Keep,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::property::PropertyId;
+    use verbatim_protocol::peer::EventKind as K;
+    use verbatim_protocol::peer::tell::EVENT_KINDS;
+
+    use super::{Becomes, MadeByCore, becomes, nothing_read};
+    use crate::features::Placed;
+    use crate::features::announcement::Presented;
+    use crate::objects::behaviours::{Judged, Rules};
+
+    /// The variant of `What` an event becomes, `None` for none.
+    fn data(kind: K, property: Option<PropertyId>) -> Option<String> {
+        let what = match becomes(kind, property) {
+            Becomes::Change(change) => {
+                let rules = Rules::loaded();
+                let read = nothing_read();
+                let presented = Presented::of(&read, &Placed::TOLD, Judged::UNREAD, &rules);
+                change(presented, None)
+            }
+            Becomes::Bare(what) => what(MadeByCore(())),
+            Becomes::Notification => return Some("Notification".to_owned()),
+            Becomes::Nothing => return None,
+        };
+        let what = format!("{what:?}");
+        what.split('(').next().map(str::to_owned)
+    }
+
+    /// What each kind told becomes, the kinds not listed nothing.
+    #[test]
+    fn each_kind_told_becomes_its_own_data() {
+        let expected = [
+            (K::Alert, "Alert"),
+            (K::NameChange, "NameChange"),
+            (K::ValueChange, "ValueChange"),
+            (K::StateChange, "StateChange"),
+            (K::DescriptionChange, "DescriptionChange"),
+            (K::Selection, "Selection"),
+            (K::SelectionAdd, "SelectionAdd"),
+            (K::SelectionRemove, "SelectionRemove"),
+            (K::SelectionWithin, "SelectionWithin"),
+            (K::Show, "Show"),
+            (K::Hide, "Hide"),
+            (K::SystemCaret, "Caret"),
+            (K::UiaElementSelected, "ElementSelected"),
+            (K::UiaWindowOpened, "WindowOpened"),
+            (K::UiaNotification, "Notification"),
+            (K::UiaTextChanged, "TextChange"),
+            (K::UiaTextSelectionChanged, "Caret"),
+        ];
+        let told = EVENT_KINDS
+            .iter()
+            .copied()
+            .filter_map(|kind| Some((kind, data(kind, None)?)));
+        let told: Vec<_> = told.collect();
+        let expected = expected.map(|(kind, what)| (kind, what.to_owned()));
+        assert_eq!(told, expected);
+        for (property, what) in [
+            (PropertyId::Name, Some("NameChange")),
+            (PropertyId::Description, Some("DescriptionChange")),
+            (PropertyId::Value, Some("ValueChange")),
+            (PropertyId::RangeValue, Some("ValueChange")),
+            (PropertyId::States, Some("StateChange")),
+            (PropertyId::Rect, None),
+        ] {
+            let told = data(K::UiaPropertyChanged, Some(property));
+            assert_eq!(told.as_deref(), what, "{property:?}");
+        }
     }
 }

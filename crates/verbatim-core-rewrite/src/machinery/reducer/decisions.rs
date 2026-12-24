@@ -206,7 +206,12 @@ impl Decision {
                 | Refusal::Cursor
                 | Refusal::Destroy,
             )
-            | Self::Dropped(Dropped::NeverCommitted | Dropped::WindowGone | Dropped::NoFocus)
+            | Self::Dropped(
+                Dropped::NeverCommitted
+                | Dropped::WindowGone
+                | Dropped::NoFocus
+                | Dropped::LeftAncestry,
+            )
             | Self::Repeat
             | Self::Skipped
             | Self::Faked
@@ -333,6 +338,9 @@ pub enum Dropped {
     /// An MSAA caret event sent to the focus found none committed whose
     /// node is found at its turn.
     NoFocus,
+    /// An event a job queued about the focus or an ancestor of it, which was
+    /// neither at its turn.
+    LeftAncestry,
 }
 
 /// What was to be kept for a focus no longer committed.

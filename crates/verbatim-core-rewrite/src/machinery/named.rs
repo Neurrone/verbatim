@@ -1,0 +1,213 @@
+//! NVDA's names of its events, the one naming of what an event is: the
+//! acceptance rules, a told event's data, a run event's log and the check for
+//! one that waits all go by it.
+
+use verbatim_model::property::PropertyId;
+use verbatim_protocol::peer::EventKind;
+
+use super::kinds::{Facts, NameFrom};
+
+/// NVDA's name for an event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Named {
+    /// `gainFocus`.
+    GainFocus,
+    /// `focusEntered`.
+    FocusEntered,
+    /// `stateChange`.
+    StateChange,
+    /// `nameChange`.
+    NameChange,
+    /// `valueChange`.
+    ValueChange,
+    /// `descriptionChange`.
+    DescriptionChange,
+    /// `alert`.
+    Alert,
+    /// `selection`.
+    Selection,
+    /// `selectionAdd`.
+    SelectionAdd,
+    /// `selectionRemove`.
+    SelectionRemove,
+    /// `selectionWithIn`.
+    SelectionWithin,
+    /// `show`.
+    Show,
+    /// `hide`.
+    Hide,
+    /// `destroy`.
+    Destroy,
+    /// `caret`.
+    Caret,
+    /// `textChange`.
+    TextChange,
+    /// `menuStart`, a menu's or a popup's.
+    MenuStart,
+    /// `menuEnd`, a menu's or a popup's.
+    MenuEnd,
+    /// `switchEnd`.
+    SwitchEnd,
+    /// `desktopSwitch`.
+    DesktopSwitch,
+    /// `scrollingStart`.
+    ScrollingStart,
+    /// `liveRegionChange`.
+    LiveRegionChange,
+    /// `documentLoadComplete`.
+    DocumentLoadComplete,
+    /// `IA2AttributeChange`.
+    Ia2AttributeChange,
+    /// `pageChange`.
+    PageChange,
+    /// `UIA_elementSelected`.
+    ElementSelected,
+    /// `UIA_window_windowOpen`.
+    WindowOpened,
+    /// `UIA_notification`.
+    Notification,
+    /// None: NVDA queues no such event, as the console's updates and a hung
+    /// window.
+    Unnamed,
+}
+
+impl Named {
+    /// The name an event of `kind`, telling a change of `property` when it
+    /// is a property's change, goes by.
+    pub(crate) fn of(kind: EventKind, property: Option<PropertyId>) -> Self {
+        match Facts::of(kind).name {
+            NameFrom::Name(named) => named,
+            NameFrom::Property => property.map_or(Self::Unnamed, Self::of_property),
+        }
+    }
+
+    /// The name an event goes by in `shouldAcceptEvent`, `None` for a kind
+    /// NVDA tests at no point.
+    pub(crate) fn tested(kind: EventKind, property: Option<PropertyId>) -> Option<Self> {
+        Facts::of(kind).tested.then(|| Self::of(kind, property))
+    }
+
+    /// The name of a UI Automation property's change, by NVDA's
+    /// `UIAPropertyIdsToNVDAEventNames` (`UIAHandler/__init__.py` 227 to 239).
+    const fn of_property(property: PropertyId) -> Self {
+        match property {
+            PropertyId::Name => Self::NameChange,
+            PropertyId::Description => Self::DescriptionChange,
+            PropertyId::Value | PropertyId::RangeValue => Self::ValueChange,
+            PropertyId::States => Self::StateChange,
+            PropertyId::Role
+            | PropertyId::KeyboardShortcut
+            | PropertyId::PositionInSet
+            | PropertyId::SetSize
+            | PropertyId::Level
+            | PropertyId::Rect
+            | PropertyId::ClassName
+            | PropertyId::AutomationId
+            | PropertyId::NativeWindow
+            | PropertyId::Process
+            | PropertyId::RuntimeId
+            | PropertyId::HasKeyboardFocus
+            | PropertyId::HasTextPattern
+            | PropertyId::Cell
+            | PropertyId::TableCounts
+            | PropertyId::ValueFromSelection
+            | PropertyId::Suggestions
+            | PropertyId::HasValuePattern
+            | PropertyId::WindowClass
+            | PropertyId::ComboBoxList
+            | PropertyId::ParentAutomationId
+            | PropertyId::ChildCount
+            | PropertyId::MsaaAddress
+            | PropertyId::WindowShown
+            | PropertyId::UiaProvider
+            | PropertyId::ListShortcut
+            | PropertyId::ClientChildCount
+            | PropertyId::IsContent
+            | PropertyId::SystemMenu => Self::Unnamed,
+        }
+    }
+
+    /// The name as NVDA writes it, for the log.
+    pub(crate) const fn text(self) -> &'static str {
+        match self {
+            Self::GainFocus => "gainFocus",
+            Self::FocusEntered => "focusEntered",
+            Self::StateChange => "stateChange",
+            Self::NameChange => "nameChange",
+            Self::ValueChange => "valueChange",
+            Self::DescriptionChange => "descriptionChange",
+            Self::Alert => "alert",
+            Self::Selection => "selection",
+            Self::SelectionAdd => "selectionAdd",
+            Self::SelectionRemove => "selectionRemove",
+            Self::SelectionWithin => "selectionWithIn",
+            Self::Show => "show",
+            Self::Hide => "hide",
+            Self::Destroy => "destroy",
+            Self::Caret => "caret",
+            Self::TextChange => "textChange",
+            Self::MenuStart => "menuStart",
+            Self::MenuEnd => "menuEnd",
+            Self::SwitchEnd => "switchEnd",
+            Self::DesktopSwitch => "desktopSwitch",
+            Self::ScrollingStart => "scrollingStart",
+            Self::LiveRegionChange => "liveRegionChange",
+            Self::DocumentLoadComplete => "documentLoadComplete",
+            Self::Ia2AttributeChange => "IA2AttributeChange",
+            Self::PageChange => "pageChange",
+            Self::ElementSelected => "UIA_elementSelected",
+            Self::WindowOpened => "UIA_window_windowOpen",
+            Self::Notification => "UIA_notification",
+            Self::Unnamed => "none of NVDA's",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::property::PropertyId;
+    use verbatim_protocol::peer::EventKind;
+
+    use super::Named;
+
+    #[test]
+    fn each_kind_goes_by_nvdas_name() {
+        let changed = Some;
+        let cases = [
+            (EventKind::UiaMenuOpened, None, Named::GainFocus),
+            (EventKind::Foreground, None, Named::GainFocus),
+            (EventKind::UiaProgress, None, Named::ValueChange),
+            (
+                EventKind::UiaPropertyChanged,
+                changed(PropertyId::Value),
+                Named::ValueChange,
+            ),
+            (
+                EventKind::UiaPropertyChanged,
+                changed(PropertyId::RangeValue),
+                Named::ValueChange,
+            ),
+            (
+                EventKind::UiaPropertyChanged,
+                changed(PropertyId::Name),
+                Named::NameChange,
+            ),
+            (
+                EventKind::UiaPropertyChanged,
+                changed(PropertyId::States),
+                Named::StateChange,
+            ),
+            (
+                EventKind::UiaPropertyChanged,
+                changed(PropertyId::Rect),
+                Named::Unnamed,
+            ),
+            (EventKind::UiaElementSelected, None, Named::ElementSelected),
+            (EventKind::SystemCaret, None, Named::Caret),
+            (EventKind::LiveRegionChange, None, Named::LiveRegionChange),
+        ];
+        for (kind, property, named) in cases {
+            assert_eq!(Named::of(kind, property), named, "{kind:?} {property:?}");
+        }
+    }
+}

@@ -326,9 +326,49 @@ impl Focus {
 
     /// The place `at` names in the ancestry held, while it is still that
     /// ancestry.
-    fn place(&self, at: &AsOf<Self, Place>) -> Option<usize> {
+    pub(in crate::machinery) fn place(&self, at: &AsOf<Self, Place>) -> Option<usize> {
         let still = self.generation.still(at, &SEAL);
         still.then_some(at.open(&SEAL).0)
+    }
+
+    /// The identity of the ancestry entry `at` names, while its commit is held.
+    pub(in crate::machinery) fn identity_at(&self, at: &AsOf<Self, Place>) -> Option<&Identity> {
+        self.entry(at)?.identity.as_ref()
+    }
+
+    /// The control that was `at` in its commit's ancestry, with `identity`, in
+    /// the ancestry held now: at the same place while its commit is held, else
+    /// the nearest entry of its identity; `None` when neither tells it.
+    pub(in crate::machinery) fn find(
+        &self,
+        at: &AsOf<Self, Place>,
+        identity: Option<&Identity>,
+    ) -> Option<AncestryNode> {
+        let place = self.place(at).or_else(|| {
+            let identity = identity?;
+            let is = |entry: &AncestryEntry| {
+                let held = entry.identity.as_ref();
+                held.is_some_and(|held| held.is(identity))
+            };
+            self.ancestry()?.entries().position(is)
+        })?;
+        Some(match place {
+            0 => AncestryNode::Focus(self.handle()?),
+            ancestor => AncestryNode::Ancestor(self.stamp(Place(ancestor))),
+        })
+    }
+
+    /// The node of the ancestor `at` names, while its commit is held and its
+    /// program's outpost keeps one.
+    pub(in crate::machinery) fn ancestor_node(&self, at: &AsOf<Self, Place>) -> Option<NodeRef> {
+        let ancestor = self.place(at)?.checked_sub(1)?;
+        let Now::Live(live) = &self.now else {
+            return None;
+        };
+        match live.ancestry.ancestors.get(ancestor)? {
+            (_, Kept::Node(node)) => Some(node.clone()),
+            (_, Kept::Unkept) => None,
+        }
     }
 
     /// What the presentability rules read of the ancestry entry `at`, while

@@ -12,9 +12,10 @@ use verbatim_window_classes::{UiaLists, by_classes};
 
 use super::{CaretTarget, LastQueuedFocus, QueuedFocus};
 use crate::features::CaretRead;
-use crate::machinery::acceptance::{Acceptance, Background, Named, Requested, should_accept};
+use crate::machinery::acceptance::{Acceptance, Background, Requested, should_accept};
 use crate::machinery::event;
 use crate::machinery::focus::Focus;
+use crate::machinery::named::Named;
 use crate::machinery::reducer::{Decision, Defect, Refusal};
 
 /// What `tell`, a listener's UI Automation focus on the element of `token`,
@@ -35,7 +36,7 @@ pub(super) fn judge(
     }
     let facts = &*tell.window;
     if let Acceptance::Refused(why) =
-        should_accept(Named::GainFocus, Some(facts), background, requested)
+        should_accept(Some(Named::GainFocus), Some(facts), background, requested)
     {
         return Err(Decision::Refused(Refusal::Acceptance(why)));
     }

@@ -8,7 +8,6 @@
 use std::time::Duration;
 
 use verbatim_model::{Compared, TextDetails, TextUnit, had_effect};
-use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::Order;
 use verbatim_protocol::peer::batch::{EffectTest, Point, PointOf, SelectionEdge};
 use verbatim_protocol::peer::step::{Caret, ComparePoints, ReadText};
@@ -18,6 +17,7 @@ use super::cx::Cx;
 use super::drain::Drain;
 use super::failure::{GaveUp, KeyEffect};
 use super::focus::{FocusNode, FocusPlan};
+use super::what::{self, TextChange};
 use crate::machinery::queue::Jobs;
 
 /// NVDA's `caretMoveTimeoutMs`, whose default this is (`editableText.py`
@@ -31,18 +31,6 @@ const RETRY_INTERVAL: Duration = Duration::from_millis(10);
 /// `_useEvents_maxTimeoutSec`: how long after the key a caret event still
 /// counts as its effect (`editableText.py` 56).
 const USE_EVENTS_MAX: Duration = Duration::from_millis(60);
-
-/// The events NVDA's `isPendingEvents("caret")` and `("textChange")` find
-/// (`editableText.py` 104): a system caret's location change, a console's
-/// caret and UI Automation's text selection change, which NVDA queues as
-/// `caret`, and UI Automation's text change, which it queues as
-/// `textChange`.
-const CARET_EVENTS: [EventKind; 4] = [
-    EventKind::SystemCaret,
-    EventKind::ConsoleCaret,
-    EventKind::UiaTextSelectionChanged,
-    EventKind::UiaTextChanged,
-];
 
 /// What the read before the key found, which each pass compares with.
 #[derive(Debug)]
@@ -172,7 +160,8 @@ pub async fn has_caret_moved(
                 at: None,
             });
         }
-        let events = || cx.queued(|jobs| jobs.events_waiting(&CARET_EVENTS));
+        // `isPendingEvents("caret")` or `("textChange")` (104).
+        let events = || cx.event_waits::<what::Caret>(None) || cx.event_waits::<TextChange>(None);
         if elapsed <= USE_EVENTS_MAX && uses_events && events() {
             // The caret is read after the events' test, so that an event
             // queued as it is read is not missed (108 to 111).

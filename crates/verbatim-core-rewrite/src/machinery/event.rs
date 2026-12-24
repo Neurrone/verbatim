@@ -3,11 +3,14 @@
 //! (ADR 0007, "The rewrite", "How Core asks the readers").
 
 use verbatim_model::objects::MsaaIds;
+use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::window::{TellWindow, WindowFacts};
 use verbatim_protocol::peer::{
     Cached, CoreRef, EventKind, HungTell, Identity, NoAnswer, OutpostTell, ProcessKey,
     TerminalTell, Token, Told, UiaEvent, UiaFocusTell, UiaTell, WinEvent,
 };
+
+use super::named::Named;
 
 /// What an event says, by its source and kind, with what its kind brings.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -99,6 +102,19 @@ impl EventElement {
 }
 
 impl<O> Event<O> {
+    /// NVDA's name for it.
+    pub(crate) fn named(&self) -> Named {
+        Named::of(self.kind(), self.property())
+    }
+
+    /// The property whose change it tells, `None` for any other kind.
+    pub(crate) fn property(&self) -> Option<PropertyId> {
+        match &self.said {
+            Said::Uia(event) => event.property(),
+            Said::Win(_) | Said::UiaFocus | Said::Terminal | Said::Hung => None,
+        }
+    }
+
     /// What happened.
     #[must_use]
     pub const fn kind(&self) -> EventKind {

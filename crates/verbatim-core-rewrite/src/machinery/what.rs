@@ -11,13 +11,16 @@ use std::pin::Pin;
 use verbatim_model::{NotificationKind, NotificationProcessing, StateSet};
 
 use super::as_of::AsOf;
+use super::commands::AncestryNode;
 use super::cx::Cx;
 use super::event::EventObject;
 use super::failure::GaveUp;
 use super::focus::{AncestorNode, Focus, FocusHandle, Place};
+use super::named::Named;
 use crate::features::announcement::{self, Heard, Presented, Reported, Shape};
 use crate::objects::behaviours::Judged;
 
+pub use run::RunKind;
 pub(crate) use run::reported;
 #[cfg(test)]
 pub(crate) use run::{fresh, kept_behaviours, presented_at};
@@ -43,6 +46,15 @@ impl On {
             Self::Focus(focus) => Some(focus.at()),
             Self::Ancestor(ancestor) => Some(ancestor.clone()),
             Self::Element(_) => None,
+        }
+    }
+}
+
+impl From<AncestryNode> for On {
+    fn from(node: AncestryNode) -> Self {
+        match node {
+            AncestryNode::Focus(focus) => Self::Focus(focus),
+            AncestryNode::Ancestor(ancestor) => Self::Ancestor(ancestor),
         }
     }
 }
@@ -91,8 +103,8 @@ pub enum What {
 
 /// A kind's data: what each handler of its list is lent.
 pub trait Carried: Sized + 'static {
-    /// The kind's name in the log, NVDA's name for the event.
-    const KIND: &'static str;
+    /// NVDA's name for the event.
+    const KIND: Named;
 
     /// Its [`Presented`], for a kind whose values come from it, which a hook's
     /// rewrite changes.
@@ -105,8 +117,13 @@ pub trait Carried: Sized + 'static {
 }
 
 /// A kind a handler may run with `Cx::run_control_handlers` or
-/// `Cx::run_event`, whose data Core makes as it runs it.
+/// `Cx::run_event`, or queue with `Cx::raise`, whose data Core makes as it
+/// runs it.
 pub trait Runnable: Carried + Into<What> {
+    /// The kind, as an event queued holds it until its turn.
+    #[doc(hidden)]
+    const RUNS: RunKind;
+
     /// Makes the data, with the control's behaviours: one read of the
     /// control for a kind with values, none for one that carries nothing.
     #[doc(hidden)]
@@ -379,7 +396,7 @@ impl DescriptionChange {
 }
 
 impl Carried for Gained {
-    const KIND: &'static str = "gainFocus";
+    const KIND: Named = Named::GainFocus;
 
     fn presented_mut(&mut self) -> Option<&mut Presented> {
         Some(&mut self.presented)
@@ -387,7 +404,7 @@ impl Carried for Gained {
 }
 
 impl Carried for Entered {
-    const KIND: &'static str = "focusEntered";
+    const KIND: Named = Named::FocusEntered;
 
     fn presented_mut(&mut self) -> Option<&mut Presented> {
         Some(&mut self.presented)
@@ -395,7 +412,7 @@ impl Carried for Entered {
 }
 
 impl Carried for StateChange {
-    const KIND: &'static str = "stateChange";
+    const KIND: Named = Named::StateChange;
 
     fn presented_mut(&mut self) -> Option<&mut Presented> {
         Some(&mut self.presented)
@@ -407,7 +424,7 @@ impl Carried for StateChange {
 }
 
 impl Carried for NameChange {
-    const KIND: &'static str = "nameChange";
+    const KIND: Named = Named::NameChange;
 
     fn presented_mut(&mut self) -> Option<&mut Presented> {
         Some(&mut self.presented)
@@ -419,7 +436,7 @@ impl Carried for NameChange {
 }
 
 impl Carried for ValueChange {
-    const KIND: &'static str = "valueChange";
+    const KIND: Named = Named::ValueChange;
 
     fn presented_mut(&mut self) -> Option<&mut Presented> {
         Some(&mut self.presented)
@@ -431,7 +448,7 @@ impl Carried for ValueChange {
 }
 
 impl Carried for DescriptionChange {
-    const KIND: &'static str = "descriptionChange";
+    const KIND: Named = Named::DescriptionChange;
 
     fn presented_mut(&mut self) -> Option<&mut Presented> {
         Some(&mut self.presented)
@@ -443,41 +460,41 @@ impl Carried for DescriptionChange {
 }
 
 impl Carried for Notification {
-    const KIND: &'static str = "UIA_notification";
+    const KIND: Named = Named::Notification;
 }
 
 impl Carried for Alert {
-    const KIND: &'static str = "alert";
+    const KIND: Named = Named::Alert;
 }
 impl Carried for Selection {
-    const KIND: &'static str = "selection";
+    const KIND: Named = Named::Selection;
 }
 impl Carried for SelectionAdd {
-    const KIND: &'static str = "selectionAdd";
+    const KIND: Named = Named::SelectionAdd;
 }
 impl Carried for SelectionRemove {
-    const KIND: &'static str = "selectionRemove";
+    const KIND: Named = Named::SelectionRemove;
 }
 impl Carried for SelectionWithin {
-    const KIND: &'static str = "selectionWithIn";
+    const KIND: Named = Named::SelectionWithin;
 }
 impl Carried for Show {
-    const KIND: &'static str = "show";
+    const KIND: Named = Named::Show;
 }
 impl Carried for Hide {
-    const KIND: &'static str = "hide";
+    const KIND: Named = Named::Hide;
 }
 impl Carried for Caret {
-    const KIND: &'static str = "caret";
+    const KIND: Named = Named::Caret;
 }
 impl Carried for TextChange {
-    const KIND: &'static str = "textChange";
+    const KIND: Named = Named::TextChange;
 }
 impl Carried for ElementSelected {
-    const KIND: &'static str = "UIA_elementSelected";
+    const KIND: Named = Named::ElementSelected;
 }
 impl Carried for WindowOpened {
-    const KIND: &'static str = "UIA_window_windowOpen";
+    const KIND: Named = Named::WindowOpened;
 }
 
 impl From<Gained> for What {

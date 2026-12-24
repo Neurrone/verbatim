@@ -541,12 +541,11 @@ impl Jobs {
         traces
     }
 
-    /// Whether an event of one of `kinds` waits, as NVDA's
-    /// `isPendingEvents(name)` asks of its queue (`eventHandler.py` 77 to
-    /// 87).
-    pub(crate) fn events_waiting(&self, kinds: &[EventKind]) -> bool {
+    /// Whether the job of an event that `asked` accepts waits, for
+    /// [`Cx::event_waits`](super::cx::Cx::event_waits), which asks it.
+    pub(super) fn event_waits(&self, asked: impl Fn(&super::events::Job) -> bool) -> bool {
         let mut waiting = self.waiting.iter();
-        waiting.any(|entry| matches!(entry.kind, Kind::Event(_, kind, _) if kinds.contains(&kind)))
+        waiting.any(|entry| matches!(&entry.job, Job::Event(job) if asked(job)))
     }
 
     /// Whether a desktop switch waits, the one entry the drain places at

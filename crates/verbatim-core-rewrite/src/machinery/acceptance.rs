@@ -6,13 +6,11 @@
 use verbatim_model::Pid;
 use verbatim_model::class::Class;
 use verbatim_model::objects::WindowRelation;
-use verbatim_model::property::PropertyId;
 use verbatim_model::window::ServingProcess;
-use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::window::{Topmost, WindowFacts};
 use verbatim_window_classes::SHOW_CLASSES;
 
-use super::kinds::{Facts, NameFrom};
+use super::named::Named;
 
 /// The parent class of a toast's window (517).
 const TOAST_PARENT: &str = "ToastChildWindowClass";
@@ -74,50 +72,6 @@ pub enum WhyNot {
     Unrelated,
 }
 
-/// NVDA's name for an event, the input to `shouldAcceptEvent` and the key
-/// of rule 2's requests.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Named {
-    /// `gainFocus`.
-    GainFocus,
-    /// `valueChange`.
-    ValueChange,
-    /// `hide`.
-    Hide,
-    /// `show`.
-    Show,
-    /// `alert`.
-    Alert,
-    /// `menuEnd`, a menu's or a popup's.
-    MenuEnd,
-    /// `switchEnd`.
-    SwitchEnd,
-    /// `desktopSwitch`.
-    DesktopSwitch,
-    /// `UIA_elementSelected`.
-    ElementSelected,
-    /// Any other name, which no rule names.
-    Other,
-    /// A kind NVDA tests at no point.
-    Untested,
-}
-
-impl Named {
-    /// The name an event of `kind`, telling a change of `property` when it
-    /// is a property's change, goes by.
-    pub(crate) fn of(kind: EventKind, property: Option<PropertyId>) -> Self {
-        match Facts::of(kind).name {
-            NameFrom::Name(named) => named,
-            // By `UIAPropertyIdsToNVDAEventNames` (`UIAHandler/__init__.py`
-            // 227 to 239).
-            NameFrom::Property => match property {
-                Some(PropertyId::Value | PropertyId::RangeValue) => Self::ValueChange,
-                Some(_) | None => Self::Other,
-            },
-        }
-    }
-}
-
 /// Whether background progress bars are reported, NVDA's
 /// `presentation.progressBarUpdates.reportBackgroundProgressBars`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,19 +126,20 @@ impl Requested {
     }
 }
 
-/// Whether an event named `event`, whose window has the facts `window`
+/// Whether an event named `event`, `None` for a kind NVDA tests at no point
+/// ([`Named::tested`]), whose window has the facts `window`
 /// (`None` when it has none), is accepted, with background progress bars
 /// reported as `background` says and the events `requested` asked for.
 pub(crate) fn should_accept(
-    event: Named,
+    event: Option<Named>,
     window: Option<&WindowFacts>,
     background: Background,
     requested: &Requested,
 ) -> Acceptance {
     use Acceptance::{Accepted, Refused};
-    if event == Named::Untested {
+    let Some(event) = event else {
         return Accepted(Why::Untested);
-    }
+    };
     // Rule 1.
     let Some(facts) = window else {
         return Accepted(Why::NoWindow);
@@ -223,8 +178,26 @@ pub(crate) fn should_accept(
         | Named::ValueChange
         | Named::Alert
         | Named::ElementSelected
-        | Named::Other
-        | Named::Untested => {}
+        | Named::StateChange
+        | Named::NameChange
+        | Named::DescriptionChange
+        | Named::Selection
+        | Named::SelectionAdd
+        | Named::SelectionRemove
+        | Named::SelectionWithin
+        | Named::Destroy
+        | Named::Caret
+        | Named::TextChange
+        | Named::FocusEntered
+        | Named::MenuStart
+        | Named::ScrollingStart
+        | Named::LiveRegionChange
+        | Named::DocumentLoadComplete
+        | Named::Ia2AttributeChange
+        | Named::PageChange
+        | Named::WindowOpened
+        | Named::Notification
+        | Named::Unnamed => {}
     }
     if facts.desktop {
         return Accepted(Why::DesktopWindow);
@@ -267,23 +240,17 @@ pub(crate) fn should_accept(
 /// any window, whether or not it is still there (`eventHandler.py` 524 to
 /// 529).
 pub(crate) fn accept_read(
-    event: Named,
+    event: Option<Named>,
     facts: Option<&WindowFacts>,
     background: Background,
     requested: &Requested,
 ) -> Acceptance {
     match event {
-        Named::Untested => return Acceptance::Accepted(Why::Untested),
-        Named::MenuEnd | Named::SwitchEnd | Named::DesktopSwitch => {
+        None => return Acceptance::Accepted(Why::Untested),
+        Some(Named::MenuEnd | Named::SwitchEnd | Named::DesktopSwitch) => {
             return Acceptance::Accepted(Why::AnyWindow);
         }
-        Named::GainFocus
-        | Named::ValueChange
-        | Named::Hide
-        | Named::Show
-        | Named::Alert
-        | Named::ElementSelected
-        | Named::Other => {}
+        Some(_) => {}
     }
     match facts {
         Some(facts) => should_accept(event, Some(facts), background, requested),
@@ -295,7 +262,6 @@ pub(crate) fn accept_read(
 mod tests {
     use verbatim_model::class::Class;
     use verbatim_model::objects::WindowRelation;
-    use verbatim_model::property::PropertyId;
     use verbatim_model::window::ServingProcess;
     use verbatim_model::{Pid, WindowHandle};
     use verbatim_protocol::peer::EventKind;
@@ -357,13 +323,17 @@ mod tests {
             .expect("the fixture has an active window")
     }
 
-    fn accept(event: Named, facts: Option<&WindowFacts>, background: bool) -> Acceptance {
+    fn accept(
+        event: impl Into<Option<Named>>,
+        facts: Option<&WindowFacts>,
+        background: bool,
+    ) -> Acceptance {
         let background = if background {
             Background::Reported
         } else {
             Background::NotReported
         };
-        should_accept(event, facts, background, &Requested::default())
+        should_accept(event.into(), facts, background, &Requested::default())
     }
 
     fn refused(event: Named, facts: &WindowFacts) -> bool {
@@ -380,7 +350,12 @@ mod tests {
 
     fn accepts(requested: Vec<Request>, event: Named, facts: &WindowFacts) -> Acceptance {
         let requested = Requested::of(requested);
-        should_accept(event, Some(facts), Background::NotReported, &requested)
+        should_accept(
+            Some(event),
+            Some(facts),
+            Background::NotReported,
+            &requested,
+        )
     }
 
     #[test]
@@ -598,7 +573,7 @@ mod tests {
             let mut facts = background("#32768");
             facts.topmost = topmost;
             assert_eq!(
-                accept(Named::Other, Some(&facts), false),
+                accept(Named::NameChange, Some(&facts), false),
                 Acceptance::Accepted(Why::Topmost),
                 "{topmost:?}"
             );
@@ -666,7 +641,7 @@ mod tests {
             EventKind::TerminalChanged,
             EventKind::HungWindow,
         ] {
-            let event = Named::of(kind, None);
+            let event = Named::tested(kind, None);
             assert_eq!(
                 accept(event, Some(&background("Button")), false),
                 Acceptance::Accepted(Why::Untested),
@@ -680,54 +655,23 @@ mod tests {
     #[test]
     fn a_window_gone_is_refused_and_one_found_is_judged() {
         let none = Requested::default();
-        let gone = accept_read(Named::GainFocus, None, Background::NotReported, &none);
+        let gone = accept_read(Some(Named::GainFocus), None, Background::NotReported, &none);
         assert_eq!(gone, Acceptance::Refused(WhyNot::WindowGone));
         // Rule 7's kinds are accepted from a window already gone.
         for event in [Named::MenuEnd, Named::SwitchEnd, Named::DesktopSwitch] {
-            let gone = accept_read(event, None, Background::NotReported, &none);
+            let gone = accept_read(Some(event), None, Background::NotReported, &none);
             assert_eq!(gone, Acceptance::Accepted(Why::AnyWindow), "{event:?}");
         }
         let mut facts = background("Button");
         front(&mut facts).window_is = WindowRelation::Equal;
         assert_eq!(
             accept_read(
-                Named::GainFocus,
+                Some(Named::GainFocus),
                 Some(&facts),
                 Background::NotReported,
                 &none
             ),
             Acceptance::Accepted(Why::InForeground)
         );
-    }
-
-    #[test]
-    fn each_kind_goes_by_nvdas_name() {
-        let changed = Some;
-        let cases = [
-            (EventKind::UiaMenuOpened, None, Named::GainFocus),
-            (EventKind::Foreground, None, Named::GainFocus),
-            (EventKind::UiaProgress, None, Named::ValueChange),
-            (
-                EventKind::UiaPropertyChanged,
-                changed(PropertyId::Value),
-                Named::ValueChange,
-            ),
-            (
-                EventKind::UiaPropertyChanged,
-                changed(PropertyId::RangeValue),
-                Named::ValueChange,
-            ),
-            (
-                EventKind::UiaPropertyChanged,
-                changed(PropertyId::Name),
-                Named::Other,
-            ),
-            (EventKind::UiaElementSelected, None, Named::ElementSelected),
-            (EventKind::SystemCaret, None, Named::Other),
-            (EventKind::LiveRegionChange, None, Named::Other),
-        ];
-        for (kind, property, named) in cases {
-            assert_eq!(Named::of(kind, property), named, "{kind:?} {property:?}");
-        }
     }
 }

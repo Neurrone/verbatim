@@ -2,6 +2,7 @@
 //! A test has the probe's entry, last in each list, run its script.
 
 mod lists;
+mod raised;
 mod values;
 
 use verbatim_protocol::peer::Unanswered;

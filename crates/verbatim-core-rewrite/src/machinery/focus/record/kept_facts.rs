@@ -250,6 +250,11 @@ impl FocusHandle {
         Some(self.restamp(Located { identity, node }, &SEAL))
     }
 
+    /// Its identity, `None` when nothing tells it from another.
+    pub(crate) fn identity(&self) -> Option<&Identity> {
+        self.open(&SEAL).identity.as_ref()
+    }
+
     /// Its ancestry entry, the focus's place in its commit's ancestry.
     pub(crate) fn at(&self) -> AsOf<Focus, Place> {
         self.restamp(Place(0), &SEAL)

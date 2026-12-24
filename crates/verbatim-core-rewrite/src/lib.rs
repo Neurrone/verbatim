@@ -518,6 +518,42 @@
 //! }
 //! ```
 //!
+//! An event NVDA queues instead, by `queueEvent`, is [`Cx::raise`]d behind
+//! what waits, and [`Cx::event_waits`] is its `isPendingEvents`:
+//!
+//! ```
+//! use verbatim_core_rewrite::{Cx, On, StateChange, ValueChange};
+//!
+//! /// `script_collapseOrExpand` (`sysListView32.py` 434 to 436).
+//! fn collapsed(cx: &mut Cx, group: On) {
+//!     cx.raise::<StateChange>(group);
+//! }
+//!
+//! /// `Edit.event_caret`'s test (`window/edit.py` 1079).
+//! fn text_is_to_change(cx: &Cx, edit: &On) -> bool {
+//!     cx.event_waits::<ValueChange>(Some(edit))
+//! }
+//! ```
+//!
+//! A focus is none of these: it joins as the last queued focus, and has a
+//! check of its own.
+//!
+//! ```compile_fail,E0277
+//! use verbatim_core_rewrite::{Cx, Gained};
+//!
+//! fn waits(cx: &Cx) -> bool {
+//!     cx.event_waits::<Gained>(None)
+//! }
+//! ```
+//!
+//! ```compile_fail,E0277
+//! use verbatim_core_rewrite::{Cx, Gained, On};
+//!
+//! fn raised(cx: &mut Cx, on: On) {
+//!     cx.raise::<Gained>(on);
+//! }
+//! ```
+//!
 //! Only [`Cx::focus_now`] makes a [`Refocused`]:
 //!
 //! ```compile_fail,E0423

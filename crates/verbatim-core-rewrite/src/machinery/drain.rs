@@ -13,7 +13,7 @@ use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{NotRead, ProcessKey, Time, Unanswered, WinEvent};
 
-use super::acceptance::{Acceptance, Background, Named, Requested, WhyNot, accept_read};
+use super::acceptance::{Acceptance, Background, Requested, WhyNot, accept_read};
 use super::cx::Cx;
 use super::desktop;
 use super::event::{Event, EventObject};
@@ -21,6 +21,7 @@ use super::events as lists;
 use super::failure::{GaveUp, WorkFailed};
 use super::focus::{self, Candidate, Tests};
 use super::kinds::{Kind, Teller};
+use super::named::Named;
 use super::pump::{Unsorted, Urgency};
 use super::queue::last_focus::{CaretTarget, JoinRule, Joining};
 use super::queue::{Entry, Running};
@@ -409,7 +410,7 @@ fn accepted(cx: &Cx, heard: &Heard, reads: &BTreeMap<WindowHandle, WindowRead>) 
     if caret && cx.with(false, |shared| shared.core.queue.last_focus.is_set()) {
         return true;
     }
-    let named = Named::of(kind, None);
+    let named = Named::tested(kind, None);
     let background = cx.with(false, |shared| background(&shared.core));
     match accept_read(named, facts, background, &Requested::default()) {
         Acceptance::Accepted(_) => true,

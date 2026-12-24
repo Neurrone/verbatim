@@ -5,6 +5,8 @@
 //! runs it itself, with [`Cx::run_control_handlers`], [`Cx::run_event`] or
 //! [`Cx::focus_now`], as NVDA's handlers call it.
 
+mod raised;
+
 use std::pin::Pin;
 
 use verbatim_protocol::peer::{EventKind, NodeRef};
@@ -17,12 +19,15 @@ use super::queue::{Entry as Queued, Running};
 use super::reducer::{Decision, Defect, Dropped, PlanFault};
 use super::started::StartedPlace;
 use super::what::{
-    self, Carried, DescriptionChange, NameChange, On, Runnable, StateChange, ValueChange, What,
+    self, Carried, DescriptionChange, NameChange, On, RunKind, Runnable, StateChange, ValueChange,
+    What,
 };
 use crate::core::Core;
 use crate::features::announcement::Rewrite;
 use crate::features::{self, events as lists};
 use crate::objects::behaviours::{Is, Judged};
+
+use raised::RaisedOn;
 
 /// The deepest that run events nest: a deeper one can only be a loop.
 const MOST_NESTED: u8 = 4;
@@ -489,7 +494,7 @@ impl Cx {
         self.log(Decision::Runs {
             event,
             inside,
-            kind: E::KIND,
+            kind: E::KIND.text(),
             on: std::mem::discriminant(on),
             start,
         });
@@ -731,8 +736,8 @@ async fn run_as<E: Runnable>(cx: &mut Cx, on: &On, start: Start) -> Result<(), E
     }
 }
 
-/// The job of an event a reader told, about the control `on` names, or
-/// about the committed focus at its turn.
+/// The job of an event: one a reader told, about its control or about the
+/// committed focus at its turn, or one a job queued.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Job(About);
 
@@ -740,6 +745,9 @@ pub struct Job(About);
 enum About {
     On(Box<Event<On>>),
     Focus(Box<Event<()>>, Reached),
+    /// One [`Cx::raise`] queued: its kind and its object, whose data is read at
+    /// its turn.
+    Raised(RunKind, RaisedOn),
 }
 
 impl Job {
@@ -770,15 +778,17 @@ impl Queued for Job {
         match &self.0 {
             About::On(event) => event.kind().entry().name,
             About::Focus(event, _) => event.kind().entry().name,
+            About::Raised(kind, _) => kind.named().text(),
         }
     }
 
     fn about(&self) -> (Option<EventKind>, StartedPlace) {
-        let (kind, place) = match &self.0 {
-            About::On(event) => (event.kind(), StartedPlace::of_event(event)),
-            About::Focus(event, _) => (event.kind(), StartedPlace::of_event(event)),
-        };
-        (Some(kind), place)
+        match &self.0 {
+            About::On(event) => (Some(event.kind()), StartedPlace::of_event(event)),
+            About::Focus(event, _) => (Some(event.kind()), StartedPlace::of_event(event)),
+            // No reader told it.
+            About::Raised(..) => (None, StartedPlace::Nowhere),
+        }
     }
 
     fn run(self, cx: Cx) -> Running {
@@ -795,6 +805,7 @@ impl Queued for Job {
                 };
                 Box::pin(told(cx, event.map(|()| On::Focus(focus))))
             }
+            About::Raised(kind, on) => Box::pin(raised::raised(cx, kind, on)),
         }
     }
 }

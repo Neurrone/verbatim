@@ -7,7 +7,8 @@ use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{NoAnswer, UiaTell};
 use verbatim_window_classes::{UiaLists, by_classes};
 
-use crate::machinery::acceptance::{Acceptance, Background, Named, Requested, should_accept};
+use crate::machinery::acceptance::{Acceptance, Background, Requested, should_accept};
+use crate::machinery::named::Named;
 use crate::machinery::reducer::{Decision, Dropped, Refusal};
 
 /// Judges a listener's UI Automation event other than a focus as it
@@ -28,7 +29,7 @@ pub(in crate::machinery) fn judge_event(
         Err(NoAnswer::Defect) => return Err(Decision::Dropped(Dropped::ReaderBroke)),
         Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_)) => None,
     };
-    let named = Named::of(tell.event.kind(), tell.event.property());
+    let named = Named::tested(tell.event.kind(), tell.event.property());
     match should_accept(named, facts, background, requested) {
         Acceptance::Accepted(_) => Ok(()),
         Acceptance::Refused(why) => Err(Decision::Refused(Refusal::Acceptance(why))),

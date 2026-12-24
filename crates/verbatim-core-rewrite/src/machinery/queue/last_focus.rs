@@ -91,7 +91,7 @@ pub(crate) struct QueuedObject {
 
 impl QueuedObject {
     /// `object` as its read gave it, in the top-level window `root`.
-    pub(in crate::machinery) fn of(
+    pub(crate) fn of(
         object: &Found<CandidateRead>,
         root: WindowHandle,
         caret: CaretTarget,
