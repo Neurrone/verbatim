@@ -211,6 +211,8 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-hakari,cargo-nextest@0.9.151
+      # The guardian's tests of a recording with a video run it.
+      - uses: ./.github/actions/ffmpeg
       - uses: ./.github/actions/quiet-runner
       # Environment preparation: a fresh runner's first activation of the
       # Windows speech platform can take seconds (figures in

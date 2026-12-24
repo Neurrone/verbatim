@@ -1,7 +1,6 @@
 //! Recordings asked for with a video of the screen and Verbatim's sound. The
 //! screen is copied from the user's own desktop, the one that is shown, and no
-//! other; a video needs ffmpeg on the `PATH` too, which GitHub's ARM64 runner
-//! lacks.
+//! other; a video needs ffmpeg on the `PATH` too.
 
 use std::collections::HashSet;
 use std::process::Command;
@@ -227,10 +226,6 @@ fn when(core: &Log, text: &str) -> u64 {
 /// Another of the same Core's, whose sound file cannot be made since its name is
 /// taken, goes on and has its video, and its stop names that file alone.
 #[test]
-#[cfg_attr(
-    target_arch = "aarch64",
-    ignore = "GitHub's ARM64 runner has no ffmpeg"
-)]
 fn a_video_has_the_sound_of_its_recording() {
     let mut names = Names::new("asked-video");
     names.ring = COPIED_RING;
@@ -282,10 +277,6 @@ fn a_video_has_the_sound_of_its_recording() {
 /// it crashed, and the next Core's is recorded from its start: the one video has
 /// both, silent from the crash to the start sound of the next Core's log.
 #[test]
-#[cfg_attr(
-    target_arch = "aarch64",
-    ignore = "GitHub's ARM64 runner has no ffmpeg"
-)]
 fn a_crash_leaves_its_sound_and_the_next_cores_in_one_video() {
     let mut names = Names::new("asked-video-crash");
     names.ring = COPIED_RING;

@@ -1,7 +1,9 @@
 # A pinned ffmpeg release, cached by its version, which a cache miss
 # downloads and checks against its SHA-256; Chocolatey took about
-# 20 seconds a group.
-# Shared by the ci and e2e jobs of ci.yml.
+# 20 seconds a group. It is an x64 build, which Windows 11 on ARM runs by
+# emulation, fast enough for a video of the runner's screen with its sound
+# (run 51561080262).
+# Shared by the ci, ci-arm64 and e2e jobs of ci.yml.
 name: Install ffmpeg
 description: Puts the pinned ffmpeg release on the PATH.
 runs:
