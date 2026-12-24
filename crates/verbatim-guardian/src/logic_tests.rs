@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use verbatim_model::{CORE_ACTIVITY_LIMIT, CoreThread};
 
-use verbatim_protocol::peer::end::{CoreEnd, CoreExit, SHUTDOWN_LIMIT, TERMINATED_BOUND};
+use verbatim_protocol::peer::end::{
+    CoreEnd, CoreExit, FAST_FAIL, SHUTDOWN_LIMIT, TERMINATED_BOUND,
+};
 
 use super::{
     After, Asked, Breaker, Confirm, Extensions, Generation, GenerationEvent, GenerationWait,
@@ -195,11 +197,17 @@ fn an_exit_is_judged_by_what_was_asked_and_its_code() {
         Then::Restart
     );
     assert_eq!(breaker.history().len(), 0);
-    // An unread code and a guardian's end are counted.
-    for exit in [CoreExit::Unread, CoreExit::EndedByGuardian, panicked] {
+    // An unread code, a guardian's end, a panic's and a fast fail are counted.
+    let fast_failed = CoreExit::Crashed(FAST_FAIL);
+    for exit in [
+        CoreExit::Unread,
+        CoreExit::EndedByGuardian,
+        panicked,
+        fast_failed,
+    ] {
         let _ = judge_exit(Asked::Unasked, exit, going, &mut breaker, at(1));
     }
-    assert_eq!(breaker.history().len(), 3);
+    assert_eq!(breaker.history().len(), 4);
 }
 
 #[test]

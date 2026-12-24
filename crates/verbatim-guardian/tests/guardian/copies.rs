@@ -12,6 +12,7 @@
 //! user. No event tells when Explorer is done
 //! (Claude, 2026-12-24).
 
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
 
 use verbatim_process::guardian::job::{Child, ProcessHandle, children};
@@ -84,6 +85,19 @@ fn copy_into(from: &Path, folder: &Path) -> PathBuf {
     let to = folder.join(from.file_name().expect("a file's name"));
     std::fs::copy(from, &to).expect("a program is copied");
     to
+}
+
+/// Off a desktop of its own a copy is refused. The panic goes on only once the
+/// test's folder is removed, which a panicking test keeps.
+#[test]
+#[should_panic(expected = "a test that runs a copy calls `on_own_desktop!` first")]
+fn a_copy_off_a_desktop_of_its_own_is_refused() {
+    let names = Names::new("refused-copy");
+    let copied = catch_unwind(AssertUnwindSafe(|| copied_alone(&names)));
+    drop(names);
+    if let Err(refusal) = copied {
+        resume_unwind(refusal);
+    }
 }
 
 /// Copies the folder `from`, with what it holds, to `to`.

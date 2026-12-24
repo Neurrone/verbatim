@@ -33,17 +33,29 @@ enum Cause {
     Span(SegmentContent),
 }
 
-/// The cause of each indication the test uses.
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "the test uses no other indication"
-)]
-fn cause(indication: Indication) -> Cause {
-    match indication {
-        Indication::Link => Cause::Span(SegmentContent::Format(TextFormat::Link)),
-        Indication::Start => Cause::Event(Earcon::Start),
-        Indication::Error => Cause::Event(Earcon::Error),
-        other => panic!("no cause of {other:?}"),
+/// The indications the test uses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Given {
+    Link,
+    Start,
+    Error,
+}
+
+impl Given {
+    const fn indication(self) -> Indication {
+        match self {
+            Self::Link => Indication::Link,
+            Self::Start => Indication::Start,
+            Self::Error => Indication::Error,
+        }
+    }
+
+    const fn cause(self) -> Cause {
+        match self {
+            Self::Link => Cause::Span(SegmentContent::Format(TextFormat::Link)),
+            Self::Start => Cause::Event(Earcon::Start),
+            Self::Error => Cause::Event(Earcon::Error),
+        }
     }
 }
 
@@ -106,20 +118,17 @@ fn said(renderer: &Renderer, content: SegmentContent) -> Say {
 }
 
 /// The verdict on a replay that reports `done`, rendered by `with`, over a
-/// recording of `recorded` as rendered by [`PLAYED`], each of them `indication`
-/// or another.
-fn judged(
-    indication: Indication,
-    recorded: &[Indication],
-    (done, with): (&[Indication], By),
-) -> Verdict {
+/// recording of `recorded` as rendered by [`PLAYED`], each of them `it` or
+/// another.
+fn judged(it: Given, recorded: &[Given], (done, with): (&[Given], By)) -> Verdict {
+    let indication = it.indication();
     let of = recorded.to_vec();
     let (mut core, judge) = running_to(false, move |recorder| {
         let mut renderer = renderer(indication, PLAYED);
         let by = Carrier::<carrier::Start>::of(recorder);
         recorder.input();
         for each in of {
-            let words = match cause(each) {
+            let words = match each.cause() {
                 Cause::Event(earcon) => renderer.event(earcon, trace(), &by).words.map(unmeasured),
                 Cause::Span(content) => Some(said(&renderer, content)),
             };
@@ -161,9 +170,9 @@ fn judged(
     })
 }
 
-/// Has Core's shell give `indication`, by the body the live one runs.
-fn does(core: &mut Core, indication: Indication) {
-    match cause(indication) {
+/// Has Core's shell give `it`, by the body the live one runs.
+fn does(core: &mut Core, it: Given) {
+    match it.cause() {
         Cause::Event(earcon) => {
             let play = Effect::Play(earcon, trace());
             let applied = core
@@ -182,12 +191,7 @@ fn does(core: &mut Core, indication: Indication) {
 /// indication.
 #[test]
 fn any_sound_that_differs_fails_the_replay_and_is_named() {
-    for it in [Indication::Link, Indication::Start] {
-        let other = if it == Indication::Start {
-            Indication::Error
-        } else {
-            Indication::Start
-        };
+    for (it, other) in [(Given::Link, Given::Start), (Given::Start, Given::Error)] {
         let both = [it, other];
         let same = judged(it, &both, (&both, PLAYED));
         assert_eq!(same, Verdict::Same, "{it:?}");
@@ -200,7 +204,7 @@ fn any_sound_that_differs_fails_the_replay_and_is_named() {
             sound: false,
             ..PLAYED
         };
-        let differing: [(&str, &[Indication], &[Indication], By); 7] = [
+        let differing: [(&str, &[Given], &[Given], By); 7] = [
             ("missing", &both, &[other], PLAYED),
             ("added", &[other], &both, PLAYED),
             ("doubled", &both, &[it, it, other], PLAYED),
@@ -213,7 +217,7 @@ fn any_sound_that_differs_fails_the_replay_and_is_named() {
             let Verdict::Differs(text) = judged(it, recorded, (done, with)) else {
                 panic!("{it:?} {what}: nothing noticed it");
             };
-            let named = format!("\"{}\"", it.id());
+            let named = format!("\"{}\"", it.indication().id());
             assert!(text.contains(&named), "{it:?} {what}: {text}");
         }
     }
