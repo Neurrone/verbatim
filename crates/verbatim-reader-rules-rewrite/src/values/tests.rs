@@ -299,6 +299,11 @@ fn a_progress_bars_value_is_its_range_as_a_percentage() {
     assert_eq!(bar(r(3.5), r(0.0), r(100.0)), Some(shown("4%")));
     assert_eq!(bar(r(7.0), r(5.0), r(5.0)), Some(shown("7%")));
     assert_eq!(bar(Value::Absent, r(0.0), r(100.0)), Some(shown("busy")));
+    // A bound not given is UI Automation's default, 0, which NVDA reads
+    // (2941 and 2942).
+    assert_eq!(bar(r(100.0), Value::Absent, r(200.0)), Some(shown("50%")));
+    assert_eq!(bar(r(4.0), r(8.0), Value::Absent), Some(shown("50%")));
+    assert_eq!(bar(r(7.0), Value::Absent, Value::Absent), Some(shown("7%")));
     // Only the number to be rounded need be finite.
     assert_eq!(bar(r(1.0), r(0.0), r(f64::INFINITY)), Some(shown("0%")));
 }

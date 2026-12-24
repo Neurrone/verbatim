@@ -154,7 +154,8 @@ pub enum PropertyId {
     FrameworkId,
     /// UI Automation's description of the providers that serve the object.
     ProviderDescription,
-    /// UI Automation's own number for the control's type, before it is a role.
+    /// UI Automation's own number for the control's type, before it is a role:
+    /// a custom control's when the provider gives none, so never missing.
     ControlType,
     /// How many rows a grid's cell spans: none when the cell gives none, which
     /// NVDA takes as one (`nvda/source/NVDAObjects/UIA/__init__.py` 2252).

@@ -258,12 +258,12 @@ fn a_value_is_the_value_patterns_else_the_range_rounded_and_none_for_explorers_i
         one(&all, PropertyId::Value)
     };
     assert_eq!(value(&[(VALUE_VALUE, text("50%"))]), Some(shown("50%")));
-    assert_eq!(
-        value(&[(VALUE_VALUE, text("")), (uia::RANGE_VALUE, Value::R8(42.6))]),
-        Some(shown("43"))
-    );
+    let range = (uia::RANGE_VALUE, Value::R8(42.6));
+    assert_eq!(value(std::slice::from_ref(&range)), Some(shown("43")));
+    // An empty value is one, which NVDA's `is not None` finds
+    // (`NVDAObjects/UIA/__init__.py` 2371), so the range is not said.
+    assert_eq!(value(&[(VALUE_VALUE, text("")), range]), Some(shown("")));
     assert_eq!(value(&[]), None);
-    // An empty value is one, and no value is missing.
     assert_eq!(value(&[(VALUE_VALUE, text(""))]), Some(shown("")));
     assert_eq!(
         value(&[
@@ -452,7 +452,11 @@ fn a_control_type_is_its_own_number() {
         let given = Some(PropertyValue::Integer(number));
         assert_eq!(read(Value::I4(number)), given);
     }
-    assert_eq!(read(Value::Absent), None);
+    // UI Automation's default, a custom control's, which NVDA's
+    // `cachedControlType` answers and `NVDAObjects/UIA/wordDocument.py` 561
+    // tests for.
+    let custom = Some(PropertyValue::Integer(50_025));
+    assert_eq!(read(Value::Absent), custom);
 }
 
 /// A window's control id and its parent's class, read of the element's
@@ -579,7 +583,9 @@ fn suggestions_are_read_only_for_a_text_field_by_its_controller_for_relation() {
 /// text whose Value pattern does not say whether it is read-only is as its
 /// document's attribute says, one read-only in part included. The document is
 /// asked of no other element, and a call that fails leaves it not read-only,
-/// with its other states as read.
+/// with its other states as read; so does one on an element that has gone since
+/// its cache was filled (2114, any `COMError`), whose focus is said from what
+/// was cached.
 #[test]
 fn a_text_is_read_only_as_its_value_says_else_as_its_document_does() {
     let read = |own: Value, has_text: bool, attribute: Option<Result<Value, CallError>>| {
@@ -624,7 +630,7 @@ fn a_text_is_read_only_as_its_value_says_else_as_its_document_does() {
     let timed_out = CallError::Failed(AppFailure::TimedOut);
     assert_eq!(unsaid(Err(timed_out)), not());
     let gone = crate::scripted::uia_gone();
-    assert_eq!(unsaid(Err(gone)), Err(gone));
+    assert_eq!(unsaid(Err(gone)), not());
 }
 
 /// An event's handler, which may make no call, takes the states from the

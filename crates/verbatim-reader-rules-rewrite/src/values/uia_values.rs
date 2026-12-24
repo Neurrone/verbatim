@@ -267,7 +267,9 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                         None => false,
                     },
             )),
-            UiaConversion::Integer => self.number(first)?.map(PropertyValue::Integer),
+            UiaConversion::ControlType => Some(PropertyValue::Integer(
+                self.number(first)?.unwrap_or(uia::CUSTOM_TYPE),
+            )),
             UiaConversion::NearestWindowControlId => {
                 Some(PropertyValue::Integer(self.nearest_facts()?.control_id))
             }
@@ -528,8 +530,9 @@ impl<P: Apis> Uia<'_, P> {
     /// its `Value` pattern does not say whether it is: NVDA's
     /// `_getReadOnlyState` (`NVDAObjects/UIA/__init__.py` 2105 to 2119), by
     /// which a document read-only in part, whose attribute is mixed, is
-    /// read-only. A call that failed is no, logged here as taken; an element
-    /// gone or a refusal ends the read.
+    /// read-only. A call that failed is no, logged here as taken, as is one on
+    /// an element gone since its cache was filled, whose name and role NVDA
+    /// says all the same; a refusal ends the read.
     fn document_is_read_only(&mut self) -> Call<bool> {
         let mut cached = self.cached();
         if cached.flag(uia::VALUE_IS_READ_ONLY)?.is_some() || !cached.set(uia::HAS_TEXT)? {
@@ -551,10 +554,8 @@ impl<P: Apis> Uia<'_, P> {
                 | Value::I4s(_)
                 | Value::R8s(_),
             ) => Ok(false),
-            Err(error @ (CallError::Gone(_) | CallError::Refused | CallError::Missed(_))) => {
-                Err(error)
-            }
-            Err(error @ (CallError::Failed(_) | CallError::Defect)) => {
+            Err(error @ (CallError::Refused | CallError::Missed(_))) => Err(error),
+            Err(error @ (CallError::Gone(_) | CallError::Failed(_) | CallError::Defect)) => {
                 error.log_taken("a document's read-only attribute, taken as not read-only");
                 Ok(false)
             }
@@ -576,9 +577,9 @@ impl<P: Apis> Uia<'_, P> {
     }
 
     /// The `Value` pattern's value, else the `RangeValue` pattern's as a
-    /// whole number (`NVDAObjects/UIA/__init__.py` 2370 to 2375); none for
-    /// File Explorer's items, whose value is their name again (NVDA's
-    /// `UIItem`). A combo box, or a looping selector's list, with no
+    /// whole number (`NVDAObjects/UIA/__init__.py` 2370 to 2375), an empty
+    /// value being one; none for File Explorer's items, whose value is their
+    /// name again (NVDA's `UIItem`). A combo box, or a looping selector's list, with no
     /// `Value` pattern has its first selected element's name
     /// (`ComboBoxWithoutValuePattern`, 1377 to 1386 and 2746 to 2766); a
     /// progress bar its range value as a percentage of its range
@@ -616,25 +617,20 @@ impl<P: Apis> Uia<'_, P> {
             let Some(range) = range else {
                 return cached.value_text(value);
             };
-            let low = cached.real(uia::RANGE_MINIMUM)?;
-            let high = cached.real(uia::RANGE_MAXIMUM)?;
-            let percent = match (low, high) {
-                (Some(low), Some(high))
-                    if low.partial_cmp(&high) != Some(std::cmp::Ordering::Equal) =>
-                {
-                    (range - low) / (high - low) * 100.0
-                }
+            // A bound not given is UI Automation's default, 0.
+            let low = cached.real(uia::RANGE_MINIMUM)?.unwrap_or(0.0);
+            let high = cached.real(uia::RANGE_MAXIMUM)?.unwrap_or(0.0);
+            let percent = if low.partial_cmp(&high) == Some(std::cmp::Ordering::Equal) {
                 // No range: the raw value, as NVDA says it.
-                (Some(_) | None, Some(_) | None) => range,
+                range
+            } else {
+                (range - low) / (high - low) * 100.0
             };
             return Ok(Some(format!("{}%", finite(percent)?.rounded())));
         }
-        let text = cached.value_text(value)?;
-        Ok(match range {
-            Some(range) if text.as_deref().is_none_or(str::is_empty) => {
-                Some(finite(range)?.rounded())
-            }
-            Some(_) | None => text,
-        })
+        if let Some(text) = cached.value_text(value)? {
+            return Ok(Some(text));
+        }
+        range.map(|range| Ok(finite(range)?.rounded())).transpose()
     }
 }

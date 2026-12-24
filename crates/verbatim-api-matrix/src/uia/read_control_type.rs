@@ -22,11 +22,15 @@ fn value() {
     );
 }
 
-/// An element whose provider gives none, for which UI Automation's default, a
-/// custom control's, is not taken as its answer.
+/// An element whose provider gives none is UI Automation's default, a custom
+/// control (`UIA_CustomControlTypeId`), as NVDA's `cachedControlType` answers
+/// (`NVDAObjects/UIA/wordDocument.py` 561 tests for it).
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn missing() {
     let app = MockApp::start_details(Api::Uia);
-    assert_eq!(property(&app, Child::Bare, PropertyId::ControlType), None);
+    assert_eq!(
+        property(&app, Child::Bare, PropertyId::ControlType),
+        integer(50025)
+    );
 }

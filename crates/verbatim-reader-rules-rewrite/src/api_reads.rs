@@ -150,8 +150,10 @@ pub enum UiaConversion {
     /// Whether both booleans, the control and the content element's, are
     /// true.
     ControlAndContent,
-    /// The one integer, as it is.
-    Integer,
+    /// The control type's own number, a custom control's for an element whose
+    /// provider gives none: UI Automation's default, which NVDA's
+    /// `cachedControlType` answers.
+    ControlType,
     /// The control id of the native window handle's window, else of the
     /// nearest ancestor's window the reader knows, by `GetDlgCtrlID`.
     NearestWindowControlId,
@@ -171,7 +173,7 @@ impl UiaConversion {
             | Self::ListShortcut
             | Self::NearestWindowClass
             | Self::NearestWindowParentClass => ValueKind::Text,
-            Self::Integer | Self::NearestWindowControlId => ValueKind::Integer,
+            Self::ControlType | Self::NearestWindowControlId => ValueKind::Integer,
             Self::ControlTypeToRole => ValueKind::Role,
             Self::States => ValueKind::States,
             Self::Count => ValueKind::Count,
@@ -434,7 +436,7 @@ pub const fn cached(id: CachedId) -> CachedRead {
         ),
         CachedId::FrameworkId => (&[uia::FRAMEWORK_ID], UiaConversion::Text),
         CachedId::ProviderDescription => (&[uia::PROVIDER_DESCRIPTION], UiaConversion::Text),
-        CachedId::ControlType => (&[uia::CONTROL_TYPE], UiaConversion::Integer),
+        CachedId::ControlType => (&[uia::CONTROL_TYPE], UiaConversion::ControlType),
         CachedId::RowSpan => (&[uia::GRID_ITEM_ROW_SPAN], UiaConversion::Count),
         CachedId::ColumnSpan => (&[uia::GRID_ITEM_COLUMN_SPAN], UiaConversion::Count),
         CachedId::WindowControlId => (&[uia::NATIVE_WINDOW], UiaConversion::NearestWindowControlId),

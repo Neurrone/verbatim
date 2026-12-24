@@ -69,6 +69,7 @@ pub mod uia {
     pub const COMBO_BOX_TYPE: i32 = 50003;
     pub const LIST_TYPE: i32 = 50008;
     pub const PROGRESS_BAR_TYPE: i32 = 50012;
+    pub const CUSTOM_TYPE: i32 = 50025;
     pub const SELECTED_ITEMS: UiaPropertyId = UiaPropertyId(30059);
     pub const CAN_SELECT_MULTIPLE: UiaPropertyId = UiaPropertyId(30060);
     pub const GRID_ROW_COUNT: UiaPropertyId = UiaPropertyId(30062);
@@ -181,7 +182,7 @@ const fn rule_reads(read: UiaRead) -> &'static [UiaPropertyId] {
         | UiaConversion::WinFormsComboBoxList
         | UiaConversion::NearestWindowShown
         | UiaConversion::ControlAndContent
-        | UiaConversion::Integer
+        | UiaConversion::ControlType
         | UiaConversion::NearestWindowControlId
         | UiaConversion::NearestWindowParentClass => &[],
     }

@@ -141,6 +141,20 @@ pub trait AncestryRead: verbatim_protocol::peer::PropertySet {
         identity: Option<&Identity>,
         api: NodeApi,
     ) -> (FocusRead, Placed, behaviours::ClassRead);
+
+    /// How many rows and columns the control spans as a table's cell: one for
+    /// a cell that gives none, as NVDA says it
+    /// (`NVDAObjects/UIA/__init__.py` 2252 to 2256 and 2289 to 2293).
+    fn cell_span(&self) -> CellSpan;
+}
+
+/// How many rows and columns a table's cell spans.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CellSpan {
+    /// How many rows.
+    pub rows: u32,
+    /// How many columns.
+    pub columns: u32,
 }
 
 property_set! {
@@ -295,6 +309,17 @@ macro_rules! kept {
     };
 }
 
+/// The span an ancestry read `$read` gives, one row or column where it gives
+/// none.
+macro_rules! cell_span {
+    ($read:expr) => {
+        CellSpan {
+            rows: $read.row_span().or_empty().copied().unwrap_or(1),
+            columns: $read.column_span().or_empty().copied().unwrap_or(1),
+        }
+    };
+}
+
 impl AncestryRead for ControlRead {
     fn split(
         &self,
@@ -308,6 +333,10 @@ impl AncestryRead for ControlRead {
             level: self.level().map(<Option<&_>>::copied),
         });
         (kept, placed, class)
+    }
+
+    fn cell_span(&self) -> CellSpan {
+        cell_span!(self)
     }
 }
 
@@ -324,6 +353,10 @@ impl AncestryRead for EnteredRead {
             list_shortcut: self.list_shortcut().map(<Option<&_>>::cloned),
         });
         (kept, placed, class)
+    }
+
+    fn cell_span(&self) -> CellSpan {
+        cell_span!(self)
     }
 }
 
@@ -504,3 +537,44 @@ entries!(
     Message,
     Desktop
 );
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::property::{PropertyId, PropertyValue};
+    use verbatim_protocol::peer::{PropertyRead, PropertyReads};
+
+    use super::*;
+
+    /// A cell that gives no span spans one row and one column
+    /// (`NVDAObjects/UIA/__init__.py` 2252 to 2256 and 2289 to 2293).
+    #[test]
+    fn a_cells_missing_span_is_one() {
+        fn span<R: AncestryRead>(rows: Option<u32>, columns: Option<u32>) -> CellSpan {
+            let reads = R::PROPERTIES.iter().map(|id| PropertyRead {
+                id: *id,
+                value: Ok(if *id == PropertyId::RowSpan {
+                    rows.map(PropertyValue::Count)
+                } else if *id == PropertyId::ColumnSpan {
+                    columns.map(PropertyValue::Count)
+                } else {
+                    None
+                }),
+            });
+            R::parse(PropertyReads(reads.collect()))
+                .expect("every property is answered")
+                .cell_span()
+        }
+        for (rows, columns, span_rows, span_columns) in [
+            (None, None, 1, 1),
+            (Some(2), None, 2, 1),
+            (None, Some(3), 1, 3),
+        ] {
+            let expected = CellSpan {
+                rows: span_rows,
+                columns: span_columns,
+            };
+            assert_eq!(span::<ControlRead>(rows, columns), expected);
+            assert_eq!(span::<EnteredRead>(rows, columns), expected);
+        }
+    }
+}
