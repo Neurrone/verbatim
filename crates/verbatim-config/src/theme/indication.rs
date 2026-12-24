@@ -240,9 +240,9 @@ impl Indication {
     #[must_use]
     pub fn id(self) -> String {
         match self {
-            Self::Role(role) => format!("role-{}", kebab(&format!("{role:?}"))),
-            Self::State(state) => format!("state-{}", kebab(&format!("{state:?}"))),
-            Self::NegatedState(state) => format!("state-not-{}", kebab(&format!("{state:?}"))),
+            Self::Role(role) => format!("role-{}", role.name()),
+            Self::State(state) => format!("state-{}", state.name()),
+            Self::NegatedState(state) => format!("state-not-{}", state.name()),
             fixed @ (Self::Description
             | Self::Shortcut
             | Self::Position
@@ -282,22 +282,13 @@ impl Indication {
     #[must_use]
     pub fn from_id(id: &str) -> Option<Self> {
         if let Some(name) = id.strip_prefix("role-") {
-            return Role::ALL
-                .iter()
-                .find(|role| kebab(&format!("{role:?}")) == name)
-                .map(|role| Self::Role(*role));
+            return Role::named(name).map(Self::Role);
         }
         if let Some(name) = id.strip_prefix("state-not-") {
-            return State::ALL
-                .iter()
-                .find(|state| kebab(&format!("{state:?}")) == name)
-                .map(|state| Self::NegatedState(*state));
+            return State::named(name).map(Self::NegatedState);
         }
         if let Some(name) = id.strip_prefix("state-") {
-            return State::ALL
-                .iter()
-                .find(|state| kebab(&format!("{state:?}")) == name)
-                .map(|state| Self::State(*state));
+            return State::named(name).map(Self::State);
         }
         FIXED
             .iter()
@@ -460,22 +451,6 @@ impl<'de> Deserialize<'de> for Indication {
         Self::from_id(&id)
             .ok_or_else(|| serde::de::Error::custom(format!("unknown indication `{id}`")))
     }
-}
-
-/// `MenuItem` as `menu-item`.
-fn kebab(name: &str) -> String {
-    let mut out = String::with_capacity(name.len().saturating_add(4));
-    for (index, character) in name.chars().enumerate() {
-        if character.is_uppercase() {
-            if index > 0 {
-                out.push('-');
-            }
-            out.extend(character.to_lowercase());
-        } else {
-            out.push(character);
-        }
-    }
-    out
 }
 
 #[cfg(test)]

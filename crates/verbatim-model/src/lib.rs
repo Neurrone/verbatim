@@ -45,6 +45,7 @@ mod event;
 mod gesture;
 mod key_seq;
 mod limits;
+mod names;
 pub mod objects;
 pub mod pids;
 pub mod property;
