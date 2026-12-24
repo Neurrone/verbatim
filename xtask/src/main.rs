@@ -125,6 +125,7 @@
 )]
 
 // The portable modules, built on every host.
+mod cached_reads;
 mod ci;
 // uia-facts' own comparison of its copied settings, so that their rules
 // stay in one file (`uia-facts/readme.md`, "The workspace").
@@ -167,7 +168,6 @@ mod waits;
 #[cfg(windows)]
 mod agent;
 #[cfg(windows)]
-mod cached_reads;
 mod check;
 #[cfg(windows)]
 mod clean_targets;

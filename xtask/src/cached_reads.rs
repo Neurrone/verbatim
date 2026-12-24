@@ -3,12 +3,12 @@
 //! did not hold.
 //!
 //! `ById::element` hands out the raw element for its live calls, and the
-//! `windows` crate lets any crate that may write unsafe code call that
-//! element's own cached getters. A read of a property the request did not
-//! hold makes UI Automation raise an error, which cost a quarter of a
-//! processor in a terminal flood. So this check fails, outside comments and
-//! strings, on an identifier starting `GetCached` and on a `.Cached` getter
-//! such as `.CachedName(`, anywhere but `crates/verbatim-uia/src/by_id.rs`.
+//! `windows` crate lets any crate call, in unsafe code, that element's own
+//! cached getters. A read of a property the request did not hold makes UI
+//! Automation raise an error, which cost a quarter of a processor in a
+//! terminal flood. So this check fails, outside comments and strings, on an
+//! identifier starting `GetCached` and on a `.Cached` getter such as
+//! `.CachedName(`, anywhere but `crates/verbatim-uia/src/by_id.rs`.
 //! Every Rust file under `crates` and `xtask` is checked, tests included.
 
 use std::fmt::Write as _;

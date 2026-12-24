@@ -1,6 +1,7 @@
 //! The proxy rule: whether an element is served only by
-//! `UIAutomationCore.dll`'s own proxies, as a lookup of an application busy
-//! past the connection timeout returns it.
+//! `UIAutomationCore.dll`'s own proxies, as a new connection returns it
+//! while another process's remote operation waits in the application. No
+//! reader applies it; the UIA facts do.
 //!
 //! The test reads the element's provider description (UIA property 30107):
 //! it has a provider of its own when any provider it names
