@@ -1,16 +1,14 @@
-//! The `WinEvent` hook's filter, in neutral code: which kind a raw
-//! `WinEvent` is to an install, which events NVDA's early filters drop,
-//! the object an event is delivered on, and the kind a tell names,
-//! and the listener's hooks,
-//! each set through the recorded API with a sink that runs the filter
-//! there. The filter's reads go through `WindowsApi`, recorded live and
-//! answered from a recording in replay, so one copy of each rule runs live
-//! and replayed.
+//! The `WinEvent` hook's filter, in neutral code: the event each raw
+//! `WinEvent` is told as, which events NVDA's early filters drop and the
+//! object an event is delivered on; and the listener's hooks, each set
+//! through the recorded API with a sink that runs the filter there. The
+//! filter's reads go through `WindowsApi`, recorded live and answered from
+//! a recording in replay, so one copy of each rule runs live and replayed.
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::objects::{MsaaIds, objid};
 use verbatim_model::{TraceId, WindowHandle};
-use verbatim_protocol::peer::{EventKind, EventThread, Time, WinEvent as Told, WinEventTell};
+use verbatim_protocol::peer::{EventThread, Time, WinEvent as Told, WinEventTell};
 use verbatim_windows_calls::api::{
     ClockApi, Held, HookScope, Missed, MsaaCallback, WinEventApi, WinEventSink, WindowsApi,
     Witnessed,
@@ -41,16 +39,6 @@ pub const EVENT_SYSTEM_SWITCHEND: u32 = 0x0015;
 pub const EVENT_SYSTEM_SCROLLINGSTART: u32 = 0x0012;
 /// `EVENT_SYSTEM_DESKTOPSWITCH`.
 pub const EVENT_SYSTEM_DESKTOPSWITCH: u32 = 0x0020;
-/// `EVENT_CONSOLE_CARET`.
-pub const EVENT_CONSOLE_CARET: u32 = 0x4001;
-/// `EVENT_CONSOLE_UPDATE_REGION`.
-pub const EVENT_CONSOLE_UPDATE_REGION: u32 = 0x4002;
-/// `EVENT_CONSOLE_UPDATE_SIMPLE`.
-pub const EVENT_CONSOLE_UPDATE_SIMPLE: u32 = 0x4003;
-/// `EVENT_CONSOLE_UPDATE_SCROLL`.
-pub const EVENT_CONSOLE_UPDATE_SCROLL: u32 = 0x4004;
-/// `EVENT_CONSOLE_LAYOUT`.
-pub const EVENT_CONSOLE_LAYOUT: u32 = 0x4005;
 /// `EVENT_OBJECT_DESTROY`.
 pub const EVENT_OBJECT_DESTROY: u32 = 0x8001;
 /// `EVENT_OBJECT_SHOW`.
@@ -77,8 +65,6 @@ pub const EVENT_OBJECT_NAMECHANGE: u32 = 0x800C;
 pub const EVENT_OBJECT_DESCRIPTIONCHANGE: u32 = 0x800D;
 /// `EVENT_OBJECT_VALUECHANGE`.
 pub const EVENT_OBJECT_VALUECHANGE: u32 = 0x800E;
-/// `EVENT_OBJECT_TEXTSELECTIONCHANGED`.
-pub const EVENT_OBJECT_TEXTSELECTIONCHANGED: u32 = 0x8014;
 /// `EVENT_OBJECT_LIVEREGIONCHANGED`.
 pub const EVENT_OBJECT_LIVEREGIONCHANGED: u32 = 0x8019;
 /// `IA2_EVENT_DOCUMENT_LOAD_COMPLETE` (`AccessibleEventID.idl`).
@@ -103,252 +89,6 @@ pub struct RawWinEvent {
     pub id_child: i32,
 }
 
-/// Which MSAA change a `WinEvent` reports. Events outside this set are dropped
-/// at the hook boundary.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WinEventKind {
-    /// `EVENT_OBJECT_FOCUS`.
-    Focus,
-    /// `EVENT_SYSTEM_FOREGROUND` — a new window became the foreground window.
-    /// The focus listener subscribes to this globally (decision D13),
-    /// absorbing the foreground trigger that previously ran inside Core.
-    Foreground,
-    /// `EVENT_OBJECT_VALUECHANGE`.
-    ValueChange,
-    /// `EVENT_OBJECT_STATECHANGE`.
-    StateChange,
-    /// `EVENT_OBJECT_NAMECHANGE`.
-    NameChange,
-    /// `EVENT_OBJECT_DESCRIPTIONCHANGE`.
-    DescriptionChange,
-    /// `EVENT_OBJECT_SELECTION`: an item became the selection. Only a
-    /// plain selection announces a newly selected item; NVDA handles an
-    /// item added to or removed from a selection, or a selection within a
-    /// container, as a change of state, which Core does by the kind told.
-    Selection,
-    /// `EVENT_OBJECT_SELECTIONADD`: an item was added to a selection.
-    SelectionAdd,
-    /// `EVENT_OBJECT_SELECTIONREMOVE`: an item was removed from a
-    /// selection.
-    SelectionRemove,
-    /// `EVENT_OBJECT_SELECTIONWITHIN`: the selection within a container
-    /// changed.
-    SelectionWithin,
-    /// `EVENT_SYSTEM_MENUPOPUPSTART` — a popup menu just opened. NVDA
-    /// announces menus from this event; announcing from anything slower (a
-    /// foreground-change retry loop, measured live) leaves a noticeable
-    /// pause between opening a menu and hearing it.
-    MenuPopupStart,
-    /// `EVENT_SYSTEM_MENUSTART`: menu mode began, as a menu bar or the
-    /// system menu is entered. Only the focus listener hooks it, to tell
-    /// Core, as NVDA hooks it (`IAccessibleHandler/internalWinEventHandler.py`
-    /// 38).
-    MenuStart,
-    /// `EVENT_OBJECT_HIDE`: an object was hidden. Only the focus listener
-    /// hooks it, to tell Core, as NVDA hooks it
-    /// (`IAccessibleHandler/internalWinEventHandler.py` 47); Core's
-    /// acceptance refuses it, as NVDA's does.
-    Hide,
-    /// `EVENT_SYSTEM_MENUEND` — menu mode ended. The focus listener
-    /// forwards it to Core, which reads the real focus of the foreground
-    /// application if no focus change follows, as NVDA reads the system's
-    /// focus 50 ms after one when no valid focus event came with it and its
-    /// focus has not changed.
-    MenuEnd,
-    /// `EVENT_SYSTEM_MENUPOPUPEND` — a popup menu closed, handled as
-    /// [`WinEventKind::MenuEnd`] is.
-    MenuPopupEnd,
-    /// `EVENT_SYSTEM_SWITCHEND` — the Alt+Tab switcher closed. Handled like
-    /// [`WinEventKind::MenuEnd`], as NVDA handles it.
-    SwitchEnd,
-    /// `EVENT_OBJECT_DESTROY` — an object, possibly a window, was destroyed.
-    Destroy,
-    /// `EVENT_SYSTEM_ALERT` — an alert was generated; toast notifications
-    /// arrive this way (decision D14).
-    Alert,
-    /// `EVENT_OBJECT_LOCATIONCHANGE` or `EVENT_OBJECT_SHOW` on the system
-    /// caret (`OBJID_CARET`): the caret moved, or was shown again after a
-    /// move, which NVDA handles as a caret event on its focus, whatever API
-    /// the focus is read through. The location changes of every other
-    /// object are dropped at the hook. A caret show is this kind only for
-    /// an install that asked for it, and is never [`WinEventKind::Show`].
-    Caret,
-    /// `EVENT_OBJECT_TEXTSELECTIONCHANGED`: a text control's selection, or
-    /// its caret, changed.
-    TextSelectionChange,
-    /// `EVENT_OBJECT_SHOW` from a tooltip window (`tooltips_class32`), the
-    /// only show events NVDA accepts from standard controls, for the help
-    /// balloons it reports. Every other show event is dropped at the hook,
-    /// as it would flood.
-    Show,
-    /// `EVENT_CONSOLE_UPDATE_REGION`, `EVENT_CONSOLE_UPDATE_SIMPLE`,
-    /// `EVENT_CONSOLE_UPDATE_SCROLL`, or `EVENT_CONSOLE_LAYOUT`: the console
-    /// host's text changed, scrolled, or was laid out anew.
-    ConsoleUpdate,
-    /// `EVENT_SYSTEM_FOREGROUND` on Program Manager's or the taskbar's window,
-    /// which never reports a foreground change ([`WinEventKind::Foreground`]
-    /// drops it, as NVDA does) but is still the window in front: only an
-    /// install that asks for this kind receives it, as this kind, so that
-    /// the focus listener can tell Core which window is in front for the
-    /// keyboard hook.
-    ShellForeground,
-    /// `EVENT_CONSOLE_CARET`: the console host's cursor moved, or the moving
-    /// end of a selection did. Its `idObject` holds flags
-    /// (`CONSOLE_CARET_SELECTION`, `CONSOLE_CARET_VISIBLE`) and its
-    /// `idChild` the cell, its column in the low word and its row in the
-    /// high. The console host raises it on its cursor's blink timer, about
-    /// every half second, when the cursor has moved since the last, and at
-    /// once for a selection's move (Microsoft's documentation of
-    /// `EVENT_CONSOLE_CARET`, "Event Constants").
-    ConsoleCaret,
-    /// `EVENT_SYSTEM_DESKTOPSWITCH`: the input desktop changed, to the
-    /// secure desktop or back to the user's. The focus listener takes it
-    /// globally, as NVDA does, to tell Core of the user's desktop's return.
-    DesktopSwitch,
-    /// `EVENT_OBJECT_NAMECHANGE` on the desktop window (`GetDesktopWindow`),
-    /// which csrss.exe raises at each switch of virtual desktop: the virtual
-    /// desktop's name changed. An install that asks for this kind hooks the
-    /// name change scoped to csrss's process alone, the process that owns
-    /// the desktop window, so that no other application's name change
-    /// wakes the thread (ADR 0001, "Focus", "The desktop's return and
-    /// name"); every other
-    /// window's is dropped at the hook. It is never [`WinEventKind::NameChange`].
-    DesktopName,
-    /// `EVENT_OBJECT_SHOW` from a window of one of NVDA's show classes
-    /// other than the tooltip's (`verbatim_window_classes::SHOW_CLASSES`), for a client or
-    /// custom object: only an install that asks for this kind receives
-    /// it, as this kind, so that the focus listener tells Core every show
-    /// NVDA accepts (`eventHandler.py` 506 to 515), while an outpost's
-    /// [`WinEventKind::Show`] stays the tooltip's alone.
-    OtherShow,
-}
-
-/// Every raw `WinEvent` id Verbatim subscribes to, paired with its normalized
-/// kind. An install subscribes to the subset whose kind the caller asked for;
-/// a delivered event id maps back to its kind among the kinds the install
-/// asked for. Each raw id appears once, checked as the
-/// crate compiles, and each kind but [`WinEventKind::ConsoleUpdate`]'s has
-/// one raw id, so a tell's kind is the hook's kind.
-pub const SUBSCRIPTIONS: [(u32, WinEventKind); 27] = [
-    (EVENT_OBJECT_FOCUS, WinEventKind::Focus),
-    (EVENT_SYSTEM_FOREGROUND, WinEventKind::Foreground),
-    (EVENT_OBJECT_VALUECHANGE, WinEventKind::ValueChange),
-    (EVENT_OBJECT_STATECHANGE, WinEventKind::StateChange),
-    (EVENT_OBJECT_NAMECHANGE, WinEventKind::NameChange),
-    (
-        EVENT_OBJECT_DESCRIPTIONCHANGE,
-        WinEventKind::DescriptionChange,
-    ),
-    (EVENT_OBJECT_SELECTION, WinEventKind::Selection),
-    (EVENT_OBJECT_SELECTIONADD, WinEventKind::SelectionAdd),
-    (EVENT_OBJECT_SELECTIONREMOVE, WinEventKind::SelectionRemove),
-    (EVENT_OBJECT_SELECTIONWITHIN, WinEventKind::SelectionWithin),
-    (EVENT_SYSTEM_MENUPOPUPSTART, WinEventKind::MenuPopupStart),
-    (EVENT_SYSTEM_MENUSTART, WinEventKind::MenuStart),
-    (EVENT_SYSTEM_MENUPOPUPEND, WinEventKind::MenuPopupEnd),
-    (EVENT_SYSTEM_MENUEND, WinEventKind::MenuEnd),
-    (EVENT_SYSTEM_SWITCHEND, WinEventKind::SwitchEnd),
-    (EVENT_OBJECT_DESTROY, WinEventKind::Destroy),
-    (EVENT_SYSTEM_ALERT, WinEventKind::Alert),
-    (EVENT_OBJECT_SHOW, WinEventKind::Show),
-    (EVENT_OBJECT_HIDE, WinEventKind::Hide),
-    (EVENT_OBJECT_LOCATIONCHANGE, WinEventKind::Caret),
-    (
-        EVENT_OBJECT_TEXTSELECTIONCHANGED,
-        WinEventKind::TextSelectionChange,
-    ),
-    (EVENT_CONSOLE_UPDATE_REGION, WinEventKind::ConsoleUpdate),
-    (EVENT_CONSOLE_UPDATE_SIMPLE, WinEventKind::ConsoleUpdate),
-    (EVENT_CONSOLE_UPDATE_SCROLL, WinEventKind::ConsoleUpdate),
-    (EVENT_CONSOLE_LAYOUT, WinEventKind::ConsoleUpdate),
-    (EVENT_CONSOLE_CARET, WinEventKind::ConsoleCaret),
-    (EVENT_SYSTEM_DESKTOPSWITCH, WinEventKind::DesktopSwitch),
-];
-
-/// The console host's outpost's subscription set, installed with the
-/// console host's process id: the console's update and caret events, which
-/// only the console host raises and its outpost keeps (Microsoft's
-/// documentation of the console events, "Event Constants"). No other
-/// outpost hooks a `WinEvent`.
-pub const CONSOLE_SUBSCRIPTIONS: &[WinEventKind] =
-    &[WinEventKind::ConsoleUpdate, WinEventKind::ConsoleCaret];
-
-/// The focus listener's subscription set (ADR 0003, "Who holds what": the
-/// listener holds every desktop-wide registration), installed with
-/// `idProcess` zero: every kind it tells Core of, each event a tell
-/// ([`tell_kind`]), the shows of every class NVDA accepts and the system
-/// caret's show among them. The console host's five events are in the set
-/// only for the keyboard hook's view of the foreground: the listener keeps them unhooked ([`suspend_kinds`]) except
-/// while a console window in front has not yet named its thread through
-/// one of them, and tells none of them, since the console host's outpost
-/// keeps them. The desktop window's name change is hooked again scoped to
-/// csrss's process ([`WinEventKind::DesktopName`]) for today's news of the
-/// desktop. A text selection change, which NVDA takes from no `WinEvent`,
-/// is not hooked. A value change is told like any other, and Core asks the
-/// listener to read a classic progress bar's from it.
-pub const LISTENER_SUBSCRIPTIONS: &[WinEventKind] = &[
-    WinEventKind::Focus,
-    WinEventKind::Foreground,
-    WinEventKind::ValueChange,
-    WinEventKind::StateChange,
-    WinEventKind::NameChange,
-    WinEventKind::DescriptionChange,
-    WinEventKind::Selection,
-    WinEventKind::SelectionAdd,
-    WinEventKind::SelectionRemove,
-    WinEventKind::SelectionWithin,
-    WinEventKind::MenuStart,
-    WinEventKind::MenuPopupStart,
-    WinEventKind::MenuPopupEnd,
-    WinEventKind::MenuEnd,
-    WinEventKind::SwitchEnd,
-    WinEventKind::Destroy,
-    WinEventKind::Alert,
-    WinEventKind::Show,
-    WinEventKind::OtherShow,
-    WinEventKind::Hide,
-    WinEventKind::Caret,
-    WinEventKind::ShellForeground,
-    WinEventKind::ConsoleUpdate,
-    WinEventKind::ConsoleCaret,
-    WinEventKind::DesktopSwitch,
-    WinEventKind::DesktopName,
-];
-
-/// One `WinEvent` as a hook delivers it.
-///
-/// Every hook that receives one event receives the same `kind`, address,
-/// `thread`, and `time`, so two hooks' copies of one event are told apart
-/// from other events by these alone, except from an identical event raised
-/// by the same thread within the same tick of the clock (Microsoft's
-/// documentation of `WinEventProc`, whose parameters these are).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WinEvent {
-    /// What it reports.
-    pub kind: WinEventKind,
-    /// Its raw event id, which tells apart the events one kind stands for,
-    /// such as a menu's end and a popup menu's.
-    pub event: u32,
-    /// Its window, `hwnd`.
-    pub hwnd: isize,
-    /// Its `idObject`; a window object stands for its client area, as NVDA
-    /// treats it, except in a window's destruction.
-    pub id_object: i32,
-    /// Its `idChild`.
-    pub id_child: i32,
-    /// The thread that raised it, `idEventThread`: the window's real thread
-    /// even for a console window, whose `GetWindowThreadProcessId` names its
-    /// client's thread instead (NVDA's `consoleWindowsToThreadIDs`,
-    /// `IAccessibleHandler/internalWinEventHandler.py`).
-    pub thread: u32,
-    /// When Windows raised it, `dwmsEventTime`, on the event clock (`GetTickCount`'s).
-    pub time: u32,
-    /// How many microseconds before the callback Windows raised it, to the
-    /// event clock's millisecond (delivery to an out-of-context hook waits
-    /// for the installing thread's message loop).
-    pub raised_ago_us: u64,
-}
-
 /// Whether `class` is Program Manager's or the taskbar's, whose foreground
 /// events NVDA never takes for a foreground change.
 #[must_use]
@@ -356,70 +96,13 @@ pub fn is_shell_foreground_class(class: &str) -> bool {
     matches!(class, "Progman" | "Shell_TrayWnd")
 }
 
-/// The kind a tell of `event` names to Core (ADR 0003, "Properties, event
-/// kinds and requests"), from its kind: `None` for the kinds the listener
-/// tells nothing of ([`told`]).
-#[must_use]
-pub fn tell_kind(event: &WinEvent) -> Option<EventKind> {
-    told(event.kind)
-}
-
-/// The kind a tell names of an event of `kind`, the filter's: none for a
-/// kind told nothing of: the console host's five, which its outpost keeps,
-/// a text selection change, the desktop window's name change hooked for
-/// today's news of the desktop, which the desktop-wide name change tells,
-/// and Program Manager's or the taskbar's foreground, which the listener's
-/// hook drops as NVDA's does ([`listened`]).
-#[must_use]
-pub const fn told(kind: WinEventKind) -> Option<EventKind> {
-    Some(match kind {
-        WinEventKind::Focus => EventKind::MsaaFocus,
-        WinEventKind::Foreground => EventKind::Foreground,
-        WinEventKind::ValueChange => EventKind::ValueChange,
-        WinEventKind::StateChange => EventKind::StateChange,
-        WinEventKind::SelectionAdd => EventKind::SelectionAdd,
-        WinEventKind::SelectionRemove => EventKind::SelectionRemove,
-        WinEventKind::SelectionWithin => EventKind::SelectionWithin,
-        WinEventKind::NameChange => EventKind::NameChange,
-        WinEventKind::DescriptionChange => EventKind::DescriptionChange,
-        WinEventKind::Selection => EventKind::Selection,
-        WinEventKind::MenuStart => EventKind::MenuStart,
-        WinEventKind::MenuPopupStart => EventKind::PopupStart,
-        WinEventKind::MenuPopupEnd => EventKind::PopupEnd,
-        WinEventKind::MenuEnd => EventKind::MenuEnd,
-        WinEventKind::SwitchEnd => EventKind::SwitchEnd,
-        WinEventKind::Destroy => EventKind::Destroy,
-        WinEventKind::Alert => EventKind::Alert,
-        WinEventKind::Show | WinEventKind::OtherShow => EventKind::Show,
-        WinEventKind::Hide => EventKind::Hide,
-        WinEventKind::Caret => EventKind::SystemCaret,
-        WinEventKind::DesktopSwitch => EventKind::DesktopSwitch,
-        WinEventKind::TextSelectionChange
-        | WinEventKind::ConsoleUpdate
-        | WinEventKind::ConsoleCaret
-        | WinEventKind::DesktopName
-        | WinEventKind::ShellForeground => return None,
-    })
-}
-
-// Each raw event id appears once in `SUBSCRIPTIONS`, so it has one kind.
-const _: () = {
-    let mut rest = SUBSCRIPTIONS.as_slice();
-    while let [(event, _), after @ ..] = rest {
-        let mut others = after;
-        while let [(other, _), more @ ..] = others {
-            assert!(*event != *other);
-            others = more;
-        }
-        rest = after;
-    }
-};
-
 /// The `WinEvent`s the listener hooks, each by its raw id with the event it
 /// is told as: every event of NVDA's map
 /// (`IAccessibleHandler/internalWinEventHandler.py` 34 to 63, 217), its
 /// location change taken for the system caret's alone. A desktop switch's
-/// input desktop is read as it is heard ([`listened`]).
+/// input desktop is read as it is heard ([`listened`]). The virtual
+/// desktop's name is a name change of the desktop window
+/// (`GetDesktopWindow`), which csrss.exe raises at each switch.
 pub const LISTENER_EVENTS: [(u32, Told); 27] = [
     (
         EVENT_SYSTEM_DESKTOPSWITCH,
@@ -602,8 +285,10 @@ pub fn listened(raw: RawWinEvent, reads: &mut impl HookReads) -> Read<Option<(To
 }
 
 /// What a sink of the listener's hooks hands the root of `callback`, which
-/// began `trace`: the event [`listened`] keeps, stamped with its thread and
-/// the time; nothing
+/// began `trace`: the event [`listened`] keeps, stamped with the time and
+/// the thread that raised it, a console window's real thread, where
+/// `GetWindowThreadProcessId` names its client's (NVDA's
+/// `consoleWindowsToThreadIDs`); nothing
 /// for an event dropped, or one whose filter stopped at a replayed read the
 /// recording lacks, which the replay listed.
 pub(crate) fn hooked_tell<A: WindowsApi + ClockApi + Witnessed>(

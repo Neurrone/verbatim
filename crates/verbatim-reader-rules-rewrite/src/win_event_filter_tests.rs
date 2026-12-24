@@ -6,194 +6,60 @@ use verbatim_model::objects::MsaaIds;
 
 use super::*;
 
-fn delivered(kind: WinEventKind, event: u32) -> WinEvent {
-    WinEvent {
-        kind,
-        event,
-        hwnd: 42,
-        id_object: objid::CLIENT,
-        id_child: CHILDID_SELF,
-        thread: 7,
-        time: 0,
-        raised_ago_us: 0,
-    }
-}
-
-/// Every kind the listener's hook tells is one the model gives the hook as
-/// its teller, from a `WinEvent`: one teller for each event the hook hears,
-/// since the console host's events, which its outpost tells, the hook tells
-/// none of.
+/// Every event the listener hooks is told as a kind the model gives the
+/// hook as its teller, from a `WinEvent`.
 #[test]
 fn the_hook_tells_only_the_hooks_kinds() {
     use crate::event_source::{Source, source};
     use verbatim_protocol::peer::Teller;
-    let extra = [
-        WinEventKind::ShellForeground,
-        WinEventKind::OtherShow,
-        WinEventKind::DesktopName,
-    ];
-    let mut told_any = 0;
-    for kind in SUBSCRIPTIONS.iter().map(|(_, kind)| *kind).chain(extra) {
-        let Some(told) = told(kind) else {
-            continue;
-        };
-        told_any += 1;
-        assert_eq!(told.entry().teller, Teller::ListenerHook, "{kind:?}");
+    for (event, told) in LISTENER_EVENTS {
+        let kind = told.kind();
+        assert_eq!(kind.entry().teller, Teller::ListenerHook, "{event:#x}");
         assert!(
-            matches!(source(told), Source::WinEvent | Source::WinEventOfObject),
-            "{kind:?}"
+            matches!(source(kind), Source::WinEvent | Source::WinEventOfObject),
+            "{event:#x}"
         );
-    }
-    assert!(told_any > 0);
-    for kind in CONSOLE_SUBSCRIPTIONS {
-        assert_eq!(told(*kind), None, "{kind:?}");
     }
 }
 
-/// Each raw event the listener hooks is told as its own kind: the
-/// kinds one normalized kind stands for are told apart by the raw id.
+/// Each raw event the listener hooks, by its number in `winuser.h` or
+/// `AccessibleEventID.idl`, and the kind it is told as. The list is written
+/// out, so that a wrong row or number of the hook's table fails here.
 #[test]
 fn each_hooked_event_is_told_as_its_own_kind() {
     use verbatim_protocol::peer::EventKind;
-    let told = |kind, event| tell_kind(&delivered(kind, event));
-    for (kind, event, told_as) in [
-        (
-            WinEventKind::Focus,
-            EVENT_OBJECT_FOCUS,
-            EventKind::MsaaFocus,
-        ),
-        (
-            WinEventKind::Foreground,
-            EVENT_SYSTEM_FOREGROUND,
-            EventKind::Foreground,
-        ),
-        (
-            WinEventKind::MenuEnd,
-            EVENT_SYSTEM_MENUEND,
-            EventKind::MenuEnd,
-        ),
-        (
-            WinEventKind::MenuPopupEnd,
-            EVENT_SYSTEM_MENUPOPUPEND,
-            EventKind::PopupEnd,
-        ),
-        (
-            WinEventKind::MenuPopupStart,
-            EVENT_SYSTEM_MENUPOPUPSTART,
-            EventKind::PopupStart,
-        ),
-        (
-            WinEventKind::MenuStart,
-            EVENT_SYSTEM_MENUSTART,
-            EventKind::MenuStart,
-        ),
-        (WinEventKind::Hide, EVENT_OBJECT_HIDE, EventKind::Hide),
-        (
-            WinEventKind::SwitchEnd,
-            EVENT_SYSTEM_SWITCHEND,
-            EventKind::SwitchEnd,
-        ),
-        (
-            WinEventKind::StateChange,
-            EVENT_OBJECT_STATECHANGE,
-            EventKind::StateChange,
-        ),
-        (
-            WinEventKind::SelectionAdd,
-            EVENT_OBJECT_SELECTIONADD,
-            EventKind::SelectionAdd,
-        ),
-        (
-            WinEventKind::SelectionRemove,
-            EVENT_OBJECT_SELECTIONREMOVE,
-            EventKind::SelectionRemove,
-        ),
-        (
-            WinEventKind::SelectionWithin,
-            EVENT_OBJECT_SELECTIONWITHIN,
-            EventKind::SelectionWithin,
-        ),
-        (
-            WinEventKind::Selection,
-            EVENT_OBJECT_SELECTION,
-            EventKind::Selection,
-        ),
-        (
-            WinEventKind::NameChange,
-            EVENT_OBJECT_NAMECHANGE,
-            EventKind::NameChange,
-        ),
-        (
-            WinEventKind::ValueChange,
-            EVENT_OBJECT_VALUECHANGE,
-            EventKind::ValueChange,
-        ),
-        (
-            WinEventKind::DescriptionChange,
-            EVENT_OBJECT_DESCRIPTIONCHANGE,
-            EventKind::DescriptionChange,
-        ),
-        (
-            WinEventKind::Destroy,
-            EVENT_OBJECT_DESTROY,
-            EventKind::Destroy,
-        ),
-        (WinEventKind::Alert, EVENT_SYSTEM_ALERT, EventKind::Alert),
-        (WinEventKind::Show, EVENT_OBJECT_SHOW, EventKind::Show),
-        (WinEventKind::OtherShow, EVENT_OBJECT_SHOW, EventKind::Show),
-        (
-            WinEventKind::Caret,
-            EVENT_OBJECT_LOCATIONCHANGE,
-            EventKind::SystemCaret,
-        ),
-        (
-            WinEventKind::Caret,
-            EVENT_OBJECT_SHOW,
-            EventKind::SystemCaret,
-        ),
-        (
-            WinEventKind::DesktopSwitch,
-            EVENT_SYSTEM_DESKTOPSWITCH,
-            EventKind::DesktopSwitch,
-        ),
-    ] {
-        assert_eq!(told(kind, event), Some(told_as), "{kind:?} {event:#x}");
-    }
-}
-
-/// The console's five, the text selection change, the csrss-scoped name
-/// change and the shell's foreground, which the listener's hook drops, are
-/// told as nothing.
-#[test]
-fn the_consoles_events_and_the_desktops_name_hook_are_told_as_nothing() {
-    let told = |kind, event| tell_kind(&delivered(kind, event));
-    for (kind, event) in [
-        (WinEventKind::ConsoleUpdate, EVENT_CONSOLE_UPDATE_REGION),
-        (WinEventKind::ConsoleCaret, EVENT_CONSOLE_CARET),
-        (WinEventKind::DesktopName, EVENT_OBJECT_NAMECHANGE),
-        (WinEventKind::ShellForeground, EVENT_SYSTEM_FOREGROUND),
-        (
-            WinEventKind::TextSelectionChange,
-            EVENT_OBJECT_TEXTSELECTIONCHANGED,
-        ),
-    ] {
-        assert_eq!(told(kind, event), None, "{kind:?}");
-    }
-}
-
-/// The listener hooks every raw event a tell is made of, and none of
-/// the console host's five but for the keyboard hook's view.
-#[test]
-fn the_listener_hooks_every_kind_it_tells() {
-    for (event, kind) in SUBSCRIPTIONS {
-        let hooked = LISTENER_SUBSCRIPTIONS.contains(&kind);
-        let told = tell_kind(&delivered(kind, event)).is_some();
-        let console = matches!(
-            kind,
-            WinEventKind::ConsoleUpdate | WinEventKind::ConsoleCaret
-        );
-        assert_eq!(hooked, told || console, "{kind:?} {event:#x}");
-    }
+    let mut hooked = LISTENER_EVENTS.map(|(event, told)| (event, told.kind()));
+    hooked.sort_by_key(|(event, _)| *event);
+    let expected = [
+        (0x0002, EventKind::Alert),
+        (0x0003, EventKind::Foreground),
+        (0x0004, EventKind::MenuStart),
+        (0x0005, EventKind::MenuEnd),
+        (0x0006, EventKind::PopupStart),
+        (0x0007, EventKind::PopupEnd),
+        (0x0012, EventKind::ScrollingStart),
+        (0x0015, EventKind::SwitchEnd),
+        (0x0020, EventKind::DesktopSwitch),
+        (0x0105, EventKind::Ia2DocumentLoadComplete),
+        (0x0110, EventKind::Ia2AttributeChanged),
+        (0x0111, EventKind::Ia2PageChanged),
+        (0x011B, EventKind::Ia2CaretMoved),
+        (0x8001, EventKind::Destroy),
+        (0x8002, EventKind::Show),
+        (0x8003, EventKind::Hide),
+        (0x8005, EventKind::MsaaFocus),
+        (0x8006, EventKind::Selection),
+        (0x8007, EventKind::SelectionAdd),
+        (0x8008, EventKind::SelectionRemove),
+        (0x8009, EventKind::SelectionWithin),
+        (0x800A, EventKind::StateChange),
+        (0x800B, EventKind::SystemCaret),
+        (0x800C, EventKind::NameChange),
+        (0x800D, EventKind::DescriptionChange),
+        (0x800E, EventKind::ValueChange),
+        (0x8019, EventKind::LiveRegionChange),
+    ];
+    assert_eq!(hooked, expected);
 }
 
 /// The hook's reads, scripted: the windows that exist with their classes,
