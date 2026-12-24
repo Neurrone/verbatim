@@ -572,23 +572,42 @@ fn a_hung_window_at_startup_is_read_plain_and_said_with_the_windows_above_it() {
     assert_eq!(rig.decided(), [""; 0]);
 }
 
-/// Only the startup's read reads a hung window plain or a gone one again:
-/// the return from another desktop leaves both without an object.
+/// The return from another desktop and the fake focus after a menu's end read
+/// a hung window plain and say it, its application not asked, as the startup
+/// does: NVDA's `objectWithFocus` serves all three. The menu's end is the
+/// capture of 2026-12-24, "hungwin title window".
 #[test]
-fn a_hung_or_gone_window_at_the_return_gives_no_object() {
-    for (read, decided) in [
-        (
-            FocusWindowRead::Hung(WindowHandle::of::<9>()),
-            "no object Hung",
-        ),
-        (FocusWindowRead::Gone, "no object Gone"),
-    ] {
-        let mut rig = returned();
-        assert_eq!(rig.pass(RETURN), [READS]);
+fn a_hung_window_at_the_return_or_a_menus_end_is_read_plain_and_said() {
+    let said = [
+        "work FocusWindow(Foreground)",
+        "stop all speech",
+        "say hungwin title Window",
+    ];
+    let ways: [(fn() -> Rig, Duration); 2] = [(returned, RETURN), (menu_ended, FAKE)];
+    for (begun, due) in ways {
+        let mut rig = begun();
+        assert_eq!(rig.pass(due), [READS]);
         rig.decided();
-        answered(&mut rig, read).nothing();
-        assert_eq!(rig.decided(), [decided]);
+        let class = "VerbatimHungStart";
+        let hung = FocusWindowRead::Hung(WindowHandle::of::<9>());
+        assert_eq!(answered(&mut rig, hung), ["ask Listener Read"]);
+        let did = rig.answer(Peer::Listener, plain_candidate(9, class));
+        assert_eq!(did, ["ask Listener Read Ancestors"]);
+        let did = rig.answer(Peer::Listener, plain_read(9, class, "hungwin title"));
+        assert_eq!(did, said);
+        assert_eq!(rig.decided(), [""; 0]);
     }
+}
+
+/// Only the startup reads the focus once more where its window has gone: the
+/// return from another desktop leaves it without an object.
+#[test]
+fn a_window_gone_at_the_return_gives_no_object() {
+    let mut rig = returned();
+    assert_eq!(rig.pass(RETURN), [READS]);
+    rig.decided();
+    answered(&mut rig, FocusWindowRead::Gone).nothing();
+    assert_eq!(rig.decided(), ["no object Gone"]);
 }
 
 /// Window `handle` read plain by the listener as the object with the focus,

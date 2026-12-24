@@ -94,8 +94,8 @@ pub(super) async fn read_and_commit(
             (Unnamed::of(found), node)
         });
         let mut walked: Vec<_> = walked.collect();
-        // A plain focus below another window is only a hung window's, read at
-        // start (`with_focus::initial`).
+        // A plain focus below another window is only a hung window's, read by
+        // `with_focus::object_with_focus`.
         // TODO(port): go on so from a hung window met above any other focus.
         if matches!(node, NodeRef::Window(_)) {
             end = match plain_above(cx, &held, &mut walked, end).await? {

@@ -27,14 +27,12 @@ use crate::machinery::work::{FocusWindowRead, Shell, StartWindow};
 /// No other read of the focus follows until the next focus event, so where the
 /// window has gone, whichever read finds it, the focus is read once more, where
 /// NVDA reads once. The check is made again before that read: a focus told
-/// meanwhile is where the focus went, and is said once. A hung window is read
-/// as NVDA's plain `Window` (`NVDAObjects/window/__init__.py` 84 to 98), with
-/// calls to Windows alone.
+/// meanwhile is where the focus went, and is said once.
 pub(super) async fn initial(mut cx: Cx) -> Result<(), GaveUp> {
     if focus_queued(&mut cx) {
         return Ok(());
     }
-    let mut read = initial_read(&mut cx).await;
+    let mut read = object_with_focus(&mut cx).await;
     if let Err(none) = &read
         && none.gone()
     {
@@ -42,7 +40,7 @@ pub(super) async fn initial(mut cx: Cx) -> Result<(), GaveUp> {
         if focus_queued(&mut cx) {
             return Ok(());
         }
-        read = initial_read(&mut cx).await;
+        read = object_with_focus(&mut cx).await;
     }
     queue_read(&mut cx, read);
     Ok(())
@@ -52,14 +50,6 @@ pub(super) async fn initial(mut cx: Cx) -> Result<(), GaveUp> {
 /// `lastQueuedFocusObject` (`core.py` 427).
 fn focus_queued(cx: &mut Cx) -> bool {
     cx.with(false, |shared| shared.core.queue.last_focus.is_set())
-}
-
-/// The object with the focus as [`initial`] reads it, a hung window plain.
-async fn initial_read(cx: &mut Cx) -> WithFocus {
-    match focus_window(cx).await {
-        Ok(FocusWindowRead::Hung(window)) => plain_with_focus(cx, window).await,
-        window => object_in(cx, window).await,
-    }
 }
 
 /// NVDA's `_fakeFocus`: run only while the commit held when it was queued
@@ -101,7 +91,9 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
 /// ordered focus queue"), and any other is queued as a focus. A focus told
 /// during the read is newer and wins. One queued before it can be older, drawn
 /// by a read begun before the listener ended, so this runs behind it. While a
-/// menu is open the focus is in it, not on the object with the focus.
+/// menu is open the focus is in it, not on the object with the focus. NVDA
+/// has no such read, so a hung window is left unread (ADR 0003, "A frozen
+/// window").
 pub(super) async fn retake(mut cx: Cx) -> Result<(), GaveUp> {
     if cx.queued(Jobs::focus_waits) {
         cx.queue(Job::retake());
@@ -111,7 +103,10 @@ pub(super) async fn retake(mut cx: Cx) -> Result<(), GaveUp> {
         cx.note(Decision::Repeat);
         return Ok(());
     }
-    let read = object_with_focus(&mut cx).await;
+    let read = match focus_window(&mut cx).await {
+        Ok(FocusWindowRead::Hung(_)) => Err(NoObject::Hung),
+        window => object_in(&mut cx, window).await,
+    };
     if cx.queued(Jobs::focus_waits) {
         cx.note(Decision::Skipped);
         return Ok(());
@@ -200,9 +195,9 @@ async fn focus_window(cx: &mut Cx) -> Result<FocusWindowRead, WorkFailed> {
 
 /// NVDA's `objectWithFocus`: the window from the foreground's thread, read in
 /// Core's shell; then, in a program's window, its focused object read by the
-/// program's outpost through the window's API, and that API; the desktop window
-/// or a ghost read as NVDA's plain `Window` by the focus listener's plain
-/// worker (`NVDAObjects/window/__init__.py` 84 to 98). The object is read with
+/// program's outpost through the window's API, and that API; the desktop
+/// window, a ghost or a hung window read as NVDA's plain `Window` by the focus
+/// listener's plain worker (`NVDAObjects/window/__init__.py` 84 to 98). The object is read with
 /// its node and what its judgements read, its ancestors at its job's turn.
 // TODO(port): the object's `focusRedirect`.
 async fn object_with_focus(cx: &mut Cx) -> WithFocus {
@@ -219,11 +214,9 @@ async fn object_in(cx: &mut Cx, window: Result<FocusWindowRead, WorkFailed>) -> 
             | FocusWindowRead::Ghost {
                 window,
                 stands_for: _,
-            },
+            }
+            | FocusWindowRead::Hung(window),
         ) => return plain_with_focus(cx, window).await,
-        // ADR 0003's ruling: a hung window is not asked. Only the read at
-        // start reads it plain.
-        Ok(FocusWindowRead::Hung(_)) => return Err(NoObject::Hung),
         Ok(FocusWindowRead::Gone) => return Err(NoObject::Gone),
         Ok(FocusWindowRead::ConsoleHostUnread(_)) => return Err(NoObject::ConsoleHostUnread),
         Err(failed) => return Err(NoObject::Failed(failed)),
@@ -258,9 +251,9 @@ async fn object_in(cx: &mut Cx, window: Result<FocusWindowRead, WorkFailed>) -> 
     Ok((object, queued, Served::Api(api)))
 }
 
-/// The object with the focus in `window`, the desktop window, a ghost or, at
-/// start, a hung window, read as NVDA's plain `Window`, which no repeat test
-/// compares, so it has no identity.
+/// The object with the focus in `window`, the desktop window, a ghost or a hung
+/// window, read as NVDA's plain `Window`, which no repeat test compares, so it
+/// has no identity.
 async fn plain_with_focus(cx: &mut Cx, window: WindowHandle) -> WithFocus {
     let asked = of_plain::<CandidateRead>(window);
     let object = cx
