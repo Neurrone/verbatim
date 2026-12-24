@@ -60,14 +60,6 @@ pub trait ElementExt {
     /// The call's error if the provider fails the read.
     fn current_bool(&self, property: UIA_PROPERTY_ID) -> Call<bool>;
 
-    /// Whether the element has the keyboard focus, read live rather than
-    /// from the cache. Cross-process.
-    ///
-    /// # Errors
-    ///
-    /// The call's error if the provider fails the read.
-    fn has_keyboard_focus(&self) -> Call<bool>;
-
     /// A copy of the element with its cache refilled by `cache`, which also
     /// proves the element still answers. Cross-process.
     ///
@@ -144,14 +136,6 @@ impl ElementExt for IUIAutomationElement {
         // property id is a plain value.
         let value = unsafe { self.GetCurrentPropertyValue(property) }.called()?;
         Ok(bool::try_from(&value).unwrap_or(false))
-    }
-
-    fn has_keyboard_focus(&self) -> Call<bool> {
-        count(CallKind::Uia);
-        // SAFETY: `self` is a live element (see the module comment).
-        unsafe { self.CurrentHasKeyboardFocus() }
-            .called()
-            .map(windows::core::BOOL::as_bool)
     }
 
     fn build_updated_cache(&self, cache: &IUIAutomationCacheRequest) -> Call<IUIAutomationElement> {

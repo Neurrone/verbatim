@@ -143,14 +143,6 @@ pub(super) fn running_registrar(
     Ok(commands)
 }
 
-/// Whether the process's registering thread runs: started by a
-/// registration and not ended since ([`end_registering_thread`]).
-#[must_use]
-pub fn registering_thread_runs() -> bool {
-    let registrar = REGISTRAR.lock();
-    matches!(&*registrar, Slot::Started(running) if !running.join.is_finished())
-}
-
 /// Ends the process's registering thread, if it runs, and returns once it
 /// has ended: every move and close asked for before is made, then
 /// everything its client registered is removed (`RemoveAllEventHandlers`,

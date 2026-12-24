@@ -115,6 +115,5 @@ pub use shape::{
 pub use subscribe::{
     ActiveTextPositionCallback, ElementCallback, EventCallback, Group, Keyed, LISTENER_EVENTS,
     NotificationCallback, Part, PropertyCallback, PropertyValueCallback, Registration, Reply,
-    Scope, StructureCallback, Subscription, Work, followed_properties, registering_thread_runs,
-    start_registering_thread,
+    Scope, StructureCallback, Subscription, Work, followed_properties, start_registering_thread,
 };

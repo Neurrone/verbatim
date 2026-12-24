@@ -37,32 +37,16 @@ use windows_core::Interface;
 use crate::stdin::TreeCommand;
 use crate::tree::SharedTree;
 
-pub(crate) use handler::{ChildProvider, CountingRootProvider, RootProvider};
+pub(crate) use handler::{ChildProvider, RootProvider};
 
-/// Whether the root's provider counts client registrations
-/// (`--count-registrations`): it then also implements
-/// `IRawElementProviderAdviseEvents`, which changes the calls UIA makes as
-/// clients register, so only the tests that count registrations ask for it.
-static COUNT_REGISTRATIONS: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-/// Has the root's provider count client registrations from now on.
-pub(crate) fn count_registrations() {
-    COUNT_REGISTRATIONS.store(true, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// The root's provider, as a fragment: a [`RootProvider`], or a
-/// [`CountingRootProvider`] around one when registrations are counted.
+/// The root's provider, as a fragment.
 pub(crate) fn root_fragment(tree: SharedTree, hwnd: HWND) -> IRawElementProviderFragment {
-    let root = windows_core::ComObject::new(RootProvider {
+    RootProvider {
         tree,
         hwnd,
         index: 0,
-    });
-    if !COUNT_REGISTRATIONS.load(std::sync::atomic::Ordering::Relaxed) {
-        return root.to_interface();
     }
-    CountingRootProvider::around(&root)
+    .into()
 }
 
 /// The property `answer-property` names, by its numeric id, and how it is

@@ -10,7 +10,7 @@
 //! exercised cross-process with no real applications, on plain CI Windows
 //! runners. See `fixture.rs` for the fixture format.
 //!
-//! Tier: tool. A real, separate-process Win32 application: its window runs on a single-threaded apartment whose message loop must keep pumping, since every provider object is apartment-bound; a stdin thread reads commands. `mockapp --fixture <path.json> --backend <uia|msaa> [--title <title>] [--show] [--count-registrations] [--no-ghosting]` prints `ready` once the provider answers, then applies each stdin command until `quit`, acknowledging it with `applied` or `rejected: <reason>` once it has taken effect. The fixture's fields are documented on `RawNode` in `fixture.rs`, and each command in `stdin.rs`. Used by `verbatim-api-matrix`.
+//! Tier: tool. A real, separate-process Win32 application: its window runs on a single-threaded apartment whose message loop must keep pumping, since every provider object is apartment-bound; a stdin thread reads commands. `mockapp --fixture <path.json> --backend <uia|msaa> [--title <title>] [--show] [--no-ghosting]` prints `ready` once the provider answers, then applies each stdin command until `quit`, acknowledging it with `applied` or `rejected: <reason>` once it has taken effect. The fixture's fields are documented on `RawNode` in `fixture.rs`, and each command in `stdin.rs`. Used by `verbatim-api-matrix`.
 
 // The scripted provider sleeps to stand in for a slow application.
 // A test-only crate, which may panic as test code does.
@@ -70,12 +70,6 @@ struct Cli {
     /// this.
     #[arg(long)]
     show: bool,
-    /// Counts client registrations for events on the UIA root, as UIA
-    /// reports them (`IRawElementProviderAdviseEvents`), for the tests that
-    /// check a client removed its handlers; it changes the calls UIA makes,
-    /// so it is off otherwise.
-    #[arg(long)]
-    count_registrations: bool,
     /// Has Windows put no ghost in place of the window once it is hung
     /// (`DisableProcessWindowsGhosting`), as some applications do.
     #[arg(long)]
@@ -113,9 +107,6 @@ fn run(cli: &Cli) -> Result<(), Box<dyn std::error::Error>> {
     let native = root.take_native();
     let edit = root.edit_kind();
     let tree = std::sync::Arc::new(std::sync::Mutex::new(tree::Tree::build(root)));
-    if cli.count_registrations {
-        uia::count_registrations();
-    }
     let backend = match cli.backend {
         BackendArg::Uia => Backend::Uia,
         BackendArg::Msaa => Backend::Msaa,

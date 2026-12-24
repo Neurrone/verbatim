@@ -3,30 +3,10 @@
 //! the `hold` command's hold: the next call, or the next message a client
 //! sends the edit control, announces itself as `held <method>` and waits
 //! until `release` ([`hold_next`], [`release`]).
-//!
-//! The registrations UIA reports to the fragment root
-//! (`IRawElementProviderAdviseEvents`) are counted here, per event, and
-//! read with [`WM_ADVISED_READ`]: `wParam` is the event's id, and the
-//! result is how many registrations for it are live, added less removed.
-//! The message is answered by the window thread, so the read is in order
-//! with every provider call. UIA reports a removal to the provider on
-//! mockapp's window thread some time after the client's removal has
-//! returned, so a test that expects a count to fall waits for it with the
-//! `await-advised` command ([`await_advised`]) rather than reading it once.
-//!
-//! The tests compile this file into their own shared module, for the
-//! message number, so the two sides cannot disagree.
 
-use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex};
-
-use windows::Win32::UI::WindowsAndMessaging::WM_APP;
-
-/// Reads how many registrations for one event are live: `wParam` is the
-/// event's id.
-pub(crate) const WM_ADVISED_READ: u32 = WM_APP + 4;
 
 /// A provider method, named as its interface names it, which a held call
 /// is announced by.
@@ -278,57 +258,6 @@ pub(crate) fn release() {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = true;
     RELEASED.1.notify_all();
-}
-
-/// The live registrations per event, by event id, and the condition
-/// [`await_advised`] waits on, notified at each change.
-static ADVISED: (Mutex<BTreeMap<i32, i64>>, Condvar) =
-    (Mutex::new(BTreeMap::new()), Condvar::new());
-
-/// Counts a registration UIA reported added (`added`) or removed for event
-/// `event`.
-pub(crate) fn advise(event: i32, added: bool) {
-    let mut advised = ADVISED
-        .0
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    *advised.entry(event).or_default() += if added { 1 } else { -1 };
-    ADVISED.1.notify_all();
-}
-
-/// The live registrations for event `event`.
-pub(crate) fn advised(event: i32) -> i64 {
-    ADVISED
-        .0
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(&event)
-        .copied()
-        .unwrap_or(0)
-}
-
-/// Waits until event `event` has `count` live registrations, at most
-/// `timeout`: the `await-advised` command, which the stdin thread applies
-/// itself, since UIA reports a removal on the window thread
-/// ([`advise`]) some time after the client's removal has returned. On
-/// the timeout, answers the count it last saw.
-pub(crate) fn await_advised(
-    event: i32,
-    count: i64,
-    timeout: std::time::Duration,
-) -> Result<(), i64> {
-    let advised = ADVISED
-        .0
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let (advised, _) = ADVISED
-        .1
-        .wait_timeout_while(advised, timeout, |advised| {
-            advised.get(&event).copied().unwrap_or(0) != count
-        })
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let seen = advised.get(&event).copied().unwrap_or(0);
-    if seen == count { Ok(()) } else { Err(seen) }
 }
 
 /// Makes every provider call from now on wait `ms` milliseconds before it

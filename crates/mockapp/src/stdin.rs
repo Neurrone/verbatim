@@ -7,16 +7,14 @@
 //! `answer-property <property id> <fail|empty|usual>`,
 //! `answer-acc-role <fail|empty|usual>`, `thread-window`,
 //! `close-thread-window <hwnd>`, `edit-text <JSON string>`, `hold`, `release`, `hang`,
-//! `await-advised <event id> <count>`, and `quit`.
+//! and `quit`.
 //! Parsing runs on a dedicated thread (reading stdin blocks, and the window
 //! thread must keep pumping its message loop); the commands the window
 //! thread applies are handed to it over a channel, woken by a lightweight
 //! posted message. The window thread acknowledges each command on stdout
 //! once it has taken effect: `applied`, or `rejected: <reason>`; `quit` not
 //! at all. `release` is applied and acknowledged by the reading thread
-//! itself, since the window thread is the one a `hold` or a `hang` holds; so is
-//! `await-advised`, since the window thread is the one whose calls it waits
-//! for.
+//! itself, since the window thread is the one a `hold` or a `hang` holds.
 
 use std::io::BufRead;
 use std::sync::mpsc::Sender;
@@ -42,12 +40,6 @@ pub(crate) enum Line {
     /// acknowledged on the stdin thread, since the window thread is the
     /// one held.
     Release,
-    /// `await-advised <event id> <count>`: waits until the event has that
-    /// many live registrations (`hits::await_advised`), at most
-    /// [`AWAIT_ADVISED_LIMIT`], then answers `applied`, or past it
-    /// `rejected:` with the count seen. Applied and acknowledged on the
-    /// stdin thread, since UIA reports registrations on the window thread.
-    AwaitAdvised(i32, i64),
 }
 
 /// A command the window thread applies.
@@ -227,13 +219,6 @@ fn command(line: &str) -> Option<Line> {
     let tree = |command| Some(Line::Window(Command::Tree(command)));
     match verb {
         "release" if rest.is_empty() => Some(Line::Release),
-        "await-advised" => {
-            let (event, count) = rest.split_once(' ')?;
-            Some(Line::AwaitAdvised(
-                event.parse().ok()?,
-                count.trim().parse().ok()?,
-            ))
-        }
         "set-name" => {
             let (id, text) = match rest.split_once(' ') {
                 Some((id, text)) => (id, Some(text.trim().to_owned())),
@@ -280,11 +265,6 @@ fn command(line: &str) -> Option<Line> {
     }
 }
 
-/// The longest `await-advised` waits: shorter than the tests' wait for
-/// an acknowledgement (15 seconds), so a count that never comes is a named
-/// rejection rather than a missing answer.
-const AWAIT_ADVISED_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
-
 /// Reads stdin line by line, sending each command the window thread
 /// applies to `sink` and calling `wake` so the window thread's message
 /// loop notices. Returns when stdin closes, a `quit` command was sent, or
@@ -308,15 +288,6 @@ pub(crate) fn run(sink: &Sender<Command>, wake: impl Fn()) {
             Parsed::Line(Line::Release) => {
                 crate::hits::release();
                 crate::window::acknowledge("applied");
-                continue;
-            }
-            Parsed::Line(Line::AwaitAdvised(event, count)) => {
-                match crate::hits::await_advised(event, count, AWAIT_ADVISED_LIMIT) {
-                    Ok(()) => crate::window::acknowledge("applied"),
-                    Err(seen) => crate::window::acknowledge(&format!(
-                        "rejected: event {event} has {seen} live registrations, not {count} after {AWAIT_ADVISED_LIMIT:?}"
-                    )),
-                }
                 continue;
             }
             Parsed::Blank => continue,
@@ -463,16 +434,8 @@ mod tests {
     }
 
     #[test]
-    fn parses_the_stdin_threads_commands() {
+    fn parses_the_stdin_threads_command() {
         assert_eq!(parse_line("release"), Parsed::Line(Line::Release));
-        assert_eq!(
-            parse_line("await-advised 20004 0"),
-            Parsed::Line(Line::AwaitAdvised(20004, 0))
-        );
-        assert_eq!(
-            parse_line("await-advised 20004"),
-            Parsed::Unrecognized("await-advised 20004".into())
-        );
     }
 
     #[test]

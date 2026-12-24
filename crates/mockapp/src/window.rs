@@ -31,7 +31,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{PCWSTR, w};
 use windows_core::Interface;
 
-use crate::hits::{self, WM_ADVISED_READ};
+use crate::hits;
 use crate::stdin::{self, Command};
 use crate::tree::SharedTree;
 use crate::{msaa, uia};
@@ -240,13 +240,6 @@ unsafe extern "system" fn wnd_proc(
             if let Some(context) = unsafe { context_for(hwnd) } {
                 return handle_get_object(hwnd, wparam, lparam, context);
             }
-        }
-        // The registrations' readout (see `crate::hits`), answered here so
-        // a test's read is in order with every provider call, which this
-        // thread also runs.
-        WM_ADVISED_READ => {
-            let event = i32::try_from(wparam.0).unwrap_or(0);
-            return LRESULT(isize::try_from(hits::advised(event)).unwrap_or(isize::MAX));
         }
         WM_APP_COMMAND_READY => {
             // SAFETY: see above.

@@ -14,14 +14,12 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IExpandCollapseProvider, IExpandCollapseProvider_Impl, IGridItemProvider,
     IGridItemProvider_Impl, IInvokeProvider, IInvokeProvider_Impl, ILegacyIAccessibleProvider,
-    ILegacyIAccessibleProvider_Impl, IRawElementProviderAdviseEvents,
-    IRawElementProviderAdviseEvents_Impl, IRawElementProviderFragment,
-    IRawElementProviderFragment_Impl, IRawElementProviderFragmentRoot,
-    IRawElementProviderFragmentRoot_Impl, IRawElementProviderSimple,
-    IRawElementProviderSimple_Impl, ISelectionItemProvider, ISelectionItemProvider_Impl,
-    ISelectionProvider, ISelectionProvider_Impl, ISelectionProvider2, ISelectionProvider2_Impl,
-    IToggleProvider, IToggleProvider_Impl, NavigateDirection, ProviderOptions,
-    ProviderOptions_ServerSideProvider, ProviderOptions_UseComThreading, UIA_EVENT_ID,
+    ILegacyIAccessibleProvider_Impl, IRawElementProviderFragment, IRawElementProviderFragment_Impl,
+    IRawElementProviderFragmentRoot, IRawElementProviderFragmentRoot_Impl,
+    IRawElementProviderSimple, IRawElementProviderSimple_Impl, ISelectionItemProvider,
+    ISelectionItemProvider_Impl, ISelectionProvider, ISelectionProvider_Impl, ISelectionProvider2,
+    ISelectionProvider2_Impl, IToggleProvider, IToggleProvider_Impl, NavigateDirection,
+    ProviderOptions, ProviderOptions_ServerSideProvider, ProviderOptions_UseComThreading,
     UIA_ExpandCollapsePatternId, UIA_GridItemPatternId, UIA_InvokePatternId,
     UIA_LegacyIAccessiblePatternId, UIA_PATTERN_ID, UIA_PROPERTY_ID, UIA_SelectionItemPatternId,
     UIA_SelectionPattern2Id, UIA_SelectionPatternId, UIA_TextPattern2Id, UIA_TextPatternId,
@@ -47,98 +45,6 @@ pub(crate) struct RootProvider {
     pub(crate) tree: SharedTree,
     pub(crate) hwnd: HWND,
     pub(crate) index: usize,
-}
-
-/// The root's provider when client registrations are counted
-/// (`--count-registrations`): a [`RootProvider`] it answers every call
-/// through, which as the fragment root is also told of every client
-/// registration for an event in its fragment, and of its removal
-/// (`IRawElementProviderAdviseEvents`), and counts them
-/// ([`hits::advise`]), for the tests that check a client removed its
-/// handlers.
-#[implement(
-    IRawElementProviderSimple,
-    IRawElementProviderFragment,
-    IRawElementProviderFragmentRoot,
-    IRawElementProviderAdviseEvents,
-    Agile = false
-)]
-pub(crate) struct CountingRootProvider {
-    simple: IRawElementProviderSimple,
-    fragment: IRawElementProviderFragment,
-    root: IRawElementProviderFragmentRoot,
-}
-
-impl CountingRootProvider {
-    /// A counting provider answering through `root`, a
-    /// [`RootProvider`].
-    pub(crate) fn around(
-        root: &windows_core::ComObject<RootProvider>,
-    ) -> IRawElementProviderFragment {
-        Self {
-            simple: root.to_interface(),
-            fragment: root.to_interface(),
-            root: root.to_interface(),
-        }
-        .into()
-    }
-}
-
-impl IRawElementProviderSimple_Impl for CountingRootProvider_Impl {
-    fn ProviderOptions(&self) -> WinResult<ProviderOptions> {
-        // SAFETY: an in-process call on a live provider of this process.
-        unsafe { self.simple.ProviderOptions() }
-    }
-    fn GetPatternProvider(&self, pattern_id: UIA_PATTERN_ID) -> WinResult<IUnknown> {
-        // SAFETY: as above.
-        unsafe { self.simple.GetPatternProvider(pattern_id) }
-    }
-    fn GetPropertyValue(&self, property_id: UIA_PROPERTY_ID) -> WinResult<VARIANT> {
-        // SAFETY: as above.
-        unsafe { self.simple.GetPropertyValue(property_id) }
-    }
-    fn HostRawElementProvider(&self) -> WinResult<IRawElementProviderSimple> {
-        // SAFETY: as above.
-        unsafe { self.simple.HostRawElementProvider() }
-    }
-}
-
-impl IRawElementProviderFragment_Impl for CountingRootProvider_Impl {
-    fn Navigate(&self, direction: NavigateDirection) -> WinResult<IRawElementProviderFragment> {
-        // SAFETY: as above.
-        unsafe { self.fragment.Navigate(direction) }
-    }
-    fn GetRuntimeId(&self) -> WinResult<*mut SAFEARRAY> {
-        // SAFETY: as above.
-        unsafe { self.fragment.GetRuntimeId() }
-    }
-    fn BoundingRectangle(&self) -> WinResult<UiaRect> {
-        // SAFETY: as above.
-        unsafe { self.fragment.BoundingRectangle() }
-    }
-    fn GetEmbeddedFragmentRoots(&self) -> WinResult<*mut SAFEARRAY> {
-        // SAFETY: as above.
-        unsafe { self.fragment.GetEmbeddedFragmentRoots() }
-    }
-    fn SetFocus(&self) -> WinResult<()> {
-        // SAFETY: as above.
-        unsafe { self.fragment.SetFocus() }
-    }
-    fn FragmentRoot(&self) -> WinResult<IRawElementProviderFragmentRoot> {
-        // SAFETY: as above.
-        unsafe { self.fragment.FragmentRoot() }
-    }
-}
-
-impl IRawElementProviderFragmentRoot_Impl for CountingRootProvider_Impl {
-    fn ElementProviderFromPoint(&self, x: f64, y: f64) -> WinResult<IRawElementProviderFragment> {
-        // SAFETY: as above.
-        unsafe { self.root.ElementProviderFromPoint(x, y) }
-    }
-    fn GetFocus(&self) -> WinResult<IRawElementProviderFragment> {
-        // SAFETY: as above.
-        unsafe { self.root.GetFocus() }
-    }
 }
 
 /// The provider for every non-root node.
@@ -214,25 +120,6 @@ impl IRawElementProviderFragmentRoot_Impl for RootProvider_Impl {
     fn GetFocus(&self) -> WinResult<IRawElementProviderFragment> {
         hits::hit(hits::Method::GetFocus);
         props::get_focus(&self.tree, self.hwnd)
-    }
-}
-
-impl IRawElementProviderAdviseEvents_Impl for CountingRootProvider_Impl {
-    fn AdviseEventAdded(
-        &self,
-        event_id: UIA_EVENT_ID,
-        _property_ids: *const SAFEARRAY,
-    ) -> WinResult<()> {
-        hits::advise(event_id.0, true);
-        Ok(())
-    }
-    fn AdviseEventRemoved(
-        &self,
-        event_id: UIA_EVENT_ID,
-        _property_ids: *const SAFEARRAY,
-    ) -> WinResult<()> {
-        hits::advise(event_id.0, false);
-        Ok(())
     }
 }
 

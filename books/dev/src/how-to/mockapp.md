@@ -24,7 +24,6 @@ target\debug\mockapp.exe --fixture crates\verbatim-api-matrix\fixtures\focus.jso
 - `edit-text <JSON string>` replaces the MSAA edit control's text with the string exactly, by `WM_SETTEXT`, raising no event; a JSON string, so a line break is an escape and a bare line feed stays one.
 - `hang` has the window's thread handle no message until `release`, as a hung application's does; started with `--no-ghosting`, mockapp has asked Windows to put no ghost window in its window's place meanwhile.
 - `hold` holds the next provider call, or the next message a client sends the edit control, whichever comes first: mockapp prints `held <method>`, or `held <message>` such as `held EM_GETSEL`, as it begins, and it waits until `release`, which the reading thread applies, since the window thread is the one held.
-- `await-advised <event id> <count>` answers `applied` once the UIA event has that many live registrations (with `--count-registrations`), or `rejected:` after ten seconds.
 - `thread-window` makes a hidden top-level window on a UI thread of its own and answers `thread-window <hwnd>`; `close-thread-window <hwnd>` closes it.
 - `quit` exits.
 
