@@ -186,10 +186,9 @@ const JOB_EMPTY_TIMEOUT: Duration = Duration::from_secs(15);
 /// dumps to collect, and a crash still fails the scenario.
 pub const CRASH_DUMP_FOLDER: &str = r"C:\ProgramData\Verbatim\CrashDumps";
 
-/// The extensions of the harness files the pre-launch sweep deletes:
-/// fixtures and dumps. Not
-/// `txt`, the documents a [`Document`] names: a Notepad ended holding a
-/// harness tab, as the agent's jobs end it when the agent exits, opens the
+/// The extensions of the harness files the pre-launch sweep deletes: dumps,
+/// and the `json` fixtures an older build may have left. Not `txt`, the
+/// documents a [`Document`] names: a Notepad ended holding a harness tab, as the agent's jobs end it when the agent exits, opens the
 /// tab again next time, and a document deleted before then shows a "Cannot
 /// find the file" dialog that blocks closing it. A
 /// document is deleted only once its tab has closed ([`close_launch`](cleanup::close_launch)); one

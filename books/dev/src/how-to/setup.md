@@ -372,6 +372,8 @@ fails if there is any:
 - The port list is the one its generator makes from the pinned NVDA
   source, and each of its rulings names an item
   ([the port list](https://github.com/Neurrone/verbatim/blob/main/docs/porting/port-list/readme.md)).
+- Every checklist box in a phase file under `docs/roadmap/` is `[ ]` or
+  `[x]`, so that `cargo xtask parity` can count it (`xtask/src/parity.rs`).
 
 Names are compared with their letter case, as GitHub compares them.
 

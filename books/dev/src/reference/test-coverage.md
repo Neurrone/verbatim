@@ -107,7 +107,7 @@ Each row is a gesture or feature with a gap still open. Its tests today are list
 
 | Item | What it does | Unit | E2E |
 |---|---|---|---|
-| New output and floods | Line by line, flood limits, skipped counts | verbatim-term-sim `conformance`, `oracle` | none |
+| New output and floods | Line by line, flood limits, skipped counts | verbatim-term-sim `conformance`, `oracle`; verbatim-text `terminal_oracle` | none |
 | Typing in terminals | Echo, recalled lines, passwords | verbatim-text typing tests (`a_password_prompts_reply_at_the_caret_is_not_taken_for_typing`, `typing_held_when_the_focus_leaves_is_not_echoed_on_return`, `a_command_typed_and_reprinted_below_output_is_not_spoken_again`, and the window's `a_read_at_the_end_of_the_keys_window_is_theirs`, `a_key_after_the_window_ended_opens_its_own`, `rows_the_keys_own_wait_one_and_a_half_times_a_slow_keys_interval`, `the_first_key_after_the_focus_returns_waits_the_shortest_quiet_period`) | none |
 | Review cursor in terminals | Cells, padding, output while reviewing; with "caret moves review cursor" on the review cursor follows every caret move, a follow taken while a review press waits applied after it lands, and with it off output never moves it | verbatim-text terminal tests (`the_review_cursor_follows_the_caret_whatever_moved_it`, `the_focus_arriving_alone_does_not_move_the_review_cursor`) | none |
 | Review cursor on objects that no longer exist | A dead object says its edge messages, blank and nothing; the navigator stays | none | none |

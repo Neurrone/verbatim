@@ -3,9 +3,9 @@
 use super::*;
 
 const ROOT: &str = "pub struct Core {\n    pub(crate) focus: Focus,\n    now: Time,\n}\n";
-pub(super) const FOCUS: &str = "pub struct Focus {\n    stage: Stage,\n    not_send: NotSend,\n}\nenum Stage {\n    Waiting(u8),\n}\n";
+const FOCUS: &str = "pub struct Focus {\n    stage: Stage,\n    not_send: NotSend,\n}\nenum Stage {\n    Waiting(u8),\n}\n";
 
-pub(super) fn found(focus: &str) -> Vec<String> {
+fn found(focus: &str) -> Vec<String> {
     found_in("crates/core/src/features/focus.rs", focus)
 }
 

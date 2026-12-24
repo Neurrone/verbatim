@@ -1,5 +1,5 @@
-//! A held row followed as the history grows and rotates, and a line printed
-//! again after its text left the buffer.
+//! What a volatile hold must be true of and what resolves it, and a held or
+//! growing row followed as the history grows and rotates.
 
 use verbatim_term_sim::conformance::Stream;
 use verbatim_term_sim::oracle::{Heard, Op, Reason, Spoken, Violation, stream};

@@ -181,7 +181,6 @@ mod clean_targets;
 #[cfg(windows)]
 mod contain;
 #[cfg(windows)]
-#[cfg(windows)]
 mod durations;
 #[cfg(windows)]
 mod flaky;
@@ -268,8 +267,6 @@ fn main() -> ExitCode {
         Some("park") => park::run(),
         #[cfg(windows)]
         Some("trace") => trace::run(&args[1..]),
-        #[cfg(windows)]
-        #[cfg(windows)]
         #[cfg(windows)]
         Some("nvda") => nvda::run(&args[1..]),
         #[cfg(windows)]
