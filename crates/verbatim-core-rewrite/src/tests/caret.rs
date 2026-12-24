@@ -438,6 +438,18 @@ fn a_caret_event_counts_only_within_60_ms() {
     }
 }
 
+/// `IA2_EVENT_TEXT_CARET_MOVED` waiting ends the wait too, as NVDA queues it
+/// as `caret` (`internalWinEventHandler.py` 59), whatever its object.
+#[test]
+fn an_ia2_caret_event_ends_the_wait() {
+    let mut rig = waiting();
+    let moved = super::drain::win(EventKind::Ia2CaretMoved, super::msaa::client(0));
+    rig.heard(moved).nothing();
+    let did = rig.answer(APP, unmoved());
+    assert_eq!(did, [super::drain::reads(&[9])]);
+    assert_eq!(super::drain::accepts(&mut rig, &[9]), ["ask 40 Caret"]);
+}
+
 /// Sequence A: a UI Automation focus that is not native, told while the
 /// caret is awaited, is dropped as it arrives, so the wait goes on, as NVDA
 /// never queues it (`UIAHandler/__init__.py` 887): its window's class
