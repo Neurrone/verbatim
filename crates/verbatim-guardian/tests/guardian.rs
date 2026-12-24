@@ -93,6 +93,10 @@ mod error_mode;
 #[path = "guardian/traces.rs"]
 mod traces;
 
+/// Many replays at once, on a third of the processors.
+#[path = "guardian/at_once.rs"]
+mod at_once;
+
 /// Core replayed from its checkpoints in a dump.
 #[path = "guardian/checkpoints.rs"]
 mod checkpoints;

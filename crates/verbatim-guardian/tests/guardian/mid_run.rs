@@ -11,7 +11,7 @@ use std::num::NonZeroU64;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::AtomicU64;
 use std::time::Instant;
 
 use verbatim_control::client::Client;
@@ -37,6 +37,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
+use super::at_once::each;
 use super::dumps::ask;
 use super::recorded::{loaded, recorded};
 use super::{GUARDIAN, Names, bound};
@@ -444,25 +445,6 @@ pub fn passes(begins: &impl std::fmt::Debug, folder: Folder) -> BTreeSet<LogId> 
 fn holds_no_start(folder: Folder) {
     let why = checked(folder).outcome.expect_err("it has no start point");
     assert!(why.contains("no whole checkpoint"), "{why}");
-}
-
-/// `with` of each of `all`, on every processor.
-fn each<T: Sync, U: Send>(all: &[T], with: impl Fn(&T) -> U + Sync) -> Vec<U> {
-    let next = AtomicUsize::new(0);
-    let one = || {
-        let mut made = Vec::new();
-        while let Some(each) = all.get(next.fetch_add(1, Ordering::Relaxed)) {
-            made.push(with(each));
-        }
-        made
-    };
-    std::thread::scope(|scope| {
-        let threads = std::thread::available_parallelism().map_or(1, usize::from);
-        let each: Vec<_> = (0..threads).map(|_| scope.spawn(one)).collect();
-        let each = each.into_iter();
-        each.flat_map(|each| each.join().expect("a start"))
-            .collect()
-    })
 }
 
 /// Finalizes `files` as the recording process does, and gives the recording it

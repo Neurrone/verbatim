@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 use std::io::ErrorKind;
-use std::num::{NonZeroU64, NonZeroUsize};
+use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -20,6 +20,7 @@ use verbatim_scenario_replay::recording::{Process, ReaderThread, Role, hand_of, 
 use verbatim_scenario_replay::{Options, Replayed, replay_with};
 use verbatim_windows_calls::api::{Asked, Call, ProcessCall, Registration};
 
+use super::at_once::each;
 use super::dumps::{Loaded, ask, cut, dump, load};
 use super::low::launched_after;
 use super::recorded::loaded;
@@ -410,41 +411,50 @@ fn a_dump_cut_as_core_takes_an_exit_replays() {
     );
 }
 
-/// The main thread's wakes for an item of its own threads' in `reader`'s
-/// log, which may hold elements, each cut at the turn's next line, so that
-/// the log holds the item taken and nothing the turn did with it.
-fn item_cuts(reader: &Process) -> Vec<Cut> {
+/// The first, the middle and the last of `all`, each named.
+fn chosen<T: Copy>(all: &[T]) -> impl Iterator<Item = (&'static str, T)> {
+    let middle = all.get(all.len() / 2);
+    let of = [
+        ("first", all.first()),
+        ("middle", middle),
+        ("last", all.last()),
+    ];
+    of.into_iter()
+        .filter_map(|(which, one)| Some((which, *one?)))
+}
+
+/// The cuts of a reader that [`KINDS`] names, that `reader`'s log gives: each
+/// one's name and time.
+fn kinds_of(reader: &Process) -> Vec<(String, u64)> {
+    match reader_role(reader.id) {
+        Some(ReaderRole::Listener) => [outcomes(reader), jobs(reader), hooks(reader)].concat(),
+        Some(ReaderRole::Outpost) => programs(reader),
+        None => Vec::new(),
+    }
+}
+
+/// The main thread's wakes for a worker's outcome, which may hold elements,
+/// each cut at the turn's next line, so that the log holds the outcome taken
+/// and nothing the turn did with it.
+fn outcomes(reader: &Process) -> Vec<(String, u64)> {
     let mut found = Vec::new();
     let threads = reader.threads.values();
     for thread in threads.filter(|thread| thread.role == Role::Reader(ReaderThread::Root)) {
         let mut woke = None;
         for place in thread.lines.iter().copied() {
             let line = &reader.lines[place];
-            match (&line.kind, woke) {
-                (Kind::Take(Take::Line(sent)), _) => {
-                    let item = reader
-                        .place(sent.get())
-                        .and_then(|sent| hand_of(&reader.lines[sent].kind));
-                    woke = item
-                        .is_some_and(|item| {
-                            item.contains("\"Delivered\"") || item.contains("\"Completed\"")
-                        })
-                        .then_some((reader.numbers[place], line.t));
-                }
-                (_, Some((number, began))) => {
-                    woke = None;
-                    // A line that begins the next turn did nothing of this one.
-                    if line.t > began && !reader.begins_turn_at(place) {
-                        found.push(Cut {
-                            turn: NonZeroU64::new(number).expect("a line's number"),
-                            at: line.t,
-                            owing: false,
-                            exit: false,
-                            stepped: false,
-                        });
-                    }
-                }
-                _ => {}
+            if let Kind::Take(Take::Line(sent)) = &line.kind {
+                let item = reader
+                    .place(sent.get())
+                    .and_then(|sent| hand_of(&reader.lines[sent].kind));
+                let outcome = item.is_some_and(|item| item.contains("\"Completed\""));
+                woke = outcome.then_some(line.t);
+            } else if let Some(began) = woke.take()
+                // A line that begins the next turn did nothing of this one.
+                && line.t > began
+                && !reader.begins_turn_at(place)
+            {
+                found.push((format!("outcome {} taken", found.len() + 1), line.t));
             }
         }
     }
@@ -454,95 +464,105 @@ fn item_cuts(reader: &Process) -> Vec<Cut> {
 /// The first, the middle and the last call of `reader`'s workers' jobs, each
 /// cut at its answer, so that the log holds a job inside a call that never
 /// returned.
-fn job_cuts(reader: &Process) -> Vec<Cut> {
-    let mut answers = Vec::new();
-    for thread in reader.threads.values() {
-        if matches!(thread.role, Role::Reader(ReaderThread::Worker(_))) {
-            answers.extend(
-                thread
-                    .lines
-                    .iter()
-                    .filter_map(|place| answer_of(reader, *place)),
-            );
-        }
-    }
-    let chosen = [
-        answers.first(),
-        answers.get(answers.len() / 2),
-        answers.last(),
-    ];
-    let chosen = chosen.into_iter().flatten();
-    chosen
-        .map(|place| cut_at(reader.numbers[*place], reader.lines[*place].t))
+fn jobs(reader: &Process) -> Vec<(String, u64)> {
+    let threads = reader.threads.values();
+    let workers =
+        threads.filter(|thread| matches!(thread.role, Role::Reader(ReaderThread::Worker(_))));
+    let places = workers.flat_map(|thread| &thread.lines);
+    let answers: Vec<usize> = places
+        .filter_map(|place| answer_of(reader, *place))
+        .collect();
+    chosen(&answers)
+        .map(|(which, place)| (format!("{which} job's call"), reader.lines[place].t))
         .collect()
-}
-
-/// A reader, cut as it woke for a callback's event or a worker's outcome
-/// and before the turn's next line, or inside a call of a worker's job,
-/// replays with no miss and no departure: the root is stepped with the item,
-/// at its line's time, and what its threads do past the cut is not held
-/// against it.
-#[test]
-fn a_dump_cut_as_a_reader_takes_an_item_replays() {
-    on_own_desktop!();
-    let names = Names::new("cut-items");
-    let mut guardian = Guardian::start(&names, &[], None);
-    guardian.core_started();
-    guardian.expect_once("Core is ready");
-    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
-    let folder = dump(&mut client);
-    quit(&names);
-    assert_eq!(guardian.exited(), 0);
-    let whole = load(&folder);
-    let processes = processes(&whole);
-    let mut cuts: Vec<Cut> = processes.iter().flat_map(item_cuts).collect();
-    let jobs: Vec<Cut> = processes.iter().flat_map(job_cuts).collect();
-    eprintln!(
-        "{} cuts as items are taken, {} inside jobs' calls",
-        cuts.len(),
-        jobs.len()
-    );
-    assert!(!jobs.is_empty(), "no worker made a call");
-    assert!(
-        !cuts.is_empty(),
-        "no reader wrote a line in a turn that took a callback's event or a worker's outcome"
-    );
-    cuts.extend(jobs);
-    assert_cuts_list_nothing(&folder, cuts);
-}
-
-/// A cut of a reader's at `at`, a time of its log's line numbered `number`.
-fn cut_at(number: u64, at: u64) -> Cut {
-    Cut {
-        turn: NonZeroU64::new(number).expect("a line's number"),
-        at,
-        owing: false,
-        exit: false,
-        stepped: false,
-    }
 }
 
 /// The call and the answer of the first, the middle and the last hook the
 /// listener's event thread set, each cut away.
-fn hook_cuts(listener: &Process) -> Vec<Cut> {
+fn hooks(listener: &Process) -> Vec<(String, u64)> {
     let hooks = listener.lines.iter().enumerate().filter(|(_, line)| {
         matches!(&line.kind, Kind::Typed(typed)
             if matches!(typed.0, Call::Registration(Registration::Sink { asked: Asked::WinEvent { .. }, .. })))
     });
     let hooks: Vec<usize> = hooks.map(|(place, _)| place).collect();
-    let chosen = [hooks.first(), hooks.get(hooks.len() / 2), hooks.last()];
-    let lines = chosen.into_iter().flatten();
-    let lines = lines.flat_map(|place| [Some(*place), answer_of(listener, *place)]);
-    lines
-        .flatten()
-        .map(|place| cut_at(listener.numbers[place], listener.lines[place].t))
-        .collect()
+    let mut found = Vec::new();
+    for (which, place) in chosen(&hooks) {
+        found.push((format!("{which} hook's call"), listener.lines[place].t));
+        let answer = answer_of(listener, place).map(|answer| listener.lines[answer].t);
+        found.extend(answer.map(|at| (format!("{which} hook's answer"), at)));
+    }
+    found
 }
 
-/// Each line `reader` wrote inside a registration call that had a callback
-/// delivered in it, after the first callback's, and the call's answer, each
-/// cut away: the cut log holds a callback inside a call that never returned.
-fn delivery_cuts(reader: &Process) -> Vec<Cut> {
+/// Each call `outpost` made as it took its program, by which it holds it, and
+/// each answer, each cut away.
+fn programs(outpost: &Process) -> Vec<(String, u64)> {
+    let mut found = Vec::new();
+    let threads = outpost.threads.values();
+    for thread in threads.filter(|thread| thread.role == Role::Reader(ReaderThread::Root)) {
+        let mut assigned = None;
+        for place in thread.lines.iter().copied() {
+            let line = &outpost.lines[place];
+            if outpost.begins_turn_at(place) {
+                let assigns = matches!(&line.kind, Kind::Receive(receive)
+                    if receive.item.text().starts_with("{\"Assign\""));
+                assigned = assigns.then_some(line.t);
+            } else if assigned.is_some_and(|began| line.t > began)
+                && let Some(call) = call_of(&line.kind)
+            {
+                found.push((format!("the program's {call} call"), line.t));
+                let answer = answer_of(outpost, place).map(|answer| outpost.lines[answer].t);
+                found.extend(answer.map(|at| (format!("the program's {call} answer"), at)));
+            }
+        }
+    }
+    found
+}
+
+/// The name of the call `kind` is, of those by which an outpost holds its program.
+const fn call_of(kind: &Kind) -> Option<&'static str> {
+    let Kind::Typed(typed) = kind else {
+        return None;
+    };
+    match typed.0 {
+        Call::Process(ProcessCall::Open { .. }) => Some("open"),
+        Call::Process(ProcessCall::Created { .. }) => Some("created"),
+        Call::Process(ProcessCall::HasExited { .. }) => Some("exited"),
+        Call::Process(ProcessCall::Image { .. }) => Some("image"),
+        _ => None,
+    }
+}
+
+/// The cuts of a reader that a run cut at every line must hold: as it took a
+/// worker's outcome and before the turn's next line, inside a call of a
+/// worker's job, and at each line of its start, an outpost's calls by which it
+/// holds the program it was given, and the listener's setting of its hooks.
+const KINDS: [&str; 20] = [
+    "outcome 1 taken",
+    "outcome 2 taken",
+    "outcome 3 taken",
+    "first job's call",
+    "middle job's call",
+    "last job's call",
+    "first hook's call",
+    "first hook's answer",
+    "middle hook's call",
+    "middle hook's answer",
+    "last hook's call",
+    "last hook's answer",
+    "the program's open call",
+    "the program's open answer",
+    "the program's created call",
+    "the program's created answer",
+    "the program's exited call",
+    "the program's exited answer",
+    "the program's image call",
+    "the program's image answer",
+];
+
+/// The time of each line `reader` wrote inside a registration call that had a callback
+/// delivered in it, after the first callback's, and of the call's answer: the cut log holds a callback inside a call that never returned.
+fn deliveries(reader: &Process) -> Vec<u64> {
     let mut found = Vec::new();
     for thread in reader.threads.values() {
         for place in &thread.lines {
@@ -560,70 +580,11 @@ fn delivery_cuts(reader: &Process) -> Vec<Cut> {
                 inside
                     .by_ref()
                     .filter(|line| first < line && *line <= answer)
-                    .map(|line| cut_at(reader.numbers[line], reader.lines[line].t)),
+                    .map(|line| reader.lines[line].t),
             );
         }
     }
     found
-}
-
-/// Each call `outpost` made as it took its program, and each answer, each
-/// cut away.
-fn start_cuts(outpost: &Process) -> Vec<Cut> {
-    let mut found = Vec::new();
-    let threads = outpost.threads.values();
-    for thread in threads.filter(|thread| thread.role == Role::Reader(ReaderThread::Root)) {
-        let mut assigned = None;
-        for place in thread.lines.iter().copied() {
-            let line = &outpost.lines[place];
-            if outpost.begins_turn_at(place) {
-                let assigns = matches!(&line.kind, Kind::Receive(receive)
-                    if receive.item.text().starts_with("{\"Assign\""));
-                assigned = assigns.then_some((outpost.numbers[place], line.t));
-            } else if let (Some((number, began)), Kind::Typed(_) | Kind::Returned(_)) =
-                (assigned, &line.kind)
-                && line.t > began
-            {
-                found.push(cut_at(number, line.t));
-            }
-        }
-    }
-    found
-}
-
-/// Readers cut at every line of their starts, to the last of two things: an
-/// outpost's calls by which it holds the program it was given, and the
-/// listener's setting of its hooks. Each cut replays with no miss and no
-/// departure: the replayed thread stops where the cut took a line, and no end of
-/// its reader's is made up.
-#[test]
-fn a_dump_cut_as_its_readers_start_replays() {
-    on_own_desktop!();
-    let names = Names::new("cut-starts");
-    let mut guardian = Guardian::start(&names, &[], None);
-    guardian.core_started();
-    guardian.expect_once("Core is ready");
-    let mut client = Client::connect_pipe_named(&names.control).expect("Core's control pipe");
-    let folder = dump(&mut client);
-    quit(&names);
-    assert_eq!(guardian.exited(), 0);
-    let loaded = load(&folder);
-    let processes = processes(&loaded);
-    let of = |role: ReaderRole| {
-        let logs = processes.iter();
-        logs.filter(move |log| reader_role(log.id) == Some(role))
-    };
-    let programs: Vec<Cut> = of(ReaderRole::Outpost).flat_map(start_cuts).collect();
-    let hooks: Vec<Cut> = of(ReaderRole::Listener).flat_map(hook_cuts).collect();
-    let made = [programs.len(), hooks.len()];
-    eprintln!("cuts of programs and hooks: {made:?}");
-    assert!(
-        made.iter().all(|made| *made > 0),
-        "{made:?} cuts of programs and hooks"
-    );
-    let last = programs.iter().chain(&hooks).map(|cut| cut.at).max();
-    let last = last.expect("a cut");
-    assert_each_cut_lists_nothing(&loaded, |at| at <= last);
 }
 
 /// A reader cut inside a registration call that had a callback delivered in it,
@@ -649,10 +610,15 @@ fn a_recording_cut_inside_a_registration_that_called_back_replays() {
         not_run: Vec::new(),
         passed_over: Vec::new(),
     };
-    let deliveries: Vec<Cut> = processes(&whole).iter().flat_map(delivery_cuts).collect();
-    let times = || deliveries.iter().map(|cut| cut.at);
-    let first = times().min().expect("a callback inside a registration");
-    let last = times().max().expect("a callback inside a registration");
+    let deliveries: Vec<u64> = processes(&whole).iter().flat_map(deliveries).collect();
+    let first = *deliveries
+        .iter()
+        .min()
+        .expect("a callback inside a registration");
+    let last = *deliveries
+        .iter()
+        .max()
+        .expect("a callback inside a registration");
     eprintln!("{} cuts of deliveries", deliveries.len());
     // Each cut copies what it cuts, so what comes after them all goes first.
     let start = cut(&whole, last + 1);
@@ -669,23 +635,11 @@ fn assert_each_cut_lists_nothing(loaded: &Loaded, wanted: impl Fn(u64) -> bool) 
     assert!(found.is_empty(), "{} listed: {some:#?}", found.len());
 }
 
-/// The dump in `folder`, cut at each of `cuts`, replays with no miss and no
-/// departure.
-fn assert_cuts_list_nothing(folder: &Path, cuts: Vec<Cut>) {
-    let uncut = load(folder);
-    let mut found = Vec::new();
-    for each in cuts {
-        let judge = replayed(cut(&uncut, each.at), Options::default()).judge;
-        if !judge.misses.is_empty() || !judge.departures.is_empty() {
-            found.push((each, judge));
-        }
-    }
-    assert!(found.is_empty(), "{} cuts: {found:#?}", found.len());
-}
-
-/// Every log of a run, cut as each of its lines was written, replays: what a
-/// thread's replay asks for past its last line is a note, and nothing is a miss
-/// or a departure.
+/// Every log of a run, cut as each of its lines was written, each of [`KINDS`]
+/// among the cuts, replays: what a thread's replay asks for past its last line is
+/// a note, and nothing is a miss or a departure. The replayed thread stops where
+/// the cut took a line, no end of its reader's is made up, and what its threads do
+/// past the cut is not held against it.
 #[test]
 fn a_run_cut_at_every_line_replays() {
     on_own_desktop!();
@@ -696,6 +650,15 @@ fn a_run_cut_at_every_line_replays() {
     assert_eq!(guardian.exited(), 0);
     let loaded = load(&folder);
     let times = times_of(&loaded);
+    let processes = processes(&loaded);
+    let kinds = processes.iter().flat_map(kinds_of);
+    let made: BTreeSet<String> = kinds
+        .filter(|(_, at)| times.binary_search(at).is_ok())
+        .map(|(name, _)| name)
+        .collect();
+    let unmade = KINDS.iter().filter(|kind| !made.contains(**kind));
+    let unmade: Vec<_> = unmade.collect();
+    assert!(unmade.is_empty(), "no cut of {unmade:?}, only of {made:?}");
     let ((cuts, notes), found) = cut_at_each(&loaded, &times);
     assert!(cuts > 0 && notes > 0, "no cut inside a turn");
     let some: Vec<_> = found.iter().take(20).collect();
@@ -725,34 +688,17 @@ fn times_of(loaded: &Loaded) -> Vec<u64> {
 /// listed, and each miss and departure.
 fn cut_at_each(loaded: &Loaded, times: &[u64]) -> ((usize, usize), Vec<String>) {
     let started = Instant::now();
-    let workers = std::thread::available_parallelism().map_or(4, NonZeroUsize::get);
-    // One in `workers` each, so that each thread has short logs and long ones.
-    let ran: Vec<(usize, usize, Vec<String>)> = std::thread::scope(|scope| {
-        let each = |first: usize| {
-            move || {
-                let (mut cuts, mut notes, mut found) = (0, 0, Vec::new());
-                for at in times.iter().skip(first).step_by(workers) {
-                    let run = replayed(cut(loaded, *at), Options::default());
-                    cuts += 1;
-                    notes += run.judge.notes.len();
-                    let listed = run.judge.misses.into_iter().chain(run.judge.departures);
-                    found.extend(listed.map(|each| format!("cut at {at}: {each}")));
-                }
-                (cuts, notes, found)
-            }
-        };
-        let threads: Vec<_> = (0..workers).map(|first| scope.spawn(each(first))).collect();
-        let joined = threads
-            .into_iter()
-            .map(|thread| thread.join().expect("the replays"));
-        joined.collect()
+    let ran = each(times, |at| {
+        let judge = replayed(cut(loaded, *at), Options::default()).judge;
+        let listed = judge.misses.into_iter().chain(judge.departures);
+        let found = listed.map(|each| format!("cut at {at}: {each}"));
+        (judge.notes.len(), found.collect::<Vec<_>>())
     });
-    let cuts: usize = ran.iter().map(|(cuts, ..)| cuts).sum();
-    let notes: usize = ran.iter().map(|(_, notes, _)| notes).sum();
-    let found: Vec<String> = ran.into_iter().flat_map(|(.., found)| found).collect();
+    let notes: usize = ran.iter().map(|(notes, _)| notes).sum();
+    let cuts = ran.len();
+    let found: Vec<String> = ran.into_iter().flat_map(|(_, found)| found).collect();
     eprintln!(
-        "{} times, {cuts} cuts replayed, {notes} notes, {:?}",
-        times.len(),
+        "{cuts} cuts replayed, {notes} notes, {:?}",
         started.elapsed()
     );
     ((cuts, notes), found)

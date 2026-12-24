@@ -7,7 +7,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use verbatim_core_shell_logic::speech::UNPLAYED;
@@ -20,6 +19,8 @@ use verbatim_scenario_replay::parts::{Part, split};
 use verbatim_scenario_replay::recording::{Process, Role};
 use verbatim_scenario_replay::report::{Verdict, verdict};
 use verbatim_scenario_replay::{Options, ReadersFrom, replay_with};
+
+use super::at_once::each;
 
 /// A line of a log, by its place, for [`MAY_GO`].
 struct Of<'a> {
@@ -333,23 +334,9 @@ impl Run<'_> {
     /// Those of `places` that nothing notices the lack of, tried on every
     /// processor.
     fn unnoticed(&self, places: &[(usize, usize)]) -> BTreeSet<(usize, usize)> {
-        let next = AtomicUsize::new(0);
-        let one = || {
-            let mut unnoticed = Vec::new();
-            while let Some(at) = places.get(next.fetch_add(1, Ordering::Relaxed)) {
-                if !self.notices(*at) {
-                    unnoticed.push(*at);
-                }
-            }
-            unnoticed
-        };
-        std::thread::scope(|scope| {
-            let threads = std::thread::available_parallelism().map_or(1, usize::from);
-            let each: Vec<_> = (0..threads).map(|_| scope.spawn(one)).collect();
-            let each = each.into_iter();
-            each.flat_map(|each| each.join().expect("a replay"))
-                .collect()
-        })
+        let noticed = each(places, |at| (*at, self.notices(*at)));
+        let unnoticed = noticed.into_iter().filter(|(_, noticed)| !noticed);
+        unnoticed.map(|(at, _)| at).collect()
     }
 }
 
