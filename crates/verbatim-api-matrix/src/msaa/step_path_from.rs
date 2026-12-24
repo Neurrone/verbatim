@@ -18,7 +18,7 @@ fn along(moves: &'static [StepMove]) -> impl Fn(Reached) -> Op {
 
 /// Each relation from the tree's objects and from a list view's items,
 /// which have no children; paths of several; and a path that ends early,
-/// with the place of the relation that gave nothing.
+/// with the place of the relation that gave nothing. Then [`named_children`].
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
@@ -48,6 +48,8 @@ fn value() {
         let reached = answer_alone(along(moves)(msaa_child(list, child)));
         assert_eq!(path_name(&reached), name, "{child} {moves:?}");
     }
+    drop(app);
+    named_children();
 }
 
 /// The child an object names as focused or selected: mockapp's list names an
@@ -55,9 +57,7 @@ fn value() {
 /// gives as an enumerator, and its tree view one child's id. A list view names
 /// a focused item only while it has the keyboard focus, which it has not here.
 /// A control that names none, and an item, have none.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn value_of_a_named_child() {
+fn named_children() {
     use NamedChild::{Focused, Selected};
     let mut app = MockApp::start_chosen();
     app.apply("focus one");
