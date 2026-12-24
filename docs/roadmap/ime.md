@@ -2,7 +2,7 @@
 
 Composition, reading strings and candidates, read through UI Automation where it serves and through the injection helper where NVDA reads from inside the application.
 
-Designs: which source echoes typed characters (`nvda/source/keyboardHandler.py:178`), whether the helper's composition tells are synchronous, a password flag on a focus tell, and the composition as a focus Core owns.
+Designs: which source echoes typed characters (`nvda/source/keyboardHandler.py:178`), how the helper tells of a composition without the application waiting ([ADR 0013](../../books/dev/src/reference/adr/0013-the-helper-in-applications.md)), a password flag on a focus tell, and the composition as a focus Core owns.
 
 ## The work
 

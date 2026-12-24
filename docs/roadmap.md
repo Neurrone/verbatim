@@ -132,13 +132,13 @@ The menu, the settings dialogs and exit, over the generated settings table, and 
 
 IAccessible2's reads beyond the skeleton's basic ones, and its ids, then the helper out of process and in process, for Firefox and Chromium. The helper's design is written when this piece starts.
 
-- Depends on: the skeleton's common reads, events and objects, the focus, and Dickson's ruling on the helper's trust boundary.
+- Depends on: the skeleton's common reads, events and objects, and the focus.
 - Exit: Firefox's and Chrome's focus and caret are read through IAccessible2 with the helper loaded.
 - [IAccessible2 and the injection helper](roadmap/ia2-helper.md).
 
 ### Browse mode
 
-The browse document, quick navigation, the elements list, find, the cursor, tables, browse settings, browse mode over UI Automation and live regions. Whether it holds a page buffer is decided when it is built.
+The browse document, quick navigation, the elements list, find, the cursor, tables, browse settings, browse mode over UI Automation and live regions. How web pages are read is [ADR 0012](../books/dev/src/reference/adr/0012-reading-web-pages.md)'s.
 
 - Depends on: text, IAccessible2 and the helper.
 - Exit, the deadline's: real browsing works day to day in Firefox, Chrome and Edge, the large-page scenario passes, the corpus report is written, and every feature of the old product is restored.
@@ -412,7 +412,7 @@ Each is Dickson's, asked before the piece it blocks (Claude, 2026-12-12).
 | The extension API's gaps | Public contracts | The extension host and its built-ins |
 | The wait of a holding call ([ADR 0007](../books/dev/src/reference/adr/0007-the-rewrite.md), "Limits") | A new kind of waiting request | Core's side of an extension call |
 | The terminal rebuild study's questions | What users hear | Terminals |
-| The helper's trust boundary, once its design exists | Trust boundaries; which process runs which work | IAccessible2 and the helper |
+| Whether the helper's code runs in Verbatim's own process, for composed text in its dialogs | Which process runs which work | Input composition and IME |
 | Batch steps for IAccessible2 | A new kind of request | IAccessible2 and the helper |
 | Every new settings-file key | Public contracts | That feature only |
 

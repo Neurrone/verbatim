@@ -6,7 +6,7 @@ Rules: NVDA's behaviour in [browse mode](../nvda/browse-mode.md), [virtual buffe
 
 Designs:
 
-- The browse document: where a document's content lives and how commands read it. Browse mode keeps as little cached state as it can, with no page buffer if recordings and measurements allow, its commands querying the document live as NVDA's browse mode for UI Automation does (`nvda/source/UIAHandler/browseMode.py`). Whether it holds a page buffer is decided when it is built, reconciled with architecture decision D2.
+- The browse document. Web pages are read as [ADR 0012](../../books/dev/src/reference/adr/0012-reading-web-pages.md) decides. Browse mode over UI Automation keeps as little cached state as it can, its commands querying the document live as NVDA's does (`nvda/source/UIAHandler/browseMode.py`).
 - The text interface over documents and their fields, after [the text interface](../design/rewrite/text-interface.md).
 - Live regions: `EVENT_OBJECT_LIVEREGIONCHANGED` through the listener and Core with NVDA's repeat suppression, and IAccessible2 live regions through the helper.
 

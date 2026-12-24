@@ -202,7 +202,7 @@ Every rule either restores NVDA's rule or is Verbatim-only. There are 26 Verbati
 ## Left to later phases
 
 - The extensions phase: the bound on a module's command, modules asking for extra events, and the extension surface's missing effects and reads.
-- The browse phase: the helper's loading and how long an application may wait on it, composed text, and the helper's tells.
+- The browse phase: the helper's tells, those of composed text included.
 - The configurability phase: which settings a profile carries, the say-all trigger.
 - The installation phase: UIAccess, the secure instance and the lock-screen rules beyond what this design adds, after verifying whether UIAccess reaches elevated windows in a standard user's session, on which Microsoft's documents disagree.
 - The remote, office, maths and braille phases: Remote's capture mode, applications' own object models and window-message text, where the maths engine runs, braille.

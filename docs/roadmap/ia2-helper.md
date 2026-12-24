@@ -7,12 +7,12 @@ Rules: NVDA's behaviour in [IAccessible2](../nvda/ia2.md) and [process injection
 Designs:
 
 - IAccessible2 reads: interface acquisition from an event's `IAccessible`, proxy and stub marshalling from Rust, IAccessible2 roles and states preferred over MSAA's, and unique ids as identities.
-- The injection helper: IAccessible2 call batching and document acceleration, its architecture matrix for x64, ARM64 and x86 applications, antivirus and signing. In-process access is what makes browsing fast enough, so it is scheduled, not gated on a measurement. The helper talks only to its outpost, which hands it its channel and treats what it sends as untrusted.
+- The injection helper: IAccessible2 call batching and document acceleration, its architecture matrix for x64, ARM64 and x86 applications, antivirus and signing. It is scheduled, not gated on a measurement. What it does for web pages is [ADR 0012](../../books/dev/src/reference/adr/0012-reading-web-pages.md)'s; where it goes, how it loads and its trust are [ADR 0013](../../books/dev/src/reference/adr/0013-the-helper-in-applications.md)'s.
 
 Waiting for Dickson:
 
-- The helper as a trust boundary: how it reaches the applications that need it (such as browsers, and for composed text the application in front while a composing input method is active) without the global hook X8 forbids (NVDA loads it by one, `nvda/nvdaHelper/remote/injection.cpp:322`), and whether it runs in Verbatim's own process for composed text in its dialogs.
-- How long an application may wait on Verbatim when the helper loads or tells, a budget (NVDA's thread waits up to 10 seconds at its first focus, `nvda/nvdaHelper/remote/injection.cpp:274`).
+- Whether the helper's code runs in Verbatim's own process, for composed text in its dialogs.
+- Asking the browser makers to recognise Verbatim.
 - Each new batch step for IAccessible2.
 
 ## The work
@@ -28,7 +28,7 @@ Waiting for Dickson:
 - [ ] The injection helper in its two stages, out-of-process then in-process, with its architecture matrix and signing.
 - [ ] Events from a windowless embedded Chromium document accepted when the keyboard focus is on its Chrome embedding window, as NVDA's acceptance rule does (`nvda/source/eventHandler.py:567`).
 - [ ] Chromium documents read through IAccessible2 rather than UI Automation when the injection helper can be loaded, as NVDA's window choice does (`nvda/source/UIAHandler/__init__.py:1321`).
-- [ ] The helper loaded narrowly, handed its channel, version-checked and treated as hostile ([security model](../design/security-model.md), X8), tested with a mismatched helper and malformed messages.
+- [ ] The helper loaded narrowly, handed its channel, version-checked and treated as hostile ([ADR 0013](../../books/dev/src/reference/adr/0013-the-helper-in-applications.md); [security model](../design/security-model.md), X8), tested with a mismatched helper and malformed messages.
 
 ### IAccessible2, Firefox and Chromium
 

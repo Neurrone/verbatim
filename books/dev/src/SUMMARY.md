@@ -42,6 +42,8 @@
   - [ADR 0009: Recording and replay](reference/adr/0009-recording-and-replay.md)
   - [ADR 0010: The guardian](reference/adr/0010-the-guardian.md)
   - [ADR 0011: Logging and latency](reference/adr/0011-logging-and-latency.md)
+  - [ADR 0012: How web pages are read](reference/adr/0012-reading-web-pages.md)
+  - [ADR 0013: How the helper gets into applications, and its trust](reference/adr/0013-the-helper-in-applications.md)
 - [Settings file format](reference/settings-format.md)
 - [Control protocol](reference/control-protocol.md)
 

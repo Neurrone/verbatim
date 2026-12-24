@@ -168,18 +168,11 @@ decision without a name beside its date is listed for Dickson to credit.
   and much of Win32 are richest through MSAA/IA2. Decided 2026-07-13.
 - **D2, the in-process helper.** An in-process helper, NVDA's nvdaHelper
   analog, ships with browse mode ([the browse phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/browse.md))
-  and is required: it builds and repairs a web page's browse-mode buffer
-  inside the browser, reads live region text at the event, as NVDA's does,
-  and serves composed text in the application in front, only while a
-  composing input method is active. It is part of its application's outpost
-  and talks only to it, which treats what it sends as untrusted ([ADR 0003](../reference/adr/0003-readers-tell-core-asks.md),
-  "Who holds what"). Until it ships, Verbatim injects nothing into another
-  process. Why: NVDA shows in-process access is what makes large documents
-  fast, and a page's text changes and live region text cannot be had from
-  outside the application. A composition belongs to the application's own
-  thread, but the keyboard hook knows from outside whether a composing input
-  method is active, so a user who never uses one needs no helper for text
-  fields. Decided 2026-11-13, composed text narrowed 2026-12-24 (Dickson).
+  and is required. How it reads web pages is [ADR 0012](../reference/adr/0012-reading-web-pages.md)'s;
+  why it is needed, which applications it goes into and how far it is
+  trusted are [ADR 0013](../reference/adr/0013-the-helper-in-applications.md)'s.
+  Until it ships, Verbatim injects nothing into another process. Decided
+  2026-11-13, the two records 2026-12-24 (Dickson).
 - **D3, the end-to-end suite runs wherever an agent runs; CI is hosted
   runners only.** The suite talks to the agent at an address: loopback by
   default, on a hosted runner or a developer's machine, or the address of
@@ -430,9 +423,10 @@ with its options and reasons.
   [verbatim-audio-wasapi](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio-wasapi/src/lib.rs),
   and the synthesizer host in [verbatim-synth-host](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-synth-host/src/lib.rs).
 - **Extensions:** [the extensions design](https://github.com/Neurrone/verbatim/blob/main/docs/design/rewrite/extensions-design.md).
-- **Browse mode, scan mode and screen review:** one document projection
-  over the normalized tree, built incrementally around the caret, serves
-  all three ([the browse phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/browse.md)).
+- **Browse mode, scan mode and screen review:** web pages are read as
+  [ADR 0012](../reference/adr/0012-reading-web-pages.md) decides; one
+  document projection over the normalized tree serves scan mode and
+  screen review ([the browse phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/browse.md)).
 - **Tracing and dumps:** the rewrite's trace ([the rewrite's design](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0007-the-rewrite.md),
   "The trace"), and [Recording and replay](design/recording.md).
 - **The control plane:** [verbatim-control](../reference/control-protocol.md)
@@ -454,9 +448,9 @@ with its options and reasons.
 
 ## Top risks
 
-- **R1, out-of-process IA2 chattiness** could make browse-mode builds of
-  large documents slow: fetch discipline and incremental builds first,
-  then the D2 helper, checked by the browse phase's report against NVDA.
+- **R1, out-of-process IA2 chattiness** makes large documents slow to
+  read: web pages are read inside the browser ([ADR 0012](../reference/adr/0012-reading-web-pages.md)),
+  checked by the browse phase's report against NVDA.
 - **R2, outpost overhead** in working set and spawn latency on low-end
   devices: spare outposts started ahead, one shared outpost binary, and
   shared hosts as the fallback (D9).

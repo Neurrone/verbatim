@@ -11,7 +11,7 @@ NVDA's behaviour is described in [The display model](../nvda/display-model.md).
 ## Designs needed before building
 
 - The display model is built, tentatively, with no re-triage gate.
-- The display model design. It must decide:
+- The display model design. That the helper goes into these applications is a decision Dickson takes on it ([ADR 0013](../../books/dev/src/reference/adr/0013-the-helper-in-applications.md)). It must decide:
   - the GDI text-output hooks (`ExtTextOutW` and family) in the helper, and a per-window text model of chunk rectangles, baseline ordering and invalidation on redraw;
   - a live-text diff over that model, feeding the terminal's announcements;
   - screen review's third source and text under the mouse.

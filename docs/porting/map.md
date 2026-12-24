@@ -61,7 +61,7 @@ The homes the rewrite's design and the source organization study name, and the o
 | `config/`, `config/configSpec.py` | the `Settings` record and `crates/verbatim-config`; speech values in the speech reducer | scope |
 | `gui/` | the GUI shell (`crates/verbatim-gui`) | rule |
 | `textInfos/` and each API's `TextInfo` | the text interface in Core's `machinery/text.rs`, and each API's text source in its reader ([the design](../design/rewrite/text-interface.md), [Text](text.md)) | scope |
-| `browseMode.py`, `cursorManager.py`, `virtualBuffers/`, `nvdaHelper/vbufBase/` | decided by the browse document's design ([the browse phase](../roadmap/browse.md)) | scope |
+| `browseMode.py`, `cursorManager.py`, `virtualBuffers/`, `nvdaHelper/vbufBase/` | [ADR 0012](../../books/dev/src/reference/adr/0012-reading-web-pages.md) for web pages, the rest decided by the browse document's design ([the browse phase](../roadmap/browse.md)) | scope |
 | `JABHandler.py`, `NVDAObjects/JAB/` | the Java reader ([the Java phase](../roadmap/java.md)) | rule |
 | `braille/`, `brailleDisplayDrivers/` | [the braille phase](../roadmap/braille-core.md) | rule |
 | `mathPres/` | [the maths phase](../roadmap/maths.md) | rule |
