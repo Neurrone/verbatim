@@ -18,6 +18,7 @@
 
 #[cfg(test)]
 mod allocated;
+mod encoder;
 mod ffmpeg;
 mod finish;
 mod join;

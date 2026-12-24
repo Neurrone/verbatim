@@ -1,5 +1,5 @@
-//! ffmpeg as the recording process runs it, for the video's encoder and its
-//! join: started in a job that ends it with the recording process, its
+//! ffmpeg as the recording process runs it, for the video's encoder, its join
+//! and the trial of the join's encoder: started in a job that ends it with the recording process, its
 //! output to a log of its own, and waited for until it exits.
 
 use std::ffi::OsString;
