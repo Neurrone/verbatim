@@ -227,8 +227,10 @@ One set is left out of that run and run after it, one at a time
 `protocol`, which uses the real Windows speech platform,
 `verbatim-audio`'s `mixer`, which failed under load, the unit tests of
 `verbatim-agent`, `verbatim-ia2` and `verbatim-win32`, which make windows
-on the desktop the run was started from, and `verbatim-guardian`'s
-`guardian` (`SERIAL_TESTS` in `xtask/src/ci.rs`). The doctests,
+on the desktop the run was started from, and those of
+`verbatim-guardian`'s `guardian` that start a Verbatim on the desktop that is
+shown (`SERIAL_TESTS` in `xtask/src/ci.rs`). The rest of `guardian`'s tests run
+among the others, at most eight at once. The doctests,
 which nextest does not run, come last, as `cargo test --workspace --doc`.
 The test binaries that run themselves as stand-in processes
 (`harness = false`) answer libtest's command line, which nextest uses to

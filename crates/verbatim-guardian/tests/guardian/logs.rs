@@ -26,6 +26,7 @@ use super::{
 /// deliberately a closing line.
 #[test]
 fn a_launch_s_folder_holds_every_log() {
+    on_own_desktop!();
     let names = Names::new("logs");
     let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();
@@ -154,6 +155,7 @@ impl Drop for Boxed {
 /// still, so before that guardian reads its request.
 #[test]
 fn a_launch_the_running_verbatim_declines_shows_why() {
+    on_own_desktop!();
     let names = Names::new("declined");
     give_up_debugging();
     let mut old = Guardian::start(&names, &[], None);
@@ -308,6 +310,7 @@ fn a_launch_that_fails_prunes_no_older_launch() {
 /// after its name, is not.
 #[test]
 fn a_panic_of_the_guardian_is_a_line_the_harness_judges() {
+    on_own_desktop!();
     let names = Names::new("panic");
     let mut guardian = Guardian::start(&names, &[], Some("guardian:panic"));
     assert_ne!(guardian.exited(), 0);
@@ -334,6 +337,7 @@ fn the_end_of_the_session_writes_the_guardian_s_last_lines() {
     use windows::Win32::UI::WindowsAndMessaging::{
         ENDSESSION_LOGOFF, SendMessageW, WM_ENDSESSION, WM_QUERYENDSESSION,
     };
+    on_own_desktop!();
     let names = Names::new("session-end");
     let exe = copied_without_readers(&names);
     let recording = names.copies().join("recording");
@@ -391,6 +395,7 @@ fn the_end_of_the_session_writes_the_guardian_s_last_lines() {
 /// it ends once it fails to start one.
 #[test]
 fn a_launch_with_no_folder_logs_to_its_own_standard_error() {
+    on_own_desktop!();
     let names = Names::new("unmade");
     let copies = names.copies();
     std::fs::create_dir_all(&copies).expect("a folder for the copy");
@@ -417,6 +422,7 @@ fn a_launch_with_no_folder_logs_to_its_own_standard_error() {
 /// guardian's log as in Core's.
 #[test]
 fn a_malformed_filter_is_warned_of() {
+    on_own_desktop!();
     let names = Names::new("filter");
     let _ = core();
     let exe = Path::new(GUARDIAN);

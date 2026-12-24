@@ -80,23 +80,27 @@ fn a_reader_s_fast_fail(taker: &str, image: &str) {
 /// A fast fail of the listener at its first turn.
 #[test]
 fn a_listener_s_fast_fail_is_read_as_a_crash_and_reported_to_no_one() {
+    on_own_desktop!();
     a_reader_s_fast_fail("listener", "verbatim-listener-rewrite.exe");
 }
 
 /// A fast fail of an outpost at its first turn.
 #[test]
 fn an_outpost_s_fast_fail_is_read_as_a_crash_and_reported_to_no_one() {
+    on_own_desktop!();
     a_reader_s_fast_fail("outpost", "verbatim-outpost-rewrite.exe");
 }
 
 /// A crash of the listener at its first turn.
 #[test]
 fn a_listener_s_crash_is_read_as_a_crash_and_reported_to_no_one() {
+    on_own_desktop!();
     a_reader_s_crash("listener", "Listener", "verbatim-listener-rewrite.exe");
 }
 
 /// A crash of an outpost at its first turn.
 #[test]
 fn an_outpost_s_crash_is_read_as_a_crash_and_reported_to_no_one() {
+    on_own_desktop!();
     a_reader_s_crash("outpost", "Outpost", "verbatim-outpost-rewrite.exe");
 }

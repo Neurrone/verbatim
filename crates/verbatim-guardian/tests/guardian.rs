@@ -566,6 +566,7 @@ fn sounds_to_the_end(sounds: &Receiver<String>) -> Vec<String> {
 /// test's, installs no keyboard hook.
 #[test]
 fn a_quit_ends_core_and_its_gui_after_the_exit_sound() {
+    on_own_desktop!();
     let names = Names::new("quit");
     let mut guardian = Guardian::start(&names, &[], None);
     guardian.core_started();
@@ -764,6 +765,7 @@ fn end_by(
 /// new process, which plays the start sound again, first.
 #[test]
 fn a_core_that_fails_fast_or_is_ended_from_outside_is_restarted() {
+    on_own_desktop!();
     let names = Names::new("fast-fail-killed");
     let mut guardian = Guardian::start(&names, &[], None);
     let core = error_mode::unreported_core(&mut guardian, 1);
@@ -797,6 +799,7 @@ fn a_core_that_fails_fast_or_is_ended_from_outside_is_restarted() {
 /// restarted.
 #[test]
 fn a_panic_on_cores_thread_or_another_is_restarted_and_dumped() {
+    on_own_desktop!();
     let names = Names::new("panics");
     let mut guardian = Guardian::start(&names, &[], None);
     for (cores, fault) in [
@@ -823,6 +826,7 @@ fn a_panic_on_cores_thread_or_another_is_restarted_and_dumped() {
 /// ends the guardian. The newest dumps are kept, each with its minidump.
 #[test]
 fn a_crash_is_restarted_and_dumped_and_the_third_ends_verbatim() {
+    on_own_desktop!();
     let names = Names::new("crash");
     let mut guardian = Guardian::start(&names, &[], None);
     let ended = "Crashed(3221225477)";
@@ -851,6 +855,7 @@ fn a_crash_is_restarted_and_dumped_and_the_third_ends_verbatim() {
 /// and that its third ends Verbatim, the crash's test.
 #[test]
 fn a_hung_core_is_judged_ended_and_dumped() {
+    on_own_desktop!();
     let names = Names::new("hang");
     let mut guardian = Guardian::start(&names, &[], None);
     let core = error_mode::unreported_core(&mut guardian, 1);
@@ -884,6 +889,7 @@ fn given_to(child: &mut Child) -> String {
 /// asked: it is dumped, and Verbatim stops rather than restarting.
 #[test]
 fn a_crash_as_core_exits_stops_verbatim() {
+    on_own_desktop!();
     let names = Names::new("crash-at-exit");
     let mut guardian = Guardian::start(&names, &[], Some("core:crash-at-exit"));
     guardian.core_started();
@@ -902,6 +908,7 @@ fn a_crash_as_core_exits_stops_verbatim() {
 /// Reporting's.
 #[test]
 fn a_fast_fail_as_core_exits_stops_verbatim() {
+    on_own_desktop!();
     let names = Names::new("fast-fail-at-exit");
     let mut guardian = Guardian::start(&names, &[], Some("core:fast-fail-at-exit"));
     let core = error_mode::unreported_core(&mut guardian, 1);

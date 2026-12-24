@@ -487,6 +487,7 @@ fn a_recording_process_killed_as_it_follows_loses_nothing() {
 /// more said. The recording process, let go, saves it once Verbatim is gone.
 #[test]
 fn a_second_exit_quits_while_the_recording_is_saved() {
+    on_own_desktop!();
     let mut names = Names::new("asked-again");
     names.ring = COPIED_RING;
     let mut guardian = Guardian::start(&names, &[], None);
@@ -526,6 +527,7 @@ fn finalized(folder: &Path) -> bool {
 /// ends, and the next Core does not record.
 #[test]
 fn a_start_is_withdrawn_with_the_core_that_asked_for_it() {
+    on_own_desktop!();
     let names = Names::new("asked-withdrawn");
     let mut guardian = Guardian::start(&names, &[], Some("recorder:hold"));
     let (mut asker, core) = Asker::of(&mut guardian, &names, 1);

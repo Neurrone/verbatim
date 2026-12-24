@@ -11,6 +11,12 @@
 # - The unit tests of `verbatim-agent`, `verbatim-ia2` and `verbatim-win32`,
 #   which make windows of their own on the desktop the run was started
 #   from, which may be in use.
+# - `verbatim-guardian`'s that start a Verbatim on the desktop that is shown, to
+#   record a video of it, show a tray icon or refuse a process at Low integrity.
+#   While its other tests run, that desktop's Windows Terminal answers no
+#   message for seconds at a time, and the listener's registration waits for it:
+#   beside them Core was not ready in 10 seconds, and alone in 0.2 (Claude,
+#   2026-12-24).
 
 # The version `cargo xtask ci` runs, the one GitHub Actions installs
 # (`.github/workflows/ci.yml`): an older one refuses to run.
@@ -28,6 +34,17 @@ fail-fast = false
 # GitHub's ARM64 runner, and `verbatim-synth-host`'s slowest (`speaking`)
 # plays 6 seconds of sound (Claude, 2026-12-24).
 slow-timeout = { period = "10s", terminate-after = 3 }
+
+# The rest of `verbatim-guardian`'s `guardian`, most of which start a whole
+# Verbatim, on a desktop, pipes, dumps and logs of the test's own: at most eight
+# at once, whatever the machine's processors (Claude, 2026-12-24). Every profile
+# uses this.
+[test-groups]
+guardian = { max-threads = 8 }
+
+[[profile.default.overrides]]
+filter = 'binary_id(verbatim-guardian::guardian)'
+test-group = 'guardian'
 
 # `cargo xtask coverage`'s unit tests, whose instrumented build runs the
 # tests of whole Verbatims up to 1.8 times as long (the longest 7.7 seconds

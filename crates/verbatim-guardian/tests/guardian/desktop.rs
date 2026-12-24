@@ -4,7 +4,17 @@
 //! focus, so what it says and what its readers report do not depend on the
 //! machine's desktop, and the user's desktop is left alone. A test whose
 //! waits or assertions depend on Verbatim's speech or the focus it reads
-//! calls [`on_own_desktop`] first. One that needs a window in front replays a
+//! calls [`on_own_desktop`] first.
+//!
+//! So does one that waits for a Verbatim to be ready or to quit: with several
+//! on one desktop at once, their listeners were held 5 to 10 seconds inside
+//! `AddFocusChangedEventHandler`, in which UI Automation sends to the desktop's
+//! windows (Claude, 2026-12-24). Left on the machine's own desktop are the tests
+//! of its tray, its screen and Low integrity, which run one at a time after the
+//! rest (`SERIAL_TESTS` in `xtask/src/ci.rs`), and those with no Verbatim that
+//! comes that far.
+//!
+//! One that needs a window in front replays a
 //! committed recording: a desktop that takes no input never has such a window,
 //! since `SetForegroundWindow` refuses it there, and what is in front on the
 //! machine's own desktop is not the test's to say (Claude, 2026-12-24).

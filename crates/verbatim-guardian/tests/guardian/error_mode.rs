@@ -114,6 +114,7 @@ fn kept_to_the_end(test: &str, settings: &str) -> [bool; 4] {
 /// settings say otherwise.
 #[test]
 fn every_process_keeps_its_crashes_from_windows() {
+    on_own_desktop!();
     assert_eq!(kept_to_the_end("no-windows-dumps", ""), [true; 4]);
 }
 
@@ -121,6 +122,7 @@ fn every_process_keeps_its_crashes_from_windows() {
 /// to Windows; the guardian, which reads no settings, keeps its own away.
 #[test]
 fn the_setting_leaves_core_s_and_the_readers_crashes_to_windows() {
+    on_own_desktop!();
     assert_eq!(
         kept_to_the_end("windows-dumps", "windows_crash_dumps = true\n"),
         [true, false, false, false]

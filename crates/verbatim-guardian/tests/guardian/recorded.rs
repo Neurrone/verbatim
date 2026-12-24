@@ -419,6 +419,7 @@ fn a_recording_whose_core_was_killed_just_after_its_readers_messages_is_whole() 
 /// written below normal priority, and takes seconds where every processor is busy.
 #[test]
 fn a_dump_asked_of_a_core_that_records_is_an_ordinary_one() {
+    on_own_desktop!();
     let names = Names::new("recorded-dump");
     let folder = recorded(&names, None, |guardian| {
         let pid = guardian.core_started();
@@ -436,6 +437,7 @@ fn a_dump_asked_of_a_core_that_records_is_an_ordinary_one() {
 /// says so, and no other log is.
 #[test]
 fn a_reader_killed_just_before_its_core_ends_has_its_log_cut() {
+    on_own_desktop!();
     let names = Names::new("recorded-both");
     let mut listener = 0;
     let folder = recorded(&names, None, |guardian| {
@@ -469,6 +471,7 @@ fn a_reader_killed_just_before_its_core_ends_has_its_log_cut() {
     ignore = "a coverage build's job does not end Core at the guardian's exit"
 )]
 fn a_recorded_run_whose_guardian_was_killed_is_sealed_with_its_logs_cut() {
+    on_own_desktop!();
     let names = Names::new("recorded-guardian-kill");
     let (mut guardian, recorder, folder) = recording(&names, None);
     let core = guardian.core_started();

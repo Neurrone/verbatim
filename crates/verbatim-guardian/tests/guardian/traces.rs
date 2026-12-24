@@ -342,6 +342,7 @@ fn assert_holds_all(names: &Names, folder: &Path, pid: u32) {
 /// (`verbatim-process`, `crash::writer`).
 #[test]
 fn two_dumps_asked_at_once_each_hold_core_and_its_readers() {
+    on_own_desktop!();
     let names = Names::new("dump-two");
     let mut guardian = Guardian::start(&names, &[], None);
     let pid = guardian.core_started();
@@ -378,6 +379,7 @@ fn two_dumps_asked_at_once_each_hold_core_and_its_readers() {
 /// runs from there.
 #[test]
 fn a_dump_unanswered_as_core_quits_is_answered() {
+    on_own_desktop!();
     let names = Names::new("dump-quit");
     let mut guardian = Guardian::start(&names, &[], Some("core:hold-dumps-to-exit"));
     let mut client = a_dump_held(&names, &mut guardian);
@@ -414,6 +416,7 @@ fn a_dump_unanswered_as_core_quits_is_answered() {
 /// log and ends as at any quit, and the connection closes with no answer.
 #[test]
 fn a_dump_held_past_cores_exit_bound_is_given_up() {
+    on_own_desktop!();
     let names = Names::new("dump-given-up");
     let mut guardian = Guardian::start(&names, &[], Some("core:hold-dumps"));
     let mut client = a_dump_held(&names, &mut guardian);

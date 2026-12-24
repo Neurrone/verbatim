@@ -23,6 +23,7 @@ const HIGHEST_ORDINARY: i32 = 15;
 /// after a quit's bound.
 #[test]
 fn cores_audio_thread_runs_ahead_of_ordinary_work_whichever_device_plays() {
+    on_own_desktop!();
     let names = Names::new("audio-thread");
     let mut guardian = Guardian::start(&names, &[], None);
     let core = guardian.core_started();
@@ -40,6 +41,7 @@ fn cores_audio_thread_runs_ahead_of_ordinary_work_whichever_device_plays() {
 /// own.
 #[test]
 fn a_launch_replaces_a_running_verbatim_with_no_exit_sound() {
+    on_own_desktop!();
     let names = Names::new("replace");
     let mut old = Guardian::start(&names, &[], None);
     let first = old.core_started();
@@ -69,6 +71,7 @@ fn a_launch_replaces_a_running_verbatim_with_no_exit_sound() {
 /// its start, is ended with no dump, and the launch's Core runs.
 #[test]
 fn a_launch_replaces_a_verbatim_stuck_as_it_starts() {
+    on_own_desktop!();
     let names = Names::new("stuck-start");
     let mut old = Guardian::start(&names, &[], Some("core:hang-start"));
     old.expect("Core is starting");
@@ -84,6 +87,7 @@ fn a_launch_replaces_a_verbatim_stuck_as_it_starts() {
 /// Two launches at once: one guardian is left, with one Core.
 #[test]
 fn of_two_launches_at_once_one_is_left() {
+    on_own_desktop!();
     let names = Names::new("two");
     let mut one = Guardian::start(&names, &[], None);
     let mut two = Guardian::start(&names, &[], None);
@@ -119,6 +123,7 @@ fn of_two_launches_at_once_one_is_left() {
 /// launch from replacing Verbatim.
 #[test]
 fn a_launch_that_never_asks_does_not_hold_the_instance() {
+    on_own_desktop!();
     let names = Names::new("silent");
     let mut old = Guardian::start(&names, &[], None);
     old.core_started();
@@ -150,6 +155,7 @@ fn a_launch_that_never_asks_does_not_hold_the_instance() {
 /// too, its handover done, which is the other order and right as well.
 #[test]
 fn a_replacing_launch_that_dies_leaves_verbatim_running() {
+    on_own_desktop!();
     let names = Names::new("launch-dies");
     let mut old = Guardian::start(&names, &[], None);
     let first = old.core_started();
@@ -187,6 +193,7 @@ fn a_replacing_launch_that_dies_leaves_verbatim_running() {
     ignore = "a coverage build's job does not end the squatter's Core"
 )]
 fn a_squatter_on_the_instance_pipe_is_ended() {
+    on_own_desktop!();
     let names = Names::new("squatter");
     let squatter_exe = copied_without_readers(&names);
     let mut squatter = Guardian::start_at(&squatter_exe, &names, &[], None);

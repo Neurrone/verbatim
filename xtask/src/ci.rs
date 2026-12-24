@@ -510,7 +510,8 @@ pub(super) const SERIAL_TESTS: &str = concat!(
     " | binary_id(verbatim-audio::mixer)",
     " | binary_id(verbatim-agent) | binary_id(verbatim-ia2)",
     " | binary_id(verbatim-win32)",
-    " | binary_id(verbatim-guardian::guardian)",
+    " | (binary_id(verbatim-guardian::guardian)",
+    " & test(/^asked::video::|^a_gui_loop_that_ends_unasked|^low::/))",
 );
 
 /// Whether one of `packages` has a test among [`SERIAL_TESTS`].
