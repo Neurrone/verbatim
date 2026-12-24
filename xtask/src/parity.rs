@@ -63,9 +63,12 @@ fn counted(
     mut each: impl FnMut(&Path, Result<Parity, String>) -> Result<(), String>,
 ) -> Result<(), String> {
     for file in phase_files(root)? {
-        let text = fs::read_to_string(&file)
-            .map_err(|error| format!("{}: {error}", file.display()))?;
-        each(&file, count(&text).map_err(|problem| located(root, &file, &problem)))?;
+        let text =
+            fs::read_to_string(&file).map_err(|error| format!("{}: {error}", file.display()))?;
+        each(
+            &file,
+            count(&text).map_err(|problem| located(root, &file, &problem)),
+        )?;
     }
     Ok(())
 }
