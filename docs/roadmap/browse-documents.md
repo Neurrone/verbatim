@@ -13,7 +13,6 @@ Waiting for Dickson: additions to the extension interface for document overlays 
 - [ ] The EdgeHTML check: whether any Windows 11 screen still loads `edgehtml.dll`; the EdgeHTML items below are ported if one does and dropped, with the evidence, if none does.
 - [ ] Start menu search results, a Chromium (WebView2) document inside the search host that NVDA reads through IAccessible2 (`nvda/source/appModules/searchui.py`, `StartChromiumObj`): a scenario types a query and arrows through the results, as NVDA's capture of 2026-10-06 says them ("Notepad, App, Press right to view options 1 of 5" after the first letter, each result with its position as the arrows move).
 - [ ] Applications that host web content (WebView2 hosts, Visual Studio Code, WhatsApp, Teams beyond its menus, Thunderbird and other readers), each tested against stock browse mode first, and only what is still needed ported.
-- [ ] Corrections of a page's text made in browse mode's own reading, as NVDA's buffer makes them (`_normalizeControlField`, `nvda/source/virtualBuffers/gecko_ia2.py` 101 to 211), since the built-in web rules serve only the focus and controls read one at a time. Whether an installed extension's rules also reach that text is decided here, before 1.0 ([the rules of extensions](../design/extension-rules.md), "Rules in documents").
 
 ### MSHTML, WebKit and web dialogs
 
