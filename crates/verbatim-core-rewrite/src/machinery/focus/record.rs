@@ -37,7 +37,7 @@ pub use ancestry::{ReportedAncestry, ReportedEntry, ReportedFocus};
 pub use kept_facts::{
     AncestorNode, FocusCommit, FocusHandle, FocusNode, Handled, Held, Located, Place,
 };
-pub(super) use kept_facts::{MOST_ANCESTORS, Next};
+pub(super) use kept_facts::{MOST_ANCESTORS, Next, Walk};
 
 /// What only this module makes: every stamp, opening and judgement of a
 /// kept focus takes it.

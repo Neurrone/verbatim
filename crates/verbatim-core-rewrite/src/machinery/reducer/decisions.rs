@@ -230,7 +230,8 @@ pub enum NoDialogText {
 /// Why NVDA's `objectWithFocus` gave no object to queue.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NoObject {
-    /// A hung window, which is not asked (ADR 0003, "A frozen window").
+    /// A hung window, which is not asked (ADR 0003, "A frozen window"); the
+    /// read at start reads it plain instead.
     Hung,
     /// The window went before Core's shell read it.
     Gone,

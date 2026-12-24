@@ -6,14 +6,17 @@ use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::step::{Ancestors, CrossingWalkAnswer, Read as ReadStep};
 use verbatim_protocol::peer::walk::UpBy;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
-use verbatim_protocol::peer::{Failure, NodeRef, Plan, StepFailed, property_set, props};
+use verbatim_protocol::peer::{
+    CoreRef, Failure, NodeRef, PlainWindow, Plan, StepFailed, property_set, props,
+};
 
 use super::dialogs::read_dialogs;
-use super::record::{Kept, MOST_ANCESTORS};
-use super::{Commit, NodeFound, Ran, Unnamed, commit_and_run, pumped_watch};
+use super::record::{Kept, MOST_ANCESTORS, Walk};
+use super::{Commit, NodeFound, Ran, Unnamed, commit_and_run, left_of, pumped_watch};
 use crate::features::{ControlRead, EnteredRead};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
+use crate::machinery::thing::Thing;
 
 property_set! {
     /// What an MSAA focus's window is asked when no verdict on it stands.
@@ -85,7 +88,22 @@ pub(super) async fn read_and_commit(
                 None => return Ok(()),
             },
         };
-        let met = held.held.met(ancestry.end)?;
+        let mut end = ancestry.end;
+        let walked = ancestry.nodes.into_iter().map(|found| {
+            let node = Kept::Node(found.node.clone());
+            (Unnamed::of(found), node)
+        });
+        let mut walked: Vec<_> = walked.collect();
+        // A plain focus below another window is only a hung window's, read at
+        // start (`with_focus::initial`).
+        // TODO(port): go on so from a hung window met above any other focus.
+        if matches!(node, NodeRef::Window(_)) {
+            end = match plain_above(cx, &held, &mut walked, end).await? {
+                Some(end) => end,
+                None => return Ok(()),
+            };
+        }
+        let met = held.held.met(end)?;
         if narrow == NarrowRule::Kept
             && !pumped
             && met == Some(0)
@@ -97,14 +115,9 @@ pub(super) async fn read_and_commit(
                 continue;
             }
         }
-        let end = ancestry.end;
-        let walked = ancestry.nodes.into_iter().map(|found| {
-            let node = Kept::Node(found.node.clone());
-            (Unnamed::of(found), node)
-        });
         let mut commit = Commit {
             focus: Unnamed::of(found),
-            walked: walked.collect(),
+            walked,
             met,
             end,
             held: held.held,
@@ -117,4 +130,50 @@ pub(super) async fn read_and_commit(
         }
         return Ok(());
     }
+}
+
+/// Goes on with a plain window's walk, which ended at `end`, adding the
+/// windows above to `walked`, each read as NVDA's plain `Window` by the
+/// listener's plain worker, as `Window._get_parent` makes each
+/// (`NVDAObjects/window/__init__.py` 287 to 293): where the walk ends then, or
+/// `None` when the job's due has passed.
+async fn plain_above(
+    cx: &mut Cx,
+    held: &Walk,
+    walked: &mut Vec<(Unnamed, Kept)>,
+    mut end: CrossingWalkEnd,
+) -> Result<Option<CrossingWalkEnd>, GaveUp> {
+    while let CrossingWalkEnd::PlainFrom(window) = end {
+        let Some(left) = left_of(MOST_ANCESTORS, walked.len()) else {
+            return Ok(Some(CrossingWalkEnd::Most));
+        };
+        let window = || Subject::<CoreRef<PlainWindow>>::plain(window);
+        let mut plan = Plan::new();
+        let read = plan.add(ReadStep::<EnteredRead>::of(window()).with_node());
+        let above = plan.add(Ancestors::<EnteredRead> {
+            start: window().into(),
+            up: UpBy::Container,
+            include_start: false,
+            stop: held.stop(left),
+            set: PhantomData,
+        });
+        let mut got = cx.ask(Thing::plain(), plan).await?;
+        let both = match got.get(read) {
+            Ok(found) => got.get(above).map(|above| (found, above.end)),
+            Err(failed) => Err(failed),
+        };
+        end = match both {
+            Ok((found, above)) => {
+                let node = Kept::Node(found.node.clone());
+                walked.push((Unnamed::of(found), node));
+                above
+            }
+            // A window gone since ends the chain, as a parent not read does.
+            Err(failed) => match read_no_ancestry::<EnteredRead, NodeRef>(failed)? {
+                Some(none) => none.end,
+                None => return Ok(None),
+            },
+        };
+    }
+    Ok(Some(end))
 }

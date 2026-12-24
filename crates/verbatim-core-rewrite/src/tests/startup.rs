@@ -13,12 +13,13 @@ use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{Done, Results, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
-    ListenerTell, Outcome, ProcessKey, PropertyRead, WinEvent, fixtures,
+    ListenerTell, Outcome, ProcessKey, PropertyRead, PropertySet, WinEvent, fixtures,
 };
 
 use super::APP;
 use super::drain::{SWITCHED, answers_object, under_top};
 use super::rig::{Did, Rig};
+use crate::features::{ControlRead, EnteredRead};
 use crate::machinery::work::{FocusWindowRead, WorkDone};
 use crate::{Input, Peer};
 
@@ -57,12 +58,13 @@ fn answered(rig: &mut Rig, read: FocusWindowRead) -> Did {
     rig.step(Input::worked(number, Some(WorkDone::FocusWindow(read))))
 }
 
-/// The startup job's read of the window, begun, finds it gone: it ends
-/// with nothing queued, and the queue is free.
+/// The startup job's read of the window, begun, finds it gone, twice: it
+/// ends with nothing queued, and the queue is free.
 #[track_caller]
 pub(super) fn finds_none(rig: &mut Rig) {
+    assert_eq!(answered(rig, FocusWindowRead::Gone), [READS]);
     answered(rig, FocusWindowRead::Gone).nothing();
-    assert_eq!(rig.decided(), ["no object Gone"]);
+    assert_eq!(rig.decided(), ["no object Gone", "no object Gone"]);
 }
 
 /// A console window whose host cannot be read gives no object, logged as
@@ -96,8 +98,9 @@ fn started() -> (Rig, Did) {
     (rig, did)
 }
 
-/// The startup job reads the window, and a window gone gives no object,
-/// logged: Core stays unready until a focus is committed.
+/// The startup job reads the window, and once more when it has just gone;
+/// gone twice gives no object, with no third read: Core stays unready until a
+/// focus is committed.
 #[test]
 fn the_startup_reads_the_focus_window_once_readiness_but_the_focus_holds() {
     let (mut rig, did) = started();
@@ -106,10 +109,33 @@ fn the_startup_reads_the_focus_window_once_readiness_but_the_focus_holds() {
         rig.starts().last().map(String::as_str),
         Some("initial focus, no event, nowhere")
     );
-    answered(&mut rig, FocusWindowRead::Gone).nothing();
-    assert_eq!(rig.decided(), ["no object Gone"]);
+    finds_none(&mut rig);
+    rig.pass(Duration::from_secs(1)).nothing();
     assert!(!rig.reducer.status().ready());
     rig.step(Input::Hooked).nothing();
+}
+
+/// A window gone at the startup's first read is followed by one more, whose
+/// answer is judged as the first's: here the desktop window, which is read
+/// when no window is in front.
+#[test]
+fn a_window_gone_at_startup_is_read_once_more() {
+    let (mut rig, did) = started();
+    assert_eq!(did, [READS]);
+    assert_eq!(answered(&mut rig, FocusWindowRead::Gone), [READS]);
+    let desktop = FocusWindowRead::Desktop(WindowHandle::of::<1>());
+    assert_eq!(answered(&mut rig, desktop), ["ask Listener Read"]);
+    let did = rig.answer(Peer::Listener, plain_candidate(1, "#32769"));
+    assert_eq!(did, ["ask Listener Read Ancestors"]);
+    let did = rig.answer(Peer::Listener, plain_read(1, "#32769", ""));
+    let committed = [
+        "work FocusWindow(Foreground)",
+        "ready",
+        "stop all speech",
+        "say Desktop Window",
+    ];
+    assert_eq!(did, committed);
+    assert_eq!(rig.decided(), ["no object Gone"]);
 }
 
 /// A focus queued before the startup job's turn leaves it nothing to do, as
@@ -478,13 +504,58 @@ fn the_desktops_item_at_startup_says_the_desktop_list_then_the_item_and_its_plac
     );
 }
 
-/// A hung window in front is not asked (ADR 0003, "A frozen window").
+/// A hung window in front at startup, with no ghost, is read plain, its
+/// application not asked (ADR 0003, "A frozen window"), and said with the
+/// windows above it, which Core reads one by one: NVDA's three events in the
+/// capture of 2026-12-24, "hungwin title window", "middle pane window" and
+/// "inner child window".
 #[test]
-fn a_hung_window_gives_no_object() {
+fn a_hung_window_at_startup_is_read_plain_and_said_with_the_windows_above_it() {
+    let above = |handle| ReaderCrossingWalkEnd::PlainFrom(WindowHandle::new(handle).unwrap());
+    let top = ReaderCrossingWalkEnd::Exhausted;
+    let class = "VerbatimHungStart";
     let (mut rig, did) = started();
     assert_eq!(did, [READS]);
-    answered(&mut rig, FocusWindowRead::Hung(WindowHandle::of::<9>())).nothing();
-    assert_eq!(rig.decided(), ["no object Hung"]);
+    let hung = FocusWindowRead::Hung(WindowHandle::of::<9>());
+    assert_eq!(answered(&mut rig, hung), ["ask Listener Read"]);
+    let asked = ["ask Listener Read Ancestors"];
+    let did = rig.answer(Peer::Listener, plain_candidate(9, class));
+    assert_eq!(did, asked);
+    let focus = plain_read_below::<ControlRead>(9, class, "inner child", above(8));
+    assert_eq!(rig.answer(Peer::Listener, focus), asked);
+    let middle = plain_read_below::<EnteredRead>(8, class, "middle pane", above(7));
+    assert_eq!(rig.answer(Peer::Listener, middle), asked);
+    let title = plain_read_below::<EnteredRead>(7, class, "hungwin title", top);
+    let did = rig.answer(Peer::Listener, title);
+    let committed = [
+        "work FocusWindow(Foreground)",
+        "ready",
+        "stop all speech",
+        "say hungwin title Window",
+        "say middle pane Window",
+        "say inner child Window",
+    ];
+    assert_eq!(did, committed);
+    assert_eq!(rig.decided(), [""; 0]);
+}
+
+/// Only the startup's read reads a hung window plain or a gone one again:
+/// the return from another desktop leaves both without an object.
+#[test]
+fn a_hung_or_gone_window_at_the_return_gives_no_object() {
+    for (read, decided) in [
+        (
+            FocusWindowRead::Hung(WindowHandle::of::<9>()),
+            "no object Hung",
+        ),
+        (FocusWindowRead::Gone, "no object Gone"),
+    ] {
+        let mut rig = returned();
+        assert_eq!(rig.pass(RETURN), [READS]);
+        rig.decided();
+        answered(&mut rig, read).nothing();
+        assert_eq!(rig.decided(), [decided]);
+    }
 }
 
 /// Window `handle` read plain by the listener as the object with the focus,
@@ -509,6 +580,17 @@ fn plain_candidate(handle: u64, class: &str) -> Outcome<Results> {
 /// the text `text`, with no ancestors: as the plain node it is, whose name
 /// is the window's text and whose role is the window's.
 fn plain_read(handle: u64, class: &str, text: &str) -> Outcome<Results> {
+    let top = ReaderCrossingWalkEnd::Exhausted;
+    plain_read_below::<ControlRead>(handle, class, text, top)
+}
+
+/// [`plain_read`], asked the properties `S`, whose walk ends at `end`.
+fn plain_read_below<S: PropertySet>(
+    handle: u64,
+    class: &str,
+    text: &str,
+    end: ReaderCrossingWalkEnd,
+) -> Outcome<Results> {
     let values = vec![
         PropertyRead {
             id: PropertyId::Name,
@@ -523,14 +605,11 @@ fn plain_read(handle: u64, class: &str, text: &str) -> Outcome<Results> {
             value: Ok(Some(PropertyValue::Text(class.to_owned()))),
         },
     ];
-    let values = super::inputs::answers::<crate::features::ControlRead>(values);
+    let values = super::inputs::answers::<S>(values);
     let read = super::inputs::plain(fixtures::node_read(1, handle, values));
     let steps = vec![
         StepOutcome::Done(Done::Read(read)),
-        StepOutcome::Done(super::inputs::walk(
-            Vec::new(),
-            ReaderCrossingWalkEnd::Exhausted,
-        )),
+        StepOutcome::Done(super::inputs::walk(Vec::new(), end)),
     ];
     super::inputs::answered(steps)
 }
@@ -634,7 +713,8 @@ fn a_second_return_replaces_the_first_due() {
     super::drain::accepts(&mut rig, &[9]).nothing();
     rig.pass(SHORT).nothing();
     assert_eq!(rig.pass(Duration::from_millis(1)), [READS]);
-    finds_none(&mut rig);
+    answered(&mut rig, FocusWindowRead::Gone).nothing();
+    assert_eq!(rig.decided(), ["no object Gone"]);
     rig.pass(Duration::from_secs(1)).nothing();
 }
 

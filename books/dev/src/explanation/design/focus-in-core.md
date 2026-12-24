@@ -28,7 +28,9 @@ A desktop switch is drained in its place among the MSAA events and runs at the f
 
 ## The startup focus
 
-At its start, and at the return from a secure desktop and the fake focus, Core reads the object with the focus as NVDA's `objectWithFocus` does (`NVDAObjects/__init__.py` 351 to 368; `machinery/focus/with_focus.rs`): the foreground window, else the desktop window; its thread's focus window; that window's API, or a plain window for the desktop window, a ghost or a hung window; then the object, UI Automation's focused element or MSAA's client object followed by `accFocus`. The startup read is skipped when a focus has already joined, as `_setInitialFocus` does (`core.py` 422 to 435).
+At its start, and at the return from a secure desktop and the fake focus, Core reads the object with the focus as NVDA's `objectWithFocus` does (`NVDAObjects/__init__.py` 351 to 368; `machinery/focus/with_focus.rs`): the foreground window, else the desktop window; its thread's focus window; that window's API, or a plain window for the desktop window, a ghost or a hung window; then, for an API, the object, UI Automation's focused element or MSAA's client object followed by `accFocus`. The startup read is skipped when a focus has already joined, as `_setInitialFocus` does (`core.py` 422 to 435).
+
+Nothing reads the focus again after the startup's read until the next focus event, so that read alone does two things more: a window that has just gone is read once more, never a third time, and a hung window with no ghost is read as a plain window. The other reads leave a hung window unread ([ADR 0003](../../reference/adr/0003-readers-tell-core-asks.md), "A frozen window").
 
 ## The focus after the listener is replaced
 
@@ -46,7 +48,7 @@ A UI Automation focus told on an object Core read itself, here, at startup, afte
 
 ## Objects no application serves
 
-The desktop window and a ghost are read as NVDA's plain `Window`, with calls to Windows alone, by the focus listener in a slot of its own whose one thread runs only plain reads. Core decides when one is read. So every object NVDA makes is a reader's node, Core holds no copy of facts Windows owns, and no hung application can hold the read. As in NVDA, the read that finds a ghost keeps no watch of the hung window behind it.
+The desktop window, a ghost and, at startup, a hung window with the windows above it are read as NVDA's plain `Window`, with calls to Windows alone, by the focus listener in a slot of its own whose one thread runs only plain reads. Core decides when one is read. So every object NVDA makes is a reader's node, Core holds no copy of facts Windows owns, and no hung application can hold the read. As in NVDA, the read that finds a ghost keeps no watch of the hung window behind it.
 
 ## Kept facts
 
