@@ -23,10 +23,11 @@ use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::testing::{TestLines, by};
 use verbatim_recording::recorder::{Recorder, unrecorded};
 use verbatim_speech::reducer::{
-    Control, Effect, HostNumber, Measured, Record, Say, ToHosts, ToPlane,
+    Control, Effect, HostNumber, Measured, Record, Say, SpeechReducer, ToHosts, ToPlane,
 };
 use verbatim_speech::{ActiveTheme, Renderer};
 use verbatim_test_temp::TempFolder;
+use verbatim_windows_calls::api::{At, Untaken};
 
 use super::telling::Told;
 use super::*;
@@ -636,6 +637,42 @@ fn what_speech_tells_is_written_as_speech_lines() {
     assert_eq!(kinds[..2], ["SpeechStarted", "core"]);
     assert_eq!(kinds[2..5], ends);
     assert_eq!(kinds[5..], ["Sound"]);
+}
+
+/// An input taken once the reducer's timer was due writes when that was, and one
+/// taken before it, or the timer itself, writes nothing.
+#[test]
+fn an_input_taken_after_the_timer_was_due_says_so() {
+    let host = HostNumber(1);
+    let late = |after: Option<i64>| {
+        let memory = memory();
+        let by = Carrier::<carrier::Inbox>::of(memory.recorder);
+        let (observed, told) = (Lines(Carrier::of(memory.recorder)), Noted::default());
+        let mut shell = Telling(&observed, &told);
+        let mut reducer = SpeechReducer::new();
+        let asked = Untaken::items([by.send(asking(request(1), &["espeak"]))]);
+        let Ok(()) = speech::turn(&mut reducer, &mut shell, &mut At(1), asked);
+        let due = reducer.wake().expect("a launch is waited for").0;
+        let (at, woken) = match after {
+            Some(after) => (
+                due.saturating_add_signed(after),
+                Untaken::items([by.send(ToSpeech::Launched(host))]),
+            ),
+            None => (due, Untaken::due(due)),
+        };
+        let Ok(()) = speech::turn(&mut reducer, &mut shell, &mut At(at), woken);
+        let mut written = lines(&memory);
+        written.retain(|(what, _)| what == speech::OVERDUE);
+        (written, due)
+    };
+    for after in [0, 1] {
+        let (written, due) = late(Some(after));
+        let expected = [("overdue".to_owned(), json!({"due": due}))];
+        assert_eq!(written, expected, "{after}");
+    }
+    for in_time in [Some(-1), None] {
+        assert_eq!(late(in_time).0, [], "{in_time:?}");
+    }
 }
 
 /// What speech's thread tells reaches Core's inbox as the item Core's reducer

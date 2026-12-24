@@ -1,6 +1,9 @@
 //! What speech's thread does with each input, live and replayed: one step of
 //! the speech reducer at the input's time, then what the step gives, in order,
-//! each written to the recording before it is carried out.
+//! each written to the recording before it is carried out. An input taken once
+//! the reducer's timer was due writes that first, as an [`OVERDUE`] line, so that
+//! a changed reducer that wants a timer the recording lacks is noticed at the
+//! next input that comes after it was due, if there is one.
 //!
 //! What it reaches is [`Outside`], which has no default method: the live shell
 //! implements it over the hosts' pipes, the mixer and the plane, and the replay
@@ -85,6 +88,10 @@ fn step<S: Turns>(
     mut turn: Turn<'_, S>,
 ) -> Result<(), S::Miss> {
     let now = Time(turn.next_time()?);
+    let timer = matches!(input, Input::Timer);
+    if let Some(due) = reducer.wake().filter(|due| !timer && *due <= now) {
+        outside.observe(|| Recorded::of(OVERDUE, &json!({"due": due.0})));
+    }
     for effect in reducer.step(input, now) {
         carry_out(outside, effect, &turn);
     }
@@ -174,6 +181,11 @@ fn line(told: &ToPlane) -> Result<Recorded, serde_json::Error> {
         }
     }
 }
+
+/// What the `speech` line says that tells that an input was taken at or after the
+/// time the reducer's timer was due, which had not been stepped: its content is
+/// that time.
+pub const OVERDUE: &str = "overdue";
 
 /// What the `speech` line says that tells that a sound was not played, which only
 /// the mixer says: the one line of speech's thread that no step gives.

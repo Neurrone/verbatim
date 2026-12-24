@@ -3,7 +3,7 @@
 //! the middle; and each way that recording can be broken, which the replay tells.
 
 use verbatim_model::SegmentContent;
-use verbatim_recording::line::{Checkpoint, Json, Kind, Part, PartName, Sent, Take};
+use verbatim_recording::line::{Checkpoint, Json, Kind, Part, PartName, Recorded, Sent, Take};
 use verbatim_recording::load::{Log, Numbered};
 use verbatim_recording::recorder::carrier::HookStamp;
 use verbatim_recording::recorder::route::Route;
@@ -165,6 +165,32 @@ fn altered(line: &mut Numbered, from: &str, to: &str) {
     *item = Json::parse(text.as_bytes()).expect("JSON");
 }
 
+/// Has the thread take the hand-off at `at` a minute later, and the recording end
+/// with that turn, so that nothing but the turn's own time is changed.
+fn take_late(lines: &mut Vec<Numbered>, at: usize) {
+    let sent = lines[at].n;
+    let taken = |line: &Numbered| match &line.line.kind {
+        Kind::Take(Take::Line(of)) => Some(*of),
+        _ => None,
+    };
+    let take = lines.iter().position(|line| taken(line) == Some(sent));
+    let take = take.expect("its take");
+    let mut later = lines.iter().skip(take + 1);
+    let turn = later.position(|line| matches!(line.line.kind, Kind::Take(_)));
+    lines.truncate(take + 1 + turn.expect("a later take"));
+    for line in &mut lines[take..] {
+        line.line.t += 60_000_000;
+    }
+}
+
+/// Puts an `overdue` line that says `due` after the line at `at`.
+fn say_overdue(lines: &mut Vec<Numbered>, at: usize, due: u64) {
+    let mut line = lines[at].clone();
+    let said = Recorded::of(speech::OVERDUE, &json!({"due": due}));
+    line.line.kind = Kind::Speech(said.expect("a line"));
+    lines.insert(at + 1, line);
+}
+
 /// Which line a break is of.
 type Is = fn(&Numbered) -> bool;
 
@@ -214,7 +240,8 @@ fn a_run_of_speech_replays_and_each_way_to_break_it_is_told() {
     let speak: Is = |line| sends(line, Route::SpeechToHost, "Speak");
     let ends: Is = |line| matches!(&line.line.kind, Kind::Speech(said) if said.what == "end");
     let last: Is = |line| sends(line, Route::SpeechToShell, "Told");
-    let cases: [(&str, Is, Breaks, &str); 13] = [
+    let launched: Is = |line| sends(line, Route::SpeechInbox, "Launched");
+    let cases: [(&str, Is, Breaks, &str); 15] = [
         ("a key's take is removed", key, removed, "never used"),
         ("a key's time is changed", key, later, "\"cut\" differs"),
         (
@@ -265,6 +292,18 @@ fn a_run_of_speech_replays_and_each_way_to_break_it_is_told() {
         // Its thread's `over` line shows that there was no more to come.
         ("its last word is not told", last, removed, "Over"),
         ("an end is not told", ends, removed, "\"end\""),
+        (
+            "speech's timer was due and is not recorded",
+            launched,
+            take_late,
+            "overdue",
+        ),
+        (
+            "an input is said to be overdue and is not",
+            key,
+            |lines, at| say_overdue(lines, at, 5),
+            "overdue",
+        ),
     ];
     for (what, is, breaks, tells) in cases {
         let mut log = log.clone();
