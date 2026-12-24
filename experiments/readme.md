@@ -42,6 +42,8 @@ The faults in `books/dev/src/reference/uia-bugs.md` rest on the facts, and on co
 - [The terminals report no language, links or annotations](the-terminals-report-no-language-links-or-annotations/readme.md): a survey of every UIA text attribute and annotation in Windows Terminal, the console host and Windows 11 Notepad, with what each costs to read remotely and classically, the material for which attributes the caret's read fetches (2026-10-07).
 - The Settings frame comes in front after its foreground event (`the-settings-frame-comes-in-front-after-its-foreground-event/`, 2026-10-30): NVDA's capture of five launches of Settings, `nvda-capture.txt`, which `docs/parity/windows-and-processes.md` cites; it says "Settings" from the frame's client pane, as the focus when its defer finds the frame in front and as an entered ancestor of the content's focus when it does not. The timing program and its runs are in git at commit e29c8f3a ([the folder then](https://github.com/Neurrone/verbatim/tree/e29c8f3a/experiments/the-settings-frame-comes-in-front-after-its-foreground-event)).
 
+- [What calling an extension costs](what-calling-an-extension-costs/readme.md): the time from Core to a WebAssembly guest in a contained host and back, with and without reads, the start of a host, and walking a thousand rules, which `docs/design/extensions.md`, "Cost", cites (2026-12-24).
+
 ## Planning
 
 - [Schedule rates](schedule-rates/readme.md): the agent-minutes each piece of the session of 2026-12-07 cost, measured from its transcripts, and the rates and capacity the roadmap's plan is dated by (`docs/roadmap.md`, "How loads and dates are estimated", 2026-12-07).

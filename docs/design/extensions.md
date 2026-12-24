@@ -471,7 +471,7 @@ Rules and guests run again in a replay, and DLL calls are recorded like calls to
 
 ## Cost
 
-The budget is 10 ms from event to speech queued. Measured on 2026-12-24, optimised, with a contained host and an idle or busy computer :
+The budget is 10 ms from event to speech queued. [Measured](../../experiments/what-calling-an-extension-costs/readme.md) on 2026-12-24, optimised, with a contained host and an idle or busy computer:
 
 - a hook with no read: about 0.13 ms at a key's pace, 0.18 at the 90th percentile;
 - each read, between host and Core only: 0.06 to 0.09 ms more;

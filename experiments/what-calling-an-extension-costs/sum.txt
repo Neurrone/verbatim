@@ -1,0 +1,96 @@
+Core alone | compiling the small guest | idle | 4: 1.8855 1.9939 1.9939 first 3.4957  /  4: 1.9861 2.3445 2.3445 first 4.4597
+Core alone | compiling the padded guest | idle | 4: 36.4399 38.8747 38.8747 first 41.3198  /  4: 36.3768 40.5901 40.5901 first 41.9232
+Core alone | 100 rules matched one by one | back to back, idle | 20: 0.0003 0.0003 0.0003 first 0.0010  /  20: 0.0003 0.0003 0.0003 first 0.0011
+Core alone | 100 rules matched one by one | one every 100 ms, idle | 20: 0.0081 0.0087 0.0104 first 0.0081  /  20: 0.0078 0.0092 0.0101 first 0.0085
+Core alone | 100 rules matched one by one | one every 100 ms, BUSY | 20: 0.0079 0.0112 0.0129 first 0.0087  /  20: 0.0058 0.0093 0.0131 first 0.0085
+Core alone | 1000 rules matched one by one | back to back, idle | 20: 0.0030 0.0030 0.0030 first 0.0047  /  20: 0.0021 0.0022 0.0022 first 0.0031
+Core alone | 1000 rules matched one by one | one every 100 ms, idle | 20: 0.0119 0.0154 0.0275 first 0.0129  /  20: 0.0112 0.0137 0.0175 first 0.0119
+Core alone | 1000 rules matched one by one | one every 100 ms, BUSY | 20: 0.0112 0.0127 0.0181 first 0.0116  /  20: 0.0113 0.0166 0.0180 first 0.0130
+Ordinary process | start: from the launch to the host's own code | idle | 10: 10.1784 12.0868 15.8854 first -  /  10: 9.5154 10.5093 12.2878 first -
+Ordinary process | start: making the Wasmtime engine | idle | 10: 0.1010 0.1279 0.1298 first -  /  10: 0.0893 0.1394 0.1820 first -
+Ordinary process | start: loading the compiled component | idle | 10: 0.4697 0.6791 7.0596 first -  /  10: 0.4872 0.6685 6.4723 first -
+Ordinary process | start: linking and making the instance | idle | 10: 0.0793 0.1014 0.1188 first -  /  10: 0.0793 0.1160 0.1333 first -
+Ordinary process | start: from the launch to Core told the guest is ready | idle | 10: 11.1103 16.7624 19.6321 first -  /  10: 10.4559 11.5182 19.4407 first -
+Ordinary process | start: from the launch to the first hook's answer | idle | 10: 11.2403 17.0016 19.8075 first -  /  10: 10.6401 11.6339 19.5812 first -
+AppContainer | start: from the launch to the host's own code | idle | 10: 9.5267 10.3913 11.1264 first -  /  10: 9.8729 10.4311 10.5625 first -
+AppContainer | start: making the Wasmtime engine | idle | 10: 0.0858 0.0986 0.0991 first -  /  10: 0.1000 0.1129 0.1181 first -
+AppContainer | start: loading the compiled component | idle | 10: 0.4718 0.5012 0.5178 first -  /  10: 0.5057 0.5940 0.5993 first -
+AppContainer | start: linking and making the instance | idle | 10: 0.0771 0.0900 0.0942 first -  /  10: 0.0797 0.0912 0.1251 first -
+AppContainer | start: from the launch to Core told the guest is ready | idle | 10: 10.2947 11.2192 12.0027 first -  /  10: 10.7757 11.4111 11.6155 first -
+AppContainer | start: from the launch to the first hook's answer | idle | 10: 10.4177 11.3375 12.1302 first -  /  10: 10.8992 11.5316 11.7774 first -
+Ordinary process | round trip answered by the host's root thread | back to back, idle | 20: 0.0272 0.0285 0.0303 first 0.0683  /  20: 0.0288 0.0334 0.0412 first 0.0642
+Ordinary process | round trip answered by the host's lane thread, no Wasm | back to back, idle | 20: 0.0398 0.0458 0.0493 first 0.0563  /  20: 0.0440 0.0710 0.0781 first 0.0489
+Ordinary process | guest hook, no read | back to back, idle | 20: 0.0468 0.0489 0.0546 first 0.0787  /  20: 0.0527 0.0594 0.0638 first 0.0874
+Ordinary process | guest call alone, inside the host | back to back, idle | 20: 0.0031 0.0032 0.0033 first 0.0134  /  20: 0.0027 0.0030 0.0050 first 0.0188
+Ordinary process | guest hook, one read | back to back, idle | 20: 0.0907 0.0971 0.1037 first 0.1065  /  20: 0.1040 0.1187 0.1851 first 0.1338
+Ordinary process | guest hook, three reads | back to back, idle | 20: 0.1990 0.2368 0.2555 first 0.1893  /  20: 0.1897 0.1960 0.2315 first 0.2053
+Ordinary process | round trip answered by the host's root thread | one every 100 ms, idle | 20: 0.0880 0.1273 2.0497 first -  /  20: 0.0904 0.1141 0.1305 first -
+Ordinary process | round trip answered by the host's lane thread, no Wasm | one every 100 ms, idle | 20: 0.1091 0.1521 0.1793 first -  /  20: 0.0994 0.1475 0.1702 first -
+Ordinary process | guest hook, no read | one every 100 ms, idle | 20: 0.1067 0.1572 0.1999 first -  /  20: 0.1139 0.1624 0.2619 first -
+Ordinary process | guest call alone, inside the host | one every 100 ms, idle | 20: 0.0096 0.0139 0.0410 first -  /  20: 0.0110 0.0130 0.0140 first -
+Ordinary process | guest hook, one read | one every 100 ms, idle | 20: 0.1640 0.2466 0.2920 first -  /  20: 0.1832 0.2488 0.2726 first -
+Ordinary process | guest hook, three reads | one every 100 ms, idle | 20: 0.2188 0.3936 0.4007 first -  /  20: 0.2133 0.3906 0.4319 first -
+Ordinary process | round trip answered by the host's root thread | one every 100 ms, BUSY | 20: 0.0723 0.0962 0.1034 first -  /  20: 0.0754 0.0882 0.0987 first -
+Ordinary process | round trip answered by the host's lane thread, no Wasm | one every 100 ms, BUSY | 20: 0.0959 0.1144 0.1192 first -  /  20: 0.0968 0.1125 0.1233 first -
+Ordinary process | guest hook, no read | one every 100 ms, BUSY | 20: 0.1261 0.1349 0.1406 first -  /  20: 0.1244 0.1283 0.1394 first -
+Ordinary process | guest call alone, inside the host | one every 100 ms, BUSY | 20: 0.0131 0.0140 0.0145 first -  /  20: 0.0137 0.0144 0.0150 first -
+Ordinary process | guest hook, one read | one every 100 ms, BUSY | 20: 0.1820 0.1940 0.1985 first -  /  20: 0.1748 0.1957 0.1991 first -
+Ordinary process | guest hook, three reads | one every 100 ms, BUSY | 20: 0.2512 0.2678 0.7104 first -  /  20: 0.2564 0.2846 0.2910 first -
+Ordinary process | making one more instance | back to back, idle | 20: 0.0116 0.0192 0.0438 first -  /  20: 0.0165 0.0216 0.0655 first -
+AppContainer | round trip answered by the host's root thread | back to back, idle | 20: 0.0413 0.0473 0.0520 first 0.0663  /  20: 0.0485 0.0569 0.0594 first 0.0628
+AppContainer | round trip answered by the host's lane thread, no Wasm | back to back, idle | 20: 0.0654 0.0696 0.0878 first 0.0661  /  20: 0.0728 0.0791 0.0830 first 0.0785
+AppContainer | guest hook, no read | back to back, idle | 20: 0.0661 0.0758 0.0952 first 0.1141  /  20: 0.0859 0.0921 0.0942 first 0.1127
+AppContainer | guest call alone, inside the host | back to back, idle | 20: 0.0027 0.0029 0.0048 first 0.0208  /  20: 0.0050 0.0053 0.0073 first 0.0146
+AppContainer | guest hook, one read | back to back, idle | 20: 0.1128 0.1240 0.1364 first 0.1441  /  20: 0.1290 0.1567 0.1755 first 0.1385
+AppContainer | guest hook, three reads | back to back, idle | 20: 0.2458 0.2989 0.6775 first 0.3248  /  20: 0.2826 0.3332 0.3568 first 0.2725
+AppContainer | round trip answered by the host's root thread | one every 100 ms, idle | 20: 0.1026 0.1077 0.1142 first -  /  20: 0.0842 0.1069 0.1106 first -
+AppContainer | round trip answered by the host's lane thread, no Wasm | one every 100 ms, idle | 20: 0.1183 0.1453 0.1784 first -  /  20: 0.1154 0.1415 0.1473 first -
+AppContainer | guest hook, no read | one every 100 ms, idle | 20: 0.1345 0.1770 0.1811 first -  /  20: 0.1306 0.1832 0.2167 first -
+AppContainer | guest call alone, inside the host | one every 100 ms, idle | 20: 0.0119 0.0152 0.0188 first -  /  20: 0.0121 0.0147 0.0246 first -
+AppContainer | guest hook, one read | one every 100 ms, idle | 20: 0.2233 0.2857 0.3630 first -  /  20: 0.1895 0.2582 0.4691 first -
+AppContainer | guest hook, three reads | one every 100 ms, idle | 20: 0.3187 0.4820 0.5151 first -  /  20: 0.2766 0.4842 0.4958 first -
+AppContainer | round trip answered by the host's root thread | one every 100 ms, BUSY | 20: 0.0691 0.0918 0.0991 first -  /  20: 0.0718 0.0997 0.1015 first -
+AppContainer | round trip answered by the host's lane thread, no Wasm | one every 100 ms, BUSY | 20: 0.1118 0.1237 0.1365 first -  /  20: 0.1092 0.1335 0.1443 first -
+AppContainer | guest hook, no read | one every 100 ms, BUSY | 20: 0.1114 0.1399 0.1528 first -  /  20: 0.1312 0.1372 0.1444 first -
+AppContainer | guest call alone, inside the host | one every 100 ms, BUSY | 20: 0.0110 0.0145 0.0148 first -  /  20: 0.0131 0.0141 0.0154 first -
+AppContainer | guest hook, one read | one every 100 ms, BUSY | 20: 0.1807 0.2154 0.2225 first -  /  20: 0.1681 0.2164 0.2318 first -
+AppContainer | guest hook, three reads | one every 100 ms, BUSY | 20: 0.3073 0.3414 0.3428 first -  /  20: 0.3060 0.3458 0.3489 first -
+AppContainer | making one more instance | back to back, idle | 20: 0.0126 0.0237 0.0750 first -  /  20: 0.0121 0.0168 0.0439 first -
+AppContainer, lane raised | round trip answered by the host's root thread | back to back, idle | 20: 0.0329 0.0360 0.0506 first 0.0598  /  20: 0.0318 0.0392 0.0467 first 0.0664
+AppContainer, lane raised | round trip answered by the host's lane thread, no Wasm | back to back, idle | 20: 0.0483 0.0548 0.0619 first 0.0547  /  20: 0.0501 0.0522 0.0545 first 0.0623
+AppContainer, lane raised | guest hook, no read | back to back, idle | 20: 0.0637 0.0747 0.0841 first 0.0953  /  20: 0.0595 0.0690 0.0950 first 0.0913
+AppContainer, lane raised | guest call alone, inside the host | back to back, idle | 20: 0.0056 0.0062 0.0064 first 0.0188  /  20: 0.0035 0.0040 0.0053 first 0.0139
+AppContainer, lane raised | guest hook, one read | back to back, idle | 20: 0.1296 0.1424 0.1729 first 0.1428  /  20: 0.1385 0.1995 0.3230 first 0.1340
+AppContainer, lane raised | guest hook, three reads | back to back, idle | 20: 0.2798 0.3109 0.3425 first 0.2558  /  20: 0.2492 0.2935 0.3727 first 0.2562
+AppContainer, lane raised | round trip answered by the host's root thread | one every 100 ms, idle | 20: 0.0915 0.1194 0.1207 first -  /  20: 0.0990 0.1224 0.1352 first -
+AppContainer, lane raised | round trip answered by the host's lane thread, no Wasm | one every 100 ms, idle | 20: 0.1176 0.1464 0.1490 first -  /  20: 0.1022 0.1310 0.1964 first -
+AppContainer, lane raised | guest hook, no read | one every 100 ms, idle | 20: 0.1252 0.1863 0.3669 first -  /  20: 0.1182 0.1619 0.1720 first -
+AppContainer, lane raised | guest call alone, inside the host | one every 100 ms, idle | 20: 0.0110 0.0129 0.0132 first -  /  20: 0.0112 0.0134 0.0136 first -
+AppContainer, lane raised | guest hook, one read | one every 100 ms, idle | 20: 0.1997 0.2844 0.3132 first -  /  20: 0.1951 0.2765 0.3254 first -
+AppContainer, lane raised | guest hook, three reads | one every 100 ms, idle | 20: 0.2974 0.4737 0.5299 first -  /  20: 0.3208 0.4496 0.5004 first -
+AppContainer, lane raised | round trip answered by the host's root thread | one every 100 ms, BUSY | 20: 0.0637 0.0917 0.0928 first -  /  20: 0.0726 0.0961 0.1392 first -
+AppContainer, lane raised | round trip answered by the host's lane thread, no Wasm | one every 100 ms, BUSY | 20: 0.1091 0.1220 0.1288 first -  /  20: 0.1034 0.1142 0.1407 first -
+AppContainer, lane raised | guest hook, no read | one every 100 ms, BUSY | 20: 0.1261 0.1370 0.1496 first -  /  20: 0.1203 0.1408 0.1535 first -
+AppContainer, lane raised | guest call alone, inside the host | one every 100 ms, BUSY | 20: 0.0138 0.0145 0.0150 first -  /  20: 0.0127 0.0144 0.0147 first -
+AppContainer, lane raised | guest hook, one read | one every 100 ms, BUSY | 20: 0.1722 0.2134 0.2690 first -  /  20: 0.2061 0.2202 0.2254 first -
+AppContainer, lane raised | guest hook, three reads | one every 100 ms, BUSY | 20: 0.2988 0.3303 0.3440 first -  /  20: 0.3130 0.3336 0.4188 first -
+AppContainer, lane raised | making one more instance | back to back, idle | 20: 0.0169 0.0228 0.0604 first -  /  20: 0.0178 0.0302 0.0528 first -
+AppContainer, lane without the boost | round trip answered by the host's root thread | back to back, idle | 20: 0.0302 0.0387 0.0446 first 0.0741  /  20: 0.0392 0.0717 0.1052 first 0.1185
+AppContainer, lane without the boost | round trip answered by the host's lane thread, no Wasm | back to back, idle | 20: 0.0549 0.0608 0.0714 first 0.0604  /  20: 0.0658 0.0740 0.0787 first 0.0634
+AppContainer, lane without the boost | guest hook, no read | back to back, idle | 20: 0.0655 0.0720 0.0775 first 0.0934  /  20: 0.0689 0.0777 0.0799 first 0.1308
+AppContainer, lane without the boost | guest call alone, inside the host | back to back, idle | 20: 0.0052 0.0053 0.0054 first 0.0147  /  20: 0.0052 0.0053 0.0118 first 0.0172
+AppContainer, lane without the boost | guest hook, one read | back to back, idle | 20: 0.1386 0.1603 0.1848 first 0.1338  /  20: 0.1246 0.1293 0.1385 first 0.1401
+AppContainer, lane without the boost | guest hook, three reads | back to back, idle | 20: 0.2722 0.3250 0.3608 first 0.2684  /  20: 0.2576 0.3239 0.3381 first 0.2486
+AppContainer, lane without the boost | round trip answered by the host's root thread | one every 100 ms, idle | 20: 0.0828 0.1309 0.1438 first -  /  20: 0.0988 0.1359 0.1476 first -
+AppContainer, lane without the boost | round trip answered by the host's lane thread, no Wasm | one every 100 ms, idle | 20: 0.1179 0.1701 16.5471 first -  /  20: 0.1114 0.1506 2.5886 first -
+AppContainer, lane without the boost | guest hook, no read | one every 100 ms, idle | 20: 0.1353 0.1800 0.3829 first -  /  20: 0.1474 0.2384 0.3337 first -
+AppContainer, lane without the boost | guest call alone, inside the host | one every 100 ms, idle | 20: 0.0127 0.0142 0.0166 first -  /  20: 0.0125 0.0148 0.0189 first -
+AppContainer, lane without the boost | guest hook, one read | one every 100 ms, idle | 20: 0.2366 0.3292 2.4150 first -  /  20: 0.2185 0.2859 0.3049 first -
+AppContainer, lane without the boost | guest hook, three reads | one every 100 ms, idle | 20: 0.3430 0.5003 3.4542 first -  /  20: 0.3936 0.5547 17.4491 first -
+AppContainer, lane without the boost | round trip answered by the host's root thread | one every 100 ms, BUSY | 20: 0.0855 0.0923 0.0979 first -  /  20: 0.0928 0.1058 0.1282 first -
+AppContainer, lane without the boost | round trip answered by the host's lane thread, no Wasm | one every 100 ms, BUSY | 20: 10.1671 23.2033 25.7226 first -  /  20: 6.7753 16.8833 20.7675 first -
+AppContainer, lane without the boost | guest hook, no read | one every 100 ms, BUSY | 20: 8.1416 24.6701 25.6055 first -  /  20: 14.5282 19.9991 24.0430 first -
+AppContainer, lane without the boost | guest call alone, inside the host | one every 100 ms, BUSY | 20: 0.0142 0.0184 0.0218 first -  /  20: 0.0204 0.0415 5.7820 first -
+AppContainer, lane without the boost | guest hook, one read | one every 100 ms, BUSY | 20: 12.1724 15.1422 21.9350 first -  /  20: 23.6396 28.3082 30.8201 first -
+AppContainer, lane without the boost | guest hook, three reads | one every 100 ms, BUSY | 20: 27.9008 31.6513 37.6111 first -  /  20: 30.2631 62.4742 107.3273 first -
+AppContainer, lane without the boost | making one more instance | back to back, idle | 20: 0.0107 0.0165 0.0485 first -  /  20: 0.0169 0.0226 0.0551 first -

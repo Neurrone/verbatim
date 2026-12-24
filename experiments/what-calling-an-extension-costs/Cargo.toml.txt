@@ -1,0 +1,34 @@
+[package]
+name = "work-crossing"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+
+# Its own workspace, so that no folder above it is searched for one.
+[workspace]
+
+[dependencies]
+# Verbatim's own transport, from the copy frozen at f1513f4fd.
+verbatim-process = { path = "../rewrite/crates/verbatim-process" }
+serde = { version = "1", features = ["derive"] }
+# Wasmtime's 24-month release line of August 2025.
+wasmtime = { version = "36", default-features = false, features = ["std", "runtime", "cranelift", "component-model", "parallel-compilation"] }
+wat = "1"
+
+[dependencies.windows]
+version = "0.62"
+features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Isolation",
+    "Win32_System_JobObjects",
+    "Win32_System_Performance",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+]
+
+[profile.release]
+debug = 0
+incremental = false

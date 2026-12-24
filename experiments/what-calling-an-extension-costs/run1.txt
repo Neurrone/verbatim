@@ -1,0 +1,115 @@
+The small guest is 1 KB of Wasm and 18 KB compiled.
+Core alone; compiling the small guest; machine otherwise idle; 4 samples, in ms: median 1.8855, 90th percentile 1.9939, worst 1.9939, first call 3.4957.
+The padded guest is 225 KB of Wasm and 936 KB compiled.
+Core alone; compiling the padded guest; machine otherwise idle; 4 samples, in ms: median 36.4399, 90th percentile 38.8747, worst 38.8747, first call 41.3198.
+Core alone; 100 rules matched one by one; back to back, machine otherwise idle; 20 samples, in ms: median 0.0003, 90th percentile 0.0003, worst 0.0003, first call 0.0010.
+Core alone; 100 rules matched one by one; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.0081, 90th percentile 0.0087, worst 0.0104, first call 0.0081.
+Core alone; 100 rules matched one by one; one every 100 ms, all processors busy; 20 samples, in ms: median 0.0079, 90th percentile 0.0112, worst 0.0129, first call 0.0087.
+Core alone; 1000 rules matched one by one; back to back, machine otherwise idle; 20 samples, in ms: median 0.0030, 90th percentile 0.0030, worst 0.0030, first call 0.0047.
+Core alone; 1000 rules matched one by one; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.0119, 90th percentile 0.0154, worst 0.0275, first call 0.0129.
+Core alone; 1000 rules matched one by one; one every 100 ms, all processors busy; 20 samples, in ms: median 0.0112, 90th percentile 0.0127, worst 0.0181, first call 0.0116.
+Ordinary process; start: from the launch to the host's own code; machine otherwise idle; 10 samples, in ms: median 10.1784, 90th percentile 12.0868, worst 15.8854.
+Ordinary process; start: making the Wasmtime engine; machine otherwise idle; 10 samples, in ms: median 0.1010, 90th percentile 0.1279, worst 0.1298.
+Ordinary process; start: loading the compiled component; machine otherwise idle; 10 samples, in ms: median 0.4697, 90th percentile 0.6791, worst 7.0596.
+Ordinary process; start: linking and making the instance; machine otherwise idle; 10 samples, in ms: median 0.0793, 90th percentile 0.1014, worst 0.1188.
+Ordinary process; start: from the launch to Core told the guest is ready; machine otherwise idle; 10 samples, in ms: median 11.1103, 90th percentile 16.7624, worst 19.6321.
+Ordinary process; start: from the launch to the first hook's answer; machine otherwise idle; 10 samples, in ms: median 11.2403, 90th percentile 17.0016, worst 19.8075.
+AppContainer; start: from the launch to the host's own code; machine otherwise idle; 10 samples, in ms: median 9.5267, 90th percentile 10.3913, worst 11.1264.
+AppContainer; start: making the Wasmtime engine; machine otherwise idle; 10 samples, in ms: median 0.0858, 90th percentile 0.0986, worst 0.0991.
+AppContainer; start: loading the compiled component; machine otherwise idle; 10 samples, in ms: median 0.4718, 90th percentile 0.5012, worst 0.5178.
+AppContainer; start: linking and making the instance; machine otherwise idle; 10 samples, in ms: median 0.0771, 90th percentile 0.0900, worst 0.0942.
+AppContainer; start: from the launch to Core told the guest is ready; machine otherwise idle; 10 samples, in ms: median 10.2947, 90th percentile 11.2192, worst 12.0027.
+AppContainer; start: from the launch to the first hook's answer; machine otherwise idle; 10 samples, in ms: median 10.4177, 90th percentile 11.3375, worst 12.1302.
+Ordinary process; round trip answered by the host's root thread; back to back, machine otherwise idle; 20 samples, in ms: median 0.0272, 90th percentile 0.0285, worst 0.0303, first call 0.0683.
+Ordinary process; round trip answered by the host's lane thread, no Wasm; back to back, machine otherwise idle; 20 samples, in ms: median 0.0398, 90th percentile 0.0458, worst 0.0493, first call 0.0563.
+Ordinary process; guest hook, no read; back to back, machine otherwise idle; 20 samples, in ms: median 0.0468, 90th percentile 0.0489, worst 0.0546, first call 0.0787.
+Ordinary process; guest call alone, inside the host; back to back, machine otherwise idle; 20 samples, in ms: median 0.0031, 90th percentile 0.0032, worst 0.0033, first call 0.0134.
+Ordinary process; guest hook, one read; back to back, machine otherwise idle; 20 samples, in ms: median 0.0907, 90th percentile 0.0971, worst 0.1037, first call 0.1065.
+Ordinary process; guest hook, three reads; back to back, machine otherwise idle; 20 samples, in ms: median 0.1990, 90th percentile 0.2368, worst 0.2555, first call 0.1893.
+Ordinary process; back to back, machine otherwise idle: the processors were 17 percent busy.
+Ordinary process; round trip answered by the host's root thread; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.0880, 90th percentile 0.1273, worst 2.0497.
+Ordinary process; round trip answered by the host's lane thread, no Wasm; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.1091, 90th percentile 0.1521, worst 0.1793.
+Ordinary process; guest hook, no read; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.1067, 90th percentile 0.1572, worst 0.1999.
+Ordinary process; guest call alone, inside the host; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.0096, 90th percentile 0.0139, worst 0.0410.
+Ordinary process; guest hook, one read; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.1640, 90th percentile 0.2466, worst 0.2920.
+Ordinary process; guest hook, three reads; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.2188, 90th percentile 0.3936, worst 0.4007.
+Ordinary process; one every 100 ms, machine otherwise idle: the processors were 1 percent busy.
+Ordinary process; round trip answered by the host's root thread; one every 100 ms, all processors busy; 20 samples, in ms: median 0.0723, 90th percentile 0.0962, worst 0.1034.
+Ordinary process; round trip answered by the host's lane thread, no Wasm; one every 100 ms, all processors busy; 20 samples, in ms: median 0.0959, 90th percentile 0.1144, worst 0.1192.
+Ordinary process; guest hook, no read; one every 100 ms, all processors busy; 20 samples, in ms: median 0.1261, 90th percentile 0.1349, worst 0.1406.
+Ordinary process; guest call alone, inside the host; one every 100 ms, all processors busy; 20 samples, in ms: median 0.0131, 90th percentile 0.0140, worst 0.0145.
+Ordinary process; guest hook, one read; one every 100 ms, all processors busy; 20 samples, in ms: median 0.1820, 90th percentile 0.1940, worst 0.1985.
+Ordinary process; guest hook, three reads; one every 100 ms, all processors busy; 20 samples, in ms: median 0.2512, 90th percentile 0.2678, worst 0.7104.
+Ordinary process; one every 100 ms, all processors busy: the processors were 100 percent busy.
+Ordinary process: with one instance the host holds 2348 KB private and 7108 KB working set; each more instance adds 1107 KB private and 11 KB working set.
+Ordinary process; making one more instance; back to back, machine otherwise idle; 20 samples, in ms: median 0.0116, 90th percentile 0.0192, worst 0.0438.
+AppContainer; round trip answered by the host's root thread; back to back, machine otherwise idle; 20 samples, in ms: median 0.0413, 90th percentile 0.0473, worst 0.0520, first call 0.0663.
+AppContainer; round trip answered by the host's lane thread, no Wasm; back to back, machine otherwise idle; 20 samples, in ms: median 0.0654, 90th percentile 0.0696, worst 0.0878, first call 0.0661.
+AppContainer; guest hook, no read; back to back, machine otherwise idle; 20 samples, in ms: median 0.0661, 90th percentile 0.0758, worst 0.0952, first call 0.1141.
+AppContainer; guest call alone, inside the host; back to back, machine otherwise idle; 20 samples, in ms: median 0.0027, 90th percentile 0.0029, worst 0.0048, first call 0.0208.
+AppContainer; guest hook, one read; back to back, machine otherwise idle; 20 samples, in ms: median 0.1128, 90th percentile 0.1240, worst 0.1364, first call 0.1441.
+AppContainer; guest hook, three reads; back to back, machine otherwise idle; 20 samples, in ms: median 0.2458, 90th percentile 0.2989, worst 0.6775, first call 0.3248.
+AppContainer; back to back, machine otherwise idle: the processors were 25 percent busy.
+AppContainer; round trip answered by the host's root thread; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.1026, 90th percentile 0.1077, worst 0.1142.
+AppContainer; round trip answered by the host's lane thread, no Wasm; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.1183, 90th percentile 0.1453, worst 0.1784.
+AppContainer; guest hook, no read; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.1345, 90th percentile 0.1770, worst 0.1811.
+AppContainer; guest call alone, inside the host; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.0119, 90th percentile 0.0152, worst 0.0188.
+AppContainer; guest hook, one read; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.2233, 90th percentile 0.2857, worst 0.3630.
+AppContainer; guest hook, three reads; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.3187, 90th percentile 0.4820, worst 0.5151.
+AppContainer; one every 100 ms, machine otherwise idle: the processors were 2 percent busy.
+AppContainer; round trip answered by the host's root thread; one every 100 ms, all processors busy; 20 samples, in ms: median 0.0691, 90th percentile 0.0918, worst 0.0991.
+AppContainer; round trip answered by the host's lane thread, no Wasm; one every 100 ms, all processors busy; 20 samples, in ms: median 0.1118, 90th percentile 0.1237, worst 0.1365.
+AppContainer; guest hook, no read; one every 100 ms, all processors busy; 20 samples, in ms: median 0.1114, 90th percentile 0.1399, worst 0.1528.
+AppContainer; guest call alone, inside the host; one every 100 ms, all processors busy; 20 samples, in ms: median 0.0110, 90th percentile 0.0145, worst 0.0148.
+AppContainer; guest hook, one read; one every 100 ms, all processors busy; 20 samples, in ms: median 0.1807, 90th percentile 0.2154, worst 0.2225.
+AppContainer; guest hook, three reads; one every 100 ms, all processors busy; 20 samples, in ms: median 0.3073, 90th percentile 0.3414, worst 0.3428.
+AppContainer; one every 100 ms, all processors busy: the processors were 100 percent busy.
+AppContainer: with one instance the host holds 2344 KB private and 7112 KB working set; each more instance adds 1103 KB private and 11 KB working set.
+AppContainer; making one more instance; back to back, machine otherwise idle; 20 samples, in ms: median 0.0126, 90th percentile 0.0237, worst 0.0750.
+AppContainer, lane raised; round trip answered by the host's root thread; back to back, machine otherwise idle; 20 samples, in ms: median 0.0329, 90th percentile 0.0360, worst 0.0506, first call 0.0598.
+AppContainer, lane raised; round trip answered by the host's lane thread, no Wasm; back to back, machine otherwise idle; 20 samples, in ms: median 0.0483, 90th percentile 0.0548, worst 0.0619, first call 0.0547.
+AppContainer, lane raised; guest hook, no read; back to back, machine otherwise idle; 20 samples, in ms: median 0.0637, 90th percentile 0.0747, worst 0.0841, first call 0.0953.
+AppContainer, lane raised; guest call alone, inside the host; back to back, machine otherwise idle; 20 samples, in ms: median 0.0056, 90th percentile 0.0062, worst 0.0064, first call 0.0188.
+AppContainer, lane raised; guest hook, one read; back to back, machine otherwise idle; 20 samples, in ms: median 0.1296, 90th percentile 0.1424, worst 0.1729, first call 0.1428.
+AppContainer, lane raised; guest hook, three reads; back to back, machine otherwise idle; 20 samples, in ms: median 0.2798, 90th percentile 0.3109, worst 0.3425, first call 0.2558.
+AppContainer, lane raised; back to back, machine otherwise idle: the processors were 0 percent busy.
+AppContainer, lane raised; round trip answered by the host's root thread; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.0915, 90th percentile 0.1194, worst 0.1207.
+AppContainer, lane raised; round trip answered by the host's lane thread, no Wasm; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.1176, 90th percentile 0.1464, worst 0.1490.
+AppContainer, lane raised; guest hook, no read; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.1252, 90th percentile 0.1863, worst 0.3669.
+AppContainer, lane raised; guest call alone, inside the host; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.0110, 90th percentile 0.0129, worst 0.0132.
+AppContainer, lane raised; guest hook, one read; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.1997, 90th percentile 0.2844, worst 0.3132.
+AppContainer, lane raised; guest hook, three reads; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.2974, 90th percentile 0.4737, worst 0.5299.
+AppContainer, lane raised; one every 100 ms, machine otherwise idle: the processors were 2 percent busy.
+AppContainer, lane raised; round trip answered by the host's root thread; one every 100 ms, all processors busy; 20 samples, in ms: median 0.0637, 90th percentile 0.0917, worst 0.0928.
+AppContainer, lane raised; round trip answered by the host's lane thread, no Wasm; one every 100 ms, all processors busy; 20 samples, in ms: median 0.1091, 90th percentile 0.1220, worst 0.1288.
+AppContainer, lane raised; guest hook, no read; one every 100 ms, all processors busy; 20 samples, in ms: median 0.1261, 90th percentile 0.1370, worst 0.1496.
+AppContainer, lane raised; guest call alone, inside the host; one every 100 ms, all processors busy; 20 samples, in ms: median 0.0138, 90th percentile 0.0145, worst 0.0150.
+AppContainer, lane raised; guest hook, one read; one every 100 ms, all processors busy; 20 samples, in ms: median 0.1722, 90th percentile 0.2134, worst 0.2690.
+AppContainer, lane raised; guest hook, three reads; one every 100 ms, all processors busy; 20 samples, in ms: median 0.2988, 90th percentile 0.3303, worst 0.3440.
+AppContainer, lane raised; one every 100 ms, all processors busy: the processors were 100 percent busy.
+AppContainer, lane raised: with one instance the host holds 2348 KB private and 7104 KB working set; each more instance adds 1107 KB private and 11 KB working set.
+AppContainer, lane raised; making one more instance; back to back, machine otherwise idle; 20 samples, in ms: median 0.0169, 90th percentile 0.0228, worst 0.0604.
+AppContainer, lane without the boost; round trip answered by the host's root thread; back to back, machine otherwise idle; 20 samples, in ms: median 0.0302, 90th percentile 0.0387, worst 0.0446, first call 0.0741.
+AppContainer, lane without the boost; round trip answered by the host's lane thread, no Wasm; back to back, machine otherwise idle; 20 samples, in ms: median 0.0549, 90th percentile 0.0608, worst 0.0714, first call 0.0604.
+AppContainer, lane without the boost; guest hook, no read; back to back, machine otherwise idle; 20 samples, in ms: median 0.0655, 90th percentile 0.0720, worst 0.0775, first call 0.0934.
+AppContainer, lane without the boost; guest call alone, inside the host; back to back, machine otherwise idle; 20 samples, in ms: median 0.0052, 90th percentile 0.0053, worst 0.0054, first call 0.0147.
+AppContainer, lane without the boost; guest hook, one read; back to back, machine otherwise idle; 20 samples, in ms: median 0.1386, 90th percentile 0.1603, worst 0.1848, first call 0.1338.
+AppContainer, lane without the boost; guest hook, three reads; back to back, machine otherwise idle; 20 samples, in ms: median 0.2722, 90th percentile 0.3250, worst 0.3608, first call 0.2684.
+AppContainer, lane without the boost; back to back, machine otherwise idle: the processors were 17 percent busy.
+AppContainer, lane without the boost; round trip answered by the host's root thread; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.0828, 90th percentile 0.1309, worst 0.1438.
+AppContainer, lane without the boost; round trip answered by the host's lane thread, no Wasm; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.1179, 90th percentile 0.1701, worst 16.5471.
+AppContainer, lane without the boost; guest hook, no read; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.1353, 90th percentile 0.1800, worst 0.3829.
+AppContainer, lane without the boost; guest call alone, inside the host; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.0127, 90th percentile 0.0142, worst 0.0166.
+AppContainer, lane without the boost; guest hook, one read; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.2366, 90th percentile 0.3292, worst 2.4150.
+AppContainer, lane without the boost; guest hook, three reads; one every 100 ms, machine otherwise idle; 20 samples, in ms: median 0.3430, 90th percentile 0.5003, worst 3.4542.
+AppContainer, lane without the boost; one every 100 ms, machine otherwise idle: the processors were 3 percent busy.
+AppContainer, lane without the boost; round trip answered by the host's root thread; one every 100 ms, all processors busy; 20 samples, in ms: median 0.0855, 90th percentile 0.0923, worst 0.0979.
+AppContainer, lane without the boost; round trip answered by the host's lane thread, no Wasm; one every 100 ms, all processors busy; 20 samples, in ms: median 10.1671, 90th percentile 23.2033, worst 25.7226.
+AppContainer, lane without the boost; guest hook, no read; one every 100 ms, all processors busy; 20 samples, in ms: median 8.1416, 90th percentile 24.6701, worst 25.6055.
+AppContainer, lane without the boost; guest call alone, inside the host; one every 100 ms, all processors busy; 20 samples, in ms: median 0.0142, 90th percentile 0.0184, worst 0.0218.
+AppContainer, lane without the boost; guest hook, one read; one every 100 ms, all processors busy; 20 samples, in ms: median 12.1724, 90th percentile 15.1422, worst 21.9350.
+AppContainer, lane without the boost; guest hook, three reads; one every 100 ms, all processors busy; 20 samples, in ms: median 27.9008, 90th percentile 31.6513, worst 37.6111.
+AppContainer, lane without the boost; one every 100 ms, all processors busy: the processors were 100 percent busy.
+AppContainer, lane without the boost: with one instance the host holds 2336 KB private and 7108 KB working set; each more instance adds 1103 KB private and 11 KB working set.
+AppContainer, lane without the boost; making one more instance; back to back, machine otherwise idle; 20 samples, in ms: median 0.0107, 90th percentile 0.0165, worst 0.0485.
+One tick of the clock is 0.0001 ms.
