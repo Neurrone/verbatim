@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::fixtures::request;
-use verbatim_reader_rules_rewrite::platform::{Access, CallError};
+use verbatim_reader_rules_rewrite::platform::{Access, Call, CallError};
 use verbatim_reader_rules_rewrite::role::FollowRegistered;
 use verbatim_reader_rules_rewrite::values::uia;
 use verbatim_uia::{
@@ -33,34 +33,82 @@ const NEXT: u64 = FOLLOW + 1;
 /// timeout, so that the two are told apart.
 const SHORT: Duration = Duration::from_secs(1);
 
-/// A follow of a node whose application has closed since its job found it is
-/// answered at once, waiting out no timeout, by the registration thread,
-/// which then makes the next. UI Automation reports the closed one's as made.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn a_registration_on_an_application_that_closed_is_answered() {
+/// How long at least UI Automation reports a registration on an element as
+/// made after looking the element up, though its application has ended since:
+/// it did for 495 to 506 milliseconds on both of GitHub's runners (2026-12-24),
+/// however the application ended and whether or not the element was read in
+/// between. A little less here, for its clock's own step.
+const TRUSTED: Duration = Duration::from_millis(400);
+
+/// How an application ends.
+#[derive(Clone, Copy)]
+enum Ends {
+    /// It closes its window and leaves, as one its user closes does.
+    Closed,
+    /// Its process is ended, as by a crash or Task Manager.
+    Killed,
+}
+
+impl Ends {
+    /// Ends `app`; its process has ended once this returns.
+    fn end(self, app: MockApp) {
+        match self {
+            Self::Closed => app.quit(),
+            Self::Killed => drop(app),
+        }
+    }
+}
+
+/// Makes registration after registration, by `register`, on an element that was
+/// looked up after `before` and whose application has ended since. Each is
+/// answered without waiting out a timeout: as made while UI Automation still
+/// takes the element for there ([`TRUSTED`]), then as on an object that is
+/// gone.
+fn answered_made_then_gone(before: Instant, mut register: impl FnMut() -> Call<()>) {
+    let started = Instant::now();
+    let mut made = 0_u32;
+    loop {
+        let asked = Instant::now();
+        let answer = register();
+        let took = asked.elapsed();
+        assert!(took < UIA_CONNECTION_TIMEOUT, "answered after {took:?}");
+        match answer {
+            Ok(()) => made += 1,
+            Err(CallError::Gone(_)) => break,
+            Err(error) => panic!("answered {error:?}"),
+        }
+        assert!(started.elapsed() < WAIT, "made {made} times, never gone");
+    }
+    let since = before.elapsed();
+    println!("RESULT made {made} times, gone {since:?} after the lookup");
+    assert!(since >= TRUSTED, "gone {since:?} after the lookup");
+}
+
+/// A follow of a node whose application has ended since its job found it is
+/// answered at once by the registration thread, which then makes the next, in
+/// another application: [`answered_made_then_gone`] says with what.
+fn a_follow_on_an_ended_application_is_answered(ends: Ends) {
     let next = MockApp::start(Api::Uia);
     let app = MockApp::start_beside(&next);
     let mut reader = Reader::new();
-    let (notes, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
-    let (notes, _) = node_of(&mut |steps| reader.keep(steps), &notes);
     let (other, mut kept_too) = reached(&next, Child::Notes, |steps| reader.keep(steps));
     let (other, _) = node_of(&mut |steps| reader.keep(steps), &other);
-    let opened = reader.run(follow(&notes));
     let opened_next = reader.run(follow_as(&other, NEXT));
-    // Its process has ended once this returns.
-    drop(app);
-    let started = Instant::now();
-    let closed = reader.register(opened);
-    let took = started.elapsed();
-    println!("RESULT {closed:?} after {took:?}");
+    let before = Instant::now();
+    let (notes, mut kept) = reached(&app, Child::Notes, |steps| reader.keep(steps));
+    let (notes, _) = node_of(&mut |steps| reader.keep(steps), &notes);
+    ends.end(app);
+    answered_made_then_gone(before, || {
+        // Finding what to register on is no call into the application.
+        let opened = reader.run(follow(&notes));
+        let answer = reader.register(opened);
+        reader.unregister(request(FOLLOW));
+        assert_eq!(answer.number, request(FOLLOW));
+        answer.made
+    });
     let made = reader.register(opened_next);
-    reader.unregister(request(FOLLOW));
     reader.unregister(request(NEXT));
     reader.release_all(&mut [&mut kept, &mut kept_too]);
-    assert_eq!(closed.number, request(FOLLOW));
-    assert_eq!(closed.made, Ok(()));
-    assert!(took < UIA_CONNECTION_TIMEOUT, "answered after {took:?}");
     assert_eq!(
         made,
         FollowRegistered {
@@ -70,28 +118,52 @@ fn a_registration_on_an_application_that_closed_is_answered() {
     );
 }
 
-/// A registration of verbatim-uia's own, as the event recorder makes one, over
-/// the subtree of a window whose application has closed is not made, and is
-/// answered with its failure.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn a_registration_over_a_closed_applications_window_is_not_made() {
+fn a_registration_on_an_application_that_closed_is_answered() {
+    a_follow_on_an_ended_application_is_answered(Ends::Closed);
+}
+
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn a_registration_on_an_application_that_was_killed_is_answered() {
+    a_follow_on_an_ended_application_is_answered(Ends::Killed);
+}
+
+/// A registration of verbatim-uia's own, as the event recorder makes one, over
+/// the subtree of a window whose application has ended since the window's
+/// lookup is answered at once: [`answered_made_then_gone`] says with what.
+fn a_registration_over_an_ended_applications_window_is_answered(ends: Ends) {
     let app = MockApp::start(Api::Uia);
     let client = Uia::new().expect("a client");
+    let before = Instant::now();
     let window = client.window_live(isize::from(app.window()));
     let window = window.expect("mockapp's window's element");
-    let window = AgileReference::new(window.element()).expect("an agile reference");
-    // Its process has ended once this returns.
-    drop(app);
-    let names = Subscription::Properties {
-        properties: vec![UIA_NamePropertyId],
-        callback: Arc::new(|_, _| {}),
-    };
-    let registration = Registration::with_parts(
-        vec![Part::shaped::<PropertyEvent>(names)],
-        Scope::Subtrees(vec![window]),
-    );
-    assert!(registration.is_err(), "it is on no element");
+    ends.end(app);
+    answered_made_then_gone(before, || {
+        let window = AgileReference::new(window.element()).expect("an agile reference");
+        let names = Subscription::Properties {
+            properties: vec![UIA_NamePropertyId],
+            callback: Arc::new(|_, _| {}),
+        };
+        Registration::with_parts(
+            vec![Part::shaped::<PropertyEvent>(names)],
+            Scope::Subtrees(vec![window]),
+        )
+        .map(drop)
+    });
+}
+
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn a_registration_over_a_closed_applications_window_is_answered() {
+    a_registration_over_an_ended_applications_window_is_answered(Ends::Closed);
+}
+
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn a_registration_over_a_killed_applications_window_is_answered() {
+    a_registration_over_an_ended_applications_window_is_answered(Ends::Killed);
 }
 
 /// A live read of an element, one provider call, which mockapp holds and never

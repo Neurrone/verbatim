@@ -1,6 +1,6 @@
 # The testing standard
 
-Every test in Verbatim meets this standard: unit tests, `mockapp`'s cross-process tests, and the end-to-end scenarios. A test that cannot meet it is redesigned, not weakened. Code review checks every test change against it.
+Every test in Verbatim meets this standard: unit tests, the real-API matrix, and the end-to-end scenarios. A test that cannot meet it is redesigned, not weakened. Code review checks every test change against it.
 
 Which kind of test a behaviour gets follows the rewrite's verification strategy ("Three kinds of test", below).
 

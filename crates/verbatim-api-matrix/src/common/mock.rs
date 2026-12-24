@@ -251,6 +251,22 @@ impl MockApp {
         self.apply(&format!("close-thread-window {window}"));
     }
 
+    /// Has mockapp close its window and leave, as an application does whose
+    /// user closes it, and waits until its process has ended. Dropping one
+    /// ends its process instead, as a crash or Task Manager does.
+    ///
+    /// # Panics
+    ///
+    /// When it does not leave, or leaves with a failure.
+    pub fn quit(mut self) {
+        self.write("quit");
+        // Its output ends with its process.
+        let last = self.lines.recv_timeout(WAIT);
+        assert_eq!(last, Err(mpsc::RecvTimeoutError::Disconnected));
+        let status = self.child.0.wait().expect("mockapp's exit is read");
+        assert!(status.success(), "mockapp left with {status}");
+    }
+
     fn write(&mut self, line: &str) {
         writeln!(self.stdin, "{line}")
             .and_then(|()| self.stdin.flush())
