@@ -38,25 +38,21 @@ backend = "msaa"
 action = "trust-focus"
 [file.rules.match]
 kind = "focus"
-[[file.rules.match.any-of]]
-window-class = "Edit"
-control-id = 403
-[[file.rules.match.any-of]]
-window-class = "Static"
-control-id = 150
+any-of = [
+  { window-class = "Edit", control-id = 403 },
+  { window-class = "Static", control-id = 150 },
+]
 
 # calc.py 54 to 58. A display without a name is called "Display", in the user's language.
 [[file.rules]]
 id = "display-has-a-name"
 backend = "msaa"
 [file.rules.match]
-blank = "name"
-[[file.rules.match.any-of]]
-window-class = "Edit"
-control-id = 403
-[[file.rules.match.any-of]]
-window-class = "Static"
-control-id = 150
+name.blank = true
+any-of = [
+  { window-class = "Edit", control-id = 403 },
+  { window-class = "Static", control-id = 150 },
+]
 [file.rules.action]
 set.name = { message = "display" }
 
@@ -70,7 +66,7 @@ id = "old-sign-in-pane-is-announced"
 [file.rules.match]
 window-class = "NativeHWNDHost"
 role = ["pane", "window"]
-parent.missing = "parent"
+parent.parent.missing = true
 [file.rules.action]
 set.announced-as-container = true
 
@@ -82,10 +78,10 @@ backend = "msaa"
 [file.rules.match]
 window-class = "Edit"
 is-window-content = true
-blank = "name"
+name.blank = true
 parent.role = "window"
 [file.rules.action]
-set.name = { from = "name", of = "parent" }
+set.name = { from = "parent.name" }
 
 [[file]]
 # Left out (Dickson, 2026-12-24). From apps-a-to-l.
@@ -172,8 +168,7 @@ id = "property-page-is-dialog"
 backend = "msaa"
 [file.rules.match]
 role = "property-page"
-[file.rules.match.not]
-window-class = ["CListControl", "MButtonClass", "TSButtonClass", "CLCButtonClass", "Hyperlink"]
+not.window-class = ["CListControl", "MButtonClass", "TSButtonClass", "CLCButtonClass", "Hyperlink"]
 [file.rules.action]
 add-behaviours = "dialog"
 
@@ -187,14 +182,12 @@ action = "refuse"
 kind = "focus"
 window-class = "ListBox"
 control-id = 0
-[file.rules.match.not]
-role = ["window", "property-page"]
-[[file.rules.match.any-of]]
-is-current-focus = true
-[[file.rules.match.any-of]]
-current-focus = { role = "menu-item", states = "focused" }
-[[file.rules.match.any-of]]
-current-focus = { role = "menu", not = { states = "invisible" } }
+not.role = ["window", "property-page"]
+any-of = [
+  { is-current-focus = true },
+  { current-focus.role = "menu-item", current-focus.states = "focused" },
+  { current-focus.role = "menu", current-focus.not.states = "invisible" },
+]
 
 # miranda32.py 118, 119. Heard: "color chooser".
 [[file.rules]]

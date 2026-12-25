@@ -13,7 +13,11 @@
 //!
 //! - A rule's kind fixes what its matcher can hold ([`About`]): a rule on a
 //!   window has no place for a control's fact, only a rule on an event has
-//!   one for an event's, and relatives nest at most twice by their types.
+//!   one for an event's, and another control is at most three steps
+//!   away by their types.
+//! - Another control is a path of dotted words everywhere: a match nests its
+//!   steps, and an action has a [`ControlPath`], which `path.rs` reads and
+//!   finds in the match.
 //! - What the format has and this Verbatim does not yet is the caller's to
 //!   say ([`Supported`]): Core owns both lists.
 //! - A mistake is a `Refused`, which only recording a refusal makes, so
@@ -37,16 +41,19 @@
     )
 )]
 
+mod absence;
 mod action;
 mod event;
 mod file;
 mod matcher;
 mod moment;
 mod names;
+mod path;
 mod planned;
 mod raw;
 mod refusal;
 mod rule;
+mod sections;
 mod values;
 
 pub use event::{Event, FocusEvent};
@@ -59,9 +66,10 @@ pub use names::{
 pub use planned::{ModelName, PlannedName, RoleName, StateName};
 pub use refusal::{Refusal, RuleName, Warning};
 pub use rule::{
-    About, AttributeTest, Backends, Change, Changes, ChildCount, ClassPart, ClassStep, EventAction,
-    EventFact, EventRule, EventRuleFact, FirstStepFact, FocusAction, FocusTest, LevelChange,
-    Matcher, NearFact, ObjectFact, OneOrMore, Redirect, RenameFact, Rule, RuleFact, SetTest, Step,
-    TextChange, TextSource, WindowClass, WindowFact, WindowRule,
+    About, AttributeFact, AttributeTest, Backends, Change, Changes, ChildCount, ClassPart,
+    ClassStep, ControlPath, EventAction, EventFact, EventRule, EventRuleFact, FirstStepFact,
+    FocusAction, FocusTest, LevelChange, MOST_CONTROLS_SEEN, Matcher, NearFact, ObjectFact,
+    OneOrMore, RenameFact, Rule, RuleFact, SetTest, Step, TextChange, TextSource, WindowClass,
+    WindowFact, WindowRule,
 };
 pub use values::{NumberTest, OrderedTest, TextTest, Version, VersionTest, Word};

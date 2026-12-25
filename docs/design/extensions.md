@@ -68,7 +68,7 @@ The shape is open; it is recommended because an extension built for one version 
 - **Handles, not records.** The event, the focus and the foreground are handles with functions. Today the host already has their values, which an author is not promised.
 - **Names, not fixed lists.** Properties, roles, states and event kinds are text. Names in `module.toml` are checked at load. Names in code are constants in the Rust SDK; from another language, an unknown name returns an error at the call.
 - **One kind of node handle,** for both APIs. Asking an MSAA object for an automation id returns none.
-- **A handle lasts for the call that got it,** unless the module calls `keep`; then until it is released or the instance ends. Core gives and counts handles, so nothing is reported back. At most 100 kept and 5,000 in one call (provisional); past that a read answers `limit`. Without this, one module could hold tens of thousands of an application's objects and slow it.
+- **A handle lasts for the call that got it,** unless the module calls `keep`; then until it is released or the instance ends. Core gives and counts handles, so nothing is reported back.
 - **A hook answers only `pass` or `handled`.** `handled` means the module has dealt with the event, and Verbatim adds nothing of its own for it. For a focus, the new window and the containers entered are announced before the hook is called, as NVDA's are, so `handled` leaves out only the control, and what a hook says comes after them. Changing the control or handing on the focus is a function called before answering, so a new ability is a new function.
 - **Changes apply only with the answer.** A guest that sets a role and then crashes changes nothing.
 
@@ -94,13 +94,15 @@ A global module reads only what `reads` names: applications, or the words `focus
 
 ### Hooks
 
-- `on-event`: for the kinds and matcher it registers. A focus is one of the kinds, after it is committed. A hook that must act before that cannot exist; a rule does it. The event waits for the answer.
+- `on-event`: for what its `match` says, which is written as a rule's is, with `kind` in it and the same paths. `kind = "any"` with nothing else asks for every event of the program. A focus is one of the kinds, after it is committed. A hook that must act before that cannot exist; a rule does it. The event waits for the answer.
 - `on-node`: for matching controls Core reads for its own speech. It may read and change the control, but not speak. Not for terminal output or progress, whose answers nothing waits for; rules still apply there.
 - `on-command`: a gesture. Later keys and events do not wait.
 - `status-bar`: gives Report status bar a control to read, or the text to say, as NVDA's two hooks do (`api.py`, `getStatusBar` and `getStatusBarText`). File Explorer and Visual Studio Code use the second. It may read, but not speak.
 - `on-list-dialog`: the user answered a list the module showed.
 
 A module is called for nothing it did not register.
+
+**Code is the way out when a rule cannot do a job,** so what it asks for is not limited: every event, any number of controls, any path. *What it costs:* a call of the module holds up speech by about 0.13 ms and each read by 1 to 1.5 ms more, so a hook on 1,000 changes a second that reads for each never catches up; name in the `match` what you need, and read many controls in one call.
 
 For one event, every layer's rules apply first. Then the hooks run from the highest layer down, each seeing the control as those before it left it. `pass` goes on to the next layer, and after the last to Verbatim's own handling; `handled` ends it. For `status-bar`, the highest layer that gives one wins. This order is part of the API's shape, so it is open too. "Layers" are in [the rules](extension-rules.md), "How rules combine".
 
@@ -109,10 +111,11 @@ For one event, every layer's rules apply first. Then the hooks run from the high
 ```toml
 [[hooks]]
 hook = "on-event"
-kinds = ["selection"]
 backend = "uia"
-match = { role = "tab" }
 on-cancel = "pass"
+[hooks.match]
+kind = "selection"
+role = "tab"
 ```
 
 That is Explorer's tab switch. Its code asks for the tab's states and its parent's automation id, and calls `cx.announce` if the tab is still selected, the parent is `TabListView` and no other selection is waiting. The event does not carry the states.
@@ -516,7 +519,7 @@ Sizes are estimated product lines.
    To settle in this step's build:
 
    - *Rules that change a control never reach Core's focus test.* A test holds that. Qt's application, whose focused state NVDA removes so that false focuses fail the test (`qt.py` 127 to 135), is therefore a `refuse` that restates the test: `qt-application-focus-proves-nothing`, in `docs/porting/rules/msaa.rules.toml`.
-   - *The loader says what each rule costs.* For each rule it logs the moment it is judged and whether it adds a read; a read for controls the rule does not name is refused. One more fact can turn a `refuse` that costs nothing into a read for every event of a flood. Its message for an unknown fact named `id`, `backend` or `action` says that the line must stand above `[rules.match]`.
+   - *The loader says what each rule costs.* For each rule it logs the moment it is judged and whether it adds a read. One more fact can turn a `refuse` that costs nothing into a read for every event of a flood. Its message for an unknown fact named `id`, `backend` or `action` says that the line must stand above `[rules.match]`.
    - *`value-from-selection` takes a second request.* Core asks for the first selected item's name after a rule or Core's own choice has given the control the behaviour, together with any relatives. The reader does not do it: which controls have the behaviour is decided by rules, which Core holds, and the name is a call into the application, which should be made only for those controls. A reader that always asked would call it for every list. The price is 1 to 1.5 ms by an old figure, on these controls only. The reader's `ValueFromSelection` flag, worked out from the role and class, goes; the plain `HasValuePattern` stays.
    - *`value-after-list-selection` takes no request when the box is focused,* since its value is read as usual. When a list item's selection arrives from the box's process with window class `ComboLBox`, and the box is the focus, Core makes one request: which window is the box's own list, and the box's value now. It speaks the value only if that window is the event's. The reader keeps the mechanism (`GetComboBoxInfo`) and loses the test for Windows Forms, which becomes the rule. The rule's own `supports = "selection"` is asked for only when its other facts match.
 3. **Extension host, first proof.** Report title, then Explorer's tab switch, about 5,000 lines before the first word. *Of `module.toml`:* `component`, `reads`, `[[commands]]`, `[[hooks]]`, and the `locale/` folder. From here `refuse` can stop a hook that NVDA would still call: record it in the parity ledger with the first hook, and say it in the guide.

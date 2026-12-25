@@ -51,11 +51,11 @@ VALID = {
     "read-class-as, a fixed name for a raw class": rule('raw-window-class = "TEdit"\ncontrol-id = 3', 'read-class-as = "Edit"', head=ANY),
     "read-class-as, a fixed name for an unwrapped class": rule('unwrapped-window-class = ["TEdit", "TMemo"]', 'read-class-as = "Edit"', head=ANY),
     "read-class-as, a part": rule('raw-window-class = { prefix = "WindowsForms" }', 'read-class-as = { after = ".", before = ".app." }', head=ANY),
-    "refuse, a focus": rule(FOCUS + ROLE + '\nfocus-inside = false\nnot = { current-focus = { states = "focused" } }\nancestor.role = "list"', '"refuse"', "msaa"),
+    "refuse, a focus": rule(FOCUS + ROLE + '\nfocus-inside = false\nnot.current-focus.states = "focused"\nancestor.role = "list"', '"refuse"', "msaa"),
     "refuse, every kind": rule('kind = "any"\nwindow-class = "x"', '"refuse"'),
     "refuse, a change": rule('kind = ["name-change", "value-change"]\nproperty = ["name", "range-value"]\nname = { prefix = ["a", "b"], contains = "c" }\nprevious.previous.role = "tab"', '"refuse"', "uia"),
-    "silent": rule('kind = ["focus", "foreground", "menu-start"]\nrole = "pane"\nmissing = "name"', '"silent"', "msaa"),
-    "silent-in-speech, both backends": rule('kind = ["focus", "foreground"]\nblank = "name"\nparent.role = "list"', '"silent-in-speech"'),
+    "silent": rule('kind = ["focus", "foreground", "menu-start"]\nrole = "pane"\nname.missing = true', '"silent"', "msaa"),
+    "silent-in-speech, both backends": rule('kind = ["focus", "foreground"]\nname.blank = true\nparent.role = "list"', '"silent-in-speech"'),
     "use-inner-window": rule(FOCUS + 'window-class = { prefix = "bosa_sdm" }\nobject-id = [-4, 21]\nstates = "focused"', '"use-inner-window"', "msaa", ANY),
     "accept, a kind of one backend": rule('kind = "show"\nis-window-content = true', '"accept"', "msaa"),
     "refuse, by an object the program numbers": rule('kind = "show"\nobject-id = [-4, 21]\nchild-id = 0', '"refuse"', "msaa"),
@@ -65,7 +65,7 @@ VALID = {
     "trust-focus": rule(FOCUS + ROLE + '\nchild.states = { any-of = ["focused", "selected"] }', '"trust-focus"', "msaa"),
     "allow-repeat": rule(FOCUS + ROLE, '"allow-repeat"'),
     "set": control(ROLE, 'set.role = "editable-text"\nset.name = { from = "automation-id" }\nset.value = "x"\nset.description = "y"\nset.presentation = "content"', "uia"),
-    "set, a text of the module and of another control": control(ROLE, 'set.name = { message = "a" }\nset.value = { from = "value", of = "first-child" }\nset.level = 2\nset.announced-as-container = false'),
+    "set, a text of the module and of another control": control(ROLE, 'set.name = { message = "a" }\nset.value = { from = "first-child.value" }\nset.level = 2\nset.announced-as-container = false'),
     "set, a level from a text": control(ROLE, 'set.level = { from = "value" }\nclear = "value"'),
     "set, a level beside a cleared position": control(ROLE, 'set.level = 2\nclear = "position"'),
     "set and transform of one property": control(ROLE, 'set.value = { from = "description" }\ntransform.value = "strip-ampersand"'),
@@ -77,22 +77,21 @@ VALID = {
     "three of not and any-of, and all-of between them": control(ROLE + '\nnot = { any-of = [{ all-of = [{ name = "a" }, { not = { all-of = [{ value = "b" }] } }] }, { name = "c" }] }'),
     "redirect-focus": control(ROLE, 'redirect-focus = "active-child"'),
     "redirect-focus, the first child": control(ROLE, 'redirect-focus = "first-child"'),
-    "child-count, of the control and of relatives": control(ROLE + "\nchild-count = 0\nparent.child-count = 4095\nparent.not.child-count = 1"),
+    "child-count, of the control and of relatives": control(ROLE + "\nchild-count = 0\nparent.child-count = 999\nparent.not.child-count = 1"),
     "child-count of a focus before it is accepted": rule(FOCUS + ROLE + '\nchild-count = 1\nancestor.child-count = 1\ncurrent-focus = { role = "list", child-count = 2 }', '"refuse"', "msaa"),
-    "three steps to a relative, the last of them missing or not": control(ROLE + '\nany-of = [{ first-child.next.first-child.role = "scroll-bar" }, { parent.parent.missing = "parent" }]'),
+    "three steps to a relative, the last of them missing or not": control(ROLE + '\nany-of = [{ first-child.next.first-child.role = "scroll-bar" }, { parent.parent.parent.missing = false }]'),
     "three steps from a control at an event's turn": rule('kind = "name-change"\nrole = "pane"\nparent.parent.parent.role = "list"', '"refuse"', "uia"),
     "what only looks like a brace after a relative": control('role = "pane" # parent = { role = "list" }\nname = "child = { a }"\ndescription = \'next = { a }\''),
-    "redirect-focus, an ancestor": control(ROLE, 'redirect-focus.ancestor.role = "menu"\nredirect-focus.ancestor.not.any-of = [{ states = "invisible" }, { blank = "name" }]'),
-    "redirect-focus, an ancestor by facts of one backend": control(ROLE, 'redirect-focus.ancestor.control-type = "Menu"\nredirect-focus.ancestor.supports = "selection"', "uia"),
+    "redirect-focus, an ancestor": control(ROLE + '\nancestor.role = "menu"\nancestor.not.any-of = [{ states = "invisible" }, { name.blank = true }]', 'redirect-focus = "ancestor"'),
+    "redirect-focus, an ancestor by facts of one backend": control(ROLE + '\nancestor.control-type = "Menu"\nancestor.supports = "selection"', 'redirect-focus = "ancestor"', "uia"),
     "a read named beside what identifies the control": control('any-of = [{ role = "pane", last-child.role = "list" }, { value = "b" }]'),
-    "a read inside a denial that says which controls": control('window-class = "a"\nnot = { role = "cell", previous.role = "cell" }'),
+    "a read inside a denial that says which controls": control('window-class = "a"\nnot.all-of = [{ role = "cell" }, { previous.role = "cell" }]'),
     "a denied fact of a relative that the other interface may read": control(ROLE + '\nnot = { parent.automation-id = "a" }', backend="uia"),
-    "no child, and no first child": control(ROLE + '\nmissing = { any-of = ["child", "first-child"] }', backend="uia"),
+    "no child, and no first child": control(ROLE + '\nany-of = [{ child-count = 0 }, { first-child.missing = true }]', backend="uia"),
     "groups": control('any-of = [{ role = "pane" }, { all-of = [{ name = "a" }, { not = { value = "b" } }] }]'),
     "patterns": control('role = "list"\nsupports = { all-of = ["value", "text"] }\nnot = { supports = "selection" }', backend="uia"),
-    "missing": control('role = "pane"\nmissing = { any-of = ["value", "next"] }\nparent.missing = "parent"'),
+    "missing": control('role = "pane"\nany-of = [{ value.missing = true }, { next.missing = true }]\nparent.parent.missing = true'),
     "any application, found in each branch": rule('any-of = [{ window-class = "a" }, { framework = "WPF" }]', 'clear = "name"', "uia", ANY),
-    "a file of comments alone": "# Nothing here is a rule.",
     "declarations alone": NOTEPAD + "sleep-mode = true\ntyping-echo = false",
     "a collection": f'[[file]]\n{NOTEPAD}[[file.rules]]\nid = "a"\nmatch.role = "pane"\naction.clear = "name"\n'
                     '[[file]]\napplications = ["calc"]\n[[file.rules]]\nid = "a"\nmatch.role = "pane"\naction.clear = "name"\n',
@@ -135,7 +134,7 @@ BROKEN = [
     ("... only on a relative", "not-findable", "match", rule(ROLE + '\nparent.window-class = "a"', 'clear = "name"', head=ANY)),
     ("... only in a denial", "not-findable", "match", rule('not = { window-class = "a" }', 'clear = "name"', head=ANY)),
     ("... only in one of two branches", "not-findable", "match", rule('any-of = [{ window-class = "a" }, { role = "pane" }]', 'clear = "name"', head=ANY)),
-    ("... only as missing", "not-findable", "match", rule('missing = "parent-window-class"', 'clear = "name"', head=ANY)),
+    ("... only as missing", "not-findable", "match", rule('parent-window-class.missing = true', 'clear = "name"', head=ANY)),
     # The kind
     ("no kind", "no-kind", "match.kind", rule(ROLE, '"refuse"')),
     ("a kind only inside a group", "no-kind", "match.kind", rule('any-of = [{ kind = "focus" }, { kind = "alert" }]', '"refuse"')),
@@ -161,15 +160,14 @@ BROKEN = [
     ("unknown presentation", "unknown-value", "match.presentation", control('presentation = "table"')),
     ("unknown control type", "unknown-value", "match.control-type", control('control-type = "combo-box"', backend="uia")),
     ("unknown pattern", "unknown-value", "match.supports", control('supports = "grid"', backend="uia")),
-    ("unknown name in missing", "missing-name", "match.missing", control('missing = "names"')),
-    ("missing on a fact that is true or false", "missing-name", "match.missing", rule(FOCUS + 'missing = "focus-inside"', '"refuse"', "msaa")),
+    ("unknown name in missing", "unknown-fact", "match.names", control('names.missing = true')),
+    ("missing on a fact that is true or false", "missing-name", "match.focus-inside.missing", rule(FOCUS + ROLE + '\nfocus-inside.missing = true', '"refuse"', "msaa")),
     # The matchers' forms
     ("a match that is no table", "match-not-table", "match.parent", control(ROLE + '\nparent = "pane"')),
     ("an empty match", "empty-match", "match", control("")),
     ("an empty relative", "empty-match", "match.parent", control(ROLE + "\nparent = {}")),
     ("a plain list of states", "plain-list", "match.states", control('states = ["focused", "selected"]')),
     ("a plain list of patterns", "plain-list", "match.supports", control('supports = ["value", "text"]', backend="uia")),
-    ("a plain list in missing", "plain-list", "match.missing", control('missing = ["name", "value"]', backend="msaa")),
     ("a group that is no list", "group-not-list", "match.any-of", control('any-of = { role = "pane" }')),
     ("a list of names that is no list", "group-not-list", "match.states.any-of", control('states = { any-of = "focused" }')),
     ("an empty list", "empty-list", "match.role", control("role = []")),
@@ -188,49 +186,46 @@ BROKEN = [
     ("a number for an attribute", "wrong-type", "match.attributes.level", control("attributes = { level = 1 }", backend="msaa")),
     ("an empty prefix", "text-test", "match.name.prefix", control('name = { prefix = "" }')),
     ("two words for one", "text-test", "match.attributes.class.has-word", control('attributes = { class = { has-word = "a b" } }', backend="msaa")),
-    ("a missing name in both backends", "never-missing", "match.missing", control('missing = "name"')),
-    ("a missing class name in UI Automation", "never-missing", "match.missing", control('missing = "uia-class-name"', backend="uia")),
-    ("a missing role", "missing-name", "match.missing", control('missing = "role"')),
-    ("a blank role", "missing-name", "match.blank", control('blank = "role"')),
-    ("a blank current focus", "missing-name", "match.blank", control('blank = "current-focus"')),
+    ("a missing name in both backends", "never-missing", "match.name.missing", control('name.missing = true')),
+    ("a missing class name in UI Automation", "never-missing", "match.uia-class-name.missing", control('uia-class-name.missing = true', backend="uia")),
+    ("a missing role", "missing-name", "match.role.missing", control('role.missing = true')),
+    ("a blank role", "blank-type", "match.role.blank", control('role.blank = true')),
+    ("a blank current focus", "absence-first", "match.current-focus.blank", control('current-focus.blank = true')),
     ("a fact that not every kind has", "fact-action", "match.uia-class-name", rule('kind = "any"\nuia-class-name = "a"', '"refuse"', "uia")),
-    ("a plain list in blank", "plain-list", "match.blank", control('blank = ["name", "value"]')),
     ("children read of every control in a window", "costly", "match.child", control('window-class = "EXCEL7"\nchild.role = "data-grid"', backend="uia")),
     ("... of every control but some", "costly", "match.child", control('not = { role = "cell" }\nchild.role = "table"')),
     ("... in one entry that does not say which controls", "costly", "match.any-of[2].next", control('any-of = [{ role = "pane" }, { next.role = "pane" }]')),
     ("... by a pattern read on demand", "costly", "match.supports", control('supports = "table"', backend="uia")),
     ("... said only inside a denial beside the read", "costly", "match.next", control('not = { role = "cell" }\nnext.role = "pane"')),
     ("... before a focus is accepted", "costly", "match.child", rule(FOCUS + 'window-class = "a"\nchild.role = "pane"', '"refuse"', "msaa")),
-    ("... by a copied text", "costly", "action.set", control('window-class = "a"', 'set.name = { from = "name", of = "next" }')),
+    ("... by a copied text", "costly", "action.set", control('window-class = "a"', 'set.name = { from = "next.name" }')),
     ("the window's content by its ids", "content-by-ids", "match.object-id", rule('kind = "show"\nobject-id = -4\nchild-id = 0', '"refuse"', "msaa")),
     ("a runtime id", "unknown-fact", "match.runtime-id", control('runtime-id = "1"', backend="uia")),
     ("a text for true", "wrong-type", "match.focus-inside", rule(FOCUS + ROLE + '\nfocus-inside = "yes"', '"refuse"', "msaa")),
     ("a list for true", "wrong-type", "match.focus-inside", rule(FOCUS + ROLE + "\nfocus-inside = [true, false]", '"refuse"', "msaa")),
     ("four steps of relatives", "too-deep", "match.parent.parent.parent.parent", control(ROLE + '\nparent.parent.parent.parent.role = "pane"')),
-    ("a fourth step in missing", "too-deep", "match.parent.next.first-child.missing", control(ROLE + '\nparent.next.first-child.missing = "next"')),
+    ("a fourth step in missing", "too-deep", "match.parent.next.first-child.next", control(ROLE + '\nparent.next.first-child.next.missing = true')),
     ("a wrong name three steps away, in a list", "unknown-value", "match.any-of[2].first-child.next.first-child.role", control(ROLE + '\nany-of = [{ child-count = 1 }, { first-child.next.first-child.role = "scrollbar" }]')),
     ("a name with a dot, which is one name and no relative", "unknown-fact", 'match."parent.role"', control(ROLE + '\n"parent.role" = "list"')),
     ("an attribute with a dot in its name", "wrong-type", 'match.attributes."a.b"', control('attributes = { "a.b" = 1 }', backend="msaa")),
     ("a relative with a brace", "braces", "parent", control(ROLE + '\nparent = { role = "list" }')),
     ("a relative with a brace after dots, in a list", "braces", "next", control(ROLE + '\nany-of = [{ parent.next={role = "list"} }]')),
-    ("a redirect's ancestor with a brace", "braces", "ancestor", control(ROLE, 'redirect-focus = { ancestor = { role = "list" } }')),
     ("a count beside nothing that says which controls", "costly", "match.child-count", control('window-class = "QWidget"\nchild-count = 1')),
     ("a count of an ancestor beside nothing that says which", "costly", "match.ancestor.child-count", rule(FOCUS + 'ancestor.child-count = 1', '"refuse"', "msaa")),
     ("a count that is no number", "wrong-count", "match.child-count", control(ROLE + '\nchild-count = "1"')),
     ("a count below nothing", "wrong-count", "match.child-count", control(ROLE + "\nchild-count = -1")),
-    ("a count of as many children as are looked at", "wrong-count", "match.child-count", control(ROLE + "\nchild-count = 4096")),
+    ("a count of as many children as are looked at", "wrong-count", "match.child-count", control(ROLE + "\nchild-count = 1000")),
     ("a count that is not exact", "wrong-count", "match.child-count", control(ROLE + "\nchild-count = { at-least = 2 }")),
     ("several counts", "wrong-count", "match.child-count", control(ROLE + "\nchild-count = [1, 2]")),
-    ("a missing count", "missing-name", "match.missing", control(ROLE + '\nmissing = "child-count"')),
+    ("a missing count", "missing-name", "match.child-count.missing", control(ROLE + '\nchild-count.missing = true')),
     ("a count on a UI Automation focus", "fact-action", "match.child-count", rule(FOCUS + ROLE + "\nchild-count = 1", '"refuse"', "uia")),
     ("a count in a window rule", "fact-action", "match.child-count", rule("child-count = 1", 'read-with = "uia"')),
-    ("a redirect to the first child that says which", "action-value", "action.redirect-focus.first-child", control(ROLE, 'redirect-focus.first-child.role = "list"')),
     ("an event's fact in a relative", "fact-in-relative", "match.parent.kind", rule('kind = "alert"\nrole = "pane"\nparent.kind = "alert"', '"refuse"')),
     ("a focus's fact in a relative", "fact-in-relative", "match.ancestor.focus-inside", rule(FOCUS + "ancestor.focus-inside = true", '"refuse"', "msaa")),
     # The backend
     ("a UI Automation fact in both backends", "fact-not-shared", "match.automation-id", control('automation-id = "a"')),
     ("... on a relative", "fact-not-shared", "match.parent.framework", control(ROLE + '\nparent.framework = "WPF"')),
-    ("... in missing", "fact-not-shared", "match.missing", control('missing = "automation-id"')),
+    ("... in missing", "fact-not-shared", "match.automation-id", control('automation-id.missing = true')),
     ("a focus fact in both backends", "fact-not-shared", "match.is-current-focus", rule(FOCUS + "is-current-focus = true", '"refuse"')),
     ("a UI Automation fact in MSAA", "fact-backend", "match.uia-class-name", control('uia-class-name = "a"', backend="msaa")),
     ("an MSAA fact in UI Automation", "fact-backend", "match.object-id", rule('kind = "alert"\nobject-id = -4', '"refuse"', "uia")),
@@ -243,7 +238,7 @@ BROKEN = [
     ("a focus fact on another event", "fact-action", "match.focus-inside", rule('kind = "show"\nrole = "pane"\nfocus-inside = true', '"refuse"', "msaa")),
     ("an accept by what only a read tells", "fact-action", "match.role", rule(FOCUS + ROLE, '"accept"', "msaa")),
     ("a relative of the current focus", "relative-of-focus", "match.current-focus.parent", rule(FOCUS + ROLE + '\ncurrent-focus = { parent.role = "pane" }', '"refuse"', "msaa")),
-    ("... that is missing", "relative-of-focus", "match.current-focus.missing", rule(FOCUS + ROLE + '\ncurrent-focus = { missing = "parent" }', '"refuse"', "msaa")),
+    ("... that is missing", "relative-of-focus", "match.current-focus.parent", rule(FOCUS + ROLE + '\ncurrent-focus.parent.missing = true', '"refuse"', "msaa")),
     ("a focus fact after acceptance", "fact-action", "match.is-current-focus", rule(FOCUS + "is-current-focus = true", '"silent"', "msaa")),
     ("a name before acceptance", "fact-action", "match.name", rule(FOCUS + 'name = "a"', '"refuse"', "msaa")),
     ("a description on a UI Automation focus", "fact-action", "match.description", rule(FOCUS + 'description = "a"', '"refuse"', "uia")),
@@ -289,17 +284,16 @@ BROKEN = [
     ("clear, an unknown property", "action-value", "action.clear", control(ROLE, 'clear = "role"')),
     ("an unknown state to add", "action-value", "action.add-states", control(ROLE, 'add-states = "ticked"')),
     ("an unknown behaviour", "action-value", "action.add-behaviours", control(ROLE, 'add-behaviours = "list"')),
-    ("an unknown target", "action-value", "action.redirect-focus", control(ROLE, 'redirect-focus = "next"')),
-    ("a redirect to the parent", "action-value", "action.redirect-focus", control(ROLE, 'redirect-focus = "parent"')),
-    ("a redirect to a relative that is no target", "action-value", "action.redirect-focus.child", control(ROLE, 'redirect-focus.child.role = "list"')),
+    ("an unknown target", "control-path", "action.redirect-focus", control(ROLE, 'redirect-focus = "nxt"')),
+    ("an ancestor the match does not look for", "not-found", "action.redirect-focus", control(ROLE, 'redirect-focus = "ancestor"')),
+    ("a kind in a group beside the one at the top", "kind-in-group", "match.not.kind", rule('kind = "any"\nnot = { kind = "alert" }', '"refuse"')),
+    ("a file of comments alone", "applications", "applications", "# Nothing here is a rule."),
+    ("missing before what it tests", "absence-first", "match.missing", control(ROLE + '\nmissing = "next"')),
+    ("a missing child", "missing-twin", "match.child.missing", control(ROLE + '\nchild.missing = true')),
+    ("not over two facts", "not-several", "match.not", control('not = { role = "pane", name = "a" }')),
+    ("a section in a match", "section", "match.parent", control(ROLE + '\n[rules.match.parent]\nrole = "list"')),
+    ("a path written as a text", "path-as-text", "action.set.name", control(ROLE, 'set.name = "previous.name"')),
     ("a redirect that names nothing", "action-value", "action.redirect-focus", control(ROLE, "redirect-focus = {}")),
-    ("a redirect to any ancestor", "empty-match", "action.redirect-focus.ancestor", control(ROLE, "redirect-focus = { ancestor = {} }")),
-    ("a relative of a redirect's ancestor", "relative-of-focus", "action.redirect-focus.ancestor.parent", control(ROLE, 'redirect-focus.ancestor.role = "menu"\nredirect-focus.ancestor.parent.role = "window"')),
-    ("... that is missing", "relative-of-focus", "action.redirect-focus.ancestor.missing", control(ROLE, 'redirect-focus.ancestor.missing = "parent"')),
-    ("the focus in a redirect's ancestor", "fact-in-relative", "action.redirect-focus.ancestor.current-focus", control(ROLE, 'redirect-focus.ancestor.current-focus = { role = "menu" }')),
-    ("a fact of one backend in a redirect's ancestor", "fact-not-shared", "action.redirect-focus.ancestor.automation-id", control(ROLE, 'redirect-focus.ancestor.automation-id = "a"')),
-    ("a costly read in a redirect's ancestor", "costly", "action.redirect-focus.ancestor.supports", control(ROLE, 'redirect-focus.ancestor.supports = "selection"', "uia")),
-    ("an unknown role of a redirect's ancestor", "unknown-value", "action.redirect-focus.ancestor.role", control(ROLE, 'redirect-focus.ancestor.role = "menuu"')),
     ("a copy of an unknown fact", "copy-source", "action.set.name", control(ROLE, 'set.name = { from = "help-text" }')),
     ("a copy of itself", "copy-source", "action.set.name", control(ROLE, 'set.name = { from = "name" }')),
     ("a copy of a fact not shared", "copy-source", "action.set.name", control(ROLE, 'set.name = { from = "automation-id" }')),
@@ -311,7 +305,7 @@ BROKEN = [
     ("a level below 1", "action-value", "action.set.level", control(ROLE, "set.level = 0")),
     ("a level from a description", "copy-source", "action.set.level", control(ROLE, 'set.level = { from = "description" }')),
     ("a container that is not true or false", "action-value", "action.set.announced-as-container", control(ROLE, 'set.announced-as-container = "no"')),
-    ("a copy from any ancestor", "copy-source", "action.set.name", control(ROLE, 'set.name = { from = "name", of = "ancestor" }')),
+    ("a copy from any ancestor", "not-found", "action.set.name", control(ROLE, 'set.name = { from = "ancestor.name" }')),
     ("two texts joined", "action-value", "action.set.name", control(ROLE, 'set.name = { from = "name", and = "value" }')),
     ("one state added and removed", "changed-twice", "action.remove-states", control(ROLE, 'add-states = "busy"\nremove-states = "busy"')),
     ("one name twice in a list", "changed-twice", "action.clear", control(ROLE, 'clear = ["name", "name"]')),
@@ -356,6 +350,30 @@ class Tests(unittest.TestCase):
         self.assertGreater(len(codes), 40)
         elsewhere = {"built-in-only", "renamed-class", "unreadable", "markdown"}
         self.assertEqual(codes - elsewhere, {code for _, code, _, _ in BROKEN})
+
+    def test_the_parser_and_this_check_agree(self):
+        """On every case of the parser: whether the file loads, and the place of its one mistake."""
+        folder = HERE.parents[2] / "crates/verbatim-extension-rules/tests/cases"
+        for name in ("valid.txt", "broken.txt"):
+            for case in (folder / name).read_text(encoding="utf-8").strip().split("\n\n"):
+                title, line, *refusal = case.split("\n")
+                kind, match, *action = [part.strip().replace(" ; ", "\n") for part in line.split(" |")]
+                if kind != "file":
+                    head = ANY if kind.startswith("any ") else NOTEPAD
+                    backend = kind.removeprefix("any ")
+                    text = rule(match, action[0] if action else 'clear = "name"', "" if backend == "both" else backend, head)
+                else:
+                    text = match
+                if refusal and refusal[0].endswith("is not supported by this version of Verbatim yet"):
+                    continue  # Verbatim lacks it, and the format does not.
+                text = text.replace("\n# ", " # ")
+                found = [each for each in check.check_tables("case", text, True, False, False)[0] if not each.warning]
+                found += check.check_sections("case", text)
+                with self.subTest(title):
+                    self.assertEqual(bool(found), bool(refusal), found)
+                    if refusal and "is not valid TOML" not in refusal[0]:
+                        key = refusal[0].removeprefix("rule number 1: ").partition(": ")[0]
+                        self.assertIn(key, [each.key for each in found])
 
     def test_an_action_only_for_built_in_rules(self):
         text = VALID["use-inner-window"]

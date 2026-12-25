@@ -7,20 +7,16 @@ use toml::{Table, Value};
 use verbatim_model::Backend;
 use verbatim_model::class::NonEmptyString;
 
-use crate::matcher::redirect_target;
 use crate::names::{
-    Behaviour, OneStep, Presentation, SpokenText, Text, Transform, Vocabulary, names, near,
+    Behaviour, Presentation, Relative, SpokenText, Text, Transform, Vocabulary, names, near,
 };
+use crate::path::{is_found, is_of_text, steps};
 use crate::planned::{RoleName, StateName};
 use crate::raw::{key_path, refuse_misplaced, shown};
 use crate::refusal::{NOT_YET, Parsed, Refused, Report};
 use crate::rule::{
-    Backends, Change, Changes, ClassPart, LevelChange, Redirect, TextChange, TextSource,
+    Backends, Change, Changes, ClassPart, ControlPath, LevelChange, TextChange, TextSource,
 };
-
-/// What `redirect-focus` can say, as a refusal shows it.
-const REDIRECTS: &str = "\"active-child\", \"first-child\" or the facts of an ancestor, as in \
-                         `redirect-focus.ancestor.role = \"menu\"`";
 
 names! {
     /// The word of an action on an event.
@@ -103,6 +99,7 @@ pub(crate) fn parse(
     report: &mut Report,
     value: &Value,
     backends: Parsed<Backends>,
+    matched: Option<&Value>,
 ) -> (Parsed<Subject>, Parsed<Action>) {
     if let Some(word) = value.as_str() {
         return one_word(report, word);
@@ -121,7 +118,7 @@ pub(crate) fn parse(
     let subject = subject(report, table, &mut wrong);
     let read_with = table.get("read-with").map(|value| read_with(report, value));
     let class = table.get("read-class-as").map(|value| class(report, value));
-    let changes = Changing::new(report, backends).parse(table);
+    let changes = Changing::new(report, backends, matched).parse(table);
     let action = match (subject, read_with, class) {
         (Err(refused), ..) => Err(refused),
         (Ok(Subject::Event(word)), ..) => Ok(Action::Event(word)),
@@ -275,6 +272,8 @@ fn class(report: &mut Report, value: &Value) -> Parsed<Action> {
 struct Changing<'a> {
     report: &'a mut Report,
     backends: Parsed<Backends>,
+    /// The rule's match, which finds the controls an action names.
+    matched: Option<&'a Value>,
     changes: Changes,
     /// Each property, state or behaviour with the action that changes it.
     changed: BTreeMap<String, String>,
@@ -282,10 +281,11 @@ struct Changing<'a> {
 }
 
 impl<'a> Changing<'a> {
-    fn new(report: &'a mut Report, backends: Parsed<Backends>) -> Self {
+    fn new(report: &'a mut Report, backends: Parsed<Backends>, matched: Option<&'a Value>) -> Self {
         Self {
             report,
             backends,
+            matched,
             changes: Changes::none(),
             changed: BTreeMap::new(),
             result: Ok(()),
@@ -392,12 +392,29 @@ impl<'a> Changing<'a> {
     }
 
     fn text(&mut self, text: SpokenText, value: &Value, path: &str) {
-        let source = match value.as_table() {
-            Some(table) => self.copy(text, table, path),
-            None => value
-                .as_str()
-                .map(str::to_owned)
-                .and_then(NonEmptyString::new)
+        let own = Text::from(text);
+        let source = match (value.as_table(), value.as_str()) {
+            (Some(table), _) if table.len() == 1 && table.contains_key("message") => {
+                let reason = format!("a text of the module's own, {{ message = ... }}, {NOT_YET}");
+                Err(self.refuse(path, reason))
+            }
+            (Some(table), _) => self.copy(table, Text::ALL, path).and_then(|source| {
+                if source == TextSource::Own(own) {
+                    let reason = "copies itself; it needs another text, or another control's, as \
+                                  in { from = \"previous.name\" }";
+                    return Err(self.refuse(path, reason));
+                }
+                Ok(source)
+            }),
+            (None, Some(written)) if is_of_text(written) => {
+                let reason = format!(
+                    "would be spoken as \"{written}\"; to copy that text, write \
+                     {{ from = \"{written}\" }}"
+                );
+                Err(self.refuse(path, reason))
+            }
+            (None, written) => written
+                .and_then(|written| NonEmptyString::new(written.to_owned()))
                 .map(TextSource::Written)
                 .ok_or_else(|| {
                     let reason = "must be a text or { from = \"a fact\" }; `clear` empties it";
@@ -411,70 +428,71 @@ impl<'a> Changing<'a> {
         }
     }
 
-    fn copy(&mut self, text: SpokenText, table: &Table, path: &str) -> Parsed<TextSource> {
-        if table.len() == 1 && table.contains_key("message") {
-            let reason = format!("a text of the module's own, {{ message = ... }}, {NOT_YET}");
+    /// A copy, `{ from = "previous.name" }`, whose path ends in one of
+    /// `sources`.
+    fn copy(&mut self, table: &Table, sources: &[Text], path: &str) -> Parsed<TextSource> {
+        let from = table.get("from").and_then(Value::as_str);
+        if let (Some(from), Some(of)) = (from, table.get("of").and_then(Value::as_str)) {
+            let reason =
+                format!("names the control and its text in one path: {{ from = \"{of}.{from}\" }}");
             return Err(self.refuse(path, reason));
         }
-        let from = table.get("from");
-        let is_known = table.keys().all(|key| key == "from" || key == "of");
-        let (Some(from), true) = (from, is_known) else {
-            let reason = "must be a value, { from = ... } or { from = ..., of = ... }";
+        let (Some(written), 1) = (from, table.len()) else {
+            let reason = "must be a value or { from = ... }, a text or the path to one, as in \
+                          { from = \"previous.name\" }";
             return Err(self.refuse(path, reason));
         };
-        let from = self.source::<Text>(from, path)?;
-        let of = match table.get("of") {
-            None => None,
-            Some(of) => Some(of.as_str().and_then(OneStep::named).ok_or_else(|| {
-                let reason = format!(
-                    "{} is not a control one step away; there are {}",
-                    shown(of),
-                    OneStep::names().join(", ")
-                );
-                self.unknown(path, &reason)
-            })?),
+        let mut words: Vec<&str> = written.split('.').collect();
+        let last = words.pop().unwrap_or_default();
+        let of = self.control(&words, written, path)?;
+        let text = Text::named(last).filter(|text| sources.contains(text));
+        let Some(text) = text else {
+            let names: Vec<String> = sources.iter().map(|text| text.name().to_owned()).collect();
+            let reason = if Relative::named(last).is_some() {
+                format!(
+                    "\"{written}\" ends in a control; add which text it takes, as in \"{written}.name\""
+                )
+            } else {
+                format!(
+                    "\"{written}\" is not a text it can take{}",
+                    near(last, &names)
+                )
+            };
+            return Err(self.unknown(path, &reason));
         };
-        if of.is_none() && from == Text::from(text) {
-            let reason = "copies itself; it needs another fact, or `of`";
-            return Err(self.refuse(path, reason));
-        }
-        if from.is_uia_only() && self.backends? != Backends::Only(Backend::Uia) {
-            let reason = format!("\"{}\" is known only with `backend = \"uia\"`", from.name());
+        if text.is_uia_only() && self.backends? != Backends::Only(Backend::Uia) {
+            let reason = format!("\"{}\" is known only with `backend = \"uia\"`", text.name());
             return Err(self.refuse(path, reason));
         }
         Ok(match of {
-            Some(step) => TextSource::Near(step, from),
-            None => TextSource::Own(from),
+            Some(of) => TextSource::Of(of, text),
+            None => TextSource::Own(text),
         })
     }
 
-    /// The text a copy takes.
-    fn source<T: Vocabulary>(&mut self, from: &Value, path: &str) -> Parsed<T> {
-        let word = from.as_str().unwrap_or_default();
-        T::named(word).ok_or_else(|| {
-            let reason = format!(
-                "{} is not a text it can take{}",
-                shown(from),
-                near(word, &T::names())
-            );
-            self.unknown(path, &reason)
-        })
+    /// The control these words name, `None` for the rule's own.
+    fn control(
+        &mut self,
+        words: &[&str],
+        written: &str,
+        path: &str,
+    ) -> Parsed<Option<ControlPath>> {
+        let found = steps(self.report, words, written, path).and_then(|control| {
+            if let (Some(control), Some(matched)) = (&control, self.matched) {
+                is_found(self.report, control, matched, path)?;
+            }
+            Ok(control)
+        });
+        if let Err(refused) = found {
+            self.result = Err(refused);
+        }
+        found
     }
 
     fn level(&mut self, value: &Value, path: &str) -> Parsed<LevelChange> {
-        names! {
-            /// What a level can be copied from.
-            LevelSource {
-                Name = "name",
-                Value = "value",
-            }
-        }
-        let from = value.as_table().filter(|table| table.len() == 1);
-        if let Some(from) = from.and_then(|table| table.get("from")) {
-            return Ok(match self.source::<LevelSource>(from, path)? {
-                LevelSource::Name => LevelChange::FromName,
-                LevelSource::Value => LevelChange::FromValue,
-            });
+        if let Some(table) = value.as_table() {
+            let copied = self.copy(table, &[Text::Name, Text::Value], path);
+            return copied.map(LevelChange::From);
         }
         let level = value
             .as_integer()
@@ -558,39 +576,18 @@ impl<'a> Changing<'a> {
     }
 
     fn redirect(&mut self, value: &Value, path: &str) {
-        let Some(table) = value.as_table() else {
-            let word = value.as_str().unwrap_or_default();
-            match word {
-                "active-child" => self.changes.redirect_focus = Some(Redirect::ActiveChild),
-                "first-child" => self.changes.redirect_focus = Some(Redirect::FirstChild),
-                _ => {
-                    let reason = format!(
-                        "{} is not {REDIRECTS}{}",
-                        shown(value),
-                        near(word, &["active-child", "first-child"].map(str::to_owned))
-                    );
-                    self.unknown(path, &reason);
-                }
-            }
+        let Some(written) = value.as_str() else {
+            let named = value.as_table().and_then(|table| table.keys().next());
+            let named = named.map_or("ancestor", String::as_str);
+            let reason = format!(
+                "names one control in quotes, as in `redirect-focus = \"{named}\"`; its conditions \
+                 stand in the match, as in `{named}.role = \"menu\"`"
+            );
+            self.refuse(path, reason);
             return;
         };
-        if table.is_empty() {
-            self.refuse(path, format!("must be {REDIRECTS}"));
-        }
-        for (key, value) in table {
-            let path = key_path(path, key);
-            if key != "ancestor" {
-                let reason = "is not a target with facts of its own; only `ancestor` is";
-                self.unknown(&path, reason);
-                continue;
-            }
-            match redirect_target(self.report, self.backends, value, &path) {
-                Ok(target) => {
-                    self.changes.redirect_focus = Some(Redirect::Ancestor(Box::new(target)));
-                }
-                Err(refused) => self.result = Err(refused),
-            }
-        }
+        let words: Vec<&str> = written.split('.').collect();
+        self.changes.redirect_focus = self.control(&words, written, path).ok().flatten();
     }
 
     /// One name of a list, or `None` once it is refused.

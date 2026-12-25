@@ -24,7 +24,7 @@ backend = "msaa"
 [file.rules.match]
 window-class = "TrayClockWClass"
 role = ["button", "clock"]
-missing = "value"
+value.missing = true
 [file.rules.action]
 set.role = "button"
 
@@ -35,7 +35,7 @@ backend = "msaa"
 [file.rules.match]
 window-class = "TrayClockWClass"
 role = ["button", "clock"]
-not = { missing = "value" }
+not.value.missing = true
 [file.rules.action]
 set.role = "clock"
 clear = "name"
@@ -49,7 +49,7 @@ action = "silent"
 kind = "focus"
 window-class = ["#32771", "TaskSwitcherWnd"]
 role = "list"
-not = { missing = "child" }
+not.child-count = 0
 
 # __init__.py 2480. Hear: the icon alone, not "list" before it.
 [[file.rules]]
@@ -104,7 +104,7 @@ backend = "msaa"
 [file.rules.match]
 window-class = "SysLink"
 role = "pane"
-missing = "child"
+child-count = 0
 [file.rules.action]
 set.role = "link"
 
@@ -390,29 +390,27 @@ redirect-focus = "first-child"
 [[file.rules]]
 id = "qt-container-focus"
 backend = "msaa"
-[[file.rules.match.any-of]]
-window-class = "QWidget"
-role = ["list", "tree", "menu-bar", "row"]
-[[file.rules.match.any-of]]
-window-class = "Qt5QWindowIcon"
-role = ["list", "tree"]
+[file.rules.match]
+any-of = [
+  { window-class = "QWidget", role = ["list", "tree", "menu-bar", "row"] },
+  { window-class = "Qt5QWindowIcon", role = ["list", "tree"] },
+]
 [file.rules.action]
 redirect-focus = "active-child"
 
 # qt.py 64 to 70. Hear: the item; without it, silence, because Qt 5's container never says it is focused.
+# To be tried in its program before it ships: the item is asked of the container first.
 [[file.rules]]
 id = "qt-container-is-trusted"
 backend = "msaa"
 action = "trust-focus"
 [file.rules.match]
 kind = "focus"
-child.states = { any-of = ["focused", "selected"] }
-[[file.rules.match.any-of]]
-window-class = "QWidget"
-role = ["list", "tree", "menu-bar", "row"]
-[[file.rules.match.any-of]]
-window-class = "Qt5QWindowIcon"
-role = ["list", "tree"]
+any-of = [
+  { window-class = "QWidget", role = ["list", "tree", "menu-bar", "row"] },
+  { window-class = "Qt5QWindowIcon", role = ["list", "tree"] },
+]
+active-child.missing = false
 
 # qt.py 129 to 136. Hear: not the program's path.
 [[file.rules]]
@@ -428,6 +426,7 @@ remove-states = "focused"
 # qt.py 64 to 70 and 131 to 136. Hear: no controls that are not really focused.
 # QPopup is here because its items have the application as an ancestor. Another Qt window class would need its own line.
 # A focus passes only if it, or an ancestor other than the application, is focused, or it is a container with an active child.
+# To be tried in its program before it ships: the item is asked of the container first.
 [[file.rules]]
 id = "qt-application-focus-proves-nothing"
 backend = "msaa"
@@ -435,21 +434,12 @@ action = "refuse"
 [file.rules.match]
 kind = "focus"
 window-class = ["QWidget", "Qt5QWindowIcon", "QPopup"]
-[[file.rules.match.not.any-of]]
-states = "focused"
-not = { role = "application" }
-[[file.rules.match.not.any-of]]
-[file.rules.match.not.any-of.ancestor]
-states = "focused"
-not = { role = "application" }
-[[file.rules.match.not.any-of]]
-window-class = "QWidget"
-role = ["list", "tree", "menu-bar", "row"]
-child.states = { any-of = ["focused", "selected"] }
-[[file.rules.match.not.any-of]]
-window-class = "Qt5QWindowIcon"
-role = ["list", "tree"]
-child.states = { any-of = ["focused", "selected"] }
+not.any-of = [
+  { states = "focused", not.role = "application" },
+  { ancestor.states = "focused", ancestor.not.role = "application" },
+  { window-class = "QWidget", role = ["list", "tree", "menu-bar", "row"], active-child.missing = false },
+  { window-class = "Qt5QWindowIcon", role = ["list", "tree"], active-child.missing = false },
+]
 
 # qt.py 77 to 78. Hear: the cell alone.
 [[file.rules]]
@@ -775,13 +765,11 @@ action = "trust-focus"
 [file.rules.match]
 kind = "focus"
 window-class = ["AVL_AVView", "FoxitDocWnd"]
-[[file.rules.match.any-of]]
-role = "document"
-[[file.rules.match.any-of]]
-role = "page"
-states = "read-only"
-[[file.rules.match.any-of]]
-is-window-content = true
+any-of = [
+  { role = "document" },
+  { role = "page", states = "read-only" },
+  { is-window-content = true },
+]
 
 # adobeAcrobat.py 259 to 269. Hear: the form field, not the document before it.
 [[file.rules]]
@@ -793,11 +781,10 @@ kind = "focus"
 window-class = ["AVL_AVView", "FoxitDocWnd"]
 focus-inside = true
 in-current-focus-window = true
-[[file.rules.match.any-of]]
-role = "document"
-[[file.rules.match.any-of]]
-role = "page"
-states = "read-only"
+any-of = [
+  { role = "document" },
+  { role = "page", states = "read-only" },
+]
 
 # adobeAcrobat.py 99 to 109. Hear: "text frame" at most, not "pane", inside a document.
 [[file.rules]]
@@ -818,10 +805,10 @@ backend = "msaa"
 window-class = ["AVL_AVView", "FoxitDocWnd"]
 role = "editable-text"
 states = "focusable"
-[[file.rules.match.not.any-of]]
-states = { all-of = ["read-only", "linked"] }
-[[file.rules.match.not.any-of]]
-is-window-content = true
+not.any-of = [
+  { states = { all-of = ["read-only", "linked"] } },
+  { is-window-content = true },
+]
 [file.rules.action]
 add-behaviours = "editable-text"
 
@@ -835,10 +822,10 @@ kind = "value-change"
 window-class = ["AVL_AVView", "FoxitDocWnd"]
 role = "editable-text"
 states = "focusable"
-[[file.rules.match.not.any-of]]
-states = { all-of = ["read-only", "linked"] }
-[[file.rules.match.not.any-of]]
-is-window-content = true
+not.any-of = [
+  { states = { all-of = ["read-only", "linked"] } },
+  { is-window-content = true },
+]
 
 # adobeAcrobat.py 323 to 326. Hear: link text as text, not a read-only edit field you could enter.
 [[file.rules]]
@@ -862,10 +849,10 @@ kind = "focus"
 window-class = ["AVL_AVView", "FoxitDocWnd"]
 role = "editable-text"
 states = { all-of = ["read-only", "focusable", "linked"] }
-[[file.rules.match.not.any-of]]
-ancestor.states = "focused"
-[[file.rules.match.not.any-of]]
-is-window-content = true
+not.any-of = [
+  { ancestor.states = "focused" },
+  { is-window-content = true },
+]
 
 [[file]]
 # browsers: Firefox's and Chromium's controls. These reach the focus and the controls Core reads one at a time. In a page's text
@@ -933,12 +920,10 @@ backend = "msaa"
 [file.rules.match]
 window-class = { prefix = ["Mozilla", "Chrome_"] }
 role = ["document", "application", "dialog"]
-[file.rules.match.not]
-role = "document"
-[[file.rules.match.not.any-of]]
-attributes = { xml-roles = "article" }
-[[file.rules.match.not.any-of]]
-attributes = { xml-roles = { prefix = "article " } }
+not.all-of = [
+  { role = "document" },
+  { any-of = [{ attributes.xml-roles = "article" }, { attributes.xml-roles.prefix = "article " }] },
+]
 [file.rules.action]
 clear = "value"
 

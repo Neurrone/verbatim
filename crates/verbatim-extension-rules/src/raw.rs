@@ -3,6 +3,7 @@
 
 use toml::{Table, Value};
 
+use crate::absence::is_only_absence;
 use crate::names::{Fact, Relative, Vocabulary as _};
 use crate::refusal::{Refused, Report};
 use crate::rule::Used;
@@ -33,7 +34,7 @@ pub(crate) fn items(value: Option<&Value>) -> &[Value] {
 
 /// The names a test holds: one, a list, or the lists of its `any-of` and
 /// `all-of`.
-fn plain_names(value: &Value) -> Vec<&str> {
+pub(crate) fn plain_names(value: &Value) -> Vec<&str> {
     let values: Vec<&Value> = if let Some(table) = value.as_table() {
         table.values().flat_map(|part| items(Some(part))).collect()
     } else if let Some(list) = value.as_array() {
@@ -44,23 +45,11 @@ fn plain_names(value: &Value) -> Vec<&str> {
     values.into_iter().filter_map(Value::as_str).collect()
 }
 
-/// The relatives this test needs, itself or as a missing one.
-pub(crate) fn relatives(key: &str, value: &Value) -> Vec<Relative> {
-    match Relative::named(key) {
-        Some(relative) => vec![relative],
-        None if key == "missing" => plain_names(value)
-            .into_iter()
-            .filter_map(Relative::named)
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
 /// Whether testing this fact costs a read that Verbatim would not make
 /// anyway.
 pub(crate) fn is_on_demand(key: &str, value: &Value) -> bool {
     let fact = Fact::named(key);
-    !relatives(key, value).is_empty()
+    Relative::named(key).is_some()
         || fact.is_some_and(|fact| Used::Fact(fact).on_demand().is_some())
         || (fact == Some(Fact::Supports)
             && plain_names(value)
@@ -100,12 +89,13 @@ const FINDABLE: &[Fact] = &[
 /// Whether this test says which controls a rule is about.
 pub(crate) fn identifies(key: &str, value: &Value) -> bool {
     Fact::named(key).is_some_and(|fact| IDENTIFYING.contains(&fact))
+        && !is_only_absence(value)
         && value.as_bool() != Some(false)
 }
 
 /// Whether this test makes a rule quick to find.
-pub(crate) fn is_findable(key: &str, _: &Value) -> bool {
-    Fact::named(key).is_some_and(|fact| FINDABLE.contains(&fact))
+pub(crate) fn is_findable(key: &str, value: &Value) -> bool {
+    Fact::named(key).is_some_and(|fact| FINDABLE.contains(&fact)) && !is_only_absence(value)
 }
 
 /// Whether every way the match can succeed directly tests a fact that is

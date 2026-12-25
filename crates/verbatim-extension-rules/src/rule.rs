@@ -9,8 +9,8 @@ use verbatim_model::class::NonEmptyString;
 
 use crate::event::{Event, FocusEvent};
 use crate::names::{
-    Behaviour, ControlType, Fact, OneStep, Pattern, Presentation, Property, Relative, SpokenText,
-    Text, Transform,
+    Behaviour, ControlType, Fact, Pattern, Presentation, Property, Relative, SpokenText, Text,
+    Transform,
 };
 use crate::planned::{RoleName, StateName};
 use crate::refusal::Parsed;
@@ -114,8 +114,10 @@ impl Backends {
     }
 }
 
-/// Facts that must hold together. If the control no longer answers, no
-/// [`Matcher::Fact`] about it matches.
+/// Facts that must hold together. A question that cannot be answered, or a
+/// control that no longer answers, makes its [`Matcher::Fact`] false, and so
+/// a [`Matcher::Not`] around it true. A rule that looks at more than
+/// [`MOST_CONTROLS_SEEN`] controls has no answer at all.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Matcher<F> {
     /// This one.
@@ -238,28 +240,43 @@ pub enum SetTest<T> {
     AllOf(OneOrMore<T>),
 }
 
-/// A test of one `IAccessible2` attribute; one that is not there matches none.
+/// A fact of one `IAccessible2` attribute.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AttributeTest {
+pub struct AttributeFact {
     /// The attribute, whose names are open.
     pub name: String,
-    /// The tests, which must all hold.
-    pub tests: OneOrMore<TextTest>,
+    /// What must hold of it.
+    pub test: AttributeTest,
 }
+
+/// A test of an attribute.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AttributeTest {
+    /// Its text passes every one of these; one that is not there passes
+    /// none.
+    Text(OneOrMore<TextTest>),
+    /// The control does not have it.
+    Missing,
+    /// It is missing, empty, or only Unicode white space.
+    Blank,
+}
+
+/// How many other controls a rule may look at when it is judged, whichever
+/// steps lead to them, and its action's among them. A rule that needs more
+/// does nothing, whatever `not` stands around it, and the log names the rule
+/// and the control.
+pub const MOST_CONTROLS_SEEN: u16 = 1000;
 
 /// How many children a control has, as a rule tests it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChildCount(u16);
 
 impl ChildCount {
-    /// How many children `child` looks at, and so how many are counted.
-    pub const MOST_SEEN: u16 = 4096;
-
     /// This count, or `None` for one that the children seen cannot prove: a
-    /// control with [`Self::MOST_SEEN`] of them may have more.
+    /// control with [`MOST_CONTROLS_SEEN`] of them may have more.
     pub(crate) fn new(count: i64) -> Option<Self> {
         let count = u16::try_from(count).ok()?;
-        (count < Self::MOST_SEEN).then_some(Self(count))
+        (count < MOST_CONTROLS_SEEN).then_some(Self(count))
     }
 
     /// The number.
@@ -287,19 +304,17 @@ pub enum ObjectFact {
     Blank(Text),
     /// What it is there for.
     Presentation(OneOrMore<Presentation>),
-    /// Whether it fills its window. Neither value matches when that cannot
-    /// be told.
-    IsWindowContent(bool),
+    /// It fills its window.
+    IsWindowContent,
     /// It has exactly this many of the children [`Relative::Child`] looks
-    /// at. None matches when they cannot be read, or when there are
-    /// [`ChildCount::MOST_SEEN`] of them, since there may be more.
+    /// at. None matches when they cannot be read.
     ChildCount(ChildCount),
     /// UI Automation's control type is one of these.
     ControlType(OneOrMore<ControlType>),
     /// The UI Automation patterns it offers.
     Supports(OneOrMore<SetTest<Pattern>>),
-    /// Its `IAccessible2` attributes, each of which must match.
-    Attributes(OneOrMore<AttributeTest>),
+    /// One of its `IAccessible2` attributes.
+    Attribute(AttributeFact),
 }
 
 /// A nearby control, whose facts are an `F`.
@@ -355,14 +370,13 @@ pub enum EventRuleFact {
     /// One the event carries beside its control's.
     Event(EventFact),
     /// The object is the committed focus.
-    IsCurrentFocus(bool),
+    IsCurrentFocus,
     /// The committed focus is in the object's window.
-    InCurrentFocusWindow(bool),
-    /// The object says that something inside it has the focus. A failure
-    /// matches neither value.
-    FocusInside(bool),
+    InCurrentFocusWindow,
+    /// The object says that something inside it has the focus.
+    FocusInside,
     /// The object's window has the keyboard focus of its own thread.
-    WindowFocused(bool),
+    WindowFocused,
 }
 
 /// A fact only an event has.
@@ -442,8 +456,8 @@ pub struct Changes {
     pub states: BTreeMap<StateName, Change>,
     /// Its behaviours; never both kinds of editable text added.
     pub behaviours: BTreeMap<Behaviour, Change>,
-    /// Where a focus on it goes instead.
-    pub redirect_focus: Option<Redirect>,
+    /// The control a focus on it goes to instead; it stays if there is none.
+    pub redirect_focus: Option<ControlPath>,
 }
 
 impl Changes {
@@ -463,17 +477,19 @@ impl Changes {
     }
 }
 
-/// Where a rule sends the focus on. If there is no such control, the focus
-/// stays.
+/// Another control, as an action names it: from one to three steps. A
+/// [`Relative::Ancestor`] or [`Relative::Child`] in it is the one the match
+/// found, the nearest ancestor or the first child of which all its
+/// conditions hold: the match names that path exactly once, outside `not`
+/// and `any-of`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Redirect {
-    /// The child that is focused or selected.
-    ActiveChild,
-    /// The one [`OneStep::FirstChild`] names.
-    FirstChild,
-    /// The nearest ancestor of which this holds. It is judged on that
-    /// ancestor alone, so it holds no relative.
-    Ancestor(Box<Matcher<ObjectFact>>),
+pub struct ControlPath(pub(crate) OneOrMore<Relative>);
+
+impl ControlPath {
+    /// The steps, from the rule's control on.
+    pub fn steps(&self) -> impl Iterator<Item = Relative> {
+        self.0.iter().copied()
+    }
 }
 
 /// Whether a rule adds something or takes it away.
@@ -503,19 +519,17 @@ pub enum TextSource {
     Written(NonEmptyString),
     /// Another text of the same control, never the one being set.
     Own(Text),
-    /// A text of a control one step away.
-    Near(OneStep, Text),
+    /// A text of the control at this path.
+    Of(ControlPath, Text),
 }
 
 /// What a rule makes the level.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LevelChange {
     /// This number.
     To(NonZeroU64),
-    /// The number the control's raw name is, if it is one.
-    FromName,
-    /// The number its raw value is, if it is one.
-    FromValue,
+    /// The number this raw name or value is, if it is one.
+    From(TextSource),
 }
 
 /// Something a rule asks of a control or event, for the checks and for
@@ -577,10 +591,10 @@ impl Uses for ObjectFact {
             Self::Text(text, _) | Self::Blank(text) => text.fact(),
             Self::Missing(text) => Text::from(*text).fact(),
             Self::Presentation(_) => Fact::Presentation,
-            Self::IsWindowContent(_) => Fact::IsWindowContent,
+            Self::IsWindowContent => Fact::IsWindowContent,
             Self::ChildCount(_) => Fact::ChildCount,
             Self::ControlType(_) => Fact::ControlType,
-            Self::Attributes(_) => Fact::Attributes,
+            Self::Attribute(_) => Fact::Attributes,
         }));
     }
 }
@@ -630,10 +644,10 @@ impl Uses for EventRuleFact {
             Self::Event(EventFact::Activity(_) | EventFact::BlankActivity) => Fact::Activity,
             Self::Event(EventFact::ObjectId(_)) => Fact::ObjectId,
             Self::Event(EventFact::ChildId(_)) => Fact::ChildId,
-            Self::IsCurrentFocus(_) => Fact::IsCurrentFocus,
-            Self::InCurrentFocusWindow(_) => Fact::InCurrentFocusWindow,
-            Self::FocusInside(_) => Fact::FocusInside,
-            Self::WindowFocused(_) => Fact::WindowFocused,
+            Self::IsCurrentFocus => Fact::IsCurrentFocus,
+            Self::InCurrentFocusWindow => Fact::InCurrentFocusWindow,
+            Self::FocusInside => Fact::FocusInside,
+            Self::WindowFocused => Fact::WindowFocused,
         }));
     }
 }

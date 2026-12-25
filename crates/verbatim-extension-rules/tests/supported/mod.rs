@@ -33,3 +33,13 @@ pub fn core_of_today() -> Supported {
         events: all().events.into_iter().filter(is_focus).collect(),
     }
 }
+
+/// A file with these values and no section, which a match may not have.
+#[allow(dead_code, reason = "the tests of moments write their own files")]
+pub fn inline(file: &toml::Value) -> String {
+    let lines = file.as_table().into_iter().flatten();
+    let lines: Vec<String> = lines
+        .map(|(key, value)| format!("{key:?} = {value}"))
+        .collect();
+    lines.join("\n")
+}

@@ -15,7 +15,7 @@ action = "silent"
 kind = ["focus", "foreground"]
 window-class = "WorkerW"
 role = "pane"
-missing = "name"
+name.missing = true
 ```
 
 Leave out the announcement of a nameless pane in a `WorkerW` window. A **window class** is a program's name for a type of window.
@@ -57,8 +57,8 @@ A fact can be tested in these ways:
 - Any of several: `role = ["cell", "row-header"]`.
 - Part of a text: `name = { prefix = "Search" }` for its start, `{ contains = "Search" }` for anywhere, `{ has-word = "Search" }` for a whole word.
 - A number: `{ at-least = 10 }`, `{ below = 20 }`. A program's version is written as text, `"16.0"`.
-- `states`, `supports`, `missing` and `blank` can hold several at once, so a list must say which it means: `states = { all-of = ["focused", "selected"] }`, or `any-of`.
-- Nothing to say: `blank = "name"`, for a name that is absent, empty or only spaces. `missing = "name"`, in MSAA, is for one absent, only spaces, or whose one reading failed; an empty name is not missing.
+- `states` and `supports` can hold several at once, so a list must say which it means: `states = { all-of = ["focused", "selected"] }`, or `any-of`.
+- Nothing to say: `name.blank = true`, for a name that is absent, empty or only spaces. `name.missing = true`, in MSAA, is for one absent, only spaces, or whose one reading failed; an empty name is not missing.
 - `not`, `any-of` and `all-of` also combine whole groups of facts. At most three of `not` and `any-of` may stand inside each other.
 - `parent`, `previous`, `next`, `first-child`, `last-child`, `ancestor` and `child` describe a nearby control, as in `parent.role = "list"`. The rule must also say directly which controls it is about, as by `role`; a window's class is not enough. A rule on a focus may name `parent` or `ancestor` without it ([nearby controls](matchers.md#nearby-controls)).
 - Five facts, such as `is-current-focus`, describe an MSAA focus before it is accepted.
@@ -86,7 +86,7 @@ With `applications = "any"`, every rule must name a class, framework, automation
 
 **On a control, one or more:**
 
-- `set.name`, `set.value`, `set.description`: to a text; to `{ message = "taskbar" }`, a text you supply in each language; or to another fact, as in `{ from = "automation-id" }`. `{ from = "name", of = "previous" }` takes it from a neighbour.
+- `set.name`, `set.value`, `set.description`: to a text; to `{ message = "taskbar" }`, a text you supply in each language; or to another fact, as in `{ from = "automation-id" }`. `{ from = "previous.name" }` takes it from a neighbour.
 - `set.role`, `set.level`.
 - `set.announced-as-container`: whether you hear it when the focus enters it.
 - `set.presentation`: `"layout"`, which is skipped, or `"content"`.
@@ -94,7 +94,7 @@ With `applications = "any"`, every rule must name a class, framework, automation
 - `transform`: tidy a text: remove every ampersand, or the spaces at both ends.
 - `add-states`, `remove-states`.
 - `add-behaviours`, `remove-behaviours`: something Verbatim does for a type of control, such as `dialog`: reading its text as you enter. A new role brings none.
-- `redirect-focus`: to its `"active-child"`, the one focused or selected; to its `"first-child"`; or to the nearest control around it that matches: `redirect-focus.ancestor.role = "menu"`. If there is none, the focus stays.
+- `redirect-focus`: to the control at a path, such as `"active-child"`, the child focused or selected, `"first-child"`, `"next"` or `"ancestor"`. An ancestor or child is the one your match found, so its conditions stand there: `ancestor.role = "menu"`.
 
 Roles and states have the names theme files use. [The design of the rules](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md) has the lists of names and behaviours, and says exactly when each rule is judged.
 
@@ -128,8 +128,7 @@ id = "context-menu-has-no-name"
 [rules.match]
 window-class = "#32768"
 role = ["menu", "window"]
-[rules.match.parent]
-missing = "parent"
+parent.parent.missing = true
 [rules.action]
 clear = "name"
 

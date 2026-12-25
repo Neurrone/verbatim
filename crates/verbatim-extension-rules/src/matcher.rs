@@ -4,21 +4,22 @@
 use toml::Value;
 use verbatim_model::Backend;
 
+use crate::absence::{Absence, Tested, is_only_absence, split};
 use crate::action::Subject;
 use crate::file::Origin;
 use crate::moment::Moment;
-use crate::names::{Fact, FactOf, Relative, SpokenText, Text, Vocabulary as _, near};
+use crate::names::{Fact, FactOf, OneStep, Relative, SpokenText, Text, Vocabulary as _, near};
 use crate::raw::{
     IDENTIFYING, has_ids_of_content, identifies, is_on_demand, items, key_path, names_directly,
-    refuse_misplaced, relatives, shown,
+    plain_names, refuse_misplaced, shown,
 };
 use crate::refusal::{Parsed, Refused, Report};
 use crate::rule::{
-    AttributeTest, Backends, ChildCount, EventFact, EventRuleFact, FirstStepFact, FocusTest,
-    Matcher, NearFact, ObjectFact, OneOrMore, RenameFact, RuleFact, Step, Used, Uses as _,
-    WindowClass, WindowFact,
+    AttributeFact, AttributeTest, Backends, ChildCount, EventFact, EventRuleFact, FirstStepFact,
+    FocusTest, Matcher, NearFact, ObjectFact, OneOrMore, RenameFact, RuleFact, Step, Used,
+    Uses as _, WindowClass, WindowFact,
 };
-use crate::values::{Condition, OneOf, TextTest, plain_list, tests};
+use crate::values::{Condition, OneOf, TextTest, tests};
 
 /// A fact as it is read, before its place says whether it may stand there.
 pub(crate) enum Atom {
@@ -165,10 +166,10 @@ impl Level for EventRuleFact {
 /// and `all-of` between them or not: what NVDA's corrections need.
 const MOST_NESTED: u8 = 3;
 
-/// How many steps a rule may take from its control to a relative, `missing`
-/// ones included, as [`FirstStepFact`] holds them: each may cost a call to
-/// the application.
-const MOST_STEPS: u8 = 3;
+/// How many steps a path may take to another control, a missing one
+/// included, as [`FirstStepFact`] holds them: more could not be read by a
+/// listener.
+pub(crate) const MOST_STEPS: u8 = 3;
 
 /// What stands around a table.
 #[derive(Clone, Copy, Default)]
@@ -181,13 +182,6 @@ struct Around {
     inside: Option<&'static str>,
     /// Whether what is around it says which controls it is read of.
     is_identified: bool,
-}
-
-/// `missing` or `blank`.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Absence {
-    Missing,
-    Blank,
 }
 
 /// Reads one rule's match.
@@ -214,35 +208,6 @@ const fn combine<L>(is_all: bool) -> Combine<L> {
 /// Each result, or the proof of the first mistake among them.
 fn every<T>(results: Vec<Parsed<T>>) -> Parsed<Vec<T>> {
     results.into_iter().collect()
-}
-
-/// Whether what this names holds a matcher on one control, with no relative.
-fn holds_no_relative(inside: &str) -> bool {
-    matches!(inside, "current-focus" | "redirect-focus")
-}
-
-/// Reads which ancestor a `redirect-focus` hands the focus to. Every fact of
-/// a control it may name is known when the redirect is judged.
-pub(crate) fn redirect_target(
-    report: &mut Report,
-    backends: Parsed<Backends>,
-    value: &Value,
-    path: &str,
-) -> Parsed<Matcher<ObjectFact>> {
-    let mut parser = MatchParser {
-        report,
-        subject: Ok(Subject::Control),
-        backends,
-        moments: backends.map_or_default(Moment::of_control),
-        kinds: Ok(()),
-        names_raw_class: false,
-        names_unwrapped_class: false,
-    };
-    let around = Around {
-        inside: Some("redirect-focus"),
-        ..Around::default()
-    };
-    parser.group(value, path, around)
 }
 
 impl MatchParser<'_> {
@@ -321,6 +286,13 @@ impl MatchParser<'_> {
     ) -> Parsed<Matcher<L>> {
         if let Some(relative) = Relative::named(key) {
             let usable = self.usable(Used::Relative(relative), here, around);
+            if let Some(is) = self.no_relative(relative, value, here)? {
+                usable?;
+                return Ok(held(
+                    self.placed(L::step(Step::Missing(relative)), here)?,
+                    is,
+                ));
+            }
             let around = Around {
                 steps: around.steps.saturating_add(1),
                 inside: Some(relative.name()),
@@ -338,13 +310,21 @@ impl MatchParser<'_> {
                 return Err(self.misplaced_kind(here));
             }
             let usable = self.usable(Used::Fact(fact), here, around);
-            let atom = self.fact(fact, value, here);
-            usable?;
-            let atom = atom?;
-            if let Atom::Object(object @ ObjectFact::Supports(_)) = &atom {
-                self.patterns_are_had(object, here)?;
+            if is_only_absence(value) {
+                usable?;
             }
-            return self.placed(L::atom(atom), here);
+            let read = self.fact_and_absence(fact, value, here);
+            usable?;
+            let mut found = Vec::new();
+            for (atom, is) in read? {
+                if let Atom::Object(object @ ObjectFact::Supports(_)) = &atom {
+                    self.patterns_are_had(object, here)?;
+                }
+                found.push(self.placed(L::atom(atom), here).map(|fact| held(fact, is)));
+            }
+            return OneOrMore::new(every(found)?)
+                .map(all)
+                .ok_or_else(|| self.report.refuse(here, "holds no test"));
         }
         match key {
             "any-of" | "all-of" => {
@@ -365,16 +345,26 @@ impl MatchParser<'_> {
             }
             "not" => {
                 let around = self.nested(around, here)?;
-                Ok(Matcher::Not(Box::new(self.group(value, here, around)?)))
+                let denied = self.group(value, here, around);
+                self.denies_one(value, here)?;
+                Ok(Matcher::Not(Box::new(denied?)))
             }
-            "missing" => self.absent(Absence::Missing, value, here, around),
-            "blank" => self.absent(Absence::Blank, value, here, around),
+            "missing" => Err(self.absence_first(Absence::Missing, value, here)),
+            "blank" => Err(self.absence_first(Absence::Blank, value, here)),
             "current-focus" => {
                 let usable = self.usable(Used::CurrentFocus, here, around);
                 let around = Around {
                     inside: Some("current-focus"),
                     ..around
                 };
+                let is_alone = value.as_table().is_some_and(|table| table.len() == 1);
+                if let Some(is) = value.get("missing").and_then(Value::as_bool)
+                    && is_alone
+                {
+                    usable?;
+                    let fact = L::current_focus(FocusTest::Missing);
+                    return Ok(held(self.placed(fact, here)?, is));
+                }
                 let inner = self.group::<ObjectFact>(value, here, around);
                 usable?;
                 let test = FocusTest::Is(Box::new(inner?));
@@ -383,7 +373,7 @@ impl MatchParser<'_> {
             "id" | "backend" | "action" => Err(refuse_misplaced(self.report, here, key)),
             _ => {
                 let mut known = known_names();
-                known.extend(["any-of", "all-of", "not", "missing", "blank"].map(str::to_owned));
+                known.extend(["any-of", "all-of", "not"].map(str::to_owned));
                 let reason = format!("is not a fact{}", near(key, &known));
                 Err(self.report.unknown(here, &reason))
             }
@@ -435,18 +425,18 @@ impl MatchParser<'_> {
             Ok(Subject::ReadWith | Subject::ReadClassAs { .. })
         );
         let is_of_event = Fact::named(key) == Some(Fact::FocusInside) && around.inside.is_some();
-        let relatives = relatives(key, value);
-        let is_misplaced = around.inside.is_some_and(holds_no_relative) && !relatives.is_empty();
+        let relative = Relative::named(key);
+        let is_misplaced = around.inside == Some("current-focus") && relative.is_some();
         if is_on_window || is_of_event || is_misplaced {
             return false; // Refused for another reason.
         }
         // With no moments, the kind was refused, and may have been a focus.
         let is_focus = self.subject != Ok(Subject::Control)
             && self.moments.iter().all(|moment| moment.is_of_focus());
-        let is_few = !relatives.is_empty()
-            && relatives
-                .iter()
-                .all(|relative| matches!(relative.name(), "parent" | "ancestor"));
+        let is_few = matches!(
+            relative,
+            Some(Relative::One(OneStep::Parent) | Relative::Ancestor)
+        );
         !(is_focus && is_few) && is_on_demand(key, value)
     }
 
@@ -460,7 +450,7 @@ impl MatchParser<'_> {
         self.names_unwrapped_class |= used == Used::Fact(Fact::UnwrappedWindowClass);
         let mut result = Ok(());
         if matches!(used, Used::Relative(_)) {
-            if let Some(inside) = around.inside.filter(|inside| holds_no_relative(inside)) {
+            if let Some(inside) = around.inside.filter(|inside| *inside == "current-focus") {
                 let reason = format!("cannot stand in `{inside}`, which holds no relative");
                 return Err(self.report.refuse(path, reason));
             }
@@ -580,6 +570,39 @@ impl MatchParser<'_> {
         Ok(())
     }
 
+    /// What a fact's value asks: each atom, and whether it must hold or
+    /// must not. A `false` is a `not`, so that both count a question that
+    /// could not be answered alike.
+    fn fact_and_absence(
+        &mut self,
+        fact: Fact,
+        value: &Value,
+        path: &str,
+    ) -> Parsed<Vec<(Atom, bool)>> {
+        if fact == Fact::Attributes {
+            return self.attributes(value, path);
+        }
+        let Tested { absences, rest } = split(self.report, value, path)?;
+        let mut found = Vec::new();
+        for (absence, is) in absences {
+            let is_missable = Text::named(fact.name()).is_some()
+                || matches!(
+                    fact,
+                    Fact::Activity | Fact::ParentWindowClass | Fact::ApplicationVersion
+                );
+            if absence == Absence::Missing && !is_missable {
+                let reason = format!("`{}` cannot be missing", fact.name());
+                return Err(self.report.refuse(&format!("{path}.missing"), reason));
+            }
+            found.push((self.absence(fact, absence, is, path)?, is));
+        }
+        if let Some(rest) = rest {
+            let is = rest.as_bool() != Some(false);
+            found.push((self.fact(fact, &rest, path)?, is));
+        }
+        Ok(found)
+    }
+
     /// The value of a fact.
     fn fact(&mut self, fact: Fact, value: &Value, path: &str) -> Parsed<Atom> {
         let text = |parser: &mut Self, text| {
@@ -616,22 +639,30 @@ impl MatchParser<'_> {
             Fact::Framework => text(self, Text::Framework)?,
             Fact::ProviderDescription => text(self, Text::ProviderDescription)?,
             Fact::Presentation => ObjectFact::Presentation(self.one_of(fact, value, path)?).into(),
-            Fact::IsWindowContent => ObjectFact::IsWindowContent(self.yes_no(value, path)?).into(),
+            Fact::IsWindowContent => self
+                .yes_no(value, path)
+                .map(|_| ObjectFact::IsWindowContent.into())?,
             Fact::ChildCount => ObjectFact::ChildCount(self.child_count(value, path)?).into(),
             Fact::ControlType => ObjectFact::ControlType(self.one_of(fact, value, path)?).into(),
             Fact::Supports => ObjectFact::Supports(self.tests(fact, value, path)?).into(),
-            Fact::Attributes => ObjectFact::Attributes(self.attributes(value, path)?).into(),
-            Fact::Kind => return Err(self.misplaced_kind(path)),
+            // Read apart, since it holds a fact for each of its names.
+            Fact::Attributes | Fact::Kind => return Err(self.misplaced_kind(path)),
             Fact::Property => self.property(value, path)?.into(),
             Fact::Activity => EventFact::Activity(self.tests(fact, value, path)?).into(),
             Fact::ObjectId => EventFact::ObjectId(self.tests(fact, value, path)?).into(),
             Fact::ChildId => EventFact::ChildId(self.tests(fact, value, path)?).into(),
-            Fact::IsCurrentFocus => EventRuleFact::IsCurrentFocus(self.yes_no(value, path)?).into(),
-            Fact::InCurrentFocusWindow => {
-                EventRuleFact::InCurrentFocusWindow(self.yes_no(value, path)?).into()
-            }
-            Fact::FocusInside => EventRuleFact::FocusInside(self.yes_no(value, path)?).into(),
-            Fact::WindowFocused => EventRuleFact::WindowFocused(self.yes_no(value, path)?).into(),
+            Fact::IsCurrentFocus => self
+                .yes_no(value, path)
+                .map(|_| EventRuleFact::IsCurrentFocus.into())?,
+            Fact::InCurrentFocusWindow => self
+                .yes_no(value, path)
+                .map(|_| EventRuleFact::InCurrentFocusWindow.into())?,
+            Fact::FocusInside => self
+                .yes_no(value, path)
+                .map(|_| EventRuleFact::FocusInside.into())?,
+            Fact::WindowFocused => self
+                .yes_no(value, path)
+                .map(|_| EventRuleFact::WindowFocused.into())?,
         })
     }
 
@@ -668,7 +699,7 @@ impl MatchParser<'_> {
         count.ok_or_else(|| {
             let reason = format!(
                 "must be one whole number from 0 to {}, not {}",
-                ChildCount::MOST_SEEN - 1,
+                crate::rule::MOST_CONTROLS_SEEN - 1,
                 shown(value)
             );
             self.report.refuse(path, reason)
@@ -697,20 +728,49 @@ impl MatchParser<'_> {
         }
     }
 
-    fn attributes(&mut self, value: &Value, path: &str) -> Parsed<OneOrMore<AttributeTest>> {
+    fn attributes(&mut self, value: &Value, path: &str) -> Parsed<Vec<(Atom, bool)>> {
         let reason = "must be a table of attribute names, each with a test of its text";
         let Some(table) = value.as_table() else {
             return Err(self.report.refuse(path, reason));
         };
-        let mut found = Vec::new();
-        for (name, value) in table {
-            let tests = self.tests(Fact::Attributes, value, &key_path(path, name));
-            found.push(tests.map(|tests| AttributeTest {
-                name: name.clone(),
-                tests,
-            }));
+        if table.is_empty() {
+            return Err(self.report.refuse(path, reason));
         }
-        OneOrMore::new(every(found)?).ok_or_else(|| self.report.refuse(path, reason))
+        let mut found = Vec::new();
+        let mut wrong = Ok(());
+        for (name, value) in table {
+            let here = key_path(path, name);
+            let mut add = |test, is| {
+                let name = name.clone();
+                found.push((
+                    ObjectFact::Attribute(AttributeFact { name, test }).into(),
+                    is,
+                ));
+            };
+            let Tested { absences, rest } = match split(self.report, value, &here) {
+                Ok(tested) => tested,
+                Err(refused) => {
+                    wrong = Err(refused);
+                    continue;
+                }
+            };
+            for (absence, is) in absences {
+                add(
+                    match absence {
+                        Absence::Missing => AttributeTest::Missing,
+                        Absence::Blank => AttributeTest::Blank,
+                    },
+                    is,
+                );
+            }
+            if let Some(rest) = rest {
+                match self.tests(Fact::Attributes, &rest, &here) {
+                    Ok(tests) => add(AttributeTest::Text(tests), true),
+                    Err(refused) => wrong = Err(refused),
+                }
+            }
+        }
+        wrong.map(|()| found)
     }
 
     /// The properties of a change, each one some kind of the rule tells.
@@ -739,132 +799,131 @@ impl MatchParser<'_> {
         result.map(|()| EventFact::Property(properties))
     }
 
-    /// The names in `missing` or `blank`.
-    fn absent<L: Level>(
-        &mut self,
-        absence: Absence,
-        value: &Value,
-        path: &str,
-        around: Around,
-    ) -> Parsed<Matcher<L>> {
-        let Some(table) = value.as_table() else {
-            if value.is_array() {
-                return Err(plain_list(self.report, path));
-            }
-            return self.absent_name(absence, value, path, around);
-        };
-        let mut found = Vec::new();
-        for (key, value) in table {
-            let here = key_path(path, key);
-            found.push(match key.as_str() {
-                "any-of" | "all-of" => self.absent_names(absence, value, key, path, around),
-                _ => {
-                    let reason = "takes one name, { any-of = [...] } or { all-of = [...] }";
-                    Err(self.report.unknown(&here, reason))
-                }
-            });
-        }
-        if found.is_empty() {
-            let reason = "takes one name, { any-of = [...] } or { all-of = [...] }";
-            found.push(Err(self.report.refuse(path, reason)));
-        }
-        self.combined(found, true, path)
-    }
-
-    /// The names in one list of `missing` or `blank`.
-    fn absent_names<L: Level>(
-        &mut self,
-        absence: Absence,
-        value: &Value,
-        key: &str,
-        path: &str,
-        around: Around,
-    ) -> Parsed<Matcher<L>> {
-        let here = format!("{path}.{key}");
-        let Some(list) = value.as_array() else {
-            return Err(self.report.refuse(&here, "must be a list"));
-        };
-        if list.is_empty() {
-            let reason = "is an empty list, which can never match";
-            return Err(self.report.refuse(&here, reason));
-        }
-        let mut found = Vec::new();
-        for name in list {
-            found.push(self.absent_name(absence, name, path, around));
-        }
-        self.combined(found, key == "all-of", path)
-    }
-
-    fn absent_name<L: Level>(
-        &mut self,
-        absence: Absence,
-        value: &Value,
-        path: &str,
-        around: Around,
-    ) -> Parsed<Matcher<L>> {
-        let Some(name) = value.as_str() else {
-            let reason = format!("{} is not the name of a fact or a relative", shown(value));
-            return Err(self.report.refuse(path, reason));
-        };
-        let fact = Fact::named(name);
-        let used = if let Some(fact) = fact {
-            Used::Fact(fact)
-        } else if let Some(relative) = Relative::named(name) {
-            Used::Relative(relative)
-        } else if name == "current-focus" {
-            Used::CurrentFocus
-        } else {
-            let reason = format!(
-                "\"{name}\" is not a fact or a relative{}",
-                near(name, &known_names())
-            );
-            return Err(self.report.unknown(path, &reason));
-        };
+    /// A `missing` or `blank` of a fact, which its value holds.
+    fn absence(&mut self, fact: Fact, absence: Absence, is: bool, path: &str) -> Parsed<Atom> {
+        let name = fact.name();
+        let here = format!("{path}.{}", absence.name());
         let text = Text::named(name);
-        let is_text = text.is_some() || fact == Some(Fact::Activity);
-        if absence == Absence::Blank && !is_text {
-            let reason = format!("\"{name}\" is not a text, so it cannot be blank");
-            return Err(self.report.refuse(path, reason));
+        let is_text = text.is_some() || fact == Fact::Activity;
+        if absence == Absence::Blank {
+            return match text {
+                Some(text) => Ok(ObjectFact::Blank(text).into()),
+                None if fact == Fact::Activity => Ok(EventFact::BlankActivity.into()),
+                None => {
+                    let reason = format!("`{name}` is not a text, so it cannot be blank");
+                    Err(self.report.refuse(&here, reason))
+                }
+            };
         }
-        let is_missable = match fact {
-            None | Some(Fact::ParentWindowClass | Fact::ApplicationVersion) => true,
-            Some(_) => is_text,
-        };
-        if !is_missable {
-            let reason = format!("\"{name}\" cannot be missing");
-            return Err(self.report.refuse(path, reason));
+        if is_text {
+            self.never_missing(fact, is, &here)?;
         }
-        if absence == Absence::Missing {
-            self.never_missing(name, fact.filter(|_| is_text), path)?;
-        }
-        self.usable(used, path, around)?;
-        let fact = match (absence, used) {
-            (Absence::Blank, _) => L::atom(text.map_or_else(
-                || EventFact::BlankActivity.into(),
-                |text| ObjectFact::Blank(text).into(),
-            )),
-            (Absence::Missing, Used::Relative(relative)) => L::step(Step::Missing(relative)),
-            (Absence::Missing, Used::CurrentFocus) => L::current_focus(FocusTest::Missing),
-            (Absence::Missing, Used::Fact(Fact::ParentWindowClass)) => {
-                L::atom(WindowFact::MissingParentClass.into())
-            }
-            (Absence::Missing, Used::Fact(Fact::ApplicationVersion)) => {
-                L::atom(WindowFact::MissingApplicationVersion.into())
-            }
-            (Absence::Missing, Used::Fact(_) | Used::Pattern(_)) => {
-                SpokenText::named(name).and_then(|text| L::atom(ObjectFact::Missing(text).into()))
-            }
-        };
         self.backends?;
-        self.placed(fact, path)
+        match (fact, SpokenText::named(name)) {
+            (Fact::ParentWindowClass, _) => Ok(WindowFact::MissingParentClass.into()),
+            (Fact::ApplicationVersion, _) => Ok(WindowFact::MissingApplicationVersion.into()),
+            (_, Some(text)) => Ok(ObjectFact::Missing(text).into()),
+            (_, None) => Err(self
+                .report
+                .refuse(&here, format!("`{name}` is never missing"))),
+        }
+    }
+
+    /// `missing` of a relative, if that is what the table asks.
+    fn no_relative(
+        &mut self,
+        relative: Relative,
+        value: &Value,
+        path: &str,
+    ) -> Parsed<Option<bool>> {
+        let Some(table) = value.as_table() else {
+            return Ok(None);
+        };
+        // The old order has its own refusal, which shows the new one.
+        let is_name = |value: &Value| value.is_str() || value.is_array() || value.is_table();
+        let Some(value) = table.get("missing").filter(|value| !is_name(value)) else {
+            return Ok(None);
+        };
+        let here = format!("{path}.missing");
+        let is = self.yes_no(value, &here)?;
+        let instead = match (relative, is) {
+            (Relative::Child, true) => "child-count = 0",
+            (Relative::Child, false) => "not.child-count = 0",
+            (Relative::Ancestor, true) => "parent.missing = true",
+            (Relative::Ancestor, false) => "parent.missing = false",
+            (Relative::One(OneStep::LastChild), true) => "first-child.missing = true",
+            (Relative::One(OneStep::LastChild), false) => "first-child.missing = false",
+            _ if table.len() > 1 => {
+                let reason = format!(
+                    "must stand alone: any other condition on `{}` already needs one",
+                    relative.name()
+                );
+                return Err(self.report.refuse(&here, reason));
+            }
+            _ => return Ok(Some(is)),
+        };
+        Err(self.report.refuse(&here, format!("is written `{instead}`")))
+    }
+
+    /// Refuses the old order, in which `missing` or `blank` came first.
+    fn absence_first(&mut self, absence: Absence, value: &Value, here: &str) -> Refused {
+        let word = absence.name();
+        if value.is_bool() {
+            let reason = match absence {
+                Absence::Blank => "is a test of a text, as in `name.blank = true`",
+                Absence::Missing if here.ends_with("current-focus.missing") => {
+                    "must stand alone: any other condition on it already needs one"
+                }
+                Absence::Missing => {
+                    "stands after the fact or control it tests, as in `next.missing = true`"
+                }
+            };
+            return self.report.refuse(here, reason);
+        }
+        // The controls whose fact it is, back to the entry or group.
+        let mut outside: Vec<&str> = here.split('.').rev().skip(1).collect();
+        let is_control = |word: &&str| Relative::named(word).is_some() || *word == "current-focus";
+        outside.truncate(outside.iter().take_while(|each| is_control(each)).count());
+        outside.reverse();
+        let mut written: Vec<String> = plain_names(value)
+            .into_iter()
+            .map(|name| match (absence, name) {
+                (Absence::Missing, "child") => "child-count = 0".to_owned(),
+                _ => format!("{name}.{word} = true"),
+            })
+            .map(|test| {
+                let mut path = outside.clone();
+                path.push(&test);
+                path.join(".")
+            })
+            .collect();
+        if written.is_empty() {
+            written.push(format!("name.{word} = true"));
+        }
+        let reason = format!("stands after what it tests: `{}`", written.join("`, `"));
+        self.report.refuse(here, reason)
+    }
+
+    /// Refuses a `not` over several facts, which reads as "none of these"
+    /// and would mean "not all of these".
+    fn denies_one(&mut self, value: &Value, here: &str) -> Parsed<()> {
+        let several = |value: &Value| value.as_table().is_some_and(|table| table.len() > 1);
+        if several(value) || value.get("attributes").is_some_and(several) {
+            let reason = "holds several facts; write `not.any-of = [{ ... }, { ... }]` if none of \
+                          them may be true, or `not.all-of = [{ ... }, { ... }]` if they may not \
+                          all be true together";
+            return Err(self.report.refuse(here, reason));
+        }
+        Ok(())
     }
 
     /// Refuses `missing` for a text UI Automation always gives, if the rule
     /// could be judged there.
-    fn never_missing(&mut self, name: &str, text: Option<Fact>, path: &str) -> Parsed<()> {
-        let Some(text) = text.filter(|text| *text != Fact::Value) else {
+    fn never_missing(&mut self, text: Fact, is: bool, path: &str) -> Parsed<()> {
+        if text == Fact::Value {
             return Ok(());
-        };
+        }
+        let name = text.name();
         let is_shared = matches!(text.of(), FactOf::Control);
         let is_judged_there = match self.backends {
             Ok(Backends::Only(Backend::Uia)) => true,
@@ -880,10 +939,19 @@ impl MatchParser<'_> {
             ""
         };
         let reason = format!(
-            "\"{name}\" is never missing in UI Automation, which answers an empty text; write \
-             `blank = \"{name}\"`{or}"
+            "is never true of `{name}` in UI Automation, which answers an empty text; write \
+             `{name}.blank = {is}`{or}"
         );
         Err(self.report.refuse(path, reason))
+    }
+}
+
+/// The fact, or its denial.
+fn held<L>(fact: Matcher<L>, is: bool) -> Matcher<L> {
+    if is {
+        fact
+    } else {
+        Matcher::Not(Box::new(fact))
     }
 }
 

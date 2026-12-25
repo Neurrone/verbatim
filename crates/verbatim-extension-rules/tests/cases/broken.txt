@@ -139,7 +139,7 @@ any both | any-of = [{ window-class = "a" }, { role = "pane" }]
 match: in an any-application file must directly name a class, framework, automation id or activity
 
 # an any-application rule that names no class only as missing
-any both | missing = "parent-window-class"
+any both | parent-window-class.missing = true
 match: in an any-application file must directly name a class, framework, automation id or activity
 
 # no kind
@@ -152,11 +152,11 @@ match.kind: is not written; "any" covers every kind
 
 # silent on another event
 both | kind = ["focus", "name-change"] | "silent"
-match.kind: `silent` is only for focus, foreground, menu-start, not "name-change"
+match.kind: `silent` is only for focus, foreground, menu-start, not "name-change"; to leave out any other event, write `action = "refuse"`
 
 # silent on every event
 both | kind = "any" | "silent"
-match.kind: `silent` is only for focus, foreground, menu-start, not "any"
+match.kind: `silent` is only for focus, foreground, menu-start, not "any"; to leave out any other event, write `action = "refuse"`
 
 # trust-focus on another event
 both | kind = "alert" | "trust-focus"
@@ -168,7 +168,7 @@ match.kind: `allow-repeat` is only for focus, foreground, menu-start, not "value
 
 # silent-in-speech on another event
 both | kind = "value-change" | "silent-in-speech"
-match.kind: `silent-in-speech` is only for focus, foreground, menu-start, not "value-change"
+match.kind: `silent-in-speech` is only for focus, foreground, menu-start, not "value-change"; to leave out any other event, write `action = "refuse"`
 
 # use-inner-window on another event
 msaa | kind = "foreground" | "use-inner-window"
@@ -232,7 +232,7 @@ match.kind: "caret-move" is not one of the names for `kind`; caret, terminal and
 
 # unknown property
 uia | kind = "name-change" ; property = "title" | "refuse"
-match.property: "title" is not one of the names for `property`
+match.property: "title" is not one of the names for `property`; did you mean "name"?
 
 # unknown presentation
 both | presentation = "table"
@@ -244,15 +244,15 @@ match.control-type: "combo-box" is not one of the names for `control-type`; did 
 
 # unknown pattern
 uia | supports = "grid"
-match.supports: "grid" is not one of the names for `supports`
+match.supports: "grid" is not one of the names for `supports`; did you mean "table"?
 
 # unknown name in missing
-both | missing = "names"
-match.missing: "names" is not a fact or a relative; did you mean "name"?
+both | names.missing = true
+match.names: is not a fact; did you mean "name"?
 
 # missing on a fact that is true or false
-msaa | kind = "focus" ; missing = "focus-inside" | "refuse"
-match.missing: "focus-inside" cannot be missing
+msaa | kind = "focus" ; role = "pane" ; focus-inside.missing = true | "refuse"
+match.focus-inside.missing: `focus-inside` cannot be missing
 
 # a match that is no table
 both | role = "pane" ; parent = "pane"
@@ -274,10 +274,6 @@ match.states: can hold several at once, so write { any-of = [...] } or { all-of 
 uia | supports = ["value", "text"]
 match.supports: can hold several at once, so write { any-of = [...] } or { all-of = [...] }
 
-# a plain list in missing
-msaa | missing = ["name", "value"]
-match.missing: can hold several at once, so write { any-of = [...] } or { all-of = [...] }
-
 # a group that is no list
 both | any-of = { role = "pane" }
 match.any-of: must be a list of one or more tables of facts
@@ -292,11 +288,11 @@ match.role: is an empty list, which can never match
 
 # a regular expression
 both | name = { regex = "a.*" }
-match.name.regex: is not a test of a value; there are any-of, all-of, prefix, contains, has-word, at-least and below
+match.name.regex: is not a test of a value; there are any-of, all-of, prefix, contains, has-word, at-least, below, blank and missing; a rule cannot compare two facts
 
 # not inside a value
 both | states = { not = "focused" }
-match.states.not: is not a test of a value; there are any-of, all-of, prefix, contains, has-word, at-least and below
+match.states.not: is not a test of a value; there are any-of, all-of, prefix, contains, has-word, at-least, below, blank and missing; a rule cannot compare two facts
 
 # all-of on a fact with one value
 both | role = { all-of = ["pane", "list"] }
@@ -351,32 +347,28 @@ msaa | attributes = { class = { has-word = "a b" } }
 match.attributes.class.has-word: must be one word
 
 # a missing name in both backends
-both | missing = "name"
-match.missing: "name" is never missing in UI Automation, which answers an empty text; write `blank = "name"`, or `backend = "msaa"`
+both | name.missing = true
+match.name.missing: is never true of `name` in UI Automation, which answers an empty text; write `name.blank = true`, or `backend = "msaa"`
 
 # a missing class name in UI Automation
-uia | missing = "uia-class-name"
-match.missing: "uia-class-name" is never missing in UI Automation, which answers an empty text; write `blank = "uia-class-name"`
+uia | uia-class-name.missing = true
+match.uia-class-name.missing: is never true of `uia-class-name` in UI Automation, which answers an empty text; write `uia-class-name.blank = true`
 
 # a missing role
-both | missing = "role"
-match.missing: "role" cannot be missing
+both | role.missing = true
+match.role.missing: `role` cannot be missing
 
 # a blank role
-both | blank = "role"
-match.blank: "role" is not a text, so it cannot be blank
+both | role.blank = true
+match.role.blank: `role` is not a text, so it cannot be blank
 
 # a blank current focus
-both | blank = "current-focus"
-match.blank: "current-focus" is not a text, so it cannot be blank
+both | current-focus.blank = true
+match.current-focus.blank: is a test of a text, as in `name.blank = true`
 
 # a fact that not every kind has
 uia | kind = "any" ; uia-class-name = "a" | "refuse"
 match.uia-class-name: cannot be used by `refuse` when a UI Automation "foreground" event arrives: Windows tells it of a window, so only the window's facts are known
-
-# a plain list in blank
-both | blank = ["name", "value"]
-match.blank: can hold several at once, so write { any-of = [...] } or { all-of = [...] }
 
 # children read of every control in a window
 uia | window-class = "EXCEL7" ; child = { role = "data-grid" }
@@ -403,7 +395,7 @@ msaa | kind = "focus" ; window-class = "a" ; child = { role = "pane" } | "refuse
 match.child: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, name, value, control-type, automation-id, uia-class-name, is-window-content = true, presentation, attributes
 
 # children read of every control in a window by a copied text
-both | window-class = "a" | set.name = { from = "name", of = "next" }
+both | window-class = "a" | set.name = { from = "next.name" }
 action.set: copies a text from another control, so the match must directly say which controls the rule is about, by one of role, states, name, value, control-type, automation-id, uia-class-name, is-window-content = true, presentation, attributes
 
 # the window's content by its ids
@@ -431,8 +423,8 @@ both | role = "pane" ; parent = { parent = { parent = { parent = { role = "pane"
 match.parent.parent.parent.parent: is one step too many: a rule goes at most 3 steps to a relative
 
 # a fourth step in missing
-both | role = "pane" ; parent.next.first-child.missing = "next"
-match.parent.next.first-child.missing: is one step too many: a rule goes at most 3 steps to a relative
+both | role = "pane" ; parent.next.first-child.next.missing = true
+match.parent.next.first-child.next: is one step too many: a rule goes at most 3 steps to a relative
 
 # a wrong name three steps away, in a list
 msaa | role = "pane" ; any-of = [{ child-count = 1 }, { first-child.next.first-child.role = "scrollbar" }]
@@ -456,27 +448,27 @@ match.ancestor.child-count: is read on demand, so the rule must also directly sa
 
 # a count that is no number
 both | role = "pane" ; child-count = "1"
-match.child-count: must be one whole number from 0 to 4095, not "1"
+match.child-count: must be one whole number from 0 to 999, not "1"
 
 # a count below nothing
 both | role = "pane" ; child-count = -1
-match.child-count: must be one whole number from 0 to 4095, not -1
+match.child-count: must be one whole number from 0 to 999, not -1
 
 # a count of as many children as are looked at, beyond which there may be more
-both | role = "pane" ; child-count = 4096
-match.child-count: must be one whole number from 0 to 4095, not 4096
+both | role = "pane" ; child-count = 1000
+match.child-count: must be one whole number from 0 to 999, not 1000
 
 # a count that is not exact
 both | role = "pane" ; child-count = { at-least = 2 }
-match.child-count: must be one whole number from 0 to 4095, not { at-least = 2 }
+match.child-count: must be one whole number from 0 to 999, not { at-least = 2 }
 
 # several counts
 both | role = "pane" ; child-count = [1, 2]
-match.child-count: must be one whole number from 0 to 4095, not [1, 2]
+match.child-count: must be one whole number from 0 to 999, not [1, 2]
 
 # a missing count
-both | role = "pane" ; missing = "child-count"
-match.missing: "child-count" cannot be missing
+both | role = "pane" ; child-count.missing = true
+match.child-count.missing: `child-count` cannot be missing
 
 # a count on a UI Automation focus
 uia | kind = "focus" ; role = "pane" ; child-count = 1 | "refuse"
@@ -494,10 +486,6 @@ match.parent.kind: belongs to the event, so it cannot stand in `parent`
 msaa | kind = "focus" ; ancestor = { focus-inside = true } | "refuse"
 match.ancestor.focus-inside: belongs to the event, so it cannot stand in `ancestor`
 
-# an empty list in missing
-both | role = "pane" ; missing = { any-of = [] }
-match.missing.any-of: is an empty list, which can never match
-
 # a UI Automation fact in both backends
 both | automation-id = "a"
 match.automation-id: is not a shared fact; it needs `backend = "uia"`
@@ -507,8 +495,8 @@ both | role = "pane" ; parent = { framework = "WPF" }
 match.parent.framework: is not a shared fact; it needs `backend = "uia"`
 
 # a UI Automation fact in both backends in missing
-both | missing = "automation-id"
-match.missing: is not a shared fact; it needs `backend = "uia"`
+both | automation-id.missing = true
+match.automation-id: is not a shared fact; it needs `backend = "uia"`
 
 # a focus fact in both backends
 both | kind = "focus" ; is-current-focus = true | "refuse"
@@ -555,8 +543,8 @@ msaa | kind = "focus" ; role = "pane" ; current-focus = { parent = { role = "pan
 match.current-focus.parent: cannot stand in `current-focus`, which holds no relative
 
 # a relative of the current focus that is missing
-msaa | kind = "focus" ; role = "pane" ; current-focus = { missing = "parent" } | "refuse"
-match.current-focus.missing: cannot stand in `current-focus`, which holds no relative
+msaa | kind = "focus" ; role = "pane" ; current-focus.parent.missing = true | "refuse"
+match.current-focus.parent: cannot stand in `current-focus`, which holds no relative
 
 # a focus fact after acceptance
 msaa | kind = "focus" ; is-current-focus = true | "silent"
@@ -596,7 +584,7 @@ match.current-focus: cannot be used by `refuse` when a UI Automation "focus" eve
 
 # a parent on an MSAA focus
 msaa | kind = "focus" ; parent = { role = "list" } | "refuse"
-match.parent: cannot be used by `refuse` before an MSAA "focus" event is accepted: of the relatives only `ancestor` and `child` are known there
+match.parent: cannot be used by `refuse` before an MSAA "focus" event is accepted: of other controls only `ancestor`, `child` and `active-child` are known there
 
 # accept, with a role on an MSAA alert
 both | kind = "alert" ; role = "pane" | "accept"
@@ -731,64 +719,20 @@ both | role = "pane" | add-behaviours = "list"
 action.add-behaviours: "list" is not a name it takes
 
 # an unknown target
-both | role = "pane" | redirect-focus = "next"
-action.redirect-focus: "next" is not "active-child", "first-child" or the facts of an ancestor, as in `redirect-focus.ancestor.role = "menu"`
-
-# a redirect to the parent
-both | role = "pane" | redirect-focus = "parent"
-action.redirect-focus: "parent" is not "active-child", "first-child" or the facts of an ancestor, as in `redirect-focus.ancestor.role = "menu"`
-
-# a redirect to a relative that is no target
-both | role = "pane" | redirect-focus = { child = { role = "list" } }
-action.redirect-focus.child: is not a target with facts of its own; only `ancestor` is
-
-# a redirect to the first child that says which
-both | role = "pane" | redirect-focus.first-child.role = "list"
-action.redirect-focus.first-child: is not a target with facts of its own; only `ancestor` is
-
-# a wrong name in a redirect with dots
-both | role = "pane" | redirect-focus.ancestor.not.role = "menuu"
-action.redirect-focus.ancestor.not.role: "menuu" is not one of the names for `role`; did you mean "menu"?
+both | role = "pane" | redirect-focus = "nxt"
+action.redirect-focus: "nxt" is not a control: `nxt` is none of parent, previous, next, first-child, last-child, ancestor, child, active-child; did you mean "next"?
 
 # a redirect that names nothing
 both | role = "pane" | redirect-focus = {}
-action.redirect-focus: must be "active-child", "first-child" or the facts of an ancestor, as in `redirect-focus.ancestor.role = "menu"`
-
-# a redirect to any ancestor
-both | role = "pane" | redirect-focus = { ancestor = {} }
-action.redirect-focus.ancestor: holds no fact, so it would match everything
-
-# a relative of a redirect's ancestor
-both | role = "pane" | redirect-focus = { ancestor = { role = "menu", parent = { role = "window" } } }
-action.redirect-focus.ancestor.parent: cannot stand in `redirect-focus`, which holds no relative
-
-# a missing relative of a redirect's ancestor, with nothing else
-both | role = "pane" | redirect-focus = { ancestor = { missing = "parent" } }
-action.redirect-focus.ancestor.missing: cannot stand in `redirect-focus`, which holds no relative
-
-# the focus in a redirect's ancestor
-both | role = "pane" | redirect-focus = { ancestor = { current-focus = { role = "menu" } } }
-action.redirect-focus.ancestor.current-focus: belongs to the event, so it cannot stand in `redirect-focus`
-
-# a fact of one backend in a redirect's ancestor
-both | role = "pane" | redirect-focus = { ancestor = { automation-id = "a" } }
-action.redirect-focus.ancestor.automation-id: is not a shared fact; it needs `backend = "uia"`
-
-# a read on demand in a redirect's ancestor that says not which
-uia | role = "pane" | redirect-focus = { ancestor = { supports = "selection" } }
-action.redirect-focus.ancestor.supports: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, name, value, control-type, automation-id, uia-class-name, is-window-content = true, presentation, attributes
-
-# an unknown role of a redirect's ancestor
-both | role = "pane" | redirect-focus = { ancestor = { role = "menuu" } }
-action.redirect-focus.ancestor.role: "menuu" is not one of the names for `role`; did you mean "menu"?
+action.redirect-focus: names one control in quotes, as in `redirect-focus = "ancestor"`; its conditions stand in the match, as in `ancestor.role = "menu"`
 
 # a copy of an unknown fact
 both | role = "pane" | set.name = { from = "help-text" }
-action.set.name: "help-text" is not a text it can take
+action.set.name: "help-text" is not a text it can take; did you mean "description"?
 
 # a copy of itself
 both | role = "pane" | set.name = { from = "name" }
-action.set.name: copies itself; it needs another fact, or `of`
+action.set.name: copies itself; it needs another text, or another control's, as in { from = "previous.name" }
 
 # a copy of a fact not shared
 both | role = "pane" | set.name = { from = "automation-id" }
@@ -828,11 +772,11 @@ action.set.announced-as-container: must be true or false
 
 # a copy from any ancestor
 both | role = "pane" | set.name = { from = "name", of = "ancestor" }
-action.set.name: "ancestor" is not a control one step away; there are parent, previous, next, first-child, last-child
+action.set.name: names the control and its text in one path: { from = "ancestor.name" }
 
 # two texts joined
 both | role = "pane" | set.name = { from = "name", and = "value" }
-action.set.name: must be a value, { from = ... } or { from = ..., of = ... }
+action.set.name: must be a value or { from = ... }, a text or the path to one, as in { from = "previous.name" }
 
 # one state added and removed
 both | role = "pane" | add-states = "busy" ; remove-states = "busy"
@@ -907,8 +851,8 @@ both | current-focus = { parent = { role = "pane" } }
 match.current-focus.parent: cannot stand in `current-focus`, which holds no relative
 
 # a missing relative in the focus, in such a rule
-both | current-focus = { missing = "parent" }
-match.current-focus.missing: cannot stand in `current-focus`, which holds no relative
+both | current-focus.parent.missing = true
+match.current-focus.parent: cannot stand in `current-focus`, which holds no relative
 
 # a part of a class with no mark
 both | raw-window-class = "a" | read-class-as = {}
@@ -938,18 +882,150 @@ match.attributes: must be a table of attribute names, each with a test of its te
 both | name = {}
 match.name: holds no test
 
-# nothing missing
-both | role = "pane" ; missing = {}
-match.missing: takes one name, { any-of = [...] } or { all-of = [...] }
-
-# missing in a way there is not
-both | role = "pane" ; missing = { not = "description" }
-match.missing.not: takes one name, { any-of = [...] } or { all-of = [...] }
-
 # missing with a number
-both | role = "pane" ; missing = 1
-match.missing: 1 is not the name of a fact or a relative
+both | role = "pane" ; next.missing = 1
+match.next.missing: must be true or false
 
-# several missing, not in a list
-both | role = "pane" ; missing = { any-of = "description" }
-match.missing.any-of: must be a list
+# missing before what it tests
+both | role = "pane" ; missing = "next"
+match.missing: stands after what it tests: `next.missing = true`
+
+# missing before a child
+both | role = "pane" ; missing = "child"
+match.missing: stands after what it tests: `child-count = 0`
+
+# missing before the parent of the parent
+both | role = "pane" ; parent.missing = "parent"
+match.parent.missing: stands after what it tests: `parent.parent.missing = true`
+
+# blank before two texts
+both | role = "pane" ; blank = { any-of = ["name", "value"] }
+match.blank: stands after what it tests: `name.blank = true`, `value.blank = true`
+
+# a missing child
+both | role = "pane" ; child.missing = true
+match.child.missing: is written `child-count = 0`
+
+# no missing child
+both | role = "pane" ; child.missing = false
+match.child.missing: is written `not.child-count = 0`
+
+# a missing ancestor
+both | role = "pane" ; ancestor.missing = true
+match.ancestor.missing: is written `parent.missing = true`
+
+# a missing last child
+both | role = "pane" ; last-child.missing = false
+match.last-child.missing: is written `first-child.missing = false`
+
+# missing beside a condition
+both | role = "pane" ; next = { missing = false, role = "list" }
+match.next.missing: must stand alone: any other condition on `next` already needs one
+
+# blank that is not true or false
+both | name.blank = "yes"
+match.name.blank: must be true or false
+
+# blank attribute that is not true or false
+msaa | role = "pane" ; attributes.tag.blank = 1
+match.attributes.tag.blank: must be true or false
+
+# not over two facts
+both | not = { role = "pane", name = "a" }
+match.not: holds several facts; write `not.any-of = [{ ... }, { ... }]` if none of them may be true, or `not.all-of = [{ ... }, { ... }]` if they may not all be true together
+
+# not over two attributes
+msaa | role = "pane" ; not.attributes = { tag = "a", level = "1" }
+match.not: holds several facts; write `not.any-of = [{ ... }, { ... }]` if none of them may be true, or `not.all-of = [{ ... }, { ... }]` if they may not all be true together
+
+# a section for a relative
+both | role = "pane" ; [rules.match.parent] ; role = "list"
+match.parent: is a section, which takes every line after it; write its lines below `[rules.match]`, as in `parent.role = ...`
+
+# a section for an alternative
+both | role = "pane" ; [[rules.match.any-of]] ; name = "a"
+match.any-of: is a section, which takes every line after it; write `any-of = [{ ... }, { ... }]` below `[rules.match]`, each entry on its own line
+
+# a section in a not
+both | role = "pane" ; [[rules.match.not.any-of]] ; name = "a"
+match.not.any-of: is a section, which takes every line after it; write `not.any-of = [{ ... }, { ... }]` below `[rules.match]`, each entry on its own line
+
+# a copy with the control apart
+both | role = "pane" | set.name = { from = "name", of = "previous" }
+action.set.name: names the control and its text in one path: { from = "previous.name" }
+
+# a path written as a text
+both | role = "pane" | set.name = "previous.name"
+action.set.name: would be spoken as "previous.name"; to copy that text, write { from = "previous.name" }
+
+# another text's name written as a text
+uia | role = "pane" | set.name = "automation-id"
+action.set.name: would be spoken as "automation-id"; to copy that text, write { from = "automation-id" }
+
+# a copy of a control
+both | role = "pane" | set.name = { from = "previous" }
+action.set.name: "previous" ends in a control; add which text it takes, as in "previous.name"
+
+# a path of four steps
+both | role = "pane" | redirect-focus = "parent.parent.next.first-child"
+action.redirect-focus: "parent.parent.next.first-child" is too long: a path has at most 3 steps to a control
+
+# an ancestor the match does not look for
+both | role = "pane" | redirect-focus = "ancestor"
+action.redirect-focus: names `ancestor`, the one that the match finds, and the match looks for none outside `not` and `any-of`; say there which it is, as in `ancestor.role = "list"`
+
+# a child the match only denies
+both | role = "pane" ; not.child.role = "list" | set.name = { from = "child.name" }
+action.set.name: names `child`, the one that the match finds, and the match looks for none outside `not` and `any-of`; say there which it is, as in `child.role = "list"`, or name `first-child`
+
+# a child that differs between two alternatives
+both | role = "pane" ; any-of = [{ child.role = "list" }, { child.role = "tree" }] | redirect-focus = "child"
+action.redirect-focus: names `child`, the one that the match finds, and the match looks for none outside `not` and `any-of`; say there which it is, as in `child.role = "list"`, or name `first-child`
+
+# two ancestors
+both | role = "pane" ; all-of = [{ ancestor.role = "list" }, { ancestor.role = "tree" }] | redirect-focus = "ancestor"
+action.redirect-focus: names `ancestor`, and the match looks for several, one in each entry of its `all-of`; put their conditions together at the top of the match
+
+# missing with nothing before it
+both | role = "pane" ; missing = true
+match.missing: stands after the fact or control it tests, as in `next.missing = true`
+
+# a missing focus beside a condition
+msaa | kind = "focus" ; current-focus = { missing = false, role = "list" } | "refuse"
+match.current-focus.missing: must stand alone: any other condition on it already needs one
+
+# the focus in an action
+both | role = "pane" | redirect-focus = "current-focus"
+action.redirect-focus: cannot name `current-focus`, which belongs to the event
+
+# a target with its conditions
+both | role = "pane" | redirect-focus.ancestor.role = "menu"
+action.redirect-focus: names one control in quotes, as in `redirect-focus = "ancestor"`; its conditions stand in the match, as in `ancestor.role = "menu"`
+
+# a role by the name NVDA has
+both | role = "EDITABLETEXT"
+match.role: "EDITABLETEXT" is not one of the names for `role`; did you mean "editable-text"?
+
+# a role by the name UI Automation has
+both | role = "Hyperlink"
+match.role: "Hyperlink" is not one of the names for `role`; did you mean "link"?
+
+# a role by the name ARIA has
+both | role = "textbox"
+match.role: "textbox" is not one of the names for `role`; did you mean "editable-text"?
+
+# a kind by the name NVDA has
+both | kind = "gainFocus" | "refuse"
+match.kind: "gainFocus" is not one of the names for `kind`; did you mean "focus"?
+
+# a fact by the name UI Automation has
+uia | ClassName = "a"
+match.ClassName: is not a fact; did you mean "uia-class-name"?
+
+# a comparison of two facts
+both | description = { from = "name" }
+match.description.from: is not a test of a value; there are any-of, all-of, prefix, contains, has-word, at-least, below, blank and missing; a rule cannot compare two facts
+
+# silent in speech for a change
+both | kind = "name-change" | "silent-in-speech"
+match.kind: `silent-in-speech` is only for focus, foreground, menu-start, not "name-change"; to leave out any other event, write `action = "refuse"`

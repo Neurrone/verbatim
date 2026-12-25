@@ -42,16 +42,16 @@ An event does not carry every fact of its control. A rule that names one it lack
 
 ## Nearby controls
 
-- `parent`, `previous`, `next`, `first-child` and `last-child` each name one control. `ancestor` and `child` match if any one does; `child` looks at the first 4,096.
-- Write them with dots: `parent.role = "list"`, or `first-child.next.role = "list"` for two steps. For several conditions on one control, write a section, `[rules.match.parent]`.
+- `parent`, `previous`, `next`, `first-child` and `last-child` each name one control. `ancestor` and `child` match if any one does; `active-child` is the child focused or selected. A rule looks at up to 1,000 other controls; one that would need more does nothing, and the log says so.
+- Write them with dots: `parent.role = "list"`, or `first-child.next.role = "list"` for two steps. For several conditions on one control, write a line for each. A section inside a match is refused, because it takes every line after it.
 - At most three steps, since each may cost a call to the program.
 - The rule must also say directly which controls it is about, by `role`, `states`, `name`, `value`, `presentation`, `control-type`, `automation-id`, `uia-class-name`, `is-window-content = true` or `attributes`. The same holds for `child-count`, for `focus-inside` and for `supports` with `selection` or `table`. A rule on a focus may name `parent` or `ancestor` without it.
 
 ## Missing, empty and unreadable
 
-- `missing = "name"`: the control has none. In `uia` a name is never missing, only empty.
+- `name.missing = true`: the control has none. In `uia` a name is never missing, only empty.
 - `name = ""`: it gives a text of no characters.
-- `blank = "name"`: any of these, or only spaces, of any kind. This is what most authors want.
+- `name.blank = true`: any of these, or only spaces, of any kind. This is what most authors want.
 - A control that no longer answers matches no test at all, so a `not` around a test matches.
 
 [The design of the rules](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md) has the names of roles, states and event kinds, and what each event carries.

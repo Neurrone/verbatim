@@ -12,8 +12,8 @@ use crate::event::{Event, FocusEvent};
 use crate::file::Origin;
 use crate::names::{Fact, FactOf, FocusKind, MsaaKind, Pattern, Property, Relative, UiaKind};
 use crate::rule::{
-    About, Backends, EventAction, EventRule, FocusAction, Redirect, Rule, TextChange, TextSource,
-    Used, Uses,
+    About, Backends, EventAction, EventRule, FocusAction, LevelChange, Rule, TextChange,
+    TextSource, Used, Uses,
 };
 
 /// When a rule is judged.
@@ -184,12 +184,12 @@ impl Moment {
                      focus is accepted",
                     )
                 }
-                Used::Relative(Relative::One(_)) => {
-                    why("of the relatives only `ancestor` and `child` are known there")
-                }
+                Used::Relative(Relative::One(_)) => why(
+                    "of other controls only `ancestor`, `child` and `active-child` are known there",
+                ),
                 Used::Fact(_)
                 | Used::Pattern(_)
-                | Used::Relative(Relative::Ancestor | Relative::Child)
+                | Used::Relative(Relative::Ancestor | Relative::Child | Relative::ActiveChild)
                 | Used::CurrentFocus => None,
             },
         }
@@ -313,8 +313,8 @@ impl Rule {
     }
 
     /// What the rule makes Verbatim read that it would not read anyway:
-    /// nothing, for most rules. The ancestors a `redirect-focus` looks among
-    /// are read with every focus.
+    /// nothing, for most rules. Where a `redirect-focus` goes is read with
+    /// the control that then has the focus.
     #[must_use]
     pub fn reads(&self) -> BTreeSet<Read> {
         let mut reads = BTreeSet::new();
@@ -324,13 +324,18 @@ impl Rule {
             About::Event(rule) => rule.uses().into_iter().for_each(&mut see),
             About::Control { when, changes, .. } => {
                 when.uses(&mut see);
-                for change in changes.texts.values() {
-                    if let TextChange::Set(TextSource::Near(step, _), _) = change {
-                        see(Used::Relative(Relative::One(*step)));
+                let copied = changes.texts.values().filter_map(|change| match change {
+                    TextChange::Set(source, _) => Some(source),
+                    TextChange::Clear | TextChange::Transform(_) => None,
+                });
+                let level = match &changes.level {
+                    Some(LevelChange::From(source)) => Some(source),
+                    Some(LevelChange::To(_)) | None => None,
+                };
+                for source in copied.chain(level) {
+                    if let TextSource::Of(path, _) = source {
+                        path.steps().for_each(|step| see(Used::Relative(step)));
                     }
-                }
-                if let Some(Redirect::Ancestor(target)) = &changes.redirect_focus {
-                    target.uses(&mut see);
                 }
             }
         }

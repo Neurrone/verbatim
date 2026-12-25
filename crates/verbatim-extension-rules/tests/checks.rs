@@ -8,7 +8,10 @@ mod supported;
 
 use cases::{file, rule};
 use supported::{all, core_of_today};
-use verbatim_extension_rules::{About, Behaviour, Module, Origin, Redirect, load};
+use verbatim_extension_rules::{
+    About, Behaviour, ControlPath, Module, Origin, Relative, SpokenText, Text, TextChange,
+    TextSource, load,
+};
 
 /// What is refused, each as an author reads it but without the name of a
 /// rule `a`.
@@ -268,7 +271,7 @@ fn no_value_of_a_wrong_type_stops_the_parser() {
         for wrong in &wrongs {
             at_each_place(&Value::Table(table.clone()), wrong, &mut |changed| {
                 tried += 1;
-                let text = toml::to_string(&changed).unwrap();
+                let text = supported::inline(&changed);
                 if let Err(refusals) = load(&text, Origin::Installed, &all()) {
                     let is_toml = |each: &str| !each.contains("is not valid TOML");
                     let mut each = refusals.iter().map(ToString::to_string);
@@ -301,35 +304,79 @@ fn a_text_test_names_every_way_a_text_can_match() {
     assert_eq!(tests.len(), 2, "{tests:?}");
 }
 
-#[test]
-fn a_relative_in_braces_with_dots_and_in_a_section_is_one_rule() {
-    let action = "redirect-focus = { ancestor = { role = \"menu\", states = \"focused\" } }";
-    let dotted = "redirect-focus.ancestor.role = \"menu\"\n\
-                  redirect-focus.ancestor.states = \"focused\"";
-    let braces = good(&rule(
-        "role = \"pane\"\nparent = { role = \"list\", next = { name = \"a\" } }",
+/// The match of a rule for MSAA with this one.
+fn matched(written: &str) -> Module {
+    let action = "clear = \"name\"";
+    good(&file(
+        "applications = [\"notepad\"]",
+        "msaa",
+        written,
         action,
-    ));
-    for other in [
-        "role = \"pane\"\nparent.role = \"list\"\nparent.next.name = \"a\"",
-        "role = \"pane\"\n[rules.match.parent]\nrole = \"list\"\nnext.name = \"a\"",
-    ] {
-        assert_eq!(good(&rule(other, dotted)), braces, "{other}");
-    }
-    let another = "role = \"pane\"\nparent.role = \"list\"\nnext.name = \"a\"";
-    assert_ne!(good(&rule(another, dotted)), braces);
+    ))
 }
 
 #[test]
-fn a_redirect_goes_where_it_says() {
-    let redirect = |written: &str| {
-        let action = format!("redirect-focus = \"{written}\"");
-        let mut module = good(&rule("role = \"pane\"", &action));
-        match module.rules.remove(0).about {
-            About::Control { changes, .. } => changes.redirect_focus,
-            About::Window(_) | About::Event(_) => None,
-        }
+fn dots_and_braces_are_one_rule() {
+    let braces = matched("role = \"pane\"\nparent = { role = \"list\", next = { name = \"a\" } }");
+    let dots = matched("role = \"pane\"\nparent.next.name = \"a\"\nparent.role = \"list\"");
+    assert_eq!(dots, braces);
+    let another = matched("role = \"pane\"\nparent.role = \"list\"\nnext.name = \"a\"");
+    assert_ne!(another, braces);
+}
+
+/// A question that could not be answered counts as false, so its denial and
+/// its `false` must be one rule.
+#[test]
+fn a_false_is_a_not() {
+    for asked in [
+        "is-window-content",
+        "name.blank",
+        "value.missing",
+        "next.missing",
+        "attributes.tag.missing",
+        "parent-window-class.missing",
+    ] {
+        // In a list, since a table's names have an order of their own.
+        let with = |test: &str| matched(&format!("all-of = [{{ role = \"pane\" }}, {{ {test} }}]"));
+        let is_false = with(&format!("{asked} = false"));
+        assert_eq!(is_false, with(&format!("not.{asked} = true")), "{asked}");
+        assert_ne!(is_false, with(&format!("{asked} = true")), "{asked}");
+    }
+}
+
+#[test]
+fn an_action_keeps_the_path_it_names() {
+    let text = rule(
+        "role = \"pane\"\nancestor.role = \"menu\"",
+        "redirect-focus = \"ancestor.first-child\"\nset.name = { from = \"previous.value\" }",
+    );
+    let About::Control { changes, .. } = good(&text).rules.remove(0).about else {
+        panic!("{text}")
     };
-    assert_eq!(redirect("first-child"), Some(Redirect::FirstChild));
-    assert_eq!(redirect("active-child"), Some(Redirect::ActiveChild));
+    let steps = |path: &ControlPath| path.steps().map(Relative::name).collect::<Vec<_>>();
+    let redirect = changes.redirect_focus.as_ref().map(steps);
+    assert_eq!(redirect, Some(vec!["ancestor", "first-child"]));
+    let Some(TextChange::Set(TextSource::Of(of, Text::Value), None)) =
+        changes.texts.get(&SpokenText::Name)
+    else {
+        panic!("{changes:?}")
+    };
+    assert_eq!(steps(of), ["previous"]);
+}
+
+/// A person mends every mistake of TOML after one load, not one a load.
+#[test]
+fn every_mistake_of_the_toml_is_reported() {
+    let found = refusals(
+        "applications = notepad\nsleep-mode = True\n",
+        Origin::BuiltIn,
+    );
+    assert_eq!(
+        found,
+        [
+            "line 1, column 16 is not valid TOML: `notepad` is not a value; a text must stand in \
+             straight quotes, \"like this\"",
+            "line 2, column 14 is not valid TOML: `True` must be written `true`",
+        ]
+    );
 }

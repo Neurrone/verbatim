@@ -31,9 +31,10 @@ A hook is called only for what its registration in `module.toml` names, so Verba
 ```toml
 [[hooks]]
 hook = "on-event"
-kinds = ["notification"]
 backend = "uia"
-match = { automation-id = "CalculatorResults" }
+[hooks.match]
+kind = "notification"
+automation-id = "CalculatorResults"
 ```
 
 `on-command` and `on-list-dialog` need no registration: they are called for the module's own commands and dialogs.

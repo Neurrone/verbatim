@@ -13,7 +13,7 @@ mod supported;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use supported::all;
+use supported::{all, inline};
 use toml::{Table, Value};
 use verbatim_extension_rules::{Module, Origin, load};
 
@@ -73,7 +73,7 @@ fn loaded(place: &str, text: &str) -> Module {
     }
     let mut table: Table = text.parse().unwrap();
     table.remove("typing-echo");
-    let text = toml::to_string(&without_messages(Value::Table(table))).unwrap();
+    let text = inline(&without_messages(Value::Table(table)));
     load(&text, Origin::BuiltIn, &all()).unwrap_or_else(|refusals| panic!("{place}: {refusals:#?}"))
 }
 
@@ -90,7 +90,7 @@ fn every_rule_for_nvdas_corrections_loads() {
         for (number, module) in modules.iter().enumerate() {
             let place = format!("{}, file {}", path.display(), number + 1);
             let written = module.get("rules").and_then(Value::as_array);
-            let module = loaded(&place, &toml::to_string(module).unwrap());
+            let module = loaded(&place, &inline(module));
             assert_eq!(module.warnings, [], "{place}");
             assert_eq!(module.rules.len(), written.map_or(0, Vec::len), "{place}");
             rules += module.rules.len();

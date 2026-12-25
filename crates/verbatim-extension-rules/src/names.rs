@@ -311,6 +311,9 @@ pub enum Relative {
     Ancestor,
     /// Any of its children.
     Child,
+    /// The child that is focused or selected, which the control itself is
+    /// asked for first.
+    ActiveChild,
 }
 
 impl Relative {
@@ -321,6 +324,7 @@ impl Relative {
             Self::One(step) => step.name(),
             Self::Ancestor => "ancestor",
             Self::Child => "child",
+            Self::ActiveChild => "active-child",
         }
     }
 }
@@ -330,6 +334,7 @@ impl Vocabulary for Relative {
         match name {
             "ancestor" => Some(Self::Ancestor),
             "child" => Some(Self::Child),
+            "active-child" => Some(Self::ActiveChild),
             _ => OneStep::named(name).map(Self::One),
         }
     }
@@ -339,6 +344,7 @@ impl Vocabulary for Relative {
         names.extend([
             Self::Ancestor.name().to_owned(),
             Self::Child.name().to_owned(),
+            Self::ActiveChild.name().to_owned(),
         ]);
         names
     }
@@ -413,10 +419,73 @@ impl UiaKind {
     }
 }
 
-/// `; did you mean "..."?` for the nearest of `known`, or else the first that
-/// `word` is the start of; nothing if there is neither.
+/// Words that NVDA, UI Automation or ARIA use, with this format's for the
+/// same. A word whose letters are the same but for case, hyphens and the
+/// like needs no line here.
+const MEANINGS: &[(&str, &str)] = &[
+    // Roles: NVDA's or UI Automation's names, then ARIA's.
+    ("edit", "editable-text"),
+    ("text", "static-text"),
+    ("hyperlink", "link"),
+    ("image", "graphic"),
+    ("spinner", "spin-button"),
+    ("tabitem", "tab"),
+    ("textbox", "editable-text"),
+    ("searchbox", "editable-text"),
+    ("img", "graphic"),
+    ("listbox", "list"),
+    ("option", "list-item"),
+    ("tablist", "tab-control"),
+    ("tabpanel", "property-page"),
+    ("grid", "table"),
+    ("gridcell", "cell"),
+    ("alertdialog", "dialog"),
+    ("menuitemcheckbox", "check-menu-item"),
+    ("menuitemradio", "radio-menu-item"),
+    // States.
+    ("unavailable", "disabled"),
+    ("hidden", "invisible"),
+    // Facts.
+    ("classname", "uia-class-name"),
+    ("windowclassname", "window-class"),
+    ("uiaautomationid", "automation-id"),
+    ("frameworkid", "framework"),
+    ("windowcontrolid", "control-id"),
+    ("ia2attributes", "attributes"),
+    ("helptext", "description"),
+    ("title", "name"),
+    // Relatives.
+    ("nextsibling", "next"),
+    ("previoussibling", "previous"),
+    ("container", "parent"),
+    ("children", "child"),
+    // Kinds of event.
+    ("gainfocus", "focus"),
+    ("itemstatus", "item-status-change"),
+    ("windowopened", "window-open"),
+    ("tooltipopened", "tool-tip-open"),
+];
+
+/// A word without its case and its marks, so that `CHECKBOX`, `CheckBox`
+/// and `check-box` are one.
+fn plain(word: &str) -> String {
+    let letters = word.chars().filter(|each| each.is_alphanumeric());
+    letters.flat_map(char::to_lowercase).collect()
+}
+
+/// `; did you mean "..."?` for the one of `known` that means the same, or
+/// else the nearest, or else the first that `word` is the start of; nothing
+/// if there is none.
 pub(crate) fn near(word: &str, known: &[String]) -> String {
     let length = word.chars().count();
+    let plain_word = plain(word);
+    let same = known
+        .iter()
+        .find(|each| !plain_word.is_empty() && plain(each) == plain_word)
+        .or_else(|| {
+            let mut meant = MEANINGS.iter().filter(|(other, _)| *other == plain_word);
+            meant.find_map(|(_, name)| known.iter().find(|each| each == name))
+        });
     let nearest = known
         .iter()
         .map(|each| (distance(word, each), each))
@@ -428,7 +497,7 @@ pub(crate) fn near(word: &str, known: &[String]) -> String {
             .iter()
             .find(|each| length > 2 && each.starts_with(word))
     };
-    nearest
+    same.or(nearest)
         .or_else(begun)
         .map_or_else(String::new, |each| format!("; did you mean \"{each}\"?"))
 }

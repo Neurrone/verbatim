@@ -280,7 +280,7 @@ pub(crate) fn tests<C: Condition>(
     items.map(|items| OneOrMore::one(C::any_of(items)))
 }
 
-pub(crate) fn plain_list(report: &mut Report, path: &str) -> Refused {
+fn plain_list(report: &mut Report, path: &str) -> Refused {
     report.refuse(
         path,
         "can hold several at once, so write { any-of = [...] } or { all-of = [...] }",
@@ -297,7 +297,7 @@ fn test<C: Condition>(
 ) -> Parsed<C> {
     let Some(word) = TestWord::named(key) else {
         let reason = "is not a test of a value; there are any-of, all-of, prefix, contains, \
-                      has-word, at-least and below";
+                      has-word, at-least, below, blank and missing; a rule cannot compare two facts";
         return Err(report.unknown(path, reason));
     };
     if matches!(word, TestWord::AnyOf | TestWord::AllOf) && !value.is_array() {

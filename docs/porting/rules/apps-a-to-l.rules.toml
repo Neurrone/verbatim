@@ -21,8 +21,7 @@ applications = ["audacity"]
 id = "button-names-without-ampersands"
 [file.rules.match]
 window-class = "Button"
-[file.rules.match.not]
-role = ["menu-bar", "menu-item", "menu"]
+not.role = ["menu-bar", "menu-item", "menu"]
 [file.rules.action]
 transform.name = "strip-ampersand"
 
@@ -39,10 +38,10 @@ backend = "uia"
 action = "refuse"
 [file.rules.match]
 kind = "name-change"
-[[file.rules.match.any-of]]
-automation-id = ["CalculatorResults", "CalculatorExpression", "CalculatorAlwaysOnTopResults", "ExpressionContainer", "ContentPresenter", "Light Dismiss", "Value1", "Value2"]
-[[file.rules.match.any-of]]
-uia-class-name = "LandmarkTarget"
+any-of = [
+  { automation-id = ["CalculatorResults", "CalculatorExpression", "CalculatorAlwaysOnTopResults", "ExpressionContainer", "ContentPresenter", "Light Dismiss", "Value1", "Value2"] },
+  { uia-class-name = "LandmarkTarget" },
+]
 
 # calculator.py 73, 74. Name changes told by MSAA are dropped, so nothing is said twice.
 [[file.rules]]
@@ -122,7 +121,7 @@ applications = ["egui"]
 [[file.rules]]
 id = "no-descriptions"
 [file.rules.match]
-not = { blank = "description" }
+not.description.blank = true
 [file.rules.action]
 clear = "description"
 
@@ -175,12 +174,10 @@ backend = "uia"
 action = "refuse"
 [file.rules.match]
 kind = "focus"
-[[file.rules.match.any-of]]
-uia-class-name = "MultitaskingViewFrame"
-role = "window"
-[[file.rules.match.any-of]]
-uia-class-name = "Windows.UI.Input.InputSite.WindowClass"
-role = "pane"
+any-of = [
+  { uia-class-name = "MultitaskingViewFrame", role = "window" },
+  { uia-class-name = "Windows.UI.Input.InputSite.WindowClass", role = "pane" },
+]
 
 # explorer.py 48 to 52, 235 to 241. The search box is not followed by "pane".
 [[file.rules]]
@@ -193,6 +190,7 @@ window-class = ["Search Box", "UniversalSearchBand"]
 role = "pane"
 
 # explorer.py 98 to 105, 243 to 255. The tray's toolbar hands its focus to the focused icon.
+# To be tried in its program before it ships: the icon must say itself that it is focused.
 [[file.rules]]
 id = "tray-toolbar-passes-its-focus"
 backend = "msaa"
@@ -200,7 +198,7 @@ backend = "msaa"
 window-class = "ToolbarWindow32"
 parent-window-class = "SysPager"
 role = "tool-bar"
-child.states = "focused"
+active-child.states = "focused"
 [file.rules.action]
 redirect-focus = "active-child"
 
@@ -225,7 +223,7 @@ action = "silent"
 kind = ["focus", "foreground"]
 window-class = "WorkerW"
 role = "pane"
-missing = "name"
+name.missing = true
 
 # explorer.py 443 to 449. Task View and Windows+X do not say "unknown".
 [[file.rules]]
@@ -244,7 +242,7 @@ id = "context-menu-has-no-name"
 [file.rules.match]
 window-class = "#32768"
 role = ["menu", "window"]
-parent.missing = "parent"
+parent.parent.missing = true
 [file.rules.action]
 clear = "name"
 
@@ -438,6 +436,7 @@ add-behaviours = "dialog"
 # Waits for Dickson: whether an extension's rules or Core serve this screen (docs/roadmap/secure-screens.md, line 13).
 # logonui.py 27 to 40. The dialog is not spoken again when the focus is really on the pane inside it. NVDA does this only
 # if no other focus waits; here the inner pane may be spoken first, or cut off by the focus that follows.
+# To be tried in its program before it ships: the focus goes to the first child, which the match names.
 [[file.rules]]
 id = "sign-in-window-passes-its-focus"
 backend = "uia"
@@ -446,4 +445,4 @@ window-class = "LogonUI Logon Window"
 is-window-content = true
 first-child.states = "focused"
 [file.rules.action]
-redirect-focus = "active-child"
+redirect-focus = "first-child"

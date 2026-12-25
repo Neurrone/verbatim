@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use toml::de::DeTable;
 use toml::{Table, Value};
 use verbatim_model::Backend;
 use verbatim_model::class::NonEmptyString;
@@ -11,12 +12,16 @@ use crate::event::Event;
 use crate::matcher::{MatchParser, by_one_of_identifying, word};
 use crate::moment::Moment;
 use crate::names::{Behaviour, Fact, MsaaKind, Property, Relative, UiaKind, Vocabulary, near};
-use crate::raw::{identifies, is_findable, misplaced, names_directly, refuse_misplaced, shown};
+use crate::raw::{
+    identifies, is_findable, key_path, misplaced, names_directly, refuse_misplaced, shown,
+};
 use crate::refusal::{NOT_YET, Parsed, Refusal, Refused, Report, RuleName, Warning};
 use crate::rule::{
     About, Backends, Changes, ClassStep, EventAction, EventRule, EventRuleFact, FocusAction,
-    OneOrMore, RenameFact, Rule, RuleFact, TextChange, TextSource, WindowFact, WindowRule,
+    LevelChange, OneOrMore, RenameFact, Rule, RuleFact, TextChange, TextSource, WindowFact,
+    WindowRule,
 };
+use crate::sections::{Section, inside_matches};
 use crate::values::{OneOf, TextTest, tests};
 
 /// Whose file it is, which decides what it may use.
@@ -101,8 +106,15 @@ const LATER_KEYS: &[&str] = &[
 pub fn load(text: &str, origin: Origin, supported: &Supported) -> Result<Module, Vec<Refusal>> {
     let mut report = Report::new(origin, supported.clone());
     let module = match text.parse::<Table>() {
-        Ok(table) => module(&mut report, &table),
-        Err(error) => Err(report.refuse("", not_toml(text, &error))),
+        Ok(table) => module(&mut report, &table, &inside_matches(text)),
+        Err(first) => {
+            // Reading on after a mistake finds the others.
+            let (_, errors) = DeTable::parse_recoverable(text);
+            for error in &errors {
+                report.refuse("", not_toml(text, error));
+            }
+            Err(report.refuse("", not_toml(text, &first)))
+        }
     };
     match module {
         Ok((applications, rules)) if report.refusals.is_empty() => Ok(Module {
@@ -149,7 +161,11 @@ fn not_toml(text: &str, error: &toml::de::Error) -> String {
     format!("line {line}, column {column} is not valid TOML: {what}")
 }
 
-fn module(report: &mut Report, table: &Table) -> Parsed<(Applications, Vec<Rule>)> {
+fn module(
+    report: &mut Report,
+    table: &Table,
+    sections: &[Section],
+) -> Parsed<(Applications, Vec<Rule>)> {
     for key in table.keys() {
         if LATER_KEYS.contains(&key.as_str()) {
             report.refuse(key, NOT_YET);
@@ -161,7 +177,7 @@ fn module(report: &mut Report, table: &Table) -> Parsed<(Applications, Vec<Rule>
     }
     let applications = applications(report, table);
     let is_any = table.get("applications").and_then(Value::as_str) == Some("any");
-    let rules = rules(report, table.get("rules"), is_any);
+    let rules = rules(report, table.get("rules"), is_any, sections);
     report.rule = None;
     Ok((applications?, rules?))
 }
@@ -218,7 +234,12 @@ fn program(value: &Value) -> Result<ProgramName, String> {
     Ok(ProgramName(name))
 }
 
-fn rules(report: &mut Report, value: Option<&Value>, is_any: bool) -> Parsed<Vec<Rule>> {
+fn rules(
+    report: &mut Report,
+    value: Option<&Value>,
+    is_any: bool,
+    sections: &[Section],
+) -> Parsed<Vec<Rule>> {
     let Some(value) = value else {
         return Ok(Vec::new());
     };
@@ -246,10 +267,39 @@ fn rules(report: &mut Report, value: Option<&Value>, is_any: bool) -> Parsed<Vec
             }
             None => Err(not_written(report, table, "id")),
         };
+        for section in sections.iter().filter(|section| section.rule == number) {
+            section_in_match(report, &section.parts);
+        }
         let about = RuleParser { report, is_any }.about(table);
         rules.push(id.and_then(|id| Ok(Rule { id, about: about? })));
     }
     rules.into_iter().collect()
+}
+
+/// Refuses a section inside a match, with the form that takes no other line.
+fn section_in_match(report: &mut Report, parts: &[String]) {
+    let mut path = "match".to_owned();
+    for part in parts {
+        path = key_path(&path, part);
+    }
+    let within = path.strip_prefix("match.").unwrap_or(&path);
+    let is_list = |part: &String| matches!(part.as_str(), "any-of" | "all-of");
+    let instead = if parts.iter().any(is_list) {
+        let list = parts.iter().position(is_list).unwrap_or_default();
+        let list: Vec<&str> = parts
+            .iter()
+            .map(String::as_str)
+            .take(list.saturating_add(1))
+            .collect();
+        format!(
+            "write `{} = [{{ ... }}, {{ ... }}]` below `[rules.match]`, each entry on its own line",
+            list.join(".")
+        )
+    } else {
+        format!("write its lines below `[rules.match]`, as in `{within}.role = ...`")
+    };
+    let reason = format!("is a section, which takes every line after it; {instead}");
+    report.refuse(&path, reason);
 }
 
 /// Refuses a rule without `key`, by the place TOML put the line in if it is
@@ -277,7 +327,7 @@ impl RuleParser<'_> {
         }
         let backends = self.backends(table);
         let (subject, action) = if let Some(value) = table.get("action") {
-            action::parse(self.report, value, backends)
+            action::parse(self.report, value, backends, table.get("match"))
         } else {
             let refused = not_written(self.report, table, "action");
             (Err(refused), Err(refused))
@@ -438,7 +488,8 @@ impl RuleParser<'_> {
         let is_from_near = changes
             .texts
             .values()
-            .any(|change| matches!(change, TextChange::Set(TextSource::Near(..), _)));
+            .any(|change| matches!(change, TextChange::Set(TextSource::Of(..), _)))
+            || matches!(changes.level, Some(LevelChange::From(TextSource::Of(..))));
         if is_from_near && !names_directly(matched, identifies) {
             let reason = format!(
                 "copies a text from another control, so the match must directly say which \
@@ -547,9 +598,14 @@ impl RuleParser<'_> {
             return Ok(());
         }
         let reason = format!(
-            "`{}` is only for {allowed}, not \"{}\"",
+            "`{}` is only for {allowed}, not \"{}\"{}",
             word.name(),
-            kind.name()
+            kind.name(),
+            if matches!(word, EventWord::Silent | EventWord::SilentInSpeech) {
+                "; to leave out any other event, write `action = \"refuse\"`"
+            } else {
+                ""
+            }
         );
         Err(self.report.refuse("match.kind", reason))
     }

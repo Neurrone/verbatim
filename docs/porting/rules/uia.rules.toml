@@ -32,9 +32,8 @@ id = "looping-selector-value"
 backend = "uia"
 [file.rules.match]
 control-type = "List"
-uia-class-name = { contains = "LoopingSelector" }
-[file.rules.match.not]
-supports = "value"
+uia-class-name.contains = "LoopingSelector"
+not.supports = "value"
 [file.rules.action]
 add-behaviours = "value-from-selection"
 
@@ -46,10 +45,9 @@ backend = "uia"
 control-type = "ComboBox"
 framework = "WinForm"
 window-class = "COMBOBOX"
-provider-description = { contains = "System.Windows.Forms, Version=4.0.0.0" }
+provider-description.contains = "System.Windows.Forms, Version=4.0.0.0"
 supports = "value"
-[file.rules.match.not]
-supports = "selection"
+not.supports = "selection"
 [file.rules.action]
 add-behaviours = "value-after-list-selection"
 
@@ -72,9 +70,8 @@ backend = "uia"
 [file.rules.match]
 window-class = "SysListView32"
 control-type = "ListItem"
-[file.rules.match.parent]
-control-type = "List"
-supports = "table"
+parent.control-type = "List"
+parent.supports = "table"
 [file.rules.action]
 add-behaviours = "row-navigation"
 
@@ -109,10 +106,10 @@ id = "drop-down-is-named-by-its-label"
 backend = "uia"
 [file.rules.match]
 uia-class-name = "NetUIDropdownAnchor"
-blank = "name"
+name.blank = true
 previous.role = "static-text"
 [file.rules.action]
-set.name = { from = "name", of = "previous" }
+set.name = { from = "previous.name" }
 
 # init 1226 to 1233, 2905 to 2919. Without it: a menu of Office with no item selected is "menu item", not the menu.
 # NVDA takes this focus without asking whether the item has it (shouldAllowUIAFocusEvent, 2908). The reader does so
@@ -125,10 +122,11 @@ backend = "uia"
 [file.rules.match]
 uia-class-name = "NetUITWMenuItem"
 control-type = "MenuItem"
-blank = "name"
-missing = "previous"
+name.blank = true
+previous.missing = true
+ancestor.role = "menu"
 [file.rules.action]
-redirect-focus.ancestor.role = "menu"
+redirect-focus = "ancestor"
 
 # init 1489 to 1490, 2841 to 2852. Without it: the text view's events, one a second and more, slow Verbatim down.
 [[file.rules]]
@@ -162,11 +160,11 @@ id = "web-lists-are-read-only"
 backend = "uia"
 [file.rules.match]
 role = "list"
-not = { states = "focusable" }
-[[file.rules.match.any-of]]
-window-class = "Chrome_RenderWidgetHostHWND"
-[[file.rules.match.any-of]]
-framework = ["Chrome", "MicrosoftEdge", "InternetExplorer"]
+not.states = "focusable"
+any-of = [
+  { window-class = "Chrome_RenderWidgetHostHWND" },
+  { framework = ["Chrome", "MicrosoftEdge", "InternetExplorer"] },
+]
 [file.rules.action]
 add-states = "read-only"
 
@@ -182,12 +180,11 @@ backend = "uia"
 [file.rules.match]
 role = "document"
 supports = "text"
-[[file.rules.match.any-of]]
-uia-class-name = "_WwG"
-[[file.rules.match.any-of]]
-window-class = "_WwG"
-[[file.rules.match.any-of]]
-automation-id = { prefix = "UIA_AutomationId_Word_Content" }
+any-of = [
+  { uia-class-name = "_WwG" },
+  { window-class = "_WwG" },
+  { automation-id.prefix = "UIA_AutomationId_Word_Content" },
+]
 [file.rules.action]
 clear = "name"
 
@@ -201,12 +198,11 @@ kind = "notification"
 activity = ["AccSN1", "AccSN2"]
 role = "document"
 supports = "text"
-[[file.rules.match.any-of]]
-uia-class-name = "_WwG"
-[[file.rules.match.any-of]]
-window-class = "_WwG"
-[[file.rules.match.any-of]]
-automation-id = { prefix = "UIA_AutomationId_Word_Content" }
+any-of = [
+  { uia-class-name = "_WwG" },
+  { window-class = "_WwG" },
+  { automation-id.prefix = "UIA_AutomationId_Word_Content" },
+]
 
 # wordDocument.py 1037 to 1044. Without it: such a part of the document is announced as an unknown control.
 # NVDA says "math" instead when the part holds math; that waits. It also corrects such parts while the document's text is
@@ -217,12 +213,11 @@ backend = "uia"
 [file.rules.match]
 role = "unknown"
 supports = "text"
-[[file.rules.match.any-of]]
-uia-class-name = "_WwG"
-[[file.rules.match.any-of]]
-window-class = "_WwG"
-[[file.rules.match.any-of]]
-automation-id = { prefix = "UIA_AutomationId_Word_Content" }
+any-of = [
+  { uia-class-name = "_WwG" },
+  { window-class = "_WwG" },
+  { automation-id.prefix = "UIA_AutomationId_Word_Content" },
+]
 [file.rules.action]
 set.role = "editable-text"
 
@@ -296,10 +291,9 @@ id = "excel-sheet-is-not-selected"
 backend = "uia"
 [file.rules.match]
 states = "selected"
-not = { role = ["data-item", "header-item"] }
-[file.rules.match.child]
-window-class = "EXCEL7"
-role = "data-grid"
+not.role = ["data-item", "header-item"]
+child.window-class = "EXCEL7"
+child.role = "data-grid"
 [file.rules.action]
 set.announced-as-container = true
 remove-states = "selected"
@@ -354,11 +348,11 @@ uia-class-name = ["TermControl", "WPFTermControl"]
 [[file.rules]]
 id = "terminals-are-terminals"
 backend = "uia"
-[[file.rules.match.any-of]]
-uia-class-name = ["TermControl", "WPFTermControl"]
-[[file.rules.match.any-of]]
-window-class = "ConsoleWindowClass"
-automation-id = "Text Area"
+[file.rules.match]
+any-of = [
+  { uia-class-name = ["TermControl", "WPFTermControl"] },
+  { window-class = "ConsoleWindowClass", automation-id = "Text Area" },
+]
 [file.rules.action]
 set.role = "terminal"
 

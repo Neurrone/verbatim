@@ -11,7 +11,7 @@ any both | unwrapped-window-class = ["TEdit", "TMemo"] | read-class-as = "Edit"
 any both | raw-window-class = { prefix = "WindowsForms" } | read-class-as = { after = ".", before = ".app." }
 
 # refuse, a focus
-msaa | kind = "focus" ; role = "pane" ; focus-inside = false ; not = { current-focus = { states = "focused" } } ; ancestor = { role = "list" } | "refuse"
+msaa | kind = "focus" ; role = "pane" ; focus-inside = false ; not.current-focus.states = "focused" ; ancestor = { role = "list" } | "refuse"
 
 # refuse, every kind
 both | kind = "any" ; window-class = "x" | "refuse"
@@ -20,10 +20,10 @@ both | kind = "any" ; window-class = "x" | "refuse"
 uia | kind = ["name-change", "value-change"] ; property = ["name", "range-value"] ; name = { prefix = ["a", "b"], contains = "c" } ; previous = { previous = { role = "tab" } } | "refuse"
 
 # silent
-msaa | kind = ["focus", "foreground", "menu-start"] ; role = "pane" ; missing = "name" | "silent"
+msaa | kind = ["focus", "foreground", "menu-start"] ; role = "pane" ; name.missing = true | "silent"
 
 # silent-in-speech, both backends
-both | kind = ["focus", "foreground"] ; blank = "name" ; parent = { role = "list" } | "silent-in-speech"
+both | kind = ["focus", "foreground"] ; name.blank = true ; parent = { role = "list" } | "silent-in-speech"
 
 # use-inner-window
 any msaa | kind = "focus" ; window-class = { prefix = "bosa_sdm" } ; object-id = [-4, 21] ; states = "focused" | "use-inner-window"
@@ -53,7 +53,7 @@ both | kind = "focus" ; role = "pane" | "allow-repeat"
 uia | role = "pane" | set.role = "editable-text" ; set.name = { from = "automation-id" } ; set.value = "x" ; set.description = "y" ; set.presentation = "content"
 
 # set, a text of the module and of another control
-both | role = "pane" | set.name = "a" ; set.value = { from = "value", of = "first-child" } ; set.level = 2 ; set.announced-as-container = false
+both | role = "pane" | set.name = "a" ; set.value = { from = "first-child.value" } ; set.level = 2 ; set.announced-as-container = false
 
 # set, a level from a text
 both | role = "pane" | set.level = { from = "value" } ; clear = "value"
@@ -89,34 +89,34 @@ both | role = "pane" | redirect-focus = "active-child"
 both | role = "pane" | redirect-focus = "first-child"
 
 # child-count, of the control and of relatives
-both | role = "pane" ; child-count = 0 ; parent = { child-count = 4095, not = { child-count = 1 } }
+both | role = "pane" ; child-count = 0 ; parent.child-count = 999 ; parent.not.child-count = 1
 
 # child-count of a focus before it is accepted, of its ancestor and of the current focus
 msaa | kind = "focus" ; role = "pane" ; child-count = 1 ; ancestor.child-count = 1 ; current-focus = { role = "list", child-count = 2 } | "refuse"
 
 # three steps to a relative, the last of them missing or not
-msaa | role = "pane" ; any-of = [{ first-child.next.first-child.role = "scroll-bar" }, { parent.parent.missing = "parent" }]
+msaa | role = "pane" ; any-of = [{ first-child.next.first-child.role = "scroll-bar" }, { parent.parent.parent.missing = false }]
 
 # three steps from a control at an event's turn
 uia | kind = "name-change" ; role = "pane" ; parent.parent.parent.role = "list" | "refuse"
 
 # redirect-focus to an ancestor
-both | role = "pane" | redirect-focus = { ancestor = { role = "menu", not = { any-of = [{ states = "invisible" }, { blank = "name" }] } } }
+both | role = "pane" ; ancestor.role = "menu" ; ancestor.not.any-of = [{ states = "invisible" }, { name.blank = true }] | redirect-focus = "ancestor"
 
 # redirect-focus to an ancestor by facts of one backend
-uia | role = "pane" | redirect-focus = { ancestor = { control-type = "Menu", supports = "selection" } }
+uia | role = "pane" ; ancestor = { control-type = "Menu", supports = "selection" } | redirect-focus = "ancestor"
 
 # a read named beside what identifies the control
 both | any-of = [{ role = "pane", last-child = { role = "list" } }, { value = "b" }]
 
 # a read inside a denial that says which controls
-both | window-class = "a" ; not = { role = "cell", previous = { role = "cell" } }
+both | window-class = "a" ; not.all-of = [{ role = "cell" }, { previous.role = "cell" }]
 
 # a denied fact of a relative that the other interface may read
 uia | role = "pane" ; not = { parent = { automation-id = "a" } }
 
 # no child, and no first child
-uia | role = "pane" ; missing = { any-of = ["child", "first-child"] }
+uia | role = "pane" ; any-of = [{ child-count = 0 }, { first-child.missing = true }]
 
 # groups
 both | any-of = [{ role = "pane" }, { all-of = [{ name = "a" }, { not = { value = "b" } }] }]
@@ -125,7 +125,7 @@ both | any-of = [{ role = "pane" }, { all-of = [{ name = "a" }, { not = { value 
 uia | role = "list" ; supports = { all-of = ["value", "text"] } ; not = { supports = "selection" }
 
 # missing
-both | role = "pane" ; missing = { any-of = ["value", "next"] } ; parent = { missing = "parent" }
+both | role = "pane" ; any-of = [{ value.missing = true }, { next.missing = true }] ; parent.parent.missing = true
 
 # any application, found in each branch
 any uia | any-of = [{ window-class = "a" }, { framework = "WPF" }]
@@ -143,4 +143,34 @@ uia | kind = "focus" ; parent = { ancestor = { window-class = "z" } } | "silent"
 msaa | kind = "show" ; object-id = -4 ; any-of = [{ child-id = 0 }, { child-id = 1 }] | "refuse"
 
 # TOML 1.1: a table over several lines, with a comment and a comma after its last entry
-both | not = { # not a list ; role = "list", ; name = "a", ; }
+both | not.any-of = [ # a list ; { role = "list" }, ; { name = "a" }, ; ]
+
+# a path of three steps to a text, and one to the focus
+both | role = "pane" | set.name = { from = "parent.previous.last-child.name" } ; redirect-focus = "next.first-child"
+
+# a child and an ancestor that the match finds, one in an all-of
+both | role = "pane" ; child.role = "list" ; all-of = [{ ancestor.role = "menu" }, { child-count = 1 }] | set.name = { from = "ancestor.name" } ; redirect-focus = "child.next"
+
+# the active child, in a match, a copy and a redirect
+both | role = "list" ; active-child.states = "selected" | set.value = { from = "active-child.name" } ; redirect-focus = "active-child"
+
+# the active child before a focus is accepted
+msaa | kind = "focus" ; role = "list" ; active-child.missing = false | "trust-focus"
+
+# children of children, which no check counts
+both | role = "table" ; child.child.child.states = "selected"
+
+# missing and blank with their two answers, beside a test
+msaa | name = { missing = false, prefix = "a" } ; value.blank = false ; attributes.formula.missing = false ; attributes.tag.blank = true ; parent.missing = false
+
+# a missing focus, version and parent window
+msaa | kind = "focus" ; current-focus.missing = true ; application-version.missing = true ; parent-window-class.missing = false | "refuse"
+
+# one fact with two tests denied
+msaa | not.name = { prefix = "a", contains = "b" }
+
+# a level from another control
+both | role = "row" | set.level = { from = "parent.value" }
+
+# every change of every program, asked for by its class
+any both | kind = "any" ; window-class.prefix = "Chrome_" | "accept"

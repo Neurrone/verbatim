@@ -9,13 +9,14 @@ applications = ["mmc"]
 # mmc.py 16 to 22, 60 to 62. Heard: the selected cell of the disk view, where only "table" was said.
 # Differs: active-child takes a focused child before a selected one, and NVDA wants the first selected
 # one, so a focused cell that is not selected would win.
+# To be tried in its program before it ships: the cell the table names first must be the selected one.
 [[file.rules]]
 id = "graphical-table-to-its-selected-cell"
 backend = "msaa"
 [file.rules.match]
 window-class = "AfxWnd42u"
 role = "table"
-child.states = "selected"
+active-child.states = "selected"
 [file.rules.action]
 redirect-focus = "active-child"
 
@@ -183,12 +184,10 @@ role = ["tree", "tree-item", "list", "list-item"]
 id = "unknown-grid-is-a-list-item"
 [file.rules.match]
 role = "unknown"
-[[file.rules.match.any-of]]
-window-class = "SUPERGRID"
-control-id = 4704
-[[file.rules.match.any-of]]
-window-class = "rctrl_renwnd32"
-control-id = 109
+any-of = [
+  { window-class = "SUPERGRID", control-id = 4704 },
+  { window-class = "rctrl_renwnd32", control-id = 109 },
+]
 [file.rules.action]
 set.role = "list-item"
 
@@ -238,14 +237,12 @@ backend = "msaa"
 action = "allow-repeat"
 [file.rules.match]
 kind = "focus"
-application-version = { at-least = "10" }
+application-version.at-least = "10"
 is-window-content = true
-[[file.rules.match.any-of]]
-window-class = "SUPERGRID"
-control-id = 4704
-[[file.rules.match.any-of]]
-window-class = "rctrl_renwnd32"
-control-id = 109
+any-of = [
+  { window-class = "SUPERGRID", control-id = 4704 },
+  { window-class = "rctrl_renwnd32", control-id = 109 },
+]
 
 # outlook.py 290 to 295. Heard: nothing for a grid that claims the focus while the calendar has it.
 # Trees and lists are left out, since line 209 lets their focus pass after this test is chosen.
@@ -255,19 +252,16 @@ backend = "msaa"
 action = "refuse"
 [file.rules.match]
 kind = "focus"
-application-version = { at-least = "10" }
+application-version.at-least = "10"
 is-window-content = true
-[file.rules.match.not]
-any-of = [
+not.any-of = [
   { window-focused = true },
   { role = ["tree", "tree-item", "list", "list-item"] },
 ]
-[[file.rules.match.any-of]]
-window-class = "SUPERGRID"
-control-id = 4704
-[[file.rules.match.any-of]]
-window-class = "rctrl_renwnd32"
-control-id = 109
+any-of = [
+  { window-class = "SUPERGRID", control-id = 4704 },
+  { window-class = "rctrl_renwnd32", control-id = 109 },
+]
 
 # outlook.py 270 to 273, 450, 451. Heard: every time slot reached.
 [[file.rules]]
@@ -276,11 +270,10 @@ backend = "msaa"
 action = "allow-repeat"
 [file.rules.match]
 kind = "focus"
-[[file.rules.match.any-of]]
-window-class = "AfxWndW"
-control-id = 109
-[[file.rules.match.any-of]]
-window-class = ["WeekViewWnd", "DayViewWnd"]
+any-of = [
+  { window-class = "AfxWndW", control-id = 109 },
+  { window-class = ["WeekViewWnd", "DayViewWnd"] },
+]
 
 # outlook.py 453 to 457. Heard: nothing for the calendar's own changes while you move in it.
 [[file.rules]]
@@ -289,11 +282,10 @@ backend = "msaa"
 action = "refuse"
 [file.rules.match]
 kind = ["name-change", "state-change"]
-[[file.rules.match.any-of]]
-window-class = "AfxWndW"
-control-id = 109
-[[file.rules.match.any-of]]
-window-class = ["WeekViewWnd", "DayViewWnd"]
+any-of = [
+  { window-class = "AfxWndW", control-id = 109 },
+  { window-class = ["WeekViewWnd", "DayViewWnd"] },
+]
 
 # outlook.py 220 to 225, 524, 659. Heard: a message row by column with Control+Alt and arrows,
 # and no value after its name.
@@ -357,12 +349,11 @@ backend = "msaa"
 action = "refuse"
 [file.rules.match]
 kind = "focus"
-window-class = { prefix = "Chrome_" }
+window-class.prefix = "Chrome_"
 role = "document"
 ancestor.window-class = "Windows.UI.Core.CoreComponentInputSource"
-[file.rules.match.not.ancestor]
-window-class = "Windows.UI.Core.CoreComponentInputSource"
-states = "focused"
+not.ancestor.window-class = "Windows.UI.Core.CoreComponentInputSource"
+not.ancestor.states = "focused"
 
 # searchui.py 39. Heard: the results page when it really has the focus, whatever state it shows.
 [[file.rules]]
@@ -371,11 +362,10 @@ backend = "msaa"
 action = "trust-focus"
 [file.rules.match]
 kind = "focus"
-window-class = { prefix = "Chrome_" }
+window-class.prefix = "Chrome_"
 role = "document"
-[file.rules.match.ancestor]
-window-class = "Windows.UI.Core.CoreComponentInputSource"
-states = "focused"
+ancestor.window-class = "Windows.UI.Core.CoreComponentInputSource"
+ancestor.states = "focused"
 
 # searchui.py 89 to 98. Heard: the results at all; asking them by UI Automation can freeze.
 [[file.rules]]
@@ -393,7 +383,7 @@ backend = "uia"
 automation-id = "SearchTextBox"
 last-child.automation-id = "PlaceholderTextContentPresenter"
 [file.rules.action]
-set.description = { from = "name", of = "last-child" }
+set.description = { from = "last-child.name" }
 
 # searchui.py 55 to 66. Heard: how many suggestions there are. Without a first child nothing changes,
 # as in NVDA.
@@ -401,10 +391,10 @@ set.description = { from = "name", of = "last-child" }
 id = "suggestion-count-is-named"
 backend = "uia"
 [file.rules.match]
-windows-version = { at-least = 18363 }
+windows-version.at-least = 18363
 automation-id = "suggestionCountForNarrator"
 [file.rules.action]
-set.name = { from = "name", of = "first-child" }
+set.name = { from = "first-child.name" }
 
 [[file]]
 applications = ["shellexperiencehost", "shellhost"]
@@ -454,11 +444,9 @@ id = "row-contents-are-content"
 backend = "uia"
 [file.rules.match]
 presentation = "layout"
-[file.rules.match.ancestor]
-automation-id = "TmViewRow"
-not = { presentation = "content" }
-[file.rules.match.not]
-automation-id = "TmRowIcon"
+ancestor.automation-id = "TmViewRow"
+ancestor.not.presentation = "content"
+not.automation-id = "TmRowIcon"
 [file.rules.action]
 set.presentation = "content"
 
@@ -491,8 +479,9 @@ id = "popup-entry-is-a-menu-item"
 backend = "msaa"
 [file.rules.match]
 role = "section"
-blank = "name"
-attributes = { tag = "div", class = { has-word = "popup-menuitem" } }
+name.blank = true
+attributes.tag = "div"
+attributes.class.has-word = "popup-menuitem"
 [file.rules.action]
 set.role = "menu-item"
 
@@ -503,10 +492,11 @@ id = "popup-entry-name"
 backend = "msaa"
 [file.rules.match]
 role = "section"
-blank = "name"
-attributes = { tag = "div", class = { has-word = "popup-menuitem" } }
+name.blank = true
+attributes.tag = "div"
+attributes.class.has-word = "popup-menuitem"
 [file.rules.action]
-set.name = { from = "name", of = "first-child" }
+set.name = { from = "first-child.name" }
 
 [[file]]
 applications = ["ttermpro"]
@@ -533,17 +523,15 @@ action = "refuse"
 [file.rules.match]
 kind = "focus"
 window-class = "SysListView32"
-[file.rules.match.not]
-any-of = [
+not.any-of = [
   { role = "window" },
   { control-id = 1206, role = "list-item" },
 ]
-[[file.rules.match.any-of]]
-is-current-focus = true
-[[file.rules.match.any-of]]
-current-focus = { role = "menu-item", states = "focused" }
-[[file.rules.match.any-of]]
-current-focus = { role = "menu", not = { states = "invisible" } }
+any-of = [
+  { is-current-focus = true },
+  { current-focus.role = "menu-item", current-focus.states = "focused" },
+  { current-focus.role = "menu", current-focus.not.states = "invisible" },
+]
 
 [[file]]
 applications = ["voiceaccess"]
@@ -610,21 +598,15 @@ backend = "uia"
 action = "refuse"
 [file.rules.match]
 kind = "name-change"
-[[file.rules.match.any-of]]
-uia-class-name = ["CRootKey", "GridViewItem"]
-[[file.rules.match.any-of]]
-automation-id = ["TEMPLATE_PART_ClipboardItemsList", "TEMPLATE_PART_Search_TextBlock"]
-[[file.rules.match.not.any-of]]
-role = "list-item"
-parent.automation-id = ["IME_Candidate_Window", "IME_Prediction_Window", "TEMPLATE_PART_CandidatePanel"]
-[[file.rules.match.not.any-of]]
-role = "list-item"
-[file.rules.match.not.any-of.parent]
-automation-id = ["ExpandedCandidateList", "TEMPLATE_PART_AdaptiveSuggestionList"]
-parent.automation-id = "IME_Candidate_Window"
-[[file.rules.match.not.any-of]]
-role = ["pane", "list", "menu"]
-automation-id = ["IME_Candidate_Window", "IME_Prediction_Window", "TEMPLATE_PART_CandidatePanel"]
+any-of = [
+  { uia-class-name = ["CRootKey", "GridViewItem"] },
+  { automation-id = ["TEMPLATE_PART_ClipboardItemsList", "TEMPLATE_PART_Search_TextBlock"] },
+]
+not.any-of = [
+  { role = "list-item", parent.automation-id = ["IME_Candidate_Window", "IME_Prediction_Window", "TEMPLATE_PART_CandidatePanel"] },
+  { role = "list-item", parent.automation-id = ["ExpandedCandidateList", "TEMPLATE_PART_AdaptiveSuggestionList"], parent.parent.automation-id = "IME_Candidate_Window" },
+  { role = ["pane", "list", "menu"], automation-id = ["IME_Candidate_Window", "IME_Prediction_Window", "TEMPLATE_PART_CandidatePanel"] },
+]
 
 # The same file, 344 to 352. Heard: no number of a clipboard entry as it changes. NVDA drops two more
 # kinds of name change here: of a control whose parent is the clipboard's list, and of one without a
@@ -654,8 +636,7 @@ id = "emoji-search-box-has-no-text-keys"
 backend = "uia"
 [file.rules.match]
 automation-id = "Windows.Shell.InputApp.FloatingSuggestionUI.DelegationTextBox"
-[file.rules.match.not]
-role = "list-item"
+not.role = "list-item"
 [file.rules.action]
 remove-behaviours = "editable-text"
 
@@ -678,13 +659,11 @@ parent.role = ["row", "list"]
 [[file.rules]]
 id = "candidate-list-name"
 backend = "uia"
-[[file.rules.match.any-of]]
-automation-id = ["IME_Candidate_Window", "IME_Prediction_Window", "TEMPLATE_PART_CandidatePanel"]
-child.role = "list-item"
-[[file.rules.match.any-of]]
-automation-id = ["ExpandedCandidateList", "TEMPLATE_PART_AdaptiveSuggestionList"]
-parent.automation-id = "IME_Candidate_Window"
-child.role = "list-item"
+[file.rules.match]
+any-of = [
+  { automation-id = ["IME_Candidate_Window", "IME_Prediction_Window", "TEMPLATE_PART_CandidatePanel"], child.role = "list-item" },
+  { automation-id = ["ExpandedCandidateList", "TEMPLATE_PART_AdaptiveSuggestionList"], parent.automation-id = "IME_Candidate_Window", child.role = "list-item" },
+]
 [file.rules.action]
 set.name = { message = "candidate-list" } # "Candidate"
 clear = "description"

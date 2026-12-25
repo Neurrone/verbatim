@@ -175,26 +175,26 @@ fn a_rule_says_what_it_reads_on_demand() {
     let cases = [
         (
             "",
-            "role = \"pane\"\nblank = \"value\"",
+            "role = \"pane\"\nvalue.blank = true",
             "{ clear = \"name\" }",
             vec![],
         ),
         (
             "",
-            "role = \"pane\"\nparent = { missing = \"parent\" }",
+            "role = \"pane\"\nparent.parent.missing = true",
             "{ clear = \"name\" }",
             vec![parent],
         ),
         (
             "",
-            "role = \"pane\"\nnot = { missing = \"child\" }",
+            "role = \"pane\"\nnot.child.role = \"list\"",
             "{ clear = \"name\" }",
             vec![Read::Relative(Relative::Child)],
         ),
         (
             "",
             "role = \"pane\"",
-            "{ set.name = { from = \"name\", of = \"previous\" } }",
+            "{ set.name = { from = \"previous.name\" } }",
             vec![previous],
         ),
         (
@@ -215,18 +215,20 @@ fn a_rule_says_what_it_reads_on_demand() {
             "{ clear = \"name\" }",
             vec![Read::Pattern(Pattern::Table)],
         ),
-        // The ancestors are read with the focus, but not this pattern.
         (
             "uia",
             "role = \"list-item\"",
-            "{ redirect-focus = { ancestor = { role = \"list\" } } }",
-            vec![],
+            "{ redirect-focus = \"active-child\", set.level = { from = \"parent.name\" } }",
+            vec![parent],
         ),
         (
             "uia",
-            "role = \"list-item\"",
-            "{ redirect-focus = { ancestor = { role = \"list\", supports = \"selection\" } } }",
-            vec![Read::Pattern(Pattern::Selection)],
+            "role = \"list-item\"\nancestor = { role = \"list\", supports = \"selection\" }",
+            "{ redirect-focus = \"ancestor\" }",
+            vec![
+                Read::Relative(Relative::Ancestor),
+                Read::Pattern(Pattern::Selection),
+            ],
         ),
         (
             "msaa",
