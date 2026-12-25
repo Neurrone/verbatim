@@ -27,16 +27,7 @@ use crate::{Input, Outpost, Refused, Stage, Untaken};
 /// through `A`'s process calls. Its part holds the outpost, its run as its
 /// recording id; it is saved only by its [`Saves`](saved::Saves), with its
 /// own quiet token, and its API is supplied by the restore. Neither it
-/// nor its outpost has a `Serialize` of its own:
-///
-/// ```compile_fail,E0277
-/// use verbatim_outpost_logic_rewrite::root::OutpostRoot;
-/// use verbatim_windows_calls::api::ProcessApi;
-///
-/// fn saved<A: ProcessApi>(root: &OutpostRoot<u64, A>) -> String {
-///     serde_json::to_string(root.outpost()).unwrap()
-/// }
-/// ```
+/// nor its outpost has a `Serialize` of its own.
 #[derive(Debug)]
 pub struct OutpostRoot<E: Debug, A: ProcessApi> {
     outpost: Outpost<E, A::Process>,

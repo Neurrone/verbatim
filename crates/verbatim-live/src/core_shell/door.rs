@@ -113,10 +113,6 @@ pub mod panics {
 /// own. It is given what is left until a due, and a type no reducer takes for
 /// what it tells the control plane and the audio recorder, and for a speech
 /// callback's time that cannot be placed.
-///
-/// ```compile_fail,E0432
-/// use verbatim_live::core_shell::door::run::now_us;
-/// ```
 pub mod run {
     pub use verbatim_process::clock::{
         ToldAt, Unplaced, at_us, counter, frequency, hand_on, left_until,

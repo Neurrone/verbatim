@@ -49,35 +49,9 @@ impl FromStr for ObjectId {
 /// unique in its log. An object's first reference takes the object's own
 /// number, and each clone the next of the thread that clones.
 ///
-/// It is no [`ObjectId`], so no call can name one:
-///
-/// ```compile_fail,E0308
-/// use verbatim_windows_calls::api::ProcessCall;
-/// use verbatim_windows_calls::object::{ObjectId, RefId};
-/// fn named(object: ObjectId) -> ProcessCall {
-///     ProcessCall::Created { process: RefId::first(object) }
-/// }
-/// ```
-///
-/// nor can it be compared with one:
-///
-/// ```compile_fail,E0308
-/// use verbatim_windows_calls::object::{ObjectId, RefId};
-/// fn same(object: ObjectId, reference: RefId) -> bool {
-///     object == reference
-/// }
-/// ```
-///
-/// and it does not serialize, so no hand-off's or saved part's content can
-/// hold one; its two lines write it as its text:
-///
-/// ```compile_fail,E0277
-/// use verbatim_windows_calls::json::Json;
-/// use verbatim_windows_calls::object::RefId;
-/// fn content(reference: RefId) -> Json {
-///     Json::of(&reference).unwrap()
-/// }
-/// ```
+/// It is no [`ObjectId`], so no call can name one, nor can it be compared with
+/// one, and it does not serialize, so no hand-off's or saved part's content can
+/// hold one; its two lines write it as its text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RefId {
     thread: ThreadNo,

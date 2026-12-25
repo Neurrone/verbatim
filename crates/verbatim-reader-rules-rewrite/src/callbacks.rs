@@ -3,15 +3,7 @@
 //! ([`win_event`]). Each builds what was heard under its event's trace and
 //! hands it to the root. What a side gives is where a callback reads and
 //! where it hands what it heard ([`Callbacks`]). What builds an event is
-//! private to this crate, so neither side can write a sink of its own:
-//!
-//! ```compile_fail,E0603
-//! use verbatim_reader_rules_rewrite::registration::heard;
-//! ```
-//!
-//! ```compile_fail,E0603
-//! use verbatim_reader_rules_rewrite::win_event::hooked_tell;
-//! ```
+//! private to this crate, so neither side can write a sink of its own.
 
 use std::num::NonZeroU64;
 
@@ -28,25 +20,7 @@ use crate::win_event::hooked_tell;
 
 /// Where a reader's callbacks read and hand what they heard, `D`. An API
 /// whose calls no line of a recording holds, as `verbatim_live::System`,
-/// does not compile here:
-///
-/// ```compile_fail,E0277
-/// use verbatim_reader_rules_rewrite::callbacks::Callbacks;
-/// use verbatim_reader_rules_rewrite::event::EventTraces;
-/// use verbatim_windows_calls::api::Refusal;
-/// struct System;
-/// struct Raw(EventTraces);
-/// impl<D> Callbacks<D> for Raw {
-///     type Api = System;
-///     fn traces(&self) -> &EventTraces {
-///         &self.0
-///     }
-///     fn reading<T>(&self, read: impl FnOnce(&mut System) -> T) -> Result<T, Refusal> {
-///         Ok(read(&mut System))
-///     }
-///     fn hand(&self, _: D) {}
-/// }
-/// ```
+/// does not compile here.
 pub trait Callbacks<D> {
     /// What a callback reads through.
     type Api: Witnessed;

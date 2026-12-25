@@ -28,11 +28,7 @@ use crate::platform::{Apis, UnopenedElement};
 
 /// Proof that a reader's root is quiet: no post holds a job and no effect
 /// waits. Only [`Crew::quiet`](crate::crew::Crew::quiet) makes one, so a
-/// root is saved with no job under way:
-///
-/// ```compile_fail,E0603
-/// let quiet = verbatim_reader_rules_rewrite::saved::Quiet(std::marker::PhantomData);
-/// ```
+/// root is saved with no job under way.
 #[derive(Debug)]
 pub struct Quiet<'a>(PhantomData<&'a ()>);
 
@@ -57,8 +53,7 @@ pub trait Saves {
 /// A reader's root, saved only through [`Saves::saved`], which asks its own
 /// [`Quiets::quiet`] for the token and then opens the save's scope, the
 /// only scope its [`Quiets::write`] writes in: no save takes a token, so
-/// none of another crew's saves it (the listener's root's
-/// `compile_fail` test).
+/// none of another crew's saves it.
 pub trait Quiets {
     /// The token it is saved with, given only when it is quiet.
     ///

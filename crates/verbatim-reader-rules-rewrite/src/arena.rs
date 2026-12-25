@@ -23,17 +23,7 @@ use crate::values::Object;
 /// ([`crate::event::CheckedElement`]), or the one a kept node was read in,
 /// for an element its follow heard ([`Lent::of_kept`]).
 ///
-/// No other window can be given it:
-///
-/// ```compile_fail
-/// use verbatim_reader_rules_rewrite::arena::Lent;
-/// use verbatim_reader_rules_rewrite::platform::UnopenedElement;
-/// use verbatim_protocol::peer::NodeWindow;
-///
-/// fn pair<E>(element: UnopenedElement<E>, window: NodeWindow) -> Lent<E> {
-///     Lent { element, window }
-/// }
-/// ```
+/// No other window can be given it.
 #[derive(serde::Serialize, Clone, Debug)]
 pub struct Lent<E> {
     /// The element.

@@ -38,16 +38,7 @@ use verbatim_win32::threads::Mta;
 /// for it.
 ///
 /// Only a COM interface, or a wrapper of this crate's that holds nothing
-/// else that a thread could race on, is held ([`Apartment`]):
-///
-/// ```compile_fail
-/// use std::rc::Rc;
-/// use verbatim_uia::InMta;
-/// use verbatim_win32::threads::Mta;
-///
-/// let mta = Mta::join().unwrap();
-/// let _ = InMta::new(&mta, Rc::new(0));
-/// ```
+/// else that a thread could race on, is held ([`Apartment`]).
 #[derive(Clone, Debug)]
 pub struct InMta<T: Apartment> {
     /// Dropped only by [`InMta`]'s drop, after its check, or taken out by

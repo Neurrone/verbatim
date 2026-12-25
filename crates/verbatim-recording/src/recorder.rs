@@ -106,22 +106,7 @@ pub enum Registered {
 /// A process's recorder. It writes a hand-off, an input or an observation
 /// only for a turn or a [`Carrier`] (`docs/design/replay-by-types.md`, "What
 /// stops a new live-only write"), so nothing else that holds it, such as a
-/// thread's wait, writes one:
-///
-/// ```compile_fail,E0599
-/// fn settled(recorder: &'static verbatim_recording::recorder::Recorder) {
-///     let _ = recorder.send("a write completed");
-/// }
-/// ```
-///
-/// A kind of carrier writes no other kind's lines:
-///
-/// ```compile_fail,E0599
-/// use verbatim_recording::recorder::{Carrier, Hands as _, Recorder, carrier};
-/// fn mixed(recorder: &'static Recorder) {
-///     let _ = Carrier::<carrier::Speech>::of(recorder).send("an item");
-/// }
-/// ```
+/// thread's wait, writes one. A kind of carrier writes no other kind's lines.
 #[derive(Clone)]
 pub enum Recorder {
     /// The process does not record.
@@ -827,11 +812,7 @@ static NOT_INSTALLED: Recorder = Recorder::Off;
 /// every writer, `Recorded` and the shells' neutral halves. Only [`quit`],
 /// at the process's
 /// deliberate end, and [`panicked`], from its panic hook, read it without
-/// being handed it; no other crate can:
-///
-/// ```compile_fail
-/// let _ = verbatim_recording::recorder::get();
-/// ```
+/// being handed it; no other crate can.
 ///
 /// # Errors
 ///

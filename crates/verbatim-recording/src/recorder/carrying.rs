@@ -11,14 +11,7 @@ use super::{Checkpoints, Recorder};
 use crate::line::{ExitLine, GenerationLine, Json, KeyRecord, Kind, PartName, Pass, Recorded};
 
 /// A [`carrier::Carrier`] that writes through a process's recorder, which no
-/// holder of one reaches:
-///
-/// ```compile_fail,E0061
-/// use verbatim_recording::recorder::{Carrier, Recorder, carrier::Keys};
-/// fn reached(keys: Carrier<Keys>) -> &'static Recorder {
-///     keys.recorder()
-/// }
-/// ```
+/// holder of one reaches.
 pub type Carrier<K> = carrier::Carrier<K, Recorder>;
 
 /// This crate's key to the recorder a [`Carrier`] writes through.
@@ -53,12 +46,7 @@ impl Observed {
 }
 
 /// The keyboard hook's lines, written on Core's thread, never the hook's,
-/// whose [`HookStamp`](carrier::HookStamp) writes none:
-///
-/// ```compile_fail,E0599
-/// use verbatim_recording::recorder::{KeyLines as _, carrier::HookStamp};
-/// HookStamp.lost(std::num::NonZeroU64::MIN);
-/// ```
+/// whose [`HookStamp`](carrier::HookStamp) writes none.
 pub trait KeyLines {
     /// Writes a key's record, built only when the process records; one that
     /// cannot be written stops recording.

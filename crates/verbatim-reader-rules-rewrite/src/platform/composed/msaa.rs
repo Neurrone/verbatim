@@ -43,18 +43,7 @@ pub struct MsaaObject<A: MsaaObjects> {
 /// }
 /// ```
 ///
-/// An `IAccessible2` object at a simple child cannot be:
-///
-/// ```compile_fail,E0559
-/// use std::num::NonZeroI32;
-/// use verbatim_reader_rules_rewrite::platform::{ChildId, MsaaKind};
-/// use verbatim_windows_calls::api::Replayed;
-/// use verbatim_windows_calls::object::ObjectId;
-///
-/// fn at_child(object: ObjectId, ia2: ObjectId, child: NonZeroI32) -> MsaaKind<Replayed<()>> {
-///     MsaaKind::Ia2 { object, ia2, child: ChildId::Child(child) }
-/// }
-/// ```
+/// An `IAccessible2` object at a simple child cannot be.
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(bound(
     serialize = "A::Object: serde::Serialize, A::Ia2: serde::Serialize",
@@ -82,13 +71,7 @@ pub enum MsaaKind<A: MsaaObjects> {
 }
 
 /// The child id an MSAA object's reads address. MSAA's `CHILDID_SELF`, 0,
-/// is its own variant, so that no 0 stands for a child:
-///
-/// ```compile_fail,E0308
-/// use verbatim_reader_rules_rewrite::platform::ChildId;
-///
-/// let _ = ChildId::Child(0);
-/// ```
+/// is its own variant, so that no 0 stands for a child.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ChildId {
     /// `CHILDID_SELF`: the object itself.

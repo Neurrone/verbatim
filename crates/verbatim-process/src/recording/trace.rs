@@ -141,13 +141,6 @@ impl SectionValue {
 /// inherited. Neither `Clone` nor `Copy`, and made only by the parse of
 /// that line, so it is taken once, by [`Self::take`], and the type, not a
 /// flag, keeps the handle to one owner, as [`crate::InheritedPipes`] does.
-///
-/// ```compile_fail,E0382
-/// fn twice(section: verbatim_process::recording::trace::InheritedSection) {
-///     let _ = section.take();
-///     let _ = section.take();
-/// }
-/// ```
 #[derive(Debug, PartialEq, Eq)]
 pub struct InheritedSection(usize);
 

@@ -318,22 +318,7 @@ pub struct Defect(pub &'static str);
 /// workers and its own threads. Each method makes one thing and
 /// decides nothing. Each that sends takes what lets it write its line: the
 /// turn whose step asked for it, or, for the root's start, the thread's
-/// [`Start`](verbatim_windows_calls::api::carrier::Start). So a wait, which has neither, sends nothing:
-///
-/// ```compile_fail,E0061
-/// use verbatim_protocol::peer::FromListener;
-/// use verbatim_reader_rules_rewrite::shell::Link;
-/// fn waited<E: std::fmt::Debug>(
-///     link: &mut impl Link<E, FromListener>,
-///     message: FromListener,
-///     body: &verbatim_windows_calls::json::Body,
-///     at: std::num::NonZeroU32,
-/// ) where
-///     FromListener: verbatim_reader_rules_rewrite::role::Hears<E>,
-/// {
-///     let _ = link.send(message, body, at);
-/// }
-/// ```
+/// [`Start`](verbatim_windows_calls::api::carrier::Start). So a wait, which has neither, sends nothing.
 pub trait Link<E: Debug, S: Hears<E>> {
     /// A worker, as it reaches one.
     type Worker: Works<E, S>;

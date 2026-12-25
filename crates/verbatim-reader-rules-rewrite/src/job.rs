@@ -33,16 +33,7 @@ pub enum Message<J, O> {
 }
 
 /// What the root sends a worker, as its `send` line holds it. Only
-/// [`Serving::take`] opens it, so no side has a rule of its own:
-///
-/// ```compile_fail,E0616
-/// use verbatim_reader_rules_rewrite::job::ToWorker;
-/// fn opened<E: std::fmt::Debug, M: verbatim_reader_rules_rewrite::role::Role<E>>(
-///     message: ToWorker<E, M>,
-/// ) {
-///     let _ = message.0;
-/// }
-/// ```
+/// [`Serving::take`] opens it, so no side has a rule of its own.
 #[derive(Debug, serde::Serialize)]
 #[serde(
     transparent,

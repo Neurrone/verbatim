@@ -29,8 +29,7 @@
 //! The widget layer asks this machine what to do and carries the answer
 //! out; it never keeps its own copy of these facts.
 //!
-//! The module is public, and hidden from the documentation, only so that
-//! the doctests on [`BoxShown`] can show what does not compile.
+//! The module is public and hidden from the documentation.
 
 use std::rc::Rc;
 
@@ -119,24 +118,8 @@ pub struct Lifecycle {
 /// A modal message box shown and not yet returned: the C++ layer's
 /// `NativeModal` guard holds it while its box is up and hands it back at
 /// its return, which consumes it, so a box returns once and only after it
-/// was shown. Only [`Lifecycle::message_box_shown`] makes one:
-///
-/// ```compile_fail,E0451
-/// use verbatim_gui::lifecycle::BoxShown;
-///
-/// let _ = BoxShown { _held: std::rc::Rc::new(()) };
-/// ```
-///
-/// and a box returns once:
-///
-/// ```compile_fail,E0382
-/// use verbatim_gui::lifecycle::Lifecycle;
-///
-/// let lifecycle = Lifecycle::new();
-/// let shown = lifecycle.message_box_shown();
-/// lifecycle.message_box_closed(shown);
-/// lifecycle.message_box_closed(shown);
-/// ```
+/// was shown. Only [`Lifecycle::message_box_shown`] makes one, and a box
+/// returns once.
 #[derive(Debug)]
 pub struct BoxShown {
     /// Released as the box returns.

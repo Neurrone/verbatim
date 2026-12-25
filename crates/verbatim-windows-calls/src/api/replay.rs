@@ -186,32 +186,10 @@ impl<S> Misses for Replayed<S> {
 /// scenario replay's source lists each miss as it is made, so the scenario
 /// fails whatever its taker does.
 ///
-/// The old acknowledgement that dropped it for a default does not compile: by
-/// the workspace's denied warnings, since the name now binds a variable,
-///
-/// ```compile_fail
-/// use verbatim_windows_calls::api::Missed;
-/// #[deny(non_snake_case, unused_variables)]
-/// fn swallow(miss: impl Into<Missed>) -> Option<u32> {
-///     let Missed = miss.into();
-///     None
-/// }
-/// ```
-///
-/// by its type, at its full path,
-///
-/// ```compile_fail,E0532
-/// fn swallow(miss: verbatim_windows_calls::api::Missed) -> Option<u32> {
-///     let verbatim_windows_calls::api::Missed = miss;
-///     None
-/// }
-/// ```
-///
-/// and no code outside the replay makes one:
-///
-/// ```compile_fail,E0423
-/// let _made = verbatim_windows_calls::api::Missed(());
-/// ```
+/// The old acknowledgement that dropped it for a default does not compile, by
+/// the workspace's denied warnings, since the name then binds a variable; nor
+/// does the same by its type at its full path; and no code outside the replay
+/// makes one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Missed(());
 

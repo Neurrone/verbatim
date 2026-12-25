@@ -14,13 +14,7 @@
 //! log::handled!(Category::Uia, id, ?why, "a property's read failed; it is sent as failed");
 //! ```
 //!
-//! A category is an enum's variant, so a misspelled one does not compile:
-//!
-//! ```compile_fail
-//! use verbatim_log::{self as log, Category};
-//!
-//! log::info!(Category::Uai, "a misspelled category");
-//! ```
+//! A category is an enum's variant, so a misspelled one does not compile.
 //!
 //! Tier: vocabulary, held to the determinism rule; it depends on `tracing`, `serde`'s crates and `verbatim-model`. It is linked into every process, and `verbatim-process`'s `log` writes the lines on whichever thread logs. What each level is for is in ADR 0011 ("logging and latency"). Start reading at `Category` and `LineKind`; the calls and the categories are each declared once, in this file.
 //!

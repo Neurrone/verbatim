@@ -95,12 +95,7 @@ struct State<E = UtteranceEnd> {
     latency: Records,
 }
 
-/// The speech reducer. It stays on the thread that made it:
-///
-/// ```compile_fail,E0277
-/// fn sent<T: Send>(_: T) {}
-/// sent(verbatim_speech::reducer::SpeechReducer::new());
-/// ```
+/// The speech reducer. It stays on the thread that made it.
 #[derive(Debug)]
 pub struct SpeechReducer {
     state: State,

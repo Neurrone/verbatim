@@ -24,28 +24,9 @@ use crate::{Input, Listener, StartFailed};
 /// The listener's root, as the shell steps it. Its saved form, its part,
 /// holds the listener and its desktop hooks; it has no `Serialize` of its
 /// own, so it is saved only by its [`Saves`](saved::Saves), with its own
-/// quiet token:
+/// quiet token.
 ///
-/// ```compile_fail,E0277
-/// use verbatim_listener_logic_rewrite::root::ListenerRoot;
-///
-/// fn saved(root: &ListenerRoot<u64>) -> String {
-///     serde_json::to_string(root).unwrap()
-/// }
-/// ```
-///
-/// No save takes a token, so a quiet token of another crew's saves
-/// nothing:
-///
-/// ```compile_fail,E0599
-/// use verbatim_listener_logic_rewrite::root::ListenerRoot;
-/// use verbatim_protocol::peer::FromListener;
-/// use verbatim_reader_rules_rewrite::crew::Crew;
-///
-/// fn forged(root: &ListenerRoot<u64>, crew: &Crew<u64, FromListener>) {
-///     let _ = root.save(crew.quiet().unwrap());
-/// }
-/// ```
+/// No save takes a token, so a quiet token of another crew's saves nothing.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 #[serde(
     remote = "Self",

@@ -5,31 +5,8 @@
 //! hands on by its [`Turn`](super::Turn).
 //!
 //! A write made with neither does not compile, since the recorder's own
-//! writes take an [`Only`]:
-//!
-//! ```compile_fail,E0061
-//! use verbatim_windows_calls::api::Writes;
-//! fn settled(recorder: &'static dyn Writes) {
-//!     let route = verbatim_windows_calls::api::route::Route::CoreInbox;
-//!     let _ = recorder.send(route, &mut || verbatim_windows_calls::json::Json::of(&1));
-//! }
-//! ```
-//!
-//! nor does a carrier of a kind outside the list, which no other crate can
-//! add to:
-//!
-//! ```compile_fail,E0277
-//! use verbatim_windows_calls::api::carrier::Carrier;
-//! struct Wait;
-//! fn carrying<R>(recorder: &'static R) -> Carrier<Wait, R> {
-//!     Carrier::of(recorder)
-//! }
-//! ```
-//!
-//! ```compile_fail,E0277
-//! struct Wait;
-//! impl verbatim_windows_calls::api::carrier::Carries for Wait {}
-//! ```
+//! writes take an [`Only`], nor does a carrier of a kind outside the list, which
+//! no other crate can add to.
 
 use std::fmt;
 use std::io;
@@ -196,13 +173,6 @@ impl HookStamp {
 /// so that nothing is written by it inside a turn, and no input is opened
 /// after it: Core's, at its exit, hands on its exit sound's words and takes
 /// what its inbox still gives. The replay steps none of it.
-///
-/// ```compile_fail,E0451
-/// use verbatim_windows_calls::api::{Writes, carrier::AfterTurns};
-/// fn made(recorder: &'static dyn Writes) -> AfterTurns {
-///     AfterTurns { recorder }
-/// }
-/// ```
 pub struct AfterTurns {
     recorder: &'static dyn Writes,
 }

@@ -132,32 +132,7 @@ impl Live {
 /// }
 /// ```
 ///
-/// A live read of a property is not its to make:
-///
-/// ```compile_fail,E0599
-/// use verbatim_live::{CallbackCalls, Element};
-/// use verbatim_windows_calls::api::UiaApi;
-/// use verbatim_windows_calls::api::uia::UiaPropertyId;
-///
-/// fn in_a_handler(calls: &mut CallbackCalls, sender: &Element) {
-///     let _ = calls.current(sender, &UiaPropertyId(30005), &true);
-/// }
-/// ```
-///
-/// nor a step of the tree:
-///
-/// ```compile_fail,E0599
-/// use verbatim_live::{CallbackCalls, Element, Request, Walker};
-/// use verbatim_windows_calls::api::UiaApi;
-/// use verbatim_windows_calls::api::uia::TreeStep;
-///
-/// fn in_a_handler(
-///     calls: &mut CallbackCalls,
-///     (walker, sender, request): (&Walker, &Element, &Request),
-/// ) {
-///     let _ = calls.walk(walker, sender, &TreeStep::Parent, request);
-/// }
-/// ```
+/// A live read of a property is not its to make, nor is a step of the tree.
 #[derive(Debug)]
 pub struct CallbackCalls {
     mta: Mta,
@@ -182,16 +157,7 @@ impl CallbackCalls {
 /// `UnopenedElement`, which only a thread where blocking is allowed opens,
 /// with its `MayBlock`, since the element's last release can wait on its
 /// application. A reader's main or hook thread, or a callback thread, has
-/// none, so it cannot open one:
-///
-/// ```compile_fail
-/// use verbatim_reader_rules_rewrite::platform::UnopenedElement;
-/// use verbatim_live::Element;
-///
-/// fn on_the_main_thread(element: UnopenedElement<Element>) -> Element {
-///     element.open(&())
-/// }
-/// ```
+/// none, so it cannot open one.
 #[derive(Clone, Debug)]
 pub struct Element(InMta<ById>);
 

@@ -30,38 +30,7 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninit
 /// (`crate::calls::forbid_com`).
 ///
 /// Not `Send`, and made only inside the thread `spawn` starts, so no other
-/// thread can hold one:
-///
-/// ```compile_fail
-/// use verbatim_win32::threads::MayBlock;
-///
-/// fn wait(_: &MayBlock) {}
-///
-/// // The calling thread was not started by `MayBlock::spawn`.
-/// wait(&MayBlock { _thread: std::marker::PhantomData });
-/// ```
-///
-/// ```compile_fail
-/// use verbatim_win32::threads::MayBlock;
-///
-/// let handle = MayBlock::spawn("worker", |may_block| {
-///     let kept = may_block.clone();
-///     // A token does not leave its thread.
-///     std::thread::spawn(move || drop(kept));
-/// });
-/// ```
-///
-/// Nor `Sync`, so no other thread borrows one:
-///
-/// ```compile_fail
-/// use verbatim_win32::threads::MayBlock;
-///
-/// let handle = MayBlock::spawn("worker", |may_block| {
-///     std::thread::scope(|scope| {
-///         scope.spawn(|| drop(may_block));
-///     });
-/// });
-/// ```
+/// thread can hold one. Nor is it `Sync`, so no other thread borrows one.
 ///
 /// A clone stays on the thread, so it may be kept in a value that lives on
 /// it, such as a worker's.

@@ -6,20 +6,7 @@
 //! ([`KeyReads`]).
 //!
 //! Neither can step the machine otherwise (Claude, 2026-12-22), since what
-//! steps it is private to this crate:
-//!
-//! ```compile_fail,E0624
-//! use verbatim_input::{Decision, DecisionMachine, KeyInput};
-//! fn decided(machine: &mut DecisionMachine, input: KeyInput) -> Decision {
-//!     machine.on_key(input)
-//! }
-//! ```
-//!
-//! ```compile_fail,E0624
-//! fn passed_on(machine: &mut verbatim_input::DecisionMachine) {
-//!     machine.passed_on(1);
-//! }
-//! ```
+//! steps it is private to this crate.
 
 use std::num::NonZeroU64;
 

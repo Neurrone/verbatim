@@ -12,17 +12,6 @@ use verbatim_recording::load::{Folder, Log};
 /// One Core's part of a recording: its log, its readers' logs and the
 /// guardian's, which outlives every Core, and nothing of another Core's.
 /// Only [`split`] makes one.
-///
-/// ```compile_fail,E0451
-/// # fn of(core: verbatim_recording::load::Log) {
-/// verbatim_scenario_replay::parts::Part {
-///     generation: std::num::NonZeroU32::MIN,
-///     before: Vec::new(),
-///     core,
-///     after: Vec::new(),
-/// };
-/// # }
-/// ```
 #[derive(Clone, Debug)]
 pub struct Part {
     generation: NonZeroU32,

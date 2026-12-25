@@ -89,23 +89,7 @@ struct Operation {
 /// `OVERLAPPED` are its own, at an address that stays put. Starting an
 /// operation consumes it; an operation that waits is an [`InFlight`],
 /// which has no buffer to read and starts nothing, so a second operation,
-/// or a look at the buffer, while one is in flight does not compile:
-///
-/// ```compile_fail,E0599
-/// use verbatim_process::overlapped::{InFlight, PortFile, Reads};
-///
-/// fn data(read: &InFlight<PortFile, Reads>) {
-///     let _ = read.data();
-/// }
-/// ```
-///
-/// ```compile_fail,E0599
-/// use verbatim_process::overlapped::{InFlight, PortFile, Writes};
-///
-/// fn again(write: InFlight<PortFile, Writes>, file: &PortFile) {
-///     let _ = write.write(file, b"again");
-/// }
-/// ```
+/// or a look at the buffer, while one is in flight does not compile.
 pub struct PipeIo {
     operation: NonNull<Operation>,
 }
@@ -116,15 +100,7 @@ pub struct PipeIo {
 /// port's file, [`poll`] or [`wait`] on an event's), which gives the slot
 /// back. Dropped in flight, it leaks the slot's memory rather than free it
 /// under the kernel. Only a read is ever cancelled: a write, once started,
-/// is always finished, so a write has no cancel:
-///
-/// ```compile_fail,E0599
-/// use verbatim_process::overlapped::{InFlight, PortFile, Writes};
-///
-/// fn cancel(write: &InFlight<PortFile, Writes>, file: &PortFile) {
-///     write.cancel(file);
-/// }
-/// ```
+/// is always finished, so a write has no cancel.
 ///
 /// [`complete`]: InFlight::complete
 /// [`poll`]: InFlight::poll

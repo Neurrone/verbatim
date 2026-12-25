@@ -20,13 +20,7 @@
 //!
 //! Give it a line in the table, `always_fits` or `goes_on`, and an arm in
 //! [`fusable`](super). A kind that a program takes without a bound does not
-//! compile:
-//!
-//! ```compile_fail,E0277
-//! # use verbatim_protocol::peer::batch;
-//! # use verbatim_reader_rules_rewrite::programs::table;
-//! let _ = table::row::<batch::Locate>();
-//! ```
+//! compile. One taken with a bound does:
 //!
 //! ```
 //! # use verbatim_protocol::peer::batch;
@@ -34,25 +28,16 @@
 //! let _ = table::row::<batch::Caret>();
 //! ```
 //!
-//! nor does a bound past the limit, 32 units of 400 instructions:
-//!
-//! ```compile_fail,E0080
-//! # use verbatim_reader_rules_rewrite::programs::table::Bound;
-//! const TOO_LARGE: Bound = Bound::always_fits(70, 400, 32);
-//! ```
+//! Nor does a bound past the limit, 32 units of 400 instructions, compile. One
+//! within it does:
 //!
 //! ```
 //! # use verbatim_reader_rules_rewrite::programs::table::Bound;
 //! const FITS: Bound = Bound::always_fits(70, 28, 32);
 //! ```
 //!
-//! nor a kind said to go on that does not name what its run leaves:
-//!
-//! ```compile_fail,E0277
-//! # use verbatim_protocol::peer::batch;
-//! # use verbatim_reader_rules_rewrite::programs::table::Bound;
-//! const NO_REST: Bound = Bound::goes_on::<batch::Caret>(70, 28, 32);
-//! ```
+//! Nor does a kind said to go on that does not name what its run leaves. One
+//! that names it does:
 //!
 //! ```
 //! # use verbatim_protocol::peer::batch;

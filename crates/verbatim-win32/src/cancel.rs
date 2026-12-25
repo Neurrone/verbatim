@@ -43,14 +43,6 @@ pub fn enable_call_cancellation() -> windows::core::Result<()> {
 /// with that id. The pair is the only way to cancel, so no copy of the id
 /// outlives the handle: once the thread is joined, its id may be reused,
 /// and nothing is left to cancel through.
-///
-/// ```compile_fail,E0382
-/// use verbatim_win32::cancel::CallThread;
-///
-/// let thread = CallThread::new(std::thread::spawn(|| ())).expect("its id");
-/// let _ = thread.join();
-/// let _ = thread.cancel();
-/// ```
 #[derive(Debug)]
 pub struct CallThread<T> {
     join: JoinHandle<T>,

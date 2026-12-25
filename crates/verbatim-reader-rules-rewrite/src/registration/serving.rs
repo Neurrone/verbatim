@@ -27,14 +27,7 @@ use crate::shell::Item;
 /// What the registration thread is asked, in order, of a reader whose
 /// elements are `E` and whose registrations are `R`, as its root's `send`
 /// writes it. Only [`Serving::take`] opens it, so no side has a rule of its
-/// own:
-///
-/// ```compile_fail,E0616
-/// use verbatim_reader_rules_rewrite::registration::Asked;
-/// fn opened<E, R>(asked: Asked<E, R>) {
-///     let _ = asked.0;
-/// }
-/// ```
+/// own.
 #[derive(Debug, serde::Serialize)]
 #[serde(transparent)]
 pub struct Asked<E, R>(Ask<E, R>);

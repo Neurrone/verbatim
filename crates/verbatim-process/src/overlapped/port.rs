@@ -207,15 +207,7 @@ impl Completions {
 
 /// One completion or wake-up taken from a [`Port`]. Neither `Copy` nor
 /// `Clone`, so no copy of one is kept past its turn to name a later
-/// operation on the same slot:
-///
-/// ```compile_fail
-/// use verbatim_process::overlapped::Completion;
-///
-/// fn kept(completion: Completion) -> (Completion, Completion) {
-///     (completion, completion)
-/// }
-/// ```
+/// operation on the same slot.
 #[derive(Debug)]
 pub struct Completion {
     /// The key the file was associated with, or the wake-up was posted

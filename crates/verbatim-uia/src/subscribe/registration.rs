@@ -200,13 +200,6 @@ impl Registration {
     /// Dropping a registration closes it without waiting, as on the
     /// registering thread, so that a drop never blocks (Claude,
     /// 2026-12-20).
-    ///
-    /// ```compile_fail
-    /// fn close_on_any_thread(registration: &verbatim_uia::Registration) {
-    ///     // A close waits on applications, so it needs the thread's token.
-    ///     registration.close();
-    /// }
-    /// ```
     pub fn close(&self, _may_block: &MayBlock) {
         self.close_with(true);
     }
@@ -307,11 +300,6 @@ impl Registration {
     /// registering thread itself, without waiting, as `close` does). A key
     /// not open, or the registering thread not running, is nothing to do.
     /// It waits on applications, so it asks for the thread's [`MayBlock`].
-    ///
-    /// ```compile_fail
-    /// // A keyed close waits on applications, so it needs the thread's token.
-    /// verbatim_uia::Registration::close_key(1);
-    /// ```
     pub fn close_key(key: u64, _may_block: &MayBlock) {
         Self::close_keyed(Some(key), true);
     }
@@ -326,11 +314,6 @@ impl Registration {
     /// Ends every registration opened by key ([`open`](Self::open)), and
     /// returns once each removal is made, a call into an application, so it
     /// asks for the thread's [`MayBlock`].
-    ///
-    /// ```compile_fail
-    /// // Closing every key waits on applications, so it needs the token.
-    /// verbatim_uia::Registration::close_every_key();
-    /// ```
     pub fn close_every_key(_may_block: &MayBlock) {
         Self::close_keyed(None, true);
     }

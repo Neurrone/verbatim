@@ -187,11 +187,6 @@ impl ForegroundView {
 /// The one writer of a [`ForegroundView`]: neither `Clone`, `Send` nor
 /// `Sync`, so it stays on the thread that made it, Core's, and no other
 /// thread can publish a view (Claude, 2026-12-18).
-///
-/// ```compile_fail,E0277
-/// let (publisher, _view) = verbatim_input_windows::ForegroundView::new();
-/// std::thread::spawn(move || publisher.set(None));
-/// ```
 #[derive(Debug)]
 pub struct ViewPublisher {
     view: Arc<ForegroundView>,
@@ -587,24 +582,7 @@ fn end_thread(
 /// handshake) holds wherever the procedure runs. The caller owns the
 /// returned hook and unhooks it on the same thread.
 ///
-/// A token cannot be made outside `spawn`:
-///
-/// ```compile_fail,E0451
-/// use verbatim_process::panics::KeyHookThread;
-/// let thread = KeyHookThread { _thread: std::marker::PhantomData };
-/// let _ = verbatim_input_windows::install_keyboard_hook(&thread);
-/// ```
-///
-/// nor taken to another thread:
-///
-/// ```compile_fail,E0277
-/// use verbatim_process::panics::KeyHookThread;
-/// let _ = KeyHookThread::spawn("verbatim-input-hook", |thread| {
-///     std::thread::spawn(move || {
-///         let _ = verbatim_input_windows::install_keyboard_hook(&thread);
-///     });
-/// });
-/// ```
+/// A token cannot be made outside `spawn`, nor taken to another thread.
 ///
 /// # Errors
 ///

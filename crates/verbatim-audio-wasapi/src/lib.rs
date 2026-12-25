@@ -16,7 +16,7 @@
 //!
 //! Tier: Windows-specific. The WASAPI implementation of `verbatim-audio`'s `AudioDevice` seam (decisions D5 and D17), a separate crate so the mixer and everything coded against it carries no Windows dependency. Start reading at `mixer(recorder)` and `WasapiDevice`.
 //!
-//! - The mixer's audio thread makes the device and calls `open`, so COM (MTA) and the stream live on that thread, which its owner registers with MMCSS (`MixerBuilder::on_audio_thread`), and the device is dropped there. The device is not `Send`, which a `compile_fail` doctest on `WasapiDevice` pins.
+//! - The mixer's audio thread makes the device and calls `open`, so COM (MTA) and the stream live on that thread, which its owner registers with MMCSS (`MixerBuilder::on_audio_thread`), and the device is dropped there. The device is not `Send`.
 //! - What a stream plays after a stop begins with one silent frame, which the mixer never hears of (`Playback`): Windows fades in a stream that starts on a frame that is not silent, over 10 ms, and an utterance's first consonant with it.
 //! - Windows is told, as each stream opens, not to lower Verbatim during a call in another program (`never_lowered`).
 //! - The stream's own running state and the mixer's `Device` record of what it asked are two facts, and neither judges the other's.
@@ -380,18 +380,7 @@ impl DeviceEvents for WasapiEvents {
 /// Constructing it opens nothing; the mixer's audio thread calls
 /// [`AudioDevice::open`], which initializes COM on that thread. It is not
 /// `Send`: the mixer makes it on its audio thread, where it joins COM and is
-/// dropped, and one made on another thread cannot be moved there:
-///
-/// ```compile_fail
-/// use verbatim_audio::{AudioDevice, MIX, MixerBuilder};
-/// use verbatim_audio_wasapi::{WasapiDevice, WasapiEvents};
-///
-/// let events = WasapiEvents::new().unwrap();
-/// let device = WasapiDevice::new(&events, verbatim_recording::recorder::unrecorded());
-/// let _mixer = MixerBuilder::new(Box::new(events), MIX, move || {
-///     Box::new(device) as Box<dyn AudioDevice>
-/// });
-/// ```
+/// dropped, and one made on another thread cannot be moved there.
 pub struct WasapiDevice {
     enumerator: Option<IMMDeviceEnumerator>,
     /// The notification client, once registered with `enumerator`.

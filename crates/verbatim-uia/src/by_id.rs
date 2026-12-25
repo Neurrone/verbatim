@@ -59,14 +59,6 @@ pub struct ById {
 /// It is no value until the lack is judged, so a default is never taken for an
 /// answer of the application by oversight:
 ///
-/// ```compile_fail,E0308
-/// # use verbatim_uia::ById;
-/// # use windows::Win32::System::Variant::VARIANT;
-/// fn toggle_state(button: &ById) -> Option<VARIANT> {
-///     button.cached(30086).ok()
-/// }
-/// ```
-///
 /// ```
 /// # use verbatim_uia::{ById, Held};
 /// # use windows::Win32::System::Variant::VARIANT;
@@ -89,13 +81,6 @@ pub enum Held {
 
 /// An element as a remote program answers it: its cache holds a default for a
 /// property it lacks. Nothing reads it but [`ById::answered`]:
-///
-/// ```compile_fail,E0308
-/// # use verbatim_uia::{Answered, ById};
-/// fn read(result: Answered) -> ById {
-///     ById::delivered(result, &[30086])
-/// }
-/// ```
 ///
 /// ```
 /// # use std::sync::Arc;

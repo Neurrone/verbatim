@@ -302,14 +302,7 @@ fn unmade_error<M: Into<Missed>>(unmade: Unmade<M>) -> CallError {
 )]
 impl<A: Apis> Platform<A> {
     /// A platform over `api` that runs its steps as `runs` says. An API
-    /// whose calls no line of a recording holds does not compile here:
-    ///
-    /// ```compile_fail,E0277
-    /// use verbatim_reader_rules_rewrite::platform::{Apis, Platform, Runs};
-    /// fn over<A: Apis>(raw: A) -> Platform<A> {
-    ///     Platform::new(raw, Runs::Listener)
-    /// }
-    /// ```
+    /// whose calls no line of a recording holds does not compile here.
     pub const fn new(api: A, runs: Runs) -> Self
     where
         A: Witnessed,

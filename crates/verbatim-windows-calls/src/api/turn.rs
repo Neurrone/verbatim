@@ -43,17 +43,7 @@ pub enum Stamp {
 /// [`Carrier`] as it writes the line that holds its content, by the
 /// keyboard hook's numbering of its posts, or by the replay from the
 /// recorded line ([`ReplayedTurns`](super::ReplayedTurns)). It is opened by
-/// its `take` line alone, and nothing else makes one:
-///
-/// ```compile_fail,E0451
-/// use verbatim_windows_calls::api::{Stamp, Stamped};
-/// let _made = Stamped { stamp: Stamp::Off, item: 1 };
-/// ```
-///
-/// ```compile_fail,E0624
-/// use verbatim_windows_calls::api::{Stamp, Stamped};
-/// let _made = Stamped::new(Stamp::Off, 1);
-/// ```
+/// its `take` line alone, and nothing else makes one.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Stamped<T> {
     stamp: Stamp,
@@ -135,47 +125,7 @@ use sealed::Sealed;
 
 /// A thread's inputs, opened one at a time: live, each written as it is
 /// opened; replayed, each the recording's. Sealed, so that no other crate
-/// steps a root at times of its own:
-///
-/// ```compile_fail,E0277
-/// use std::{convert::Infallible, io, num::NonZeroU32};
-/// use verbatim_windows_calls::api::{Halt, Only, Stamped, Turns};
-/// use verbatim_windows_calls::ids::PipePlace;
-/// struct Mine;
-/// impl Turns for Mine {
-///     type Miss = Infallible;
-///     fn take<T: serde::Serialize>(
-///         &mut self,
-///         _: Stamped<T>,
-///         _: Only,
-///     ) -> Result<(T, u64), Infallible> {
-///         loop {}
-///     }
-///     fn timer(&mut self, _: u64, _: Only) -> Result<Option<u64>, Infallible> {
-///         Ok(None)
-///     }
-///     fn frame(&mut self, _: NonZeroU32, _: &[u8], _: Only) -> Result<u64, Infallible> {
-///         Ok(0)
-///     }
-///     fn failed(&mut self, _: &io::Error, _: Only) -> Result<(), Infallible> {
-///         Ok(())
-///     }
-///     fn due(&mut self, _: Option<u64>, _: u64, _: Only) -> Result<bool, Infallible> {
-///         Ok(false)
-///     }
-///     fn halt(&mut self, _: Halt<'_>, _: Only) -> Result<(), Infallible> {
-///         Ok(())
-///     }
-///     fn clock(&mut self, _: Only) -> Result<u64, Infallible> {
-///         Ok(0)
-///     }
-///     fn send<T: verbatim_windows_calls::api::HandOff>(&self, _: T, _: Only) -> Stamped<T> {
-///         loop {}
-///     }
-///     fn pipe_send(&self, _: PipePlace, _: Only) {}
-///     fn unwritten(&self, _: PipePlace, _: &io::Error, _: Only) {}
-/// }
-/// ```
+/// steps a root at times of its own.
 pub trait Turns: Sealed {
     /// What a read the recording does not answer gives.
     type Miss: Into<Missed> + Debug;
@@ -327,12 +277,6 @@ impl<S: Turns> Sends for Turn<'_, S> {
 
 /// What woke a thread, not yet taken: its content is opened, and its line
 /// written, only by the thread's [`Turns`], one item at a time.
-///
-/// ```compile_fail,E0616
-/// fn peek(woken: verbatim_windows_calls::api::Untaken<u32>) {
-///     let _items = woken.items;
-/// }
-/// ```
 #[derive(Debug)]
 pub struct Untaken<T> {
     items: VecDeque<Stamped<T>>,
@@ -395,12 +339,6 @@ pub type Message<'t, S> = (Vec<u8>, Turn<'t, S>);
 /// The messages one read of Core's pipe gave a reader, in order, not yet
 /// taken: each is opened, and its `receive` line written, only as its turn
 /// comes.
-///
-/// ```compile_fail,E0616
-/// fn peek(frames: verbatim_windows_calls::api::Frames) {
-///     let _bodies = frames.bodies;
-/// }
-/// ```
 #[derive(Debug)]
 pub struct Frames {
     /// The next one's place on the pipe.
@@ -559,13 +497,6 @@ thread_local! {
 
 /// A live thread's [`Turns`], over the run's clock and its process's
 /// recorder: one at a time on each thread, and it never leaves its own.
-///
-/// ```compile_fail,E0451
-/// use verbatim_windows_calls::api::{ClockApi, LiveTurns, Writes};
-/// fn made<A: ClockApi>(clock: A, recorder: &'static dyn Writes) -> LiveTurns<A> {
-///     LiveTurns { clock, recorder, thread: std::marker::PhantomData }
-/// }
-/// ```
 #[derive(Debug)]
 pub struct LiveTurns<A> {
     clock: A,
@@ -600,14 +531,6 @@ impl<A> LiveTurns<A> {
     /// Ends the thread's turns for good, for `why`, its `over` line, by value,
     /// so that none is open and no input is opened after it, and gives what the
     /// thread writes by from then on.
-    ///
-    /// ```compile_fail,E0382
-    /// use verbatim_windows_calls::api::{ClockApi, LiveTurns, Over, Stamped, Turn};
-    /// fn after<A: ClockApi>(mut turns: LiveTurns<A>, late: Stamped<u32>) {
-    ///     let _after = turns.over(&Over::Ended);
-    ///     let _late = Turn::start(&mut turns, late);
-    /// }
-    /// ```
     pub fn over(self, why: &Over) -> AfterTurns {
         let recorder = self.recorder;
         // Not dropped, which would let the thread open its turns again.

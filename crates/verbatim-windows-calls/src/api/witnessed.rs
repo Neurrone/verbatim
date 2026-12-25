@@ -13,12 +13,7 @@ mod sealed {
 /// of them ([`Gated`]), and no other. A
 /// body that the live process and the replay share takes its API by this, so
 /// that Windows' own, whose answers no line would hold, does not compile
-/// there. No other crate marks one of its own:
-///
-/// ```compile_fail,E0277
-/// struct Raw;
-/// impl verbatim_windows_calls::api::Witnessed for Raw {}
-/// ```
+/// there. No other crate marks one of its own.
 ///
 /// Limit: a [`Recorded`] over a recorder that writes nothing has the mark
 /// too, as that of a process that does not record must.

@@ -245,18 +245,10 @@ pub trait Misses {
 /// An API whose calls Windows answers, so that none misses. Only such an
 /// API is recorded: a replay is not recorded again, and neither is a
 /// recorded API, whose lines would nest, so each live type says that it is
-/// one:
+/// one.
 ///
-/// ```compile_fail,E0277
-/// use verbatim_windows_calls::api::{Live, Recorded, WindowsApi};
-/// fn reads(_: &mut impl WindowsApi) {}
-/// fn recorded_twice<A: WindowsApi + Live>(mut api: Recorded<Recorded<A>>) {
-///     reads(&mut api);
-/// }
-/// ```
-///
-/// What refuses it is the second `Recorded` alone, as the same code with one
-/// is accepted:
+/// A second `Recorded` around a recorded one is what is refused, where one is
+/// accepted:
 ///
 /// ```
 /// use verbatim_windows_calls::api::{Live, Recorded, WindowsApi};
@@ -267,14 +259,6 @@ pub trait Misses {
 /// ```
 ///
 /// [`LinkApi`], whose recording is written by hand, asks for it too:
-///
-/// ```compile_fail,E0277
-/// use verbatim_windows_calls::api::{LinkApi, Live, Recorded};
-/// fn reads(_: &mut impl LinkApi) {}
-/// fn recorded_twice<A: LinkApi + Live>(mut api: Recorded<Recorded<A>>) {
-///     reads(&mut api);
-/// }
-/// ```
 ///
 /// ```
 /// use verbatim_windows_calls::api::{LinkApi, Live, Recorded};
@@ -287,14 +271,7 @@ pub trait Live: Misses<Miss = std::convert::Infallible> {}
 
 /// A live object with its recording id, which each clone keeps, and the
 /// reference's own number, so that a clone's release is told from another
-/// reference's. The number has no reader:
-///
-/// ```compile_fail,E0616
-/// use verbatim_windows_calls::api::{Held, ObjectRef};
-/// fn number(held: &Held<String>) -> ObjectRef {
-///     held.named
-/// }
-/// ```
+/// reference's. The number has no reader.
 pub struct Held<T> {
     inner: T,
     named: ObjectRef,

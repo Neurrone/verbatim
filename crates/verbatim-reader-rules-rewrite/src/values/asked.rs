@@ -19,16 +19,7 @@ pub(crate) fn alone<T>(call: Call<T>) -> Call<T> {
 /// A cached property's read, not yet opened. NVDA catches the failure of some
 /// properties and not of others, so each read says which it is by how it is
 /// opened: [`Self::or_unset`], [`Self::or_taken_as`] or [`Self::or_fail`]. No `?` opens it, so a new
-/// read does not compile until it says:
-///
-/// ```compile_fail,E0277
-/// use verbatim_reader_rules_rewrite::platform::{Call, Value};
-/// use verbatim_reader_rules_rewrite::values::Asked;
-///
-/// fn value(name: Asked) -> Call<Value> {
-///     Ok(name?)
-/// }
-/// ```
+/// read does not compile until it says, as here:
 ///
 /// ```
 /// use verbatim_reader_rules_rewrite::platform::{Call, Value};

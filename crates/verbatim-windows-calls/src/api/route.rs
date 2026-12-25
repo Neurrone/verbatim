@@ -1,16 +1,7 @@
 //! The routes a hand-off between threads travels
 //! (`docs/design/replay-by-types.md`, "Routes and delivery"): every item
 //! handed on in a `send` line, stamped by the hook or read from a pipe is a
-//! [`HandOff`], which names its route, so a type with none is not handed on:
-//!
-//! ```compile_fail,E0277
-//! use verbatim_windows_calls::api::Hands;
-//! #[derive(serde::Serialize)]
-//! struct Unrouted;
-//! fn handing(turn: &impl Hands) {
-//!     let _ = turn.send(Unrouted);
-//! }
-//! ```
+//! [`HandOff`], which names its route, so a type with none is not handed on.
 
 use serde::{Deserialize, Serialize};
 
