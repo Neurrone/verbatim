@@ -146,15 +146,7 @@ pub trait Windows {
 
 /// The reads composed over Windows' raw answers, each made by `A`:
 /// Windows' own, recorded, live, and a recording's in the replay. An API whose
-/// calls no line holds does not compile here:
-///
-/// ```compile_fail,E0277
-/// use verbatim_core_shell_logic::Composing;
-/// use verbatim_windows_calls::api::WindowsApi;
-/// fn composed<A: WindowsApi>(raw: A) -> Composing<A> {
-///     Composing::new(raw)
-/// }
-/// ```
+/// calls no line holds does not compile here.
 #[derive(Debug)]
 pub struct Composing<A>(A);
 

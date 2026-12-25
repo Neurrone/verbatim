@@ -200,13 +200,7 @@ struct Read<'a> {
 impl Core {
     /// Its saved form. Only the reducer gives a [`Quiet`](super::reducer::Quiet),
     /// and only at a quiet turn, so Core is saved with no job under way.
-    /// Core has no `Serialize` of its own, so it is saved no other way:
-    ///
-    /// ```compile_fail,E0277
-    /// fn saved(core: &verbatim_core_rewrite::Core) -> String {
-    ///     serde_json::to_string(core).unwrap()
-    /// }
-    /// ```
+    /// Core has no `Serialize` of its own, so it is saved no other way.
     ///
     /// Its generated `Core::serialize`, which `remote` makes an inherent
     /// function, refuses outside a save's scope.

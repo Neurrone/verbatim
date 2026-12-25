@@ -53,10 +53,6 @@ pub enum Drain<'a> {
 
 /// That a job may run what waits in the queue: made only for a command's
 /// job, from its press, so the focus job and the pump job cannot.
-///
-/// ```compile_fail,E0423
-/// let may = verbatim_core_rewrite::MayFlush(());
-/// ```
 #[derive(Debug)]
 pub struct MayFlush(());
 

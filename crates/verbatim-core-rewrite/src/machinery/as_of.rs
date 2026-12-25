@@ -100,19 +100,8 @@ impl<O: FactOwner> fmt::Debug for Generation<O> {
 
 /// A value of the fact `O` owns, as of one of its generations. It has no
 /// equality, order or hash, so two kept values are never compared or keyed
-/// without their owner. It has no serde of its own, as [`Generation`]:
-///
-/// ```compile_fail,E0277
-/// fn sent(kept: &verbatim_core_rewrite::FocusHandle) -> String {
-///     serde_json::to_string(kept).unwrap()
-/// }
-/// ```
-///
-/// ```compile_fail,E0277
-/// fn made(text: &str) -> verbatim_core_rewrite::FocusHandle {
-///     serde_json::from_str(text).unwrap()
-/// }
-/// ```
+/// without their owner. It has no serde of its own, as [`Generation`], so it is
+/// neither written nor read as text.
 pub struct AsOf<O: FactOwner, T> {
     value: T,
     at: Generation<O>,

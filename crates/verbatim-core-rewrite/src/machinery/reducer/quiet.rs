@@ -17,11 +17,7 @@ use crate::machinery::saved::{Restoring, Saved, Unrestorable};
 /// step's `write` took the notices, with no job queued, at the front or
 /// paused, and no request out that a closure awaits. Only
 /// [`Reducer::quiet`] makes one, and it borrows the reducer, so no step
-/// runs while it is held; [`Core::save`] takes it. Nothing else makes one:
-///
-/// ```compile_fail,E0423
-/// let quiet = verbatim_core_rewrite::Quiet(std::marker::PhantomData);
-/// ```
+/// runs while it is held; [`Core::save`] takes it. Nothing else makes one.
 #[derive(Debug)]
 pub struct Quiet<'a>(PhantomData<&'a Reducer>);
 

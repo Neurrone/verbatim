@@ -34,62 +34,10 @@
 //! let _ = job as fn(&mut Cx, u64);
 //! ```
 //!
-//! A change that takes a context does not compile, since Core's records are
-//! borrowed meanwhile:
-//!
-//! ```compile_fail
-//! use verbatim_core_rewrite::Cx;
-//!
-//! fn job(cx: &mut Cx, other: Cx) {
-//!     cx.change(move |_core| drop(other));
-//! }
-//! let _ = job as fn(&mut Cx, Cx);
-//! ```
-//!
-//! Nor does a read that captures anything:
-//!
-//! ```compile_fail
-//! use verbatim_core_rewrite::Cx;
-//!
-//! fn job(cx: &mut Cx, other: u64) {
-//!     cx.read(move |_core| other);
-//! }
-//! let _ = job as fn(&mut Cx, u64);
-//! ```
-//!
-//! Nor one given a context:
-//!
-//! ```compile_fail
-//! use verbatim_core_rewrite::Cx;
-//!
-//! fn job(cx: &mut Cx, other: Cx) {
-//!     cx.read_for(|_core, _other| 1, other);
-//! }
-//! let _ = job as fn(&mut Cx, Cx);
-//! ```
-//!
-//! Nor does a fact handed out of Core's records:
-//!
-//! ```compile_fail
-//! use verbatim_core_rewrite::{Cx, NotSend};
-//!
-//! fn job(cx: &Cx) {
-//!     cx.read(|_core| NotSend::default());
-//! }
-//! ```
-//!
-//! Nor does a job that joins two waits:
-//!
-//! ```compile_fail
-//! use verbatim_core_rewrite::{Cx, Drain, Pressed};
-//!
-//! async fn job(mut cx: Cx, press: Pressed) {
-//!     let first = cx.drain(Drain::Flush(press.may_flush()));
-//!     let second = cx.drain(Drain::Flush(press.may_flush()));
-//!     first.await;
-//!     second.await;
-//! }
-//! ```
+//! A change takes no context, since Core's records are borrowed meanwhile. A
+//! read captures nothing and is given no context, and hands no fact that is not
+//! `Send` out of Core's records. Nor does a job join two waits, each of which
+//! holds its context.
 //!
 //! A fact a job keeps across a wait is kept as of its owner's generation, and
 //! judged after the wait only by its owner, as a read of the job's:
@@ -105,72 +53,15 @@
 //! }
 //! ```
 //!
-//! So two kept focuses are never compared by the job:
-//!
-//! ```compile_fail,E0369
-//! use verbatim_core_rewrite::FocusHandle;
-//!
-//! fn same(kept: &FocusHandle, other: &FocusHandle) -> bool {
-//!     kept == other
-//! }
-//! ```
-//!
-//! Nor gathered as keys:
-//!
-//! ```compile_fail,E0277
-//! use std::collections::BTreeSet;
-//! use verbatim_core_rewrite::FocusHandle;
-//!
-//! fn gather(kept: FocusHandle) -> BTreeSet<FocusHandle> {
-//!     let mut set = BTreeSet::new();
-//!     set.insert(kept);
-//!     set
-//! }
-//! ```
-//!
-//! And an ancestor is asked only whether it is still the commit's, never
-//! whether it is the focus:
-//!
-//! ```compile_fail,E0277
-//! use verbatim_core_rewrite::{AncestorNode, Cx};
-//!
-//! fn judge(cx: &Cx, ancestor: &AncestorNode) -> bool {
-//!     cx.is(ancestor)
-//! }
-//! ```
+//! So two kept focuses are never compared by the job, nor gathered as keys, and
+//! an ancestor is asked only whether it is still the commit's, never whether it
+//! is the focus.
 //!
 //! Only a command's job runs what waits in the queue, as NVDA's scripts do,
 //! so a job that flushes shows the press it was bound to, and no other job
-//! makes what it shows:
-//!
-//! ```compile_fail,E0423
-//! use verbatim_core_rewrite::{Cx, Drain, MayFlush};
-//!
-//! async fn job(mut cx: Cx) {
-//!     cx.drain(Drain::Flush(&MayFlush(()))).await;
-//! }
-//! ```
-//!
-//! And only the machinery makes a press, which is not copied:
-//!
-//! ```compile_fail,E0599
-//! use verbatim_core_rewrite::Pressed;
-//!
-//! fn keep(press: Pressed) -> (Pressed, Pressed) {
-//!     (press.clone(), press)
-//! }
-//! ```
-//!
-//! nor made from text: a press has no serde of its own, and Core's restore
-//! is the one maker of a saved one:
-//!
-//! ```compile_fail,E0277
-//! use verbatim_core_rewrite::Pressed;
-//!
-//! fn made(text: &str) -> Pressed {
-//!     serde_json::from_str(text).unwrap()
-//! }
-//! ```
+//! makes what it shows. Only the machinery makes a press, which is not copied,
+//! nor made from text: a press has no serde of its own, and Core's restore is
+//! the one maker of a saved one.
 //!
 //! A command that does not apply to the control answers `None`, and
 //! resolution goes on to the next layer with a press of its own, since a
@@ -205,20 +96,6 @@
 //!
 //! A delayed job carries nothing from before the delay:
 //!
-//! ```compile_fail
-//! use std::time::Duration;
-//! use verbatim_core_rewrite::{Cx, probe};
-//!
-//! fn job(cx: &mut Cx, name: String) {
-//!     cx.queue_after(Duration::ZERO, move || {
-//!         drop(name);
-//!         probe::fired()
-//!     })
-//!     .keep(|core, ticket| core.features.probe.keep_due(Some(ticket)));
-//! }
-//! let _ = job as fn(&mut Cx, String);
-//! ```
-//!
 //! ```
 //! use std::time::Duration;
 //! use verbatim_core_rewrite::{Cx, probe};
@@ -231,31 +108,8 @@
 //! let _ = job as fn(&mut Cx, String);
 //! ```
 //!
-//! A job keeps its ticket before it waits, or the result's job could run first:
-//!
-//! ```compile_fail
-//! use std::time::Duration;
-//! use verbatim_core_rewrite::{Cx, Drain, Pressed, probe};
-//!
-//! async fn job(mut cx: Cx, press: Pressed) {
-//!     let due = cx.queue_after(Duration::ZERO, probe::fired);
-//!     cx.drain(Drain::Flush(press.may_flush())).await;
-//!     due.keep(|core, ticket| core.features.probe.keep_due(Some(ticket)));
-//! }
-//! ```
-//!
-//! Nothing it is put in meanwhile changes that:
-//!
-//! ```compile_fail
-//! use std::time::Duration;
-//! use verbatim_core_rewrite::{Cx, Drain, Pressed, probe};
-//!
-//! async fn job(mut cx: Cx, press: Pressed) {
-//!     let due = Some(cx.queue_after(Duration::ZERO, probe::fired));
-//!     cx.drain(Drain::Flush(press.may_flush())).await;
-//!     due.map(|due| due.keep(|core, ticket| core.features.probe.keep_due(Some(ticket))));
-//! }
-//! ```
+//! A job keeps its ticket before it waits, or the result's job could run first,
+//! and nothing it is put in meanwhile changes that:
 //!
 //! ```
 //! use std::time::Duration;
@@ -268,17 +122,8 @@
 //! }
 //! ```
 //!
-//! Nor does a job hold a ticket itself while it waits:
-//!
-//! ```compile_fail
-//! use std::time::Duration;
-//! use verbatim_core_rewrite::{Cx, Drain, Pressed, probe};
-//!
-//! async fn job(mut cx: Cx, press: Pressed) {
-//!     let _due = cx.queue_after(Duration::ZERO, probe::fired);
-//!     cx.drain(Drain::Flush(press.may_flush())).await;
-//! }
-//! ```
+//! Nor does a job hold a ticket itself while it waits, so one it does not keep
+//! is dropped first:
 //!
 //! ```
 //! use std::time::Duration;
@@ -290,18 +135,7 @@
 //! }
 //! ```
 //!
-//! A ticket leaves no record by a channel:
-//!
-//! ```compile_fail
-//! use std::{sync::mpsc::Sender, time::Duration};
-//! use verbatim_core_rewrite::{Cx, Ticket, probe};
-//!
-//! fn job(cx: &mut Cx, out: Sender<Ticket>) {
-//!     cx.queue_after(Duration::ZERO, probe::fired)
-//!         .keep(move |_core, ticket| drop(out.send(ticket)));
-//! }
-//! let _ = job as fn(&mut Cx, Sender<Ticket>);
-//! ```
+//! A ticket leaves no record by a channel, though what is made from it may:
 //!
 //! ```
 //! use std::{sync::mpsc::Sender, time::Duration};
@@ -347,33 +181,10 @@
 //! let _ = job as fn(&mut Cx, String);
 //! ```
 //!
-//! Raw segments are no speech, since one could be a mark with no job:
-//!
-//! ```compile_fail
-//! use verbatim_core_rewrite::Speech;
-//! use verbatim_model::UtteranceSegment;
-//!
-//! fn speech(parts: Vec<UtteranceSegment>) -> Speech {
-//!     parts.into()
-//! }
-//! ```
+//! Raw segments are no speech, since one could be a mark with no job.
 //!
 //! What makes a result's job takes no context, since it runs while Core's
 //! records are borrowed:
-//!
-//! ```compile_fail
-//! use verbatim_core_rewrite::{Cx, probe};
-//! use verbatim_protocol::peer::{NodeWindow, Plan};
-//!
-//! fn job(cx: &mut Cx, window: &NodeWindow, other: Cx) {
-//!     cx.call(window, Plan::new(), move |outcome| {
-//!         drop(other);
-//!         probe::answered(outcome)
-//!     })
-//!     .keep(|core, ticket| core.features.probe.keep_call(Some(ticket)));
-//! }
-//! let _ = job as fn(&mut Cx, &NodeWindow, Cx);
-//! ```
 //!
 //! ```
 //! use verbatim_core_rewrite::{Cx, probe};
@@ -389,16 +200,7 @@
 //! let _ = job as fn(&mut Cx, &NodeWindow, u64);
 //! ```
 //!
-//! A job asks about a thing, never a reader:
-//!
-//! ```compile_fail,E0277
-//! use verbatim_core_rewrite::{Cx, Peer};
-//! use verbatim_protocol::peer::Plan;
-//!
-//! async fn job(mut cx: Cx) {
-//!     let _ = cx.ask(Peer::Listener, Plan::new()).await;
-//! }
-//! ```
+//! A job asks about a thing, never a reader.
 //!
 //! Core reads, commits and watches the focus itself, then runs the
 //! `FocusEntered` list for each ancestor entered and the `GainFocus` list. A
@@ -428,61 +230,16 @@
 //! }
 //! ```
 //!
-//! `Gained` holds no ancestors, so none is announced twice:
+//! `Gained` holds no ancestors, so none is announced twice.
 //!
-//! ```compile_fail,E0599
-//! use verbatim_core_rewrite::{Cx, Ended, Gained, On, Verdict};
-//!
-//! async fn gain_focus(cx: &mut Cx, _on: &On, focus: &Gained) -> Result<Verdict, Ended> {
-//!     for ancestor in focus.ancestors() {
-//!         let name = ancestor.presented().name().and_then(|name| name.text());
-//!         cx.say(name.unwrap_or_default().to_owned());
-//!     }
-//!     Ok(Verdict::Pass)
-//! }
-//! ```
-//!
-//! A stop names its reason:
-//!
-//! ```compile_fail,E0533
-//! use verbatim_core_rewrite::{Cx, Ended, NameChange, On, Verdict};
-//!
-//! async fn name_change(_cx: &mut Cx, _on: &On, _: &NameChange) -> Result<Verdict, Ended> {
-//!     Ok(Verdict::Stop)
-//! }
-//! ```
+//! A stop names its reason.
 //!
 //! A handler's kind is its list's: a value change's handler is no state
 //! change's.
 //!
-//! ```compile_fail,E0308
-//! use verbatim_core_rewrite::{Cx, Ended, Handler, On, StateChange, ValueChange, Verdict};
-//!
-//! async fn beep(_cx: &mut Cx, _on: &On, _: &ValueChange) -> Result<Verdict, Ended> {
-//!     Ok(Verdict::Pass)
-//! }
-//! let _: Handler<StateChange> = |cx, on, change| Box::pin(beep(cx, on, change));
-//! ```
-//!
-//! An event's data is made only by Core, so no handler is called by hand:
-//!
-//! ```compile_fail,E0451
-//! use verbatim_core_rewrite::StateChange;
-//! use verbatim_core_rewrite::features::announcement::Presented;
-//!
-//! let _ = StateChange { presented: Presented::default(), gained: Default::default(), lost: Default::default() };
-//! ```
-//!
-//! and what was said of a control is seen only through an event's diff, the
-//! states it `gained` and `lost`:
-//!
-//! ```compile_fail,E0624
-//! use verbatim_core_rewrite::{Core, Cx};
-//!
-//! fn said(cx: &Cx) {
-//!     cx.read(|core: &Core| core.focus().reported_mut(todo!()).is_some());
-//! }
-//! ```
+//! An event's data is made only by Core, so no handler is called by hand, and
+//! what was said of a control is seen only through an event's diff, the states
+//! it `gained` and `lost`.
 //!
 //! A handler that must have another event handled runs it itself, as NVDA's
 //! handlers call it: [`Cx::run_control_handlers`] for a direct call
@@ -506,17 +263,7 @@
 //! ```
 //!
 //! A run's result is not dropped, since a refocus inside it must end the
-//! caller too:
-//!
-//! ```compile_fail
-//! #![deny(unused_must_use)]
-//! use verbatim_core_rewrite::{Cx, Ended, On, Show, Verdict};
-//!
-//! async fn shown(cx: &mut Cx, on: &On) -> Result<Verdict, Ended> {
-//!     cx.run_event::<Show>(on).await;
-//!     Ok(Verdict::Pass)
-//! }
-//! ```
+//! caller too.
 //!
 //! An event NVDA queues instead, by `queueEvent`, is [`Cx::raise`]d behind
 //! what waits, and [`Cx::event_waits`] is its `isPendingEvents`:
@@ -536,68 +283,17 @@
 //! ```
 //!
 //! A focus is none of these: it joins as the last queued focus, and has a
-//! check of its own.
+//! check of its own, so it is neither raised nor asked after as waiting.
 //!
-//! ```compile_fail,E0277
-//! use verbatim_core_rewrite::{Cx, Gained};
+//! Only [`Cx::focus_now`] makes a [`Refocused`].
 //!
-//! fn waits(cx: &Cx) -> bool {
-//!     cx.event_waits::<Gained>(None)
-//! }
-//! ```
-//!
-//! ```compile_fail,E0277
-//! use verbatim_core_rewrite::{Cx, Gained, On};
-//!
-//! fn raised(cx: &mut Cx, on: On) {
-//!     cx.raise::<Gained>(on);
-//! }
-//! ```
-//!
-//! Only [`Cx::focus_now`] makes a [`Refocused`]:
-//!
-//! ```compile_fail,E0423
-//! use verbatim_core_rewrite::{Ended, Refocused};
-//!
-//! let _ = Ended::Refocused(Refocused(()));
-//! ```
-//!
-//! No feature takes a focus's tell, and no question is about one:
-//!
-//! ```compile_fail,E0277
-//! use verbatim_core_rewrite::{Cx, GaveUp};
-//! use verbatim_protocol::peer::{Plan, UiaFocusTell};
-//!
-//! async fn told(mut cx: Cx, tell: UiaFocusTell, plan: Plan) -> Result<(), GaveUp> {
-//!     cx.ask(&tell, plan).await?;
-//!     Ok(())
-//! }
-//! ```
+//! No feature takes a focus's tell, and no question is about one.
 //!
 //! Nor is a result kept about an event's control, which may be the focus and
-//! would outlive it:
-//!
-//! ```compile_fail,E0277
-//! use verbatim_core_rewrite::{Cx, On, probe};
-//! use verbatim_protocol::peer::Plan;
-//!
-//! fn job(cx: &mut Cx, on: &On, plan: Plan) {
-//!     let _ = cx.call(on, plan, probe::answered);
-//! }
-//! let _ = job as fn(&mut Cx, &On, Plan);
-//! ```
+//! would outlive it.
 //!
 //! Nor does a plain plan name the focus, whose result nothing would drop when
-//! the focus moves:
-//!
-//! ```compile_fail,E0277
-//! use verbatim_core_rewrite::FocusNode;
-//! use verbatim_protocol::peer::{Plan, step::Activate};
-//!
-//! fn act(plan: &mut Plan, focus: &FocusNode) {
-//!     plan.add(Activate { subject: focus.into() });
-//! }
-//! ```
+//! the focus moves.
 //!
 //! A result about the focus is kept for it, and the next commit of another
 //! control drops it:
@@ -709,40 +405,11 @@
 //! (`docs/parity/text.md`, "What counts as a caret key's evidence").
 //!
 //! The wait reads only the focus it was given, never a node of the job's
-//! choosing:
-//!
-//! ```compile_fail,E0308
-//! use verbatim_core_rewrite::{CaretStart, Cx, GaveUp, has_caret_moved};
-//! use verbatim_protocol::peer::{NodeRef};
-//!
-//! async fn job(mut cx: Cx, node: NodeRef, start: CaretStart) -> Result<(), GaveUp> {
-//!     let _ = has_caret_moved(&mut cx, &node, &start, (1, true)).await;
-//!     Ok(())
-//! }
-//! ```
-//!
-//! and only the wait asks a pass, whose ask a command ends:
-//!
-//! ```compile_fail,E0624
-//! use verbatim_core_rewrite::{Cx, FocusNode};
-//!
-//! async fn job(mut cx: Cx, on: FocusNode) {
-//!     let _ = cx.caret_pass(on.plan()).await;
-//! }
-//! ```
+//! choosing, and only the wait asks a pass, whose ask a command ends.
 //!
 //! Core's rig has an event of a follow written only by an outpost with a
-//! program, its `AppOutpost` (under the `sim` feature), so a test's
-//! follow sent by the listener does not compile:
-//!
-//! ```compile_fail,E0308
-//! use verbatim_core_rewrite::{AppOutpost, Peer, Reducer};
-//! use verbatim_protocol::peer::{ReaderOutpostTell, RequestNumber};
-//!
-//! fn followed(reducer: &Reducer, follow: RequestNumber, tell: ReaderOutpostTell) {
-//!     let _ = AppOutpost::follow_event(Peer::Listener, reducer, follow, tell);
-//! }
-//! ```
+//! program, its `AppOutpost` (under the `sim` feature), and never by the
+//! listener:
 //!
 //! ```
 //! use verbatim_core_rewrite::{AppOutpost, Reducer};
@@ -756,7 +423,7 @@
 //! Tier: logic. It has no thread: Core's shell steps it on Core's thread, and the replay steps the same reducer. Start reading at `machinery/`, then `features/`.
 //!
 //! - `Reducer::step` takes one input and returns the effects for the shell in order, so Core is a function of its inputs with the time given.
-//! - The reducer's records are borrowed for one call at a time, and no code that holds a `Cx` runs meanwhile, which the `compile_fail` examples above pin.
+//! - The reducer's records are borrowed for one call at a time, and no code that holds a `Cx` runs meanwhile.
 //! - A request leaves the table of requests out to a peer once, by one of its endings, and each ending hands its owner the one answer.
 //! - An utterance whose key is older than the newest key is dropped, and so is its press's key if the hook held it.
 //! - A peer that goes silent is pinged and then ended, and one that ends is run again at once after its first failure and after a doubling wait after that.

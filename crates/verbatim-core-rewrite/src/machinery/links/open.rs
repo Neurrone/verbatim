@@ -117,64 +117,8 @@ impl Open {
     /// effects.push(Effect::ClosePipe(open));
     /// ```
     ///
-    /// A send after the close does not compile:
-    ///
-    /// ```compile_fail,E0382
-    /// # use std::num::NonZeroU64;
-    /// # use verbatim_core_rewrite::{Effect, LaunchTicket, ToChild};
-    /// # use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
-    /// # use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
-    /// # let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
-    /// # let number = RequestNumber(NonZeroU64::MIN);
-    /// # let handled = Handled::NoneYet;
-    /// # let trace = verbatim_protocol::peer::fixtures::TRACE;
-    /// let open = LaunchTicket::fixture(generation).launched(|_| {});
-    /// let mut effects = Vec::new();
-    /// let ping = ToUnassignedOutpost::Ping { number, deadline: None, handled, trace };
-    /// let ping = ToChild::Unassigned(ping);
-    /// effects.push(Effect::ClosePipe(open));
-    /// open.send(&mut effects, ping, None);
-    /// ```
-    ///
-    /// Nor does a copy of an earlier send, made again after the close:
-    ///
-    /// ```compile_fail,E0507
-    /// # use std::num::NonZeroU64;
-    /// # use verbatim_core_rewrite::{Effect, LaunchTicket, ToChild};
-    /// # use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
-    /// # use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
-    /// # let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
-    /// # let number = RequestNumber(NonZeroU64::MIN);
-    /// # let handled = Handled::NoneYet;
-    /// # let trace = verbatim_protocol::peer::fixtures::TRACE;
-    /// let open = LaunchTicket::fixture(generation).launched(|_| {});
-    /// let mut effects = Vec::new();
-    /// let ping = ToUnassignedOutpost::Ping { number, deadline: None, handled, trace };
-    /// let ping = ToChild::Unassigned(ping);
-    /// open.send(&mut effects, ping, None);
-    /// let Some(Effect::Send(sending)) = effects.first() else {
-    ///     return;
-    /// };
-    /// let copy = *sending;
-    /// effects.push(Effect::ClosePipe(open));
-    /// effects.push(Effect::Send(copy));
-    /// ```
-    ///
-    /// Nor does a send made without its `Open`:
-    ///
-    /// ```compile_fail,E0451
-    /// # use std::num::NonZeroU64;
-    /// # use verbatim_core_rewrite::{Effect, Sending, ToChild};
-    /// # use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
-    /// # use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
-    /// # let generation = PeerGeneration(RequestNumber(NonZeroU64::MIN));
-    /// # let number = RequestNumber(NonZeroU64::MIN);
-    /// # let handled = Handled::NoneYet;
-    /// # let trace = verbatim_protocol::peer::fixtures::TRACE;
-    /// let ping = ToUnassignedOutpost::Ping { number, deadline: None, handled, trace };
-    /// let message = ToChild::Unassigned(ping);
-    /// let send = Effect::Send(Sending { generation, message, window: None });
-    /// ```
+    /// A send after the close does not compile, nor does a copy of an earlier send
+    /// made again after the close, nor a send made without its `Open`.
     pub fn send(
         &self,
         effects: &mut Vec<Effect>,

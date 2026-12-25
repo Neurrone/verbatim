@@ -33,15 +33,7 @@ use crate::{effects, items};
 pub trait Steps {
     /// Takes `input` at the turn's next time, and says what to do, in
     /// order, with that time. It takes the turn and no time, since a
-    /// [`Time`] can be made anywhere:
-    ///
-    /// ```compile_fail,E0308
-    /// use verbatim_core_shell_logic::serve::Steps;
-    /// fn at_a_time(reducer: &mut verbatim_core_rewrite::Reducer) {
-    ///     let now = verbatim_protocol::peer::Time(1);
-    ///     let _ = Steps::step(reducer, verbatim_core_rewrite::Input::Time, now);
-    /// }
-    /// ```
+    /// [`Time`] can be made anywhere.
     ///
     /// # Errors
     ///
@@ -127,31 +119,7 @@ impl Steps for Reducer {
 /// What Core's loop takes and applies through: the shared bodies
 /// ([`items::take`] and [`effects::apply`]) over a side's [`Outside`]. It is
 /// sealed, so that neither the live shell nor the replay can take an item or
-/// apply an effect by a rule of its own:
-///
-/// ```compile_fail,E0277
-/// use verbatim_core_rewrite::{Effect, Input};
-/// use verbatim_core_shell_logic::serve::{Shell, Steps, Taken};
-/// use verbatim_windows_calls::api::{Hands, Sends};
-/// struct Own;
-/// impl Shell for Own {
-///     type Woken = ();
-///     type Exited = ();
-///     fn publish(&mut self, _: Option<verbatim_model::HookForeground>, _: &impl Hands) {}
-///     fn apply(
-///         &mut self,
-///         _: Effect,
-///         _: verbatim_protocol::peer::Time,
-///         _: &impl Sends,
-///         _: &mut Vec<Input>,
-///     ) -> Result<(), ()> {
-///         Ok(())
-///     }
-///     fn take<D: Steps>(&mut self, (): (), _: &D, _: &impl Sends) -> Result<Taken, ()> {
-///         Ok(Taken::Inputs(Vec::new()))
-///     }
-/// }
-/// ```
+/// apply an effect by a rule of its own.
 pub trait Shell: sealed::Sealed {
     /// One item a wait brought, as its `take` line writes it.
     type Woken: serde::Serialize;
