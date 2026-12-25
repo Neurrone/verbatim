@@ -4,13 +4,13 @@
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{HeldIds, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_protocol::peer::{AppFailure, FailureCode};
+use verbatim_protocol::peer::{AppFailure, FailureCode, NodeRef, ReadSet};
 
 use super::msaa_values::msaa;
 use super::{WINDOW, element, facts, readings};
-use crate::platform::{CallError, Value};
+use crate::platform::{CallError, GoneBy, Value};
 use crate::scripted::{Script, el, scripted};
-use crate::values::uia;
+use crate::values::{Object, Source, read, uia};
 
 /// NVDA asks a text pattern what of its text can be selected
 /// (`NVDAObjects/UIA/__init__.py` 1481 to 1491) only when the role does not
@@ -162,4 +162,41 @@ fn a_client_whose_caret_blinks_in_it_is_asked_its_lines() {
     }
     // The window's own object takes no class of its window's.
     assert_eq!(read(0, "Drawn", &|_| {}), [Ok(None)]);
+}
+
+/// A client whose window goes during the read is gone, which is no window without
+/// lines: at each of the two reads of the window's class, and as it is sent its
+/// message.
+#[test]
+fn a_client_whose_window_goes_as_its_lines_are_asked_is_gone() {
+    use verbatim_windows_calls::api::msaa::IntegerMessage::LineCount;
+    let drawn = || Some(facts("Drawn", true));
+    let at_its_message: &[Option<_>] = &[drawn(), drawn()];
+    for windows in [&[None][..], &[drawn(), None], at_its_message] {
+        let mut platform = scripted();
+        let client = MsaaIds {
+            window: WINDOW,
+            object: -4,
+            child: 0,
+        };
+        let ids = HeldIds {
+            event: Some(client.event_ids()),
+            held_child: 0,
+        };
+        platform.world().object_ids(el("o"), ids);
+        for window in windows {
+            platform.world().window(WINDOW, window.clone());
+        }
+        if windows.iter().all(Option::is_some) {
+            let gone = Err::<i64, _>(CallError::Gone(GoneBy::Check));
+            (platform.world())
+                .blinking_caret(facts("", true).thread, Some(WINDOW))
+                .message(WINDOW, LineCount, 0, 0, gone);
+        }
+        let object = Object::Msaa(platform.world().object_of(el("o")));
+        let set = ReadSet::<NodeRef>::of(&[PropertyId::WindowLineCount]);
+        let lines = read(&mut platform, WINDOW, Source::Object(&object, &set));
+        assert!(matches!(lines, Err(CallError::Gone(_))), "{lines:?}");
+        assert!(platform.world().done(), "every scripted call: {platform:?}");
+    }
 }
