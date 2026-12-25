@@ -22,6 +22,15 @@ A foreground the drain chooses joins as a focus on its window's object, as NVDA 
 
 Focus speech ports `getObjectPropertiesSpeech`, `_objectSpeech_calculateAllowedProps`, `getPropertiesSpeech` and `processAndLabelStates` in their order and names (`features/announcement/speech.rs`), with the keyboard shortcut spelled key by key as `getKeyboardShortcutsSpeech` does. Each presentable ancestor the focus enters is spoken outermost first, as `event_focusEntered` speaks each for which `isPresentableFocusAncestor` holds (`NVDAObjects/__init__.py` 1358 to 1363). An entered ancestor is read with `EnteredRead`, which holds only what its speech, presentation and behaviours need, since an entered ancestor says no value, level or shortcut but a list's.
 
+## Changes of a classic control
+
+An MSAA control's changes reach Core as WinEvents, each with a window, object and child id. At the event's turn `Focus::named_by` (`machinery/focus/record/named.rs`) compares them with those of the committed focus, then of the foreground object, then of the ancestors, as NVDA finds an event's object in `liveNVDAObjectTable` (`IAccessibleHandler/__init__.py` 583). It makes no call, so a change of any other object costs none.
+
+- States are said of the focus and its ancestors; a name, value or description of the focus alone. The four selection events are changes of states, as NVDA's handlers make them. The foreground object says nothing, since NVDA makes a new object for it that is no focus ancestor.
+- Only the property that changed is read again, from the node the focus record keeps. A dialog's text is walked again only for a change of its description.
+- A text field's value is not said, since its caret tells what was typed.
+- A container that the last focus and this one share says nothing, as NVDA replaces its object in the table when it walks up from the new focus.
+
 ## The desktop switch
 
 A desktop switch is drained in its place among the MSAA events and runs at the front of the queue. Its job (`machinery/desktop.rs`) ports `processDesktopSwitchWinEvent` (`IAccessibleHandler/__init__.py` 791 to 813): the switch away cuts speech and says "Secure Desktop"; the return reads the object with the focus 200 ms later, as NVDA's `callLater(200, ...)`, a second return within that time replacing the first. One drained during a caret key's wait ends the wait with no unit said, by Dickson's ruling.

@@ -52,3 +52,43 @@ Verbatim: the value is the event's own item, so that each item the user passed i
 What users hear: two quick arrows select A and then B before A's event is handled. NVDA says "B", "B"; Verbatim says "A", "B".
 
 **Pending**: built with no recorded decision.
+
+### A focused progress bar
+
+NVDA beeps higher as a progress bar fills, by default, and says its percentage only when the user chose words (`ProgressBar.event_valueChange`, `NVDAObjects/behaviors.py` 43 to 86).
+
+Verbatim (the rewrite's Core): neither beeps nor says a percentage, since tones and the setting are not built ([focus](../roadmap/focus.md)). A value that is no number is said, as NVDA says it.
+
+What users hear: a focused progress bar fills in silence.
+
+**Pending** (Claude, 2026-12-25).
+
+### A program that stops answering as a classic control changes
+
+NVDA reads the control when it handles the change, and waits for a program that answers late, up to its watchdog's limit. It then says "checked".
+
+Verbatim (the rewrite's Core): the read of the changed states is given up as any request to a hung window is, and nothing is said or remembered. The next change is compared with what was last read.
+
+What users hear: a program hangs as a check box is ticked, then answers. NVDA says "checked", and "not checked" when it is cleared; Verbatim says nothing of either, since the box then has the states last read.
+
+**Pending** (Claude, 2026-12-25).
+
+### Typing in a classic text field Verbatim cannot read yet
+
+NVDA says the new value of a field with the edit role, in a window class it does not know, that has neither IAccessible2 text nor a system caret (`IAccessible.event_valueChange`, `NVDAObjects/IAccessible/__init__.py` 2019 to 2023).
+
+Verbatim (the rewrite's Core): says nothing of the value of any MSAA field with the edit role, since the caret is what tells NVDA such a field from one it reads as text, and that test is not ported. Saying it would say the whole text at each key in the fields that do have a caret.
+
+What users hear: typing "hel" in such a field, NVDA says "h", "he", "hel"; Verbatim says nothing of the value.
+
+**Pending** (Claude, 2026-12-25).
+
+### A state change of the window in front, when NVDA could not read it
+
+NVDA takes the outermost focus ancestor as the foreground object when it cannot read the window in front (`eventHandler.py` 402 to 413). That object is a focus ancestor, so a change of its states is said.
+
+Verbatim (the rewrite's Core): says no change of the foreground object's states, as NVDA says none when the window was read.
+
+What users hear: the window becomes unavailable after such a failed read. NVDA says "unavailable"; Verbatim says nothing.
+
+**Pending** (Claude, 2026-12-25).
