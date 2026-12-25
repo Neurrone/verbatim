@@ -13,17 +13,3 @@ say_all_in_notepad: needs say-all's commands (docs/roadmap/review.md)
 say_all_stopped: needs say-all's commands (docs/roadmap/review.md)
 terminal_in_use: needs the terminals (docs/roadmap/terminals.md)
 terminal_output: needs the terminals (docs/roadmap/terminals.md)
-#
-# It is recorded with every other scenario, once
-# (docs/roadmap/skeleton.md, "Recording the scenarios again"):
-core_crashes: awaits the one recording of all scenarios
-explorer_items: awaits the one recording of all scenarios
-folder_options: awaits the one recording of all scenarios
-hang_at_focus: awaits the one recording of all scenarios
-notepad_keys: awaits the one recording of all scenarios
-readers_crash: awaits the one recording of all scenarios
-selecting_text: awaits the one recording of all scenarios
-text_box_keys: awaits the one recording of all scenarios
-theme_sounds: awaits the one recording of all scenarios
-web_page_lines: awaits the one recording of all scenarios
-windows_in_turn: awaits the one recording of all scenarios
