@@ -840,16 +840,17 @@ fn facts<P: Windows>(
 /// UI Automation's id, with the property Core is told of when it changes:
 /// name, value (of the `Value` or the `RangeValue` pattern), the
 /// state-bearing toggle, enabled, and expand/collapse properties, the help
-/// text (a description change), and the `ControllerFor` relation
-/// (suggestions opened or closed), as NVDA's local group follows them
-/// (`localEventHandlerGroupUIAPropertyIds`, `UIAHandler/__init__.py` 247).
-/// NVDA follows the range value desktop-wide instead, for progress bars
-/// anywhere, and the item status too, which only its app modules act on.
+/// text (a description change), the `ControllerFor` relation (suggestions
+/// opened or closed), and the item status, which Core uses for nothing yet, as
+/// only NVDA's app modules act on it. NVDA's local group follows them all but
+/// the range value (`localEventHandlerGroupUIAPropertyIds`,
+/// `UIAHandler/__init__.py` 247), which it follows desktop-wide, for progress
+/// bars anywhere.
 /// The one list: the outpost's registration reads it live, the replay's
 /// delivery of a recorded property change reads it, and through
 /// `verbatim_uia::followed_properties` UI Automation's proxy is told not to
 /// raise these from `WinEvent`s and the event recorder records them.
-pub const FOLLOWED: [(UiaPropertyId, PropertyId); 8] = [
+pub const FOLLOWED: [(UiaPropertyId, PropertyId); 9] = [
     (crate::values::uia::NAME, PropertyId::Name),
     (crate::values::uia::VALUE, PropertyId::Value),
     (crate::values::uia::RANGE_VALUE, PropertyId::RangeValue),
@@ -858,6 +859,7 @@ pub const FOLLOWED: [(UiaPropertyId, PropertyId); 8] = [
     (crate::values::uia::EXPAND_STATE, PropertyId::States),
     (crate::values::uia::HELP_TEXT, PropertyId::Description),
     (crate::values::uia::CONTROLLER_FOR, PropertyId::Suggestions),
+    (crate::values::uia::ITEM_STATUS, PropertyId::ItemStatus),
 ];
 
 #[cfg(test)]

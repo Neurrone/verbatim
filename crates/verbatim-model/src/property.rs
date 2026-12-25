@@ -28,8 +28,8 @@ pub use table::PROPERTIES;
 use table::{
     AUTOMATION_ID, CELL, CHILD_COUNT, CLASS_NAME, CLIENT_CHILD_COUNT, COLUMN_SPAN, COMBO_BOX_LIST,
     CONTROL_TYPE, DESCRIPTION, FOCUS_INSIDE, FRAMEWORK_ID, HAS_KEYBOARD_FOCUS, HAS_TEXT_PATTERN,
-    HAS_VALUE_PATTERN, IA2_ATTRIBUTES, IA2_UNIQUE_ID, IS_CONTENT, KEYBOARD_SHORTCUT, LEVEL,
-    LIST_SHORTCUT, MSAA_ADDRESS, NAME, NATIVE_WINDOW, PARENT_WINDOW_CLASS, POSITION_IN_SET,
+    HAS_VALUE_PATTERN, IA2_ATTRIBUTES, IA2_UNIQUE_ID, IS_CONTENT, ITEM_STATUS, KEYBOARD_SHORTCUT,
+    LEVEL, LIST_SHORTCUT, MSAA_ADDRESS, NAME, NATIVE_WINDOW, PARENT_WINDOW_CLASS, POSITION_IN_SET,
     PROCESS, PROVIDER_DESCRIPTION, RANGE_VALUE, RECT, ROLE, ROW_SPAN, RUNTIME_ID, SET_SIZE, STATES,
     SUGGESTIONS, SYSTEM_MENU, TABLE_COUNTS, UIA_PROVIDER, VALUE, VALUE_FROM_SELECTION,
     WINDOW_CLASS, WINDOW_CONTROL_ID, WINDOW_FOCUSED, WINDOW_SHOWN,
@@ -146,6 +146,10 @@ pub enum PropertyId {
     FrameworkId,
     /// UI Automation's description of the providers that serve the object.
     ProviderDescription,
+    /// What the application says of the state of an object's item, as UI
+    /// Automation's `ItemStatus` gives it (`nvda/source/UIAHandler/__init__.py`
+    /// 236): told as the focus's changes, and read in no read set.
+    ItemStatus,
     /// UI Automation's own number for the control's type, before it is a role:
     /// a custom control's when the provider gives none, so never missing.
     ControlType,
@@ -221,6 +225,7 @@ impl PropertyId {
             Self::ClientChildCount => &CLIENT_CHILD_COUNT,
             Self::FrameworkId => &FRAMEWORK_ID,
             Self::ProviderDescription => &PROVIDER_DESCRIPTION,
+            Self::ItemStatus => &ITEM_STATUS,
             Self::ControlType => &CONTROL_TYPE,
             Self::RowSpan => &ROW_SPAN,
             Self::ColumnSpan => &COLUMN_SPAN,

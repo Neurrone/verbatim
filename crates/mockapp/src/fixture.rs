@@ -199,6 +199,8 @@ struct RawNode {
     #[serde(default)]
     framework_id: Option<String>,
     #[serde(default)]
+    item_status: Option<String>,
+    #[serde(default)]
     columns: Vec<(String, i32)>,
     #[serde(default)]
     state_images: bool,
@@ -370,6 +372,8 @@ pub(crate) struct FixtureNode {
     pub(crate) class_name: Option<String>,
     /// The UIA framework id the node reports.
     pub(crate) framework_id: Option<String>,
+    /// The UIA item status the node reports.
+    pub(crate) item_status: Option<String>,
     /// A real list view's columns, each its header and width in pixels.
     pub(crate) columns: Vec<(String, i32)>,
     /// Whether a real tree view gives its items state images, as
@@ -553,6 +557,7 @@ fn convert(
         window_class: raw.window_class,
         class_name: raw.class_name,
         framework_id: raw.framework_id,
+        item_status: raw.item_status,
         columns: raw.columns,
         state_images: raw.state_images,
         edit,

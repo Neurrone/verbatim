@@ -215,7 +215,9 @@ fn becomes(kind: EventKind, property: Option<PropertyId>) -> Becomes {
         | Named::Ia2AttributeChange
         | Named::PageChange
         // TODO(port): UI Automation's desktop-wide events that nothing uses
-        // yet, and the active text position, with browse mode.
+        // yet, the item status, with the rules of extensions, and the active
+        // text position, with browse mode.
+        | Named::ItemStatus
         | Named::ToolTipOpened
         | Named::SystemAlert
         | Named::LayoutInvalidated
@@ -506,6 +508,7 @@ mod tests {
             (PropertyId::Value, Some("ValueChange")),
             (PropertyId::RangeValue, Some("ValueChange")),
             (PropertyId::States, Some("StateChange")),
+            (PropertyId::ItemStatus, None),
             (PropertyId::Rect, None),
         ] {
             let told = data(K::UiaPropertyChanged, Some(property));

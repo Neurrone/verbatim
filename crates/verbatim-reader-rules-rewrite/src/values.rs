@@ -56,6 +56,7 @@ pub mod uia {
     pub const NATIVE_WINDOW: UiaPropertyId = UiaPropertyId(30020);
     pub const IS_OFFSCREEN: UiaPropertyId = UiaPropertyId(30022);
     pub const FRAMEWORK_ID: UiaPropertyId = UiaPropertyId(30024);
+    pub const ITEM_STATUS: UiaPropertyId = UiaPropertyId(30026);
     pub const IS_REQUIRED: UiaPropertyId = UiaPropertyId(30025);
     pub const IS_SELECTION_ITEM_PATTERN_AVAILABLE: UiaPropertyId = UiaPropertyId(30036);
     pub const IS_SELECTION_PATTERN_AVAILABLE: UiaPropertyId = UiaPropertyId(30037);
@@ -371,6 +372,7 @@ pub fn read_plain<P: Apis>(
             | PropertyId::Ia2Attributes
             | PropertyId::Ia2UniqueId
             | PropertyId::ProviderDescription
+            | PropertyId::ItemStatus
             | PropertyId::ControlType
             | PropertyId::RowSpan
             | PropertyId::ColumnSpan => {

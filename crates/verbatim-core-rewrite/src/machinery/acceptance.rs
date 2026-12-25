@@ -200,6 +200,7 @@ pub(crate) fn should_accept(
         | Named::ToolTipOpened
         | Named::SystemAlert
         | Named::LayoutInvalidated
+        | Named::ItemStatus
         | Named::DragDropEffect
         | Named::DropTargetEffect
         | Named::ActiveTextPositionChanged

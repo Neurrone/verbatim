@@ -298,6 +298,14 @@ pub(super) const PROVIDER_DESCRIPTION: PropertyEntry = PropertyEntry {
     detail: None,
 };
 
+pub(super) const ITEM_STATUS: PropertyEntry = PropertyEntry {
+    id: PropertyId::ItemStatus,
+    name: "item status",
+    kind: ValueKind::Text,
+    apis: PropertyApis::UIA,
+    detail: None,
+};
+
 pub(super) const CONTROL_TYPE: PropertyEntry = PropertyEntry {
     id: PropertyId::ControlType,
     name: "control type",
@@ -391,6 +399,7 @@ pub const PROPERTIES: &[PropertyEntry] = &[
     CLIENT_CHILD_COUNT,
     FRAMEWORK_ID,
     PROVIDER_DESCRIPTION,
+    ITEM_STATUS,
     CONTROL_TYPE,
     ROW_SPAN,
     COLUMN_SPAN,

@@ -143,7 +143,7 @@ mod tests {
             20027, 20028, 20035, 20036,
         ];
         let properties = [
-            30005, 30010, 30013, 30045, 30047, 30070, 30086, 30104, 30139, 30142,
+            30005, 30010, 30013, 30026, 30045, 30047, 30070, 30086, 30104, 30139, 30142,
         ];
         let mut expected: Vec<_> = (events.map(|event| (event, 0)).into_iter())
             .chain(properties.map(|property| (20004, property)))

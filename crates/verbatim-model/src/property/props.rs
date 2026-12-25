@@ -214,6 +214,12 @@ marker!(
     Text
 );
 marker!(
+    /// [`PropertyId::ItemStatus`].
+    ItemStatus,
+    String,
+    Text
+);
+marker!(
     /// [`PropertyId::ControlType`].
     ControlType,
     i32,

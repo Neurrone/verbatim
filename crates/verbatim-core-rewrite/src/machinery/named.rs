@@ -76,6 +76,8 @@ pub enum Named {
     DragDropEffect,
     /// `UIA_dropTargetEffect`.
     DropTargetEffect,
+    /// `UIA_itemStatus`.
+    ItemStatus,
     /// `UIA_activeTextPositionChanged`.
     ActiveTextPositionChanged,
     /// None: NVDA queues no such event, as the console's updates and a hung
@@ -107,6 +109,7 @@ impl Named {
             PropertyId::Description => Self::DescriptionChange,
             PropertyId::Value | PropertyId::RangeValue => Self::ValueChange,
             PropertyId::States => Self::StateChange,
+            PropertyId::ItemStatus => Self::ItemStatus,
             PropertyId::Role
             | PropertyId::KeyboardShortcut
             | PropertyId::PositionInSet
@@ -183,6 +186,7 @@ impl Named {
             Self::ToolTipOpened => "UIA_toolTipOpened",
             Self::SystemAlert => "UIA_systemAlert",
             Self::LayoutInvalidated => "UIA_layoutInvalidated",
+            Self::ItemStatus => "UIA_itemStatus",
             Self::DragDropEffect => "UIA_dragDropEffect",
             Self::DropTargetEffect => "UIA_dropTargetEffect",
             Self::ActiveTextPositionChanged => "UIA_activeTextPositionChanged",
@@ -224,6 +228,11 @@ mod tests {
                 EventKind::UiaPropertyChanged,
                 changed(PropertyId::States),
                 Named::StateChange,
+            ),
+            (
+                EventKind::UiaPropertyChanged,
+                changed(PropertyId::ItemStatus),
+                Named::ItemStatus,
             ),
             (
                 EventKind::UiaPropertyChanged,

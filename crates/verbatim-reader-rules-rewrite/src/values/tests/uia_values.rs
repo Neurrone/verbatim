@@ -309,6 +309,7 @@ fn a_text_an_element_does_not_give_is_empty() {
         (uia::AUTOMATION_ID, PropertyId::AutomationId),
         (uia::FRAMEWORK_ID, PropertyId::FrameworkId),
         (uia::PROVIDER_DESCRIPTION, PropertyId::ProviderDescription),
+        (uia::ITEM_STATUS, PropertyId::ItemStatus),
     ] {
         for (given, read) in [(text("a"), "a"), (text(""), ""), (Value::Absent, "")] {
             assert_eq!(one(&[(property, given)], id), Some(shown(read)), "{id:?}");

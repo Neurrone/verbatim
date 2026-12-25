@@ -432,6 +432,7 @@ pub const fn cached(id: CachedId) -> CachedRead {
         ),
         CachedId::FrameworkId => (&[uia::FRAMEWORK_ID], UiaConversion::Text),
         CachedId::ProviderDescription => (&[uia::PROVIDER_DESCRIPTION], UiaConversion::Text),
+        CachedId::ItemStatus => (&[uia::ITEM_STATUS], UiaConversion::Text),
         CachedId::ControlType => (&[uia::CONTROL_TYPE], UiaConversion::ControlType),
         CachedId::RowSpan => (&[uia::GRID_ITEM_ROW_SPAN], UiaConversion::Count),
         CachedId::ColumnSpan => (&[uia::GRID_ITEM_COLUMN_SPAN], UiaConversion::Count),
@@ -479,6 +480,7 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
         PropertyId::Suggestions => UiaRead::Suggestions,
         PropertyId::FrameworkId => UiaRead::Cached(CachedId::FrameworkId),
         PropertyId::ProviderDescription => UiaRead::Cached(CachedId::ProviderDescription),
+        PropertyId::ItemStatus => UiaRead::Cached(CachedId::ItemStatus),
         PropertyId::ControlType => UiaRead::Cached(CachedId::ControlType),
         PropertyId::RowSpan => UiaRead::Cached(CachedId::RowSpan),
         PropertyId::ColumnSpan => UiaRead::Cached(CachedId::ColumnSpan),
@@ -539,6 +541,7 @@ pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
         | PropertyId::IsContent
         | PropertyId::FrameworkId
         | PropertyId::ProviderDescription
+        | PropertyId::ItemStatus
         | PropertyId::ControlType
         | PropertyId::RowSpan
         | PropertyId::ColumnSpan
@@ -592,6 +595,7 @@ pub const fn ia2(id: PropertyId) -> Option<Ia2Read> {
         | PropertyId::WindowFocused
         | PropertyId::FrameworkId
         | PropertyId::ProviderDescription
+        | PropertyId::ItemStatus
         | PropertyId::ControlType
         | PropertyId::RowSpan
         | PropertyId::ColumnSpan

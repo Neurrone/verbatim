@@ -208,7 +208,7 @@ NVDA's event names, from `IAccessibleHandler/internalWinEventHandler.py`'s `winE
 | `UIA_window_windowOpen` | `UiaWindowOpened` |
 | `UIA_notification` | `UiaNotification` |
 
-Verbatim's own kinds with no NVDA event: `ConsoleLayout` and `HungWindow`. NVDA's events with no kind yet include `locationChange`, `UIA_toolTipOpened`, `UIA_systemAlert`, `UIA_layoutInvalidated`, `UIA_itemStatus`, `UIA_controllerFor`, `UIA_dragDropEffect` and `UIA_dropTargetEffect`; each joins the table when the phase that ports it adds its kind.
+Verbatim's own kinds with no NVDA event: `ConsoleLayout` and `HungWindow`. NVDA's events with no kind yet include `locationChange` and `UIA_controllerFor`; each joins the table when the phase that ports it adds its kind.
 
 ## API calls
 

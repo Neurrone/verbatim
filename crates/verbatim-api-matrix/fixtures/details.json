@@ -10,7 +10,8 @@
       "keyboard_shortcut": "Alt+F",
       "class_name": "DetailList",
       "automation_id": "FileList",
-      "framework_id": "MockFramework"
+      "framework_id": "MockFramework",
+      "item_status": "3 new files"
     },
     {
       "id": "level",

@@ -31,10 +31,11 @@ use windows::Win32::UI::Accessibility::{
     UIA_IsGridItemPatternAvailablePropertyId, UIA_IsKeyboardFocusablePropertyId,
     UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
     UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsTogglePatternAvailablePropertyId,
-    UIA_LevelPropertyId, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID,
-    UIA_PositionInSetPropertyId, UIA_ProcessIdPropertyId, UIA_SelectionItemIsSelectedPropertyId,
-    UIA_SizeOfSetPropertyId, UIA_ToggleToggleStatePropertyId, UIA_ValueValuePropertyId,
-    UiaAppendRuntimeId, UiaHostProviderFromHwnd,
+    UIA_ItemStatusPropertyId, UIA_LevelPropertyId, UIA_NamePropertyId,
+    UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID, UIA_PositionInSetPropertyId,
+    UIA_ProcessIdPropertyId, UIA_SelectionItemIsSelectedPropertyId, UIA_SizeOfSetPropertyId,
+    UIA_ToggleToggleStatePropertyId, UIA_ValueValuePropertyId, UiaAppendRuntimeId,
+    UiaHostProviderFromHwnd,
 };
 use windows::core::{BSTR, Interface, Result as WinResult};
 use windows_core::Error;
@@ -302,6 +303,10 @@ pub(super) fn get_property_value(
             .map_or_else(empty_variant, bstr_variant)
     } else if id == UIA_FrameworkIdPropertyId.0 {
         node.framework_id
+            .as_deref()
+            .map_or_else(empty_variant, bstr_variant)
+    } else if id == UIA_ItemStatusPropertyId.0 {
+        node.item_status
             .as_deref()
             .map_or_else(empty_variant, bstr_variant)
     } else if id == UIA_ControlTypePropertyId.0 {

@@ -41,6 +41,8 @@ pub(crate) struct NodeData {
     pub(crate) class_name: Option<String>,
     /// The UIA framework id (`FrameworkId`).
     pub(crate) framework_id: Option<String>,
+    /// The UIA item status (`ItemStatus`).
+    pub(crate) item_status: Option<String>,
     pub(crate) value: Option<String>,
     pub(crate) states: StateSet,
     /// Accessible description (UIA `FullDescription`, MSAA `accDescription`).
@@ -265,6 +267,7 @@ fn insert(
         name: node.name,
         class_name: node.class_name,
         framework_id: node.framework_id,
+        item_status: node.item_status,
         value: node.value,
         states: node.states,
         description: node.description,
@@ -379,6 +382,7 @@ mod tests {
             window_class: None,
             class_name: None,
             framework_id: None,
+            item_status: None,
             columns: Vec::new(),
             state_images: false,
             edit: crate::fixture::EditKind::Classic,
