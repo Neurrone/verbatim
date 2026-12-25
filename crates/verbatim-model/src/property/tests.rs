@@ -18,24 +18,10 @@ fn answer(id: PropertyId, value: Option<PropertyValue>) -> PropertyAnswer {
 }
 
 #[test]
-fn every_property_has_one_entry_in_the_table_in_order() {
-    for (place, entry) in PROPERTIES.iter().enumerate() {
-        assert_eq!(entry.id.entry(), entry);
-        // A property left out of the table shifts every later one's place.
-        assert_eq!(entry.id as usize, place, "{:?}", entry.id);
-        assert_eq!(
-            PROPERTIES.iter().position(|other| other.id == entry.id),
-            Some(place)
-        );
-        assert_eq!(
-            PROPERTIES
-                .iter()
-                .filter(|other| other.name == entry.name)
-                .count(),
-            1
-        );
+fn every_property_has_a_name_of_its_own() {
+    for entry in PROPERTIES {
+        assert_eq!(PropertyId::named(entry.name), Some(entry.id));
     }
-    assert_eq!(PROPERTIES.len(), 64);
 }
 
 #[test]

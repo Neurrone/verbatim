@@ -1,9 +1,8 @@
 //! How each API reads each property: the readers' half of the property
-//! table (`verbatim_model::property`), declared as exhaustive matches over
-//! [`PropertyId`], so a new property names its reads here or does not
-//! compile, and held by a check made as the crate compiles to agree with
-//! each entry's `apis`: a property an API reads has that API's read here,
-//! and one it does not has none.
+//! table (`verbatim_model::property`), a match for each API over the
+//! properties it reads, held by a check made as the crate compiles to agree
+//! with each entry's `apis`: a new property that an API reads names its read
+//! here or does not compile, and one it does not read is not listed.
 //!
 //! A typed property ([`UiaProperty`], [`MsaaProperty`]) is made only from
 //! an id whose entry names its API, so its read here is always there; the
@@ -519,9 +518,12 @@ pub const fn cached(id: CachedId) -> CachedRead {
     CachedRead { ids, conversion }
 }
 
-/// How UI Automation reads `id`, `None` when it does not: exhaustive, so
-/// a new property names its read here.
+/// How UI Automation reads `id`, `None` when it does not.
 #[must_use]
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "the check below holds what is read here to the table's `apis`"
+)]
 pub const fn uia(id: PropertyId) -> Option<UiaRead> {
     Some(match id {
         PropertyId::Name => UiaRead::Cached(CachedId::Name),
@@ -579,21 +581,16 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
         PropertyId::LiveSetting => UiaRead::Cached(CachedId::LiveSetting),
         PropertyId::LegacyState => UiaRead::Cached(CachedId::LegacyState),
         PropertyId::LegacyDescription => UiaRead::Cached(CachedId::LegacyDescription),
-        PropertyId::ChildCount
-        | PropertyId::MsaaAddress
-        | PropertyId::SystemMenu
-        | PropertyId::UiaProvider
-        | PropertyId::ClientChildCount
-        | PropertyId::FocusInside
-        | PropertyId::WindowFocused
-        | PropertyId::Ia2Attributes
-        | PropertyId::Ia2UniqueId => return None,
+        _ => return None,
     })
 }
 
-/// How MSAA reads `id`, `None` when it does not: exhaustive, so a new
-/// property names its read here.
+/// How MSAA reads `id`, `None` when it does not.
 #[must_use]
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "the check below holds what is read here to the table's `apis`"
+)]
 pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
     Some(match id {
         PropertyId::Name => MsaaRead::Name,
@@ -622,121 +619,28 @@ pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
         PropertyId::WindowControlId => MsaaRead::OfWindow(WindowRead::ControlId),
         PropertyId::ParentWindowClass => MsaaRead::OfWindow(WindowRead::ParentClass),
         PropertyId::TopLevelWindowClass => MsaaRead::OfWindow(WindowRead::TopLevelClass),
-        PropertyId::AutomationId
-        | PropertyId::RuntimeId
-        | PropertyId::HasKeyboardFocus
-        | PropertyId::HasTextPattern
-        | PropertyId::RangeValue
-        | PropertyId::Cell
-        | PropertyId::TableCounts
-        | PropertyId::ValueFromSelection
-        | PropertyId::Suggestions
-        | PropertyId::HasValuePattern
-        | PropertyId::ValueIsReadOnly
-        | PropertyId::ComboBoxList
-        | PropertyId::IsContent
-        | PropertyId::FrameworkId
-        | PropertyId::ProviderDescription
-        | PropertyId::Offscreen
-        | PropertyId::ItemStatus
-        | PropertyId::ControlType
-        | PropertyId::RowSpan
-        | PropertyId::ColumnSpan
-        | PropertyId::LocalizedControlType
-        | PropertyId::AriaRole
-        | PropertyId::AriaProperties
-        | PropertyId::LandmarkType
-        | PropertyId::HasTablePattern
-        | PropertyId::HasInvokePattern
-        | PropertyId::SelectedInContainer
-        | PropertyId::TextCanBeSelected
-        | PropertyId::ContainingGrid
-        | PropertyId::RowHeaderText
-        | PropertyId::ColumnHeaderText
-        | PropertyId::ControllerFor
-        | PropertyId::LiveSetting
-        | PropertyId::LegacyState
-        | PropertyId::LegacyDescription
-        | PropertyId::Ia2Attributes
-        | PropertyId::Ia2UniqueId => return None,
+        _ => return None,
     })
 }
 
 /// How `IAccessible2` reads `id`, `None` when it adds nothing to MSAA's read,
-/// if there is one: exhaustive, so a new
-/// property names its read here.
+/// if there is one.
 #[must_use]
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "the check below holds what is read here to the table's `apis`"
+)]
 pub const fn ia2(id: PropertyId) -> Option<Ia2Read> {
     match id {
         PropertyId::Ia2Attributes => Some(Ia2Read::Attributes),
         PropertyId::Ia2UniqueId => Some(Ia2Read::UniqueId),
-        PropertyId::Name
-        | PropertyId::Role
-        | PropertyId::Value
-        | PropertyId::States
-        | PropertyId::Description
-        | PropertyId::KeyboardShortcut
-        | PropertyId::PositionInSet
-        | PropertyId::SetSize
-        | PropertyId::Level
-        | PropertyId::Rect
-        | PropertyId::ClassName
-        | PropertyId::AutomationId
-        | PropertyId::NativeWindow
-        | PropertyId::Process
-        | PropertyId::RuntimeId
-        | PropertyId::HasKeyboardFocus
-        | PropertyId::HasTextPattern
-        | PropertyId::RangeValue
-        | PropertyId::Cell
-        | PropertyId::TableCounts
-        | PropertyId::ValueFromSelection
-        | PropertyId::Suggestions
-        | PropertyId::HasValuePattern
-        | PropertyId::ValueIsReadOnly
-        | PropertyId::WindowClass
-        | PropertyId::ComboBoxList
-        | PropertyId::ChildCount
-        | PropertyId::MsaaAddress
-        | PropertyId::WindowShown
-        | PropertyId::IsContent
-        | PropertyId::SystemMenu
-        | PropertyId::UiaProvider
-        | PropertyId::ListShortcut
-        | PropertyId::ClientChildCount
-        | PropertyId::WindowLineCount
-        | PropertyId::FocusInside
-        | PropertyId::WindowFocused
-        | PropertyId::FrameworkId
-        | PropertyId::ProviderDescription
-        | PropertyId::Offscreen
-        | PropertyId::ItemStatus
-        | PropertyId::ControlType
-        | PropertyId::RowSpan
-        | PropertyId::ColumnSpan
-        | PropertyId::LocalizedControlType
-        | PropertyId::AriaRole
-        | PropertyId::AriaProperties
-        | PropertyId::LandmarkType
-        | PropertyId::HasTablePattern
-        | PropertyId::HasInvokePattern
-        | PropertyId::SelectedInContainer
-        | PropertyId::TextCanBeSelected
-        | PropertyId::ContainingGrid
-        | PropertyId::RowHeaderText
-        | PropertyId::ColumnHeaderText
-        | PropertyId::WindowControlId
-        | PropertyId::ParentWindowClass
-        | PropertyId::TopLevelWindowClass
-        | PropertyId::ControllerFor
-        | PropertyId::LiveSetting
-        | PropertyId::LegacyState
-        | PropertyId::LegacyDescription => None,
+        _ => None,
     }
 }
 
 // Each API's reads agree with the table's `apis`: an API reads a property
-// exactly when its entry names it.
+// exactly when its entry names it. A property that stops the build here has an
+// API in its entry and no read of it above, or a read and not the API.
 const _: () = {
     let mut rest = PROPERTIES;
     while let [entry, after @ ..] = rest {
