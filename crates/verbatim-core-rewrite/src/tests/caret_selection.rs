@@ -110,13 +110,14 @@ fn answers(rig: &mut Rig, answer: Vec<StepOutcome>) -> Did {
     rig.answer(APP, answered(answer))
 }
 
-/// Each part is its own utterance, those gained first; a caret that moved
+/// Each part is its own utterance, those gained first, and a lone character is
+/// told as one, so that a space is named; a caret that moved
 /// with nothing selected says nothing.
 #[test]
 fn a_change_says_what_was_selected_and_unselected() {
-    let said: [(Parts<'_>, &[&str]); 4] = [
-        (&[(true, "a")], &["say Selected(Text(\"a\"))"]),
-        (&[(false, "a")], &["say Unselected(Text(\"a\"))"]),
+    let said: [(Parts<'_>, &[&str]); 5] = [
+        (&[(true, "a")], &["say Selected(Character(\"a\"))"]),
+        (&[(false, "a")], &["say Unselected(Character(\"a\"))"]),
         (
             &[(true, "new"), (false, "old")],
             &[
@@ -124,6 +125,7 @@ fn a_change_says_what_was_selected_and_unselected() {
                 "say Unselected(Text(\"old\"))",
             ],
         ),
+        (&[(true, " ")], &["say Selected(Character(\" \"))"]),
         (&[], &[]),
     ];
     for (parts, said) in said {
@@ -171,7 +173,7 @@ fn typing_over_a_selection_says_it_was_removed() {
     let now = NewSelection::Text(text("a"));
     assert_eq!(
         answers(&mut rig, extended(now)),
-        ["say Selected(Text(\"a\"))"]
+        ["say Selected(Character(\"a\"))"]
     );
 }
 
@@ -196,7 +198,7 @@ fn a_value_change_waiting_is_counted_once() {
         let now = NewSelection::Text(text("ba"));
         assert_eq!(
             answers(&mut rig, extended(now)),
-            ["say Selected(Text(\"a\"))"]
+            ["say Selected(Character(\"a\"))"]
         );
     }
 }
@@ -254,7 +256,7 @@ fn the_words_belong_to_the_newest_key_the_read_could_see() {
             let now = NewSelection::Text(text("a"));
             assert_eq!(
                 answers(&mut rig, extended(now)),
-                ["say Selected(Text(\"a\"))"]
+                ["say Selected(Character(\"a\"))"]
             );
             assert_eq!(rig.latest_key, KeySeq::new(latest), "{classic}");
         }
@@ -274,7 +276,7 @@ fn an_elements_value_change_leaves_the_words_as_they_are() {
     let now = NewSelection::NotAsked;
     assert_eq!(
         answers(&mut rig, extended(now)),
-        ["say Selected(Text(\"a\"))"]
+        ["say Selected(Character(\"a\"))"]
     );
 }
 
@@ -328,6 +330,6 @@ fn a_focus_not_announced_tells_nothing() {
     let now = NewSelection::Text(text("a"));
     assert_eq!(
         answers(&mut rig, extended(now)),
-        ["say Selected(Text(\"a\"))"]
+        ["say Selected(Character(\"a\"))"]
     );
 }

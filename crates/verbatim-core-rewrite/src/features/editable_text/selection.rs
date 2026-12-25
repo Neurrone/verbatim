@@ -94,13 +94,23 @@ pub async fn caret(cx: &mut Cx, on: &On, _caret: &Caret) -> Result<Verdict, Ende
     Ok(Verdict::Pass)
 }
 
+/// One changed part, or the whole selection, as it is said: a lone character is
+/// spelled, by its name or raised when it is a capital, as NVDA's
+/// `speakSelectionChange` does (1391 to 1415), one by grapheme cluster
+/// (`docs/parity/text.md`, "Selecting with Shift"). The text of a focus is not
+/// (`speakPreselectedText`, 1268).
+fn named(text: &SelectedText) -> SelectionText {
+    if text.characters == 1 {
+        SelectionText::Character(text.text.clone())
+    } else {
+        selection_message(&text.text, text.characters)
+    }
+}
+
 /// The words of a change, each its own utterance (1391 to 1417).
-// TODO(port): one character raised in pitch when it is a capital
-// (`_getSelectionMessageSpeech`, 1306 to 1325).
 fn spoken(parts: &[SelectionChange], now: NewSelection, words: Words) -> Vec<Span> {
-    let phrase = |of: fn(SelectionText) -> Phrase, text: &SelectedText| {
-        Span::phrase(of(selection_message(&text.text, text.characters)))
-    };
+    let phrase =
+        |of: fn(SelectionText) -> Phrase, text: &SelectedText| Span::phrase(of(named(text)));
     let whole = match (words, now) {
         (Words::General, NewSelection::Nothing) => None,
         (Words::General, NewSelection::Text(text)) => Some(text),

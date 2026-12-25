@@ -9,7 +9,7 @@ use verbatim_i18n::{
     format_text, level, message_text, negated_state_name, phrase_text, position_in_set, role_name,
     state_name,
 };
-use verbatim_model::{SegmentContent, TextFormat, Utterance, UtteranceId};
+use verbatim_model::{Phrase, SegmentContent, SelectionText, TextFormat, Utterance, UtteranceId};
 use verbatim_text::{composed, is_capital};
 
 use super::{ActiveTheme, CAPITAL_PITCH_OFFSET};
@@ -60,6 +60,11 @@ impl ActiveTheme {
             let language = segment.language.as_deref();
             if let Some(capital) = capital_of(&segment.content, language, loader) {
                 out.capital(self, capital);
+            } else if let Some((before, letter, after)) = selected_capital(&segment.content, loader)
+            {
+                out.words(before);
+                out.capital(self, letter);
+                out.words(after);
             } else if let SegmentContent::Mark(mark) = &segment.content {
                 out.flush();
                 out.items.push(SpeechItem::Mark(IndexMark::Speech(*mark)));
@@ -103,6 +108,13 @@ impl Output<'_> {
         self.parts.clear();
         if !text.is_empty() {
             self.items.push(SpeechItem::Text(text));
+        }
+    }
+
+    /// Adds a group of words, if it has any.
+    fn words(&mut self, words: String) {
+        if !words.is_empty() {
+            self.parts.push(words);
         }
     }
 
@@ -222,6 +234,37 @@ fn carries_content(indication: Indication) -> bool {
             | Indication::SkippedLines
             | Indication::Progress
     )
+}
+
+/// The capital letter that a message of a changed selection names, between the
+/// message's words before and after it, which are not raised, as NVDA keeps them
+/// outside the letter's pitch commands (`_getSelectionMessageSpeech`,
+/// `nvda/source/speech/speech.py` 1310 to 1326); `None` for any other content.
+fn selected_capital(
+    content: &SegmentContent,
+    loader: &FluentLanguageLoader,
+) -> Option<(String, String, String)> {
+    let SegmentContent::Phrase(phrase) = content else {
+        return None;
+    };
+    let (of, text): (fn(SelectionText) -> Phrase, _) = match phrase {
+        Phrase::Selected(text) => (Phrase::Selected, text),
+        Phrase::Unselected(text) => (Phrase::Unselected, text),
+        Phrase::SelectedInstead(text) => (Phrase::SelectedInstead, text),
+        _ => return None,
+    };
+    let SelectionText::Character(letter) = text else {
+        return None;
+    };
+    if !is_capital(letter) || character_name(loader, letter, None).is_some() {
+        return None;
+    }
+    // Where the language puts it is found by a character no message has.
+    const PLACE: &str = "\u{FFFC}";
+    let message = phrase_text(loader, &of(SelectionText::Text(PLACE.to_owned())));
+    let (before, after) = message.split_once(PLACE)?;
+    let words = |words: &str| words.trim().to_owned();
+    Some((words(before), composed(letter).into_owned(), words(after)))
 }
 
 /// The capital letter a span speaks on its own, if it is one: a spelled

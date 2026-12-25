@@ -134,6 +134,46 @@ fn characters_are_spoken_by_name_description_or_raised_pitch() {
     assert!(sequence.has_marks());
 }
 
+/// A lone capital selected is raised as a spelled one, and the message's own
+/// words are not; any other character is named.
+#[test]
+fn a_selected_capital_is_raised_in_pitch_alone() {
+    use verbatim_model::{Phrase, SelectionText};
+    let said = |phrase| {
+        let content = SegmentContent::Phrase(phrase);
+        let utterance = utterance_of(vec![UtteranceSegment::new(content)]);
+        plain().flatten(&utterance, UtteranceId(1)).items
+    };
+    let character = |text: &str| SelectionText::Character(text.to_owned());
+    let raised = |after: &str| {
+        vec![
+            SpeechItem::Pitch(CAPITAL_PITCH_OFFSET),
+            SpeechItem::Text("A".to_owned()),
+            SpeechItem::Pitch(0),
+            SpeechItem::Text(after.to_owned()),
+        ]
+    };
+    assert_eq!(said(Phrase::Selected(character("A"))), raised("selected"));
+    assert_eq!(
+        said(Phrase::Unselected(character("A"))),
+        raised("unselected")
+    );
+    assert_eq!(
+        said(Phrase::SelectedInstead(character("A"))),
+        raised("selected instead")
+    );
+    for (text, words) in [
+        (character(" "), "space selected"),
+        (character("a"), "a selected"),
+        (SelectionText::Text("A".to_owned()), "A selected"),
+    ] {
+        assert_eq!(
+            said(Phrase::Selected(text)),
+            [SpeechItem::Text(words.to_owned())]
+        );
+    }
+}
+
 #[test]
 fn a_decomposed_capital_is_raised_in_pitch_composed() {
     let utterance = utterance_of(vec![UtteranceSegment::new(SegmentContent::Character(
