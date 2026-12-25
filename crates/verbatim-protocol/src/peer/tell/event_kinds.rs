@@ -38,8 +38,10 @@ pub(super) const UIA_CACHED: &[CachedId] = &[
 
 /// What a range value heard anywhere on the desktop carries: whether the
 /// control is off screen too, as NVDA says nothing of a progress bar that is
-/// (`NVDAObjects/behaviors.py` 44 to 52). No other kind asks it, since it can
-/// cost seconds under load (`books/dev/src/explanation/architecture.md`).
+/// (`NVDAObjects/behaviors.py` 44 to 52). No other kind heard desktop-wide
+/// asks it, since it can cost seconds under load
+/// (`books/dev/src/explanation/architecture.md`); a followed control's changes
+/// do, with the rest of its states.
 const UIA_PROGRESS_CACHED: &[CachedId] = &facts_and(CachedId::Offscreen);
 
 /// What a followed control's change of a property carries: whether its Value

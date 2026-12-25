@@ -191,6 +191,7 @@ impl Decision {
                 | Refusal::Repeat
                 | Refusal::Acceptance(_)
                 | Refusal::NoKeyboardFocus
+                | Refusal::Unclassed
                 | Refusal::Sdm
                 | Refusal::UiaWindow
                 | Refusal::NotFocused
@@ -279,6 +280,9 @@ pub enum Refusal {
     Acceptance(WhyNot),
     /// A UI Automation focus whose element has no keyboard focus.
     NoKeyboardFocus,
+    /// A UI Automation focus told with a failed read of what tells its element
+    /// apart.
+    Unclassed,
     /// A focus on a child window of an SDM window.
     Sdm,
     /// An MSAA event of a UI Automation window.

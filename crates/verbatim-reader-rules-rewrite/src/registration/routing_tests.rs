@@ -128,6 +128,49 @@ fn a_followed_propertys_change_is_heard_with_its_value() {
     assert!(platform.world().done(), "{platform:?}");
 }
 
+/// A changed help text tells the description as NVDA reads it again, the full
+/// one first, and each one's failure taken as empty
+/// (`NVDAObjects/UIA/__init__.py` 1919 to 1932).
+#[test]
+fn a_changed_help_text_tells_the_full_description_first() {
+    use crate::values::uia::{FULL_DESCRIPTION, HELP_TEXT};
+    let told = |full: Option<&str>, failing: Option<UiaPropertyId>| {
+        let kind = EventKind::UiaPropertyChanged;
+        let mut platform = sender(kind, Some(PropertyId::Description));
+        let help = Value::Text("Opens settings".to_owned());
+        platform.world().caches("sender", HELP_TEXT, &help);
+        if let Some(full) = full {
+            let full = Value::Text(full.to_owned());
+            platform.world().caches("sender", FULL_DESCRIPTION, &full);
+        }
+        if let Some(failing) = failing {
+            platform.world().cached_gone_if_read("sender", failing);
+        }
+        let callback = UiaCallback::Property {
+            sender: el("sender"),
+            property: HELP_TEXT,
+            value: Raw::Variant(Box::new(RawAnswer {
+                vt: 8,
+                v: Raw::Str(Utf16::from("Opens settings")),
+            })),
+        };
+        let heard = delivered(&mut platform, kind, callback).expect("heard");
+        let Said::Uia(UiaEvent::PropertyChanged(change)) = heard.about.said else {
+            panic!("{:?}", heard.about.said);
+        };
+        change.value().clone().map_err(|_| "failed")
+    };
+    let text = |text: &str| Ok(Some(PropertyValue::Text(text.to_owned())));
+    assert_eq!(told(None, None), text("Opens settings"));
+    assert_eq!(told(Some("In full"), None), text("In full"));
+    assert_eq!(told(Some("In full"), Some(HELP_TEXT)), text("In full"));
+    assert_eq!(
+        told(Some("In full"), Some(FULL_DESCRIPTION)),
+        text("Opens settings")
+    );
+    assert_eq!(told(None, Some(HELP_TEXT)), Err("failed"));
+}
+
 /// What a handler for `kind`, whose sender has each value of `cached` in its
 /// event's cache, hears of `callback`, with every call answered made.
 fn heard_of(

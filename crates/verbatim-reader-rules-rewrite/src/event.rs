@@ -664,13 +664,15 @@ const fn not_heard(unread: Unread) -> NotHeard {
     }
 }
 
-/// A changed property with its new value. Core's states are made of several
-/// properties, so theirs comes from the event's cache. Whether there are
+/// A changed property with its new value. Core's states and description are
+/// made of several properties, so theirs come from the event's cache: a changed
+/// help text is no description where there is a full one, as NVDA reads both
+/// again (`_get_description`, `NVDAObjects/UIA/__init__.py` 1931). Whether there are
 /// suggestions is a call, which Core asks for.
 ///
 /// # Errors
 ///
-/// [`NotHeard`] when the states read from the sender's cache could not be
+/// [`NotHeard`] when what is read from the sender's cache could not be
 /// read, as the event's own read of that cache drops it: a window read with
 /// it gone (`Gone`), a refusal or a defect.
 fn property_changed<P: CallbackApis + Witnessed>(
@@ -683,10 +685,14 @@ fn property_changed<P: CallbackApis + Witnessed>(
     };
     let value = match value {
         // A failed property keeps its kind, logged as it was read.
-        _ if property == PropertyId::States => {
-            let mut states = values::read_element(api, sender, nearest, &[CachedId::States])
-                .map_err(not_heard)?;
-            states.0.pop().map_or(Ok(None), |states| states.value)
+        _ if matches!(property, PropertyId::States | PropertyId::Description) => {
+            let id = if property == PropertyId::States {
+                CachedId::States
+            } else {
+                CachedId::Description
+            };
+            let mut read = values::read_element(api, sender, nearest, &[id]).map_err(not_heard)?;
+            read.0.pop().map_or(Ok(None), |read| read.value)
         }
         // A new value of a type no reader reads is told as unread.
         Err(failure) => Err(failure),

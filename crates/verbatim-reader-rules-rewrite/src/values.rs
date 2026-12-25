@@ -2,6 +2,7 @@
 //! of the property table ([`crate::api_reads`]), with NVDA's rules for
 //! roles and states.
 
+mod asked;
 mod ia2_attributes;
 mod msaa_values;
 mod roles;
@@ -28,6 +29,7 @@ use crate::platform::{
 use crate::platform::{Apis, CallbackApis, MsaaObject};
 use verbatim_windows_calls::api::Missed;
 
+pub use asked::Asked;
 use msaa_values::Msaa;
 pub(crate) use msaa_values::is_client_object;
 pub(crate) use roles::states_of_msaa;
@@ -455,12 +457,12 @@ pub fn read_element<A: CallbackApis + Witnessed>(
 ///
 /// # Errors
 ///
-/// As [`cached`] fails.
+/// The read's own ([`Asked::or_fail`]).
 pub fn cached_runtime_id<A: UiaCacheApi + Witnessed>(
     api: &mut A,
     element: &A::Element,
 ) -> Call<Option<ElementKey>> {
-    Ok(match cached(api, element, uia::RUNTIME_ID)? {
+    Ok(match cached(api, element, uia::RUNTIME_ID).or_fail()? {
         Value::I4s(id) => crate::platform::element_key(id).ok(),
         Value::Absent
         | Value::Bool(_)
@@ -662,7 +664,7 @@ fn own_window_read<A: UiaCacheApi + Witnessed>(
     api: &mut A,
     element: &A::Element,
 ) -> Call<Option<WindowHandle>> {
-    Ok(match cached(api, element, uia::NATIVE_WINDOW)? {
+    Ok(match cached(api, element, uia::NATIVE_WINDOW).or_fail()? {
         Value::I4(handle) => window_of(handle),
         Value::Absent
         | Value::Bool(_)
@@ -675,28 +677,16 @@ fn own_window_read<A: UiaCacheApi + Witnessed>(
 }
 
 /// A property from an element's cache, which its request filled: a local
-/// read, with no call into the application. An element that went while its cache
-/// was filled leaves the failure of the property it went at in the cache, whose
-/// other properties are read all the same: that one property fails, never the
-/// read, as NVDA catches each property's failure
-/// (`_getUIACacheablePropertyValue_handlesCOMErrors`,
-/// `NVDAObjects/UIA/__init__.py` 1155 to 1170). A property the request did not
-/// hold is a defect, logged where it is read.
+/// read, with no call into the application, opened by saying what its failure
+/// costs ([`Asked`]). A property the request did not hold is a defect, logged
+/// where it is read.
 fn cached<A: UiaCacheApi + Witnessed>(
     api: &mut A,
     element: &A::Element,
     property: UiaPropertyId,
-) -> Call<Value> {
-    crate::platform::cached(api, element, property, Access::IgnoreDefault).map_err(|error| {
-        match error {
-            CallError::Gone(GoneBy::Answer(code)) => CallError::Failed(AppFailure::Code(code)),
-            CallError::Gone(GoneBy::Check) => CallError::Failed(AppFailure::Unreadable),
-            CallError::Failed(_)
-            | CallError::Refused
-            | CallError::Defect
-            | CallError::Missed(_) => error,
-        }
-    })
+) -> Asked {
+    let read = crate::platform::cached(api, element, property, Access::IgnoreDefault);
+    Asked::new(read)
 }
 
 /// What Windows says of `window`.

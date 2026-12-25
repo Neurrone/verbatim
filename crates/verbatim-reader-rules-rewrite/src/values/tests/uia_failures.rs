@@ -42,7 +42,8 @@ fn a_property_at_which_the_element_went_as_its_cache_was_filled_fails_alone() {
     script
         .world()
         .cached_gone("e", uia::IS_KEYBOARD_FOCUSABLE)
-        .cached_gone("e", uia::FULL_DESCRIPTION);
+        .cached_gone("e", uia::FULL_DESCRIPTION)
+        .cached_gone("e", uia::HELP_TEXT);
     let crate::platform::CallError::Gone(GoneBy::Answer(gone)) = crate::scripted::uia_gone() else {
         panic!("an element gone is told by its code");
     };

@@ -9,7 +9,7 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{Gated, Witnessed};
 
 use super::roles::role_of_type;
-use super::{Nearest, cached, facts, own_window_read, parent_class, rect, uia};
+use super::{Asked, Nearest, cached, facts, own_window_read, parent_class, rect, uia};
 use crate::api_reads::{self, CachedRead, UiaConversion, UiaRead, uia_read};
 use crate::platform::{
     Access, Apis, Call, CallError, CallErrorExt as _, CallbackApis, Platform, Tally, Value,
@@ -84,94 +84,41 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
         }
     }
 
-    /// A property from the element's cache ([`cached`]).
-    fn cached(&mut self, property: UiaPropertyId) -> Call<Value> {
+    /// Asks the element's cache for a property ([`cached`]).
+    fn ask(&mut self, property: UiaPropertyId) -> Asked {
         cached(self.api, self.element, property)
     }
 
-    /// A text, never missing: empty for an element that gives none, as
-    /// UI Automation answers it ([`text_of`]).
-    fn text(&mut self, property: UiaPropertyId) -> Call<String> {
-        self.cached(property).map(text_of)
+    /// A flag, none for one whose read failed ([`Asked::or_unset`]), as NVDA
+    /// reads all the states (`_get_states` and `_getReadOnlyState`, 1984 to
+    /// 2119).
+    fn flag_or_unset(&mut self, property: UiaPropertyId) -> Call<Option<bool>> {
+        self.ask(property).or_unset().map(flag_of)
     }
 
-    /// The `Value` pattern's value, `None` for an element without the
-    /// pattern.
-    fn value_text(&mut self, property: UiaPropertyId) -> Call<Option<String>> {
-        Ok(match self.cached(property)? {
-            Value::Text(text) => Some(text),
-            Value::Absent
-            | Value::Bool(_)
-            | Value::I4(_)
-            | Value::R8(_)
-            | Value::I4s(_)
-            | Value::R8s(_)
-            | Value::Mixed => None,
-        })
-    }
-
-    fn number(&mut self, property: UiaPropertyId) -> Call<Option<i32>> {
-        self.cached(property).map(|value| number_of(&value))
-    }
-
-    /// A property whose failed read NVDA takes as one with no value, logged
-    /// here as taken, so that the rest of the role and the states is read: all
-    /// the states read (`_get_states` and `_getReadOnlyState`, 1998 to 2119),
-    /// and of the role whether it is a dialog (1407 to 1412) and its toggle
-    /// state (1904 to 1908). NVDA catches no failure of the class name, the
-    /// control type and the element's own window, by which the role is judged,
-    /// so those are read by [`Self::cached`] and fail what needs them.
-    fn or_none(&mut self, property: UiaPropertyId) -> Call<Value> {
-        match self.cached(property) {
-            Err(error @ CallError::Failed(_)) => {
-                error.log_taken("a property of a role or a state, taken as having no value");
-                Ok(Value::Absent)
-            }
-            read => read,
-        }
-    }
-
-    /// A state's flag, by [`Self::or_none`].
-    fn state_flag(&mut self, property: UiaPropertyId) -> Call<Option<bool>> {
-        self.or_none(property).map(|value| flag_of(&value))
-    }
-
-    /// Whether a state's flag is set, by [`Self::or_none`].
-    fn state_set(&mut self, property: UiaPropertyId) -> Call<bool> {
-        Ok(self.state_flag(property)? == Some(true))
-    }
-
-    fn flag(&mut self, property: UiaPropertyId) -> Call<Option<bool>> {
-        self.cached(property).map(|value| flag_of(&value))
-    }
-
-    /// Whether a flag is set: false when it is clear or has no value.
-    fn set(&mut self, property: UiaPropertyId) -> Call<bool> {
-        Ok(self.flag(property)? == Some(true))
+    /// Whether a flag is set, by [`Self::flag_or_unset`].
+    fn set_or_unset(&mut self, property: UiaPropertyId) -> Call<bool> {
+        Ok(self.flag_or_unset(property)? == Some(true))
     }
 
     /// Whether a flag that UI Automation takes as set where the provider gives
     /// none is set: false only when it is clear. NVDA's property getters answer
-    /// that default (`NVDAObjects/UIA/__init__.py` 2121 to 2128); here a value
-    /// not given reads as absent.
-    fn unless_clear(&mut self, property: UiaPropertyId) -> Call<bool> {
-        Ok(self.flag(property)? != Some(false))
+    /// that default (`NVDAObjects/UIA/__init__.py` 2121 to 2128), and catch no
+    /// failure of it; here a value not given reads as absent.
+    fn unless_clear_or_fail(&mut self, property: UiaPropertyId) -> Call<bool> {
+        Ok(self.ask(property).or_fail().map(flag_of)? != Some(false))
     }
 
-    fn count(&mut self, property: UiaPropertyId) -> Call<Option<u32>> {
-        let number = self.number(property)?;
-        Ok(number.and_then(|count| u32::try_from(count).ok()))
-    }
-
-    /// `first`'s count, and `second`'s when there is one.
-    fn counts(
+    /// `first`'s count, and `second`'s when there is one, NVDA catching the
+    /// failure of neither (2245 to 2320).
+    fn counts_or_fail(
         &mut self,
         first: UiaPropertyId,
         second: Option<UiaPropertyId>,
     ) -> Call<(Option<u32>, Option<u32>)> {
-        let first = self.count(first)?;
+        let first = self.ask(first).or_fail().map(count_of)?;
         let second = match second {
-            Some(second) => self.count(second)?,
+            Some(second) => self.ask(second).or_fail().map(count_of)?,
             None => None,
         };
         Ok((first, second))
@@ -185,12 +132,16 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
         let first = *first;
         let second = rest.first().copied();
         Ok(match conversion {
-            UiaConversion::Text => Some(PropertyValue::Text(self.text(first)?)),
+            UiaConversion::Text => Some(PropertyValue::Text(text_of(self.ask(first).or_fail()?))),
+            // One that failed is empty (`_get_UIAFullDescription`, 1919 to
+            // 1932), so the next is read.
             UiaConversion::FirstText => {
-                let text = self.text(first)?;
-                Some(PropertyValue::Text(match second {
-                    Some(second) if text.is_empty() => self.text(second)?,
-                    Some(_) | None => text,
+                Some(PropertyValue::Text(match (self.ask(first), second) {
+                    (first, None) => text_of(first.or_fail()?),
+                    (first, Some(second)) => match text_of(first.or_unset()?) {
+                        text if text.is_empty() => text_of(self.ask(second).or_fail()?),
+                        text => text,
+                    },
                 }))
             }
             UiaConversion::Shortcut => Some(self.shortcut(first, second)?),
@@ -206,11 +157,12 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
             UiaConversion::ControlTypeToRole => Some(PropertyValue::Role(self.role()?)),
             UiaConversion::States => Some(PropertyValue::States(self.states()?)),
             UiaConversion::Count => {
-                let count = self.count(first)?.filter(|count| *count != 0);
+                let count = self.ask(first).or_fail().map(count_of)?;
+                let count = count.filter(|count| *count != 0);
                 count.map(PropertyValue::Count)
             }
-            UiaConversion::Flag => self.flag(first)?.map(PropertyValue::Flag),
-            UiaConversion::Rect => match self.cached(first)? {
+            UiaConversion::Flag => flag_of(self.ask(first).or_fail()?).map(PropertyValue::Flag),
+            UiaConversion::Rect => match self.ask(first).or_fail()? {
                 Value::R8s(sides) => rect(&sides).map(PropertyValue::Rect),
                 Value::Absent
                 | Value::Bool(_)
@@ -221,21 +173,14 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                 | Value::Mixed => None,
             },
             UiaConversion::Window => self.own_window()?.map(PropertyValue::Window),
-            UiaConversion::Process => self
-                .count(first)?
+            UiaConversion::Process => count_of(self.ask(first).or_fail()?)
                 .and_then(Pid::known)
                 .map(PropertyValue::Process),
-            UiaConversion::Number => match self.cached(first)? {
-                Value::R8(number) => Some(PropertyValue::Number(finite(number)?)),
-                Value::Absent
-                | Value::Bool(_)
-                | Value::I4(_)
-                | Value::Text(_)
-                | Value::I4s(_)
-                | Value::R8s(_)
-                | Value::Mixed => None,
-            },
-            UiaConversion::Cell => match self.counts(first, second)? {
+            UiaConversion::Number => real_of(self.ask(first).or_fail()?)
+                .map(finite)
+                .transpose()?
+                .map(PropertyValue::Number),
+            UiaConversion::Cell => match self.counts_or_fail(first, second)? {
                 (Some(row), Some(column)) => Some(PropertyValue::Cell(CellPosition {
                     row: row.saturating_add(1),
                     column: column.saturating_add(1),
@@ -243,7 +188,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                 (None, _) | (_, None) => None,
             },
             UiaConversion::TableCounts => {
-                let (rows, columns) = self.counts(first, second)?;
+                let (rows, columns) = self.counts_or_fail(first, second)?;
                 (rows.is_some() || columns.is_some()).then(|| {
                     // A count not reported is 0 by the property's contract.
                     PropertyValue::TableCounts(TableCounts {
@@ -253,11 +198,11 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                 })
             }
             UiaConversion::ValueFromSelection => Some(PropertyValue::Flag({
-                let class = self.text(uia::CLASS_NAME)?;
+                let class = text_of(self.ask(uia::CLASS_NAME).or_fail()?);
                 let looping = class.contains("LoopingSelector");
                 let role = self.role()?;
-                !self.set(uia::IS_VALUE_PATTERN_AVAILABLE)?
-                    && (role == Role::ComboBox || (role == Role::List && looping))
+                (role == Role::ComboBox || (role == Role::List && looping))
+                    && self.lacks_value_pattern()?
             })),
             UiaConversion::NearestWindowClass => {
                 Some(PropertyValue::Text(self.nearest_facts()?.class))
@@ -266,14 +211,14 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                 Some(PropertyValue::Flag(self.nearest_facts()?.visible))
             }
             UiaConversion::ControlAndContent => Some(PropertyValue::Flag(
-                self.unless_clear(first)?
+                self.unless_clear_or_fail(first)?
                     && match second {
-                        Some(second) => self.unless_clear(second)?,
+                        Some(second) => self.unless_clear_or_fail(second)?,
                         None => false,
                     },
             )),
             UiaConversion::ControlType => Some(PropertyValue::Integer(
-                self.number(first)?.unwrap_or(uia::CUSTOM_TYPE),
+                number_of(self.ask(first).or_fail()?).unwrap_or(uia::CUSTOM_TYPE),
             )),
             UiaConversion::NearestWindowControlId => {
                 Some(PropertyValue::Integer(self.nearest_facts()?.control_id))
@@ -293,8 +238,16 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
         own_window_read(self.api, self.element)
     }
 
+    /// Whether a combo box or a looping selector says that it has no `Value`
+    /// pattern. One whose read of it failed is an ordinary control, whose
+    /// ordinary value is read (`findOverlayClasses`, 1377 to 1402).
+    fn lacks_value_pattern(&mut self) -> Call<bool> {
+        let pattern = self.ask(uia::IS_VALUE_PATTERN_AVAILABLE);
+        Ok(flag_of(pattern.or_taken_as(Value::Bool(true))?) != Some(true))
+    }
+
     /// The access key and the accelerator key as one text, without one that
-    /// is empty.
+    /// is empty. NVDA catches the failure of neither (1934 to 1949).
     fn shortcut(
         &mut self,
         first: UiaPropertyId,
@@ -302,7 +255,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
     ) -> Call<PropertyValue> {
         let mut keys = Vec::new();
         for key in [Some(first), second].into_iter().flatten() {
-            keys.push(self.text(key)?);
+            keys.push(text_of(self.ask(key).or_fail()?));
         }
         keys.retain(|key| !key.is_empty());
         Ok(PropertyValue::Text(keys.join("  ")))
@@ -319,7 +272,9 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
     }
 
     /// `NVDAObjects/UIA/__init__.py` `_get_role` and `_get_isDialog`, from
-    /// the cache.
+    /// the cache. NVDA catches the failure of whether it is a dialog (1407 to
+    /// 1412) and of its toggle state (1904 to 1908), and not of the class name,
+    /// the control type and the element's own window, by which it is judged.
     fn judge_role(&mut self) -> Call<Role> {
         const DIALOGS: [&str; 6] = [
             "#32770",
@@ -329,25 +284,21 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
             "Shell_Flyout",
             "Shell_SystemDialog",
         ];
-        let class = self.text(uia::CLASS_NAME)?;
+        let class = text_of(self.ask(uia::CLASS_NAME).or_fail()?);
         let class = class.as_str();
         let named = DIALOGS.contains(&class);
-        if self.state_set(uia::IS_DIALOG)? || (named && self.own_window()?.is_some()) {
+        if self.set_or_unset(uia::IS_DIALOG)? || (named && self.own_window()?.is_some()) {
             return Ok(Role::Dialog);
         }
         if matches!(class, "TermControl" | "WPFTermControl") {
             return Ok(Role::Terminal);
         }
-        let role = self
-            .number(uia::CONTROL_TYPE)?
-            .map_or(Role::Unknown, role_of_type);
-        Ok(
-            if role == Role::Button && number_of(&self.or_none(uia::TOGGLE_STATE)?).is_some() {
-                Role::ToggleButton
-            } else {
-                role
-            },
-        )
+        let role =
+            number_of(self.ask(uia::CONTROL_TYPE).or_fail()?).map_or(Role::Unknown, role_of_type);
+        if role == Role::Button && number_of(self.ask(uia::TOGGLE_STATE).or_unset()?).is_some() {
+            return Ok(Role::ToggleButton);
+        }
+        Ok(role)
     }
 
     /// `NVDAObjects/UIA/__init__.py` `_get_states`, which asks the role only
@@ -360,20 +311,17 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                 states.insert(state);
             }
         };
-        set(State::Focused, self.state_set(uia::HAS_KEYBOARD_FOCUS)?);
+        set(State::Focused, self.set_or_unset(uia::HAS_KEYBOARD_FOCUS)?);
         set(
             State::Focusable,
-            self.state_set(uia::IS_KEYBOARD_FOCUSABLE)?,
+            self.set_or_unset(uia::IS_KEYBOARD_FOCUSABLE)?,
         );
         set(
             State::Disabled,
-            self.state_flag(uia::IS_ENABLED)? == Some(false),
+            self.flag_or_unset(uia::IS_ENABLED)? == Some(false),
         );
-        set(State::Offscreen, self.state_set(uia::IS_OFFSCREEN)?);
-        if let Some(toggle) = self
-            .or_none(uia::TOGGLE_STATE)
-            .map(|value| number_of(&value))?
-        {
+        set(State::Offscreen, self.set_or_unset(uia::IS_OFFSCREEN)?);
+        if let Some(toggle) = number_of(self.ask(uia::TOGGLE_STATE).or_unset()?) {
             let role = self.role()?;
             let button = role == Role::ToggleButton;
             set(State::Checkable, !button && role != Role::CheckBox);
@@ -396,15 +344,13 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                 toggle == 2,
             );
         }
-        let expand = self
-            .or_none(uia::EXPAND_STATE)
-            .map(|value| number_of(&value))?;
+        let expand = number_of(self.ask(uia::EXPAND_STATE).or_unset()?);
         set(State::Collapsed, expand == Some(0));
         set(State::Expanded, expand == Some(1));
         // An item that can be selected, whether it is or not
         // (`NVDAObjects/UIA/__init__.py` 2003 to 2022).
-        if self.state_set(uia::IS_SELECTION_ITEM_PATTERN_AVAILABLE)? {
-            let selected = self.state_set(uia::IS_SELECTED)?;
+        if self.set_or_unset(uia::IS_SELECTION_ITEM_PATTERN_AVAILABLE)? {
+            let selected = self.set_or_unset(uia::IS_SELECTED)?;
             let radio = self.role()? == Role::RadioButton;
             set(
                 if radio {
@@ -423,19 +369,19 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                 selected,
             );
         }
-        set(State::Protected, self.state_set(uia::IS_PASSWORD)?);
-        set(State::Required, self.state_set(uia::IS_REQUIRED)?);
+        set(State::Protected, self.set_or_unset(uia::IS_PASSWORD)?);
+        set(State::Required, self.set_or_unset(uia::IS_REQUIRED)?);
         set(
             State::InvalidEntry,
-            self.state_flag(uia::IS_DATA_VALID)? == Some(false),
+            self.flag_or_unset(uia::IS_DATA_VALID)? == Some(false),
         );
-        set(State::ReadOnly, self.state_set(uia::VALUE_IS_READ_ONLY)?);
+        set(State::ReadOnly, self.set_or_unset(uia::VALUE_IS_READ_ONLY)?);
         set(
             State::MultiSelectable,
-            self.state_set(uia::CAN_SELECT_MULTIPLE)?,
+            self.set_or_unset(uia::CAN_SELECT_MULTIPLE)?,
         );
         // 2084 to 2099.
-        let comment = match self.or_none(uia::ANNOTATION_TYPES)? {
+        let comment = match self.ask(uia::ANNOTATION_TYPES).or_unset()? {
             Value::I4s(types) => types.contains(&uia::COMMENT_ANNOTATION),
             Value::Absent
             | Value::Bool(_)
@@ -446,23 +392,9 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
             | Value::Mixed => false,
         };
         set(State::HasComment, comment);
-        set(State::Dragging, self.state_set(uia::IS_GRABBED)?);
+        set(State::Dragging, self.set_or_unset(uia::IS_GRABBED)?);
         // TODO(port): a menu item's checked state in its legacy MSAA state.
         Ok(states)
-    }
-
-    /// A cached property that is a real number, none otherwise.
-    fn real(&mut self, property: UiaPropertyId) -> Call<Option<f64>> {
-        Ok(match self.cached(property)? {
-            Value::R8(number) => Some(number),
-            Value::Absent
-            | Value::Bool(_)
-            | Value::I4(_)
-            | Value::Text(_)
-            | Value::I4s(_)
-            | Value::R8s(_)
-            | Value::Mixed => None,
-        })
     }
 }
 
@@ -491,9 +423,11 @@ impl<P: Apis> Uia<'_, P> {
             UiaRead::Value => self.value(uia::VALUE)?.map(PropertyValue::Text),
             UiaRead::RuntimeId => self.runtime_id()?.map(PropertyValue::RuntimeId),
             UiaRead::Suggestions => {
+                // One that failed is empty (1866 to 1871), and leaves whether
+                // it has a text to say, and that leaves the id.
                 let mut cached = self.cached();
-                let id = cached.text(uia::AUTOMATION_ID)?;
-                let field = cached.set(uia::HAS_TEXT)?
+                let id = text_of(cached.ask(uia::AUTOMATION_ID).or_unset()?);
+                let field = cached.set_or_unset(uia::HAS_TEXT)?
                     || matches!(id.as_str(), "SearchTextBox" | "TextBox");
                 if field {
                     let open = self.platform.elements(self.element, uia::CONTROLLER_FOR)?;
@@ -524,8 +458,8 @@ impl<P: Apis> Uia<'_, P> {
     /// says all the same; a refusal ends the read.
     fn document_is_read_only(&mut self) -> Call<bool> {
         let mut cached = self.cached();
-        if cached.state_flag(uia::VALUE_IS_READ_ONLY)?.is_some()
-            || !cached.state_set(uia::HAS_TEXT)?
+        if cached.flag_or_unset(uia::VALUE_IS_READ_ONLY)?.is_some()
+            || !cached.set_or_unset(uia::HAS_TEXT)?
         {
             return Ok(false);
         }
@@ -534,83 +468,64 @@ impl<P: Apis> Uia<'_, P> {
             Ok(None) => return Ok(false),
             Err(error) => Err(error),
         };
-        match attribute {
-            Ok(Value::Bool(read_only)) => Ok(read_only),
-            Ok(Value::Mixed) => Ok(true),
-            Ok(
+        let attribute = answered(
+            attribute,
+            "a document's read-only attribute, taken as not read-only",
+        )?;
+        Ok(match attribute {
+            Some(Value::Bool(read_only)) => read_only,
+            Some(Value::Mixed) => true,
+            None
+            | Some(
                 Value::Absent
                 | Value::I4(_)
                 | Value::R8(_)
                 | Value::Text(_)
                 | Value::I4s(_)
                 | Value::R8s(_),
-            ) => Ok(false),
-            Err(error @ (CallError::Refused | CallError::Missed(_))) => Err(error),
-            Err(error @ (CallError::Gone(_) | CallError::Failed(_) | CallError::Defect)) => {
-                error.log_taken("a document's read-only attribute, taken as not read-only");
-                Ok(false)
-            }
-        }
+            ) => false,
+        })
     }
 
     /// The element's runtime id, read by `GetRuntimeId`: one that failed,
     /// or whose element has gone, is no identity, logged here as taken, and
     /// a refusal stops the run.
     fn runtime_id(&mut self) -> Call<Option<RuntimeId>> {
-        match self.platform.runtime_id(self.element) {
-            Ok(id) => Ok(Some(id.into())),
-            Err(error @ (CallError::Refused | CallError::Missed(_))) => Err(error),
-            Err(error @ (CallError::Gone(_) | CallError::Failed(_) | CallError::Defect)) => {
-                error.log_taken("a runtime id read, taken as no identity");
-                Ok(None)
-            }
-        }
+        let id = self.platform.runtime_id(self.element);
+        Ok(answered(id, "a runtime id read, taken as no identity")?.map(Into::into))
     }
 
     /// The `Value` pattern's value, else the `RangeValue` pattern's as a
-    /// whole number (`NVDAObjects/UIA/__init__.py` 2370 to 2375), an empty
-    /// value being one; none for File Explorer's items, whose value is their
-    /// name again (NVDA's `UIItem`). A combo box, or a looping selector's list, with no
-    /// `Value` pattern has its first selected element's name
+    /// whole number, asked only without the first
+    /// (`NVDAObjects/UIA/__init__.py` 2358 to 2375), an empty value being one;
+    /// none for File Explorer's items, whose value is their name again (NVDA's
+    /// `UIItem`). A combo box, or a looping selector's list, with no `Value`
+    /// pattern has its first selected element's name
     /// (`ComboBoxWithoutValuePattern`, 1377 to 1386 and 2746 to 2766); a
     /// progress bar its range value as a percentage of its range
-    /// (`ProgressBar`, 2933 to 2952).
+    /// (`ProgressBar`, 2933 to 2952). NVDA catches the failure of no property
+    /// the value is made of, the class name and the control type included, by
+    /// which it makes the object.
     fn value(&mut self, value: UiaPropertyId) -> Call<Option<String>> {
         let mut cached = self.cached();
-        let class = cached.text(uia::CLASS_NAME)?;
+        let class = text_of(cached.ask(uia::CLASS_NAME).or_fail()?);
         if class == "UIItem" {
             return Ok(None);
         }
-        let control_type = cached.number(uia::CONTROL_TYPE)?;
+        let control_type = number_of(cached.ask(uia::CONTROL_TYPE).or_fail()?);
         let looping = class.contains("LoopingSelector");
         let selector = control_type == Some(uia::COMBO_BOX_TYPE)
             || (control_type == Some(uia::LIST_TYPE) && looping);
-        if selector && !cached.set(uia::IS_VALUE_PATTERN_AVAILABLE)? {
-            let selected = self.platform.elements(self.element, uia::SELECTED_ITEMS)?;
-            let Some(first) = selected.into_iter().next() else {
-                return Ok(None);
-            };
-            return Ok(
-                match self.platform.current(&first, uia::NAME, Access::Plain)? {
-                    Value::Text(name) => Some(name),
-                    Value::Absent
-                    | Value::Bool(_)
-                    | Value::I4(_)
-                    | Value::R8(_)
-                    | Value::I4s(_)
-                    | Value::R8s(_)
-                    | Value::Mixed => None,
-                },
-            );
+        if selector && cached.lacks_value_pattern()? {
+            return self.selected_name();
         }
-        let range = cached.real(uia::RANGE_VALUE)?;
         if control_type == Some(uia::PROGRESS_BAR_TYPE) {
-            let Some(range) = range else {
-                return cached.value_text(value);
+            let Some(range) = real_of(cached.ask(uia::RANGE_VALUE).or_fail()?) else {
+                return Ok(given_text(cached.ask(value).or_fail()?));
             };
             // A bound not given is UI Automation's default, 0.
-            let low = cached.real(uia::RANGE_MINIMUM)?.unwrap_or(0.0);
-            let high = cached.real(uia::RANGE_MAXIMUM)?.unwrap_or(0.0);
+            let low = real_of(cached.ask(uia::RANGE_MINIMUM).or_fail()?).unwrap_or(0.0);
+            let high = real_of(cached.ask(uia::RANGE_MAXIMUM).or_fail()?).unwrap_or(0.0);
             let percent = if low.partial_cmp(&high) == Some(std::cmp::Ordering::Equal) {
                 // No range: the raw value, as NVDA says it.
                 range
@@ -619,17 +534,44 @@ impl<P: Apis> Uia<'_, P> {
             };
             return Ok(Some(format!("{}%", finite(percent)?.rounded())));
         }
-        if let Some(text) = cached.value_text(value)? {
+        if let Some(text) = given_text(cached.ask(value).or_fail()?) {
             return Ok(Some(text));
         }
+        let range = real_of(cached.ask(uia::RANGE_VALUE).or_fail()?);
         range.map(|range| Ok(finite(range)?.rounded())).transpose()
+    }
+
+    /// The first selected element's name. NVDA answers none when any of its
+    /// calls fails, a selected element that has gone among them (2762 to 2766).
+    fn selected_name(&mut self) -> Call<Option<String>> {
+        const TAKEN: &str = "a selected element's name, taken as none";
+        let selected = self.platform.elements(self.element, uia::SELECTED_ITEMS);
+        let Some(first) = answered(selected, TAKEN)?.and_then(|all| all.into_iter().next()) else {
+            return Ok(None);
+        };
+        let name = self.platform.current(&first, uia::NAME, Access::Plain);
+        Ok(answered(name, TAKEN)?.and_then(given_text))
+    }
+}
+
+/// A call's answer, or none where NVDA catches its failure and takes it as
+/// none, an element gone included, logged here as `taken`; a refusal or a
+/// replay's miss ends the read.
+fn answered<T>(call: Call<T>, taken: &'static str) -> Call<Option<T>> {
+    match call {
+        Ok(answer) => Ok(Some(answer)),
+        Err(error @ (CallError::Refused | CallError::Missed(_))) => Err(error),
+        Err(error @ (CallError::Gone(_) | CallError::Failed(_) | CallError::Defect)) => {
+            error.log_taken(taken);
+            Ok(None)
+        }
     }
 }
 
 /// `value`, when it is a flag.
-const fn flag_of(value: &Value) -> Option<bool> {
+fn flag_of(value: Value) -> Option<bool> {
     match value {
-        Value::Bool(flag) => Some(*flag),
+        Value::Bool(flag) => Some(flag),
         Value::Absent
         | Value::I4(_)
         | Value::R8(_)
@@ -640,10 +582,43 @@ const fn flag_of(value: &Value) -> Option<bool> {
     }
 }
 
-/// `value`, when it is a whole number.
-const fn number_of(value: &Value) -> Option<i32> {
+/// `value`, when it is a real number.
+fn real_of(value: Value) -> Option<f64> {
     match value {
-        Value::I4(number) => Some(*number),
+        Value::R8(number) => Some(number),
+        Value::Absent
+        | Value::Bool(_)
+        | Value::I4(_)
+        | Value::Text(_)
+        | Value::I4s(_)
+        | Value::R8s(_)
+        | Value::Mixed => None,
+    }
+}
+
+/// `value`, when it is a text, an empty one included.
+fn given_text(value: Value) -> Option<String> {
+    match value {
+        Value::Text(text) => Some(text),
+        Value::Absent
+        | Value::Bool(_)
+        | Value::I4(_)
+        | Value::R8(_)
+        | Value::I4s(_)
+        | Value::R8s(_)
+        | Value::Mixed => None,
+    }
+}
+
+/// `value`, when it is a count.
+fn count_of(value: Value) -> Option<u32> {
+    number_of(value).and_then(|count| u32::try_from(count).ok())
+}
+
+/// `value`, when it is a whole number.
+fn number_of(value: Value) -> Option<i32> {
+    match value {
+        Value::I4(number) => Some(number),
         Value::Absent
         | Value::Bool(_)
         | Value::R8(_)

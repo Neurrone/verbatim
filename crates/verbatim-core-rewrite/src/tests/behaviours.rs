@@ -10,10 +10,13 @@ use verbatim_model::{FocusTextKind, Pid, Role, State, WindowHandle};
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::fixtures;
+use verbatim_protocol::peer::tell::PropertyChange;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::window::Facet;
 use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_protocol::peer::{AppFailure, Cached, NoAnswer, NodeApi, PropertyRead, PropertyReads};
+use verbatim_protocol::peer::{
+    AppFailure, Cached, EventKind, NoAnswer, NodeApi, PropertyRead, PropertyReads, UiaProperty,
+};
 
 use super::APP;
 use super::events::states_now;
@@ -285,23 +288,58 @@ fn a_control_outside_the_ancestry_has_the_behaviours_its_tells_cached_values_cho
     let edit = Judged::chosen([Is::EditableText].into_iter().collect());
     assert_eq!(
         chosen_told(&Ok(Some(window("RichEditD2DPT"))), &field, &rules),
-        edit
+        Some(edit)
     );
-    assert_eq!(chosen_told(&Ok(None), &field, &rules), edit);
+    assert_eq!(chosen_told(&Ok(None), &field, &rules), Some(edit));
     let progress = cached(Role::ProgressBar, false);
     let none = Judged::chosen(Behaviours::NONE);
     assert_eq!(
         chosen_told(&Ok(Some(window("msctls_progress32"))), &progress, &rules),
-        none
+        Some(none)
     );
     // An MSAA tell caches nothing, and a walk that failed names no window.
     let nothing = Cached::default();
     let msaa = Ok(Some(window("SysTreeView32")));
-    assert_eq!(chosen_told(&msaa, &nothing, &rules), Judged::UNREAD);
+    assert_eq!(chosen_told(&msaa, &nothing, &rules), Some(Judged::UNREAD));
     assert_eq!(
         chosen_told(&Err(NoAnswer::Failed(AppFailure::TimedOut)), &field, &rules),
-        Judged::UNREAD
+        Some(Judged::UNREAD)
     );
+}
+
+/// An event whose cache failed at one property, the others answering, is given
+/// up where NVDA makes no object without that property, its own window, type,
+/// class name and framework (`NVDAObjects/UIA/__init__.py` 1589, 1205, 1206 and
+/// 1289), and heard at any other.
+#[test]
+fn a_failed_read_gives_up_the_event_where_nvda_makes_no_object() {
+    let given_up = |id| {
+        matches!(
+            id,
+            PropertyId::NativeWindow
+                | PropertyId::Role
+                | PropertyId::ClassName
+                | PropertyId::FrameworkId
+        )
+    };
+    let kind = EventKind::UiaNotification;
+    let reading = |cached: &Cached, id, value| {
+        let property = UiaProperty::of(id).expect("UI Automation reads it");
+        cached.with(&PropertyChange::new(property, value).expect("of its kind"))
+    };
+    let role = Ok(Some(PropertyValue::Role(Role::Document)));
+    let heard = reading(&fixtures::cached(kind), PropertyId::Role, role);
+    let heard = reading(
+        &heard,
+        PropertyId::HasTextPattern,
+        Ok(Some(PropertyValue::Flag(true))),
+    );
+    for id in kind.entry().cached {
+        let id = id.id();
+        let told = reading(&heard, id, Err(AppFailure::TimedOut));
+        let judged = chosen_told(&Ok(None), &told, &Rules::NONE);
+        assert_eq!(judged.is_none(), given_up(id), "{id:?}");
+    }
 }
 
 /// One control is of one kind whichever way Core comes to know of it: read as
@@ -338,7 +376,7 @@ fn a_control_read_as_the_focus_as_an_ancestor_or_told_of_is_of_one_kind() {
         let told = class_cached(Some(class.to_owned()), &cached(role, text));
         assert_eq!(told.expect("each cached"), focus, "{class}");
         let told = chosen_told(&Ok(Some(window(class))), &cached(role, text), &rules);
-        assert_eq!(told, Judged::chosen(kind), "{class}");
+        assert_eq!(told, Some(Judged::chosen(kind)), "{class}");
     }
 }
 

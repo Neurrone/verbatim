@@ -15,7 +15,6 @@ use crate::features::announcement::{self, Presented, Reported};
 use crate::features::{FocusRead, FocusReadFields, Placed};
 use crate::machinery::cx::Cx;
 use crate::machinery::event::{Event, Said};
-use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::named::Named;
 use crate::objects::behaviours::{self, ClassRead, Judged, Rules, UiaFacts};
 
@@ -32,7 +31,8 @@ enum Becomes {
 impl What {
     /// The data of the event `event` tells, made at its turn from the values
     /// it carries and what the focus ancestry keeps, with no read, and its
-    /// control's behaviours; `None` for a kind no list takes. A change told
+    /// control's behaviours; `None` for a kind no list takes and for an event
+    /// NVDA gives up, as what it needs could not be read. A change told
     /// of a control of the focus ancestry updates what the ancestry keeps of it
     /// first. A control outside the ancestry is presented with only the values
     /// its tell carries, and its behaviours are chosen from them and its
@@ -42,11 +42,11 @@ impl What {
         let on = event.object();
         let change = match becomes(event.kind(), event.property()) {
             Becomes::Change(change) => change,
-            Becomes::Bare(what) => return Some((told_behaviours(cx, event), what(made))),
+            Becomes::Bare(what) => return Some((told_behaviours(cx, event)?, what(made))),
             Becomes::Notification => {
                 // A notification's kind is said only with its data.
                 let data = notification(event.said())?;
-                return Some((told_behaviours(cx, event), Self::Notification(data)));
+                return Some((told_behaviours(cx, event)?, Self::Notification(data)));
             }
             Becomes::Nothing => return None,
         };
@@ -56,7 +56,7 @@ impl What {
                 event.cached().clone()
             }
         };
-        let carries = Carries::of(&told, event.property());
+        let carries = Carries::of(&told, event.property())?;
         let at = on.ancestry_entry();
         let rules = Rules::loaded();
         let kept = cx.with(true, |shared| {
@@ -67,14 +67,14 @@ impl What {
                 (Presented::of(read, placed, behaviours, &rules), behaviours)
             })
         });
-        let (presented, behaviours) = kept.unwrap_or_else(|| {
+        let (presented, behaviours) = if let Some(kept) = kept {
+            kept
+        } else {
             let read = carries.update(&nothing_read());
-            let behaviours = chosen_told(event.window(), &told, &rules);
-            (
-                Presented::of(&read, &Placed::TOLD, behaviours, &rules),
-                behaviours,
-            )
-        });
+            let behaviours = chosen_told(event.window(), &told, &rules)?;
+            let presented = Presented::of(&read, &Placed::TOLD, behaviours, &rules);
+            (presented, behaviours)
+        };
         let what = reported(cx, on, |reported| change(presented, reported));
         Some((behaviours, what))
     }
@@ -82,10 +82,10 @@ impl What {
 
 /// The behaviours of the control a told event of a kind with no values is
 /// about: a focus-ancestry entry's, kept since its commit, or any other's,
-/// chosen from the values its tell carries.
-fn told_behaviours(cx: &Cx, event: &Event<On>) -> Judged {
+/// chosen from the values its tell carries; `None` as [`chosen_told`].
+fn told_behaviours(cx: &Cx, event: &Event<On>) -> Option<Judged> {
     kept_behaviours(cx, event.object().ancestry_entry())
-        .unwrap_or_else(|| chosen_told(event.window(), event.cached(), &Rules::loaded()))
+        .or_else(|| chosen_told(event.window(), event.cached(), &Rules::loaded()))
 }
 
 /// The behaviours of a control outside the focus ancestry, chosen from the
@@ -93,39 +93,59 @@ fn told_behaviours(cx: &Cx, event: &Event<On>) -> Judged {
 /// base cache request has them (`UIAHandler/__init__.py` 61 to 74 and 548 to
 /// 555), and from the class of its tell's `window`: unread when the tell's
 /// kind caches not all of them, as an MSAA event's caches nothing, or
-/// its window's walk failed.
-pub(crate) fn chosen_told(window: &TellWindow, told: &Cached, rules: &Rules<'_>) -> Judged {
-    class_told(window, told).map_or(Judged::UNREAD, |class| {
-        Judged::chosen(behaviours::of(&class, rules))
-    })
-}
-
-/// What [`chosen_told`] chooses from, `None` when it is unread.
-fn class_told(window: &TellWindow, told: &Cached) -> Option<ClassRead> {
+/// its window's walk failed. `None` when the event is given up
+/// ([`Unclassed::Failed`]).
+pub(crate) fn chosen_told(window: &TellWindow, told: &Cached, rules: &Rules<'_>) -> Option<Judged> {
     let window_class = match window {
         Ok(Some(facts)) => facts.window.class.name().map(str::to_owned),
         Ok(None) => None,
-        Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => return None,
+        Err(NoAnswer::Gone | NoAnswer::Failed(_) | NoAnswer::Defect) => {
+            return Some(Judged::UNREAD);
+        }
     };
-    class_cached(window_class, told).ok()
+    match class_cached(window_class, told) {
+        Ok(class) => Some(Judged::chosen(behaviours::of(&class, rules))),
+        Err(Unclassed::Uncached) => Some(Judged::UNREAD),
+        Err(Unclassed::Failed) => None,
+    }
+}
+
+/// Why an element cannot be told apart from its tell.
+#[derive(Debug)]
+pub(crate) enum Unclassed {
+    /// The tell's kind caches no value of a property.
+    Uncached,
+    /// The read of one failed that NVDA makes no object without, giving the
+    /// event up: the window an element is, as it makes the object
+    /// (`NVDAObjects/UIA/__init__.py` 1589), and the control type, the class
+    /// name and the framework, as it chooses its classes (1205, 1206 and 1289).
+    Failed,
 }
 
 /// What an element is told apart by, from the values `told` with it and its
-/// window's class; [`Uncached`] when the tell's kind caches one of them not.
+/// window's class.
+///
+/// # Errors
+///
+/// [`Unclassed`].
 pub(crate) fn class_cached(
     window_class: Option<String>,
     told: &Cached,
-) -> Result<ClassRead, Uncached> {
+) -> Result<ClassRead, Unclassed> {
+    if matches!(carried::<props::NativeWindow>(told), Carried::Failed) {
+        return Err(Unclassed::Failed);
+    }
     // Only UI Automation caches these, and its element has no MSAA ids.
     Ok(ClassRead::new(
         NodeApi::Uia,
-        cached::<props::Role>(told)?,
+        carried::<props::Role>(told).or_fail()?,
         window_class,
         UiaFacts::new(
-            cached::<props::HasTextPattern>(told)?,
-            cached::<props::ClassName>(told)?,
-            cached::<props::AutomationId>(told)?,
-            cached::<props::FrameworkId>(told)?,
+            carried::<props::HasTextPattern>(told).or_unset()?,
+            carried::<props::ClassName>(told).or_fail()?,
+            // One that failed is empty (1866 to 1871).
+            carried::<props::AutomationId>(told).or_unset()?,
+            carried::<props::FrameworkId>(told).or_fail()?,
             // No cache holds a parent's, so a suggestion outside the focus
             // ancestry is told with its own role.
             None,
@@ -136,15 +156,47 @@ pub(crate) fn class_cached(
     ))
 }
 
-/// Its kind caches no value of the property.
-#[derive(Debug)]
-pub(crate) struct Uncached;
+/// What a tell carries of a property. A read that failed is no answer, so no
+/// `?` opens this: each use says what a failure does, as the readers'
+/// `values::Asked` does.
+enum Carried<T> {
+    /// Nothing: its kind caches none.
+    Nothing,
+    /// A read that failed.
+    Failed,
+    /// Its value, `None` when the control has none.
+    Read(Option<T>),
+}
 
-/// The value of `P` cached in `told`, none when its read failed.
-fn cached<P: Property>(told: &Cached) -> Result<Option<P::Value>, Uncached> {
-    let answer = told.answer(P::ID).ok_or(Uncached)?;
-    // `Cached` holds each value as its property's kind, so it is taken.
-    Ok(answer.value.clone().or_empty().and_then(P::take))
+impl<T> Carried<T> {
+    /// The value, none when its read failed.
+    fn or_unset(self) -> Result<Option<T>, Unclassed> {
+        match self {
+            Self::Failed => Ok(None),
+            read => read.or_fail(),
+        }
+    }
+
+    /// The value, the event given up when its read failed.
+    fn or_fail(self) -> Result<Option<T>, Unclassed> {
+        match self {
+            Self::Nothing => Err(Unclassed::Uncached),
+            Self::Failed => Err(Unclassed::Failed),
+            Self::Read(value) => Ok(value),
+        }
+    }
+}
+
+/// What `told` carries of `P`.
+fn carried<P: Property>(told: &Cached) -> Carried<P::Value> {
+    match told.answer(P::ID).map(|answer| &answer.value) {
+        None => Carried::Nothing,
+        Some(Err(AppFailure::TimedOut | AppFailure::Unreadable | AppFailure::Code(_))) => {
+            Carried::Failed
+        }
+        // `Cached` holds each value as its property's kind, so it is taken.
+        Some(Ok(value)) => Carried::Read(value.clone().and_then(P::take)),
+    }
 }
 
 const STATES: Becomes =
@@ -290,7 +342,16 @@ impl Carries {
     /// What `told` carries, with a change of `changed` when it tells a
     /// property's. A name is taken only as the change itself, since every event
     /// has its control's cached and a new one is told by its own change.
-    fn of(told: &Cached, changed: Option<PropertyId>) -> Self {
+    /// `None` when the change's own read failed and NVDA, which reads the
+    /// property again, gives the event up: its getters answer an empty name and
+    /// description for one that failed (`NVDAObjects/UIA/__init__.py` 1883 to
+    /// 1932), and catch neither the value's (2358 to 2375) nor, for the states,
+    /// the control type's (1898 to 1902).
+    fn of(told: &Cached, changed: Option<PropertyId>) -> Option<Self> {
+        let failed = changed.is_some_and(|id| told.answer(id).is_some_and(|it| it.value.is_err()));
+        if failed && !matches!(changed, Some(PropertyId::Name | PropertyId::Description)) {
+            return None;
+        }
         let name = if changed == Some(PropertyId::Name) {
             value::<props::Name>(told, changed)
         } else {
@@ -302,38 +363,44 @@ impl Carries {
         // control with one, or not known to lack one, keeps what was known:
         // its Value's own change tells the value.
         let now = match value::<props::Value>(told, changed) {
-            announcement::Change::Keep => match cached::<props::HasValuePattern>(told) {
-                Ok(Some(false)) => match range_value(told, changed) {
+            announcement::Change::Keep => match carried::<props::HasValuePattern>(told) {
+                Carried::Read(Some(false)) => match range_value(told, changed) {
                     announcement::Change::To(Some(range)) => announcement::Change::To(Some(range)),
                     announcement::Change::To(None) | announcement::Change::Keep => {
                         announcement::Change::Keep
                     }
                 },
-                Ok(Some(true) | None) | Err(Uncached) => announcement::Change::Keep,
+                Carried::Read(Some(true) | None) | Carried::Failed | Carried::Nothing => {
+                    announcement::Change::Keep
+                }
             },
             carried @ announcement::Change::To(_) => carried,
         };
-        Self {
+        Some(Self {
             name,
             role: value::<props::Role>(told, changed),
             value: now,
             states: value::<props::States>(told, changed),
             description: value::<props::Description>(told, changed),
-            document_unasked: (failed::<props::HasTextPattern>(told)
-                || matches!(cached::<props::HasTextPattern>(told), Ok(Some(true))))
-                && !matches!(cached::<props::ValueIsReadOnly>(told), Ok(Some(_))),
-        }
+            document_unasked: matches!(
+                carried::<props::HasTextPattern>(told),
+                Carried::Failed | Carried::Read(Some(true))
+            ) && !matches!(
+                carried::<props::ValueIsReadOnly>(told),
+                Carried::Read(Some(_))
+            ),
+        })
     }
 
     /// `read`, with each property carried in place of its own, whatever
     /// its own read held, a failure included.
     fn update(&self, read: &FocusRead) -> FocusRead {
         FocusRead::new(FocusReadFields {
-            name: carried(&self.name, read.name()),
-            role: carried(&self.role, read.role()),
-            value: carried(&self.value, read.value()),
+            name: updated(&self.name, read.name()),
+            role: updated(&self.role, read.role()),
+            value: updated(&self.value, read.value()),
             states: self.states(read),
-            description: carried(&self.description, read.description()),
+            description: updated(&self.description, read.description()),
             position_in_set: read.position_in_set().map(<Option<&_>>::copied),
             set_size: read.set_size().map(<Option<&_>>::copied),
             is_content: read.is_content().map(<Option<&_>>::copied),
@@ -347,10 +414,9 @@ impl Carries {
 impl Carries {
     /// The states of `read` as the tell leaves them.
     fn states(&self, read: &FocusRead) -> Result<Option<StateSet>, AppFailure> {
-        let mut states = carried(&self.states, read.states());
-        let was = read.states().or_empty();
+        let mut states = updated(&self.states, read.states());
         if self.document_unasked
-            && was.is_some_and(|was| was.contains(State::ReadOnly))
+            && matches!(read.states(), Ok(Some(was)) if was.contains(State::ReadOnly))
             && let Ok(Some(states)) = &mut states
         {
             states.insert(State::ReadOnly);
@@ -360,7 +426,7 @@ impl Carries {
 }
 
 /// The value `change` carries, or the read `kept` as it was.
-fn carried<T: Clone>(
+fn updated<T: Clone>(
     change: &announcement::Change<Option<T>>,
     kept: Result<Option<&T>, AppFailure>,
 ) -> Result<Option<T>, AppFailure> {
@@ -372,29 +438,19 @@ fn carried<T: Clone>(
 
 /// What `told` carries for `P` with a change of `changed`: `Keep` when it
 /// carries none, and `To(None)` when the control has none. A read that failed
-/// beside another property's change is `Keep`, as it would clear the one kept.
-/// The change's own is `To(None)`, as NVDA, which reads the property again,
-/// takes a text whose read failed as empty; but for the states, whose read
-/// fails only with the control's type or class, where NVDA gives the event up
-/// (`_get_role`, `NVDAObjects/UIA/__init__.py` 1899 to 1902).
+/// beside another property's change is `Keep`, as it would clear the one kept;
+/// the change's own is `To(None)`, for the texts whose event is not given up
+/// ([`Carries::of`]).
 fn value<P: Property>(
     told: &Cached,
     changed: Option<PropertyId>,
 ) -> announcement::Change<Option<P::Value>> {
-    let Some(answer) = told.answer(P::ID) else {
-        return announcement::Change::Keep;
-    };
-    let cleared = changed == Some(P::ID) && P::ID != PropertyId::States;
-    if answer.value.is_err() && !cleared {
-        return announcement::Change::Keep;
+    match carried::<P>(told) {
+        Carried::Nothing => announcement::Change::Keep,
+        Carried::Failed if changed == Some(P::ID) => announcement::Change::To(None),
+        Carried::Failed => announcement::Change::Keep,
+        Carried::Read(value) => announcement::Change::To(value),
     }
-    // `Cached` holds each value as its property's kind, so it is taken.
-    announcement::Change::To(answer.value.clone().or_empty().and_then(P::take))
-}
-
-/// Whether `told` carries `P`, its read failed.
-fn failed<P: Property>(told: &Cached) -> bool {
-    told.answer(P::ID).is_some_and(|read| read.value.is_err())
 }
 
 /// The value a carried range value stands for, as NVDA writes it.
@@ -437,7 +493,7 @@ mod tests {
                 .chain(flags);
             let reads = reads.map(|(id, value)| PropertyRead { id, value });
             let cached = Cached::new(PropertyReads(reads.collect())).expect("of their kinds");
-            Carries::of(&cached, Some(PropertyId::States))
+            Carries::of(&cached, Some(PropertyId::States)).expect("not given up")
         };
         let text = |has| (PropertyId::HasTextPattern, has);
         let value = |says| (PropertyId::ValueIsReadOnly, says);
@@ -462,27 +518,59 @@ mod tests {
         assert_eq!(after(&read_only, &[text(yes), value(no)]), as_told);
     }
 
-    /// The change's own read that failed clears a text, as NVDA's getters answer
-    /// an empty one; states that failed with the control's type are kept, as
-    /// NVDA gives the event up.
+    /// What the change of each property costs when its own read fails, the
+    /// others answering: NVDA, which reads it again, takes a name and a
+    /// description as empty, and gives up the event of a value or of states
+    /// (`NVDAObjects/UIA/__init__.py` 1883 to 1932, 2358 to 2375 and 1898 to
+    /// 1902), after which what was held is held still.
     #[test]
-    fn a_change_that_failed_clears_a_text_and_keeps_the_states() {
-        let after = |id, value| {
-            let kept = FocusReadFields {
-                name: Ok(Some("Kept".to_owned())),
-                states: Ok(Some([State::Checked].into_iter().collect())),
-                ..nothing_read_fields()
-            };
-            let reads = PropertyReads(vec![PropertyRead { id, value }]);
-            let told = Cached::new(reads).expect("of its kind");
-            Carries::of(&told, Some(id)).update(&FocusRead::new(kept))
-        };
-        let failed = || Err(AppFailure::TimedOut);
-        let checked: StateSet = [State::Checked].into_iter().collect();
-        let read = after(PropertyId::Name, failed());
-        assert_eq!(read.name(), Ok(None));
-        let read = after(PropertyId::States, failed());
-        assert_eq!(read.states(), Ok(Some(&checked)));
+    fn a_changes_own_failed_read_clears_a_text_and_gives_up_a_value_and_states() {
+        let expected = [
+            (PropertyId::Name, Some((None, Some("Kept description")))),
+            (PropertyId::Description, Some((Some("Kept name"), None))),
+            (PropertyId::Value, None),
+            (PropertyId::RangeValue, None),
+            (PropertyId::States, None),
+        ];
+        for (id, cost) in expected {
+            let mut reads = vec![PropertyRead {
+                id,
+                value: Err(AppFailure::TimedOut),
+            }];
+            if id != PropertyId::Value {
+                reads.push(PropertyRead {
+                    id: PropertyId::Value,
+                    value: Ok(Some(PropertyValue::Text("Kept value".to_owned()))),
+                });
+            }
+            reads.push(PropertyRead {
+                id: PropertyId::HasValuePattern,
+                value: Ok(Some(PropertyValue::Flag(false))),
+            });
+            let told = Cached::new(PropertyReads(reads)).expect("of their kinds");
+            let after = Carries::of(&told, Some(id)).map(|carries| carries.update(&kept()));
+            let after = after.as_ref().map(|read| {
+                assert_eq!(read.value(), kept().value(), "{id:?}");
+                assert_eq!(read.states(), kept().states(), "{id:?}");
+                let text = |text: Result<Option<&String>, _>| text.expect("read").cloned();
+                (text(read.name()), text(read.description()))
+            });
+            let owned = |text: Option<&str>| text.map(str::to_owned);
+            let cost = cost.map(|(name, described)| (owned(name), owned(described)));
+            assert_eq!(after, cost, "{id:?}");
+        }
+    }
+
+    /// What a read of the focus found, each text one that would be heard.
+    fn kept() -> FocusRead {
+        FocusRead::new(FocusReadFields {
+            name: Ok(Some("Kept name".to_owned())),
+            role: Ok(Some(verbatim_model::Role::EditableText)),
+            value: Ok(Some("Kept value".to_owned())),
+            states: Ok(Some([State::ReadOnly].into_iter().collect())),
+            description: Ok(Some("Kept description".to_owned())),
+            ..nothing_read_fields()
+        })
     }
 
     /// A name cached beside another property's change is not taken, whatever
@@ -496,8 +584,9 @@ mod tests {
         };
         let text = |name: &str| Ok(Some(PropertyValue::Text(name.to_owned())));
         let after = |name, changed| {
-            let kept = Carries::of(&named(text("Kept")), Some(PropertyId::Name));
-            let read = Carries::of(&named(name), changed).update(&kept.update(&nothing_read()));
+            let of = |told, changed| Carries::of(&told, changed).expect("not given up");
+            let kept = of(named(text("Kept")), Some(PropertyId::Name));
+            let read = of(named(name), changed).update(&kept.update(&nothing_read()));
             read.name().expect("read").cloned()
         };
         let kept = Some("Kept".to_owned());
@@ -526,21 +615,6 @@ mod tests {
                 Ok(Some(PropertyValue::States(StateSet::default()))),
             ),
         ];
-        let kept = || {
-            FocusRead::new(FocusReadFields {
-                name: Ok(Some("Kept name".to_owned())),
-                role: Ok(Some(verbatim_model::Role::EditableText)),
-                value: Ok(Some("Kept value".to_owned())),
-                states: Ok(Some([State::ReadOnly].into_iter().collect())),
-                description: Ok(Some("Kept description".to_owned())),
-                position_in_set: Ok(None),
-                set_size: Ok(None),
-                is_content: Ok(None),
-                system_menu: Ok(None),
-                automation_id: Ok(None),
-                ia2_attributes: Ok(None),
-            })
-        };
         let cached = K::UiaPropertyChanged.entry().cached.iter();
         let mut failing: Vec<PropertyId> = cached.map(|id| id.id()).collect();
         failing.extend(new.iter().map(|(id, _)| *id));
@@ -560,7 +634,8 @@ mod tests {
                 let reads = reads.into_iter();
                 let reads = reads.map(|(id, value)| PropertyRead { id, value });
                 let told = Cached::new(PropertyReads(reads.collect())).expect("of their kinds");
-                let after = Carries::of(&told, Some(*changed)).update(&kept());
+                let after = Carries::of(&told, Some(*changed)).expect("not given up");
+                let after = after.update(&kept());
                 let what = format!("{id:?} failing beside {changed:?}");
                 let kept = kept();
                 assert_eq!(after.role(), kept.role(), "{what}");

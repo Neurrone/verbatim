@@ -155,11 +155,12 @@ fn a_range_value_told_of_a_control_with_a_value_keeps_its_value() {
     assert_eq!(did, ["say medium", probed, probed, probed]);
 }
 
-/// A change whose new value the listener could not read is said as a value
-/// of none, as an empty one is: Core empties the failure, which the
-/// listener logged as it took it.
+/// A change whose new value could not be read is given up, as NVDA's is, whose
+/// `_get_UIAValue` catches no failure (`NVDAObjects/UIA/__init__.py` 2358): the
+/// value said last is held, so the same one told next is not said again. One
+/// told as none is held as none.
 #[test]
-fn a_value_told_as_failed_is_said_as_none() {
+fn a_value_told_as_failed_leaves_the_value_said_last() {
     let mut rig = Rig::listening_with(&[APP]);
     crate::tests::inputs::first(&mut rig);
     let watch = rig.last(crate::tests::APP);
@@ -169,14 +170,12 @@ fn a_value_told_as_failed_is_said_as_none() {
         let tell = fixtures::followed(fixtures::changed(PropertyId::Value, value), 7);
         rig.followed_pumped(crate::tests::APP, watch, tell)
     };
-    let on = || Ok(Some(PropertyValue::Text("on".to_owned())));
-    let mut did = told(on());
-    did.push(told(Ok(None)));
-    did.push(told(on()));
-    did.push(told(Err(AppFailure::TimedOut)));
-    // The default says "on" each time it comes back, and nothing for none.
-    let said = ["say on", r#"say value Some("on")"#, "say value None"];
-    assert_eq!(did, [said, said].concat());
+    let on = || Ok(Some(PropertyValue::Text("50".to_owned())));
+    assert_eq!(told(on()), ["say 50", r#"say value Some("50")"#]);
+    told(Err(AppFailure::TimedOut)).nothing();
+    assert_eq!(told(on()), [r#"say value Some("50")"#]);
+    assert_eq!(told(Ok(None)), ["say value None"]);
+    assert_eq!(told(on()), ["say 50", r#"say value Some("50")"#]);
     assert_eq!(rig.decided(), [""; 0]);
 }
 

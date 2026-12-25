@@ -81,10 +81,11 @@ fn a_half_checked_msaa_progress_bar_is_a_busy_indicator() {
 }
 
 /// NVDA reads a failed `accRole` or `accState` as 0 beside the other
-/// (`IAccessibleHandler.calculateNvdaRole`, `calculateNvdaStates`), so each
-/// property fails only by its own read.
+/// (`IAccessibleHandler.calculateNvdaRole`, `calculateNvdaStates`), and failed
+/// states as none, which leaves those the window and `IAccessible2` add
+/// (`NVDAObjects/IAccessible/__init__.py` 1066 to 1110).
 #[test]
-fn a_failed_msaa_state_read_fails_only_the_states() {
+fn a_failed_msaa_state_is_no_state_and_a_failed_role_fails_alone() {
     let mut script = scripted();
     script
         .world()
@@ -93,12 +94,13 @@ fn a_failed_msaa_state_read_fails_only_the_states() {
             el("o"),
             Field::State,
             Err::<Value, _>(CallError::Failed(AppFailure::TimedOut)),
-        );
+        )
+        .object_ids(el("o"), WHOLE);
     assert_eq!(
         msaa(&mut script, &[PropertyId::Role, PropertyId::States]),
         [
             Ok(Some(PropertyValue::Role(Role::CheckBox))),
-            Err(AppFailure::TimedOut)
+            Ok(Some(states(&[])))
         ]
     );
     let mut script = scripted();

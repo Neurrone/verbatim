@@ -6,6 +6,7 @@
 mod ia2_values;
 mod msaa_values;
 mod uia_failures;
+mod uia_table;
 mod uia_values;
 
 use verbatim_model::ThreadId;

@@ -191,9 +191,11 @@ impl<P: Apis> Msaa<'_, P> {
         Ok(transform_role_states(role, states).0)
     }
 
-    /// The states, failed only by their own `accState` read.
+    /// The states. An `accState` that failed is 0 (1066 to 1071), so what the
+    /// window's style and `IAccessible2` add is read all the same; one that
+    /// found the object gone fails them.
     fn states(&mut self) -> Call<StateSet> {
-        let states = self.state_field()?.map_or(StateSet::new(), states_of_msaa);
+        let states = failed_as_0(self.state_field())?.map_or(StateSet::new(), states_of_msaa);
         let role = beside(self.role_field())?.map_or(Role::Unknown, role_of_msaa);
         let mut states = transform_role_states(role, states).1;
         if self.multiline_edit()? {
@@ -426,7 +428,9 @@ impl<P: Apis> Msaa<'_, P> {
         const LIST_ITEM: i32 = 34;
         const CHECK_BUTTON: i32 = 44;
         const LIST_VIEW_ROLES: [i32; 3] = [LIST_ITEM, CHECK_BUTTON, ROLE_MENU_ITEM];
-        let role = self.role_field()?;
+        // One that failed is 0 (1046 to 1061), no list's item, and leaves an
+        // `IAccessible2` object its own place.
+        let role = failed_as_0(self.role_field())?;
         let facts = facts(self.platform, self.window)?;
         let class = verbatim_window_classes::normalize(&facts.class);
         let list_item = match role {
@@ -613,6 +617,15 @@ fn beside(read: Call<Option<i32>>) -> Call<Option<i32>> {
             error.log_taken("read as 0 beside another MSAA field");
             Ok(None)
         }
+    }
+}
+
+/// A field whose failed call is 0 to what is read of it, as [`beside`], but
+/// for an object found gone, whose read fails.
+fn failed_as_0(read: Call<Option<i32>>) -> Call<Option<i32>> {
+    match read {
+        Err(CallError::Failed(_)) => beside(read),
+        read => read,
     }
 }
 

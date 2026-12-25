@@ -63,6 +63,17 @@ Verbatim's reader answers such a value as one it could not read, and the rest of
 
 **Approved** (Dickson, 2026-12-17).
 
+### A value or a shortcut whose read fails
+
+NVDA catches no failure of a UI Automation control's value, of the range a progress bar's percentage is made of, or of its access and accelerator keys (`NVDAObjects/UIA/__init__.py` 1934 to 1949, 2358 to 2375 and 2939 to 2952), so a focus on the control says nothing of it, as for a value that is not a finite number. Verbatim says the rest of the control.
+
+| Case | NVDA | Verbatim |
+|---|---|---|
+| Focus on a slider named Volume whose value cannot be read | nothing | "Volume slider" |
+| The focused slider's value, "50", changes to one that cannot be read, then to "50" | nothing | nothing |
+
+**Pending** (Claude, 2026-12-25), read in NVDA's source and not heard. Recommendation: keep, as approved for a value that is not a finite number.
+
 ### Entered containers
 
 NVDA speaks a dialog or group box entered on the way to the focus with its name, its role and, as its description, the dialog's text or the group's label text (`NVDAObjects/behaviors.py`, `Dialog`); it says nothing of an MSAA pane at a window's client place, a layout role; and it speaks a static text entered as an ancestor whose name is blank by its text.

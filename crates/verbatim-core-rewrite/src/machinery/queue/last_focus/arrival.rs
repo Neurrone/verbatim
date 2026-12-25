@@ -12,7 +12,7 @@ use crate::machinery::event;
 use crate::machinery::focus::Focus;
 use crate::machinery::named::Named;
 use crate::machinery::reducer::{Decision, Defect, Refusal};
-use crate::machinery::what::{Uncached, class_cached};
+use crate::machinery::what::{Unclassed, class_cached};
 
 /// What `tell`, a listener's UI Automation focus on the element of `token`,
 /// queues, judged against the last queued focus `last` and the committed focus
@@ -47,8 +47,10 @@ pub(super) fn judge(
             root: facts.root.handle,
             caret: CaretTarget::of_element(&class),
         }),
+        // NVDA makes no object of it (`UIAHandler/__init__.py` 931 to 945).
+        Err(Unclassed::Failed) => Err(Decision::Refused(Refusal::Unclassed)),
         // Its tell broke the listener's caching rule.
-        Err(Uncached) => Err(Decision::Defect(Defect::Uncached)),
+        Err(Unclassed::Uncached) => Err(Decision::Defect(Defect::Uncached)),
     }
 }
 
