@@ -561,7 +561,15 @@ fn progress<P: CallbackApis + Witnessed>(
         Ok(Value::R8(bound)) => Ok(bound),
         // A bound not given is UI Automation's default.
         Ok(Value::Absent) => Ok(0.0),
-        Ok(_) | Err(_) => Err(NotHeard::NoValue),
+        Ok(_) => Err(NotHeard::NoValue),
+        Err(failure) => {
+            log::debug!(
+                Category::Events,
+                ?failure,
+                "a progress bar's bound is unread"
+            );
+            Err(NotHeard::NoValue)
+        }
     };
     let (low, high) = (bound(uia::RANGE_MINIMUM)?, bound(uia::RANGE_MAXIMUM)?);
     let percent = Percent::of_range(value, low, high).ok_or(NotHeard::NoValue)?;
