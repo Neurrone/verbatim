@@ -439,6 +439,25 @@ fn a_plain_chunk_is_one_run_in_no_control() {
     assert_eq!((run, chunk.offset, chunk.first), (&whole, 5, true));
 }
 
+/// A UI Automation text's controls are asked UI Automation's properties alone:
+/// the MSAA and IAccessible2 lists are empty though the set and the identity
+/// name properties of both, so that another API's text joins with no change to
+/// a recorded request.
+#[test]
+fn a_uia_texts_controls_are_asked_no_other_apis_properties() {
+    use crate::peer::step::Step as _;
+    for id in [PropertyId::MsaaAddress, PropertyId::Ia2UniqueId] {
+        assert!(crate::peer::identity::Identity::PROPERTIES.contains(&id));
+    }
+    let Op::ReadTextWithFormatting(asked) = ask().op(None) else {
+        panic!("another step");
+    };
+    let controls: serde_json::Value = serde_json::from_str(&encoded(&asked.step.controls)).unwrap();
+    assert_eq!(controls["msaa"], serde_json::json!([]), "{controls}");
+    assert_eq!(controls["ia2"], serde_json::json!([]), "{controls}");
+    assert_ne!(controls["uia"], serde_json::json!([]), "{controls}");
+}
+
 /// The text's element and each control travel under the name of their API, as
 /// a text step's subject does, so that another API's join them with no change
 /// to what a recording holds.

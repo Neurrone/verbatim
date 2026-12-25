@@ -537,10 +537,10 @@ fn brought_value<P: CallbackApis + Witnessed>(
     match cached(api, sender, property, Access::Plain).or_fail() {
         Ok(value) => Ok(Ok(value)),
         Err(CallError::Failed(failure)) => Ok(Err(failure)),
-        Err(CallError::Gone(_)) => Err(NotHeard::Gone),
         Err(CallError::Refused) => Err(NotHeard::Refused),
-        // Logged as a defect where it was read.
-        Err(CallError::Defect) => Err(NotHeard::Defect),
+        // A defect is logged where it was read. A cached property's read never
+        // answers gone: `Asked` makes that the property's failure.
+        Err(CallError::Defect | CallError::Gone(_)) => Err(NotHeard::Defect),
         Err(CallError::Missed(miss)) => Err(NotHeard::Missed(miss)),
     }
 }

@@ -15,12 +15,12 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use super::{Desktop, heard};
 use crate::event::{Heard, Listened, Said, uia_cache};
-use crate::platform::Value;
+use crate::platform::{CallError, GoneBy, Value};
 use crate::scripted::{Scripted, el, scripted};
 use crate::values::uia::{
     CLASS_NAME, DRAG_DROP_EFFECT, DROP_TARGET_EFFECT, NAME, RANGE_VALUE, RUNTIME_ID,
 };
-use verbatim_protocol::peer::UiaEvent;
+use verbatim_protocol::peer::{AppFailure, UiaEvent};
 use verbatim_windows_calls::object::ObjectId;
 
 const NOTEPAD: Pid = Pid::of::<8120>();
@@ -319,6 +319,32 @@ fn a_drags_effects_are_heard_with_their_text() {
             Some(Said::Uia(UiaEvent::DropTargetEffect { effect }))
         );
     }
+}
+
+/// A drag's effects are heard with their read's failure when the element went
+/// as the event's cache was filled, and never dropped.
+#[test]
+fn a_drags_effect_of_an_element_that_has_gone_is_heard_as_unread() {
+    let CallError::Gone(GoneBy::Answer(gone)) = crate::scripted::uia_gone() else {
+        panic!("an element gone is told by its code");
+    };
+    let said = |kind, property| {
+        let mut platform = sender(kind, None);
+        platform.world().cached_gone("sender", property);
+        let heard = delivered(&mut platform, kind, changes(property));
+        heard.map(|heard| heard.about.said)
+    };
+    let effect = Err(AppFailure::Code(gone));
+    assert_eq!(
+        said(EventKind::UiaDragEffect, DRAG_DROP_EFFECT),
+        Some(Said::Uia(UiaEvent::DragEffect {
+            effect: effect.clone()
+        }))
+    );
+    assert_eq!(
+        said(EventKind::UiaDropTargetEffect, DROP_TARGET_EFFECT),
+        Some(Said::Uia(UiaEvent::DropTargetEffect { effect }))
+    );
 }
 
 /// An active text position's change is heard of its element.

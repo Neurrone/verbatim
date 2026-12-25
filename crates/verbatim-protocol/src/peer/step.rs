@@ -308,6 +308,11 @@ impl<S: PropertySet> Step for ReadTextWithFormatting<S> {
             unit: self.unit,
             count: self.count,
             formats: self.formats,
+            // The lists are chosen by the subject's API: a UI Automation
+            // subject's request has the MSAA and IAccessible2 ones empty,
+            // whatever the set names. Another API's subject brings lists of
+            // its own and leaves these as they are, or every UI Automation
+            // text's recorded request changes (Claude, 2026-12-25).
             controls: asked_of_uia::<S, _>(),
             char_offset: self.char_offset,
         };

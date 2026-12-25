@@ -866,8 +866,10 @@ reference_enums! {
 
     /// A node Core holds with a text whose controls and formatting a step
     /// reads, and each of those controls. UI Automation alone has them today;
-    /// another API's joins as a variant, with no change to what a recording
-    /// holds (Claude, 2026-12-25).
+    /// another API's joins as a variant, with no change to the references a
+    /// recording holds (Claude, 2026-12-25). The step's properties are kept the
+    /// same apart, by their lists being the subject's API's alone
+    /// (`peer::step::ReadTextWithFormatting`).
     FormattedTextNodeRef,
     /// A [`FormattedTextNodeRef`] in a message.
     ReaderFormattedTextNodeRef {
