@@ -244,8 +244,7 @@ fn the_desktop_registers_its_root_then_its_focus_then_its_group() {
 }
 
 /// The desktop's registrations, written out: NVDA's selective global group
-/// (`UIAHandler/__init__.py` 241 to 285, 599 to 640) but its notifications,
-/// which are held back ([`desktop_parts`]), each over the
+/// (`UIAHandler/__init__.py` 241 to 285, 599 to 640), each over the
 /// desktop's subtree, and each event's sender cached with its control's
 /// facts, a progress bar's and a drag effect's with what they tell too.
 #[test]
@@ -267,6 +266,11 @@ fn the_desktops_registrations_are_nvdas() {
         (EventKind::UiaMenuOpened, event(20003), &[]),
         (EventKind::UiaElementSelected, event(20012), &[]),
         (EventKind::UiaWindowOpened, event(20016), &[]),
+        (
+            EventKind::UiaNotification,
+            Handled::Notification { scope },
+            &[],
+        ),
         (
             EventKind::UiaProgress,
             property(30047),

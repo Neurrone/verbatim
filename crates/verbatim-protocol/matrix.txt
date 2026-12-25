@@ -953,7 +953,7 @@ event UiaWindowOpened
   office: not applicable, not an object model event
 
 event UiaNotification
-  uia: planned events-objects
+  uia: supported uia::event_uia_desktop
   uia-remote: not applicable, remote operations raise no events
   msaa: not applicable, a UI Automation event
   messages: not applicable, an event, never a window message

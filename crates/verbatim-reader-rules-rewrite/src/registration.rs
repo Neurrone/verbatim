@@ -361,20 +361,11 @@ pub fn focus_cache() -> Vec<UiaPropertyId> {
 /// `_registerGlobalEventHandlers` (`UIAHandler/__init__.py` 592 to 640). UI
 /// Automation's proxies are told not to raise what any handler here or of a
 /// follow hears (`verbatim_uia`'s `proxy`).
-///
-/// Notifications are held back (Claude, 2026-12-25): a notification's check
-/// goes ahead of a focus raised after it. In one of five openings of Windows
-/// Terminal's command palette right after a long listing, the focus waited
-/// 113 ms behind that check and was spoken 30 ms later than the median
-/// opening without notifications, where 20 ms is allowed.
-// TODO(port): the notifications, once a focus no longer waits for their check
-// or its wait is shown to be the application's.
 #[must_use]
 pub fn desktop_parts() -> Vec<Part> {
     EVENT_KINDS
         .iter()
         .filter(|kind| kind.entry().teller == Teller::ListenerGlobalGroup)
-        .filter(|kind| **kind != EventKind::UiaNotification)
         .filter_map(|kind| event_part(*kind, TreeScope::Subtree))
         .collect()
 }
