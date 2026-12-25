@@ -13,15 +13,13 @@ use crate::peer::{AppFailure, CachedId};
 /// the text's, which are heard only on a followed control, whose facts Core
 /// keeps. It holds what NVDA's base cache request does that Core reads
 /// (`UIAHandler/__init__.py` 61 to 74), by which a control's behaviours and
-/// the rules of extensions tell it apart, and the Value pattern's presence,
-/// which decides whether a told range value is the control's value, as only
-/// a control with no Value pattern has its range value as its value. A
-/// property's change also carries what the changed property is read from.
+/// the rules of extensions tell it apart. A property's change carries no more,
+/// since Core reads the property as it handles the change.
 ///
 /// One list for every kind, which no extension grows, since a registration
 /// is a recorded call and a changed one fails every recording (Claude,
-/// 2026-12-25). Three kinds add one property each, which no other needs:
-/// [`UIA_PROGRESS_CACHED`], [`UIA_FOLLOWED_CACHED`] and [`UIA_LIVE_CACHED`].
+/// 2026-12-25). Two kinds add one property each, which no other needs:
+/// [`UIA_PROGRESS_CACHED`] and [`UIA_LIVE_CACHED`].
 pub(super) const UIA_CACHED: &[CachedId] = &[
     CachedId::Name,
     CachedId::Role,
@@ -30,7 +28,6 @@ pub(super) const UIA_CACHED: &[CachedId] = &[
     CachedId::NativeWindow,
     CachedId::Process,
     CachedId::HasTextPattern,
-    CachedId::HasValuePattern,
     CachedId::FrameworkId,
     CachedId::ProviderDescription,
     CachedId::ControlType,

@@ -250,7 +250,7 @@ fn the_desktop_registers_its_root_then_its_focus_then_its_group() {
 #[test]
 fn the_desktops_registrations_are_nvdas() {
     let facts = [
-        30000, 30002, 30003, 30005, 30011, 30012, 30020, 30024, 30040, 30043, 30086, 30107, 30174,
+        30000, 30002, 30003, 30005, 30011, 30012, 30020, 30024, 30040, 30086, 30107, 30174,
     ];
     let event = |event| Handled::Event {
         event,

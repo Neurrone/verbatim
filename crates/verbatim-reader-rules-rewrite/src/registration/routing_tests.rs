@@ -3,7 +3,6 @@
 //! as the property alone, and nothing for a property no follow asks, a kind no
 //! handler is added for, or a sender whose runtime id is not read.
 
-use verbatim_model::property::PropertyId;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::fixtures::{TRACE, element_key};
@@ -27,10 +26,10 @@ use verbatim_windows_calls::object::ObjectId;
 const NOTEPAD: Pid = Pid::of::<8120>();
 
 /// A platform whose sender, Notepad's, answers from its cache each id an
-/// event of `kind` telling `changed` caches, `runtime_id` its runtime id.
-fn cached_sender(kind: EventKind, changed: Option<PropertyId>, runtime_id: &Value) -> Scripted {
+/// event of `kind` caches, `runtime_id` its runtime id.
+fn cached_sender(kind: EventKind, runtime_id: &Value) -> Scripted {
     let mut script = scripted();
-    for property in uia_cache(kind, changed) {
+    for property in uia_cache(kind) {
         script.world().caches("sender", property, &Value::Absent);
     }
     script
@@ -45,8 +44,8 @@ fn cached_sender(kind: EventKind, changed: Option<PropertyId>, runtime_id: &Valu
 
 /// [`cached_sender`] with a runtime id, and its window's and process's
 /// facts.
-fn sender(kind: EventKind, changed: Option<PropertyId>) -> Scripted {
-    let mut script = cached_sender(kind, changed, &Value::I4s(vec![42, 1]));
+fn sender(kind: EventKind) -> Scripted {
+    let mut script = cached_sender(kind, &Value::I4s(vec![42, 1]));
     let notepad = Program {
         key: ProcessKey::Run(ProcessRun {
             pid: NOTEPAD,
@@ -90,7 +89,7 @@ fn a_focus_and_an_event_are_heard_from_the_senders_cache() {
             },
         ),
     ] {
-        let mut platform = sender(kind, None);
+        let mut platform = sender(kind);
         let heard = delivered(&mut platform, kind, callback).expect("heard");
         assert_eq!((heard.about.kind(), heard.about.process), (kind, NOTEPAD));
         assert_eq!(heard.object.runtime_id, element_key(&[42, 1]));
@@ -105,7 +104,7 @@ fn a_focus_and_an_event_are_heard_from_the_senders_cache() {
 fn a_followed_propertys_change_says_which_property_changed() {
     let kind = EventKind::UiaPropertyChanged;
     for (property, changed) in FOLLOWED {
-        let mut platform = sender(kind, None);
+        let mut platform = sender(kind);
         let callback = UiaCallback::Property {
             sender: el("sender"),
             property,
@@ -140,7 +139,7 @@ fn heard_of(
     cached: &[(UiaPropertyId, Value)],
     callback: UiaCallback<ObjectId>,
 ) -> Option<Said> {
-    let mut platform = sender(kind, None);
+    let mut platform = sender(kind);
     for (id, value) in cached {
         platform.world().caches("sender", *id, value);
     }
@@ -157,7 +156,7 @@ fn is_dropped(
     cached: &[(UiaPropertyId, Value)],
     callback: UiaCallback<ObjectId>,
 ) -> bool {
-    let mut platform = cached_sender(kind, None, &Value::I4s(vec![42, 1]));
+    let mut platform = cached_sender(kind, &Value::I4s(vec![42, 1]));
     for (id, value) in cached {
         platform.world().caches("sender", *id, value);
     }
@@ -291,7 +290,7 @@ fn a_drags_effect_of_an_element_that_has_gone_is_heard_as_unread() {
         panic!("an element gone is told by its code");
     };
     let said = |kind, property| {
-        let mut platform = sender(kind, None);
+        let mut platform = sender(kind);
         platform.world().cached_gone("sender", property);
         let heard = delivered(&mut platform, kind, changes(property));
         heard.map(|heard| heard.about.said)
@@ -353,7 +352,7 @@ fn a_sender_with_no_runtime_id_is_not_heard() {
     let kind = EventKind::UiaFocus;
     for none in [Value::Absent, Value::I4s(Vec::new())] {
         // Its process is known, so only the runtime id stops it.
-        let mut platform = cached_sender(kind, None, &none);
+        let mut platform = cached_sender(kind, &none);
         let focus = UiaCallback::Focus {
             sender: el("sender"),
         };
@@ -373,7 +372,7 @@ fn a_sender_with_no_runtime_id_is_not_heard() {
 #[test]
 fn a_follows_event_is_heard_with_its_request_and_its_windows_facts() {
     let kind = EventKind::UiaPropertyChanged;
-    let mut platform = sender(kind, Some(PropertyId::Name));
+    let mut platform = sender(kind);
     platform.world().window(WindowHandle::of::<31>(), None);
     let number = verbatim_protocol::peer::fixtures::request(6);
     let callback = UiaCallback::Property {

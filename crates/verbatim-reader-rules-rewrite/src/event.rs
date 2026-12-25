@@ -14,7 +14,7 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_model::class::Class;
 use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::WindowRelation;
-use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::property::PropertyValue;
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{
     NotificationKind, NotificationProcessing, Origin, Percent, Pid, Role, TraceId, WindowHandle,
@@ -343,29 +343,14 @@ impl Front {
     }
 }
 
-/// A changed property as UI Automation reads it. The followed properties
-/// ([`FOLLOWED`]) are all ones it reads, so one it has no read of is a
-/// defect of theirs, logged and not read.
-fn uia_property(id: PropertyId) -> Option<UiaProperty> {
-    let property = UiaProperty::of(id);
-    if property.is_none() {
-        log::defect!(
-            Category::Events,
-            ?id,
-            "a followed property's change names a property UI Automation does not read"
-        );
-    }
-    property
-}
-
-/// The cache request of an event of `kind` that tells a change of
-/// `changed`: what its sender is to be cached with for [`uia_heard`], its
-/// runtime id and its process always among it, and `changed` itself, which
-/// nothing reads ([`follow_parts`](crate::registration::follow_parts)).
+/// The cache request of an event of `kind`: what its sender is to be cached
+/// with for [`uia_heard`], its runtime id and its process always among it. A
+/// followed property's change is not cached with that property, since Core reads
+/// it as it handles the change.
 #[must_use]
-pub fn uia_cache(kind: EventKind, changed: Option<PropertyId>) -> Vec<UiaPropertyId> {
+pub fn uia_cache(kind: EventKind) -> Vec<UiaPropertyId> {
     let cached = kind.entry().cached.iter().copied().map(UiaProperty::from);
-    let all: Vec<_> = cached.chain(changed.and_then(uia_property)).collect();
+    let all: Vec<_> = cached.collect();
     let mut cache = values::cache_for(&all);
     cache.extend([uia::RUNTIME_ID, uia::PROCESS_ID]);
     cache.extend(brings(kind));

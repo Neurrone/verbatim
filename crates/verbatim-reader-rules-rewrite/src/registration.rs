@@ -21,7 +21,6 @@ use verbatim_log::{self as log, Category};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use verbatim_model::objects::FollowGroup;
-use verbatim_model::property::PropertyId;
 use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::tell::EVENT_KINDS;
 use verbatim_protocol::peer::window::TellWindow;
@@ -310,13 +309,10 @@ pub struct Part {
     pub cache: Vec<UiaPropertyId>,
 }
 
-/// The ids an event of `kind` telling a change of each of `changed` is
-/// cached with: what [`uia_heard`] reads, with the properties themselves.
-fn cache(kind: EventKind, changed: &[PropertyId]) -> Vec<UiaPropertyId> {
-    let mut ids = uia_cache(kind, None);
-    for property in changed {
-        ids.extend(uia_cache(kind, Some(*property)));
-    }
+/// The ids an event of `kind` is cached with, each once: what [`uia_heard`]
+/// reads.
+fn cache(kind: EventKind) -> Vec<UiaPropertyId> {
+    let mut ids = uia_cache(kind);
     ids.sort_unstable();
     ids.dedup();
     ids
@@ -341,14 +337,14 @@ fn event_part(kind: EventKind, scope: TreeScope) -> Option<Part> {
     Some(Part {
         kind,
         handled,
-        cache: cache(kind, &[]),
+        cache: cache(kind),
     })
 }
 
 /// The ids the desktop's focus handler caches the focus with.
 #[must_use]
 pub fn focus_cache() -> Vec<UiaPropertyId> {
-    cache(EventKind::UiaFocus, &[])
+    cache(EventKind::UiaFocus)
 }
 
 /// The handlers of the desktop's group, the listener's: every kind the
@@ -371,19 +367,15 @@ pub fn desktop_parts() -> Vec<Part> {
 /// way; and the text's only in the extended group.
 // TODO(port): a terminal's signals (`Source::TerminalSignals`), with the
 // terminal phase.
-// TODO: a change is cached with the changed properties, which nothing reads
-// since Core reads a change itself. They go when the scenarios are next
-// recorded, as a registration is a recorded call that a replay must match.
 #[must_use]
 pub fn follow_parts(group: FollowGroup) -> Vec<Part> {
-    let changed: Vec<PropertyId> = FOLLOWED.iter().map(|(_, followed)| followed.id()).collect();
     let properties = Part {
         kind: EventKind::UiaPropertyChanged,
         handled: Handled::Properties {
             properties: FOLLOWED.iter().map(|(id, _)| *id).collect(),
             scope: TreeScope::Element,
         },
-        cache: cache(EventKind::UiaPropertyChanged, &changed),
+        cache: cache(EventKind::UiaPropertyChanged),
     };
     let caret = event_part(EventKind::UiaTextSelectionChanged, TreeScope::Element);
     let text = event_part(EventKind::UiaTextChanged, TreeScope::Element);

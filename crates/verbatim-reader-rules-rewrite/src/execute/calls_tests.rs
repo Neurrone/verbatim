@@ -441,7 +441,7 @@ fn no_event_kind_reads_its_sender_by_a_call() {
         .filter(|kind| **kind != EventKind::UiaPropertyChanged);
     for kind in uia.copied() {
         let mut script = scripted();
-        for property in uia_cache(kind, None) {
+        for property in uia_cache(kind) {
             script.world().caches("sender", property, &Value::Absent);
         }
         script
