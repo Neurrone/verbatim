@@ -53,7 +53,7 @@ A connection is how a client first reaches a window's provider, as `ElementFromH
 What UIA answers in the client, without the application (measured: [UIA answers some calls in the client][compare] unless named):
 
 - `Cached*` reads: no request.
-- `GetRuntimeId` after the first read of an element (a search re-reads its start element's runtime id when the element was fetched 600 ms or more before, and not at 300 ms: measured, [UIA answers some calls in the client][compare]), and `CompareElements` of elements whose runtime ids it has read: no request ([CompareElements][compare]: none in either application, with one of them stalled).
+- `GetRuntimeId` of a child `GetChildren` of a text range has just answered (measured by the API matrix, `a_childs_first_runtime_id_asks_nothing_of_the_application`), and after the first read of any element (a search re-reads its start element's runtime id when the element was fetched 600 ms or more before, and not at 300 ms: measured, [UIA answers some calls in the client][compare]), and `CompareElements` of elements whose runtime ids it has read: no request ([CompareElements][compare]: none in either application, with one of them stalled).
 - The parent of a top-level element, the desktop: no request.
 - Elements under a window's title bar, and the other parts UIA's own proxies build: answered by those proxies in the client.
 - `GetFocusedElement` does not go to an application of the client's choosing: its requests go to the process that has the focus, 6 into mockapp when it was in front and 5 into another process otherwise.

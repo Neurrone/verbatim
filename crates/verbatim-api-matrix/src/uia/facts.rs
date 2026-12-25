@@ -733,3 +733,32 @@ fn a_windows_element_by_handle_has_the_runtime_id_of_its_own_focus_event() {
     });
     assert_eq!(found, Ok(heard.object.runtime_id));
 }
+
+/// The runtime id of a range's child, answered with no cache, is known when it
+/// is first asked for: the application has one child no longer, as filling its
+/// cache shows, and its id is answered all the same. So the walk of a text's
+/// controls counts it as no call.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn a_childs_first_runtime_id_asks_nothing_of_the_application() {
+    let end = after(
+        &mut MockApp::start_page(),
+        |platform, window| {
+            let page = named(platform, window, "page", &[]);
+            let whole = platform.document(&page).expect("a read");
+            let children = platform.children_in_range(&whole.expect("a text"));
+            children.expect("the children")
+        },
+        "disconnect list",
+        |platform, children| {
+            let ids = children.iter().map(|child| platform.runtime_id(child));
+            assert!(ids.collect::<Vec<_>>().iter().all(Result::is_ok));
+            let mut ends = children
+                .iter()
+                .map(|child| ended(platform.refresh(child, CACHE).map(Some)));
+            ends.find(|end| *end != Ended::Element)
+                .unwrap_or(Ended::Element)
+        },
+    );
+    assert_eq!(end, Ended::Gone);
+}
