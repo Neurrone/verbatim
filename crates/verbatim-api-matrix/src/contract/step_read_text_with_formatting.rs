@@ -2,6 +2,7 @@
 //! answer, whole, over mockapp's pages; the runs that a line of many links
 //! takes; and a line that no program can read.
 
+use super::{element_properties, fields};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -93,13 +94,26 @@ fn in_words(way: &Way) -> Vec<Vec<String>> {
     way.read.chunks.iter().map(said).collect()
 }
 
+/// Everything pinned of the program: the steps read as by calls here, then the
+/// program run alone and what its answer holds.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn contract() {
+    each_line_is_one_program();
+    many();
+    gone();
+    fields::each_line_is_read_as_by_calls();
+    fields::a_run_with_no_more_room_leaves_the_rest_from_a_clean_place();
+    fields::a_line_of_many_links_is_read_in_few_runs();
+    element_properties::a_cells_grid_and_headers_are_kept_in_a_runs_answer();
+    element_properties::a_child_gone_in_a_run_fails_what_reads_it_alone();
+}
+
 /// Every line of the page is read alike, each by one program; so is one in
 /// 20 controls, one in another, with an empty one before its
 /// link, one first and one last, which are dropped, and formatting that changes
 /// inside a word where the format unit does not end.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn contract() {
+fn each_line_is_one_program() {
     let [programs, _] = both(&mut MockApp::start_page(), 9, None);
     assert_eq!((programs.read.chunks.len().get(), programs.calls), (8, 8));
 
@@ -119,8 +133,6 @@ fn contract() {
 
 /// A line of 30 links is one program and one of 130 is four, joined where one
 /// stopped; 60 in a group are two, joined inside it; with the answer of the calls.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn many() {
     let mut app = MockApp::start_links();
     let runs = [1, 2, 3, 4].map(|lines| {
@@ -135,8 +147,6 @@ fn many() {
 }
 
 /// A link that has gone, which its paragraph still lists, is read as by calls.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn gone() {
     let [programs, _] = both(&mut MockApp::start_page(), 9, Some("disconnect news"));
     let first = &in_words(&programs)[0];

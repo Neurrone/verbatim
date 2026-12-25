@@ -7,13 +7,13 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 
 use crate::common::{Api, Child, MockApp, property};
 
-/// The value the fixture gives the node.
+/// A node whose fixture gives it a value.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
     let app = MockApp::start(Api::Uia);
     assert_eq!(
-        property(&app, Child::Notes, PropertyId::HasValuePattern),
+        property(&app, Child::Level, PropertyId::HasValuePattern),
         Some(PropertyValue::Flag(true))
     );
 }

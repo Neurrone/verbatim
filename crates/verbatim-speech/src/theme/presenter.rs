@@ -236,6 +236,10 @@ fn carries_content(indication: Indication) -> bool {
     )
 }
 
+/// Stands for the letter in a message, to find where the language puts it: a
+/// character no message has.
+const PLACE: &str = "\u{FFFC}";
+
 /// The capital letter that a message of a changed selection names, between the
 /// message's words before and after it, which are not raised, as NVDA keeps them
 /// outside the letter's pitch commands (`_getSelectionMessageSpeech`,
@@ -247,11 +251,14 @@ fn selected_capital(
     let SegmentContent::Phrase(phrase) = content else {
         return None;
     };
-    let (of, text): (fn(SelectionText) -> Phrase, _) = match phrase {
-        Phrase::Selected(text) => (Phrase::Selected, text),
-        Phrase::Unselected(text) => (Phrase::Unselected, text),
-        Phrase::SelectedInstead(text) => (Phrase::SelectedInstead, text),
-        _ => return None,
+    let (of, text): (fn(SelectionText) -> Phrase, _) = if let Phrase::Selected(text) = phrase {
+        (Phrase::Selected, text)
+    } else if let Phrase::Unselected(text) = phrase {
+        (Phrase::Unselected, text)
+    } else if let Phrase::SelectedInstead(text) = phrase {
+        (Phrase::SelectedInstead, text)
+    } else {
+        return None;
     };
     let SelectionText::Character(letter) = text else {
         return None;
@@ -259,8 +266,6 @@ fn selected_capital(
     if !is_capital(letter) || character_name(loader, letter, None).is_some() {
         return None;
     }
-    // Where the language puts it is found by a character no message has.
-    const PLACE: &str = "\u{FFFC}";
     let message = phrase_text(loader, &of(SelectionText::Text(PLACE.to_owned())));
     let (before, after) = message.split_once(PLACE)?;
     let words = |words: &str| words.trim().to_owned();

@@ -82,7 +82,7 @@ step ReadText
 
 step ReadTextWithFormatting
   uia: supported uia::step_read_text_with_formatting
-  uia-remote: planned skeleton: Text read together with its controls and formatting
+  uia-remote: supported contract
   msaa: not applicable, MSAA has no text interface, and a classic edit control's text is read plain by ReadText
   messages: not applicable, an edit control's messages give no formatting
   ia2: planned browse

@@ -143,9 +143,7 @@ fn cached_id(element: &windows::Win32::UI::Accessibility::IUIAutomationElement) 
 
 /// Each line as the calls read it, with the instructions each takes, counted,
 /// within those it charges.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn each_line_is_read_as_by_calls() {
+pub(super) fn each_line_is_read_as_by_calls() {
     let app = MockApp::start_page();
     let page = Page::of(app.window());
     let expected: [&[&str]; 8] = [
@@ -195,9 +193,7 @@ fn each_line_is_read_as_by_calls() {
 /// Lent too few instructions for a line, the program stops, and the text of the
 /// pieces before its last clean place, with the text it says is left, is the
 /// line; the pieces before that place are those of the whole read.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn a_run_with_no_more_room_leaves_the_rest_from_a_clean_place() {
+pub(super) fn a_run_with_no_more_room_leaves_the_rest_from_a_clean_place() {
     let app = MockApp::start_page();
     let page = Page::of(app.window());
     let mut places = std::collections::BTreeSet::new();
@@ -242,9 +238,7 @@ const SPOKEN: [i32; 4] = [40004, 40031, 40034, 40035];
 
 /// The runs that a line of 1, 30 and 130 links takes, with the instructions
 /// executed and charged, asked as Core asks and lent as much as a program may.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn a_line_of_many_links_is_read_in_few_runs() {
+pub(super) fn a_line_of_many_links_is_read_in_few_runs() {
     let app = MockApp::start_links();
     let page = Page::of(app.window());
     let properties: Vec<i32> = (30_000..30_054).collect();

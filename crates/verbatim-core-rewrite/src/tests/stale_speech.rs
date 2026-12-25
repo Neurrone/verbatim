@@ -446,10 +446,12 @@ fn item_then(item: Read, under: bool, menu: Read) -> Did {
     // `event_focusEntered` does for a menu.
     let watched = (!item.1).then_some("ask 40 Follow");
     let menu_said = under.then_some(["stop all speech", "say c2"]);
-    let said = match item.0 {
-        Role::CheckMenuItem => "say c1 not Checked",
-        Role::RadioMenuItem => "say c1 RadioMenuItem",
-        _ => "say c1",
+    let said = if item.0 == Role::CheckMenuItem {
+        "say c1 not Checked"
+    } else if item.0 == Role::RadioMenuItem {
+        "say c1 RadioMenuItem"
+    } else {
+        "say c1"
     };
     let first: Vec<_> = watched
         .into_iter()
