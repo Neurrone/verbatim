@@ -38,7 +38,7 @@ First in this phase, because it changes messages and so the focus recordings.
 - [ ] Class `Notification`: help balloons and toasts, spoken as alerts. `nvda/source/NVDAObjects/behaviors.py:1002`. Legacy: "Help balloons and progress bars".
 - [ ] `toggleProgressBarOutput`: Toggles between beeps, speech, beeps and speech, and off, for reporting progress bar updates. `nvda/source/globalCommands.py:3345`.
 - [ ] `NVDAObject.event_liveRegionChange`: speaks a live region's changed text. `nvda/source/NVDAObjects/__init__.py:1238`.
-- [ ] `NVDAObject.event_typedCharacter`: echoes a typed character and word. `nvda/source/NVDAObjects/__init__.py:1256`. Legacy: "Typed character echo".
+- [ ] `NVDAObject.event_typedCharacter`: echoes a typed character and word. `nvda/source/NVDAObjects/__init__.py:1256`. Legacy: "Typed character echo". A control once protected stays so for its lifetime, since a password field loses the state as it closes and the end of a PIN would be echoed (`nvda/source/NVDAObjects/__init__.py:1130`).
 - [ ] `NVDAObject.event_selection`: speaks a newly selected item. `nvda/source/NVDAObjects/__init__.py:1314`. Legacy: "Selection and controlled lists".
 - [ ] `NVDAObject.event_stateChange`: speaks a changed state. `nvda/source/NVDAObjects/__init__.py:1341`. Legacy: "State changes".
 - [x] `NVDAObject.event_focusEntered`: speaks a container the focus entered. `nvda/source/NVDAObjects/__init__.py:1358`. Legacy: "Focus ancestry and window on switching". Traversal: typed-protocol site 2.

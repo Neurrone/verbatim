@@ -55,7 +55,7 @@ Every row of the port list in this phase (27 rows), one item per behaviour, with
 
 ### NVDA mechanisms behind the items
 
-- [ ] Text in a rectangle read from the model, with right-to-left runs normalized and chunks ordered into lines. `nvda/source/displayModel.py:233`, `nvda/source/displayModel.py:46`, `nvda/source/displayModel.py:89`.
+- [ ] Text in a rectangle read from the model, with right-to-left runs normalized and chunks ordered into lines. `nvda/source/displayModel.py:233`, `nvda/source/displayModel.py:46`, `nvda/source/displayModel.py:89`. Never asked of Start's search or of Windows' shell flyouts, whose suspended process would freeze the caller (`nvda/source/appModules/searchui.py:71`, `nvda/source/appModules/shellexperiencehost.py:61`).
 - [ ] Caret and focus rectangles found from the drawn caret and highlight. `nvda/source/displayModel.py:209`, `nvda/source/displayModel.py:276`.
 - [ ] Text change notifications requested per window and delivered on redraw. `nvda/source/displayModel.py:296`, `nvda/source/displayModel.py:319`.
 - [ ] The display model's text range, editable form included, for review and the caret. `nvda/source/displayModel.py:327`, `nvda/source/displayModel.py:699`.

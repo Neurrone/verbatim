@@ -185,7 +185,7 @@ The roadmap's Alt+Up and Alt+Down by control, native selection mode, quick navig
 - [ ] **Setting `virtualBuffers.findHistory`**: default featureFlag(optionsEnum="BoolFlag", behaviorOfDefault="enabled"). `nvda/source/config/configSpec.py:229`. Generated.
 - [ ] **Setting `virtualBuffers.nativeSelectionMode`**: default featureFlag(optionsEnum="BoolFlag", behaviorOfDefault="disabled"). `nvda/source/config/configSpec.py:230`. Generated.
 - [ ] **Setting `UIA.allowInChromium`**: default integer(0, 3, default=0). `nvda/source/config/configSpec.py:306`. Generated.
-- [ ] **Setting `annotations.reportDetails`**: default boolean(default=true). `nvda/source/config/configSpec.py:312`. Generated.
+- [ ] **Setting `annotations.reportDetails`**: default boolean(default=true). `nvda/source/config/configSpec.py:312`. Generated. Chrome ignores the limit on how many related objects are asked for, so Verbatim limits the answer itself (`nvda/source/NVDAObjects/IAccessible/__init__.py:1875`, 1944).
 - [ ] **Setting `annotations.reportAriaDescription`**: default boolean(default=true). `nvda/source/config/configSpec.py:313`. Generated.
 - [ ] **Settings panel `BrowseModePanel`**: the "Browse Mode" category of the settings dialog. `nvda/source/gui/settingsDialogs.py:2600`.
 

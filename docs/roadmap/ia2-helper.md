@@ -68,7 +68,7 @@ Waiting for Dickson:
 - [ ] **`ToggleButton` in `chromium`**: a kind of ia2Web.Ia2Web. `nvda/source/NVDAObjects/IAccessible/chromium.py:134`.
 - [ ] **`PresentationalList` in `chromium`**: a kind of ia2Web.Ia2Web. `nvda/source/NVDAObjects/IAccessible/chromium.py:142`.
 - [ ] **`Figure` in `chromium`**: a kind of ia2Web.Ia2Web. `nvda/source/NVDAObjects/IAccessible/chromium.py:158`.
-- [ ] **`EditorTextInfo` in `chromium`**: a kind of ia2Web.MozillaCompoundTextInfo. `nvda/source/NVDAObjects/IAccessible/chromium.py:163`.
+- [ ] **`EditorTextInfo` in `chromium`**: a kind of ia2Web.MozillaCompoundTextInfo. `nvda/source/NVDAObjects/IAccessible/chromium.py:163`. The text at the caret's own offset is never asked: in large files in Visual Studio Code it is very slow (`nvda/source/NVDAObjects/IAccessible/chromium.py:171`).
 - [ ] **`Editor` in `chromium`**: a kind of ia2Web.Editor. `nvda/source/NVDAObjects/IAccessible/chromium.py:176`.
 - [ ] **`MozillaCompoundTextInfo` in `ia2TextMozilla`**: a kind of CompoundTextInfo. `nvda/source/NVDAObjects/IAccessible/ia2TextMozilla.py:45`.
 - [ ] **`IA2WebAnnotationTarget` in `ia2Web`**: a kind of AnnotationTarget. `nvda/source/NVDAObjects/IAccessible/ia2Web.py:42`.
@@ -92,7 +92,7 @@ Waiting for Dickson:
 - [ ] **`GeckoPluginWindowRoot` in `mozilla`**: a kind of WindowRoot. `nvda/source/NVDAObjects/IAccessible/mozilla.py:208`.
 - [ ] **`TextLeaf` in `mozilla`**: a kind of Mozilla. `nvda/source/NVDAObjects/IAccessible/mozilla.py:236`.
 - [ ] **`Gecko_ia2_TextInfo` in `gecko_ia2`**: a kind of VirtualBufferTextInfo. `nvda/source/virtualBuffers/gecko_ia2.py:47`.
-- [ ] **`Gecko_ia2` in `gecko_ia2`**: a kind of VirtualBuffer. `nvda/source/virtualBuffers/gecko_ia2.py:281`.
+- [ ] **`Gecko_ia2` in `gecko_ia2`**: a kind of VirtualBuffer. `nvda/source/virtualBuffers/gecko_ia2.py:281`. A page in the background is never asked whether it still lives, since a browser that hangs would then freeze every focus change (`nvda/source/virtualBuffers/gecko_ia2.py:325`).
 - [ ] **`_Ia2Selection` in `gecko_ia2`** `nvda/source/virtualBuffers/gecko_ia2.py:801`.
 
 ### Corrections to the NVDA documents

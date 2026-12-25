@@ -38,7 +38,7 @@ Waiting for Dickson: additions to the extension interface for document overlays 
 - [ ] **`Node` in `webKit`**: a kind of IAccessible. `nvda/source/NVDAObjects/IAccessible/webKit.py:16`.
 - [ ] **`EditableText` in `webKit`**: a kind of Node. `nvda/source/NVDAObjects/IAccessible/webKit.py:35`.
 - [ ] **`MSHTMLTextInfo` in `MSHTML`**: a kind of VirtualBufferTextInfo. `nvda/source/virtualBuffers/MSHTML.py:29`.
-- [ ] **`MSHTML` in `MSHTML`**: a kind of VirtualBuffer. `nvda/source/virtualBuffers/MSHTML.py:225`.
+- [ ] **`MSHTML` in `MSHTML`**: a kind of VirtualBuffer. `nvda/source/virtualBuffers/MSHTML.py:225`. A hosted Windows app in the background is suspended and must not be asked whether its page still lives, and a page that does not answer is taken as gone, not asked at every focus (`nvda/source/virtualBuffers/MSHTML.py:290`, 298).
 - [ ] **`WebKit_TextInfo` in `webKit`**: a kind of VirtualBufferTextInfo. `nvda/source/virtualBuffers/webKit.py:18`.
 - [ ] **`WebKit` in `webKit`**: a kind of VirtualBuffer. `nvda/source/virtualBuffers/webKit.py:43`.
 
@@ -67,7 +67,7 @@ Waiting for Dickson: additions to the extension interface for document overlays 
 - [ ] **`virtualBuffers.adobeAcrobat.AdobeAcrobat` in `adobeAcrobat`** `nvda/source/NVDAObjects/IAccessible/adobeAcrobat.py:254`, `nvda/source/NVDAObjects/IAccessible/adobeAcrobat.py:253`.
 - [ ] **`AcrobatNode` in `adobeAcrobat`**: a kind of IAccessible. `nvda/source/NVDAObjects/IAccessible/adobeAcrobat.py:60`.
 - [ ] **`RootNode` in `adobeAcrobat`**: a kind of AcrobatNode. `nvda/source/NVDAObjects/IAccessible/adobeAcrobat.py:237`.
-- [ ] **`RootTextNode` in `adobeAcrobat`**: a kind of RootNode. `nvda/source/NVDAObjects/IAccessible/adobeAcrobat.py:272`.
+- [ ] **`RootTextNode` in `adobeAcrobat`**: a kind of RootNode. `nvda/source/NVDAObjects/IAccessible/adobeAcrobat.py:272`. A current Acrobat is tried once for the crash that NVDA works around here (`nvda/source/NVDAObjects/IAccessible/adobeAcrobat.py:275`).
 - [ ] **`AcrobatTextInfo` in `adobeAcrobat`**: a kind of NVDAObjectTextInfo. `nvda/source/NVDAObjects/IAccessible/adobeAcrobat.py:281`.
 - [ ] **`EditableTextNode` in `adobeAcrobat`**: a kind of EditableText, AcrobatNode. `nvda/source/NVDAObjects/IAccessible/adobeAcrobat.py:295`.
 - [ ] **`BadFocusStates` in `adobeAcrobat`**: a kind of AcrobatNode. `nvda/source/NVDAObjects/IAccessible/adobeAcrobat.py:320`.

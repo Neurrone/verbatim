@@ -19,7 +19,7 @@ What must exist before the rules are judged:
 The rules:
 
 - [x] The rule types and the parser of `module.toml` with its load checks (`crates/verbatim-extension-rules`), which say when each rule is judged and what it reads. Its tests hold the cases of `docs/porting/rules/check_rules.py` and load every rule under `docs/porting/rules/`.
-- [ ] The matcher, with the built-in files compiled into Verbatim and what the loader says of each rule logged ([the extension system](../design/extensions.md), "What is built when", which lists what this build settles). Loading installed files stays with [the extension host](extension-host.md).
+- [ ] The matcher, with the built-in files compiled into Verbatim and what the loader says of each rule logged ([the extension system](../design/extensions.md), "What is built when", which lists what this build settles). Loading installed files stays with [the extension host](extension-host.md). It must also have `application-version`, which seven rules use and nothing in Verbatim reads yet: which process reads it is still to be decided, and it must be in the recording.
 - [ ] The facts by which a rule refuses a focus before the commit, carried by the candidate's one read ("Refusing a focus" in the rules of extensions). They cover NVDA's `shouldAllowIAccessibleFocusEvent` overrides in its application and toolkit code.
 - [ ] The ten rules to try first, each in its program, since each rests on a different part of the format:
   - `office-dialog-field` with `sdm-focus-elsewhere`, in Word's Font dialog;
@@ -104,7 +104,7 @@ Decided, and not wired into the rewrite:
 - [x] A dialog's text reads inside option panes, panels, paragraphs, sections and text frames. `nvda/source/NVDAObjects/behaviors.py:112`. Traversal: typed-protocol site 4.
 - [ ] An MSAA client that NVDA makes a `Dialog` by its window class is one inside another dialog's text too, so that the focus in it ends that text. `nvda/source/NVDAObjects/behaviors.py:125`. Traversal: typed-protocol site 4.
 - [x] A read-only MSAA edit field in a dialog's text is read whole through its window's text, not as its value (`crates/verbatim-core-rewrite/src/machinery/object/dialogs.rs`). A rich edit control's is still its value. `nvda/source/NVDAObjects/behaviors.py:177`. Traversal: typed-protocol site 4.
-- [ ] Class `Groupbox`: a group box, its label read for its first control. `nvda/source/NVDAObjects/IAccessible/__init__.py:2376`. Legacy: "Native controls". Traversal: typed-protocol site 9.
+- [ ] Class `Groupbox`: a group box, its label read for its first control. `nvda/source/NVDAObjects/IAccessible/__init__.py:2376`. Legacy: "Native controls". Traversal: typed-protocol site 9. Its description is slow to read, so whether it is announced as an ancestor is worked out once for each object (`nvda/source/NVDAObjects/IAccessible/__init__.py:2400`).
 - [ ] Class `TrayClockWClass`: the taskbar clock. `nvda/source/NVDAObjects/IAccessible/__init__.py:2411`. Chosen by 2 class map entries (`nvda/source/NVDAObjects/IAccessible/__init__.py`, lines 2851 to 2852).
 - [x] Class `OutlineItem`: a tree item read through MSAA. `nvda/source/NVDAObjects/IAccessible/__init__.py:2437`.
 - [ ] Class `List`: an MSAA list. `nvda/source/NVDAObjects/IAccessible/__init__.py:2446`. Chosen by 2 class map entries (`nvda/source/NVDAObjects/IAccessible/__init__.py`, lines 2855 to 2859). Legacy: "Native controls".
@@ -149,7 +149,7 @@ Decided, and not wired into the rewrite:
 - [ ] Class `Toast_win8`: Windows 8 toasts. `nvda/source/NVDAObjects/UIA/__init__.py:2811`. not applicable: Windows 8 toasts (`ToastContentHost`, `NVDAObjects/UIA/__init__.py:1276`); Verbatim supports Windows 11 only.
 - [ ] Class `Toast_win10`: Windows 10 and 11 toasts, with a repeat within a second dropped. `nvda/source/NVDAObjects/UIA/__init__.py:2815`. Legacy: "Toasts".
 - [ ] Class `ToolTip`: a UI Automation tooltip. `nvda/source/NVDAObjects/UIA/__init__.py:2837`. Legacy: "Help balloons and progress bars".
-- [ ] Class `WpfTextView`: a WPF text view, its name and state changes ignored. `nvda/source/NVDAObjects/UIA/__init__.py:2841`.
+- [ ] Class `WpfTextView`: a WPF text view, its name and state changes ignored. `nvda/source/NVDAObjects/UIA/__init__.py:2841`. Reading a text attribute makes it raise them too, so no read may follow from them (`nvda/source/NVDAObjects/UIA/__init__.py:2842`).
 - [ ] Class `SearchField`: a search field with suggestions. `nvda/source/NVDAObjects/UIA/__init__.py:2855`. Legacy: "Selection and controlled lists".
 - [ ] Class `SuggestionsList`: a suggestion list, its count spoken when its layout changes. `nvda/source/NVDAObjects/UIA/__init__.py:2861`. Legacy: "Selection and controlled lists".
 - [ ] Class `SuggestionListItem`: a suggestion, spoken when selected. `nvda/source/NVDAObjects/UIA/__init__.py:2885`. Legacy: "Selection and controlled lists".
