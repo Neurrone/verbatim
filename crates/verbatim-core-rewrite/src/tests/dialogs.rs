@@ -13,8 +13,8 @@ use verbatim_protocol::peer::walk_answers::{
     TreeNode,
 };
 use verbatim_protocol::peer::{
-    EventKind, Failure, NodeRef, Outcome, PropertyReads, PropertySet, ReaderMsaaNodeRef,
-    ReaderNodeRef, RequestNumber, fixtures,
+    AppFailure, EventKind, Failure, NodeRef, Outcome, PropertyReads, PropertySet,
+    ReaderMsaaNodeRef, ReaderNodeRef, RequestNumber, fixtures,
 };
 
 use super::APP;
@@ -377,6 +377,12 @@ fn a_dialog_whose_description_becomes_empty_is_described_by_its_text() {
     };
     assert_eq!(described(&mut rig, "Own"), ["say Own"]);
     assert_eq!(described(&mut rig, ""), ["ask 40 Subtree"]);
+    assert_eq!(one_text(&mut rig, "Saved"), ["say Saved"]);
+    // One that cannot be read is empty too.
+    assert_eq!(described(&mut rig, "Own"), ["say Own"]);
+    let failed = Err(AppFailure::TimedOut);
+    let did = super::events::property_read(&mut rig, watch, PropertyId::Description, failed);
+    assert_eq!(did, ["ask 40 Subtree"]);
     assert_eq!(one_text(&mut rig, "Saved"), ["say Saved"]);
 }
 

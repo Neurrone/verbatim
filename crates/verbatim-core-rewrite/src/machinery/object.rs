@@ -179,7 +179,11 @@ pub(in crate::machinery) enum Changed {
 /// say it alone (`NVDAObjects/__init__.py` 1341 to 1419), and written into the
 /// focus's record, so the record keeps what the control was last read as; what
 /// was said of it is kept apart, for the change is told against that. The rest
-/// is as it was last read. A dialog's text is walked only for a change of its
+/// is as it was last read. A read that failed is presented as one, and leaves
+/// the record as it was: NVDA keeps no property past the event, only what was
+/// said, and whatever needs the property next reads it again, or, as its check
+/// for a repeated focus does (`UIAHandler/__init__.py` 902 to 922), needs none;
+/// so what was last read stands in for that read. A dialog's text is walked only for a change of its
 /// description, as NVDA reads a description only when it is asked for
 /// (`Dialog._get_description`, `NVDAObjects/behaviors.py` 189 to 194).
 pub(in crate::machinery) async fn presented_after(
@@ -210,27 +214,28 @@ pub(in crate::machinery) async fn presented_after(
     };
     let now = Now::read(cx, (&node, api), changed).await?;
     let own = cx.read(own);
-    write(cx, &at, |read, window| {
+    let mut told = write(cx, &at, |read, window| {
         own_program::named(now.into_read(read), window, own)
     })?;
     if changed == Changed::Description {
-        let dialog = cx.with(false, |shared| shared.core.focus.undescribed_at(&at));
+        let dialog = cx.with(false, |shared| shared.core.focus.undescribed_as(&at, &told));
         if let Some(dialog) = dialog
             && let Some(text) = dialogs::text(cx, &dialog).await?
         {
-            write(cx, &at, |read, _| read.described(text))?;
+            told = write(cx, &at, |read, _| read.described(text))?;
         }
     }
     let presented = cx.with(false, |shared| {
         let focus = &shared.core.focus;
-        focus.presented_at(&at).zip(focus.behaviours_at(&at))
+        focus.presented_as(&at, &told).zip(focus.behaviours_at(&at))
     });
     let (presented, behaviours) = presented.ok_or(Unanswered::NotThere)?;
     Ok(Some((presented, Judged::chosen(behaviours))))
 }
 
 /// Writes what the ancestry entry `at` names reads as now, `now` of what it
-/// last read as and its window, into the focus's record, its one owner.
+/// last read as and its window, into the focus's record, its one owner, and
+/// answers it ([`Focus::read_again`]).
 ///
 /// # Errors
 ///
@@ -239,7 +244,7 @@ fn write(
     cx: &mut Cx,
     at: &AsOf<Focus, Place>,
     now: impl FnOnce(&FocusRead, &NodeWindow) -> FocusRead,
-) -> Result<(), Unanswered> {
+) -> Result<FocusRead, Unanswered> {
     cx.with(true, |shared| shared.core.focus.read_again(at, now))
         .ok_or(Unanswered::NotThere)
 }
@@ -295,7 +300,8 @@ impl Now {
         })
     }
 
-    /// `last`, the control as it was last read, as it is now.
+    /// `last`, the control as it was last read, as it is now, a failure
+    /// included.
     fn into_read(self, last: &FocusRead) -> FocusRead {
         let mut fields = last.copied();
         match self {

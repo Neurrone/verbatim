@@ -9,7 +9,7 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{EventKind, fixtures};
+use verbatim_protocol::peer::{AppFailure, EventKind, PropertyRead, Reading, fixtures};
 
 use super::APP;
 use super::drain::{accepts, reads, win};
@@ -100,6 +100,25 @@ fn now(rig: &mut Rig, (number, ids): (u64, MsaaIds), id: PropertyId, value: Prop
     answers(rig, vec![Done::Read(read)])
 }
 
+/// The application answers the read of the focus's states with `role` and
+/// `states`.
+#[track_caller]
+fn states_read(rig: &mut Rig, role: Reading, states: Reading) -> Did {
+    let given = [(PropertyId::Role, role), (PropertyId::States, states)];
+    let given = given.map(|(id, value)| PropertyRead { id, value });
+    let read = fixtures::node_read(NODE.0, WINDOW, read_of::<StatesRead>(given));
+    answers(rig, vec![Done::Read(addressed(read, NODE.1))])
+}
+
+/// The focus as an object of a page, read through `IAccessible2`, of `role`
+/// with `states`.
+fn page(role: Role, states: &[State]) -> NodeRead {
+    let mut plain = control(NODE, (role, "Chrome_RenderWidgetHostHWND"), states, vec![]);
+    let values = &mut plain.values.0;
+    values.retain(|value| value.id != PropertyId::MsaaAddress);
+    ia2(plain, Some(FOCUS), -5)
+}
+
 /// A focus on an item of `role` in a window of `class`.
 pub(super) fn item(class: &str, role: Role) -> Rig {
     focused(control(NODE, (role, class), &[], Vec::new()))
@@ -178,12 +197,7 @@ fn a_button_that_gains_a_pressed_state_says_its_release() {
     ] {
         assert_eq!(changes(&mut rig), [READ]);
         let toggle = PropertyValue::Role(Role::ToggleButton);
-        let given = [
-            has(PropertyId::Role, toggle),
-            has(PropertyId::States, states(now_on)),
-        ];
-        let read = fixtures::node_read(NODE.0, WINDOW, read_of::<StatesRead>(given));
-        let did = answers(&mut rig, vec![Done::Read(addressed(read, NODE.1))]);
+        let did = states_read(&mut rig, Ok(Some(toggle)), Ok(Some(states(now_on))));
         assert_eq!(did, [said]);
     }
 }
@@ -240,15 +254,6 @@ fn a_value_a_name_and_a_description_are_said_of_the_focus() {
 /// (`NVDAObjects/IAccessible/__init__.py` 595 to 597, 2019 to 2023).
 #[test]
 fn typing_in_a_text_says_and_asks_nothing_of_its_value() {
-    let page = |role, states: &[State]| {
-        let read = control(NODE, (role, "Chrome_RenderWidgetHostHWND"), states, vec![]);
-        let mut plain = read;
-        plain
-            .values
-            .0
-            .retain(|value| value.id != PropertyId::MsaaAddress);
-        ia2(plain, Some(FOCUS), -5)
-    };
     let typed = [
         page(Role::EditableText, &[State::Focused]),
         page(Role::ComboBox, &[State::Focused, State::Editable]),
@@ -267,6 +272,44 @@ fn typing_in_a_text_says_and_asks_nothing_of_its_value() {
     // One that is no text says it.
     let mut rig = focused(page(Role::ComboBox, &[State::Focused]));
     assert_eq!(told(&mut rig, EventKind::ValueChange, FOCUS), [READ]);
+}
+
+/// Whether a control is a text is chosen as the focus comes to it, as NVDA
+/// chooses an object's classes once, as it makes it
+/// (`NVDAObjects/IAccessible/__init__.py` 595 to 597): one that becomes editable
+/// goes on saying its values, and a text that is editable no more, or whose
+/// states or role could not be read once, does not begin to.
+#[test]
+fn a_control_is_a_text_or_not_from_its_focus_on() {
+    let gone = || Err(AppFailure::TimedOut);
+    let role = |role| Ok(Some(PropertyValue::Role(role)));
+    let (focused_only, editable) = ([State::Focused], [State::Focused, State::Editable]);
+    for (first, then, on, asks) in [
+        (
+            Role::ComboBox,
+            role(Role::ComboBox),
+            &focused_only[..],
+            true,
+        ),
+        (Role::ComboBox, role(Role::ComboBox), &editable, false),
+        (Role::ComboBox, gone(), &editable, false),
+        (Role::EditableText, gone(), &focused_only, false),
+    ] {
+        let was = states(on);
+        let becomes = if on.len() == 1 {
+            &editable[..]
+        } else {
+            &focused_only
+        };
+        for now_on in [Ok(Some(states(becomes))), gone()] {
+            let case = format!("{first:?} {was:?} read as {then:?} {now_on:?}");
+            let mut rig = focused(page(first, on));
+            assert_eq!(changes(&mut rig), [READ], "{case}");
+            states_read(&mut rig, then.clone(), now_on).nothing();
+            let did = told(&mut rig, EventKind::ValueChange, FOCUS);
+            assert_eq!(did, if asks { &[READ][..] } else { &[] }, "{case}");
+        }
+    }
 }
 
 /// A progress bar's percentage is not said, for which NVDA beeps; a value that

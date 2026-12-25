@@ -76,6 +76,21 @@ impl FocusRead {
             ..self.copied()
         })
     }
+
+    /// The same read, with `held` in place of each property a change reads
+    /// whose read failed.
+    #[must_use]
+    pub(crate) fn or_held(&self, held: &Self) -> Self {
+        let (now, held) = (self.copied(), held.copied());
+        Self::new(FocusReadFields {
+            name: now.name.or(held.name),
+            role: now.role.or(held.role),
+            value: now.value.or(held.value),
+            states: now.states.or(held.states),
+            description: now.description.or(held.description),
+            ..now
+        })
+    }
 }
 
 /// What the focus ancestry keeps of a control beside its [`FocusRead`], by its

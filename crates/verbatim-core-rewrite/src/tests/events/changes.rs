@@ -65,6 +65,12 @@ fn the_focus_report_gives_what_a_change_read() {
     for (property, value, says) in spoken() {
         assert_eq!(property_now(&mut rig, watch, property, value), [says]);
     }
+    // A read that fails leaves what was last read.
+    for (property, ..) in spoken() {
+        changes(&mut rig, watch, property);
+        assert_eq!(rig.pass(PUMP_MAX_DELAY), READ);
+        reads(&mut rig, property, Err(AppFailure::TimedOut)).nothing();
+    }
     let Committed::Live(_, ancestry) = rig.reducer.focus_report() else {
         panic!("the focus is committed");
     };

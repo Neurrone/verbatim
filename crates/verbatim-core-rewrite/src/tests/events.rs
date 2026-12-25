@@ -12,7 +12,7 @@ use super::rig::Rig;
 use crate::probe::{self, EntryScript, Why};
 use crate::{Because, Decision, GaveUp, On, Outcome, Start, Verdict};
 
-pub(super) use values::{property_now, states_now};
+pub(super) use values::{property_now, property_read, states_now};
 
 /// A rig with the listener up, and the scripts the probe's entries run.
 pub(super) fn rig(scripts: &[EntryScript]) -> Rig {

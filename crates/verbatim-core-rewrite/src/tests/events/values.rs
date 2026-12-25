@@ -50,9 +50,20 @@ pub(in crate::tests) fn property_now(
     property: PropertyId,
     value: PropertyValue,
 ) -> Did {
+    property_read(rig, watch, property, Ok(Some(value)))
+}
+
+/// As [`property_now`], whose read answers `value`, or fails.
+#[track_caller]
+pub(in crate::tests) fn property_read(
+    rig: &mut Rig,
+    watch: RequestNumber,
+    property: PropertyId,
+    value: Reading,
+) -> Did {
     changes(rig, watch, property);
     assert_eq!(rig.pass(PUMP_MAX_DELAY), ["ask 40 Read"]);
-    reads(rig, property, Ok(Some(value)))
+    reads(rig, property, value)
 }
 
 #[expect(clippy::unused_async, reason = "a script is a list's handler")]

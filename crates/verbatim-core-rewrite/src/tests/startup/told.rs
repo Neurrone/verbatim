@@ -9,10 +9,10 @@ use verbatim_model::Role;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{ListenerTell, Outcome, fixtures};
+use verbatim_protocol::peer::{AppFailure, ListenerTell, Outcome, fixtures};
 
 use super::super::APP;
-use super::super::events::property_now;
+use super::super::events::{property_now, property_read};
 use super::super::rig::{Did, Rig};
 use super::super::{drain, inputs, msaa};
 use super::{FAKE, FOCUS_READ, READS, answered, menu_ended, program, started};
@@ -374,6 +374,19 @@ fn a_focus_told_again_on_an_element_renamed_since_it_was_read_is_a_repeat() {
         rig.heard(focused(TOLD, WINDOW, "Pause")).nothing();
         assert_eq!(rig.decided(), ["refused Repeat"]);
     }
+}
+
+/// The element read has a change of its name whose read fails, and its program
+/// tells the focus on it again: a repeat, as in NVDA, which reads no name for
+/// it (`UIAHandler/__init__.py` 902 to 922).
+#[test]
+fn a_focus_told_again_after_a_read_of_its_name_failed_is_a_repeat() {
+    let mut rig = read_at_startup();
+    let watch = rig.last(APP);
+    let failed = Err(AppFailure::TimedOut);
+    property_read(&mut rig, watch, PropertyId::Name, failed).nothing();
+    rig.heard(focused(TOLD, WINDOW, "c7")).nothing();
+    assert_eq!(rig.decided(), ["refused Repeat"]);
 }
 
 /// [`TOLD`] read as the object with the focus after a menu's end, and said.

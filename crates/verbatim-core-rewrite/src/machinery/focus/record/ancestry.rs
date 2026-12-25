@@ -2,7 +2,7 @@
 
 use std::iter;
 
-use verbatim_model::Role;
+use verbatim_model::{Role, State, StateSet};
 use verbatim_protocol::peer::{AppFailure, Identity, NodeApi, NodeWindow};
 
 use super::{Ancestry, Instance, Kept};
@@ -11,7 +11,7 @@ use crate::features::{FocusRead, Placed};
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::object::Object;
 use crate::machinery::settings::AppName;
-use crate::objects::behaviours::{Composed, Is, Judged, Rules};
+use crate::objects::behaviours::{Behaviours, Composed, Is, Judged, Rules};
 
 /// An ancestry as held, live or detached.
 #[derive(Clone, Copy, Debug)]
@@ -32,11 +32,15 @@ pub(in crate::machinery::focus) struct AncestryEntry {
     /// The name of the program serving its window, as of the commit.
     pub(super) app: AppName,
     /// What it reads as, as last read: by its commit, and each property since
-    /// by the change that told it ([`Focus::read_again`](super::Focus::read_again)).
+    /// by the last change that told it whose read did not fail
+    /// ([`Focus::read_again`](super::Focus::read_again)).
     pub(super) read: FocusRead,
     /// What its place alone reads.
     pub(super) placed: Placed,
     pub(super) composed: Composed,
+    /// Whether it is a text that is not yet an edit field here
+    /// ([`is_unported_text`]), chosen once, by its commit, as `composed` is.
+    pub(super) unported_text: bool,
     pub(super) reported: Reported,
     /// Whether the walk of a later focus met it, so that an MSAA event of it is
     /// no longer the ancestor's: NVDA's walk made a second object of it, which
@@ -303,6 +307,7 @@ impl AncestryEntry {
             identity,
             window,
             app,
+            unported_text: is_unported_text(class.api(), &read, behaviours),
             read,
             placed,
             composed: Composed::new(behaviours),
@@ -355,10 +360,34 @@ impl AncestryEntry {
 
     /// What it is presented as.
     pub(super) fn presented(&self) -> Presented {
+        self.presented_as(&self.read)
+    }
+
+    /// What it is presented as when it reads as `read`.
+    pub(super) fn presented_as(&self, read: &FocusRead) -> Presented {
         let behaviours = self.composed.behaviours();
         let behaviours = Judged::chosen(behaviours);
-        Presented::of(&self.read, &self.placed, behaviours, &Rules::loaded())
+        Presented::of(read, &self.placed, behaviours, &Rules::loaded())
     }
+}
+
+/// Whether a control that `read` as this through `api`, with `behaviours`, is a
+/// text read through MSAA that is not yet an edit field here: `IAccessible2`'s,
+/// by its role or its editable state, as NVDA chooses
+/// `EditableTextWithAutoSelectDetection` as it makes the object
+/// (`NVDAObjects/IAccessible/__init__.py` 595 to 597), whose
+/// `event_valueChange` says nothing (2019 to 2023); and any other of the edit
+/// field's role.
+// TODO(port): both as edit fields; and an MSAA edit field with neither
+// `IAccessible2` nor a caret of its own (`UnidentifiedEdit`), whose value
+// NVDA says.
+fn is_unported_text(api: NodeApi, read: &FocusRead, behaviours: Behaviours) -> bool {
+    let ia2 = api == NodeApi::Ia2;
+    let editable = |states: &StateSet| states.contains(State::Editable);
+    !behaviours.has(Is::EditableText)
+        && (ia2 || api == NodeApi::Msaa)
+        && (read.role().or_empty() == Some(&Role::EditableText)
+            || (ia2 && read.states().or_empty().is_some_and(editable)))
 }
 
 /// An ancestry entry's fields, as

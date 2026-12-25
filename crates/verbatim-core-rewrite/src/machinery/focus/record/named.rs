@@ -2,7 +2,6 @@
 //! names, and what a change's read reaches it by.
 
 use verbatim_model::objects::EventIds;
-use verbatim_model::{Role, State, StateSet};
 use verbatim_protocol::peer::{Identity, NodeApi, NodeRef};
 
 use super::ancestry::AncestryEntry;
@@ -10,9 +9,7 @@ use super::kept_facts::Place;
 use super::{Focus, Kept, Now, Reach};
 use crate::machinery::as_of::AsOf;
 use crate::machinery::commands::AncestryNode;
-use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::foreground::Foreground;
-use crate::objects::behaviours::Is;
 
 impl Focus {
     /// The control of the live ancestry that an MSAA event of the ids `ids` is
@@ -53,25 +50,12 @@ impl Focus {
         }
     }
 
-    /// Whether the committed focus is a text read through MSAA that is not yet
-    /// an edit field here, so that a change of its value is one of its text:
-    /// `IAccessible2`'s, by its role or its editable state
-    /// (`NVDAObjects/IAccessible/__init__.py` 595 to 597, whose
-    /// `event_valueChange`, 2019 to 2023, says nothing), and any other of the
-    /// edit field's role.
-    // TODO(port): both as edit fields; and an MSAA edit field with neither
-    // `IAccessible2` nor a caret of its own (`UnidentifiedEdit`), whose value
-    // NVDA says.
+    /// Whether the committed focus is a text that is not yet an edit field here
+    /// ([`AncestryEntry::unported_text`]), so that a change of its value is one
+    /// of its text, and says nothing.
     pub(in crate::machinery) fn is_unported_text(&self) -> bool {
-        self.ancestry().is_some_and(|ancestry| {
-            let focus = ancestry.focus();
-            let ia2 = focus.api == NodeApi::Ia2;
-            let editable = |states: &StateSet| states.contains(State::Editable);
-            !focus.composed.has(Is::EditableText)
-                && (ia2 || focus.api == NodeApi::Msaa)
-                && (focus.read.role().or_empty() == Some(&Role::EditableText)
-                    || (ia2 && focus.read.states().or_empty().is_some_and(editable)))
-        })
+        self.ancestry()
+            .is_some_and(|ancestry| ancestry.focus().unported_text)
     }
 
     /// The API that the ancestry entry `at` was read through, and its node when

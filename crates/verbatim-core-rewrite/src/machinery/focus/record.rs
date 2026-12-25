@@ -417,9 +417,18 @@ impl Focus {
         &self,
         at: &AsOf<Self, Place>,
     ) -> Option<Undescribed> {
+        self.undescribed_as(at, &self.entry(at)?.read)
+    }
+
+    /// As [`Self::undescribed_at`], when the entry reads as `read`.
+    pub(in crate::machinery) fn undescribed_as(
+        &self,
+        at: &AsOf<Self, Place>,
+        read: &FocusRead,
+    ) -> Option<Undescribed> {
         let entry = self.entry(at)?;
         Undescribed::of(
-            (&entry.read, entry.composed.behaviours()),
+            (read, entry.composed.behaviours()),
             self.node_at(at),
             (&entry.window, entry.identity.as_ref()),
         )
@@ -479,6 +488,15 @@ impl Focus {
         self.entry(at).map(AncestryEntry::presented)
     }
 
+    /// As [`Self::presented_at`], when the entry reads as `read`.
+    pub(in crate::machinery) fn presented_as(
+        &self,
+        at: &AsOf<Self, Place>,
+        read: &FocusRead,
+    ) -> Option<Presented> {
+        self.entry(at).map(|entry| entry.presented_as(read))
+    }
+
     /// The behaviours of the ancestry entry `at` names, kept since its commit.
     pub(crate) fn behaviours_at(&self, at: &AsOf<Self, Place>) -> Option<Behaviours> {
         self.entry(at).map(|entry| entry.composed.behaviours())
@@ -508,15 +526,18 @@ impl Focus {
 
     /// Writes what the ancestry entry `at` names reads as now: `now` of what it
     /// last read as and its window. `None` once its commit is no longer held.
-    /// This is the one write of it after the commit.
+    /// This is the one write of it after the commit. A property whose read
+    /// failed keeps what it was last read as; the answer has the failure, which
+    /// the change is said by.
     pub(in crate::machinery) fn read_again(
         &mut self,
         at: &AsOf<Self, Place>,
         now: impl FnOnce(&FocusRead, &NodeWindow) -> FocusRead,
-    ) -> Option<()> {
+    ) -> Option<FocusRead> {
         let entry = self.entry_mut(at)?;
-        entry.read = now(&entry.read, &entry.window);
-        Some(())
+        let now = now(&entry.read, &entry.window);
+        entry.read = now.or_held(&entry.read);
+        Some(now)
     }
 
     /// What was last said of the ancestry entry `at` names.
