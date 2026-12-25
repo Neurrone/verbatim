@@ -11,10 +11,11 @@
 //! `WindowsForms10.SysTreeView32.app.0.141b42a_r9_ad1`. With `state_images`,
 //! every item has a state image, as in a tree view that draws its own check
 //! boxes (msconfig's, say) rather than having the control's
-//! (`TVS_CHECKBOXES`, whose items MSAA reports as check boxes rather than
-//! tree view items): unchecked, or checked or partly checked as the item's
-//! `checked` or `mixed` state says. An item's `expanded` state expands it,
-//! and `selected` makes it the control's selected item.
+//! (`TVS_CHECKBOXES`, which `check_boxes` asks for, whose items MSAA
+//! reports as check boxes rather than tree view items): unchecked, or
+//! checked or partly checked as the item's `checked` or `mixed` state says.
+//! An item's `expanded` state expands it, and `selected` makes it the
+//! control's selected item.
 
 use std::sync::atomic::{AtomicIsize, Ordering};
 
@@ -27,12 +28,12 @@ use windows::Win32::UI::Controls::{
     HTREEITEM, ICC_TREEVIEW_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx,
     TREE_VIEW_ITEM_STATE_FLAGS, TVE_EXPAND, TVGN_CARET, TVI_LAST, TVI_ROOT, TVIF_STATE, TVIF_TEXT,
     TVINSERTSTRUCTW, TVINSERTSTRUCTW_0, TVIS_STATEIMAGEMASK, TVITEMW, TVM_EXPAND, TVM_INSERTITEMW,
-    TVM_SELECTITEM, TVM_SETITEMW, TVS_HASBUTTONS, TVS_HASLINES, WC_TREEVIEWW,
+    TVM_SELECTITEM, TVM_SETITEMW, TVS_CHECKBOXES, TVS_HASBUTTONS, TVS_HASLINES, WC_TREEVIEWW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, CreateWindowExW, GetClassInfoExW, HMENU, OBJID_CLIENT, RegisterClassExW,
-    SendMessageW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_GETOBJECT, WNDCLASSEXW, WNDPROC, WS_CHILD,
-    WS_VISIBLE,
+    CallWindowProcW, CreateWindowExW, GWL_STYLE, GetClassInfoExW, GetWindowLongPtrW, HMENU,
+    OBJID_CLIENT, RegisterClassExW, SendMessageW, SetWindowLongPtrW, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WM_GETOBJECT, WNDCLASSEXW, WNDPROC, WS_CHILD, WS_VISIBLE,
 };
 use windows::core::{PCWSTR, PWSTR};
 use windows_core::Interface;
@@ -80,6 +81,11 @@ fn create_in_context(parent: HWND, node: &FixtureNode) -> windows::core::Result<
         PCWSTR(class.as_ptr())
     };
     let style = WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | TVS_HASBUTTONS | TVS_HASLINES);
+    // One whose fixture gives no place is 300 pixels each way.
+    let [left, top, width, height] = match node.location {
+        [0, 0, 0, 0] => [0, 0, 300, 300],
+        place => place,
+    };
     // SAFETY: the class is comctl32's, or registered above from it;
     // `parent` is the host window, created on this thread.
     let tree = unsafe {
@@ -88,16 +94,25 @@ fn create_in_context(parent: HWND, node: &FixtureNode) -> windows::core::Result<
             class_name,
             PCWSTR::null(),
             style,
-            0,
-            0,
-            300,
-            300,
+            left,
+            top,
+            width,
+            height,
             Some(parent),
             None::<HMENU>,
             None,
             None,
         )
     }?;
+    if node.check_boxes {
+        // The style takes effect only on a tree view already made, before its
+        // items (Microsoft's documentation of `TVS_CHECKBOXES`).
+        // SAFETY: the tree view just created on this thread.
+        let style = unsafe { GetWindowLongPtrW(tree, GWL_STYLE) };
+        let checks = isize::try_from(TVS_CHECKBOXES).unwrap_or(0);
+        // SAFETY: the same tree view; a style is a plain number.
+        unsafe { SetWindowLongPtrW(tree, GWL_STYLE, style | checks) };
+    }
     insert_items(tree, TVI_ROOT, &node.children, node.state_images);
     Ok(tree)
 }

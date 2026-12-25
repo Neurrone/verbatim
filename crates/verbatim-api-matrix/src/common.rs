@@ -3,6 +3,7 @@
 //! product's worker on a thread of its own for a test that abandons it
 //! while its call is held.
 
+pub mod control;
 mod listener;
 mod mock;
 mod own_window;

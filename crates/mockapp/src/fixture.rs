@@ -270,6 +270,8 @@ struct RawNode {
     #[serde(default)]
     state_images: bool,
     #[serde(default)]
+    check_boxes: bool,
+    #[serde(default)]
     edit_version_6: bool,
     #[serde(default)]
     edit_read_only: bool,
@@ -434,8 +436,10 @@ pub(crate) struct FixtureNode {
     /// The real control the node becomes instead of a scripted node:
     /// `tree_view` for a comctl32 tree view ([`crate::tree_view`]),
     /// `list_view` for a comctl32 list view in the report view
-    /// ([`crate::list_view`]), or `group_box` for a group box and the push
-    /// buttons beside it ([`crate::group_box`]).
+    /// ([`crate::list_view`]), `group_box` for a group box and the push
+    /// buttons beside it ([`crate::group_box`]), or `check_box`,
+    /// `radio_buttons`, `combo_box` or `slider` for one of a dialog's
+    /// ([`crate::dialog_control`]).
     pub(crate) native: Option<String>,
     /// The control id a real list view is made with, 0 for none.
     pub(crate) control_id: u16,
@@ -458,6 +462,9 @@ pub(crate) struct FixtureNode {
     /// Whether a real tree view gives its items state images, as
     /// applications that draw their own check boxes do.
     pub(crate) state_images: bool,
+    /// Whether a real tree view draws its items' check boxes itself
+    /// (`TVS_CHECKBOXES`) and changes one by Space.
+    pub(crate) check_boxes: bool,
     /// On the MSAA backend, which edit control holds the node's text
     /// (fixture `edit_version_6` or `edit_read_only`, the classic one when
     /// neither is set).
@@ -654,6 +661,7 @@ fn convert(
         web: raw.web,
         columns: raw.columns,
         state_images: raw.state_images,
+        check_boxes: raw.check_boxes,
         edit,
         content: raw.content,
         control: raw.control,

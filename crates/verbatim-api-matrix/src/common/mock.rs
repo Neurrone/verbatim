@@ -42,6 +42,16 @@ impl MockApp {
         Self::start_over(Api::Msaa, "native.json")
     }
 
+    /// The same over the controls of a dialog that a user changes
+    /// (`fixtures/controls.json`), its window shown as a dialog's is: a check
+    /// box, a group of two radio buttons with the first chosen, a combo box at the
+    /// first of its three choices, a slider at 40, a tree view whose first item
+    /// holds two and is collapsed, and a tree view with check boxes of its own.
+    /// Each is changed by its own messages ([`super::control`]).
+    pub fn start_controls() -> Self {
+        Self::start_as(Api::Msaa, "controls.json", &["--show"])
+    }
+
     /// The same over lists with children selected (`fixtures/chosen.json`):
     /// mockapp's own, whose second child is; a Win32 list view, whose second
     /// and third of three are and whose second has its focus; and a tree view,

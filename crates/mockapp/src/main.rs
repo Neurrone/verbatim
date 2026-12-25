@@ -32,6 +32,7 @@
 )]
 
 mod common_controls;
+mod dialog_control;
 mod edit;
 mod fixture;
 mod group_box;

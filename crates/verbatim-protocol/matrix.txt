@@ -914,7 +914,7 @@ event NameChange
 event ValueChange
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned events-objects
+  msaa: supported msaa::event_value_change
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -923,7 +923,7 @@ event ValueChange
 event StateChange
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned events-objects
+  msaa: supported msaa::event_state_change
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own

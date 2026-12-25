@@ -1,0 +1,78 @@
+{
+  "id": "root",
+  "role": "window",
+  "name": "Matrix Window",
+  "children": [
+    {
+      "id": "sounds",
+      "role": "check_box",
+      "name": "Play sounds",
+      "native": "check_box",
+      "location": [10, 10, 200, 20]
+    },
+    {
+      "id": "folders",
+      "role": "group",
+      "native": "radio_buttons",
+      "children": [
+        {
+          "id": "same",
+          "role": "radio_button",
+          "name": "Same window",
+          "states": ["checked"],
+          "location": [10, 40, 200, 20]
+        },
+        { "id": "own", "role": "radio_button", "name": "Own window", "location": [10, 60, 200, 20] }
+      ]
+    },
+    {
+      "id": "open",
+      "role": "combo_box",
+      "name": "Open to",
+      "native": "combo_box",
+      "location": [10, 110, 200, 200],
+      "children": [
+        { "id": "home", "role": "list_item", "name": "Home", "states": ["selected"] },
+        { "id": "pc", "role": "list_item", "name": "This PC" },
+        { "id": "downloads", "role": "list_item", "name": "Downloads" }
+      ]
+    },
+    {
+      "id": "volume",
+      "role": "slider",
+      "name": "Volume",
+      "value": "40",
+      "native": "slider",
+      "location": [10, 170, 200, 30]
+    },
+    {
+      "id": "tree",
+      "role": "tree",
+      "native": "tree_view",
+      "location": [220, 10, 200, 120],
+      "children": [
+        {
+          "id": "hardware",
+          "role": "tree_item",
+          "name": "Hardware",
+          "children": [
+            { "id": "disks", "role": "tree_item", "name": "Disks" },
+            { "id": "display", "role": "tree_item", "name": "Display" }
+          ]
+        },
+        { "id": "software", "role": "tree_item", "name": "Software" }
+      ]
+    },
+    {
+      "id": "services",
+      "role": "tree",
+      "native": "tree_view",
+      "check_boxes": true,
+      "location": [220, 140, 200, 120],
+      "children": [
+        { "id": "mail", "role": "tree_item", "name": "Mail" },
+        { "id": "print", "role": "tree_item", "name": "Print" }
+      ]
+    }
+  ]
+}

@@ -137,6 +137,10 @@ pub(crate) fn run(
                 crate::list_view::create(hwnd, &node)?;
             }
             Some("group_box") => crate::group_box::create(hwnd, &node)?,
+            Some("check_box") => crate::dialog_control::check_box(hwnd, &node)?,
+            Some("radio_buttons") => crate::dialog_control::radio_buttons(hwnd, &node)?,
+            Some("combo_box") => crate::dialog_control::combo_box(hwnd, &node)?,
+            Some("slider") => crate::dialog_control::slider(hwnd, &node)?,
             other => {
                 return Err(WindowError(format!(
                     "a fixture node is the native control {other:?}, which mockapp does not make"

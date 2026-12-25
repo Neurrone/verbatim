@@ -4,7 +4,9 @@
 
 mod event_foreground;
 mod event_msaa_focus;
+mod event_state_change;
 mod event_system_caret;
+mod event_value_change;
 mod facts;
 mod read_child_count;
 mod read_class_name;

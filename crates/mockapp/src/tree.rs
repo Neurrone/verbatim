@@ -426,6 +426,7 @@ mod tests {
             web: Web::default(),
             columns: Vec::new(),
             state_images: false,
+            check_boxes: false,
             edit: crate::fixture::EditKind::Classic,
             content: true,
             control: true,
