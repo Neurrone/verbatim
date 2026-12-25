@@ -8,6 +8,7 @@ fixture notepad text=words.txt
 fixture text-box text="a b"
 fixture explorer-folder files=folder
 fixture windows-terminal
+fixture folder-options
 
 body
 type " a"
@@ -36,6 +37,7 @@ fn a_scenario_holds_its_header_fixtures_and_steps() {
             Fixture::TextBox(Text::Inline("a b".to_owned())),
             Fixture::ExplorerFolder("folder".to_owned()),
             Fixture::WindowsTerminal,
+            Fixture::FolderOptions,
         ]
     );
     assert_eq!(

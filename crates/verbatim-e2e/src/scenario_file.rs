@@ -85,6 +85,7 @@ pub(crate) fn opened(found: &'static Found) -> io::Result<Option<Opened>> {
                 })),
                 Fixture::Notepad(_)
                 | Fixture::WindowsTerminal
+                | Fixture::FolderOptions
                 | Fixture::ExplorerFolder(_) => Err(io::Error::other(format!(
                     "a start body scenario's fixture is a text box, which the parser holds it to, not {}",
                     fixture.name()
@@ -94,7 +95,10 @@ pub(crate) fn opened(found: &'static Found) -> io::Result<Option<Opened>> {
     }
     let text = fixtures.iter().find_map(|fixture| match fixture {
         Fixture::Notepad(text) => Some(text),
-        Fixture::TextBox(_) | Fixture::WindowsTerminal | Fixture::ExplorerFolder(_) => None,
+        Fixture::TextBox(_)
+        | Fixture::WindowsTerminal
+        | Fixture::ExplorerFolder(_)
+        | Fixture::FolderOptions => None,
     });
     text.map(|text| {
         Ok(Opened::Document(Document {
@@ -114,6 +118,19 @@ fn window_name(found: &Found, fixture: &Fixture) -> String {
         Fixture::TextBox(_) | Fixture::WindowsTerminal | Fixture::ExplorerFolder(_) => {
             format!("{}-{}", found.scenario.name, fixture.name())
         }
+        Fixture::FolderOptions => crate::scenario::FOLDER_OPTIONS.to_owned(),
+    }
+}
+
+/// What the title of the window that `fixture` opens as `name` holds: the
+/// harness's mark, but for a window of Windows' own.
+fn window_title(fixture: &Fixture, name: &str) -> String {
+    match fixture {
+        Fixture::Notepad(_)
+        | Fixture::TextBox(_)
+        | Fixture::WindowsTerminal
+        | Fixture::ExplorerFolder(_) => harness_marker(name),
+        Fixture::FolderOptions => name.to_owned(),
     }
 }
 
@@ -139,7 +156,7 @@ pub(crate) fn open(
         open_one(found, fixture, &name, scenario, &mut |scenario, text| {
             hear(scenario, fixture, text)
         })?;
-        windows.add(scenario, fixture.name(), harness_marker(&name))?;
+        windows.add(scenario, fixture.name(), window_title(fixture, &name))?;
     }
     Ok(windows)
 }
@@ -175,6 +192,12 @@ fn open_one(
             // NVDA says each new line on its own, once the focused terminal
             // is monitored (`NVDAObjects/behaviors.py`, `LiveText`).
             hear(scenario, terminal::PROMPT)
+        }
+        Fixture::FolderOptions => {
+            scenario.open_folder_options()?;
+            // NVDA says the dialog's title, then its text, then the control
+            // focused in it.
+            hear(scenario, "combo box")
         }
         Fixture::ExplorerFolder(folder) => {
             let mut items = Vec::new();

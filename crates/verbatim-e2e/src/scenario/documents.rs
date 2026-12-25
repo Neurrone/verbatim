@@ -14,6 +14,9 @@ use super::starting::with_cleanup;
 use super::{CLOSE_TIMEOUT, Launched, ScenarioRun, WINDOW_TIMEOUT, harness_marker};
 use crate::agent_client::AgentClient;
 
+/// The title of File Explorer Options, in Windows in English.
+pub(crate) const FOLDER_OPTIONS: &str = "File Explorer Options";
+
 impl ScenarioRun {
     /// Brings the harness document `name`, which Notepad opened before
     /// Verbatim started ([`Document`]) and the starting state minimized, to
@@ -66,6 +69,23 @@ impl ScenarioRun {
             .launch_without_foreground_right("rundll32.exe", &open)?;
         self.bring_forward(launch, &marker, Closing::ByHandle, None)?;
         Ok(marker)
+    }
+
+    /// Opens File Explorer Options, a dialog of classic controls, and brings it
+    /// to the foreground. Cleanup closes it by its handle, as Cancel does, so
+    /// nothing changed in it is kept.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if a request fails or the window does not take the
+    /// foreground.
+    pub fn open_folder_options(&mut self) -> io::Result<()> {
+        let open = ["folders".to_owned()];
+        let launch = self
+            .agent
+            .launch_without_foreground_right("control.exe", &open)?;
+        self.bring_forward(launch, FOLDER_OPTIONS, Closing::ByHandle, None)?;
+        Ok(())
     }
 }
 

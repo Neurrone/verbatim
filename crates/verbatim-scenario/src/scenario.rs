@@ -121,6 +121,9 @@ pub enum Fixture {
     /// File Explorer on a folder of empty files named as those in this
     /// folder beside the scenario.
     ExplorerFolder(String),
+    /// Windows' File Explorer Options, a dialog of classic controls, which no
+    /// step may confirm, so that it changes no setting.
+    FolderOptions,
 }
 
 impl Fixture {
@@ -132,6 +135,7 @@ impl Fixture {
             Self::TextBox(_) => "text-box",
             Self::WindowsTerminal => "windows-terminal",
             Self::ExplorerFolder(_) => "explorer-folder",
+            Self::FolderOptions => "folder-options",
         }
     }
 
@@ -154,6 +158,7 @@ impl Fixture {
                 Ok(Self::ExplorerFolder(folder.to_owned()))
             }
             _ if written == "windows-terminal" => Ok(Self::WindowsTerminal),
+            _ if written == "folder-options" => Ok(Self::FolderOptions),
             _ => Err(format!("{written:?} is no fixture with its argument")),
         }
     }
@@ -924,7 +929,10 @@ impl Scenario {
             Fixture::Notepad(Text::File(file))
             | Fixture::TextBox(Text::File(file))
             | Fixture::ExplorerFolder(file) => Some(file.as_str()),
-            Fixture::Notepad(_) | Fixture::TextBox(_) | Fixture::WindowsTerminal => None,
+            Fixture::Notepad(_)
+            | Fixture::TextBox(_)
+            | Fixture::WindowsTerminal
+            | Fixture::FolderOptions => None,
         })
     }
 }

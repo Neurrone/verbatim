@@ -71,6 +71,7 @@ use crate::speech::SpeechCollector;
 use crate::timeline::Timeline;
 use crate::{ENDPOINT_ENV, endpoint};
 use cleanup::Closing;
+pub(crate) use documents::FOLDER_OPTIONS;
 pub use documents::{Document, Opened, TextBox};
 pub(crate) use dumps::ProcessDump;
 use dumps::ToDump;

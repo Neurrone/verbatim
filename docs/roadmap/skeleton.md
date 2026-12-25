@@ -68,7 +68,7 @@ The representation is designed first, then this read is built. What is spoken fr
 ### Changes to common speech
 
 - [x] A change on a focused classic (MSAA) control, or a change of states of one of its ancestors, is spoken from its WinEvent (`Focus::named_by`, `crates/verbatim-core-rewrite/src/machinery/focus/record/named.rs`); a change of any other object costs no call. Its unit tests are in `src/tests/classic.rs`.
-- [ ] A recording of a user changing classic controls in File Explorer Options: its combo box, radio buttons, check boxes and tree view (Dickson, 2026-12-25). It is heard beside NVDA first, which has not been done for these controls. The states of a tree view item's own check box and its count of items when it opens are then shown by it, and the tree view tests in `src/tests/behaviours.rs` and `src/tests/commands.rs` are checked against its events.
+- [ ] A recording of a user changing classic controls in File Explorer Options: its combo box, radio buttons, check boxes and tree view (Dickson, 2026-12-25). Verbatim is heard there first and compared with NVDA, which says "not checked" as a check box is cleared, "collapsed", then "expanded" and "21 items" of a tree view's group, and a tree view item's new name alone as Space changes it. The states of a tree view item's own check box and its count of items when it opens are then shown by it, and the tree view tests in `src/tests/behaviours.rs` and `src/tests/commands.rs` are checked against its events.
 
 ### Recording the scenarios again
 
