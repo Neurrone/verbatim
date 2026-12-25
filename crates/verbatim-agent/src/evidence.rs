@@ -12,9 +12,11 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
 };
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, IUIAutomation, IUIAutomationTextPattern, IUIAutomationTextRange,
-    TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, UIA_E_ELEMENTNOTAVAILABLE,
+    CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern,
+    IUIAutomationTextRange, TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start,
+    UIA_E_ELEMENTNOTAVAILABLE, UIA_E_TIMEOUT,
 };
+use windows::Win32::UI::WindowsAndMessaging::IsWindow;
 use windows::core::HRESULT;
 
 pub(crate) use follower::Follower;
@@ -201,7 +203,8 @@ pub(crate) fn focus_named(
                 return Ok(None);
             }
             // SAFETY: as above.
-            let Some(read) = unless_gone(unsafe { focus.CurrentName() })? else {
+            let read = unsafe { focus.CurrentName() };
+            let Some(read) = unless_window_gone(read, || own_window_went(focus))? else {
                 return Ok(None);
             };
             last = read.to_string();
@@ -222,6 +225,34 @@ pub(crate) fn unless_gone<T>(read: windows::core::Result<T>) -> io::Result<Optio
     }
 }
 
+/// As [`unless_gone`], and `None` too of a read that UI Automation answered
+/// with its timeout code when the element's window `went`. It answers a read
+/// that its window's destruction cuts short with either code: as Escape closes
+/// Notepad's Open dialog, the read of the dialog's focused control has ended
+/// with this one within 48 ms, no timeout having passed. Of a window still
+/// there it is a failure, as every other code is.
+fn unless_window_gone<T>(
+    read: windows::core::Result<T>,
+    went: impl FnOnce() -> bool,
+) -> io::Result<Option<T>> {
+    match read {
+        Err(error) if error.code() == HRESULT(UIA_E_TIMEOUT.cast_signed()) && went() => {
+            tracing::info!("the focus's window went as its name was read");
+            Ok(None)
+        }
+        read => unless_gone(read),
+    }
+}
+
+/// Whether the window that came with `focus`'s event as its own is no more;
+/// not of an element with no window of its own, which nothing tells.
+fn own_window_went(focus: &IUIAutomationElement) -> bool {
+    // SAFETY: a plain COM call on a live interface.
+    let window = unsafe { focus.CachedNativeWindowHandle() };
+    // SAFETY: a plain query of any window handle.
+    window.is_ok_and(|window| !window.is_invalid() && !unsafe { IsWindow(Some(window)) }.as_bool())
+}
+
 #[cfg(test)]
 mod tests {
     use windows::Win32::Foundation::E_FAIL;
@@ -234,6 +265,17 @@ mod tests {
         assert_eq!(unless_gone(Ok(1)).expect("read"), Some(1));
         assert_eq!(unless_gone::<u32>(Err(gone.into())).expect("gone"), None);
         assert!(unless_gone::<u32>(Err(E_FAIL.into())).is_err());
+    }
+
+    #[test]
+    fn a_timeout_is_waited_past_only_when_the_window_went() {
+        let timeout = || Err(HRESULT(UIA_E_TIMEOUT.cast_signed()).into());
+        assert_eq!(
+            unless_window_gone::<u32>(timeout(), || true).expect("gone"),
+            None
+        );
+        assert!(unless_window_gone::<u32>(timeout(), || false).is_err());
+        assert!(unless_window_gone::<u32>(Err(E_FAIL.into()), || true).is_err());
     }
 
     #[test]

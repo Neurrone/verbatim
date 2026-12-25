@@ -20,8 +20,9 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation2, IUIAutomationElement, IUIAutomationTextPattern,
-    TreeScope_Subtree, UIA_NamePropertyId, UIA_ProcessIdPropertyId, UIA_Text_TextChangedEventId,
-    UIA_Text_TextSelectionChangedEventId, UIA_TextPatternId,
+    TreeScope_Subtree, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId,
+    UIA_ProcessIdPropertyId, UIA_Text_TextChangedEventId, UIA_Text_TextSelectionChangedEventId,
+    UIA_TextPatternId,
 };
 
 use super::unless_gone;
@@ -77,7 +78,11 @@ impl Follower {
         let (sender, wakes) = mpsc::channel();
         // SAFETY: plain COM calls on live interfaces, here and below.
         let cached = unsafe { client.CreateCacheRequest() }.map_err(io::Error::other)?;
-        for property in [UIA_NamePropertyId, UIA_ProcessIdPropertyId] {
+        for property in [
+            UIA_NamePropertyId,
+            UIA_ProcessIdPropertyId,
+            UIA_NativeWindowHandlePropertyId,
+        ] {
             // SAFETY: as above.
             unsafe { cached.AddProperty(property) }.map_err(io::Error::other)?;
         }
