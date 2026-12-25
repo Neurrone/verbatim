@@ -1,10 +1,13 @@
 //! `read WindowLineCount` through MSAA: one read of the property per outcome of
 //! its own, of a window's client object, over mockapp's host window with a caret
-//! of its own. Its `gone` and `hang` are `step_read`'s and the messages'.
+//! of its own. Its `hang` is the messages'.
 
 use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_protocol::peer::batch::StepOutcome;
 
-use crate::common::{Api, Child, MockApp, answer_alone, msaa_child, path, path_name, property};
+use crate::common::{
+    Api, Child, MockApp, Reader, answer_alone, msaa_child, node_of, path, path_name, property, read,
+};
 
 /// The lines of the client of the window at `handle`.
 fn lines(handle: verbatim_model::WindowHandle) -> Option<PropertyValue> {
@@ -35,4 +38,23 @@ fn missing() {
     assert_eq!(inside, None);
     app.apply("host-caret hidden");
     assert_eq!(lines(app.window()), None);
+}
+
+/// A client kept from before its window closed is not there, which is no window
+/// without lines.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn gone() {
+    let mut app = MockApp::start(Api::Msaa);
+    app.apply("host-caret 3");
+    let mut reader = Reader::new();
+    let client = msaa_child(app.window(), 0);
+    let (client, mut kept) = node_of(&mut |steps| reader.keep(steps), &client);
+    app.quit();
+    let mut outcomes = reader.keep(vec![read(&client, &[PropertyId::WindowLineCount])]);
+    assert!(
+        matches!(outcomes.first(), Some(StepOutcome::NotThere(_))),
+        "{outcomes:?}"
+    );
+    reader.release_all(&mut [&mut kept, &mut outcomes]);
 }

@@ -202,9 +202,11 @@ pub(crate) fn focus_named(
             if process.is_ok_and(|process| still.contains(&process.cast_unsigned())) {
                 return Ok(None);
             }
+            let asked = Instant::now();
             // SAFETY: as above.
             let read = unsafe { focus.CurrentName() };
-            let Some(read) = unless_window_gone(read, || own_window_went(focus))? else {
+            let took = asked.elapsed();
+            let Some(read) = unless_window_gone(read, took, || own_window_went(focus))? else {
                 return Ok(None);
             };
             last = read.to_string();
@@ -226,18 +228,20 @@ pub(crate) fn unless_gone<T>(read: windows::core::Result<T>) -> io::Result<Optio
 }
 
 /// As [`unless_gone`], and `None` too of a read that UI Automation answered
-/// with its timeout code when the element's window `went`. It answers a read
-/// that its window's destruction cuts short with either code: as Escape closes
-/// Notepad's Open dialog, the read of the dialog's focused control has ended
-/// with this one within 48 ms, no timeout having passed. Of a window still
-/// there it is a failure, as every other code is.
+/// with its timeout code when the element's window `went`, which is logged with
+/// the time the read `took`. It answers a read that its window's destruction cuts
+/// short with either code: as Escape closes Notepad's Open dialog, the read of the
+/// dialog's focused control has ended with this one. Whether a timeout of UI
+/// Automation's had passed is for the logged time to tell. Of a window still there
+/// it is a failure, as every other code is.
 fn unless_window_gone<T>(
     read: windows::core::Result<T>,
+    took: Duration,
     went: impl FnOnce() -> bool,
 ) -> io::Result<Option<T>> {
     match read {
         Err(error) if error.code() == HRESULT(UIA_E_TIMEOUT.cast_signed()) && went() => {
-            tracing::info!("the focus's window went as its name was read");
+            tracing::info!(?took, "the focus's window went as its name was read");
             Ok(None)
         }
         read => unless_gone(read),
@@ -271,11 +275,11 @@ mod tests {
     fn a_timeout_is_waited_past_only_when_the_window_went() {
         let timeout = || Err(HRESULT(UIA_E_TIMEOUT.cast_signed()).into());
         assert_eq!(
-            unless_window_gone::<u32>(timeout(), || true).expect("gone"),
+            unless_window_gone::<u32>(timeout(), Duration::ZERO, || true).expect("gone"),
             None
         );
-        assert!(unless_window_gone::<u32>(timeout(), || false).is_err());
-        assert!(unless_window_gone::<u32>(Err(E_FAIL.into()), || true).is_err());
+        assert!(unless_window_gone::<u32>(timeout(), Duration::ZERO, || false).is_err());
+        assert!(unless_window_gone::<u32>(Err(E_FAIL.into()), Duration::ZERO, || true).is_err());
     }
 
     #[test]

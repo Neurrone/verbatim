@@ -208,7 +208,8 @@ pub enum PropertyId {
     TextCanBeSelected,
     /// How many lines a control's window says it has (`EM_GETLINECOUNT`), read
     /// only where NVDA reads it: the window's caret is in it and blinks, and
-    /// nothing else makes the control one that edits text. None anywhere else.
+    /// nothing else makes the control one that edits text. None anywhere else, and
+    /// of a window read plain, as a hung one is, which is not asked.
     /// NVDA takes a window with lines as an edit field it does not know, and one
     /// with none as drawn text (`nvda/source/NVDAObjects/window/__init__.py` 138
     /// to 148).

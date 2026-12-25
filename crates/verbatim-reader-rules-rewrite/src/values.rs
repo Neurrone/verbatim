@@ -818,13 +818,18 @@ fn facts<P: Windows>(platform: &mut P, window: WindowHandle) -> Call<WindowFacts
 /// (`nvda/source/NVDAObjects/window/__init__.py` 138 to 148). The caret is
 /// Windows' to say; the lines are the application's, by a message with no time
 /// limit of its own: Core withdraws the request once Windows calls the window
-/// hung or the user has left. NVDA sends the same message at the same point and
-/// waits too (Claude, 2026-12-25). NVDA takes a message that failed as no lines
+/// hung or the user has left, or as [`HANDLING_DEADLINE`] passes. NVDA sends the
+/// same message at the same point and waits too, but ends it at once for a window
+/// already hung and after 10 seconds at most for any other
+/// (`nvda/nvdaHelper/local/nvdaHelperLocal.cpp` 61 to 101) (Claude, 2026-12-25).
+/// NVDA takes a message that failed as no lines
 /// (`watchdog.py` 429 to 445), which here is a failure.
 ///
 /// # Errors
 ///
 /// The message's failure, and [`CallError::Gone`] for a window that is gone.
+///
+/// [`HANDLING_DEADLINE`]: verbatim_model::HANDLING_DEADLINE
 fn window_line_count<P: Apis>(
     platform: &mut Platform<P>,
     window: WindowHandle,

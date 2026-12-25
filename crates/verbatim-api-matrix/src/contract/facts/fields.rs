@@ -514,13 +514,15 @@ const LENT: i32 = 9_800;
 const SPOKEN: [i32; 4] = [40004, 40031, 40034, 40035];
 
 /// The properties that Core's `TextControl` leaves out.
-const OF_NO_CONTROL_OF_A_TEXT: [PropertyId; 6] = [
+const OF_NO_CONTROL_OF_A_TEXT: [PropertyId; 8] = [
     PropertyId::Rect,
     PropertyId::Suggestions,
     PropertyId::ItemStatus,
     PropertyId::LiveSetting,
     PropertyId::LegacyState,
     PropertyId::LegacyDescription,
+    PropertyId::TextCanBeSelected,
+    PropertyId::WindowLineCount,
 ];
 
 /// What the cache of a text's control holds for every property that UI Automation

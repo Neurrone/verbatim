@@ -351,12 +351,10 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
             asked += 1;
         }
         // Fruit is a simple child, which is not asked what is inside it; an
-        // object that is asked and gone is in `values/tests/msaa_values.rs`. Nor
-        // is it asked its window's lines, which only a window's client is.
-        if msaa(entry.id).is_some_and(|read| {
-            read.calls_the_object()
-                && !matches!(read, MsaaRead::FocusInside | MsaaRead::WindowLineCount)
-        }) {
+        // object that is asked and gone is in `values/tests/msaa_values.rs`.
+        if msaa(entry.id)
+            .is_some_and(|read| read.calls_the_object() && read != MsaaRead::FocusInside)
+        {
             place(reader.script(), IN_TREE, true);
             // A name or a value reads the role first, judged beside it.
             if matches!(msaa(entry.id), Some(MsaaRead::Name | MsaaRead::Value)) {

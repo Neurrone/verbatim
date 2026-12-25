@@ -377,7 +377,7 @@ impl MsaaRead {
     pub const fn calls_the_object(self) -> bool {
         !matches!(
             self,
-            Self::OfWindow(_) | Self::Address | Self::TreeViewChildCount
+            Self::OfWindow(_) | Self::Address | Self::TreeViewChildCount | Self::WindowLineCount
         )
     }
 }

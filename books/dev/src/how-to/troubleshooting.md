@@ -104,8 +104,9 @@ the right from it only until it next asks. The rules:
   scenario that switches while speech plays allows that long.
 - The harness never injects a key to take the foreground, and nobody
   taps keys by hand or from a script to fix a run, because the readers hear a
-  key. The agent's empty mouse event is none, and a window refused the foreground after
-  it is a failure the test reports.
+  key. The agent's empty mouse event is none. It is sent once, when Windows refuses the
+  foreground, which is then asked for again: a window that is still not in front after
+  that is a failure the test reports.
 
 **Notepad opens with tabs from its previous session, or a "Cannot find
 the file" dialog.** Windows 11 Notepad keeps the tabs of a window that
