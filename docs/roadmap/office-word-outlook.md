@@ -11,15 +11,13 @@ Designs: the Office object-model bridge: how a module reaches Word's object mode
 ### Office's shared controls
 
 - [ ] Office dialogs' SDM controls: focus refused when they are not focused (`nvda/source/NVDAObjects/IAccessible/msOffice.py:19`).
-- [ ] Single controls wrapped in their own command bar toolbar read as the control alone (`nvda/source/NVDAObjects/IAccessible/msOffice.py:87`, `nvda/source/NVDAObjects/IAccessible/msOffice.py:92`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2895`). Traversal: typed-protocol site 2.
-- [ ] Office XP to 2003 toolbars with broken navigation walked by their children (`nvda/source/NVDAObjects/IAccessible/msOffice.py:110`). Traversal: typed-protocol section A2.
+- [ ] Single controls wrapped in their own command bar toolbar read as the control alone (`nvda/source/NVDAObjects/IAccessible/msOffice.py:87`, `nvda/source/NVDAObjects/IAccessible/msOffice.py:92`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2895`). Traversal: typed-protocol site 2. No rule does this: one that looked at the toolbar's first child was removed, because that step crashes old Office toolbars (`nvda/source/NVDAObjects/IAccessible/msOffice.py:110`). It is tried in a current Office before it is written again.
 - [ ] Command bar list items in colour palettes named by their colour (`nvda/source/NVDAObjects/IAccessible/msOffice.py:144`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2916`).
 - [ ] The Symbol dialog's grid: the selected symbol read from its static text, and the arrows, Home and End speak it (`nvda/source/NVDAObjects/IAccessible/msOffice.py:179`). Traversal: typed-protocol site 25.
 - [ ] Office status bars read as status bars (`nvda/source/NVDAObjects/IAccessible/msOffice.py:204`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2896`).
 - [ ] Ribbon sections read as groupings (`nvda/source/NVDAObjects/IAccessible/msOffice.py:227`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2897`).
 - [ ] NetUI dialog clients read as dialogs (`nvda/source/NVDAObjects/IAccessible/__init__.py:2372`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2914`).
-- [ ] Office's NetUI placeholder menu item bouncing focus to its menu (up at most 4 parents), and NetUI drop-down anchors named from their previous sibling (`nvda/source/NVDAObjects/UIA/__init__.py:2893` to 2919). Where the focus goes is the rule `empty-menu-item-is-its-menu`.
-- [ ] Office 2010's unnamed drop-down anchors named, and a dead placeholder menu item's focus bounced to its menu (`nvda/source/NVDAObjects/UIA/__init__.py:2895`, `nvda/source/NVDAObjects/UIA/__init__.py:2905`).
+- [ ] Office's NetUI placeholder menu item, whose focus goes to its menu, as the rule `empty-menu-item-is-its-menu` says (NVDA looks at most 4 parents up), and its unnamed drop-down anchors, named from the control before them (`nvda/source/NVDAObjects/UIA/__init__.py:2895`, `nvda/source/NVDAObjects/UIA/__init__.py:2905`).
 - [ ] Office hyperlink types named (`nvda/source/NVDAObjects/window/_msOffice.py:9`).
 
 ### Microsoft Word

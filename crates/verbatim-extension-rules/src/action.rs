@@ -556,22 +556,15 @@ impl<'a> Changing<'a> {
     fn redirect(&mut self, value: &Value, path: &str) {
         let Some(table) = value.as_table() else {
             let word = value.as_str().unwrap_or_default();
-            match word {
-                "active-child" => self.changes.redirect_focus = Some(Redirect::ActiveChild),
-                "parent" => {
-                    let reason = "\"parent\" is not a target; write { ancestor = { ... } } with \
-                                  facts of the control meant, such as its role, and the nearest \
-                                  ancestor that matches takes the focus";
-                    self.refuse(path, reason);
-                }
-                _ => {
-                    let reason = format!(
-                        "{} is not \"active-child\" or {{ ancestor = {{ ... }} }}{}",
-                        shown(value),
-                        near(word, &["active-child".to_owned()])
-                    );
-                    self.unknown(path, &reason);
-                }
+            if word == "active-child" {
+                self.changes.redirect_focus = Some(Redirect::ActiveChild);
+            } else {
+                let reason = format!(
+                    "{} is not \"active-child\" or {{ ancestor = {{ ... }} }}{}",
+                    shown(value),
+                    near(word, &["active-child".to_owned()])
+                );
+                self.unknown(path, &reason);
             }
             return;
         };

@@ -680,7 +680,7 @@ action.redirect-focus: "next" is not "active-child" or { ancestor = { ... } }
 
 # a redirect to the parent
 both | role = "pane" | redirect-focus = "parent"
-action.redirect-focus: "parent" is not a target; write { ancestor = { ... } } with facts of the control meant, such as its role, and the nearest ancestor that matches takes the focus
+action.redirect-focus: "parent" is not "active-child" or { ancestor = { ... } }
 
 # a redirect to a relative that is no target
 both | role = "pane" | redirect-focus = { child = { role = "list" } }

@@ -162,10 +162,10 @@ class	NVDAObjects/IAccessible/mozilla.py	EmbeddedObject	ia2-helper	core	browser 
 class	NVDAObjects/IAccessible/mozilla.py	GeckoPluginWindowRoot	ia2-helper	core	browser support
 class	NVDAObjects/IAccessible/mozilla.py	Mozilla	ia2-helper	core	browser support
 class	NVDAObjects/IAccessible/mozilla.py	TextLeaf	ia2-helper	extension	a built-in rule for what a browser reports wrongly (Dickson, 2026-12-25)
-class	NVDAObjects/IAccessible/msOffice.py	BrokenMsoCommandBar	office-word-outlook	extension	
+class	NVDAObjects/IAccessible/msOffice.py	BrokenMsoCommandBar	office-word-outlook	out	Office XP to 2003 is not supported (Dickson, 2026-12-25)
 class	NVDAObjects/IAccessible/msOffice.py	CommandBarListItem	office-word-outlook	extension	`on-node`
 class	NVDAObjects/IAccessible/msOffice.py	MSOUNISTAT	office-word-outlook	extension	node rules
-class	NVDAObjects/IAccessible/msOffice.py	MsoCommandBarToolBar	office-word-outlook	extension	node rules
+class	NVDAObjects/IAccessible/msOffice.py	MsoCommandBarToolBar	office-word-outlook	extension	node rules for its name and description; no rule yet for a toolbar of one control
 class	NVDAObjects/IAccessible/msOffice.py	RibbonSection	office-word-outlook	extension	a node rule
 class	NVDAObjects/IAccessible/msOffice.py	SDM	office-word-outlook	extension	a focus veto
 class	NVDAObjects/IAccessible/msOffice.py	SDMSymbols	office-word-outlook	extension	pass-through commands
@@ -536,7 +536,7 @@ class choice	NVDAObjects/IAccessible/__init__.py	ContentGenericClient.TextInfo: 
 class choice	NVDAObjects/IAccessible/__init__.py	GenericWindow.TextInfo: choose displayModel.DisplayModelTextInfo	events-objects	core	MSAA and IAccessible2 backend
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible._get_TextInfo: choose IA2TextTextInfo	events-objects	core	MSAA and IAccessible2 backend
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible._get_TextInfo: choose super().TextInfo	events-objects	core	MSAA and IAccessible2 backend
-class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert BrokenMsoCommandBar	office-word-outlook	extension	
+class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert BrokenMsoCommandBar	office-word-outlook	out	Office XP to 2003 is not supported (Dickson, 2026-12-25)
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert ContentGenericClient	events-objects	core	MSAA and IAccessible2 backend
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert DisplayModelEditableText	display-model	core	display model
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert Edit	text	core	Edit and RichEdit text
@@ -548,7 +548,7 @@ class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses:
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert InaccessibleComboBox	events-objects	core	MSAA and IAccessible2 backend
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert InaccessibleListBoxItem	events-objects	core	MSAA and IAccessible2 backend
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert JavaVMRoot	java	core	Java window root
-class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert MsoCommandBarToolBar	office-word-outlook	extension	node rules
+class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert MsoCommandBarToolBar	office-word-outlook	extension	node rules for its name and description; no rule yet for a toolbar of one control
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert SDM	office-word-outlook	extension	a focus veto
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert SDMSymbols	office-word-outlook	extension	pass-through commands
 class choice	NVDAObjects/IAccessible/__init__.py	IAccessible.findOverlayClasses: insert SpellCheckErrorField	office-word-outlook		

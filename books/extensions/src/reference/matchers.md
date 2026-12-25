@@ -43,7 +43,7 @@ An event does not carry every fact of its control. A rule that names one it lack
 
 - `parent`, `previous`, `next`, `first-child` and `last-child` each name one control. `ancestor` and `child` match if any one does; `child` looks at the first 4,096.
 - They nest once, so at most two steps away.
-- Looking at one costs a read, so the rule must also say directly which controls it is about, by `role`, `states`, `name`, `value`, `presentation`, `control-type`, `automation-id`, `uia-class-name`, `is-window-content = true` or `attributes`. The same holds for `focus-inside` and for `supports` with `selection` or `table`. A rule on a focus may name `parent` or `ancestor` without it.
+- The rule must also say directly which controls it is about, by `role`, `states`, `name`, `value`, `presentation`, `control-type`, `automation-id`, `uia-class-name`, `is-window-content = true` or `attributes`. The same holds for `focus-inside` and for `supports` with `selection` or `table`. A rule on a focus may name `parent` or `ancestor` without it.
 
 ## Missing, empty and unreadable
 

@@ -788,9 +788,6 @@ def check_redirect(report, value, backend):
                 check.group(each, f"{path}.ancestor", inside="redirect-focus")
             else:
                 report.add("action-value", f"{path}.{key}", "is not a target; there is `ancestor`")
-    elif value == "parent":
-        report.add("action-value", path, '"parent" is not a target; write { ancestor = { ... } } with facts of the control meant, '
-            "such as its role, and the nearest ancestor that matches takes the focus")
     elif value != "active-child":
         report.add("action-value", path, f'{shown(value)} is not "active-child" or {{ ancestor = {{ ... }} }}')
 
