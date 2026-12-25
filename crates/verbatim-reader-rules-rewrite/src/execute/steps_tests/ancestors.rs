@@ -26,7 +26,7 @@ use verbatim_protocol::peer::walk_answers::{
 use verbatim_protocol::peer::{CoreRef, MsaaNodeRef, NodeRef, Time, UiaNode};
 use verbatim_test_log::{kinds, logged};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
-use verbatim_windows_calls::api::uia::TreeStep;
+use verbatim_windows_calls::api::uia::{ConditionValue, TreeStep};
 use verbatim_windows_calls::object::ObjectId;
 
 /// A walk up from a top-level window's node whose first parent read times
@@ -567,4 +567,44 @@ fn a_walk_up_ends_with_the_node_it_is_at_or_after_its_most() {
     }))]);
     let walked = walked(&outcomes);
     assert_eq!((walked.nodes.len(), &walked.end), (1, &WalkEnd::Matched));
+}
+
+/// An ancestor that is no window, above one that is none, is in that one's
+/// window with no call to find it (`NVDAObjects/UIA/__init__.py` 2146 to
+/// 2153), as in a web page, whose elements are all in one window; one above a
+/// window is asked for its own.
+#[test]
+fn an_ancestor_above_one_that_is_no_window_is_in_its_window_with_no_call() {
+    let mut reader = Reader::new();
+    let cache = crate::values::cache_for(&ReadSet::of(&[]).of_uia());
+    let script = reader.script();
+    let start = below(script, &[], (&[NATIVE_WINDOW], &cache));
+    script.caches("pane", NATIVE_WINDOW, &Value::I4(34));
+    for (from, parent) in [("pane", "group"), ("group", "page")] {
+        let above = Ok::<_, CallError>(Some(el(parent)));
+        script.walk(el(from), TreeStep::Parent, &Condition::Raw, &cache, above);
+        script.caches(parent, NATIVE_WINDOW, &Value::I4(0));
+    }
+    // The pane is a window, so what the group is in is asked, once.
+    script.walk(
+        el("group"),
+        TreeStep::Normalize,
+        &Condition::Not(Box::new(Condition::Property(
+            NATIVE_WINDOW,
+            ConditionValue::I4(0),
+        ))),
+        &[NATIVE_WINDOW],
+        Ok::<_, CallError>(Some(el("frame"))),
+    );
+    script.caches("frame", NATIVE_WINDOW, &Value::I4(34));
+    let stop = WalkStop {
+        before: Vec::new(),
+        at: None,
+        most: Some(Steps::of::<2>()),
+    };
+    let outcomes = reader.ask(vec![up_from(start, stop, &[])]);
+    let walked = walked(&outcomes);
+    let windows = walked.nodes.iter().map(|node| at(node).handle);
+    let in_the_pane = WindowHandle::of::<34>();
+    assert_eq!(windows.collect::<Vec<_>>(), [in_the_pane, in_the_pane]);
 }

@@ -245,7 +245,13 @@ impl<P: Apis> Finder<'_, P> {
                     Some(window) if window != node.window.handle => {
                         self.in_window(window, Some(Object::Uia(above)), crossing, cache)
                     }
-                    _ => Ok(Parent::Node(self.node(Object::Uia(above))?)),
+                    // Neither is a window, so both are in the same one, which
+                    // the application is not asked for again (2146 to 2153).
+                    None if own_window(self.platform.api(), element)?.is_none() => {
+                        let window = node.window.handle;
+                        Ok(Parent::Node(self.node_in(Object::Uia(above), window)?))
+                    }
+                    Some(_) | None => Ok(Parent::Node(self.node(Object::Uia(above))?)),
                 }
             }
             Object::Msaa(object) => {
