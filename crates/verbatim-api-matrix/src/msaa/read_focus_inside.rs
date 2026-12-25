@@ -6,7 +6,8 @@ use verbatim_model::property::PropertyId;
 
 use crate::common::control::{Controls, select};
 use crate::common::{
-    Api, MockApp, OwnWindow, answer_alone, bring_to_front, flag, msaa_child, read, values,
+    Api, MockApp, OwnWindow, answer_alone, bring_to_front, flag, msaa_child, read, until_active,
+    until_unfocused, values,
 };
 
 /// mockapp's list names its focused child, or itself; Windows' list view, tree
@@ -35,12 +36,14 @@ fn value() {
     select(on.tree, 1);
     let own = OwnWindow::show_in_front();
     bring_to_front(app.window());
+    until_active(app.window());
     for control in controls {
         app.focus(control);
         assert_eq!(inside(control, 0), [flag(true)]);
         assert_eq!(inside(control, 1), [flag(false)]);
     }
     bring_to_front(own.window());
+    until_unfocused(app.window());
     for control in controls {
         assert_eq!(inside(control, 0), [flag(false)]);
     }

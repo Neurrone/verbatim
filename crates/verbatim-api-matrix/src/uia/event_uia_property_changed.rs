@@ -153,9 +153,10 @@ fn a_progress_bars_new_value() {
     let follows = Follows::of(&app, &[Child::Level]);
     let read = |app: &MockApp| property(app, Child::Level, PropertyId::Value);
     assert_eq!(read(&app), text("43%"));
-    app.apply("raise level 30047 50.0");
+    app.apply("set-value level 50");
+    app.apply("raise level 30047 7.5");
     assert_eq!(follows.next(), Changed::Value);
-    assert_eq!(read(&app), text("43%"));
+    assert_eq!(read(&app), text("50%"));
     follows.end();
 }
 

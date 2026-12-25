@@ -51,7 +51,7 @@ use verbatim_win32::threads::{MayBlock, Mta};
 pub use hang::{until_ghosted, until_hung, until_readable};
 pub use listener::Listener;
 pub use mock::MockApp;
-pub use own_window::{KeyMoved, OwnWindow, bring_to_front};
+pub use own_window::{KeyMoved, OwnWindow, bring_to_front, until_active, until_unfocused};
 pub use reached::{Child, Reached};
 pub use reader::{Api, Reader};
 pub use text_box::TextBox;

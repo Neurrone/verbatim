@@ -4,10 +4,12 @@
 use std::cell::RefCell;
 use std::sync::mpsc;
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use verbatim_agent::desktop::{foreground_info, set_foreground};
 use verbatim_agent::protocol::ForegroundOutcome;
 use verbatim_model::WindowHandle;
+use verbatim_win32::window::{GuiOf, GuiThread, gui_thread, thread_and_process};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MSG, PostMessageW,
@@ -223,4 +225,45 @@ pub fn bring_to_front(window: WindowHandle) {
         "in front: {:?}",
         foreground_info()
     );
+}
+
+/// Waits until `window`'s thread has it as its active window: the thread has
+/// begun to handle being brought to the front, which Windows tells it after
+/// `window` is in front already, so what it is posted next comes after all it
+/// does about that.
+///
+/// # Panics
+///
+/// When it does not within [`WAIT`].
+pub fn until_active(window: WindowHandle) {
+    let own = isize::from(window);
+    until(window, |thread| thread.active == Some(own));
+}
+
+/// Waits until no window of `window`'s thread has its keyboard focus: the thread
+/// has handled another program's window coming to the front.
+///
+/// # Panics
+///
+/// As [`until_active`].
+pub fn until_unfocused(window: WindowHandle) {
+    until(window, |thread| thread.focus.is_none());
+}
+
+/// Waits until `is` says so of the windows of `window`'s thread.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "Windows tells only the thread itself of its activation"
+)]
+fn until(window: WindowHandle, is: impl Fn(GuiThread) -> bool) {
+    let (thread, _) = thread_and_process(isize::from(window)).expect("the window has a thread");
+    let started = Instant::now();
+    loop {
+        let now = gui_thread(GuiOf::Thread(thread)).expect("the thread has windows");
+        if is(now) {
+            return;
+        }
+        assert!(started.elapsed() < WAIT, "still {now:?} after {WAIT:?}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }

@@ -67,9 +67,9 @@ What users hear: a focused progress bar fills in silence.
 
 NVDA reads the control when it handles the change, and waits for a program that answers late, up to its watchdog's limit. It then says "checked".
 
-Verbatim (the rewrite's Core): the read of the change, through MSAA or UI Automation, is given up as any request to a hung window is, and nothing is said or remembered. The next change is compared with what was last read.
+Verbatim (the rewrite's Core): the read of the change, through MSAA or UI Automation, is given up as any request to a hung window is, and nothing is said or remembered. The next change is compared with what was last said.
 
-What users hear: a program hangs as a check box is ticked, then answers. NVDA says "checked", and "not checked" when it is cleared; Verbatim says nothing of either, since the box then has the states last read.
+What users hear: a program hangs as a check box is ticked, then answers. NVDA says "checked", and "not checked" when it is cleared; Verbatim says nothing of either, since the box then has the states last said.
 
 **Pending** (Claude, 2026-12-25).
 

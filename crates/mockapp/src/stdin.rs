@@ -1,6 +1,7 @@
 //! Stdin command parsing and the reader thread.
 //!
 //! Commands are one per line: `set-name <id> <text>`, `set-description <id> <text>`, `set-text <id> <JSON string>`,
+//! `set-value <id> <text>`,
 //! `caret <id> <start> [<end> [end]]`, `select <id> <start> [<end> [end]]`,
 //! `focus <id>`, `raise <id> <event or property id>`, `focus-edit`,
 //! `focus-control <hwnd>`, `focus-item <row>`, `select-item <row|all> <on|off>`, `disconnect <id> [<method>]`,
@@ -164,6 +165,9 @@ pub(crate) enum TreeCommand {
     /// end, as Notepad and a WPF text box put it. UIA-only; `edit-text` is
     /// the edit control's.
     SetText(String, String),
+    /// `set-value <id> <text>`: gives a node another value, raising nothing.
+    /// UIA-only.
+    SetValue(String, String),
     /// `caret <id> <start> [<end> [end]]`: selects a text node's text from
     /// `start` to `end` (UTF-16 offsets; the caret alone at `start` when
     /// `end` is left out), raising no event, as an application's caret
@@ -346,6 +350,10 @@ fn command(line: &str) -> Option<Line> {
                 serde_json::from_str(text).ok()?,
             ))
         }
+        "set-value" => {
+            let (id, text) = rest.split_once(' ')?;
+            tree(TreeCommand::SetValue(id.to_owned(), text.trim().to_owned()))
+        }
         "caret" => tree(caret(rest, TreeCommand::Caret)?),
         "select" => tree(caret(rest, TreeCommand::Select)?),
         "focus" if !rest.is_empty() && !rest.contains(' ') => {
@@ -495,6 +503,11 @@ mod tests {
             Some(TreeCommand::SetText("notes".into(), "one\ntwo".into()))
         );
         assert_eq!(tree("set-text notes one"), None);
+        assert_eq!(
+            tree("set-value level 50"),
+            Some(TreeCommand::SetValue("level".into(), "50".into()))
+        );
+        assert_eq!(tree("set-value level"), None);
     }
 
     #[test]

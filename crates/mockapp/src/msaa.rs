@@ -156,6 +156,9 @@ pub(crate) fn apply_command(
         TreeCommand::SetText(..) => {
             return Err("set-text is not supported on the msaa backend".into());
         }
+        TreeCommand::SetValue(..) => {
+            return Err("set-value is not supported on the msaa backend".into());
+        }
         TreeCommand::ClientIdentity => give_client_identity(tree, hwnd),
         TreeCommand::Focus(id) => {
             let index = tree

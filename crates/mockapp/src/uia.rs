@@ -119,6 +119,13 @@ pub(crate) fn apply_command(
             let index = tree.index_of(&id).ok_or_else(|| unknown(&id))?;
             tree.nodes[index].text = Some(text.encode_utf16().collect());
         }
+        TreeCommand::SetValue(id, value) => {
+            let mut tree = tree
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let index = tree.index_of(&id).ok_or_else(|| unknown(&id))?;
+            tree.nodes[index].value = Some(value);
+        }
         TreeCommand::Unlink(id) => {
             let mut tree = tree
                 .lock()

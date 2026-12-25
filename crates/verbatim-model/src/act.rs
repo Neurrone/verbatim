@@ -1,6 +1,6 @@
 //! The acts outside the batch: what Core's shell does to Windows itself,
 //! through no step a reader runs (ADR 0007, "The rewrite", "How Core asks the readers"). Each is a row of the real-API
-//! matrix ([`crate::matrix`]). The rewritten Core's exhaustive match from
+//! matrix (`crates/verbatim-protocol/matrix.txt`). The rewritten Core's exhaustive match from
 //! each of its effects and shell work to its act, and that match's test,
 //! keep the list to the acts Core makes (`machinery/acts.rs` in
 //! `verbatim-core-rewrite`).
