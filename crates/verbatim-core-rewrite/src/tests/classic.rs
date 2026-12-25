@@ -85,8 +85,14 @@ fn told(rig: &mut Rig, kind: EventKind, ids: MsaaIds) -> Did {
 
 /// The application answers the read with the property `id` alone, `value`.
 #[track_caller]
-fn now(rig: &mut Rig, (number, ids): (u64, MsaaIds), id: PropertyId, value: PropertyValue) -> Did {
-    let given = [has(id, value)];
+fn now(rig: &mut Rig, node: (u64, MsaaIds), id: PropertyId, value: PropertyValue) -> Did {
+    now_reads(rig, node, id, Ok(Some(value)))
+}
+
+/// As [`now`], with a read that answers `value`, or fails.
+#[track_caller]
+fn now_reads(rig: &mut Rig, (number, ids): (u64, MsaaIds), id: PropertyId, value: Reading) -> Did {
+    let given = [PropertyRead { id, value }];
     let values = if id == PropertyId::States {
         read_of::<StatesRead>(given.into_iter().chain([role_held(rig, 0)]))
     } else if id == PropertyId::Name {
@@ -245,6 +251,32 @@ fn a_value_a_name_and_a_description_are_said_of_the_focus() {
         assert_eq!(now(&mut rig, NODE, id, text("60")), ["say 60"], "{kind:?}");
         assert_eq!(told(&mut rig, kind, FOCUS), [READ]);
         now(&mut rig, NODE, id, text("60")).nothing();
+    }
+}
+
+/// A name, a value or a description that cannot be read is none, and says
+/// nothing, so the same one read next is new and is said again: NVDA's getters
+/// answer `None` for one that fails (`NVDAObjects/IAccessible/__init__.py` 973
+/// to 984 and 1167 to 1178), and what was said is compared with that.
+#[test]
+fn a_property_that_fails_and_comes_back_is_said_again() {
+    for (kind, id) in [
+        (EventKind::ValueChange, PropertyId::Value),
+        (EventKind::NameChange, PropertyId::Name),
+        (EventKind::DescriptionChange, PropertyId::Description),
+    ] {
+        let class = (Role::Slider, "msctls_trackbar32");
+        let mut rig = focused(control(NODE, class, &[State::Focused], Vec::new()));
+        for (read, says) in [
+            (Ok(Some(text("60"))), &["say 60"][..]),
+            (Err(AppFailure::TimedOut), &[]),
+            (Ok(Some(text("60"))), &["say 60"]),
+            (Ok(Some(text("60"))), &[]),
+        ] {
+            assert_eq!(told(&mut rig, kind, FOCUS), [READ], "{kind:?}");
+            let case = format!("{kind:?} {read:?}");
+            assert_eq!(now_reads(&mut rig, NODE, id, read), says, "{case}");
+        }
     }
 }
 

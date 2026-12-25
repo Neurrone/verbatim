@@ -28,8 +28,6 @@
 //!
 //! The widget layer asks this machine what to do and carries the answer
 //! out; it never keeps its own copy of these facts.
-//!
-//! The module is public and hidden from the documentation.
 
 use std::rc::Rc;
 
@@ -78,7 +76,7 @@ pub(crate) enum OpenShellList {
 
 /// Whether the hidden frame should be hidden now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Frame {
+pub(crate) enum Frame {
     /// Hide it: nothing needs it as a visible owner any more.
     Hide,
     /// Keep it shown: a dialog it owns is still open.
@@ -107,7 +105,7 @@ enum Stage {
 
 /// The GUI's menu and dialog lifecycle.
 #[derive(Debug)]
-pub struct Lifecycle {
+pub(crate) struct Lifecycle {
     stage: Stage,
     /// Held once here and once by each [`BoxShown`]: the modal message
     /// boxes up are the holders beyond this one, counted because one can
@@ -121,7 +119,7 @@ pub struct Lifecycle {
 /// was shown. Only [`Lifecycle::message_box_shown`] makes one, and a box
 /// returns once.
 #[derive(Debug)]
-pub struct BoxShown {
+pub(crate) struct BoxShown {
     /// Released as the box returns.
     _held: Rc<()>,
 }
@@ -129,7 +127,7 @@ pub struct BoxShown {
 impl Lifecycle {
     /// A lifecycle with nothing open.
     #[must_use]
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             stage: Stage::Running {
                 menu_open: false,
@@ -196,7 +194,7 @@ impl Lifecycle {
     /// until the [`BoxShown`] returned is handed to
     /// [`message_box_closed`](Self::message_box_closed), or dropped.
     #[must_use]
-    pub fn message_box_shown(&self) -> BoxShown {
+    pub(crate) fn message_box_shown(&self) -> BoxShown {
         BoxShown {
             _held: Rc::clone(&self.boxes),
         }
@@ -205,7 +203,7 @@ impl Lifecycle {
     /// Records that the modal message box `shown` closed, and says what to
     /// do with the frame.
     #[must_use]
-    pub fn message_box_closed(&self, shown: BoxShown) -> Frame {
+    pub(crate) fn message_box_closed(&self, shown: BoxShown) -> Frame {
         drop(shown);
         self.frame_after_popup()
     }

@@ -53,7 +53,7 @@
     )
 )]
 // Its Windows calls are made here until the shared safe wrappers take them, which is
-// open work in the skeleton phase.
+// open work in the resilience phase.
 #![allow(unsafe_code)]
 
 mod bridge;
@@ -63,8 +63,7 @@ mod foreground;
 mod gui_core;
 mod hidden_frame;
 mod keys;
-#[doc(hidden)]
-pub mod lifecycle;
+mod lifecycle;
 mod list_dialog;
 mod menu_loop;
 mod pages;
