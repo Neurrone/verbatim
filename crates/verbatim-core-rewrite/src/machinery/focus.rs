@@ -25,9 +25,10 @@ pub(in crate::machinery) use with_focus::queue_object_with_focus;
 use std::convert::Infallible;
 
 use verbatim_model::objects::FollowGroup;
-use verbatim_model::{TraceId, UtteranceId};
+use verbatim_model::{Backend, TraceId, UtteranceId};
 use verbatim_protocol::peer::UiaFocusTell;
-use verbatim_protocol::peer::plan::{completion, focus_of};
+use verbatim_protocol::peer::batch::Redirect;
+use verbatim_protocol::peer::plan::{completion, focus_of, of_msaa_event};
 use verbatim_protocol::peer::walk::Steps;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{
@@ -591,13 +592,21 @@ fn or_gave_up(cx: &mut Cx, instance: Instance, gained: Result<(), GaveUp>) -> Re
 /// A focus detached on `run` becomes live again, silently, when `run`'s new
 /// outpost reports the same element focused: only its node is found again,
 /// under a new commit's number, so that nothing held across a wait writes
-/// into it. Nothing is spoken, announced or told to the profiles.
+/// into it. The element is asked for by the API that the focus was read by, since
+/// UI Automation's identity of an MSAA focus's window is not the object's.
+/// Nothing is spoken, announced or told to the profiles.
 async fn reattach(mut cx: Cx, run: ProcessRun) -> Result<(), GaveUp> {
     let detached = cx.read_for(|core, run| core.focus.detached_on(*run), run);
-    let Some(detached) = detached else {
+    let Some((detached, api)) = detached else {
         return Ok(());
     };
-    let found = cx.ask_prepared(detached.asked(), focus_of::<()>()).await;
+    let asked = match api {
+        Backend::Uia => focus_of::<()>(),
+        Backend::Msaa => {
+            of_msaa_event::<()>(with_focus::client(detached.window()), Redirect::FocusChain)
+        }
+    };
+    let found = cx.ask_prepared(detached.asked(), asked).await;
     let Ok(found) = found else {
         return Ok(());
     };

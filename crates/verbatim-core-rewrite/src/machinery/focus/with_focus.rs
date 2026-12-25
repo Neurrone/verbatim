@@ -232,14 +232,7 @@ async fn object_in(cx: &mut Cx, window: Result<FocusWindowRead, WorkFailed>) -> 
     let api = api.map_err(NoObject::Unread)?;
     let asked = match api {
         Backend::Uia => focus_of::<CandidateRead>(),
-        Backend::Msaa => {
-            let ids = MsaaIds {
-                window: handle,
-                object: objid::CLIENT,
-                child: 0,
-            };
-            of_msaa_event::<CandidateRead>(ids, Redirect::FocusChain)
-        }
+        Backend::Msaa => of_msaa_event::<CandidateRead>(client(handle), Redirect::FocusChain),
     };
     let object = cx
         .ask_prepared(about, asked)
@@ -251,6 +244,16 @@ async fn object_in(cx: &mut Cx, window: Result<FocusWindowRead, WorkFailed>) -> 
     };
     let queued = QueuedObject::of(&object, root, caret);
     Ok((object, queued, Served::Api(api)))
+}
+
+/// The object by which MSAA's focus in `window` is reached, down its chain of
+/// focused children.
+pub(super) const fn client(window: WindowHandle) -> MsaaIds {
+    MsaaIds {
+        window,
+        object: objid::CLIENT,
+        child: 0,
+    }
 }
 
 /// The object with the focus in `window`, the desktop window, a ghost or a hung

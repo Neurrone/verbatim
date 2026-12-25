@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::iter;
 
+use verbatim_model::Backend;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::Known;
 use verbatim_protocol::peer::step::Found;
@@ -307,16 +308,24 @@ impl Focus {
     }
 
     /// The commit held detached, by its focus's window, when that window is
-    /// served by `run`.
+    /// served by `run`, with the API that its focus was read by, whose identity
+    /// alone tells whether another read is of the same control.
     pub(in crate::machinery) fn detached_on(
         &self,
         run: ProcessRun,
-    ) -> Option<AsOf<Self, NodeWindow>> {
+    ) -> Option<(AsOf<Self, NodeWindow>, Backend)> {
         let Now::Detached(ancestry) = &self.now else {
             return None;
         };
         let window = &ancestry.focus.window;
-        (window.process.key() == Some(ProcessKey::Run(run))).then(|| self.stamp(window.clone()))
+        let ids = ancestry
+            .focus
+            .identity
+            .as_ref()
+            .and_then(Identity::event_ids);
+        let api = ids.map_or(Backend::Uia, |_| Backend::Msaa);
+        (window.process.key() == Some(ProcessKey::Run(run)))
+            .then(|| (self.stamp(window.clone()), api))
     }
 
     /// The reattach of the commit `detached`, allowed while it is still the

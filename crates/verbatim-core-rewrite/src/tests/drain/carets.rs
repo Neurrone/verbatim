@@ -449,6 +449,35 @@ fn a_drawn_focus_whose_reader_ends_before_its_turn_read_is_answered_ends_logged(
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
+/// An MSAA focus whose outpost ends is asked for by MSAA at its program's next
+/// outpost, and is live again with nothing said, so its caret keys are heard. Asked
+/// for by UI Automation, it was no such object, and the keys said nothing until
+/// the next focus (2026-12-25).
+#[test]
+fn an_msaa_focus_is_attached_again_silently_at_its_programs_new_outpost() {
+    let mut rig = Rig::listening_with(&[APP]);
+    msaa_focus_committed(&mut rig);
+    rig.read.take();
+    assert_eq!(
+        rig.step(Input::PipeEnded(rig.generation(APP))),
+        ["close gone"]
+    );
+    assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
+    assert!(rig.read(|core| core.focus().caret_focus().is_none()));
+    assert_eq!(rig.ready(APP), ["assign 40", "ask 40 Read"]);
+    let asked = rig.read.take().expect("a read");
+    assert!(asked.contains("FocusChain"), "{asked}");
+    let ids = client(0);
+    let found = fixtures::node_read(21, ids.window.get(), PropertyReads::default());
+    let found = crate::tests::inputs::addressed(found, ids);
+    // Its WinEvents are heard without a watch at its outpost.
+    answers(&mut rig, vec![Done::Read(found)]).nothing();
+    assert!(rig.read(|core| core.focus().caret_focus().is_some()));
+    let ends = ["ended 40 6", "exited 6 Deliberate(PipeClosed)"];
+    assert_eq!(rig.decided(), ends);
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
+}
+
 /// The MSAA object `ids` as a candidate's read answers it, a menu with no
 /// states, the outpost's node `number`.
 fn menu_candidate(number: u64, ids: MsaaIds) -> crate::tests::inputs::NodeRead {

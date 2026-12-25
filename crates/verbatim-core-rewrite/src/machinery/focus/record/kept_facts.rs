@@ -210,6 +210,11 @@ impl AsOf<Focus, NodeWindow> {
     pub(in crate::machinery) fn asked(&self) -> Thing {
         Thing::from(self.open(&SEAL))
     }
+
+    /// The detached focus's window.
+    pub(in crate::machinery) fn window(&self) -> WindowHandle {
+        self.open(&SEAL).handle
+    }
 }
 
 impl SoughtFocus {
