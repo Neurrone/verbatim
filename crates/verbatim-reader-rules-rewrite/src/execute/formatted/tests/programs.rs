@@ -20,7 +20,7 @@ use verbatim_windows_calls::raw::{Raw, RawAnswer};
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::super::super::calls_tests::Reader;
-use super::super::super::steps_tests::{OWN, focus, focuses_document};
+use super::super::super::steps_tests::{focus, focuses_document};
 use super::super::attributes::{FONT_WEIGHT, ids};
 use super::{CACHE, formats, key, said};
 use crate::platform::Value;

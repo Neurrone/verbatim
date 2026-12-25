@@ -1,7 +1,7 @@
 //! What a step's condition decides.
 
 use super::super::calls_tests::{Reader, read};
-use super::{OWN, caret, caret_at, element, focus, focuses_document, read_of, units};
+use super::{caret, caret_at, element, focus, focuses_document, read_of, units};
 use crate::platform::CallError;
 use crate::platform::TextLength;
 use crate::scripted::{Script, el};

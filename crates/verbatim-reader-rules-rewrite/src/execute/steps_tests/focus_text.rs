@@ -4,8 +4,8 @@
 //! its element.
 
 use super::super::calls_tests::Reader;
-use super::{OWN, element, focus, focuses_document};
-use crate::platform::{CallError, element_key};
+use super::{element, focus, focuses_document};
+use crate::platform::element_key;
 use crate::scripted::el;
 use crate::values::uia::NATIVE_WINDOW;
 use verbatim_model::{FormatSet, TextUnit};

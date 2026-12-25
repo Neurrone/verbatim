@@ -1,7 +1,7 @@
 //! What the steps over a text answer.
 
 use super::super::calls_tests::{DESKTOP, Reader, node, read};
-use super::{OWN, caret, element, focus, focuses_document, moved, read_first, read_text, units};
+use super::{caret, element, focus, focuses_document, moved, read_first, read_text, units};
 use crate::platform::{Ancestor, Condition, TextLength};
 use crate::platform::{CallError, Value, WindowFacts};
 use crate::scripted::{Script, el, most};

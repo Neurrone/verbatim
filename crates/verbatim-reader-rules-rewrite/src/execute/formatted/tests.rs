@@ -15,7 +15,7 @@ use verbatim_protocol::peer::{AppFailure, ReaderNodeRef, Time};
 use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as RangeUnit, UiaPropertyId};
 
 use super::super::calls_tests::Reader;
-use super::super::steps_tests::{OWN, focus, focuses_document};
+use super::super::steps_tests::{focus, focuses_document};
 use super::attributes::{FONT_WEIGHT, ids};
 use super::formatted;
 use super::list::{Ended, List};
