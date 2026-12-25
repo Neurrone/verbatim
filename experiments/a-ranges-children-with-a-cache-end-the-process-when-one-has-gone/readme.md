@@ -32,4 +32,4 @@ NVDA calls it for each range it reads with fields (`getChildrenWithCacheFromUIAT
 
 ### Reproduction test
 
-`a_ranges_children_with_a_cache_end_the_process` in `crates/verbatim-api-matrix/src/uia/facts/gone.rs` has a process of its own make the call, once with every child there and once after one has gone. The tests beside it make each of the other calls.
+`a_ranges_children_with_a_cache_end_the_process` in `crates/verbatim-api-matrix/src/uia/facts.rs` has a process of its own make the call, once with every child there and once after one has gone. The tests beside it make each of the other calls.
