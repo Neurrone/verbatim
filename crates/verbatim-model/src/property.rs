@@ -29,10 +29,10 @@ use table::{
     AUTOMATION_ID, CELL, CHILD_COUNT, CLASS_NAME, CLIENT_CHILD_COUNT, COLUMN_SPAN, COMBO_BOX_LIST,
     CONTROL_TYPE, DESCRIPTION, FOCUS_INSIDE, FRAMEWORK_ID, HAS_KEYBOARD_FOCUS, HAS_TEXT_PATTERN,
     HAS_VALUE_PATTERN, IA2_ATTRIBUTES, IA2_UNIQUE_ID, IS_CONTENT, KEYBOARD_SHORTCUT, LEVEL,
-    LIST_SHORTCUT, MSAA_ADDRESS, NAME, NATIVE_WINDOW, PARENT_AUTOMATION_ID, PARENT_WINDOW_CLASS,
-    POSITION_IN_SET, PROCESS, PROVIDER_DESCRIPTION, RANGE_VALUE, RECT, ROLE, ROW_SPAN, RUNTIME_ID,
-    SET_SIZE, STATES, SUGGESTIONS, SYSTEM_MENU, TABLE_COUNTS, UIA_PROVIDER, VALUE,
-    VALUE_FROM_SELECTION, WINDOW_CLASS, WINDOW_CONTROL_ID, WINDOW_FOCUSED, WINDOW_SHOWN,
+    LIST_SHORTCUT, MSAA_ADDRESS, NAME, NATIVE_WINDOW, PARENT_WINDOW_CLASS, POSITION_IN_SET,
+    PROCESS, PROVIDER_DESCRIPTION, RANGE_VALUE, RECT, ROLE, ROW_SPAN, RUNTIME_ID, SET_SIZE, STATES,
+    SUGGESTIONS, SYSTEM_MENU, TABLE_COUNTS, UIA_PROVIDER, VALUE, VALUE_FROM_SELECTION,
+    WINDOW_CLASS, WINDOW_CONTROL_ID, WINDOW_FOCUSED, WINDOW_SHOWN,
 };
 pub use value::{
     Attribute, Attributes, Number, PropertyAnswer, PropertyValue, PropertyValues, SetMismatch,
@@ -103,14 +103,6 @@ pub enum PropertyId {
     /// `_NetFrameworkWinFormsComboBox`), the window of its drop-down list,
     /// by `GetComboBoxInfo`; absent for any other object.
     ComboBoxList,
-    /// The automation id of the element's raw-view parent, which a UI
-    /// Automation focus tell carries for the task switcher's item alone:
-    /// no cache holds a parent's property, so the listener's check thread
-    /// reads it with one call, as NVDA's File Explorer module reads the
-    /// item's parent when it chooses the item's class
-    /// (`nvda/source/appModules/explorer.py` 303 to 311,
-    /// `chooseNVDAObjectOverlayClasses`).
-    ParentAutomationId,
     /// How many children an expanded tree view item holds, which Core says
     /// as the focus newly expands, as NVDA's `SysTreeView32` item counts
     /// its children with the control's messages
@@ -219,7 +211,6 @@ impl PropertyId {
             Self::HasValuePattern => &HAS_VALUE_PATTERN,
             Self::WindowClass => &WINDOW_CLASS,
             Self::ComboBoxList => &COMBO_BOX_LIST,
-            Self::ParentAutomationId => &PARENT_AUTOMATION_ID,
             Self::ChildCount => &CHILD_COUNT,
             Self::MsaaAddress => &MSAA_ADDRESS,
             Self::WindowShown => &WINDOW_SHOWN,

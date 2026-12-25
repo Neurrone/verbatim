@@ -161,7 +161,7 @@ const fn rule_reads(read: UiaRead) -> &'static [UiaPropertyId] {
     let conversion = match read {
         UiaRead::Cached(id) => api_reads::cached(id).conversion,
         UiaRead::Value => return VALUE,
-        UiaRead::RuntimeId | UiaRead::Suggestions | UiaRead::ParentAutomationId => return &[],
+        UiaRead::RuntimeId | UiaRead::Suggestions => return &[],
     };
     match conversion {
         UiaConversion::ControlTypeToRole
@@ -243,7 +243,6 @@ pub fn read<P: Apis>(
                 platform,
                 element,
                 window,
-                role: None,
             };
             let set = set.of_uia();
             answers(set.into_iter().map(|p| (p.id(), p)), |p| uia.read(p))
@@ -358,7 +357,6 @@ pub fn read_plain<P: Apis>(
             | PropertyId::Suggestions
             | PropertyId::HasValuePattern
             | PropertyId::ComboBoxList
-            | PropertyId::ParentAutomationId
             | PropertyId::ChildCount
             | PropertyId::MsaaAddress
             | PropertyId::IsContent
@@ -697,36 +695,6 @@ pub(crate) fn cache_failed(property: UiaPropertyId, error: CallError) -> CallErr
         "a read of an element's cache failed"
     );
     CallError::Defect
-}
-
-/// The automation id of an element's raw-view parent.
-///
-/// # Errors
-///
-/// When a call fails.
-pub fn parent_automation_id<P: Apis>(
-    platform: &mut Platform<P>,
-    element: &P::Element,
-) -> Call<Option<String>> {
-    use crate::platform::Condition;
-    use verbatim_windows_calls::api::uia::TreeStep;
-    let cache = [uia::AUTOMATION_ID];
-    let Some(parent) = platform.walk(element, TreeStep::Parent, &Condition::Raw, &cache)? else {
-        return Ok(None);
-    };
-    Ok(
-        match platform.cached(&parent, uia::AUTOMATION_ID, Access::IgnoreDefault)? {
-            Value::Text(id) if !id.is_empty() => Some(id),
-            Value::Absent
-            | Value::Bool(_)
-            | Value::I4(_)
-            | Value::R8(_)
-            | Value::Text(_)
-            | Value::I4s(_)
-            | Value::R8s(_)
-            | Value::Mixed => None,
-        },
-    )
 }
 
 /// What Windows says of `window`.

@@ -115,7 +115,6 @@ impl Named {
             | PropertyId::HasValuePattern
             | PropertyId::WindowClass
             | PropertyId::ComboBoxList
-            | PropertyId::ParentAutomationId
             | PropertyId::ChildCount
             | PropertyId::MsaaAddress
             | PropertyId::WindowShown

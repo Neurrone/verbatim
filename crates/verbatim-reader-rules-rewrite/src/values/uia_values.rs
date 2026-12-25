@@ -9,9 +9,7 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{Gated, Witnessed};
 
 use super::roles::role_of_type;
-use super::{
-    Nearest, cached, facts, own_window_read, parent_automation_id, parent_class, rect, uia,
-};
+use super::{Nearest, cached, facts, own_window_read, parent_class, rect, uia};
 use crate::api_reads::{self, CachedRead, UiaConversion, UiaRead, uia_read};
 use crate::platform::{
     Access, Apis, Call, CallError, CallErrorExt as _, CallbackApis, Platform, Tally, Value,
@@ -49,11 +47,9 @@ pub(super) struct Cached<'a, A: CallbackApis> {
     pub(super) element: &'a A::Element,
     /// Its nearest window, as the reader knows it.
     pub(super) nearest: Nearest,
-    /// Its role, once judged in this read. A worker judges it first
-    /// ([`Uia::role`]); judged here it is the cache's alone, as an event's
-    /// handler's is, so a role rule that needs another element is judged at
-    /// the object's next read, which every focus and its ancestors make at
-    /// their job's turn (Claude, 2026-12-11).
+    /// Its role, once judged in this read, of what the element itself says. A
+    /// role rule that needs another element is Core's, by the parent it has read
+    /// (`objects::uia` in Core).
     pub(super) role: Option<Role>,
 }
 
@@ -447,33 +443,26 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
 
 /// A UI Automation element's properties as a worker reads them: from its
 /// cache by [`Cached`], and the ones whose read calls into the
-/// application, with the role rule that asks the element's parent.
+/// application.
 pub(super) struct Uia<'a, P: Apis> {
     pub(super) platform: &'a mut Platform<P>,
     pub(super) element: &'a P::Element,
     /// Its nearest window.
     pub(super) window: WindowHandle,
-    /// Its role, once judged in this read.
-    pub(super) role: Option<Role>,
 }
 
 impl<P: Apis> Uia<'_, P> {
     pub(super) fn read(&mut self, property: UiaProperty) -> Call<Option<PropertyValue>> {
         Ok(match uia_read(property).ok_or(CallError::Defect)? {
-            UiaRead::Cached(id) => {
-                if api_reads::cached(id).conversion.asks_role() {
-                    self.role()?;
-                }
-                match self.cached().read(id)? {
-                    Some(PropertyValue::States(mut states)) => {
-                        if self.document_is_read_only()? {
-                            states.insert(State::ReadOnly);
-                        }
-                        Some(PropertyValue::States(states))
+            UiaRead::Cached(id) => match self.cached().read(id)? {
+                Some(PropertyValue::States(mut states)) => {
+                    if self.document_is_read_only()? {
+                        states.insert(State::ReadOnly);
                     }
-                    read => read,
+                    Some(PropertyValue::States(states))
                 }
-            }
+                read => read,
+            },
             UiaRead::Value => self.value(uia::VALUE)?.map(PropertyValue::Text),
             UiaRead::RuntimeId => self.runtime_id()?.map(PropertyValue::RuntimeId),
             UiaRead::Suggestions => {
@@ -488,42 +477,17 @@ impl<P: Apis> Uia<'_, P> {
                     None
                 }
             }
-            UiaRead::ParentAutomationId => {
-                parent_automation_id(self.platform, self.element)?.map(PropertyValue::Text)
-            }
         })
     }
 
-    /// The reader of its cache, with its role once judged.
+    /// The reader of its cache.
     const fn cached(&mut self) -> Cached<'_, Gated<P, Tally>> {
         Cached {
             api: self.platform.api(),
             element: self.element,
             nearest: Nearest::Known(self.window),
-            role: self.role,
+            role: None,
         }
-    }
-
-    /// The role, judged once per read: NVDA's `SuggestionListItem`, chosen
-    /// for an element whose raw-view parent's automation id, lowercased,
-    /// names a suggestions list or a context menu
-    /// (`NVDAObjects/UIA/__init__.py` 1425 to 1442), sets the list item role
-    /// over every other (2885 to 2891), which the cache gives.
-    fn role(&mut self) -> Call<Role> {
-        if let Some(role) = self.role {
-            return Ok(role);
-        }
-        let parent = parent_automation_id(self.platform, self.element)?;
-        let role = if parent.is_some_and(|id| {
-            let id = id.to_lowercase();
-            id == "suggestionslist" || id == "contextmenu"
-        }) {
-            Role::ListItem
-        } else {
-            self.cached().role()?
-        };
-        self.role = Some(role);
-        Ok(role)
     }
 
     /// Whether the document of an element's text is read-only, asked only when

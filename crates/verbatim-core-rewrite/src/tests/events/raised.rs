@@ -136,7 +136,7 @@ fn an_event_raised_on_an_events_object_reads_it_at_its_turn() {
     }
     let mut rig = super::rig(&[|cx, on, data| Box::pin(raises(cx, on, data))]);
     rig.tell_pumped(EventKind::UiaWindowOpened, 1).nothing();
-    assert_eq!(rig.pass(PUMP_MAX_DELAY), ["ask Listener Read"]);
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), ["ask Listener Read PathFrom"]);
     hears_element(&mut rig, 1, 1).nothing();
     let ran = ran(&mut rig);
     assert!(

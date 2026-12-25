@@ -126,6 +126,9 @@ pub(crate) fn class_cached(
             cached::<props::ClassName>(told)?,
             cached::<props::AutomationId>(told)?,
             cached::<props::FrameworkId>(told)?,
+            // No cache holds a parent's, so a suggestion outside the focus
+            // ancestry is told with its own role.
+            None,
         ),
         None,
         None,

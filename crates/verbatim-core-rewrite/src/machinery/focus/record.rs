@@ -377,6 +377,21 @@ impl Focus {
         }
     }
 
+    /// The automation id of the entry a walk given the ancestry `held` met at
+    /// `met`, `None` once another ancestry is held: the commit of that walk is
+    /// then refused.
+    pub(super) fn automation_id_met(
+        &self,
+        held: &AsOf<Self, Held>,
+        met: Option<usize>,
+    ) -> Option<String> {
+        if !self.generation.still(held, &SEAL) {
+            return None;
+        }
+        let entry = self.ancestry()?.entries().nth(met?)?;
+        entry.read.automation_id().or_empty().cloned()
+    }
+
     /// What the presentability rules read of the ancestry entry `at`, while
     /// its commit is held.
     pub(crate) fn shape_at(&self, at: &AsOf<Self, Place>) -> Option<Shape> {

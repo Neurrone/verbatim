@@ -8,12 +8,12 @@ use super::{
     BOX, FORM, WHOLE, always, at, focuses_document, msaa_ids, place_in, read_first, shown, up_from,
 };
 use crate::platform::{Ancestor, Condition, Field};
-use crate::platform::{CallError, Value};
+use crate::platform::{CallError, GoneBy, Value};
 use crate::scripted::{Script, el};
 use crate::values::uia::NATIVE_WINDOW;
 use verbatim_model::objects::{EventIds, HeldIds, MsaaIds};
-use verbatim_model::property::PropertyId;
-use verbatim_model::{Backend, Pid, WindowHandle};
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{Backend, Pid, Role, WindowHandle};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::batch::{
     BatchStep, Done, Op, ReadSet, Redirect, StepOutcome, Subject, Verdict,
@@ -62,6 +62,55 @@ fn a_walk_that_fails_at_its_first_parent_logs_the_failure_once() {
     assert_eq!(kinds(&lines), [verbatim_log::LineKind::DebugWarning]);
 }
 
+/// An element that goes right after its cache is filled, as an edit whose flyout
+/// closes, is answered with what the cache holds: its role asks nothing of its
+/// parent, so only the walk fails.
+#[test]
+fn an_element_gone_after_its_cache_fill_answers_its_role() {
+    let mut reader = Reader::new();
+    let script = reader.script();
+    let cache = [
+        UiaPropertyId(30003),
+        UiaPropertyId(30012),
+        NATIVE_WINDOW,
+        UiaPropertyId(30086),
+        UiaPropertyId(30174),
+    ];
+    script.focused(&[NATIVE_WINDOW], Ok::<_, CallError>(el("notepad")));
+    script.caches("notepad", NATIVE_WINDOW, &Value::I4(30));
+    script.caches("notepad", UiaPropertyId(30003), &Value::I4(50004));
+    script.caches("notepad", UiaPropertyId(30012), &Value::Absent);
+    script.caches("notepad", UiaPropertyId(30174), &Value::Absent);
+    place(script, (NOTEPAD_TOP, "Notepad", NOTEPAD), true);
+    let notepad = Ok::<_, CallError>(el("notepad"));
+    script.refresh(el("notepad"), &cache, notepad);
+    script.walk(
+        el("notepad"),
+        TreeStep::Parent,
+        &Condition::Raw,
+        &[NATIVE_WINDOW],
+        Err::<Option<ObjectId>, _>(CallError::Gone(GoneBy::Check)),
+    );
+    let steps = vec![
+        read(focus_subject(), vec![PropertyId::Role]),
+        up_from(read_first(), WalkStop::default(), &[]),
+    ];
+    let outcomes = reader.ask(steps);
+    let [StepOutcome::Done(Done::Read(answered)), walked] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    let role = answered
+        .values
+        .0
+        .iter()
+        .find(|read| read.id == PropertyId::Role);
+    assert_eq!(
+        role.map(|read| &read.value),
+        Some(&Ok(Some(PropertyValue::Role(Role::EditableText))))
+    );
+    assert_eq!(format!("{walked:?}"), "NotThere(Object)");
+}
+
 /// A read of the focus with its ancestors: the document's name and role,
 /// its window's top level, and Notepad's own window above it, its walk
 /// ending at the top, the desktop (`nvda/source/api.py` 109 to 147).
@@ -90,15 +139,6 @@ fn a_focus_is_read_with_its_ancestors() {
     );
     script.caches("document", UiaPropertyId(30174), &Value::Absent);
     script.caches("document", UiaPropertyId(30003), &Value::I4(50030));
-    // The role's raw parent, for NVDA's suggestion list item rule.
-    script.walk(
-        el("document"),
-        TreeStep::Parent,
-        &Condition::Raw,
-        &[UiaPropertyId(30011)],
-        Ok::<_, CallError>(Some(el("raw"))),
-    );
-    script.caches("raw", UiaPropertyId(30011), &Value::Absent);
     let notepad = Ok::<_, CallError>(Some(el("notepad")));
     script.walk(
         el("document"),
@@ -141,14 +181,6 @@ fn a_focus_is_read_with_its_ancestors() {
     );
     script.caches("notepad", UiaPropertyId(30174), &Value::Absent);
     script.caches("notepad", UiaPropertyId(30003), &Value::I4(50032));
-    script.walk(
-        el("notepad"),
-        TreeStep::Parent,
-        &Condition::Raw,
-        &[UiaPropertyId(30011)],
-        Ok::<_, CallError>(Some(el("desktop"))),
-    );
-    script.caches("desktop", UiaPropertyId(30011), &Value::Absent);
     let set = vec![PropertyId::Name, PropertyId::Role];
     let outcomes = reader.ask(vec![
         read(focus_subject(), set.clone()),

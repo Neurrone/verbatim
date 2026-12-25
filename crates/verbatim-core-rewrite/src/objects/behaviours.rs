@@ -63,11 +63,15 @@ pub enum Is {
     /// (`NVDAObjects/IAccessible/ia2Web.py` 458 to 471): on or off, where
     /// browsers say a toggle button that is checked or not.
     Switch,
+    /// An item of a list of suggestions or a context menu, NVDA's
+    /// `SuggestionListItem` (`NVDAObjects/UIA/__init__.py` 2885 to 2891):
+    /// a list item, whatever its control type.
+    SuggestionItem,
 }
 
 impl Is {
     /// Every behaviour.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::EditableText,
         Self::TreeViewItem,
         Self::Desktop,
@@ -77,6 +81,7 @@ impl Is {
         Self::PageObject,
         Self::Region,
         Self::Switch,
+        Self::SuggestionItem,
     ];
 
     /// The behaviours this one brings, as an NVDA class brings its bases.
@@ -88,7 +93,8 @@ impl Is {
             | Self::Desktop
             | Self::Dialog
             | Self::GenericClient
-            | Self::PageObject => &[],
+            | Self::PageObject
+            | Self::SuggestionItem => &[],
             Self::ChromiumToggleButton | Self::Region | Self::Switch => &[Self::PageObject],
         }
     }
@@ -105,6 +111,7 @@ impl Is {
             Self::Switch => 1 << 6,
             Self::PageObject => 1 << 7,
             Self::Region => 1 << 8,
+            Self::SuggestionItem => 1 << 9,
         }
     }
 }
@@ -188,7 +195,8 @@ impl Composed {
             | Is::ChromiumToggleButton
             | Is::PageObject
             | Is::Region
-            | Is::Switch => self.plain.has(is),
+            | Is::Switch
+            | Is::SuggestionItem => self.plain.has(is),
         }
     }
 
@@ -247,11 +255,14 @@ pub struct UiaFacts {
     automation_id: Option<String>,
     /// The framework it is made with.
     framework: Option<String>,
+    /// Its parent's automation id, the next control's up in the focus ancestry
+    /// or an event's own read of it ([`ClassRead::under`]).
+    parent_automation_id: Option<String>,
 }
 
 impl UiaFacts {
     /// A control UI Automation does not read.
-    pub(crate) const NONE: Self = Self::new(None, None, None, None);
+    pub(crate) const NONE: Self = Self::new(None, None, None, None, None);
 
     /// Every fact of an element, in the order of the fields.
     pub(crate) const fn new(
@@ -259,12 +270,14 @@ impl UiaFacts {
         class_name: Option<String>,
         automation_id: Option<String>,
         framework: Option<String>,
+        parent_automation_id: Option<String>,
     ) -> Self {
         Self {
             text_pattern,
             class_name,
             automation_id,
             framework,
+            parent_automation_id,
         }
     }
 }
@@ -294,6 +307,20 @@ impl ClassRead {
     /// A control read through `api`, of which only the role was read.
     pub(crate) const fn of_role(api: NodeApi, role: Option<Role>) -> Self {
         Self::new(api, role, None, UiaFacts::NONE, None, None, None)
+    }
+
+    /// The same control, below a parent with the automation id `parent`, which
+    /// only UI Automation has it choose by.
+    pub(crate) fn under(mut self, parent: Option<&str>) -> Self {
+        if self.api == NodeApi::Uia {
+            self.uia.parent_automation_id = parent.map(str::to_owned);
+        }
+        self
+    }
+
+    /// Its parent's automation id.
+    pub(super) fn parent_automation_id(&self) -> Option<&str> {
+        self.uia.parent_automation_id.as_deref()
     }
 
     /// The API its node was read through.
@@ -529,6 +556,7 @@ pub const PRESENT: &[(Is, Override)] = &[
     (Is::ChromiumToggleButton, web::chromium_toggle_button),
     (Is::Region, web::region),
     (Is::Switch, web::switch),
+    (Is::SuggestionItem, uia::suggestion_item),
 ];
 
 /// NVDA's `Dialog.value = None` (`NVDAObjects/behaviors.py` 193).
@@ -570,7 +598,7 @@ mod tests {
     fn class(role: Role, window_class: &str, text_pattern: Option<bool>) -> ClassRead {
         ClassRead {
             window_class: Some(window_class.to_owned()),
-            uia: UiaFacts::new(text_pattern, None, None, None),
+            uia: UiaFacts::new(text_pattern, None, None, None, None),
             ..ClassRead::of_role(NodeApi::Uia, Some(role))
         }
     }
@@ -648,7 +676,8 @@ mod tests {
                 | Is::ChromiumToggleButton
                 | Is::PageObject
                 | Is::Region
-                | Is::Switch => &[],
+                | Is::Switch
+                | Is::SuggestionItem => &[],
             }
         }
         let rule = [BehaviourRule::new(

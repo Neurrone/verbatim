@@ -42,6 +42,7 @@ mod stale_speech;
 mod started;
 mod startup;
 mod status;
+mod suggestions;
 mod things;
 mod traces;
 

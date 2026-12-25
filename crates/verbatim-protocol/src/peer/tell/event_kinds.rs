@@ -20,8 +20,7 @@ use crate::peer::fixtures::Example;
 
 /// What a UI Automation focus or menu opening carries: what Core's
 /// native-element test, its overrides and its rules for an application's
-/// elements read. The task switcher's item carries its parent's automation
-/// id too, which the check worker reads.
+/// elements read.
 pub(super) const UIA_FOCUS_CACHED: &[CachedId] = &[
     CachedId::Name,
     CachedId::Role,

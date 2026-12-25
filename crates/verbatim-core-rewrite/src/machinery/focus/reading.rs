@@ -11,11 +11,11 @@ use verbatim_protocol::peer::{
 };
 
 use super::record::{Kept, MOST_ANCESTORS, Walk};
-use super::{Commit, Instance, NodeFound, Ran, commit_and_run, left_of, pumped_watch};
+use super::{Commit, Instance, NodeFound, Ran, commit_and_run, corrected, left_of, pumped_watch};
 use crate::features::{ControlRead, EnteredRead};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
-use crate::machinery::object::{self, Object, correct};
+use crate::machinery::object::{self, Object};
 use crate::machinery::thing::Thing;
 
 property_set! {
@@ -116,7 +116,7 @@ pub(super) async fn read_and_commit(
                 continue;
             }
         }
-        let mut commit = Commit {
+        let commit = Commit {
             instance,
             focus: Object::of(found, own),
             walked,
@@ -124,7 +124,7 @@ pub(super) async fn read_and_commit(
             end,
             held: held.held,
         };
-        correct(cx, commit.objects(Some(&node))).await?;
+        let commit = corrected(cx, commit, Some(&node)).await?;
         if commit_and_run(cx, NodeFound::Node(node.clone()), commit).await == Ran::Stale {
             // Another focus was committed: its watch is not the one pumped.
             pumped = false;

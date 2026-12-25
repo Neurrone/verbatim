@@ -202,14 +202,6 @@ pub(super) const COMBO_BOX_LIST: PropertyEntry = PropertyEntry {
     detail: None,
 };
 
-pub(super) const PARENT_AUTOMATION_ID: PropertyEntry = PropertyEntry {
-    id: PropertyId::ParentAutomationId,
-    name: "parent automation id",
-    kind: ValueKind::Text,
-    apis: PropertyApis::UIA,
-    detail: None,
-};
-
 pub(super) const CHILD_COUNT: PropertyEntry = PropertyEntry {
     id: PropertyId::ChildCount,
     name: "child count",
@@ -389,7 +381,6 @@ pub const PROPERTIES: &[PropertyEntry] = &[
     HAS_VALUE_PATTERN,
     WINDOW_CLASS,
     COMBO_BOX_LIST,
-    PARENT_AUTOMATION_ID,
     CHILD_COUNT,
     MSAA_ADDRESS,
     WINDOW_SHOWN,

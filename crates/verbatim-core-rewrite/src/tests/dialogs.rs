@@ -367,8 +367,8 @@ fn a_dialog_outside_the_ancestry_read_for_an_event_is_walked_from_its_window() {
         |cx, _, data| Box::pin(says(cx, data)),
     ]);
     let read = rig.tell_pumped(EventKind::UiaWindowOpened, 1);
-    assert_eq!(read, ["ask Listener Read"]);
-    let read = done([Done::Read(dialog(1))]);
+    assert_eq!(read, ["ask Listener Read PathFrom"]);
+    let read = inputs::event_read(dialog(1));
     assert_eq!(rig.answer(Peer::Listener, read), FROM_WINDOW);
     let label = child(6, Role::StaticText, &[], None);
     let walked = from_window(1, part(vec![label], ReaderTreeEnd::Done));

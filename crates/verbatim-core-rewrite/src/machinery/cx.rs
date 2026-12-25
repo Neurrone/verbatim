@@ -719,12 +719,13 @@ impl Cx {
         })
     }
 
-    /// Reads an event's element, of set `S`.
+    /// Reads an event's element, of set `S`, and its parent, of set `P`, `None`
+    /// when it was not read.
     #[track_caller]
-    pub fn read_event<S: PropertySet>(
+    pub fn read_event<S: PropertySet, P: PropertySet>(
         &mut self,
         element: &EventElement,
-    ) -> impl Future<Output = Result<Found<S, NodeApi>, NotRead>> {
+    ) -> impl Future<Output = Result<(Found<S, NodeApi>, Option<P>), NotRead>> {
         let token = element.token();
         self.pose(Location::caller(), Thing::element(token), of_token(token))
     }

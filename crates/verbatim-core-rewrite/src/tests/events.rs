@@ -14,7 +14,7 @@ use crate::{Because, Decision, GaveUp, On, Outcome, Start, Verdict};
 pub(super) use values::{property_now, states_now};
 
 /// A rig with the listener up, and the scripts the probe's entries run.
-fn rig(scripts: &[EntryScript]) -> Rig {
+pub(super) fn rig(scripts: &[EntryScript]) -> Rig {
     let rig = Rig::listening_with(&[]);
     probe::script(scripts.iter().copied());
     rig

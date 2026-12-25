@@ -99,10 +99,7 @@ fn element(values: &[(UiaPropertyId, Value)]) -> Scripted {
 fn of_cache(ids: &[PropertyId]) -> Option<Vec<CachedId>> {
     let each = ids.iter().map(|&id| match uia_of(id)? {
         UiaRead::Cached(id) => Some(id),
-        UiaRead::Value
-        | UiaRead::RuntimeId
-        | UiaRead::Suggestions
-        | UiaRead::ParentAutomationId => None,
+        UiaRead::Value | UiaRead::RuntimeId | UiaRead::Suggestions => None,
     });
     each.collect()
 }

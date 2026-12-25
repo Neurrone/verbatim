@@ -3,8 +3,8 @@
 use verbatim_model::objects::RuntimeId;
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{CellPosition, Pid, Rect, Role, State, TableCounts, WindowHandle};
-use verbatim_protocol::peer::{AppFailure, CachedId, PropertyRead, PropertyReads, ReadSet};
-use verbatim_windows_calls::api::uia::{TreeStep, UiaPropertyId};
+use verbatim_protocol::peer::{AppFailure, CachedId, PropertyRead, PropertyReads};
+use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::object::ObjectId;
 
 use super::{
@@ -14,9 +14,9 @@ use super::{
     POSITION_IN_SET, PROCESS_ID, RADIO_BUTTON, SEPARATOR, VALUE_VALUE, WINDOW, by_worker, element,
     facts, one, readings, shown, states, text,
 };
-use crate::platform::{Access, Ancestor, CallError, Condition, GoneBy, Value, WindowFacts};
+use crate::platform::{Access, Ancestor, CallError, GoneBy, Value, WindowFacts};
 use crate::scripted::el;
-use crate::values::{Nearest, Object, Source, Unread, own_window, read, read_element, uia};
+use crate::values::{Nearest, Unread, own_window, read_element, uia};
 
 #[test]
 fn a_control_type_is_read_by_nvdas_table() {
@@ -594,13 +594,6 @@ fn a_text_is_read_only_as_its_value_says_else_as_its_document_does() {
             (uia::HAS_TEXT, Value::Bool(has_text)),
             (uia::IS_KEYBOARD_FOCUSABLE, Value::Bool(true)),
         ]);
-        script.world().walk(
-            el("e"),
-            TreeStep::Parent,
-            &Condition::Raw,
-            &[uia::AUTOMATION_ID],
-            Ok::<Option<ObjectId>, CallError>(None),
-        );
         if let Some(attribute) = attribute {
             script
                 .world()
@@ -758,125 +751,33 @@ fn the_nearest_windows_class_and_visibility_are_its_facts_and_fail_without_it() 
     );
 }
 
+/// The cached rules that depend on the role are given the element's own,
+/// asked with no call of its parent, which this script would refuse: what a
+/// parent makes of an element is Core's.
 #[test]
-fn a_parent_automation_id_is_read_from_the_raw_parent() {
-    let mut script = element(&[]);
-    script.world().walk(
-        el("e"),
-        TreeStep::Parent,
-        &Condition::Raw,
-        &[uia::AUTOMATION_ID],
-        Ok::<_, CallError>(Some(el("p"))),
-    );
-    script
-        .world()
-        .caches("p", uia::AUTOMATION_ID, &text("Shell"));
+fn a_reader_judges_the_rules_that_ask_the_role_by_the_element_alone() {
+    let mut script = element(&[
+        (uia::CONTROL_TYPE, Value::I4(LIST)),
+        (ACCESS_KEY, text("Alt+L")),
+        (ACCELERATOR_KEY, Value::Absent),
+        (IS_VALUE_PATTERN_AVAILABLE, Value::Bool(false)),
+        (uia::CLASS_NAME, text("LoopingSelector")),
+    ]);
+    let asked = [
+        PropertyId::Role,
+        PropertyId::ListShortcut,
+        PropertyId::ValueFromSelection,
+    ];
+    let reads = by_worker(&mut script, &asked).expect("a read");
+    let values: Vec<_> = reads.0.into_iter().map(|read| read.value).collect();
     assert_eq!(
-        readings(&mut script, &[PropertyId::ParentAutomationId]),
-        [Ok(Some(shown("Shell")))]
-    );
-    let mut script = element(&[]);
-    script.world().walk(
-        el("e"),
-        TreeStep::Parent,
-        &Condition::Raw,
-        &[uia::AUTOMATION_ID],
-        Ok::<_, CallError>(Some(el("p"))),
-    );
-    script.world().caches("p", uia::AUTOMATION_ID, &text(""));
-    assert_eq!(
-        readings(&mut script, &[PropertyId::ParentAutomationId]),
-        [Ok(None)]
-    );
-    let mut script = element(&[]);
-    script.world().walk(
-        el("e"),
-        TreeStep::Parent,
-        &Condition::Raw,
-        &[uia::AUTOMATION_ID],
-        Ok::<Option<ObjectId>, CallError>(None),
-    );
-    assert_eq!(
-        readings(&mut script, &[PropertyId::ParentAutomationId]),
-        [Ok(None)]
-    );
-}
-
-/// An element read by a reader, its raw parent caching `parent` as its
-/// automation id, read for its role and states: its role judged once.
-fn suggestion(parent: &str, control: i32) -> Vec<Result<Option<PropertyValue>, AppFailure>> {
-    let mut script = element(&[(uia::CONTROL_TYPE, Value::I4(control))]);
-    script.world().walk(
-        el("e"),
-        TreeStep::Parent,
-        &Condition::Raw,
-        &[uia::AUTOMATION_ID],
-        Ok::<_, CallError>(Some(el("p"))),
-    );
-    script
-        .world()
-        .caches("p", uia::AUTOMATION_ID, &text(parent));
-    let object = Object::Uia(el("e"));
-    let set = ReadSet::of(&[PropertyId::Role, PropertyId::States]);
-    let reads = read(&mut script, WINDOW, Source::Object(&object, &set)).expect("a read");
-    reads.0.into_iter().map(|read| read.value).collect()
-}
-
-/// NVDA's `SuggestionListItem`: an element under a suggestions list or a
-/// context menu by its raw parent's automation id, in any case, is a list
-/// item, whatever its control type; under any other parent it keeps its
-/// own role. The event's cache read judges no such rule.
-#[test]
-fn an_element_in_a_suggestions_list_or_context_menu_is_a_list_item() {
-    let item = Ok(Some(PropertyValue::Role(Role::ListItem)));
-    assert_eq!(suggestion("SuggestionsList", BUTTON)[0], item);
-    assert_eq!(suggestion("contextMenu", BUTTON)[0], item);
-    assert_eq!(
-        suggestion("ResultsList", BUTTON)[0],
-        Ok(Some(PropertyValue::Role(Role::Button)))
-    );
-    assert_eq!(
-        one(&[(uia::CONTROL_TYPE, Value::I4(BUTTON))], PropertyId::Role),
-        Some(PropertyValue::Role(Role::Button))
-    );
-}
-
-/// The cached rules that ask the role are given the one a worker judges by
-/// the parent, which the cache alone does not: a list in a context menu is a
-/// list item, so its shortcut is no list's.
-#[test]
-fn a_workers_role_decides_the_cached_rules_that_ask_it() {
-    let list = || {
-        element(&[
-            (uia::CONTROL_TYPE, Value::I4(LIST)),
-            (ACCESS_KEY, text("Alt+L")),
-            (ACCELERATOR_KEY, Value::Absent),
-            (IS_VALUE_PATTERN_AVAILABLE, Value::Bool(false)),
-            (uia::CLASS_NAME, text("LoopingSelector")),
-        ])
-    };
-    let asked = [PropertyId::ListShortcut, PropertyId::ValueFromSelection];
-    assert_eq!(
-        readings(&mut list(), &asked),
+        values,
         [
+            Ok(Some(PropertyValue::Role(Role::List))),
             Ok(Some(shown("Alt+L"))),
             Ok(Some(PropertyValue::Flag(true)))
         ]
     );
-    let mut script = list();
-    script.world().walk(
-        el("e"),
-        TreeStep::Parent,
-        &Condition::Raw,
-        &[uia::AUTOMATION_ID],
-        Ok::<_, CallError>(Some(el("p"))),
-    );
-    script
-        .world()
-        .caches("p", uia::AUTOMATION_ID, &text("ContextMenu"));
-    let reads = by_worker(&mut script, &asked).expect("a read");
-    let values: Vec<_> = reads.0.into_iter().map(|read| read.value).collect();
-    assert_eq!(values, [Ok(None), Ok(Some(PropertyValue::Flag(false)))]);
 }
 
 #[test]

@@ -482,7 +482,7 @@ fn each_kind_with_values_reads_the_control_it_runs_on() {
         |cx, on, data| Box::pin(says_states(cx, on, data)),
         |cx, on, data| Box::pin(says_entered(cx, on, data)),
     ]);
-    let read = "ask Listener Read";
+    let read = "ask Listener Read PathFrom";
     assert_eq!(rig.tell_pumped(EventKind::UiaWindowOpened, 1), [read]);
     let none = StateSet::new();
     let said = [
@@ -587,7 +587,7 @@ fn a_rewrite_of_a_name_value_or_description_makes_its_diff_again() {
         |cx, on, data| Box::pin(says_description(cx, on, data)),
         |cx, on, data| Box::pin(says_entered(cx, on, data)),
     ]);
-    let read = "ask Listener Read";
+    let read = "ask Listener Read PathFrom";
     assert_eq!(rig.tell_pumped(EventKind::UiaWindowOpened, 1), [read]);
     let said = [
         r#"say name Some("renamed") New"#,

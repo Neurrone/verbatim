@@ -223,6 +223,14 @@ property_set! {
 }
 
 property_set! {
+    /// What Core reads of the parent of an event's control outside the focus
+    /// ancestry, whose kind is chosen by it.
+    pub struct ParentRead, ParentReadFields {
+        automation_id: props::AutomationId,
+    }
+}
+
+property_set! {
     /// What a candidate's judgements read before it is queued, its ancestors
     /// read at its job's turn:
     /// the role (a menu start's test, the queued focus's role), the states
@@ -249,6 +257,8 @@ macro_rules! uia_facts {
                 $read.class_name().or_empty().cloned(),
                 $read.automation_id().or_empty().cloned(),
                 $read.framework_id().or_empty().cloned(),
+                // Known once its ancestors are (`ClassRead::under`).
+                None,
             ),
             NodeApi::Msaa | NodeApi::Ia2 | NodeApi::Window => behaviours::UiaFacts::NONE,
         }

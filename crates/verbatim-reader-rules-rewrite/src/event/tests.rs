@@ -209,11 +209,11 @@ fn a_focus_in_its_window_is_placed_with_its_keyboard_focus() {
     assert!(found.probe.is_some(), "{:?}", found.probe);
 }
 
-/// A focused item of a list view, as the task switcher's are, is told
-/// with its parent's automation id, which tells the switcher's apart
-/// (NVDA's `UIAHandler` chooses the switcher's class by it).
+/// A focused item of a list view, as the task switcher's are, costs no call
+/// of its parent, which this world would refuse: Core has the parent from the
+/// focus's ancestry.
 #[test]
-fn a_list_view_items_focus_is_told_with_its_parents_automation_id() {
+fn a_list_view_items_focus_asks_nothing_of_its_parent() {
     use verbatim_model::Role;
     use verbatim_model::property::{PropertyId, PropertyValue};
     use verbatim_protocol::peer::PropertyRead;
@@ -227,32 +227,7 @@ fn a_list_view_items_focus_is_told_with_its_parents_automation_id() {
             value: Ok(Some(PropertyValue::Text("ListViewItem".to_owned()))),
         },
     ]);
-    let found = focus_checked(
-        cached,
-        |world| {
-            let cache = [uia::AUTOMATION_ID];
-            world.walk(
-                el("sender"),
-                TreeStep::Parent,
-                &Condition::Raw,
-                &cache,
-                Ok::<_, CallError>(Some(el("switcher"))),
-            );
-            world.caches(
-                "switcher",
-                uia::AUTOMATION_ID,
-                &Value::Text("SwitchItemListControl".to_owned()),
-            );
-        },
-        true,
-    );
-    let parent = found.about.cached.answer(PropertyId::ParentAutomationId);
-    assert_eq!(
-        parent.map(|read| &read.value),
-        Some(&Ok(Some(PropertyValue::Text(
-            "SwitchItemListControl".to_owned()
-        ))))
-    );
+    let found = focus_checked(cached, |_| {}, true);
     assert_eq!(found.keyboard_focus, Some(Ok(true)));
 }
 
@@ -419,52 +394,4 @@ fn a_focus_check_reads_each_kept_elements_keyboard_focus() {
         [(gone, Err(NoAnswer::Gone)), (focused, Ok(false))]
     );
     assert_eq!(found.keyboard_focus, Some(Ok(true)));
-}
-
-/// A list view item's parent whose automation id read failed is told
-/// with the failure's kind; a parent gone has no id.
-#[test]
-fn a_failed_parent_automation_id_read_is_told_by_its_kind() {
-    use verbatim_model::Role;
-    use verbatim_model::property::{PropertyId, PropertyValue};
-    use verbatim_protocol::peer::PropertyRead;
-    let cached = || {
-        PropertyReads(vec![
-            PropertyRead {
-                id: PropertyId::Role,
-                value: Ok(Some(PropertyValue::Role(Role::ListItem))),
-            },
-            PropertyRead {
-                id: PropertyId::ClassName,
-                value: Ok(Some(PropertyValue::Text("ListViewItem".to_owned()))),
-            },
-        ])
-    };
-    for (walk, told) in [
-        (
-            Err(CallError::Failed(AppFailure::TimedOut)),
-            Err(AppFailure::TimedOut),
-        ),
-        (Err(CallError::Gone(GoneBy::Check)), Ok(None)),
-    ] {
-        let found = focus_checked(
-            cached(),
-            |world| {
-                world.walk(
-                    el("sender"),
-                    TreeStep::Parent,
-                    &Condition::Raw,
-                    &[uia::AUTOMATION_ID],
-                    walk,
-                );
-            },
-            true,
-        );
-        let parent = found
-            .about
-            .cached
-            .answer(PropertyId::ParentAutomationId)
-            .map(|read| read.value.clone());
-        assert_eq!(parent, Some(told));
-    }
 }

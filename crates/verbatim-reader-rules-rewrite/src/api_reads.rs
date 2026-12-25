@@ -36,10 +36,6 @@ pub enum UiaRead {
     /// is `SearchTextBox` or `TextBox`; then whether the controller-for
     /// relation names any element.
     Suggestions,
-    /// The automation id of the element's raw-view parent, read by a step
-    /// to the parent, absent when empty, never from the element's own
-    /// cache.
-    ParentAutomationId,
 }
 
 impl UiaRead {
@@ -52,7 +48,6 @@ impl UiaRead {
             Self::Value => &[uia::VALUE],
             Self::RuntimeId => &[],
             Self::Suggestions => &[uia::HAS_TEXT, uia::AUTOMATION_ID, uia::CONTROLLER_FOR],
-            Self::ParentAutomationId => &[uia::AUTOMATION_ID],
         }
     }
 
@@ -61,7 +56,7 @@ impl UiaRead {
     pub const fn gives(self) -> ValueKind {
         match self {
             Self::Cached(id) => cached(id).conversion.gives(),
-            Self::Value | Self::ParentAutomationId => ValueKind::Text,
+            Self::Value => ValueKind::Text,
             Self::RuntimeId => ValueKind::RuntimeId,
             Self::Suggestions => ValueKind::Flag,
         }
@@ -188,16 +183,6 @@ impl UiaConversion {
             Self::Cell => ValueKind::Cell,
             Self::TableCounts => ValueKind::TableCounts,
         }
-    }
-
-    /// Whether its rule judges the element's role, which a worker judges
-    /// with a call the cache alone does not make.
-    #[must_use]
-    pub const fn asks_role(self) -> bool {
-        matches!(
-            self,
-            Self::ControlTypeToRole | Self::States | Self::ListShortcut | Self::ValueFromSelection
-        )
     }
 }
 
@@ -492,7 +477,6 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
         PropertyId::Value => UiaRead::Value,
         PropertyId::RuntimeId => UiaRead::RuntimeId,
         PropertyId::Suggestions => UiaRead::Suggestions,
-        PropertyId::ParentAutomationId => UiaRead::ParentAutomationId,
         PropertyId::FrameworkId => UiaRead::Cached(CachedId::FrameworkId),
         PropertyId::ProviderDescription => UiaRead::Cached(CachedId::ProviderDescription),
         PropertyId::ControlType => UiaRead::Cached(CachedId::ControlType),
@@ -552,7 +536,6 @@ pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
         | PropertyId::Suggestions
         | PropertyId::HasValuePattern
         | PropertyId::ComboBoxList
-        | PropertyId::ParentAutomationId
         | PropertyId::IsContent
         | PropertyId::FrameworkId
         | PropertyId::ProviderDescription
@@ -597,7 +580,6 @@ pub const fn ia2(id: PropertyId) -> Option<Ia2Read> {
         | PropertyId::HasValuePattern
         | PropertyId::WindowClass
         | PropertyId::ComboBoxList
-        | PropertyId::ParentAutomationId
         | PropertyId::ChildCount
         | PropertyId::MsaaAddress
         | PropertyId::WindowShown

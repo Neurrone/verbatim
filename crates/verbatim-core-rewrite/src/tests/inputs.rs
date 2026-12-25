@@ -7,7 +7,7 @@ use verbatim_model::objects::{HeldIds, MsaaIds, Probe, ProviderAnswer};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{KeySeq, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, ReaderCaretAt, Results, StepOutcome, Subject, Vitals};
-use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
+use verbatim_protocol::peer::walk_answers::{ReaderCrossingWalkEnd, ReaderPathAnswer};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
     Baseline, CoreRef, EventKind, FromListener, Id, ListenerTell, NodeWindow, NonEmpty, Outcome,
@@ -434,11 +434,16 @@ pub(super) fn focuses(rig: &mut Rig, number: u64, window: u64) -> Did {
 }
 
 /// The listener answers the read of an event's element, control `number` in
-/// window `window`.
+/// window `window`, which has no parent.
 #[track_caller]
 pub(super) fn hears_element(rig: &mut Rig, number: u64, window: u64) -> Did {
-    let read = Done::Read(control(number, window));
-    rig.answer(Peer::Listener, answered([StepOutcome::Done(read)]))
+    rig.answer(Peer::Listener, event_read(control(number, window)))
+}
+
+/// The answer of the read of an event's element, `read`, which has no parent.
+pub(super) fn event_read(read: NodeRead) -> Outcome<Results> {
+    let parent = Done::PathFrom(ReaderPathAnswer::Missed { at: 0 });
+    answered([Done::Read(read), parent].map(StepOutcome::Done))
 }
 
 /// The listener answers the focus job's read: the element `number` and the

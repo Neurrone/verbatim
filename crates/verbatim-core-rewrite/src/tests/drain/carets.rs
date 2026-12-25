@@ -279,7 +279,7 @@ fn a_word_document_is_chosen_as_nvda_chooses_it() {
 /// class name, the window's class and the automation id.
 fn element(text: bool, role: Option<Role>, names: [Option<&str>; 3]) -> ClassRead {
     let [class_name, window_class, automation_id] = names.map(|name| name.map(str::to_owned));
-    let uia = UiaFacts::new(Some(text), class_name, automation_id, None);
+    let uia = UiaFacts::new(Some(text), class_name, automation_id, None, None);
     ClassRead::new(NodeApi::Uia, role, window_class, uia, None, None, None)
 }
 

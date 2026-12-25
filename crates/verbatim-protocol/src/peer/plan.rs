@@ -15,9 +15,11 @@ use super::properties::NodeApi;
 use super::reference::{CoreRef, Holding, MsaaNodeRef, PlainWindow, Token, UiaNode};
 use super::set::PropertySet;
 use super::step::sealed::Sealed as Closed;
-use super::step::{Ancestors, CrossingWalkAnswer, Found, GivesNodes, Heard, If, Read, Step};
+use super::step::{
+    Ancestors, CrossingWalkAnswer, Found, GivesNodes, Heard, If, PathAnswer, PathFrom, Read, Step,
+};
 use super::subject::{Earlier, Subject, SubjectSeal};
-use super::walk::{UpBy, WalkStop};
+use super::walk::{RawPath, Relation, StepMove, UpBy, WalkStop};
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
 
@@ -381,16 +383,41 @@ impl Asks for Plan {
 
 /// The read of an event's element, of set `S`, which the reader that told
 /// the event keeps as `token`, with its API in place of its node, as
-/// [`Heard`] has.
+/// [`Heard`] has, and of its parent, of set `P`: `None` when it has none or
+/// its read failed, which never fails the element's.
 #[must_use]
-pub fn of_token<S: PropertySet>(token: &CoreRef<Token>) -> Prepared<Found<S, NodeApi>, NotRead> {
-    Read::<S>::of(Subject::<CoreRef<UiaNode>>::token(
-        token,
-        SubjectSeal::new(),
-    ))
-    .with_node()
-    .prepare()
-    .parsed(|found| Ok(found.without_node()))
+pub fn of_token<S: PropertySet, P: PropertySet>(
+    token: &CoreRef<Token>,
+) -> Prepared<(Found<S, NodeApi>, Option<P>), NotRead> {
+    let subject = || Subject::<CoreRef<UiaNode>>::token(token, SubjectSeal::new()).into();
+    let mut plan = Plan::new();
+    let element = plan.add(Read::<S>::of(subject()).with_node());
+    let parent = plan.add(PathFrom::<P> {
+        start: subject(),
+        path: RawPath::of([Relation::Move(StepMove::Parent)]),
+        set: PhantomData,
+    });
+    let Prepared {
+        steps,
+        verdicts,
+        parse,
+    } = plan.prepare();
+    Prepared {
+        steps,
+        verdicts,
+        parse: Box::new(move |results, misread, by| {
+            let got = parse(results, misread, by)?;
+            Ok(got.map_err(NotRead::from).and_then(|mut got| {
+                let element = got.get(element)?.without_node();
+                let parent = match got.get(parent) {
+                    Ok(PathAnswer::Node(parent)) => Some(parent.read),
+                    // The reader logged a read that failed.
+                    Ok(PathAnswer::Missed { .. }) | Err(_) => None,
+                };
+                Ok((element, parent))
+            }))
+        }),
+    }
 }
 
 /// The read of an event's element, as [`of_token`], and of its ancestors, of

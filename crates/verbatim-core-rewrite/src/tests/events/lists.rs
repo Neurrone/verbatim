@@ -308,7 +308,7 @@ fn a_rewrite_makes_the_diff_again() {
     ]);
     assert_eq!(
         rig.tell_pumped(EventKind::UiaWindowOpened, 1),
-        ["ask Listener Read"]
+        ["ask Listener Read PathFrom"]
     );
     // The control reports no states; the hook presents it as checked, and a
     // control never reported gains every state it is presented with.
@@ -357,7 +357,7 @@ fn a_hook_that_hands_on_runs_each_event_as_its_call_then_answers_its_then() {
     ]);
     assert_eq!(
         rig.tell_pumped(EventKind::UiaWindowOpened, 1),
-        ["ask Listener Read"]
+        ["ask Listener Read PathFrom"]
     );
     hears_element(&mut rig, 1, 1).nothing();
     let dropped = Because::Hook {
@@ -412,7 +412,7 @@ const HANDS_ON_EACH: &[Entry<Show>] = &[
 #[test]
 fn a_hook_hands_on_a_name_a_value_and_a_description_change() {
     let mut rig = rig(&[|cx, on, _| Box::pin(runs_list(cx, on, HANDS_ON_EACH))]);
-    let read = "ask Listener Read";
+    let read = "ask Listener Read PathFrom";
     assert_eq!(rig.tell_pumped(EventKind::UiaWindowOpened, 1), [read]);
     for turn in 0..2 {
         assert_eq!(hears_element(&mut rig, 1, 1), [read], "turn {turn}");

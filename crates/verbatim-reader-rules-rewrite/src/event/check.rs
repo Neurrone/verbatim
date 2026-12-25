@@ -9,19 +9,17 @@ use verbatim_model::objects::{ElementKey, Probe, probe_stands};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::window::{Facet, TellWindow};
-use verbatim_protocol::peer::{
-    AppFailure, Cached, EventKind, Id, MergeKey, Merged, NoAnswer, PropertyChange, Reading,
-};
+use verbatim_protocol::peer::{AppFailure, EventKind, Id, MergeKey, Merged, NoAnswer};
 use verbatim_windows_calls::api::uia::TreeStep;
 
-use super::{About, Programs, Said, acceptance, named_programs, uia_property};
+use super::{About, Programs, Said, acceptance, named_programs};
 use crate::arena::{Lent, Names};
 use crate::node::{AnswerPrograms, backend_by_class, nearest_window, place, probe};
 use crate::platform::{
-    Access, Apis, Call, CallError, CallErrorExt as _, Condition, Opens, Platform, Read,
-    UnopenedElement, Value, Windows,
+    Access, Apis, CallError, CallErrorExt as _, Condition, Opens, Platform, Read, UnopenedElement,
+    Value, Windows,
 };
-use crate::values::{self, uia};
+use crate::values::uia;
 
 /// The calls to make as an event is delivered.
 #[derive(serde::Serialize, Debug)]
@@ -203,33 +201,7 @@ fn focus_reads<P: Apis>(
             return;
         }
     }
-    // The task switcher's item is told by its parent.
-    if is(Role::ListItem) && class("ListViewItem") {
-        let parent = values::parent_automation_id(platform, element);
-        // Core takes a parent whose read failed as none, as NVDA's is no
-        // switcher.
-        found.about.cached = with_parent(&found.about.cached, parent_reading(parent));
-    }
     found.keyboard_focus = Some(has_focus(platform, element));
-}
-
-/// `cached`, with `parent` as the parent's automation id.
-fn with_parent(cached: &Cached, parent: Reading) -> Cached {
-    let change = uia_property(PropertyId::ParentAutomationId)
-        .map(|property| PropertyChange::new(property, parent));
-    match change {
-        Some(Ok(change)) => cached.with(&change),
-        Some(Err(wrong)) => {
-            log::defect!(
-                Category::Events,
-                ?wrong,
-                "a parent's automation id was read as another kind than text"
-            );
-            cached.clone()
-        }
-        // Logged as a defect where it was looked for.
-        None => cached.clone(),
-    }
 }
 
 /// The probe of a window its class does not decide: one of `probes` begun
@@ -258,22 +230,6 @@ fn standing_probe<P: Apis>(
             let _ = error.into_message("a checked event's probe");
             Ok(None)
         }
-    }
-}
-
-/// The parent's automation id as the tell carries it: a failed read keeps
-/// its kind. A parent gone has no id, so the item is no task switcher's, as
-/// an element whose parent cannot be made has none. A refusal, which an
-/// event's check never meets, and a defect are logged as a defect
-/// and sent as none: a checked event is always told, since its check runs
-/// once its event was heard, so it has no way to be dropped.
-fn parent_reading(parent: Call<Option<String>>) -> Reading {
-    match parent {
-        Ok(id) => Ok(id.map(PropertyValue::Text)),
-        Err(error) => match error.into_message("a parent's automation id read") {
-            NoAnswer::Failed(why) => Err(why),
-            NoAnswer::Gone | NoAnswer::Defect => Ok(None),
-        },
     }
 }
 

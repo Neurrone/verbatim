@@ -124,6 +124,26 @@ impl Commit<Object> {
         std::iter::once((&mut self.focus, focus)).chain(walked)
     }
 
+    /// The same, each control's kind chosen again by its parent's automation id:
+    /// the next control's up, and the last's that of the entry the walk met,
+    /// `met`. A walk that ended short of a control's parent leaves its parent
+    /// unknown.
+    fn under_parents(self, met: Option<&str>) -> Self {
+        let above = self.walked.iter().map(|(object, _)| object.automation_id());
+        let above: Vec<_> = above.chain([met]).map(|id| id.map(str::to_owned)).collect();
+        let mut above = above.iter().map(Option::as_deref);
+        let mut under = |object: Object| object.under(above.next().flatten());
+        Self {
+            focus: under(self.focus),
+            walked: self
+                .walked
+                .into_iter()
+                .map(|(object, kept)| (under(object), kept))
+                .collect(),
+            ..self
+        }
+    }
+
     /// The outermost entry read, the 99th ancestor, when the walk took the
     /// most ancestors it may. NVDA logs the object one above it, the 100th
     /// ancestor, which it reads and then drops for the desktop (`api.py` 111
@@ -656,7 +676,7 @@ async fn gain_element(
         };
         // TODO(port): the application switch and its hooks (ADR 0003,
         // "Extensions").
-        let mut commit = Commit {
+        let commit = Commit {
             instance,
             focus: Object::of(heard.element, own),
             walked,
@@ -668,7 +688,7 @@ async fn gain_element(
             NodeFound::Node(node) => Some(node.clone()),
             NodeFound::Unfound | NodeFound::ReaderEnded => None,
         };
-        correct(&mut cx, commit.objects(focus_node.as_ref())).await?;
+        let commit = corrected(&mut cx, commit, focus_node.as_ref()).await?;
         if commit_and_run(&mut cx, node, commit).await == Ran::Stale {
             // Another focus was committed: its watch is not the one pumped.
             pumped = false;
@@ -676,6 +696,23 @@ async fn gain_element(
         }
         return Ok(());
     }
+}
+
+/// `commit`, each control's kind chosen by its parent, then with the reads its
+/// kind's corrections need ([`correct`]). `focus` is the focus's node when
+/// found.
+async fn corrected(
+    cx: &mut Cx,
+    commit: Commit<Object>,
+    focus: Option<&NodeRef>,
+) -> Result<Commit<Object>, GaveUp> {
+    let met = cx.with(false, |shared| {
+        let focus = &shared.core.focus;
+        focus.automation_id_met(&commit.held, commit.met)
+    });
+    let mut commit = commit.under_parents(met.as_deref());
+    correct(cx, commit.objects(focus)).await?;
+    Ok(commit)
 }
 
 /// How many of `most` ancestors are left to take after `taken`; `None` when

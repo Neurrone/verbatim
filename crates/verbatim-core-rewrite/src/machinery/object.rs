@@ -27,7 +27,7 @@ use super::thing::Thing;
 use super::what::On;
 use crate::core::Core;
 use crate::features::announcement::Presented;
-use crate::features::{AncestryRead, ControlRead, FocusRead, Placed, own_program};
+use crate::features::{AncestryRead, ControlRead, FocusRead, ParentRead, Placed, own_program};
 use crate::objects::behaviours::{self, Behaviours, ClassRead, Is, Judged, Rules};
 
 /// A control as read, with its kind.
@@ -62,7 +62,8 @@ impl OfApi for NodeApi {
 }
 
 impl Object {
-    /// What was `found`, with its kind chosen, and named as the module of
+    /// What was `found`, with its kind chosen as far as it does not depend on
+    /// its parent ([`Object::under`]), and named as the module of
     /// Core's own program, whose process is `own`, names it.
     pub(in crate::machinery) fn of<S: AncestryRead, N: OfApi>(
         found: Found<S, N>,
@@ -78,6 +79,22 @@ impl Object {
             behaviours: behaviours::of(&class, &Rules::loaded()),
             class,
         }
+    }
+
+    /// The same, its kind chosen again now that its parent is known, whose
+    /// automation id is `parent`: `None` for one that has none or was not read.
+    pub(in crate::machinery) fn under(self, parent: Option<&str>) -> Self {
+        let class = self.class.under(parent);
+        Self {
+            behaviours: behaviours::of(&class, &Rules::loaded()),
+            class,
+            ..self
+        }
+    }
+
+    /// Its automation id, as its children's kinds are chosen by it.
+    pub(in crate::machinery) fn automation_id(&self) -> Option<&str> {
+        self.read.automation_id().or_empty().map(String::as_str)
     }
 
     /// Its kind.
@@ -177,8 +194,10 @@ pub(crate) async fn uncorrected(
         }
         On::Element(EventObject::Element(element)) => {
             // The listener keeps the element, not a job.
-            let found = cx.read_event::<ControlRead>(element).await?;
-            return Ok(Some((Object::of(found, own), None)));
+            let (found, parent) = cx.read_event::<ControlRead, ParentRead>(element).await?;
+            let parent = parent.as_ref().and_then(|it| it.automation_id().or_empty());
+            let object = Object::of(found, own).under(parent.map(String::as_str));
+            return Ok(Some((object, None)));
         }
         On::Element(EventObject::Msaa(object)) => {
             let named = Subject::<MsaaNodeRef>::event(object.ids(), Redirect::No);
