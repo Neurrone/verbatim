@@ -2,6 +2,8 @@
 //! the key, wait for the caret to move and speak the unit it moved by
 //! (`editableText.py` 165 to 192 and 267 to 276, its gestures 388 to 403).
 
+pub mod selection;
+
 use verbatim_model::{Message, TextUnit};
 use verbatim_protocol::peer::batch::{EffectTest, Point, PointOf, Subject};
 use verbatim_protocol::peer::step::{Caret, ReadText};
@@ -207,12 +209,14 @@ async fn post_moved(
 /// default after it skipped, as NVDA's UIA control with a text pattern
 /// ignores it (`NVDAObjects/UIA/__init__.py` 2511 to 2514) and its MSAA
 /// `EditableTextWithAutoSelectDetection` does (`NVDAObjects/IAccessible/__init__.py`
-/// 2019 to 2023).
-// TODO(port): MSAA's `hasContentChangedSinceLastSelection` (2021), which
-// the selection's detection reads, and a UI Automation control with a text
-// pattern whose text is not navigable, which is not an edit field.
+/// 2019 to 2023), which takes it as a change of the text.
+// TODO(port): a UI Automation control with a text pattern whose text is not
+// navigable, which is not an edit field.
 #[expect(clippy::missing_errors_doc, reason = "it never fails")]
-pub async fn value_change(_cx: &mut Cx, _on: &On, _change: &ValueChange) -> Result<Verdict, Ended> {
+pub async fn value_change(cx: &mut Cx, on: &On, _change: &ValueChange) -> Result<Verdict, Ended> {
+    if let On::Focus(focus) = on {
+        cx.text_changed(&focus.at());
+    }
     Ok(Verdict::stop(Because::Overridden(Is::EditableText)))
 }
 

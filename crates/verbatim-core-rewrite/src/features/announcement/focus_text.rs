@@ -46,7 +46,7 @@ pub(super) fn speech(text: &FocusText) -> Span {
 /// grapheme cluster where NVDA counts code points
 /// (`docs/parity/text.md`, "Selecting with Shift"). A text cut by the range step
 /// has more than 512, so the text said is never a cut one.
-fn selection_message(text: &str, characters: u32) -> SelectionText {
+pub(crate) fn selection_message(text: &str, characters: u32) -> SelectionText {
     if usize::try_from(characters).is_ok_and(|length| length < MAX_LENGTH_FOR_SELECTION_REPORTING) {
         SelectionText::Text(text.to_owned())
     } else {

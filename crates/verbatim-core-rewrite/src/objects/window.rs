@@ -33,6 +33,7 @@ pub(super) fn choose_client(window_class: Option<&str>, chosen: &mut Behaviours)
         // `EditableTextWithAutoSelectDetection` (`window/edit.py` 1037 to
         // 1113).
         chosen.add(Is::EditableText);
+        chosen.add(Is::SelectionDetected);
     }
 }
 

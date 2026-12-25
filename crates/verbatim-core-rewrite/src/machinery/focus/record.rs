@@ -7,6 +7,7 @@
 mod ancestry;
 mod commits;
 mod kept_facts;
+mod selection;
 
 use std::collections::BTreeMap;
 use std::iter;
@@ -42,6 +43,8 @@ pub use kept_facts::{
     SoughtFocus,
 };
 pub(super) use kept_facts::{MOST_ANCESTORS, Next, Walk};
+pub(super) use selection::LastSelection;
+pub(crate) use selection::{Compared, Words};
 
 /// What only this module makes: every stamp, opening and judgement of a
 /// kept focus takes it.
@@ -120,12 +123,14 @@ pub(super) enum Kept {
 /// Whether the program's node of the focus was found.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(super) enum Reach {
-    /// It was, and is watched; the review position in it is `review`.
+    /// It was, and is watched; the review position in it is `review`, and
+    /// the selection last read of its text `selection`.
     Watched {
         #[serde(with = "crate::machinery::saved::held")]
         node: NodeRef,
         watch: Ticket,
         review: Review,
+        selection: LastSelection,
     },
     /// Its program reports another element focused.
     Unfound,

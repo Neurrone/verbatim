@@ -71,6 +71,11 @@ impl std::fmt::Debug for WaitPoint {
 )]
 pub(crate) struct EntryId(pub(super) u64);
 
+impl EntryId {
+    /// Before the first entry's.
+    pub(in crate::machinery) const NONE_YET: Self = Self(0);
+}
+
 /// A job's future. One that gives up says nothing, and its key goes.
 pub type Running = Pin<Box<dyn Future<Output = Result<(), GaveUp>>>>;
 

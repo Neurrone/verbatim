@@ -28,6 +28,10 @@ pub enum Is {
     /// and its bases (`NVDAObjects/behaviors.py` 239 to 360,
     /// `editableText.py`).
     EditableText,
+    /// Editable text whose caret events tell a change of its selection:
+    /// `EditableTextWithAutoSelectDetection` (`NVDAObjects/behaviors.py` 325
+    /// to 360).
+    SelectionDetected,
     /// An item of a Win32 tree view (`NVDAObjects/IAccessible/sysTreeView32.py`
     /// 46 to 226).
     TreeViewItem,
@@ -71,8 +75,9 @@ pub enum Is {
 
 impl Is {
     /// Every behaviour.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::EditableText,
+        Self::SelectionDetected,
         Self::TreeViewItem,
         Self::Desktop,
         Self::Dialog,
@@ -95,6 +100,7 @@ impl Is {
             | Self::GenericClient
             | Self::PageObject
             | Self::SuggestionItem => &[],
+            Self::SelectionDetected => &[Self::EditableText],
             Self::ChromiumToggleButton | Self::Region | Self::Switch => &[Self::PageObject],
         }
     }
@@ -112,6 +118,7 @@ impl Is {
             Self::PageObject => 1 << 7,
             Self::Region => 1 << 8,
             Self::SuggestionItem => 1 << 9,
+            Self::SelectionDetected => 1 << 10,
         }
     }
 }
@@ -188,7 +195,8 @@ impl Composed {
     pub const fn has(&self, is: Is) -> bool {
         match is {
             Is::EditableText => self.edit.is_some(),
-            Is::TreeViewItem
+            Is::SelectionDetected
+            | Is::TreeViewItem
             | Is::Desktop
             | Is::Dialog
             | Is::GenericClient
@@ -356,6 +364,19 @@ impl ClassRead {
             || self.window_class.as_deref() == WORD
             || content.is_some_and(|id| id.starts_with("UIA_AutomationId_Word_Content"));
         self.uia.text_pattern == Some(true) && named && self.role == Some(Role::Document)
+    }
+
+    /// Whether NVDA's class for it takes the text's own change events: a
+    /// document of that kind, a console or a terminal, whose words for a
+    /// changed selection turn on them (`NVDAObjects/UIA/__init__.py` 1264 to
+    /// 1273 and 1452 to 1474).
+    pub(super) fn takes_text_changes(&self) -> bool {
+        self.is_word_document()
+            || self.window_class.as_deref() == Some("ConsoleWindowClass")
+            || matches!(
+                self.uia.class_name.as_deref(),
+                Some("TermControl" | "WPFTermControl")
+            )
     }
 
     /// The MSAA object it is.
@@ -677,7 +698,8 @@ mod tests {
                 | Is::PageObject
                 | Is::Region
                 | Is::Switch
-                | Is::SuggestionItem => &[],
+                | Is::SuggestionItem
+                | Is::SelectionDetected => &[],
             }
         }
         let rule = [BehaviourRule::new(
@@ -718,12 +740,22 @@ mod tests {
         let chosen = |role, window, pattern| super::choose(&class(role, window, pattern));
         assert_eq!(
             chosen(Role::Document, "RichEditD2DPT", Some(true)),
-            set(&[Is::EditableText])
+            set(&[Is::EditableText, Is::SelectionDetected])
         );
         assert_eq!(
             chosen(Role::EditableText, "Edit", Some(true)),
-            set(&[Is::EditableText])
+            set(&[Is::EditableText, Is::SelectionDetected])
         );
+        // The classes that take the text's own change events.
+        for window in ["ConsoleWindowClass", "_WwG"] {
+            let kept = chosen(Role::Document, window, Some(true));
+            assert_eq!(kept, set(&[Is::EditableText]), "{window}");
+        }
+        for name in ["TermControl", "WPFTermControl"] {
+            let mut terminal = class(Role::Document, "Pane", Some(true));
+            terminal.uia.class_name = Some(name.to_owned());
+            assert_eq!(super::choose(&terminal), set(&[Is::EditableText]), "{name}");
+        }
         assert_eq!(
             chosen(Role::Document, "RichEditD2DPT", Some(false)),
             Behaviours::NONE
@@ -755,7 +787,7 @@ mod tests {
     #[test]
     fn the_client_object_of_an_edit_or_rich_edit_window_is_an_edit_field() {
         use verbatim_model::objects::objid::CLIENT;
-        let edit = set(&[Is::EditableText]);
+        let edit = set(&[Is::EditableText, Is::SelectionDetected]);
         for window in [
             "Edit",
             "WindowsForms10.EDIT.app.0.34f5582_r6_ad1",
@@ -971,7 +1003,10 @@ mod tests {
         let dialog = generic("MsiDialogCloseClass", CLIENT, Some(0));
         assert_eq!(super::choose(&dialog), set(&[Is::Dialog]));
         let edit = generic("Edit", CLIENT, Some(0));
-        assert_eq!(super::choose(&edit), set(&[Is::EditableText]));
+        assert_eq!(
+            super::choose(&edit),
+            set(&[Is::EditableText, Is::SelectionDetected])
+        );
         for claimed in [
             "ConsoleWindowClass",
             "Chrome_RenderWidgetHostHWND",

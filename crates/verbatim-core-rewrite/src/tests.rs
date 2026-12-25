@@ -4,6 +4,7 @@
 
 mod behaviours;
 mod caret;
+mod caret_selection;
 mod commands;
 mod control;
 mod cx;

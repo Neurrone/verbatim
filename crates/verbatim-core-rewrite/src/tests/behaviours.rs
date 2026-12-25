@@ -285,7 +285,11 @@ fn cached(role: Role, text_pattern: bool) -> Cached {
 fn a_control_outside_the_ancestry_has_the_behaviours_its_tells_cached_values_choose() {
     let rules = Rules::NONE;
     let field = cached(Role::Document, true);
-    let edit = Judged::chosen([Is::EditableText].into_iter().collect());
+    let edit = Judged::chosen(
+        [Is::EditableText, Is::SelectionDetected]
+            .into_iter()
+            .collect(),
+    );
     assert_eq!(
         chosen_told(&Ok(Some(window("RichEditD2DPT"))), &field, &rules),
         Some(edit)
@@ -364,12 +368,12 @@ fn a_control_read_as_the_focus_as_an_ancestor_or_told_of_is_of_one_kind() {
     }
     let rules = Rules::NONE;
     for (role, class, text, is) in [
-        (Role::Document, "RichEditD2DPT", true, Is::EditableText),
+        (Role::Document, "RichEditD2DPT", true, Is::SelectionDetected),
         (Role::TreeItem, "SysTreeView32", false, Is::TreeViewItem),
         (Role::Dialog, "#32770", false, Is::Dialog),
         (Role::Pane, "#32769", false, Is::Desktop),
     ] {
-        let kind: Behaviours = [is].into_iter().collect();
+        let kind = behaviours::needs([is].into_iter().collect());
         let focus = read::<ControlRead>(role, class, text);
         let ancestor = read::<EnteredRead>(role, class, text);
         assert_eq!(focus, ancestor, "{class}");

@@ -10,7 +10,7 @@ use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::{Backwards, Spent, Time};
 
 use super::Resume;
-use super::run::{Entry, Pause, Run, Task, WaitPoint, Waiting, Waits};
+use super::run::{Entry, EntryId, Pause, Run, Task, WaitPoint, Waiting, Waits};
 use crate::features::Job;
 use crate::machinery::keys::HeldKey;
 
@@ -20,6 +20,12 @@ use crate::machinery::keys::HeldKey;
 /// can miss it.
 #[derive(Debug)]
 pub(crate) struct Turn {
+    /// Its entry's, by which it is told from one that joined after another.
+    pub(in crate::machinery) id: EntryId,
+    /// The key what it says belongs to: the newest as its entry joined, or a
+    /// later one whose effect it read ([`Cx::saw_later_keys`]).
+    ///
+    /// [`Cx::saw_later_keys`]: crate::machinery::cx::Cx::saw_later_keys
     pub(in crate::machinery) latest_key: KeySeq,
     pub(in crate::machinery) key: Option<HeldKey>,
     pub(in crate::machinery) job: &'static str,
@@ -165,6 +171,7 @@ impl Turn {
     /// job.
     pub(in crate::machinery) fn started(waiting: Waiting, ran: Time) -> (Self, Job) {
         let turn = Self {
+            id: waiting.id,
             latest_key: waiting.latest_key,
             key: waiting.key,
             job: waiting.job.name(),

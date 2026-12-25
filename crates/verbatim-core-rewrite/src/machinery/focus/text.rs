@@ -15,7 +15,7 @@ use verbatim_protocol::peer::TextNodeRef;
 use verbatim_protocol::peer::batch::{Point, PointOf, Subject};
 use verbatim_protocol::peer::step::{Caret, ReadRange, ReadText};
 
-use super::record::FocusNode;
+use super::record::{Compared, FocusNode};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
 
@@ -43,7 +43,8 @@ impl Cx {
     /// the caret, the selection's text and the caret's line, of which the
     /// caret's answer chooses one. A text with no caret is asked its first
     /// line after. None for a node with no text a step reads, or a step
-    /// that failed, as a property's failed read says nothing.
+    /// that failed, as a property's failed read says nothing. From now on a
+    /// caret event tells what its selection gained and lost.
     ///
     /// # Errors
     ///
@@ -52,6 +53,7 @@ impl Cx {
         &mut self,
         focus: &FocusNode,
     ) -> Result<Option<FocusText>, GaveUp> {
+        self.detect_selection(focus);
         let mut plan = focus.plan();
         let Ok(caret) = plan.about_text(|subject| Caret {
             subject,
@@ -80,7 +82,11 @@ impl Cx {
             Err(StepFailed::NotThere) => return self.first_line(focus).await,
             Err(StepFailed::Failed(_) | StepFailed::Refused(_)) => return Ok(None),
         };
-        if caret.selection.is_none() {
+        // What the first change of the selection is told by (`editableText.py`
+        // 411 to 418), at no call more.
+        let empty = caret.selection.is_none();
+        self.selection_read(focus, caret.held, Compared::Not);
+        if empty {
             let line = got.get(line).ok();
             return Ok(line.map(|line| FocusText::Line(line.chunks.into_last().text)));
         }

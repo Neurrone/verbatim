@@ -41,12 +41,12 @@ use verbatim_protocol::peer::{PropertyRead, PropertyReads, PropertySet};
 #[cfg(test)]
 pub(crate) use record::EntryFields;
 
-pub(crate) use record::Place;
 pub use record::{
     AncestorNode, CaretFocus, Committed, Focus, FocusCommit, FocusHandle, FocusNode, Review,
     SoughtFocus,
 };
-use record::{AncestryEntry, Held, Kept, MOST_ANCESTORS, Next, Reach};
+use record::{AncestryEntry, Held, Kept, LastSelection, MOST_ANCESTORS, Next, Reach};
+pub(crate) use record::{Compared, Place, Words};
 pub use record::{ReportedAncestry, ReportedEntry, ReportedFocus};
 
 use super::as_of::AsOf;
@@ -217,7 +217,7 @@ impl Shared {
         let reach = match found {
             NodeFound::Node(node) => {
                 let handle = next.handle(commit.focus.identity(), node.clone());
-                self.reach(trace, handle, node)
+                self.reach(trace, handle, node, LastSelection::Off)
             }
             NodeFound::Unfound | NodeFound::ReaderEnded => Reach::Unfound,
             NodeFound::Unanswered => Reach::Unanswered,
@@ -231,12 +231,19 @@ impl Shared {
 
     /// The focus a write commits, as the event control `handle`, found as
     /// `node`, watched.
-    fn reach(&mut self, trace: TraceId, handle: FocusHandle, node: NodeRef) -> Reach {
+    fn reach(
+        &mut self,
+        trace: TraceId,
+        handle: FocusHandle,
+        node: NodeRef,
+        selection: LastSelection,
+    ) -> Reach {
         let watch = self.watch(trace, &node, FollowGroup::Base, Watcher::Focus(handle));
         Reach::Watched {
             node,
             watch,
             review: Review::Unset,
+            selection,
         }
     }
 
@@ -253,7 +260,12 @@ impl Shared {
         let Some(next) = self.core.focus.next_reattach(detached, identity.as_ref()) else {
             return;
         };
-        let reach = self.reach(trace, next.handle(identity, node.clone()), node);
+        let reach = self.reach(
+            trace,
+            next.handle(identity, node.clone()),
+            node,
+            LastSelection::STARTED,
+        );
         self.core.focus.reattach(next, reach);
     }
 
@@ -274,7 +286,7 @@ impl Shared {
             return None;
         };
         let handle = sought.found(node.clone());
-        let reach = self.reach(trace, handle, node);
+        let reach = self.reach(trace, handle, node, LastSelection::STARTED);
         self.core.focus.sought_ends(reach);
         self.core.focus.node()
     }
@@ -354,6 +366,7 @@ impl crate::Core {
                 node,
                 watch,
                 review: Review::Unset,
+                selection: LastSelection::Off,
             },
             None => Reach::Unfound,
         };

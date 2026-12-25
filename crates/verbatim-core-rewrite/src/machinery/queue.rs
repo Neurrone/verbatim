@@ -111,6 +111,8 @@ pub struct Queue {
     direct: Vec<Direct>,
     /// The newest press Core took, by its number; none before the first.
     newest_press: Option<(KeySeq, Time)>,
+    /// The newest press of a key that is no modifier.
+    newest_key_typed: KeySeq,
     _not_send: NotSend,
 }
 
@@ -135,6 +137,7 @@ impl Queue {
             last_focus: LastQueuedFocus::default(),
             direct: Vec::new(),
             newest_press: None,
+            newest_key_typed: KeySeq::NONE_YET,
             _not_send: NotSend::default(),
         }
     }
@@ -450,17 +453,30 @@ impl Queue {
             .count()
     }
 
-    /// Key `key` was pressed at `at`: what arrives from now on is fenced by
+    /// The last entry that joined.
+    pub(super) const fn last(&self) -> EntryId {
+        self.last
+    }
+
+    /// Key `key`, a `modifier` or not, was pressed at `at`: what arrives from now on is fenced by
     /// it, and what is said from now on is timed from it.
-    pub(super) fn pressed(&mut self, key: KeySeq, at: Time) {
+    pub(super) fn pressed(&mut self, (key, modifier): (KeySeq, bool), at: Time) {
         if key >= self.newest_key() {
             self.newest_press = Some((key, at));
+            if !modifier {
+                self.newest_key_typed = key;
+            }
         }
     }
 
     /// The newest key press Core took, which what arrives now is fenced by.
     fn newest_key(&self) -> KeySeq {
         self.newest_press.map_or(KeySeq::NONE_YET, |(key, _)| key)
+    }
+
+    /// The newest key press that is no modifier's.
+    pub(super) const fn newest_key_typed(&self) -> KeySeq {
+        self.newest_key_typed
     }
 
     /// The same press, as the latency line has it.

@@ -11,7 +11,8 @@
 #[cfg(test)]
 use super::probe;
 use crate::features::announcement::default;
-use crate::features::{editable_text, own_program};
+use crate::features::editable_text::{self, selection};
+use crate::features::own_program;
 use crate::machinery::events::{Entry, entry};
 use crate::machinery::what::{
     Alert, Caret, DescriptionChange, ElementSelected, Entered, Gained, Hide, NameChange,
@@ -139,6 +140,7 @@ pub const HIDE: &[Entry<Hide>] = &[
 /// A caret moved: the hot path, so no hooks.
 pub const CARET: &[Entry<Caret>] = &[
     Entry::RULES,
+    entry!(SelectionDetected => selection::caret), // NVDAObjects/behaviors.py 346 to 349
     #[cfg(test)]
     entry!(probe::scripted),
 ];

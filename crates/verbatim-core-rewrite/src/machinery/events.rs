@@ -12,8 +12,9 @@ use std::pin::Pin;
 use verbatim_protocol::peer::{EventKind, NodeRef};
 
 use super::cx::Cx;
-use super::event::Event;
+use super::event::{Event, EventObject};
 use super::failure::GaveUp;
+use super::named::Named;
 use super::queue::last_focus::SentTo;
 use super::queue::{Entry as Queued, Running};
 use super::reducer::{Decision, Defect, Dropped, PlanFault};
@@ -793,7 +794,10 @@ impl Queued for Job {
 
     fn run(self, cx: Cx) -> Running {
         match self.0 {
-            About::On(event) => Box::pin(told(cx, *event)),
+            About::On(event) => {
+                let event = on_classic_edit(&cx, *event);
+                Box::pin(told(cx, event))
+            }
             About::Focus(event, to) => {
                 let focus = |core: &crate::core::Core, to: &SentTo| {
                     let focus = &core.focus;
@@ -807,6 +811,26 @@ impl Queued for Job {
             }
             About::Raised(kind, on) => Box::pin(raised::raised(cx, kind, on)),
         }
+    }
+}
+
+/// `event`, about the focus when it is a change of the value of the classic
+/// edit control the focus is, whose ids alone an MSAA event carries: the
+/// drain made an object of it, as `winEventToNVDAEvent` does, and NVDA finds
+/// that it is the focus (`IAccessibleHandler/__init__.py` 583 to 594).
+// TODO(port): the other kinds and controls, with `valueChange` of
+// `docs/roadmap/events-objects.md`.
+fn on_classic_edit(cx: &Cx, event: Event<On>) -> Event<On> {
+    let On::Element(EventObject::Msaa(object)) = event.object() else {
+        return event;
+    };
+    if event.named() != Named::ValueChange {
+        return event;
+    }
+    let ids = object.ids().event_ids();
+    match cx.read_for(|core, ids| core.focus.classic_edit_of(*ids), ids) {
+        Some(focus) => event.map(|_| On::Focus(focus)),
+        None => event,
     }
 }
 

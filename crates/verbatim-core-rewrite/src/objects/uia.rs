@@ -23,6 +23,11 @@ pub(super) fn choose(read: &ClassRead, chosen: &mut Behaviours) {
     // pattern whose `SupportedTextSelection` is not none (1484).
     if read.text_pattern() == Some(true) && navigable(read.role()) {
         chosen.add(Is::EditableText);
+        // TODO(port): the classes that take text change events
+        // (`UIAHandler/__init__.py` 778 to 799), which Core does not follow.
+        if !read.takes_text_changes() {
+            chosen.add(Is::SelectionDetected);
+        }
     }
     // The dialog role is chosen with MSAA's, by role (1407 to 1417,
     // `objects::behaviours`).
