@@ -6,7 +6,7 @@
 mod follower;
 
 use std::io;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
@@ -40,7 +40,8 @@ pub(crate) fn automation() -> io::Result<IUIAutomation> {
 /// messages ([`ClassicEdit`](crate::focus::ClassicEdit)), whichever UI Automation provider serves it;
 /// any other focus through UI Automation, where one with no text pattern
 /// fails at once, naming the element. Either way the text's process ending
-/// during the wait fails it.
+/// during the wait fails it. The two waits share the one `timeout`, so that the
+/// answer comes before the client stops reading for it.
 ///
 /// # Errors
 ///
@@ -52,13 +53,15 @@ pub(crate) fn caret_offset(
     timeout: Duration,
 ) -> io::Result<(u32, Option<String>)> {
     // A window that never gives it is read through UI Automation all the same.
+    let deadline = Instant::now() + timeout;
     let _ = await_focused_window(timeout)?;
+    let left = deadline.saturating_duration_since(Instant::now());
     if let Some(edit) = focused_edit() {
-        return edit.caret_offset(want, timeout);
+        return edit.caret_offset(want, left);
     }
     through_uia("CaretOffset", || {
         let mut last = None;
-        let met = follower.until(timeout, |follower| {
+        let met = follower.until(left, |follower| {
             let text = follower.text_now()?;
             text.require_running()?;
             let offset = read_caret(&text.pattern)?;

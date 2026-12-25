@@ -48,8 +48,8 @@ if the application is given the foreground later, so Verbatim, like NVDA,
 says nothing. Only the process that sent the last input may set or allow the
 foreground, and the lock never expires on the development machine
 (`SPI_GETFOREGROUNDLOCKTIMEOUT` reads 2147483647 ms). So an agent that Windows
-refuses sends an input that is empty, which no keyboard or mouse hook sees, and
-asks again (`allowed_to`, `crates/verbatim-agent/src/desktop.rs`): typing or
+refuses sends one empty mouse event, with no movement and no click, which no
+keyboard or mouse hook sees, and asks again, once (`allowed_to`, `crates/verbatim-agent/src/desktop.rs`): typing or
 clicking on the machine yourself, or another program's `SendInput`, then takes
 the right from it only until it next asks. The rules:
 
@@ -104,7 +104,7 @@ the right from it only until it next asks. The rules:
   scenario that switches while speech plays allows that long.
 - The harness never injects a key to take the foreground, and nobody
   taps keys by hand or from a script to fix a run, because the readers hear a
-  key. The agent's empty input is none, and a window refused the foreground after
+  key. The agent's empty mouse event is none, and a window refused the foreground after
   it is a failure the test reports.
 
 **Notepad opens with tabs from its previous session, or a "Cannot find
