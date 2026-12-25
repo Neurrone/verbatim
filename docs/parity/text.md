@@ -96,6 +96,8 @@ NVDA's event limiter keeps one caret event per object (`IAccessibleHandler/order
 
 Verbatim's caret event for Shift+Right reaches Core before Right, so it says "a selected", cut off, then "l" and "a unselected", as both say in Notepad at the same pace (`text_box_selection_keys`). Verbatim is not slowed to lose that race.
 
+Fast selecting merges and cuts alike in both. In that text box, with "abcdefghij" and Shift+Right pressed five times, each press as soon as the words of the one before are said, both say "a selected" to "e selected", each cut by the next key (2 of 2 runs with NVDA, 6 of 6 with Verbatim, whose keys went 9 to 35 ms apart). With all five pressed at once, NVDA says "abcde selected" (2 of 2 runs), and so does Verbatim (3 of 4 runs), which said "abc selected" and then "de selected" in the other, neither cut.
+
 **Approved**.
 
 ### Speech cut off by a modifier
