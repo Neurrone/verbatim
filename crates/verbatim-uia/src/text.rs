@@ -24,7 +24,7 @@ use verbatim_model::CallKind;
 use crate::ElementExt;
 use crate::com::{Called as _, take_f64_safearray, take_variant_safearray, variant_i32};
 use verbatim_win32::calls::count;
-use verbatim_windows_calls::failure::Call;
+use verbatim_windows_calls::failure::{AppFailure, Call, CallError};
 
 pub use windows::Win32::System::Variant::VARIANT;
 
@@ -243,7 +243,9 @@ pub trait TextRangeExt {
     ///
     /// # Errors
     ///
-    /// The call's error if the provider fails.
+    /// The call's error if the provider fails, and
+    /// [`AppFailure::Unreadable`] when it answers another number of values than
+    /// asked, which could then belong to any of them.
     fn attributes(&self, attributes: &[UIA_TEXTATTRIBUTE_ID]) -> Call<Vec<VARIANT>>;
 
     /// The sub-range of this range holding `text`, matched case
@@ -355,7 +357,12 @@ impl TextRangeExt for IUIAutomationTextRange {
         let array = unsafe { range.GetAttributeValues(attributes) }.called()?;
         // SAFETY: the array was just returned to this caller, which hands its
         // ownership to the helper.
-        Ok(unsafe { take_variant_safearray(array) })
+        let values = unsafe { take_variant_safearray(array) };
+        if values.len() == attributes.len() {
+            Ok(values)
+        } else {
+            Err(CallError::Failed(AppFailure::Unreadable))
+        }
     }
 
     fn find_text(&self, text: &str, backward: bool) -> Call<Option<IUIAutomationTextRange>> {

@@ -8,7 +8,8 @@ use verbatim_model::{Format, FormatSet, MAX_CHUNK_BYTES, TextUnit};
 
 use super::{Named, answer_to, encoded, name};
 use crate::peer::batch::{
-    self, Batch, Done, MAX_UNITS, Malformed, Op, Point, PointOf, StepOutcome, StepPlace, Subject,
+    self, Batch, Done, FormattedText, ListedText, MAX_UNITS, Malformed, Op, PlainText, Point,
+    PointOf, StepOutcome, StepPlace, Subject,
 };
 use crate::peer::fields::{MAX_CONTROLS, MAX_OPENING, MAX_RUNS, ReaderFields};
 use crate::peer::fixtures::{focus_subject, node_read, request, result, sent};
@@ -258,42 +259,79 @@ fn an_invalid_text_does_not_decode() {
     );
 }
 
-/// A chunk as a reader makes it: a run that ends, or an offset, inside a
-/// character is moved back to its start, as a provider's formatting may change
-/// between the two halves of an emoji; a lone half is a character of its own,
-/// a replacement. A place past the text's end is refused still.
+/// The chunk made of `text`, `pieces` and the plain read of the same unit,
+/// decoded from its message, and what the list broke.
+fn made(
+    text: &[u16],
+    pieces: Vec<Sent>,
+    plain: PlainText<'_>,
+) -> (batch::ReaderChunk<ReaderFields>, Option<&'static str>) {
+    let listed = ListedText {
+        text: String::from_utf16_lossy(text),
+        pieces,
+        outer_missing: false,
+        truncated: false,
+    };
+    let (text, broken) = FormattedText::of(listed, plain);
+    let chunk = batch::ReaderChunk::with_controls(TextUnit::Line, text, sent(1, 1), true);
+    let decoded = serde_json::from_str(&encoded(&chunk));
+    (decoded.expect("what a reader makes decodes"), broken)
+}
+
+/// A place inside a character is moved back to its start, as a provider's
+/// formatting may change between the two halves of an emoji; a lone half is a
+/// character of its own, a replacement. The point's place past the text's end,
+/// which a text that got shorter leaves, is its end.
 #[test]
 fn a_chunks_places_inside_a_character_are_moved_to_its_start() {
     let made = |text: &[u16], ends: &[u32], offset: u32| {
-        let text = String::from_utf16_lossy(text);
         let pieces = ends.iter().map(|end| run(*end)).collect();
-        let chunk = batch::ReaderChunk::new(batch::UncheckedChunk {
-            unit: TextUnit::Line,
-            text,
-            start: sent(1, 1),
+        let plain = PlainText {
+            text: "",
             offset,
-            fields: ReaderFields::new(pieces, false).unwrap(),
-            first: true,
-            last: true,
             truncated: false,
-        });
-        let decoded = serde_json::from_str::<batch::ReaderChunk<ReaderFields>>(&encoded(&chunk?));
-        let chunk = decoded.expect("what a reader makes decodes");
+        };
+        let (chunk, broken) = made(text, pieces, plain);
+        assert_eq!(broken, None);
         let runs = chunk.fields().pieces().iter().filter_map(Piece::run);
-        Ok::<_, &str>((chunk.offset(), runs.map(|run| run.end).collect::<Vec<_>>()))
+        (chunk.offset(), runs.map(|run| run.end).collect::<Vec<_>>())
     };
     // "a", an emoji of 4 bytes, "b".
     let emoji = [0x61, 0xD83D, 0xDE00, 0x62];
     for inside in 2..5 {
-        assert_eq!(made(&emoji, &[inside, 6], inside), Ok((1, vec![1, 6])));
+        assert_eq!(made(&emoji, &[inside, 6], inside), (1, vec![1, 6]));
     }
-    assert_eq!(made(&emoji, &[5, 6], 6), Ok((6, vec![5, 6])));
+    assert_eq!(made(&emoji, &[5, 6], 6), (6, vec![5, 6]));
     // "a", half an emoji, "b": the half is 3 bytes.
     let half = [0x61, 0xD83D, 0x62];
-    assert_eq!(made(&half, &[4, 5], 4), Ok((4, vec![4, 5])));
-    assert!(made(&half, &[4, 6], 0).is_err());
-    assert!(made(&half, &[4], 0).is_err());
-    assert!(made(&half, &[5], 6).is_err());
+    assert_eq!(made(&half, &[4, 5], 4), (4, vec![4, 5]));
+    assert_eq!(made(&half, &[5], 6), (5, vec![5]));
+}
+
+/// A list that breaks any rule leaves the plain text in one run, with the
+/// reason, and says what it broke.
+#[test]
+fn a_list_that_cannot_be_answered_leaves_the_plain_text() {
+    let unended = vec![within(1), run(1)];
+    let too_deep = deep(MAX_OPENING + 1);
+    let past_its_text = vec![run(1), run(2)];
+    let short_of_it = vec![];
+    let backwards = vec![run(1), run(0), run(1)];
+    for pieces in [unended, too_deep, past_its_text, short_of_it, backwards] {
+        let plain = PlainText {
+            text: "plain é",
+            offset: 7,
+            truncated: true,
+        };
+        let (chunk, broken) = made(&[0x61], pieces, plain);
+        assert!(broken.is_some());
+        assert_eq!((chunk.text(), chunk.offset()), ("plain é", 6));
+        assert!(chunk.truncated() && chunk.last());
+        let [Piece::Run(run)] = chunk.fields().pieces() else {
+            panic!("{chunk:?}")
+        };
+        assert_eq!((run.end, &run.format), (8, &Err(AppFailure::Unreadable)));
+    }
 }
 
 /// Core holds each control as the set it asked and its references, and the

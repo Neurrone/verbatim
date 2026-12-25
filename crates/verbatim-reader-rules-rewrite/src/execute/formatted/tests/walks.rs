@@ -8,7 +8,7 @@ use verbatim_windows_calls::api::uia::{Endpoint, TextUnit, TreeStep};
 
 use super::super::super::calls_tests::{IN_EDIT, facts};
 use super::super::attributes::{FONT_WEIGHT, ids};
-use super::{CACHE, END, LINE, START, formats, key, lines, read, units, weighs};
+use super::{CACHE, END, LINE, Point, START, formats, key, lines, read, units, weighs};
 use crate::platform::{CallError, Condition, Value};
 use crate::scripted::{Script, el, most};
 use crate::values::uia::{AUTOMATION_ID, CONTROL_TYPE, NATIVE_WINDOW};
@@ -314,7 +314,7 @@ fn units_end_with_the_text_or_the_time() {
         script.around("document", &[]);
         weighs(script, "line", PLAIN);
     };
-    let (read, _) = lines((LINE, LINE), 3, None, |script| {
+    let (read, _) = lines((LINE, LINE), (Point::Start, 3), None, |script| {
         one(script);
         script.expand(el("start"), TextUnit::Line, Ok(el("again")));
         script.set_end(el("again"), END, el("again"), START, Ok(el("start again")));
@@ -322,7 +322,7 @@ fn units_end_with_the_text_or_the_time() {
         script.move_by(el("start again"), TextUnit::Line, 1, next);
     });
     assert_eq!(read, [[LINE]]);
-    let (read, _) = lines((LINE, LINE), 3, Some(Time(100)), |script| {
+    let (read, _) = lines((LINE, LINE), (Point::Start, 3), Some(Time(100)), |script| {
         one(script);
         // The step's start and the three calls of the line's controls.
         script.now(Time(0)).now_after(4, Time(60));
@@ -367,7 +367,7 @@ fn words_text_is_split_first_and_a_page_in_a_cell_is_skipped() {
 /// start, which alone is answered as in the cell; so the mark is no text of it.
 #[test]
 fn an_empty_cell_of_words_is_read_from_its_start() {
-    let (read, _) = lines(("\u{7}", ""), 1, None, |script| {
+    let (read, _) = lines(("\u{7}", ""), (Point::Start, 1), None, |script| {
         word(script);
         script.enclosing_element(el("start"), CACHE, Ok(Some(el("document"))));
         script.children_in_range(el("start"), Ok(Vec::new()));

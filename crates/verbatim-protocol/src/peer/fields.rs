@@ -5,7 +5,7 @@
 //! its balance (`docs/design/rewrite/text-with-formatting.md`).
 
 use serde::{Deserialize, Serialize};
-use verbatim_model::Format;
+use verbatim_model::{Format, MAX_CHUNK_BYTES};
 use verbatim_names_ids::NamesIds;
 use verbatim_windows_calls::failure::AppFailure;
 
@@ -15,7 +15,7 @@ use super::program::NonEmpty;
 use super::reference::{FormattedTextNodeRef, Holding};
 use super::set::PropertySet;
 use super::step::Found;
-use super::text_answers::{Chunk, OfText, ReaderChunk, rounded_in};
+use super::text_answers::{Chunk, OfText, ReaderChunk, cut_to, rounded_in};
 use super::walk_answers::ReaderNodeAnswer;
 
 /// The most controls one list holds, a stand-in counting as one.
@@ -206,8 +206,8 @@ fn check<C>(pieces: &[Piece<C>]) -> Result<(), &'static str> {
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 #[serde(try_from = "ListFields")]
 pub struct ReaderFields {
-    pieces: Vec<Piece<ReaderNodeAnswer<FormattedTextNodeRef>>>,
-    outer_missing: bool,
+    pub(super) pieces: Vec<Piece<ReaderNodeAnswer<FormattedTextNodeRef>>>,
+    pub(super) outer_missing: bool,
 }
 
 /// A [`ReaderFields`] before it is checked.
@@ -221,29 +221,15 @@ impl TryFrom<ListFields> for ReaderFields {
     type Error = &'static str;
 
     fn try_from(fields: ListFields) -> Result<Self, Self::Error> {
-        Self::new(fields.pieces, fields.outer_missing)
+        check(&fields.pieces)?;
+        Ok(Self {
+            pieces: fields.pieces,
+            outer_missing: fields.outer_missing,
+        })
     }
 }
 
 impl ReaderFields {
-    /// The list of `pieces`, with whether outer controls were left out, the
-    /// text being too deep.
-    ///
-    /// # Errors
-    ///
-    /// What the list breaks: it is not balanced, has something other than
-    /// text in a leaf, has no run, or passes a limit.
-    pub fn new(
-        pieces: Vec<Piece<ReaderNodeAnswer<FormattedTextNodeRef>>>,
-        outer_missing: bool,
-    ) -> Result<Self, &'static str> {
-        check(&pieces)?;
-        Ok(Self {
-            pieces,
-            outer_missing,
-        })
-    }
-
     /// The list, in reading order.
     #[must_use]
     pub fn pieces(&self) -> &[Piece<ReaderNodeAnswer<FormattedTextNodeRef>>] {
@@ -266,27 +252,154 @@ impl ReaderFields {
     }
 }
 
-impl OfText for ReaderFields {
-    /// The runs go forward by whole characters, to the text's end.
-    fn fits(&self, text: &str) -> bool {
-        let mut last = 0;
-        for run in self.pieces.iter().filter_map(Piece::run) {
-            let end = usize::try_from(run.end).ok();
-            let Some(end) = end.filter(|end| *end >= last && text.is_char_boundary(*end)) else {
-                return false;
-            };
-            last = end;
-        }
-        last == text.len()
+/// Whether the runs of `pieces` go forward by whole characters of `text`, to
+/// its end.
+fn runs_fit<C>(pieces: &[Piece<C>], text: &str) -> bool {
+    let mut last = 0;
+    for run in pieces.iter().filter_map(Piece::run) {
+        let end = usize::try_from(run.end).ok();
+        let Some(end) = end.filter(|end| *end >= last && text.is_char_boundary(*end)) else {
+            return false;
+        };
+        last = end;
     }
+    last == text.len()
+}
 
-    fn rounded(mut self, text: &str) -> Self {
-        for piece in &mut self.pieces {
+impl OfText for ReaderFields {
+    fn fits(&self, text: &str) -> bool {
+        runs_fit(&self.pieces, text)
+    }
+}
+
+/// A unit's text as its controls and its runs were read, not yet checked.
+#[derive(Debug)]
+pub struct ListedText<C> {
+    /// The runs' texts, joined.
+    pub text: String,
+    /// The controls and the runs, whose ends are byte offsets in the text.
+    pub pieces: Vec<Piece<C>>,
+    /// Whether outer controls were left out, the text being too deep.
+    pub outer_missing: bool,
+    /// Whether the unit was cut.
+    pub truncated: bool,
+}
+
+/// The same unit read as plain text, which is what is left when its list
+/// cannot be answered.
+#[derive(Clone, Copy, Debug)]
+pub struct PlainText<'a> {
+    /// The text.
+    pub text: &'a str,
+    /// The byte offset in it of the point the read was about.
+    pub offset: u32,
+    /// Whether the unit was cut.
+    pub truncated: bool,
+}
+
+/// A unit's text and the list of its controls and its runs, which fit each
+/// other and an answer's limits. A chunk with fields is made of nothing else
+/// ([`ReaderChunk::with_controls`]), and making one of either cannot fail, so
+/// a list that cannot be answered never costs the text:
+///
+/// ```compile_fail,E0451
+/// use verbatim_protocol::peer::batch::FormattedText;
+///
+/// fn unchecked(text: String) -> FormattedText<()> {
+///     FormattedText { text, offset: 9, pieces: Vec::new(), outer_missing: false, truncated: false }
+/// }
+/// ```
+#[derive(Debug)]
+pub struct FormattedText<C> {
+    pub(super) text: String,
+    pub(super) offset: u32,
+    pub(super) pieces: Vec<Piece<C>>,
+    pub(super) outer_missing: bool,
+    pub(super) truncated: bool,
+}
+
+impl<C> FormattedText<C> {
+    /// The text and the list of `listed`. When the list is not balanced, not
+    /// of its text or past a limit, the text of `plain` in one run, whose
+    /// formatting is [`AppFailure::Unreadable`], with what the list breaks,
+    /// for the caller to log.
+    ///
+    /// The point of `plain` keeps its offset, cut to a shorter text. It and
+    /// the ends of runs that are inside a character are moved back to that
+    /// character's start: a provider counts UTF-16 units, so its formatting
+    /// can change between the two halves of one, as of an emoji.
+    #[must_use = "a list that breaks a rule is a defect to log"]
+    pub fn of(listed: ListedText<C>, plain: PlainText<'_>) -> (Self, Option<&'static str>) {
+        let ListedText {
+            text,
+            mut pieces,
+            outer_missing,
+            truncated,
+        } = listed;
+        for piece in &mut pieces {
             if let Piece::Run(run) | Piece::StandIn { run, .. } = piece {
-                run.end = rounded_in(text, run.end);
+                run.end = rounded_in(&text, run.end);
             }
         }
-        self
+        let broken = if text.len() > MAX_CHUNK_BYTES {
+            Err("a unit's text is longer than the most a chunk carries")
+        } else if runs_fit(&pieces, &text) {
+            check(&pieces)
+        } else {
+            Err("a unit's runs are not its text, in order and by whole characters")
+        };
+        let truncated = truncated || plain.truncated;
+        if let Err(broken) = broken {
+            return (Self::plain(plain), Some(broken));
+        }
+        let formatted = Self {
+            offset: cut_to(&text, plain.offset),
+            text,
+            pieces,
+            outer_missing,
+            truncated,
+        };
+        (formatted, None)
+    }
+
+    fn plain(plain: PlainText<'_>) -> Self {
+        let most = plain.text.floor_char_boundary(MAX_CHUNK_BYTES);
+        let text = plain.text.get(..most).unwrap_or_default().to_owned();
+        let run = TextRun {
+            end: cut_to(&text, u32::MAX),
+            format: Err(AppFailure::Unreadable),
+        };
+        Self {
+            offset: cut_to(&text, plain.offset),
+            pieces: vec![Piece::Run(run)],
+            outer_missing: false,
+            truncated: plain.truncated || text.len() < plain.text.len(),
+            text,
+        }
+    }
+
+    /// The text.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The list, in reading order.
+    #[must_use]
+    pub fn pieces(&self) -> &[Piece<C>] {
+        &self.pieces
+    }
+
+    /// It with each control as `keep` gives it.
+    pub fn map<D>(self, mut keep: impl FnMut(C) -> D) -> FormattedText<D> {
+        let pieces = self.pieces.into_iter();
+        FormattedText {
+            text: self.text,
+            offset: self.offset,
+            pieces: pieces.map(|piece| piece.with_control(&mut keep)).collect(),
+            outer_missing: self.outer_missing,
+            truncated: self.truncated,
+        }
     }
 }
 

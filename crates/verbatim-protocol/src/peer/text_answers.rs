@@ -6,9 +6,13 @@
 use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
+use super::fields::{FormattedText, ReaderFields};
 use super::ids::{NamesIds, SeenRef};
 use super::program::NonEmpty;
-use super::reference::{Anchor, Baseline, CoreRef, Holding, IntoCore, ReaderRef};
+use super::reference::{
+    Anchor, Baseline, CoreRef, FormattedTextNodeRef, Holding, IntoCore, ReaderRef,
+};
+use super::walk_answers::ReaderNodeAnswer;
 use verbatim_model::{EditSelection, MAX_CHUNK_BYTES, TextUnit};
 
 /// A selection's ends, held.
@@ -108,11 +112,6 @@ impl IntoCore for ReaderCaretAt {
 pub trait OfText {
     /// Whether its places are places of `text`.
     fn fits(&self, text: &str) -> bool;
-
-    /// It with each place inside a character of `text` moved back to that
-    /// character's start.
-    #[must_use]
-    fn rounded(self, text: &str) -> Self;
 }
 
 /// `offset`, moved back to the start of the character of `text` it is inside.
@@ -126,12 +125,17 @@ pub(super) fn rounded_in(text: &str, offset: u32) -> u32 {
     u32::try_from(text.floor_char_boundary(at)).unwrap_or(offset)
 }
 
+/// `offset`, cut to `text`'s end and moved back to the start of the character
+/// it is inside.
+pub(super) fn cut_to(text: &str, offset: u32) -> u32 {
+    let end = u32::try_from(text.len()).unwrap_or(u32::MAX);
+    rounded_in(text, offset.min(end))
+}
+
 impl OfText for () {
     fn fits(&self, _text: &str) -> bool {
         true
     }
-
-    fn rounded(self, _text: &str) -> Self {}
 }
 
 /// One unit of text, `F` being what its read answers beside the text: nothing
@@ -174,7 +178,7 @@ impl<F> Chunk<F> {
 
 /// A [`Chunk`] in a message. One whose offset is not a character boundary
 /// of its text, or whose fields are not of its text, is neither made
-/// ([`Self::new`]) nor decoded:
+/// ([`Self::new`], [`Self::with_controls`]) nor decoded:
 ///
 /// ```compile_fail,E0616
 /// use verbatim_protocol::peer::batch::ReaderChunk;
@@ -265,20 +269,42 @@ impl<F: OfText> TryFrom<UncheckedChunk<F>> for ReaderChunk<F> {
     }
 }
 
-impl<F: OfText> ReaderChunk<F> {
-    /// The chunk a reader answers. Its offset and the ends of its runs that
-    /// are inside a character are moved back to that character's start: a
-    /// provider counts UTF-16 units, so its formatting can change between the
-    /// two halves of one, as of an emoji.
+impl ReaderChunk<()> {
+    /// The chunk of a plain read. An offset inside a character is moved back
+    /// to that character's start.
     ///
     /// # Errors
     ///
-    /// What it breaks: its text is too long, or its offset or its runs are not
-    /// of its text.
-    pub fn new(mut chunk: UncheckedChunk<F>) -> Result<Self, &'static str> {
+    /// What it breaks: its text is too long, or its offset is not of its text.
+    pub fn new(mut chunk: UncheckedChunk<()>) -> Result<Self, &'static str> {
         chunk.offset = rounded_in(&chunk.text, chunk.offset);
-        chunk.fields = chunk.fields.rounded(&chunk.text);
         Self::try_from(chunk)
+    }
+}
+
+impl ReaderChunk<ReaderFields> {
+    /// The chunk of a unit read with its controls and its formatting, which
+    /// starts at `start`; `last` when it is known to be the text's last.
+    #[must_use]
+    pub fn with_controls(
+        unit: TextUnit,
+        text: FormattedText<ReaderNodeAnswer<FormattedTextNodeRef>>,
+        start: ReaderRef<Anchor>,
+        last: bool,
+    ) -> Self {
+        Self {
+            unit,
+            text: text.text,
+            start,
+            offset: text.offset,
+            fields: ReaderFields {
+                pieces: text.pieces,
+                outer_missing: text.outer_missing,
+            },
+            first: false,
+            last,
+            truncated: text.truncated,
+        }
     }
 }
 

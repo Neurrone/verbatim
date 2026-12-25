@@ -6,7 +6,7 @@ use verbatim_protocol::peer::batch::{
     EndEdge, Inner, MAX_CONTROLS, MAX_OPENING, MAX_RUNS, Piece, StartEdge,
 };
 
-use super::{Ended, Full, Joined, List, Start};
+use super::{Ended, Full, List, ListedText, Start, counts};
 
 #[expect(clippy::unnecessary_wraps, reason = "what a run holds")]
 fn bold(is: bool) -> Result<Format, AppFailure> {
@@ -59,7 +59,7 @@ fn units(text: &str) -> Vec<u16> {
 }
 
 /// `joined` in words: `<name`, `>` with how it ends, and each run's text.
-fn said(joined: &Joined<&'static str>) -> Vec<String> {
+fn said(joined: &ListedText<&'static str>) -> Vec<String> {
     let mut at = 0;
     let mut said = Vec::new();
     for piece in &joined.pieces {
@@ -170,7 +170,7 @@ fn a_list_is_cut_at_its_most_controls_and_runs() {
     assert_eq!(list.start(control("past", false)), Err(Full));
     let joined = list.joined(Ended::Full, "");
     assert!(joined.truncated);
-    assert_eq!(joined.counts(), (MAX_CONTROLS, MAX_CONTROLS - 1));
+    assert_eq!(counts(&joined.pieces), (MAX_CONTROLS, MAX_CONTROLS - 1));
     let said = said(&joined);
     assert_eq!(
         said.last_chunk(),
@@ -182,7 +182,7 @@ fn a_list_is_cut_at_its_most_controls_and_runs() {
         list.text(&units("b"), bold(run % 2 == 0)).expect("room");
     }
     assert_eq!(list.text(&units("b"), bold(true)), Err(Full));
-    assert_eq!(list.joined(Ended::Full, "").counts(), (0, MAX_RUNS));
+    assert_eq!(counts(&list.joined(Ended::Full, "").pieces), (0, MAX_RUNS));
 }
 
 /// Text deeper than an answer opens keeps its innermost controls.
@@ -206,6 +206,84 @@ fn very_deep_text_keeps_the_innermost_controls() {
     let ends = joined.pieces.iter();
     let ends = ends.filter(|piece| matches!(piece, Piece::End(_))).count();
     assert_eq!(ends, MAX_OPENING);
+}
+
+/// How many controls start before the first run or end of `joined`.
+fn opening<C>(joined: &ListedText<C>) -> usize {
+    let starts = joined.pieces.iter();
+    let starts = starts.map(|piece| matches!(piece, Piece::Start(_)));
+    starts.take_while(|starts| *starts).count()
+}
+
+/// An empty control before very deep text, which is dropped as the first in
+/// what it is in, does not let the text open in more controls than an answer
+/// does, nor take the room the text needs: here one at each level.
+#[test]
+fn an_empty_first_control_leaves_room_for_very_deep_text() {
+    let alone: fn(usize) -> bool = |level| level == MAX_OPENING - 1;
+    // An empty one at the last level takes a place while it is open.
+    let every: fn(usize) -> bool = |_| true;
+    for (empties, left) in [(alone, MAX_OPENING), (every, MAX_OPENING - 1)] {
+        let mut list = List::new();
+        for level in 0..2_100 {
+            list.start(control(level, false)).expect("room");
+            if empties(level) {
+                list.start(control(level, true)).expect("room");
+                list.text(&[], bold(false)).expect("room");
+                list.end(EndEdge::Here);
+            }
+        }
+        list.text(&units("deep"), bold(false)).expect("room");
+        for _ in 0..2_100 {
+            list.end(EndEdge::Here);
+        }
+        let joined = list.joined(Ended::Whole, "deep");
+        assert!(joined.outer_missing);
+        assert_eq!(joined.text, "deep");
+        assert_eq!(opening(&joined), left);
+        assert_eq!(counts(&joined.pieces), (left, 1));
+    }
+}
+
+/// An empty control that gives text all the same is kept with it.
+#[test]
+fn an_empty_control_with_text_keeps_it() {
+    assert_eq!(whole(&["x", "<a!", "y", ">"], "xy"), ["x", "<a", "y", ">"]);
+}
+
+/// A list with no room before any text gives the text plain.
+#[test]
+fn a_list_full_before_its_text_is_the_plain_text() {
+    let mut list = List::new();
+    for _ in 0..MAX_CONTROLS {
+        list.start(control("c", true)).expect("room");
+        list.text(&[], bold(false)).expect("room");
+        list.end(EndEdge::Here);
+    }
+    assert_eq!(list.start(control("past", false)), Err(Full));
+    let joined = list.joined(Ended::Full, "text");
+    assert!(!joined.truncated);
+    assert_eq!(said(&joined), ["?text"]);
+}
+
+/// A read that stops with as many runs as an answer holds goes back to where
+/// it held one fewer, so that no control before is left without its text.
+#[test]
+fn a_full_list_that_stops_keeps_each_controls_text() {
+    let mut list = List::new();
+    for run in 0..MAX_RUNS - 1 {
+        list.note_clean();
+        list.text(&units("b"), bold(run % 2 == 0)).expect("room");
+    }
+    list.note_clean();
+    list.start(control("c", false)).expect("room");
+    list.text(&units("in"), bold(false)).expect("room");
+    list.end(EndEdge::Here);
+    list.note_clean();
+    let plain = "b".repeat(MAX_RUNS - 1) + "in past";
+    let joined = list.joined(Ended::Plain(AppFailure::TimedOut), &plain);
+    assert_eq!(counts(&joined.pieces), (0, MAX_RUNS));
+    assert_eq!(said(&joined).last().map(String::as_str), Some("?in past"));
 }
 
 /// A text past the most bytes is cut at a whole character, with what is past it.

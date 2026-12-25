@@ -83,10 +83,10 @@ pub(super) struct Control<P: Apis> {
 pub(super) struct Walk<'a, P: Apis> {
     pub(super) platform: &'a mut Platform<P>,
     pub(super) programs: &'a mut AnswerPrograms,
-    /// The text's own element, and its text pattern, read for the first
+    /// The text's own element, and its text pattern, read once, for the first
     /// control met.
     pub(super) root: Known<P::Element>,
-    pub(super) pattern: Option<P::Pattern>,
+    pub(super) pattern: Option<Result<P::Pattern, AppFailure>>,
     /// The window the text is in.
     pub(super) window: NodeWindow,
     /// Whether it is Word's document.
@@ -170,12 +170,16 @@ impl<P: Apis> Walk<'_, P> {
 
     fn pattern(&mut self) -> Walked<P::Pattern> {
         if let Some(pattern) = &self.pattern {
-            return Ok(pattern.clone());
+            return pattern.clone().map_err(Stop::Failed);
         }
         let root = self.root.element.clone();
-        let read = self.on()?.text_pattern(&root)?;
-        let pattern = read.ok_or(Stop::Failed(AppFailure::Unreadable))?;
-        Ok(self.pattern.insert(pattern).clone())
+        let read = self.on()?.text_pattern(&root).map_err(Stop::from);
+        let read = match read {
+            Ok(read) => read.ok_or(AppFailure::Unreadable),
+            Err(Stop::Failed(why)) => Err(why),
+            Err(stop) => return Err(stop),
+        };
+        self.pattern.insert(read).clone().map_err(Stop::Failed)
     }
 
     /// Whether half the time the request had is gone.

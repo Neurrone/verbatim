@@ -5,7 +5,8 @@
 use verbatim_model::{Format, MAX_CHUNK_BYTES};
 use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::batch::{
-    ControlStart, EndEdge, Inner, MAX_CONTROLS, MAX_OPENING, MAX_RUNS, Piece, StartEdge, TextRun,
+    ControlStart, EndEdge, Inner, ListedText, MAX_CONTROLS, MAX_OPENING, MAX_RUNS, Piece,
+    StartEdge, TextRun,
 };
 
 use crate::text::small;
@@ -92,25 +93,10 @@ pub(super) struct List<C> {
     clean: Option<Clean>,
 }
 
-/// A unit's text and its list, joined.
-#[derive(Debug)]
-pub(super) struct Joined<C> {
-    /// The text.
-    pub(super) text: String,
-    /// Its controls and its runs, whose ends are byte offsets in it.
-    pub(super) pieces: Vec<Piece<C>>,
-    /// Whether outer controls were left out.
-    pub(super) outer_missing: bool,
-    /// Whether the unit was cut.
-    pub(super) truncated: bool,
-}
-
-impl<C> Joined<C> {
-    /// How many controls and how many runs it has.
-    pub(super) fn counts(&self) -> (usize, usize) {
-        let controls = self.pieces.iter().filter_map(Piece::control).count();
-        (controls, self.pieces.iter().filter_map(Piece::run).count())
-    }
+/// How many controls and how many runs `pieces` have.
+pub(super) fn counts<C>(pieces: &[Piece<C>]) -> (usize, usize) {
+    let controls = pieces.iter().filter_map(Piece::control).count();
+    (controls, pieces.iter().filter_map(Piece::run).count())
 }
 
 impl<C> List<C> {
@@ -132,9 +118,9 @@ impl<C> List<C> {
     }
 
     /// Notes that what comes next, text or a control with some, may be left to
-    /// a plain read.
+    /// a plain read, whose text is a run more.
     pub(super) fn note_clean(&mut self) {
-        if self.open.last().unwrap_or(&self.unit).passed {
+        if self.runs < MAX_RUNS && self.open.last().unwrap_or(&self.unit).passed {
             self.clean = Some(Clean {
                 parts: self.parts.len(),
                 units: self.units.len(),
@@ -144,16 +130,14 @@ impl<C> List<C> {
     }
 
     /// A control starts. One the application no longer has is `None`: what is
-    /// in it is still read. The opening controls keep the innermost of them.
+    /// in it is still read. Until there is text, only the innermost
+    /// [`MAX_OPENING`] of the controls open are kept, so the text opens in no
+    /// more, whatever empty ones are dropped, and there is room for it.
     pub(super) fn start(&mut self, start: Option<Start<C>>) -> Result<(), Full> {
         if start.is_some() {
-            if self.runs == 0 && self.parts.len() == MAX_OPENING && self.opening() {
-                self.parts.remove(0);
-                self.controls = self.controls.saturating_sub(1);
-                self.outer_missing = true;
-                if let Some(outermost) = self.open.iter_mut().find(|level| level.listed) {
-                    outermost.listed = false;
-                }
+            let open = self.open.iter().filter(|level| level.listed).count();
+            if self.units.is_empty() && open == MAX_OPENING {
+                self.leave_outermost();
             }
             if self.controls == MAX_CONTROLS {
                 return Err(Full);
@@ -170,9 +154,31 @@ impl<C> List<C> {
         Ok(())
     }
 
-    /// Whether nothing but controls that start is listed.
-    fn opening(&self) -> bool {
-        self.parts.iter().all(|part| matches!(part, Part::Start(_)))
+    /// Leaves out the outermost control open and what is before the next one
+    /// in it, which is controls with no text.
+    fn leave_outermost(&mut self) {
+        let mut open = Vec::new();
+        for (place, part) in self.parts.iter().enumerate() {
+            match part {
+                Part::Start(_) => open.push(place),
+                Part::End(_) => {
+                    open.pop();
+                }
+                Part::Run { .. } => {}
+            }
+        }
+        let next = open.get(1).copied().unwrap_or(self.parts.len());
+        for part in self.parts.drain(..next) {
+            match part {
+                Part::Start(_) => self.controls = self.controls.saturating_sub(1),
+                Part::Run { .. } => self.runs = self.runs.saturating_sub(1),
+                Part::End(_) => {}
+            }
+        }
+        self.outer_missing = true;
+        if let Some(outermost) = self.open.iter_mut().find(|level| level.listed) {
+            outermost.listed = false;
+        }
     }
 
     /// The innermost open control ends.
@@ -229,8 +235,14 @@ impl<C> List<C> {
     }
 
     /// The unit's list and text. `plain` is its whole text as a plain read
-    /// gives it.
-    pub(super) fn joined(mut self, ended: Ended, plain: &str) -> Joined<C> {
+    /// gives it, which is answered when the list was full before any text.
+    pub(super) fn joined(mut self, ended: Ended, plain: &str) -> ListedText<C> {
+        let ended = match ended {
+            Ended::Full if self.units.is_empty() && !plain.is_empty() => {
+                Ended::Plain(AppFailure::Unreadable)
+            }
+            Ended::Whole | Ended::Full | Ended::Plain(_) => ended,
+        };
         let mut open = self.open.iter().filter(|level| level.listed).count();
         if let Ended::Plain(_) = ended {
             open = self.go_back();
@@ -263,7 +275,7 @@ impl<C> List<C> {
             });
         }
         let (text, cut) = crate::text::chunk_text(&self.units);
-        Joined {
+        ListedText {
             pieces: placed(self.parts, &self.units, &text),
             text,
             outer_missing: self.outer_missing,
@@ -288,27 +300,13 @@ impl<C> List<C> {
         if let Some(Part::Run { end, .. }) = self.parts.last_mut() {
             *end = clean.units;
         }
-        // The rest is a run more.
-        if self.runs_listed() == MAX_RUNS
-            && let Some(last) = self
-                .parts
-                .iter()
-                .rposition(|part| matches!(part, Part::Run { .. }))
-        {
-            self.parts.remove(last);
-        }
         clean.listed
-    }
-
-    fn runs_listed(&self) -> usize {
-        let runs = self.parts.iter();
-        runs.filter(|part| matches!(part, Part::Run { .. })).count()
     }
 }
 
 /// Drops each empty control that is the first or the last in what it is in, as
 /// NVDA skips it (`NVDAObjects/UIA/__init__.py` 984 to 993), but counted among
-/// the controls answered. A read that ended before its whole is read does not
+/// the controls answered. One that gave text all the same is not empty. A read that ended before its whole is read does not
 /// show which is the last where it stopped.
 fn drop_edge_empties<C>(parts: &mut Vec<Part<C>>, whole: bool) {
     /// What is in one control: the place each starts, ends, and is empty.
@@ -323,19 +321,23 @@ fn drop_edge_empties<C>(parts: &mut Vec<Part<C>>, whole: bool) {
         );
     }
     let mut dropped = Vec::new();
-    let mut open: Vec<(usize, bool, Within)> = Vec::new();
+    // Each control open, with where it starts in the list and in the text.
+    let mut open: Vec<(usize, Option<usize>, Within)> = Vec::new();
+    let mut text = 0;
     let mut top: Within = Vec::new();
     for (place, part) in parts.iter().enumerate() {
         match part {
-            Part::Start(start) => open.push((place, start.empty, Vec::new())),
-            Part::Run { .. } => {}
+            Part::Start(start) => {
+                open.push((place, start.empty.then_some(text), Vec::new()));
+            }
+            Part::Run { end, .. } => text = *end,
             Part::End(_) => {
                 let Some((at, empty, within)) = open.pop() else {
                     continue;
                 };
                 edges(&within, true, &mut dropped);
                 let around = open.last_mut().map_or(&mut top, |(.., within)| within);
-                around.push((at, place, empty));
+                around.push((at, place, empty == Some(text)));
             }
         }
     }

@@ -16,8 +16,8 @@ mod walk;
 use verbatim_log::{self as log, Category};
 use verbatim_model::{TextMovement, TextUnit};
 use verbatim_protocol::peer::batch::{
-    MAX_CONTROLS, MAX_RUNS, PointOf, ReadTextWithFormatting, ReaderChunk, ReaderFields,
-    ReaderFormattedChunks, UncheckedChunk,
+    FormattedText, ListedText, MAX_CONTROLS, MAX_RUNS, PlainText, PointOf, ReadTextWithFormatting,
+    ReaderChunk, ReaderFields, ReaderFormattedChunks,
 };
 use verbatim_protocol::peer::walk_answers::ReaderNodeAnswer;
 use verbatim_protocol::peer::{
@@ -26,15 +26,15 @@ use verbatim_protocol::peer::{
 };
 use verbatim_windows_calls::api::uia::Endpoint;
 
-use self::list::{Ended, Joined, List};
+use self::list::{Ended, List};
 use self::walk::{Control, Known, Stop, Walk};
 use super::text::text_of;
 use super::{Answered, Segment, Unanswered};
 use crate::arena::{Held, HeldObject, Node};
-use crate::platform::{Apis, Platform, Windows as _};
+use crate::platform::{Apis, CallError, CallErrorExt as _, Platform, Windows as _};
 use crate::run::Found;
 use crate::text::{Text, Unit, reads_ahead};
-use crate::values::ControlReads;
+use crate::values::{ControlReads, alone};
 
 /// The window class of Word's document (`UIAHandler/__init__.py` 83). The class
 /// is the window's, which Windows answers.
@@ -46,7 +46,7 @@ const END_OF_ROW: &str = "\u{7}";
 /// A unit read, before its places and its controls are kept.
 struct Read<P: Apis> {
     unit: Unit<P::Range>,
-    joined: Joined<Control<P>>,
+    text: FormattedText<Control<P>>,
 }
 
 impl<P: Apis> Segment<'_, P> {
@@ -82,7 +82,7 @@ impl<P: Apis> Segment<'_, P> {
             let id = self.keep(at);
             found.points.push((of, id));
         }
-        let chunks = units.try_map(|read| self.formatted_chunk(&node.window, step.unit, read))?;
+        let chunks = units.map(|read| self.formatted_chunk(&node.window, step.unit, read));
         Ok(ReaderFormattedChunks {
             chunks,
             char_offset,
@@ -109,7 +109,14 @@ impl<P: Apis> Segment<'_, P> {
         step: &ReadTextWithFormatting,
     ) -> Answered<Walk<'w, P>> {
         let window = platform.window(node.window.handle)?;
-        let key = platform.runtime_id(element).ok();
+        let key = match alone(platform.runtime_id(element)) {
+            Ok(key) => Some(key),
+            Err(error @ CallError::Failed(_)) => {
+                error.log_taken("elements are compared by a call");
+                None
+            }
+            Err(error) => return Err(error.into()),
+        };
         Ok(Walk {
             platform,
             programs: &mut self.run.reads,
@@ -135,42 +142,15 @@ impl<P: Apis> Segment<'_, P> {
         &mut self,
         window: &NodeWindow,
         unit: TextUnit,
-        read: Read<P>,
-    ) -> Answered<ReaderChunk<ReaderFields>> {
-        let Read {
-            unit: place,
-            joined,
-        } = read;
+        Read { unit: place, text }: Read<P>,
+    ) -> ReaderChunk<ReaderFields> {
         let start = Held::Point {
             at: place.start,
-            text: joined.text.clone(),
+            text: text.text().to_owned(),
         };
         let start = self.anchor(window.clone(), start).1;
-        let mut pieces = Vec::with_capacity(joined.pieces.len());
-        for piece in joined.pieces {
-            pieces.push(piece.with_control(|control| self.control(control)));
-        }
-        let fields = ReaderFields::new(pieces, joined.outer_missing);
-        let chunk = fields.and_then(|fields| {
-            ReaderChunk::new(UncheckedChunk {
-                unit,
-                text: joined.text,
-                start,
-                offset: place.offset,
-                fields,
-                first: false,
-                last: place.last,
-                truncated: joined.truncated || place.truncated,
-            })
-        });
-        chunk.map_err(|broken| {
-            log::defect!(
-                Category::Uia,
-                broken,
-                "a chunk with formatting is not one an answer holds"
-            );
-            Unanswered::Failed(Failure::Defect)
-        })
+        let text = text.map(|control| self.control(control));
+        ReaderChunk::with_controls(unit, text, start, place.last)
     }
 
     /// Keeps a control for the answer.
@@ -183,6 +163,25 @@ impl<P: Apis> Segment<'_, P> {
             values,
         }
     }
+}
+
+/// `listed`, or `unit`'s text plain when no answer holds that list, which is a
+/// defect.
+fn formatted<C, R>(listed: ListedText<C>, unit: &Unit<R>) -> FormattedText<C> {
+    let plain = PlainText {
+        text: &unit.text,
+        offset: unit.offset,
+        truncated: unit.truncated,
+    };
+    let (text, broken) = FormattedText::of(listed, plain);
+    if let Some(broken) = broken {
+        log::defect!(
+            Category::Uia,
+            broken,
+            "a unit's controls make no list an answer holds; its text is read plain"
+        );
+    }
+    text
 }
 
 impl<P: Apis> Walk<'_, P> {
@@ -201,7 +200,7 @@ impl<P: Apis> Walk<'_, P> {
             let Some(last) = units.last_mut() else {
                 break;
             };
-            let (more_controls, more_runs) = last.joined.counts();
+            let (more_controls, more_runs) = list::counts(last.text.pieces());
             controls = more_controls.saturating_add(controls);
             runs = more_runs.saturating_add(runs);
             let full = controls >= MAX_CONTROLS || runs >= MAX_RUNS;
@@ -263,14 +262,15 @@ impl<P: Apis> Walk<'_, P> {
             Err(Stop::Step(error)) => return Err(error.into()),
         };
         let list = std::mem::replace(&mut self.list, List::new());
-        let joined = list.joined(ended, &unit.text);
-        if joined.outer_missing {
+        let listed = list.joined(ended, &unit.text);
+        if listed.outer_missing {
             log::handled!(
                 Category::Uia,
                 "a text is in more controls than an answer opens; the outermost are left out"
             );
         }
-        Ok(Read { unit, joined })
+        let text = formatted(listed, &unit);
+        Ok(Read { unit, text })
     }
 
     /// The start of an empty cell of a table in Word, which alone answers the

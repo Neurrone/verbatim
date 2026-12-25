@@ -5,10 +5,10 @@
 
 mod walks;
 
-use verbatim_model::{FormatAttribute, FormatSet, TextUnit};
+use verbatim_model::{Format, FormatAttribute, FormatSet, TextUnit};
 use verbatim_protocol::peer::batch::{
-    BatchStep, Done, EndEdge, Inner, Op, Piece, Point, ReadSet, ReadTextWithFormatting,
-    ReaderChunk, ReaderFields, StartEdge, StepOutcome, Subject,
+    BatchStep, Done, EndEdge, Inner, ListedText, MAX_RUNS, Op, Piece, Point, ReadSet,
+    ReadTextWithFormatting, ReaderChunk, ReaderFields, StartEdge, StepOutcome, Subject,
 };
 use verbatim_protocol::peer::{AppFailure, ReaderNodeRef, Time};
 use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as RangeUnit, UiaPropertyId};
@@ -16,8 +16,11 @@ use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as RangeUnit, UiaPrope
 use super::super::calls_tests::Reader;
 use super::super::steps_tests::{OWN, focus, focuses_document};
 use super::attributes::{FONT_WEIGHT, ids};
+use super::formatted;
+use super::list::{Ended, List};
 use crate::platform::{CallError, Value};
 use crate::scripted::{Script, el, most};
+use crate::text::{Unit, small};
 use crate::values::uia::{AUTOMATION_ID, CONTROL_TYPE, NATIVE_WINDOW};
 use verbatim_model::MAX_CHUNK_BYTES;
 use verbatim_model::objects::ElementKey;
@@ -58,16 +61,17 @@ fn weighs(script: &mut Script, range: &'static str, weight: i32) {
 /// asked past its plain text. Answers its pieces in words and how many calls
 /// it made into the application.
 fn read(due: Option<Time>, rest: impl FnOnce(&mut Script)) -> (Vec<String>, u32) {
-    let (mut read, calls) = lines((LINE, LINE), 1, due, rest);
+    let (mut read, calls) = lines((LINE, LINE), (Point::Start, 1), due, rest);
     assert_eq!(read.len(), 1, "{read:?}");
     (read.remove(0), calls)
 }
 
-/// Reads `count` lines of a document whose first is `line` read plain and
-/// `answered` with its controls, each in words as [`said`] has it.
+/// Reads `count` lines of a document from an edge of it, `at`. The first is
+/// `line` read plain and `answered` with its controls. Each is in words as
+/// [`said`] has it.
 fn lines(
     (line, answered): (&str, &str),
-    count: u16,
+    (at, count): (Point, u16),
     due: Option<Time>,
     rest: impl FnOnce(&mut Script),
 ) -> (Vec<Vec<String>>, u32) {
@@ -85,11 +89,16 @@ fn lines(
     let subject = Subject::from(document);
     let script = reader.script();
     script.document(el("document"), Ok(Some(el("whole"))));
-    script.set_end(el("whole"), END, el("whole"), START, Ok(el("top")));
-    script.expand(el("top"), RangeUnit::Line, Ok(el("line")));
+    let (collapsed, edge, before) = match at {
+        Point::Start => (END, START, ""),
+        Point::End => (START, END, line),
+        Point::Held { .. } | Point::Baseline { .. } | Point::Of(..) => panic!("no edge: {at:?}"),
+    };
+    script.set_end(el("whole"), collapsed, el("whole"), edge, Ok(el("at")));
+    script.expand(el("at"), RangeUnit::Line, Ok(el("line")));
     script.set_end(el("line"), END, el("line"), START, Ok(el("start")));
-    script.set_end(el("start"), END, el("top"), START, Ok(el("before")));
-    script.text(el("before"), most(MAX_CHUNK_BYTES), Ok(Vec::new()));
+    script.set_end(el("start"), END, el("at"), START, Ok(el("before")));
+    script.text(el("before"), most(MAX_CHUNK_BYTES), Ok(units(before)));
     script.text(el("line"), most(MAX_CHUNK_BYTES + 1), Ok(units(line)));
     script.set_end(el("line"), START, el("line"), END, Ok(el("end")));
     script.runtime_id(el("document"), key(1));
@@ -97,7 +106,7 @@ fn lines(
     let _ = reader.worker.platform.take_counts();
     let asked = Op::ReadTextWithFormatting(BatchStep::boxed(ReadTextWithFormatting {
         subject,
-        at: Point::Start,
+        at,
         unit: TextUnit::Line,
         count,
         formats: formats(),
@@ -108,7 +117,12 @@ fn lines(
     let [StepOutcome::Done(Done::ReadTextWithFormatting(read))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
     };
-    assert_eq!(read.chunks.first().text(), answered);
+    let first = read.chunks.first();
+    assert_eq!(first.text(), answered);
+    assert_eq!(
+        usize::try_from(first.offset()),
+        Ok(before.len().min(answered.len()))
+    );
     let said = read.chunks.iter().map(said).collect();
     (said, reader.worker.platform.take_counts().uia)
 }
@@ -249,4 +263,84 @@ fn a_failed_read_of_the_text_leaves_it_plain() {
         matches!(read.as_slice(), [only] if only.ends_with(" go link on")),
         "{read:?}"
     );
+}
+
+/// The application deletes the line's end between the plain read, with the
+/// caret there, and the read of its controls: the line is what is left, and
+/// the caret at its end.
+#[test]
+fn a_line_that_got_shorter_keeps_its_text() {
+    let (read, _) = lines((LINE, "go link"), (Point::End, 1), None, |script| {
+        before_link(script);
+        script.children_in_range(el("in link"), Ok(vec![el("link")]));
+        script.caches("link", NATIVE_WINDOW, &Value::I4(0));
+        script.caches("link", CONTROL_TYPE, &Value::I4(50005));
+        weighs(script, "in link", 400);
+        script.text(el("in link"), most(MAX_CHUNK_BYTES + 1), Ok(units("link")));
+        script.compare(el("in link"), END, el("line"), END, Ok(0));
+    });
+    assert_eq!(read, [["go ", "=", "link", ">"]]);
+}
+
+/// A document whose text pattern fails is asked for it once, however many
+/// children the line has, and they are skipped.
+#[test]
+fn a_failed_text_pattern_is_asked_for_once() {
+    let calls = |children: &'static [&'static str]| {
+        read(None, |script| {
+            in_document(script);
+            script.children_in_range(el("line"), Ok(children.iter().copied().map(el).collect()));
+            for (id, child) in (2..).zip(children) {
+                script.runtime_id(el(child), key(id));
+            }
+            let failed = Err(CallError::Failed(AppFailure::Unreadable));
+            script.range_of_child(el("document"), el("link"), failed);
+            script.compare(el("line"), START, el("line"), END, Ok(-10));
+            script.set_end(el("line"), END, el("line"), END, Ok(el("line")));
+            weighs(script, "line", 400);
+            script.text(el("line"), most(MAX_CHUNK_BYTES + 1), Ok(units(LINE)));
+        })
+    };
+    let one = calls(&["link"]);
+    assert_eq!(one.0, [LINE]);
+    assert_eq!(calls(&["link", "other", "third"]), one);
+}
+
+/// A line of more runs than an answer holds, with the caret past the cut: the
+/// line up to the cut, and the caret at its end. A list that no answer holds,
+/// which no read makes, is the line plain.
+#[test]
+fn a_cut_line_and_a_broken_list_keep_the_text() {
+    let line = "b".repeat(MAX_RUNS + 9);
+    let unit = Unit {
+        offset: small(line.len()),
+        ..Unit::read((), (), &units(&line))
+    };
+    let mut list = List::<()>::new();
+    let format = |run| {
+        Ok(Format {
+            bold: Some(run % 2 == 0),
+            ..Format::default()
+        })
+    };
+    for run in 0..MAX_RUNS {
+        list.text(&units("b"), format(run)).expect("room");
+    }
+    list.text(&units("b"), format(MAX_RUNS))
+        .expect_err("no room");
+    let cut = formatted(list.joined(Ended::Full, &line), &unit);
+    assert_eq!(cut.text(), "b".repeat(MAX_RUNS));
+    assert_eq!(cut.pieces().len(), MAX_RUNS);
+    let broken = ListedText {
+        text: "b".to_owned(),
+        pieces: vec![Piece::<()>::End(EndEdge::Here)],
+        outer_missing: false,
+        truncated: false,
+    };
+    let plain = formatted(broken, &unit);
+    assert_eq!(plain.text(), line);
+    let [Piece::Run(run)] = plain.pieces() else {
+        panic!("{plain:?}");
+    };
+    assert_eq!(run.format, Err(AppFailure::Unreadable));
 }
