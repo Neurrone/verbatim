@@ -93,8 +93,8 @@ Every scenario with a recording is recorded again, once, after the last foundati
 
 ### The measure of the goals
 
-- [ ] The measure of a change: the crates and modules it touches outside its feature, and its spread against NVDA's files for the same behaviour; files are not counted, since the 1,000-line split raises file counts.
-- [ ] Three features built in this phase measured against the 2-times target (Dickson, 2026-12-26): a change on a focused classic control, a selection's changes in an edit field, and the table and headers of a focused cell. Each count takes in everything the feature needed, its corrections too, gives apart what other features share, and names what it did beyond NVDA.
+- [x] The measure of a change: the crates and modules it touches outside its feature, and its spread against NVDA's files for the same behaviour; files are not counted, since the 1,000-line split raises file counts. The three features' own code is in 23, 32 and 20 files of 4, 8 and 5 crates, where NVDA's is in 9, 6 and 2 files; 10, 19 and 10 of Verbatim's are neither in the feature's home nor lists that every feature adds a line to.
+- [x] Three features built in this phase measured against the 2-times target of [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), which they miss. Their own code, without what goes beyond NVDA, is 7.1 times NVDA's for a change on a focused classic control (729 lines against 103), 4.0 times for a selection's changes in an edit field (623 against 155), and 3.6 times for the table and headers of a focused cell (245 against 68), which are read and not spoken yet. Beyond NVDA are 38, 307 and 188 lines more. Dickson closes the phase with the target missed (2026-12-26); [the study that follows it](../roadmap.md#why-a-feature-costs-its-lines) looks for what lowers it.
 - [x] An experiment that times a call into a sandboxed Wasm guest and back, without Core. On 2026-12-24 a call at a key's pace took about 0.13 ms at the median, idle or busy, where [the extensions design](../design/extensions.md) assumed 1 to 1.5 ms; three reads answered at once made it about 0.3 ms. A real read adds the outpost's time, which was not measured, and the guest was written by hand, not in Rust. Starting a host took about 11 ms, so hosts start before an event needs them.
 
 ## What is built
@@ -352,7 +352,7 @@ Each kept crate is checked for unwritable invalid states, no value standing for 
 
 - Every item above checked or ruled.
 - The review of the whole rewrite's architecture that closes a phase is done, in a session of its own (Dickson, 2026-12-25). The performance measurements that go with it are still to be made.
-- The three features measured against the 2-times target.
+- The three features measured against the 2-times target, met or not (Dickson, 2026-12-26).
 - The scenarios recorded again after the last foundation, in the current format, replayed on every push, and run live on Dickson's machine, since GitHub cannot run those that need Windows 11's Notepad or File Explorer (Dickson, 2026-12-23).
 
 ## Progress
