@@ -1,12 +1,15 @@
-# Classic controls in File Explorer Options: a radio button chosen by an arrow
-# key, a check box off and on again, another page, and in its tree a group and a
-# check item, off and on again by Space. Nothing is applied: the dialog's cleanup
-# is its Cancel. Each key after a Space waits for what the Space brought to be
-# said, since two Spaces at once leave a box as it was.
+# Classic controls in File Explorer Options: a combo box's choice and a radio
+# button changed by an arrow key, a check box off and on again, another page, and
+# in its tree a group closed and opened by an arrow key, and a check item off and
+# on again by Space. Nothing is applied: the dialog's cleanup is its Cancel. Each
+# key after a Space waits for what the Space brought to be said, since two Spaces
+# at once leave a box as it was.
 local-only its tree and pages are those of Windows 11, which GitHub's Windows Server runner is not (books/dev/src/reference/testing.md, One target, one code path)
 fixture folder-options
 
 body
+press downarrow
+  until handled
 press tab
   until focus Open each folder in the same window
 press downarrow
@@ -21,6 +24,10 @@ press space
   until focus Reset Folders
 press tab
   until focus Files and Folders
+press leftarrow
+  until handled
+press rightarrow
+  until handled
 press downarrow
   until focus Always show icons, never thumbnails-ON
 press space
