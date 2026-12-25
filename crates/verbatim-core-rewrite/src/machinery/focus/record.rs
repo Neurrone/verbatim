@@ -205,8 +205,7 @@ impl Focus {
     }
 
     /// Whether the committed focus is an element whose nearest window is
-    /// `window`: that window has a provider, or none of its elements is taken
-    /// as the focus.
+    /// `window`: that window had a provider as the focus was taken.
     pub(super) fn is_element_of(&self, window: WindowHandle) -> bool {
         self.ancestry().is_some_and(|ancestry| {
             let focus = ancestry.focus();

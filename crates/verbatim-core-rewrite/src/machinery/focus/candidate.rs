@@ -3,7 +3,7 @@
 use std::marker::PhantomData;
 
 use verbatim_model::objects::MsaaIds;
-use verbatim_model::{Backend, Role, State};
+use verbatim_model::{Backend, Role, State, WindowHandle};
 use verbatim_protocol::peer::batch::{Redirect, Subject};
 use verbatim_protocol::peer::plan::of_msaa_event;
 use verbatim_protocol::peer::step::{Ancestors, Found, Read as ReadStep};
@@ -133,31 +133,50 @@ pub(in crate::machinery) async fn unforced(
 
 /// The API that reads `handle`, whose facts are `window`, as NVDA's
 /// `isUIAWindow` judges it (`IAccessibleHandler/__init__.py` 577): by its
-/// class, else by the verdict standing, else by the focus held, else by its
-/// probe, asked of the program `about` names.
-///
-/// A window whose element is the focus held is not probed. NVDA asks it again
-/// each half second (`UIAHandler/__init__.py` 1368 to 1381), but its answer
-/// can be no other: it took that focus only from a window judged to be UI
-/// Automation's (1534 to 1541), and of what that judging reads (1206 to 1366)
-/// only whether the window has a provider can change, which stays so while the
-/// provider's element has the focus (Claude, 2026-12-25). A browser's caret
-/// events ask it at each key.
+/// class, else by the verdict standing, else by its probe, asked of the program
+/// `about` names. A window whose element is the focus held is asked as any: one
+/// that dropped its provider may have a focus of its MSAA object next, and the
+/// focus held is the one before it.
 pub(in crate::machinery) async fn window_api(
     cx: &mut Cx,
     about: &Thing,
-    (handle, window): (verbatim_model::WindowHandle, Option<&WindowFacts>),
+    (handle, window): (WindowHandle, Option<&WindowFacts>),
 ) -> Result<Backend, NotRead> {
-    let api = class_backend(window).or_else(|| {
-        cx.with(false, |shared| {
-            let core = &shared.core;
-            let focused = || core.focus.is_element_of(handle).then_some(Backend::Uia);
-            core.verdict_on(handle).or_else(focused)
-        })
-    });
-    if let Some(api) = api {
+    match standing(cx, handle, window) {
+        Some(api) => Ok(api),
+        None => probed(cx, about, handle).await,
+    }
+}
+
+/// The same for an event that is no focus and no foreground change. A window whose
+/// element is the focus held is not probed: a browser's caret events ask at each
+/// key, and the key's wait waits for the answer. NVDA asks again each half second
+/// (`UIAHandler/__init__.py` 1368 to 1381), and took that focus only from a window
+/// judged to be UI Automation's (1534 to 1541), so its answer is another only
+/// where the window has dropped its provider since; then an MSAA event in it is
+/// left out until its next focus is committed (Claude, 2026-12-25).
+pub(in crate::machinery) async fn event_window_api(
+    cx: &mut Cx,
+    about: &Thing,
+    (handle, window): (WindowHandle, Option<&WindowFacts>),
+) -> Result<Backend, NotRead> {
+    if let Some(api) = standing(cx, handle, window) {
         return Ok(api);
     }
+    if cx.with(false, |shared| shared.core.focus.is_element_of(handle)) {
+        return Ok(Backend::Uia);
+    }
+    probed(cx, about, handle).await
+}
+
+/// What decides it with nothing asked: the window's class, else the verdict
+/// standing.
+fn standing(cx: &Cx, handle: WindowHandle, window: Option<&WindowFacts>) -> Option<Backend> {
+    class_backend(window).or_else(|| cx.with(false, |shared| shared.core.verdict_on(handle)))
+}
+
+/// What the window's probe says.
+async fn probed(cx: &mut Cx, about: &Thing, handle: WindowHandle) -> Result<Backend, NotRead> {
     // The probe is the window's own fact, read by its handle with no MSAA
     // object, as NVDA's `isUIAWindow` reads it: the request asks nothing that
     // needs one (`identity_asked` in the protocol's `step.rs`). The outpost answers it for

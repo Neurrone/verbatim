@@ -72,7 +72,9 @@ use crate::objects::behaviours::{Behaviours, Judged};
 
 pub(super) use candidate::Candidate;
 use candidate::gain_drawn;
-pub(in crate::machinery) use candidate::{Tests, Unforced, candidate, unforced, window_api};
+pub(in crate::machinery) use candidate::{
+    Tests, Unforced, candidate, event_window_api, unforced, window_api,
+};
 use cells::Cells;
 use finding::NodeFound;
 use foreground::foreground_steps;
