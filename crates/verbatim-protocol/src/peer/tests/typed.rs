@@ -249,7 +249,7 @@ fn each_property_is_of_the_apis_that_read_it() {
         );
     }
     // Those both read; the rest are one API's alone.
-    assert_eq!(common, 19);
+    assert_eq!(common, 20);
 }
 
 /// A list a set's type cannot read that is not empty does not decode, and

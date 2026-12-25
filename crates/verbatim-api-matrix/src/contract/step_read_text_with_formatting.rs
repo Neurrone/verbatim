@@ -166,12 +166,21 @@ fn each_line_is_one_program() {
 /// Every property that UI Automation answers of a control, of controls that
 /// lack most of them: what a program's cache holds in place of one is never
 /// taken for the application's answer. No call follows the program, though the last
-/// has a text of its own.
+/// has a text of its own, but for the two properties that Core asks of a focus
+/// alone, never of a control in a text: the last's text pattern and whether its
+/// text can be selected are then a call each, made once for both.
 fn what_a_control_lacks_is_read_as_by_calls() {
-    let [programs, _] = both_of(&mut MockApp::start_lacking(), None, |page| {
-        lines_with(page, 1, &of_uia())
-    });
-    assert_eq!(programs.calls, 1);
+    let every = of_uia();
+    let of_a_focus = [PropertyId::TextCanBeSelected, PropertyId::WindowLineCount];
+    let mut of_a_control = every.clone();
+    of_a_control.retain(|id| !of_a_focus.contains(id));
+    assert_eq!(of_a_control.len() + of_a_focus.len(), every.len());
+    for (properties, calls) in [(of_a_control, 1), (every, 3)] {
+        let [programs, _] = both_of(&mut MockApp::start_lacking(), None, |page| {
+            lines_with(page, 1, &properties)
+        });
+        assert_eq!(programs.calls, calls);
+    }
 }
 
 /// A control with a text and no value is read-only as its document says, which
