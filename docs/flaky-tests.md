@@ -17,6 +17,13 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - Cause: not yet known. NVDA's log is not at debug level and shows only a 0.5 s freeze 30 s earlier, so which event made NVDA say the title again is not shown.
 - Fix: none yet. A recurrence in a reference run is read with NVDA's log at debug level.
 
+## The text box's title said before its text as it comes forward
+
+- Scenario: `hang_at_focus`, at its last `front text-box`, locally, once in 10 runs on 2026-12-25 and 2026-12-26. Any step that brings the text box forward is exposed: those of `readers_crash`, `theme_sounds` and `windows_in_turn` have not been seen to fail so.
+- How: the window's title, then "Text edit multi line gamma delta", where the snapshot has only the text.
+- Cause: two WinEvents of the text box's program, its window coming forward and its text taking the focus, came 7 ms apart, against 2.5 ms in a run that passed, so Core drained them in two passes. Both speeches are NVDA's. Of the events drained together it takes the newest that is valid, the text's (`pumpAll`, `nvda/source/IAccessibleHandler/__init__.py` 1019 to 1092); a window coming forward drained alone it queues as a focus, which says the title (`processForegroundWinEvent`, 816 to 895).
+- Fix: none in Verbatim. The scenario format has no way to leave out what this race decides: `unheard front` would say the text only, but through the focus Core reads after a new listener starts, which `readers_crash` checks, and not through the program's own events once it goes on. A recurrence is matched to this entry by the title alone being added.
+
 ## The Open dialog said without its text
 
 - Scenarios: `notepad_keys` and `theme_sounds`, which open Notepad's Open dialog. Seen locally in the same step of an earlier scenario, in 2 of 77 kept runs in the probe of 2026-12-19, after 1 of 10, 1 of 20 and 1 of 20 on 2026-12-17 and 2026-12-18.
