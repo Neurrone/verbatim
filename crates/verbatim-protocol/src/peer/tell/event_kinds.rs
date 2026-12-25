@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use verbatim_model::{NotificationKind, NotificationProcessing, Percent};
 
-use super::PropertyChange;
+use super::Changed;
 #[cfg(any(test, feature = "fixtures"))]
 use crate::peer::fixtures::Example;
 use crate::peer::{AppFailure, CachedId};
@@ -40,15 +40,8 @@ pub(super) const UIA_CACHED: &[CachedId] = &[
 /// control is off screen too, as NVDA says nothing of a progress bar that is
 /// (`NVDAObjects/behaviors.py` 44 to 52). No other kind heard desktop-wide
 /// asks it, since it can cost seconds under load
-/// (`books/dev/src/explanation/architecture.md`); a followed control's changes
-/// do, with the rest of its states.
+/// (`books/dev/src/explanation/architecture.md`).
 const UIA_PROGRESS_CACHED: &[CachedId] = &facts_and(CachedId::Offscreen);
-
-/// What a followed control's change of a property carries: whether its Value
-/// pattern says that it is read-only too, without which its states cannot tell
-/// a control that may be changed from one whose document must be asked
-/// (`_getReadOnlyState`, `NVDAObjects/UIA/__init__.py` 2105 to 2119).
-const UIA_FOLLOWED_CACHED: &[CachedId] = &facts_and(CachedId::ValueIsReadOnly);
 
 /// What a live region's change carries: how urgent it is too, by which NVDA
 /// speaks an assertive one before what waits
@@ -432,11 +425,11 @@ event_kinds! {
         ActiveTextPosition => UiaActiveTextPosition ["UI Automation active text position changed",
             ListenerGlobalGroup,
             UIA_CACHED, Never],
-        /// A property of a followed UI Automation element changed, to the
-        /// value it carries, which its control had as the event was raised.
-        PropertyChanged(PropertyChange) => UiaPropertyChanged ["UI Automation property changed",
+        /// A property of a followed UI Automation element changed. Its value is
+        /// read as the event is handled, so it is not told here.
+        PropertyChanged(Changed) => UiaPropertyChanged ["UI Automation property changed",
             OutpostFollowGroup,
-            UIA_FOLLOWED_CACHED, Throughout],
+            UIA_CACHED, Throughout],
         /// The text of a followed UI Automation element changed.
         TextChanged => UiaTextChanged ["UI Automation text changed", OutpostFollowGroup, &[], Throughout],
         /// The text selection of a followed UI Automation element changed:

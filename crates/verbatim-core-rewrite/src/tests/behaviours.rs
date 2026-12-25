@@ -10,12 +10,11 @@ use verbatim_model::{FocusTextKind, Pid, Role, State, WindowHandle};
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::fixtures;
-use verbatim_protocol::peer::tell::PropertyChange;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::window::Facet;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
-    AppFailure, Cached, EventKind, NoAnswer, NodeApi, PropertyRead, PropertyReads, UiaProperty,
+    AppFailure, Cached, EventKind, NoAnswer, NodeApi, PropertyRead, PropertyReads,
 };
 
 use super::APP;
@@ -85,10 +84,12 @@ pub(super) fn commits_in(
     (rig, watch)
 }
 
-/// The names of the entries the state change lists ran since this was last
+/// The names of the entries the lists of changes ran since this was last
 /// asked, each passing.
 fn entries(rig: &mut Rig) -> Vec<&'static str> {
     let ran = std::mem::take(&mut rig.ran).into_iter();
+    // A change that was read runs its list as an event of its own.
+    let ran = ran.filter(|decision| !matches!(decision, Decision::Runs { .. }));
     ran.map(|decision| {
         let Decision::Entry { entry, outcome, .. } = decision else {
             panic!("only entries: {decision:?}");
@@ -332,10 +333,7 @@ fn a_failed_read_gives_up_the_event_where_nvda_makes_no_object() {
         )
     };
     let kind = EventKind::UiaNotification;
-    let reading = |cached: &Cached, id, value| {
-        let property = UiaProperty::of(id).expect("UI Automation reads it");
-        cached.with(&PropertyChange::new(property, value).expect("of its kind"))
-    };
+    let reading = fixtures::recached;
     let role = Ok(Some(PropertyValue::Role(Role::Document)));
     let heard = reading(&fixtures::cached(kind), PropertyId::Role, role);
     let heard = reading(
@@ -414,13 +412,8 @@ fn a_progress_bar_outside_the_ancestry_runs_its_entries() {
 fn a_focused_edit_fields_value_change_skips_the_default() {
     let field = control(1, Role::Document, "RichEditD2DPT", Some(true));
     let (mut rig, watch) = commits(field, "c1 Document alpha");
-    super::events::property_now(
-        &mut rig,
-        watch,
-        PropertyId::Value,
-        PropertyValue::Text("typed".to_owned()),
-    )
-    .nothing();
+    let tell = super::inputs::follow_change(EventKind::ValueChange, 7);
+    rig.followed_pumped(APP, watch, tell).nothing();
     let ran = std::mem::take(&mut rig.ran);
     let overridden = Ran::Verdict(Verdict::stop(Because::Overridden(Is::EditableText)));
     let ran: Vec<_> = ran

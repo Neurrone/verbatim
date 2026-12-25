@@ -131,6 +131,21 @@ fn a_popup_menu_read_for_an_event_is_named_verbatim() {
     assert_eq!(other, ["say new"]);
 }
 
+/// So does a UI Automation change of its name, which is read as the change is
+/// handled: the menu keeps the name it was said by.
+#[test]
+fn a_popup_menu_whose_name_changes_keeps_the_name_verbatim() {
+    let renamed = |run| {
+        let mut rig = Rig::listening_with(&[APP]);
+        commits_in(&mut rig, in_process(run, Role::Menu, StateSet::new())).said();
+        let watch = rig.last(APP);
+        let name = PropertyValue::Text("new".to_owned());
+        super::events::property_now(&mut rig, watch, PropertyId::Name, name)
+    };
+    renamed(OWN).nothing();
+    assert_eq!(renamed(super::rig::run(50)), ["say new"]);
+}
+
 /// Verbatim's hidden frame as the menu opens:
 /// the client object of a `wxWindowNR` window, of MSAA role client,
 /// invisible, with `children` children as the reader counts them.

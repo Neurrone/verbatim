@@ -22,7 +22,7 @@ use verbatim_model::{
 use verbatim_protocol::peer::window::{Active, InFront, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
     AppFailure, Cached, CachedId, Changed, EventKind, HungTell, NodeWindow, ProcessKey, Program,
-    ProgramOf, PropertyChange, PropertyReads, ServedBy, StateBy, Time, UiaEvent, UiaProperty,
+    ProgramOf, PropertyReads, ServedBy, StateBy, Time, UiaEvent, UiaProperty,
 };
 
 use crate::node::top;
@@ -142,14 +142,16 @@ impl Said {
 }
 
 /// What a handler's invocation brings beside its sender. A property's change
-/// brings no value: it is read from the event's cache, as NVDA reads the
-/// property and not the value the event names.
+/// brings no value, since NVDA uses the one the event names for nothing
+/// (`UIAHandler/__init__.py` 973): Core reads a followed one as it handles the
+/// event, and one heard over the whole desktop comes from the event's cache
+/// ([`brings`]).
 #[derive(Debug)]
 pub enum Brought {
     /// Nothing.
     Nothing,
     /// A followed property's change.
-    Change(Followed),
+    Change(Changed),
     /// A notification's, as the event names them.
     Notification {
         /// What it says.
@@ -356,17 +358,10 @@ fn uia_property(id: PropertyId) -> Option<UiaProperty> {
     property
 }
 
-/// What a followed property's change is told as, none as [`uia_property`].
-fn changed(followed: Followed) -> Option<Changed> {
-    match followed {
-        Followed::States(by) => Some(Changed::States(by)),
-        Followed::Property(id) => uia_property(id).map(Changed::Property),
-    }
-}
-
 /// The cache request of an event of `kind` that tells a change of
 /// `changed`: what its sender is to be cached with for [`uia_heard`], its
-/// runtime id and its process always among it.
+/// runtime id and its process always among it, and `changed` itself, which
+/// nothing reads ([`follow_parts`](crate::registration::follow_parts)).
 #[must_use]
 pub fn uia_cache(kind: EventKind, changed: Option<PropertyId>) -> Vec<UiaPropertyId> {
     let cached = kind.entry().cached.iter().copied().map(UiaProperty::from);
@@ -492,7 +487,7 @@ fn said<P: CallbackApis + Witnessed>(
 ) -> Result<Said, NotHeard> {
     let event = match (kind, brought) {
         (EventKind::UiaPropertyChanged, Brought::Change(property)) => {
-            UiaEvent::PropertyChanged(property_changed(api, (sender, nearest), property)?)
+            UiaEvent::PropertyChanged(property)
         }
         (EventKind::UiaProgress, Brought::Nothing) => progress(api, (sender, nearest))?,
         (EventKind::UiaDragEffect, Brought::Nothing) => UiaEvent::DragEffect {
@@ -670,50 +665,6 @@ const fn not_heard(unread: Unread) -> NotHeard {
     }
 }
 
-/// A changed property with what its control says of it, from the event's cache,
-/// which UI Automation fills from the control as it raises the event. The value
-/// the event itself carries is not used, as NVDA uses it for nothing and reads
-/// the property again (`UIAHandler/__init__.py` 973): a program may give none
-/// there, or an old one. NVDA reads it later, as it handles the event, so a
-/// control that changes again in between is told here with each value, the later
-/// by its own event. Whether there are suggestions is a call, which Core asks
-/// for.
-///
-/// # Errors
-///
-/// [`NotHeard`] when what is read from the sender's cache could not be
-/// read, as the event's own read of that cache drops it: a window read with
-/// it gone (`Gone`), a refusal or a defect.
-fn property_changed<P: CallbackApis + Witnessed>(
-    api: &mut P,
-    (sender, nearest): (&P::Element, Nearest),
-    followed: Followed,
-) -> Result<PropertyChange, NotHeard> {
-    let Some(changed) = changed(followed) else {
-        return Err(NotHeard::Defect);
-    };
-    let property = changed.id();
-    let read = if property == PropertyId::States {
-        values::read_changed_states(api, sender, nearest)
-    } else if property == PropertyId::Value {
-        values::read_changed_value(api, sender, nearest)
-    } else {
-        let texts = [CachedId::Name, CachedId::Description, CachedId::ItemStatus];
-        let text: Vec<_> = texts.into_iter().filter(|id| id.id() == property).collect();
-        values::read_element(api, sender, nearest, &text)
-    };
-    let value = read.map_err(not_heard)?.0.pop();
-    let value = value.map_or(Ok(None), |read| read.value);
-    PropertyChange::new(changed, value).map_err(|wrong| {
-        log::defect!(
-            Category::Events,
-            ?wrong,
-            "a changed property's cached value is not of its kind; the event is dropped"
-        );
-        NotHeard::Defect
-    })
-}
-
 /// What every event is stamped with as it arrives: its process, the one
 /// its window's names when the event names none, what Windows says of that
 /// process, the time, and its window's facts when that window is hung.
@@ -829,40 +780,17 @@ fn facts<P: Windows>(
 /// delivery of a recorded property change reads it, and through
 /// `verbatim_uia::followed_properties` UI Automation's proxy is told not to
 /// raise these from `WinEvent`s and the event recorder records them.
-pub const FOLLOWED: [(UiaPropertyId, Followed); 9] = [
-    (uia::NAME, Followed::Property(PropertyId::Name)),
-    (uia::VALUE, Followed::Property(PropertyId::Value)),
-    (uia::RANGE_VALUE, Followed::Property(PropertyId::Value)),
-    (uia::TOGGLE_STATE, Followed::States(StateBy::ToggleState)),
-    (uia::IS_ENABLED, Followed::States(StateBy::IsEnabled)),
-    (uia::EXPAND_STATE, Followed::States(StateBy::ExpandState)),
-    (uia::HELP_TEXT, Followed::Property(PropertyId::Description)),
-    (
-        uia::CONTROLLER_FOR,
-        Followed::Property(PropertyId::Suggestions),
-    ),
-    (uia::ITEM_STATUS, Followed::Property(PropertyId::ItemStatus)),
+pub const FOLLOWED: [(UiaPropertyId, Changed); 9] = [
+    (uia::NAME, Changed::Name),
+    (uia::VALUE, Changed::Value),
+    (uia::RANGE_VALUE, Changed::Value),
+    (uia::TOGGLE_STATE, Changed::States(StateBy::ToggleState)),
+    (uia::IS_ENABLED, Changed::States(StateBy::IsEnabled)),
+    (uia::EXPAND_STATE, Changed::States(StateBy::ExpandState)),
+    (uia::HELP_TEXT, Changed::Description),
+    (uia::CONTROLLER_FOR, Changed::Suggestions),
+    (uia::ITEM_STATUS, Changed::ItemStatus),
 ];
-
-/// What Core is told of when a followed property changes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Followed {
-    /// The states, which three followed properties make, and by which.
-    States(StateBy),
-    /// Any other property.
-    Property(PropertyId),
-}
-
-impl Followed {
-    /// The property Core is told of.
-    #[must_use]
-    pub const fn id(self) -> PropertyId {
-        match self {
-            Self::States(_) => PropertyId::States,
-            Self::Property(id) => id,
-        }
-    }
-}
 
 #[cfg(test)]
 #[path = "event_tests.rs"]

@@ -17,8 +17,8 @@ pub(in crate::machinery) use dialogs::{Described, Undescribed, described};
 use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::step::{Found, Read};
 use verbatim_protocol::peer::{
-    Identity, MsaaNodeRef, NodeApi, NodeRef, NodeWindow, ProcessRun, PropertySet, Subject,
-    Unanswered,
+    AppFailure, Failure, Identity, MsaaNodeRef, NodeApi, NodeRef, NodeWindow, ProcessRun,
+    PropertySet, StepFailed, Subject, Unanswered,
 };
 
 use super::as_of::AsOf;
@@ -212,7 +212,8 @@ pub(in crate::machinery) async fn presented_after(
     match changed {
         Changed::States => {
             let read = one::<StatesRead>(cx, &node).await?;
-            fields.states = read.states().map(<Option<&_>>::copied);
+            let states = read.states().map(<Option<&_>>::copied);
+            fields.states = caught(kept.api, states)?;
         }
         Changed::Name => {
             let read = one::<NameRead>(cx, &node).await?;
@@ -220,11 +221,12 @@ pub(in crate::machinery) async fn presented_after(
         }
         Changed::Value => {
             let read = one::<ValueRead>(cx, &node).await?;
-            fields.value = uia::value_of(
+            let value = uia::value_of(
                 kept.api,
                 read.class_name().or_empty().map(String::as_str),
                 read.value().map(<Option<&_>>::cloned),
             );
+            fields.value = caught(kept.api, value)?;
         }
         Changed::Description => {
             let read = one::<DescriptionRead>(cx, &node).await?;
@@ -248,6 +250,22 @@ pub(in crate::machinery) async fn presented_after(
     let behaviours = Judged::chosen(kept.behaviours);
     let presented = Presented::of(&kept.read, &kept.placed, behaviours, &Rules::loaded());
     Ok(Some((presented, behaviours)))
+}
+
+/// A changed value or changed states as `read` through `api`. One of a UI
+/// Automation element that failed gives the change up, so that what was said
+/// is held: NVDA's getter of the value does not catch it
+/// (`NVDAObjects/UIA/__init__.py` 2358 to 2375), and states fail only where the
+/// type they are made by does. An MSAA object's is none, as its getters answer
+/// (`NVDAObjects/IAccessible/__init__.py` 979 to 984 and 1081 to 1086).
+fn caught<T>(
+    api: NodeApi,
+    read: Result<Option<T>, AppFailure>,
+) -> Result<Result<Option<T>, AppFailure>, GaveUp> {
+    match (api, read) {
+        (NodeApi::Uia, Err(why)) => Err(StepFailed::Failed(Failure::Call(why)).into()),
+        (NodeApi::Uia | NodeApi::Msaa | NodeApi::Ia2 | NodeApi::Window, read) => Ok(read),
+    }
 }
 
 /// The control of the focus ancestry a change's read is asked of: the focus,

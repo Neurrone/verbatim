@@ -451,38 +451,48 @@ impl<T> Example for Option<T> {
     }
 }
 
-impl Example for super::PropertyChange {
-    /// A name changed to none.
-    #[expect(clippy::expect_used, reason = "a name's value may be none")]
+impl Example for super::Changed {
+    /// The name.
     fn example() -> Self {
-        let name = super::UiaProperty::of(PropertyId::Name).expect("UI Automation tells it");
-        Self::new(name, Ok(None)).expect("of its kind")
+        Self::Name
     }
 }
 
-/// A UI Automation change of `property` to `value`, of the states by the
-/// toggle state.
+/// A UI Automation change of `property`, of the states by the toggle state.
 ///
 /// # Panics
 ///
-/// For a property UI Automation does not tell, or a value of another kind.
+/// For a property whose changes no reader tells.
 #[must_use]
-#[expect(
-    clippy::expect_used,
-    reason = "a test names a told property and a value of its kind"
-)]
-pub fn changed(
-    property: PropertyId,
-    value: Result<Option<verbatim_model::property::PropertyValue>, super::AppFailure>,
-) -> UiaEvent {
-    let changed = if property == PropertyId::States {
-        super::Changed::States(super::StateBy::ToggleState)
-    } else {
-        super::UiaProperty::of(property)
-            .expect("UI Automation tells its change")
-            .into()
+#[expect(clippy::panic, reason = "a test names a told property")]
+pub fn changed(property: PropertyId) -> UiaEvent {
+    use super::Changed;
+    let told = [
+        Changed::Name,
+        Changed::Value,
+        Changed::States(super::StateBy::ToggleState),
+        Changed::Description,
+        Changed::Suggestions,
+        Changed::ItemStatus,
+    ];
+    let Some(changed) = told.into_iter().find(|changed| changed.id() == property) else {
+        panic!("no reader tells a change of {property:?}");
     };
-    UiaEvent::PropertyChanged(super::PropertyChange::new(changed, value).expect("of its kind"))
+    UiaEvent::PropertyChanged(changed)
+}
+
+/// `cached`, with `value` in place of what it holds of `id`.
+///
+/// # Panics
+///
+/// For a value of another kind than the property's.
+#[must_use]
+#[expect(clippy::expect_used, reason = "a test gives a value of its kind")]
+pub fn recached(cached: &super::Cached, id: PropertyId, value: super::Reading) -> super::Cached {
+    let super::PropertyReads(mut reads) = cached.clone().into();
+    reads.retain(|read| read.id != id);
+    reads.push(super::PropertyRead { id, value });
+    super::Cached::new(super::PropertyReads(reads)).expect("of its kind")
 }
 
 /// The listener's tell of an event of `kind`: a `WinEvent` on window 1's

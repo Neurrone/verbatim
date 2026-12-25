@@ -9,7 +9,7 @@ use verbatim_model::Role;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{ListenerTell, Outcome, PropertyChange, UiaProperty};
+use verbatim_protocol::peer::{ListenerTell, Outcome, fixtures};
 
 use super::super::APP;
 use super::super::rig::{Did, Rig};
@@ -292,9 +292,7 @@ pub(super) fn focused(number: u64, window: u64, name: &str) -> ListenerTell {
         panic!("a UI Automation focus is told");
     };
     let name = Ok(Some(PropertyValue::Text(name.to_owned())));
-    let property = UiaProperty::of(PropertyId::Name).expect("UI Automation tells it");
-    let named = PropertyChange::new(property, name).expect("a name is text");
-    tell.cached = tell.cached.with(&named);
+    tell.cached = fixtures::recached(&tell.cached, PropertyId::Name, name);
     ListenerTell::UiaFocus(tell)
 }
 

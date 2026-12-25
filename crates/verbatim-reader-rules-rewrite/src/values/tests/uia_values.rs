@@ -301,7 +301,10 @@ fn a_range_value_not_finite_fails_alone_and_a_rounded_one_is_never_minus_zero() 
         let alone = readings(&mut script, &[PropertyId::RangeValue]);
         assert_eq!(alone, [failed], "{range}");
     }
-    assert_eq!(slider(-0.4), [Ok(Some(shown("0"))), name]);
+    // Python's `round` takes a half to the even number.
+    for (range, value) in [(-0.4, "0"), (2.5, "2"), (3.5, "4")] {
+        assert_eq!(slider(range), [Ok(Some(shown(value))), name.clone()]);
+    }
 }
 
 /// No text but the value is ever missing: an element that gives none has an

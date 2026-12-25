@@ -1,6 +1,7 @@
 //! The lists of an event and the three calls that run one inside another.
 //! A test has the probe's entry, last in each list, run its script.
 
+mod changes;
 mod lists;
 mod raised;
 mod values;

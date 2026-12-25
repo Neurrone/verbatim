@@ -66,8 +66,8 @@ pub use set::{PropertySet, property_set, props};
 pub use subject::{Earlier, Named, Slot, Subject, SubjectSeal};
 pub use tell::{
     Changed, Checked, EventKind, EventThread, HungTell, Kept, ListenerTell, Merge, MergeKey,
-    Merged, OutpostTell, PropertyChange, ReaderChecked, ReaderKept, ReaderOutpostTell,
-    ReaderTerminalTell, ReaderTold, ReaderUiaFocusTell, ReaderUiaTell, StateBy, Teller,
-    TerminalTell, Told, UiaEvent, UiaFocusTell, UiaTell, WinEvent, WinEventTell, WrongChange,
+    Merged, OutpostTell, ReaderChecked, ReaderKept, ReaderOutpostTell, ReaderTerminalTell,
+    ReaderTold, ReaderUiaFocusTell, ReaderUiaTell, StateBy, Teller, TerminalTell, Told, UiaEvent,
+    UiaFocusTell, UiaTell, WinEvent, WinEventTell,
 };
 pub use verbatim_windows_calls::failure::{AppFailure, FailureCode, NAMED, NotAFailure};

@@ -6,11 +6,12 @@ use crate::Drain;
 use crate::commands::Pressed;
 use std::any::Any;
 
-use verbatim_protocol::peer::EventKind;
+use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::PropertyReads;
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
+use verbatim_protocol::peer::{EventKind, UiaEvent};
 use verbatim_protocol::peer::{RequestNumber, fixtures, step};
 
 use super::APP;
@@ -22,10 +23,18 @@ use super::rig::Rig;
 use crate::probe::{self, EntryScript, Job, Nothing};
 use crate::{Cx, Decision, Ended, GaveUp, Input, On, Outcome as Ran, Verdict};
 
-/// The application tells an item of the focus's watch `watch`.
+/// The application tells an item of the focus's watch `watch`, a change of a
+/// property or, whose list runs with no read, a change of its text.
 #[track_caller]
 pub(super) fn item(rig: &mut Rig, watch: RequestNumber, kind: EventKind) -> Did {
-    rig.followed(APP, watch, super::inputs::follow_change(kind, 7))
+    let tell = if kind == EventKind::UiaTextChanged {
+        fixtures::followed(UiaEvent::TextChanged, 7)
+    } else if kind == EventKind::UiaTextSelectionChanged {
+        fixtures::followed(UiaEvent::TextSelectionChanged, 7)
+    } else {
+        super::inputs::follow_change(kind, 7)
+    };
+    rig.followed(APP, watch, tell)
 }
 
 /// The kinds of the focus's watch's items run, in order.
@@ -44,8 +53,8 @@ fn entry(entry: &'static str, outcome: Ran) -> Decision {
     }
 }
 
-/// The entries of a watch item's list that ran and passed, the default
-/// `default` among them.
+/// The entries of a change's list that ran and passed, the default `default`
+/// among them.
 fn passed(default: &'static str) -> [Decision; 4] {
     let pass = || Ran::Verdict(Verdict::Pass);
     ["rules", "hooks", default, "probe::scripted"].map(|name| entry(name, pass()))
@@ -130,15 +139,23 @@ fn a_focus_inside_the_committed_focus_first_runs_only_that_focuss_waiting_watch_
         hears(&mut rig, 4, 1, &[], ReaderCrossingWalkEnd::Before(0)),
         ["ask 40 Read"]
     );
-    // The watch's items ran, in order, and the focus job went on to its
-    // find; the listener's show waits.
+    // Each of the watch's changes is read and run, in order, and the focus job
+    // goes on to its find; the listener's show waits.
+    for id in [PropertyId::Value, PropertyId::Name] {
+        let same = (id == PropertyId::Name).then(|| PropertyValue::Text("c1".to_owned()));
+        let read = super::inputs::change_read(id, Ok(same));
+        assert_eq!(rig.answer(APP, read), ["ask 40 Read"]);
+    }
     let pumped = [EventKind::ValueChange, EventKind::NameChange];
     assert_eq!(watched(&mut rig), pumped);
     let ran = [
         passed("default::value_change"),
         passed("default::name_change"),
     ];
-    assert_eq!(std::mem::take(&mut rig.ran), ran.concat());
+    let mut listed = std::mem::take(&mut rig.ran);
+    // A change that was read runs its list as an event of its own.
+    listed.retain(|decision| !matches!(decision, Decision::Runs { .. }));
+    assert_eq!(listed, ran.concat());
     assert_eq!(rig.reducer.core().features.probe.told(), []);
     assert_eq!(finds(&mut rig, 4, 1), joined(&[], "c4")[2..].to_vec());
     assert_eq!(reacted(&mut rig), [gained(4, true)]);
@@ -153,19 +170,22 @@ fn an_item_arriving_during_the_pump_waits_and_the_pause_counts_as_a_focus_waitin
     let mut rig = Rig::listening_with(&[APP]);
     let watch = inside_the_focus(&mut rig);
     probe::script([ASKS]);
-    item(&mut rig, watch, EventKind::ValueChange).nothing();
-    item(&mut rig, watch, EventKind::NameChange).nothing();
+    item(&mut rig, watch, EventKind::UiaTextChanged).nothing();
+    item(&mut rig, watch, EventKind::UiaTextSelectionChanged).nothing();
     assert!(!rig.reducer.focus_waits());
     assert_eq!(
         hears(&mut rig, 4, 1, &[], ReaderCrossingWalkEnd::Before(0)),
         ["ask 40 Activate"]
     );
-    // The value change's probe waits for the application.
+    // The text change's probe waits for the application.
     assert!(rig.reducer.focus_waits());
     item(&mut rig, watch, EventKind::StateChange).nothing();
     assert_eq!(rig.answer(APP, activated()), ["ask 40 Read"]);
     assert!(!rig.reducer.focus_waits());
-    let pumped = [EventKind::ValueChange, EventKind::NameChange];
+    let pumped = [
+        EventKind::UiaTextChanged,
+        EventKind::UiaTextSelectionChanged,
+    ];
     assert_eq!(watched(&mut rig), pumped);
     // The commit drops the old watch, and the state change with it.
     assert_eq!(finds(&mut rig, 4, 1), joined(&[], "c4")[2..].to_vec());
@@ -178,14 +198,14 @@ fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
     let mut rig = Rig::listening_with(&[APP]);
     let watch = inside_the_focus(&mut rig);
     probe::script([ASKS]);
-    item(&mut rig, watch, EventKind::ValueChange).nothing();
-    item(&mut rig, watch, EventKind::NameChange).nothing();
+    item(&mut rig, watch, EventKind::UiaTextChanged).nothing();
+    item(&mut rig, watch, EventKind::UiaTextSelectionChanged).nothing();
     assert_eq!(
         hears(&mut rig, 4, 1, &[], ReaderCrossingWalkEnd::Before(0)),
         ["ask 40 Activate"]
     );
-    // The application's reader ends: the value change's probe gives up, the
-    // name change runs, and the focus job goes on to its find, which the
+    // The application's reader ends: the text change's probe gives up, the
+    // selection's runs, and the focus job goes on to its find, which the
     // ended reader cannot answer, so it commits the focus unfound. Core
     // learns of the end by a job queued behind the pump, which detaches the
     // ancestry, since the old focus, now an ancestor, keeps the ended reader's
@@ -211,12 +231,15 @@ fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
     let gain = gain.into_iter().chain(["probe::scripted"]);
     let ran = [entry("probe::scripted", Ran::GaveUp(ended.into()))]
         .into_iter()
-        .chain(passed("default::name_change"))
+        .chain(["rules", "probe::scripted"].map(|name| entry(name, pass())))
         .chain(gain.map(|name| entry(name, pass())));
     assert_eq!(std::mem::take(&mut rig.ran), ran.collect::<Vec<_>>());
     assert_eq!(
         watched(&mut rig),
-        [EventKind::ValueChange, EventKind::NameChange]
+        [
+            EventKind::UiaTextChanged,
+            EventKind::UiaTextSelectionChanged
+        ]
     );
     assert!(rig.idle());
     let ancestry = [4, 1, 2, 3];
@@ -240,7 +263,7 @@ fn a_pumped_item_that_gives_up_is_logged_and_the_next_runs() {
 fn a_focus_that_meets_an_ancestor_pumps_nothing() {
     let mut rig = Rig::listening_with(&[APP]);
     let watch = inside_the_focus(&mut rig);
-    item(&mut rig, watch, EventKind::ValueChange).nothing();
+    item(&mut rig, watch, EventKind::UiaTextChanged).nothing();
     assert_eq!(
         hears(&mut rig, 4, 1, &[5], ReaderCrossingWalkEnd::Before(1)),
         ["ask 40 Read"]
@@ -255,8 +278,8 @@ fn a_pumped_focus_now_starts_the_focus_job_again_without_a_second_pump() {
     let mut rig = Rig::listening_with(&[APP]);
     let watch = inside_the_focus(&mut rig);
     probe::script([REFOCUSES]);
-    item(&mut rig, watch, EventKind::ValueChange).nothing();
-    item(&mut rig, watch, EventKind::NameChange).nothing();
+    item(&mut rig, watch, EventKind::UiaTextChanged).nothing();
+    item(&mut rig, watch, EventKind::UiaTextSelectionChanged).nothing();
     assert_eq!(
         hears(&mut rig, 4, 1, &[], ReaderCrossingWalkEnd::Before(0)),
         ["ask 40 Read"]
@@ -268,7 +291,7 @@ fn a_pumped_focus_now_starts_the_focus_job_again_without_a_second_pump() {
         ["ask 40 Read Ancestors"]
     );
     // The executed focus, control 4 inside control 1, commits; the old
-    // watch's name change goes with it, and the focus job reads again.
+    // watch's change of selection goes with it, and the focus job reads again.
     assert_eq!(
         executes(&mut rig, 4, &[], ReaderCrossingWalkEnd::Before(0)),
         [
@@ -278,15 +301,15 @@ fn a_pumped_focus_now_starts_the_focus_job_again_without_a_second_pump() {
             "cancel 40 Withdrawn"
         ]
     );
-    assert_eq!(watched(&mut rig), [EventKind::ValueChange]);
+    assert_eq!(watched(&mut rig), [EventKind::UiaTextChanged]);
     let new_watch = rig.last(APP);
-    item(&mut rig, new_watch, EventKind::ValueChange).nothing();
+    item(&mut rig, new_watch, EventKind::UiaTextChanged).nothing();
     // Its walk meets the new focus, and it pumps no second time.
     assert_eq!(
         hears(&mut rig, 4, 1, &[], ReaderCrossingWalkEnd::Before(0)),
         ["ask 40 Read"]
     );
-    assert_eq!(watched(&mut rig), [EventKind::ValueChange]);
+    assert_eq!(watched(&mut rig), [EventKind::UiaTextChanged]);
     assert_eq!(finds(&mut rig, 4, 1), joined(&[], "c4")[2..].to_vec());
     let ancestry = [4, 4, 1, 2, 3];
     assert_eq!(
@@ -317,16 +340,16 @@ fn a_pump_inside_a_commands_flush_leaves_its_round_so_a_later_key_runs_after_it(
         ["ask Listener Read Ancestors"]
     );
     // A key pressed after the command's pump began is not of its round; the
-    // value change that arrives then is of the focus's watch.
+    // text change that arrives then is of the focus's watch.
     unheld(&mut rig, super::inputs::says("later")).nothing();
-    item(&mut rig, watch, EventKind::ValueChange).nothing();
-    // The focus job's pump reaches past the key to run the value change, and
+    item(&mut rig, watch, EventKind::UiaTextChanged).nothing();
+    // The focus job's pump reaches past the key to run the text change, and
     // gives the command its round back as it resumes.
     assert_eq!(
         hears(&mut rig, 4, 1, &[], ReaderCrossingWalkEnd::Before(0)),
         ["ask 40 Read"]
     );
-    assert_eq!(watched(&mut rig), [EventKind::ValueChange]);
+    assert_eq!(watched(&mut rig), [EventKind::UiaTextChanged]);
     let after = [
         "ask 40 Follow",
         "say c4",
@@ -557,7 +580,7 @@ fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_
     assert_eq!(msaa_focus(&mut rig, client(3), "Edit"), ["ask 40 Read"]);
     drawn(&mut rig, 21, client(3));
     probe::script([REFOCUSES]);
-    item(&mut rig, watch, EventKind::ValueChange).nothing();
+    item(&mut rig, watch, EventKind::UiaTextChanged).nothing();
     let met = || {
         vec![
             crate::tests::inputs::committed_read(object(21, client(3), true)),
@@ -589,7 +612,7 @@ fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_
             "cancel 40 Withdrawn"
         ]
     );
-    assert_eq!(watched(&mut rig), [EventKind::ValueChange]);
+    assert_eq!(watched(&mut rig), [EventKind::UiaTextChanged]);
     // The executed focus's watch: the request before the drawn focus's read.
     let generation = rig.reducer.serving(APP.into());
     let mut asked = rig
@@ -598,7 +621,7 @@ fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_
         .rev()
         .filter(|(to, _)| Some(*to) == generation);
     let watch = asked.nth(1).expect("the watch was asked").1;
-    item(&mut rig, watch, EventKind::NameChange).nothing();
+    item(&mut rig, watch, EventKind::UiaTextSelectionChanged).nothing();
     // Its ancestry meets the executed focus, and it commits with no second
     // pump, dropping the executed focus's watch and its waiting item; its own
     // watch, of an MSAA object, sends no follow.
@@ -606,6 +629,6 @@ fn a_drawn_focus_pumps_the_watch_at_its_turn_and_not_again_after_a_pumped_focus_
         super::msaa::answers(&mut rig, met()),
         ["say c21", "cancel 40 Withdrawn"]
     );
-    assert_eq!(watched(&mut rig), [EventKind::ValueChange]);
+    assert_eq!(watched(&mut rig), [EventKind::UiaTextChanged]);
     assert_eq!(rig.decided(), [""; 0]);
 }

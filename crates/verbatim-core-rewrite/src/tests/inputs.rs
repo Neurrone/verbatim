@@ -12,13 +12,15 @@ use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
     Baseline, CoreRef, EventKind, FromListener, Id, ListenerTell, NodeWindow, NonEmpty, Outcome,
     PeerGeneration, ProcessKey, ProcessRun, PropertyRead, PropertyReads, ReaderChecked,
-    ReaderMsaaNodeRef, ReaderNodeRef, ReaderOutpostTell, ReaderRef, RequestNumber, fixtures, step,
+    ReaderMsaaNodeRef, ReaderNodeRef, ReaderOutpostTell, ReaderRef, Reading, RequestNumber,
+    fixtures, step,
 };
 
 use super::effects::{Reply, Said, at, plan};
 use super::rig::{Did, Rig, stray};
 use super::{APP, CHILD, keys};
 use crate::commands::Resolved;
+use crate::features::{DescriptionRead, NameRead, StatesRead, ValueRead};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::{Focused, Job};
 use crate::{AppOutpost, Cx, GaveUp, InUse, Input, KeySpeech, Peer, Press};
@@ -407,16 +409,29 @@ pub(super) fn focus_tell(number: u64, window: u64, checked: Option<ReaderChecked
 
 /// An outpost's tell, on a follow, of a UI Automation change of the
 /// property NVDA names as an event of `kind`, on the element kept as token
-/// `token`: a name change to control 1's own name, "c1", so a focus ancestry it
-/// updates keeps its name, or a value, state or description change to
-/// none.
+/// `token`.
 pub(super) fn follow_change(kind: EventKind, token: u64) -> ReaderOutpostTell {
     let (property, _) = CHANGES
         .into_iter()
         .find(|(_, named)| *named == kind)
         .expect("a property's change");
-    let value = (property == PropertyId::Name).then(|| PropertyValue::Text("c1".to_owned()));
-    fixtures::followed(fixtures::changed(property, Ok(value)), token)
+    fixtures::followed(fixtures::changed(property), token)
+}
+
+/// What the application answers a change's read of the focus, control 1, of
+/// the property `id` that changed: `value`, and nothing else.
+pub(super) fn change_read(id: PropertyId, value: Reading) -> Outcome<Results> {
+    let given = [PropertyRead { id, value }];
+    let read = if id == PropertyId::Name {
+        answers::<NameRead>(given)
+    } else if id == PropertyId::Value {
+        answers::<ValueRead>(given)
+    } else if id == PropertyId::States {
+        answers::<StatesRead>(given)
+    } else {
+        answers::<DescriptionRead>(given)
+    };
+    answered([StepOutcome::Done(Done::Read(identified(1, 1, read)))])
 }
 
 /// The properties whose changes NVDA names as its own events.
@@ -434,7 +449,7 @@ pub(super) fn change_named(item: &crate::probe::Watched) -> EventKind {
     let Said::Uia(UiaEvent::PropertyChanged(change)) = item.said() else {
         return item.kind();
     };
-    let id = change.changed().id();
+    let id = change.id();
     CHANGES
         .into_iter()
         .find(|(property, _)| *property == id)

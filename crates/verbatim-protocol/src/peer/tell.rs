@@ -9,19 +9,15 @@
 mod event_kinds;
 mod held;
 
-use std::fmt;
-
 use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
 use super::failure::NoAnswer;
 use super::identity::Identity;
 use super::ids::names_no_ids;
-use super::matcher::{WrongKind, of_kind};
 use super::message::{Time, Worked};
 use super::program::ProcessKey;
-use super::properties::UiaProperty;
-use super::read::{Cached, Reading};
+use super::read::Cached;
 use super::reference::{ReaderRef, Token, UiaNode};
 use super::window::{TellWindow, WindowFacts};
 use verbatim_model::objects::{ElementKey, MsaaIds, Probe};
@@ -45,14 +41,22 @@ pub enum StateBy {
     ExpandState,
 }
 
-/// What a property's change is of, as its event names it.
+/// What a property's change is of, as its event names it: each property an
+/// outpost follows. It says no value, which Core reads as it handles the event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Changed {
+    /// The name.
+    Name,
+    /// The value, whichever of its patterns gives it.
+    Value,
     /// The states, by one of the properties they are made of.
     States(StateBy),
-    /// Any other property: never the states, which [`PropertyChange::new`]
-    /// refuses here.
-    Property(UiaProperty),
+    /// The description.
+    Description,
+    /// Whether there are suggestions.
+    Suggestions,
+    /// The item status.
+    ItemStatus,
 }
 
 impl Changed {
@@ -60,101 +64,13 @@ impl Changed {
     #[must_use]
     pub const fn id(self) -> PropertyId {
         match self {
+            Self::Name => PropertyId::Name,
+            Self::Value => PropertyId::Value,
             Self::States(_) => PropertyId::States,
-            Self::Property(property) => property.id(),
+            Self::Description => PropertyId::Description,
+            Self::Suggestions => PropertyId::Suggestions,
+            Self::ItemStatus => PropertyId::ItemStatus,
         }
-    }
-}
-
-impl From<UiaProperty> for Changed {
-    fn from(property: UiaProperty) -> Self {
-        Self::Property(property)
-    }
-}
-
-/// Why a property's change was refused.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum WrongChange {
-    /// Its value is of another kind than the property's.
-    Value(WrongKind),
-    /// It is of the states, and does not say by which property.
-    States,
-}
-
-impl From<WrongKind> for WrongChange {
-    fn from(wrong: WrongKind) -> Self {
-        Self::Value(wrong)
-    }
-}
-
-impl fmt::Display for WrongChange {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Value(wrong) => wrong.fmt(f),
-            Self::States => {
-                write!(
-                    f,
-                    "a change of the states names no property they are made of"
-                )
-            }
-        }
-    }
-}
-
-impl std::error::Error for WrongChange {}
-
-/// A property and its new value, the value of the property's own kind:
-/// made by [`PropertyChange::new`], which the decoding calls too.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "(Changed, Reading)", into = "(Changed, Reading)")]
-pub struct PropertyChange {
-    changed: Changed,
-    value: Reading,
-}
-
-impl PropertyChange {
-    /// `changed` changed to `value`, `Ok(None)` when it has none, or why
-    /// its read failed.
-    ///
-    /// # Errors
-    ///
-    /// [`WrongChange`] when the value is not of the property's kind, or the
-    /// states changed and it is not said by what.
-    pub fn new(changed: impl Into<Changed>, value: Reading) -> Result<Self, WrongChange> {
-        let changed = changed.into();
-        if matches!(changed, Changed::Property(property) if property.id() == PropertyId::States) {
-            return Err(WrongChange::States);
-        }
-        if let Ok(Some(value)) = &value {
-            of_kind(changed.id(), value)?;
-        }
-        Ok(Self { changed, value })
-    }
-
-    /// What changed.
-    #[must_use]
-    pub const fn changed(&self) -> Changed {
-        self.changed
-    }
-
-    /// Its new value, `Ok(None)` when it has none, or why its read failed.
-    #[must_use]
-    pub const fn value(&self) -> &Reading {
-        &self.value
-    }
-}
-
-impl TryFrom<(Changed, Reading)> for PropertyChange {
-    type Error = WrongChange;
-
-    fn try_from((changed, value): (Changed, Reading)) -> Result<Self, WrongChange> {
-        Self::new(changed, value)
-    }
-}
-
-impl From<PropertyChange> for (Changed, Reading) {
-    fn from(change: PropertyChange) -> Self {
-        (change.changed, change.value)
     }
 }
 
@@ -169,7 +85,7 @@ impl UiaEvent {
     #[must_use]
     pub fn changed(&self) -> Option<Changed> {
         match self {
-            Self::PropertyChanged(change) => Some(change.changed()),
+            Self::PropertyChanged(changed) => Some(*changed),
             Self::MenuOpened
             | Self::ElementSelected
             | Self::WindowOpened
@@ -651,8 +567,7 @@ mod tests {
     /// Every UI Automation event carries the one list, a control's facts
     /// as a rule matches them, but the caret's and the text's, which carry
     /// nothing, as Verbatim's own kinds do. A progress bar's says whether it is
-    /// off screen too, and a followed control's change whether its value says
-    /// it is read-only.
+    /// off screen too.
     #[test]
     fn every_uia_event_but_the_carets_and_the_texts_carries_the_one_list() {
         let bare = [
@@ -671,8 +586,6 @@ mod tests {
             };
             if *kind == EventKind::UiaProgress {
                 expected.push(CachedId::Offscreen);
-            } else if *kind == EventKind::UiaPropertyChanged {
-                expected.push(CachedId::ValueIsReadOnly);
             } else if *kind == EventKind::UiaLiveRegionChanged {
                 expected.push(CachedId::LiveSetting);
             }
@@ -700,48 +613,23 @@ mod tests {
         assert_ne!(raised(7), raised(0));
     }
 
-    /// A property's change of another kind than the property's is refused
-    /// by its one parse, on the wire as at its constructor.
-    #[test]
-    fn a_property_change_of_another_kind_is_refused() {
-        use verbatim_model::property::{Number, PropertyValue};
-        let name = UiaProperty::of(PropertyId::Name).unwrap();
-        let text = Ok(Some(PropertyValue::Text("Save".to_owned())));
-        assert!(PropertyChange::new(name, text).is_ok());
-        let number = Ok(Some(PropertyValue::Number(Number::finite(1.0).unwrap())));
-        assert!(PropertyChange::new(name, number.clone()).is_err());
-        assert!(PropertyChange::new(name, Ok(None)).is_ok());
-        let wire = serde_json::to_string(&(Changed::Property(name), number)).unwrap();
-        assert!(serde_json::from_str::<PropertyChange>(&wire).is_err());
-    }
-
     /// A change of the states says which property they changed by, and two such
     /// changes merge only when it is the same one.
     #[test]
     fn a_change_of_the_states_says_by_what() {
-        let states = UiaProperty::of(PropertyId::States).unwrap();
-        assert_eq!(
-            PropertyChange::new(states, Ok(None)),
-            Err(WrongChange::States)
-        );
-        let by = |by| PropertyChange::new(Changed::States(by), Ok(None)).unwrap();
-        let toggled = by(StateBy::ToggleState);
+        let toggled = Changed::States(StateBy::ToggleState);
         let wire = serde_json::to_string(&toggled).unwrap();
-        assert_eq!(
-            serde_json::from_str::<PropertyChange>(&wire).unwrap(),
-            toggled
-        );
-        let key = |change| {
-            let event = UiaEvent::PropertyChanged(change);
+        assert_eq!(serde_json::from_str::<Changed>(&wire).unwrap(), toggled);
+        let key = |changed| {
+            let event = UiaEvent::PropertyChanged(changed);
             MergeKey::of(event.kind(), event.changed(), Merged::Node)
         };
-        assert_eq!(key(toggled.clone()), key(toggled.clone()));
-        assert_ne!(key(toggled), key(by(StateBy::IsEnabled)));
+        assert_eq!(key(toggled), key(toggled));
+        assert_ne!(key(toggled), key(Changed::States(StateBy::IsEnabled)));
     }
 
     /// A tell with a cached value of another kind than its property's, or
-    /// with no trace, does not decode, and a change takes its property's
-    /// place among the cached values.
+    /// with no trace, does not decode.
     #[test]
     fn a_tell_of_a_wrong_kind_or_no_trace_does_not_decode() {
         use verbatim_model::property::PropertyValue;
@@ -765,10 +653,6 @@ mod tests {
             let wire = wire.replacen(part, broken, 1);
             assert!(serde_json::from_str::<ReaderUiaFocusTell>(&wire).is_err());
         }
-        let name = UiaProperty::of(PropertyId::Name).unwrap();
-        let change = PropertyChange::new(name, Ok(Some(text("Saved")))).unwrap();
-        let after = tell.cached.with(&change);
-        assert_eq!(after, Cached::new(cached(text("Saved"))).unwrap());
     }
 
     /// Each kind the listener tells comes back as that kind from its tell,

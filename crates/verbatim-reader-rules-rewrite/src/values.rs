@@ -38,7 +38,7 @@ use msaa_values::Msaa;
 pub(crate) use msaa_values::is_client_object;
 pub(crate) use roles::states_of_msaa;
 use table_facts::Headers;
-use uia_values::{Cached, Uia, UnreadRole};
+use uia_values::{Cached, Uia};
 pub(crate) use uia_values::{Told, text_of};
 
 /// UI Automation's numbers for the properties the rules name.
@@ -531,59 +531,6 @@ pub fn read_element<A: CallbackApis + Witnessed>(
         role: None,
     };
     answers(set.iter().map(|&id| (id.id(), id)), |id| cached.read(id))
-}
-
-/// The states of an event's sender, as it tells of their change. Where its role
-/// could not be read, which the event's own [`CachedId::Role`] then says, they
-/// are as of a control of no known role: NVDA tells a change of the focus with
-/// the role it took as it made the focus's object (`UIAHandler/__init__.py`
-/// 1012, `NVDAObjects/UIA/__init__.py` 1898 to 1902), and only Core knows
-/// whether the sender is the focus and what role it has.
-///
-/// # Errors
-///
-/// [`Unread`], as [`read_element`]'s.
-pub fn read_changed_states<A: CallbackApis + Witnessed>(
-    api: &mut A,
-    element: &A::Element,
-    nearest: Nearest,
-) -> Result<PropertyReads, Unread> {
-    let mut cached = Cached {
-        api,
-        element,
-        nearest,
-        role: None,
-    };
-    answers([(PropertyId::States, ())], |()| {
-        let states = cached.states(UnreadRole::Unknown)?;
-        Ok(Some(PropertyValue::States(states)))
-    })
-}
-
-/// The value of an event's sender, as it tells of its change, from the event's
-/// cache alone: none for a combo box whose value is its selected item's name,
-/// which takes a call. Where its control type could not be read it is as of a
-/// control of no known one, as in [`read_changed_states`].
-///
-/// # Errors
-///
-/// [`Unread`], as [`read_element`]'s.
-pub fn read_changed_value<A: CallbackApis + Witnessed>(
-    api: &mut A,
-    element: &A::Element,
-    nearest: Nearest,
-) -> Result<PropertyReads, Unread> {
-    let mut cached = Cached {
-        api,
-        element,
-        nearest,
-        role: None,
-    };
-    answers([(PropertyId::Value, ())], |()| {
-        let control_type = uia_values::number_of(&cached.ask(uia::CONTROL_TYPE).or_unset()?);
-        let value = cached.value(control_type, uia::VALUE)?;
-        Ok(value.map(PropertyValue::Text))
-    })
 }
 
 /// The runtime id of an event's sender, as its key, from the event's cache,

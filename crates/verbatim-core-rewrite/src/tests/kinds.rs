@@ -19,7 +19,7 @@ use crate::{Clipboard, Cx, Decision, GaveUp, Input, Peer, Wake};
 
 /// One of each kind, the events those `teller` told.
 fn kinds(teller: Teller) -> [Kind; 4] {
-    let name = fixtures::uia(fixtures::changed(PropertyId::Name, Ok(None)), 1);
+    let name = fixtures::uia(fixtures::changed(PropertyId::Name), 1);
     let name = Kind::of_event(teller, EventKind::UiaPropertyChanged, name.merge_key());
     [Kind::Command, Kind::Focus, name, Kind::Other]
 }
@@ -208,7 +208,7 @@ fn a_caret_watch_a_resumed_job_asks_behind_a_command_is_never_sent() {
 fn an_event_replaces_only_one_of_its_watch_and_key() {
     let told =
         |watch, tell: ReaderUiaTell| Kind::of_event(watch, tell.event.kind(), tell.merge_key());
-    let changed = |property| fixtures::uia(fixtures::changed(property, Ok(None)), 1);
+    let changed = |property| fixtures::uia(fixtures::changed(property), 1);
     let watch = Teller::Follow(fixtures::request(1));
     let name = told(watch, changed(PropertyId::Name));
     assert!(name.replaces(&told(watch, changed(PropertyId::Name))));

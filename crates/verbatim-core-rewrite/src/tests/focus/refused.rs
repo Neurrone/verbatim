@@ -3,10 +3,9 @@
 use verbatim_model::Role;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
-use verbatim_protocol::peer::tell::PropertyChange;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
-    AppFailure, Cached, ListenerTell, Outcome, PropertyRead, ReaderChecked, UiaProperty, fixtures,
+    AppFailure, Cached, ListenerTell, Outcome, PropertyRead, ReaderChecked, fixtures,
 };
 
 use super::{gained, held, stops_at};
@@ -219,9 +218,7 @@ fn a_focus_whose_type_could_not_be_read_is_dropped() {
     first(&mut rig);
     let before = held(&mut rig);
     let mut tell = crate::tests::inputs::focus_of(4, 1, None);
-    let role = UiaProperty::of(PropertyId::Role).expect("UI Automation reads it");
-    let failed = PropertyChange::new(role, Err(AppFailure::TimedOut)).expect("no value");
-    tell.cached = tell.cached.with(&failed);
+    tell.cached = fixtures::recached(&tell.cached, PropertyId::Role, Err(AppFailure::TimedOut));
     assert_eq!(rig.heard(ListenerTell::UiaFocus(tell)), [""; 0]);
     assert_eq!(held(&mut rig), before);
     assert_eq!(rig.decided(), ["refused Unclassed"]);

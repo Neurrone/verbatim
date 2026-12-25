@@ -10,7 +10,7 @@ mod raised;
 use std::pin::Pin;
 
 use verbatim_model::objects::EventIds;
-use verbatim_protocol::peer::{EventKind, NodeRef};
+use verbatim_protocol::peer::{EventKind, NodeRef, UiaEvent};
 
 use super::commands::AncestryNode;
 use super::cx::Cx;
@@ -857,12 +857,14 @@ fn on_ancestry(cx: &Cx, event: Event<On>) -> Event<On> {
     }
 }
 
-/// The change that `event` tells of a control of the focus ancestry with no
-/// value, as an MSAA event does, so that it is read now; `None` for any other,
-/// and for a change of the value of an edit field, whose handler says nothing
-/// of it (`editable_text::value_change`).
+/// The change that `event` tells of a control of the focus ancestry, which is
+/// read now, as NVDA reads it when it handles the event, whichever API told it:
+/// a UI Automation property's change names the property alone, and NVDA uses
+/// the value that arrives with it for nothing (`UIAHandler/__init__.py` 973).
+/// `None` for any other event, and for a change of the value of an edit field,
+/// whose handler says nothing of it (`editable_text::value_change`).
 fn read_now(cx: &Cx, event: &Event<On>) -> Option<RunKind> {
-    let Said::Win(_) = event.said() else {
+    let (Said::Win(_) | Said::Uia(UiaEvent::PropertyChanged(_))) = event.said() else {
         return None;
     };
     let kept = kept_behaviours(cx, Some(event.object().ancestry_entry()?))?.known()?;

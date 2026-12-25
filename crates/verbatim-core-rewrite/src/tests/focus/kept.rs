@@ -86,8 +86,10 @@ fn an_item_of_the_focuss_watch_is_its_features_job() {
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     let watch = rig.last(APP);
-    let changed = fixtures::changed(PropertyId::Value, Ok(None));
-    rig.followed(APP, watch, fixtures::followed(changed.clone(), 7))
+    let changed = fixtures::changed(PropertyId::Value);
+    let did = rig.followed_pumped(APP, watch, fixtures::followed(changed.clone(), 7));
+    assert_eq!(did, ["ask 40 Read"]);
+    rig.answer(APP, verbatim_protocol::peer::Outcome::NotThere)
         .nothing();
     let watched = rig.read(|core| {
         let watched = core.features.probe.watched().iter();

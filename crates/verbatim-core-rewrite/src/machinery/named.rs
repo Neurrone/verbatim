@@ -107,7 +107,7 @@ impl Named {
         match property {
             PropertyId::Name => Self::NameChange,
             PropertyId::Description => Self::DescriptionChange,
-            PropertyId::Value | PropertyId::RangeValue => Self::ValueChange,
+            PropertyId::Value => Self::ValueChange,
             PropertyId::States => Self::StateChange,
             PropertyId::ItemStatus => Self::ItemStatus,
             PropertyId::Role
@@ -127,6 +127,7 @@ impl Named {
             | PropertyId::TableCounts
             | PropertyId::ValueFromSelection
             | PropertyId::Suggestions
+            | PropertyId::RangeValue
             | PropertyId::HasValuePattern
             | PropertyId::ValueIsReadOnly
             | PropertyId::WindowClass
@@ -231,11 +232,6 @@ mod tests {
             (
                 EventKind::UiaPropertyChanged,
                 changed(PropertyId::Value),
-                Named::ValueChange,
-            ),
-            (
-                EventKind::UiaPropertyChanged,
-                changed(PropertyId::RangeValue),
                 Named::ValueChange,
             ),
             (

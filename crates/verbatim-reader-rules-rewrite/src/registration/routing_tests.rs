@@ -1,9 +1,9 @@
 //! A handler's invocation routed to what its root is handed: an event and
 //! a focus heard from the sender's cache, a followed property's change
-//! with its value, and nothing for a property no follow asks, a kind no
+//! as the property alone, and nothing for a property no follow asks, a kind no
 //! handler is added for, or a sender whose runtime id is not read.
 
-use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::property::PropertyId;
 use verbatim_model::{Pid, WindowHandle};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::fixtures::{TRACE, element_key};
@@ -14,13 +14,14 @@ use verbatim_windows_calls::raw::{Raw, RawAnswer};
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::{Desktop, heard};
-use crate::event::{Heard, Listened, Said, uia_cache};
+use crate::event::{FOLLOWED, Heard, Listened, Said, uia_cache};
 use crate::platform::{CallError, GoneBy, Value};
 use crate::scripted::{Scripted, el, scripted};
 use crate::values::uia::{
-    CLASS_NAME, DRAG_DROP_EFFECT, DROP_TARGET_EFFECT, NAME, RANGE_VALUE, RUNTIME_ID,
+    CLASS_NAME, DRAG_DROP_EFFECT, DROP_TARGET_EFFECT, EXPAND_STATE, IS_ENABLED, NAME, RANGE_VALUE,
+    RUNTIME_ID, TOGGLE_STATE,
 };
-use verbatim_protocol::peer::{AppFailure, UiaEvent};
+use verbatim_protocol::peer::{AppFailure, Changed, StateBy, UiaEvent};
 use verbatim_windows_calls::object::ObjectId;
 
 const NOTEPAD: Pid = Pid::of::<8120>();
@@ -97,108 +98,39 @@ fn a_focus_and_an_event_are_heard_from_the_senders_cache() {
     }
 }
 
-/// A followed property's change is heard with what the sender's cache holds, not
-/// the value the event brings, as the property the follow tells Core of.
+/// A followed property's change is heard as the property that changed, a change
+/// of the states as the one of the three it is of, and the value the event
+/// brings is not told: NVDA uses it for nothing (`UIAHandler/__init__.py` 973).
 #[test]
-fn a_followed_propertys_change_is_heard_with_its_value() {
+fn a_followed_propertys_change_says_which_property_changed() {
     let kind = EventKind::UiaPropertyChanged;
-    let mut platform = sender(kind, Some(PropertyId::Name));
-    let now = Value::Text("Saved".to_owned());
-    platform.world().caches("sender", NAME, &now);
-    let heard = delivered(
-        &mut platform,
-        kind,
-        UiaCallback::Property {
+    for (property, changed) in FOLLOWED {
+        let mut platform = sender(kind, None);
+        let callback = UiaCallback::Property {
             sender: el("sender"),
-            property: NAME,
-            // A `VT_BSTR`, as UI Automation hands the new value.
+            property,
+            // A `VT_BSTR`.
             value: Raw::Variant(Box::new(RawAnswer {
                 vt: 8,
                 v: Raw::Str(Utf16::from("Saving")),
             })),
-        },
-    )
-    .expect("heard");
-    let Said::Uia(UiaEvent::PropertyChanged(change)) = &heard.about.said else {
-        panic!("{:?}", heard.about.said);
-    };
-    assert_eq!(change.changed().id(), PropertyId::Name);
-    assert_eq!(
-        change.value(),
-        &Ok(Some(PropertyValue::Text("Saved".to_owned())))
-    );
-    assert!(platform.world().done(), "{platform:?}");
-}
-
-/// A change of the states says which of the three followed properties it is of.
-#[test]
-fn a_changed_state_says_by_which_property() {
-    use crate::values::uia::{EXPAND_STATE, IS_ENABLED, TOGGLE_STATE};
-    use verbatim_protocol::peer::{Changed, StateBy};
-    for (property, by) in [
+        };
+        let heard = delivered(&mut platform, kind, callback).expect("heard");
+        let Said::Uia(UiaEvent::PropertyChanged(told)) = heard.about.said else {
+            panic!("{:?}", heard.about.said);
+        };
+        assert_eq!(told, changed);
+        // Its sender's cache was read, and no call made.
+        assert!(platform.world().done(), "{platform:?}");
+    }
+    let states = [
         (TOGGLE_STATE, StateBy::ToggleState),
         (IS_ENABLED, StateBy::IsEnabled),
         (EXPAND_STATE, StateBy::ExpandState),
-    ] {
-        let kind = EventKind::UiaPropertyChanged;
-        let mut platform = sender(kind, Some(PropertyId::States));
-        let callback = UiaCallback::Property {
-            sender: el("sender"),
-            property,
-            value: Raw::Variant(Box::new(RawAnswer {
-                vt: 3,
-                v: Raw::Int(1),
-            })),
-        };
-        let heard = delivered(&mut platform, kind, callback).expect("heard");
-        let Said::Uia(UiaEvent::PropertyChanged(change)) = heard.about.said else {
-            panic!("{:?}", heard.about.said);
-        };
-        assert_eq!(change.changed(), Changed::States(by));
+    ];
+    for (property, by) in states {
+        assert!(FOLLOWED.contains(&(property, Changed::States(by))));
     }
-}
-
-/// A changed help text tells the description as NVDA reads it again, the full
-/// one first, and each one's failure taken as empty
-/// (`NVDAObjects/UIA/__init__.py` 1919 to 1932).
-#[test]
-fn a_changed_help_text_tells_the_full_description_first() {
-    use crate::values::uia::{FULL_DESCRIPTION, HELP_TEXT};
-    let told = |full: Option<&str>, failing: Option<UiaPropertyId>| {
-        let kind = EventKind::UiaPropertyChanged;
-        let mut platform = sender(kind, Some(PropertyId::Description));
-        let help = Value::Text("Opens settings".to_owned());
-        platform.world().caches("sender", HELP_TEXT, &help);
-        if let Some(full) = full {
-            let full = Value::Text(full.to_owned());
-            platform.world().caches("sender", FULL_DESCRIPTION, &full);
-        }
-        if let Some(failing) = failing {
-            platform.world().cached_gone_if_read("sender", failing);
-        }
-        let callback = UiaCallback::Property {
-            sender: el("sender"),
-            property: HELP_TEXT,
-            value: Raw::Variant(Box::new(RawAnswer {
-                vt: 8,
-                v: Raw::Str(Utf16::from("Opens settings")),
-            })),
-        };
-        let heard = delivered(&mut platform, kind, callback).expect("heard");
-        let Said::Uia(UiaEvent::PropertyChanged(change)) = heard.about.said else {
-            panic!("{:?}", heard.about.said);
-        };
-        change.value().clone().ok()
-    };
-    let text = |text: &str| Some(Some(PropertyValue::Text(text.to_owned())));
-    assert_eq!(told(None, None), text("Opens settings"));
-    assert_eq!(told(Some("In full"), None), text("In full"));
-    assert_eq!(told(Some("In full"), Some(HELP_TEXT)), text("In full"));
-    assert_eq!(
-        told(Some("In full"), Some(FULL_DESCRIPTION)),
-        text("Opens settings")
-    );
-    assert_eq!(told(None, Some(HELP_TEXT)), None);
 }
 
 /// What a handler for `kind`, whose sender has each value of `cached` in its

@@ -14,7 +14,7 @@ use verbatim_protocol::peer::walk_answers::{
 };
 use verbatim_protocol::peer::{
     EventKind, Failure, NodeRef, Outcome, PropertyReads, PropertySet, ReaderMsaaNodeRef,
-    ReaderNodeRef, fixtures,
+    ReaderNodeRef, RequestNumber, fixtures,
 };
 
 use super::APP;
@@ -320,12 +320,10 @@ fn one_text(rig: &mut Rig, name: &str) -> Did {
     rig.answer(APP, only_named(1))
 }
 
-/// A read made for an event has a dialog's text as its description, as the
-/// commit's read has, since NVDA's `Dialog._get_description` is the
-/// property's one getter (`NVDAObjects/behaviors.py` 184 to 189): the text
-/// said at the focus is heard, and another is said.
-#[test]
-fn a_dialog_read_for_an_event_is_described_by_its_text() {
+/// The focus on the dialog, control 1, said with its one text, "Saving", and
+/// its watch.
+#[track_caller]
+fn focused_dialog() -> (Rig, RequestNumber) {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let steps = [
@@ -340,7 +338,18 @@ fn a_dialog_read_for_an_event_is_described_by_its_text() {
         "ask 40 Subtree",
     ];
     assert_eq!(finds(&mut rig, 1, 1), committed);
+    let (_, watch) = rig.asked[rig.asked.len() - 2];
     assert_eq!(one_text(&mut rig, "Saving"), ["say c1 Dialog Saving"]);
+    (rig, watch)
+}
+
+/// A read made for an event has a dialog's text as its description, as the
+/// commit's read has, since NVDA's `Dialog._get_description` is the
+/// property's one getter (`NVDAObjects/behaviors.py` 184 to 189): the text
+/// said at the focus is heard, and another is said.
+#[test]
+fn a_dialog_read_for_an_event_is_described_by_its_text() {
+    let (mut rig, _) = focused_dialog();
     let mut changed = |text| {
         rig.does(|cx| {
             let focus = cx.focus().expect("a focus");
@@ -355,6 +364,20 @@ fn a_dialog_read_for_an_event_is_described_by_its_text() {
     };
     changed("Saving").nothing();
     assert_eq!(changed("Saved"), ["say Saved"]);
+}
+
+/// A dialog whose UI Automation description changes is said with it, and with
+/// its text, read again, once the description is empty
+/// (`NVDAObjects/behaviors.py` 184 to 194).
+#[test]
+fn a_dialog_whose_description_becomes_empty_is_described_by_its_text() {
+    let (mut rig, watch) = focused_dialog();
+    let described = |rig: &mut Rig, now: &str| {
+        super::events::property_now(rig, watch, PropertyId::Description, text(now))
+    };
+    assert_eq!(described(&mut rig, "Own"), ["say Own"]);
+    assert_eq!(described(&mut rig, ""), ["ask 40 Subtree"]);
+    assert_eq!(one_text(&mut rig, "Saved"), ["say Saved"]);
 }
 
 /// The dialog of an event outside the focus ancestry, which the listener

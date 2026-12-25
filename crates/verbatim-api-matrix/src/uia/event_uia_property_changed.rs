@@ -8,11 +8,13 @@ use verbatim_model::State;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::StepOutcome;
 use verbatim_protocol::peer::fixtures::request;
-use verbatim_protocol::peer::{PropertyChange, UiaEvent};
+use verbatim_protocol::peer::{Changed, StateBy, UiaEvent};
 use verbatim_reader_rules_rewrite::event::{FOLLOWED, Said};
 use verbatim_reader_rules_rewrite::registration::FollowHeard;
 
-use crate::common::{Child, FOLLOW, MockApp, Reader, WAIT, follow_as, node_of, reached, text};
+use crate::common::{
+    Child, FOLLOW, MockApp, Reader, WAIT, follow_as, node_of, property, reached, text,
+};
 
 /// Follows of each control of the fixture, and what they hear.
 struct Follows {
@@ -44,12 +46,12 @@ impl Follows {
     }
 
     /// The next change heard.
-    fn next(&self) -> PropertyChange {
+    fn next(&self) -> Changed {
         let heard = self.heard.recv_timeout(WAIT).expect("a change arrives");
-        let Said::Uia(UiaEvent::PropertyChanged(change)) = heard.heard.about.said else {
+        let Said::Uia(UiaEvent::PropertyChanged(changed)) = heard.heard.about.said else {
             panic!("not a change: {:?}", heard.heard.about.said);
         };
-        change
+        changed
     }
 
     fn end(mut self) {
@@ -61,97 +63,104 @@ impl Follows {
     }
 }
 
-/// The property a change tells, and its value.
-fn told(change: &PropertyChange) -> (PropertyId, Option<PropertyValue>) {
-    let value = change.value().clone().expect("a value that could be read");
-    (change.changed().id(), value)
-}
-
-/// Each followed property's change is told with what its control says of the
-/// property, whether the event brings none, as a program may, or another. A
-/// range value's change tells the value, a text where the control has one and
-/// else the rounded number, and none for a control with neither. What a control
-/// controls is a call, which Core asks for.
+/// Each followed property's change tells the property that changed, whether the
+/// event brings no value, as a program may, or another than the control's: a
+/// range value's the value, and the toggle, enabled and expanded properties' the
+/// states, by which of them. A read made as the change is heard, as Core makes
+/// it, gives what the control says then: the text of a value where it has one,
+/// else the rounded range.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn delivered() {
     let mut app = MockApp::start_changes();
     let follows = Follows::of(&app);
-    let milk = (PropertyId::Value, text("Milk"));
+    let milk = || Some(text("Milk"));
     let mut wrong = Vec::new();
-    for (node, number, other, expected) in [
+    let states = Changed::States;
+    for (node, number, other, expected, now) in [
         (
             "notes",
             30005,
             r#""Old""#,
-            (PropertyId::Name, text("Notes")),
+            Changed::Name,
+            Some(text("Notes")),
         ),
-        ("notes", 30045, r#""Old""#, milk.clone()),
-        ("level", 30047, "7.5", (PropertyId::Value, text("42"))),
-        ("notes", 30047, "7.5", milk),
-        ("bare", 30047, "7.5", (PropertyId::Value, None)),
+        ("notes", 30045, r#""Old""#, Changed::Value, milk()),
+        ("level", 30047, "7.5", Changed::Value, Some(text("42"))),
+        ("notes", 30047, "7.5", Changed::Value, milk()),
+        ("bare", 30047, "7.5", Changed::Value, None),
         (
             "notes",
             30013,
             r#""Old""#,
-            (PropertyId::Description, text("What to buy")),
+            Changed::Description,
+            Some(text("What to buy")),
         ),
         (
             "notes",
             30026,
             r#""Old""#,
-            (PropertyId::ItemStatus, text("Saved")),
+            Changed::ItemStatus,
+            Some(text("Saved")),
         ),
         // Its new value is of elements, which mockapp's line cannot name.
-        ("notes", 30104, "", (PropertyId::Suggestions, None)),
+        ("notes", 30104, "", Changed::Suggestions, None),
+        ("bare", 30086, "0", states(StateBy::ToggleState), None),
+        ("bare", 30010, "false", states(StateBy::IsEnabled), None),
+        ("bare", 30070, "1", states(StateBy::ExpandState), None),
     ] {
+        let child = match node {
+            "notes" => Child::Notes,
+            "level" => Child::Level,
+            _ => Child::Bare,
+        };
         for value in ["", other] {
             app.apply(format!("raise {node} {number} {value}").trim());
-            let told = told(&follows.next());
+            let told = follows.next();
             if told != expected {
                 wrong.push(format!(
                     "{number} with {value:?} told {told:?}, not {expected:?}"
                 ));
             }
+            if let Some(now) = &now {
+                let read = property(&app, child, told.id());
+                if read != *now {
+                    wrong.push(format!(
+                        "{number} with {value:?} read {read:?}, not {now:?}"
+                    ));
+                }
+            }
         }
     }
-    // The states are told whichever of the three changed.
-    for (number, other) in [(30086, "0"), (30010, "false"), (30070, "1")] {
-        for value in ["", other] {
-            app.apply(format!("raise bare {number} {value}").trim());
-            let (property, value) = told(&follows.next());
-            assert_eq!(property, PropertyId::States);
-            let Some(PropertyValue::States(states)) = value else {
-                panic!("no states: {value:?}");
-            };
-            assert!(states.contains(State::Checked), "{states:?}");
-            assert!(!states.contains(State::Disabled), "{states:?}");
-        }
-    }
+    let states = property(&app, Child::Bare, PropertyId::States);
+    let Some(PropertyValue::States(states)) = states else {
+        panic!("no states: {states:?}");
+    };
+    assert!(states.contains(State::Checked), "{states:?}");
+    assert!(!states.contains(State::Disabled), "{states:?}");
     assert_eq!(wrong, [""; 0]);
     assert_eq!(FOLLOWED.len(), 9, "each followed property is raised here");
     follows.end();
 }
 
-/// Changes made one after another are heard in the order they were made, each
-/// with the value of its own time.
+/// Changes of two properties of one element are heard in the order they were
+/// made. A read made for the first finds what the control says by then, a name
+/// it was given since.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn order() {
     let mut app = MockApp::start_changes();
     let follows = Follows::of(&app);
-    for command in [
-        "set-name notes One",
-        "raise notes 30045",
-        "set-name notes Two",
-        "raise bare 30086",
-    ] {
-        app.apply(command);
-    }
-    let heard: Vec<_> = (0..3).map(|_| told(&follows.next())).collect();
-    let name = |name| (PropertyId::Name, text(name));
-    let value = (PropertyId::Value, text("Milk"));
-    assert_eq!(heard, [name("One"), value, name("Two")]);
-    assert_eq!(told(&follows.next()).0, PropertyId::States);
+    app.apply("set-name notes One");
+    app.apply("raise notes 30045");
+    assert_eq!(follows.next(), Changed::Name);
+    assert_eq!(follows.next(), Changed::Value);
+    app.apply("set-name notes Two");
+    app.apply("set-name notes Three");
+    assert_eq!(follows.next(), Changed::Name);
+    assert_eq!(
+        property(&app, Child::Notes, PropertyId::Name),
+        text("Three")
+    );
     follows.end();
 }

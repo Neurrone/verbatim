@@ -2,33 +2,56 @@
 
 use std::any::Any;
 
-use verbatim_model::property::{Number, PropertyId, PropertyValue};
+use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{State, StateSet};
 use verbatim_protocol::peer::{
-    AppFailure, Cached, EventKind, PropertyRead, PropertyReads, ReaderOutpostTell, ReaderUiaTell,
-    RequestNumber, fixtures,
+    Cached, EventKind, ReaderOutpostTell, Reading, RequestNumber, fixtures,
 };
 
 use super::lists::runs_list;
 use super::{passed, probe_passed, ran, rig, runs, top};
 use crate::machinery::events::{Entry, HookAnswer, Hooked};
+use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::{self, EntryScript};
 use crate::tests::APP;
-use crate::tests::inputs::hears_element;
+use crate::tests::inputs::{change_read, hears_element};
 use crate::tests::rig::{Did, Rig};
 use crate::{Change, Cx, Ended, HookId, On, Rewrite, Start, StateChange, ValueChange, Verdict};
 
-/// The application tells, on the focus's watch `watch`, a change of states
-/// to `states`.
+/// The application tells, on the focus's watch `watch`, a change of states,
+/// which are read as `states`.
 #[track_caller]
 pub(in crate::tests) fn states_now(rig: &mut Rig, watch: RequestNumber, states: &[State]) -> Did {
     let states = PropertyValue::States(states.iter().copied().collect());
-    let changed = fixtures::changed(PropertyId::States, Ok(Some(states)));
-    let tell = ReaderUiaTell {
-        cached: Cached::default(),
-        ..fixtures::uia(changed, 7)
-    };
-    rig.followed_pumped(crate::tests::APP, watch, ReaderOutpostTell::Uia(tell))
+    property_now(rig, watch, PropertyId::States, states)
+}
+
+/// The application tells, on the focus's watch `watch`, a change of `property`,
+/// which Core has not handled yet.
+#[track_caller]
+pub(super) fn changes(rig: &mut Rig, watch: RequestNumber, property: PropertyId) {
+    let tell = fixtures::followed(fixtures::changed(property), 7);
+    rig.followed(APP, watch, tell).nothing();
+}
+
+/// The application answers the change's one read of `property` with `value`.
+#[track_caller]
+pub(super) fn reads(rig: &mut Rig, property: PropertyId, value: Reading) -> Did {
+    rig.answer(APP, change_read(property, value))
+}
+
+/// The application tells, on the focus's watch `watch`, a change of
+/// `property`, which is read as `value`: what Core then did.
+#[track_caller]
+pub(in crate::tests) fn property_now(
+    rig: &mut Rig,
+    watch: RequestNumber,
+    property: PropertyId,
+    value: PropertyValue,
+) -> Did {
+    changes(rig, watch, property);
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), ["ask 40 Read"]);
+    reads(rig, property, Ok(Some(value)))
 }
 
 #[expect(clippy::unused_async, reason = "a script is a list's handler")]
@@ -63,149 +86,6 @@ fn a_change_of_the_focus_is_diffed_against_what_was_said_of_it_before_the_defaul
     did.push(states_now(&mut rig, watch, &[State::Checked]));
     did.push(states_now(&mut rig, watch, &[]));
     assert_eq!(did, said);
-}
-
-/// The application tells, on the focus's watch `watch`, that `property`
-/// became `value`, of a control that the tell says has a Value pattern or
-/// not, by `has_value`.
-#[track_caller]
-fn told_now(
-    rig: &mut Rig,
-    watch: RequestNumber,
-    has_value: Option<bool>,
-    (property, value): (PropertyId, PropertyValue),
-) -> Did {
-    let cached = PropertyReads(vec![PropertyRead {
-        id: PropertyId::HasValuePattern,
-        value: Ok(has_value.map(PropertyValue::Flag)),
-    }]);
-    let tell = ReaderUiaTell {
-        cached: Cached::new(cached).expect("of its kind"),
-        ..fixtures::uia(fixtures::changed(property, Ok(Some(value))), 7)
-    };
-    rig.followed_pumped(crate::tests::APP, watch, ReaderOutpostTell::Uia(tell))
-}
-
-/// The application tells, on the focus's watch `watch`, that `property`
-/// became `value`, of a control with no Value pattern.
-#[track_caller]
-pub(in crate::tests) fn property_now(
-    rig: &mut Rig,
-    watch: RequestNumber,
-    property: PropertyId,
-    value: PropertyValue,
-) -> Did {
-    told_now(rig, watch, Some(false), (property, value))
-}
-
-#[expect(clippy::unused_async, reason = "a script is a list's handler")]
-async fn says_value(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
-    let change = data.downcast_ref::<ValueChange>().expect("a value change");
-    cx.say(format!("value {:?}", change.now()));
-    Ok(Verdict::Pass)
-}
-
-#[test]
-fn a_range_value_told_is_the_value_now_rounded_half_to_even() {
-    let mut rig = Rig::listening_with(&[APP]);
-    crate::tests::inputs::first(&mut rig);
-    let watch = rig.last(crate::tests::APP);
-    let says: EntryScript = |cx, on, data| Box::pin(says_value(cx, on, data));
-    probe::script([says; 3]);
-    // NVDA's UIA `_get_value` writes `f"{round(x)}"`: Python rounds half to
-    // even, and writes a negative zero as "0".
-    // The default says each new value first.
-    for (range, value) in [(42.6, "43"), (2.5, "2"), (-0.4, "0")] {
-        let told = property_now(
-            &mut rig,
-            watch,
-            PropertyId::RangeValue,
-            PropertyValue::Number(Number::finite(range).expect("finite")),
-        );
-        let said = [format!("say {value}"), format!("say value Some({value:?})")];
-        assert_eq!(told, said);
-    }
-}
-
-/// NVDA's UIA `_get_value` gives the Value pattern's value whenever the
-/// control has one, and a range value only when it does not
-/// (`NVDAObjects/UIA/__init__.py` 2370 to 2375); its `valueChange` for either
-/// property reads that value (`UIAHandler/__init__.py` 227 to 239). So a
-/// slider whose Value says "medium" stays "medium" when its range moves, and
-/// so does a control not told to lack the pattern.
-#[test]
-fn a_range_value_told_of_a_control_with_a_value_keeps_its_value() {
-    let mut rig = Rig::listening_with(&[APP]);
-    crate::tests::inputs::first(&mut rig);
-    let watch = rig.last(crate::tests::APP);
-    let says: EntryScript = |cx, on, data| Box::pin(says_value(cx, on, data));
-    probe::script([says; 3]);
-    let medium = PropertyValue::Text("medium".to_owned());
-    let mut did = told_now(&mut rig, watch, Some(true), (PropertyId::Value, medium));
-    let range = || {
-        (
-            PropertyId::RangeValue,
-            PropertyValue::Number(Number::finite(51.0).expect("finite")),
-        )
-    };
-    did.push(told_now(&mut rig, watch, Some(true), range()));
-    did.push(told_now(&mut rig, watch, None, range()));
-    // The default says the value once, as it changed only then.
-    let probed = r#"say value Some("medium")"#;
-    assert_eq!(did, ["say medium", probed, probed, probed]);
-}
-
-/// A change whose new value could not be read is given up, as NVDA's is, whose
-/// `_get_UIAValue` catches no failure (`NVDAObjects/UIA/__init__.py` 2358): the
-/// value said last is held, so the same one told next is not said again. One
-/// told as none is held as none.
-#[test]
-fn a_value_told_as_failed_leaves_the_value_said_last() {
-    let mut rig = Rig::listening_with(&[APP]);
-    crate::tests::inputs::first(&mut rig);
-    let watch = rig.last(crate::tests::APP);
-    let says: EntryScript = |cx, on, data| Box::pin(says_value(cx, on, data));
-    probe::script([says; 4]);
-    let mut told = |value| {
-        let tell = fixtures::followed(fixtures::changed(PropertyId::Value, value), 7);
-        rig.followed_pumped(crate::tests::APP, watch, tell)
-    };
-    let on = || Ok(Some(PropertyValue::Text("50".to_owned())));
-    assert_eq!(told(on()), ["say 50", r#"say value Some("50")"#]);
-    told(Err(AppFailure::TimedOut)).nothing();
-    assert_eq!(told(on()), [r#"say value Some("50")"#]);
-    assert_eq!(told(Ok(None)), ["say value None"]);
-    assert_eq!(told(on()), ["say 50", r#"say value Some("50")"#]);
-    assert_eq!(rig.decided(), [""; 0]);
-}
-
-/// A range value that is not a finite number comes as failed, and leaves the
-/// value as it was: nothing is said, as in NVDA, whose `round` raises before
-/// it says anything (`NVDAObjects/UIA/__init__.py` 2370 to 2375), and no
-/// decision is logged.
-#[test]
-fn a_range_value_told_as_failed_says_nothing() {
-    let mut rig = Rig::listening_with(&[APP]);
-    crate::tests::inputs::first(&mut rig);
-    let watch = rig.last(crate::tests::APP);
-    let range = |value| PropertyValue::Number(Number::finite(value).expect("finite"));
-    let told = property_now(&mut rig, watch, PropertyId::RangeValue, range(42.0));
-    assert_eq!(told, ["say 42"]);
-    let cached = PropertyReads(vec![PropertyRead {
-        id: PropertyId::HasValuePattern,
-        value: Ok(Some(PropertyValue::Flag(false))),
-    }]);
-    let failed = fixtures::changed(PropertyId::RangeValue, Err(AppFailure::Unreadable));
-    let tell = ReaderUiaTell {
-        cached: Cached::new(cached).expect("of its kind"),
-        ..fixtures::uia(failed, 7)
-    };
-    let tell = ReaderOutpostTell::Uia(tell);
-    rig.followed_pumped(crate::tests::APP, watch, tell)
-        .nothing();
-    let told = property_now(&mut rig, watch, PropertyId::RangeValue, range(42.0));
-    told.nothing();
-    assert_eq!(rig.decided(), [""; 0]);
 }
 
 /// A hung window and a terminal's change an outpost tells on the focus's
@@ -354,7 +234,7 @@ fn a_told_notification_carries_what_it_said() {
     assert_eq!(ran(&mut rig), top(1));
 }
 
-/// A name and a description told of the focus are its new values, each
+/// A name and a description that changed of the focus are its new values, each
 /// said by the default first, and heard as new once and as said after.
 #[test]
 fn a_name_and_a_description_told_of_the_focus_are_new_then_heard() {

@@ -20,7 +20,7 @@ use super::WatchPump;
 use super::instance::{Instance, Instances};
 use crate::core::{Core, NotSend};
 use crate::features::announcement::{Presented, Reported, Shape};
-use crate::features::{FocusRead, FocusSlot, Placed};
+use crate::features::{FocusRead, FocusSlot};
 use crate::machinery::as_of::{AsOf, FactOwner, Generation};
 use crate::machinery::commands::AncestryNode;
 use crate::machinery::dump::TopLevelApi;
@@ -507,13 +507,12 @@ impl Focus {
     }
 
     /// What was last read of the ancestry entry `at` names, for Core to write a
-    /// told change into as it makes the change's event, with its behaviours.
+    /// dialog's text into.
     pub(in crate::machinery) fn read_at_mut(
         &mut self,
         at: &AsOf<Self, Place>,
-    ) -> Option<(&mut FocusRead, &Placed, Behaviours)> {
-        let entry = self.entry_mut(at)?;
-        Some((&mut entry.read, &entry.placed, entry.composed.behaviours()))
+    ) -> Option<&mut FocusRead> {
+        self.entry_mut(at).map(|entry| &mut entry.read)
     }
 
     /// What was last said of the ancestry entry `at` names.

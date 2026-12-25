@@ -53,17 +53,16 @@ pub(crate) fn presented_at(core: &Core, at: &AsOf<Focus, Place>) -> Option<Prese
 pub(super) async fn presented(cx: &mut Cx, on: &On) -> Result<(Presented, Judged), GaveUp> {
     match object::presented(cx, on).await? {
         Some(presented) => Ok(presented),
-        None => kept(cx, on.ancestry_entry()),
+        None => Ok(kept(cx, on.ancestry_entry()).ok_or(Unanswered::NotThere)?),
     }
 }
 
 /// What the ancestry entry `at` names is presented as, with its behaviours,
-/// from what the focus ancestry kept.
+/// from what the focus ancestry kept, while its commit is held.
 #[track_caller]
-fn kept(cx: &Cx, at: Option<AsOf<Focus, Place>>) -> Result<(Presented, Judged), GaveUp> {
-    let behaviours = kept_behaviours(cx, at.clone()).ok_or(Unanswered::NotThere)?;
-    let presented = at.and_then(|at| cx.read_for(presented_at, at));
-    Ok((presented.ok_or(Unanswered::NotThere)?, behaviours))
+pub(super) fn kept(cx: &Cx, at: Option<AsOf<Focus, Place>>) -> Option<(Presented, Judged)> {
+    let behaviours = kept_behaviours(cx, at.clone())?;
+    Some((cx.read_for(presented_at, at?)?, behaviours))
 }
 
 /// Makes a change of `changed` from one read and the diff.
@@ -75,7 +74,7 @@ fn with_values<'a, E: 'static>(
     Box::pin(async move {
         let (presented, behaviours) = match object::presented_after(cx, on, changed).await? {
             Some(presented) => presented,
-            None => kept(cx, on.ancestry_entry())?,
+            None => kept(cx, on.ancestry_entry()).ok_or(Unanswered::NotThere)?,
         };
         Ok((
             behaviours,
@@ -99,7 +98,7 @@ impl Runnable for Entered {
         Box::pin(async move {
             // An ancestor was read as the focus entered it.
             let (presented, behaviours) = match on {
-                On::Ancestor(at) => kept(cx, Some(at.clone()))?,
+                On::Ancestor(at) => kept(cx, Some(at.clone())).ok_or(Unanswered::NotThere)?,
                 On::Focus(_) | On::Element(_) => presented(cx, on).await?,
             };
             // A control outside the focus ancestry has no kept identity to

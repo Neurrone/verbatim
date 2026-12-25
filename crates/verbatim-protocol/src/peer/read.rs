@@ -10,7 +10,6 @@ use verbatim_model::property::{PropertyId, PropertyValue, ValueKind};
 use verbatim_windows_calls::failure::AppFailure;
 
 use super::matcher::{WrongKind, of_kind};
-use super::tell::PropertyChange;
 
 /// A property's read: its value, `Ok(None)` when the object has none, or
 /// why the call that read it failed.
@@ -59,20 +58,6 @@ impl Cached {
             }
         }
         Ok(Self(reads))
-    }
-
-    /// It, with `change` in place of its property's read.
-    #[must_use]
-    pub fn with(&self, change: &PropertyChange) -> Self {
-        let id = change.changed().id();
-        let others = self.0.0.iter().filter(|read| read.id != id).cloned();
-        let changed = PropertyRead {
-            id,
-            value: change.value().clone(),
-        };
-        Self(PropertyReads(
-            others.chain(std::iter::once(changed)).collect(),
-        ))
     }
 
     /// The read of `id`, `None` when the event was cached without it.

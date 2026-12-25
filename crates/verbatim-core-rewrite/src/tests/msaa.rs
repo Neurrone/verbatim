@@ -265,7 +265,7 @@ pub(super) fn object_replacing(said: &str) -> [String; 4] {
 fn the_pump_runs_when_only_the_outposts_completion_meets_the_focus() {
     let mut rig = Rig::listening_with(&[APP]);
     let watch = inside_the_focus(&mut rig);
-    item(&mut rig, watch, EventKind::ValueChange).nothing();
+    item(&mut rig, watch, EventKind::UiaTextChanged).nothing();
     // The listener's walk ends at an MSAA window: its outpost completes it,
     // before any pump.
     assert_eq!(
@@ -291,7 +291,7 @@ fn the_pump_runs_when_only_the_outposts_completion_meets_the_focus() {
         answers(&mut rig, vec![Done::Read(as_found(focused)), met]),
         joined(&[], "c4")[2..].to_vec()
     );
-    assert_eq!(watched(&mut rig), [EventKind::ValueChange]);
+    assert_eq!(watched(&mut rig), [EventKind::UiaTextChanged]);
     let reactions = reacted(&mut rig);
     assert!(
         reactions.ends_with(&[entered(5), gained(4, true)]),

@@ -198,8 +198,8 @@ pub(crate) fn heard<P: CallbackApis + Witnessed, O: Of>(
         UiaCallback::Property {
             sender, property, ..
         } => {
-            let (_, followed) = FOLLOWED.iter().find(|(each, _)| *each == property)?;
-            (sender, Brought::Change(*followed))
+            let (_, changed) = FOLLOWED.iter().find(|(each, _)| *each == property)?;
+            (sender, Brought::Change(*changed))
         }
         UiaCallback::Notification {
             sender,
@@ -311,7 +311,7 @@ pub struct Part {
 }
 
 /// The ids an event of `kind` telling a change of each of `changed` is
-/// cached with: what [`uia_heard`] reads.
+/// cached with: what [`uia_heard`] reads, with the properties themselves.
 fn cache(kind: EventKind, changed: &[PropertyId]) -> Vec<UiaPropertyId> {
     let mut ids = uia_cache(kind, None);
     for property in changed {
@@ -371,6 +371,9 @@ pub fn desktop_parts() -> Vec<Part> {
 /// way; and the text's only in the extended group.
 // TODO(port): a terminal's signals (`Source::TerminalSignals`), with the
 // terminal phase.
+// TODO: a change is cached with the changed properties, which nothing reads
+// since Core reads a change itself. They go when the scenarios are next
+// recorded, as a registration is a recorded call that a replay must match.
 #[must_use]
 pub fn follow_parts(group: FollowGroup) -> Vec<Part> {
     let changed: Vec<PropertyId> = FOLLOWED.iter().map(|(_, followed)| followed.id()).collect();

@@ -71,16 +71,6 @@ pub(super) struct Cached<'a, A: CallbackApis> {
     pub(super) role: Option<Role>,
 }
 
-/// What the states of a control whose role could not be read are.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum UnreadRole {
-    /// Unread: NVDA makes no object of it.
-    Fails,
-    /// Those of a control of no known role, which Core makes those of the role
-    /// it holds ([`StateSet::of_role`]).
-    Unknown,
-}
-
 impl<A: CallbackApis + Witnessed> Cached<'_, A> {
     /// What Windows says of the element's nearest window.
     ///
@@ -214,7 +204,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                 }
             }
             UiaConversion::ControlTypeToRole => Some(PropertyValue::Role(self.role()?)),
-            UiaConversion::States => Some(PropertyValue::States(self.states(UnreadRole::Fails)?)),
+            UiaConversion::States => Some(PropertyValue::States(self.states()?)),
             UiaConversion::Count => {
                 let count = self.ask(first).or_fail().map(|value| count_of(&value))?;
                 let count = count.filter(|count| *count != 0);
@@ -355,17 +345,6 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
         Ok(role)
     }
 
-    /// The role, or what `unread` takes in place of one whose read failed.
-    fn role_or(&mut self, unread: UnreadRole) -> Call<Role> {
-        match (self.role(), unread) {
-            (Err(error @ CallError::Failed(_)), UnreadRole::Unknown) => {
-                error.log_taken("a changed control's role, told as unread beside its states");
-                Ok(Role::Unknown)
-            }
-            (role, UnreadRole::Fails | UnreadRole::Unknown) => role,
-        }
-    }
-
     /// `NVDAObjects/UIA/__init__.py` `_get_role` and `_get_isDialog`, from
     /// the cache. NVDA catches the failure of whether it is a dialog (1407 to
     /// 1412) and of its toggle state (1904 to 1908), and not of the class name,
@@ -399,7 +378,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
     /// `NVDAObjects/UIA/__init__.py` `_get_states`, which asks the role only
     /// for a toggle state and an item that can be selected, so a role that
     /// failed fails the states of no other control.
-    pub(super) fn states(&mut self, unread: UnreadRole) -> Call<StateSet> {
+    pub(super) fn states(&mut self) -> Call<StateSet> {
         // As of no known role, turned into the role's at the end.
         let mut role = Role::Unknown;
         let mut states = StateSet::new();
@@ -419,7 +398,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
         );
         set(State::Offscreen, self.set_or_unset(uia::IS_OFFSCREEN)?);
         if let Some(toggle) = number_of(&self.ask(uia::TOGGLE_STATE).or_unset()?) {
-            role = self.role_or(unread)?;
+            role = self.role()?;
             set(State::Checkable, true);
             set(State::Checked, toggle == 1);
             set(State::Mixed, toggle == 2);
@@ -431,7 +410,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
         // (`NVDAObjects/UIA/__init__.py` 2003 to 2022).
         if self.set_or_unset(uia::IS_SELECTION_ITEM_PATTERN_AVAILABLE)? {
             let selected = self.set_or_unset(uia::IS_SELECTED)?;
-            role = self.role_or(unread)?;
+            role = self.role()?;
             set(State::Selectable, true);
             set(State::Selected, selected);
         }
