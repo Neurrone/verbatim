@@ -239,46 +239,49 @@ fn a_tree_view_items_child_count_walks_its_children_by_message() {
         ),
         held_child: 0,
     };
-    let mut script = scripted();
-    script
-        .world()
-        .window(
-            WindowHandle::of::<256>(),
-            Some(facts("SysTreeView32", true)),
-        )
-        .object_ids(el("o"), ids)
-        .message(
-            WindowHandle::of::<256>(),
-            IntegerMessage::TreeViewItemOfChild,
-            7,
-            0,
-            Ok::<_, CallError>(100_i64),
-        )
-        .message(
-            WindowHandle::of::<256>(),
-            IntegerMessage::TreeViewNextItem,
-            4,
-            100,
-            Ok::<_, CallError>(101_i64),
-        )
-        .message(
-            WindowHandle::of::<256>(),
-            IntegerMessage::TreeViewNextItem,
-            1,
-            101,
-            Ok::<_, CallError>(102_i64),
-        )
-        .message(
-            WindowHandle::of::<256>(),
-            IntegerMessage::TreeViewNextItem,
-            1,
-            102,
-            Ok::<_, CallError>(0_i64),
+    // A tree view before comctl 6 maps nothing: the child id is its item.
+    for (mapped, item) in [(100_i64, 100), (0, 7)] {
+        let mut script = scripted();
+        script
+            .world()
+            .window(
+                WindowHandle::of::<256>(),
+                Some(facts("SysTreeView32", true)),
+            )
+            .object_ids(el("o"), ids)
+            .message(
+                WindowHandle::of::<256>(),
+                IntegerMessage::TreeViewItemOfChild,
+                7,
+                0,
+                Ok::<_, CallError>(mapped),
+            )
+            .message(
+                WindowHandle::of::<256>(),
+                IntegerMessage::TreeViewNextItem,
+                4,
+                item,
+                Ok::<_, CallError>(101_i64),
+            )
+            .message(
+                WindowHandle::of::<256>(),
+                IntegerMessage::TreeViewNextItem,
+                1,
+                101,
+                Ok::<_, CallError>(102_i64),
+            )
+            .message(
+                WindowHandle::of::<256>(),
+                IntegerMessage::TreeViewNextItem,
+                1,
+                102,
+                Ok::<_, CallError>(0_i64),
+            );
+        assert_eq!(
+            msaa(&mut script, &[PropertyId::ChildCount]),
+            [Ok(Some(PropertyValue::Count(2)))]
         );
-    assert_eq!(
-        msaa(&mut script, &[PropertyId::ChildCount]),
-        [Ok(Some(PropertyValue::Count(2)))]
-    );
+    }
     let mut script = scripted();
     script
         .world()
@@ -652,6 +655,77 @@ fn a_tree_views_item_has_no_value_and_an_outline_items_number_is_dropped() {
     assert_eq!(
         read("Other", 36, "two"),
         [role(Role::TreeItem), Ok(Some(shown("two")))]
+    );
+}
+
+/// A tree view item's check box is its state image, asked of the control by
+/// the item its child id maps to, or by the child id before comctl 6: 1 not
+/// checked, 2 checked, 3 partly checked (`TreeViewItem._get_states`,
+/// `NVDAObjects/IAccessible/sysTreeView32.py` 66 to 82). A message that fails
+/// is no state, never "not checked", and the other states stay.
+#[test]
+fn a_tree_view_items_check_box_is_its_state_image_and_a_failed_message_is_no_state() {
+    const FOCUSED: i32 = 4;
+    let failed = || {
+        let failure = AppFailure::of_code(0x8000_4005_u32.cast_signed());
+        Err(CallError::Failed(failure))
+    };
+    let read = |mapped: Result<i64, CallError>, state: Option<Result<i64, CallError>>| {
+        let ids = HeldIds {
+            event: None,
+            held_child: 7,
+        };
+        let window = WindowHandle::of::<256>();
+        let mut script = scripted();
+        let world = script.world();
+        world
+            .field(
+                el("o"),
+                Field::State,
+                Ok::<_, CallError>(Value::I4(FOCUSED)),
+            )
+            .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(36)))
+            .window(window, Some(facts("SysTreeView32", true)))
+            .object_ids(el("o"), ids)
+            .message(window, IntegerMessage::TreeViewItemOfChild, 7, 0, mapped);
+        if let Some(state) = state {
+            let item = mapped.ok().filter(|&item| item != 0).unwrap_or(7);
+            world.message(
+                window,
+                IntegerMessage::TreeViewItemState,
+                item.cast_unsigned(),
+                0xF000,
+                state,
+            );
+        }
+        let read = msaa(&mut script, &[PropertyId::States]);
+        assert!(script.world().done(), "{script:?}");
+        read
+    };
+    let said = |more: &[State]| {
+        let all: Vec<State> = [&[State::Focused], more].concat();
+        vec![Ok(Some(states(&all)))]
+    };
+    let checked = said(&[State::Checkable, State::Checked]);
+    assert_eq!(
+        [
+            read(Ok(100), Some(Ok(0x1000))),
+            read(Ok(100), Some(Ok(0x2000))),
+            read(Ok(100), Some(Ok(0x3000))),
+            read(Ok(100), Some(Ok(0))),
+            read(Ok(0), Some(Ok(0x2000))),
+            read(Ok(100), Some(failed())),
+            read(failed(), None),
+        ],
+        [
+            said(&[State::Checkable]),
+            checked.clone(),
+            said(&[State::Checkable, State::Mixed]),
+            said(&[]),
+            checked,
+            said(&[]),
+            said(&[]),
+        ]
     );
 }
 

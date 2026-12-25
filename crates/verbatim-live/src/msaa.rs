@@ -18,6 +18,7 @@ pub(super) const fn message(message: IntegerMessage) -> verbatim_ia2::IntegerMes
     match message {
         IntegerMessage::TreeViewItemOfChild => verbatim_ia2::IntegerMessage::TreeViewItemOfChild,
         IntegerMessage::TreeViewNextItem => verbatim_ia2::IntegerMessage::TreeViewNextItem,
+        IntegerMessage::TreeViewItemState => verbatim_ia2::IntegerMessage::TreeViewItemState,
         IntegerMessage::ListViewItemCount => verbatim_ia2::IntegerMessage::ListViewItemCount,
         IntegerMessage::LineFromChar => verbatim_ia2::IntegerMessage::LineFromChar,
         IntegerMessage::LineIndex => verbatim_ia2::IntegerMessage::LineIndex,

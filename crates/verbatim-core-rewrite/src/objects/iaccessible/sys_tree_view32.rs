@@ -17,9 +17,8 @@ property_set! {
     pub struct ChildCount, ChildCountFields { child_count: props::ChildCount }
 }
 
-// Its role, value, place and level (47 to 48, 84 to 85, 189 to 214) are
-// the reader's, as it reads the item.
-// TODO(port): its check states, by `TVM_GETITEMSTATE` (66 to 82).
+// Its role, value, check states, place and level (47 to 48, 66 to 85, 189 to
+// 214) are the reader's, as it reads the item.
 
 /// `event_stateChange`, 216 to 226, written after the default: when the
 /// focused item has just expanded, say how many items it holds. `gained` is

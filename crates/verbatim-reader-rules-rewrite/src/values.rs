@@ -302,6 +302,7 @@ pub(crate) fn read_among<P: Apis>(
                 role_field: None,
                 state_field: None,
                 place: None,
+                tree_item: None,
                 attributes: None,
             };
             let of_msaa = set.of_msaa().into_iter().map(MsaaPart::Msaa);

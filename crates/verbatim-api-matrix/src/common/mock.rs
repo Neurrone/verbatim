@@ -34,8 +34,9 @@ impl MockApp {
     }
 
     /// The same over the fixture of real Win32 controls
-    /// (`fixtures/native.json`): a list view of three items, whose control id is 1001, and a tree
-    /// view whose first item is expanded, read by MSAA through comctl32's
+    /// (`fixtures/native.json`): a list view of three items, whose control id is 1001, a tree
+    /// view whose first item is expanded, and a second tree view, which draws
+    /// its own check boxes: not checked, checked and partly checked; read by MSAA through comctl32's
     /// own implementation and the controls' messages.
     pub fn start_native() -> Self {
         Self::start_over(Api::Msaa, "native.json")

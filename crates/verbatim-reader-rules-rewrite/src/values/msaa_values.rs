@@ -30,6 +30,9 @@ pub(super) struct Msaa<'a, P: Apis> {
     /// The item's place as this read made it, once, since its index and
     /// total are counted together.
     pub(super) place: Option<Call<Place>>,
+    /// The tree view's own name for this item as this read asked it, once:
+    /// its state, its place and its children are each asked by it.
+    pub(super) tree_item: Option<Call<Option<i64>>>,
     /// `IAccessible2`'s attributes as this read made them, once: a level can
     /// be one of them.
     pub(super) attributes: Option<Call<Attributes>>,
@@ -139,6 +142,7 @@ impl<P: Apis> Msaa<'_, P> {
             role_field: None,
             state_field: None,
             place: None,
+            tree_item: None,
             attributes: None,
         }
     }
@@ -204,7 +208,72 @@ impl<P: Apis> Msaa<'_, P> {
         if self.list_takes_several()? {
             states.insert(State::MultiSelectable);
         }
-        self.with_ia2_states(states)
+        let mut states = self.with_ia2_states(states)?;
+        for state in beside(self.tree_view_check())?.unwrap_or_default().iter() {
+            states.insert(state);
+        }
+        Ok(states)
+    }
+
+    /// What a tree view's item says of its check box: `TreeViewItem._get_states`
+    /// (`sysTreeView32.py` 66 to 82), which `accState` does not say of a tree
+    /// view that draws its own check boxes. The box is the item's state image,
+    /// none for one that has no box: 1 not checked, 2 checked, 3 partly
+    /// checked. NVDA asks every item, since no style tells such a tree view
+    /// from one without boxes; the items of one with the control's own
+    /// (`TVS_CHECKBOXES`) are check boxes to MSAA, and are not asked.
+    fn tree_view_check(&mut self) -> Call<Option<StateSet>> {
+        /// `TVIS_STATEIMAGEMASK`.
+        const STATE_IMAGE: i64 = 0xF000;
+        if !self.tree_view_item()? {
+            return Ok(None);
+        }
+        let Some(item) = self.tree_item()? else {
+            return Ok(None);
+        };
+        let state = self.platform.message(
+            self.window,
+            IntegerMessage::TreeViewItemState,
+            item.cast_unsigned(),
+            STATE_IMAGE,
+        )?;
+        let boxed = StateSet::new().with(State::Checkable);
+        Ok(match (state >> 12) & 3 {
+            1 => Some(boxed),
+            2 => Some(boxed.with(State::Checked)),
+            3 => Some(boxed.with(State::Mixed)),
+            _ => None,
+        })
+    }
+
+    /// The tree view's own name for this item, `_get_treeview_hItem` (50 to
+    /// 61), asked once per read of the object; none for the tree view itself.
+    fn tree_item(&mut self) -> Call<Option<i64>> {
+        if let Some(read) = self.tree_item {
+            return read;
+        }
+        let read = self.read_tree_item();
+        self.tree_item = Some(read);
+        read
+    }
+
+    fn read_tree_item(&mut self) -> Call<Option<i64>> {
+        let child = self.child_id()?;
+        if child == 0 {
+            return Ok(None);
+        }
+        let mapped = self.platform.message(
+            self.window,
+            IntegerMessage::TreeViewItemOfChild,
+            u64::from(child.cast_unsigned()),
+            0,
+        )?;
+        // A tree view before comctl 6 names its item by the child id.
+        Ok(Some(if mapped == 0 {
+            i64::from(child)
+        } else {
+            mapped
+        }))
     }
 
     /// `states` with what `IAccessible2` adds, NVDA's `_get_states` from 1103 to
@@ -411,7 +480,7 @@ impl<P: Apis> Msaa<'_, P> {
                     .text("level")
                     .and_then(|it| it.trim().parse().ok()),
                 Err(error) => {
-                    beside(Err(error))?;
+                    beside::<i32>(Err(error))?;
                     None
                 }
             },
@@ -496,8 +565,7 @@ impl<P: Apis> Msaa<'_, P> {
     }
 
     /// `TreeViewItem._get_positionInfo` (`sysTreeView32.py` 189 to 214),
-    /// with `_get_treeview_hItem` (50 to 61) and `_get_treeview_level` (63
-    /// and 64): the level is `accValue` as a whole number, and the index
+    /// with `_get_treeview_level` (63 and 64): the level is `accValue` as a whole number, and the index
     /// and total are counted by `TVM_GETNEXTITEM`, one message per sibling.
     fn tree_view_place(&mut self) -> Call<Place> {
         const NEXT: u64 = 1;
@@ -512,18 +580,11 @@ impl<P: Apis> Msaa<'_, P> {
             | Value::R8s(_)
             | Value::Mixed => None,
         };
-        let child = self.child_id()?;
-        let mapped = self.platform.message(
-            self.window,
-            IntegerMessage::TreeViewItemOfChild,
-            u64::from(child.cast_unsigned()),
-            0,
-        )?;
-        // A tree view before comctl 6 names its item by the child id.
-        let item = if mapped == 0 {
-            i64::from(child)
-        } else {
-            mapped
+        let Some(item) = self.tree_item()? else {
+            return Ok(Place {
+                level,
+                ..Place::default()
+            });
         };
         let mut index: u32 = 0;
         let mut at = item;
@@ -559,15 +620,12 @@ impl<P: Apis> Msaa<'_, P> {
             return Err(CallError::Gone(GoneBy::Check));
         };
         // NVDA asks by the child id of the event.
-        let ids = self.platform.object_ids(self.object)?;
-        let child = ids.event.map_or(ids.held_child, |event| event.child);
-        if !verbatim_window_classes::is_tree_view(&facts.class) || child <= 0 {
+        if !verbatim_window_classes::is_tree_view(&facts.class) || self.child_id()? <= 0 {
             return Ok(None);
         }
-        let child = u64::from(child.cast_unsigned());
-        let item =
-            self.platform
-                .message(self.window, IntegerMessage::TreeViewItemOfChild, child, 0)?;
+        let Some(item) = self.tree_item()? else {
+            return Ok(None);
+        };
         let mut next =
             self.platform
                 .message(self.window, IntegerMessage::TreeViewNextItem, CHILD, item)?;
@@ -632,10 +690,11 @@ fn msaa_parent<P: Apis>(
 /// `accState` whose call failed as 0 (`NVDAObjects/IAccessible/__init__.py`
 /// 1044 to 1061 and 1081 to 1086), one that finds the object gone among them.
 /// A call cancelled is no such failure (`comtypesMonkeyPatches.py` 37 to 40),
-/// and fails the property being read, as a refusal or a defect does.
-fn beside(read: Call<Option<i32>>) -> Call<Option<i32>> {
+/// and fails the property being read, as a refusal or a defect does. A window
+/// message whose send failed is 0 to NVDA too (`watchdog.py` 429 to 445).
+fn beside<T>(read: Call<Option<T>>) -> Call<Option<T>> {
     match read {
-        Ok(number) => Ok(number),
+        Ok(value) => Ok(value),
         Err(error) if error.code() == Some(RPC_E_CALL_CANCELED) => Err(error),
         Err(error @ (CallError::Refused | CallError::Defect | CallError::Missed(_))) => Err(error),
         Err(error @ (CallError::Gone(_) | CallError::Failed(_))) => {

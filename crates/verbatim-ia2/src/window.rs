@@ -13,7 +13,7 @@
 use windows::Win32::Foundation::{GetLastError, HWND, LPARAM, SetLastError, WIN32_ERROR, WPARAM};
 use windows::Win32::UI::Controls::{
     EM_GETLINE, EM_GETLINECOUNT, EM_GETSEL, EM_LINEFROMCHAR, EM_LINEINDEX, EM_LINELENGTH,
-    LVM_GETITEMCOUNT, TVM_GETNEXTITEM, TVM_MAPACCIDTOHTREEITEM,
+    LVM_GETITEMCOUNT, TVM_GETITEMSTATE, TVM_GETNEXTITEM, TVM_MAPACCIDTOHTREEITEM,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     SMTO_BLOCK, SMTO_ERRORONEXIT, SendMessageTimeoutW, WM_GETTEXT, WM_GETTEXTLENGTH,
@@ -45,6 +45,8 @@ pub enum IntegerMessage {
     TreeViewItemOfChild,
     /// `TVM_GETNEXTITEM`: a tree view item related to another.
     TreeViewNextItem,
+    /// `TVM_GETITEMSTATE`: the state bits of a tree view item a mask names.
+    TreeViewItemState,
     /// `LVM_GETITEMCOUNT`: how many items a list view holds.
     ListViewItemCount,
     /// `EM_LINEFROMCHAR`: the line of an edit control that holds an offset.
@@ -66,6 +68,7 @@ impl IntegerMessage {
         match message {
             TVM_MAPACCIDTOHTREEITEM => Some(Self::TreeViewItemOfChild),
             TVM_GETNEXTITEM => Some(Self::TreeViewNextItem),
+            TVM_GETITEMSTATE => Some(Self::TreeViewItemState),
             LVM_GETITEMCOUNT => Some(Self::ListViewItemCount),
             EM_LINEFROMCHAR => Some(Self::LineFromChar),
             EM_LINEINDEX => Some(Self::LineIndex),
@@ -80,6 +83,7 @@ impl IntegerMessage {
         match self {
             Self::TreeViewItemOfChild => TVM_MAPACCIDTOHTREEITEM,
             Self::TreeViewNextItem => TVM_GETNEXTITEM,
+            Self::TreeViewItemState => TVM_GETITEMSTATE,
             Self::ListViewItemCount => LVM_GETITEMCOUNT,
             Self::LineFromChar => EM_LINEFROMCHAR,
             Self::LineIndex => EM_LINEINDEX,

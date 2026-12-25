@@ -78,6 +78,8 @@ pub enum IntegerMessage {
     TreeViewItemOfChild,
     /// `TVM_GETNEXTITEM`: a tree view item related to another.
     TreeViewNextItem,
+    /// `TVM_GETITEMSTATE`: the state bits of a tree view item a mask names.
+    TreeViewItemState,
     /// `LVM_GETITEMCOUNT`: how many items a list view holds.
     ListViewItemCount,
     /// `EM_LINEFROMCHAR`: the line of an edit control that holds an offset.

@@ -33,6 +33,17 @@
         { "id": "software", "role": "tree_item", "name": "Software" },
         { "id": "settings", "role": "tree_item", "name": "Settings" }
       ]
+    },
+    {
+      "id": "services",
+      "role": "tree",
+      "native": "tree_view",
+      "state_images": true,
+      "children": [
+        { "id": "mail", "role": "tree_item", "name": "Mail" },
+        { "id": "print", "role": "tree_item", "name": "Print", "states": ["checked"] },
+        { "id": "search", "role": "tree_item", "name": "Search", "states": ["mixed"] }
+      ]
     }
   ]
 }
