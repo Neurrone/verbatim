@@ -12,6 +12,7 @@ use verbatim_input::keys::KeyName;
 
 use super::holds::Holds;
 use super::{NEXT_CONNECTION, dispatch};
+use crate::evidence::Follower;
 use crate::protocol::{AGENT_PROTOCOL_VERSION, Frame, ReplyPayload, Request, RequestEnvelope};
 use crate::{scenario_windows, tunnel};
 
@@ -29,6 +30,21 @@ pub(super) struct Connection {
     pub(super) id: u64,
     pub(super) held: Vec<(String, KeyName)>,
     pub(super) holds: Option<Holds>,
+    /// The focus and texts its scenario's steps wait on, from the scenario's
+    /// start.
+    pub(super) follower: Option<Follower>,
+}
+
+impl Connection {
+    /// The focus it follows, from now on if no request began it.
+    pub(super) fn follower(&mut self) -> io::Result<&mut Follower> {
+        if self.follower.is_none() {
+            self.follower = Some(Follower::new()?);
+        }
+        self.follower
+            .as_mut()
+            .ok_or_else(|| io::Error::other("no focus is followed"))
+    }
 }
 
 impl Drop for Connection {
@@ -95,6 +111,7 @@ fn handle_connection(stream: &TcpStream, pipe_name: &str) {
         id: NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed),
         held: Vec::new(),
         holds: None,
+        follower: None,
     };
     let mut writer = match stream.try_clone() {
         Ok(writer) => writer,

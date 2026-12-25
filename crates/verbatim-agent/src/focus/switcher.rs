@@ -38,7 +38,7 @@ pub fn switcher_items(timeout: Duration) -> io::Result<Vec<SwitcherItem>> {
 /// `result`, a UI Automation read that answers a null element when there
 /// is none, as `None` then, and any other error reported with its HRESULT
 /// and message as `what` failing.
-pub(super) fn present<T>(result: windows::core::Result<T>, what: &str) -> io::Result<Option<T>> {
+pub(crate) fn present<T>(result: windows::core::Result<T>, what: &str) -> io::Result<Option<T>> {
     match result {
         Ok(value) => Ok(Some(value)),
         Err(error) if error.code().0 == 0 => Ok(None),

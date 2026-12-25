@@ -3,6 +3,7 @@
 use std::io;
 use std::time::Duration;
 
+use super::connection::Connection;
 use super::error_frame;
 use crate::protocol::{Frame, ReplyPayload, Request};
 use crate::{clock, evidence, focus, keys, session};
@@ -11,7 +12,7 @@ use crate::{clock, evidence, focus, keys, session};
 /// from, independently of the screen reader under test: an element focused
 /// by its identifier, what the focused element controls, an element's name,
 /// a lock key's state, and whether NVDA runs.
-pub(super) fn state_request(id: u64, request: Request) -> Frame {
+pub(super) fn state_request(connection: &mut Connection, id: u64, request: Request) -> Frame {
     match request {
         Request::FocusByAutomationId { automation_id } => {
             match focus::focus_by_automation_id(&automation_id) {
@@ -89,23 +90,32 @@ pub(super) fn state_request(id: u64, request: Request) -> Frame {
             }
         }
         Request::WaitForLastShownLine { line, timeout_us } => {
-            match focus::wait_for_last_shown_line(&line, Duration::from_micros(timeout_us)) {
-                Ok((met, last, element)) => Frame::Reply {
-                    to: id,
-                    payload: ReplyPayload::LastShownLine { met, last, element },
-                },
-                Err(error) => error_frame(id, &error),
-            }
+            let shown = connection.follower().and_then(|follower| {
+                let timeout = Duration::from_micros(timeout_us);
+                evidence::wait_for_last_shown_line(follower, &line, timeout)
+            });
+            evidence_reply(
+                id,
+                shown.map(|(met, last, element)| ReplyPayload::LastShownLine {
+                    met,
+                    last,
+                    element,
+                }),
+            )
         }
         Request::CaretOffset { want, timeout_us } => {
-            let offset = evidence::caret_offset(want, Duration::from_micros(timeout_us));
+            let offset = connection.follower().and_then(|follower| {
+                evidence::caret_offset(follower, want, Duration::from_micros(timeout_us))
+            });
             evidence_reply(
                 id,
                 offset.map(|(offset, element)| ReplyPayload::CaretOffset { offset, element }),
             )
         }
         Request::FocusNamed { name, timeout_us } => {
-            let name = evidence::focus_named(&name, Duration::from_micros(timeout_us));
+            let name = connection.follower().and_then(|follower| {
+                evidence::focus_named(follower, &name, Duration::from_micros(timeout_us))
+            });
             evidence_reply(
                 id,
                 name.map(|(name, element)| ReplyPayload::FocusNamed { name, element }),

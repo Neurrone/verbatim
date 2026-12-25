@@ -4,7 +4,6 @@
 
 use std::io;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::sync::mpsc::Sender;
 use std::thread::JoinHandle;
 
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
@@ -15,7 +14,7 @@ use windows::Win32::System::Threading::{
 
 use crate::protocol::ProcessState;
 
-/// Process `pid`, watched by a thread that sends one wake when it ends,
+/// Process `pid`, watched by a thread that says once when it ends,
 /// until this is dropped.
 pub(crate) struct ProcessWatch {
     pid: u32,
@@ -26,13 +25,13 @@ pub(crate) struct ProcessWatch {
 }
 
 impl ProcessWatch {
-    /// Watches process `pid`, sending a wake on `wake` when it ends.
+    /// Watches process `pid`, calling `ended` when it ends.
     ///
     /// # Errors
     ///
     /// Returns an error if the process cannot be opened or the thread not
     /// started.
-    pub(crate) fn new(pid: u32, wake: Sender<()>) -> io::Result<Self> {
+    pub(crate) fn new(pid: u32, ended: impl FnOnce() + Send + 'static) -> io::Result<Self> {
         // SAFETY: a query-and-wait open of a plain process id; owned below.
         let process = unsafe {
             OpenProcess(
@@ -61,8 +60,7 @@ impl ProcessWatch {
                 // SAFETY: both handles stay open until this thread is joined.
                 let waited = unsafe { WaitForMultipleObjects(&handles, false, INFINITE) };
                 if waited == WAIT_OBJECT_0 {
-                    // The receiver may be gone with a wait already over.
-                    let _ = wake.send(());
+                    ended();
                 }
             })?;
         Ok(Self {
@@ -116,7 +114,10 @@ mod tests {
             .spawn()
             .expect("starts");
         let (sender, wakes) = mpsc::channel();
-        let watch = ProcessWatch::new(child.id(), sender).expect("watches");
+        let watch = ProcessWatch::new(child.id(), move || {
+            let _ = sender.send(());
+        })
+        .expect("watches");
         child.wait().expect("ends");
         wakes
             .recv_timeout(Duration::from_secs(10))
@@ -134,7 +135,10 @@ mod tests {
     #[test]
     fn a_running_process_passes_and_its_watch_ends_on_drop() {
         let (sender, wakes) = mpsc::channel();
-        let watch = ProcessWatch::new(std::process::id(), sender).expect("watches");
+        let watch = ProcessWatch::new(std::process::id(), move || {
+            let _ = sender.send(());
+        })
+        .expect("watches");
         watch.require_running("the text").expect("running");
         drop(watch);
         assert_eq!(wakes.try_recv(), Err(mpsc::TryRecvError::Disconnected));

@@ -30,9 +30,10 @@ use windows::core::BSTR;
 
 pub(crate) use edit::ClassicEdit;
 pub(crate) use facts::ElementFacts;
+pub(crate) use switcher::present;
 pub use switcher::switcher_items;
-pub use text::{edit_character_position, uia_character_position, wait_for_last_shown_line};
-pub(crate) use text::{focused_text_now, process_of, text_handlers};
+pub use text::{edit_character_position, uia_character_position};
+pub(crate) use text::{focused_text_now, last_shown_line, process_of};
 pub(crate) use watch::ProcessWatch;
 
 /// `result`, a UI Automation lookup, with windows-core's answer for a null

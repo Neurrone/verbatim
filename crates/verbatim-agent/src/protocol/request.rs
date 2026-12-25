@@ -368,7 +368,7 @@ pub enum Request {
     },
     /// Waits up to `timeout_us` for the caret's offset in the focused
     /// element's text, in characters from 0, a line's end as one, to be
-    /// `want`. The focus is read once: a classic edit control by its own
+    /// `want`. The focus is taken once: a classic edit control by its own
     /// messages (`EM_GETSEL`, `WM_GETTEXT`), whichever UI Automation
     /// provider serves it, and any other focus through UI Automation, where
     /// one with no text pattern fails the wait at once, naming the element;

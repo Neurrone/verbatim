@@ -1,10 +1,11 @@
 //! What a scenario's step waits for in the application itself, read through
 //! UI Automation whichever screen reader runs: where the caret is, and
 //! which element has the focus. Each is read at once and again at each event that may have
-//! changed it.
+//! changed it ([`Follower`]).
+
+mod follower;
 
 use std::io;
-use std::sync::mpsc;
 use std::time::Duration;
 
 use windows::Win32::System::Com::{
@@ -16,10 +17,9 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::HRESULT;
 
-use crate::focus::{
-    ElementFacts, FocusHandler, ProcessWatch, focus_wake, focused_edit, focused_text_now, found,
-    process_of, text_handlers, through_uia, until_found,
-};
+pub(crate) use follower::Follower;
+
+use crate::focus::{ElementFacts, focused_edit, found, last_shown_line, through_uia};
 
 pub(crate) fn automation() -> io::Result<IUIAutomation> {
     // SAFETY: initializes COM on this thread; a thread already in another
@@ -34,7 +34,7 @@ pub(crate) fn automation() -> io::Result<IUIAutomation> {
 /// text, in characters from 0, a line's end as one, to be `want`, and returns
 /// the last one read, with the text's facts when it was not `want`. The
 /// step's input went to a text the reader already reported focused, so the
-/// focus is read once. A focused classic edit control is read by its own
+/// focus is taken once. A focused classic edit control is read by its own
 /// messages ([`ClassicEdit`](crate::focus::ClassicEdit)), whichever UI Automation provider serves it;
 /// any other focus through UI Automation, where one with no text pattern
 /// fails at once, naming the element. Either way the text's process ending
@@ -42,35 +42,91 @@ pub(crate) fn automation() -> io::Result<IUIAutomation> {
 ///
 /// # Errors
 ///
-/// Returns an error if UI Automation cannot be reached, the focus has no
-/// text or no caret, its process ended, or a read fails.
-pub fn caret_offset(want: u32, timeout: Duration) -> io::Result<(u32, Option<String>)> {
+/// Returns an error if the focus has no text or no caret, its process ended,
+/// or a read fails.
+pub(crate) fn caret_offset(
+    follower: &mut Follower,
+    want: u32,
+    timeout: Duration,
+) -> io::Result<(u32, Option<String>)> {
     if let Some(edit) = focused_edit() {
         return edit.caret_offset(want, timeout);
     }
     through_uia("CaretOffset", || {
-        let automation = automation()?;
-        let (focus, pattern) = focused_text_now(&automation)?;
-        let (sender, wakes) = mpsc::channel();
-        let handlers = text_handlers(&automation, &focus, &sender)?;
-        let watch = ProcessWatch::new(process_of(&focus)?, sender)?;
         let mut last = None;
-        let met = until_found(
-            || {
-                while wakes.try_recv().is_ok() {}
-                watch.require_running("the focused text")?;
-                let offset = read_caret(&pattern)?;
-                last = Some(offset);
-                Ok((offset == want).then_some(offset))
-            },
-            &wakes,
-            timeout,
-        );
-        drop(handlers);
-        let met = met?.is_some();
+        let met = follower.until(timeout, |follower| {
+            let text = follower.text_now()?;
+            text.require_running()?;
+            let offset = read_caret(&text.pattern)?;
+            last = Some(offset);
+            Ok((offset == want).then_some(()))
+        })?;
         let last = last.ok_or_else(|| io::Error::other("the caret was not read"))?;
-        Ok((last, (!met).then(|| ElementFacts::of(&focus).to_string())))
+        Ok((last, unmet(follower, met)))
     })
+}
+
+/// The focused element's facts, of a wait that ended unmet.
+fn unmet(follower: &Follower, met: Option<()>) -> Option<String> {
+    match met {
+        Some(()) => None,
+        None => follower
+            .focus()
+            .map(|focus| ElementFacts::of(focus).to_string()),
+    }
+}
+
+/// Waits up to `timeout` for the last line the focused element shows to be
+/// `line`: the last line with anything on it of its visible ranges, its
+/// trailing space aside. Returns whether it was, the last one read, and the
+/// element's facts when it was not. A focus with no text is waited past.
+///
+/// # Errors
+///
+/// Returns an error if no focus had a text, its process ended, or a read
+/// fails.
+pub(crate) fn wait_for_last_shown_line(
+    follower: &mut Follower,
+    line: &str,
+    timeout: Duration,
+) -> io::Result<(bool, String, Option<String>)> {
+    through_uia("WaitForLastShownLine", || {
+        let mut last = None;
+        let met = follower.until(timeout, |follower| {
+            let Some(text) = follower.text()? else {
+                return Ok(None);
+            };
+            text.require_running()?;
+            let shown = shown_line(&text.pattern)?;
+            let met = (shown == line).then_some(());
+            last = Some(shown);
+            Ok(met)
+        })?;
+        let facts = unmet(follower, met);
+        match last {
+            Some(last) => Ok((met.is_some(), last, facts)),
+            None => Err(io::Error::other(format!(
+                "the focused element has had no text pattern for {timeout:?}; the last: {}",
+                facts.as_deref().unwrap_or("no element was read")
+            ))),
+        }
+    })
+}
+
+fn shown_line(pattern: &IUIAutomationTextPattern) -> io::Result<String> {
+    // SAFETY: plain COM calls on live interfaces, here and below.
+    let ranges = unsafe { pattern.GetVisibleRanges() }.map_err(io::Error::other)?;
+    // SAFETY: as above.
+    let count = unsafe { ranges.Length() }.map_err(io::Error::other)?;
+    let mut texts = Vec::new();
+    for index in 0..count {
+        // SAFETY: as above, with an index below the array's length.
+        let range = unsafe { ranges.GetElement(index) }.map_err(io::Error::other)?;
+        // SAFETY: as above.
+        let text = unsafe { range.GetText(-1) }.map_err(io::Error::other)?;
+        texts.push(text.to_string());
+    }
+    Ok(last_shown_line(&texts))
 }
 
 fn read_caret(pattern: &IUIAutomationTextPattern) -> io::Result<u32> {
@@ -106,50 +162,37 @@ pub(crate) fn characters(text: &str) -> io::Result<u32> {
 
 /// Waits up to `timeout` for the element with the focus to be named `name`,
 /// and returns the last name read, with that element's facts when it was
-/// not `name`.
+/// not `name`. The name that came with the focus event is taken when it is
+/// `name`, so a program that hangs as it gives the focus is asked nothing;
+/// any other is read again, since a control may be renamed after its event.
 ///
 /// # Errors
 ///
-/// Returns an error if UI Automation cannot be reached or a read fails.
-pub fn focus_named(name: &str, timeout: Duration) -> io::Result<(String, Option<String>)> {
+/// Returns an error if a read fails.
+pub(crate) fn focus_named(
+    follower: &mut Follower,
+    name: &str,
+    timeout: Duration,
+) -> io::Result<(String, Option<String>)> {
     through_uia("FocusNamed", || {
-        let automation = automation()?;
-        let (sender, wakes) = mpsc::channel();
-        let handler = focus_wake::new(sender);
-        // SAFETY: plain COM calls on live interfaces, here and below.
-        unsafe { automation.AddFocusChangedEventHandler(None, &handler) }
-            .map_err(io::Error::other)?;
-        let registered = FocusHandler {
-            automation: &automation,
-            handler,
-        };
         let mut last = String::new();
-        let mut element = None;
-        let met = until_found(
-            || {
-                while wakes.try_recv().is_ok() {}
-                // SAFETY: as above.
-                let Some(focus) = unless_gone(unsafe { automation.GetFocusedElement() })? else {
-                    return Ok(None);
-                };
-                // SAFETY: as above.
-                match unless_gone(unsafe { focus.CurrentName() })? {
-                    Some(read) => last = read.to_string(),
-                    None => return Ok(None),
-                }
-                let found = last == name;
-                element = Some(focus);
-                Ok(found.then_some(()))
-            },
-            &wakes,
-            timeout,
-        );
-        drop(registered);
-        let met = met?.is_some();
-        let facts = element
-            .filter(|_| !met)
-            .map(|focus| ElementFacts::of(&focus).to_string());
-        Ok((last, facts))
+        let met = follower.until(timeout, |follower| {
+            let Some(focus) = follower.focus() else {
+                return Ok(None);
+            };
+            // SAFETY: plain COM calls on a live interface, here and below.
+            if unsafe { focus.CachedName() }.is_ok_and(|cached| cached == name) {
+                name.clone_into(&mut last);
+                return Ok(Some(()));
+            }
+            // SAFETY: as above.
+            let Some(read) = unless_gone(unsafe { focus.CurrentName() })? else {
+                return Ok(None);
+            };
+            last = read.to_string();
+            Ok((last == name).then_some(()))
+        })?;
+        Ok((last, unmet(follower, met)))
     })
 }
 

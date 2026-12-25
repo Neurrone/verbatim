@@ -151,6 +151,13 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
         | Request::CloseWindow { .. }
         | Request::WaitForNewWindowsGone { .. }
         | Request::CloseAbandonedWindows { .. }) => {
+            // A scenario begins: its focus is followed before its reader
+            // starts, whichever reader that is.
+            if matches!(request, Request::RecordWindows)
+                && let Err(error) = connection.follower()
+            {
+                return Dispatched::Answer(error_frame(id, &error));
+            }
             scenario_windows_request(connection.id, id, request)
         }
         request @ (Request::FocusByAutomationId { .. }
@@ -166,7 +173,7 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
         | Request::CaretOffset { .. }
         | Request::FocusNamed { .. }
         | Request::LocalClock { .. }
-        | Request::ReadCounter) => state_request(id, request),
+        | Request::ReadCounter) => state_request(connection, id, request),
         Request::CloseEmptyUntitledTabs {
             window,
             pid,
