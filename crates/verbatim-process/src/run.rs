@@ -17,7 +17,7 @@ pub enum ProcessRead {
         /// When Windows says it was created, in its own count of 100
         /// nanoseconds.
         created: u64,
-        /// Its executable's full path.
+        /// Its executable's path as it started, by its device.
         image: String,
     },
     /// Windows lets this process not open it.
@@ -109,7 +109,9 @@ mod tests {
             panic!("this process does not run");
         };
         let path = std::env::current_exe().expect("this executable");
-        assert_eq!(image, path.to_string_lossy());
+        let file = path.file_name().expect("its file's name");
+        let read = image.rsplit('\\').next().expect("a last part");
+        assert_eq!(read, file.to_string_lossy());
     }
 
     /// An id no process has is ended: process ids are multiples of four.

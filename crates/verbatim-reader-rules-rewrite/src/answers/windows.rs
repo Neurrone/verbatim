@@ -46,7 +46,7 @@ pub enum ProcessState {
     Running {
         /// When Windows says it was created, in its own count of 100 ns.
         created: u64,
-        /// Its executable's full path.
+        /// Its executable's path as it started, by its device.
         image: String,
     },
     /// Windows lets this process not open it.

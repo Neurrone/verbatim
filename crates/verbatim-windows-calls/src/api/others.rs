@@ -35,7 +35,10 @@ api! {
         ExitCode => fn exit_code(process: Pr) -> Result<P<u32>, P<i32>>, reads;
         /// `GetProcessTimes`' creation time, in 100 ns.
         Created => fn created(process: Pr) -> Result<P<u64>, P<i32>>, reads;
-        /// `QueryFullProcessImageNameW`.
+        /// The executable's path as the process started, by its device:
+        /// `QueryFullProcessImageNameW` with `PROCESS_NAME_NATIVE`, since every
+        /// caller needs the file's name alone, and the other form asks the file
+        /// system for it, which can wait for an antivirus.
         Image => fn image(process: Pr) -> Result<P<Utf16>, P<i32>>, reads;
         /// Whether the process is signalled, which is whether it has
         /// exited: `WaitForSingleObject` for no time, so no caller of this

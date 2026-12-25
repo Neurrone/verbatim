@@ -17,9 +17,9 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::System::Threading::{
     CloseThreadpoolWait, CreateThreadpoolWait, GetExitCodeProcess, GetProcessTimes, OpenProcess,
-    PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-    PTP_CALLBACK_INSTANCE, PTP_WAIT, QueryFullProcessImageNameW, SetThreadpoolWait,
-    SetThreadpoolWaitEx, WaitForSingleObject,
+    PROCESS_NAME_FORMAT, PROCESS_NAME_NATIVE, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PTP_CALLBACK_INSTANCE, PTP_WAIT,
+    QueryFullProcessImageNameW, SetThreadpoolWait, SetThreadpoolWaitEx, WaitForSingleObject,
 };
 use windows::core::PWSTR;
 
@@ -70,13 +70,27 @@ impl QueryHandle {
         created(self.handle()).map_err(|error| error.code().0)
     }
 
-    /// The executable's full path. Local.
+    /// The executable's full path, as Windows' other calls take one. Windows
+    /// asks the file system for the file's present name, which can wait for a
+    /// file system filter, such as an antivirus's: a caller that needs the
+    /// file's name alone calls [`Self::image_at_start`].
     ///
     /// # Errors
     ///
     /// The call's failure, as its `HRESULT`.
     pub fn image(&self) -> Result<String, i32> {
-        image(self.handle(), MAX_PATH).map_err(|error| error.code().0)
+        image(self.handle(), PROCESS_NAME_WIN32, MAX_PATH).map_err(|error| error.code().0)
+    }
+
+    /// The executable's path as the process started, by its device
+    /// (`\Device\HarddiskVolume3\...`): what Windows kept of it, with no call to
+    /// the file system. Its last part is the file's name.
+    ///
+    /// # Errors
+    ///
+    /// The call's failure, as its `HRESULT`.
+    pub fn image_at_start(&self) -> Result<String, i32> {
+        image(self.handle(), PROCESS_NAME_NATIVE, MAX_PATH).map_err(|error| error.code().0)
     }
 
     /// Whether the process is signalled, which is whether it has exited:
@@ -170,7 +184,8 @@ impl ProcessApi for Live {
     }
 
     fn image(&mut self, process: &QueryHandle) -> Result<Result<Utf16, i32>, Infallible> {
-        Ok(process.image().map(|image| Utf16::from(image.as_str())))
+        let image = process.image_at_start();
+        Ok(image.map(|image| Utf16::from(image.as_str())))
     }
 
     fn has_exited(&mut self, process: &QueryHandle) -> Result<Result<bool, i32>, Infallible> {
@@ -198,18 +213,20 @@ const MAX_PATH: usize = 260;
 /// The longest path Windows gives, in UTF-16 units.
 const LONGEST_PATH: usize = 32_768;
 
-/// The executable's full path of the process of `handle`, read into a
+/// The executable's path of the process of `handle`, in `format`, read into a
 /// buffer of `units`, grown while Windows says it is too short.
-fn image(handle: HANDLE, units: usize) -> windows::core::Result<String> {
+fn image(
+    handle: HANDLE,
+    format: PROCESS_NAME_FORMAT,
+    units: usize,
+) -> windows::core::Result<String> {
     let mut units = units.clamp(1, LONGEST_PATH);
     loop {
         let mut image = vec![0u16; units];
         let mut length = u32::try_from(units).unwrap_or(u32::MAX);
         let buffer = PWSTR(image.as_mut_ptr());
         // SAFETY: an open handle, and a buffer of the length given.
-        let read = unsafe {
-            QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, buffer, &raw mut length)
-        };
+        let read = unsafe { QueryFullProcessImageNameW(handle, format, buffer, &raw mut length) };
         match read {
             Ok(()) => {
                 let length = usize::try_from(length).unwrap_or(units).min(units);
@@ -423,7 +440,7 @@ impl Drop for ExitWait {
 
 #[cfg(test)]
 mod tests {
-    use super::{ExitWait, Exiting, Met, QueryHandle, image};
+    use super::{ExitWait, Exiting, Met, PROCESS_NAME_WIN32, QueryHandle, image};
     use std::sync::mpsc::{self, RecvTimeoutError, TryRecvError};
     use std::time::Duration;
 
@@ -437,13 +454,39 @@ mod tests {
             "the path is longer than the buffer tried"
         );
         let handle = QueryHandle::open(std::process::id()).expect("this process opens");
-        let short = image(handle.handle(), 4);
+        let short = image(handle.handle(), PROCESS_NAME_WIN32, 4);
         assert_eq!(short.expect("the image"), path.to_string_lossy());
+    }
+
+    /// The path as a process started is what Windows kept of it, by its
+    /// device, where the full path is asked of the file system: only that one
+    /// names a file renamed since.
+    #[test]
+    fn only_the_full_path_is_asked_of_the_file_system() {
+        let folder = verbatim_test_temp::TempFolder::new("image-renamed");
+        let (first, second) = (folder.path().join("a.exe"), folder.path().join("b.exe"));
+        let system = std::env::var_os("SystemRoot").expect("Windows' folder");
+        let sort = std::path::Path::new(&system).join("System32\\sort.exe");
+        std::fs::copy(sort, &first).expect("a copy of sort");
+        let (mut child, process) = started(&first);
+        std::fs::rename(&first, &second).expect("a running program's file is renamed");
+        let read = (process.image_at_start(), process.image());
+        drop(child.stdin.take());
+        child.wait().expect("the child ends");
+        let (kept, asked) = (read.0.expect("a path"), read.1.expect("a path"));
+        assert!(kept.starts_with("\\Device\\"), "{kept}");
+        assert!(kept.ends_with("\\a.exe"), "{kept}");
+        assert!(asked.ends_with("\\b.exe"), "{asked}");
     }
 
     /// Windows' `sort`, which runs until its input is closed, opened.
     fn sort() -> (std::process::Child, QueryHandle) {
-        let child = std::process::Command::new("sort.exe")
+        started(std::path::Path::new("sort.exe"))
+    }
+
+    /// The program `path`, a `sort`, started and opened.
+    fn started(path: &std::path::Path) -> (std::process::Child, QueryHandle) {
+        let child = std::process::Command::new(path)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::null())
             .spawn()

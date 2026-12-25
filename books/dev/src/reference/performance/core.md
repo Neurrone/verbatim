@@ -21,7 +21,7 @@ Release build of 1fadab9e8, 2026-12-26, on Windows 11 26H2, build 26300, with no
 - In File Explorer the focus stands in the listener's queue 7 ms at the median, behind the item's selection event, whose walk to its window File Explorer answers first.
 - Notepad's Open dialog is the longest wait seen for a key: 697, 759 and 799 ms from Control+O to its first speech, in 3 runs. The reads wait for the dialog's thread while it builds the dialog, one walk through UI Automation alone for up to 0.3 s.
 - A window's opening makes its first reads slow. In a File Explorer folder's opening, the request that reads its first item's focus took 218 to 273 ms in five recordings, 38 to 65 ms of it UI Automation and the rest MSAA; a CPU trace shows the thread of the folder's window running throughout, filling the folder.
-- The first read of a program's path can wait for the antivirus: once, as Edge opened, `QueryFullProcessImageNameW` held Core's thread for 244 ms until Microsoft Defender's process woke it, in a run with a CPU trace. Of 10,726 such reads in 77 recordings, the next longest took 22 ms.
+- A program's name is read with `PROCESS_NAME_NATIVE`, the path Windows kept as the process started. The other form asks the file system for the file's present name, and so can wait for the antivirus: once, as Edge opened, it held Core's thread for 244 ms until Microsoft Defender's process woke it. A test in `crates/verbatim-win32/src/process.rs` shows which form asks the file. On the running processes of one desktop the native form took 1.4 microseconds against 22 (medians of 1,120 calls, 2026-12-26).
 
 ## Wake-ups and processor time
 
