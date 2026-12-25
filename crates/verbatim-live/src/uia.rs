@@ -5,10 +5,10 @@ use std::convert::Infallible;
 use verbatim_log::{self as log, Category};
 use verbatim_model::WindowHandle;
 use verbatim_reader_rules_rewrite::platform::Opens;
-use verbatim_recording::raw::Raw;
+use verbatim_recording::raw::{Raw, RawAnswer};
 use verbatim_recording::utf16::Utf16;
 use verbatim_uia::text::{TextPatternExt, TextRangeExt};
-use verbatim_uia::{ById, ByIdExt, CachedRead, InMta, Subscription};
+use verbatim_uia::{ById, ByIdExt, CachedRead, Held, InMta, Subscription};
 use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::api::program::{ProgramAnswer, ProgramFailure, Shapes};
 use verbatim_windows_calls::api::uia::{
@@ -19,7 +19,7 @@ use verbatim_windows_calls::api::{
     Handled, Route, TreeScope, UiaApi, UiaCacheApi, UiaCallback, UiaEventApi, UiaSink,
 };
 use verbatim_windows_calls::failure::Call;
-use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::System::Variant::{VARIANT, VT_UNKNOWN};
 use windows::Win32::UI::Accessibility::{
     IUIAutomationElement, IUIAutomationElementArray, IUIAutomationTextRange, NotificationKind,
     NotificationProcessing, StructureChangeType, TextUnit as UiaUnit, TextUnit_Character,
@@ -97,11 +97,36 @@ fn cached(
     property: UiaPropertyId,
     ignore_default: bool,
 ) -> Result<Raw, CachedFailure> {
-    match element.0.get(mta).cached(property.0, ignore_default) {
-        Ok(read) => Ok(verbatim_uia::raw_variant(&read)),
-        Err(CachedRead::Failed(error)) => Err(CachedFailure::Failed(failed(error))),
-        Err(CachedRead::NotRequested) => Err(CachedFailure::NotRequested),
+    let element = element.0.get(mta);
+    if ignore_default {
+        held(element, property).map(|read| match read {
+            Held::Value(value) => verbatim_uia::raw_variant(&value),
+            Held::NotSupported => not_supported(),
+        })
+    } else {
+        let read = element.cached_or_default(property.0);
+        read.map(|value| verbatim_uia::raw_variant(&value))
+            .map_err(|why| unread(&why))
     }
+}
+
+fn held(element: &ById, property: UiaPropertyId) -> Result<Held, CachedFailure> {
+    element.cached(property.0).map_err(|why| unread(&why))
+}
+
+fn unread(why: &CachedRead) -> CachedFailure {
+    match why {
+        CachedRead::Failed(error) => CachedFailure::Failed(failed(*error)),
+        CachedRead::NotRequested => CachedFailure::NotRequested,
+    }
+}
+
+/// UI Automation's "not supported" sentinel, as `raw_variant` reads it.
+fn not_supported() -> Raw {
+    Raw::Variant(Box::new(RawAnswer {
+        vt: VT_UNKNOWN.0,
+        v: Raw::NotSupported,
+    }))
 }
 
 /// Both live APIs' reads of an element's cache are [`cached`].
@@ -201,13 +226,13 @@ impl UiaApi for Live {
         element: &Element,
         property: &UiaPropertyId,
     ) -> Result<Result<ElementsOr<Element>, CachedFailure>, Infallible> {
-        Ok(match self.opened(element).cached(property.0, true) {
-            Ok(read) => self
+        let read = held(self.opened(element), *property);
+        Ok(read.and_then(|read| match read {
+            Held::Value(read) => self
                 .elements_or(&read)
                 .map_err(|error| CachedFailure::Failed(failed(error))),
-            Err(CachedRead::Failed(error)) => Err(CachedFailure::Failed(failed(error))),
-            Err(CachedRead::NotRequested) => Err(CachedFailure::NotRequested),
-        })
+            Held::NotSupported => Ok(ElementsOr::Value(not_supported())),
+        }))
     }
 
     fn runtime_id(&mut self, element: &Element) -> Result<Result<Vec<i32>, i32>, Infallible> {

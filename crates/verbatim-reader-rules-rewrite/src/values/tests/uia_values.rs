@@ -907,7 +907,7 @@ fn a_combo_box_with_no_value_pattern_has_its_selected_items_name() {
                 script.world().current(
                     el("item"),
                     uia::NAME,
-                    Access::Plain,
+                    Access::DefaultIfLacking,
                     Ok::<_, CallError>(text(name)),
                 );
             }

@@ -169,7 +169,7 @@ fn focus_checked_with(
         world.current(
             el("sender"),
             uia::HAS_KEYBOARD_FOCUS,
-            Access::Plain,
+            Access::DefaultIfLacking,
             Ok(Value::Bool(true)),
         );
     }
@@ -322,7 +322,7 @@ fn a_keyboard_focus_read_with_no_answer_says_why() {
         } else {
             script
                 .world()
-                .current(el("sender"), focus, Access::Plain, answer);
+                .current(el("sender"), focus, Access::DefaultIfLacking, answer);
         }
         let (focused, lines) = logged(|| has_focus(&mut script, &el("sender")));
         assert_eq!(focused, expected);
@@ -376,13 +376,13 @@ fn a_focus_check_reads_each_kept_elements_keyboard_focus() {
             world.current(
                 el("gone"),
                 uia::HAS_KEYBOARD_FOCUS,
-                Access::Plain,
+                Access::DefaultIfLacking,
                 Err(CallError::Gone(GoneBy::Check)),
             );
             world.current(
                 el("kept"),
                 uia::HAS_KEYBOARD_FOCUS,
-                Access::Plain,
+                Access::DefaultIfLacking,
                 Ok(Value::Bool(false)),
             );
         },

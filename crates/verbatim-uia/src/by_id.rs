@@ -9,9 +9,12 @@
 //! read in the workspace (`cargo xtask ci`, `xtask/src/cached_reads.rs`).
 //! The reader's logic chooses the ids and judges what they answer.
 //!
-//! An element whose cache a remote program filled ([`ById::answered`]) reads
-//! like one that a call filled: a property it lacks is "not supported", though
-//! its cache holds the property's default ([`lack_told`]).
+//! A read says so when the element lacks the property ([`Held::NotSupported`]);
+//! who wants UI Automation's default there asks for it by name
+//! ([`ById::cached_or_default`]). An element that a remote program answers
+//! ([`Answered`]) reads alike, though its cache holds only the default
+//! ([`lack_told`]): it is opened by [`ById::answered`] alone, which must be told
+//! what it lacks, so no program's result reaches a reader another way.
 //!
 //! Every method that reaches the application's process counts one call on
 //! this thread (`verbatim_win32::calls`), as [`crate::ElementExt`]'s do.
@@ -31,8 +34,8 @@ use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::failure::{Call, CallError};
 
 use crate::Uia;
-use crate::com::{Called as _, not_supported, variant_optional_bool};
-use crate::defaults::{LackTold, lack_told};
+use crate::com::{Called as _, is_not_supported, variant_optional_bool};
+use crate::defaults::{LackTold, lack_told, told_by_program};
 use crate::element::{ElementExt, WalkerExt};
 
 /// A cache request of property ids, for the element alone, in full mode.
@@ -49,6 +52,74 @@ pub struct ById {
     element: IUIAutomationElement,
     ids: Arc<[i32]>,
     filled: Filled,
+}
+
+/// What an element's cache holds of a property.
+///
+/// It is no value until the lack is judged, so a default is never taken for an
+/// answer of the application by oversight:
+///
+/// ```compile_fail,E0308
+/// # use verbatim_uia::ById;
+/// # use windows::Win32::System::Variant::VARIANT;
+/// fn toggle_state(button: &ById) -> Option<VARIANT> {
+///     button.cached(30086).ok()
+/// }
+/// ```
+///
+/// ```
+/// # use verbatim_uia::{ById, Held};
+/// # use windows::Win32::System::Variant::VARIANT;
+/// fn toggle_state(button: &ById) -> Option<VARIANT> {
+///     match button.cached(30086).ok()? {
+///         Held::Value(state) => Some(state),
+///         Held::NotSupported => None,
+///     }
+/// }
+/// ```
+#[derive(Clone, Debug)]
+pub enum Held {
+    /// What the application answered; for a property of [`LackTold::AsNone`]
+    /// that a program cached, maybe its default, which every read takes as
+    /// none.
+    Value(VARIANT),
+    /// The element does not have the property.
+    NotSupported,
+}
+
+/// An element as a remote program answers it: its cache holds a default for a
+/// property it lacks. Nothing reads it but [`ById::answered`]:
+///
+/// ```compile_fail,E0308
+/// # use verbatim_uia::{Answered, ById};
+/// fn read(result: Answered) -> ById {
+///     ById::delivered(result, &[30086])
+/// }
+/// ```
+///
+/// ```
+/// # use std::sync::Arc;
+/// # use verbatim_uia::{Answered, ById};
+/// fn read(result: Answered) -> Option<ById> {
+///     ById::answered(result, &Arc::from([30086]), &[])
+/// }
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Answered(IUIAutomationElement);
+
+impl Answered {
+    /// `element`, one of a program's results.
+    #[must_use]
+    pub const fn new(element: IUIAutomationElement) -> Self {
+        Self(element)
+    }
+
+    /// The element with its defaults, for a test of what a program answers.
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub const fn with_defaults(&self) -> &IUIAutomationElement {
+        &self.0
+    }
 }
 
 /// What filled an element's cache.
@@ -204,15 +275,23 @@ impl ById {
     }
 
     /// `element` as a remote program answers it, its cache filled with `ids`
-    /// and with the patterns that [`lack_told`] names for them, `lacks` those
-    /// that the program told it lacks.
+    /// and with the patterns that [`lack_told`] names for them, `lacks` whether
+    /// it lacks each of [`told_by_program`], in order. None when the program
+    /// told of more or fewer. A pattern it did not cache fails the reads of
+    /// that pattern's properties.
     #[must_use]
-    pub fn answered(element: IUIAutomationElement, ids: &Arc<[i32]>, lacks: Vec<i32>) -> Self {
-        Self {
-            element,
-            ids: Arc::clone(ids),
-            filled: Filled::ByProgram(lacks.into()),
+    pub fn answered(element: Answered, ids: &Arc<[i32]>, lacks: &[bool]) -> Option<Self> {
+        let told = told_by_program(ids);
+        if told.len() != lacks.len() {
+            return None;
         }
+        let lacking = told.into_iter().zip(lacks);
+        let lacking = lacking.filter_map(|(id, lacks)| lacks.then_some(id));
+        Some(Self {
+            element: element.0,
+            ids: Arc::clone(ids),
+            filled: Filled::ByProgram(lacking.collect()),
+        })
     }
 
     /// The element, for its live calls.
@@ -221,22 +300,44 @@ impl ById {
         &self.element
     }
 
-    /// Property `id` as it was cached (`GetCachedPropertyValueEx`), UI
-    /// Automation's "not supported" sentinel in place of its default when
-    /// `ignore_default`. Local.
+    /// Property `id` as it was cached (`GetCachedPropertyValueEx`), or that the
+    /// element lacks it. Local.
     ///
     /// # Errors
     ///
     /// [`CachedRead::NotRequested`], with no read made, for an id its
     /// request did not hold; else the COM error of the read.
-    pub fn cached(&self, id: i32, ignore_default: bool) -> Result<VARIANT, CachedRead> {
-        if !self.ids.contains(&id) {
-            return Err(CachedRead::NotRequested);
+    pub fn cached(&self, id: i32) -> Result<Held, CachedRead> {
+        self.requested(id)?;
+        if self.lacks(id)? {
+            return Ok(Held::NotSupported);
         }
-        if ignore_default && self.lacks(id)? {
-            return not_supported().map_err(CachedRead::Failed);
+        let held = self.held(id, true)?;
+        Ok(if is_not_supported(&held) {
+            Held::NotSupported
+        } else {
+            Held::Value(held)
+        })
+    }
+
+    /// Property `id` as it was cached, or UI Automation's default when the
+    /// element lacks it, which nothing then tells from an answer of the
+    /// application. Local.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::cached`]'s.
+    pub fn cached_or_default(&self, id: i32) -> Result<VARIANT, CachedRead> {
+        self.requested(id)?;
+        self.held(id, false)
+    }
+
+    fn requested(&self, id: i32) -> Result<(), CachedRead> {
+        if self.ids.contains(&id) {
+            Ok(())
+        } else {
+            Err(CachedRead::NotRequested)
         }
-        self.held(id, ignore_default)
     }
 
     /// Whether its cache, which a program filled, holds a default for `id`.
@@ -363,7 +464,7 @@ impl ByIdExt for IUIAutomationElement {
 
 #[cfg(test)]
 mod tests {
-    use super::CachedRead;
+    use super::{Answered, ById, CachedRead, Held};
     use windows::Win32::System::Variant::VT_BSTR;
 
     use crate::Uia;
@@ -371,6 +472,34 @@ mod tests {
 
     const NAME: i32 = 30005;
     const NATIVE_WINDOW: i32 = 30020;
+    const IS_ENABLED: i32 = 30010;
+
+    /// A program's element is read only with what the program told it lacks,
+    /// neither more nor less, and then says that it lacks it.
+    #[test]
+    fn a_programs_element_is_not_read_without_what_it_lacks() {
+        std::thread::spawn(|| {
+            let mta = Mta::join().expect("the apartment");
+            let uia = Uia::new().expect("a client");
+            let request = uia.id_request(&[NAME, IS_ENABLED]).expect("a request");
+            let root = uia.root_element().expect("the desktop's root");
+            let filled = request.fill(&root).expect("the root, filled");
+            let told = |lacks: &[bool]| {
+                let result = Answered::new(filled.element().clone());
+                ById::answered(result, &request.ids, lacks)
+            };
+            assert!(told(&[]).is_none());
+            assert!(told(&[true, true]).is_none());
+            let read = told(&[true]).expect("one told").cached(IS_ENABLED);
+            assert!(matches!(read, Ok(Held::NotSupported)), "{read:?}");
+            let read = told(&[false]).expect("one told").cached(IS_ENABLED);
+            assert!(matches!(read, Ok(Held::Value(_))), "{read:?}");
+            drop((filled, root, request, uia));
+            mta.leave();
+        })
+        .join()
+        .expect("the test's thread");
+    }
 
     /// An element reads the ids its request held from its cache, and an id
     /// it did not hold is refused with no read made.
@@ -382,9 +511,9 @@ mod tests {
             let root = uia.root_element().expect("the desktop's root");
             let request = uia.id_request(&[NAME]).expect("a request");
             let filled = request.fill(&root).expect("the root, filled");
-            let name = filled.cached(NAME, false).expect("its name");
+            let name = filled.cached_or_default(NAME).expect("its name");
             assert_eq!(name.vt(), VT_BSTR);
-            let refused = filled.cached(NATIVE_WINDOW, false).map(drop);
+            let refused = filled.cached(NATIVE_WINDOW).map(drop);
             assert_eq!(refused, Err(CachedRead::NotRequested));
             drop((filled, root, uia));
             mta.leave();

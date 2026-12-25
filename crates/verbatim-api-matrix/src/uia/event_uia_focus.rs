@@ -17,8 +17,8 @@ use crate::common::{Api, Listener, MockApp, OwnWindow, bring_to_front, on_blocki
 fn named(heard: Heard<Element>) -> (Call<Value>, Call<Value>) {
     on_blocking_platform(move |platform, may_block| {
         let element = heard.object.element.open(may_block);
-        let name = platform.current(&element, uia::NAME, Access::IgnoreDefault);
-        let focused = platform.current(&element, uia::HAS_KEYBOARD_FOCUS, Access::IgnoreDefault);
+        let name = platform.current(&element, uia::NAME, Access::AbsentIfLacking);
+        let focused = platform.current(&element, uia::HAS_KEYBOARD_FOCUS, Access::AbsentIfLacking);
         (name, focused)
     })
 }

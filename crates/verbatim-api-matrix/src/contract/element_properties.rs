@@ -46,7 +46,7 @@ fn program(cell: &IUIAutomationElement, asked: UIA_PROPERTY_ID) -> (Operation, R
     let _ = b.text_range_get_text(whole, all);
     b.try_catch(
         |b| {
-            let _ = b.property(cell, UIA_NamePropertyId.0);
+            let _ = b.property_or_default(cell, UIA_NamePropertyId.0);
         },
         |b, _| {
             let first = b.uint(0);
@@ -101,7 +101,7 @@ fn answered(gone: Option<&str>, asked: UIA_PROPERTY_ID) -> Result<Result<bool, H
     let [Value::Element(cell)] = found.as_slice() else {
         panic!("{gone:?} {asked:?}: {found:?}");
     };
-    Ok(holds_elements(cell, asked))
+    Ok(holds_elements(cell.with_defaults(), asked))
 }
 
 /// A cell answered by a program keeps the grid and the headers its cache was

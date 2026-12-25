@@ -82,7 +82,7 @@ fn by_program(element: &IUIAutomationElement) -> Around {
         list.iter()
             .map(|value| {
                 if let Value::Element(element) = value {
-                    Some(id(element))
+                    Some(id(element.with_defaults()))
                 } else {
                     assert!(matches!(value, Value::Null), "{value:?}");
                     None
@@ -147,7 +147,7 @@ fn a_program_ends_its_walk_at_a_child_window_of_another_thread() {
     let mut b = Builder::new();
     for element in [&window, &child] {
         let element = b.import_element(element);
-        let name = b.property(element, UIA_NamePropertyId.0);
+        let name = b.property_or_default(element, UIA_NamePropertyId.0);
         b.add_to_results(name);
     }
     let Err(Error::Failed(failure)) = b.finish().execute() else {

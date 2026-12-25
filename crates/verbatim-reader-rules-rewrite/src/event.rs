@@ -412,7 +412,7 @@ pub fn uia_heard<P: CallbackApis + Witnessed>(
     let window = values::own_window(api, &sender).map_err(NotHeard::Missed)?;
     let nearest = Nearest::of(nearest, window);
     // A process that cannot be read is none: the event is not heard.
-    let process = match cached(api, &sender, uia::PROCESS_ID, Access::Plain).or_fail() {
+    let process = match cached(api, &sender, uia::PROCESS_ID, Access::DefaultIfLacking).or_fail() {
         // A process id of 0, or below, names no process.
         Ok(Value::I4(pid)) => u32::try_from(pid).ok().and_then(Pid::known),
         Ok(
@@ -542,7 +542,7 @@ fn brought_value<P: CallbackApis + Witnessed>(
     sender: &P::Element,
     property: UiaPropertyId,
 ) -> Result<Result<Value, AppFailure>, NotHeard> {
-    match cached(api, sender, property, Access::Plain).or_fail() {
+    match cached(api, sender, property, Access::DefaultIfLacking).or_fail() {
         Ok(value) => Ok(Ok(value)),
         Err(CallError::Failed(failure)) => Ok(Err(failure)),
         Err(CallError::Refused) => Err(NotHeard::Refused),

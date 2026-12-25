@@ -294,7 +294,7 @@ fn control(row: &Row, expected: &Is) -> Scripted {
         script
             .world()
             .elements(el("e"), uia::SELECTED_ITEMS, one)
-            .current(el("first"), uia::NAME, Access::Plain, second);
+            .current(el("first"), uia::NAME, Access::DefaultIfLacking, second);
     } else if row.of == PropertyId::Suggestions && *expected == flag(true) {
         script.world().elements(el("e"), uia::CONTROLLER_FOR, one);
     }
@@ -355,7 +355,7 @@ fn a_selected_element_that_cannot_be_read_is_no_value() {
             let gone = Err::<Value, _>(uia_gone());
             script
                 .world()
-                .current(el("first"), uia::NAME, Access::Plain, gone);
+                .current(el("first"), uia::NAME, Access::DefaultIfLacking, gone);
         }
         script
             .world()

@@ -108,13 +108,19 @@ fn the_senders_runtime_id_is_read_with_no_call() {
         let wait = held.lock().expect("one event");
         wait.recv().expect("mockapp holds its next call");
         let mut calls = Recorded::new(CallbackCalls::new(mta), unrecorded());
-        let cached = cached(&mut calls, &sender, uia::RUNTIME_ID, Access::IgnoreDefault).or_fail();
+        let cached = cached(
+            &mut calls,
+            &sender,
+            uia::RUNTIME_ID,
+            Access::AbsentIfLacking,
+        )
+        .or_fail();
         let (lease, leased) = Lease::new();
         let mta = calls.into_api().end();
         let mut platform = worker(mta, Runs::Listener, leased, unrecorded()).expect("a platform");
         let live = platform.runtime_id(&sender);
         read.send(Sender { cached, live }).expect("the test waits");
-        let name = platform.current(&sender, uia::NAME, Access::IgnoreDefault);
+        let name = platform.current(&sender, uia::NAME, Access::AbsentIfLacking);
         control.send(name).expect("the test waits");
         end(platform).leave();
         drop(lease);

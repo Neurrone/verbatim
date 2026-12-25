@@ -172,7 +172,7 @@ impl Script {
         let call = Call::Uia(UiaCall::Current {
             element,
             property,
-            ignore_default: access == Access::IgnoreDefault,
+            ignore_default: access == Access::AbsentIfLacking,
         });
         self.put(fact, &call, &answer);
         self

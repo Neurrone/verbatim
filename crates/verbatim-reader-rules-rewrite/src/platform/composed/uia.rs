@@ -24,7 +24,7 @@ pub fn cached<A: UiaCacheApi + Witnessed>(
     property: UiaPropertyId,
     access: Access,
 ) -> Asked {
-    let ignore = access == Access::IgnoreDefault;
+    let ignore = access == Access::AbsentIfLacking;
     Asked::new(match api.cached(element, &property, &ignore) {
         Ok(Ok(read)) => answers::value(&read),
         Ok(Err(why)) => Err(uncached(property, why)),
@@ -94,7 +94,7 @@ impl<A: Apis> Platform<A> {
         property: UiaPropertyId,
         access: Access,
     ) -> Call<Value> {
-        let ignore = access == Access::IgnoreDefault;
+        let ignore = access == Access::AbsentIfLacking;
         let read = self.api.current(element, &property, &ignore);
         answers::value(&Self::uia(read)?)
     }

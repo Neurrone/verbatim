@@ -33,10 +33,11 @@ impl Builder {
         })
     }
 
-    /// An element's current value for `property`, defaults included: the
-    /// common case of [`Builder::get_property_value`].
+    /// An element's current value for `property`, or its default, which
+    /// nothing tells from an answer of the application:
+    /// [`Builder::get_property_value`] tells.
     #[track_caller]
-    pub fn property(&mut self, element: Reg<Element>, property: i32) -> Reg<Any> {
+    pub fn property_or_default(&mut self, element: Reg<Element>, property: i32) -> Reg<Any> {
         let property = self.int(property);
         let ignore_default = self.bool(false);
         self.get_property_value(element, property, ignore_default)

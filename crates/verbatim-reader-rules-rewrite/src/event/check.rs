@@ -239,7 +239,7 @@ pub(super) fn has_focus<P: Apis>(
     platform: &mut Platform<P>,
     element: &P::Element,
 ) -> Result<bool, NoAnswer> {
-    match platform.current(element, uia::HAS_KEYBOARD_FOCUS, Access::Plain) {
+    match platform.current(element, uia::HAS_KEYBOARD_FOCUS, Access::DefaultIfLacking) {
         Ok(Value::Bool(focused)) => Ok(focused),
         Ok(other) => {
             let why = AppFailure::Unreadable;

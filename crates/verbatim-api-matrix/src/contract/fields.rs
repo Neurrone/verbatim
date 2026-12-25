@@ -190,12 +190,12 @@ fn say(ran: &Outcome, out: &Registers, open: &mut Vec<(bool, Vec<i32>)>, said: &
                 let Some(Value::Element(element)) = elements.next() else {
                     panic!("no element for a control");
                 };
-                open.push((later, runtime_id(&element)));
+                open.push((later, runtime_id(element.with_defaults())));
                 format!(
                     "{}{}{}",
                     if earlier { "~" } else { "" },
                     if leaf { "=" } else { "<" },
-                    cached_id(&element) + if empty { " empty" } else { "" }
+                    cached_id(element.with_defaults()) + if empty { " empty" } else { "" }
                 )
             }
         });
@@ -407,7 +407,7 @@ fn a_runtime_id_is_known_by_its_numbers() {
     let page = Page::of(app.window());
     let mut b = Builder::new();
     let within = text(&mut b, &page.document);
-    let id = b.property(within.element, UIA_RuntimeIdPropertyId.0);
+    let id = b.property_or_default(within.element, UIA_RuntimeIdPropertyId.0);
     let numbers = b.new_array();
     for number in runtime_id(&page.document) {
         let number = b.int(number);

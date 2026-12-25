@@ -21,7 +21,9 @@
 //!   readers send it raw ([`raw_probe_parts`]) for the reader rules to
 //!   judge (blocking; run it only on a deadline-guarded worker).
 //! - [`ById`], filled by an [`IdRequest`]: every cached read of an element,
-//!   by the ids its request held: the only cached reads in the workspace.
+//!   by the ids its request held: the only cached reads in the workspace. A
+//!   read's [`Held`] says when the element lacks the property, and a remote
+//!   program's result ([`Answered`]) is read no other way.
 //! - [`calls`] â€” what this crate counts as a cross-process call, in the
 //!   per-thread count `verbatim_win32::calls` keeps, and its count of
 //!   failed cached reads.
@@ -67,13 +69,13 @@
 mod answered;
 pub use answered::served_only_by_uia_proxies;
 mod by_id;
-pub use by_id::{ById, ByIdExt, CachedRead, IdRequest};
+pub use by_id::{Answered, ById, ByIdExt, CachedRead, Held, IdRequest};
 mod cache;
 pub mod calls;
 mod client;
 mod com;
 mod defaults;
-pub use defaults::{LackTold, lack_told};
+pub use defaults::{LackTold, lack_told, told_by_program};
 mod element;
 mod focus;
 mod group;

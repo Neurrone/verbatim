@@ -375,7 +375,7 @@ fn runtime_ids_are_read_and_compared_in_a_program() {
     let imported = b.import_element(&news);
     let reached = b.text_range_get_enclosing_element(inside);
     let [document, imported, reached] = [text.element, imported, reached].map(|element| {
-        let id = b.property(element, UIA_RuntimeIdPropertyId.0);
+        let id = b.property_or_default(element, UIA_RuntimeIdPropertyId.0);
         b.add_to_results(id)
     });
     let array = b.is(TypeTest::Array, imported);
@@ -453,7 +453,7 @@ fn an_array_of_children_is_kept_inside_another() {
     let size = b.add_to_results(size);
     let second = b.array_get_at(kept, one).assume::<kind::Element>();
     let name = b
-        .property(second, UIA_NamePropertyId.0)
+        .property_or_default(second, UIA_NamePropertyId.0)
         .assume::<kind::Str>();
     let name = b.add_to_results(name);
     let _ = b.array_remove_at(kept, zero);
@@ -518,6 +518,7 @@ fn elements_answered_in_an_array_keep_the_cache_the_program_filled() {
             let Value::Element(element) = found else {
                 panic!("{found:?} is no element");
             };
+            let element = element.with_defaults();
             // SAFETY: an element, read from its own cache.
             unsafe {
                 assert!(element.CurrentName().is_err(), "the application has ended");
@@ -648,14 +649,14 @@ fn assert_around(page: &Page, part: &str, at: (i32, i32), around: &str, inside: 
     let part_range = range(&mut b, &text, at);
     let enclosing = b.text_range_get_enclosing_element(part_range);
     let id = b
-        .property(enclosing, UIA_AutomationIdPropertyId.0)
+        .property_or_default(enclosing, UIA_AutomationIdPropertyId.0)
         .assume::<kind::Str>();
     let id = b.add_to_results(id);
     let children = b.text_range_get_children(part_range);
     let names = b.new_array();
     let names = b.add_to_results(names);
     each(&mut b, children, |b, child| {
-        let name = b.property(child.assume(), UIA_NamePropertyId.0);
+        let name = b.property_or_default(child.assume(), UIA_NamePropertyId.0);
         b.array_append(names, name);
     });
     let ran = run(b);
@@ -677,7 +678,7 @@ fn the_walk_up_ends_at_the_texts_own_element() {
     ] {
         let mut b = Builder::new();
         let text = text(&mut b, &page.document);
-        let own = b.property(text.element, UIA_RuntimeIdPropertyId.0);
+        let own = b.property_or_default(text.element, UIA_RuntimeIdPropertyId.0);
         let start = b.import_element(&page.element(from));
         let at = b.new_null_element();
         b.set(at, start);
@@ -685,12 +686,12 @@ fn the_walk_up_ends_at_the_texts_own_element() {
         let passed = b.add_to_results(passed);
         b.while_(
             |b| {
-                let id = b.property(at, UIA_RuntimeIdPropertyId.0);
+                let id = b.property_or_default(at, UIA_RuntimeIdPropertyId.0);
                 let (same, _) = same_id(b, id.assume(), own.assume(), 16);
                 b.not(same)
             },
             |b| {
-                let id = b.property(at, UIA_AutomationIdPropertyId.0);
+                let id = b.property_or_default(at, UIA_AutomationIdPropertyId.0);
                 b.array_append(passed, id);
                 let parent = b.navigate(at, NavigationDirection::Parent);
                 b.set(at, parent);
@@ -771,7 +772,7 @@ fn a_run_is_not_interrupted_by_the_windows_messages() {
             let link = b.import_element(&news);
             let mut name = b.new_null();
             for _ in 0..20 {
-                name = b.property(link, UIA_NamePropertyId.0);
+                name = b.property_or_default(link, UIA_NamePropertyId.0);
             }
             b.add_to_results(name);
             built.send(()).expect("the test waits");
@@ -804,18 +805,18 @@ fn an_element_gone_in_a_run_fails_its_next_read_alone() {
     let mut b = Builder::new();
     let text = text(&mut b, &page.document);
     let link = link(&mut b, &text);
-    let before = b.property(link, UIA_NamePropertyId.0);
+    let before = b.property_or_default(link, UIA_NamePropertyId.0);
     let before = b.add_to_results(before);
     go(&mut b, &text);
     let after = b.new_int(0);
     let after = b.add_to_results(after);
     b.try_catch(
         |b| {
-            let _ = b.property(link, UIA_NamePropertyId.0);
+            let _ = b.property_or_default(link, UIA_NamePropertyId.0);
         },
         |b, status| b.set(after, status),
     );
-    let end = b.property(text.element, UIA_NamePropertyId.0);
+    let end = b.property_or_default(text.element, UIA_NamePropertyId.0);
     let end = b.add_to_results(end);
     let ran = run(b);
     assert!(matches!(ran.get(before), Ok(Value::String(name)) if super::is(&name, "the news")));
@@ -850,7 +851,7 @@ fn a_gone_element_in_a_runs_answer_fails_the_run_unless_replaced() {
         app.apply("disconnect news RangeGetText");
         let mut b = Builder::new();
         let text = text(&mut b, &page.document);
-        let name = b.property(text.element, UIA_NamePropertyId.0);
+        let name = b.property_or_default(text.element, UIA_NamePropertyId.0);
         let name = b.add_to_results(name);
         let found = answered_then_gone(&mut b, &text);
         if replaced {
@@ -858,7 +859,7 @@ fn a_gone_element_in_a_runs_answer_fails_the_run_unless_replaced() {
             let link = b.array_get_at(found, first).assume::<kind::Element>();
             b.try_catch(
                 |b| {
-                    let _ = b.property(link, UIA_NamePropertyId.0);
+                    let _ = b.property_or_default(link, UIA_NamePropertyId.0);
                 },
                 |b, _| {
                     let none = b.new_null();
@@ -937,12 +938,12 @@ fn an_element_gone_before_a_run_fails_it_at_its_start() {
         let mut b = Builder::new();
         let document = b.import_element(&page.document);
         let element = b.import_element(&news);
-        let name = b.property(document, UIA_NamePropertyId.0);
+        let name = b.property_or_default(document, UIA_NamePropertyId.0);
         let name = b.add_to_results(name);
         if reads {
             b.try_catch(
                 |b| {
-                    let _ = b.property(element, UIA_NamePropertyId.0);
+                    let _ = b.property_or_default(element, UIA_NamePropertyId.0);
                 },
                 |_, _| {},
             );

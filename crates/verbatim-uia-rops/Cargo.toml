@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 verbatim-model.workspace = true
+verbatim-uia.workspace = true
 verbatim-win32.workspace = true
 verbatim-windows-calls.workspace = true
 windows.workspace = true

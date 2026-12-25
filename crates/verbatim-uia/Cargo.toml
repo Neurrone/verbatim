@@ -22,7 +22,8 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 verbatim-protocol.workspace = true
 
 [features]
-# Calls of a registered focus handler, `FocusHandle::call`.
+# Calls of a registered focus handler, `FocusHandle::call`, and a program's
+# element read with its defaults, `Answered::with_defaults`.
 test-support = []
 
 [lints]

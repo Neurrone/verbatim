@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use verbatim_uia::{ById, LackTold, lack_told};
+use verbatim_uia::{ById, LackTold, lack_told, told_by_program};
 use verbatim_uia_rops::{Builder, Comparison, Reg, TypeTest, Value, kind};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use windows::Win32::UI::Accessibility::UIA_ControlTypePropertyId;
@@ -26,9 +26,8 @@ pub struct Elements {
 
 /// Of `properties`, those the program asks each element whether it has.
 fn asked(properties: &[UiaPropertyId]) -> Vec<i32> {
-    let ids = properties.iter().map(|property| property.0);
-    ids.filter(|id| lack_told(*id) == LackTold::ByProgram)
-        .collect()
+    let ids: Vec<i32> = properties.iter().map(|property| property.0).collect();
+    told_by_program(&ids)
 }
 
 /// What tells of the patterns of `properties`, each once, but for one asked.
@@ -117,7 +116,7 @@ impl Elements {
 
     fn ask(&self, b: &mut Builder, element: Reg<kind::Element>, lacks: List) {
         if self.asked.is_empty() {
-            let _ = b.property(element, UIA_ControlTypePropertyId.0);
+            let _ = b.property_or_default(element, UIA_ControlTypePropertyId.0);
         }
         let ignore_default = b.bool(true);
         // All are read before the first is told, so that a read that fails
@@ -152,17 +151,16 @@ pub fn answered(
     let mut lacks = lacks.iter();
     let mut all = Vec::with_capacity(elements.len());
     for element in elements {
-        let mut lacking = Vec::new();
-        for (id, told) in asked.iter().zip(lacks.by_ref().take(asked.len())) {
-            let Value::Bool(told) = told else {
-                return None;
-            };
-            if *told {
-                lacking.push(*id);
+        let told = lacks.by_ref().take(asked.len()).map(|told| {
+            if let Value::Bool(told) = told {
+                Some(*told)
+            } else {
+                None
             }
-        }
+        });
+        let told: Vec<bool> = told.collect::<Option<_>>()?;
         all.push(if let Value::Element(element) = element {
-            Some(ById::answered(element, &ids, lacking))
+            Some(ById::answered(element, &ids, &told)?)
         } else if matches!(element, Value::Null) {
             None
         } else {

@@ -302,7 +302,7 @@ impl Walk<'_> {
     /// An element's key. One with no runtime id has none, which stops the run:
     /// the calls compare such elements in another way.
     fn key(&self, b: &mut Builder, element: Element) -> Key {
-        let id = b.property(element, UIA_RuntimeIdPropertyId.0);
+        let id = b.property_or_default(element, UIA_RuntimeIdPropertyId.0);
         let is_id = b.is(TypeTest::Array, id);
         let none = b.not(is_id);
         b.if_(none, |b| self.stop(b, NO_RUNTIME_ID));

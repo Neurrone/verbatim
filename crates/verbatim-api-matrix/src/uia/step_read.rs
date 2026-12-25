@@ -74,17 +74,17 @@ fn after_its_window_is_destroyed() {
                 platform.api(),
                 &element,
                 uia::CLASS_NAME,
-                Access::IgnoreDefault,
+                Access::AbsentIfLacking,
             )
             .or_fail();
             made.send(()).expect("the test waits");
             reads.recv().expect("the window is destroyed");
-            let live = platform.current(&element, uia::CLASS_NAME, Access::IgnoreDefault);
+            let live = platform.current(&element, uia::CLASS_NAME, Access::AbsentIfLacking);
             let after = cached(
                 platform.api(),
                 &element,
                 uia::CLASS_NAME,
-                Access::IgnoreDefault,
+                Access::AbsentIfLacking,
             )
             .or_fail();
             (before, live, after)

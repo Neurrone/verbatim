@@ -146,6 +146,15 @@ const AS_NONE: [UIA_PROPERTY_ID; 27] = [
     UIA_SizeOfSetPropertyId,
 ];
 
+/// Those of `properties` of which a program itself must tell whether each
+/// element lacks them, in order ([`LackTold::ByProgram`]).
+#[must_use]
+pub fn told_by_program(properties: &[i32]) -> Vec<i32> {
+    let ids = properties.iter().copied();
+    ids.filter(|id| lack_told(*id) == LackTold::ByProgram)
+        .collect()
+}
+
 /// What tells that an element lacks `property`.
 #[must_use]
 pub fn lack_told(property: i32) -> LackTold {

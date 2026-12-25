@@ -1,13 +1,15 @@
 //! What a program's answer says of a property that an element does not have,
-//! beside a call's, for every property that UI Automation knows: its cache holds
-//! the property's default there, which only
-//! `verbatim_live::elements` tells from an answer of the application.
+//! beside a call's, for every property that a read asks, by the readers' own list
+//! ([`PROPERTIES`]), and every other that UI Automation knows: its cache holds the
+//! property's default there, which only `verbatim_live::elements` tells from an
+//! answer of the application.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use verbatim_live::elements::{Elements, answered};
+use verbatim_reader_rules_rewrite::values::uia::PROPERTIES;
 use verbatim_recording::raw::Raw;
-use verbatim_uia::{ById, LackTold, Uia, lack_told, raw_variant};
+use verbatim_uia::{ById, Held, LackTold, Uia, lack_told, raw_variant};
 use verbatim_uia_rops::{Builder, Error};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use windows::Win32::UI::Accessibility::{
@@ -76,18 +78,23 @@ fn says_nothing(value: &Raw) -> bool {
 
 /// Every property of every element, over controls that have few patterns: a
 /// program says "not supported" where a call does, but for those properties whose
-/// default the reads take as none.
+/// default the reads take as none. That they do, each read of the property table
+/// shows (`step_read_text_with_formatting`,
+/// `what_a_control_lacks_is_read_as_by_calls`).
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn a_property_that_is_lacking_is_told_as_by_a_call() {
     let client = Uia::new().expect("a client");
     let known = |id: &i32| client.id_request(&[*id]).is_ok();
-    let ids: Vec<i32> = (30_000..30_300).filter(known).collect();
+    let read = PROPERTIES.iter().map(|property| property.0);
+    let ids: BTreeSet<i32> = (30_000..30_300).filter(known).chain(read).collect();
+    let ids: Vec<i32> = ids.into_iter().collect();
     let request = client.id_request(&ids).expect("a request");
     let asked: Vec<_> = ids.iter().copied().map(UiaPropertyId).collect();
-    let read = |of: &ById, id| {
-        let value = of.cached(id, true);
-        raw_variant(&value.unwrap_or_else(|error| panic!("{id}: {error:?}")))
+    let read = |of: &ById, id| match of.cached(id) {
+        Ok(Held::Value(value)) => Some(raw_variant(&value)),
+        Ok(Held::NotSupported) => None,
+        Err(error) => panic!("{id}: {error:?}"),
     };
     let apps: [fn() -> MockApp; 3] = [
         || MockApp::start_details(Api::Uia),
@@ -103,16 +110,15 @@ fn a_property_that_is_lacking_is_told_as_by_a_call() {
                 continue;
             };
             let called = request.fill(&element).expect("the call");
-            let not_there = raw_variant(&verbatim_uia::not_supported().expect("the sentinel"));
             for id in &ids {
                 let (call, program) = (read(&called, *id), read(&found, *id));
-                let lacks = call == not_there;
+                let lacks = call.is_none();
                 if lacks { &mut lacking } else { &mut had }.insert(*id);
                 // Whether the program is told apart, or its default need not be.
                 let told = if lacks && lack_told(*id) == LackTold::AsNone {
                     // Content and control unless it says not.
                     let shown = [30016, 30017].contains(id);
-                    says_nothing(&program) || shown
+                    program.as_ref().is_none_or(says_nothing) || shown
                 } else {
                     call == program
                 };

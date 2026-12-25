@@ -162,14 +162,14 @@ pub enum Value {
     Mixed,
 }
 
-/// Whether a read takes UI Automation's default for a property the element
-/// does not support.
+/// What a read answers for a property that the element lacks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access {
-    /// It does.
-    Plain,
-    /// It answers [`Value::Absent`] instead.
-    IgnoreDefault,
+    /// [`Value::Absent`].
+    AbsentIfLacking,
+    /// UI Automation's default, which nothing tells from an answer of the
+    /// application.
+    DefaultIfLacking,
 }
 
 /// A condition on an element, which makes a tree walker's view.

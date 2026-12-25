@@ -4,6 +4,7 @@
 //! `nvdaHelper/UIARemote/lowLevel.cpp` (copyright NV Access Limited and
 //! contributors, GPL version 2 or later, used here under GPL-3.0-or-later).
 
+use verbatim_uia::Answered;
 use windows::Foundation::{IPropertyValue, PropertyType};
 use windows::UI::UIAutomation::Core::AutomationRemoteOperationResult;
 use windows::Win32::UI::Accessibility::{IUIAutomationElement, IUIAutomationTextRange};
@@ -28,7 +29,7 @@ impl std::fmt::Debug for Outcome {
 /// An element or a range a run gave back, to be given its recording id.
 pub enum Received {
     /// An element.
-    Element(IUIAutomationElement),
+    Element(Answered),
     /// A text range.
     TextRange(IUIAutomationTextRange),
 }
@@ -168,7 +169,7 @@ pub enum Value {
     /// An integer array, such as a runtime id.
     IntArray(Vec<i32>),
     /// An element, with any cache the program populated.
-    Element(IUIAutomationElement),
+    Element(Answered),
     /// A text range.
     TextRange(IUIAutomationTextRange),
     /// An array.
@@ -236,7 +237,7 @@ impl Value {
             return Ok(Self::Array(items));
         }
         if let Ok(element) = raw.cast::<IUIAutomationElement>() {
-            return Ok(Self::Element(element));
+            return Ok(Self::Element(Answered::new(element)));
         }
         if let Ok(range) = raw.cast::<IUIAutomationTextRange>() {
             return Ok(Self::TextRange(range));

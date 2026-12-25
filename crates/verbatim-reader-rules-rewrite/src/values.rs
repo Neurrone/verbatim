@@ -44,76 +44,89 @@ use uia_values::{Cached, Uia, UnreadRole};
 pub mod uia {
     #![expect(missing_docs, reason = "each is UI Automation's own name")]
     pub use verbatim_windows_calls::api::uia::{UiaAttributeId, UiaPropertyId};
-    pub const RUNTIME_ID: UiaPropertyId = UiaPropertyId(30000);
-    pub const BOUNDING_RECTANGLE: UiaPropertyId = UiaPropertyId(30001);
-    pub const PROCESS_ID: UiaPropertyId = UiaPropertyId(30002);
-    pub const CONTROL_TYPE: UiaPropertyId = UiaPropertyId(30003);
-    pub const NAME: UiaPropertyId = UiaPropertyId(30005);
-    pub const ACCELERATOR_KEY: UiaPropertyId = UiaPropertyId(30006);
-    pub const ACCESS_KEY: UiaPropertyId = UiaPropertyId(30007);
-    pub const HAS_KEYBOARD_FOCUS: UiaPropertyId = UiaPropertyId(30008);
-    pub const IS_KEYBOARD_FOCUSABLE: UiaPropertyId = UiaPropertyId(30009);
-    pub const IS_ENABLED: UiaPropertyId = UiaPropertyId(30010);
-    pub const AUTOMATION_ID: UiaPropertyId = UiaPropertyId(30011);
-    pub const CLASS_NAME: UiaPropertyId = UiaPropertyId(30012);
-    pub const IS_CONTROL_ELEMENT: UiaPropertyId = UiaPropertyId(30016);
-    pub const IS_CONTENT_ELEMENT: UiaPropertyId = UiaPropertyId(30017);
-    pub const IS_PASSWORD: UiaPropertyId = UiaPropertyId(30019);
-    pub const NATIVE_WINDOW: UiaPropertyId = UiaPropertyId(30020);
-    pub const IS_OFFSCREEN: UiaPropertyId = UiaPropertyId(30022);
-    pub const FRAMEWORK_ID: UiaPropertyId = UiaPropertyId(30024);
-    pub const ITEM_STATUS: UiaPropertyId = UiaPropertyId(30026);
-    pub const IS_REQUIRED: UiaPropertyId = UiaPropertyId(30025);
-    pub const IS_SELECTION_ITEM_PATTERN_AVAILABLE: UiaPropertyId = UiaPropertyId(30036);
-    pub const IS_SELECTION_PATTERN_AVAILABLE: UiaPropertyId = UiaPropertyId(30037);
-    pub const HELP_TEXT: UiaPropertyId = UiaPropertyId(30013);
-    pub const HAS_TEXT: UiaPropertyId = UiaPropertyId(30040);
-    pub const VALUE: UiaPropertyId = UiaPropertyId(30045);
-    pub const VALUE_IS_READ_ONLY: UiaPropertyId = UiaPropertyId(30046);
-    pub const IS_VALUE_PATTERN_AVAILABLE: UiaPropertyId = UiaPropertyId(30043);
-    pub const RANGE_VALUE: UiaPropertyId = UiaPropertyId(30047);
-    pub const RANGE_MINIMUM: UiaPropertyId = UiaPropertyId(30049);
-    pub const RANGE_MAXIMUM: UiaPropertyId = UiaPropertyId(30050);
-    pub const DRAG_DROP_EFFECT: UiaPropertyId = UiaPropertyId(30139);
-    pub const DROP_TARGET_EFFECT: UiaPropertyId = UiaPropertyId(30142);
+    /// Declares each property, and [`PROPERTIES`] of them all.
+    macro_rules! properties {
+        ($($name:ident = $id:literal,)+) => {
+            $(pub const $name: UiaPropertyId = UiaPropertyId($id);)+
+
+            /// Every property that a rule can ask. The API matrix reads each
+            /// from a program's answer where a control lacks it, beside a
+            /// call's (`contract::defaults`), so a new one joins that case.
+            pub const PROPERTIES: &[UiaPropertyId] = &[$($name),+];
+        };
+    }
+    properties! {
+        RUNTIME_ID = 30000,
+        BOUNDING_RECTANGLE = 30001,
+        PROCESS_ID = 30002,
+        CONTROL_TYPE = 30003,
+        NAME = 30005,
+        ACCELERATOR_KEY = 30006,
+        ACCESS_KEY = 30007,
+        HAS_KEYBOARD_FOCUS = 30008,
+        IS_KEYBOARD_FOCUSABLE = 30009,
+        IS_ENABLED = 30010,
+        AUTOMATION_ID = 30011,
+        CLASS_NAME = 30012,
+        IS_CONTROL_ELEMENT = 30016,
+        IS_CONTENT_ELEMENT = 30017,
+        IS_PASSWORD = 30019,
+        NATIVE_WINDOW = 30020,
+        IS_OFFSCREEN = 30022,
+        FRAMEWORK_ID = 30024,
+        ITEM_STATUS = 30026,
+        IS_REQUIRED = 30025,
+        IS_SELECTION_ITEM_PATTERN_AVAILABLE = 30036,
+        IS_SELECTION_PATTERN_AVAILABLE = 30037,
+        HELP_TEXT = 30013,
+        HAS_TEXT = 30040,
+        VALUE = 30045,
+        VALUE_IS_READ_ONLY = 30046,
+        IS_VALUE_PATTERN_AVAILABLE = 30043,
+        RANGE_VALUE = 30047,
+        RANGE_MINIMUM = 30049,
+        RANGE_MAXIMUM = 30050,
+        DRAG_DROP_EFFECT = 30139,
+        DROP_TARGET_EFFECT = 30142,
+        SELECTED_ITEMS = 30059,
+        CAN_SELECT_MULTIPLE = 30060,
+        GRID_ROW_COUNT = 30062,
+        GRID_COLUMN_COUNT = 30063,
+        GRID_ITEM_ROW = 30064,
+        GRID_ITEM_COLUMN = 30065,
+        GRID_ITEM_ROW_SPAN = 30066,
+        GRID_ITEM_COLUMN_SPAN = 30067,
+        EXPAND_STATE = 30070,
+        IS_SELECTED = 30079,
+        TOGGLE_STATE = 30086,
+        IS_DATA_VALID = 30103,
+        CONTROLLER_FOR = 30104,
+        PROVIDER_DESCRIPTION = 30107,
+        ANNOTATION_TYPES = 30155,
+        IS_GRABBED = 30138,
+        POSITION_IN_SET = 30152,
+        SIZE_OF_SET = 30153,
+        LEVEL = 30154,
+        FULL_DESCRIPTION = 30159,
+        IS_DIALOG = 30174,
+        LOCALIZED_CONTROL_TYPE = 30004,
+        IS_TABLE_PATTERN_AVAILABLE = 30038,
+        CONTAINING_GRID = 30068,
+        ROW_HEADER_ITEMS = 30084,
+        COLUMN_HEADER_ITEMS = 30085,
+        ARIA_ROLE = 30101,
+        ARIA_PROPERTIES = 30102,
+        LANDMARK_TYPE = 30157,
+        LEGACY_DESCRIPTION = 30094,
+        LEGACY_STATE = 30096,
+        LIVE_SETTING = 30135,
+    }
     pub const COMBO_BOX_TYPE: i32 = 50003;
     pub const LIST_TYPE: i32 = 50008;
     pub const PROGRESS_BAR_TYPE: i32 = 50012;
     pub const CUSTOM_TYPE: i32 = 50025;
-    pub const SELECTED_ITEMS: UiaPropertyId = UiaPropertyId(30059);
-    pub const CAN_SELECT_MULTIPLE: UiaPropertyId = UiaPropertyId(30060);
-    pub const GRID_ROW_COUNT: UiaPropertyId = UiaPropertyId(30062);
-    pub const GRID_COLUMN_COUNT: UiaPropertyId = UiaPropertyId(30063);
-    pub const GRID_ITEM_ROW: UiaPropertyId = UiaPropertyId(30064);
-    pub const GRID_ITEM_COLUMN: UiaPropertyId = UiaPropertyId(30065);
-    pub const GRID_ITEM_ROW_SPAN: UiaPropertyId = UiaPropertyId(30066);
-    pub const GRID_ITEM_COLUMN_SPAN: UiaPropertyId = UiaPropertyId(30067);
-    pub const EXPAND_STATE: UiaPropertyId = UiaPropertyId(30070);
-    pub const IS_SELECTED: UiaPropertyId = UiaPropertyId(30079);
-    pub const TOGGLE_STATE: UiaPropertyId = UiaPropertyId(30086);
-    pub const IS_DATA_VALID: UiaPropertyId = UiaPropertyId(30103);
-    pub const CONTROLLER_FOR: UiaPropertyId = UiaPropertyId(30104);
-    pub const PROVIDER_DESCRIPTION: UiaPropertyId = UiaPropertyId(30107);
-    pub const ANNOTATION_TYPES: UiaPropertyId = UiaPropertyId(30155);
     /// `AnnotationType_Comment`.
     pub const COMMENT_ANNOTATION: i32 = 60003;
-    pub const IS_GRABBED: UiaPropertyId = UiaPropertyId(30138);
-    pub const POSITION_IN_SET: UiaPropertyId = UiaPropertyId(30152);
-    pub const SIZE_OF_SET: UiaPropertyId = UiaPropertyId(30153);
-    pub const LEVEL: UiaPropertyId = UiaPropertyId(30154);
-    pub const FULL_DESCRIPTION: UiaPropertyId = UiaPropertyId(30159);
-    pub const IS_DIALOG: UiaPropertyId = UiaPropertyId(30174);
-    pub const LOCALIZED_CONTROL_TYPE: UiaPropertyId = UiaPropertyId(30004);
-    pub const IS_TABLE_PATTERN_AVAILABLE: UiaPropertyId = UiaPropertyId(30038);
-    pub const CONTAINING_GRID: UiaPropertyId = UiaPropertyId(30068);
-    pub const LEGACY_DESCRIPTION: UiaPropertyId = UiaPropertyId(30094);
-    pub const LEGACY_STATE: UiaPropertyId = UiaPropertyId(30096);
-    pub const LIVE_SETTING: UiaPropertyId = UiaPropertyId(30135);
-    pub const ROW_HEADER_ITEMS: UiaPropertyId = UiaPropertyId(30084);
-    pub const COLUMN_HEADER_ITEMS: UiaPropertyId = UiaPropertyId(30085);
-    pub const ARIA_ROLE: UiaPropertyId = UiaPropertyId(30101);
-    pub const ARIA_PROPERTIES: UiaPropertyId = UiaPropertyId(30102);
-    pub const LANDMARK_TYPE: UiaPropertyId = UiaPropertyId(30157);
     /// The text attribute of a range's language.
     pub const CULTURE: UiaAttributeId = UiaAttributeId(40004);
     /// The text attribute of whether a range can be changed.
@@ -768,7 +781,7 @@ fn cached<A: UiaCacheApi + Witnessed>(
     element: &A::Element,
     property: UiaPropertyId,
 ) -> Asked {
-    crate::platform::cached(api, element, property, Access::IgnoreDefault)
+    crate::platform::cached(api, element, property, Access::AbsentIfLacking)
 }
 
 /// What Windows says of `window`.

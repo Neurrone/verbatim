@@ -585,7 +585,9 @@ impl<P: Apis> Uia<'_, P> {
         let Some(first) = answered(selected, TAKEN)?.and_then(|all| all.into_iter().next()) else {
             return Ok(None);
         };
-        let name = self.platform.current(&first, uia::NAME, Access::Plain);
+        let name = self
+            .platform
+            .current(&first, uia::NAME, Access::DefaultIfLacking);
         Ok(answered(name, TAKEN)?.and_then(given_text))
     }
 }

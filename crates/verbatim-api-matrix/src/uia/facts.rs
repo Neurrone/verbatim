@@ -207,7 +207,7 @@ fn a_held_read_ends_at_the_transaction_timeout() {
             ready.send(()).expect("the test waits");
             held.recv().expect("mockapp holds its next call");
             let started = Instant::now();
-            let read = platform.current(&element, uia::HAS_KEYBOARD_FOCUS, Access::IgnoreDefault);
+            let read = platform.current(&element, uia::HAS_KEYBOARD_FOCUS, Access::AbsentIfLacking);
             (read, started.elapsed())
         })
     });
@@ -343,7 +343,7 @@ fn a_texts_controls_are_read_by_raw_calls() {
         let children = children.iter().map(fill);
         let children: Vec<_> = children.map(|child| child.expect("a read")).collect();
         let id = |element| {
-            let read = cached(api, element, uia::AUTOMATION_ID, Access::Plain);
+            let read = cached(api, element, uia::AUTOMATION_ID, Access::DefaultIfLacking);
             read.or_fail().expect("its id")
         };
         let ids: Vec<_> = children.iter().map(id).collect();
@@ -354,7 +354,7 @@ fn a_texts_controls_are_read_by_raw_calls() {
         let fruit = fruit.expect("made").expect("a read").expect("a range");
         let around = api.enclosing_element(&fruit, &request);
         let around = around.expect("made").expect("a read").expect("an element");
-        let around = cached(api, &around, uia::AUTOMATION_ID, Access::Plain);
+        let around = cached(api, &around, uia::AUTOMATION_ID, Access::DefaultIfLacking);
         let around = around.or_fail().expect("its id");
         assert_eq!(around, Value::Text("fruit".to_owned()));
 
@@ -653,7 +653,7 @@ fn the_focus_answers() {
         &mut app,
         |platform, _| {
             let focus = platform.focused(&[uia::NAME]).expect("the focus");
-            let kind = cached(platform.api(), &focus, uia::NAME, Access::Plain);
+            let kind = cached(platform.api(), &focus, uia::NAME, Access::DefaultIfLacking);
             let name = kind.or_fail().expect("its name");
             assert_eq!(name, Value::Text("Notes".to_owned()));
         },

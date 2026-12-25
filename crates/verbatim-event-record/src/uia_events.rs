@@ -133,7 +133,7 @@ impl RecordedEvent {
     /// `element`, filled with [`Self::IDS`], read from its cache. A
     /// property whose read failed is none, as one with no value is.
     fn read(element: &ById) -> Self {
-        let value = |id: UIA_PROPERTY_ID| element.cached(id.0, false).ok();
+        let value = |id: UIA_PROPERTY_ID| element.cached_or_default(id.0).ok();
         let text = |id| value(id).as_ref().and_then(variant_string);
         let number = |id| value(id).as_ref().and_then(variant_i32);
         Self {

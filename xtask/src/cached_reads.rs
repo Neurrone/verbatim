@@ -85,7 +85,7 @@ mod tests {
             assert!(is_cached_read(read), "{read}");
         }
         for other in [
-            "let name = filled.cached(NAME, false);",
+            "let name = filled.cached(NAME);",
             "let read: Result<VARIANT, CachedRead> = read;",
             "crate::Cached::new(element)",
             "element.CurrentName()",
