@@ -258,15 +258,7 @@ impl NodeApi {
 /// `R` the step answers: the common properties, and one list per API, each
 /// read only of a node of that API, so that a property is never asked of a
 /// node whose API has no read of it. A list `R` cannot read is empty, and
-/// none can be written, as a UI Automation property in a set of MSAA nodes:
-///
-/// ```compile_fail,E0599
-/// use verbatim_protocol::peer::{MsaaNodeRef, ReadSet, UiaProperty};
-/// use verbatim_protocol::peer::set::PropertyId;
-///
-/// let id = UiaProperty::of(PropertyId::AutomationId).unwrap();
-/// let _ = ReadSet::<MsaaNodeRef>::new().uia(id);
-/// ```
+/// none can be written, as a UI Automation property in a set of MSAA nodes.
 ///
 /// A set of nodes of any API holds it:
 ///

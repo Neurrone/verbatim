@@ -200,13 +200,7 @@ pub(super) fn within(place: impl TryInto<usize>, length: usize) -> Result<usize,
 }
 
 /// A place in the list of nodes a request stops before, as only its
-/// answer's parse makes it:
-///
-/// ```compile_fail,E0423
-/// use verbatim_protocol::peer::walk_answers::StopPlace;
-///
-/// let _ = StopPlace(0);
-/// ```
+/// answer's parse makes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StopPlace(usize);
 

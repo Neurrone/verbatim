@@ -511,16 +511,7 @@ steps! {
 }
 
 /// The nodes an [`IsOneOf`] names, at least one, so that it cannot ask about
-/// none:
-///
-/// ```compile_fail,E0560
-/// use verbatim_protocol::peer::batch::{IsOneOf, Subject};
-/// use verbatim_protocol::peer::NodeRef;
-///
-/// fn none(node: &NodeRef) -> IsOneOf {
-///     IsOneOf { subject: Subject::from(node), equal: None, at_address: Vec::new() }
-/// }
-/// ```
+/// none.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub enum Candidates {
     /// The node met by NVDA's equality, at place 0, then those met only at

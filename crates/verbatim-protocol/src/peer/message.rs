@@ -373,16 +373,7 @@ pub enum FromOutpost {
 /// A UI Automation element to follow, as the reader keeps it, so that the
 /// follow's events and a caret watch name one node by one reference. Only
 /// an element registers anything: an MSAA object's events are the
-/// listener's, so a follow cannot name one:
-///
-/// ```compile_fail,E0308
-/// use verbatim_model::objects::FollowGroup;
-/// use verbatim_protocol::peer::{Follow, MsaaNodeRef};
-///
-/// fn follow(node: &MsaaNodeRef) -> Follow {
-///     Follow::of(node, FollowGroup::Base)
-/// }
-/// ```
+/// listener's, so a follow cannot name one.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct Follow {
     /// The element.

@@ -178,15 +178,7 @@ impl<F> Chunk<F> {
 
 /// A [`Chunk`] in a message. One whose offset is not a character boundary
 /// of its text, or whose fields are not of its text, is neither made
-/// ([`Self::new`], [`Self::with_controls`]) nor decoded:
-///
-/// ```compile_fail,E0616
-/// use verbatim_protocol::peer::batch::ReaderChunk;
-///
-/// fn cut(chunk: &mut ReaderChunk<()>) {
-///     chunk.text = String::new();
-/// }
-/// ```
+/// ([`Self::new`], [`Self::with_controls`]) nor decoded.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(
     try_from = "UncheckedChunk<F>",

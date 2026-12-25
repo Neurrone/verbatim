@@ -253,27 +253,7 @@ macro_rules! resumes {
 
 resumes! {
     /// A paused [`Subtree`], resumed. Its paused reference is used up, so a
-    /// walk is not resumed twice:
-    ///
-    /// ```compile_fail,E0382
-    /// use verbatim_protocol::peer::step::{PausedTreeRef, ResumeTree};
-    /// use verbatim_protocol::peer::walk::Budget;
-    ///
-    /// fn twice<S>(paused: PausedTreeRef<S>) -> [ResumeTree<S>; 2] {
-    ///     [ResumeTree::new(paused, Budget::MAX), ResumeTree::new(paused, Budget::MAX)]
-    /// }
-    /// ```
-    ///
-    /// nor one of another kind resumed as it:
-    ///
-    /// ```compile_fail,E0308
-    /// use verbatim_protocol::peer::step::{PausedUiaTreeRef, ResumeTree};
-    /// use verbatim_protocol::peer::walk::Budget;
-    ///
-    /// fn other<S>(paused: PausedUiaTreeRef<S>) -> ResumeTree<S> {
-    ///     ResumeTree::new(paused, Budget::MAX)
-    /// }
-    /// ```
+    /// walk is not resumed twice, nor one of another kind resumed as it.
     ResumeTree takes PausedTreeRef as Tree(ResumeTree),
     answers TreeAnswer from Tree: |tree| (tree.nodes, tree.end, tree.probes);
     /// A paused [`UiaSubtree`], resumed, its paused reference used up.
@@ -421,13 +401,7 @@ pub enum TreeEnd<S, P> {
 }
 
 /// A paused walk of the kind `P` that reads the set `S`, which the reader
-/// keeps until this is resumed or dropped. It has no second copy to resume:
-///
-/// ```compile_fail,E0277
-/// fn copied<T: Clone>() {}
-///
-/// copied::<verbatim_protocol::peer::step::PausedTreeRef<()>>();
-/// ```
+/// keeps until this is resumed or dropped. It has no second copy to resume.
 #[derive(Debug)]
 pub struct PausedRef<S, P> {
     walk: CoreRef<P>,

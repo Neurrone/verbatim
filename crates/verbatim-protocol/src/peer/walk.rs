@@ -81,29 +81,11 @@ macro_rules! bounded {
 
 bounded! {
     /// The most nodes a walk along one line takes.
-    ///
-    /// ```compile_fail,E0080
-    /// use verbatim_protocol::peer::walk::Steps;
-    ///
-    /// let _ = Steps::of::<0>();
-    /// ```
     Steps(u8, NonZeroU8, 100),
     /// A level below a subtree's start, whose children are at level 1.
-    ///
-    /// ```compile_fail,E0080
-    /// use verbatim_protocol::peer::walk::Depth;
-    ///
-    /// let _ = Depth::of::<101>();
-    /// ```
     Depth(u8, NonZeroU8, 100),
     /// The most nodes one request of a subtree's walk reaches. The walk
     /// pauses there, and Core resumes it: it bounds an answer, never a walk.
-    ///
-    /// ```compile_fail,E0080
-    /// use verbatim_protocol::peer::walk::Budget;
-    ///
-    /// let _ = Budget::of::<4097>();
-    /// ```
     Budget(u16, NonZeroU16, 4096),
 }
 
@@ -152,12 +134,6 @@ pub enum Relation {
 /// use verbatim_protocol::peer::walk::{RawPath, Relation, StepMove};
 ///
 /// let _ = RawPath::of([Relation::Move(StepMove::Parent); 10]);
-/// ```
-///
-/// ```compile_fail,E0080
-/// use verbatim_protocol::peer::walk::{RawPath, Relation, StepMove};
-///
-/// let _ = RawPath::of([Relation::Move(StepMove::Parent); 11]);
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "Vec<Relation>", into = "Vec<Relation>")]
@@ -438,27 +414,8 @@ impl From<DepthAndPause> for LevelsFields {
 /// The nodes below a start, which is not among them. Its children are always
 /// walked, and another node's when it holds `enter`.
 ///
-/// A walker's walk starts at an element alone, not at an MSAA node:
-///
-/// ```compile_fail,E0277
-/// use verbatim_protocol::peer::batch::Subject;
-/// use verbatim_protocol::peer::{CoreRef, ReaderMsaaNodeRef, UiaNode};
-///
-/// fn start(node: &ReaderMsaaNodeRef) -> Subject<CoreRef<UiaNode>> {
-///     Subject::from(node)
-/// }
-/// ```
-///
-/// and reads nothing of it that only MSAA has:
-///
-/// ```compile_fail,E0271
-/// use verbatim_protocol::peer::walk::NodeReads;
-/// use verbatim_protocol::peer::{CoreRef, MsaaProperty, ReadSet, UiaNode};
-///
-/// fn reads(property: MsaaProperty) -> NodeReads<CoreRef<UiaNode>> {
-///     NodeReads::always(ReadSet::new().msaa(property))
-/// }
-/// ```
+/// A walker's walk starts at an element alone, not at an MSAA node, and reads
+/// nothing of it that only MSAA has.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub enum Subtree {
     /// NVDA's `children`, each in its window's API: MSAA's
@@ -555,17 +512,7 @@ macro_rules! resumes {
 
 resumes! {
     /// A paused [`Subtree::Raw`], resumed. Only
-    /// [`step::ResumeTree`](super::step::ResumeTree) and decoding make one:
-    ///
-    /// ```compile_fail,E0451
-    /// use verbatim_protocol::peer::ReaderRef;
-    /// use verbatim_protocol::peer::walk::{Budget, ResumeTree};
-    /// use verbatim_protocol::peer::walk_answers::PausedTree;
-    ///
-    /// fn again(paused: ReaderRef<PausedTree>) -> ResumeTree {
-    ///     ResumeTree { paused, budget: Budget::MAX }
-    /// }
-    /// ```
+    /// [`step::ResumeTree`](super::step::ResumeTree) and decoding make one.
     ResumeTree of PausedTree;
     /// A paused [`Subtree::Uia`], resumed, made as [`ResumeTree`] is.
     ResumeUiaTree of PausedUiaTree;

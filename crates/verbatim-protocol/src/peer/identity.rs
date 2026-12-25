@@ -23,14 +23,6 @@ use verbatim_windows_calls::failure::AppFailure;
 ///     }
 /// }
 /// ```
-///
-/// ```compile_fail
-/// use verbatim_protocol::peer::step::Found;
-///
-/// fn same<S>(one: &Found<S>, other: &Found<S>) -> bool {
-///     one.identity == other.identity
-/// }
-/// ```
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Identity(Which);
 

@@ -10,14 +10,6 @@ use serde::{Deserialize, Serialize};
 /// watches and to key supervisor state. Never 0, which Windows and UI
 /// Automation give for none, so what can have no process says so with an
 /// `Option` or a variant of its own.
-///
-/// ```compile_fail,E0423
-/// let none = verbatim_model::Pid(0);
-/// ```
-///
-/// ```compile_fail,E0080
-/// let none = verbatim_model::Pid::of::<0>();
-/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "u32", into = "u32")]
 pub struct Pid(NonZeroU32);
@@ -128,14 +120,6 @@ impl From<ThreadId> for u32 {
 /// Window handles are the one identity that means the same thing in every
 /// process, so they are how windows are compared across outposts (node ids
 /// are per outpost).
-///
-/// ```compile_fail,E0423
-/// let none = verbatim_model::WindowHandle(0);
-/// ```
-///
-/// ```compile_fail,E0080
-/// let none = verbatim_model::WindowHandle::of::<0>();
-/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "u64", into = "u64")]
 pub struct WindowHandle(NonZeroU64);

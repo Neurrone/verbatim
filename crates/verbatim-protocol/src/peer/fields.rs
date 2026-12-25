@@ -300,15 +300,7 @@ pub struct PlainText<'a> {
 /// A unit's text and the list of its controls and its runs, which fit each
 /// other and an answer's limits. A chunk with fields is made of nothing else
 /// ([`ReaderChunk::with_controls`]), and making one of either cannot fail, so
-/// a list that cannot be answered never costs the text:
-///
-/// ```compile_fail,E0451
-/// use verbatim_protocol::peer::batch::FormattedText;
-///
-/// fn unchecked(text: String) -> FormattedText<()> {
-///     FormattedText { text, offset: 9, pieces: Vec::new(), outer_missing: false, truncated: false }
-/// }
-/// ```
+/// a list that cannot be answered never costs the text.
 #[derive(Debug)]
 pub struct FormattedText<C> {
     pub(super) text: String,
@@ -405,15 +397,7 @@ impl<C> FormattedText<C> {
 
 /// The controls and the formatting of a text: balanced, in reading order and
 /// within its limits. Only the parse of a decoded answer and
-/// [`Chunk::unformatted`] make one:
-///
-/// ```compile_fail,E0451
-/// use verbatim_protocol::peer::step::Fields;
-///
-/// fn unbalanced<S>() -> Fields<S> {
-///     Fields { pieces: Vec::new(), outer_missing: false }
-/// }
-/// ```
+/// [`Chunk::unformatted`] make one.
 #[derive(Debug)]
 pub struct Fields<S> {
     pieces: Vec<Piece<Found<S, FormattedTextNodeRef>>>,

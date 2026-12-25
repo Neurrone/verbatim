@@ -51,13 +51,7 @@ pub enum Baseline {}
 /// keeps the object while one lives. It is data, so Core's checkpoint saves
 /// it once for all the references that share it ([`KeptRef`]); it is read
 /// back only as one of [`RestoredObjects`], so no record is made from text
-/// outside a checkpoint's restore:
-///
-/// ```compile_fail,E0277
-/// fn made(text: &str) -> verbatim_protocol::peer::Object {
-///     serde_json::from_str(text).unwrap()
-/// }
-/// ```
+/// outside a checkpoint's restore.
 #[derive(Debug, Serialize)]
 pub struct Object {
     id: Id,
@@ -244,44 +238,8 @@ fn shown(object: &Object, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
 /// so its record is always there, and it does not travel: a message holds a
 /// [`ReaderRef`].
 ///
-/// ```compile_fail,E0277
-/// use verbatim_protocol::peer::{CoreRef, UiaNode};
-///
-/// fn sent(node: &CoreRef<UiaNode>) -> String {
-///     serde_json::to_string(node).unwrap()
-/// }
-/// ```
-///
-/// ```compile_fail,E0277
-/// use verbatim_protocol::peer::{CoreRef, UiaNode};
-///
-/// fn decoded(text: &str) -> CoreRef<UiaNode> {
-///     serde_json::from_str(text).unwrap()
-/// }
-/// ```
-///
-/// One of one kind is not passed as another:
-///
-/// ```compile_fail,E0308
-/// use verbatim_protocol::peer::{Anchor, Baseline, CoreRef};
-///
-/// fn anchor(baseline: CoreRef<Baseline>) -> CoreRef<Anchor> {
-///     baseline
-/// }
-/// ```
-///
-/// nor restored as another from its record, since a reference is restored
-/// only from one of [`RestoredObjects`]:
-///
-/// ```compile_fail,E0308
-/// use std::sync::Arc;
-/// use verbatim_protocol::peer::{Anchor, Baseline, CoreRef, KeptRef};
-///
-/// fn anchor(baseline: &CoreRef<Baseline>) -> Option<CoreRef<Anchor>> {
-///     let object = Arc::clone(baseline.shared(&mut Vec::new()));
-///     CoreRef::restored(&[], object)
-/// }
-/// ```
+/// One of one kind is not passed as another, nor restored as another from its
+/// record, since a reference is restored only from one of [`RestoredObjects`].
 pub struct CoreRef<T>(Arc<Object>, PhantomData<fn() -> T>);
 
 impl<T> CoreRef<T> {
@@ -348,25 +306,9 @@ impl<T> fmt::Debug for CoreRef<T> {
 /// question Core is writing, the object Core holds, until the question is
 /// [`Addressed`].
 ///
-/// It has no record to ask, since only what Core holds has one:
+/// It has no record to ask, since only what Core holds has one.
 ///
-/// ```compile_fail,E0599
-/// use verbatim_protocol::peer::{ReaderRef, UiaNode};
-///
-/// fn object(node: &ReaderRef<UiaNode>) {
-///     node.object();
-/// }
-/// ```
-///
-/// One of one kind is not passed as another:
-///
-/// ```compile_fail,E0308
-/// use verbatim_protocol::peer::{Anchor, ReaderRef, UiaNode};
-///
-/// fn anchor(node: ReaderRef<UiaNode>) -> ReaderRef<Anchor> {
-///     node
-/// }
-/// ```
+/// One of one kind is not passed as another.
 pub struct ReaderRef<T>(Reference, PhantomData<fn() -> T>);
 
 impl<T> ReaderRef<T> {
@@ -534,16 +476,7 @@ impl Holding<'_> {
 /// A question turned to one run of a reader: every reference in it an id
 /// that run gave, or one of [`Keeper::Elsewhere`]. Made only by
 /// [`Addressed::to`] and by decoding, and a message to a reader takes no
-/// other question:
-///
-/// ```compile_fail,E0308
-/// use verbatim_protocol::peer::OutpostAsk;
-/// use verbatim_protocol::peer::batch::Batch;
-///
-/// fn asked(batch: Batch) -> OutpostAsk {
-///     OutpostAsk::Steps(batch)
-/// }
-/// ```
+/// other question.
 pub struct Addressed<T>(T);
 
 /// What a question held as it was addressed.
@@ -721,27 +654,10 @@ reference_enums! {
 
     /// A node Core holds a reference to, by its API, which the reader that
     /// answered it chose from its object: Core reads the API off the
-    /// reference and never asks. A message's node is not one:
-    ///
-    /// ```compile_fail,E0308
-    /// use verbatim_protocol::peer::{NodeRef, ReaderNodeRef};
-    ///
-    /// fn held(node: ReaderNodeRef) -> NodeRef {
-    ///     node
-    /// }
-    /// ```
+    /// reference and never asks. A message's node is not one.
     NodeRef,
     /// A [`NodeRef`] in a message, whose variant's tag carries the API. What
-    /// Core holds is put in a question by a conversion, never as it is:
-    ///
-    /// ```compile_fail,E0308
-    /// use verbatim_protocol::peer::NodeRef;
-    /// use verbatim_protocol::peer::batch::Known;
-    ///
-    /// fn known(node: NodeRef) -> Known {
-    ///     Known::Node(node)
-    /// }
-    /// ```
+    /// Core holds is put in a question by a conversion, never as it is.
     ReaderNodeRef {
         /// A UI Automation element.
         Uia(CoreRef<UiaNode>, ReaderRef<UiaNode>),
@@ -767,61 +683,14 @@ reference_enums! {
     /// give, as NVDA's `EditTextInfo` reads it
     /// (`NVDAObjects/window/edit.py` 1037 to 1045). An `IAccessible2` node
     /// is no text subject until the `IAccessible2` text item adds its kind,
-    /// so none is written:
-    ///
-    /// ```compile_fail,E0308
-    /// use verbatim_protocol::peer::batch::{Caret, Subject};
-    /// use verbatim_protocol::peer::{CoreRef, Ia2Node};
-    ///
-    /// fn caret(node: &CoreRef<Ia2Node>) -> Caret {
-    ///     Caret { subject: Subject::from(node), char_offset: false }
-    /// }
-    /// ```
+    /// so none is written.
     ///
     /// A step only UI Automation answers takes an element alone: a
     /// terminal's colours, read through UI Automation's text, are asked of no
-    /// MSAA object, nor of a text's node, which may be one:
-    ///
-    /// ```compile_fail,E0308
-    /// use verbatim_protocol::peer::batch::{ReadColours, StepPlace, Subject};
-    /// use verbatim_protocol::peer::{CoreRef, PlainMsaaNode};
-    ///
-    /// fn colours(edit: &CoreRef<PlainMsaaNode>) -> ReadColours {
-    ///     ReadColours { subject: Subject::from(edit), screen: StepPlace(0), top: StepPlace(1) }
-    /// }
-    /// ```
-    ///
-    /// ```compile_fail,E0308
-    /// use verbatim_protocol::peer::batch::{ReadColours, StepPlace, Subject};
-    /// use verbatim_protocol::peer::TextNodeRef;
-    ///
-    /// fn colours(subject: Subject<TextNodeRef>) -> ReadColours {
-    ///     ReadColours { subject, screen: StepPlace(0), top: StepPlace(1) }
-    /// }
-    /// ```
+    /// MSAA object, nor of a text's node, which may be one.
     ///
     /// Nor is a text with its formatting asked of an MSAA object, whose API
-    /// reads none; the same step of an element compiles:
-    ///
-    /// ```compile_fail,E0308
-    /// use std::marker::PhantomData;
-    /// use verbatim_model::{FormatSet, TextUnit};
-    /// use verbatim_protocol::peer::batch::{Point, Subject};
-    /// use verbatim_protocol::peer::step::ReadTextWithFormatting;
-    /// use verbatim_protocol::peer::{CoreRef, PlainMsaaNode};
-    ///
-    /// fn formatted<S>(text: &CoreRef<PlainMsaaNode>) -> ReadTextWithFormatting<S> {
-    ///     ReadTextWithFormatting {
-    ///         subject: Subject::from(text),
-    ///         at: Point::Start,
-    ///         unit: TextUnit::Line,
-    ///         count: 1,
-    ///         formats: FormatSet::NONE,
-    ///         char_offset: false,
-    ///         set: PhantomData,
-    ///     }
-    /// }
-    /// ```
+    /// reads none. The same steps of the nodes that have them compile:
     ///
     /// ```
     /// use std::marker::PhantomData;

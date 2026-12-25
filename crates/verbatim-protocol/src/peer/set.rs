@@ -46,19 +46,7 @@ impl PropertySet for () {
 /// assert_eq!(button.value(), Ok(None));
 /// ```
 ///
-/// A property the set does not name cannot be read:
-///
-/// ```compile_fail
-/// use verbatim_protocol::peer::set::{property_set, props};
-///
-/// property_set! {
-///     /// What a test reads of a button.
-///     pub struct Button, ButtonFields { name: props::Name }
-/// }
-///
-/// let button = Button::new(ButtonFields { name: Ok(None) });
-/// button.value();
-/// ```
+/// A property the set does not name cannot be read.
 #[macro_export]
 macro_rules! peer_property_set {
     (

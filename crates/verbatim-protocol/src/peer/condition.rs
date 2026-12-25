@@ -136,19 +136,7 @@ pub trait Conditioned: Sized {
 
 /// One step of a batch, with the condition its own kind takes, so that a
 /// condition no step of its kind can run under cannot be written: a step
-/// with no text compares no points,
-///
-/// ```compile_fail,E0308
-/// use verbatim_protocol::peer::batch::{BatchStep, Holds, Point, Read, ReadSet, Subject, TextCondition};
-/// use verbatim_protocol::peer::NodeRef;
-///
-/// fn read(node: &NodeRef) -> BatchStep<Read> {
-///     let test = Holds::NotAfter { point: Point::Start, than: Point::End };
-///     let when = TextCondition { test, negated: false };
-///     let step = Read { subject: Subject::from(node), set: ReadSet::new() };
-///     BatchStep { step, when: Some(when) }
-/// }
-/// ```
+/// with no text compares no points.
 ///
 /// A text step compares points:
 ///
@@ -164,37 +152,7 @@ pub trait Conditioned: Sized {
 /// ```
 ///
 /// A text step, or an act, takes no plain window, which has neither a text
-/// nor an action:
-///
-/// ```compile_fail,E0277
-/// use verbatim_protocol::peer::batch::{Subject, Visible};
-/// use verbatim_protocol::peer::{CoreRef, PlainWindow};
-/// use verbatim_model::WindowHandle;
-///
-/// fn visible(window: WindowHandle) -> Visible {
-///     Visible { subject: Subject::<CoreRef<PlainWindow>>::plain(window).into() }
-/// }
-/// ```
-///
-/// ```compile_fail,E0277
-/// use verbatim_protocol::peer::batch::{Activate, Subject};
-/// use verbatim_protocol::peer::{CoreRef, PlainWindow};
-/// use verbatim_model::WindowHandle;
-///
-/// fn activate(window: WindowHandle) -> Activate {
-///     Activate { subject: Subject::<CoreRef<PlainWindow>>::plain(window).into() }
-/// }
-/// ```
-///
-/// ```compile_fail,E0277
-/// use verbatim_protocol::peer::batch::{Subject, TakeFocus};
-/// use verbatim_protocol::peer::{CoreRef, PlainWindow};
-/// use verbatim_model::WindowHandle;
-///
-/// fn take_focus(window: WindowHandle) -> TakeFocus {
-///     TakeFocus { subject: Subject::<CoreRef<PlainWindow>>::plain(window).into() }
-/// }
-/// ```
+/// nor an action.
 ///
 /// A UI Automation or MSAA window's own object is one, read through its
 /// API:

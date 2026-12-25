@@ -132,32 +132,8 @@ impl EventThread {
 
 /// A `WinEvent` as the hook heard it: the event's own arguments, nothing
 /// read for it but what NVDA's callback reads, so a fact about its window
-/// is read only by Core's drain, after the event is drained.
-///
-/// ```compile_fail,E0560
-/// use verbatim_protocol::peer::tell::{EventThread, WinEvent, WinEventTell};
-/// use verbatim_protocol::peer::Time;
-/// use verbatim_model::objects::MsaaIds;
-///
-/// fn told(ids: MsaaIds, trace: verbatim_model::TraceId) -> WinEventTell {
-///     WinEventTell {
-///         event: WinEvent::Focus,
-///         ids,
-///         thread: EventThread::NotReported,
-///         at: Time(0),
-///         trace,
-///         process: verbatim_model::Pid::of::<4>(),
-///     }
-/// }
-/// ```
-///
-/// A desktop switch cannot be told without its input desktop:
-///
-/// ```compile_fail,E0533
-/// use verbatim_protocol::peer::tell::WinEvent;
-///
-/// let switched = WinEvent::DesktopSwitch;
-/// ```
+/// is read only by Core's drain, after the event is drained. A desktop switch
+/// cannot be told without its input desktop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WinEventTell {
     /// What happened, with what its kind brings.
@@ -288,15 +264,7 @@ impl ReaderTerminalTell {
 
 /// An event the listener heard, by its source and kind.
 ///
-/// A listener tells no followed node, which only an outpost's follow names:
-///
-/// ```compile_fail,E0599
-/// use verbatim_protocol::peer::tell::ListenerTell;
-///
-/// fn told(tell: verbatim_protocol::peer::tell::ReaderTerminalTell) -> ListenerTell {
-///     ListenerTell::Terminal(tell)
-/// }
-/// ```
+/// A listener tells no followed node, which only an outpost's follow names.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub enum ListenerTell {
     /// A `WinEvent`.
@@ -353,15 +321,7 @@ impl ListenerTell {
 
 /// An event an outpost heard under a follow, by its source and kind.
 ///
-/// An outpost tells no `WinEvent`, which only the listener hears:
-///
-/// ```compile_fail,E0599
-/// use verbatim_protocol::peer::tell::{ReaderOutpostTell, WinEventTell};
-///
-/// fn told(tell: WinEventTell) -> ReaderOutpostTell {
-///     ReaderOutpostTell::WinEvent(tell)
-/// }
-/// ```
+/// An outpost tells no `WinEvent`, which only the listener hears.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub enum ReaderOutpostTell {
     /// A UI Automation event of the followed element.

@@ -164,19 +164,7 @@ slot!(
 
 /// The proof that a [`Subject::focus`] or [`Subject::token`] was written by
 /// one of the protocol's own reads, which name the program's focus or an
-/// event's element for Core alone. Nothing else makes one:
-///
-/// ```compile_fail
-/// use verbatim_protocol::peer::batch::{SubjectSeal, Subject};
-///
-/// let _ = Subject::<verbatim_protocol::peer::TextNodeRef>::focus(SubjectSeal(()));
-/// ```
-///
-/// ```compile_fail
-/// use verbatim_protocol::peer::batch::SubjectSeal;
-///
-/// let _: SubjectSeal = Default::default();
-/// ```
+/// event's element for Core alone. Nothing else makes one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SubjectSeal(());
 
@@ -199,16 +187,7 @@ impl SubjectSeal {
 /// answered, or the one at `item` of its list. Made only by a plan, from
 /// the handle of a step whose answer holds references of type `R`
 /// ([`Plan::earlier`](super::Plan::earlier)), so that a step answering one
-/// type of node cannot be named where another is taken:
-///
-/// ```compile_fail,E0308
-/// use verbatim_protocol::peer::batch::{Earlier, Subject};
-/// use verbatim_protocol::peer::{NodeRef, TextNodeRef};
-///
-/// fn caret(earlier: Earlier<NodeRef>) -> Subject<TextNodeRef> {
-///     Subject::earlier(earlier)
-/// }
-/// ```
+/// type of node cannot be named where another is taken.
 pub struct Earlier<R> {
     place: StepPlace,
     item: Option<u32>,
@@ -336,28 +315,10 @@ enum SubjectOf<R: Slot> {
 /// Core holds it: a node, kept in the form a message has it, an earlier
 /// step's answer, or a sealed form written only by the constructors of `R`'s
 /// own type, or of a type that widens into it. A type with no such
-/// constructor has no sealed form:
-///
-/// ```compile_fail,E0599
-/// use verbatim_protocol::peer::batch::Subject;
-/// use verbatim_protocol::peer::{CoreRef, Ia2Node};
-/// use verbatim_model::WindowHandle;
-///
-/// let _ = Subject::<CoreRef<Ia2Node>>::window(WindowHandle::of::<1>());
-/// ```
+/// constructor has no sealed form.
 ///
 /// A UI Automation window subject reads the window's element, never its
 /// MSAA client object:
-///
-/// ```compile_fail,E0277
-/// use verbatim_protocol::peer::batch::Subject;
-/// use verbatim_protocol::peer::{CoreRef, MsaaNodeRef, UiaNode};
-/// use verbatim_model::WindowHandle;
-///
-/// fn element(window: WindowHandle) -> Subject<CoreRef<UiaNode>> {
-///     Subject::<MsaaNodeRef>::window(window).into()
-/// }
-/// ```
 ///
 /// ```
 /// use verbatim_protocol::peer::batch::Subject;

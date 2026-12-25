@@ -11,7 +11,7 @@
 //!
 //! - A reference to an object a reader keeps is a `ReaderRef` on the wire and a `CoreRef` in Core, and only `IntoCore` makes the second from the first, or Core's checkpoint restores it from a record of its `RestoredObjects`, which only reading a saved table makes and which no live reference's record converts to (`KeptRef`), so Core's copies share one record of what it holds.
 //! - A batch is a `Plan` of typed steps; a step's handle reads its answer once, of that step's type, so no step names another plan's handle or a step that does not exist.
-//! - A step's subject is typed by the reference type its slot takes, made only by the constructors that hold its form; the `compile_fail` examples on `Subject`, `BatchStep` and `TextNodeRef` pin the combinations that cannot be written.
+//! - A step's subject is typed by the reference type its slot takes, made only by the constructors that hold its form; `Subject`, `BatchStep` and `TextNodeRef` say which combinations cannot be written.
 
 #![forbid(unsafe_code)]
 #![cfg_attr(

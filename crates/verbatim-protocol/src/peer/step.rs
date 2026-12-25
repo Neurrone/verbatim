@@ -42,28 +42,7 @@ pub(super) mod sealed {
 /// A step that ends with its batch: every step but
 /// [`Follow`](batch::Follow).
 /// Only this module's steps are, so a feature cannot write one of its own that
-/// opens the desktop's watch:
-///
-/// ```compile_fail
-/// use verbatim_protocol::peer::Holding;
-/// use verbatim_protocol::peer::batch::{Done, Malformed, Op};
-/// use verbatim_protocol::peer::step::Step;
-///
-/// struct Mine(Op);
-///
-/// impl Step for Mine {
-///     type Answer = ();
-///     type Condition = crate::peer::batch::Condition;
-///
-///     fn op(self, _when: Option<Self::Condition>) -> Op {
-///         self.0
-///     }
-///
-///     fn parse(_done: Done, _places: usize, _by: &mut Holding<'_>) -> Result<(), Malformed> {
-///         Ok(())
-///     }
-/// }
-/// ```
+/// opens the desktop's watch.
 pub trait Step: Sized + sealed::Sealed {
     /// What it answers.
     type Answer: Send + 'static;

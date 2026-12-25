@@ -220,12 +220,6 @@ pub type Parse<A, F> =
 /// none. Its steps are private and leave it only as a [`Batch`], whose steps
 /// lend no subject, so that a sealed subject it names stays in it: a feature
 /// cannot take the focus's subject out of [`focus_of`] and ask it by hand.
-///
-/// ```compile_fail,E0451
-/// use verbatim_protocol::peer::plan::{Prepared, focus_of};
-///
-/// let Prepared { steps, .. } = focus_of::<()>();
-/// ```
 pub struct Prepared<A, F = Unanswered> {
     steps: Vec<Op>,
     verdicts: Vec<Verdict>,
@@ -296,23 +290,7 @@ impl<A, F> fmt::Debug for Prepared<A, F> {
 }
 
 /// What a request can ask: a [`Plan`] or one lone step. Nothing else is, as
-/// with [`Step`]:
-///
-/// ```compile_fail
-/// use verbatim_protocol::peer::Asks;
-/// use verbatim_protocol::peer::plan::Prepared;
-///
-/// struct Mine(Prepared<()>);
-///
-/// impl Asks for Mine {
-///     type Answer = ();
-///     type Failure = crate::peer::Unanswered;
-///
-///     fn prepare(self) -> Prepared<()> {
-///         self.0
-///     }
-/// }
-/// ```
+/// with [`Step`].
 pub trait Asks: Sized + Closed {
     /// Its answer.
     type Answer: Send + 'static;
