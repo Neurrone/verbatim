@@ -18,7 +18,7 @@ Verbatim:
 
 - An edit field, document or terminal with no text interface speaks its value after the rest of the announcement, where NVDA speaks it between the role and the states.
 - When the outpost cannot read the caret, Verbatim speaks neither the line nor the value, where NVDA speaks the first line. Windows Terminal's second focus identity, whose text NVDA cannot read either, says "terminal" alone in both.
-- A UI Automation focus whose element the program's outpost reports focused is not the one the listener read has no node, so its text is not read (`gain_element` in `crates/verbatim-core-rewrite/src/machinery/focus.rs`), as happens for Start's search results; NVDA reads the text of the object it announces. Such a focus says its properties alone: were it Notepad's document, whose element both read as the same today, Verbatim would say "Text editor document" where NVDA says "Text editor document alpha beta".
+- A UI Automation focus inside a larger window, such as one of Start's search results, has no node when the element its program reports focused is not the one the listener read, so its text is not read and its caret keys say nothing (`gain_element` in `crates/verbatim-core-rewrite/src/machinery/focus.rs`); NVDA reads the text of the object it announces. Such a focus says its properties alone. A focus with its own window, such as Notepad's document, is found by that window and says its line.
 
 **Pending**: built with no recorded decision.
 

@@ -137,7 +137,9 @@ The listener hooks the desktop switch and, scoped to csrss's process, the deskto
 
 ### The outpost's own element
 
-The outpost finds its own copy of a UI Automation focus by the path the listener sent, one remote operation down the chain's runtime ids from the nearest ancestor with a window. A focus with no text is reported at once and found after; one whose role may have text is found before the report, since its caret and line come in the focus's message. When no route finds the focus, the outpost reads its application's focused element, for every focus, and takes it only when its runtime id is the event's and it belongs to the outpost's own process, because a focus below an ancestor the outpost could not route to otherwise had no element, so no states, caret or followed changes. An element the outpost still cannot find is announced from the listener's read, and review and navigation start from its nearest found ancestor.
+Built today: the outpost reads its application's focused element first (Dickson, 2026-12-20), and when that is not the event's, the element of the event's own window by its handle; each is taken only when its runtime id is the event's. The path below, which reaches an element inside a larger window, is not built, and the focused element will still be read before it.
+
+The outpost finds its own copy of a UI Automation focus by the path the listener sent, one remote operation down the chain's runtime ids from the nearest ancestor with a window. A focus with no text is reported at once and found after; one whose role may have text is found before the report, since its caret and line come in the focus's message. The outpost reads its application's focused element, for every focus, and takes it only when its runtime id is the event's and it belongs to the outpost's own process, because a focus below an ancestor the outpost could not route to otherwise had no element, so no states, caret or followed changes. An element the outpost still cannot find is announced from the listener's read, and review and navigation start from its nearest found ancestor.
 
 ### Focus-following subscriptions
 

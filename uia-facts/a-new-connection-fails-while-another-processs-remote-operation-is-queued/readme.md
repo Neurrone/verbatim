@@ -20,7 +20,7 @@ Process A sends a remote operation into an application; while that operation wai
 
 ### Symptoms
 
-The call fails without an error. `UiaHasServerSideProvider` answers "no" after about 3 seconds; `ElementFromHandle` and `ElementFromHandleBuildCache` return UIA's window proxy, named by the window's title, after about 2 seconds, in place of the application's own element (`e1`; in `e33`'s positive control, with a 300 ms busy period, after 2,300 to 2,337 ms in 6 of 6). A caller that trusts the answer reads the window through MSAA.
+The call fails without an error. `UiaHasServerSideProvider` answers "no" after about 3 seconds; `ElementFromHandle` and `ElementFromHandleBuildCache` return UIA's window proxy, named by the window's title, after about 2 seconds, in place of the application's own element (`e1`; in `e33`'s positive control, with a 300 ms busy period, after 2,300 to 2,337 ms in 6 of 6). The proxy has the runtime id of the application's own element of that window (`proxy-id`), so comparing ids does not tell them apart. A caller that trusts the answer reads the window through MSAA.
 
 In Verbatim the operation was the listener's focus read and the connection an outpost's probe or lookup, or the reverse. About 3 in 100 Windows Terminal launches read the terminal's first focus through MSAA, spoken as "pane", or announced it twice, and about 1 in 25 Notepad openings did the same (measured 2026-10-17, before Verbatim kept its own calls from colliding). In one slow Windows Terminal launch the outpost's probe of the terminal's `InputSite` window waited 3,008 ms and answered "no" while the listener's focus read waited for the busy UI thread (the launches' logs, in git at commit e29c8f3a: [recorded/](https://github.com/Neurrone/verbatim/tree/e29c8f3a/uia-facts/a-new-connection-fails-while-another-processs-remote-operation-is-queued/recorded)).
 
@@ -81,6 +81,7 @@ The default run checks what Verbatim relies on:
 
 The other cases run only when named, their claims kept here and in the documents:
 
+- `proxy-id`: B's `ElementFromHandleBuildCache` of window 0 during the queued operation and again once it is done, the runtime id of each answer compared.
 - `again`: B's probe of window 0 once before the operation, then again during it (`e9`).
 - `whole-process`: B's probe of window 1, on the idle UI thread (`e16`).
 - `order`: B's lookup sent first and logged at the busy thread, then A's operation (`e31`).
@@ -116,6 +117,7 @@ Judged: deterministic outcomes (the classification, the probe's answer, the name
 | The end-to-end agent beside Verbatim in Notepad, a throwaway probe before each UIA request: holding nothing, its walk from the desktop root to Notepad's window at the first caret key's request waited 3,021.0 to 3,029.5 ms in 3 of 5 `notepad_caret` runs, and nothing else took 2 seconds in those or 5 `dialog_in_notepad` runs; with every top-level window held from before Verbatim started, none of 135 requests in 15 runs of each took 2 seconds, the held find at most 980.6 ms, the root walk 19.3 ms and `AddFocusChangedEventHandler` 21.4 ms | 2026-12-18 | Build 26300.10251, `UIAutomationCore.dll` 7.2.26100.10248, AMD Ryzen 7 5700G, Notepad 11.2609.11.0 | 3d699f487 with the probe; `recorded/notepad-agent-probe.txt` | Recorded |
 | The end-to-end agent's focus registration beside Verbatim in Notepad: in a wait trace of one `notepad_caret` run, its caret request's `AddFocusChangedEventHandler` waited 3,002 ms in `CreateLowBoxChannelBasedClientConnection`, under `GetNativeUiaNode` and `AddEventRecord`, until a timer expired; a probe holding every top-level window from before Verbatim started, with each request's calls timed: none of 180 requests in 20 `notepad_caret` and 20 `dialog_in_notepad` runs took 2 seconds, and with the hold skipped the registration took 3,019.0 to 3,029.5 ms in 4 of 25 requests, in 3 of 5 `notepad_caret` runs; NVDA not running for the probe | 2026-12-18 | Build 26300.10251, AMD Ryzen 7 5700G | A probe build not kept; `recorded/agent-focus-registration.txt` | Recorded |
 | The end-to-end agent's holds, as built: the scenario's Notepad window held by handle before Verbatim's launch, in 4.4 to 73.6 ms; none of 100 UIA requests in 20 `notepad_caret` runs and none of 78 in 20 `dialog_in_notepad` runs took 2 seconds; with the hold skipped, a caret request waited 3,021.9 to 3,023.7 ms in 5 of 5 `notepad_caret` runs (6 of 25 requests); NVDA not running | 2026-12-18 | Build 26300.10251, AMD Ryzen 7 5700G | f2856d3ce, the off set with the hold skipped in a build not kept; `recorded/agent-holds-notepad.txt` | Recorded |
+| `proxy-id`: the proxy during the operation, then the provider's own element after it, with one runtime id, in 3 of 3 | 2026-12-25 | Build 26300.10251, `UIAutomationCore.dll` 7.2.26100.10248, AMD Ryzen 7 5700G | 19bf3101d | Pass |
 
 ## How to rerun
 
