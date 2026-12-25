@@ -56,7 +56,7 @@ impl Page {
     }
 
     /// The element in the text whose fixture id is `id`.
-    fn element(&self, id: &str) -> IUIAutomationElement {
+    pub(super) fn element(&self, id: &str) -> IUIAutomationElement {
         find(&self.client, &self.window, (UIA_AutomationIdPropertyId, id))
     }
 }

@@ -22,6 +22,7 @@ mod step_read_text;
 mod step_read_text_with_formatting;
 mod step_select;
 mod step_visible;
+mod windows;
 
 use std::sync::{Arc, Mutex, PoisonError};
 
