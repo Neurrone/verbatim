@@ -154,10 +154,10 @@ fn endless_dialogs_take_the_jobs_time_once_and_the_focus_is_said() {
 fn a_dialogs_text_read_late_leaves_the_focus_time_for_its_own() {
     let mut rig = on_a_pane();
     enters(&mut rig, &[4]);
-    rig.pass(HANDLING_DEADLINE - CHECK).nothing();
+    rig.pass(HANDLING_DEADLINE * 9 / 10).nothing();
     let did = one_text(&mut rig, 4, "Saving");
     assert_eq!(did, ["say c4 Dialog Saving", FOCUS_TEXT]);
-    rig.pass(HANDLING_DEADLINE - CHECK).nothing();
+    rig.pass(HANDLING_DEADLINE * 9 / 10).nothing();
     let did = inputs::text_read(&mut rig, "alpha");
     assert_eq!(did, ["say c5 EditableText alpha"]);
 }
