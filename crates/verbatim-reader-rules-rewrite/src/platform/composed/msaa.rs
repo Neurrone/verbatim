@@ -619,15 +619,9 @@ impl<A: Apis> Platform<A> {
     /// that failed in the application is none, as NVDA's `COMError` gives
     /// 0, but one refused or missed is no fact about it.
     fn child_count_or_none(&mut self, object: &MsaaObject<A>) -> Call<i32> {
-        match self.api.child_count(object.object()) {
-            Ok(Ok(count)) => Ok(count),
-            Ok(Err(code)) => {
-                answers::failure(Api::Msaa, code)
-                    .log_taken("a failed MSAA child count is no children");
-                Ok(0)
-            }
-            Err(unmade) => Err(unmade_error(unmade)),
-        }
+        let read = self.api.child_count(object.object());
+        let count = Self::answered(read, "a failed MSAA child count is no children")?;
+        Ok(count.unwrap_or(0))
     }
 
     /// How many children an MSAA object has.
@@ -690,7 +684,8 @@ impl<A: Apis> Platform<A> {
         let reached = match step {
             Step::Navigate(direction) => {
                 let read = self.api.navigate(object.object(), &direction);
-                Self::reached_or_nothing(read, "a failed accNavigate names nothing")?
+                Self::answered(read, "a failed accNavigate names nothing")?
+                    .unwrap_or(Reached::Nothing)
             }
             // NVDA's `accessibleChildren(obj, 0, 1)`.
             Step::FirstOfChildren => self.only_child(object, 0)?,
@@ -715,25 +710,24 @@ impl<A: Apis> Platform<A> {
     /// for none.
     fn only_child(&mut self, object: &MsaaObject<A>, start: i32) -> Call<Reached<A::Object>> {
         let read = self.api.children(object.object(), &start, &1);
+        let children = Self::answered(read, "a failed AccessibleChildren names nothing")?;
         // No child at that place, as NVDA's empty list, is nothing too.
-        let first = read.map(|read| {
-            read.map(|children| children.into_iter().next().unwrap_or(Reached::Nothing))
-        });
-        Self::reached_or_nothing(first, "a failed AccessibleChildren names nothing")
+        let first = children.and_then(|children| children.into_iter().next());
+        Ok(first.unwrap_or(Reached::Nothing))
     }
 
-    /// What a step's call named, nothing for one that failed in the
-    /// application, which is logged here as `taken`; one refused or missed is
-    /// no fact about it.
-    fn reached_or_nothing(
-        read: Result<Result<Reached<A::Object>, i32>, Unmade<A::Miss>>,
+    /// What a call of a step answered, none for one that failed in the
+    /// application, which is logged here as `taken`; one refused or missed is no
+    /// fact about it.
+    fn answered<T>(
+        read: Result<Result<T, i32>, Unmade<A::Miss>>,
         taken: &'static str,
-    ) -> Call<Reached<A::Object>> {
+    ) -> Call<Option<T>> {
         match read {
-            Ok(Ok(reached)) => Ok(reached),
+            Ok(Ok(answer)) => Ok(Some(answer)),
             Ok(Err(code)) => {
                 answers::failure(Api::Msaa, code).log_taken(taken);
-                Ok(Reached::Nothing)
+                Ok(None)
             }
             Err(unmade) => Err(unmade_error(unmade)),
         }

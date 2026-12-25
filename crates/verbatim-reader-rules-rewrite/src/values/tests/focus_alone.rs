@@ -140,8 +140,8 @@ fn a_client_whose_caret_blinks_in_it_is_asked_its_lines() {
     let caret_in = |at: Option<WindowHandle>, answer: Option<Result<i64, CallError>>| {
         read(-4, "Drawn", &move |script| {
             script.blinking_caret(thread, at);
-            if let Some(answer) = &answer {
-                script.message(WINDOW, LineCount, 0, 0, answer.clone());
+            if let Some(answer) = answer {
+                script.message(WINDOW, LineCount, 0, 0, answer);
             }
         })
     };

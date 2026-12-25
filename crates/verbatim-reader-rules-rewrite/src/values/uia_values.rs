@@ -522,11 +522,11 @@ impl<P: Apis> Uia<'_, P> {
         if !cached.set_or_unset(uia::HAS_TEXT)? || cached.role()?.has_navigable_text() {
             return Ok(None);
         }
-        if let Some(read) = &self.selectable {
-            return read.clone();
+        if let Some(read) = self.selectable {
+            return read;
         }
         let read = self.platform.text_can_be_selected(self.element);
-        self.selectable = Some(read.clone());
+        self.selectable = Some(read);
         read
     }
 
