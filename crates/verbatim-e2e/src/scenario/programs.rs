@@ -147,6 +147,7 @@ impl ScenarioRun {
             Start::WithStdin { output_to } => self
                 .agent
                 .launch_minimized_with_stdin(command, args, output_to)?,
+            Start::AsItOpens => self.agent.launch_process(command, args, None, &[], None)?,
             Start::Console => self.agent.launch_console(command, args, title)?,
         };
         let launched = started.pid;

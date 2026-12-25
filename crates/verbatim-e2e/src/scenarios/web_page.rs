@@ -4,7 +4,7 @@
 
 use std::io;
 
-use crate::scenario::{Launch, ScenarioRun, harness_marker};
+use crate::scenario::{Launch, ScenarioRun, Start, harness_marker};
 
 /// Where every Windows 11 has Edge, on ARM64 as on x64. Its installer adds it
 /// to no search path.
@@ -31,6 +31,9 @@ pub(crate) fn open(scenario: &mut ScenarioRun, name: &str, page: &str) -> io::Re
     let file = format!(r"{folder}\page.html");
     scenario.write_agent_file(&file, marked(page, &title).as_bytes())?;
     let launch = Launch {
+        // Opened minimized and then brought forward, Edge 159 left the focus
+        // on its window, and nothing in the page had it.
+        start: Start::AsItOpens,
         owns_window: true,
         ..Launch::titled(&title)
     };
@@ -61,10 +64,12 @@ fn arguments(folder: &str, file: &str) -> Vec<String> {
         "--disable-features=msImplicitSignin",
         "--disable-sync",
         "--disable-extensions",
-        // No host is found, so nothing waits for the network or comes from it.
+        // Everything but the page's file goes through a proxy that is not
+        // there, so nothing waits for the network or comes from it. Edge shows
+        // a bar about a switch that maps host names, but not about this one.
         "--disable-background-networking",
         "--disable-component-update",
-        "--host-resolver-rules=MAP * ~NOTFOUND",
+        "--proxy-server=127.0.0.1:9",
         "--new-window",
         file,
     ]

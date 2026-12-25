@@ -137,6 +137,10 @@ pub enum Start<'a> {
         /// Where its output goes.
         output_to: &'a str,
     },
+    /// Its first window as the program opens it, allowed the foreground, for
+    /// a program that gives its content the focus only as its window opens
+    /// active, as Edge does. It is brought forward all the same.
+    AsItOpens,
     /// A console program, its console window titled with the title from its
     /// first frame.
     Console,

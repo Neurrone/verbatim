@@ -10,9 +10,10 @@ use verbatim_agent::protocol::{
 
 use super::cleanup::Closing;
 use super::launch_evidence::LaunchEvidence;
+use super::starting::minimize_failure;
 use super::{
-    LAUNCHED_PROCESS_FILE_STEM, Launched, RUNNER_LOAD_FILE_STEM, ScenarioRun, UIA_PROVIDER_ANSWER,
-    WAIT_CHAINS_FILE_NAME, WINDOW_TIMEOUT,
+    LAUNCHED_PROCESS_FILE_STEM, Launched, MINIMIZE_TIMEOUT, RUNNER_LOAD_FILE_STEM, ScenarioRun,
+    UIA_PROVIDER_ANSWER, WAIT_CHAINS_FILE_NAME, WINDOW_TIMEOUT,
 };
 use crate::agent_client::{AgentClient, Launched as AgentLaunch};
 
@@ -205,6 +206,19 @@ impl ScenarioRun {
             WINDOW_TIMEOUT,
             &format!("{marker} to be in front"),
         )
+    }
+
+    /// Minimizes every window and brings the desktop to the front, as the
+    /// run's start does.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails, a window stays, or the desktop
+    /// is not in front in time.
+    pub(crate) fn show_desktop(&mut self) -> io::Result<()> {
+        let (taskbar, outcome, desktop) = self.agent.minimize_all(MINIMIZE_TIMEOUT)?;
+        minimize_failure(&taskbar, outcome, &desktop)
+            .map_or(Ok(()), |failure| Err(io::Error::other(failure)))
     }
 
     /// Waits for the window titled with `title`, which `launch` opened as
