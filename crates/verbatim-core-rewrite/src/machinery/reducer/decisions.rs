@@ -115,6 +115,8 @@ pub enum Decision {
     Faked,
     /// A dialog the commit enters is said without its text, for this reason.
     NoDialogText(NoDialogText),
+    /// What a commit's cells say of their tables was not read, for this reason.
+    NoCellTable(NotRead),
     /// The walk of a dialog's descendants ended before its tree did, so, at
     /// a tree that loops or is too deep: the text read before it is said.
     DialogTextCut(StopWhy),
@@ -167,6 +169,7 @@ impl Decision {
             | Self::GaveUp(..)
             | Self::Unmade { .. }
             | Self::NoDialogText(_)
+            | Self::NoCellTable(_)
             | Self::DialogTextCut(_)
             | Self::DialogTextTooLong
             | Self::WatchEnded(_, WatchEnd::Refused | WatchEnd::Unanswered(_))

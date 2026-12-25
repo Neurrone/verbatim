@@ -5,9 +5,10 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_protocol::peer::batch::{Done, StepOutcome};
+use verbatim_protocol::peer::batch::{BatchStep, Done, Op, StepOutcome};
 use verbatim_protocol::peer::fixtures::{TRACE, request};
-use verbatim_protocol::peer::walk::StepMove;
+use verbatim_protocol::peer::walk::{Ancestors, NodeReads, StepMove, Steps, UpBy, WalkStop};
+use verbatim_protocol::peer::{ReadSet, ReaderRef, UiaNode};
 use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_win32::calls;
@@ -82,4 +83,113 @@ fn one_program_reads_what_several_calls_do() {
         PropertyId::Value,
         2,
     );
+}
+
+/// What Core asks a cell's outpost of its table (`features::CellRead`).
+const TABLE: [PropertyId; 3] = [
+    PropertyId::ContainingGrid,
+    PropertyId::RowHeaderText,
+    PropertyId::ColumnHeaderText,
+];
+
+/// The calls into the application of `asked` about what `steps` lead to, run as
+/// `reads` says, its median time of 20, and the values of the last node it read.
+fn cost(
+    app: &MockApp,
+    steps: &[StepMove],
+    reads: Runs,
+    asked: impl Fn(&ReaderRef<UiaNode>) -> Op,
+) -> (u32, u128, Vec<Option<PropertyValue>>) {
+    let mut reader = Reader::new();
+    let mut found = reader.keep(vec![path(window(app), steps, &[])]);
+    let spent = Arc::new(Mutex::new(Vec::new()));
+    let mut kept = Vec::new();
+    // Once to warm up what a thread keeps, such as a program built.
+    for _ in 0..21 {
+        let step = asked(&element(found.last().expect("the element")));
+        let seen = Arc::clone(&spent);
+        let drive: Driver = Box::new(move |platform, mut segment| {
+            platform.run_as(reads);
+            let (before, began) = (calls::peek(), Instant::now());
+            let ran = segment.run_calls(platform, 0);
+            let took = began.elapsed().as_micros();
+            let spent = (calls::peek().uia - before.uia, took);
+            seen.lock().expect("held by no other").push(spent);
+            platform.run_as(Runs::Outpost(ReadsBy::Calls));
+            ran
+        });
+        let run = Run::new(request(1), None, batch(vec![step]), TRACE);
+        let Outcome::Ran(run) = reader.worker.run_uncounted(run, drive) else {
+            panic!("the step did not run");
+        };
+        kept.extend(run.finish());
+    }
+    let node = match kept.last() {
+        Some(StepOutcome::Done(Done::Read(node))) => node,
+        Some(StepOutcome::Done(Done::Ancestors(walked))) => {
+            walked.nodes.last().expect("an ancestor")
+        }
+        other => panic!("{other:?}"),
+    };
+    let values = TABLE.map(|id| node.values.answer(id).expect("asked").value.clone());
+    let values = values.map(|value| value.expect("a value")).to_vec();
+    reader.release_all(&mut [&mut kept, &mut found]);
+    let mut spent = spent.lock().expect("held by no other").split_off(1);
+    spent.sort_by_key(|(_, took)| *took);
+    let (calls, took) = spent[spent.len() / 2];
+    (calls, took, values)
+}
+
+/// What a cell that is the focus says of its table, read by calls, as the
+/// listener would, and by programs, as its outpost does: one answer, by one call
+/// for the cell and one for all its headers, however many; the listener's take one
+/// call for each header, and four for one with a text. A control that is no cell
+/// takes the one call. An entered cell is read alike from the focus inside it.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn a_cells_headers_cost_its_focus() {
+    let app = MockApp::start_headers();
+    let read = |node: &ReaderRef<UiaNode>| read(node, &TABLE);
+    for (what, place, calls, programs, column) in [
+        ("no cell", 0, 1, 1, None),
+        ("one header each way", 1, 3, 2, Some("Name 0")),
+        ("four", 7, 9, 2, Some("Name 8 Name 10 Name 12 Name 14")),
+        (
+            "four texts",
+            6,
+            33,
+            2,
+            Some("Text 9 Text 11 Text 13 Text 15"),
+        ),
+    ] {
+        let mut steps = vec![StepMove::LastChild];
+        steps.resize(place + 1, StepMove::Previous);
+        steps.push(StepMove::FirstChild);
+        let by_calls = cost(&app, &steps, Runs::Listener, read);
+        let by_programs = cost(&app, &steps, Runs::Outpost(ReadsBy::Programs), read);
+        println!("RESULT {what}: {by_calls:?} and {by_programs:?}");
+        assert_eq!((by_calls.0, by_programs.0), (calls, programs), "{what}");
+        assert_eq!(by_calls.2, by_programs.2, "{what}");
+        let told = column.map(|column| PropertyValue::Text(column.to_owned()));
+        assert_eq!(by_programs.2[2], told, "{what}");
+        assert_eq!(by_programs.2[0].is_some(), column.is_some(), "{what}");
+        if place == 7 {
+            steps.push(StepMove::FirstChild);
+            let entered = cost(&app, &steps, Runs::Outpost(ReadsBy::Programs), |node| {
+                let step = Ancestors::Raw {
+                    start: node.into(),
+                    up: UpBy::Container,
+                    include_start: false,
+                    stop: WalkStop {
+                        most: Steps::new(1),
+                        ..WalkStop::default()
+                    },
+                    reads: NodeReads::always(ReadSet::of(&TABLE)),
+                };
+                BatchStep { step, when: None }.into()
+            });
+            println!("RESULT {what}, entered: {entered:?}");
+            assert_eq!(entered.2, by_programs.2);
+        }
+    }
 }

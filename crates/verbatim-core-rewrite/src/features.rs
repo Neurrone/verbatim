@@ -155,6 +155,9 @@ pub trait AncestryRead: verbatim_protocol::peer::PropertySet {
     /// a cell that gives none, as NVDA says it
     /// (`NVDAObjects/UIA/__init__.py` 2252 to 2256 and 2289 to 2293).
     fn cell_span(&self) -> CellSpan;
+
+    /// Whether the control is a table's cell, with a row and a column.
+    fn is_cell(&self) -> bool;
 }
 
 /// How many rows and columns a table's cell spans.
@@ -256,6 +259,17 @@ property_set! {
         aria_properties: props::AriaProperties,
         landmark_type: props::LandmarkType,
         invoke_pattern: props::HasInvokePattern,
+    }
+}
+
+property_set! {
+    /// What a cell says of its table: which table it is, by which an unchanged
+    /// row or column can be left out (NVDA's `tableID`,
+    /// `NVDAObjects/UIA/__init__.py` 2331), and its headers' texts (2264 to 2309).
+    pub struct CellRead, CellReadFields {
+        containing_grid: props::ContainingGrid,
+        row_header_text: props::RowHeaderText,
+        column_header_text: props::ColumnHeaderText,
     }
 }
 
@@ -461,6 +475,10 @@ impl AncestryRead for ControlRead {
     fn cell_span(&self) -> CellSpan {
         cell_span!(self)
     }
+
+    fn is_cell(&self) -> bool {
+        self.cell().or_empty().is_some()
+    }
 }
 
 impl AncestryRead for EnteredRead {
@@ -480,6 +498,10 @@ impl AncestryRead for EnteredRead {
 
     fn cell_span(&self) -> CellSpan {
         cell_span!(self)
+    }
+
+    fn is_cell(&self) -> bool {
+        self.cell().or_empty().is_some()
     }
 }
 

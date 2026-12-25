@@ -1,6 +1,7 @@
 //! The focus job and the focus's record, one test per row of the core surface
 //! design's "Rules per input" and per cell where the states differ.
 
+mod cells;
 mod detached;
 mod kept;
 mod refused;

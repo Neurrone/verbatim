@@ -121,10 +121,11 @@ impl MockApp {
         Self::start_over(Api::Uia, "cells.json")
     }
 
-    /// The same over six documents of one line (`fixtures/headers.json`): one with
+    /// The same over eight documents of one line (`fixtures/headers.json`): one with
     /// no table; a cell with one header each way; one with six in one direction;
     /// ten cells that share their headers; one with 40, more than one program
-    /// reads; and one that names itself among them.
+    /// reads; one that names itself among them; one with four each way, each with
+    /// a text; and one with four that have none, which holds a link.
     pub fn start_headers() -> Self {
         Self::start_over(Api::Uia, "headers.json")
     }

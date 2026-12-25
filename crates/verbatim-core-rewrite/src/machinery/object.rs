@@ -43,6 +43,8 @@ pub(crate) struct Object {
     pub(in crate::machinery) window: NodeWindow,
     pub(in crate::machinery) read: FocusRead,
     pub(in crate::machinery) placed: Placed,
+    /// Whether it is a table's cell.
+    pub(in crate::machinery) cell: bool,
     /// What its kind was chosen from.
     pub(in crate::machinery) class: ClassRead,
     /// Its kind: chosen from `class`, or kept by the focus ancestry since its
@@ -79,6 +81,7 @@ impl Object {
         let api = found.node.api();
         let (read, placed, class) = found.read.split(found.identity.as_ref(), api);
         Self {
+            cell: found.read.is_cell(),
             read: own_program::named(read, &found.window, own),
             identity: found.identity,
             window: found.window,

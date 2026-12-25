@@ -292,6 +292,7 @@ impl AncestryEntry {
             window,
             read,
             placed,
+            cell: _,
             class,
             behaviours,
         } = object;

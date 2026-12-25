@@ -28,7 +28,7 @@ NVDA reads the table of every cell, a selected one included, and leaves out a ro
 
 Verbatim:
 
-- A cell's read carries no table until the table port ([focus roadmap](../roadmap/focus.md), "Table cells"), so a cell says both its row and its column every time.
+- Which table a cell is in, and its headers' texts, are read before a focused or an entered UI Automation cell is said, and are not said until the table port ([focus roadmap](../roadmap/focus.md), "Table cells"), so a cell says both its row and its column every time.
 - A container the focus enters speaks no coordinates, since ancestors are read among many.
 - With the cell coordinates indication off, a nameless cell speaks its role, where NVDA does not.
 

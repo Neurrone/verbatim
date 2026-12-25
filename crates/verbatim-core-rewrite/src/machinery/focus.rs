@@ -9,6 +9,7 @@
 //! `UnkeptFocus::keep_for`.
 
 mod candidate;
+mod cells;
 mod finding;
 mod foreground;
 mod instance;
@@ -72,6 +73,7 @@ use crate::objects::behaviours::{Behaviours, Judged};
 pub(super) use candidate::Candidate;
 use candidate::gain_drawn;
 pub(in crate::machinery) use candidate::{Tests, Unforced, candidate, unforced, window_api};
+use cells::Cells;
 use finding::NodeFound;
 use foreground::foreground_steps;
 pub(in crate::machinery) use instance::Instance;
@@ -785,6 +787,7 @@ enum Ran {
 /// inside the event, once its focus is set (`eventHandler.py` 386 to 419): so
 /// while it is read a key is judged by the new focus.
 async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Object>) -> Ran {
+    let cells = Cells::of(&commit);
     let committed = cx.with_turn(true, |shared, turn| {
         let trace = turn.borrow().trace();
         shared.commit_focus(trace, found, commit)
@@ -811,7 +814,7 @@ async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Object>) -
     }) {
         cx.say([crate::machinery::speech::Span::new(said)]);
     }
-    let mut texts = DialogTexts::NoneRead;
+    let mut texts = cells.read(cx).await;
     for (ancestor, data, behaviours) in entered {
         let on = On::Ancestor(ancestor);
         let data = match texts.presented(cx, &on).await {
@@ -852,10 +855,10 @@ async fn run_gaining(cx: &mut Cx, on: &On, what: What, behaviours: Behaviours) -
     }
 }
 
-/// How far the texts of a commit's dialogs are read.
+/// How far the texts of a commit's dialogs are read, and its cells' headers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DialogTexts {
-    /// No dialog has had a text to read.
+    /// No dialog has had a text to read, and no cell a header.
     NoneRead,
     /// Those met so far were read, all in the job's time.
     Read,
@@ -885,8 +888,8 @@ impl DialogTexts {
         }
     }
 
-    /// Begins the job's chain of requests again, once a dialog's text was
-    /// asked for, however it was answered: the focus's own event has 11
+    /// Begins the job's chain of requests again, once a dialog's text or a
+    /// cell's headers were asked for, however it was answered: the focus's own event has 11
     /// seconds, however little of the job's time the texts left. So the texts
     /// share the job's first chain and the focus has the second, and there is
     /// no third.
