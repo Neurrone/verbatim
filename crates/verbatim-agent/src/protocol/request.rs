@@ -195,11 +195,8 @@ pub enum Request {
         pid: u32,
     },
     /// Brings the window `window` names to the foreground as clicking its
-    /// taskbar button does, injecting no input: a window not already in
-    /// front is restored from minimized, after being minimized first when
-    /// it was not, and then set as the foreground with
-    /// `SetForegroundWindow`, which Windows allows for a window it has just
-    /// restored whatever input came last. Answered by
+    /// taskbar button does: restored if it is minimized, and then set as the
+    /// foreground with `SetForegroundWindow`. Answered by
     /// [`ReplyPayload::Foreground`](super::reply::ReplyPayload::Foreground) once Windows reports the window in
     /// front, or once a bound well within the client's read timeout passes
     /// without it.

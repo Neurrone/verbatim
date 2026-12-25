@@ -28,13 +28,13 @@ use windows::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     QueryFullProcessImageNameW,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, SendInput};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, EnumWindows, FindWindowW, GA_ROOTOWNER, GWL_EXSTYLE, GWL_STYLE,
+    AllowSetForegroundWindow, EnumWindows, FindWindowW, GA_ROOTOWNER, GWL_EXSTYLE, GWL_STYLE,
     GetAncestor, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowTextW,
     GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindowVisible, PostMessageW,
     SMTO_ABORTIFHUNG, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, SendMessageTimeoutW,
-    SetForegroundWindow, ShowWindow, ShowWindowAsync, WM_CLOSE, WM_COMMAND, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_MINIMIZEBOX, WS_POPUP,
+    SetForegroundWindow, ShowWindowAsync, WM_CLOSE, WM_COMMAND, WS_EX_NOACTIVATE, WS_MINIMIZEBOX,
 };
 use windows::core::{BOOL, PWSTR, w};
 
@@ -175,7 +175,7 @@ pub fn wait_for(condition: &WindowCondition, timeout: Duration) -> (bool, Foregr
 /// gives the desktop the foreground: the state every scenario starts from.
 /// Minimizing leaves the foreground on the window that had it, minimized,
 /// so the desktop's window, Program Manager, is then brought forward
-/// ([`give_foreground`]), injecting no input. Once (2026-10-08) a Notepad
+/// ([`ask_for_foreground`]). Once (2026-10-08) a Notepad
 /// document a scenario had opened just before stayed restored after the
 /// taskbar's command and the run failed; the command answers
 /// before Explorer has minimized (12 of 20 windows were still restored,
@@ -253,7 +253,7 @@ pub fn minimize_all(timeout: Duration) -> (TaskbarCommand, MinimizeOutcome, Fore
     let Ok(desktop_window) = (unsafe { FindWindowW(w!("Progman"), None) }) else {
         return (taskbar, MinimizeOutcome::NoDesktopWindow, foreground_info());
     };
-    let accepted = give_foreground(desktop_window);
+    let accepted = ask_for_foreground(desktop_window);
     let (in_front, desktop) = wait_for(
         &WindowCondition::Foreground {
             title_contains: window_text(desktop_window),
@@ -269,55 +269,42 @@ pub fn minimize_all(timeout: Duration) -> (TaskbarCommand, MinimizeOutcome, Fore
 }
 
 /// Asks for `window` to be brought forward, and whether that was accepted.
-///
-/// Windows refuses while another process had the last input, such as the
-/// person's typing in a terminal as a run starts: a scenario's own Notepad,
-/// minimized, then kept the foreground and the run failed (2026-12-25). But
-/// a window restored from minimized is activated whoever had the input, so
-/// a refused agent restores a window of its own, of no size and with no
-/// taskbar button, and asks again as the process in front.
-fn give_foreground(window: HWND) -> bool {
+fn ask_for_foreground(window: HWND) -> bool {
     // SAFETY: tolerates any handle; a stale one fails.
-    let ask = || unsafe { SetForegroundWindow(window) }.as_bool();
+    allowed_to(|| unsafe { SetForegroundWindow(window) }.as_bool())
+}
+
+/// Lets process `pid` take the foreground with its own window, and whether
+/// Windows accepted that.
+/// It does not for a console program that has not begun to run.
+pub(crate) fn let_take_foreground(pid: u32) -> bool {
+    // SAFETY: a plain call taking a process id; failure is its answer.
+    allowed_to(|| unsafe { AllowSetForegroundWindow(pid) }.is_ok())
+}
+
+/// Whether Windows does what `ask` asks, which only the process that sent
+/// the last input may.
+///
+/// A refused agent sends an input that is empty, a mouse input that neither
+/// moves nor presses, and asks again. No keyboard or mouse hook sees it, so
+/// no reader does (tried 2026-12-25), and until another process sends input,
+/// as the person's typing does, the agent has the right. Until its first key an
+/// agent had not sent any: an Edge it launched then opened behind, and brought
+/// forward by a minimize and a restore, its page never got the focus.
+fn allowed_to(ask: impl Fn() -> bool) -> bool {
     if ask() {
         return true;
     }
-    // SAFETY: a system class and static strings; the window is this
-    // thread's, which destroys it below.
-    let own = unsafe {
-        CreateWindowExW(
-            WS_EX_TOOLWINDOW,
-            w!("Static"),
-            w!("Verbatim agent"),
-            WS_POPUP,
-            0,
-            0,
-            0,
-            0,
-            None,
-            None,
-            None,
-            None,
-        )
-    };
-    let own = match own {
-        Ok(own) => own,
-        Err(error) => {
-            tracing::info!(%error, "the agent may not set the foreground, and made no window");
-            return false;
-        }
-    };
-    // SAFETY: this thread's own window; each call is done as it returns.
-    let _ = unsafe { ShowWindow(own, SW_SHOWMINNOACTIVE) };
-    // SAFETY: as above.
-    let _ = unsafe { ShowWindow(own, SW_RESTORE) };
+    let size = i32::try_from(size_of::<INPUT>()).unwrap_or(0);
+    // SAFETY: one input, which SendInput copies; all zero is a mouse input
+    // with no flag.
+    let sent = unsafe { SendInput(&[INPUT::default()], size) };
     let accepted = ask();
     tracing::info!(
+        sent,
         accepted,
-        "another process had the last input; asked again from a window of the agent's in front"
+        "Windows refused the foreground; asked again after an empty input of the agent's"
     );
-    // SAFETY: this thread's own window, used no more.
-    let _ = unsafe { DestroyWindow(own) };
     accepted
 }
 
@@ -378,8 +365,7 @@ pub fn uia_root_answer(window: u64, limit: Duration) -> UiaRootAnswer {
 }
 
 /// Brings `window` to the foreground as clicking its taskbar button does,
-/// injecting no input, and returns whether it is the foreground window
-/// afterwards.
+/// and returns whether it is the foreground window afterwards.
 ///
 /// A minimized window is restored and then set as the foreground with
 /// `SetForegroundWindow`; both the minimize and the restore are posted to
@@ -391,19 +377,10 @@ pub fn uia_root_answer(window: u64, limit: Duration) -> UiaRootAnswer {
 /// out then, during whatever comes next, so the failure is logged with
 /// that consequence named, and the next call reads the window's state
 /// afresh before doing anything. A restored window that is not already in
-/// front is set as the foreground as it is, which `SetForegroundWindow`
-/// accepts while the agent may set the foreground: only after it injected
-/// the last input. Minimizing it
-/// first held Notepad's interface thread for about 0.8 s, long enough that
-/// NVDA's watchdog cancelled its calls and NVDA read the document through
-/// MSAA, as "edit" (Claude, 2026-12-06). Refused, the window is minimized
-/// first, without activating another window (`SW_SHOWMINNOACTIVE`), and
-/// restored once it is. `SW_MINIMIZE` would activate the next top-level
-/// window in Z order: in a local run on 2026-10-17 that was the taskbar,
-/// whose Start button Verbatim then announced. msinfo32 is such a window:
-/// it ignores the minimized show state it is launched with and opens
-/// restored and inactive (found 2026-10-09). Such a window is logged, at
-/// info.
+/// front, as msinfo32's opens whatever show state it is given, is set as the
+/// foreground as it is. Minimizing it first held Notepad's interface thread for
+/// about 0.8 s, long enough that NVDA's watchdog cancelled its calls and NVDA
+/// read the document through MSAA, as "edit" (Claude, 2026-12-06).
 ///
 /// The answer is the window in front, or the step that failed. When
 /// `SetForegroundWindow` refuses and the window is not in front, the call
@@ -417,7 +394,7 @@ pub fn uia_root_answer(window: u64, limit: Duration) -> UiaRootAnswer {
 /// front, activating the next window meanwhile, so that it is switched away from
 /// and back to. It is not switched to another window and back at once: a page in
 /// Edge then lost its focus while its window was in front, in 3 of 5 runs of a
-/// scenario in which the agent was refused the foreground (2026-12-25).
+/// scenario (2026-12-25).
 ///
 /// Each call logs, at info, how long each step took from the call's
 /// start: the minimize requested, the minimize observed, the restore
@@ -430,31 +407,10 @@ pub fn set_foreground(window: u64, from_minimized: bool) -> ForegroundOutcome {
     let started = Instant::now();
     let mut steps = SwitchSteps::default();
     let window = HWND(usize::try_from(window).unwrap_or(0) as *mut c_void);
-    // SAFETY: GetForegroundWindow has no preconditions.
-    let in_front = unsafe { GetForegroundWindow() } == window;
-    if (from_minimized || !in_front) && !is_minimized(window) {
-        if !from_minimized {
-            let tried = bring_forward(window, started, &mut steps);
-            if tried != (false, false) {
-                return answer(window, started, &steps, tried);
-            }
-            let info = window_info(window);
-            tracing::info!(
-                class = info.class,
-                image = info.image,
-                title = info.title,
-                "a window to bring forward was restored and not in front, and the agent may not \
-                 set the foreground; minimized before it is restored"
-            );
-        }
-        let how = if from_minimized {
-            SW_MINIMIZE
-        } else {
-            SW_SHOWMINNOACTIVE
-        };
+    if from_minimized && !is_minimized(window) {
         // SAFETY: tolerates any handle; the minimize is posted to the
         // window's thread, and false means it was not posted.
-        let posted = unsafe { ShowWindowAsync(window, how) }.as_bool();
+        let posted = unsafe { ShowWindowAsync(window, SW_MINIMIZE) }.as_bool();
         steps.minimize_requested = Some(started.elapsed());
         if !posted {
             tracing::info!("the minimize was not posted to the window");
@@ -500,8 +456,7 @@ pub fn set_foreground(window: u64, from_minimized: bool) -> ForegroundOutcome {
 /// for it to come: whether it was accepted, and whether the window is then
 /// in front.
 fn bring_forward(window: HWND, started: Instant, steps: &mut SwitchSteps) -> (bool, bool) {
-    // SAFETY: tolerates any handle; a stale one fails.
-    let accepted = unsafe { SetForegroundWindow(window) }.as_bool();
+    let accepted = ask_for_foreground(window);
     steps.set_foreground = Some(started.elapsed());
     // SAFETY: GetForegroundWindow has no preconditions.
     let in_front_now = || unsafe { GetForegroundWindow() } == window;

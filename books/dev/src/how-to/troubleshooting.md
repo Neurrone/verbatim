@@ -45,18 +45,18 @@ launched application is refused the foreground unless the process that
 allows it may set the foreground itself: Windows raises its foreground
 event but keeps the previous window in front, and raises no second event
 if the application is given the foreground later, so Verbatim, like NVDA,
-says nothing. The agent may allow a launch the foreground
-(`AllowSetForegroundWindow`) only while it injected the last input, so
-typing or clicking on the machine yourself, or another agent's or test's
-`SendInput`, takes the right away, and the foreground lock never expires
-on the development machine (`SPI_GETFOREGROUNDLOCKTIMEOUT` reads
-2147483647 ms). The rules:
+says nothing. Only the process that sent the last input may set or allow the
+foreground, and the lock never expires on the development machine
+(`SPI_GETFOREGROUNDLOCKTIMEOUT` reads 2147483647 ms). So an agent that Windows
+refuses sends an input that is empty, which no keyboard or mouse hook sees, and
+asks again (`allowed_to`, `crates/verbatim-agent/src/desktop.rs`): typing or
+clicking on the machine yourself, or another program's `SendInput`, then takes
+the right from it only until it next asks. The rules:
 
-- The harness never relies on that right for a window it needs in front.
-  `ScenarioRun::launch` (the Windows Forms text box, Windows Terminal)
+- `ScenarioRun::launch` (the Windows Forms text box, Windows Terminal)
   opens the window
   minimized and inactive (`SW_SHOWMINNOACTIVE`) and then restores it and
-  sets it as the foreground, which works whatever input came last.
+  sets it as the foreground.
 - A program a script opens by hand beside a running Verbatim is brought
   forward the same way, minimized and then restored. A click in its window, or
   `SetForegroundWindow` once it is allowed, puts it in front with no
@@ -77,25 +77,20 @@ on the development machine (`SPI_GETFOREGROUNDLOCKTIMEOUT` reads
   starts a process that answers no call for about a second, and NVDA then
   drops the focused item.
 - A window that is restored and not in front, as msinfo32's opens
-  whatever show state it is given, is brought forward by the agent's
-  `SetForeground`. While the agent may set the foreground, the window is
-  set as the foreground as it is, as its taskbar button does, because
+  whatever show state it is given, is set as the
+  foreground as it is, as its taskbar button does, because
   minimizing it first held Notepad's interface thread for about 0.8 s, so
   that NVDA's watchdog cancelled its calls and NVDA read the document
-  through MSAA, as "edit". Otherwise it minimizes the window without
-  activating another (`SW_SHOWMINNOACTIVE`, since `SW_MINIMIZE` activates
-  the next window in Z order, once the taskbar, whose Start button
-  Verbatim then announced), waits on window events until it is minimized,
-  then restores it and sets it as the foreground, since a window restored
-  from minimized takes the foreground at once. The minimize and restore
-  are posted to the window's thread, so a hung window cannot block the
+  through MSAA, as "edit". A page in Edge whose window was brought forward so
+  as it loaded never got the focus (2026-12-25). A minimize or restore that is
+  asked for is posted to the window's thread, so a hung window cannot block the
   agent, because synchronous `ShowWindow` calls blocked on a hung terminal
   window and failed its scenario in four of six runs; `SetForeground` then
   waits for the window to be in front.
 - A window a scenario brings forward while it answers nothing is
   minimized before it stops answering, so it comes forward by its own
   restore. Restored behind another window, it could come forward only by
-  the right: refused, `SetForegroundWindow` still raises the window's
+  the right: refused that, `SetForegroundWindow` still raises the window's
   foreground event, the reader's read of it is the call held, and the
   window never handles the restore, which failed such a scenario in four
   runs of five once it ran after Verbatim's menu, whose injected Control
@@ -108,9 +103,9 @@ on the development machine (`SPI_GETFOREGROUNDLOCKTIMEOUT` reads
   slow switch can be explained. A switch takes about 150 to 300 ms and has taken 1.4 s, so a
   scenario that switches while speech plays allows that long.
 - The harness never injects a key to take the foreground, and nobody
-  taps keys by hand or from a script to fix a run, because a window that
-  refuses the foreground is a failure the test must report. If the right
-  was lost by your own typing, run a scenario that sends keys first.
+  taps keys by hand or from a script to fix a run, because the readers hear a
+  key. The agent's empty input is none, and a window refused the foreground after
+  it is a failure the test reports.
 
 **Notepad opens with tabs from its previous session, or a "Cannot find
 the file" dialog.** Windows 11 Notepad keeps the tabs of a window that

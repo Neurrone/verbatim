@@ -14,7 +14,6 @@ use windows::Win32::System::Threading::{
     PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION, STARTF_USESHOWWINDOW,
     STARTF_USESTDHANDLES, STARTUPINFOEXW, TerminateProcess, UpdateProcThreadAttribute,
 };
-use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use windows::core::{PCWSTR, PWSTR};
 
 use super::{
@@ -50,11 +49,9 @@ use super::{
 /// program, adding `.exe` when it has no extension and searching `PATH`.
 ///
 /// The process may take the foreground with its first window, as a program
-/// a user starts may, when Windows lets the agent allow it
-/// (`AllowSetForegroundWindow`): it does when the agent may set the
-/// foreground itself, as the program that injected the last input may.
-/// Nothing is injected to make that so. Returns the process's id and
-/// whether it was allowed.
+/// a user starts may, once the agent allows it
+/// (`crate::desktop::let_take_foreground`). Returns the process's id and
+/// whether Windows let the agent allow it.
 ///
 /// A console program's window is titled `console_title`, when given, from
 /// its first frame: the console host started explicitly
@@ -168,9 +165,7 @@ pub fn launch(
     // SAFETY: as above.
     let thread = unsafe { OwnedHandle::from_raw_handle(info.hThread.0) };
     let pid = info.dwProcessId;
-    // SAFETY: a plain call taking a process id; failure is its answer.
-    let foreground_allowed =
-        !withhold_foreground && unsafe { AllowSetForegroundWindow(pid) }.is_ok();
+    let foreground_allowed = !withhold_foreground && crate::desktop::let_take_foreground(pid);
     if let Err((step, error)) = start_in_job(&job, &child, &thread, pid) {
         let error = failed(&step, &error);
         crate::jobs::forget(pid);
