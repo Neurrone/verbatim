@@ -2,9 +2,11 @@
 
 This guide is for people writing extensions for Verbatim: support for an application, a voice, a braille display, or a change to what Verbatim says, such as translation.
 
-**Most of this guide predates the present design.** Only [Rules](reference/rules.md), [Matchers](reference/matchers.md) and [The manifests](reference/manifests.md) describe extensions as they are now designed. Every other page is rewritten when the extension host is built; until then [the design](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md) wins wherever they differ.
+**Nothing in this guide can be tried yet.** Verbatim does not load extensions, and the host that runs their code is not built. The guide describes the design. Where something is not settled, it says so. If the guide and [the design](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md) differ, the design wins.
 
-Extensions are being built. App modules, global modules and synthesizers come first, in the extensions phase; speech-text stages, recognisers, the network and the data folder follow; braille drivers come last. The pages describe extensions as they are designed for the extensions phase, and say so where something is not settled yet; the tutorials are drafts until the guest SDK exists.
+Application modules, global modules and synthesizers come first. Speech-text stages, recognisers, the network, the data folder and braille drivers follow.
+
+Start with [Rules](reference/rules.md). Most corrections need no code, and a rule is quicker to write and to run. [Hooks](reference/hooks.md) are for what a rule cannot do.
 
 ## How this guide is organized
 
@@ -18,7 +20,7 @@ The guide has four parts, each answering one kind of question:
 Within every part, pages are grouped by the same topics, in the same order, so the tutorial, the how-to guides, the reference and the explanation for one topic are found under the same heading in each part. A part lists only the topics it has pages for.
 
 1. Fundamentals: extensions, modules, kinds and where code runs.
-2. App modules.
+2. Application modules.
 3. Global modules.
 4. Speech-text stages.
 5. Synthesizers.

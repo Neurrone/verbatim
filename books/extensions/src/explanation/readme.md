@@ -10,4 +10,4 @@
 
 ## Reliability and performance
 
-- [Reliability](reliability.md): deadlines, what happens when your code fails, and how to see what it costs.
+- [Reliability](reliability.md): what waits for your code, and what happens when it is slow or fails.

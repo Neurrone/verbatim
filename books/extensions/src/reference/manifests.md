@@ -21,9 +21,11 @@ A module with code also has:
 
 - `component`: its compiled file.
 - `reads`: what a global module may read: applications, or `focus` and `foreground` for those two in any program.
-- `[[hooks]]`: `hook`, `backend`, `match`, with the event's `kind` in it ([Matchers](matchers.md)), and `on-cancel`, `"pass"` or `"handled"`.
-- `[[commands]]`: `id`, `gestures`, `description` and `pass-through`.
+- `[[hooks]]`: `hook`, `backend`, `match` and `on-cancel` ([Hooks](hooks.md)).
+- `[[commands]]`: `id`, `gestures`, `description` and `pass-through` ([Commands and gestures](commands.md)).
 - `[[settings]]`: `id`, `label`, `kind` (`toggle`, `choice`, `number` or `text`), `default`, and `choices` for a choice.
-- `reads-settings`: the Verbatim settings it may see.
+- `reads-settings`: the Verbatim settings it may see, such as `keyboard.typing-echo`.
+
+No key says what kind of module it is. Whether a global module needs one is not settled.
 
 The keys for code are not settled until the first modules with code are built. [The extension system](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md) describes them.

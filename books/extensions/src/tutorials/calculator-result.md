@@ -1,16 +1,14 @@
 # A module with code: Calculator's result
 
-In this tutorial you write a module with a hook. When Calculator shows a result, it raises a notification whose text can be cut short, for example when you paste a number. Your module reads the result from the display instead and speaks it, as NVDA's Calculator module does.
+When Calculator shows a result, it sends a notification. If you paste a number, the text of that notification can be cut short: "Display is 1" for 12.34. In this tutorial you write a module that speaks the number on the display instead.
 
-This tutorial is a draft written against the API designed for the extensions phase; you can follow it once the extensions phase builds the API and its guest SDK.
+You cannot build or run it yet: neither the extension host nor its SDK exists. The code is a sketch ([Reading the examples](../reference/hooks.md#reading-the-examples)).
 
-## What you need
+## Why not a rule
 
-- Rust, with the `wasm32-unknown-unknown` target.
-- The Verbatim guest SDK crate.
-- Verbatim running in developer mode.
+A rule can silence the notification, but it cannot make Verbatim speak another control. So this needs a hook, and Calculator's speech waits for it.
 
-## Declare the hook
+## Say when to call you
 
 Make a folder `calculator` in the developer folder, with this `module.toml`:
 
@@ -21,57 +19,55 @@ component = "calculator.wasm"
 [[hooks]]
 hook = "on-event"
 backend = "uia"
+on-cancel = "handled"
 [hooks.match]
 kind = "notification"
 activity = "DisplayUpdated"
 ```
 
-`applications` lists both names Calculator's executable has had. The hook is registered only for Calculator's `DisplayUpdated` notification, so Verbatim calls your code for nothing else.
+- `applications` has both names that Calculator's program has had.
+- The `match` asks for one kind of notification, so nothing else waits for your code.
+- `on-cancel` says what happens if the user presses a key before you have answered. With `"handled"`, the text that may be cut short is never spoken in place of the result.
 
 ## Write the hook
 
-Make a library crate for the module, depending on the guest SDK, and implement `on-event`:
-
 ```rust
-use verbatim_ext::{Event, Matcher, Message, Node, Verdict, cancel_speech, speak};
+const RESULT: &str =
+    "automation-id = ['CalculatorResults', 'CalculatorAlwaysOnTopResults']";
 
-const RESULT_IDS: [&str; 2] = ["CalculatorResults", "CalculatorAlwaysOnTopResults"];
-
-fn on_event(node: Node, _event: Event) -> Verdict {
-    let Ok(Some(window)) = node.window() else {
-        return Verdict::Pass;
+fn on_event(&mut self, cx: &mut Cx, control: &mut Control, _event: &Event) -> Result<Answer, Error> {
+    // The controls above, up to the one that fills Calculator's window.
+    let above = cx.ancestors(control, "is-window-content = true")?;
+    let Some(window) = above.last() else {
+        return Ok(Answer::Pass);
     };
-    let display = Matcher::uia_class_name("LandmarkTarget");
-    let Ok(Some(results)) = window.find_descendant(&display, 8) else {
-        return Verdict::Pass;
+    let results = cx.find(window, RESULT)?;
+    let Some(result) = results.first() else {
+        return Ok(Answer::Pass);
     };
-    let Ok(children) = results.children() else {
-        return Verdict::Pass;
+    let Some(number) = cx.read::<Name>(result)? else {
+        return Ok(Answer::Pass);
     };
-    for child in children {
-        let properties = child.properties();
-        if properties.automation_id().is_some_and(|id| RESULT_IDS.contains(&id)) {
-            cancel_speech();
-            speak(Message::text(properties.name().unwrap_or_default()));
-            return Verdict::Drop;
-        }
-    }
-    Verdict::Pass
+    cx.cancel_speech();
+    cx.message(number);
+    Ok(Answer::Handled)
 }
 ```
 
-- Every read can fail, for example if Calculator closed in the meantime. Passing the event on lets Verbatim speak the notification as it would without you.
-- `cancel_speech` handles a paste, which raises two notifications: the second one's result replaces the first's.
-- `Drop` stops Verbatim from also speaking the notification's own text.
+- `find` takes a match, written as a rule's is. The list means either of two ids: the second is the small window that stays on top.
+- Where something is missing, `Pass` lets Verbatim speak the notification as it would without you.
+- `cancel_speech` is for pasting, which sends two notifications. The second result replaces the first.
+- `Handled` keeps Verbatim from speaking the notification too.
+- The hook makes three reads. Speech waits for each, so ask for the control you want and not for every child on the way.
 
 ## Build and try it
 
-Build the crate for `wasm32-unknown-unknown`, turn it into a component, and copy `calculator.wasm` into the module folder beside `module.toml`. Verbatim says "Loaded calculator". In Calculator, type 12.34, copy it, paste it, and press Enter: Verbatim speaks the whole result.
+You will build the crate for `wasm32-wasip2` and copy `calculator.wasm` beside `module.toml`. Verbatim then says "Loaded" and the module's name. In Calculator, paste 12.34: you hear the whole number.
 
 ## What you learned
 
-- A hook is registered for exactly the events it handles.
-- Reads return nodes, which you navigate as a tree, and every read can fail.
-- A verdict decides whether Verbatim's own handling carries on.
+- A hook is called only for what its `match` names.
+- A read can find nothing or fail, and `Pass` is the safe answer.
+- `Pass` or `Handled` says whether Verbatim goes on by itself.
 
-Next, [a global module](global-module.md) works across applications, with commands and a dialog.
+Next, [a global module](global-module.md) works in every program.

@@ -1,16 +1,16 @@
 # Reference
 
-The reference describes the extension API as designed for the extensions phase. Once the API's WIT files and manifest types exist, the pages on manifests, hooks, events and imports are generated from them.
+The reference describes extensions as designed. Verbatim does not load them yet. Once the API exists, the pages on hooks, events and imports are generated from it.
 
 ## Writing a module
 
-- [The manifests](manifests.md): every key of `manifest.toml` and `module.toml`, and what is refused.
-- [Matchers](matchers.md): the one grammar for matching windows, events and controls.
-- [Rules](rules.md): the window, event and node rules, their actions, where they run and how they combine.
-- [Hooks](hooks.md): the functions Verbatim calls in your component, and their verdicts.
-- [Events](events.md): the event kinds and what each carries.
-- [Commands and gestures](commands.md): declaring commands, gestures with several presses, and what `on-command` receives.
-- [Imports](imports.md): every function your component can call.
+- [The manifests](manifests.md): every key of `manifest.toml` and `module.toml`.
+- [Matchers](matchers.md): how a rule or a hook says which windows, events or controls it is about.
+- [Rules](rules.md): corrections without code. Start here.
+- [Hooks](hooks.md): the functions in your code that Verbatim calls, for what a rule cannot do.
+- [Events](events.md): the kinds of event that a hook can have.
+- [Commands and gestures](commands.md): keys, and pressing them more than once.
+- [Imports](imports.md): the functions your code can call.
 
 ## Security and permissions
 
@@ -18,4 +18,4 @@ The reference describes the extension API as designed for the extensions phase. 
 
 ## Reliability and performance
 
-- [Limits](limits.md): deadlines, the breaker and resource limits.
+- [Limits](limits.md): what is limited and what is not.

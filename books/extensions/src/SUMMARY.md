@@ -7,7 +7,7 @@
 - [Tutorials](tutorials/readme.md)
   - [A fix made of rules: Notepad's go-to-line box](tutorials/rules-only-fix.md)
   - [A module with code: Calculator's result](tutorials/calculator-result.md)
-  - [A global module with a list dialog](tutorials/global-module.md)
+  - [A global module: what is playing](tutorials/global-module.md)
   - [Packaging and installing an extension](tutorials/packaging.md)
 
 # How-to guides

@@ -1,20 +1,35 @@
 # Events
 
-The events a module can match in event rules and receive in hooks. Each kind carries the control it is about and the data listed. Verbatim's own events carry more than this, such as the focus's ancestors; a module reads what it needs instead.
+An event is something that happened in a program, such as a new focus. A rule on an event and an `on-event` [hook](hooks.md) name it by its `kind`. Refusing an event, or keeping it silent, is [a rule's](rules.md#actions) job. Use a hook to do something else when it happens.
 
-This page describes events as designed for the extensions phase. Kinds are added as modules need them.
+[A rule for a text view that reports changes every second](rules.md#a-correction-for-every-program) shows an event refused.
 
-| Kind | What happened | Delivered to | Data besides the control |
-|---|---|---|---|
-| `focus` | Keyboard focus moved to the control. | `on-focus` | none; read ancestors with `parent()` |
-| `selection` | The control, an item, was selected in its container, such as a tab. | `on-event` | none |
-| `name-change` | The control's name changed. | `on-event` | the new name, or none |
-| `value-change` | The control's value changed, such as a slider or a toggle. | `on-event` | the new value, or none |
-| `notification` | The application raised a UI Automation notification. | `on-event` | the kind (`item-added`, `item-removed`, `action-completed`, `action-aborted` or `other`), the processing hint, the text or none, and the activity id or none |
-| `caret-moved` | The caret moved in the control. Told once Verbatim has done its own work for the move, with nothing waiting for you. | `on-event` | none; read the text yourself |
+## Kinds a hook can have first
 
-`caret-moved` changes nothing that is said for the move. While your module is busy with one, the next moves become one, the newest, so do not count them. Each call and each read costs time in the program where the user is typing.
+- `focus`: the keyboard focus moved to the control. Your hook runs after Verbatim has taken the focus. Only a rule can act before that.
+- `selection`: an item was selected, such as a tab.
+- `name-change`: the control's name changed.
+- `notification`: the program sent a UI Automation notification. A `match` tells one from another by its `activity`. How your code reads the notification's text is not settled.
 
-Your code is not called for terminal or console output, which can come faster than any call, nor for typed characters.
+Next come `window-open`, `show`, `item-status-change`, and three that only a hook has:
 
-NVDA has more event kinds, such as a window opening or a control being shown. Verbatim adds each when a module needs it and Verbatim's readers produce it.
+- `focus-entered`: the focus came into this container.
+- `application-gained` and `application-lost`: the focus came to your application, or left it. These run before the focus they come with is taken.
+
+Others are added as modules need them. A rule may name more kinds than these. [The design of the rules](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md) lists them under "What each kind of event carries", with the facts that a `match` may name for each. A kind that this Verbatim does not hear is refused when the file loads.
+
+## `caret-moved`
+
+`caret-moved` tells an application module that the caret moved, and in which control. It comes later than the kinds above. Only a hook has it.
+
+- You are told after Verbatim has done its own work for the move. Nothing waits for you, and your answer means nothing.
+- You cannot change what is said for the move.
+- Read the text yourself.
+- Moves that come while you are busy become one, the newest. So never count them.
+- Each call and read takes time in the program where the user is typing.
+
+## What your code is not called for
+
+- Terminal and console output, which can come faster than any call.
+- Typed characters.
+- An event that a rule refuses, or that Verbatim leaves out for where it comes from. A rule with `accept` lets such an event in.

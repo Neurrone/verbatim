@@ -1,8 +1,8 @@
 # Tutorials
 
-Each tutorial builds a working module from start to finish, in order of difficulty. They are drafts written against the API designed for the extensions phase; their code becomes compiled examples, built and tested with Verbatim, once the extensions phase builds the API.
+Each tutorial builds a small module, in order of difficulty. None can be followed to the end yet, since Verbatim does not load extensions; their code is a sketch.
 
-1. [A fix made of rules: Notepad's go-to-line box](rules-only-fix.md): a module with no code, one rule and the focus report.
-2. [A module with code: Calculator's result](calculator-result.md): a hook on a notification, reading the application's tree, and verdicts.
-3. [A global module with a list dialog](global-module.md): commands that work everywhere, a double press, reading another application, a list dialog and a click.
-4. [Packaging and installing an extension](packaging.md): the extension folder, zipping it into a `.vext`, and reading the install dialog.
+1. [A fix made of rules: Notepad's go-to-line box](rules-only-fix.md): one rule and no code.
+2. [A module with code: Calculator's result](calculator-result.md): a hook on a notification, reading the program, and what to answer.
+3. [A global module: what is playing](global-module.md): commands that work everywhere, a double press, and reading another program.
+4. [Packaging and installing an extension](packaging.md): the folder, the `.vext` file and the install dialog.

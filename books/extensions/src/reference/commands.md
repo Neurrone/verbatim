@@ -1,54 +1,54 @@
 # Commands and gestures
 
-A command is something the user does with a gesture, such as a key press. Your module declares its commands and their default gestures in `module.toml`, and Verbatim calls `on-command` when one is pressed.
+A command is something the user does with a gesture, such as a key press. You declare it in `module.toml`, and Verbatim calls your [`on-command`](hooks.md#on-command) hook for each press. A rule cannot answer a key, so a command always needs code.
 
-This page describes commands as designed for the extensions phase.
+Extension code cannot be run yet.
 
 ## Declaring a command
 
-| Key | Required | What it is |
-|---|---|---|
-| `id` | yes | The command's id, unique in the module. |
-| `gestures` | yes | Its default gestures (below). |
-| `description` | yes | A message id for what the command does, shown in input help and the install dialog. |
-| `category` | no | One of Verbatim's command categories, for grouping in input help. Left out, the command is grouped under your extension's name. |
-| `pass-through` | no | `true` to send the gesture on to the application as well, always. |
+Each command starts with `[[commands]]` and has:
 
-An app module's commands work only while the focus is in one of its applications, as NVDA's do. A global module's commands work everywhere. Where a global module and the focused application's app module bind the same gesture, the global module's command runs, as in NVDA, which checks global plugins before the application's module.
+- `id`: its name, once in the module.
+- `gestures`: the keys, as a list.
+- `description`: the name of a text in your `locale/` folder, saying what the command does.
+- `pass-through`, optional: `true` sends the key to the application too.
+
+An application module's commands work while the focus is in one of its applications. A global module's work everywhere.
 
 ## Gestures
 
-A gesture is written as text for a single press, or as a table with a number of presses:
+Write a gesture as `"verbatim+t"` or `"control+shift+e"`. For more than one press, write the keys and the number of presses:
 
 ```toml
-[[commands]]
-id = "tray-list"
-gestures = ["verbatim+f11"]
-description = "tray-list-description"
-
-[[commands]]
-id = "taskbar-list"
-gestures = [{ keys = "verbatim+f11", presses = 2 }]
-description = "taskbar-list-description"
+gestures = [{ keys = "verbatim+shift+w", presses = 2 }]
 ```
 
-`keys` uses Verbatim's gesture names; `presses` defaults to 1.
+[A global module: what is playing](../tutorials/global-module.md) has the whole example, with a second command on a single press.
 
-Every press runs a command at once, never waiting to see if another follows: a single press runs the command bound to one press, and a second press within the multi-press interval runs the one bound to two. A press with no binding for its count runs the one with the highest count below it, so a third press of Verbatim+F11 above runs `taskbar-list` again.
+Names that begin with `touch:` and `braille:` are reserved, and refused until Verbatim has those gestures.
 
-## What `on-command` receives
+## Several presses
 
-`on-command(command, trigger)` receives the command's id and a `trigger` with two gestures, each a set of modifiers and a main key:
+- Every press runs its command at once. Verbatim does not wait to see whether another press follows.
+- Only a list waits. If you bind the same keys to more presses, the list that a press opens is held until the time for a further press has passed. So a double press never shows the first press's list.
+- What a third press does when you have bound only two is not settled.
 
-- `declared`: the gesture in your manifest that this press resolved to. If the user changed that gesture to another key, `declared` is still yours, so a command bound to several keys can tell them apart: a command bound to `alt+1` to `alt+9` reads the number from `declared`.
-- `pressed`: the keys actually pressed.
+## Keys that also go to the application
 
-A gesture the user added to your command, rather than changed, has no `declared` gesture; treat that as your command's default case.
+With `pass-through = true`, the key goes to the application at once, and your code runs without holding it up. So do not count on running first. A command that must act before the application gets the key cannot be written yet.
 
-## Dialogs opened by a command
+## When two commands share a gesture
 
-If one press of a gesture opens a dialog and a second press of the same gesture runs another command, Verbatim holds the first dialog until the multi-press interval after the press has passed and every later press of the gesture within it has run its command, however long the first command took. If the second press comes, the second command's dialog replaces it, so the user never sees the first. Commands that only speak are never held: a second press interrupts the first one's speech, as with the time and date.
+The first of these that has the gesture gets it:
 
-## Conflicts
+1. An installed global module.
+2. The application's module, an installed one before the built-in.
+3. Verbatim's own commands for the control or the document.
+4. Verbatim's general commands.
 
-A gesture your command shares with one already bound, by Verbatim, a built-in or another extension, is listed in the install dialog's commands, with what it replaces. Where your command applies, it takes the gesture.
+The install dialog lists each gesture of yours that is already in use, with what it replaces. The user can change your gestures.
+
+## Not settled
+
+- What `on-command` is told of the keys that were pressed, beside the command's `id`.
+- How a command says that it also speaks in on-demand mode, or that it belongs to one control.

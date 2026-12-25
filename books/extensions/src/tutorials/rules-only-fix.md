@@ -2,7 +2,7 @@
 
 In this tutorial you write a module that needs no code at all. Windows 11's Notepad reports its "Go to line" box as a dialog, so Verbatim says "dialog" where you would expect an edit field. One rule fixes it.
 
-This tutorial is a draft written against the API designed for the extensions phase; you can follow it once the extensions phase builds it.
+You cannot follow it to the end yet, since Verbatim does not load extensions.
 
 ## What you need
 
@@ -38,12 +38,12 @@ set.role = "editable-text"
 
 Save the file. Verbatim says "Loaded notepad-goto". Press Control+G in Notepad again, and Verbatim announces an edit field.
 
-Press Verbatim+F1 again: the role now reads "edit, set by notepad-goto/goto-line-is-edit, was dialog from UIA".
+Press Verbatim+F1 again. The report now has "role: edit, set by notepad-goto/goto-line-is-edit, raw: dialog".
 
 ## What you learned
 
 - A rule is a matcher and an action, and Verbatim applies it without running any code of yours.
 - Verbatim+F1 shows a control's properties and where each came from.
-- The developer folder reloads a module the moment you save it.
+- Verbatim reloads a module in the developer folder when you save it. If the file has a mistake, the version before it keeps running.
 
-Next, [a module with code](calculator-result.md) reads the application in response to an event.
+Next, [a module with code](calculator-result.md) does what no rule can.
