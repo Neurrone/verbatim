@@ -387,15 +387,16 @@ impl Cx {
         });
     }
 
-    /// What the job says from now on belongs to the newest key pressed that is
-    /// no modifier, whose effect the answer it was just given may show: a
-    /// change that only this read saw is then not lost to that key's cut,
-    /// while a modifier alone, which changes nothing, still cuts it
+    /// What the job says from now on belongs to the newest key that went to
+    /// the application and is no modifier, whose effect the answer it was just
+    /// given may show: a change that only this read saw is then not lost to
+    /// that key's cut, while a modifier alone, which changes nothing, still
+    /// cuts it, and so does a key the application has not had
     /// (`docs/parity/text.md`, "Speech cut off by a modifier"). Called in the
     /// step that got the answer, before any other wait.
     pub(crate) fn saw_later_keys(&mut self) {
         self.with_turn(true, |shared, turn| {
-            let newest = shared.core.queue.newest_key_typed();
+            let newest = shared.core.keys.newest_sent();
             let mut turn = turn.borrow_mut();
             turn.latest_key = turn.latest_key.max(newest);
         });

@@ -816,7 +816,7 @@ pub use machinery::focus::{Committed, ReportedAncestry, ReportedEntry, ReportedF
 pub use machinery::harness::{
     Answer, Answered, ControlInput, HarnessNumber, Idleness, Outstanding, Reply,
 };
-pub use machinery::keys::{KeySpeech, KeyState, Press, UnsentKeys, hooked};
+pub use machinery::keys::{Goes, KeySpeech, KeyState, Press, UnsentKeys, hooked};
 pub use machinery::kinds::Teller;
 #[cfg(any(test, feature = "sim"))]
 pub use machinery::links::AppOutpost;

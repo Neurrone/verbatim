@@ -10,7 +10,7 @@ use super::inputs::Effect;
 use super::{PROBED_FOR, SILENT_FOR, Shared};
 use crate::machinery::commands::{self, Emulated, Refused, Resolved};
 use crate::machinery::failure::NeverSent;
-use crate::machinery::keys::{HeldKey, KeySpeech, KeyState, Press, RELEASE_AFTER};
+use crate::machinery::keys::{Goes, HeldKey, KeySpeech, KeyState, Press, RELEASE_AFTER};
 use crate::machinery::kinds::Kind;
 use crate::machinery::links::Life;
 use crate::machinery::pump::Urgency;
@@ -18,8 +18,7 @@ use crate::machinery::tickets::{Timed, after};
 
 impl Shared {
     pub(super) fn pressed(&mut self, press: Press, resolved: Resolved) {
-        let key = (press.key, press.modifier);
-        self.core.queue.pressed(key, press.at);
+        self.core.queue.pressed(press.key, press.at);
         let reads = commands::say_all_reads(&self.core);
         self.core.keys.arrived(press.modifier, reads);
         // One trace for what the key queues, begun by the first job it
@@ -32,12 +31,19 @@ impl Shared {
             let cut = commands::Job::Cut.into();
             self.arrive_asking(Urgency::Now, Kind::Other, cut, (None, None), cause);
         }
-        let held = press.held.map(|stroke| {
-            let at = after(press.at, RELEASE_AFTER);
-            let release = self.core.timers.at(at, Timed::Key(press.key));
-            self.core.keys.hold(press.key, stroke, release);
-            HeldKey::new(press.key, self.core.timers.drops())
-        });
+        let held = match press.goes {
+            Goes::Held(stroke) => {
+                let at = after(press.at, RELEASE_AFTER);
+                let release = self.core.timers.at(at, Timed::Key(press.key));
+                self.core.keys.hold(press.key, stroke, release);
+                Some(HeldKey::new(press.key, self.core.timers.drops()))
+            }
+            Goes::Now if !press.modifier => {
+                self.core.keys.went(press.key);
+                None
+            }
+            Goes::Now | Goes::NotNow => None,
+        };
         // A key no job takes, if held, goes now.
         self.comes_to(resolved, held, (&mut cause, began));
         if let Some(gesture) = press.gesture {

@@ -141,7 +141,13 @@ fn a_timed_job_and_a_direct_job_holding_presses() {
     assert_eq!(direct, ["show menu"]);
     // The press count, written as a pressed command's entry starts.
     let pressed = |rig: &mut Rig| {
-        let press = Press::new(KeySeq::new(1), None, rig.now, KeySpeech::Untouched, false);
+        let press = Press::new(
+            KeySeq::new(1),
+            crate::Goes::NotNow,
+            rig.now,
+            KeySpeech::Untouched,
+            false,
+        );
         rig.step(Input::Pressed(press, Resolved::Runs(shows_menu().into())))
     };
     alike(pressed(&mut kept), pressed(&mut restored)).clear();
@@ -160,7 +166,13 @@ fn a_timed_job_and_a_direct_job_holding_presses() {
 fn the_newest_press_with_its_time() {
     let make = || {
         let mut rig = Rig::with(&[APP]);
-        let press = Press::new(KeySeq::new(3), None, Time(7), KeySpeech::Untouched, false);
+        let press = Press::new(
+            KeySeq::new(3),
+            crate::Goes::NotNow,
+            Time(7),
+            KeySpeech::Untouched,
+            false,
+        );
         let unbound = Resolved::Refused(Refused::Unbound);
         rig.step(Input::Pressed(press, unbound)).nothing();
         rig
@@ -220,7 +232,13 @@ fn say_all_running_with_its_ticket_and_its_range_in_a_profile() {
     let holds = [r#""Running""#, r#""reading""#, r#""apps":{"notepad""#];
     let (mut kept, mut restored) = twins(make, &holds);
     let pressed = |rig: &mut Rig| {
-        let press = Press::new(KeySeq::new(1), None, rig.now, KeySpeech::Cancels, false);
+        let press = Press::new(
+            KeySeq::new(1),
+            crate::Goes::NotNow,
+            rig.now,
+            KeySpeech::Cancels,
+            false,
+        );
         let job = probe::Job::command("command", crate::Pressed::fixture(), |_cx, _press| async {
             Ok(())
         });

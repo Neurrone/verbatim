@@ -373,7 +373,13 @@ pub(super) fn counted(rig: &mut Rig, command: &'static Command) -> Did {
         cx.say(count.to_string());
         Ok(())
     });
-    let key = Press::new(KeySeq::new(1), None, rig.now, KeySpeech::Untouched, false);
+    let key = Press::new(
+        KeySeq::new(1),
+        crate::Goes::NotNow,
+        rig.now,
+        KeySpeech::Untouched,
+        false,
+    );
     rig.step(Input::Pressed(key, Resolved::Runs(job.into())))
 }
 
@@ -399,7 +405,13 @@ fn a_command_run_again_within_the_timeout_is_counted() {
     step(&mut rig, 0, &mut |rig| counted(rig, b));
     // A key bound to nothing forgets the last command.
     step(&mut rig, 0, &mut |rig| {
-        let key = Press::new(KeySeq::new(2), None, rig.now, KeySpeech::Untouched, false);
+        let key = Press::new(
+            KeySeq::new(2),
+            crate::Goes::NotNow,
+            rig.now,
+            KeySpeech::Untouched,
+            false,
+        );
         rig.step(Input::Pressed(key, Resolved::Refused(Refused::Unbound)))
     });
     step(&mut rig, 0, &mut |rig| counted(rig, b));
@@ -409,7 +421,7 @@ fn a_command_run_again_within_the_timeout_is_counted() {
         for (number, refused) in [(3, Refused::Passes), (4, Refused::Described)] {
             let key = Press::new(
                 KeySeq::new(number),
-                None,
+                crate::Goes::NotNow,
                 rig.now,
                 KeySpeech::Untouched,
                 false,
@@ -447,7 +459,13 @@ fn an_emulated_chord_follows_the_held_key_and_is_never_repeated() {
 /// A press of the user's map entry's emulation of `emulated`.
 #[track_caller]
 fn emulates(rig: &mut Rig, emulated: Emulated) -> Did {
-    let key = Press::new(KeySeq::new(2), None, rig.now, KeySpeech::Untouched, false);
+    let key = Press::new(
+        KeySeq::new(2),
+        crate::Goes::NotNow,
+        rig.now,
+        KeySpeech::Untouched,
+        false,
+    );
     let job = Machinery::Emulate(emulated);
     rig.step(Input::Pressed(key, Resolved::Runs(job.into())))
 }
@@ -594,7 +612,13 @@ fn verbatim_v_runs_show_gui_and_shows_the_menu() {
         Some(CommandName::Gui(features::gui::Script::ShowGui))
     );
     // The hook swallows the gesture its table binds, so holds nothing.
-    let press = Press::new(KeySeq::new(1), None, rig.now, KeySpeech::Cancels, false);
+    let press = Press::new(
+        KeySeq::new(1),
+        crate::Goes::NotNow,
+        rig.now,
+        KeySpeech::Cancels,
+        false,
+    );
     assert_eq!(rig.step(Input::Pressed(press, runs)), ["show menu"]);
     assert!(rig.idle());
 }

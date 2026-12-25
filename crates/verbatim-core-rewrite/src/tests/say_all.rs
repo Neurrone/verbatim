@@ -81,7 +81,13 @@ fn press(
     (speech, modifier): (KeySpeech, bool),
     resolved: Resolved,
 ) -> Did {
-    let press = Press::new(KeySeq::new(key), None, rig.now, speech, modifier);
+    let press = Press::new(
+        KeySeq::new(key),
+        crate::Goes::NotNow,
+        rig.now,
+        speech,
+        modifier,
+    );
     rig.step(Input::Pressed(press, resolved))
 }
 

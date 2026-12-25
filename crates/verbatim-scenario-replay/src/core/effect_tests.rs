@@ -158,7 +158,7 @@ fn some_speech() -> Effect {
     });
     let press = Press::new(
         verbatim_model::KeySeq::new(1),
-        None,
+        verbatim_core_rewrite::Goes::NotNow,
         Time(0),
         KeySpeech::Untouched,
         false,

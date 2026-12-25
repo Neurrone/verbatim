@@ -144,7 +144,7 @@ mod tests {
         });
         let press = Press::new(
             KeySeq::new(1),
-            Some(down.clone()),
+            verbatim_core_rewrite::Goes::Held(down.clone()),
             Time(1_000),
             KeySpeech::Untouched,
             false,
@@ -152,6 +152,7 @@ mod tests {
         let control = |pressed, sequence| Input::Deferred {
             stroke: stroke(0x11, sequence),
             pressed,
+            key: None,
         };
         for input in [
             Input::Time,

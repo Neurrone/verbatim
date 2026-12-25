@@ -102,7 +102,7 @@ Verbatim's caret event for Shift+Right reaches Core before Right, so it says "a 
 
 NVDA cuts a key's speech on the queue its events run on (`inputCore.py` 584 to 604), so what a caret event says of a selection is lost to every key pressed after the event joined. With Control+X and then Shift+Control+Right during the read of Control+X's caret event, the read sees both changes, the words are cut, and the next event finds nothing new. A classic edit's caret event runs the waiting cuts first (`NVDAObjects/window/edit.py` 1075), so its words are heard.
 
-Verbatim's words of a changed selection belong to the newest key, no modifier, pressed before the read's answer, in both kinds of text, so a change that only this read saw is heard. A modifier alone changes nothing and still cuts them. Limit: a key whose effect the read did not see yet, such as the Tab of Alt+Tab, does not cut them either; only the window's own change does.
+Verbatim's words of a changed selection belong to the newest key, no modifier, that had gone to the application before the read's answer, in both kinds of text, so a change that only this read saw is heard. A modifier alone changes nothing and still cuts them, and so does a key the application has not had: a caret key still held, a key behind it, or a Verbatim command's. Limit: a key that had gone but whose effect the read did not see yet, such as the Tab of Alt+Tab, does not cut them either; only the window's own change does.
 
 **Pending** (Claude, 2026-12-25).
 

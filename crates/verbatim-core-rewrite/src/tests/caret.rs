@@ -495,7 +495,7 @@ fn control_pressed_during_the_wait_queues_a_cut_and_ends_nothing() {
     let mut rig = waiting();
     let control = crate::Press::new(
         verbatim_model::KeySeq::new(2),
-        None,
+        crate::Goes::NotNow,
         rig.now,
         crate::KeySpeech::Cancels,
         true,

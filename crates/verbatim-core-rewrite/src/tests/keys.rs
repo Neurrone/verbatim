@@ -39,7 +39,7 @@ pub(super) fn held(key: u16, at: Time) -> Press {
     };
     Press::new(
         KeySeq::new(u64::from(key)),
-        Some(held),
+        crate::Goes::Held(held),
         at,
         KeySpeech::Untouched,
         false,
@@ -50,6 +50,7 @@ pub(super) fn deferred(vk: u16, pressed: bool) -> Input {
     Input::Deferred {
         stroke: stroke(vk),
         pressed,
+        key: pressed.then(|| KeySeq::new(u64::from(vk))),
     }
 }
 
@@ -157,7 +158,7 @@ fn speech_is_fenced_by_the_last_key_before_its_job_arrived() {
         Input::Pressed(
             Press::new(
                 KeySeq::new(key),
-                None,
+                crate::Goes::NotNow,
                 Time(key),
                 KeySpeech::Untouched,
                 false,

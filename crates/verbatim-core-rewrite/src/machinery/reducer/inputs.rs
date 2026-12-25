@@ -70,6 +70,8 @@ pub enum Input {
         stroke: Stroke,
         /// Whether it was pressed, or else released.
         pressed: bool,
+        /// Its number, for a press that is no modifier's.
+        key: Option<KeySeq>,
     },
     /// The shell did not send this request, since its window is hung.
     RefusedHung(RequestNumber),

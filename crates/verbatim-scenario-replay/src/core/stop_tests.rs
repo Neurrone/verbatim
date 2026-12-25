@@ -289,7 +289,11 @@ fn hold_keys(reducer: &mut Reducer, behind: [SentTransition; 2]) {
     use verbatim_core_rewrite::commands::Resolved;
     use verbatim_core_rewrite::{Input, KeySpeech, Press, probe};
     let behind = behind.map(|key| match key {
-        SentTransition::Deferred { stroke, pressed } => Input::Deferred { stroke, pressed },
+        SentTransition::Deferred { stroke, pressed } => Input::Deferred {
+            stroke,
+            pressed,
+            key: None,
+        },
         SentTransition::Held(held) => panic!("a deferred key: {held:?}"),
     });
     let waits = probe::Job::new("waits", |mut cx| async move {
@@ -298,7 +302,7 @@ fn hold_keys(reducer: &mut Reducer, behind: [SentTransition; 2]) {
     });
     let press = Press::new(
         verbatim_model::KeySeq::new(1),
-        Some(held_down()),
+        verbatim_core_rewrite::Goes::Held(held_down()),
         Time(0),
         KeySpeech::Untouched,
         false,

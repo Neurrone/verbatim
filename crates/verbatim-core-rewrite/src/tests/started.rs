@@ -260,7 +260,7 @@ fn a_keys_entries_are_its_cut_and_its_command() {
         let mut rig = Rig::new();
         rig.starts();
         let case = format!("{speech:?}, {resolved:?}");
-        let press = Press::new(KeySeq::new(1), None, rig.now, speech, false);
+        let press = Press::new(KeySeq::new(1), crate::Goes::NotNow, rig.now, speech, false);
         assert_eq!(rig.step(Input::Pressed(press, resolved)), did, "{case}");
         let jobs: Vec<_> = jobs
             .iter()

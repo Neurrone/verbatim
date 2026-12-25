@@ -559,8 +559,12 @@ impl Shared {
                 }
             }
             Input::Pressed(press, job) => self.pressed(press, job),
-            Input::Deferred { stroke, pressed } => {
-                let sent = self.core.keys.defer(stroke, pressed);
+            Input::Deferred {
+                stroke,
+                pressed,
+                key,
+            } => {
+                let sent = self.core.keys.defer((stroke, pressed), key);
                 self.send_keys(sent);
             }
             // It was never sent, so there is nothing to cancel.

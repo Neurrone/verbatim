@@ -6,19 +6,21 @@ use verbatim_model::{
     KeySeq, NewSelection, Order, SelectedText, SelectionChange, SelectionDifference,
 };
 use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome, StepRefusal};
-use verbatim_protocol::peer::{EventKind, Outcome, RequestNumber, Time, UiaEvent, fixtures};
+use verbatim_protocol::peer::{EventKind, Outcome, RequestNumber, UiaEvent, fixtures};
 
 use super::APP;
 use super::caret::{classic_edit, edit_field};
 use super::drain::carets::caret_drained;
 use super::drain::{accepts, reads, win};
 use super::inputs::{answered, focuses};
+use super::keys::{deferred, held_by_the_hook};
 use super::msaa::client;
 use super::rig::{Did, Rig};
 use super::settings::caret;
 use crate::commands::{Refused, Resolved};
+use crate::machinery::keys::RELEASE_AFTER;
 use crate::machinery::pump::PUMP_MAX_DELAY;
-use crate::{Input, KeySpeech, Press};
+use crate::{Goes, Input, KeySpeech, Press, probe};
 
 /// A caret event's read: the selection, and what it gained and lost.
 const READ: &str = "ask 40 Caret CompareSelection";
@@ -98,10 +100,16 @@ fn value_run(rig: &mut Rig) {
     assert!(rig.idle());
 }
 
-/// Key `key`, a `modifier` or not, pressed, no command of its own.
+/// Key `key`, a `modifier` or not, pressed and passed on, no command of its
+/// own.
 fn presses(rig: &mut Rig, key: u64, modifier: bool) {
+    pressed(rig, key, Goes::Now, modifier);
+}
+
+/// Key `key`, a `modifier` or not, pressed, which `goes` so.
+fn pressed(rig: &mut Rig, key: u64, goes: Goes, modifier: bool) {
     let speech = KeySpeech::Untouched;
-    let press = Press::new(KeySeq::new(key), None, Time(key), speech, modifier);
+    let press = Press::new(KeySeq::new(key), goes, rig.now, speech, modifier);
     let _ = rig.step(Input::Pressed(press, Resolved::Refused(Refused::Unbound)));
 }
 
@@ -260,6 +268,48 @@ fn the_words_belong_to_the_newest_key_the_read_could_see() {
             );
             assert_eq!(rig.latest_key, KeySeq::new(latest), "{classic}");
         }
+    }
+}
+
+/// A key the application has not had, held for a command, deferred behind one
+/// that is, or taken by a command, cannot show in the read: its cut still ends
+/// the words, as NVDA's does. The held key and the one behind it count once
+/// they went, here as the hold's time ran out.
+#[test]
+fn a_key_the_application_has_not_had_cuts_the_words() {
+    let runs = || Resolved::Runs(probe::Job::new("silent", async |_| Ok(())).into());
+    for (way, latest) in [("held", 1), ("behind", 1), ("command", 1), ("let go", 9)] {
+        let mut element = element();
+        presses(&mut element.0, 1, false);
+        in_element(&mut element);
+        let mut rig = element.0;
+        if way == "command" {
+            let speech = KeySpeech::Untouched;
+            let press = Press::new(KeySeq::new(9), Goes::NotNow, rig.now, speech, false);
+            let _ = rig.step(Input::Pressed(press, runs()));
+        } else {
+            let held = held_by_the_hook(&rig, 8);
+            let _ = rig.step(Input::Pressed(held, runs()));
+            if way != "held" {
+                pressed(&mut rig, 9, Goes::NotNow, false);
+                let _ = rig.step(deferred(9, true));
+            }
+            if way == "let go" {
+                assert_eq!(rig.pass(RELEASE_AFTER), ["keys held 8, down 9"]);
+            }
+        }
+        let said = "say Selected(Character(\"a\"))";
+        let did: &[&str] = match way {
+            "held" => &[said, "keys held 8"],
+            "behind" => &[said, "keys held 8, down 9"],
+            _ => &[said],
+        };
+        assert_eq!(
+            answers(&mut rig, extended(NewSelection::NotAsked)),
+            *did,
+            "{way}"
+        );
+        assert_eq!(rig.latest_key, KeySeq::new(latest), "{way}");
     }
 }
 
