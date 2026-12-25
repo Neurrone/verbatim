@@ -230,15 +230,13 @@ fn open_one(
         } => {
             let page = fs::read_to_string(found.beside.join(page))?;
             let focused = Evidence::Focus(focus.clone());
-            let before = scenario.in_front_now()?;
             web_page::open(scenario, name, &page)?;
             held(&focused, scenario)?;
             // As Edge starts, its foreground event comes before its window is
             // in front, and its focus may come before a reader knows its
             // process: either reader may then say nothing. So its window comes
             // to the front once more, as a person switches back to it.
-            scenario.switch_to(&before)?;
-            scenario.bring_window_forward(&harness_marker(name))?;
+            scenario.switch_away_and_back(&harness_marker(name))?;
             held(&focused, scenario)?;
             // A reader says the focused element's name with what it is.
             hear(scenario, focus)

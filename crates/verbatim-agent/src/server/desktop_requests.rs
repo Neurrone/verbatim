@@ -23,9 +23,12 @@ pub(super) fn desktop_request(id: u64, request: Request) -> Frame {
             to: id,
             payload: ReplyPayload::ForegroundInfo(desktop::foreground_info()),
         },
-        Request::SetForeground { window } => Frame::Reply {
+        Request::SetForeground {
+            window,
+            from_minimized,
+        } => Frame::Reply {
             to: id,
-            payload: ReplyPayload::Foreground(desktop::set_foreground(window)),
+            payload: ReplyPayload::Foreground(desktop::set_foreground(window, from_minimized)),
         },
         Request::WaitForUiaAnswer { window, timeout_us } => Frame::Reply {
             to: id,

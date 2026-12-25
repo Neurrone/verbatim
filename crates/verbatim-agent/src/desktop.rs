@@ -32,9 +32,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, EnumWindows, FindWindowW, GA_ROOTOWNER, GWL_EXSTYLE, GWL_STYLE,
     GetAncestor, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowTextW,
     GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindowVisible, PostMessageW,
-    SMTO_ABORTIFHUNG, SW_RESTORE, SW_SHOWMINNOACTIVE, SendMessageTimeoutW, SetForegroundWindow,
-    ShowWindow, ShowWindowAsync, WM_CLOSE, WM_COMMAND, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_MINIMIZEBOX, WS_POPUP,
+    SMTO_ABORTIFHUNG, SW_MINIMIZE, SW_RESTORE, SW_SHOWMINNOACTIVE, SendMessageTimeoutW,
+    SetForegroundWindow, ShowWindow, ShowWindowAsync, WM_CLOSE, WM_COMMAND, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_MINIMIZEBOX, WS_POPUP,
 };
 use windows::core::{BOOL, PWSTR, w};
 
@@ -180,7 +180,7 @@ pub fn wait_for(condition: &WindowCondition, timeout: Duration) -> (bool, Foregr
 /// taskbar's command and the run failed; the command answers
 /// before Explorer has minimized (12 of 20 windows were still restored,
 /// 2026-12-25), and minimizes later even a window restored since: a window
-/// that is to come back is switched away from without it.
+/// that is to come back is minimized without it ([`set_foreground`]).
 /// So the command is sent and waited for, and only each window still
 /// restored once the taskbar has handled it is logged, at info, with its
 /// class and how long its process has run, and then minimized directly
@@ -413,41 +413,48 @@ pub fn uia_root_answer(window: u64, limit: Duration) -> UiaRootAnswer {
 /// thread after the call returns (`conhost_leave_flood` on 2026-10-26:
 /// accepted, and not yet in front as the call returned).
 ///
+/// With `from_minimized` the window is minimized and restored even when it is in
+/// front, activating the next window meanwhile, so that it is switched away from
+/// and back to. It is not switched to another window and back at once: a page in
+/// Edge then lost its focus while its window was in front, in 3 of 5 runs of a
+/// scenario in which the agent was refused the foreground (2026-12-25).
+///
 /// Each call logs, at info, how long each step took from the call's
 /// start: the minimize requested, the minimize observed, the restore
 /// observed, and `SetForegroundWindow`'s answer, and whether the window
 /// was then in front, so a slow switch can be explained from the agent's
 /// log.
 #[must_use]
-pub fn set_foreground(window: u64) -> ForegroundOutcome {
+pub fn set_foreground(window: u64, from_minimized: bool) -> ForegroundOutcome {
     let limit_us = microseconds(MINIMIZE_LIMIT);
     let started = Instant::now();
     let mut steps = SwitchSteps::default();
     let window = HWND(usize::try_from(window).unwrap_or(0) as *mut c_void);
     // SAFETY: GetForegroundWindow has no preconditions.
     let in_front = unsafe { GetForegroundWindow() } == window;
-    if !in_front && !is_minimized(window) {
-        let tried = bring_forward(window, started, &mut steps);
-        if tried != (false, false) {
-            return answer(window, started, &steps, tried);
+    if (from_minimized || !in_front) && !is_minimized(window) {
+        if !from_minimized {
+            let tried = bring_forward(window, started, &mut steps);
+            if tried != (false, false) {
+                return answer(window, started, &steps, tried);
+            }
+            let info = window_info(window);
+            tracing::info!(
+                class = info.class,
+                image = info.image,
+                title = info.title,
+                "a window to bring forward was restored and not in front, and the agent may not \
+                 set the foreground; minimized before it is restored"
+            );
         }
-        if !minimizable(window) {
-            // The desktop: it cannot be minimized and restored.
-            let accepted = give_foreground(window);
-            let (_, in_front) = bring_forward(window, started, &mut steps);
-            return answer(window, started, &steps, (accepted, in_front));
-        }
-        let info = window_info(window);
-        tracing::info!(
-            class = info.class,
-            image = info.image,
-            title = info.title,
-            "a window to bring forward was restored and not in front, and the agent may not set \
-             the foreground; minimized before it is restored"
-        );
+        let how = if from_minimized {
+            SW_MINIMIZE
+        } else {
+            SW_SHOWMINNOACTIVE
+        };
         // SAFETY: tolerates any handle; the minimize is posted to the
         // window's thread, and false means it was not posted.
-        let posted = unsafe { ShowWindowAsync(window, SW_SHOWMINNOACTIVE) }.as_bool();
+        let posted = unsafe { ShowWindowAsync(window, how) }.as_bool();
         steps.minimize_requested = Some(started.elapsed());
         if !posted {
             tracing::info!("the minimize was not posted to the window");

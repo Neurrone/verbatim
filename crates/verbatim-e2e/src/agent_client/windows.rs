@@ -12,14 +12,22 @@ use verbatim_agent::protocol::{
 use super::{AgentClient, micros, unexpected};
 
 impl AgentClient {
-    /// Brings `window` to the foreground without injecting input, and
+    /// Brings `window` to the foreground without injecting input,
+    /// minimizing it first even when it is in front if `from_minimized`, and
     /// returns the window in front or the step that failed.
     ///
     /// # Errors
     ///
     /// Returns an error if the request fails.
-    pub fn set_foreground(&mut self, window: u64) -> io::Result<ForegroundOutcome> {
-        match self.request(Request::SetForeground { window })? {
+    pub fn set_foreground(
+        &mut self,
+        window: u64,
+        from_minimized: bool,
+    ) -> io::Result<ForegroundOutcome> {
+        match self.request(Request::SetForeground {
+            window,
+            from_minimized,
+        })? {
             Frame::Reply {
                 payload: ReplyPayload::Foreground(outcome),
                 ..

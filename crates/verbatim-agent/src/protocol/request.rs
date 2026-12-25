@@ -199,6 +199,10 @@ pub enum Request {
     SetForeground {
         /// The window's handle, as [`WindowInfo::window`](super::window::WindowInfo::window) reports it.
         window: u64,
+        /// Whether it is minimized and restored even when it is in front, so
+        /// that it is switched away from and back to.
+        #[serde(default)]
+        from_minimized: bool,
     },
     /// Sends `window` the message UI Automation asks a window whether it
     /// has a provider with, `WM_GETOBJECT` for `UiaRootObjectId`, and

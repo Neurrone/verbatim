@@ -193,7 +193,7 @@ unsafe extern "system" fn window_proc(
 /// When it does not come, with the step that failed.
 pub fn bring_to_front(window: WindowHandle) {
     let handle = u64::try_from(isize::from(window)).expect("a window's handle is not negative");
-    let outcome = set_foreground(handle);
+    let outcome = set_foreground(handle, false);
     assert_eq!(
         outcome,
         ForegroundOutcome::InFront,

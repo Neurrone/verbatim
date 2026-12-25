@@ -234,7 +234,7 @@ fn bring_forward(
     };
     // The steps after it press keys in whatever is in front: without the
     // window, none of them may run.
-    let outcome = agent.set_foreground(window.window)?;
+    let outcome = agent.set_foreground(window.window, false)?;
     if !outcome.in_front() {
         // The window in front after the attempt, not before it.
         let after = match agent.foreground_info()?.foreground {

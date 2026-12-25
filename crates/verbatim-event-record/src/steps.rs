@@ -130,7 +130,10 @@ impl Agent {
     pub(crate) fn bring_forward(&mut self, hwnd: isize) -> Result<(), String> {
         let window = u64::from_ne_bytes(hwnd.to_ne_bytes());
         match self
-            .request(Request::SetForeground { window })
+            .request(Request::SetForeground {
+                window,
+                from_minimized: false,
+            })
             .map_err(|error| format!("the agent could not bring the window forward: {error}"))?
         {
             ReplyPayload::Foreground(ForegroundOutcome::InFront) => Ok(()),

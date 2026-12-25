@@ -130,7 +130,7 @@ impl ScenarioRun {
             self.agent.write_file(settled, b"")?;
             self.await_titled_exactly(title)?;
         }
-        let outcome = self.agent.set_foreground(window.window)?;
+        let outcome = self.agent.set_foreground(window.window, false)?;
         if !outcome.in_front() {
             return Err(io::Error::other(format!(
                 "the window titled {title:?} could not be brought to the foreground: {}",
@@ -178,6 +178,26 @@ impl ScenarioRun {
     /// Returns an error if a request fails, no window is titled with
     /// `marker`, or it does not take the foreground in time.
     pub fn bring_window_forward(&mut self, marker: &str) -> io::Result<()> {
+        self.show_in_front(marker, false)
+    }
+
+    /// Minimizes the window whose title contains `marker` and restores it, to
+    /// be in front as at [`Self::bring_window_forward`]: a user switching away
+    /// from it and back.
+    ///
+    /// The taskbar's Minimize All is not used where a window is to come back:
+    /// it answers before Explorer has minimized, so a window restored at once
+    /// after it was minimized a second time and the taskbar took the focus
+    /// (2026-12-25).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::bring_window_forward`].
+    pub(crate) fn switch_away_and_back(&mut self, marker: &str) -> io::Result<()> {
+        self.show_in_front(marker, true)
+    }
+
+    fn show_in_front(&mut self, marker: &str, from_minimized: bool) -> io::Result<()> {
         let marker = marker.to_owned();
         let desktop = self.agent.foreground_info()?;
         let window = desktop
@@ -190,7 +210,14 @@ impl ScenarioRun {
                     describe_foreground(&desktop)
                 ))
             })?;
-        self.switch_to(window)?;
+        let outcome = self.agent.set_foreground(window.window, from_minimized)?;
+        if !outcome.in_front() {
+            return Err(io::Error::other(format!(
+                "the window {:?} could not be brought to the foreground: {}",
+                window.title,
+                not_brought_forward(&mut self.agent, outcome)
+            )));
+        }
         self.wait_for(
             WindowCondition::Foreground {
                 title_contains: marker.clone(),
@@ -198,40 +225,6 @@ impl ScenarioRun {
             WINDOW_TIMEOUT,
             &format!("{marker} to be in front"),
         )
-    }
-
-    /// The window in front, the desktop where a run has opened nothing yet, for
-    /// [`Self::switch_to`].
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails or no window is in front.
-    pub(crate) fn in_front_now(&mut self) -> io::Result<WindowInfo> {
-        let desktop = self.agent.foreground_info()?;
-        (desktop.foreground).ok_or_else(|| io::Error::other("no window is in front"))
-    }
-
-    /// Brings `window` to the front and minimizes nothing for it.
-    ///
-    /// The taskbar's Minimize All is not used where a window is to come back:
-    /// it answers before Explorer has minimized, so a window restored at once
-    /// after it was minimized a second time and the taskbar took the focus
-    /// (2026-12-25).
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the request fails or `window` does not come to the
-    /// front in time.
-    pub(crate) fn switch_to(&mut self, window: &WindowInfo) -> io::Result<()> {
-        let outcome = self.agent.set_foreground(window.window)?;
-        if outcome.in_front() {
-            return Ok(());
-        }
-        Err(io::Error::other(format!(
-            "the window {:?} could not be brought to the foreground: {}",
-            window.title,
-            not_brought_forward(&mut self.agent, outcome)
-        )))
     }
 
     /// Waits for the window titled with `title`, which `launch` opened as
@@ -408,7 +401,7 @@ pub(super) fn bring_launched_forward(
             "{ready} was not written within {WINDOW_TIMEOUT:?}, so the window titled {marker:?} was not brought forward"
         )));
     }
-    let outcome = agent.set_foreground(window.window)?;
+    let outcome = agent.set_foreground(window.window, false)?;
     if !outcome.in_front() {
         return Err(io::Error::other(format!(
             "the window {:?} could not be brought to the foreground: {}",

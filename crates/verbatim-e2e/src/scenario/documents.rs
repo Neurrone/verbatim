@@ -315,7 +315,7 @@ pub(super) fn close_notepad_tabs(agent: &mut AgentClient) -> io::Result<()> {
                 )));
             }
         }
-        let outcome = agent.set_foreground(window.window)?;
+        let outcome = agent.set_foreground(window.window, false)?;
         if !outcome.in_front() {
             return Err(io::Error::other(format!(
                 "Notepad's tab {:?} could not be brought to the foreground to close it: {}",
