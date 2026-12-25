@@ -16,6 +16,7 @@ The faults in `books/dev/src/reference/uia-bugs.md` rest on the facts, and on co
 ## Design experiments
 
 - [What a program costs beside calls](what-a-program-costs-beside-calls/readme.md): reads of one to ten controls and the walk up, by a remote program and by calls, in four applications, and how long a run holds an application (2026-12-25).
+- [When a program is worth it](when-a-program-is-worth-it/readme.md): one control, its ancestors and ten siblings by calls and by a remote program in Edge, a folder, Visual Studio Code, Windows Terminal and Windows Forms, idle and busy, and the rule `cargo xtask recording batches` estimates by (2026-12-25).
 - [A caret key in a classic control raises no repeated focus](a-caret-key-in-a-classic-control-raises-no-repeated-focus/readme.md): `verbatim-event-record` captures of caret keys in Character Map's plain edit control and arrow keys in the Sound control panel's list view, which Core's pump, drain and waits cites (2026-12-10).
 - [A list view raises its focus, then its item's](a-list-view-raises-its-focus-then-its-items/readme.md): a `verbatim-event-record` capture of the focus moving into a `SysListView32` list, its window's MSAA focus at child 0 and its item's microseconds later (2026-12-10).
 - [The Start menu opens with its search box focused](the-start-menu-opens-with-its-search-box-focused/readme.md): three `verbatim-event-record` captures of the Windows key opening the Start menu, whose one MSAA focus is on the search host's window, with none from the taskbar (2026-12-10).

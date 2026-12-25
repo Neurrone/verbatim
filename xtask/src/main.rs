@@ -235,7 +235,11 @@ fn main() -> ExitCode {
         Some("scenario") if args.get(1).is_some_and(|verb| verb == "replay") => {
             replay::run("verbatim-scenario-replay", &args[2..])
         }
-        Some("recording") if args.get(1).is_some_and(|verb| verb == "print") => {
+        Some("recording")
+            if args
+                .get(1)
+                .is_some_and(|verb| verb == "print" || verb == "batches") =>
+        {
             replay::run("verbatim-recording-db", &args[1..])
         }
         Some("recording") if args.get(1).is_some_and(|verb| verb == "open") => {
@@ -313,6 +317,9 @@ fn usage() {
     );
     eprintln!(
         "  recording print  say which extra files a sealed recording has and whether each lies beside it, on the standard error, then write its lines, a scenario's markers among them by time, as JSON Lines, for jq (cargo xtask recording print <recording.sqlite or its folder>); for questions in SQL see books/dev/src/how-to/recordings.md"
+    );
+    eprintln!(
+        "  recording batches  the ten batches of UI Automation calls that the outposts made for one input each and that a remote program would have shortened most, over all the recordings given (cargo xtask recording batches <recording.sqlite or its folder>...)"
     );
     eprintln!(
         "  recording open  say which extra files a sealed recording has, as recording print does, then replay it as scenario replay does, for as long as it takes (cargo xtask recording open <recording.sqlite or its folder, or a dump's folder> [--checks]); to look inside it see books/dev/src/how-to/recordings.md"

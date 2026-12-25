@@ -21,6 +21,7 @@
 //! - The table `lacks` holds, for each log that does not begin at its process's start, the first line it lacks and how many, so that a row gone from the lines is never taken for a line never copied.
 //! - The files that stay beside the database, crash dumps and the video's (`verbatim_recording::extra`), are listed in its table `file` with what each is, whose, when it was made and its size, as the folder held them at the seal; so whatever makes one ends before the seal. `print_files` says which are missing, changed or not listed, and which files the database holds are left over. `load` never reads the table, so a database shared alone loads.
 //! - `open`, which every reader goes through, refuses a file that does not say it is a recording, then one of another version, before it reads any table. Every id that names no row, a line gone and a kind no line has are refused by the row's name, as `load` reads them.
+//! - `print_batches` lists the batches of UI Automation calls that a remote program would have shortened most, by a rule whose measurements it cites.
 //! - `print_lines` writes the runner's markers among the lines by time; the view `lines` holds the logs' lines alone.
 //! - `load` rebuilds the same `verbatim_recording::load::Folder` the live loader gives, checking each log by the loader's own rules, so the replay replays alike from either.
 
@@ -38,6 +39,7 @@
 )]
 #![forbid(unsafe_code)]
 
+mod batches;
 mod files;
 mod read;
 mod schema;
@@ -45,6 +47,7 @@ mod state;
 mod table;
 mod write;
 
+pub use batches::print_batches;
 pub use files::{Beside, Files, ListedFile, files, print_files};
 pub use read::{LoadDbError, load, markers, print_lines};
 pub use state::{FolderState, SealedFolder, Unsealed};

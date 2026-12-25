@@ -1,0 +1,22 @@
+using System;using System.Drawing;using System.Windows.Forms;using System.Runtime.InteropServices;using System.Threading;
+class F:Form{[DllImport("user32")]static extern bool PostMessage(IntPtr h,int m,IntPtr w,IntPtr l);public int Task;public void Next(){PostMessage(Handle,0x8001,IntPtr.Zero,IntPtr.Zero);}protected override void WndProc(ref Message m){if(m.Msg==0x8001){var s=System.Diagnostics.Stopwatch.StartNew();while(s.ElapsedMilliseconds<Task){}Next();return;}base.WndProc(ref m);}protected override bool ShowWithoutActivation{get{return true;}}}
+[StructLayout(LayoutKind.Sequential)]struct R{public int l,t,r,b;}
+[StructLayout(LayoutKind.Sequential)]struct FS{public uint mode,flags;}
+[ComImport,Guid("dfd3b6b5-c10c-4be9-85f6-a66969f402f6"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]interface IExplorerBrowser{
+void Initialize(IntPtr h,ref R r,ref FS f);void Destroy();void SetRect(IntPtr dwp,R r);void SetPropertyBag([MarshalAs(UnmanagedType.LPWStr)]string s);void SetEmptyText([MarshalAs(UnmanagedType.LPWStr)]string s);
+void SetFolderSettings(ref FS f);void Advise(IntPtr p,out uint c);void Unadvise(uint c);void SetOptions(uint o);void GetOptions(out uint o);void BrowseToIDList(IntPtr pidl,uint f);}
+static class P{
+[DllImport("shell32",CharSet=CharSet.Unicode)]static extern int SHParseDisplayName(string n,IntPtr b,out IntPtr p,uint i,out uint o);
+static IntPtr Pidl(string s){IntPtr p;uint o;Marshal.ThrowExceptionForHR(SHParseDisplayName(s,IntPtr.Zero,out p,0,out o));return p;}
+[STAThread]static void Main(string[] a){Application.EnableVisualStyles();
+ if(a[0]=="folder"){ // folder <a> [<b> <ms>]: File Explorer's folder view; with b, it goes to the other each ms
+  var f=new F{Text="worth folder",ClientSize=new Size(1000,700)};
+  f.Shown+=delegate{var eb=(IExplorerBrowser)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("71f96385-ddd6-48d3-a0c1-ae06e8b055fb")));var r=new R{r=1000,b=700};var fs=new FS{mode=4};
+   eb.Initialize(f.Handle,ref r,ref fs);eb.SetOptions(2);var one=Pidl(a[1]);eb.BrowseToIDList(one,0);
+   if(a.Length>2){var two=Pidl(a[2]);bool x=false;var t=new System.Windows.Forms.Timer{Interval=int.Parse(a[3])};t.Tick+=delegate{x=!x;eb.BrowseToIDList(x?two:one,0);};t.Start();}};
+  Application.Run(f);return;}
+ // forms <ms>: a list, its thread always in a task of that length when not 0
+ var g=new F{Text="worth forms",ClientSize=new Size(500,400)};var gb=new GroupBox{Text="group",Bounds=new Rectangle(10,10,300,300)};var p=new Panel{Bounds=new Rectangle(5,20,280,270)};gb.Controls.Add(p);
+ for(int i=0;i<14;i++)p.Controls.Add(new Button{Text="button "+i,Bounds=new Rectangle(0,i*19,200,18)});g.Controls.Add(gb);
+ int ms=int.Parse(a[1]);if(ms>0)g.Shown+=delegate{g.Task=ms;var t=new System.Windows.Forms.Timer{Interval=3000};t.Tick+=delegate{t.Stop();g.Next();};t.Start();};
+ Application.Run(g);}}

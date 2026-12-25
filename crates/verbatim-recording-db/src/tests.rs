@@ -1,6 +1,7 @@
 //! Sealing a folder written by the recorder's own writer into its
 //! database, and reading it back into the logs it was sealed from.
 
+mod batches;
 mod order;
 mod tables;
 mod views;

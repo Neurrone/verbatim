@@ -9,6 +9,8 @@ A recording is one SQLite database, `recording.sqlite`: every call Verbatim made
 
 Every time is in microseconds since 1970, and every length of time in microseconds. A recording of another version of the format is refused by Verbatim's tools, which say its version; use those of the commit its header names.
 
+- `cargo xtask recording batches <recording>...` lists the ten batches of UI Automation calls, over all the recordings given, that a remote program would have shortened most. A batch is what an outpost called for one input. [When a program is worth it](https://github.com/Neurrone/verbatim/blob/main/experiments/when-a-program-is-worth-it/readme.md) has the rule and its measurements.
+
 ## The three views
 
 Ask the views, not the tables. Each begins with a comment that says what its columns hold, with an example, which `.schema lines` shows in `sqlite3`.

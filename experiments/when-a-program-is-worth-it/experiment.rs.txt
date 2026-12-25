@@ -1,0 +1,168 @@
+//! Throwaway: what Verbatim reads, by calls and by one program, interleaved.
+//! worth <label> <control type> (--hwnd <n> | <program> <arguments>...)
+#![allow(unsafe_code, missing_docs, warnings, clippy::all, clippy::pedantic, clippy::nursery, clippy::restriction)]
+use std::time::{Duration, Instant};
+use verbatim_live::program::elements::{Elements, answered};
+use verbatim_uia::Uia;
+use verbatim_uia_rops::{Builder, Comparison, NavigationDirection as Nav};
+use verbatim_windows_calls::api::uia::UiaPropertyId;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Accessibility::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{BOOL, Interface};
+type El = IUIAutomationElement;
+/// What the outpost asks of a focus, from the committed recordings.
+const SET: [i32; 28] = [30000,30002,30003,30005,30008,30009,30010,30011,30012,30013,30019,30020,30022,30025,30040,30043,30045,30046,30047,30049,30050,30070,30079,30086,30103,30104,30159,30174];
+const ROUNDS: usize = 22;
+
+fn windows() -> Vec<isize> {
+    unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL { unsafe { if IsWindowVisible(h).as_bool() { (*(l.0 as *mut Vec<isize>)).push(h.0 as isize) } } true.into() }
+    let mut all = Vec::new();
+    unsafe { let _ = EnumWindows(Some(each), LPARAM(&raw mut all as isize)); }
+    all
+}
+fn stats(v: &[Duration]) -> String { if v.is_empty() { return "none".into() } let mut v = v.to_vec(); v.sort(); let ms = |d: Duration| d.as_secs_f64() * 1000.0; format!("{:.2}, {:.2}", ms(v[v.len() / 2]), ms(v[v.len() - 1])) }
+struct Ways { client: Uia, raw: IUIAutomationTreeWalker, cr: IUIAutomationCacheRequest, ids: Vec<UiaPropertyId> }
+impl Ways {
+    fn target(&self, root: &El, kind: i32) -> Option<El> { unsafe {
+        let c = self.client.client().CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(kind)).ok()?;
+        let all = root.FindAll(TreeScope_Subtree, &c).ok()?;
+        let mut best: (usize, Option<El>) = (0, None);
+        for i in 0..all.Length().ok()?.min(60) {
+            let e = all.GetElement(i).ok()?;
+            let mut n = 0; let mut at = e.clone();
+            while n < 10 { match self.raw.GetNextSiblingElement(&at) { Ok(x) => { n += 1; at = x } Err(_) => break } }
+            if (n > best.0 || best.1.is_none()) && self.light(&[e.clone()], 1).is_ok() { best = (n, Some(e)); if n == 10 { break } }
+        }
+        best.1
+    } }
+    fn one_call(&self, e: &El) -> Result<Vec<El>, String> { unsafe { e.BuildUpdatedCache(&self.cr).map(|e| vec![e]).map_err(|x| x.to_string()) } }
+    fn up_calls(&self, e: &El, root: &[i32]) -> Result<Vec<El>, String> { let mut all = vec![]; let mut at = e.clone();
+        loop { match unsafe { self.raw.GetParentElementBuildCache(&at, &self.cr) } { Ok(u) => { let end = verbatim_uia::runtime_id(&u).unwrap_or_default() == root; all.push(u.clone()); at = u; if end { return Ok(all) } } Err(x) => return if x.code().is_ok() { Ok(all) } else { Err(x.to_string()) } } } }
+    fn along_calls(&self, e: &El) -> Result<Vec<El>, String> { let mut all: Vec<El> = vec![]; let mut at = e.clone();
+        while all.len() < 10 { match unsafe { self.raw.GetNextSiblingElementBuildCache(&at, &self.cr) } { Ok(u) => { all.push(u.clone()); at = u } Err(x) => return if x.code().is_ok() { Ok(all) } else { Err(x.to_string()) } } } Ok(all) }
+    /// The children of the parent in one call, all of them.
+    fn children(&self, parent: &El) -> Result<Vec<El>, String> { unsafe { let a = parent.FindAllBuildCache(TreeScope_Children, &self.client.raw_condition().unwrap(), &self.cr).map_err(|x| x.to_string())?; Ok((0..a.Length().unwrap()).map(|i| a.GetElement(i).unwrap()).collect()) } }
+    /// `way`: none for the element itself. `told`: with the last read of what is lacking.
+    fn program(&self, e: &El, way: Option<Nav>, most: u32, told: bool) -> Result<Vec<El>, String> {
+        let mut b = Builder::new();
+        let elements = Elements::new(&mut b, &self.ids);
+        let [list, lacks] = [(); 2].map(|()| { let l = b.new_array(); b.add_to_results(l) });
+        let i = b.import_element(e);
+        match way {
+            None => { elements.fill(&mut b, i); b.array_append(list, i); }
+            Some(way) => {
+                let at = b.new_null_element(); let up = b.navigate(i, way); b.set(at, up);
+                let (count, one, most) = (b.new_uint(0), b.uint(1), b.uint(most));
+                b.while_(|b| { let n = b.is_null(at); let some = b.not(n); let c = b.compare(count, most, Comparison::LessThan); b.and(some, c) }, |b| {
+                    elements.fill(b, at); b.array_append(list, at); b.add_assign(count, one);
+                    let up = b.navigate(at, way); b.set(at, up);
+                });
+            }
+        }
+        if told { elements.read_again(&mut b, list, lacks); }
+        let ran = b.finish().execute().map_err(|x| x.to_string())?;
+        let found = ran.get(list).map_err(|x| x.to_string())?;
+        if told { let l = ran.get(lacks).map_err(|x| x.to_string())?; return Ok(answered(found, &l, &self.ids).ok_or("lists")?.into_iter().flatten().map(|_| e.clone()).collect()) }
+        Ok(found.into_iter().map(|_| e.clone()).collect())
+    }
+    /// A program that imports `els` and reads the control type `reads` times.
+    fn light(&self, els: &[El], reads: u32) -> Result<(), String> {
+        let mut b = Builder::new();
+        let mut last = None;
+        for e in els { last = Some(b.import_element(e)); }
+        for _ in 0..reads { let v = b.property(last.unwrap(), 30003); b.add_to_results(v); }
+        b.finish().execute().map(|_| ()).map_err(|x| x.to_string())
+    }
+}
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (label, kind) = (&args[0], args[1].parse::<i32>().unwrap());
+    let client = Uia::new().unwrap();
+    unsafe { if let Ok(c) = client.client().cast::<IUIAutomation2>() { let _ = c.SetConnectionTimeout(4000); let _ = c.SetTransactionTimeout(4000); } }
+    let raw = client.raw_view_walker().unwrap();
+    let cr = unsafe { let cr = client.client().CreateCacheRequest().unwrap(); for id in SET { cr.AddProperty(UIA_PROPERTY_ID(id)).unwrap(); } cr.SetTreeFilter(&client.raw_condition().unwrap()).unwrap(); cr };
+    let ways = Ways { client, raw, cr, ids: SET.iter().copied().map(UiaPropertyId).collect() };
+    let before = windows();
+    let mut kid = None;
+    let started = Instant::now();
+    let given = if args[2] == "--hwnd" { args[3].parse().ok() } else { kid = Some(std::process::Command::new(&args[2]).args(&args[3..]).spawn().expect("starts")); None };
+    // Until a window shows the wanted control and ten more after it, or the best after 30 seconds.
+    let settle = Duration::from_secs(std::env::var("WORTH_SETTLE").ok().and_then(|s| s.parse().ok()).unwrap_or(6));
+    let mut found: Option<(isize, El, El)> = None;
+    while started.elapsed() < Duration::from_secs(30) {
+        let asked: Vec<isize> = match given { Some(h) => vec![h], None => windows().into_iter().filter(|w| !before.contains(w)).collect() };
+        for h in asked { if let Ok(root) = ways.client.window_live(h) { if let Some(t) = ways.target(&root, kind) { found = Some((h, root, t)); } } }
+        if found.is_some() && (given.is_some() || started.elapsed() > settle) { break }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    if let (Some((_, _, e)), true) = (&found, std::env::var("WORTH_ANSWER").is_ok()) {
+        let top = &found.as_ref().unwrap().1;
+        println!("== {label}: 1000 reads of the class name in one program");
+        let mut t = [vec![], vec![], vec![], vec![]]; let mut units = 0;
+        for round in 0..22 { for way in 0..4 {
+            let (k, returned) = ([1000_u32, 1000, 10, 10][way], way % 2 == 1);
+            let mut b = Builder::new(); let i = b.import_element(if way < 2 { top } else { e });
+            let list = b.new_array(); let kept = b.new_array(); let kept = b.add_to_results(kept);
+            let (at, one, most) = (b.new_uint(0), b.uint(1), b.uint(k));
+            let elements = Elements::new(&mut b, &ways.ids);
+            if way < 2 { b.while_(|b| b.compare(at, most, Comparison::LessThan), |b| { let v = b.property(i, 30012); b.array_append(if returned { kept } else { list }, v); b.add_assign(at, one); }); }
+            else { let step = b.new_null_element(); let up = b.navigate(i, Nav::NextSibling); b.set(step, up); b.while_(|b| b.compare(at, most, Comparison::LessThan), |b| { elements.fill(b, step); b.array_append(if returned { kept } else { list }, step); b.add_assign(at, one); let up = b.navigate(step, Nav::NextSibling); b.set(step, up); }); }
+            let op = b.finish(); let now = Instant::now(); let ran = op.execute().map_err(|x| x.to_string()).unwrap(); let got = ran.get(kept).unwrap(); let took = now.elapsed();
+            if way == 1 { units = got.iter().map(|v| if let verbatim_uia_rops::Value::String(s) = v { s.len() } else { 0 }).sum(); }
+            if round >= 2 { t[way].push(took); }
+        } }
+        println!("  names kept there {} | answered, {units} characters, {} | ten controls filled {} | and answered {}", stats(&t[0]), stats(&t[1]), stats(&t[2]), stats(&t[3]));
+    }
+    let Some((hwnd, root, first)) = found else { println!("{label}: NO TARGET; windows {:?}", windows().len()); return };
+    let top = verbatim_uia::runtime_id(&root).unwrap_or_default();
+    let mut t: Vec<Vec<Duration>> = vec![vec![]; 14]; let mut counts = vec![0usize; 14]; let mut fails = vec![0usize; 14]; let mut why = String::new(); let mut short = vec![0usize; 14];
+    if given.is_none() { std::thread::sleep(Duration::from_millis(3500)); }
+    let begin = Instant::now(); let mut held = first; let gap: u64 = std::env::var("WORTH_GAP").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
+    for round in 0..std::env::var("WORTH_ROUNDS").ok().and_then(|s| s.parse().ok()).unwrap_or(ROUNDS) {
+        if begin.elapsed() > Duration::from_secs(70) { println!("  stopped at round {round}"); break }
+        // The one held, until it has gone.
+        if unsafe { held.CurrentControlType() }.is_err() || round == 0 && given.is_none() && settle > Duration::from_secs(2) { match ways.target(&root, kind) { Some(t) => held = t, None => { fails[0] += 1; continue } } }
+        let target = held.clone();
+        let parent = match unsafe { ways.raw.GetParentElement(&target) } { Ok(p) => p, Err(_) => { fails[0] += 1; continue } };
+        let few = [target.clone()]; let mut ten = vec![target.clone()]; { let mut at = target.clone(); while ten.len() < 10 { match unsafe { ways.raw.GetNextSiblingElement(&at) } { Ok(x) => { ten.push(x.clone()); at = x } Err(_) => break } } }
+        for k in 0..13 {
+            let way = (k + round * 5) % 13;
+            std::thread::sleep(Duration::from_millis(if gap == 0 { 0 } else { gap + (k as u64 * 37 + round as u64 * 53) % gap }));
+            if unsafe { target.CurrentControlType() }.is_err() { break }
+            let at = Instant::now();
+            let n: Result<usize, String> = match way {
+                0 => ways.one_call(&target).map(|v| v.len()),
+                1 => ways.program(&target, None, 1, true).map(|v| v.len()),
+                2 => ways.program(&target, None, 1, false).map(|v| v.len()),
+                3 => ways.up_calls(&target, &top).map(|v| v.len()),
+                4 => ways.program(&target, Some(Nav::Parent), 60, true).map(|v| v.len()),
+                5 => ways.program(&target, Some(Nav::Parent), 60, false).map(|v| v.len()),
+                6 => ways.along_calls(&target).map(|v| v.len()),
+                7 => ways.program(&target, Some(Nav::NextSibling), 10, true).map(|v| v.len()),
+                8 => ways.program(&target, Some(Nav::NextSibling), 10, false).map(|v| v.len()),
+                9 => ways.children(&parent).map(|v| v.len()),
+                10 => unsafe { target.CurrentControlType() }.map(|_| 1).map_err(|x| x.to_string()),
+                11 => ways.light(&few, 1).map(|_| 1),
+                12 => ways.light(&ten, 1).map(|_| ten.len()),
+                _ => unreachable!(),
+            };
+            let took = at.elapsed();
+            match n { Ok(n) => { if round >= 2 { if n > counts[way] { counts[way] = n; t[way].clear() } if n == counts[way] { t[way].push(took) } else { short[way] += 1 } } } Err(x) => { fails[way] += 1; if why.len() < 400 { why += &format!("[{way}: {x}] ") } } }
+        }
+        // Extra: 101 light reads in one program, for the work alone.
+        let at = Instant::now(); if ways.light(&few, 101).is_ok() && round >= 2 { t[13].push(at.elapsed()); counts[13] = 101 }
+    }
+    println!("== {label} (median, worst ms; count; failures)");
+    for (i, n) in ["one: call", "one: program", "one: program untold", "up: calls", "up: program", "up: program untold", "ten: calls", "ten: program", "ten: program untold", "ten: children in one call", "light: call", "light: program", "light: ten imports", "light: 101 reads"].iter().enumerate() {
+        println!("  {n}: {}; n {}; failed {}, cut short {}, taken {}", stats(&t[i]), counts[i], fails[i], short[i], t[i].len());
+    }
+    if !why.is_empty() { println!("  WHY {why}") }
+    if let Some(mut kid) = kid {
+        let mine: Vec<isize> = windows().into_iter().filter(|w| !before.contains(w)).collect();
+        for h in mine { unsafe { let _ = PostMessageW(Some(HWND(h as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0)); } }
+        for _ in 0..50 { if kid.try_wait().unwrap().is_some() { break } std::thread::sleep(Duration::from_millis(100)); }
+    }
+    let _ = hwnd;
+}
