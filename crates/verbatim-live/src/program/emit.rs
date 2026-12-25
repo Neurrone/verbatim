@@ -15,6 +15,7 @@ use verbatim_model::{MAX_CHUNK_BYTES, MAX_RANGE_BYTES};
 use verbatim_uia_rops::{Builder, Comparison, Reg, kind};
 use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as RangeUnit};
 
+use super::fields::{self, Registers as FieldsRegisters};
 use verbatim_windows_calls::api::program::{Ends, Movement, Of, Reading, Shape, Shapes, Spot};
 
 type Range = Reg<kind::TextRange>;
@@ -62,6 +63,8 @@ pub enum Gathered {
     ComparePoints(Number),
     /// A `CompareSelection`'s.
     CompareSelection(SelectionRegisters),
+    /// A `Fields`'s.
+    Fields(FieldsRegisters),
 }
 
 /// A `Caret`'s registers.
@@ -171,6 +174,7 @@ pub struct SelectionRegisters {
 /// What every emitter shares: the text and the endpoints' names.
 #[derive(Clone, Copy)]
 struct Cx {
+    element: Reg<kind::Element>,
     pattern: Reg<kind::TextPattern>,
     start: Number,
     end: Number,
@@ -220,6 +224,7 @@ pub fn program(
     let text = b.not(none);
     let text = b.add_to_results(text);
     let cx = Cx {
+        element,
         pattern,
         start: b.int(TextPatternRangeEndpoint_Start.0),
         end: b.int(TextPatternRangeEndpoint_End.0),
@@ -260,7 +265,8 @@ fn ok(step: &Step) -> Option<Flag> {
         | Gathered::Visible(_)
         | Gathered::Move(_)
         | Gathered::ComparePoints(_)
-        | Gathered::CompareSelection(_) => step.ran,
+        | Gathered::CompareSelection(_)
+        | Gathered::Fields(_) => step.ran,
     }
 }
 
@@ -288,6 +294,10 @@ fn emit_step(b: &mut Builder, cx: Cx, ranges: &[Range], done: &[Step], shape: &S
 fn emit(b: &mut Builder, cx: Cx, ranges: &[Range], done: &[Step], shape: &Shape) -> Gathered {
     let point = |b: &mut Builder, spot: Spot| at_spot(b, cx, ranges, done, spot);
     match *shape {
+        Shape::Fields(ref asked) => {
+            let range = point(b, asked.range);
+            Gathered::Fields(fields::walk(b, (cx.element, cx.pattern), range, asked))
+        }
         Shape::Caret { char_offset } => Gathered::Caret(caret(b, cx, char_offset)),
         Shape::ReadText {
             at,
@@ -373,7 +383,7 @@ impl Gathered {
     /// The point `of` its read, `None` for one it does not read.
     const fn point(&self, of: Of) -> Option<Range> {
         use Of::{
-            Caret, ChunkEnd, ChunkStart, Moved, Selection, SelectionEnd, SelectionStart,
+            Caret, Chunk, ChunkEnd, ChunkStart, Moved, Selection, SelectionEnd, SelectionStart,
             VisibleEnd, VisibleStart,
         };
         match self {
@@ -381,29 +391,31 @@ impl Gathered {
                 Caret | SelectionStart => Some(caret.caret),
                 SelectionEnd => Some(caret.selection_end),
                 Selection => Some(caret.range),
-                ChunkStart | ChunkEnd | VisibleStart | VisibleEnd | Moved => None,
+                Chunk | ChunkStart | ChunkEnd | VisibleStart | VisibleEnd | Moved => None,
             },
             Self::ReadText(text) => match of {
                 ChunkStart => Some(text.first.start),
                 ChunkEnd => Some(text.end),
+                Chunk => Some(text.first.range),
                 Caret | SelectionStart | SelectionEnd | Selection | VisibleStart | VisibleEnd
                 | Moved => None,
             },
             Self::Visible(visible) => match of {
                 VisibleStart => Some(visible.start),
                 VisibleEnd => Some(visible.end),
-                Caret | SelectionStart | SelectionEnd | Selection | ChunkStart | ChunkEnd
-                | Moved => None,
+                Caret | SelectionStart | SelectionEnd | Selection | Chunk | ChunkStart
+                | ChunkEnd | Moved => None,
             },
             Self::Move(moved) => match of {
                 Moved => Some(moved.to),
-                Caret | SelectionStart | SelectionEnd | Selection | ChunkStart | ChunkEnd
-                | VisibleStart | VisibleEnd => None,
+                Caret | SelectionStart | SelectionEnd | Selection | Chunk | ChunkStart
+                | ChunkEnd | VisibleStart | VisibleEnd => None,
             },
             Self::ReadRange(_)
             | Self::Select
             | Self::ComparePoints(_)
-            | Self::CompareSelection(_) => None,
+            | Self::CompareSelection(_)
+            | Self::Fields(_) => None,
         }
     }
 }

@@ -87,11 +87,16 @@ impl<P: Apis> Walk<'_, P> {
         if !last && attributes.mixed() {
             return Ok(None);
         }
+        Ok(Some(Ok(self.said_by(&attributes)?)))
+    }
+
+    /// The formatting `attributes` say.
+    pub(super) fn said_by(&mut self, attributes: &Attributes<'_>) -> Result<Format, Stop> {
         let language = match attributes.culture() {
             Some(culture) => self.language(culture)?,
             None => None,
         };
-        Ok(Some(Ok(attributes.format(language))))
+        Ok(attributes.format(language))
     }
 
     /// The name of a locale, which Windows gives.

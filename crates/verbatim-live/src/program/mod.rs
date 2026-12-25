@@ -7,13 +7,19 @@
 mod emit;
 pub mod fields;
 
+use windows::Win32::Foundation::E_NOINTERFACE;
+use windows::Win32::System::Variant::{
+    VARENUM, VT_ARRAY, VT_BOOL, VT_BSTR, VT_I4, VT_R8, VT_UNKNOWN,
+};
 use windows::Win32::UI::Accessibility::{IUIAutomationElement, IUIAutomationTextRange};
 
+use verbatim_recording::raw::{F64Bits, Raw, RawAnswer};
 use verbatim_recording::utf16::Utf16;
-use verbatim_uia_rops::{Error, Import, Outcome, ProgramCache, Read, Reg, StrRead, kind};
+use verbatim_uia_rops::{Error, Import, Outcome, ProgramCache, Read, Reg, StrRead, Value, kind};
 use verbatim_windows_calls::api::program::{
-    CaretAnswer, Got, MoveAnswer, ProgramAnswer, ProgramFailure, RangeGot, SelectionAnswer, Shapes,
-    StepAnswer, StepRead, Text, TextAnswer, UnitAnswer, VisibleAnswer,
+    CaretAnswer, FieldsAnswer, Got, MoveAnswer, ProgramAnswer, ProgramFailure, RangeGot,
+    SelectionAnswer, Shape, Shapes, StepAnswer, StepRead, Text, TextAnswer, UnitAnswer,
+    VisibleAnswer,
 };
 
 use self::emit::{
@@ -21,7 +27,8 @@ use self::emit::{
     UnitRegisters, VisibleRegisters,
 };
 
-use crate::Range;
+use crate::{Element, Range};
+use verbatim_uia::ById;
 
 /// The programs a client's thread built, by their steps' shapes: a cache
 /// of calls that judges nothing.
@@ -34,7 +41,8 @@ pub(crate) fn run(
     element: &IUIAutomationElement,
     ranges: &[IUIAutomationTextRange],
     shapes: &Shapes,
-) -> Result<ProgramAnswer<Range>, ProgramFailure> {
+    held: &dyn Fn(ById) -> Element,
+) -> Result<ProgramAnswer<Range, Element>, ProgramFailure> {
     let imports = || {
         let ranges = ranges.iter().map(|range| Import::TextRange(range.clone()));
         std::iter::once(Import::Element(element.clone()))
@@ -56,9 +64,18 @@ pub(crate) fn run(
         text: got(&outcome, text),
         steps: steps
             .iter()
-            .map(|step| StepAnswer {
+            .zip(shapes)
+            .map(|(step, shape)| StepAnswer {
                 ran: step.ran.map(|ran| got(&outcome, ran)),
-                read: read(&outcome, &step.read),
+                read: {
+                    // What the program put in an element's cache.
+                    let mut ids: Vec<i32> = Vec::new();
+                    if let Shape::Fields(asked) = shape {
+                        ids.extend(asked.properties.iter().map(|id| id.0));
+                    }
+                    let held = |element| held(ById::delivered(element, &ids));
+                    read(&outcome, &step.read, held)
+                },
             })
             .collect(),
     })
@@ -118,7 +135,11 @@ fn unit(outcome: &Outcome, registers: &UnitRegisters) -> UnitAnswer<Range> {
 }
 
 /// Each register of one step's program, read raw.
-fn read(outcome: &Outcome, read: &Gathered) -> StepRead<Range> {
+fn read(
+    outcome: &Outcome,
+    read: &Gathered,
+    held: impl Fn(IUIAutomationElement) -> Element,
+) -> StepRead<Range, Element> {
     match read {
         Gathered::Caret(CaretRegisters {
             has,
@@ -210,7 +231,98 @@ fn read(outcome: &Outcome, read: &Gathered) -> StepRead<Range> {
             end_part: text(outcome, *end_part),
             whole: *whole,
         }),
+        Gathered::Fields(registers) => StepRead::Fields(fields_of(outcome, registers, held)),
     }
+}
+
+/// The registers of a range's controls and formatting.
+fn fields_of(
+    outcome: &Outcome,
+    registers: &fields::Registers,
+    held: impl Fn(IUIAutomationElement) -> Element,
+) -> FieldsAnswer<Range, Element> {
+    FieldsAnswer {
+        whole: got(outcome, registers.whole),
+        pieces: list(outcome, registers.pieces, |value| {
+            int(&value).and_then(fields::piece)
+        }),
+        elements: list(outcome, registers.elements, |value| {
+            if let Value::Element(element) = value {
+                return Some(Some(held(element)));
+            }
+            matches!(value, Value::Null).then_some(None)
+        }),
+        texts: list(outcome, registers.texts, |value| {
+            if let Value::String(units) = value {
+                return Some(Some(Utf16::new(units)));
+            }
+            matches!(value, Value::Null).then_some(None)
+        }),
+        formats: list(outcome, registers.formats, |value| {
+            if let Value::Array(values) = value {
+                return Some(Ok(values.into_iter().map(attribute).collect()));
+            }
+            int(&value).map(Err)
+        }),
+        clean: got(outcome, registers.clean),
+        rest: range(outcome, registers.rest),
+    }
+}
+
+const fn int(value: &Value) -> Option<i32> {
+    if let Value::Int(value) = value {
+        Some(*value)
+    } else {
+        None
+    }
+}
+
+/// A list register, each item as `item` has it; one it does not know makes the
+/// list another type than its register's.
+fn list<T>(
+    outcome: &Outcome,
+    reg: Reg<kind::Array>,
+    item: impl Fn(Value) -> Option<T>,
+) -> Got<Vec<T>> {
+    let items = got(outcome, reg)?;
+    let items: Option<Vec<T>> = items.into_iter().map(item).collect();
+    items.ok_or(ProgramFailure::ResultType {
+        operand: reg.id().0,
+        code: E_NOINTERFACE.0,
+    })
+}
+
+/// An attribute's value as the call that reads it gives it
+/// ([`verbatim_uia::raw_variant`]). The program answers null for one not
+/// supported, and for one still mixed where nothing is split.
+fn attribute(value: Value) -> Raw {
+    let ints = |values: Vec<i32>| {
+        let item = |value| Raw::Int(i64::from(value));
+        Raw::List(values.into_iter().map(item).collect())
+    };
+    let (vt, v) = match value {
+        Value::Null => (VT_UNKNOWN, Raw::NotSupported),
+        Value::Bool(value) => (VT_BOOL, Raw::Bool(value)),
+        Value::Int(value) => (VT_I4, Raw::Int(i64::from(value))),
+        Value::Double(value) => (VT_R8, Raw::Float(F64Bits::of(value))),
+        Value::String(units) => (VT_BSTR, Raw::Str(Utf16::new(units))),
+        Value::IntArray(values) => (VARENUM(VT_ARRAY.0 | VT_I4.0), ints(values)),
+        Value::Array(values) => match values.iter().map(int).collect() {
+            Some(values) => (VARENUM(VT_ARRAY.0 | VT_I4.0), ints(values)),
+            None => (VT_UNKNOWN, Raw::Unrecognized),
+        },
+        // An object, such as the range a link leads to, or a type no
+        // attribute has.
+        Value::Uint(_)
+        | Value::Int64(_)
+        | Value::Char(_)
+        | Value::Point { .. }
+        | Value::Rect { .. }
+        | Value::Element(_)
+        | Value::TextRange(_)
+        | Value::Other(_) => (VT_UNKNOWN, Raw::Unrecognized),
+    };
+    Raw::Variant(Box::new(RawAnswer { vt: vt.0, v }))
 }
 
 #[cfg(test)]

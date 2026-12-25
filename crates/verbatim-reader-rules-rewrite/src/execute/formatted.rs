@@ -1,13 +1,15 @@
-//! `ReadTextWithFormatting` by calls: units of a UI Automation text with the
+//! `ReadTextWithFormatting`: units of a UI Automation text with the
 //! controls they are in and their formatting (NVDA's `getTextWithFields`). Each
 //! unit's text is first read plain, as `ReadText` reads it; then its controls
 //! are walked ([`walk`]) and their text split where its formatting changes
-//! ([`stretch`]), into one list ([`list`]). A failure, or half the request's
+//! ([`stretch`]), into one list ([`list`]). A remote program reads the
+//! same in few runs, whose pieces make the same list ([`runs`]). A failure, or half the request's
 //! time gone, leaves the rest of the unit as the plain text already read
 //! (`docs/design/rewrite/text-with-formatting.md`).
 
 mod attributes;
 mod list;
+mod runs;
 mod stretch;
 #[cfg(test)]
 mod tests;
@@ -27,6 +29,7 @@ use verbatim_protocol::peer::{
 use verbatim_windows_calls::api::uia::Endpoint;
 
 use self::list::{Ended, List};
+pub(crate) use self::runs::fields;
 use self::walk::{Control, Known, Stop, Walk};
 use super::text::text_of;
 use super::{Answered, Segment, Unanswered};
@@ -61,6 +64,18 @@ impl<P: Apis> Segment<'_, P> {
         let element = &text.element.clone();
         let mut walk = self.walk_of(platform, node, element, half, step)?;
         let units = walk.units(element, first, (step.unit, step.count))?;
+        self.formatted_answer(node, step.unit, units, (end, char_offset), found)
+    }
+
+    /// The answer of units read, `end` where the first ends.
+    fn formatted_answer(
+        &mut self,
+        node: &Node<P>,
+        unit: TextUnit,
+        units: Vec<Read<P>>,
+        (end, char_offset): (P::Range, Option<u32>),
+        found: &mut Found,
+    ) -> Answered<ReaderFormattedChunks> {
         let units = NonEmpty::new(units).ok_or(Unanswered::Failed(Failure::NoUnit))?;
 
         let start = Held::Point {
@@ -75,7 +90,7 @@ impl<P: Apis> Segment<'_, P> {
             let id = self.keep(at);
             found.points.push((of, id));
         }
-        let chunks = units.map(|read| self.formatted_chunk(&node.window, step.unit, read));
+        let chunks = units.map(|read| self.formatted_chunk(&node.window, unit, read));
         Ok(ReaderFormattedChunks {
             chunks,
             char_offset,
@@ -184,9 +199,34 @@ impl<P: Apis> Walk<'_, P> {
         first: Unit<P::Range>,
         (unit, count): (TextUnit, u16),
     ) -> Answered<Vec<Read<P>>> {
-        let mut bytes = first.text.len();
+        let bytes = first.text.len();
+        let first = self.read(first)?;
+        self.units_after(first, bytes, count, |walk, last| {
+            let mut text = Text {
+                platform: walk.platform,
+                element,
+            };
+            let Some(next) = text.unit_after(&last.unit.start, unit)? else {
+                last.unit.last = true;
+                return Ok(None);
+            };
+            let bytes = next.text.len();
+            Ok(Some((walk.read(next)?, bytes)))
+        })
+    }
+
+    /// At most `count` units, `first` and each that `next` reads after the
+    /// last with the length of its text: fewer once there is none, enough is
+    /// read, or half the time is gone.
+    fn units_after(
+        &mut self,
+        first: Read<P>,
+        mut bytes: usize,
+        count: u16,
+        mut next: impl FnMut(&mut Self, &mut Read<P>) -> Answered<Option<(Read<P>, usize)>>,
+    ) -> Answered<Vec<Read<P>>> {
         let (mut controls, mut runs) = (0_usize, 0_usize);
-        let mut units = vec![self.read(first)?];
+        let mut units = vec![first];
         for _ in 1..count {
             let Some(last) = units.last_mut() else {
                 break;
@@ -198,16 +238,11 @@ impl<P: Apis> Walk<'_, P> {
             if full || !reads_ahead(bytes) || self.out_of_time()? {
                 break;
             }
-            let mut text = Text {
-                platform: self.platform,
-                element,
-            };
-            let Some(next) = text.unit_after(&last.unit.start, unit)? else {
-                last.unit.last = true;
+            let Some((read, more)) = next(self, last)? else {
                 break;
             };
-            bytes = bytes.saturating_add(next.text.len());
-            units.push(self.read(next)?);
+            bytes = bytes.saturating_add(more);
+            units.push(read);
         }
         Ok(units)
     }
@@ -217,7 +252,13 @@ impl<P: Apis> Walk<'_, P> {
         self.list = List::new();
         self.open.clear();
         let plain: Vec<u16> = unit.text.encode_utf16().collect();
-        let ended = match self.unit(&unit.range, &plain) {
+        let walked = self.unit(&unit.range, &plain);
+        self.finished(unit, &walked)
+    }
+
+    /// The unit whose read into the list ended as `walked` says.
+    fn finished(&mut self, unit: Unit<P::Range>, walked: &Result<(), Stop>) -> Answered<Read<P>> {
+        let ended = match walked {
             Ok(()) => Ended::Whole,
             Err(Stop::Full) => {
                 log::handled!(
@@ -239,9 +280,9 @@ impl<P: Apis> Walk<'_, P> {
                     ?why,
                     "a text's formatting stopped reading; the rest is read plain"
                 );
-                Ended::Plain(why)
+                Ended::Plain(*why)
             }
-            Err(Stop::Step(error)) => return Err(error.into()),
+            Err(Stop::Step(error)) => return Err((*error).into()),
         };
         let list = std::mem::replace(&mut self.list, List::new());
         let listed = list.joined(ended, &unit.text);

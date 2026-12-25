@@ -23,7 +23,7 @@ enum Given {
     /// the platform's choice, with the worker's thread counting the
     /// instructions of each program it runs (`verbatim_uia_rops::counting`,
     /// which counts per thread): its outcome and those counts come back.
-    Driven(Run, Driver, mpsc::Sender<(Outcome, Vec<Option<u32>>)>),
+    Driven(Run, Driver, bool, mpsc::Sender<(Outcome, Vec<Option<u32>>)>),
 }
 
 /// What answers each segment of a driven batch ([`OnWorker::run_driven`]).
@@ -62,8 +62,10 @@ impl OnWorker {
                         let outcome = worker.run(job, Names::new());
                         let _ = answer.send((outcome, worker.kept()));
                     }
-                    Given::Driven(run, mut drive, answer) => {
-                        counting::start();
+                    Given::Driven(run, mut drive, counted, answer) => {
+                        if counted {
+                            counting::start();
+                        }
                         let outcome = worker.steps_by(run, Names::new(), |platform, segment| {
                             drive(platform, segment)
                         });
@@ -102,9 +104,23 @@ impl OnWorker {
     ///
     /// When the worker's thread has ended.
     pub fn run_driven(&self, run: Run, drive: Driver) -> (Outcome, Vec<Option<u32>>) {
+        self.drive(run, drive, true)
+    }
+
+    /// As [`Self::run_driven`], counting nothing, which doubles what a program
+    /// executes: for long programs, and for times.
+    ///
+    /// # Panics
+    ///
+    /// When the worker's thread has ended.
+    pub fn run_uncounted(&self, run: Run, drive: Driver) -> Outcome {
+        self.drive(run, drive, false).0
+    }
+
+    fn drive(&self, run: Run, drive: Driver, counted: bool) -> (Outcome, Vec<Option<u32>>) {
         let (answer, answered) = mpsc::channel();
         let jobs = self.jobs.as_ref().expect("held until dropped");
-        jobs.send(Given::Driven(run, drive, answer))
+        jobs.send(Given::Driven(run, drive, counted, answer))
             .expect("the worker runs");
         answered.recv().expect("the worker answers")
     }

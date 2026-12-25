@@ -2,20 +2,19 @@
 //! the walk the readers make by calls (`verbatim-reader-rules-rewrite`,
 //! `execute/formatted/walk.rs` and `stretch.rs`), as one loop with a stack of
 //! its own (`docs/design/rewrite/text-with-formatting.md`, "The remote
-//! program"). It is not part of a step's program yet: the matrix runs it alone.
+//! program").
 //!
 //! It charges itself for what each pass executes, and stops before one that
 //! could take the program past the instructions it is lent. It then says how
 //! many pieces it had read at the last place strictly inside the innermost open
-//! control, and the text from there on, from where another run goes on.
+//! control, and the range from there on, from where another run goes on.
 //!
 //! An element is known by its runtime id as text, which a map finds among the
 //! controls open in one instruction, however many there are.
-//!
-//! A text of Word's is not for it: its cells' rules are the calls' alone.
 
 use verbatim_model::MAX_CHUNK_BYTES;
 use verbatim_uia_rops::{Builder, Comparison, NavigationDirection, Reg, TypeTest, kind};
+use verbatim_windows_calls::api::program::{FieldPiece, Fields};
 use windows::Win32::UI::Accessibility::{
     TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, TextUnit_Character,
     TextUnit_Format, TextUnit_Word, UIA_ControlTypePropertyId, UIA_RuntimeIdPropertyId,
@@ -32,20 +31,41 @@ type Key = Reg<kind::Str>;
 
 /// What a piece is: a run of text, whose text and format are the next of their
 /// lists.
-pub const RUN: i32 = 0;
+const RUN: i32 = 0;
 /// A control ends, and does not go on past the range.
-pub const END_HERE: i32 = 1;
+const END_HERE: i32 = 1;
 /// A control ends, and goes on past the range.
-pub const END_LATER: i32 = 2;
+const END_LATER: i32 = 2;
 /// A control starts, its element the next of the elements; [`EARLIER`],
 /// [`LEAF`] and [`EMPTY`] are added to it.
-pub const START: i32 = 8;
+const START: i32 = 8;
 /// It had started before the range.
-pub const EARLIER: i32 = 1;
+const EARLIER: i32 = 1;
 /// It has no child but itself.
-pub const LEAF: i32 = 2;
+const LEAF: i32 = 2;
 /// Its range is empty.
-pub const EMPTY: i32 = 4;
+const EMPTY: i32 = 4;
+
+/// What the code of a piece says, none for one the program does not write.
+#[must_use]
+pub fn piece(code: i32) -> Option<FieldPiece> {
+    Some(match code {
+        RUN => FieldPiece::Run,
+        END_HERE => FieldPiece::End { later: false },
+        END_LATER => FieldPiece::End { later: true },
+        _ => {
+            let flags = code.checked_sub(START)?;
+            if !(0..=EARLIER | LEAF | EMPTY).contains(&flags) {
+                return None;
+            }
+            FieldPiece::Start {
+                earlier: flags & EARLIER != 0,
+                leaf: flags & LEAF != 0,
+                empty: flags & EMPTY != 0,
+            }
+        }
+    })
+}
 
 /// The units a stretch of mixed formatting is split by, in turn.
 const UNITS: [i32; 3] = [TextUnit_Format.0, TextUnit_Word.0, TextUnit_Character.0];
@@ -54,38 +74,29 @@ const UNITS: [i32; 3] = [TextUnit_Format.0, TextUnit_Word.0, TextUnit_Character.
 /// matrix holds the sum charged to what a run is counted to execute.
 mod cost {
     /// A control around the range, found and started.
-    pub(super) const ABOVE: i32 = 60;
+    pub(super) const ABOVE: i32 = 63;
     /// The parts outside the loops, but for a property each in the request.
     pub(super) const ONCE: i32 = 125;
     /// A child met.
-    pub(super) const CHILD: i32 = 22;
+    pub(super) const CHILD: i32 = 25;
     /// One that is in none of those open.
     pub(super) const NEW: i32 = 10;
     /// One in the range, cut to it, with the text before it.
-    pub(super) const PLACED: i32 = 34;
+    pub(super) const PLACED: i32 = 35;
     /// A child gone into, left again, and read again at the end.
     pub(super) const ENTER: i32 = 52;
     /// The read of its one child's id.
-    pub(super) const ALONE: i32 = 10;
+    pub(super) const ALONE: i32 = 13;
     /// A child with children of its own, whose end comes later.
     pub(super) const FRAME: i32 = 36;
     /// The end of a range's children.
-    pub(super) const REST: i32 = 24;
+    pub(super) const REST: i32 = 26;
     /// A run of text, but for its attributes.
     pub(super) const TEXT: i32 = 32;
     /// One attribute of it.
     pub(super) const ATTRIBUTE: i32 = 9;
     /// A step of a split to the next unit, with the end of the split.
     pub(super) const PIECE: i32 = 40;
-}
-
-/// What is asked of each control and each run of text.
-#[derive(Clone, Copy, Debug)]
-pub struct Asked<'a> {
-    /// The properties each control's element is answered with in its cache.
-    pub properties: &'a [i32],
-    /// The text attributes of each run.
-    pub attributes: &'a [i32],
 }
 
 /// The registers the answer is read from.
@@ -106,16 +117,13 @@ pub struct Registers {
     pub formats: List,
     /// How many pieces come before the last clean place, none for no place.
     pub clean: Count,
-    /// What is left from that place, or the whole range; and its text, null
-    /// when the range was read to its end.
+    /// What is left from that place, or the whole range.
     pub rest: Range,
-    /// See `rest`.
-    pub rest_text: Reg<kind::Str>,
 }
 
 /// The state of the walk, each a register that changes.
 struct Walk<'a> {
-    asked: Asked<'a>,
+    asked: &'a Fields,
     out: Registers,
     start: Number,
     end: Number,
@@ -131,32 +139,31 @@ struct Walk<'a> {
 }
 
 /// What a read is charged outside its loops.
-fn once(asked: Asked<'_>) -> i32 {
+fn once(asked: &Fields) -> i32 {
     let properties = i32::try_from(asked.properties.len()).unwrap_or(i32::MAX);
     cost::ONCE.saturating_add(properties.saturating_mul(2))
 }
 
 /// The least a program is lent, with which it takes no more than that.
 #[must_use]
-pub fn least(asked: Asked<'_>) -> i32 {
+pub fn least(asked: &Fields) -> i32 {
     once(asked).saturating_add(cost::ABOVE + cost::ALONE)
 }
 
-/// Emits the read of `range`, in the text of `root`, for at most `lent`
-/// instructions, which are the [`least`] or more.
+/// Emits the read of `range`, in the text of `root`, for at most the
+/// instructions it is lent, which are the [`least`] or more.
 pub fn walk(
     b: &mut Builder,
     (root, pattern): (Element, Reg<kind::TextPattern>),
     range: Range,
-    asked: Asked<'_>,
-    lent: i32,
+    asked: &Fields,
 ) -> Registers {
+    let lent = i32::try_from(asked.lent).unwrap_or(i32::MAX);
     let whole = b.new_bool(true);
     let budget = b.new_int(lent);
     let [pieces, elements, texts, formats] = [(); 4].map(|()| b.new_array());
     let clean = b.new_uint(0);
     let rest = b.text_range_clone(range);
-    let rest_text = b.new_null().assume::<kind::Str>();
     let out = Registers {
         whole: b.add_to_results(whole),
         left: b.add_to_results(budget),
@@ -166,11 +173,10 @@ pub fn walk(
         formats: b.add_to_results(formats),
         clean: b.add_to_results(clean),
         rest: b.add_to_results(rest),
-        rest_text: b.add_to_results(rest_text),
     };
     let request = b.new_cache_request();
-    for property in asked.properties {
-        b.cache_request_add_property(request, *property);
+    for property in &asked.properties {
+        b.cache_request_add_property(request, property.0);
     }
     let walk = Walk {
         asked,
@@ -187,7 +193,7 @@ pub fn walk(
     };
     walk.charge(b, once(asked));
     walk.check_keys(b);
-    let key = Walk::key(b, root);
+    let key = walk.key(b, root);
     walk.set_open(b, key);
     walk.read(b, range, key);
     walk.finish(b, range);
@@ -214,7 +220,7 @@ struct Frame {
     reached: Range,
     /// The piece its control ends with.
     ends: Number,
-    /// Its control's key, the text's own for the outermost.
+    /// Its control's key, none for the outermost.
     key: Key,
 }
 
@@ -265,8 +271,13 @@ impl Walk<'_> {
             .saturating_add(cost::PIECE + cost::PIECE + cost::PIECE)
     }
 
-    fn key(b: &mut Builder, element: Element) -> Key {
+    /// An element's key. One with no runtime id has none, which stops the run:
+    /// the calls compare such elements in another way.
+    fn key(&self, b: &mut Builder, element: Element) -> Key {
         let id = b.property(element, UIA_RuntimeIdPropertyId.0);
+        let is_id = b.is(TypeTest::Array, id);
+        let none = b.not(is_id);
+        b.if_(none, |b| self.stop(b));
         b.stringify(id)
     }
 
@@ -318,7 +329,7 @@ impl Walk<'_> {
             let only = b.array_get_at(children, none).assume::<kind::Element>();
             b.try_catch(
                 |b| {
-                    let own = Self::key(b, only);
+                    let own = self.key(b, only);
                     let same = b.equal(own, key);
                     b.set(itself, same);
                 },
@@ -380,7 +391,7 @@ impl Walk<'_> {
                     },
                     |b| {
                         self.charge(b, cost::ABOVE);
-                        let key = Self::key(b, next);
+                        let key = self.key(b, next);
                         let is_root = b.equal(key, root);
                         b.if_else(
                             is_root,
@@ -537,7 +548,7 @@ impl Walk<'_> {
         let mut child = None;
         b.try_catch(
             |b| {
-                let key = Self::key(b, element);
+                let key = self.key(b, element);
                 let open = b.map_has_key(self.open, key);
                 let new = b.not(open);
                 b.if_(new, |b| {
@@ -740,8 +751,8 @@ impl Walk<'_> {
             |b| {
                 let values = b.new_array();
                 b.set(format.assume(), values);
-                for attribute in self.asked.attributes {
-                    let attribute = b.int(*attribute);
+                for attribute in &self.asked.attributes {
+                    let attribute = b.int(attribute.0);
                     let value = b.text_range_get_attribute_value(range, attribute);
                     let several = b.is(TypeTest::MixedAttribute, value);
                     b.or_assign(mixed, several);
@@ -841,16 +852,13 @@ impl Walk<'_> {
         );
     }
 
-    /// The last work: the text left by a read that stopped, and each element
+    /// The last work: the end of what a read that stopped left, and each element
     /// answered read again, with null for one that has gone.
     fn finish(&self, b: &mut Builder, range: Range) {
         let out = self.out;
         let part = b.not(out.whole);
         b.if_(part, |b| {
-            let most = b.int(i32::try_from(MAX_CHUNK_BYTES.saturating_add(1)).unwrap_or(-1));
             b.text_range_move_endpoint_by_range(out.rest, self.end, range, self.end);
-            let text = b.text_range_get_text(out.rest, most);
-            b.set(out.rest_text, text);
         });
         let one = b.uint(1);
         let at = b.new_uint(0);

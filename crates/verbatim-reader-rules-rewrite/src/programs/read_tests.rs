@@ -24,7 +24,7 @@ fn text(text: &str) -> Utf16 {
 }
 
 /// What `read` reads, its ranges by name.
-fn read(read: StepRead<ObjectId>) -> Result<Raw<ObjectId>, Unread> {
+fn read(read: StepRead<ObjectId>) -> Result<Raw<ObjectId, ObjectId>, Unread> {
     raw::<Apis>(read, BEGAN)
 }
 

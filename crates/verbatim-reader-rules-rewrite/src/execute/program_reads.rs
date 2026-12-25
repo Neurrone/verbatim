@@ -12,8 +12,8 @@ use super::Raw;
 /// than the program took, when the program stopped early; the rest run by
 /// calls.
 #[derive(Debug)]
-pub(crate) struct ProgramReads<R> {
-    pub(super) reads: Vec<Raw<R>>,
+pub(crate) struct ProgramReads<R, E> {
+    pub(super) reads: Vec<Raw<R, E>>,
 }
 
 /// Why a program's reads do not parse against its steps: a defect of the
@@ -53,7 +53,7 @@ pub enum Misread {
     OtherKind(usize),
 }
 
-impl<R> ProgramReads<R> {
+impl<R, E> ProgramReads<R, E> {
     /// Parses `reads`, read for the steps `first` through `last` of
     /// `steps`, the segment's next being `next`; `stopped` says whether the
     /// program stopped before its last step.
@@ -65,7 +65,7 @@ impl<R> ProgramReads<R> {
         steps: &[Op],
         next: usize,
         (first, last): (usize, usize),
-        reads: Vec<Raw<R>>,
+        reads: Vec<Raw<R, E>>,
         stopped: bool,
     ) -> Result<Self, Misread> {
         if first != next {
@@ -96,7 +96,7 @@ impl<R> ProgramReads<R> {
     }
 }
 
-impl<R> Raw<R> {
+impl<R, E> Raw<R, E> {
     /// Whether it is what `op`'s step reads.
     fn reads(&self, op: &Op) -> bool {
         matches!(
@@ -109,6 +109,7 @@ impl<R> Raw<R> {
                 | (Op::Move(_), Self::Move(_))
                 | (Op::ComparePoints(_), Self::ComparePoints(_))
                 | (Op::CompareSelection(_), Self::CompareSelection(_))
+                | (Op::ReadTextWithFormatting(_), Self::Formatted(_))
         )
     }
 }

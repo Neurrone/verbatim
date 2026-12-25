@@ -27,7 +27,7 @@ use super::{Deliver, Job, Outcome, WAIT, batch, quiet, registering};
 /// thread, whose registrations' callbacks share its hearing, made on the
 /// test's thread, in the apartment.
 pub struct Reader {
-    worker: OnWorker,
+    pub worker: OnWorker,
     hearing: Option<Hearing<FollowHeard<Element>>>,
     registering: Option<Registering<FromOutpost>>,
     answers: mpsc::Receiver<FollowRegistered>,

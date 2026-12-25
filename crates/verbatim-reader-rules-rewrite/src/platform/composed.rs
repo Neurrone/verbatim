@@ -14,6 +14,8 @@ mod edit;
 mod msaa;
 mod uia;
 
+use std::convert::Infallible;
+
 use std::collections::BTreeMap;
 use std::fmt::{self, Debug};
 
@@ -365,6 +367,15 @@ impl<A: Apis> Platform<A> {
 
     fn uia<T>(read: Result<Result<T, i32>, Unmade<A::Miss>>) -> Call<T> {
         Self::answer(Api::Uia, read)
+    }
+
+    /// The failure a call into the application gives for `code`, for one a
+    /// remote program made.
+    pub(crate) fn failed(code: i32) -> CallError {
+        match Self::uia::<Infallible>(Ok(Err(code))) {
+            Err(error) => error,
+            Ok(never) => match never {},
+        }
     }
 
     fn msaa<T>(read: Result<Result<T, i32>, Unmade<A::Miss>>) -> Call<T> {

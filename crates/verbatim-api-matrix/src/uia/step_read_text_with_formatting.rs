@@ -26,7 +26,7 @@ const LINES: [&str; 8] = [
 
 /// `count` lines of `subject` from its start, with the name of each control
 /// and whether text is bold.
-fn lines(subject: Subject<FormattedTextNodeRef>, count: u16) -> Op {
+pub fn lines(subject: Subject<FormattedTextNodeRef>, count: u16) -> Op {
     Op::ReadTextWithFormatting(BatchStep::boxed(ReadTextWithFormatting {
         subject,
         at: Point::Start,
@@ -41,7 +41,7 @@ fn lines(subject: Subject<FormattedTextNodeRef>, count: u16) -> Op {
 /// A line in words: `<id` where a control starts, `~<id` where it had started,
 /// `=id` for a leaf, `>` and `>~` where one ends or goes on, `*` before bold
 /// text and `?` before text with no formatting read.
-fn said(chunk: &ReaderChunk<ReaderFields>) -> Vec<String> {
+pub fn said(chunk: &ReaderChunk<ReaderFields>) -> Vec<String> {
     let mut at = 0;
     let pieces = chunk.fields().pieces().iter();
     pieces

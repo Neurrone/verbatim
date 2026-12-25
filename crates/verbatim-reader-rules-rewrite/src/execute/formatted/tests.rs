@@ -3,6 +3,7 @@
 //! or a call fails. The orders of children and the units of real providers are
 //! the API matrix's (`uia::step_read_text_with_formatting`).
 
+mod programs;
 mod walks;
 
 use verbatim_model::{Format, FormatAttribute, FormatSet, TextUnit};

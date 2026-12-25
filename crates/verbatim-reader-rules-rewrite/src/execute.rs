@@ -16,11 +16,12 @@ mod steps_tests;
 mod text;
 mod walks;
 
+pub(crate) use self::formatted::fields;
 pub use self::program_reads::Misread;
 use self::program_reads::ProgramReads;
 use self::text::UiaPlaces;
 pub(crate) use self::text::order_of;
-pub use self::text::{CaretRead, MoveRead, Raw, TextRead, VisibleRead};
+pub use self::text::{CaretRead, FormattedRead, MoveRead, Raw, TextRead, VisibleRead};
 pub(crate) use self::walks::SubtreeWalk;
 pub use crate::text::{RangeRead, Unit, char_count, range_text, reads_ahead, text_range_unit};
 
@@ -450,7 +451,8 @@ impl<P: Apis> Segment<'_, P> {
     /// Answers the segment's next steps from what a remote program read of
     /// the text of `of` for its steps `first` through `last`, parsed once
     /// against them ([`ProgramReads::parse`]), each by the assembly its
-    /// calls' read takes ([`Raw`]); `stopped` says whether the program
+    /// calls' read takes ([`Raw`]), a text with its formatting by one that goes
+    /// on with what the program left; `stopped` says whether the program
     /// stopped before its last step.
     ///
     /// # Errors
@@ -459,9 +461,10 @@ impl<P: Apis> Segment<'_, P> {
     /// no step is answered.
     pub fn take_program_reads(
         &mut self,
+        platform: &mut Platform<P>,
         of: &Imported<P>,
         (first, last): (usize, usize),
-        reads: Vec<Raw<P::Range>>,
+        reads: Vec<Raw<P::Range, P::Element>>,
         stopped: bool,
     ) -> Result<(), Misread> {
         let batch = Arc::clone(&self.run.batch);
@@ -471,7 +474,30 @@ impl<P: Apis> Segment<'_, P> {
         for (step, raw) in steps.zip(reads.reads) {
             let mut found = Found::default();
             let window = of.0.window.clone();
-            let outcome = match self.assemble::<UiaPlaces>(step, window, raw, &mut found) {
+            let raw = match (step, raw) {
+                (Op::ReadTextWithFormatting(step), Raw::Formatted(read)) => {
+                    let read = self.formatted_by_program(platform, &of.0, step, *read, &mut found);
+                    match read {
+                        Ok(read) => {
+                            let done = StepOutcome::Done(Done::ReadTextWithFormatting(read));
+                            self.answer(done, found);
+                            continue;
+                        }
+                        // The calls answer it and the steps after it, or meet the
+                        // refusal again.
+                        Err(why) => {
+                            log::handled!(
+                                Category::Uia,
+                                ?why,
+                                "a program's read of a text is not answered; its step runs by calls"
+                            );
+                            return Ok(());
+                        }
+                    }
+                }
+                (_, raw) => raw,
+            };
+            let outcome = match self.assemble::<UiaPlaces, _>(step, window, raw, &mut found) {
                 Ok(done) => StepOutcome::Done(done),
                 Err(unassembled) => unassembled.outcome(),
             };
@@ -488,7 +514,10 @@ impl<P: Apis> Segment<'_, P> {
     /// # Errors
     ///
     /// [`Unfound`] when the step cannot be read: its outcome by calls.
-    pub fn read_by_calls(&mut self, platform: &mut Platform<P>) -> Result<Raw<P::Range>, Unfound> {
+    pub fn read_by_calls(
+        &mut self,
+        platform: &mut Platform<P>,
+    ) -> Result<Raw<P::Range, P::Element>, Unfound> {
         let batch = Arc::clone(&self.run.batch);
         let step = batch.steps().get(self.run.place());
         let step = step.ok_or(Unfound(Unanswered::Skipped))?;

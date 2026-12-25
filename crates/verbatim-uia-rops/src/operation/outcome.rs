@@ -144,8 +144,9 @@ pub enum Value {
     Double(f64),
     /// A UTF-16 code unit.
     Char(u16),
-    /// A string.
-    String(String),
+    /// A string as the provider gave it, UTF-16, never decoded: a character
+    /// may be split between two of an array's.
+    String(Vec<u16>),
     /// A point.
     Point {
         /// The horizontal coordinate.
@@ -196,7 +197,7 @@ impl Value {
                 PropertyType::Double => Self::Double(value.GetDouble()?),
                 PropertyType::Single => Self::Double(f64::from(value.GetSingle()?)),
                 PropertyType::Char16 => Self::Char(value.GetChar16()?),
-                PropertyType::String => Self::String(value.GetString()?.to_string()),
+                PropertyType::String => Self::String(value.GetString()?.to_vec()),
                 PropertyType::Point => {
                     let point = value.GetPoint()?;
                     Self::Point {
@@ -376,6 +377,18 @@ mod tests {
         assert_eq!(
             StrRead::of(Some(empty)).expect("an empty string reads"),
             StrRead::Text(Vec::new())
+        );
+    }
+
+    /// Half of a character in an array is what the provider gave, not a
+    /// replacement character.
+    #[test]
+    fn half_a_character_is_kept() {
+        let half = PropertyValue::CreateString(&HSTRING::from_wide(&[0xd83d])).expect("a string");
+        let read = Value::from_inspectable(Some(half)).expect("a string reads");
+        assert!(
+            matches!(&read, Value::String(units) if units == &[0xd83d]),
+            "{read:?}"
         );
     }
 

@@ -6,15 +6,17 @@
 //! the program from these steps and reading its registers is the live API's
 //! one call; what the values mean is the logic's again.
 
+use std::cell::RefCell;
 use std::convert::Infallible;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use super::uia::{TextUnit, UiaObjects};
+use super::uia::{TextUnit, UiaAttributeId, UiaObjects, UiaPropertyId};
 use super::{Recorded, Records, Replays, Shape as ApiShape, ShapeIn, Wire, Writes};
 use crate::blob::Hash;
 use crate::object::ObjectId;
+use crate::raw::Raw;
 use crate::utf16::Utf16;
 
 /// Where a step's point is, for its program.
@@ -49,6 +51,8 @@ pub enum Of {
     ChunkStart,
     /// The end of a `ReadText`'s first unit.
     ChunkEnd,
+    /// All of a `ReadText`'s first unit.
+    Chunk,
     /// The start of what a `Visible` read.
     VisibleStart,
     /// Its end.
@@ -66,8 +70,10 @@ impl Of {
             (
                 Self::Caret | Self::SelectionStart | Self::SelectionEnd | Self::Selection,
                 Shape::Caret { .. }
-            ) | (Self::ChunkStart | Self::ChunkEnd, Shape::ReadText { .. })
-                | (Self::VisibleStart | Self::VisibleEnd, Shape::Visible)
+            ) | (
+                Self::ChunkStart | Self::ChunkEnd | Self::Chunk,
+                Shape::ReadText { .. }
+            ) | (Self::VisibleStart | Self::VisibleEnd, Shape::Visible)
                 | (Self::Moved, Shape::Move { .. })
         )
     }
@@ -115,8 +121,22 @@ pub enum Reading {
     Units(TextUnit),
 }
 
-/// One step as its program reads it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+/// The read of a range with its controls and formatting.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Fields {
+    /// The range.
+    pub range: Spot,
+    /// The properties each control's element is answered with in its cache.
+    pub properties: Vec<UiaPropertyId>,
+    /// The attributes read of each run of text.
+    pub attributes: Vec<UiaAttributeId>,
+    /// The most instructions it executes: it stops before.
+    pub lent: u32,
+}
+
+/// One step as its program reads it, or a part of one: `ReadTextWithFormatting`
+/// is a `ReadText` and, for a unit or what is left of one, a `Fields`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Shape {
     /// `Caret`.
@@ -168,6 +188,8 @@ pub enum Shape {
         /// Whether the whole of the one read since is read too.
         whole: bool,
     },
+    /// A range's controls and formatting.
+    Fields(Fields),
 }
 
 impl Shape {
@@ -180,6 +202,7 @@ impl Shape {
             Self::ReadRange(ends) | Self::Select(ends) => ends.spots().collect(),
             Self::ComparePoints { point, than } => vec![*point, *than],
             Self::CompareSelection { before, after, .. } => vec![*before, *after],
+            Self::Fields(fields) => vec![fields.range],
         }
     }
 
@@ -199,7 +222,8 @@ impl Shape {
             | Self::Visible
             | Self::Move { .. }
             | Self::ComparePoints { .. }
-            | Self::CompareSelection { .. } => 0,
+            | Self::CompareSelection { .. }
+            | Self::Fields(_) => 0,
         }
     }
 }
@@ -226,7 +250,7 @@ impl Shapes {
     /// # Errors
     ///
     /// `shape`, not taken.
-    pub fn push(&mut self, shape: Shape) -> Result<(), Shape> {
+    pub fn push(&mut self, shape: Shape) -> Result<(), Box<Shape>> {
         let read = |spot| match spot {
             Spot::Step(step, of) => self.0.get(step).is_some_and(|before| of.read_by(before)),
             Spot::Start | Spot::End | Spot::Imported(_) => true,
@@ -235,7 +259,17 @@ impl Shapes {
             self.0.push(shape);
             Ok(())
         } else {
-            Err(shape)
+            Err(Box::new(shape))
+        }
+    }
+
+    /// Lends each `Fields` `instructions`, which a program knows once it is
+    /// whole.
+    pub fn lend(&mut self, instructions: u32) {
+        for shape in &mut self.0 {
+            if let Shape::Fields(fields) = shape {
+                fields.lent = instructions;
+            }
         }
     }
 
@@ -379,31 +413,32 @@ pub type Got<T> = Result<T, ProgramFailure>;
 /// a null, which a provider may give for an empty string.
 pub type Text = Option<Utf16>;
 
-/// What a program answered: each of its steps' registers, read raw.
+/// What a program answered: each of its steps' registers, read raw, with
+/// ranges `R` and elements `E`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct ProgramAnswer<R> {
+pub struct ProgramAnswer<R, E = R> {
     /// Whether the element has a text: every step's registers mean
     /// something only when it does.
     pub text: Got<bool>,
     /// Each step's, in the program's order.
-    pub steps: Vec<StepAnswer<R>>,
+    pub steps: Vec<StepAnswer<R, E>>,
 }
 
 /// One step's registers.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct StepAnswer<R> {
+pub struct StepAnswer<R, E = R> {
     /// Whether it ran, for a step that runs only once the earlier steps
     /// whose points it starts from found them; none for one that always
     /// runs.
     pub ran: Option<Got<bool>>,
     /// What it read.
-    pub read: StepRead<R>,
+    pub read: StepRead<R, E>,
 }
 
 /// What one step's program read, by its kind.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum StepRead<R> {
+pub enum StepRead<R, E = R> {
     /// A `Caret`'s.
     Caret(CaretAnswer<R>),
     /// A `ReadText`'s.
@@ -420,6 +455,52 @@ pub enum StepRead<R> {
     ComparePoints(Got<i32>),
     /// A `CompareSelection`'s.
     CompareSelection(SelectionAnswer),
+    /// A `Fields`'s.
+    Fields(FieldsAnswer<R, E>),
+}
+
+/// A `Fields`'s registers: what was read of a range, in reading order.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FieldsAnswer<R, E = R> {
+    /// Whether the range was read to its end.
+    pub whole: Got<bool>,
+    /// The pieces.
+    pub pieces: Got<Vec<FieldPiece>>,
+    /// The element of each piece that starts a control, with its cache; none
+    /// for one that has gone.
+    pub elements: Got<Vec<Option<E>>>,
+    /// Each run of text.
+    pub texts: Got<Vec<Text>>,
+    /// Each run's formatting: the value of each attribute asked, or the code
+    /// their read failed with.
+    pub formats: Got<Vec<Result<Vec<Raw>, i32>>>,
+    /// How many pieces come before the last place another run can go on from,
+    /// none for no place.
+    pub clean: Got<u32>,
+    /// What is left from that place.
+    pub rest: RangeGot<R>,
+}
+
+/// One piece of what a `Fields` read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldPiece {
+    /// A run of text.
+    Run,
+    /// A control starts.
+    Start {
+        /// It had started before the range.
+        earlier: bool,
+        /// It has no child but itself.
+        leaf: bool,
+        /// Its range is empty.
+        empty: bool,
+    },
+    /// A control ends.
+    End {
+        /// It goes on past the range.
+        later: bool,
+    },
 }
 
 /// A range register's value: a range, or none for a null.
@@ -536,13 +617,14 @@ pub struct SelectionAnswer {
     pub whole: bool,
 }
 
-/// Each range of an answer through `f`, stopping at its first error.
-struct Through<'f, F>(&'f mut F);
+/// Each range of an answer through `f` and each element through `g`,
+/// stopping at the first error.
+struct Through<'f, F, G>(&'f mut F, &'f mut G);
 
-impl<'a, F> Through<'_, F> {
-    fn range<R: 'a, S, E>(&mut self, got: &'a RangeGot<R>) -> Result<RangeGot<S>, E>
+impl<'a, F, G> Through<'_, F, G> {
+    fn range<R: 'a, S, X>(&mut self, got: &'a RangeGot<R>) -> Result<RangeGot<S>, X>
     where
-        F: FnMut(&'a R) -> Result<S, E>,
+        F: FnMut(&'a R) -> Result<S, X>,
     {
         Ok(match got {
             Ok(Some(range)) => Ok(Some((self.0)(range)?)),
@@ -551,9 +633,9 @@ impl<'a, F> Through<'_, F> {
         })
     }
 
-    fn unit<R: 'a, S, E>(&mut self, unit: &'a UnitAnswer<R>) -> Result<UnitAnswer<S>, E>
+    fn unit<R: 'a, S, X>(&mut self, unit: &'a UnitAnswer<R>) -> Result<UnitAnswer<S>, X>
     where
-        F: FnMut(&'a R) -> Result<S, E>,
+        F: FnMut(&'a R) -> Result<S, X>,
     {
         Ok(UnitAnswer {
             start: self.range(&unit.start)?,
@@ -563,9 +645,36 @@ impl<'a, F> Through<'_, F> {
         })
     }
 
-    fn read<R: 'a, S, E>(&mut self, read: &'a StepRead<R>) -> Result<StepRead<S>, E>
+    fn fields<R: 'a, S, E: 'a, T, X>(
+        &mut self,
+        fields: &'a FieldsAnswer<R, E>,
+    ) -> Result<FieldsAnswer<S, T>, X>
     where
-        F: FnMut(&'a R) -> Result<S, E>,
+        F: FnMut(&'a R) -> Result<S, X>,
+        G: FnMut(&'a E) -> Result<T, X>,
+    {
+        let elements = match &fields.elements {
+            Ok(elements) => Ok(elements
+                .iter()
+                .map(|element| element.as_ref().map(&mut *self.1).transpose())
+                .collect::<Result<_, X>>()?),
+            Err(failure) => Err(*failure),
+        };
+        Ok(FieldsAnswer {
+            whole: fields.whole,
+            pieces: fields.pieces.clone(),
+            elements,
+            texts: fields.texts.clone(),
+            formats: fields.formats.clone(),
+            clean: fields.clean,
+            rest: self.range(&fields.rest)?,
+        })
+    }
+
+    fn read<R: 'a, S, E: 'a, T, X>(&mut self, read: &'a StepRead<R, E>) -> Result<StepRead<S, T>, X>
+    where
+        F: FnMut(&'a R) -> Result<S, X>,
+        G: FnMut(&'a E) -> Result<T, X>,
     {
         Ok(match read {
             StepRead::Caret(caret) => StepRead::Caret(CaretAnswer {
@@ -584,7 +693,7 @@ impl<'a, F> Through<'_, F> {
                     .rest
                     .iter()
                     .map(|unit| self.unit(unit))
-                    .collect::<Result<_, E>>()?,
+                    .collect::<Result<_, X>>()?,
                 found: text.found.clone(),
                 ended: text.ended.clone(),
                 span: text.span,
@@ -607,21 +716,24 @@ impl<'a, F> Through<'_, F> {
             }),
             StepRead::ComparePoints(order) => StepRead::ComparePoints(*order),
             StepRead::CompareSelection(read) => StepRead::CompareSelection(read.clone()),
+            StepRead::Fields(fields) => StepRead::Fields(self.fields(fields)?),
         })
     }
 }
 
-impl<R> ProgramAnswer<R> {
-    /// The answer with each range given by `f`, or `f`'s first error.
+impl<R, E> ProgramAnswer<R, E> {
+    /// The answer with each range given by `f` and each element by `g`, or
+    /// their first error.
     ///
     /// # Errors
     ///
-    /// The first error `f` gives.
-    pub fn through<'a, S, E>(
+    /// The first error `f` or `g` gives.
+    pub fn through<'a, S, T, X>(
         &'a self,
-        f: &mut impl FnMut(&'a R) -> Result<S, E>,
-    ) -> Result<ProgramAnswer<S>, E> {
-        let mut through = Through(f);
+        f: &mut impl FnMut(&'a R) -> Result<S, X>,
+        g: &mut impl FnMut(&'a E) -> Result<T, X>,
+    ) -> Result<ProgramAnswer<S, T>, X> {
+        let mut through = Through(f, g);
         let mut steps = Vec::with_capacity(self.steps.len());
         for step in &self.steps {
             steps.push(StepAnswer {
@@ -636,25 +748,29 @@ impl<R> ProgramAnswer<R> {
     }
 }
 
-/// A program's answer as a shape: its ranges are objects.
+/// A program's answer as a shape: its ranges and elements are objects.
 pub enum Answered {}
 
 impl Wire for Answered {
     type Line = ProgramAnswer<ObjectId>;
 
     fn ids(at: &ProgramAnswer<ObjectId>, out: &mut Vec<ObjectId>) {
-        let Ok(_) = at.through(&mut |id: &ObjectId| {
-            out.push(*id);
+        let out = RefCell::new(out);
+        let take = |id: &ObjectId| {
+            out.borrow_mut().push(*id);
             Ok::<_, Infallible>(())
-        });
+        };
+        let Ok(_) = at.through(&mut &take, &mut &take);
     }
 
     fn ids_mut(at: &mut ProgramAnswer<ObjectId>, change: &mut dyn FnMut(&mut ObjectId)) {
-        let Ok(changed) = at.through(&mut |id: &ObjectId| {
+        let change = RefCell::new(change);
+        let changed = |id: &ObjectId| {
             let mut id = *id;
-            change(&mut id);
+            (change.borrow_mut())(&mut id);
             Ok::<_, Infallible>(id)
-        });
+        };
+        let Ok(changed) = at.through(&mut &changed, &mut &changed);
         *at = changed;
     }
 
@@ -662,22 +778,28 @@ impl Wire for Answered {
 }
 
 impl<O: UiaObjects> ApiShape<O> for Answered {
-    type At = ProgramAnswer<O::Range>;
+    type At = ProgramAnswer<O::Range, O::Element>;
 }
 
 impl<A: UiaObjects> Records<A> for Answered {
-    /// Each range minted its own id: a clone of the live reference, whose
-    /// original is let go with the answer.
+    /// Each range and element minted its own id: a clone of the live
+    /// reference, whose original is let go with the answer.
     fn held(at: ShapeIn<Self, A>, recorder: &'static dyn Writes) -> ShapeIn<Self, Recorded<A>> {
-        let Ok(held) = at.through(&mut |range: &A::Range| {
-            Ok::<_, Infallible>(super::Held::minted(range.clone(), recorder))
-        });
+        let Ok(held) = at.through(
+            &mut |range: &A::Range| {
+                Ok::<_, Infallible>(super::Held::minted(range.clone(), recorder))
+            },
+            &mut |element: &A::Element| Ok(super::Held::minted(element.clone(), recorder)),
+        );
         held
     }
 
     fn wire(at: &ShapeIn<Self, Recorded<A>>) -> Option<Self::Line> {
-        at.through(&mut |range: &super::Held<A::Range>| range.id().ok_or(()))
-            .ok()
+        at.through(
+            &mut |range: &super::Held<A::Range>| range.id().ok_or(()),
+            &mut |element: &super::Held<A::Element>| element.id().ok_or(()),
+        )
+        .ok()
     }
 }
 

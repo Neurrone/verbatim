@@ -191,7 +191,7 @@ fn strings(values: &[Value]) -> Vec<String> {
             let Value::String(text) = value else {
                 panic!("{value:?} is no string");
             };
-            text.clone()
+            String::from_utf16_lossy(text)
         })
         .collect()
 }
@@ -303,7 +303,7 @@ fn a_caught_failure_lets_the_run_go_on() {
     else {
         panic!("{read:?}");
     };
-    assert_eq!((first.as_str(), last.as_str()), ("the news", "the news"));
+    assert!(super::is(first, "the news") && super::is(last, "the news"));
     assert_eq!(
         HRESULT(*caught),
         code,
@@ -577,7 +577,7 @@ fn a_loop_continues_breaks_and_writes_an_array() {
         let ran = ran.expect("the run");
         let written = ran.get(written).expect("the array");
         assert!(
-            matches!(&written[..], [Value::String(one), Value::Int(4)] if one == "one"),
+            matches!(&written[..], [Value::String(one), Value::Int(4)] if super::is(one, "one")),
             "{written:?}"
         );
         assert!(matches!(ran.get(removed), Ok(Value::Int(3))));
@@ -778,7 +778,7 @@ fn a_run_is_not_interrupted_by_the_windows_messages() {
             holding.recv_timeout(WAIT).expect("the next call is held");
             let read = run(b).get(name);
             assert!(
-                matches!(&read, Ok(Value::String(name)) if name == "the news"),
+                matches!(&read, Ok(Value::String(name)) if super::is(name, "the news")),
                 "{read:?}"
             );
             // SAFETY: a live interface, whose element is gone by now.
@@ -818,9 +818,9 @@ fn an_element_gone_in_a_run_fails_its_next_read_alone() {
     let end = b.property(text.element, UIA_NamePropertyId.0);
     let end = b.add_to_results(end);
     let ran = run(b);
-    assert!(matches!(ran.get(before), Ok(Value::String(name)) if name == "the news"));
+    assert!(matches!(ran.get(before), Ok(Value::String(name)) if super::is(&name, "the news")));
     assert_eq!(HRESULT(ran.get(after).expect("a status")), GONE);
-    assert!(matches!(ran.get(end), Ok(Value::String(name)) if name == "Probe page"));
+    assert!(matches!(ran.get(end), Ok(Value::String(name)) if super::is(&name, "Probe page")));
 }
 
 /// Emits a run's answer of the link "the news", its cache filled before it

@@ -10,6 +10,7 @@
 //! messages are not UI Automation's to put in a remote program.
 
 use std::cmp::Ordering;
+use std::convert::Infallible;
 
 use verbatim_model::{EditSelection, SelectionDifference, TextUnit};
 use verbatim_protocol::peer::batch::{Before, Op, Point, SelectionEdge, StepRefusal, Through};
@@ -52,7 +53,7 @@ impl<P: Apis> Segment<'_, P> {
         platform: &mut Platform<P>,
         node: &Node<P>,
         op: &Op,
-    ) -> Answered<Raw<u32, ()>> {
+    ) -> Answered<Raw<u32, Infallible, ()>> {
         let Object::Msaa(object) = node.object() else {
             return Err(Unanswered::Failed(Failure::Defect));
         };
@@ -62,7 +63,11 @@ impl<P: Apis> Segment<'_, P> {
         raw
     }
 
-    fn edit_raw(&mut self, text: &mut EditText<'_, P>, op: &Op) -> Answered<Raw<u32, ()>> {
+    fn edit_raw(
+        &mut self,
+        text: &mut EditText<'_, P>,
+        op: &Op,
+    ) -> Answered<Raw<u32, Infallible, ()>> {
         Ok(match op {
             Op::Caret(step) => {
                 // `POSITION_CARET` is the selection's start

@@ -191,6 +191,7 @@ impl<P: Apis> Walk<'_, P> {
                 Inside::Itself if place == 0 => Inner::LeafText,
                 Inside::Itself | Inside::Children(_) | Inside::Unread(_) => Inner::Contents,
             };
+            self.on()?;
             self.start(&above.control, above.start, inner, false)?;
         }
         if let Some(frame) = self.enter(range, inside, Some(plain), None)? {
@@ -252,6 +253,7 @@ impl<P: Apis> Walk<'_, P> {
                 Inside::Itself => Inner::LeafText,
                 Inside::Children(_) | Inside::Unread(_) => Inner::Contents,
             };
+            self.on()?;
             self.start(&child, placed.start, inner, placed.empty)?;
             match self.enter(&placed.range, inside, None, Some(placed.end))? {
                 Some(within) => frames.push(within),
@@ -439,7 +441,7 @@ impl<P: Apis> Walk<'_, P> {
     }
 
     /// A control starts: its properties are read from its cache.
-    fn start(
+    pub(super) fn start(
         &mut self,
         control: &Known<P::Element>,
         edge: StartEdge,
@@ -448,7 +450,6 @@ impl<P: Apis> Walk<'_, P> {
     ) -> Walked<()> {
         let element = &control.element;
         let window = self.window_of(element)?;
-        self.on()?;
         let read = self.controls.read(self.platform, element, window.handle);
         let values = unless_failed(read.map_err(Stop::from), "the control is left out")?;
         self.list.start(values.ok().map(|values| Start {
@@ -464,7 +465,7 @@ impl<P: Apis> Walk<'_, P> {
         Ok(())
     }
 
-    fn end(&mut self, edge: EndEdge) {
+    pub(super) fn end(&mut self, edge: EndEdge) {
         self.open.pop();
         self.list.end(edge);
     }
@@ -500,7 +501,11 @@ impl<P: Apis> Walk<'_, P> {
     /// Whether two elements are one: by their runtime ids, which no call into
     /// the application gives, else as UI Automation compares them. One it
     /// cannot compare is another.
-    fn is(&mut self, one: &Known<P::Element>, other: &Known<P::Element>) -> Walked<bool> {
+    pub(super) fn is(
+        &mut self,
+        one: &Known<P::Element>,
+        other: &Known<P::Element>,
+    ) -> Walked<bool> {
         if let (Some(one), Some(other)) = (&one.key, &other.key) {
             return Ok(one == other);
         }
@@ -510,7 +515,7 @@ impl<P: Apis> Walk<'_, P> {
         Ok(unless_failed(same, "they are taken as two")?.unwrap_or(false))
     }
 
-    fn known(&mut self, element: P::Element) -> Walked<Known<P::Element>> {
+    pub(super) fn known(&mut self, element: P::Element) -> Walked<Known<P::Element>> {
         let key = self.platform.runtime_id(&element).map_err(Stop::from);
         let key = unless_failed(key, "elements are compared by a call")?.ok();
         Ok(Known { element, key })

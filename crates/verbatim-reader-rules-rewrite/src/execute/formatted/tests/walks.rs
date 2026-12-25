@@ -13,8 +13,6 @@ use crate::scripted::{Script, el, most};
 use crate::values::uia::NATIVE_WINDOW;
 use verbatim_windows_calls::failure::AppFailure;
 
-/// `UIA_DataItemControlTypeId`.
-
 /// The weight of a run.
 const PLAIN: i32 = 400;
 const BOLD: i32 = 700;

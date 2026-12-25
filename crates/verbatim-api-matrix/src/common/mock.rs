@@ -83,8 +83,16 @@ impl MockApp {
         Self::start_over(Api::Uia, "page.json")
     }
 
-    /// The same over a document of three lines (`fixtures/links.json`): one link,
-    /// 30 links and 130 links, each a word with a space between.
+    /// The same over a document whose first line is in 20 groups, one in
+    /// another, the innermost with a link whose middle is bold
+    /// (`fixtures/nested.json`).
+    pub fn start_nested() -> Self {
+        Self::start_over(Api::Uia, "nested.json")
+    }
+
+    /// The same over a document of four lines (`fixtures/links.json`): one link,
+    /// 30 links and 130 links, each a word with a space between, and 60 more in
+    /// a group.
     pub fn start_links() -> Self {
         Self::start_over(Api::Uia, "links.json")
     }

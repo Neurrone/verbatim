@@ -19,7 +19,7 @@ fn length(shapes: &[Shape]) -> u32 {
     let range = b.new_null().assume::<kind::TextRange>();
     let mut all = Shapes::new();
     for shape in shapes {
-        all.push(*shape)
+        all.push(shape.clone())
             .expect("each point of a step before is one it reads");
     }
     let _ = emit::program(&mut b, element, &[range], &all);
@@ -30,18 +30,18 @@ const CARET: Shape = Shape::Caret { char_offset: true };
 
 /// What `shape` adds to a program, alone or after a caret whose points it
 /// starts from, the more of the two.
-fn cost(shape: Shape) -> u32 {
-    let after = length(&[CARET, shape]) - length(&[CARET]);
+fn cost(shape: &Shape) -> u32 {
+    let after = length(&[CARET, shape.clone()]) - length(&[CARET]);
     let from_steps = shape
         .spots()
         .iter()
         .any(|spot| matches!(spot, Spot::Step(..)));
-    if shape == CARET {
+    if *shape == CARET {
         length(&[CARET])
     } else if from_steps {
         after
     } else {
-        after.max(length(&[shape]))
+        after.max(length(std::slice::from_ref(shape)))
     }
 }
 
@@ -86,7 +86,9 @@ fn shapes(kind: OpKind, count: u16) -> Vec<Shape> {
     let mut all = Vec::new();
     match kind {
         OpKind::Caret => all.push(CARET),
-        OpKind::ReadText => {
+        // The read of its controls stops by itself before what it is lent, so
+        // only its text is a row's.
+        OpKind::ReadText | OpKind::ReadTextWithFormatting => {
             for at in SPOTS {
                 for movement in movements() {
                     let readings = [
@@ -151,7 +153,6 @@ fn shapes(kind: OpKind, count: u16) -> Vec<Shape> {
         | OpKind::Locate
         | OpKind::MoveBySentence
         | OpKind::FindText
-        | OpKind::ReadTextWithFormatting
         | OpKind::ReadColours) => panic!("{other:?} has no row"),
     }
     all
@@ -162,7 +163,7 @@ fn each_kind_executes_no_more_than_its_row_declares() {
     for row in TABLE {
         for count in 0..=8 {
             for shape in shapes(row.kind, count) {
-                let (cost, declared) = (cost(shape), row.worst(shape.units()));
+                let (cost, declared) = (cost(&shape), row.worst(shape.units()));
                 assert!(
                     cost <= declared,
                     "{shape:?} adds {cost} instructions, past the {declared} its row declares"
@@ -178,7 +179,7 @@ fn each_kind_executes_no_more_than_its_row_declares() {
 fn each_row_declares_near_its_costliest_shape() {
     for row in TABLE {
         let shapes = shapes(row.kind, 8);
-        let most = shapes.iter().copied().map(cost).max().unwrap_or(0);
+        let most = shapes.iter().map(cost).max().unwrap_or(0);
         let declared = shapes.iter().map(|shape| row.worst(shape.units())).max();
         let declared = declared.unwrap_or(0);
         assert!(
@@ -201,14 +202,14 @@ fn a_program_of_the_most_units_a_row_allows_fits_the_limit() {
         count,
         char_offset: true,
     };
-    assert!(length(&[shape]) <= LIMIT);
+    assert!(length(std::slice::from_ref(&shape)) <= LIMIT);
 }
 
 /// Whether a program takes a step at `of` of a first step of `shape`.
 fn takes_point(shape: Shape, of: Of) -> bool {
     let mut shapes = Shapes::new();
     shapes
-        .push(shape)
+        .push(shape.clone())
         .expect("a first step names no step before it");
     let at = Shape::Move {
         at: Spot::Step(0, of),
@@ -218,7 +219,7 @@ fn takes_point(shape: Shape, of: Of) -> bool {
         },
         char_offset: false,
     };
-    let taken = shapes.push(at).is_ok();
+    let taken = shapes.push(at.clone()).is_ok();
     if taken {
         // The emitter finds the point in the step's read: `Of::read_by`,
         // which `push` judges by, and `Gathered::point`, which `at_spot`
@@ -239,9 +240,9 @@ fn a_point_of_no_step_before_is_not_taken() {
         count: 1,
         char_offset: false,
     };
-    assert_eq!(shapes.push(at(0)), Err(at(0)));
+    assert_eq!(shapes.push(at(0)), Err(Box::new(at(0))));
     shapes.push(CARET).expect("a caret names no point");
-    assert_eq!(shapes.push(at(1)), Err(at(1)));
+    assert_eq!(shapes.push(at(1)), Err(Box::new(at(1))));
     assert_eq!(shapes.push(at(0)), Ok(()));
 }
 
@@ -317,7 +318,7 @@ fn a_point_is_taken_only_from_a_step_that_reads_it() {
     for (shape, read) in kinds {
         for of in every {
             assert_eq!(
-                takes_point(shape, of),
+                takes_point(shape.clone(), of),
                 read.contains(&of),
                 "{of:?} of {shape:?}"
             );

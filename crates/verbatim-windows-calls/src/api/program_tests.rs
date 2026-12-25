@@ -3,8 +3,9 @@
 //! error ending it.
 
 use super::{
-    CaretAnswer, Ends, MoveAnswer, Movement, Of, ProgramAnswer, ProgramFailure, Reading, Shape,
-    Shapes, Spot, StepAnswer, StepRead, TextAnswer, UnitAnswer, VisibleAnswer,
+    CaretAnswer, Ends, FieldPiece, FieldsAnswer, MoveAnswer, Movement, Of, ProgramAnswer,
+    ProgramFailure, Reading, Shape, Shapes, Spot, StepAnswer, StepRead, TextAnswer, UnitAnswer,
+    VisibleAnswer,
 };
 use crate::api::uia::TextUnit;
 use crate::utf16::Utf16;
@@ -64,6 +65,15 @@ fn answer<R>(r: impl Fn(u32) -> R) -> ProgramAnswer<R> {
                 before: None,
             })),
             step(StepRead::ComparePoints(Ok(1))),
+            step(StepRead::Fields(FieldsAnswer {
+                whole: Ok(false),
+                pieces: Ok(vec![FieldPiece::Run]),
+                elements: Ok(vec![Some(r(11)), None, Some(r(12))]),
+                texts: Ok(Vec::new()),
+                formats: Ok(vec![Err(-7)]),
+                clean: Ok(1),
+                rest: Ok(Some(r(13))),
+            })),
         ],
     }
 }
@@ -73,12 +83,20 @@ fn answer<R>(r: impl Fn(u32) -> R) -> ProgramAnswer<R> {
 #[test]
 fn an_answer_through_a_function_gives_each_range_in_order() {
     let mut seen = Vec::new();
-    let through = answer(|n| n).through(&mut |n: &u32| {
-        seen.push(*n);
-        Ok::<_, ()>(format!("r{n}"))
-    });
+    let mut elements = Vec::new();
+    let through = answer(|n| n).through(
+        &mut |n: &u32| {
+            seen.push(*n);
+            Ok::<_, ()>(format!("r{n}"))
+        },
+        &mut |n: &u32| {
+            elements.push(*n);
+            Ok(format!("r{n}"))
+        },
+    );
+    assert_eq!(elements, [11, 12]);
     assert_eq!(through, Ok(answer(|n| format!("r{n}"))));
-    assert_eq!(seen, (1..=10).collect::<Vec<_>>());
+    assert_eq!(seen, (1..=10).chain([13]).collect::<Vec<_>>());
 }
 
 /// The function's first error is the answer's, and no range after it is
@@ -86,10 +104,13 @@ fn an_answer_through_a_function_gives_each_range_in_order() {
 #[test]
 fn an_answer_through_a_function_stops_at_its_first_error() {
     let mut seen = Vec::new();
-    let through = answer(|n| n).through(&mut |n: &u32| {
-        seen.push(*n);
-        if *n == 4 { Err(*n) } else { Ok(*n) }
-    });
+    let through = answer(|n| n).through(
+        &mut |n: &u32| {
+            seen.push(*n);
+            if *n == 4 { Err(*n) } else { Ok(*n) }
+        },
+        &mut |n: &u32| Ok(*n),
+    );
     assert_eq!(through, Err(4));
     assert_eq!(seen, [1, 2, 3, 4]);
 }
@@ -113,31 +134,31 @@ fn a_step_takes_only_points_an_earlier_step_reads() {
     let mut shapes = Shapes::new();
     assert!(shapes.is_empty());
     let caret = Shape::Caret { char_offset: true };
-    assert_eq!(shapes.push(caret), Ok(()));
+    assert_eq!(shapes.push(caret.clone()), Ok(()));
     // The caret's own point, read by step 0, is taken.
     let from_caret = words(Spot::Step(0, Of::Caret), 3);
-    assert_eq!(shapes.push(from_caret), Ok(()));
+    assert_eq!(shapes.push(from_caret.clone()), Ok(()));
     // A chunk's start is not a caret's point, and step 5 does not exist.
     let wrong_point = words(Spot::Step(0, Of::ChunkStart), 1);
-    assert_eq!(shapes.push(wrong_point), Err(wrong_point));
+    assert_eq!(shapes.push(wrong_point.clone()), Err(Box::new(wrong_point)));
     let no_step = words(Spot::Step(5, Of::Caret), 1);
-    assert_eq!(shapes.push(no_step), Err(no_step));
+    assert_eq!(shapes.push(no_step.clone()), Err(Box::new(no_step)));
     // Ends through a chunk's end, read by step 1, and the text's ends.
     let range = Shape::ReadRange(Ends {
         start: Spot::Start,
         end: Spot::Step(1, Of::ChunkEnd),
         through: Some((Spot::Imported(0), Spot::End)),
     });
-    assert_eq!(shapes.push(range), Ok(()));
+    assert_eq!(shapes.push(range.clone()), Ok(()));
     // A point compared with one no step reads is refused.
     let compare = Shape::ComparePoints {
         point: Spot::Step(2, Of::Moved),
         than: Spot::End,
     };
-    assert_eq!(shapes.push(compare), Err(compare));
+    assert_eq!(shapes.push(compare.clone()), Err(Box::new(compare)));
     assert_eq!(shapes.len(), 3);
     assert_eq!(
-        shapes.iter().copied().collect::<Vec<_>>(),
+        shapes.iter().cloned().collect::<Vec<_>>(),
         [caret, from_caret, range]
     );
     assert_eq!((&shapes).into_iter().count(), 3);
@@ -205,7 +226,7 @@ fn each_point_is_read_by_its_one_kind_of_step() {
             through: None,
         }),
     ];
-    let read = |of: Of| shapes.map(|shape| of.read_by(&shape));
+    let read = |of: Of| shapes.each_ref().map(|shape| of.read_by(shape));
     let caret = [true, false, false, false, false];
     assert_eq!(read(Of::Caret), caret);
     assert_eq!(read(Of::SelectionStart), caret);

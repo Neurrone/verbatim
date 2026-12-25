@@ -7,11 +7,11 @@ use std::fmt;
 use verbatim_model::SelectionDifference;
 use verbatim_protocol::peer::Time;
 use verbatim_windows_calls::api::program::{
-    CaretAnswer, Got, MoveAnswer, ProgramFailure, RangeGot, SelectionAnswer, StepRead, Text,
-    TextAnswer, UnitAnswer, VisibleAnswer,
+    CaretAnswer, FieldsAnswer, Got, MoveAnswer, ProgramFailure, RangeGot, SelectionAnswer,
+    StepRead, Text, TextAnswer, UnitAnswer, VisibleAnswer,
 };
 
-use crate::execute::{CaretRead, MoveRead, Raw, TextRead, VisibleRead};
+use crate::execute::{CaretRead, FormattedRead, MoveRead, Raw, TextRead, VisibleRead};
 use crate::platform::Apis;
 use crate::selection::{Ends, Part, difference};
 use crate::text::{RangeRead, Unit, char_count, range_text, reads_ahead};
@@ -27,6 +27,10 @@ pub enum Unread {
     /// A unit after the first was not found, though the one before it had
     /// a next.
     UnitMissing,
+    /// A text's controls and formatting are no list of its pieces.
+    NoList,
+    /// A run read no part of a text that another could go on from.
+    NoProgress,
     /// A read the replay's recording does not answer, a miss its source
     /// listed; never live.
     Missed(Missed),
@@ -38,6 +42,8 @@ impl fmt::Display for Unread {
             Self::Failed(failure) => failure.fmt(f),
             Self::NullRange => f.write_str("a range result is null"),
             Self::UnitMissing => f.write_str("a unit after one with a next was not found"),
+            Self::NoList => f.write_str("the controls and the text are not those of the pieces"),
+            Self::NoProgress => f.write_str("a run left nothing to go on from"),
             Self::Missed(_) => f.write_str("the recording does not answer a read"),
         }
     }
@@ -77,7 +83,10 @@ fn counted(before: Option<Got<Text>>) -> Decoded<Option<u32>> {
 /// # Errors
 ///
 /// [`Unread`] when its registers are no read of it.
-pub fn raw<A: Apis>(read: StepRead<A::Range>, began: Time) -> Decoded<Raw<A::Range>> {
+pub fn raw<A: Apis>(
+    read: StepRead<A::Range, A::Element>,
+    began: Time,
+) -> Decoded<Raw<A::Range, A::Element>> {
     Ok(match read {
         StepRead::Caret(caret) => Raw::Caret(read_caret(caret)?),
         StepRead::ReadText(text) => Raw::ReadText(read_text::<A>(text)?),
@@ -107,7 +116,26 @@ pub fn raw<A: Apis>(read: StepRead<A::Range>, began: Time) -> Decoded<Raw<A::Ran
         }),
         StepRead::ComparePoints(order) => Raw::ComparePoints(order?.cmp(&0)),
         StepRead::CompareSelection(compared) => Raw::CompareSelection(read_difference(compared)?),
+        // The plan has it after its text, which takes it ([`with_fields`]).
+        StepRead::Fields(_) => return Err(Unread::NoList),
     })
+}
+
+/// `text`, the last step read, with the controls and formatting of its first
+/// unit.
+pub(super) fn with_fields<R, E>(
+    text: Option<Raw<R, E>>,
+    fields: FieldsAnswer<R, E>,
+    began: Time,
+) -> Decoded<Raw<R, E>> {
+    match text {
+        Some(Raw::ReadText(text)) => Ok(Raw::Formatted(Box::new(FormattedRead {
+            text,
+            fields,
+            began,
+        }))),
+        _ => Err(Unread::NoList),
+    }
 }
 
 fn read_caret<R>(caret: CaretAnswer<R>) -> Decoded<Option<CaretRead<R>>> {

@@ -49,7 +49,7 @@ mod step_path_from;
 mod step_read;
 mod step_read_range;
 mod step_read_text;
-mod step_read_text_with_formatting;
+pub mod step_read_text_with_formatting;
 mod step_resume;
 mod step_subtree;
 mod step_uia_controller_for;

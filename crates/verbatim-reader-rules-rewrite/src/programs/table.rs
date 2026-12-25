@@ -26,7 +26,7 @@ pub struct Row {
 /// The rows, one per kind a program runs. A step of another kind runs by
 /// calls.
 // PERF(port): the walk kinds run by calls until they gain rows, as the old builder's walks did.
-pub const TABLE: [Row; 8] = [
+pub const TABLE: [Row; 9] = [
     Row {
         kind: OpKind::Caret,
         base: 54,
@@ -34,6 +34,12 @@ pub const TABLE: [Row; 8] = [
     },
     Row {
         kind: OpKind::ReadText,
+        base: 70,
+        per_unit: 28,
+    },
+    // Its text, as `ReadText`'s; its controls are lent the rest ([`FIELDS`]).
+    Row {
+        kind: OpKind::ReadTextWithFormatting,
         base: 70,
         per_unit: 28,
     },
@@ -68,6 +74,15 @@ pub const TABLE: [Row; 8] = [
         per_unit: 0,
     },
 ];
+
+/// The least that the read of a unit's controls and formatting is lent, with
+/// which it reads an ordinary line whole. It stops by itself before what it is
+/// lent, and is lent what the program's other steps leave.
+pub const FIELDS: u32 = 2_500;
+
+/// What a program that only reads a range's controls and formatting executes at
+/// most, but for that read.
+pub const ALONE: u32 = 20;
 
 /// The row of `kind`, if a program runs it.
 #[must_use]

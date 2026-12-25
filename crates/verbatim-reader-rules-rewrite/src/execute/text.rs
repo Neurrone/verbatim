@@ -4,7 +4,10 @@
 //! assembly makes its answer from it ([`Segment::assemble`]).
 
 use std::cmp::Ordering;
+use std::convert::Infallible;
 use verbatim_log::{self as log, Category};
+use verbatim_windows_calls::api::UiaObjects;
+use verbatim_windows_calls::api::program::FieldsAnswer;
 use verbatim_windows_calls::api::uia::Endpoint;
 
 use verbatim_model::{SelectionDifference, TerminalText, TextUnit};
@@ -83,7 +86,7 @@ fn place<P: Apis, K: Places<P>>(at: K::Point) -> Held<P> {
 /// values read of them, the same whether calls
 /// read them or a remote program did.
 #[derive(Debug)]
-pub enum Raw<R, S = R> {
+pub enum Raw<R, E = Infallible, S = R> {
     /// A `Caret`'s: the selection, `None` when the provider gives none.
     Caret(Option<CaretRead<R, S>>),
     /// A `ReadText`'s.
@@ -100,6 +103,26 @@ pub enum Raw<R, S = R> {
     ComparePoints(Ordering),
     /// A `CompareSelection`'s.
     CompareSelection(SelectionDifference),
+    /// A `ReadTextWithFormatting`'s, as a program reads it; the calls answer
+    /// that step themselves.
+    Formatted(Box<FormattedRead<R, E>>),
+}
+
+/// A text's node with what a step read of it.
+type Gathered<P> = (
+    Node<P>,
+    Raw<<P as UiaObjects>::Range, <P as UiaObjects>::Element>,
+);
+
+/// What a program read of a `ReadTextWithFormatting`, `E` its elements.
+#[derive(Debug)]
+pub struct FormattedRead<R, E> {
+    /// Its units, read plain.
+    pub text: TextRead<R>,
+    /// The first unit's controls and formatting.
+    pub fields: FieldsAnswer<R, E>,
+    /// When the program was sent.
+    pub began: Time,
 }
 
 /// What a `Caret` read of a selection.
@@ -196,10 +219,10 @@ impl<P: Apis> Segment<'_, P> {
         let node = self.text_node(platform, op)?;
         if crate::edit::answers(platform, &node)? {
             let raw = self.gather_edit(platform, &node, op)?;
-            return Ok(self.assemble::<EditPlaces>(op, node.window, raw, found)?);
+            return Ok(self.assemble::<EditPlaces, _>(op, node.window, raw, found)?);
         }
         let raw = self.gather_uia(platform, &node, op)?;
-        Ok(self.assemble::<UiaPlaces>(op, node.window, raw, found)?)
+        Ok(self.assemble::<UiaPlaces, _>(op, node.window, raw, found)?)
     }
 
     /// The node whose text a text step reads; a step no source answers is
@@ -238,11 +261,7 @@ impl<P: Apis> Segment<'_, P> {
 
     /// Reads by calls what a text step needs of a UI Automation text, with
     /// the node whose text it reads.
-    pub(super) fn gather(
-        &mut self,
-        platform: &mut Platform<P>,
-        op: &Op,
-    ) -> Answered<(Node<P>, Raw<P::Range>)> {
+    pub(super) fn gather(&mut self, platform: &mut Platform<P>, op: &Op) -> Answered<Gathered<P>> {
         let node = self.text_node(platform, op)?;
         let raw = self.gather_uia(platform, &node, op)?;
         Ok((node, raw))
@@ -255,7 +274,7 @@ impl<P: Apis> Segment<'_, P> {
         platform: &mut Platform<P>,
         node: &Node<P>,
         op: &Op,
-    ) -> Answered<Raw<P::Range>> {
+    ) -> Answered<Raw<P::Range, P::Element>> {
         Ok(match op {
             Op::Caret(step) => Raw::Caret(Self::caret(platform, node, step.char_offset)?),
             Op::ReadText(step) => {
@@ -340,11 +359,11 @@ impl<P: Apis> Segment<'_, P> {
     /// A text step's answer from what it read of the text of a node in
     /// `window`, the points it names kept in the arena: one assembly for a
     /// step, whatever read it. A read of another step's kind fails it.
-    pub(super) fn assemble<K: Places<P>>(
+    pub(super) fn assemble<K: Places<P>, E>(
         &mut self,
         op: &Op,
         window: NodeWindow,
-        raw: Raw<K::Point, K::Selection>,
+        raw: Raw<K::Point, E, K::Selection>,
         found: &mut Found,
     ) -> Result<Done, Unassembled> {
         Ok(match (op, raw) {

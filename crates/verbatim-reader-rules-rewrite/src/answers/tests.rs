@@ -74,6 +74,16 @@ fn an_object_another_type_or_a_payload_its_type_does_not_hold_is_unreadable() {
     }
 }
 
+/// A text attribute that is an object, as a link's is, is one, whichever object
+/// it is: a live read tells none but the sentinels.
+#[test]
+fn an_attribute_that_is_an_object_is_read_as_one() {
+    let link = variant(13, Raw::Unrecognized);
+    assert_eq!(attribute(&link), Attribute::Object);
+    let unsupported = variant(13, Raw::NotSupported);
+    assert_eq!(attribute(&unsupported), Attribute::Value(Value::Absent));
+}
+
 /// An `E_ABORT` a call answers is the application's own: the gate refuses
 /// before a call, never by its answer.
 #[test]

@@ -1,0 +1,323 @@
+{
+ "id": "root",
+ "role": "window",
+ "name": "Matrix Window",
+ "children": [
+  {
+   "id": "page",
+   "automation_id": "page",
+   "role": "document",
+   "name": "Nested page",
+   "moves_to_the_end": true,
+   "text": "abc def ghi\nplain",
+   "bold": [
+    [
+     5,
+     6
+    ]
+   ],
+   "children": [
+    {
+     "id": "in1",
+     "automation_id": "in1",
+     "role": "group",
+     "name": "",
+     "span": [
+      0,
+      12
+     ],
+     "children": [
+      {
+       "id": "in2",
+       "automation_id": "in2",
+       "role": "group",
+       "name": "",
+       "span": [
+        0,
+        12
+       ],
+       "children": [
+        {
+         "id": "in3",
+         "automation_id": "in3",
+         "role": "group",
+         "name": "",
+         "span": [
+          0,
+          12
+         ],
+         "children": [
+          {
+           "id": "in4",
+           "automation_id": "in4",
+           "role": "group",
+           "name": "",
+           "span": [
+            0,
+            12
+           ],
+           "children": [
+            {
+             "id": "in5",
+             "automation_id": "in5",
+             "role": "group",
+             "name": "",
+             "span": [
+              0,
+              12
+             ],
+             "children": [
+              {
+               "id": "in6",
+               "automation_id": "in6",
+               "role": "group",
+               "name": "",
+               "span": [
+                0,
+                12
+               ],
+               "children": [
+                {
+                 "id": "in7",
+                 "automation_id": "in7",
+                 "role": "group",
+                 "name": "",
+                 "span": [
+                  0,
+                  12
+                 ],
+                 "children": [
+                  {
+                   "id": "in8",
+                   "automation_id": "in8",
+                   "role": "group",
+                   "name": "",
+                   "span": [
+                    0,
+                    12
+                   ],
+                   "children": [
+                    {
+                     "id": "in9",
+                     "automation_id": "in9",
+                     "role": "group",
+                     "name": "",
+                     "span": [
+                      0,
+                      12
+                     ],
+                     "children": [
+                      {
+                       "id": "in10",
+                       "automation_id": "in10",
+                       "role": "group",
+                       "name": "",
+                       "span": [
+                        0,
+                        12
+                       ],
+                       "children": [
+                        {
+                         "id": "in11",
+                         "automation_id": "in11",
+                         "role": "group",
+                         "name": "",
+                         "span": [
+                          0,
+                          12
+                         ],
+                         "children": [
+                          {
+                           "id": "in12",
+                           "automation_id": "in12",
+                           "role": "group",
+                           "name": "",
+                           "span": [
+                            0,
+                            12
+                           ],
+                           "children": [
+                            {
+                             "id": "in13",
+                             "automation_id": "in13",
+                             "role": "group",
+                             "name": "",
+                             "span": [
+                              0,
+                              12
+                             ],
+                             "children": [
+                              {
+                               "id": "in14",
+                               "automation_id": "in14",
+                               "role": "group",
+                               "name": "",
+                               "span": [
+                                0,
+                                12
+                               ],
+                               "children": [
+                                {
+                                 "id": "in15",
+                                 "automation_id": "in15",
+                                 "role": "group",
+                                 "name": "",
+                                 "span": [
+                                  0,
+                                  12
+                                 ],
+                                 "children": [
+                                  {
+                                   "id": "in16",
+                                   "automation_id": "in16",
+                                   "role": "group",
+                                   "name": "",
+                                   "span": [
+                                    0,
+                                    12
+                                   ],
+                                   "children": [
+                                    {
+                                     "id": "in17",
+                                     "automation_id": "in17",
+                                     "role": "group",
+                                     "name": "",
+                                     "span": [
+                                      0,
+                                      12
+                                     ],
+                                     "children": [
+                                      {
+                                       "id": "in18",
+                                       "automation_id": "in18",
+                                       "role": "group",
+                                       "name": "",
+                                       "span": [
+                                        0,
+                                        12
+                                       ],
+                                       "children": [
+                                        {
+                                         "id": "in19",
+                                         "automation_id": "in19",
+                                         "role": "group",
+                                         "name": "",
+                                         "span": [
+                                          0,
+                                          12
+                                         ],
+                                         "children": [
+                                          {
+                                           "id": "deepest",
+                                           "automation_id": "deepest",
+                                           "role": "group",
+                                           "name": "",
+                                           "span": [
+                                            0,
+                                            12
+                                           ],
+                                           "children": [
+                                            {
+                                             "id": "empty_first",
+                                             "automation_id": "empty_first",
+                                             "role": "link",
+                                             "name": "empty_first",
+                                             "span": [
+                                              2,
+                                              2
+                                             ]
+                                            },
+                                            {
+                                             "id": "word",
+                                             "automation_id": "word",
+                                             "role": "link",
+                                             "name": "word",
+                                             "span": [
+                                              4,
+                                              7
+                                             ]
+                                            },
+                                            {
+                                             "id": "empty",
+                                             "automation_id": "empty",
+                                             "role": "link",
+                                             "name": "empty",
+                                             "span": [
+                                              8,
+                                              8
+                                             ]
+                                            },
+                                            {
+                                             "id": "after",
+                                             "automation_id": "after",
+                                             "role": "link",
+                                             "name": "after",
+                                             "span": [
+                                              9,
+                                              10
+                                             ]
+                                            },
+                                            {
+                                             "id": "empty_last",
+                                             "automation_id": "empty_last",
+                                             "role": "link",
+                                             "name": "empty_last",
+                                             "span": [
+                                              11,
+                                              11
+                                             ]
+                                            }
+                                           ]
+                                          }
+                                         ]
+                                        }
+                                       ]
+                                      }
+                                     ]
+                                    }
+                                   ]
+                                  }
+                                 ]
+                                }
+                               ]
+                              }
+                             ]
+                            }
+                           ]
+                          }
+                         ]
+                        }
+                       ]
+                      }
+                     ]
+                    }
+                   ]
+                  }
+                 ]
+                }
+               ]
+              }
+             ]
+            }
+           ]
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "italic": [
+    [
+     1,
+     2
+    ],
+    [
+     9,
+     10
+    ]
+   ]
+  }
+ ]
+}

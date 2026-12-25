@@ -433,7 +433,7 @@ fn a_step_read_by_calls_and_taken_as_a_programs_read_answers_as_the_calls() {
                     .expect("the focus is found");
                 let raw = segment.read_by_calls(platform).expect("the caret is read");
                 segment
-                    .take_program_reads(&of, (0, 0), vec![raw], false)
+                    .take_program_reads(platform, &of, (0, 0), vec![raw], false)
                     .expect("a read of the step");
                 Ok(())
             });

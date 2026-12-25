@@ -3,10 +3,10 @@
 //! read of each (`uia/step_read_text_with_formatting.rs`), and no more
 //! instructions than it charges itself.
 
-use verbatim_live::fields::{
-    Asked, EARLIER, EMPTY, END_HERE, END_LATER, LEAF, RUN, Registers, START, least, walk,
-};
+use verbatim_live::fields::{Registers, least, piece, walk};
 use verbatim_uia_rops::{Builder, Reg, Value, counting, kind};
+use verbatim_windows_calls::api::program::{FieldPiece, Fields, Spot};
+use verbatim_windows_calls::api::uia::{UiaAttributeId, UiaPropertyId};
 use windows::Win32::UI::Accessibility::{
     IUIAutomationTextRange, UIA_AutomationIdPropertyId, UIA_FontWeightAttributeId,
 };
@@ -22,8 +22,7 @@ struct Read {
     said: Vec<String>,
     whole: bool,
     clean: usize,
-    rest: Option<String>,
-    /// The range `rest` is the text of.
+    /// The range left.
     left: Option<IUIAutomationTextRange>,
     charged: i32,
 }
@@ -34,22 +33,33 @@ fn read(page: &Page, at: (i32, i32), lent: i32) -> Read {
 }
 
 /// The id of each control, and whether text is bold.
-const PLAIN: Asked<'_> = Asked {
-    properties: &[UIA_AutomationIdPropertyId.0],
-    attributes: &[UIA_FontWeightAttributeId.0],
-};
+const PLAIN: (&[i32], &[i32]) = (
+    &[UIA_AutomationIdPropertyId.0],
+    &[UIA_FontWeightAttributeId.0],
+);
+
+/// What a program is asked, of a range it is given.
+fn asked((properties, attributes): (&[i32], &[i32]), lent: i32) -> Fields {
+    Fields {
+        range: Spot::Start,
+        properties: properties.iter().copied().map(UiaPropertyId).collect(),
+        attributes: attributes.iter().copied().map(UiaAttributeId).collect(),
+        lent: u32::try_from(lent).expect("a count"),
+    }
+}
 
 /// The same over the range `at` makes, with what is `asked`.
 fn read_by(
     page: &Page,
     at: impl FnOnce(&mut Builder, &Text) -> Reg<kind::TextRange>,
-    asked: Asked<'_>,
+    (properties, attributes): (&[i32], &[i32]),
     lent: i32,
 ) -> Read {
     let mut b = Builder::new();
     let within = text(&mut b, &page.document);
     let part = at(&mut b, &within);
-    let out = walk(&mut b, (within.element, within.pattern), part, asked, lent);
+    let asked = asked((properties, attributes), lent);
+    let out = walk(&mut b, (within.element, within.pattern), part, &asked);
     let ran = b
         .finish()
         .execute()
@@ -63,14 +73,13 @@ fn read_by(
         formats,
         clean,
         rest,
-        rest_text,
     } = out;
     let list = |of| ran.get::<kind::Array>(of).expect("a list").into_iter();
     let (mut elements, mut texts, mut formats) = (list(elements), list(texts), list(formats));
-    let said = list(pieces).map(|piece| match piece_code(&piece) {
-        RUN => {
+    let said = list(pieces).map(|piece| match kind_of(&piece) {
+        FieldPiece::Run => {
             let text = match texts.next() {
-                Some(Value::String(text)) => text,
+                Some(Value::String(units)) => String::from_utf16(&units).expect("whole characters"),
                 Some(Value::Null) => String::new(),
                 other => panic!("{other:?} is no text"),
             };
@@ -84,38 +93,45 @@ fn read_by(
                 other => panic!("{other:?} is no format"),
             }
         }
-        END_HERE => ">".to_owned(),
-        END_LATER => ">~".to_owned(),
-        start if start >= START => {
-            let has = |flag| (start - START) & flag != 0;
-            assert!(!has(EMPTY), "no control of the page is empty");
+        FieldPiece::End { later } => if later { ">~" } else { ">" }.to_owned(),
+        FieldPiece::Start {
+            earlier,
+            leaf,
+            empty,
+        } => {
+            assert!(!empty, "no control of the page is empty");
             format!(
                 "{}{}{}",
-                if has(EARLIER) { "~" } else { "" },
-                if has(LEAF) { "=" } else { "<" },
+                if earlier { "~" } else { "" },
+                if leaf { "=" } else { "<" },
                 match elements.next() {
                     Some(Value::Element(element)) => cached_id(&element),
                     other => panic!("{other:?} is no element"),
                 }
             )
         }
-        other => panic!("{other} is no piece"),
     });
     Read {
         said: said.collect(),
         whole: ran.get(whole).expect("whether it is whole"),
         clean: usize::try_from(ran.get(clean).expect("a count")).expect("a count"),
-        rest: ran.get(rest_text).ok(),
         left: ran.get(rest).expect("the range left"),
         charged: lent - ran.get(left).expect("what is left"),
     }
 }
 
-fn piece_code(piece: &Value) -> i32 {
-    let Value::Int(code) = piece else {
-        panic!("{piece:?} is no piece");
+fn kind_of(value: &Value) -> FieldPiece {
+    let Value::Int(code) = value else {
+        panic!("{value:?} is no piece");
     };
-    *code
+    piece(*code).unwrap_or_else(|| panic!("{code} is no piece"))
+}
+
+#[expect(unsafe_code, reason = "a raw COM call on a live range")]
+fn text_of(range: &IUIAutomationTextRange) -> String {
+    // SAFETY: a live range the program answered.
+    let text = unsafe { range.GetText(-1) };
+    text.expect("the text left").to_string()
 }
 
 #[expect(unsafe_code, reason = "a raw COM call on a live element")]
@@ -161,7 +177,7 @@ fn each_line_is_read_as_by_calls() {
             (read, counting::stop())
         };
         println!("RESULT {line:?}: {:?} of {} charged", counts, read.charged);
-        assert!(read.whole && read.rest.as_deref().unwrap_or("").is_empty());
+        assert!(read.whole);
         if read.said != expected {
             wrong.push(read.said);
         }
@@ -187,7 +203,7 @@ fn a_run_with_no_more_room_leaves_the_rest_from_a_clean_place() {
     let mut places = std::collections::BTreeSet::new();
     for line in TEXT.split_inclusive('\n') {
         let all = read(&page, span(line), 10_000).said;
-        for lent in (least(PLAIN)..650).step_by(25) {
+        for lent in (least(&asked(PLAIN, 0))..650).step_by(25) {
             counting::start();
             let read = read(&page, span(line), lent);
             let executed = counting::stop().into_iter().flatten().next();
@@ -208,7 +224,7 @@ fn a_run_with_no_more_room_leaves_the_rest_from_a_clean_place() {
                 .filter(|piece| !piece.starts_with(['<', '~', '=', '>']))
                 .map(|piece| piece.trim_start_matches('*'))
                 .collect();
-            let rest = read.rest.expect("the text left");
+            let rest = text_of(&read.left.expect("the range left"));
             assert_eq!(words + &rest, line, "at {lent}");
             places.insert((line, read.clean));
         }
@@ -246,17 +262,13 @@ fn a_line_of_many_links_is_read_in_few_runs() {
                 if lent < LENT {
                     counting::start();
                 }
-                let asked = Asked {
-                    properties: &properties,
-                    attributes: &SPOKEN,
-                };
                 let read = read_by(
                     &page,
                     |b, within| match &left {
                         Some(left) => b.import_text_range(left),
                         None => range(b, within, place),
                     },
-                    asked,
+                    (&properties, &SPOKEN),
                     lent,
                 );
                 let executed = counting::stop().into_iter().flatten().next();

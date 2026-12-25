@@ -11,7 +11,10 @@
 //! Automation core (`crates/verbatim-api-matrix`, `contract`).
 //!
 //! A program ends after `Select`, and before a step whose worst case
-//! would take it past [`table::LIMIT`] instructions ([`table`]). A step
+//! would take it past [`table::LIMIT`] instructions ([`table`]). A
+//! `ReadTextWithFormatting` is two shapes, its text and then its first unit's
+//! controls, which are lent what the other steps leave of that limit and go on
+//! in runs of their own (`execute/formatted/runs.rs`). A step
 //! whose point a program cannot find before it runs, or whose subject is
 //! not the program's, starts another. A program that fails is run again
 //! by calls, its steps that answered kept, each rerun logged by
@@ -28,12 +31,12 @@ use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::Named;
 use verbatim_protocol::peer::batch::{self, Before, Op, Point, PointOf, StepPlace, When};
 use verbatim_windows_calls::api::program::{
-    Ends, Movement, Of, ProgramAnswer, ProgramFailure, Reading, Shape, Shapes, Spot,
+    Ends, Movement, Of, ProgramAnswer, ProgramFailure, Reading, Shape, Shapes, Spot, StepRead,
 };
 use verbatim_windows_calls::api::uia::TextUnit;
 use verbatim_windows_calls::api::{Missed, Unmade};
 
-use crate::execute::{Imported, Raw, Segment, text_range_unit};
+use crate::execute::{self, Imported, Raw, Segment, text_range_unit};
 use crate::platform::{Abandoned, Apis, Platform};
 use crate::values::Object;
 
@@ -81,7 +84,7 @@ pub struct Ran<A: Apis> {
     /// The most instructions its steps declare they execute.
     pub worst: u32,
     /// The reads, from `first` on.
-    pub reads: Vec<Raw<A::Range>>,
+    pub reads: Vec<Raw<A::Range, A::Element>>,
     /// Why the reads stop before `last`, if they do.
     pub stopped: Option<Stopped>,
 }
@@ -179,7 +182,7 @@ pub fn answer<A: Apis>(
         stopped,
         ..
     } = ran;
-    let taken = segment.take_program_reads(&of, (first, last), reads, stopped.is_some());
+    let taken = segment.take_program_reads(platform, &of, (first, last), reads, stopped.is_some());
     if let Err(misread) = taken {
         log::defect!(
             Category::Uia,
@@ -225,6 +228,10 @@ pub(crate) enum Fused<'a> {
     },
     ComparePoints(&'a batch::ComparePoints),
     CompareSelection(&'a batch::CompareSelection),
+    Formatted {
+        read: &'a batch::ReadTextWithFormatting,
+        unit: TextUnit,
+    },
 }
 
 impl<'a> Fused<'a> {
@@ -239,6 +246,7 @@ impl<'a> Fused<'a> {
             Self::Move { moved, .. } => moved.subject.named(),
             Self::ComparePoints(compare) => compare.subject.named(),
             Self::CompareSelection(compare) => compare.subject.named(),
+            Self::Formatted { read, .. } => read.subject.named(),
         }
     }
 }
@@ -275,6 +283,10 @@ pub(crate) fn fusable(step: &Op) -> Option<(Fused<'_>, table::Row)> {
         },
         Op::ComparePoints(compare) => Fused::ComparePoints(compare),
         Op::CompareSelection(compare) => Fused::CompareSelection(compare),
+        Op::ReadTextWithFormatting(read) => Fused::Formatted {
+            read,
+            unit: text_range_unit(read.unit)?,
+        },
         Op::Read(_)
         | Op::Test(_)
         | Op::PathFrom(_)
@@ -288,7 +300,6 @@ pub(crate) fn fusable(step: &Op) -> Option<(Fused<'_>, table::Row)> {
         | Op::Locate(_)
         | Op::MoveBySentence(_)
         | Op::FindText(_)
-        | Op::ReadTextWithFormatting(_)
         | Op::ReadColours(_) => return None,
     };
     Some((fused, row))
@@ -347,8 +358,13 @@ const fn of(point: PointOf) -> Of {
 struct Plan<A: Apis> {
     first: usize,
     shapes: Shapes,
+    /// Where each step's first shape is among them.
+    places: Vec<usize>,
     ranges: Vec<A::Range>,
+    /// The most the steps execute, but for each read of a text's controls and
+    /// formatting, of which there are `fields`.
     cost: u32,
+    fields: u32,
 }
 
 impl<A: Apis> Plan<A> {
@@ -356,8 +372,10 @@ impl<A: Apis> Plan<A> {
         Self {
             first,
             shapes: Shapes::new(),
+            places: Vec::new(),
             ranges: Vec::new(),
             cost: 0,
+            fields: 0,
         }
     }
 
@@ -372,20 +390,50 @@ impl<A: Apis> Plan<A> {
         fused: &Fused<'_>,
     ) -> bool {
         let ranges = self.ranges.len();
-        let shape = self.shape(platform, segment, of, fused);
-        let cost = shape.map(|shape| self.cost.saturating_add(row.worst(shape.units())));
-        match (shape, cost) {
-            (Some(shape), Some(cost))
-                if cost <= table::LIMIT && self.shapes.push(shape).is_ok() =>
-            {
-                self.cost = cost;
-                true
-            }
-            _ => {
-                self.ranges.truncate(ranges);
-                false
-            }
+        let taken = self.take(platform, segment, of, row, fused);
+        if taken.is_none() {
+            self.ranges.truncate(ranges);
         }
+        taken.is_some()
+    }
+
+    fn take(
+        &mut self,
+        platform: &mut Platform<A>,
+        segment: &mut Segment<'_, A>,
+        of: &Imported<A>,
+        row: table::Row,
+        fused: &Fused<'_>,
+    ) -> Option<()> {
+        let shape = self.shape(platform, segment, of, fused)?;
+        let place = self.shapes.len();
+        let fields = match fused {
+            Fused::Formatted { read, .. } => {
+                Some(execute::fields(read, Spot::Step(place, Of::Chunk)))
+            }
+            Fused::Caret(_)
+            | Fused::ReadText { .. }
+            | Fused::ReadRange(_)
+            | Fused::Select(_)
+            | Fused::Visible(_)
+            | Fused::Move { .. }
+            | Fused::ComparePoints(_)
+            | Fused::CompareSelection(_) => None,
+        };
+        let cost = self.cost.saturating_add(row.worst(shape.units()));
+        let reads = self.fields.saturating_add(u32::from(fields.is_some()));
+        if cost.saturating_add(table::FIELDS.saturating_mul(reads)) > table::LIMIT {
+            return None;
+        }
+        self.shapes.push(shape).ok()?;
+        if let Some(fields) = fields {
+            // Of the text just before it, so it is taken.
+            self.shapes.push(Shape::Fields(fields)).ok()?;
+        }
+        self.places.push(place);
+        self.cost = cost;
+        self.fields = reads;
+        Some(())
     }
 
     /// `fused`'s shape, its points found.
@@ -439,6 +487,13 @@ impl<A: Apis> Plan<A> {
                 after: self.selection(segment, compare.after)?,
                 whole: compare.whole,
             },
+            Fused::Formatted { read, unit } => Shape::ReadText {
+                at: spot(self, &read.at)?,
+                movement: None,
+                reading: Reading::Units(unit),
+                count: read.count,
+                char_offset: read.char_offset,
+            },
         })
     }
 
@@ -446,7 +501,8 @@ impl<A: Apis> Plan<A> {
     /// the program's own steps, or one it imports.
     fn selection(&mut self, segment: &Segment<'_, A>, place: StepPlace) -> Option<Spot> {
         Some(match usize::from(place.0).checked_sub(self.first) {
-            Some(step) => Spot::Step(step, Of::Selection),
+            // A step may have two shapes ([`Self::places`]).
+            Some(step) => Spot::Step(*self.places.get(step)?, Of::Selection),
             None => self.imported(segment.import_after(place).ok()?),
         })
     }
@@ -493,7 +549,8 @@ impl<A: Apis> Plan<A> {
                 // A point of a step before the program's first is imported.
                 if let Some(index) = usize::from(place.0).checked_sub(self.first) {
                     // `Shapes::push` takes it only of a step that reads it.
-                    return Some(Spot::Step(index, of(*point_of)));
+                    let shape = self.places.get(index)?;
+                    return Some(Spot::Step(*shape, of(*point_of)));
                 }
             }
             Point::Held { .. } | Point::Baseline { .. } => {}
@@ -513,10 +570,16 @@ impl<A: Apis> Plan<A> {
     ) -> Ran<A> {
         let Self {
             first,
-            shapes,
+            mut shapes,
+            places: _,
             ranges,
-            cost,
+            mut cost,
+            fields,
         } = self;
+        if let Some(lent) = table::LIMIT.saturating_sub(cost).checked_div(fields) {
+            shapes.lend(lent);
+            cost = cost.saturating_add(lent.saturating_mul(fields));
+        }
         let mut ran = Ran {
             of,
             first,
@@ -573,7 +636,13 @@ impl<A: Apis> Plan<A> {
                 None => Ok(true),
             };
             let raw = match found {
-                Ok(true) => read::raw::<A>(step.read, began),
+                Ok(true) => {
+                    if let StepRead::Fields(fields) = step.read {
+                        read::with_fields(ran.reads.pop(), fields, began)
+                    } else {
+                        read::raw::<A>(step.read, began)
+                    }
+                }
                 Ok(false) => {
                     ran.stopped = Some(Stopped::NotFound);
                     break;

@@ -429,11 +429,18 @@ impl UiaApi for Live {
         element: &Element,
         ranges: &Vec<Range>,
         shapes: &Shapes,
-    ) -> Result<Result<ProgramAnswer<Range>, ProgramFailure>, Infallible> {
+    ) -> Result<Result<ProgramAnswer<Range, Element>, ProgramFailure>, Infallible> {
         let ranges: Vec<IUIAutomationTextRange> =
             ranges.iter().map(|range| range.0.clone()).collect();
         let element = self.opened(element).element();
-        Ok(program::run(&self.programs, element, &ranges, shapes))
+        let held = |element| self.element(element);
+        Ok(program::run(
+            &self.programs,
+            element,
+            &ranges,
+            shapes,
+            &held,
+        ))
     }
 }
 

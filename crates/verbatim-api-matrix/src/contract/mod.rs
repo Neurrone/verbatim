@@ -17,6 +17,7 @@ mod step_compare_selection;
 mod step_move;
 mod step_read_range;
 mod step_read_text;
+mod step_read_text_with_formatting;
 mod step_select;
 mod step_visible;
 
@@ -33,7 +34,7 @@ use verbatim_reader_rules_rewrite::programs::{self, Next, Ran};
 use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_windows_calls::api::uia::Endpoint;
 
-use verbatim_live::reader::platform::{Range, WinApis, WinPlatform};
+use verbatim_live::reader::platform::{Element, Range, WinApis, WinPlatform};
 use verbatim_recording::recorder::{Recorder, unrecorded};
 
 use crate::common::{Child, MockApp, batch, element, reach};
@@ -92,7 +93,8 @@ fn compare(
             Ok(calls) => {
                 seen.compared
                     .push((kind(place), same(platform, &program, &calls)));
-                let taken = segment.take_program_reads(&of, (place, place), vec![calls], false);
+                let taken =
+                    segment.take_program_reads(platform, &of, (place, place), vec![calls], false);
                 assert_eq!(taken, Ok(()), "the calls' read answers its step");
             }
             Err(unfound) => {
@@ -106,6 +108,11 @@ fn compare(
         }
     }
     segment.run_calls(platform, last)
+}
+
+/// Whether a string a program answered is `text`.
+fn is(units: &[u16], text: &str) -> bool {
+    units.iter().copied().eq(text.encode_utf16())
 }
 
 /// Whether two ranges span the same text.
@@ -165,8 +172,8 @@ fn same_units(
 /// `Select` made the selection, and when is not a read.
 fn same(
     platform: &mut WinPlatform,
-    program: &Raw<Range>,
-    calls: &Raw<Range>,
+    program: &Raw<Range, Element>,
+    calls: &Raw<Range, Element>,
 ) -> Result<(), String> {
     match (program, calls) {
         (Raw::Caret(None), Raw::Caret(None)) | (Raw::Select(_), Raw::Select(_)) => Ok(()),

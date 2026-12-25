@@ -111,7 +111,7 @@ pub enum Attribute {
 pub fn attribute(raw: &Raw) -> Attribute {
     if let Raw::Variant(variant) = raw
         && variant.vt == VT_UNKNOWN
-        && matches!(variant.v, Raw::Object(_))
+        && matches!(variant.v, Raw::Object(_) | Raw::Unrecognized)
     {
         return Attribute::Object;
     }
