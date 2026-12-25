@@ -11,15 +11,9 @@ use verbatim_windows_calls::api::uia::{Endpoint, TreeStep, UiaAttributeId};
 use super::list::{Full, List, Start};
 use crate::arena::Node;
 use crate::node::{AnswerPrograms, place};
-use crate::platform::{Access, Apis, Call, CallError, Condition, Platform, Value, cached};
-use crate::values::{self, ControlReads, alone, own_window, uia};
+use crate::platform::{Apis, Call, CallError, Condition, Platform};
+use crate::values::{ControlReads, alone, own_window};
 use verbatim_model::FormatSet;
-
-/// `UIA_DataItemControlTypeId`, a table's cell.
-const DATA_ITEM: i32 = 50029;
-
-/// How the automation id of a page of Word's starts.
-const WORD_PAGE: &str = "UIA_AutomationId_Word_Page_";
 
 /// Why the walk of a unit stopped before its end.
 #[derive(Debug)]
@@ -89,8 +83,6 @@ pub(super) struct Walk<'a, P: Apis> {
     pub(super) pattern: Option<Result<P::Pattern, AppFailure>>,
     /// The window the text is in.
     pub(super) window: NodeWindow,
-    /// Whether it is Word's document.
-    pub(super) word: bool,
     /// When half the time the request had is gone, none without a due.
     pub(super) half: Option<Time>,
     pub(super) controls: ControlReads,
@@ -124,8 +116,6 @@ struct Frame<P: Apis> {
     /// Where the read of it has got to: this range's endpoint.
     reached: (P::Range, Endpoint),
     children: std::vec::IntoIter<P::Element>,
-    /// Whether it is a table's cell.
-    cell: bool,
     /// How the control whose range it is ends, none for the unit's.
     end: Option<EndEdge>,
 }
@@ -196,11 +186,6 @@ impl<P: Apis> Walk<'_, P> {
         let root = self.root.clone();
         let inside = self.inside(range, &root)?;
         let above = self.above(range)?;
-        // A text is no cell's own, and its element's cache is another read's.
-        let cell = match above.first() {
-            Some(above) => self.is_cell(&above.control.element)?,
-            None => false,
-        };
         for (place, above) in above.iter().enumerate().rev() {
             let inner = match inside {
                 Inside::Itself if place == 0 => Inner::LeafText,
@@ -208,7 +193,7 @@ impl<P: Apis> Walk<'_, P> {
             };
             self.start(&above.control, above.start, inner, false)?;
         }
-        if let Some(frame) = self.enter(range, inside, Some(plain), (cell, None))? {
+        if let Some(frame) = self.enter(range, inside, Some(plain), None)? {
             self.frames(frame)?;
         }
         for above in &above {
@@ -253,9 +238,6 @@ impl<P: Apis> Walk<'_, P> {
                 continue;
             };
             child.element = filled;
-            if self.is_page_in_cell(frame, &child.element)? {
-                continue;
-            }
             if placed.after_text {
                 let between = self.between(frame, (&placed.range, Endpoint::Start))?;
                 self.list.note_clean();
@@ -271,9 +253,7 @@ impl<P: Apis> Walk<'_, P> {
                 Inside::Children(_) | Inside::Unread(_) => Inner::Contents,
             };
             self.start(&child, placed.start, inner, placed.empty)?;
-            let cell = self.is_cell(&child.element)?;
-            let within = (cell, Some(placed.end));
-            match self.enter(&placed.range, inside, None, within)? {
+            match self.enter(&placed.range, inside, None, Some(placed.end))? {
                 Some(within) => frames.push(within),
                 None => self.end(placed.end),
             }
@@ -288,7 +268,7 @@ impl<P: Apis> Walk<'_, P> {
         range: &P::Range,
         inside: Inside<P::Element>,
         plain: Option<&[u16]>,
-        (cell, end): (bool, Option<EndEdge>),
+        end: Option<EndEdge>,
     ) -> Walked<Option<Frame<P>>> {
         match inside {
             Inside::Children(children) if !children.is_empty() => {
@@ -296,7 +276,6 @@ impl<P: Apis> Walk<'_, P> {
                     range: range.clone(),
                     reached: (range.clone(), Endpoint::Start),
                     children: children.into_iter(),
-                    cell,
                     end,
                 }));
             }
@@ -535,22 +514,5 @@ impl<P: Apis> Walk<'_, P> {
         let key = self.platform.runtime_id(&element).map_err(Stop::from);
         let key = unless_failed(key, "elements are compared by a call")?.ok();
         Ok(Known { element, key })
-    }
-
-    fn is_cell(&mut self, element: &P::Element) -> Walked<bool> {
-        let api = self.platform.api();
-        let kind = cached(api, element, uia::CONTROL_TYPE, Access::IgnoreDefault);
-        Ok(kind.or_unset()? == Value::I4(DATA_ITEM))
-    }
-
-    /// Whether `child` is the page a cell of Word's is on, which Word can
-    /// answer as the cell's child (897).
-    fn is_page_in_cell(&mut self, frame: &Frame<P>, child: &P::Element) -> Walked<bool> {
-        if !frame.cell {
-            return Ok(false);
-        }
-        let api = self.platform.api();
-        let id = cached(api, child, uia::AUTOMATION_ID, Access::IgnoreDefault);
-        Ok(values::text_of(id.or_unset()?).starts_with(WORD_PAGE))
     }
 }

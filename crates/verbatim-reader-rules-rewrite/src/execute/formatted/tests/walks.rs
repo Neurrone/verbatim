@@ -6,16 +6,14 @@ use verbatim_model::MAX_CHUNK_BYTES;
 use verbatim_protocol::peer::Time;
 use verbatim_windows_calls::api::uia::{Endpoint, TextUnit, TreeStep};
 
-use super::super::super::calls_tests::{IN_EDIT, facts};
 use super::super::attributes::{FONT_WEIGHT, ids};
 use super::{CACHE, END, LINE, Point, START, formats, key, lines, read, units, weighs};
 use crate::platform::{CallError, Condition, Value};
 use crate::scripted::{Script, el, most};
-use crate::values::uia::{AUTOMATION_ID, CONTROL_TYPE, NATIVE_WINDOW};
+use crate::values::uia::NATIVE_WINDOW;
 use verbatim_windows_calls::failure::AppFailure;
 
 /// `UIA_DataItemControlTypeId`.
-const DATA_ITEM: i32 = 50029;
 
 /// The weight of a run.
 const PLAIN: i32 = 400;
@@ -133,10 +131,9 @@ impl Script {
         Some(within)
     }
 
-    /// What is read of a control as it starts, one of `kind`.
-    fn started(&mut self, name: &'static str, kind: i32) {
+    /// What is read of a control as it starts.
+    fn started(&mut self, name: &'static str) {
         self.caches(name, NATIVE_WINDOW, &Value::I4(0));
-        self.caches(name, CONTROL_TYPE, &Value::I4(kind));
     }
 
     /// The text of `frame` between `at` and `to`, plain.
@@ -229,7 +226,7 @@ fn a_control_around_with_no_range_ends_the_walk_up() {
         }
         script.runtime_id(el("group"), key(4));
         script.range_of_child(el("document"), el("group"), Ok(None));
-        script.started("inner", 50005);
+        script.started("inner");
         weighs(script, "line", PLAIN);
     });
     assert_eq!(read, ["<", LINE, ">Later"]);
@@ -268,7 +265,7 @@ fn children_that_fail_inside_a_control_leave_its_text() {
         script.between(WHOLE, (WHOLE, START), (link, START));
         let failed = CallError::Failed(AppFailure::Unreadable);
         script.children_in_range(el(link.name), Err(failed));
-        script.started("link", 50005);
+        script.started("link");
         script.text_of(link);
         script.rest(WHOLE, (link, END));
     });
@@ -294,7 +291,7 @@ fn children_are_cut_to_the_line_and_an_empty_one_kept() {
         ] {
             let within = script.child(WHOLE, at, child, range).expect("a child");
             script.children_in_range(el(within.name), Ok(Vec::new()));
-            script.started(child.0, 50005);
+            script.started(child.0);
             script.run(within, PLAIN);
             at = (within, END);
         }
@@ -328,53 +325,4 @@ fn units_end_with_the_text_or_the_time() {
         script.now(Time(0)).now_after(4, Time(60));
     });
     assert_eq!(read, [[LINE]]);
-}
-
-/// The document is Word's.
-fn word(script: &mut Script) {
-    let (window, _, process) = IN_EDIT;
-    script.window(window, facts("_WwG", process));
-}
-
-/// Word's text is split by format from the first, never tried whole, and a page
-/// answered as the child of a table's cell is not gone into.
-#[test]
-fn words_text_is_split_first_and_a_page_in_a_cell_is_skipped() {
-    let (read, _) = read(None, |script| {
-        word(script);
-        script.around("cell", &["page"]);
-        script.runtime_id(el("cell"), key(2));
-        let cell = Span::new("cell", 0, 10);
-        script.range_of_child(el("document"), el("cell"), Ok(Some(el(cell.name))));
-        script.compared((WHOLE, START), (cell, START));
-        script.compared((WHOLE, END), (cell, END));
-        let (parent, view) = (TreeStep::Parent, Condition::Raw);
-        script.walk(el("cell"), parent, &view, CACHE, Ok(Some(el("document"))));
-        script.started("cell", DATA_ITEM);
-        let page = Span::new("page", 0, 10);
-        script.child(WHOLE, (WHOLE, START), ("page", 3), page);
-        let id = Value::Text("UIA_AutomationId_Word_Page_1".to_owned());
-        script.caches("page", AUTOMATION_ID, &id);
-        script.compared((WHOLE, START), (WHOLE, END));
-        let rest = script.cut(WHOLE, END, (WHOLE, END));
-        let formats = script.split(rest, TextUnit::Format, &[10]);
-        script.run(formats[0], PLAIN);
-    });
-    assert_eq!(read, ["<", LINE, ">"]);
-}
-
-/// An empty cell of Word's, whose text is its end mark alone, is read from its
-/// start, which alone is answered as in the cell; so the mark is no text of it.
-#[test]
-fn an_empty_cell_of_words_is_read_from_its_start() {
-    let (read, _) = lines(("\u{7}", ""), (Point::Start, 1), None, |script| {
-        word(script);
-        script.enclosing_element(el("start"), CACHE, Ok(Some(el("document"))));
-        script.children_in_range(el("start"), Ok(Vec::new()));
-        script.set_end(el("start"), END, el("start"), START, Ok(el("at")));
-        script.move_by(el("at"), TextUnit::Format, 1, Ok((el("stuck"), 0)));
-        weighs(script, "start", PLAIN);
-        script.text(el("start"), most(MAX_CHUNK_BYTES + 1), Ok(Vec::new()));
-    });
-    assert_eq!(read, [[""]]);
 }

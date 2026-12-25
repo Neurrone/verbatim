@@ -319,7 +319,7 @@ Each is a `TextSource` or the edit source, as the text interface's "Backends" li
 | Web pages, through the helper | The helper's one walk of the live page | The text's own run, never an ancestor's; but in Firefox a run held directly in a container has none, so that container is asked, about 10 ms after each change to a huge one (ADR 0012) | Whether a large ancestor ends here would need its length, so its `EndEdge` is `Unread` |
 | Basic text of an object with none | None | None | Every attribute `None` |
 
-- **UI Automation.** Three rules of Word's are in the source, because they change which calls are made, for an element of Word's class `_WwG` (`UIAHandler/__init__.py:83`): text is always split by format unit first, never tried whole, since a whole stretch can give annotation types that belong to a part of it (`NVDAObjects/UIA/wordDocument.py:526` to 534); a table cell's child that is really the page (`NVDAObjects/UIA/__init__.py:897`), the cell at the top being the enclosing element, so that a later run starting in it sees it too (NVDA tests the text's own element there, and then removes the page as a repeated start, so no speech is known to change), and an empty cell read from its collapsed start (`NVDAObjects/UIA/wordDocument.py:731`). Everything NVDA does to the finished list is Core's.
+- **UI Automation.** One read for every application, which tests for none. Three of NVDA's rules correct Word alone, and so belong to Word's built-in extension, not to the source or the program (Dickson, 2026-12-25): text always split by format unit first, never tried whole, since a whole stretch can give annotation types that belong to a part of it (`NVDAObjects/UIA/wordDocument.py:526`); a table cell's child that is really the page the cell is on, which is skipped (`NVDAObjects/UIA/__init__.py:892` to 898); and an empty cell read from its collapsed start, which alone is answered as in the cell (`NVDAObjects/UIA/wordDocument.py:718` to 734). Everything NVDA does to the finished list is Core's.
 - **Embedded detection** in UI Automation is NVDA's: a range whose only child is the element itself (758) is `LeafText`, never `StandIn`, since UI Automation does not say that a leaf has no text.
 - **Web pages.** The helper answers in a message of its own to its outpost, which checks every bound and offset before making a chunk, since the browser may be hostile (rule X8). What counts as a page's text, such as a button's name shown as its text, has to be the helper's, because line lengths and positions depend on it; browse mode's design states those rules. A web control's node reference names it by window and unique id, and the outpost fetches the object only when a later step uses it.
 - **Positions.** The chunk's anchor and a byte offset name any place in it, a control's start included, as today. A source whose chunk joins several objects resolves the offset itself.
@@ -373,7 +373,7 @@ The step gets its own shape, emitter and row beside `ReadText`'s (`crates/verbat
 
 - **The walk up:** take the enclosing element, or its parent, until the text's own element; add its start and edges.
 - **A control's contents:** take the next child. Skip it, or cut it to the range, read the text before it, add its start and go in. After the last, read the text left and add the end. The reads of a child are caught together: one that fails skips the child, whose text is then read with the text around it. A failed `GetChildren` is caught too, and gives the range's text and the failure.
-- **A stretch of text:** whole, then by format, word and character while a value is mixed; Word's starts at format.
+- **A stretch of text:** whole, then by format, word and character while a value is mixed.
 
 It counts each pass's declared worst cost, and stops before a pass that could take the whole program past 10,000.
 
@@ -530,7 +530,7 @@ One quirk of NVDA is ported as it is: when the walk up ends early, NVDA still re
 
 | Tool | What it can do that reality cannot | What it cannot do |
 |---|---|---|
-| mockapp with children of ranges | Answer children in an order no program gives; its cases are kept to orders seen in a capture | Word's own faults, such as the page as a cell's child |
+| mockapp with children of ranges | Answer children in an order no program gives; its cases are kept to orders seen in a capture | Word's own faults, such as the page as a cell's child, which its extension corrects |
 
 ## Tests
 
@@ -541,5 +541,5 @@ One quirk of NVDA is ported as it is: when the walk up ends early, NVDA still re
 - **Instructions:** the program has a loop, so its length no longer bounds what it executes, as `crates/verbatim-live/src/program/tests.rs` assumes of today's. Those tests hold each branch of a pass to its declared cost, and the contract suite counts whole runs with `counting`, at a stop below 5,000, since counting doubles what is executed.
 - **API matrix, mockapp:** a cached property that is an element; a link disconnected before the read, with the line's text whole by the program and by calls; one disconnected during a run, with the caret read in the same program still answered; the step over a line with a link, a picture, a nested list and two formats; the runs joined equal `GetText` of the range.
 - **Replays:** Notepad and the text box, the ten scenarios' new recordings, with speech unchanged.
-- **Word:** one live read of a document with a link, a table and a list, set beside NVDA's, before the shape is called done. Its scenario belongs to the office phase.
+- **Word:** the read runs there as a program, like everywhere. It is first tried in a real Word by the office phase, since Word is not installed on the development machine.
 - **Web pages, later:** Chrome and Firefox, in browse mode's scenarios and the matrix.

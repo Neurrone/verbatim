@@ -16,13 +16,7 @@ const UNITS: &[TextUnit] = &[TextUnit::Format, TextUnit::Word, TextUnit::Charact
 
 impl<P: Apis> Walk<'_, P> {
     /// Reads `range` into the list, `plain` its text when it is read already.
-    /// Word's is split from the first, since a whole stretch can give
-    /// annotations that a part of it has (`NVDAObjects/UIA/wordDocument.py`
-    /// 526).
     pub(super) fn stretch(&mut self, range: &P::Range, plain: Option<&[u16]>) -> Result<(), Stop> {
-        if self.word {
-            return self.split(range, UNITS);
-        }
         self.whole(range, plain, UNITS)
     }
 

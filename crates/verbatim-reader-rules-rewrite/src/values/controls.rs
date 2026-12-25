@@ -8,7 +8,7 @@ use verbatim_protocol::peer::batch::ReadSet;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use super::uia_values::Uia;
-use super::{alone, answers, cache_for, uia};
+use super::{alone, answers, cache_for};
 use crate::platform::{Apis, Call, CallError, Platform};
 use verbatim_protocol::peer::PropertyReads;
 
@@ -17,7 +17,7 @@ use verbatim_protocol::peer::PropertyReads;
 pub(crate) struct ControlReads {
     properties: Vec<UiaProperty>,
     /// What each control's element holds in its cache: what `properties` are
-    /// read from, and the two the walk tells a page in a cell by.
+    /// read from.
     pub(crate) cache: Vec<UiaPropertyId>,
     /// The facts of the windows met.
     windows: Vec<((WindowHandle, PropertyId), Option<PropertyValue>)>,
@@ -35,13 +35,9 @@ const fn of_window(property: PropertyId) -> bool {
 impl ControlReads {
     pub(crate) fn new<R>(set: &ReadSet<R>) -> Self {
         let properties = set.of_uia();
-        let mut cache = cache_for(&properties);
-        cache.extend([uia::CONTROL_TYPE, uia::AUTOMATION_ID]);
-        cache.sort_unstable();
-        cache.dedup();
         Self {
+            cache: cache_for(&properties),
             properties,
-            cache,
             windows: Vec::new(),
         }
     }

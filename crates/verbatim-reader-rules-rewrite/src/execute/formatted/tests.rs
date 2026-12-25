@@ -21,12 +21,12 @@ use super::list::{Ended, List};
 use crate::platform::{CallError, Value};
 use crate::scripted::{Script, el, most};
 use crate::text::{Unit, small};
-use crate::values::uia::{AUTOMATION_ID, CONTROL_TYPE, NATIVE_WINDOW};
+use crate::values::uia::NATIVE_WINDOW;
 use verbatim_model::MAX_CHUNK_BYTES;
 use verbatim_model::objects::ElementKey;
 
-const CACHE: &[UiaPropertyId] = &[CONTROL_TYPE, AUTOMATION_ID, NATIVE_WINDOW];
-/// The line every test but Word's reads.
+const CACHE: &[UiaPropertyId] = &[NATIVE_WINDOW];
+/// The line the tests read.
 const LINE: &str = "go link on";
 const START: Endpoint = Endpoint::Start;
 const END: Endpoint = Endpoint::End;
@@ -232,7 +232,6 @@ fn the_rest_is_plain_once_half_the_time_is_gone() {
         before_link(script);
         script.children_in_range(el("in link"), Ok(vec![el("link")]));
         script.caches("link", NATIVE_WINDOW, &Value::I4(0));
-        script.caches("link", CONTROL_TYPE, &Value::I4(50005));
         weighs(script, "in link", 400);
         script.text(el("in link"), most(MAX_CHUNK_BYTES + 1), Ok(units("link")));
         script.compare(el("in link"), END, el("line"), END, Ok(-3));
@@ -274,7 +273,6 @@ fn a_line_that_got_shorter_keeps_its_text() {
         before_link(script);
         script.children_in_range(el("in link"), Ok(vec![el("link")]));
         script.caches("link", NATIVE_WINDOW, &Value::I4(0));
-        script.caches("link", CONTROL_TYPE, &Value::I4(50005));
         weighs(script, "in link", 400);
         script.text(el("in link"), most(MAX_CHUNK_BYTES + 1), Ok(units("link")));
         script.compare(el("in link"), END, el("line"), END, Ok(0));

@@ -31,17 +31,10 @@ use self::walk::{Control, Known, Stop, Walk};
 use super::text::text_of;
 use super::{Answered, Segment, Unanswered};
 use crate::arena::{Held, HeldObject, Node};
-use crate::platform::{Apis, CallError, CallErrorExt as _, Platform, Windows as _};
+use crate::platform::{Apis, CallError, CallErrorExt as _, Platform};
 use crate::run::Found;
 use crate::text::{Text, Unit, reads_ahead};
 use crate::values::{ControlReads, alone};
-
-/// The window class of Word's document (`UIAHandler/__init__.py` 83). The class
-/// is the window's, which Windows answers.
-const WORD_CLASS: &str = "_WwG";
-
-/// The text of a cell's end in Word (`NVDAObjects/UIA/wordDocument.py` 69).
-const END_OF_ROW: &str = "\u{7}";
 
 /// A unit read, before its places and its controls are kept.
 struct Read<P: Apis> {
@@ -108,7 +101,6 @@ impl<P: Apis> Segment<'_, P> {
         half: Option<Time>,
         step: &ReadTextWithFormatting,
     ) -> Answered<Walk<'w, P>> {
-        let window = platform.window(node.window.handle)?;
         let key = match alone(platform.runtime_id(element)) {
             Ok(key) => Some(key),
             Err(error @ CallError::Failed(_)) => {
@@ -126,7 +118,6 @@ impl<P: Apis> Segment<'_, P> {
             },
             pattern: None,
             window: node.window.clone(),
-            word: window.is_some_and(|window| window.class == WORD_CLASS),
             half,
             controls: ControlReads::new(&step.controls),
             asked: step.formats,
@@ -226,13 +217,7 @@ impl<P: Apis> Walk<'_, P> {
         self.list = List::new();
         self.open.clear();
         let plain: Vec<u16> = unit.text.encode_utf16().collect();
-        let walked = match self.range_of(&unit) {
-            Ok(None) => self.unit(&unit.range, &plain),
-            // An empty cell of Word's: the text is that of the range walked.
-            Ok(Some(start)) => self.unit(&start, &[]),
-            Err(stop) => Err(stop),
-        };
-        let ended = match walked {
+        let ended = match self.unit(&unit.range, &plain) {
             Ok(()) => Ended::Whole,
             Err(Stop::Full) => {
                 log::handled!(
@@ -268,21 +253,5 @@ impl<P: Apis> Walk<'_, P> {
         }
         let text = formatted(listed, &unit);
         Ok(Read { unit, text })
-    }
-
-    /// The start of an empty cell of a table in Word, which alone answers the
-    /// cell as what encloses it (`NVDAObjects/UIA/wordDocument.py` 722 to 735);
-    /// `None` for any other text, which is read by its own range.
-    fn range_of(&mut self, unit: &Unit<P::Range>) -> Result<Option<P::Range>, Stop> {
-        if !self.word || !(unit.text.is_empty() || unit.text == END_OF_ROW) {
-            return Ok(None);
-        }
-        let (range, start) = (&unit.range, Endpoint::Start);
-        Ok(Some(self.on()?.set_end(
-            range,
-            Endpoint::End,
-            range,
-            start,
-        )?))
     }
 }

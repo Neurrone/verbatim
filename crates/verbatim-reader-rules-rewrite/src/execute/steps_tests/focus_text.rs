@@ -7,7 +7,7 @@ use super::super::calls_tests::Reader;
 use super::{OWN, element, focus, focuses_document};
 use crate::platform::{CallError, Value, element_key};
 use crate::scripted::{el, most};
-use crate::values::uia::{AUTOMATION_ID, CONTROL_TYPE, NATIVE_WINDOW};
+use crate::values::uia::NATIVE_WINDOW;
 use verbatim_model::{FormatSet, MAX_CHUNK_BYTES, TextUnit};
 use verbatim_protocol::peer::ReaderNodeRef;
 use verbatim_protocol::peer::TextNodeRef;
@@ -173,7 +173,7 @@ fn a_program_answers_the_steps_beside_a_read_with_formatting() {
     script.set_end(el("unit"), start, el("unit"), end, Ok(el("past")));
     script.runtime_id(el("document"), element_key(vec![42, 1]));
     script.children_in_range(el("unit"), Ok(Vec::new()));
-    let cache = &[CONTROL_TYPE, AUTOMATION_ID, NATIVE_WINDOW];
+    let cache = &[NATIVE_WINDOW];
     script.enclosing_element(el("unit"), cache, Ok(Some(el("document"))));
     // The language, which is asked whatever is.
     let language = [UiaAttributeId(40004)];
