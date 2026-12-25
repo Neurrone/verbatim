@@ -25,6 +25,9 @@
 //!
 //! Cases run only when named:
 //!
+//! - `proxy-id`: the runtime id of what B's lookup of window 0 answers
+//!   during the queued operation, beside the id of the element that the same
+//!   lookup answers once the operation is done.
 //! - `again`: B's probe of window 0 once before the operation, then again
 //!   during it.
 //! - `whole-process`: B's probe of window 1, on the idle UI thread.
@@ -112,7 +115,7 @@ fn main() {
     }
     let mut report =
         Report::start("a-new-connection-fails-while-another-processs-remote-operation-is-queued");
-    let cases: [Case; 20] = [
+    let cases: [Case; 21] = [
         (
             "collision",
             true,
@@ -124,6 +127,12 @@ fn main() {
             true,
             "queueing A's remote operation; B reads a held element, A looks up and probes its own window, B runs a remote operation, an MSAA call, the raw probe and walks up from window 0's child window, each in a trial of its own",
             spared,
+        ),
+        (
+            "proxy-id",
+            false,
+            "queueing A's remote operation; B looks window 0 up and reads the answer's runtime id, then looks it up again once the operation is done",
+            proxy_id,
         ),
         (
             "again",
@@ -646,6 +655,46 @@ fn spared(report: &mut Report) {
         &runs(&up),
         "its own provider",
         deterministic(&up, &"own".to_owned()),
+    );
+}
+
+/// What a lookup of window `hwnd` answers, with its runtime id.
+fn looked_up_id(hwnd: isize) -> (String, Vec<i32>) {
+    let client = client();
+    let request = uia::cache_request(&client, &[UIA_ProviderDescriptionPropertyId]);
+    let found = uia::element_cached(&client, hwnd, &request.expect("a cache request"));
+    let served = uia::served_by(&found);
+    let id = verbatim_uia::runtime_id(&found.expect("the lookup answers an element"));
+    (served, id.expect("its runtime id"))
+}
+
+fn proxy_id(report: &mut Report) {
+    let mut served = Vec::new();
+    let mut ids = Vec::new();
+    for _ in 0..trials() {
+        let mut scene = Scene::new();
+        let hwnd = scene.provider.hwnd(0);
+        about(2);
+        let ((during_by, during_id), ..) =
+            during(&mut scene, true, true, move || looked_up_id(hwnd));
+        let (after_by, after_id) = looked_up_id(hwnd);
+        served.push(format!("{during_by}, then {after_by}"));
+        ids.push(during_id == after_id);
+        uia_facts_support::note::trace(&format!(
+            "window {hwnd}: {during_by} {during_id:?}, then {after_by} {after_id:?}"
+        ));
+    }
+    report.claim(
+        "B's lookup during A's queued remote operation, then after it, answers",
+        &runs(&served),
+        "UIA's window proxy, then the provider's own element",
+        deterministic(&served, &"proxy, then own".to_owned()),
+    );
+    report.claim(
+        "the two have one runtime id",
+        &runs(&ids),
+        "true",
+        deterministic(&ids, &true),
     );
 }
 
