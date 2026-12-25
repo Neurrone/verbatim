@@ -5,6 +5,7 @@ use std::io::{self, BufReader};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::Ordering;
 use std::thread;
+use std::time::Duration;
 
 use tracing::warn;
 use verbatim_control::protocol::{read_message, write_message};
@@ -13,8 +14,15 @@ use verbatim_input::keys::KeyName;
 use super::holds::Holds;
 use super::{NEXT_CONNECTION, dispatch};
 use crate::evidence::Follower;
-use crate::protocol::{AGENT_PROTOCOL_VERSION, Frame, ReplyPayload, Request, RequestEnvelope};
-use crate::{scenario_windows, tunnel};
+use crate::focus::await_lost_foreground;
+use crate::protocol::{
+    AGENT_PROTOCOL_VERSION, Frame, KillOutcome, ReplyPayload, Request, RequestEnvelope,
+};
+use crate::{process, scenario_windows, tunnel};
+
+/// How long a process that runs on may take to take in that it lost the
+/// foreground: a bound only, since it reads that with its first messages.
+const FOREGROUND_LOSS_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// One connection's own state, owned by its thread: its number, by which
 /// a scenario's recorded windows belong to it ([`scenario_windows`]), and
@@ -33,6 +41,8 @@ pub(super) struct Connection {
     /// The focus and texts its scenario's steps wait on, from the scenario's
     /// start.
     pub(super) follower: Option<Follower>,
+    /// The processes it suspended and has not resumed.
+    pub(super) still: Vec<u32>,
 }
 
 impl Connection {
@@ -44,6 +54,21 @@ impl Connection {
         self.follower
             .as_mut()
             .ok_or_else(|| io::Error::other("no focus is followed"))
+    }
+
+    /// Suspends process `pid` until [`Self::let_run`].
+    pub(super) fn hold_still(&mut self, pid: u32) -> io::Result<KillOutcome> {
+        self.still.push(pid);
+        process::suspend(pid)
+    }
+
+    /// Resumes process `pid`, and returns once it has taken in what became of
+    /// the foreground meanwhile.
+    pub(super) fn let_run(&mut self, pid: u32) -> io::Result<KillOutcome> {
+        self.still.retain(|still| *still != pid);
+        let outcome = process::resume_all(pid)?;
+        await_lost_foreground(pid, FOREGROUND_LOSS_TIMEOUT)?;
+        Ok(outcome)
     }
 }
 
@@ -112,6 +137,7 @@ fn handle_connection(stream: &TcpStream, pipe_name: &str) {
         held: Vec::new(),
         holds: None,
         follower: None,
+        still: Vec::new(),
     };
     let mut writer = match stream.try_clone() {
         Ok(writer) => writer,

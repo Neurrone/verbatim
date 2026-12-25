@@ -113,8 +113,9 @@ pub(super) fn state_request(connection: &mut Connection, id: u64, request: Reque
             )
         }
         Request::FocusNamed { name, timeout_us } => {
+            let still = connection.still.clone();
             let name = connection.follower().and_then(|follower| {
-                evidence::focus_named(follower, &name, Duration::from_micros(timeout_us))
+                evidence::focus_named(follower, &name, &still, Duration::from_micros(timeout_us))
             });
             evidence_reply(
                 id,

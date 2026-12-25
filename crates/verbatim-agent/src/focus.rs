@@ -24,11 +24,12 @@ use windows::Win32::UI::Accessibility::{
     TreeScope_Children, TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_SizeOfSetPropertyId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EVENT_OBJECT_FOCUS, EVENT_SYSTEM_FOREGROUND, GUITHREADINFO, GetClassNameW, GetForegroundWindow,
-    GetGUIThreadInfo,
+    EVENT_MAX, EVENT_MIN, EVENT_OBJECT_FOCUS, EVENT_SYSTEM_FOREGROUND, GUITHREADINFO,
+    GetClassNameW, GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId,
 };
 use windows::core::BSTR;
 
+use crate::desktop::all_top_level_windows;
 use crate::wait::{Events, until_read};
 
 pub(crate) use edit::ClassicEdit;
@@ -265,27 +266,94 @@ pub(crate) fn await_focused_window(timeout: Duration) -> io::Result<bool> {
         any_object: true,
         handles: &[],
     };
-    let focused = || Ok(gui_thread().filter(|info| !info.hwndFocus.is_invalid()));
+    let focused = || Ok(gui_thread(0).filter(|info| !info.hwndFocus.is_invalid()));
     Ok(until_read(&events, focused, timeout)?.is_some())
 }
 
 /// The window with the keyboard focus of the thread in the foreground,
 /// else its active window.
 fn focused_window() -> Option<HWND> {
-    let info = gui_thread()?;
+    let info = gui_thread(0)?;
     [info.hwndFocus, info.hwndActive]
         .into_iter()
         .find(|window| !window.is_invalid())
 }
 
-/// The windows of the thread in the foreground (`GetGUIThreadInfo`, local).
-fn gui_thread() -> Option<GUITHREADINFO> {
+/// Waits up to `timeout` for process `pid`, which ran on after a hang, to have
+/// taken in that it lost the foreground meanwhile, if it did.
+///
+/// Until its thread reads that from its queue its window is still the thread's
+/// active one, and one brought forward again before then is no change to
+/// Windows, which raises no foreground or focus event of it.
+///
+/// # Errors
+///
+/// Returns an error if it had not by then.
+pub(crate) fn await_lost_foreground(pid: u32, timeout: Duration) -> io::Result<()> {
+    let (_, front) = thread_and_process(foreground());
+    if front == pid {
+        return Ok(());
+    }
+    let events = Events {
+        ranges: &[(EVENT_MIN, EVENT_MAX)],
+        process: pid,
+        thread: 0,
+        any_object: true,
+        handles: &[],
+    };
+    let started = Instant::now();
+    let mut reads = 0_u32;
+    let taken = until_read(
+        &events,
+        || {
+            reads += 1;
+            let active = all_top_level_windows()
+                .into_iter()
+                .map(thread_and_process)
+                .filter(|&(_, process)| process == pid)
+                .any(|(thread, _)| {
+                    gui_thread(thread).is_some_and(|info| !info.hwndActive.is_invalid())
+                });
+            Ok((!active).then_some(()))
+        },
+        timeout,
+    )?;
+    tracing::info!(
+        pid,
+        reads,
+        elapsed_ms = started.elapsed().as_secs_f64() * 1000.0,
+        taken = taken.is_some(),
+        "waited for a process that ran on to take in that it lost the foreground"
+    );
+    taken.ok_or_else(|| {
+        io::Error::other(format!(
+            "process {pid} ran on, and had not taken in after {timeout:?} that it lost the foreground"
+        ))
+    })
+}
+
+fn foreground() -> HWND {
+    // SAFETY: no preconditions.
+    unsafe { GetForegroundWindow() }
+}
+
+/// The thread and the process that own `window`, zeros for one that is gone.
+fn thread_and_process(window: HWND) -> (u32, u32) {
+    let mut process = 0;
+    // SAFETY: tolerates any handle; `process` is an owned local.
+    let thread = unsafe { GetWindowThreadProcessId(window, Some(&raw mut process)) };
+    (thread, process)
+}
+
+/// The windows of `thread`, 0 for the one in the foreground
+/// (`GetGUIThreadInfo`, local).
+fn gui_thread(thread: u32) -> Option<GUITHREADINFO> {
     let mut info = GUITHREADINFO {
         cbSize: u32::try_from(size_of::<GUITHREADINFO>()).unwrap_or(0),
         ..Default::default()
     };
     // SAFETY: `info` is a local with `cbSize` set, which the call fills in.
-    unsafe { GetGUIThreadInfo(0, &raw mut info) }.ok()?;
+    unsafe { GetGUIThreadInfo(thread, &raw mut info) }.ok()?;
     Some(info)
 }
 

@@ -169,6 +169,8 @@ pub(crate) fn characters(text: &str) -> io::Result<u32> {
 /// not `name`. The name that came with the focus event is taken when it is
 /// `name`, so a program that hangs as it gives the focus is asked nothing;
 /// any other is read again, since a control may be renamed after its event.
+/// One of a process in `still`, which the agent suspended, is waited past: the
+/// read would fail only at UI Automation's timeout of 20 seconds.
 ///
 /// # Errors
 ///
@@ -176,6 +178,7 @@ pub(crate) fn characters(text: &str) -> io::Result<u32> {
 pub(crate) fn focus_named(
     follower: &mut Follower,
     name: &str,
+    still: &[u32],
     timeout: Duration,
 ) -> io::Result<(String, Option<String>)> {
     through_uia("FocusNamed", || {
@@ -188,6 +191,11 @@ pub(crate) fn focus_named(
             if unsafe { focus.CachedName() }.is_ok_and(|cached| cached == name) {
                 name.clone_into(&mut last);
                 return Ok(Some(()));
+            }
+            // SAFETY: as above.
+            let process = unsafe { focus.CachedProcessId() };
+            if process.is_ok_and(|process| still.contains(&process.cast_unsigned())) {
+                return Ok(None);
             }
             // SAFETY: as above.
             let Some(read) = unless_gone(unsafe { focus.CurrentName() })? else {

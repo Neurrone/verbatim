@@ -142,7 +142,8 @@ pub enum Request {
         pid: u32,
     },
     /// Resumes every thread of a process that `SuspendProcess` suspended
-    /// once. Answered as it is.
+    /// once. Answered as it is, once a process with windows has taken in that
+    /// it lost the foreground meanwhile, if it did.
     ResumeProcess {
         /// The OS process id.
         pid: u32,

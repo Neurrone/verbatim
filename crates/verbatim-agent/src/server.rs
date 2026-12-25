@@ -50,8 +50,8 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
         request @ Request::LaunchVerbatim { .. } => launch_verbatim(connection, id, request),
         Request::KillProcess { pid, reach } => killed(id, process::kill(pid, reach)),
         Request::CrashProcess { pid } => killed(id, process::crash(pid)),
-        Request::SuspendProcess { pid } => killed(id, process::suspend(pid)),
-        Request::ResumeProcess { pid } => killed(id, process::resume_all(pid)),
+        Request::SuspendProcess { pid } => killed(id, connection.hold_still(pid)),
+        Request::ResumeProcess { pid } => killed(id, connection.let_run(pid)),
         request @ (Request::EndLaunched { .. }
         | Request::WriteStdin { .. }
         | Request::EndLaunch { .. }
