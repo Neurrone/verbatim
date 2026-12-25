@@ -180,7 +180,8 @@ pub(crate) enum CaretEvents {
     /// caret events are dropped (#12855, #13098).
     IgnoresWordDocument,
     /// An `IAccessible2` object, which raises caret events of its own (655 to
-    /// 660), through whichever API it is read. The MSAA caret can move first:
+    /// 660), or an element whose nearest window's own object is one. The MSAA
+    /// caret can move first:
     /// a browser moves it as it draws it, up to 60 ms before the text a reader
     /// is given has the new caret, so a caret key's wait that took the event
     /// read the line the caret had left.
