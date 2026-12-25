@@ -56,7 +56,7 @@ impl What {
                 event.cached().clone()
             }
         };
-        let carries = Carries::of(&told);
+        let carries = Carries::of(&told, event.property());
         let at = on.ancestry_entry();
         let rules = Rules::loaded();
         let kept = cx.with(true, |shared| {
@@ -261,8 +261,17 @@ struct Carries {
 }
 
 impl Carries {
-    /// What `told` carries.
-    fn of(told: &Cached) -> Self {
+    /// What `told` carries, with a change of `changed` when it tells a
+    /// property's. A name is taken only as the change itself: every event has
+    /// its control's cached, and one whose read failed beside another
+    /// property's change would clear the name kept. A new name is told by its
+    /// own change.
+    fn of(told: &Cached, changed: Option<PropertyId>) -> Self {
+        let name = if changed == Some(PropertyId::Name) {
+            value::<props::Name>(told)
+        } else {
+            announcement::Change::Keep
+        };
         // A range value is the value only of a control with no Value
         // pattern, as NVDA's UIA `_get_value` rounds it only when `UIAValue`
         // is not supported (`NVDAObjects/UIA/__init__.py` 2370 to 2375). A
@@ -281,7 +290,7 @@ impl Carries {
             carried @ announcement::Change::To(_) => carried,
         };
         Self {
-            name: value::<props::Name>(told),
+            name,
             role: value::<props::Role>(told),
             value: now,
             states: value::<props::States>(told),
@@ -360,7 +369,7 @@ mod tests {
     use verbatim_model::{State, StateSet};
     use verbatim_protocol::peer::EventKind as K;
     use verbatim_protocol::peer::tell::EVENT_KINDS;
-    use verbatim_protocol::peer::{Cached, PropertyRead, PropertyReads};
+    use verbatim_protocol::peer::{AppFailure, Cached, PropertyRead, PropertyReads};
 
     use super::{Becomes, Carries, MadeByCore, becomes, nothing_read};
     use crate::features::Placed;
@@ -384,7 +393,8 @@ mod tests {
                 id,
                 value: Ok(Some(value)),
             });
-            Carries::of(&Cached::new(PropertyReads(reads.collect())).expect("of their kinds"))
+            let cached = Cached::new(PropertyReads(reads.collect())).expect("of their kinds");
+            Carries::of(&cached, Some(PropertyId::States))
         };
         let (text, value) = (PropertyId::HasTextPattern, PropertyId::HasValuePattern);
         let after = |was: &[State], flags: &[(PropertyId, bool)]| {
@@ -401,6 +411,28 @@ mod tests {
         assert_eq!(after(&read_only, &[(text, true), (value, true)]), as_told);
         assert_eq!(after(&read_only, &[(text, false)]), as_told);
         assert_eq!(after(&[], &[(text, true), (value, false)]), as_told);
+    }
+
+    /// A name cached beside another property's change is not taken, whatever
+    /// its read held, so a failed one clears nothing; a changed name is.
+    #[test]
+    fn a_name_is_taken_only_as_the_change_itself() {
+        let named = |name| {
+            let id = PropertyId::Name;
+            let reads = PropertyReads(vec![PropertyRead { id, value: name }]);
+            Cached::new(reads).expect("of its kind")
+        };
+        let text = |name: &str| Ok(Some(PropertyValue::Text(name.to_owned())));
+        let after = |name, changed| {
+            let kept = Carries::of(&named(text("Kept")), Some(PropertyId::Name));
+            let read = Carries::of(&named(name), changed).update(&kept.update(&nothing_read()));
+            read.name().expect("read").cloned()
+        };
+        let kept = Some("Kept".to_owned());
+        let (value, name) = (Some(PropertyId::Value), Some(PropertyId::Name));
+        assert_eq!(after(Err(AppFailure::TimedOut), value), kept);
+        assert_eq!(after(text("New"), value), kept);
+        assert_eq!(after(text("New"), name), Some("New".to_owned()));
     }
 
     /// The variant of `What` an event becomes, `None` for none.

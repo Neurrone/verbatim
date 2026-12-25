@@ -502,7 +502,8 @@ names_no_ids!(Time, Worked, ElementKey, WinEventTell, UiaEvent);
 #[cfg(test)]
 mod tests {
     use super::super::read::{PropertyRead, PropertyReads};
-    use super::event_kinds::UIA_FOCUS_CACHED;
+    use super::event_kinds::UIA_CACHED;
+    use crate::peer::CachedId;
     use super::*;
 
     /// Each kind's name is its own, and each kind is listed once.
@@ -540,10 +541,27 @@ mod tests {
         }
     }
 
-    /// A UI Automation focus carries what the overrides read.
+    /// Every UI Automation event carries the one list, a control's facts
+    /// as a rule matches them, but the caret's and the text's, which carry
+    /// nothing, as Verbatim's own kinds do.
     #[test]
-    fn a_uia_focus_carries_what_the_overrides_read() {
-        assert_eq!(EventKind::UiaFocus.entry().cached, UIA_FOCUS_CACHED);
+    fn every_uia_event_but_the_carets_and_the_texts_carries_the_one_list() {
+        let bare = [
+            EventKind::UiaTextChanged,
+            EventKind::UiaTextSelectionChanged,
+            EventKind::TerminalChanged,
+            EventKind::HungWindow,
+        ];
+        for kind in EVENT_KINDS {
+            let entry = kind.entry();
+            let win = matches!(entry.teller, Teller::ListenerHook | Teller::ConsoleHost);
+            let expected: &[CachedId] = if win || bare.contains(kind) {
+                &[]
+            } else {
+                UIA_CACHED
+            };
+            assert_eq!(entry.cached, expected, "{kind:?}");
+        }
         assert_eq!(EventKind::UiaFocus.entry().merge, Merge::Never);
     }
 

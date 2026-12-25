@@ -9,19 +9,19 @@ use crate::peer::CachedId;
 #[cfg(any(test, feature = "fixtures"))]
 use crate::peer::fixtures::Example;
 
-// Every UI Automation kind whose element can be outside the focus ancestry
-// caches its role, whether it has a text pattern, its class name, automation
-// id and framework, the description of its provider and its control type, from NVDA's base cache
-// request (`UIAHandler/__init__.py` 61 to 74), which that control's
-// behaviours and the rules of extensions tell it by; the caret and text
-// changes, heard only on the
-// focus, whose behaviours the focus ancestry keeps, cache none of them
-// (Claude, 2026-12-05).
-
-/// What a UI Automation focus or menu opening carries: what Core's
-/// native-element test, its overrides and its rules for an application's
-/// elements read.
-pub(super) const UIA_FOCUS_CACHED: &[CachedId] = &[
+/// What every UI Automation event carries of its element but the caret's and
+/// the text's, which are heard only on a followed control, whose facts Core
+/// keeps. It holds what NVDA's base cache request does that Core reads
+/// (`UIAHandler/__init__.py` 61 to 74), by which a control's behaviours and
+/// the rules of extensions tell it apart, and the Value pattern's presence,
+/// which decides whether a told range value is the control's value, as only
+/// a control with no Value pattern has its range value as its value. A
+/// property's change also carries what the changed property is read from.
+///
+/// One list for every kind, which no extension grows, since a registration
+/// is a recorded call and a changed one fails every recording (Claude,
+/// 2026-12-25).
+pub(super) const UIA_CACHED: &[CachedId] = &[
     CachedId::Name,
     CachedId::Role,
     CachedId::ClassName,
@@ -29,62 +29,7 @@ pub(super) const UIA_FOCUS_CACHED: &[CachedId] = &[
     CachedId::NativeWindow,
     CachedId::Process,
     CachedId::HasTextPattern,
-    CachedId::FrameworkId,
-    CachedId::ProviderDescription,
-    CachedId::ControlType,
-];
-
-/// What an element's selection carries.
-const ELEMENT_SELECTED_CACHED: &[CachedId] = &[
-    CachedId::Name,
-    CachedId::Role,
-    CachedId::States,
-    CachedId::ClassName,
-    CachedId::NativeWindow,
-    CachedId::Process,
-    CachedId::HasTextPattern,
-    CachedId::AutomationId,
-    CachedId::FrameworkId,
-    CachedId::ProviderDescription,
-    CachedId::ControlType,
-];
-
-/// What a window's opening carries: the name, which a toast is spoken by
-/// (Claude, 2026-11-22).
-const WINDOW_OPENED_CACHED: &[CachedId] = &[
-    CachedId::Name,
-    CachedId::ClassName,
-    CachedId::NativeWindow,
-    CachedId::Role,
-    CachedId::HasTextPattern,
-    CachedId::AutomationId,
-    CachedId::FrameworkId,
-    CachedId::ProviderDescription,
-    CachedId::ControlType,
-];
-
-/// What a notification and a progress bar's change carry.
-const ANNOUNCED_CACHED: &[CachedId] = &[
-    CachedId::ClassName,
-    CachedId::AutomationId,
-    CachedId::NativeWindow,
-    CachedId::Process,
-    CachedId::Role,
-    CachedId::HasTextPattern,
-    CachedId::FrameworkId,
-    CachedId::ProviderDescription,
-    CachedId::ControlType,
-];
-
-/// What a followed property's change carries: the Value pattern's presence
-/// decides whether a told range value is the control's value, as only a
-/// control with no Value pattern has its range value as its value.
-const PROPERTY_CHANGED_CACHED: &[CachedId] = &[
-    CachedId::HasTextPattern,
-    CachedId::Role,
     CachedId::HasValuePattern,
-    CachedId::ClassName,
-    CachedId::AutomationId,
     CachedId::FrameworkId,
     CachedId::ProviderDescription,
     CachedId::ControlType,
@@ -388,13 +333,13 @@ event_kinds! {
     }
     uia: {
         /// A UI Automation menu opened.
-        MenuOpened => UiaMenuOpened ["UI Automation menu opened", ListenerGlobalGroup, UIA_FOCUS_CACHED, Never],
+        MenuOpened => UiaMenuOpened ["UI Automation menu opened", ListenerGlobalGroup, UIA_CACHED, Never],
         /// A UI Automation element was selected.
         ElementSelected => UiaElementSelected ["UI Automation element selected",
             ListenerGlobalGroup,
-            ELEMENT_SELECTED_CACHED, Object],
+            UIA_CACHED, Object],
         /// A UI Automation window opened, a toast candidate.
-        WindowOpened => UiaWindowOpened ["UI Automation window opened", ListenerGlobalGroup, WINDOW_OPENED_CACHED, Never],
+        WindowOpened => UiaWindowOpened ["UI Automation window opened", ListenerGlobalGroup, UIA_CACHED, Never],
         /// A UI Automation notification, with its text, kind, processing
         /// and activity id.
         Notification {
@@ -402,18 +347,18 @@ event_kinds! {
             kind: NotificationKind,
             processing: NotificationProcessing,
             activity: String,
-        } => UiaNotification ["UI Automation notification", ListenerGlobalGroup, ANNOUNCED_CACHED, Never],
+        } => UiaNotification ["UI Automation notification", ListenerGlobalGroup, UIA_CACHED, Never],
         /// A UI Automation progress bar's range value changed, anywhere on
         /// the desktop, as its event's cache gave it: its percentage, and
         /// the centre of its rectangle, by which its last percentage is
         /// kept, `None` when it reports none.
         Progress { percent: Percent, place: Option<(i32, i32)> }
-            => UiaProgress ["UI Automation progress", ListenerGlobalGroup, ANNOUNCED_CACHED, Object],
+            => UiaProgress ["UI Automation progress", ListenerGlobalGroup, UIA_CACHED, Object],
         /// A property of a followed UI Automation element changed, to the
         /// value it carries.
         PropertyChanged(PropertyChange) => UiaPropertyChanged ["UI Automation property changed",
             OutpostFollowGroup,
-            PROPERTY_CHANGED_CACHED, Object],
+            UIA_CACHED, Object],
         /// The text of a followed UI Automation element changed.
         TextChanged => UiaTextChanged ["UI Automation text changed", OutpostFollowGroup, &[], Object],
         /// The text selection of a followed UI Automation element changed:
@@ -423,7 +368,7 @@ event_kinds! {
     }
     own: {
         /// A UI Automation focus.
-        UiaFocus ["UI Automation focus", ListenerFocusHandler, UIA_FOCUS_CACHED, Never],
+        UiaFocus ["UI Automation focus", ListenerFocusHandler, UIA_CACHED, Never],
         /// A change signal of the terminal `Follow` names: Windows
         /// Terminal's text-changed or caret event of the terminal's
         /// element, or one of the console host's five console events of its
