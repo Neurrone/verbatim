@@ -109,6 +109,13 @@ pub(crate) fn apply_command(
             let index = set_name(tree, &id, text).ok_or_else(|| unknown(&id))?;
             raise_property_changed(tree, hwnd, index, UIA_NamePropertyId)?;
         }
+        TreeCommand::SetText(id, text) => {
+            let mut tree = tree
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let index = tree.index_of(&id).ok_or_else(|| unknown(&id))?;
+            tree.nodes[index].text = Some(text.encode_utf16().collect());
+        }
         TreeCommand::Caret(id, start, end, at_end) => {
             set_selection(tree, &id, (start, end), at_end)?;
         }

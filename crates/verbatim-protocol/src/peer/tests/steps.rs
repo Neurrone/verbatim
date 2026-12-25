@@ -188,6 +188,7 @@ fn with_subject(of: StepPlace) -> Vec<Op> {
             subject: result(of),
             before: Before::Baseline(baseline()),
             after: CARET,
+            whole: true,
         }
         .into(),
         MoveBySentence {
@@ -312,6 +313,7 @@ fn a_comparison_and_a_colour_read_name_the_steps_they_need() {
             subject: element(),
             before,
             after,
+            whole: false,
         };
         after_them(op.into()).err()
     };

@@ -60,7 +60,7 @@ A fact can be tested in these ways:
 - `states`, `supports`, `missing` and `blank` can hold several at once, so a list must say which it means: `states = { all-of = ["focused", "selected"] }`, or `any-of`.
 - Nothing to say: `blank = "name"`, for a name that is absent, empty or only spaces. `missing = "name"`, in MSAA, is for one absent, only spaces, or whose one reading failed; an empty name is not missing.
 - `not`, `any-of` and `all-of` also combine whole groups of facts. At most three of `not` and `any-of` may stand inside each other.
-- `parent`, `previous`, `next`, `first-child`, `last-child`, `ancestor` and `child` describe a nearby control. Looking at one costs time, so the rule must also say which controls it is about, as by `role`; a window's class is not enough.
+- `parent`, `previous`, `next`, `first-child`, `last-child`, `ancestor` and `child` describe a nearby control. The rule must also say directly which controls it is about, as by `role`; a window's class is not enough. A rule on a focus may name `parent` or `ancestor` without it ([nearby controls](matchers.md#nearby-controls)).
 - Five facts, such as `is-current-focus`, describe an MSAA focus before it is accepted.
 
 If a control no longer answers, no test of it matches, so a `not` does.

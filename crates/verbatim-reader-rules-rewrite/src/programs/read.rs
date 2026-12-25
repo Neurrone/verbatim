@@ -4,14 +4,16 @@
 
 use std::fmt;
 
+use verbatim_model::SelectionDifference;
 use verbatim_protocol::peer::Time;
 use verbatim_windows_calls::api::program::{
-    CaretAnswer, Got, MoveAnswer, ProgramFailure, RangeGot, StepRead, Text, TextAnswer, UnitAnswer,
-    VisibleAnswer,
+    CaretAnswer, Got, MoveAnswer, ProgramFailure, RangeGot, SelectionAnswer, StepRead, Text,
+    TextAnswer, UnitAnswer, VisibleAnswer,
 };
 
 use crate::execute::{CaretRead, MoveRead, Raw, TextRead, VisibleRead};
 use crate::platform::Apis;
+use crate::selection::{Ends, Part, difference};
 use crate::text::{RangeRead, Unit, char_count, range_text, reads_ahead};
 use verbatim_windows_calls::api::Missed;
 
@@ -104,14 +106,14 @@ pub fn raw<A: Apis>(read: StepRead<A::Range>, began: Time) -> Decoded<Raw<A::Ran
             char_offset: counted(before)?,
         }),
         StepRead::ComparePoints(order) => Raw::ComparePoints(order?.cmp(&0)),
+        StepRead::CompareSelection(compared) => Raw::CompareSelection(read_difference(compared)?),
     })
 }
 
 fn read_caret<R>(caret: CaretAnswer<R>) -> Decoded<Option<CaretRead<R>>> {
     let CaretAnswer {
         has,
-        // The selection is kept by its ends, the caret and `end`.
-        range: _,
+        range: selection,
         caret,
         empty,
         end,
@@ -128,10 +130,48 @@ fn read_caret<R>(caret: CaretAnswer<R>) -> Decoded<Option<CaretRead<R>>> {
         Some((range(end)?, at_start))
     };
     Ok(Some(CaretRead {
+        selection: range(selection)?,
         caret: range(caret)?,
         char_offset: counted(before)?,
         ends,
     }))
+}
+
+/// As `Text::difference` reads it by calls.
+fn read_difference(compared: SelectionAnswer) -> Decoded<SelectionDifference> {
+    let SelectionAnswer {
+        start,
+        end,
+        new_length,
+        old_length,
+        start_to_end,
+        end_to_start,
+        new,
+        old,
+        start_part,
+        end_part,
+        whole,
+    } = compared;
+    let (start, end) = (start?.cmp(&0), end?.cmp(&0));
+    if start.is_eq() && end.is_eq() {
+        return Ok(SelectionDifference::Unchanged);
+    }
+    let ends = Ends {
+        start,
+        end,
+        new_empty: new_length? == 0,
+        old_empty: old_length? == 0,
+        start_to_end: start_to_end?.cmp(&0),
+        end_to_start: end_to_start?.cmp(&0),
+    };
+    difference(ends, whole, |part| {
+        utf16(match part {
+            Part::New => new.clone(),
+            Part::Old => old.clone(),
+            Part::StartOut | Part::StartIn => start_part.clone(),
+            Part::EndOut | Part::EndIn => end_part.clone(),
+        })
+    })
 }
 
 fn read_text<A: Apis>(text: TextAnswer<A::Range>) -> Decoded<TextRead<A::Range>> {

@@ -38,6 +38,7 @@ use super::walk::{Ancestors, PathFrom, Resume, Subtree, UiaControllerFor};
 use super::walk_answers::{
     ReaderCrossingWalkAnswer, ReaderNodeAnswer, ReaderPathAnswer, ReaderTested, SubtreeAnswer,
 };
+pub use verbatim_model::Order;
 use verbatim_model::objects::RuntimeId;
 pub use verbatim_model::steps::{
     Check, EffectTest, FoundText, Located, MAX_FIND_CALLS, MAX_FIND_MATCHES, MAX_STEPS, MAX_UNITS,
@@ -388,7 +389,8 @@ steps! {
         /// Whether each line loses the spaces at its end.
         trim: bool,
     } => RangeText,
-    /// How the selection an earlier [`Caret`] read differs from another.
+    /// How the selection an earlier [`Caret`] read differs from the one
+    /// held before it.
     CompareSelection [TextCondition] {
         /// The text subject.
         subject: Subject<TextNodeRef>,
@@ -396,6 +398,9 @@ steps! {
         before: Before,
         /// The [`Caret`].
         after: StepPlace,
+        /// Whether the whole new selection is read too, for the general
+        /// words, once an end has moved.
+        whole: bool,
     } => SelectionDifference,
     /// Select the text between two points; two equal ones move the caret.
     /// Answers when the selection began.
@@ -525,17 +530,6 @@ impl Candidates {
         let equal = equal.into_iter().map(|node| (node, false));
         equal.chain(at_address.into_iter().map(|node| (node, true)))
     }
-}
-
-/// Where a point lies by another.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum Order {
-    /// Before it.
-    Before,
-    /// At it.
-    Same,
-    /// After it.
-    After,
 }
 
 /// How many workers abandoned to calls that never returned end a peer.

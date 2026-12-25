@@ -124,6 +124,20 @@ fn shapes(kind: OpKind, count: u16) -> Vec<Shape> {
                 all.push(Shape::ComparePoints { point, than: point });
             }
         }
+        OpKind::CompareSelection => {
+            for (before, after) in [
+                (Spot::Imported(0), Spot::Imported(0)),
+                (Spot::Imported(0), Spot::Step(0, Of::Selection)),
+            ] {
+                for whole in [false, true] {
+                    all.push(Shape::CompareSelection {
+                        before,
+                        after,
+                        whole,
+                    });
+                }
+            }
+        }
         other @ (OpKind::Read
         | OpKind::Test
         | OpKind::PathFrom
@@ -134,7 +148,6 @@ fn shapes(kind: OpKind, count: u16) -> Vec<Shape> {
         | OpKind::IsOneOf
         | OpKind::Activate
         | OpKind::TakeFocus
-        | OpKind::CompareSelection
         | OpKind::Locate
         | OpKind::MoveBySentence
         | OpKind::FindText
@@ -245,8 +258,13 @@ fn a_point_is_taken_only_from_a_step_that_reads_it() {
         end: Spot::End,
         through: None,
     };
-    let caret = [Of::Caret, Of::SelectionStart, Of::SelectionEnd];
-    let kinds: [(Shape, &[Of]); 7] = [
+    let caret = [
+        Of::Caret,
+        Of::SelectionStart,
+        Of::SelectionEnd,
+        Of::Selection,
+    ];
+    let kinds: [(Shape, &[Of]); 8] = [
         (CARET, &caret),
         (
             Shape::ReadText {
@@ -276,11 +294,20 @@ fn a_point_is_taken_only_from_a_step_that_reads_it() {
             },
             &[],
         ),
+        (
+            Shape::CompareSelection {
+                before: Spot::Imported(0),
+                after: Spot::Imported(0),
+                whole: true,
+            },
+            &[],
+        ),
     ];
     let every = [
         Of::Caret,
         Of::SelectionStart,
         Of::SelectionEnd,
+        Of::Selection,
         Of::ChunkStart,
         Of::ChunkEnd,
         Of::VisibleStart,

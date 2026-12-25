@@ -108,6 +108,7 @@ impl<R> Raw<R> {
                 | (Op::Visible(_), Self::Visible(_))
                 | (Op::Move(_), Self::Move(_))
                 | (Op::ComparePoints(_), Self::ComparePoints(_))
+                | (Op::CompareSelection(_), Self::CompareSelection(_))
         )
     }
 }

@@ -43,6 +43,8 @@ pub enum Of {
     SelectionStart,
     /// A `Caret`'s selection end.
     SelectionEnd,
+    /// A `Caret`'s selection, its two ends one range.
+    Selection,
     /// The start of a `ReadText`'s first unit.
     ChunkStart,
     /// The end of a `ReadText`'s first unit.
@@ -62,7 +64,7 @@ impl Of {
         matches!(
             (self, shape),
             (
-                Self::Caret | Self::SelectionStart | Self::SelectionEnd,
+                Self::Caret | Self::SelectionStart | Self::SelectionEnd | Self::Selection,
                 Shape::Caret { .. }
             ) | (Self::ChunkStart | Self::ChunkEnd, Shape::ReadText { .. })
                 | (Self::VisibleStart | Self::VisibleEnd, Shape::Visible)
@@ -157,6 +159,15 @@ pub enum Shape {
         /// The one it is compared with.
         than: Spot,
     },
+    /// `CompareSelection`.
+    CompareSelection {
+        /// The whole range of the selection held before.
+        before: Spot,
+        /// The whole range of the one read since.
+        after: Spot,
+        /// Whether the whole of the one read since is read too.
+        whole: bool,
+    },
 }
 
 impl Shape {
@@ -168,6 +179,7 @@ impl Shape {
             Self::ReadText { at, .. } | Self::Move { at, .. } => vec![*at],
             Self::ReadRange(ends) | Self::Select(ends) => ends.spots().collect(),
             Self::ComparePoints { point, than } => vec![*point, *than],
+            Self::CompareSelection { before, after, .. } => vec![*before, *after],
         }
     }
 
@@ -186,7 +198,8 @@ impl Shape {
             | Self::Select(_)
             | Self::Visible
             | Self::Move { .. }
-            | Self::ComparePoints { .. } => 0,
+            | Self::ComparePoints { .. }
+            | Self::CompareSelection { .. } => 0,
         }
     }
 }
@@ -405,6 +418,8 @@ pub enum StepRead<R> {
     Move(MoveAnswer<R>),
     /// A `ComparePoints`'s: how the first point's start compares.
     ComparePoints(Got<i32>),
+    /// A `CompareSelection`'s.
+    CompareSelection(SelectionAnswer),
 }
 
 /// A range register's value: a range, or none for a null.
@@ -491,6 +506,36 @@ pub struct MoveAnswer<R> {
     pub before: Option<Got<Text>>,
 }
 
+/// A `CompareSelection`'s registers. All but the first two mean something
+/// only when one of those is not zero: an end moved.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SelectionAnswer {
+    /// How the new start compares with the old one.
+    pub start: Got<i32>,
+    /// How the new end compares with the old one.
+    pub end: Got<i32>,
+    /// How the new end compares with the new start: zero when nothing is
+    /// selected.
+    pub new_length: Got<i32>,
+    /// How the old end compares with the old start, as it is now.
+    pub old_length: Got<i32>,
+    /// How the new start compares with the old end.
+    pub start_to_end: Got<i32>,
+    /// How the new end compares with the old start.
+    pub end_to_start: Got<i32>,
+    /// The new selection's text, where the whole of it is a changed part or
+    /// was asked for.
+    pub new: Got<Text>,
+    /// The old selection's, where the whole of it is a changed part.
+    pub old: Got<Text>,
+    /// The text between the two starts, where that is a changed part.
+    pub start_part: Got<Text>,
+    /// The text between the two ends, where that is one.
+    pub end_part: Got<Text>,
+    /// Whether the whole of the new selection was asked for.
+    pub whole: bool,
+}
+
 /// Each range of an answer through `f`, stopping at its first error.
 struct Through<'f, F>(&'f mut F);
 
@@ -561,6 +606,7 @@ impl<'a, F> Through<'_, F> {
                 before: moved.before.clone(),
             }),
             StepRead::ComparePoints(order) => StepRead::ComparePoints(*order),
+            StepRead::CompareSelection(read) => StepRead::CompareSelection(read.clone()),
         })
     }
 }

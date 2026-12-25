@@ -11,15 +11,16 @@
 
 use std::cmp::Ordering;
 
-use verbatim_model::{EditSelection, TextUnit};
-use verbatim_protocol::peer::Failure;
-use verbatim_protocol::peer::batch::{Op, Point, SelectionEdge, StepRefusal, Through};
+use verbatim_model::{EditSelection, SelectionDifference, TextUnit};
+use verbatim_protocol::peer::batch::{Before, Op, Point, SelectionEdge, StepRefusal, Through};
+use verbatim_protocol::peer::{Failure, Id};
 
 use super::text::{CaretRead, Places, Raw, TextRead};
 use super::{Answered, Segment, UNSUPPORTED, Unanswered, missed};
 use crate::arena::{Held, Node};
 use crate::edit::EditText;
 use crate::platform::{Apis, Platform};
+use crate::selection::{Ends, Part, difference};
 use crate::text::{RangeRead, Unit, small};
 use crate::values::Object;
 
@@ -28,12 +29,14 @@ pub(crate) enum EditPlaces {}
 
 impl<P: Apis> Places<P> for EditPlaces {
     type Point = u32;
+    /// Its offsets stay where they are, as NVDA's `EM_GETSEL` pair does.
+    type Selection = ();
 
     fn point(at: u32, text: String) -> Held<P> {
         Held::EditPoint { at, text }
     }
 
-    fn selection(start: u32, end: u32) -> Held<P> {
+    fn selection((): (), start: u32, end: u32) -> Held<P> {
         Held::EditSelection(EditSelection { start, end })
     }
 }
@@ -49,7 +52,7 @@ impl<P: Apis> Segment<'_, P> {
         platform: &mut Platform<P>,
         node: &Node<P>,
         op: &Op,
-    ) -> Answered<Raw<u32>> {
+    ) -> Answered<Raw<u32, ()>> {
         let Object::Msaa(object) = node.object() else {
             return Err(Unanswered::Failed(Failure::Defect));
         };
@@ -59,7 +62,7 @@ impl<P: Apis> Segment<'_, P> {
         raw
     }
 
-    fn edit_raw(&mut self, text: &mut EditText<'_, P>, op: &Op) -> Answered<Raw<u32>> {
+    fn edit_raw(&mut self, text: &mut EditText<'_, P>, op: &Op) -> Answered<Raw<u32, ()>> {
         Ok(match op {
             Op::Caret(step) => {
                 // `POSITION_CARET` is the selection's start
@@ -69,6 +72,7 @@ impl<P: Apis> Segment<'_, P> {
                 let ends =
                     (selection.start != selection.end).then_some((selection.end, caret == 0));
                 Raw::Caret(Some(CaretRead {
+                    selection: (),
                     caret,
                     char_offset: step
                         .char_offset
@@ -107,6 +111,15 @@ impl<P: Apis> Segment<'_, P> {
             Op::ComparePoints(step) => {
                 Raw::ComparePoints(self.edit_order(text, (&step.point, &step.than))?)
             }
+            Op::CompareSelection(step) => {
+                let held = |id: Id| self.arena.edit_selection(id).map_err(missed);
+                let new = held(self.kept_selection(step.after)?)?;
+                let old = held(match &step.before {
+                    Before::Baseline(baseline) => baseline.id(),
+                    Before::SelectionOf(place) => self.kept_selection(*place)?,
+                })?;
+                Raw::CompareSelection(edit_difference(text, new, old, step.whole)?)
+            }
             // TODO(port): moving a point and selecting, the review commands'
             // build; the rest are the product phase's, or steps `text_node`
             // refused.
@@ -123,7 +136,6 @@ impl<P: Apis> Segment<'_, P> {
             | Op::IsOneOf(_)
             | Op::Activate(_)
             | Op::TakeFocus(_)
-            | Op::CompareSelection(_)
             | Op::Locate(_)
             | Op::MoveBySentence(_)
             | Op::FindText(_)
@@ -212,6 +224,40 @@ impl<P: Apis> Segment<'_, P> {
             }
         })
     }
+}
+
+/// How an edit control's selection differs from the one held before, each
+/// part's text what its offsets hold now, as NVDA's `EditTextInfo` answers
+/// `speakSelectionChange`: the offsets are compared with no message, and
+/// the text is read once, only for a part that changed.
+fn edit_difference<P: Apis>(
+    text: &mut EditText<'_, P>,
+    new: EditSelection,
+    old: EditSelection,
+    whole: bool,
+) -> Answered<SelectionDifference> {
+    if new == old {
+        return Ok(SelectionDifference::Unchanged);
+    }
+    let ends = Ends {
+        start: new.start.cmp(&old.start),
+        end: new.end.cmp(&old.end),
+        new_empty: new.start == new.end,
+        old_empty: old.start == old.end,
+        start_to_end: new.start.cmp(&old.end),
+        end_to_start: new.end.cmp(&old.start),
+    };
+    Ok(difference(ends, whole, |part| {
+        let (start, end) = match part {
+            Part::New => (new.start, new.end),
+            Part::Old => (old.start, old.end),
+            Part::StartOut => (new.start, old.start),
+            Part::EndOut => (old.end, new.end),
+            Part::StartIn => (old.start, new.start),
+            Part::EndIn => (new.end, old.end),
+        };
+        text.range(start, end)
+    })?)
 }
 
 /// The offsets of the unit at `offset`, `expand` (`textInfos/offsets.py`

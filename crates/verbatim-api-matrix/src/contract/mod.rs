@@ -11,6 +11,7 @@
 mod facts;
 mod step_caret;
 mod step_compare_points;
+mod step_compare_selection;
 mod step_move;
 mod step_read_range;
 mod step_read_text;
@@ -169,6 +170,7 @@ fn same(
         (Raw::Caret(None), Raw::Caret(None)) | (Raw::Select(_), Raw::Select(_)) => Ok(()),
         (Raw::Caret(Some(one)), Raw::Caret(Some(other))) => {
             same_ranges(platform, "the caret", &one.caret, &other.caret)?;
+            same_ranges(platform, "the selection", &one.selection, &other.selection)?;
             same_values(
                 "the characters before the caret",
                 &one.char_offset,
@@ -224,6 +226,9 @@ fn same(
         }
         (Raw::ComparePoints(one), Raw::ComparePoints(other)) => {
             same_values("the order", one, other)
+        }
+        (Raw::CompareSelection(one), Raw::CompareSelection(other)) => {
+            same_values("the difference", one, other)
         }
         (one, other) => Err(format!("the program read {one:?}, the calls {other:?}")),
     }
@@ -315,7 +320,8 @@ pub fn check_recorded(
     recorder: &'static Recorder,
     steps: impl FnOnce(&dyn Fn() -> Subject<TextNodeRef>) -> Vec<Op>,
 ) -> Vec<StepOutcome> {
-    checked(app, recorder, |_| Vec::new(), |node, _| steps(node))
+    let (reached, _) = reach(app, Child::Notes);
+    checked(reached, recorder, |_| Vec::new(), |node, _| steps(node))
 }
 
 /// As [`check`], the steps of `then` given what an earlier batch, `first`,
@@ -330,19 +336,40 @@ pub fn check_after(
     first: impl FnOnce(&dyn Fn() -> Subject<TextNodeRef>) -> Vec<Op>,
     then: impl FnOnce(&dyn Fn() -> Subject<TextNodeRef>, &[StepOutcome]) -> Vec<Op>,
 ) -> Vec<StepOutcome> {
-    checked(app, unrecorded(), first, then)
+    let (reached, _) = reach(app, Child::Notes);
+    checked(reached, unrecorded(), first, then)
 }
 
-/// [`check_after`], the worker's calls written to `recorder`.
+/// As [`check_after`], mockapp told `changes` between the two batches.
+///
+/// # Panics
+///
+/// As [`check`].
+pub fn check_changed(
+    app: &mut MockApp,
+    first: impl FnOnce(&dyn Fn() -> Subject<TextNodeRef>) -> Vec<Op>,
+    changes: &[String],
+    then: impl FnOnce(&dyn Fn() -> Subject<TextNodeRef>, &[StepOutcome]) -> Vec<Op>,
+) -> Vec<StepOutcome> {
+    let (reached, _) = reach(app, Child::Notes);
+    checked(reached, unrecorded(), first, |node, before| {
+        for change in changes {
+            app.apply(change);
+        }
+        then(node, before)
+    })
+}
+
+/// [`check_after`], the text field reached by `reached` and the worker's
+/// calls written to `recorder`.
 fn checked(
-    app: &MockApp,
+    reached: Vec<Op>,
     recorder: &'static Recorder,
     first: impl FnOnce(&dyn Fn() -> Subject<TextNodeRef>) -> Vec<Op>,
     then: impl FnOnce(&dyn Fn() -> Subject<TextNodeRef>, &[StepOutcome]) -> Vec<Op>,
 ) -> Vec<StepOutcome> {
     let mut reader = Reader::new(recorder);
-    let (reach_steps, _) = reach(app, Child::Notes);
-    let mut kept = reader.keep(reach_steps);
+    let mut kept = reader.keep(reached);
     let node = element(kept.last().expect("the text field's step"));
     let subject = || Subject::from(&node);
     let first = first(&subject);

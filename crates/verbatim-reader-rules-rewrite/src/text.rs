@@ -106,7 +106,7 @@ pub(crate) fn small(number: usize) -> u32 {
 /// the cluster it falls in is dropped whole so that no cut leaves what a
 /// user would hear as half a character: a base without its marks, or part
 /// of an emoji sequence (the old reader's `keep_whole_characters`).
-fn utf8(units: &[u16], most: usize) -> (String, bool) {
+pub(crate) fn utf8(units: &[u16], most: usize) -> (String, bool) {
     let mut text = String::from_utf16_lossy(units);
     let cut = text.len() > most;
     if cut {

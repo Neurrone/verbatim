@@ -128,6 +128,9 @@ pub(crate) fn apply_command(
             let index = set_name(tree, &id, text).ok_or_else(|| unknown(&id))?;
             notify(hwnd, EVENT_OBJECT_NAMECHANGE, index);
         }
+        TreeCommand::SetText(..) => {
+            return Err("set-text is not supported on the msaa backend".into());
+        }
         TreeCommand::ClientIdentity => give_client_identity(tree, hwnd),
         TreeCommand::Focus(id) => {
             let index = tree

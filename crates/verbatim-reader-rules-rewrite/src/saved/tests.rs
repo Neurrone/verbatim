@@ -200,6 +200,7 @@ fn a_workers_arena_restores_to_the_same_bytes() {
             text: "text".to_owned(),
         },
         Held::Selection {
+            range: id(6),
             start: id(4),
             end: id(5),
         },

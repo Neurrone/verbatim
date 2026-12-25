@@ -92,8 +92,8 @@ pub use tenths::Tenths;
 pub use terminal::{TerminalColourRun, TerminalText, screen_rows};
 pub use text::{
     CaretKey, CaretMotion, Compared, EditSelection, MAX_CHUNK_BYTES, MAX_RANGE_BYTES,
-    MAX_READ_AHEAD_TEXT, MAX_SELECTION_TEXT_BYTES, SelectionChange, SelectionDifference,
-    TextMovement, TextUnit, had_effect,
+    MAX_READ_AHEAD_TEXT, MAX_SELECTION_TEXT_BYTES, NewSelection, Order, SelectedText,
+    SelectionChange, SelectionDifference, TextMovement, TextUnit, had_effect,
 };
 pub use trace::{NoTrace, Origin, ReaderGeneration, TraceId, TraceIds};
 pub use tree::{

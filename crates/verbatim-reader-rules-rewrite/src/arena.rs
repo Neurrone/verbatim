@@ -189,10 +189,19 @@ pub(crate) enum Held<P: Apis> {
     Object(HeldObject<P>),
     /// The start of a text that was read.
     Point { at: P::Range, text: String },
-    /// A selection, as its two ends, each a collapsed range made as the caret
-    /// was read, so that a later read compares with them by no call of the
-    /// application's.
-    Selection { start: P::Range, end: P::Range },
+    /// A selection: its range, which the application moves with the text it
+    /// holds, as NVDA's `_lastSelectionPos` is, and its two ends, each a
+    /// collapsed range made as the caret was read, so that a later read
+    /// compares a point with one by no call of the application's. The ends
+    /// do not follow an edit as the range does: once "x" is typed over a
+    /// selected "hello " in Notepad or in a XAML text box, the range holds
+    /// "x" and both points lie before it (a WPF text box moves the end's
+    /// point past the "x"), so what a selection was is read from the range.
+    Selection {
+        range: P::Range,
+        start: P::Range,
+        end: P::Range,
+    },
     /// The start of an edit control's text that was read: its UTF-16
     /// offset, and the text read from it, as NVDA's offsets name a place
     /// (`textInfos/offsets.py` 919 to 920).
@@ -384,10 +393,25 @@ impl<P: Apis> Arena<P> {
     /// An end of the selection an id names.
     pub(crate) fn selection(&self, id: Id, edge: SelectionEdge) -> Result<P::Range, NotHeld> {
         match self.held.get(&id) {
-            Some(Held::Selection { start, end }) => Ok(match edge {
+            Some(Held::Selection { start, end, .. }) => Ok(match edge {
                 SelectionEdge::Start => start.clone(),
                 SelectionEdge::End => end.clone(),
             }),
+            Some(
+                Held::Object(_)
+                | Held::Point { .. }
+                | Held::EditPoint { .. }
+                | Held::EditSelection(_)
+                | Held::Walk(_),
+            ) => Err(wrong_kind(id, "a selection")),
+            None => Err(NotHeld::Released),
+        }
+    }
+
+    /// The range of the selection an id names.
+    pub(crate) fn selection_range(&self, id: Id) -> Result<P::Range, NotHeld> {
+        match self.held.get(&id) {
+            Some(Held::Selection { range, .. }) => Ok(range.clone()),
             Some(
                 Held::Object(_)
                 | Held::Point { .. }

@@ -26,7 +26,7 @@ pub mod table;
 use verbatim_log::{self as log, Category};
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::Named;
-use verbatim_protocol::peer::batch::{self, Op, Point, PointOf, When};
+use verbatim_protocol::peer::batch::{self, Before, Op, Point, PointOf, StepPlace, When};
 use verbatim_windows_calls::api::program::{
     Ends, Movement, Of, ProgramAnswer, ProgramFailure, Reading, Shape, Shapes, Spot,
 };
@@ -224,6 +224,7 @@ pub(crate) enum Fused<'a> {
         movement: Movement,
     },
     ComparePoints(&'a batch::ComparePoints),
+    CompareSelection(&'a batch::CompareSelection),
 }
 
 impl<'a> Fused<'a> {
@@ -237,6 +238,7 @@ impl<'a> Fused<'a> {
             Self::Visible(visible) => visible.subject.named(),
             Self::Move { moved, .. } => moved.subject.named(),
             Self::ComparePoints(compare) => compare.subject.named(),
+            Self::CompareSelection(compare) => compare.subject.named(),
         }
     }
 }
@@ -272,6 +274,7 @@ pub(crate) fn fusable(step: &Op) -> Option<(Fused<'_>, table::Row)> {
             movement: movement(moved.movement)?,
         },
         Op::ComparePoints(compare) => Fused::ComparePoints(compare),
+        Op::CompareSelection(compare) => Fused::CompareSelection(compare),
         Op::Read(_)
         | Op::Test(_)
         | Op::PathFrom(_)
@@ -282,7 +285,6 @@ pub(crate) fn fusable(step: &Op) -> Option<(Fused<'_>, table::Row)> {
         | Op::IsOneOf(_)
         | Op::Activate(_)
         | Op::TakeFocus(_)
-        | Op::CompareSelection(_)
         | Op::Locate(_)
         | Op::MoveBySentence(_)
         | Op::FindText(_)
@@ -427,7 +429,33 @@ impl<A: Apis> Plan<A> {
                 point: spot(self, &compare.point)?,
                 than: spot(self, &compare.than)?,
             },
+            Fused::CompareSelection(compare) => Shape::CompareSelection {
+                before: match &compare.before {
+                    Before::Baseline(_) => {
+                        self.imported(segment.import_before(&compare.before).ok()?)
+                    }
+                    Before::SelectionOf(place) => self.selection(segment, *place)?,
+                },
+                after: self.selection(segment, compare.after)?,
+                whole: compare.whole,
+            },
         })
+    }
+
+    /// The range of the selection the caret read at `place` found: one of
+    /// the program's own steps, or one it imports.
+    fn selection(&mut self, segment: &Segment<'_, A>, place: StepPlace) -> Option<Spot> {
+        Some(match usize::from(place.0).checked_sub(self.first) {
+            Some(step) => Spot::Step(step, Of::Selection),
+            None => self.imported(segment.import_after(place).ok()?),
+        })
+    }
+
+    /// Takes `range` among those the program imports.
+    fn imported(&mut self, range: A::Range) -> Spot {
+        let index = self.ranges.len();
+        self.ranges.push(range);
+        Spot::Imported(index)
     }
 
     fn ends(
@@ -471,9 +499,7 @@ impl<A: Apis> Plan<A> {
             Point::Held { .. } | Point::Baseline { .. } => {}
         }
         let range = segment.import_point(platform, imported, point).ok()?;
-        let index = self.ranges.len();
-        self.ranges.push(range);
-        Some(Spot::Imported(index))
+        Some(self.imported(range))
     }
 
     /// Runs the program on `element`'s text, `last` the place of the last

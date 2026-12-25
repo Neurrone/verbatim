@@ -11,6 +11,7 @@ target\debug\mockapp.exe --fixture crates\verbatim-api-matrix\fixtures\focus.jso
 
 `--backend` is `uia` or `msaa`; `--title` names the window (default `mockapp`), so two can run side by side. The process prints `ready` once its provider answers, then reads one command per line from stdin, answering each with `applied` or `rejected: <reason>` once it has taken effect:
 
+- `set-text <id> <JSON string>` replaces a node's text and raises nothing. A range a client holds past the text's new end is then at that end. UIA-only.
 - `set-name <id> [<text>]` renames a node, or clears its name with no text, raising the backend's name change.
 - `caret <id> <start> [<end> [end]]` selects a text node's text from `start` to `end`, UTF-16 offsets, raising no event, and is refused for a node without text, a start after the end or an end past the text's; with `end`, `TextPattern2`'s caret is the selection's end (UIA only). On MSAA the node must be the one the edit control holds, and the offsets are the control's own, each line break two.
 - `select <id> <start> [<end> [end]]` does what `caret` does, then raises UI Automation's text selection change, on UIA only.

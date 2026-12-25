@@ -60,6 +60,8 @@ pub enum Gathered {
     Move(MoveRegisters),
     /// A `ComparePoints`'s: how the first point's start compares.
     ComparePoints(Number),
+    /// A `CompareSelection`'s.
+    CompareSelection(SelectionRegisters),
 }
 
 /// A `Caret`'s registers.
@@ -146,6 +148,24 @@ pub struct MoveRegisters {
     pub moved: Number,
     /// The text before where it landed, when the step counts it.
     pub before: Option<Text>,
+}
+
+/// A `CompareSelection`'s registers, as
+/// [`SelectionAnswer`](verbatim_windows_calls::api::program::SelectionAnswer)
+/// describes them.
+#[derive(Clone, Debug)]
+pub struct SelectionRegisters {
+    pub start: Number,
+    pub end: Number,
+    pub new_length: Number,
+    pub old_length: Number,
+    pub start_to_end: Number,
+    pub end_to_start: Number,
+    pub new: Text,
+    pub old: Text,
+    pub start_part: Text,
+    pub end_part: Text,
+    pub whole: bool,
 }
 
 /// What every emitter shares: the text and the endpoints' names.
@@ -239,7 +259,8 @@ fn ok(step: &Step) -> Option<Flag> {
         | Gathered::Select
         | Gathered::Visible(_)
         | Gathered::Move(_)
-        | Gathered::ComparePoints(_) => step.ran,
+        | Gathered::ComparePoints(_)
+        | Gathered::CompareSelection(_) => step.ran,
     }
 }
 
@@ -319,6 +340,15 @@ fn emit(b: &mut Builder, cx: Cx, ranges: &[Range], done: &[Step], shape: &Shape)
             let order = order(b, cx, one, than);
             Gathered::ComparePoints(b.add_to_results(order))
         }
+        Shape::CompareSelection {
+            before,
+            after,
+            whole,
+        } => {
+            let old = point(b, before);
+            let new = point(b, after);
+            Gathered::CompareSelection(compare_selection(b, cx, (new, old), whole))
+        }
     }
 }
 
@@ -343,31 +373,37 @@ impl Gathered {
     /// The point `of` its read, `None` for one it does not read.
     const fn point(&self, of: Of) -> Option<Range> {
         use Of::{
-            Caret, ChunkEnd, ChunkStart, Moved, SelectionEnd, SelectionStart, VisibleEnd,
-            VisibleStart,
+            Caret, ChunkEnd, ChunkStart, Moved, Selection, SelectionEnd, SelectionStart,
+            VisibleEnd, VisibleStart,
         };
         match self {
             Self::Caret(caret) => match of {
                 Caret | SelectionStart => Some(caret.caret),
                 SelectionEnd => Some(caret.selection_end),
+                Selection => Some(caret.range),
                 ChunkStart | ChunkEnd | VisibleStart | VisibleEnd | Moved => None,
             },
             Self::ReadText(text) => match of {
                 ChunkStart => Some(text.first.start),
                 ChunkEnd => Some(text.end),
-                Caret | SelectionStart | SelectionEnd | VisibleStart | VisibleEnd | Moved => None,
+                Caret | SelectionStart | SelectionEnd | Selection | VisibleStart | VisibleEnd
+                | Moved => None,
             },
             Self::Visible(visible) => match of {
                 VisibleStart => Some(visible.start),
                 VisibleEnd => Some(visible.end),
-                Caret | SelectionStart | SelectionEnd | ChunkStart | ChunkEnd | Moved => None,
+                Caret | SelectionStart | SelectionEnd | Selection | ChunkStart | ChunkEnd
+                | Moved => None,
             },
             Self::Move(moved) => match of {
                 Moved => Some(moved.to),
-                Caret | SelectionStart | SelectionEnd | ChunkStart | ChunkEnd | VisibleStart
-                | VisibleEnd => None,
+                Caret | SelectionStart | SelectionEnd | Selection | ChunkStart | ChunkEnd
+                | VisibleStart | VisibleEnd => None,
             },
-            Self::ReadRange(_) | Self::Select | Self::ComparePoints(_) => None,
+            Self::ReadRange(_)
+            | Self::Select
+            | Self::ComparePoints(_)
+            | Self::CompareSelection(_) => None,
         }
     }
 }
@@ -732,5 +768,121 @@ fn visible(b: &mut Builder, cx: Cx) -> VisibleRegisters {
         end: b.add_to_results(end),
         from_top: b.add_to_results(from_top),
         text: b.add_to_results(text),
+    }
+}
+
+/// `Text::difference`: how the selection `new` differs from `old`, with the
+/// text of each part of them that changed, chosen as
+/// [`parts`](verbatim_reader_rules_rewrite::selection::parts) chooses them.
+fn compare_selection(
+    b: &mut Builder,
+    cx: Cx,
+    (new, old): (Range, Range),
+    whole: bool,
+) -> SelectionRegisters {
+    let start = b.text_range_compare_endpoints(new, cx.start, old, cx.start);
+    let end = b.text_range_compare_endpoints(new, cx.end, old, cx.end);
+    let numbers = [(); 4].map(|()| b.new_int(0));
+    let texts = [(); 4].map(|()| b.new_null().assume::<kind::Str>());
+    let [new_length, old_length, start_to_end, end_to_start] = numbers;
+    let [new_text, old_text, start_part, end_part] = texts;
+    let start_moved = b.not_equal(start, cx.zero);
+    let end_moved = b.not_equal(end, cx.zero);
+    let moved = b.or(start_moved, end_moved);
+    b.if_(moved, |b| {
+        for (into, one, other) in [
+            (new_length, (new, cx.end), (new, cx.start)),
+            (old_length, (old, cx.end), (old, cx.start)),
+            (start_to_end, (new, cx.start), (old, cx.end)),
+            (end_to_start, (new, cx.end), (old, cx.start)),
+        ] {
+            let order = b.text_range_compare_endpoints(one.0, one.1, other.0, other.1);
+            b.set(into, order);
+        }
+        let some_new = b.not_equal(new_length, cx.zero);
+        let some_old = b.not_equal(old_length, cx.zero);
+        let both = b.and(some_new, some_old);
+        let past = b.compare(start_to_end, cx.zero, Comparison::GreaterThan);
+        let short = b.compare(end_to_start, cx.zero, Comparison::LessThan);
+        let apart = b.or(past, short);
+        let near = b.not(apart);
+        let near = b.and(both, near);
+        let all = b.int(-1);
+        let read_new = |b: &mut Builder| {
+            b.if_(some_new, |b| {
+                let text = b.text_range_get_text(new, all);
+                b.set(new_text, text);
+            });
+        };
+        if whole {
+            read_new(b);
+        }
+        b.if_else(
+            near,
+            |b| {
+                for (part, moved, order, out, ends) in [
+                    // An end moved out of the old selection when the start
+                    // went back or the end went on.
+                    (
+                        start_part,
+                        start_moved,
+                        start,
+                        Comparison::LessThan,
+                        (cx.end, cx.start),
+                    ),
+                    (
+                        end_part,
+                        end_moved,
+                        end,
+                        Comparison::GreaterThan,
+                        (cx.start, cx.end),
+                    ),
+                ] {
+                    b.if_(moved, |b| {
+                        let out = b.compare(order, cx.zero, out);
+                        let outer = b.new_null().assume::<kind::TextRange>();
+                        let inner = b.new_null().assume::<kind::TextRange>();
+                        b.if_else(
+                            out,
+                            |b| {
+                                b.set(outer, new);
+                                b.set(inner, old);
+                            },
+                            |b| {
+                                b.set(outer, old);
+                                b.set(inner, new);
+                            },
+                        );
+                        let (set, at) = ends;
+                        let range = b.text_range_clone(outer);
+                        b.text_range_move_endpoint_by_range(range, set, inner, at);
+                        let text = b.text_range_get_text(range, all);
+                        b.set(part, text);
+                    });
+                }
+            },
+            |b| {
+                if !whole {
+                    read_new(b);
+                }
+                b.if_(some_old, |b| {
+                    let text = b.text_range_get_text(old, all);
+                    b.set(old_text, text);
+                });
+            },
+        );
+    });
+    SelectionRegisters {
+        start: b.add_to_results(start),
+        end: b.add_to_results(end),
+        new_length: b.add_to_results(new_length),
+        old_length: b.add_to_results(old_length),
+        start_to_end: b.add_to_results(start_to_end),
+        end_to_start: b.add_to_results(end_to_start),
+        new: b.add_to_results(new_text),
+        old: b.add_to_results(old_text),
+        start_part: b.add_to_results(start_part),
+        end_part: b.add_to_results(end_part),
+        whole,
     }
 }

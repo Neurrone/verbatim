@@ -95,10 +95,10 @@ step ReadRange
   office: planned office-word-outlook
 
 step CompareSelection
-  uia: planned events-objects
-  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
+  uia: supported uia::step_compare_selection
+  uia-remote: supported contract
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
-  messages: planned events-objects
+  messages: supported messages::step_compare_selection
   ia2: planned browse
   java: planned java
   office: planned office-word-outlook

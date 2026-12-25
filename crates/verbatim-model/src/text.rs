@@ -26,8 +26,8 @@ use serde::{Deserialize, Serialize};
 /// boundary at or before this length and marked truncated.
 pub const MAX_CHUNK_BYTES: usize = 64 * 1024;
 
-/// The most UTF-8 bytes of text one [`SelectionChange`] carries; its
-/// [`characters`](SelectionChange::characters) count is always complete.
+/// The most UTF-8 bytes of text one [`SelectedText`] carries; its
+/// [`characters`](SelectedText::characters) count is always complete.
 pub const MAX_SELECTION_TEXT_BYTES: usize = 4 * 1024;
 
 /// The most UTF-8 bytes of text a [`crate::steps::RangeText`] carries, for a copy
@@ -69,33 +69,50 @@ pub enum TextUnit {
     Document,
 }
 
+/// Where a point lies by another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Order {
+    /// Before it.
+    Before,
+    /// At it.
+    Same,
+    /// After it.
+    After,
+}
+
+/// Selected text, cut for the way to Core.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SelectedText {
+    /// The text, cut to [`MAX_SELECTION_TEXT_BYTES`].
+    pub text: String,
+    /// How many characters (grapheme clusters) the whole of it has, even
+    /// when `text` was cut.
+    pub characters: u32,
+}
+
 /// Text that became selected or stopped being selected, which Core speaks
 /// as NVDA's "selected" and "unselected" announcements.
 ///
-/// The changes from a selection `[old_start, old_end)` to the selection
-/// now `[new_start, new_end)` (each collapsed at the caret when nothing is
-/// selected) are worked out by comparing endpoints, which only the outpost
-/// can do:
+/// Which parts changed from the selection held to the selection now is
+/// worked out as NVDA works it out (`speech.speakSelectionChange`,
+/// `speech/speech.py` 1361 to 1389), by comparing endpoints, which only the
+/// outpost can do:
 ///
-/// - When the two do not overlap or touch (`new_end < old_start` or
-///   `new_start > old_end`), the old text, if any, is unselected and the new
-///   text, if any, is selected, in that order.
-/// - Otherwise, first the start: `[new_start, old_start)` is selected when
-///   the start moved back, `[old_start, new_start)` unselected when it
-///   moved forward; then the end: `[old_end, new_end)` is selected when
-///   the end moved forward, `[new_end, old_end)` unselected when it moved
-///   back.
+/// - When one of the two is empty, or they are apart (the new start past
+///   the old end, or the new end before the old start), the whole new text
+///   is selected and the whole old text unselected, but for the empty one.
+/// - Otherwise the start's part and the end's part each changed by itself:
+///   selected where the end moved out, unselected where it moved in.
 ///
-/// Empty changes are left out.
+/// Every selected part comes before every unselected one, and the start's
+/// part before the end's. A part is left out when its ends meet, never
+/// because its text is empty.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SelectionChange {
     /// True for text newly selected, false for text no longer selected.
     pub selected: bool,
-    /// The text, cut to [`MAX_SELECTION_TEXT_BYTES`].
-    pub text: String,
-    /// How many characters (grapheme clusters) the whole change has, even
-    /// when `text` was cut.
-    pub characters: u32,
+    /// What the part holds now.
+    pub text: SelectedText,
 }
 
 /// What a read found compared with the node's last read, by the comparisons
@@ -141,18 +158,37 @@ pub struct TextMovement {
     pub count: i32,
 }
 
-/// How the selection differs from the selection baseline's range as it
-/// now is, in both the terms Core may speak it in: Core chooses at the
-/// answer, by its text-changed flag and the value changes waiting.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SelectionDifference {
-    /// What became selected and unselected, each part's text what its
-    /// range now holds, by the rule [`SelectionChange`] describes; empty when the old range and the new selection
-    /// are both empty.
-    pub changes: Vec<SelectionChange>,
-    /// The whole new selection's text, its `selected` true; `None` when
-    /// nothing is selected.
-    pub new_selection: Option<SelectionChange>,
+/// How a selection differs from the one held before it, whose range the
+/// application has kept in place through the edits since.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SelectionDifference {
+    /// Both ends are where they were.
+    Unchanged,
+    /// An end lies elsewhere.
+    Changed {
+        /// Where the new start lies by the old one.
+        start: Order,
+        /// Where the new end lies by the old one.
+        end: Order,
+        /// What became selected and unselected, by the rule
+        /// [`SelectionChange`] describes; none when a caret with nothing
+        /// selected moved.
+        parts: Vec<SelectionChange>,
+        /// The new selection.
+        now: NewSelection,
+    },
+}
+
+/// The whole new selection, for words that name it rather than what
+/// changed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NewSelection {
+    /// Nothing is selected.
+    Nothing,
+    /// Text is selected, which the step did not ask for.
+    NotAsked,
+    /// The text selected.
+    Text(SelectedText),
 }
 
 /// An edit control's selection, by its character offsets as the control

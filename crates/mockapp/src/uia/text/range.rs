@@ -91,7 +91,9 @@ fn containing(spans: &[(usize, usize)], at: usize) -> usize {
 
 impl TextRange {
     /// Fails as Windows Terminal's not-found range does, when this is one.
+    /// And as every call on a control that is gone does.
     fn usable(&self) -> WinResult<()> {
+        crate::uia::props::alive(&self.tree, self.index)?;
         match self.miss {
             None => Ok(()),
             Some(_) => Err(server_fault()),
@@ -99,11 +101,16 @@ impl TextRange {
     }
 
     fn endpoint(&self, endpoint: TextPatternRangeEndpoint) -> usize {
-        if endpoint == TextPatternRangeEndpoint_Start {
+        self.shown(if endpoint == TextPatternRangeEndpoint_Start {
             self.start.get()
         } else {
             self.end.get()
-        }
+        })
+    }
+
+    /// An offset in the text as it is now: one past its end is at its end.
+    fn shown(&self, at: usize) -> usize {
+        at.min(text_of(&self.tree, self.index).len())
     }
 
     /// Sets `endpoint` to `at`, moving the other with it when they would
@@ -146,7 +153,7 @@ fn impl_of(range: &ITextRangeProvider) -> &TextRange {
 fn offsets_of(range: &ITextRangeProvider) -> WinResult<(usize, usize)> {
     let other = impl_of(range);
     match other.miss {
-        None => Ok((other.start.get(), other.end.get())),
+        None => Ok((other.shown(other.start.get()), other.shown(other.end.get()))),
         Some(Miss::Elsewhere) => Err(Error::from(E_INVALIDARG)),
         Some(Miss::Nowhere) => Err(server_fault()),
     }

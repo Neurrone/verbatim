@@ -44,6 +44,7 @@ mod read_window_control_id;
 mod step_ancestors;
 mod step_caret;
 mod step_caret_pass;
+mod step_compare_selection;
 mod step_path_from;
 mod step_read;
 mod step_read_range;

@@ -8,6 +8,7 @@ mod act_release_at_exit;
 mod act_send_held_stroke;
 mod facts;
 mod step_caret;
+mod step_compare_selection;
 mod step_read_range;
 mod step_read_text;
 

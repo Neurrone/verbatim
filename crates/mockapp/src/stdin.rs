@@ -1,6 +1,6 @@
 //! Stdin command parsing and the reader thread.
 //!
-//! Commands are one per line: `set-name <id> <text>`,
+//! Commands are one per line: `set-name <id> <text>`, `set-text <id> <JSON string>`,
 //! `caret <id> <start> [<end> [end]]`, `select <id> <start> [<end> [end]]`,
 //! `focus <id>`, `raise <id> <event or property id>`, `focus-edit`, `disconnect <id> [<method>]`,
 //! `client-identity`, `slow <ms>`,
@@ -108,6 +108,11 @@ pub(crate) enum TreeCommand {
     /// `set-name <id> <text>`, raising the backend's name change; `None`
     /// clears the name (`set-name <id>` with nothing after the id).
     SetName(String, Option<String>),
+    /// `set-text <id> <JSON string>`: replaces a node's text, raising
+    /// nothing. A range a client holds past the text's new end is at that
+    /// end, as Notepad and a WPF text box put it. UIA-only; `edit-text` is
+    /// the edit control's.
+    SetText(String, String),
     /// `caret <id> <start> [<end> [end]]`: selects a text node's text from
     /// `start` to `end` (UTF-16 offsets; the caret alone at `start` when
     /// `end` is left out), raising no event, as an application's caret
@@ -240,6 +245,13 @@ fn command(line: &str) -> Option<Line> {
             }
             tree(TreeCommand::SetName(id.to_owned(), text))
         }
+        "set-text" => {
+            let (id, text) = rest.split_once(' ')?;
+            tree(TreeCommand::SetText(
+                id.to_owned(),
+                serde_json::from_str(text).ok()?,
+            ))
+        }
         "caret" => tree(caret(rest, TreeCommand::Caret)?),
         "select" => tree(caret(rest, TreeCommand::Select)?),
         "focus" if !rest.is_empty() && !rest.contains(' ') => {
@@ -362,6 +374,11 @@ mod tests {
             Some(TreeCommand::SetName("btn1".into(), None))
         );
         assert_eq!(tree("set-name"), None);
+        assert_eq!(
+            tree("set-text notes \"one\\ntwo\""),
+            Some(TreeCommand::SetText("notes".into(), "one\ntwo".into()))
+        );
+        assert_eq!(tree("set-text notes one"), None);
     }
 
     #[test]

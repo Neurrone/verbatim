@@ -7,11 +7,11 @@ use std::cmp::Ordering;
 use verbatim_log::{self as log, Category};
 use verbatim_windows_calls::api::uia::Endpoint;
 
-use verbatim_model::{TerminalText, TextUnit};
+use verbatim_model::{SelectionDifference, TerminalText, TextUnit};
 use verbatim_protocol::peer::batch::{
-    Done, Missing, Op, Order, Point, PointOf, RangeText, ReaderCaretAt, ReaderChunk, ReaderChunks,
-    ReaderHeldSelection, ReaderMoved, ReaderVisibleText, StepOutcome, StepPlace, StepRefusal,
-    Through, UncheckedChunk,
+    Before, Done, Missing, Op, Order, Point, PointOf, RangeText, ReaderCaretAt, ReaderChunk,
+    ReaderChunks, ReaderHeldSelection, ReaderMoved, ReaderVisibleText, StepOutcome, StepPlace,
+    StepRefusal, Through, UncheckedChunk,
 };
 use verbatim_protocol::peer::{Id, ReaderRef, Time};
 use verbatim_protocol::peer::{NodeWindow, NonEmpty};
@@ -19,12 +19,11 @@ use verbatim_protocol::peer::{NodeWindow, NonEmpty};
 use super::edit_text::EditPlaces;
 use super::{Answered, Segment, UNSUPPORTED, Unanswered, missed};
 use crate::arena::{Held, Node};
-use crate::platform::Apis;
-use crate::platform::Platform;
+use crate::platform::{Apis, CallError, Platform};
 use crate::run::Found;
 use crate::text::{RangeRead, Text, Unit, small};
 use crate::values::Object;
-use verbatim_protocol::peer::Failure;
+use verbatim_protocol::peer::{AppFailure, Failure};
 
 /// A text step's subject has no text: an MSAA object that is not an edit
 /// control's, or an element with no text pattern.
@@ -48,10 +47,13 @@ pub(crate) fn text_of<'a, P: Apis>(
 pub(crate) trait Places<P: Apis> {
     /// A point.
     type Point: Clone;
+    /// A selection that follows the edits of the text, where a source has
+    /// one.
+    type Selection;
     /// What the arena keeps of `at`, with the text read from it.
     fn point(at: Self::Point, text: String) -> Held<P>;
     /// What the arena keeps of the selection from `start` to `end`.
-    fn selection(start: Self::Point, end: Self::Point) -> Held<P>;
+    fn selection(range: Self::Selection, start: Self::Point, end: Self::Point) -> Held<P>;
 }
 
 /// A UI Automation text's places: ranges.
@@ -59,13 +61,14 @@ pub(crate) enum UiaPlaces {}
 
 impl<P: Apis> Places<P> for UiaPlaces {
     type Point = P::Range;
+    type Selection = P::Range;
 
     fn point(at: P::Range, text: String) -> Held<P> {
         Held::Point { at, text }
     }
 
-    fn selection(start: P::Range, end: P::Range) -> Held<P> {
-        Held::Selection { start, end }
+    fn selection(range: P::Range, start: P::Range, end: P::Range) -> Held<P> {
+        Held::Selection { range, start, end }
     }
 }
 
@@ -75,13 +78,14 @@ fn place<P: Apis, K: Places<P>>(at: K::Point) -> Held<P> {
 }
 
 /// What a text step reads, before it is assembled into its answer
-/// ([`Segment::take_program_reads`]): the source's points `R`, and the
+/// ([`Segment::take_program_reads`]): the source's points `R`, a selection
+/// `S` that follows the text's edits, and the
 /// values read of them, the same whether calls
 /// read them or a remote program did.
 #[derive(Debug)]
-pub enum Raw<R> {
+pub enum Raw<R, S = R> {
     /// A `Caret`'s: the selection, `None` when the provider gives none.
-    Caret(Option<CaretRead<R>>),
+    Caret(Option<CaretRead<R, S>>),
     /// A `ReadText`'s.
     ReadText(TextRead<R>),
     /// A `ReadRange`'s.
@@ -94,11 +98,15 @@ pub enum Raw<R> {
     Move(MoveRead<R>),
     /// A `ComparePoints`'s: where the point lies by the other.
     ComparePoints(Ordering),
+    /// A `CompareSelection`'s.
+    CompareSelection(SelectionDifference),
 }
 
 /// What a `Caret` read of a selection.
 #[derive(Debug)]
-pub struct CaretRead<R> {
+pub struct CaretRead<R, S = R> {
+    /// The selection, which follows the text's edits.
+    pub selection: S,
     /// The caret, its start.
     pub caret: R,
     /// How many characters lie before the caret, when asked.
@@ -205,7 +213,8 @@ impl<P: Apis> Segment<'_, P> {
             Op::Visible(step) => step.subject.named(),
             Op::Move(step) => step.subject.named(),
             Op::ComparePoints(step) => step.subject.named(),
-            // TODO(port): the steps of the selection, sentence, search,
+            Op::CompareSelection(step) => step.subject.named(),
+            // TODO(port): the steps of the sentence, search,
             // location and terminal colour features (the product phase), and
             // the default action (the commands phase).
             Op::Read(_)
@@ -218,7 +227,6 @@ impl<P: Apis> Segment<'_, P> {
             | Op::IsOneOf(_)
             | Op::Activate(_)
             | Op::TakeFocus(_)
-            | Op::CompareSelection(_)
             | Op::Locate(_)
             | Op::MoveBySentence(_)
             | Op::FindText(_)
@@ -305,6 +313,11 @@ impl<P: Apis> Segment<'_, P> {
             Op::ComparePoints(step) => {
                 Raw::ComparePoints(self.compare(platform, node, (&step.point, &step.than))?)
             }
+            Op::CompareSelection(step) => {
+                let new = self.range_after(step.after)?;
+                let old = self.range_before(&step.before)?;
+                Raw::CompareSelection(Self::compared(platform, node, (&new, &old), step.whole)?)
+            }
             // `text_node` refused the rest.
             Op::Read(_)
             | Op::Test(_)
@@ -316,7 +329,6 @@ impl<P: Apis> Segment<'_, P> {
             | Op::IsOneOf(_)
             | Op::Activate(_)
             | Op::TakeFocus(_)
-            | Op::CompareSelection(_)
             | Op::Locate(_)
             | Op::MoveBySentence(_)
             | Op::FindText(_)
@@ -332,7 +344,7 @@ impl<P: Apis> Segment<'_, P> {
         &mut self,
         op: &Op,
         window: NodeWindow,
-        raw: Raw<K::Point>,
+        raw: Raw<K::Point, K::Selection>,
         found: &mut Found,
     ) -> Result<Done, Unassembled> {
         Ok(match (op, raw) {
@@ -414,6 +426,9 @@ impl<P: Apis> Segment<'_, P> {
             (Op::ComparePoints(_), Raw::ComparePoints(order)) => {
                 Done::ComparePoints(order_of(order))
             }
+            (Op::CompareSelection(_), Raw::CompareSelection(difference)) => {
+                Done::CompareSelection(difference)
+            }
             // The calls read each step's own kind, and a program's reads
             // are parsed against their steps first.
             _ => {
@@ -443,6 +458,7 @@ impl<P: Apis> Segment<'_, P> {
             ends = Some((text.at(&selected.range, Endpoint::End)?, at_text_start));
         }
         Ok(Some(CaretRead {
+            selection: selected.range,
             caret: selected.caret,
             char_offset,
             ends,
@@ -453,7 +469,7 @@ impl<P: Apis> Segment<'_, P> {
     fn caret_at<K: Places<P>>(
         &mut self,
         window: NodeWindow,
-        read: CaretRead<K::Point>,
+        read: CaretRead<K::Point, K::Selection>,
         found: &mut Found,
     ) -> ReaderCaretAt {
         let (caret, caret_ref) = self.anchor(window.clone(), place::<P, K>(read.caret.clone()));
@@ -479,7 +495,7 @@ impl<P: Apis> Segment<'_, P> {
             (PointOf::SelectionEnd, ids.1),
         ];
         let (start, end) = ends;
-        let (_, held) = self.anchor(window, K::selection(start, end));
+        let (_, held) = self.anchor(window, K::selection(read.selection, start, end));
         ReaderCaretAt {
             caret: caret_ref,
             selection,
@@ -632,6 +648,52 @@ impl<P: Apis> Segment<'_, P> {
         Ok(order_of(self.compare(platform, node, points)?))
     }
 
+    /// The selection the caret read at `after` kept.
+    pub(super) fn kept_selection(&self, after: StepPlace) -> Answered<Id> {
+        let held = self.run.held_selection(after)?;
+        held.ok_or(Unanswered::NotThere(Missing::Object))
+    }
+
+    /// The range of the selection the caret read at `after` kept.
+    pub(super) fn range_after(&self, after: StepPlace) -> Answered<P::Range> {
+        let id = self.kept_selection(after)?;
+        self.arena.selection_range(id).map_err(missed)
+    }
+
+    /// The range of the selection a comparison takes as the earlier one.
+    pub(super) fn range_before(&self, before: &Before) -> Answered<P::Range> {
+        match before {
+            Before::Baseline(held) => self.arena.selection_range(held.id()).map_err(missed),
+            Before::SelectionOf(place) => self.range_after(*place),
+        }
+    }
+
+    /// How the selection `new` of a node's text differs from `old`.
+    fn compared(
+        platform: &mut Platform<P>,
+        node: &Node<P>,
+        (new, old): (&P::Range, &P::Range),
+        whole: bool,
+    ) -> Answered<SelectionDifference> {
+        // The provider will not compare ranges of two texts.
+        let refused = |error| match error {
+            CallError::Failed(AppFailure::Code(_)) => Unanswered::Refused(StepRefusal::OutsideText),
+            other @ (CallError::Gone(_)
+            | CallError::Failed(_)
+            | CallError::Refused
+            | CallError::Defect
+            | CallError::Missed(_)) => other.into(),
+        };
+        let mut text = text_of(platform, node)?;
+        let start = text
+            .ends((new, Endpoint::Start), (old, Endpoint::Start))
+            .map_err(refused)?;
+        let end = text
+            .ends((new, Endpoint::End), (old, Endpoint::End))
+            .map_err(refused)?;
+        Ok(text.difference((new, old), (start, end), whole)?)
+    }
+
     /// Where a point lies by another in a node's text.
     fn compare(
         &mut self,
@@ -649,7 +711,7 @@ impl<P: Apis> Segment<'_, P> {
     }
 }
 
-pub(super) const fn order_of(order: Ordering) -> Order {
+pub(crate) const fn order_of(order: Ordering) -> Order {
     match order {
         Ordering::Less => Order::Before,
         Ordering::Equal => Order::Same,

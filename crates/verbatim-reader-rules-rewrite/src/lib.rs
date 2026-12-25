@@ -58,6 +58,7 @@ pub mod run;
 pub mod saved;
 #[cfg(test)]
 mod scripted;
+mod selection;
 pub mod shell;
 mod text;
 pub mod values;

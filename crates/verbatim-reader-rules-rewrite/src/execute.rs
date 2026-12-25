@@ -19,6 +19,7 @@ mod walks;
 pub use self::program_reads::Misread;
 use self::program_reads::ProgramReads;
 use self::text::UiaPlaces;
+pub(crate) use self::text::order_of;
 pub use self::text::{CaretRead, MoveRead, Raw, TextRead, VisibleRead};
 pub(crate) use self::walks::SubtreeWalk;
 pub use crate::text::{RangeRead, Unit, char_count, range_text, reads_ahead, text_range_unit};
@@ -31,7 +32,8 @@ use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::NodeWindow;
 use verbatim_protocol::peer::batch::Point;
 use verbatim_protocol::peer::batch::{
-    Batch, Done, Holds, Missing, Op, Order, StepOutcome, StepPlace, StepRefusal, Verdict, When,
+    Batch, Before, Done, Holds, Missing, Op, Order, StepOutcome, StepPlace, StepRefusal, Verdict,
+    When,
 };
 use verbatim_protocol::peer::walk_answers::{ReaderNodeAnswer, ReaderTested};
 use verbatim_protocol::peer::{
@@ -423,6 +425,26 @@ impl<P: Apis> Segment<'_, P> {
         point: &Point,
     ) -> Result<P::Range, Unfound> {
         self.point(platform, &of.0, point).map_err(Unfound)
+    }
+
+    /// The range of the selection a comparison takes as the earlier one,
+    /// for a remote program that compares with it.
+    ///
+    /// # Errors
+    ///
+    /// [`Unfound`] when it is not held.
+    pub fn import_before(&self, before: &Before) -> Result<P::Range, Unfound> {
+        self.range_before(before).map_err(Unfound)
+    }
+
+    /// The range of the selection the caret read at `after`, a step already
+    /// answered, kept, for a remote program that compares it.
+    ///
+    /// # Errors
+    ///
+    /// [`Unfound`] when it is not held.
+    pub fn import_after(&self, after: StepPlace) -> Result<P::Range, Unfound> {
+        self.range_after(after).map_err(Unfound)
     }
 
     /// Answers the segment's next steps from what a remote program read of

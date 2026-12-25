@@ -11,13 +11,13 @@ use windows::Win32::UI::Accessibility::{IUIAutomationElement, IUIAutomationTextR
 use verbatim_recording::utf16::Utf16;
 use verbatim_uia_rops::{Error, Import, Outcome, ProgramCache, Read, Reg, StrRead, kind};
 use verbatim_windows_calls::api::program::{
-    CaretAnswer, Got, MoveAnswer, ProgramAnswer, ProgramFailure, RangeGot, Shapes, StepAnswer,
-    StepRead, Text, TextAnswer, UnitAnswer, VisibleAnswer,
+    CaretAnswer, Got, MoveAnswer, ProgramAnswer, ProgramFailure, RangeGot, SelectionAnswer, Shapes,
+    StepAnswer, StepRead, Text, TextAnswer, UnitAnswer, VisibleAnswer,
 };
 
 use self::emit::{
-    CaretRegisters, Gathered, MoveRegisters, Registers, TextRegisters, UnitRegisters,
-    VisibleRegisters,
+    CaretRegisters, Gathered, MoveRegisters, Registers, SelectionRegisters, TextRegisters,
+    UnitRegisters, VisibleRegisters,
 };
 
 use crate::Range;
@@ -184,6 +184,31 @@ fn read(outcome: &Outcome, read: &Gathered) -> StepRead<Range> {
             before: texts(outcome, *before),
         }),
         Gathered::ComparePoints(order) => StepRead::ComparePoints(got(outcome, *order)),
+        Gathered::CompareSelection(SelectionRegisters {
+            start,
+            end,
+            new_length,
+            old_length,
+            start_to_end,
+            end_to_start,
+            new,
+            old,
+            start_part,
+            end_part,
+            whole,
+        }) => StepRead::CompareSelection(SelectionAnswer {
+            start: got(outcome, *start),
+            end: got(outcome, *end),
+            new_length: got(outcome, *new_length),
+            old_length: got(outcome, *old_length),
+            start_to_end: got(outcome, *start_to_end),
+            end_to_start: got(outcome, *end_to_start),
+            new: text(outcome, *new),
+            old: text(outcome, *old),
+            start_part: text(outcome, *start_part),
+            end_part: text(outcome, *end_part),
+            whole: *whole,
+        }),
     }
 }
 

@@ -9,7 +9,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::Named;
-use verbatim_protocol::peer::batch::{Batch, Op, PointOf, StepOutcome, StepPlace};
+use verbatim_protocol::peer::batch::{Batch, Done, Op, PointOf, StepOutcome, StepPlace};
 use verbatim_protocol::peer::{Failure, Id, NamesIds, RequestNumber, Time};
 
 use crate::event::Programs;
@@ -271,6 +271,15 @@ impl Run {
                 | StepOutcome::Skipped,
                 _,
             ) => None,
+        })
+    }
+
+    /// The selection a done `Caret` at `of` kept, `None` when it is not
+    /// done.
+    pub(crate) fn held_selection(&self, of: StepPlace) -> Result<Option<Id>, Unreached> {
+        Ok(match self.answered(of)? {
+            (StepOutcome::Done(Done::Caret(at)), _) => Some(at.held.id()),
+            _ => None,
         })
     }
 
