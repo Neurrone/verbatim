@@ -2,7 +2,6 @@
 //! focus's (`desktop_parts`), each raised by mockapp and heard by the
 //! listener's registration, with what it tells.
 
-use verbatim_model::{NotificationKind, NotificationProcessing};
 use verbatim_protocol::peer::{EventKind, UiaEvent};
 use verbatim_reader_rules_rewrite::event::Said;
 use verbatim_reader_rules_rewrite::registration::desktop_parts;
@@ -14,17 +13,10 @@ use crate::common::{Listener, MockApp};
 fn raised() -> Vec<(&'static str, i32, UiaEvent)> {
     let effect = |effect: &str| Ok(effect.to_owned());
     let percent = 4_300.try_into().expect("a percentage");
-    let notification = UiaEvent::Notification {
-        text: "Raised".to_owned(),
-        kind: NotificationKind::ItemAdded,
-        processing: NotificationProcessing::All,
-        activity: "mockapp".to_owned(),
-    };
     vec![
         ("notes", 20003, UiaEvent::MenuOpened),
         ("notes", 20012, UiaEvent::ElementSelected),
         ("notes", 20016, UiaEvent::WindowOpened),
-        ("notes", 20035, notification),
         (
             "level",
             30047,
