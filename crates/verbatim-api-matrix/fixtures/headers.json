@@ -51,16 +51,16 @@
       {"id": "widest", "automation_id": "widest", "role": "tree_item", "name": "widest", "span": [0, 6], "cell": {"row": 0, "column": 0, "row_span": 1, "column_span": 1, "grid": "wide", "row_headers": ["r0"], "column_headers": ["h0", "h1", "h2", "h3", "h4", "h5", "h6", "h7", "h8", "h9", "h10", "h11", "h12", "h13", "h14", "h15", "h16", "h17", "h18", "h19", "h20", "h21", "h22", "h23", "h24", "h25", "h26", "h27", "h28", "h29", "h30", "h31", "h32", "h33", "h34", "h35", "h36", "h37", "h38", "h39"]}}
     ]},
     {"id": "shared", "role": "document", "name": "shared", "automation_id": "shared", "text": "c0 c1 c2 c3 c4 c5 c6 c7 c8 c9", "moves_to_the_end": true, "children": [
-      {"id": "c0", "automation_id": "c0", "role": "tree_item", "name": "c0", "span": [0, 2], "cell": {"row": 0, "column": 0, "row_span": 1, "column_span": 1, "grid": "shared", "row_headers": ["r0"], "column_headers": ["h0", "h1"]}},
-      {"id": "c1", "automation_id": "c1", "role": "tree_item", "name": "c1", "span": [3, 5], "cell": {"row": 0, "column": 1, "row_span": 1, "column_span": 1, "grid": "shared", "row_headers": ["r0"], "column_headers": ["h0", "h1"]}},
-      {"id": "c2", "automation_id": "c2", "role": "tree_item", "name": "c2", "span": [6, 8], "cell": {"row": 0, "column": 2, "row_span": 1, "column_span": 1, "grid": "shared", "row_headers": ["r0"], "column_headers": ["h0", "h1"]}},
-      {"id": "c3", "automation_id": "c3", "role": "tree_item", "name": "c3", "span": [9, 11], "cell": {"row": 0, "column": 3, "row_span": 1, "column_span": 1, "grid": "shared", "row_headers": ["r0"], "column_headers": ["h0", "h1"]}},
-      {"id": "c4", "automation_id": "c4", "role": "tree_item", "name": "c4", "span": [12, 14], "cell": {"row": 0, "column": 4, "row_span": 1, "column_span": 1, "grid": "shared", "row_headers": ["r0"], "column_headers": ["h0", "h1"]}},
-      {"id": "c5", "automation_id": "c5", "role": "tree_item", "name": "c5", "span": [15, 17], "cell": {"row": 0, "column": 5, "row_span": 1, "column_span": 1, "grid": "shared", "row_headers": ["r0"], "column_headers": ["h0", "h1"]}},
-      {"id": "c6", "automation_id": "c6", "role": "tree_item", "name": "c6", "span": [18, 20], "cell": {"row": 0, "column": 6, "row_span": 1, "column_span": 1, "grid": "shared", "row_headers": ["r0"], "column_headers": ["h0", "h1"]}},
-      {"id": "c7", "automation_id": "c7", "role": "tree_item", "name": "c7", "span": [21, 23], "cell": {"row": 0, "column": 7, "row_span": 1, "column_span": 1, "grid": "shared", "row_headers": ["r0"], "column_headers": ["h0", "h1"]}},
-      {"id": "c8", "automation_id": "c8", "role": "tree_item", "name": "c8", "span": [24, 26], "cell": {"row": 0, "column": 8, "row_span": 1, "column_span": 1, "grid": "shared", "row_headers": ["r0"], "column_headers": ["h0", "h1"]}},
-      {"id": "c9", "automation_id": "c9", "role": "tree_item", "name": "c9", "span": [27, 29], "cell": {"row": 0, "column": 9, "row_span": 1, "column_span": 1, "grid": "shared", "row_headers": ["r0"], "column_headers": ["h0", "h1"]}}
+      {"id": "c0", "automation_id": "c0", "role": "tree_item", "name": "c0", "span": [0, 2], "cell": {"row": 0, "column": 0, "row_span": 1, "column_span": 1, "grid": "shared", "row_headers": ["r0"], "column_headers": ["h0", "h1", "h2"]}},
+      {"id": "c1", "automation_id": "c1", "role": "tree_item", "name": "c1", "span": [3, 5], "cell": {"row": 0, "column": 1, "row_span": 1, "column_span": 1, "grid": "shared", "row_headers": ["r0"], "column_headers": ["h0", "h1", "h2"]}},
+      {"id": "c2", "automation_id": "c2", "role": "tree_item", "name": "c2", "span": [6, 8], "cell": {"row": 0, "column": 2, "row_span": 1, "column_span": 1, "grid": "shared", "row_headers": ["r0"], "column_headers": ["h0", "h1", "h2"]}},
+      {"id": "c3", "automation_id": "c3", "role": "tree_item", "name": "c3", "span": [9, 11], "cell": {"row": 0, "column": 3, "row_span": 1, "column_span": 1, "grid": "shared", "row_headers": ["r0"], "column_headers": ["h0", "h1", "h2"]}},
+      {"id": "c4", "automation_id": "c4", "role": "tree_item", "name": "c4", "span": [12, 14], "cell": {"row": 0, "column": 4, "row_span": 1, "column_span": 1, "grid": "shared", "row_headers": ["r0"], "column_headers": ["h0", "h1", "h2"]}},
+      {"id": "c5", "automation_id": "c5", "role": "tree_item", "name": "c5", "span": [15, 17], "cell": {"row": 0, "column": 5, "row_span": 1, "column_span": 1, "grid": "shared", "row_headers": ["r0"], "column_headers": ["h0", "h1", "h2"]}},
+      {"id": "c6", "automation_id": "c6", "role": "tree_item", "name": "c6", "span": [18, 20], "cell": {"row": 0, "column": 6, "row_span": 1, "column_span": 1, "grid": "shared", "row_headers": ["r0"], "column_headers": ["h0", "h1", "h2"]}},
+      {"id": "c7", "automation_id": "c7", "role": "tree_item", "name": "c7", "span": [21, 23], "cell": {"row": 0, "column": 7, "row_span": 1, "column_span": 1, "grid": "shared", "row_headers": ["r0"], "column_headers": ["h0", "h1", "h2"]}},
+      {"id": "c8", "automation_id": "c8", "role": "tree_item", "name": "c8", "span": [24, 26], "cell": {"row": 0, "column": 8, "row_span": 1, "column_span": 1, "grid": "shared", "row_headers": ["r0"], "column_headers": ["h0", "h1", "h2"]}},
+      {"id": "c9", "automation_id": "c9", "role": "tree_item", "name": "c9", "span": [27, 29], "cell": {"row": 0, "column": 9, "row_span": 1, "column_span": 1, "grid": "shared", "row_headers": ["r0"], "column_headers": ["h0", "h1", "h2"]}}
     ]},
     {"id": "six", "role": "document", "name": "six", "automation_id": "six", "text": "sixth", "moves_to_the_end": true, "children": [
       {"id": "sixth", "automation_id": "sixth", "role": "tree_item", "name": "sixth", "span": [0, 5], "cell": {"row": 0, "column": 0, "row_span": 1, "column_span": 1, "grid": "six", "row_headers": ["r0"], "column_headers": ["h1", "h2", "h3", "h4", "h5", "h6"]}}
@@ -68,6 +68,8 @@
     {"id": "one", "role": "document", "name": "one", "automation_id": "one", "text": "single", "moves_to_the_end": true, "children": [
       {"id": "single", "automation_id": "single", "role": "tree_item", "name": "single", "span": [0, 6], "cell": {"row": 0, "column": 0, "row_span": 1, "column_span": 1, "grid": "one", "row_headers": ["r0"], "column_headers": ["h0"]}}
     ]},
-    {"id": "plain", "role": "document", "name": "plain", "automation_id": "plain", "text": "words of no table", "moves_to_the_end": true}
+    {"id": "plain", "role": "document", "name": "plain", "automation_id": "plain", "text": "words of no table", "moves_to_the_end": true, "children": [
+      {"id": "word", "automation_id": "word", "role": "tree_item", "name": "word", "span": [0, 5]}
+    ]}
   ]
 }

@@ -233,7 +233,7 @@ fn a_lines_headers_are_read_by_one_program_more() {
         (0, "", 1),
         (1, "Name 0", 2),
         (2, &names[1..7].join(" "), 2),
-        (3, "Name 0 Text 1", 2),
+        (3, "Name 0 Text 1 Name 2", 2),
         (4, &names.join(" "), 3),
         (5, "Name 0 Text 1", 2),
     ] {
