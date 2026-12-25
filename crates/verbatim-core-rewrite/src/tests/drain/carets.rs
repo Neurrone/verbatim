@@ -418,6 +418,31 @@ fn a_menu_start_focuses_the_menu_each_time() {
     assert_eq!(rig.decided(), [""; 0]);
 }
 
+/// Only an MSAA menu item needs no menu start after it, not a UI Automation
+/// one (951 to 958), as the object with the focus read at a restart is.
+#[test]
+fn a_last_focus_is_a_menu_only_as_an_msaa_object() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let mut is_menu = |identity, role| {
+        rig.change(move |core| {
+            let window = WindowHandle::of::<TOP>();
+            let item = QueuedObject::unnamed(window, Some(role), CaretTarget::Takes);
+            LastQueuedFocus::set(core, item.with_identity(identity));
+        })
+        .nothing();
+        rig.read(|core| core.queue.last_focus().is_menu())
+    };
+    let msaa = || fixtures::win(verbatim_protocol::peer::WinEvent::Focus, client(1)).identity();
+    let element = || {
+        let of_listener = verbatim_protocol::peer::PeerGeneration(fixtures::request(2));
+        fixtures::held(of_listener, fixtures::told(3)).identity()
+    };
+    assert!(is_menu(msaa(), Role::MenuItem));
+    assert!(is_menu(msaa(), Role::Menu));
+    assert!(!is_menu(msaa(), Role::Button));
+    assert!(!is_menu(element(), Role::MenuItem));
+}
+
 /// A menu start whose object is not a menu is refused.
 #[test]
 fn a_menu_start_on_no_menu_is_refused() {

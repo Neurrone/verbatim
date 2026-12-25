@@ -186,6 +186,14 @@ pub(super) const HAS_VALUE_PATTERN: PropertyEntry = PropertyEntry {
     detail: None,
 };
 
+pub(super) const VALUE_IS_READ_ONLY: PropertyEntry = PropertyEntry {
+    id: PropertyId::ValueIsReadOnly,
+    name: "value is read-only",
+    kind: ValueKind::Flag,
+    apis: PropertyApis::UIA,
+    detail: None,
+};
+
 pub(super) const WINDOW_CLASS: PropertyEntry = PropertyEntry {
     id: PropertyId::WindowClass,
     name: "window class",

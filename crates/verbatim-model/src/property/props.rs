@@ -130,6 +130,12 @@ marker!(
     Flag
 );
 marker!(
+    /// [`PropertyId::ValueIsReadOnly`].
+    ValueIsReadOnly,
+    bool,
+    Flag
+);
+marker!(
     /// [`PropertyId::RangeValue`].
     RangeValue,
     Number,

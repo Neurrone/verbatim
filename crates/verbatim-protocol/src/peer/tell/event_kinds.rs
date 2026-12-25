@@ -15,13 +15,13 @@ use crate::peer::{AppFailure, CachedId};
 /// (`UIAHandler/__init__.py` 61 to 74), by which a control's behaviours and
 /// the rules of extensions tell it apart, and the Value pattern's presence,
 /// which decides whether a told range value is the control's value, as only
-/// a control with no Value pattern has its range value as its value, and
-/// whether it is off screen, where NVDA says nothing of a progress bar. A
+/// a control with no Value pattern has its range value as its value. A
 /// property's change also carries what the changed property is read from.
 ///
 /// One list for every kind, which no extension grows, since a registration
 /// is a recorded call and a changed one fails every recording (Claude,
-/// 2026-12-25).
+/// 2026-12-25). Two kinds add one property each, which no other needs:
+/// [`UIA_PROGRESS_CACHED`] and [`UIA_FOLLOWED_CACHED`].
 pub(super) const UIA_CACHED: &[CachedId] = &[
     CachedId::Name,
     CachedId::Role,
@@ -34,8 +34,27 @@ pub(super) const UIA_CACHED: &[CachedId] = &[
     CachedId::FrameworkId,
     CachedId::ProviderDescription,
     CachedId::ControlType,
-    CachedId::Offscreen,
 ];
+
+/// What a range value heard anywhere on the desktop carries: whether the
+/// control is off screen too, as NVDA says nothing of a progress bar that is
+/// (`NVDAObjects/behaviors.py` 44 to 52). No other kind asks it, since it can
+/// cost seconds under load (`books/dev/src/explanation/architecture.md`).
+const UIA_PROGRESS_CACHED: &[CachedId] = &facts_and(CachedId::Offscreen);
+
+/// What a followed control's change of a property carries: whether its Value
+/// pattern says that it is read-only too, without which its states cannot tell
+/// a control that may be changed from one whose document must be asked
+/// (`_getReadOnlyState`, `NVDAObjects/UIA/__init__.py` 2105 to 2119).
+const UIA_FOLLOWED_CACHED: &[CachedId] = &facts_and(CachedId::ValueIsReadOnly);
+
+/// [`UIA_CACHED`] and `more`.
+const fn facts_and(more: CachedId) -> [CachedId; UIA_CACHED.len() + 1] {
+    let mut all = [more; UIA_CACHED.len() + 1];
+    let (facts, _) = all.split_at_mut(UIA_CACHED.len());
+    facts.copy_from_slice(UIA_CACHED);
+    all
+}
 
 /// Who tells Core of a kind of event (ADR 0003, "Who holds what": each
 /// kind of event has exactly one teller, so no event reaches Core twice by
@@ -355,7 +374,7 @@ event_kinds! {
         /// the centre of its rectangle, by which its last percentage is
         /// kept, `None` when it reports none.
         Progress { percent: Percent, place: Option<(i32, i32)> }
-            => UiaProgress ["UI Automation progress", ListenerGlobalGroup, UIA_CACHED, Object],
+            => UiaProgress ["UI Automation progress", ListenerGlobalGroup, UIA_PROGRESS_CACHED, Object],
         /// A UI Automation element was added to its container's selection.
         SelectionAdded => UiaSelectionAdded ["UI Automation element added to selection",
             ListenerGlobalGroup,
@@ -405,7 +424,7 @@ event_kinds! {
         /// value it carries.
         PropertyChanged(PropertyChange) => UiaPropertyChanged ["UI Automation property changed",
             OutpostFollowGroup,
-            UIA_CACHED, Object],
+            UIA_FOLLOWED_CACHED, Object],
         /// The text of a followed UI Automation element changed.
         TextChanged => UiaTextChanged ["UI Automation text changed", OutpostFollowGroup, &[], Object],
         /// The text selection of a followed UI Automation element changed:

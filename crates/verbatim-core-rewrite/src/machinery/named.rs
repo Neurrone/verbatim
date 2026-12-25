@@ -128,6 +128,7 @@ impl Named {
             | PropertyId::ValueFromSelection
             | PropertyId::Suggestions
             | PropertyId::HasValuePattern
+            | PropertyId::ValueIsReadOnly
             | PropertyId::WindowClass
             | PropertyId::ComboBoxList
             | PropertyId::ChildCount

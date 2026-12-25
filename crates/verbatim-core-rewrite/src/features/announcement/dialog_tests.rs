@@ -1,17 +1,29 @@
 use verbatim_model::{Role, State, StateSet};
 use verbatim_protocol::peer::NodeApi;
 
-use super::{CONTAINERS, Descendants, Words};
+use super::{CONTAINERS, Descendants, Facts, Words};
 
 /// One child: its name, role and states, and its container's place.
 type Row = (&'static str, Role, &'static [State], Option<usize>);
 
 /// The tree of `rows`, each child's name its node.
 fn tree(rows: &[Row]) -> Descendants<&'static str> {
+    tree_with(rows, &[])
+}
+
+/// [`tree`], the rows named in `ids` having those automation ids.
+fn tree_with(rows: &[Row], ids: &[(&str, &str)]) -> Descendants<&'static str> {
     let mut tree = Descendants::default();
     for &(name, role, states, parent) in rows {
         let states = states.iter().copied().fold(StateSet::new(), StateSet::with);
-        tree.push((Some(role), states, NodeApi::Uia), parent, name);
+        let id = ids.iter().find(|(named, _)| *named == name);
+        let facts = Facts {
+            role: Some(role),
+            states,
+            api: NodeApi::Uia,
+            automation_id: id.map(|(_, id)| (*id).to_owned()),
+        };
+        tree.push(facts, parent, name);
     }
     tree
 }
@@ -33,6 +45,33 @@ fn a_message_boxs_static_text_is_its_text() {
         ("Don't Save", Role::Button, &[], None),
     ];
     assert_eq!(texts(&rows), ["Do you want to save changes?"]);
+}
+
+/// A static text right in a suggestions list is a list item, as NVDA's
+/// `SuggestionListItem` is (`NVDAObjects/UIA/__init__.py` 1425 to 1442, 2891),
+/// so it gives no text, and a container there is not descended into, nor does
+/// the focus in one end the text. One in any other pane gives its text.
+#[test]
+fn a_suggestion_in_a_dialog_gives_no_text() {
+    let focused = &[State::Focused][..];
+    let rows = [
+        ("results", Role::Pane, &[][..], None),
+        ("a suggestion", Role::StaticText, &[], Some(0)),
+        ("a page", Role::PropertyPage, &[], Some(0)),
+        ("in the page", Role::StaticText, &[], Some(2)),
+        ("deeper", Role::PropertyPage, &[], Some(2)),
+        ("the focus", Role::Button, focused, Some(4)),
+    ];
+    let texts = |id| {
+        let tree = tree_with(&rows, &[("results", id)]);
+        let texts: Vec<_> = tree.texts().iter().map(|text| *text.node).collect();
+        (texts, tree.end_the_text())
+    };
+    assert_eq!(texts("SuggestionsList"), (Vec::new(), false));
+    assert_eq!(
+        texts("Results"),
+        (vec!["a suggestion", "in the page"], true)
+    );
 }
 
 /// A label gives text as a static text does, and its own text is said without

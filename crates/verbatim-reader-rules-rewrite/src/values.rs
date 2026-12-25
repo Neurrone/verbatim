@@ -359,6 +359,7 @@ pub fn read_plain<P: Apis>(
             | PropertyId::ValueFromSelection
             | PropertyId::Suggestions
             | PropertyId::HasValuePattern
+            | PropertyId::ValueIsReadOnly
             | PropertyId::ComboBoxList
             | PropertyId::ChildCount
             | PropertyId::MsaaAddress

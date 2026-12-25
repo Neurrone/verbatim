@@ -161,6 +161,7 @@ cached_ids!(
     TableCounts,
     ValueFromSelection,
     HasValuePattern,
+    ValueIsReadOnly,
     WindowClass,
     ComboBoxList,
     WindowShown,

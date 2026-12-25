@@ -32,7 +32,8 @@ use table::{
     LEVEL, LIST_SHORTCUT, MSAA_ADDRESS, NAME, NATIVE_WINDOW, OFFSCREEN, PARENT_WINDOW_CLASS,
     POSITION_IN_SET, PROCESS, PROVIDER_DESCRIPTION, RANGE_VALUE, RECT, ROLE, ROW_SPAN, RUNTIME_ID,
     SET_SIZE, STATES, SUGGESTIONS, SYSTEM_MENU, TABLE_COUNTS, UIA_PROVIDER, VALUE,
-    VALUE_FROM_SELECTION, WINDOW_CLASS, WINDOW_CONTROL_ID, WINDOW_FOCUSED, WINDOW_SHOWN,
+    VALUE_FROM_SELECTION, VALUE_IS_READ_ONLY, WINDOW_CLASS, WINDOW_CONTROL_ID, WINDOW_FOCUSED,
+    WINDOW_SHOWN,
 };
 pub use value::{
     Attribute, Attributes, Number, PropertyAnswer, PropertyValue, PropertyValues, SetMismatch,
@@ -95,6 +96,10 @@ pub enum PropertyId {
     Suggestions,
     /// Whether the object has UI Automation's `Value` pattern.
     HasValuePattern,
+    /// Whether the object's `Value` pattern says that its value cannot be
+    /// changed: absent when it does not say, for which NVDA asks the object's
+    /// document (`nvda/source/NVDAObjects/UIA/__init__.py` 2105 to 2119).
+    ValueIsReadOnly,
     /// The class name of the object's own window, or of its nearest
     /// ancestor's, as NVDA's `windowClassName` is: read from Windows with
     /// no call into the application.
@@ -217,6 +222,7 @@ impl PropertyId {
             Self::ValueFromSelection => &VALUE_FROM_SELECTION,
             Self::Suggestions => &SUGGESTIONS,
             Self::HasValuePattern => &HAS_VALUE_PATTERN,
+            Self::ValueIsReadOnly => &VALUE_IS_READ_ONLY,
             Self::WindowClass => &WINDOW_CLASS,
             Self::ComboBoxList => &COMBO_BOX_LIST,
             Self::ChildCount => &CHILD_COUNT,

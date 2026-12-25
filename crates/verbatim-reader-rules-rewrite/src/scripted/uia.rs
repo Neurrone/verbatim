@@ -17,6 +17,21 @@ use verbatim_windows_calls::utf16::Utf16;
 use super::{By, Script, el, raw};
 use crate::platform::{Access, Call as Answer, Condition, TextLength, Value};
 
+/// The read of `element`'s cache for `property`.
+fn cached_call(element: &'static str, property: UiaPropertyId, ignore_default: bool) -> Call {
+    Call::UiaCache(UiaCacheCall::Cached {
+        element: el(element),
+        property,
+        ignore_default,
+    })
+}
+
+/// The answer of a cache for a property at which its element went.
+const fn went() -> Result<Raw, CachedFailure> {
+    const UIA_E_ELEMENTNOTAVAILABLE: i32 = 0x8004_0201_u32.cast_signed();
+    Err(CachedFailure::Failed(UIA_E_ELEMENTNOTAVAILABLE))
+}
+
 impl Script {
     /// `element` caches `value` of `property`: a fact of the world, which
     /// no call need read.
@@ -68,16 +83,26 @@ impl Script {
         element: &'static str,
         property: UiaPropertyId,
     ) -> &mut Self {
-        const UIA_E_ELEMENTNOTAVAILABLE: i32 = 0x8004_0201_u32.cast_signed();
         let fact = self.fact(format!("{element} went at {property}"));
         for ignore_default in [false, true] {
-            let call = Call::UiaCache(UiaCacheCall::Cached {
-                element: el(element),
-                property,
-                ignore_default,
-            });
-            let answer = Err::<Raw, _>(CachedFailure::Failed(UIA_E_ELEMENTNOTAVAILABLE));
-            self.put(fact, &call, &answer);
+            let call = cached_call(element, property, ignore_default);
+            self.put(fact, &call, &went());
+        }
+        self
+    }
+
+    /// [`Self::cached_gone`], for a loop over properties, some of which a read
+    /// asks nothing of.
+    #[track_caller]
+    pub(crate) fn cached_gone_if_read(
+        &mut self,
+        element: &'static str,
+        property: UiaPropertyId,
+    ) -> &mut Self {
+        let fact = self.world_fact(format!("{element} went at {property}"));
+        for ignore_default in [false, true] {
+            let call = cached_call(element, property, ignore_default);
+            self.put_soft(fact, &call, &went());
         }
         self
     }

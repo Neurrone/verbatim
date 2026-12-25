@@ -40,6 +40,16 @@ Verbatim, in the rewrite's Core: the listener, which checks focus events, holds 
 - The focus is told after the object is read but before it is said, or its name or role changed since: Verbatim says it again, cutting the first, where NVDA says it once.
 - A new element takes the runtime id, role and name of the object read, with no focus told in between: Verbatim says nothing, where NVDA says it.
 
+### A focus on a page's document after an unnumbered object in it
+
+An IAccessible2 object that NVDA reaches from another, as the object with the focus at startup or after a menu's end, was named by no event, so NVDA gives it its window's client object and its unique id as its event ids (`NVDAObjects/IAccessible/__init__.py` 829 to 838). When that unique id is 0, or could not be read and its child id is 0, those are the ids of the page's own document, and a focus event that then comes for the document is dropped as a repeat (`isDuplicateIAccessibleEvent`, 863 to 872).
+
+Verbatim: gives such an object no identity (`crates/verbatim-protocol/src/peer/identity.rs`), so the document's focus is spoken.
+
+What users hear: the document's name and role, where NVDA says nothing. No browser has been seen to answer 0.
+
+**Pending** (Claude, 2026-12-25). Recommendation: keep, since the two are different objects.
+
 ### While a focus is pending
 
 NVDA runs its event queue inside a script with `flushQueue`, which takes the head of the queue `qsize() + 1` times (`queueHandler.py` 61 to 63), so one event that arrived meanwhile can run too.

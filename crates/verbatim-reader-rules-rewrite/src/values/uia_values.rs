@@ -114,25 +114,29 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
         self.cached(property).map(|value| number_of(&value))
     }
 
-    /// What the states take of a property: one whose read failed is as one
-    /// with no value, logged here as taken, so that the other states are read
-    /// (NVDA's `_get_states` and `_getReadOnlyState`, 1998 to 2119).
-    fn of_states(&mut self, property: UiaPropertyId) -> Call<Value> {
+    /// A property whose failed read NVDA takes as one with no value, logged
+    /// here as taken, so that the rest of the role and the states is read: all
+    /// the states read (`_get_states` and `_getReadOnlyState`, 1998 to 2119),
+    /// and of the role whether it is a dialog (1407 to 1412) and its toggle
+    /// state (1904 to 1908). NVDA catches no failure of the class name, the
+    /// control type and the element's own window, by which the role is judged,
+    /// so those are read by [`Self::cached`] and fail what needs them.
+    fn or_none(&mut self, property: UiaPropertyId) -> Call<Value> {
         match self.cached(property) {
             Err(error @ CallError::Failed(_)) => {
-                error.log_taken("a state's property, taken as having no value");
+                error.log_taken("a property of a role or a state, taken as having no value");
                 Ok(Value::Absent)
             }
             read => read,
         }
     }
 
-    /// A state's flag, by [`Self::of_states`].
+    /// A state's flag, by [`Self::or_none`].
     fn state_flag(&mut self, property: UiaPropertyId) -> Call<Option<bool>> {
-        self.of_states(property).map(|value| flag_of(&value))
+        self.or_none(property).map(|value| flag_of(&value))
     }
 
-    /// Whether a state's flag is set, by [`Self::of_states`].
+    /// Whether a state's flag is set, by [`Self::or_none`].
     fn state_set(&mut self, property: UiaPropertyId) -> Call<bool> {
         Ok(self.state_flag(property)? == Some(true))
     }
@@ -328,7 +332,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
         let class = self.text(uia::CLASS_NAME)?;
         let class = class.as_str();
         let named = DIALOGS.contains(&class);
-        if self.set(uia::IS_DIALOG)? || (named && self.own_window()?.is_some()) {
+        if self.state_set(uia::IS_DIALOG)? || (named && self.own_window()?.is_some()) {
             return Ok(Role::Dialog);
         }
         if matches!(class, "TermControl" | "WPFTermControl") {
@@ -338,7 +342,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
             .number(uia::CONTROL_TYPE)?
             .map_or(Role::Unknown, role_of_type);
         Ok(
-            if role == Role::Button && self.number(uia::TOGGLE_STATE)?.is_some() {
+            if role == Role::Button && number_of(&self.or_none(uia::TOGGLE_STATE)?).is_some() {
                 Role::ToggleButton
             } else {
                 role
@@ -346,9 +350,10 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
         )
     }
 
-    /// `NVDAObjects/UIA/__init__.py` `_get_states`.
+    /// `NVDAObjects/UIA/__init__.py` `_get_states`, which asks the role only
+    /// for a toggle state and an item that can be selected, so a role that
+    /// failed fails the states of no other control.
     fn states(&mut self) -> Call<StateSet> {
-        let role = self.role()?;
         let mut states = StateSet::new();
         let mut set = |state, holds| {
             if holds {
@@ -366,9 +371,10 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
         );
         set(State::Offscreen, self.state_set(uia::IS_OFFSCREEN)?);
         if let Some(toggle) = self
-            .of_states(uia::TOGGLE_STATE)
+            .or_none(uia::TOGGLE_STATE)
             .map(|value| number_of(&value))?
         {
+            let role = self.role()?;
             let button = role == Role::ToggleButton;
             set(State::Checkable, !button && role != Role::CheckBox);
             set(
@@ -391,7 +397,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
             );
         }
         let expand = self
-            .of_states(uia::EXPAND_STATE)
+            .or_none(uia::EXPAND_STATE)
             .map(|value| number_of(&value))?;
         set(State::Collapsed, expand == Some(0));
         set(State::Expanded, expand == Some(1));
@@ -399,7 +405,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
         // (`NVDAObjects/UIA/__init__.py` 2003 to 2022).
         if self.state_set(uia::IS_SELECTION_ITEM_PATTERN_AVAILABLE)? {
             let selected = self.state_set(uia::IS_SELECTED)?;
-            let radio = role == Role::RadioButton;
+            let radio = self.role()? == Role::RadioButton;
             set(
                 if radio {
                     State::Checkable
@@ -429,7 +435,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
             self.state_set(uia::CAN_SELECT_MULTIPLE)?,
         );
         // 2084 to 2099.
-        let comment = match self.of_states(uia::ANNOTATION_TYPES)? {
+        let comment = match self.or_none(uia::ANNOTATION_TYPES)? {
             Value::I4s(types) => types.contains(&uia::COMMENT_ANNOTATION),
             Value::Absent
             | Value::Bool(_)

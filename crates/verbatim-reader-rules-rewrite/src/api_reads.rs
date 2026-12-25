@@ -411,6 +411,7 @@ pub const fn cached(id: CachedId) -> CachedRead {
             UiaConversion::ValueFromSelection,
         ),
         CachedId::HasValuePattern => (&[uia::IS_VALUE_PATTERN_AVAILABLE], UiaConversion::Flag),
+        CachedId::ValueIsReadOnly => (&[uia::VALUE_IS_READ_ONLY], UiaConversion::Flag),
         CachedId::WindowClass => (&[uia::NATIVE_WINDOW], UiaConversion::NearestWindowClass),
         CachedId::ComboBoxList => (
             &[
@@ -473,6 +474,7 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
         PropertyId::TableCounts => UiaRead::Cached(CachedId::TableCounts),
         PropertyId::ValueFromSelection => UiaRead::Cached(CachedId::ValueFromSelection),
         PropertyId::HasValuePattern => UiaRead::Cached(CachedId::HasValuePattern),
+        PropertyId::ValueIsReadOnly => UiaRead::Cached(CachedId::ValueIsReadOnly),
         PropertyId::WindowClass => UiaRead::Cached(CachedId::WindowClass),
         PropertyId::ComboBoxList => UiaRead::Cached(CachedId::ComboBoxList),
         PropertyId::WindowShown => UiaRead::Cached(CachedId::WindowShown),
@@ -541,6 +543,7 @@ pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
         | PropertyId::ValueFromSelection
         | PropertyId::Suggestions
         | PropertyId::HasValuePattern
+        | PropertyId::ValueIsReadOnly
         | PropertyId::ComboBoxList
         | PropertyId::IsContent
         | PropertyId::FrameworkId
@@ -586,6 +589,7 @@ pub const fn ia2(id: PropertyId) -> Option<Ia2Read> {
         | PropertyId::ValueFromSelection
         | PropertyId::Suggestions
         | PropertyId::HasValuePattern
+        | PropertyId::ValueIsReadOnly
         | PropertyId::WindowClass
         | PropertyId::ComboBoxList
         | PropertyId::ChildCount

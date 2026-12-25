@@ -124,6 +124,15 @@ impl QueuedObject {
             caret,
         }
     }
+
+    /// The same, told from others by `identity`, for a test.
+    #[cfg(test)]
+    pub(crate) fn with_identity(self, identity: Identity) -> Self {
+        Self {
+            identity: Some(identity),
+            ..self
+        }
+    }
 }
 
 /// Whether an MSAA caret event goes to the last queued focus, as NVDA's
@@ -379,11 +388,13 @@ impl LastQueuedFocus {
 
     /// Whether it is an MSAA menu or menu item, so a menu start after a
     /// valid focus needs no handling (`processMenuStartWinEvent`,
-    /// `IAccessibleHandler/__init__.py` 951 to 958).
+    /// `IAccessibleHandler/__init__.py` 951 to 958). A UI Automation one does
+    /// not count, nor does one that nothing names.
     pub(crate) fn is_menu(&self) -> bool {
         match self.focus() {
             Some(QueuedFocus::Object(object)) => {
-                matches!(object.role, Some(Role::Menu | Role::MenuItem))
+                let msaa = object.identity.as_ref().and_then(Identity::event_ids);
+                msaa.is_some() && matches!(object.role, Some(Role::Menu | Role::MenuItem))
             }
             None | Some(QueuedFocus::Element { .. }) => false,
         }

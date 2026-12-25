@@ -20,6 +20,7 @@ property_set! {
     pub struct ChildRead, ChildReadFields {
         role: props::Role,
         states: props::States,
+        automation_id: props::AutomationId,
     }
 }
 
@@ -95,7 +96,13 @@ pub struct Descendants<N = NodeRef> {
 /// One descendant.
 #[derive(Debug)]
 struct Child<N> {
+    /// Its role, by the behaviours its own and its parent's facts choose.
     role: Option<Role>,
+    /// Its automation id, by which its children may be suggestions.
+    automation_id: Option<String>,
+    /// Whether NVDA descends into it, which it does not into a container the
+    /// reader entered by its own role that is a suggestion.
+    entered: bool,
     /// The API its node was read through.
     api: NodeApi,
     states: StateSet,
@@ -159,21 +166,37 @@ impl Descendants {
     /// empty one.
     pub fn take(&mut self, branch: Branch<ChildRead>) {
         let Branch { node, parent } = branch;
-        let role = node.read.role().or_empty().copied();
-        let states = node.read.states().or_empty().copied().unwrap_or_default();
-        let api = NodeApi::of_held(&node.node);
-        self.push((role, states, api), parent.map(NodePlace::get), node.node);
+        let facts = Facts {
+            role: node.read.role().or_empty().copied(),
+            states: node.read.states().or_empty().copied().unwrap_or_default(),
+            api: NodeApi::of_held(&node.node),
+            automation_id: node.read.automation_id().or_empty().cloned(),
+        };
+        self.push(facts, parent.map(NodePlace::get), node.node);
     }
 }
 
+/// What the walk's read says of a descendant itself.
+struct Facts {
+    role: Option<Role>,
+    states: StateSet,
+    api: NodeApi,
+    automation_id: Option<String>,
+}
+
 impl<N> Descendants<N> {
-    fn push(
-        &mut self,
-        (role, states, api): (Option<Role>, StateSet, NodeApi),
-        parent: Option<usize>,
-        node: N,
-    ) {
+    fn push(&mut self, facts: Facts, parent: Option<usize>, node: N) {
+        let Facts {
+            role,
+            states,
+            api,
+            automation_id,
+        } = facts;
         let place = self.nodes.len();
+        let above = parent.and_then(|parent| self.nodes.get(parent));
+        let role = role_under(role, api, above.and_then(|up| up.automation_id.as_deref()));
+        let reached = above.is_none_or(|above| above.entered);
+        let entered = reached && role.is_some_and(|role| CONTAINERS.contains(&role));
         let last = match parent {
             Some(parent) => self.nodes.get_mut(parent).map(|under| &mut under.last),
             None => Some(&mut self.last),
@@ -182,11 +205,13 @@ impl<N> Descendants<N> {
         let beside = before.and_then(|before| self.nodes.get_mut(before));
         let after_text = beside.is_some_and(|beside| {
             beside.after = Some(place);
-            gives_text(beside.role, beside.states)
+            reached && gives_text(beside.role, beside.states)
         });
-        let node = (after_text || gives_text(role, states)).then_some(node);
+        let node = (after_text || (reached && gives_text(role, states))).then_some(node);
         self.nodes.push(Child {
             role,
+            automation_id,
+            entered,
             api,
             states,
             node,
@@ -205,7 +230,8 @@ impl<N> Descendants<N> {
     pub fn end_the_text(&self) -> bool {
         let last = self.nodes.last();
         let container = last.and_then(|last| self.nodes.get(last.parent?));
-        container.is_some_and(|container| is_dialog(container.role, container.api))
+        container
+            .is_some_and(|container| container.entered && is_dialog(container.role, container.api))
     }
 
     /// The descendants that give text, in the order it is said, by every
@@ -217,7 +243,8 @@ impl<N> Descendants<N> {
     }
 
     fn text<'a>(&'a self, child: &'a Child<N>) -> Option<Text<'a, N>> {
-        if !gives_text(child.role, child.states) {
+        let above = child.parent.and_then(|parent| self.nodes.get(parent));
+        if !gives_text(child.role, child.states) || above.is_some_and(|above| !above.entered) {
             return None;
         }
         let before = |child: &Child<N>| self.nodes.get(child.before?);
@@ -247,6 +274,23 @@ impl<N> Descendants<N> {
             role: child.role,
             next: next.and_then(|next| next.node.as_ref()),
         })
+    }
+}
+
+/// The role of a descendant whose own is `role`, read through `api`, under a
+/// parent with the automation id `parent`: a list item's for a suggestion
+/// ([`Is::SuggestionItem`]), whose text NVDA so leaves out, and does not
+/// descend for.
+fn role_under(role: Option<Role>, api: NodeApi, parent: Option<&str>) -> Option<Role> {
+    let below = parent.filter(|parent| !parent.is_empty());
+    let suggestion = below.is_some_and(|parent| {
+        let read = ClassRead::of_role(api, role).under(Some(parent));
+        behaviours::of(&read, &Rules::loaded()).has(Is::SuggestionItem)
+    });
+    if suggestion {
+        Some(Role::ListItem)
+    } else {
+        role
     }
 }
 

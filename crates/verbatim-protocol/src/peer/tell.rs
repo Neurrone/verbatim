@@ -555,7 +555,9 @@ mod tests {
 
     /// Every UI Automation event carries the one list, a control's facts
     /// as a rule matches them, but the caret's and the text's, which carry
-    /// nothing, as Verbatim's own kinds do.
+    /// nothing, as Verbatim's own kinds do. A progress bar's says whether it is
+    /// off screen too, and a followed control's change whether its value says
+    /// it is read-only.
     #[test]
     fn every_uia_event_but_the_carets_and_the_texts_carries_the_one_list() {
         let bare = [
@@ -567,11 +569,16 @@ mod tests {
         for kind in EVENT_KINDS {
             let entry = kind.entry();
             let win = matches!(entry.teller, Teller::ListenerHook | Teller::ConsoleHost);
-            let expected: &[CachedId] = if win || bare.contains(kind) {
-                &[]
+            let mut expected: Vec<CachedId> = if win || bare.contains(kind) {
+                Vec::new()
             } else {
-                UIA_CACHED
+                UIA_CACHED.to_vec()
             };
+            if *kind == EventKind::UiaProgress {
+                expected.push(CachedId::Offscreen);
+            } else if *kind == EventKind::UiaPropertyChanged {
+                expected.push(CachedId::ValueIsReadOnly);
+            }
             assert_eq!(entry.cached, expected, "{kind:?}");
         }
         assert_eq!(EventKind::UiaFocus.entry().merge, Merge::Never);
