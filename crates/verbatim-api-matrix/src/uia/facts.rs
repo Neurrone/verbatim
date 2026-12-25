@@ -3,8 +3,9 @@
 //! the time limit the process set for it (`verbatim_uia::UIA_CONNECTION_TIMEOUT`,
 //! `verbatim_uia::UIA_TRANSACTION_TIMEOUT`), while mockapp still holds the call;
 //! what the raw calls answer that read a text's controls and the elements a
-//! property names; and that each call Verbatim makes that fills a cache answers
-//! when the element it starts from, or the one it would answer, has gone. None
+//! property names; that a window's element, asked by its handle, is the one its
+//! own focus event names; and that each call Verbatim makes that fills a cache
+//! answers when the element it starts from, or the one it would answer, has gone. None
 //! ends the process, as `GetChildrenBuildCache` does, which Verbatim therefore
 //! never calls
 //! (`experiments/a-ranges-children-with-a-cache-end-the-process-when-one-has-gone`).
@@ -713,4 +714,22 @@ fn a_ranges_children_with_a_cache_end_the_process() {
     // SAFETY: as above; that it throws is what is tested.
     let children = unsafe { whole.GetChildrenBuildCache(&request) };
     println!("RESULT answered: {}", children.is_ok());
+}
+
+/// The focus event a window's own element sends names it by the runtime id that
+/// the window's element, asked for by its handle, has: how Core finds a focus
+/// with its own window whose program reports another element focused
+/// (`machinery/focus.rs`, `gain_element`).
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn a_windows_element_by_handle_has_the_runtime_id_of_its_own_focus_event() {
+    let (mut app, _own, listener) = super::event_uia_focus::in_front();
+    app.apply("focus root");
+    let heard = listener.focuses(app.process(), 1).remove(0);
+    let window = app.window();
+    let found = on_platform(move |platform| {
+        let element = platform.window_element(window, &[]);
+        platform.runtime_id(&element.expect("the window's element"))
+    });
+    assert_eq!(found, Ok(heard.object.runtime_id));
 }

@@ -32,7 +32,7 @@ fn value(text: &str) -> Value {
 /// mockapp's still to come. UI Automation makes a focus event of the
 /// `WinEvent` Windows raises for the window's own focus, so the registration
 /// is made once that has been heard.
-fn in_front() -> (MockApp, OwnWindow, Listener) {
+pub(super) fn in_front() -> (MockApp, OwnWindow, Listener) {
     let app = MockApp::start_shown(Api::Uia);
     let own = OwnWindow::show_in_front();
     let hooks = Listener::hooks();
