@@ -43,12 +43,12 @@ Verbatim, in the rewrite's Core, does as NVDA, reading each entered dialog's tex
 - The text of an MSAA edit field in a rich edit control or an IAccessible2 object is its value, not the text NVDA's text info reads, until a text step reads one there (a `TODO(port)`).
 - The walk ends at an object more than 100 levels below the dialog, and what was read so far is spoken, where NVDA goes as deep as the tree does (`NVDAObjects/behaviors.py` 100 to 146) until Python's recursion fails. Ruled by Dickson, 2026-12-16.
 - The walk ends at an element it has already visited, its text so far spoken: a guard against a provider whose tree loops (`docs/design/security-model.md`, U2), which NVDA would walk until its recursion fails. Ruled by Dickson, 2026-12-16. A looping MSAA tree is usually not recognised as a repeat, its objects having no address, so it is walked to 100 levels, and a text inside the loop can be spoken up to about 100 times.
-- The texts of the dialogs a focus enters share the 11 seconds of the focus's job (`HANDLING_DEADLINE`). When they run out, as with a dialog that has new children without end or a very large tree, or when the window stops responding or the user leaves it, Verbatim says that dialog and any other entered without their text, then the focus, which has 11 seconds of its own whenever a dialog's text was asked for. A focus in a text field whose own text is not answered in them either is not said, as in NVDA, which builds the whole of an object's speech, its text last, before it says any (`speech/speech.py` 850 to 934). NVDA's watchdog cancels a slow MSAA read, which loses that dialog's whole announcement and not the focus's, since each entered container is an event of its own (`eventHandler.py`, `executeEvent`); a UI Automation read is not cancelled, and NVDA goes on reading ([backends](backends.md), "A focus whose ancestors take longer than 11 seconds"). **Pending** (Claude, 2026-12-25). Recommendation: keep, since the dialog's name and role are known by then.
+- The texts of the dialogs a focus enters share the 11 seconds of the focus's job (`HANDLING_DEADLINE`). When they run out, as with a dialog that has new children without end or a very large tree, or when the window stops responding or the user leaves it, Verbatim says that dialog and any other entered without their text, then the focus, which has 11 seconds of its own whenever a dialog's text was asked for. A focus in a text field whose own text is not answered in them either is not said, as in NVDA, which builds the whole of an object's speech, its text last, before it says any (`speech/speech.py` 850 to 934). NVDA's watchdog cancels a slow MSAA read, which loses that dialog's whole announcement and not the focus's, since each entered container is an event of its own (`eventHandler.py`, `executeEvent`); a UI Automation read is not cancelled, and NVDA goes on reading ([backends](backends.md), "A focus whose ancestors take longer than 11 seconds"). **Approved** (Dickson, 2026-12-25).
 - When the read of a UI Automation element's next child fails, the children before it are kept, where NVDA fetches them all in one call (`NVDAObjects/UIA/__init__.py` 2211 to 2229) and has all or none.
 - An MSAA client inside the dialog that NVDA chooses as a `Dialog` by its window class is judged by its role alone, so the focus in it does not end the text (a `TODO(port)`).
 - A text longer than 1 MiB (`MAX_RANGE_BYTES`) is spoken as far as that, and an MSAA object gives at most its first 10,000 children (`MAX_CHILDREN`, `crates/verbatim-ia2/src/accessible.rs`).
 
-**Approved** (Dickson, 2026-12-16): the edit field and the dialog chosen by its window class until they are built ([events and objects](../roadmap/events-objects.md)), the rest as they are, but for the texts that run out of time, pending above.
+**Approved** (Dickson, 2026-12-16): the edit field and the dialog chosen by its window class until they are built ([events and objects](../roadmap/events-objects.md)), the rest as they are. The texts that run out of time were approved apart, above.
 
 ### A value that is not a finite number
 
@@ -72,7 +72,7 @@ NVDA catches no failure of a UI Automation control's value, of the range a progr
 | Focus on a slider named Volume whose value cannot be read | nothing | "Volume slider" |
 | The focused slider's value, "50", changes to one that cannot be read, then to "50" | nothing | nothing |
 
-**Pending** (Claude, 2026-12-25), read in NVDA's source and not heard. Recommendation: keep, as approved for a value that is not a finite number.
+**Approved** (Dickson, 2026-12-25), as for a value that is not a finite number. NVDA's side is read in its source and not heard.
 
 ### Entered containers
 
