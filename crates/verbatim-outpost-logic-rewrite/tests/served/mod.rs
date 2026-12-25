@@ -143,8 +143,6 @@ pub fn chunks(start: Id) -> ReaderChunks {
         text: "one two\r".to_owned(),
         start: reference(start),
         offset: 0,
-        languages: Vec::new(),
-        formats: Vec::new(),
         first: true,
         last: false,
         truncated: false,

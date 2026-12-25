@@ -23,7 +23,7 @@ use served::{
     Did, Given, READING, Served, answered, chunks, element, focus, followed, found, gave, kept_by,
     kept_by_root, line, node_read, told,
 };
-use verbatim_model::{TextDetails, TextUnit};
+use verbatim_model::TextUnit;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{
     BatchStep, Done, Earlier, Op, Point, ReadText, StepOutcome, StepPlace, Subject,
@@ -59,7 +59,6 @@ fn an_answer_gives_core_the_ids_it_names() {
         movement: None,
         unit: TextUnit::Line,
         count: 1,
-        details: TextDetails::NONE,
         whole: false,
         trim: false,
         char_offset: false,

@@ -64,7 +64,7 @@ Each NVDA operation, its method and what it sends. A method that sends adds its 
 | `info.compareEndPoints(other, which)`, `info.start <= other.start` | `info.compare_end_points(t, &other, which)`: the order's handle | none when both endpoints are held positions on one anchor; otherwise `ComparePoints` |
 | `info.isCollapsed` | `info.is_collapsed(t)` | as `compare_end_points`, start to end |
 | `info.text` | `info.text(t)` | none when the range lies in a chunk the batch reads (below); otherwise `ReadRange` |
-| `info.getTextWithFields(formatConfig)` | the chunk `expand` or `move_end` read, with its `TextDetails` | the same `ReadText`, its details chosen from the settings |
+| `info.getTextWithFields(formatConfig)` | the chunk `expand` or `move_end` read, with its controls and formatting | `ReadTextWithFormatting`, the formatting asked chosen from the settings ([its design](text-with-formatting.md)) |
 | `info.updateCaret()` | `info.update_caret(t)` | `Select` of the start, two equal points |
 | `info.updateSelection()` | `info.update_selection(t)` | `Select` |
 | `info.find(text, caseSensitive, reverse)` | `info.find(t, ..)` | `FindText` |

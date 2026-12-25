@@ -460,16 +460,6 @@ impl Script {
         self
     }
 
-    /// Locale `id`'s name.
-    #[track_caller]
-    pub(crate) fn locale(&mut self, id: i32, answer: Option<&str>) -> &mut Self {
-        let fact = self.fact(format!("locale({id}): {answer:?}"));
-        let locale = u32::try_from(id).unwrap_or_else(|_| panic!("a locale of {id}"));
-        let answer = answer.map(Utf16::from);
-        self.put(fact, &Call::Uia(UiaCall::LocaleName { locale }), &answer);
-        self
-    }
-
     /// `range` selected.
     #[track_caller]
     pub(crate) fn select(&mut self, range: ObjectId, answer: Answer<()>) -> &mut Self {

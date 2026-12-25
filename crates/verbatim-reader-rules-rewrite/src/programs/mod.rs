@@ -546,7 +546,7 @@ impl<A: Apis> Plan<A> {
                 None => Ok(true),
             };
             let raw = match found {
-                Ok(true) => read::raw(platform, step.read, began),
+                Ok(true) => read::raw::<A>(step.read, began),
                 Ok(false) => {
                     ran.stopped = Some(Stopped::NotFound);
                     break;

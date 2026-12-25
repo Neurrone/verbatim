@@ -366,16 +366,6 @@ pub type Got<T> = Result<T, ProgramFailure>;
 /// a null, which a provider may give for an empty string.
 pub type Text = Option<Utf16>;
 
-/// A register of any type: a 32-bit integer, or a value of another type.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AnyValue {
-    /// An `Int32`.
-    Int(i32),
-    /// A null, or a value of another type.
-    Other,
-}
-
 /// What a program answered: each of its steps' registers, read raw.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ProgramAnswer<R> {
@@ -451,8 +441,6 @@ pub struct UnitAnswer<R> {
     /// The text from its start to the point it was read at, for a unit
     /// read at a point.
     pub before: Option<Got<Text>>,
-    /// Its culture.
-    pub culture: Got<AnyValue>,
 }
 
 /// A `ReadText`'s registers.
@@ -527,7 +515,6 @@ impl<'a, F> Through<'_, F> {
             range: self.range(&unit.range)?,
             text: unit.text.clone(),
             before: unit.before.clone(),
-            culture: unit.culture,
         })
     }
 

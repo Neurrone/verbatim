@@ -7,13 +7,12 @@ use verbatim_log::{self as log, Category};
 use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as UiaTextUnit};
 
 use verbatim_model::{
-    LanguageRun, MAX_CHUNK_BYTES, MAX_RANGE_BYTES, MAX_READ_AHEAD_TEXT, TextMovement, TextUnit,
+    MAX_CHUNK_BYTES, MAX_RANGE_BYTES, MAX_READ_AHEAD_TEXT, TextMovement, TextUnit,
 };
 use verbatim_protocol::peer::AppFailure;
 
 use crate::platform::Apis;
-use crate::platform::{Call, CallError, CallErrorExt as _, Platform, TextLength, Value};
-use crate::values::uia;
+use crate::platform::{Call, CallError, Platform, TextLength};
 
 /// Why a text read gave nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,8 +65,6 @@ pub struct Unit<R> {
     pub text: String,
     /// The byte offset in it of the point the read was about.
     pub offset: u32,
-    /// Its languages.
-    pub languages: Vec<LanguageRun>,
     /// Whether it is known to be the text's last.
     pub last: bool,
     /// Whether it was cut.
@@ -170,25 +167,15 @@ pub const fn reads_ahead(read: usize) -> bool {
 
 impl<R> Unit<R> {
     /// A unit from what was read of it: the text of `range`, read one unit
-    /// past the limit, and the language its culture names.
+    /// past the limit.
     #[must_use]
-    pub fn read(start: R, range: R, units: &[u16], language: Option<String>) -> Self {
+    pub fn read(start: R, range: R, units: &[u16]) -> Self {
         let (text, truncated) = utf8(units, MAX_CHUNK_BYTES);
-        // TODO(port): the languages of a unit in several, and formatting.
-        let whole = (0, small(text.len()));
-        let languages = language
-            .filter(|_| !text.is_empty())
-            .map(|language| LanguageRun {
-                start: whole.0,
-                end: whole.1,
-                language,
-            });
         Self {
             start,
             range,
             text,
             offset: 0,
-            languages: languages.into_iter().collect(),
             last: false,
             truncated,
         }
@@ -303,34 +290,7 @@ impl<P: Apis> Text<'_, P> {
         let units = self
             .platform
             .text(&range, TextLength::most(MAX_CHUNK_BYTES + 1)?)?;
-        // A failed read names no language, as NVDA takes a failed attribute
-        // read as unsupported; a range gone, a refusal or a defect fails the
-        // unit.
-        let culture = match self.platform.attribute(&range, uia::CULTURE) {
-            Ok(Value::I4(id)) => self.platform.locale(id)?,
-            Ok(
-                Value::Absent
-                | Value::Bool(_)
-                | Value::R8(_)
-                | Value::Text(_)
-                | Value::I4s(_)
-                | Value::R8s(_)
-                | Value::Mixed,
-            ) => None,
-            Err(error @ CallError::Failed(_)) => {
-                error.log_taken("a text unit's failed language read is no language");
-                None
-            }
-            Err(
-                error @ (CallError::Gone(_)
-                | CallError::Refused
-                | CallError::Defect
-                | CallError::Missed(_)),
-            ) => {
-                return Err(error);
-            }
-        };
-        Ok(Unit::read(start, range, &units, culture))
+        Ok(Unit::read(start, range, &units))
     }
 
     /// `count` units from a point, fewer at the text's end or once enough
@@ -464,7 +424,7 @@ mod tests {
         let (text, cut) = range_text(&units[..MAX_RANGE_BYTES]);
         assert_eq!((text.len(), cut), (MAX_RANGE_BYTES, false));
         let units = vec![u16::from(b'a'); MAX_CHUNK_BYTES + 1];
-        let unit = Unit::read((), (), &units, None);
+        let unit = Unit::read((), (), &units);
         assert_eq!((unit.text.len(), unit.truncated), (MAX_CHUNK_BYTES, true));
     }
 
@@ -533,10 +493,8 @@ mod tests {
     use verbatim_windows_calls::api::uia::Endpoint;
 
     use super::Text;
-    use crate::platform::{CallError, TextLength, Value};
+    use crate::platform::{CallError, TextLength};
     use crate::scripted::{Scripted, el, scripted};
-    use crate::values::uia;
-    use verbatim_test_log::logged;
     use verbatim_windows_calls::object::ObjectId;
 
     /// The element whose text the tests read.
@@ -685,29 +643,5 @@ mod tests {
             doc(&mut scripted(), &el(DOC)).past(&el("from"), ""),
             Ok(el("from"))
         );
-    }
-
-    /// A unit's language read that failed is no language, logged once; one
-    /// of a range gone fails the unit; a value that is no locale id names
-    /// none.
-    #[test]
-    fn a_units_failed_language_read_is_no_language_but_a_gone_range_fails() {
-        let read = |culture: Result<Value, CallError>| {
-            let mut platform = scripted();
-            let world = platform.world();
-            let most = TextLength::most(verbatim_model::MAX_CHUNK_BYTES + 1).expect("a count");
-            world.text(el("line"), most, Ok("Hi".encode_utf16().collect()));
-            world.attribute(el("line"), uia::CULTURE, culture);
-            let (unit, lines) =
-                logged(|| doc(&mut platform, &el(DOC)).unit_of(el("start"), el("line")));
-            assert!(platform.world().done(), "{platform:?}");
-            (unit.map(|unit| (unit.text, unit.languages.len())), lines)
-        };
-        let (unit, lines) = read(Err(CallError::Failed(AppFailure::TimedOut)));
-        assert_eq!((unit, lines.len()), (Ok(("Hi".to_owned(), 0)), 1));
-        let (unit, lines) = read(Ok(Value::Absent));
-        assert_eq!((unit, lines.len()), (Ok(("Hi".to_owned(), 0)), 0));
-        let (unit, _) = read(Err(crate::scripted::uia_gone()));
-        assert_eq!(unit, Err(crate::scripted::uia_gone()));
     }
 }

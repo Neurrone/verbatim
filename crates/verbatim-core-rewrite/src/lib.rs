@@ -650,7 +650,7 @@
 //! use verbatim_protocol::peer::batch::{EffectTest, Point, PointOf, Subject};
 //! use verbatim_protocol::peer::TextNodeRef;
 //! use verbatim_protocol::peer::step::{Caret, ReadText};
-//! use verbatim_model::{TextDetails, TextUnit};
+//! use verbatim_model::TextUnit;
 //!
 //! fn caret(subject: Subject<TextNodeRef>) -> Caret {
 //!     Caret { subject, char_offset: false }
@@ -663,7 +663,6 @@
 //!         unit,
 //!         movement: None,
 //!         count: 1,
-//!         details: TextDetails::NONE,
 //!         whole: false,
 //!         trim: false,
 //!         char_offset: false,

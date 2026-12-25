@@ -5,27 +5,27 @@ use serde::{Deserialize, Serialize};
 
 use super::Theme;
 use super::presentation::{IndicationSetting, MAX_GAIN};
-use verbatim_model::TextDetails;
+use verbatim_model::FormatSet;
 use verbatim_model::property::NodeDetailSet;
 
 /// The details the active theme reports ([`Theme::reported`]): Core's
 /// settings for what its reads fetch beyond what each always takes. The
 /// shell gives it to the reducer at startup and whenever the theme in use
 /// changes, and Core chooses from it, per request, the property set of a
-/// node read and the details of a text read; no reader holds a copy.
+/// node read and the formatting of a text read; no reader holds a copy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ReportedDetails {
     /// The node details reported.
     pub node: NodeDetailSet,
-    /// The text details reported.
-    pub text: TextDetails,
+    /// The formatting reported.
+    pub text: FormatSet,
 }
 
 impl ReportedDetails {
     /// Everything.
     pub const ALL: Self = Self {
         node: NodeDetailSet::ALL,
-        text: TextDetails::ALL,
+        text: FormatSet::ALL,
     };
 }
 

@@ -2,7 +2,7 @@
 //! the key, wait for the caret to move and speak the unit it moved by
 //! (`editableText.py` 165 to 192 and 267 to 276, its gestures 388 to 403).
 
-use verbatim_model::{Message, TextDetails, TextUnit};
+use verbatim_model::{Message, TextUnit};
 use verbatim_protocol::peer::batch::{EffectTest, Point, PointOf, Subject};
 use verbatim_protocol::peer::step::{Caret, ReadText};
 use verbatim_protocol::peer::{EventKind, TextNodeRef};
@@ -227,7 +227,6 @@ const fn read(subject: Subject<TextNodeRef>, at: Point, unit: TextUnit) -> ReadT
         unit,
         movement: None,
         count: 1,
-        details: TextDetails::NONE,
         whole: false,
         trim: false,
         char_offset: false,

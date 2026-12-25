@@ -7,15 +7,14 @@ use std::cmp::Ordering;
 
 use verbatim_protocol::peer::Time;
 use verbatim_windows_calls::api::program::{
-    AnyValue, CaretAnswer, MoveAnswer, ProgramFailure, StepRead, TextAnswer, UnitAnswer,
-    VisibleAnswer,
+    CaretAnswer, MoveAnswer, ProgramFailure, StepRead, TextAnswer, UnitAnswer, VisibleAnswer,
 };
 use verbatim_windows_calls::object::ObjectId;
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::{Unread, raw};
 use crate::execute::Raw;
-use crate::scripted::{el, scripted};
+use crate::scripted::{Apis, el};
 
 const BEGAN: Time = Time(500);
 const FAILED: ProgramFailure = ProgramFailure::Uia(-5);
@@ -26,7 +25,7 @@ fn text(text: &str) -> Utf16 {
 
 /// What `read` reads, its ranges by name.
 fn read(read: StepRead<ObjectId>) -> Result<Raw<ObjectId>, Unread> {
-    raw(&mut scripted(), read, BEGAN)
+    raw::<Apis>(read, BEGAN)
 }
 
 fn caret(empty: bool) -> CaretAnswer<ObjectId> {
@@ -157,7 +156,6 @@ fn unit(name: &'static str, said: &str) -> UnitAnswer<ObjectId> {
         range: Ok(Some(el(name))),
         text: Ok(Some(text(said))),
         before: None,
-        culture: Ok(AnyValue::Other),
     }
 }
 
@@ -224,30 +222,4 @@ fn a_span_cut_short_is_the_texts_last() {
     };
     assert_eq!(read_units(span(2)).unwrap(), [("one ".to_owned(), true)]);
     assert_eq!(read_units(span(3)).unwrap(), [("one ".to_owned(), false)]);
-}
-
-/// A unit's culture names its language, through the locale's name.
-#[test]
-fn a_units_culture_is_its_language() {
-    let mut platform = scripted();
-    platform.world().locale(1033, Some("en-US"));
-    let answer = TextAnswer {
-        first: UnitAnswer {
-            culture: Ok(AnyValue::Int(1033)),
-            ..unit("first", "one")
-        },
-        rest: Vec::new(),
-        found: Vec::new(),
-        ended: Vec::new(),
-        ..units([true, true], [false, false])
-    };
-    let Ok(Raw::ReadText(read)) = raw(&mut platform, StepRead::ReadText(answer), BEGAN) else {
-        panic!("a text read");
-    };
-    let languages: Vec<&str> = read.units[0]
-        .languages
-        .iter()
-        .map(|run| run.language.as_str())
-        .collect();
-    assert_eq!(languages, ["en-US"]);
 }

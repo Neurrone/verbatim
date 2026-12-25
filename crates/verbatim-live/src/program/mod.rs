@@ -9,10 +9,10 @@ mod emit;
 use windows::Win32::UI::Accessibility::{IUIAutomationElement, IUIAutomationTextRange};
 
 use verbatim_recording::utf16::Utf16;
-use verbatim_uia_rops::{Error, Import, Outcome, ProgramCache, Read, Reg, StrRead, Value, kind};
+use verbatim_uia_rops::{Error, Import, Outcome, ProgramCache, Read, Reg, StrRead, kind};
 use verbatim_windows_calls::api::program::{
-    AnyValue, CaretAnswer, Got, MoveAnswer, ProgramAnswer, ProgramFailure, RangeGot, Shapes,
-    StepAnswer, StepRead, Text, TextAnswer, UnitAnswer, VisibleAnswer,
+    CaretAnswer, Got, MoveAnswer, ProgramAnswer, ProgramFailure, RangeGot, Shapes, StepAnswer,
+    StepRead, Text, TextAnswer, UnitAnswer, VisibleAnswer,
 };
 
 use self::emit::{
@@ -107,33 +107,12 @@ fn texts(outcome: &Outcome, reg: Option<Reg<kind::Str>>) -> Option<Got<Text>> {
     reg.map(|reg| text(outcome, reg))
 }
 
-fn any(outcome: &Outcome, reg: Reg<kind::Any>) -> Got<AnyValue> {
-    Ok(match got(outcome, reg)? {
-        Value::Int(value) => AnyValue::Int(value),
-        Value::Null
-        | Value::Bool(_)
-        | Value::Uint(_)
-        | Value::Int64(_)
-        | Value::Double(_)
-        | Value::Char(_)
-        | Value::String(_)
-        | Value::Point { .. }
-        | Value::Rect { .. }
-        | Value::IntArray(_)
-        | Value::Element(_)
-        | Value::TextRange(_)
-        | Value::Array(_)
-        | Value::Other(_) => AnyValue::Other,
-    })
-}
-
 fn unit(outcome: &Outcome, registers: &UnitRegisters) -> UnitAnswer<Range> {
     UnitAnswer {
         start: range(outcome, registers.start),
         range: range(outcome, registers.range),
         text: text(outcome, registers.text),
         before: texts(outcome, registers.before),
-        culture: any(outcome, registers.culture),
     }
 }
 

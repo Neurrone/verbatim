@@ -6,12 +6,12 @@ use std::fmt;
 
 use verbatim_protocol::peer::Time;
 use verbatim_windows_calls::api::program::{
-    AnyValue, CaretAnswer, Got, MoveAnswer, ProgramFailure, RangeGot, StepRead, Text, TextAnswer,
-    UnitAnswer, VisibleAnswer,
+    CaretAnswer, Got, MoveAnswer, ProgramFailure, RangeGot, StepRead, Text, TextAnswer, UnitAnswer,
+    VisibleAnswer,
 };
 
 use crate::execute::{CaretRead, MoveRead, Raw, TextRead, VisibleRead};
-use crate::platform::{Apis, Platform};
+use crate::platform::Apis;
 use crate::text::{RangeRead, Unit, char_count, range_text, reads_ahead};
 use verbatim_windows_calls::api::Missed;
 
@@ -75,14 +75,10 @@ fn counted(before: Option<Got<Text>>) -> Decoded<Option<u32>> {
 /// # Errors
 ///
 /// [`Unread`] when its registers are no read of it.
-pub fn raw<A: Apis>(
-    platform: &mut Platform<A>,
-    read: StepRead<A::Range>,
-    began: Time,
-) -> Decoded<Raw<A::Range>> {
+pub fn raw<A: Apis>(read: StepRead<A::Range>, began: Time) -> Decoded<Raw<A::Range>> {
     Ok(match read {
         StepRead::Caret(caret) => Raw::Caret(read_caret(caret)?),
-        StepRead::ReadText(text) => Raw::ReadText(read_text(platform, text)?),
+        StepRead::ReadText(text) => Raw::ReadText(read_text::<A>(text)?),
         StepRead::ReadRange(text) => Raw::ReadRange(RangeRead::of(&utf16(text)?)),
         StepRead::Select => Raw::Select(began),
         StepRead::Visible(VisibleAnswer {
@@ -138,10 +134,7 @@ fn read_caret<R>(caret: CaretAnswer<R>) -> Decoded<Option<CaretRead<R>>> {
     }))
 }
 
-fn read_text<A: Apis>(
-    platform: &mut Platform<A>,
-    text: TextAnswer<A::Range>,
-) -> Decoded<TextRead<A::Range>> {
+fn read_text<A: Apis>(text: TextAnswer<A::Range>) -> Decoded<TextRead<A::Range>> {
     let TextAnswer {
         moved,
         first,
@@ -152,7 +145,7 @@ fn read_text<A: Apis>(
         end,
         before,
     } = text;
-    let mut first = unit(platform, first)?;
+    let mut first = unit::<A>(first)?;
     if let Some((went, asked)) = span {
         // `Text::span`: the span is the text's last when its end could
         // not move as far as asked.
@@ -175,7 +168,7 @@ fn read_text<A: Apis>(
         if !found? {
             return Err(Unread::UnitMissing);
         }
-        let next = unit(platform, registers)?;
+        let next = unit::<A>(registers)?;
         read = read.saturating_add(next.text.len());
         units.push(next);
     }
@@ -188,23 +181,15 @@ fn read_text<A: Apis>(
 }
 
 /// One unit, as `Text::unit_of` and `Text::unit_at` make it.
-fn unit<A: Apis>(
-    platform: &mut Platform<A>,
-    registers: UnitAnswer<A::Range>,
-) -> Decoded<Unit<A::Range>> {
+fn unit<A: Apis>(registers: UnitAnswer<A::Range>) -> Decoded<Unit<A::Range>> {
     let UnitAnswer {
         start,
         range: whole,
         text,
         before,
-        culture,
     } = registers;
-    let language = match culture? {
-        AnyValue::Int(id) => platform.locale(id).map_err(Unread::Missed)?,
-        AnyValue::Other => None,
-    };
     let text = utf16(text)?;
-    let found = Unit::read(range(start)?, range(whole)?, &text, language);
+    let found = Unit::read(range(start)?, range(whole)?, &text);
     Ok(match before {
         Some(before) => found.at_offset(&utf16(before)?),
         None => found,

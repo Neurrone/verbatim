@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::TraceId;
-use crate::text::{BulletStyle, LineStyle};
+use crate::format::{BulletStyle, LineStyle};
 use crate::tree::{Rect, Role, State};
 
 /// How long the synthesizers tried as Core starts share, all but the last:

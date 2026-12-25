@@ -7,7 +7,7 @@ use super::super::calls_tests::Reader;
 use super::{OWN, element, focus, focuses_document};
 use crate::platform::CallError;
 use crate::scripted::el;
-use verbatim_model::{TextDetails, TextUnit};
+use verbatim_model::TextUnit;
 use verbatim_protocol::peer::TextNodeRef;
 use verbatim_protocol::peer::Time;
 use verbatim_protocol::peer::batch::{
@@ -15,8 +15,8 @@ use verbatim_protocol::peer::batch::{
     Subject,
 };
 use verbatim_windows_calls::api::program::{
-    AnyValue, CaretAnswer, Ends, Of, ProgramAnswer, ProgramFailure, Reading, Shape, Shapes, Spot,
-    StepAnswer, StepRead, TextAnswer, UnitAnswer,
+    CaretAnswer, Ends, Of, ProgramAnswer, ProgramFailure, Reading, Shape, Shapes, Spot, StepAnswer,
+    StepRead, TextAnswer, UnitAnswer,
 };
 use verbatim_windows_calls::api::uia::TextUnit as RangeUnit;
 use verbatim_windows_calls::utf16::Utf16;
@@ -42,7 +42,6 @@ fn steps(subject: impl Fn() -> Subject<TextNodeRef>) -> Vec<Op> {
             movement: None,
             unit: TextUnit::Line,
             count: 1,
-            details: TextDetails::NONE,
             whole: false,
             trim: false,
             char_offset: false,
@@ -94,7 +93,6 @@ fn answer() -> ProgramAnswer<verbatim_windows_calls::object::ObjectId> {
             range: Ok(Some(el("line"))),
             text: Ok(Some(Utf16::from("one two\r"))),
             before: Some(Ok(Some(Utf16::from("")))),
-            culture: Ok(AnyValue::Other),
         },
         rest: Vec::new(),
         found: Vec::new(),

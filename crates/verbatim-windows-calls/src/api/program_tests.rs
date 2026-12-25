@@ -3,8 +3,8 @@
 //! error ending it.
 
 use super::{
-    AnyValue, CaretAnswer, Ends, MoveAnswer, Movement, Of, ProgramAnswer, ProgramFailure, Reading,
-    Shape, Shapes, Spot, StepAnswer, StepRead, TextAnswer, UnitAnswer, VisibleAnswer,
+    CaretAnswer, Ends, MoveAnswer, Movement, Of, ProgramAnswer, ProgramFailure, Reading, Shape,
+    Shapes, Spot, StepAnswer, StepRead, TextAnswer, UnitAnswer, VisibleAnswer,
 };
 use crate::api::uia::TextUnit;
 use crate::utf16::Utf16;
@@ -16,7 +16,6 @@ fn unit<R>(start: R, range: R) -> UnitAnswer<R> {
         range: Ok(Some(range)),
         text: Ok(Some(Utf16::from("word"))),
         before: None,
-        culture: Ok(AnyValue::Int(1033)),
     }
 }
 

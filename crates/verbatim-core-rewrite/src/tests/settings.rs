@@ -755,8 +755,6 @@ pub(super) fn line(text: &str) -> StepOutcome {
         text: text.to_owned(),
         start: fixtures::sent(3, 1),
         offset: 0,
-        languages: Vec::new(),
-        formats: Vec::new(),
         first: true,
         last: true,
         truncated: false,

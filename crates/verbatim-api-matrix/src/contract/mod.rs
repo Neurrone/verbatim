@@ -152,7 +152,6 @@ fn same_units(
         same_ranges(platform, "a unit", &one.range, &other.range)?;
         same_values("a unit's text", &one.text, &other.text)?;
         same_values("a unit's offset", &one.offset, &other.offset)?;
-        same_values("a unit's languages", &one.languages, &other.languages)?;
         same_values("whether a unit is the last", &one.last, &other.last)?;
         same_values("whether a unit was cut", &one.truncated, &other.truncated)?;
     }

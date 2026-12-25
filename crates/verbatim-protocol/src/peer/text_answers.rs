@@ -8,7 +8,7 @@ use verbatim_names_ids::NamesIds;
 
 use super::program::NonEmpty;
 use super::reference::{Anchor, Baseline, CoreRef, Holding, IntoCore, ReaderRef};
-use verbatim_model::{EditSelection, FormatRun, LanguageRun, MAX_CHUNK_BYTES, TextUnit};
+use verbatim_model::{EditSelection, MAX_CHUNK_BYTES, TextUnit};
 
 /// A selection's ends, held.
 #[derive(Debug)]
@@ -113,10 +113,6 @@ pub struct Chunk {
     pub start: CoreRef<Anchor>,
     /// The byte offset of the point the read was about.
     pub offset: u32,
-    /// The languages of spans of it.
-    pub languages: Vec<LanguageRun>,
-    /// The formatting of stretches of it.
-    pub formats: Vec<FormatRun>,
     /// Whether it is known to be the text's first.
     pub first: bool,
     /// Whether it is known to be the text's last.
@@ -125,7 +121,7 @@ pub struct Chunk {
     pub truncated: bool,
 }
 
-/// A [`Chunk`] in a message. One whose offsets are not character boundaries
+/// A [`Chunk`] in a message. One whose offset is not a character boundary
 /// of its text does not decode.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 #[serde(try_from = "ChunkFields")]
@@ -138,10 +134,6 @@ pub struct ReaderChunk {
     pub start: ReaderRef<Anchor>,
     /// The byte offset of the point the read was about.
     pub offset: u32,
-    /// The languages of spans of it.
-    pub languages: Vec<LanguageRun>,
-    /// The formatting of stretches of it.
-    pub formats: Vec<FormatRun>,
     /// Whether it is known to be the text's first.
     pub first: bool,
     /// Whether it is known to be the text's last.
@@ -157,8 +149,6 @@ struct ChunkFields {
     text: String,
     start: ReaderRef<Anchor>,
     offset: u32,
-    languages: Vec<LanguageRun>,
-    formats: Vec<FormatRun>,
     first: bool,
     last: bool,
     truncated: bool,
@@ -171,16 +161,10 @@ impl TryFrom<ChunkFields> for ReaderChunk {
         let at = |offset: u32| {
             usize::try_from(offset).is_ok_and(|offset| fields.text.is_char_boundary(offset))
         };
-        let languages = fields.languages.iter().map(|run| (run.start, run.end));
-        let formats = fields.formats.iter().map(|run| (run.start, run.end));
         if fields.text.len() > MAX_CHUNK_BYTES {
             return Err("a chunk is longer than the most one carries");
         }
-        if !at(fields.offset)
-            || languages
-                .chain(formats)
-                .any(|(start, end)| start > end || !at(start) || !at(end))
-        {
+        if !at(fields.offset) {
             return Err("a chunk's offset is not a character boundary of its text");
         }
         Ok(Self {
@@ -188,8 +172,6 @@ impl TryFrom<ChunkFields> for ReaderChunk {
             text: fields.text,
             start: fields.start,
             offset: fields.offset,
-            languages: fields.languages,
-            formats: fields.formats,
             first: fields.first,
             last: fields.last,
             truncated: fields.truncated,
@@ -206,8 +188,6 @@ impl IntoCore for ReaderChunk {
             text,
             start,
             offset,
-            languages,
-            formats,
             first,
             last,
             truncated,
@@ -217,8 +197,6 @@ impl IntoCore for ReaderChunk {
             text,
             start: start.into_core(by),
             offset,
-            languages,
-            formats,
             first,
             last,
             truncated,

@@ -218,7 +218,7 @@ fn identified(script: &mut Script, names: &[&'static str]) {
 }
 
 fn read_text(subject: Subject<TextNodeRef>, at: Point) -> Op {
-    use verbatim_model::{TextDetails, TextUnit};
+    use verbatim_model::TextUnit;
     use verbatim_protocol::peer::batch::ReadText;
     Op::ReadText(BatchStep::boxed(ReadText {
         subject,
@@ -226,7 +226,6 @@ fn read_text(subject: Subject<TextNodeRef>, at: Point) -> Op {
         movement: None,
         unit: TextUnit::Line,
         count: 1,
-        details: TextDetails::NONE,
         whole: false,
         trim: false,
         char_offset: false,

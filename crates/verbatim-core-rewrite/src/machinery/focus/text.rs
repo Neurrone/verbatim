@@ -113,7 +113,6 @@ const fn line_at(subject: Subject<TextNodeRef>, at: Point) -> ReadText {
         unit: TextUnit::Line,
         movement: None,
         count: 1,
-        details: verbatim_model::TextDetails::NONE,
         whole: false,
         trim: false,
         char_offset: false,

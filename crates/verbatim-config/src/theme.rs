@@ -27,7 +27,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use verbatim_model::property::{NodeDetail, NodeDetailSet};
-use verbatim_model::{FormatAttribute, FormatSet, TextDetails};
+use verbatim_model::{FormatAttribute, FormatSet};
 
 pub use indication::{Indication, IndicationCategory};
 pub use options::{ReportedDetails, SoundVolume, ThemeOptions, sound_gain};
@@ -150,7 +150,7 @@ impl Theme {
         let formats = FormatAttribute::ALL
             .into_iter()
             .filter(|attribute| {
-                on(match attribute {
+                let indication = match attribute {
                     FormatAttribute::FontName => Indication::FontName,
                     FormatAttribute::FontSize => Indication::FontSize,
                     FormatAttribute::Color => Indication::Color,
@@ -159,17 +159,28 @@ impl Theme {
                     FormatAttribute::Strikethrough => Indication::Strikethrough,
                     FormatAttribute::UnderlineStyle => Indication::UnderlineStyle,
                     FormatAttribute::BulletStyle => Indication::BulletStyle,
-                })
+                    FormatAttribute::SpellingErrors => Indication::SpellingError,
+                    FormatAttribute::GrammarErrors => Indication::GrammarError,
+                    FormatAttribute::Links => Indication::Link,
+                    // The theme has no switch for these yet, so each is as
+                    // NVDA's setting is by default (`config/configSpec.py` 246
+                    // to 280).
+                    FormatAttribute::Headings
+                    | FormatAttribute::Comments
+                    | FormatAttribute::Revisions
+                    | FormatAttribute::Bookmarks => return true,
+                    FormatAttribute::Position
+                    | FormatAttribute::Indentation
+                    | FormatAttribute::Alignment
+                    | FormatAttribute::LineSpacing
+                    | FormatAttribute::Style => return false,
+                };
+                on(indication)
             })
             .collect::<Vec<_>>();
         ReportedDetails {
             node: NodeDetailSet::of(&node),
-            text: TextDetails {
-                formats: FormatSet::of(&formats),
-                spelling_errors: on(Indication::SpellingError),
-                grammar_errors: on(Indication::GrammarError),
-                links: on(Indication::Link),
-            },
+            text: FormatSet::of(&formats),
         }
     }
 
@@ -355,12 +366,16 @@ mod tests {
             theme.reported(),
             ReportedDetails {
                 node: NodeDetailSet::ALL,
-                text: TextDetails {
-                    formats: FormatSet::NONE,
-                    spelling_errors: true,
-                    grammar_errors: true,
-                    links: true,
-                },
+                // The theme's switches, and NVDA's defaults where it has none.
+                text: FormatSet::of(&[
+                    FormatAttribute::SpellingErrors,
+                    FormatAttribute::GrammarErrors,
+                    FormatAttribute::Links,
+                    FormatAttribute::Headings,
+                    FormatAttribute::Comments,
+                    FormatAttribute::Revisions,
+                    FormatAttribute::Bookmarks,
+                ]),
             }
         );
     }

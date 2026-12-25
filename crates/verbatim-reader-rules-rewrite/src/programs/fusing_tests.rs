@@ -1,7 +1,7 @@
 //! Which steps a program may run, by what units, and which subjects it
 //! imports once.
 
-use verbatim_model::{TextDetails, TextMovement, TextUnit};
+use verbatim_model::{TextMovement, TextUnit};
 use verbatim_protocol::peer::batch::{
     self, BatchStep, Earlier, Holds, Op, OpKind, Point, Subject, TextCondition,
 };
@@ -34,7 +34,6 @@ fn read_text(unit: TextUnit, whole: bool, moved: Option<TextMovement>) -> Op {
         movement: moved,
         unit,
         count: 1,
-        details: TextDetails::NONE,
         whole,
         trim: false,
         char_offset: false,

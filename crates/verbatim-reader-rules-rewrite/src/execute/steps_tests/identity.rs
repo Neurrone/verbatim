@@ -9,7 +9,7 @@ use crate::arena::Names;
 use crate::platform::Field;
 use crate::platform::{CallError, GoneBy, Value};
 use crate::scripted::{Script, el, most};
-use crate::values::uia::{CULTURE, NATIVE_WINDOW};
+use crate::values::uia::NATIVE_WINDOW;
 use crate::worker::{Job, Outcome};
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{HeldIds, MsaaIds};
@@ -88,8 +88,6 @@ fn a_reference_to_what_is_not_kept_here_is_not_there_and_as_another_sort_a_defec
         most(65537),
         Ok::<_, CallError>(units("one two\r")),
     );
-    script.attribute(el("line"), CULTURE, Ok::<_, CallError>(Value::I4(2057)));
-    script.locale(2057, Some("en-GB"));
     script.set_end(
         el("line"),
         Endpoint::Start,

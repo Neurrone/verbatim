@@ -42,6 +42,7 @@ mod calls;
 pub mod class;
 mod core_thread;
 mod event;
+mod format;
 mod gesture;
 mod key_seq;
 mod limits;
@@ -70,6 +71,10 @@ pub use event::{
     ActionName, Earcon, FocusTextKind, HookForeground, LockKey, NotificationKind,
     NotificationProcessing, Percent, Pid, Script, ThreadId, WindowHandle,
 };
+pub use format::{
+    Alignment, BulletStyle, Colour, Comment, Emphasis, FontSize, Format, FormatAttribute,
+    FormatSet, HeadingLevel, Indents, LineStyle, Revision, TextPosition,
+};
 pub use gesture::{GestureId, GestureParseError, KeyPart};
 pub use key_seq::KeySeq;
 pub use limits::{HANDLING_DEADLINE, READER_CALL_LIMIT};
@@ -86,9 +91,8 @@ pub use speech::{
 pub use tenths::Tenths;
 pub use terminal::{TerminalColourRun, TerminalText, screen_rows};
 pub use text::{
-    BulletStyle, CaretKey, CaretMotion, Compared, EditSelection, FormatAttribute, FormatRun,
-    FormatSet, LanguageRun, LineStyle, MAX_CHUNK_BYTES, MAX_RANGE_BYTES, MAX_READ_AHEAD_TEXT,
-    MAX_SELECTION_TEXT_BYTES, SelectionChange, SelectionDifference, TextAttributes, TextDetails,
+    CaretKey, CaretMotion, Compared, EditSelection, MAX_CHUNK_BYTES, MAX_RANGE_BYTES,
+    MAX_READ_AHEAD_TEXT, MAX_SELECTION_TEXT_BYTES, SelectionChange, SelectionDifference,
     TextMovement, TextUnit, had_effect,
 };
 pub use trace::{NoTrace, Origin, ReaderGeneration, TraceId, TraceIds};

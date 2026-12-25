@@ -294,7 +294,7 @@ fn a_chunk_cut_inside_a_character_does_not_decode() {
     let chunk = |offset: u32| {
         format!(
             r#"{{"unit":"Line","text":"é","start":{{"id":{{"keeper":"Root","number":1}},"window":null}},"offset":{offset},
-            "languages":[],"formats":[],"first":true,"last":true,"truncated":false}}"#
+            "first":true,"last":true,"truncated":false}}"#
         )
     };
     assert!(serde_json::from_str::<batch::ReaderChunk>(&chunk(2)).is_ok());
@@ -307,7 +307,7 @@ fn a_chunk_cut_inside_a_character_does_not_decode() {
 /// and one with a unit does.
 #[test]
 fn a_text_read_of_no_unit_does_not_decode() {
-    let chunk = r#"{"unit":"Line","text":"a","start":{"id":{"keeper":"Root","number":1}},"offset":0,"languages":[],"formats":[],"first":true,"last":true,"truncated":false}"#;
+    let chunk = r#"{"unit":"Line","text":"a","start":{"id":{"keeper":"Root","number":1}},"offset":0,"first":true,"last":true,"truncated":false}"#;
     let read = |chunks: &str| {
         format!(r#"{{"moved":0,"chunks":[{chunks}],"padded":null,"char_offset":null}}"#)
     };

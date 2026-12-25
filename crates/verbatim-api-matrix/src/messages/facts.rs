@@ -215,7 +215,7 @@ fn line_read(
     text: &str,
     offset: u32,
 ) -> (String, u32, String) {
-    use verbatim_model::{TextDetails, TextUnit};
+    use verbatim_model::TextUnit;
     use verbatim_protocol::peer::batch::{
         Done, Op, Point, PointOf, ReadText, StepOutcome, StepPlace,
     };
@@ -234,7 +234,6 @@ fn line_read(
             movement: None,
             unit: TextUnit::Line,
             count: 1,
-            details: TextDetails::NONE,
             whole: false,
             trim: false,
             char_offset: false,

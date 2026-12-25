@@ -20,7 +20,7 @@ use super::super::{
     Addressed, Anchor, Baseline, CoreRef, Matcher, ReaderRef, Slot, TextNodeRef, UiaNode,
 };
 use verbatim_model::property::props;
-use verbatim_model::{Role, TextDetails, TextMovement, TextUnit, WindowHandle};
+use verbatim_model::{Role, TextMovement, TextUnit, WindowHandle};
 
 // The places of the steps [`earlier`] gives.
 const READ: StepPlace = StepPlace(0);
@@ -60,7 +60,6 @@ fn read_text(subject: Subject<TextNodeRef>, at: Point, count: u16, whole: bool) 
         movement: None,
         unit: TextUnit::Line,
         count,
-        details: TextDetails::NONE,
         whole,
         trim: false,
         char_offset: false,
@@ -195,7 +194,6 @@ fn with_subject(of: StepPlace) -> Vec<Op> {
             subject: result(of),
             from: anchor(),
             forward: true,
-            details: TextDetails::NONE,
         }
         .into(),
         Visible {

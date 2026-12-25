@@ -144,8 +144,6 @@ fn each_text_answer_keeps_every_value_and_holds_every_reference() {
         text: text.to_owned(),
         start: sent(number, 1),
         offset: 1,
-        languages: Vec::new(),
-        formats: Vec::new(),
         first: false,
         last: true,
         truncated: false,

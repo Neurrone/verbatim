@@ -12,7 +12,7 @@ use verbatim_recording::memory::Memory;
 use verbatim_windows_calls::api::program::{ProgramAnswer, ProgramFailure};
 use verbatim_windows_calls::api::{Call, UiaCall};
 
-use verbatim_model::{TextDetails, TextMovement, TextUnit};
+use verbatim_model::{TextMovement, TextUnit};
 use verbatim_protocol::peer::TextNodeRef;
 use verbatim_protocol::peer::batch::{
     Caret, Done, Op, Point, PointOf, ReadText, StepOutcome, StepPlace, Subject,
@@ -32,7 +32,6 @@ fn read(
         movement: None,
         unit,
         count,
-        details: TextDetails::NONE,
         whole,
         trim: false,
         char_offset: true,

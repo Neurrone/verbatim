@@ -21,7 +21,7 @@ use verbatim_live::reader::worker::{InTurn, Lease, Posted, ToWorker, spawn};
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::{FollowGroup, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::{Role, State, StateSet, TextDetails, TextUnit};
+use verbatim_model::{Role, State, StateSet, TextUnit};
 use verbatim_protocol::peer::Follow;
 use verbatim_protocol::peer::batch::{
     Batch, Caret, ComparePoints, Done as StepDone, Op, Point, PointOf, Read, ReadSet, ReadText,
@@ -444,7 +444,6 @@ pub fn caret_pass(
             movement: None,
             unit: TextUnit::Line,
             count: 1,
-            details: TextDetails::NONE,
             whole: false,
             trim: false,
             char_offset: false,
@@ -514,7 +513,6 @@ pub fn lines(subject: impl Into<Subject<TextNodeRef>>) -> Op {
         movement: None,
         unit: TextUnit::Line,
         count: 2,
-        details: TextDetails::NONE,
         whole: false,
         trim: false,
         char_offset: false,

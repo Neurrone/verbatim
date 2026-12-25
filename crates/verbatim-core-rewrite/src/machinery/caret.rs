@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use verbatim_model::{Compared, TextDetails, TextUnit, had_effect};
+use verbatim_model::{Compared, TextUnit, had_effect};
 use verbatim_protocol::peer::batch::Order;
 use verbatim_protocol::peer::batch::{EffectTest, Point, PointOf, SelectionEdge};
 use verbatim_protocol::peer::step::{Caret, ComparePoints, ReadText};
@@ -333,7 +333,6 @@ const fn read(subject: Subject<TextNodeRef>, at: Point, unit: TextUnit) -> ReadT
         unit,
         movement: None,
         count: 1,
-        details: TextDetails::NONE,
         whole: false,
         trim: false,
         char_offset: false,

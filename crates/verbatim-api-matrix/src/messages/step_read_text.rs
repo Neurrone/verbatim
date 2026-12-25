@@ -3,7 +3,7 @@
 //! `EM_LINEFROMCHAR`, `EM_LINEINDEX` and `EM_LINELENGTH`, a word and a
 //! character by `verbatim-text`'s segmentation over the line.
 
-use verbatim_model::{TextDetails, TextUnit};
+use verbatim_model::TextUnit;
 use verbatim_protocol::peer::TextNodeRef;
 use verbatim_protocol::peer::batch::{
     Done, Op, Point, PointOf, ReadText, StepOutcome, StepPlace, Subject,
@@ -20,7 +20,6 @@ fn unit_at(subject: Subject<TextNodeRef>, at: Point, unit: TextUnit) -> Op {
         movement: None,
         unit,
         count: 1,
-        details: TextDetails::NONE,
         whole: false,
         trim: false,
         char_offset: true,

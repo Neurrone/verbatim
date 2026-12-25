@@ -14,7 +14,7 @@ use verbatim_model::State;
 use verbatim_model::TextMovement;
 use verbatim_model::objects::{HeldIds, MsaaIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::{TextDetails, TextUnit, WindowHandle};
+use verbatim_model::{TextUnit, WindowHandle};
 use verbatim_protocol::peer::PropertyRead;
 use verbatim_protocol::peer::batch::{
     BatchStep, ComparePoints, Done, Earlier, Move, Op, Point, PointOf, ReadText, Redirect,
@@ -76,7 +76,6 @@ fn read_unit(at: Point, unit: TextUnit) -> Op {
         movement: None,
         unit,
         count: 1,
-        details: TextDetails::NONE,
         whole: false,
         trim: false,
         char_offset: true,
@@ -401,7 +400,6 @@ fn focus_text(char_offset: bool) -> Vec<Op> {
         movement: None,
         unit: TextUnit::Line,
         count: 1,
-        details: TextDetails::NONE,
         whole: false,
         trim: false,
         char_offset,
@@ -529,7 +527,6 @@ fn caret_pass(edit: &Edit<'_>) -> (String, (u32, u32)) {
         movement: None,
         unit: TextUnit::Line,
         count: 1,
-        details: TextDetails::NONE,
         whole: false,
         trim: false,
         char_offset: false,

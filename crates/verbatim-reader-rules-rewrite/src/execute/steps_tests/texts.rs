@@ -5,7 +5,7 @@ use super::{OWN, caret, element, focus, focuses_document, moved, read_first, rea
 use crate::platform::{Ancestor, Condition, TextLength};
 use crate::platform::{CallError, Value, WindowFacts};
 use crate::scripted::{Script, el, most};
-use crate::values::uia::{CULTURE, NATIVE_WINDOW};
+use crate::values::uia::NATIVE_WINDOW;
 use verbatim_model::ThreadId;
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, TextMovement, TextUnit, WindowHandle};
@@ -108,12 +108,6 @@ fn scripts_the_line_at_the_caret(script: &mut Script, line: &'static str) {
         most(65537),
         Ok::<_, CallError>(units(line)),
     );
-    script.attribute(
-        el("rdocument_0_8"),
-        CULTURE,
-        Ok::<_, CallError>(Value::I4(2057)),
-    );
-    script.locale(2057, Some("en-GB"));
     script.set_end(
         el("rdocument_0_8"),
         Endpoint::Start,
@@ -237,12 +231,6 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
         most(65537),
         Ok::<_, CallError>(units("one two\r")),
     );
-    script.attribute(
-        el("rdocument_0_8"),
-        CULTURE,
-        Ok::<_, CallError>(Value::I4(2057)),
-    );
-    script.locale(2057, Some("en-GB"));
     script.set_end(
         el("rdocument_0_8"),
         Endpoint::Start,
@@ -350,12 +338,6 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
         most(65537),
         Ok::<_, CallError>(units("red fox\r")),
     );
-    script.attribute(
-        el("rdocument_8_16"),
-        CULTURE,
-        Ok::<_, CallError>(Value::I4(2057)),
-    );
-    script.locale(2057, Some("en-GB"));
     script.set_end(
         el("rdocument_8_16"),
         Endpoint::Start,
@@ -445,12 +427,6 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
         most(65537),
         Ok::<_, CallError>(units("one two\r")),
     );
-    script.attribute(
-        el("rdocument_0_8"),
-        CULTURE,
-        Ok::<_, CallError>(Value::I4(2057)),
-    );
-    script.locale(2057, Some("en-GB"));
     script.expand(
         el("rdocument_0_0"),
         UiaTextUnit::Line,
@@ -498,12 +474,6 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
         most(65537),
         Ok::<_, CallError>(units("red fox\r")),
     );
-    script.attribute(
-        el("rdocument_8_16"),
-        CULTURE,
-        Ok::<_, CallError>(Value::I4(2057)),
-    );
-    script.locale(2057, Some("en-GB"));
     script.expand(
         el("rdocument_8_8"),
         UiaTextUnit::Line,
@@ -551,12 +521,6 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
         most(65537),
         Ok::<_, CallError>(units("end\r")),
     );
-    script.attribute(
-        el("rdocument_16_20"),
-        CULTURE,
-        Ok::<_, CallError>(Value::I4(2057)),
-    );
-    script.locale(2057, Some("en-GB"));
     script.expand(
         el("rdocument_16_16"),
         UiaTextUnit::Line,

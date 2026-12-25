@@ -11,7 +11,6 @@ use windows::Win32::UI::Accessibility::{
 };
 
 use verbatim_model::{MAX_CHUNK_BYTES, MAX_RANGE_BYTES};
-use verbatim_reader_rules_rewrite::values::uia;
 use verbatim_uia_rops::{Builder, Comparison, Reg, kind};
 use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as RangeUnit};
 
@@ -98,8 +97,6 @@ pub struct UnitRegisters {
     /// The text from its start to the point it was read at, for a unit
     /// read at a point.
     pub before: Option<Text>,
-    /// Its culture.
-    pub culture: Reg<kind::Any>,
 }
 
 /// A `ReadText`'s registers.
@@ -495,14 +492,11 @@ fn unit_at(b: &mut Builder, cx: Cx, point: Range, by: RangeUnit) -> UnitRegister
 fn unit_of(b: &mut Builder, start: Range, range: Range) -> UnitRegisters {
     let limit = most(b, MAX_CHUNK_BYTES + 1);
     let text = b.text_range_get_text(range, limit);
-    let culture = b.int(uia::CULTURE.0);
-    let culture = b.text_range_get_attribute_value(range, culture);
     UnitRegisters {
         start: b.add_to_results(start),
         range: b.add_to_results(range),
         text: b.add_to_results(text),
         before: None,
-        culture: b.add_to_results(culture),
     }
 }
 

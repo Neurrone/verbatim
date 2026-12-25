@@ -527,8 +527,6 @@ impl<P: Apis> Segment<'_, P> {
             text: read.text,
             start: self.anchor(window, start).1,
             offset: read.offset,
-            languages: read.languages,
-            formats: Vec::new(),
             first: false,
             last: read.last,
             truncated: read.truncated,
@@ -654,8 +652,5 @@ fn trim<R>(unit: &mut Unit<R>) -> Vec<(u32, u32)> {
     unit.text = trimmed.text;
     let end = small(unit.text.len());
     unit.offset = unit.offset.min(end);
-    for run in &mut unit.languages {
-        run.end = run.end.min(end);
-    }
     trimmed.lengths
 }

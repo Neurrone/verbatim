@@ -88,7 +88,7 @@ impl<P: Apis> Segment<'_, P> {
                 let (start, end) = unit_offsets(text, step.unit, at)?;
                 let units = text.range(start, end)?;
                 let before = text.range(start, at)?;
-                let unit = Unit::read(start, start, &units, None).at_offset(&before);
+                let unit = Unit::read(start, start, &units).at_offset(&before);
                 Raw::ReadText(TextRead {
                     units: vec![unit],
                     end,

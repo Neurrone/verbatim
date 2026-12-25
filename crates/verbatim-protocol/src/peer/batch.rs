@@ -40,8 +40,8 @@ pub use verbatim_model::steps::{
     MAX_WHOLE_UNITS, RangeText, StepRefusal,
 };
 use verbatim_model::{
-    ActionName, Backend, SelectionDifference, TerminalColourRun, TextDetails, TextMovement,
-    TextUnit, WindowHandle,
+    ActionName, Backend, SelectionDifference, TerminalColourRun, TextMovement, TextUnit,
+    WindowHandle,
 };
 
 /// A step's place in its batch, counted from 0. A later step names an
@@ -339,8 +339,6 @@ steps! {
         /// How many, 1 to [`MAX_UNITS`], or to [`MAX_WHOLE_UNITS`] when
         /// `whole`.
         count: u16,
-        /// What it reads beyond the text.
-        details: TextDetails,
         /// Whether the units are read as one span from the point itself.
         whole: bool,
         /// Whether each line loses the spaces at its end.
@@ -397,8 +395,6 @@ steps! {
         from: ReaderRef<Anchor>,
         /// Forward, or else back.
         forward: bool,
-        /// What it reads beyond the text.
-        details: TextDetails,
     } => ReaderSentenceMoved,
     /// The text shown on screen, the whole text when the provider shows
     /// none.
