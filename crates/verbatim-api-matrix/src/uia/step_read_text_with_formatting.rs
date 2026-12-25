@@ -3,12 +3,12 @@
 
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{FormatAttribute, FormatSet, TextUnit};
-use verbatim_protocol::peer::FormattedTextNodeRef;
 use verbatim_protocol::peer::batch::{
     BatchStep, Done, EndEdge, Inner, Op, Piece, Point, ReadSet, ReadTextWithFormatting,
     ReaderChunk, ReaderFields, ReaderFormattedChunks, StartEdge, StepOutcome, Subject,
 };
 use verbatim_protocol::peer::walk::StepMove;
+use verbatim_protocol::peer::{AppFailure, FormattedTextNodeRef};
 
 use crate::common::{Api, Child, MockApp, Reached, Reader, element, hung, path, window};
 
@@ -73,7 +73,9 @@ fn said(chunk: &ReaderChunk<ReaderFields>) -> Vec<String> {
                 let text = chunk.text().get(at..end).expect("whole characters");
                 at = end;
                 match &run.format {
-                    Err(_) => format!("?{text}"),
+                    Err(AppFailure::Code(_) | AppFailure::TimedOut | AppFailure::Unreadable) => {
+                        format!("?{text}")
+                    }
                     Ok(format) if format.bold == Some(true) => format!("*{text}"),
                     Ok(_) => text.to_owned(),
                 }

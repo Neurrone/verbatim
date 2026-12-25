@@ -44,7 +44,10 @@ impl From<CallError> for Stop {
     fn from(error: CallError) -> Self {
         match alone(Err::<(), _>(error)) {
             Err(CallError::Failed(why)) => Self::Failed(why),
-            Err(_) | Ok(()) => Self::Step(error),
+            Err(
+                CallError::Gone(_) | CallError::Refused | CallError::Defect | CallError::Missed(_),
+            )
+            | Ok(()) => Self::Step(error),
         }
     }
 }
@@ -229,7 +232,10 @@ impl<P: Apis> Walk<'_, P> {
             let lies = self.lies(frame, &child.element);
             let placed = match unless_failed(lies, "the child is skipped")? {
                 Ok(Lies::In(placed)) => placed,
-                Ok(Lies::Before) | Err(_) => continue,
+                Ok(Lies::Before)
+                | Err(AppFailure::Code(_) | AppFailure::TimedOut | AppFailure::Unreadable) => {
+                    continue;
+                }
                 Ok(Lies::Past) => {
                     frame.children = Vec::new().into_iter();
                     continue;

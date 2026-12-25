@@ -73,7 +73,9 @@ fn said(joined: &Joined<&'static str>) -> Vec<String> {
                 let text = joined.text.get(at..end).expect("whole characters");
                 at = end;
                 match &run.format {
-                    Err(_) => format!("?{text}"),
+                    Err(AppFailure::Code(_) | AppFailure::TimedOut | AppFailure::Unreadable) => {
+                        format!("?{text}")
+                    }
                     Ok(format) if format.bold == Some(true) => format!("*{text}"),
                     Ok(_) => text.to_owned(),
                 }
