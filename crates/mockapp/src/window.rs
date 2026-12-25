@@ -281,12 +281,14 @@ static HOST_LINES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::
 fn host_caret(hwnd: HWND, lines: Option<u32>) -> Result<(), String> {
     use windows::Win32::UI::WindowsAndMessaging::{CreateCaret, HideCaret, ShowCaret};
     HOST_LINES.store(lines.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
-    // SAFETY: `hwnd` is this thread's own window, and the caret is this thread's.
-    let done = unsafe {
-        match lines {
-            Some(_) => CreateCaret(hwnd, None, 2, 16).and_then(|()| ShowCaret(Some(hwnd))),
-            None => HideCaret(Some(hwnd)),
-        }
+    let done = if lines.is_some() {
+        // SAFETY: `hwnd` is this thread's own window.
+        let made = unsafe { CreateCaret(hwnd, None, 2, 16) };
+        // SAFETY: the caret is this thread's.
+        made.and_then(|()| unsafe { ShowCaret(Some(hwnd)) })
+    } else {
+        // SAFETY: the caret is this thread's.
+        unsafe { HideCaret(Some(hwnd)) }
     };
     done.map_err(|error| error.to_string())
 }
