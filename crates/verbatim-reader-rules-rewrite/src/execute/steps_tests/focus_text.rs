@@ -5,20 +5,22 @@
 
 use super::super::calls_tests::Reader;
 use super::{OWN, element, focus, focuses_document};
-use crate::platform::CallError;
-use crate::scripted::el;
-use verbatim_model::TextUnit;
+use crate::platform::{CallError, Value, element_key};
+use crate::scripted::{el, most};
+use crate::values::uia::{AUTOMATION_ID, CONTROL_TYPE, NATIVE_WINDOW};
+use verbatim_model::{FormatSet, MAX_CHUNK_BYTES, TextUnit};
+use verbatim_protocol::peer::ReaderNodeRef;
 use verbatim_protocol::peer::TextNodeRef;
 use verbatim_protocol::peer::Time;
 use verbatim_protocol::peer::batch::{
-    BatchStep, Caret, Done, Op, Point, PointOf, ReadRange, ReadText, StepOutcome, StepPlace,
-    Subject,
+    BatchStep, Caret, Done, Op, Point, PointOf, ReadRange, ReadSet, ReadText,
+    ReadTextWithFormatting, StepOutcome, StepPlace, Subject,
 };
 use verbatim_windows_calls::api::program::{
     CaretAnswer, Ends, Of, ProgramAnswer, ProgramFailure, Reading, Shape, Shapes, Spot, StepAnswer,
     StepRead, TextAnswer, UnitAnswer,
 };
-use verbatim_windows_calls::api::uia::TextUnit as RangeUnit;
+use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as RangeUnit, UiaAttributeId};
 use verbatim_windows_calls::utf16::Utf16;
 
 /// The three steps on the text `subject` names.
@@ -140,4 +142,64 @@ fn a_focus_texts_read_is_one_call_into_the_application() {
     assert_eq!(line.chunks.first().text(), "one two\r");
     let counts = reader.worker.platform.take_counts();
     assert_eq!((counts.uia, counts.msaa, counts.window_messages), (1, 0, 0));
+}
+
+/// The steps a program can hold are still one call into the application when
+/// the read with controls and formatting is asked after them, which calls
+/// answer, from a point the program found.
+#[test]
+fn a_program_answers_the_steps_beside_a_read_with_formatting() {
+    let mut reader = Reader::running_programs();
+    let script = reader.script();
+    focuses_document(script, true, &[]);
+    script.refresh(el("document"), OWN, Ok::<_, CallError>(el("document")));
+    let outcomes = reader.ask(vec![focus()]);
+    let [StepOutcome::Done(Done::Read(focused))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    let ReaderNodeRef::Uia(document) = &focused.node else {
+        panic!("{:?} is not an element", focused.node);
+    };
+    let script = reader.script();
+    script.now(Time(6));
+    script.ran((el("document"), Vec::new()), &program(), &Ok(answer()));
+    let (start, end) = (Endpoint::Start, Endpoint::End);
+    let units = || Ok("one two\r".encode_utf16().collect());
+    script.expand(el("line"), RangeUnit::Line, Ok(el("unit")));
+    script.set_end(el("unit"), end, el("unit"), start, Ok(el("start")));
+    script.set_end(el("start"), end, el("line"), start, Ok(el("before")));
+    script.text(el("before"), most(MAX_CHUNK_BYTES), Ok(Vec::new()));
+    script.text(el("unit"), most(MAX_CHUNK_BYTES + 1), units());
+    script.set_end(el("unit"), start, el("unit"), end, Ok(el("past")));
+    script.runtime_id(el("document"), element_key(vec![42, 1]));
+    script.children_in_range(el("unit"), Ok(Vec::new()));
+    let cache = &[CONTROL_TYPE, AUTOMATION_ID, NATIVE_WINDOW];
+    script.enclosing_element(el("unit"), cache, Ok(Some(el("document"))));
+    // The language, which is asked whatever is.
+    let language = [UiaAttributeId(40004)];
+    script.attributes(el("unit"), &language, Ok(vec![Value::Absent]));
+    let mut asked = steps(|| element(&focused.node));
+    asked.push(Op::ReadTextWithFormatting(BatchStep::boxed(
+        ReadTextWithFormatting {
+            subject: Subject::from(document),
+            at: Point::Of(StepPlace(2), PointOf::ChunkStart),
+            unit: TextUnit::Line,
+            count: 1,
+            formats: FormatSet::NONE,
+            controls: ReadSet::new(),
+            char_offset: false,
+        },
+    )));
+    let outcomes = reader.ask(asked);
+    let [
+        StepOutcome::Done(Done::Caret(_)),
+        StepOutcome::Done(Done::ReadRange(_)),
+        StepOutcome::Done(Done::ReadText(line)),
+        StepOutcome::Done(Done::ReadTextWithFormatting(formatted)),
+    ] = outcomes.as_slice()
+    else {
+        panic!("{outcomes:?}");
+    };
+    assert_eq!(line.chunks.first().text(), "one two\r");
+    assert_eq!(formatted.chunks.first().text(), "one two\r");
 }
