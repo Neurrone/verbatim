@@ -35,7 +35,7 @@ pub const TABLE: [Row; 7] = [
     Row {
         kind: OpKind::ReadText,
         base: 70,
-        per_unit: 23,
+        per_unit: 28,
     },
     Row {
         kind: OpKind::ReadRange,

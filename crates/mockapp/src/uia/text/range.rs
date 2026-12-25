@@ -478,6 +478,16 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
                 moved -= 1;
             }
         }
+        let text_end = text_of(&self.tree, self.index).len();
+        if collapsed
+            && moved < count
+            && self.start.get() < text_end
+            && formats_of(&self.tree, self.index).moves_to_the_end
+        {
+            self.start.set(text_end);
+            self.end.set(text_end);
+            return Ok(moved + 1);
+        }
         // A collapsed range that cannot move stays where it is, as the
         // console host's and Windows Terminal's stay at the text's end
         // when moved forward from it (probed 2026-11-26).

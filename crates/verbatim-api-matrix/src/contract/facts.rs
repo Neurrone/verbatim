@@ -2,11 +2,13 @@
 //! and formatting is made of (`docs/design/rewrite/text-with-formatting.md`,
 //! "The remote program"): one part a test, each a small program run in
 //! mockapp over the page of `fixtures/page.json`, whose elements follow
-//! Microsoft Edge's (`crates/mockapp/src/uia/text.rs`).
+//! Microsoft Edge's (`crates/mockapp/src/uia/text.rs`); and that lines asked past a text's last end
+//! with it, by program and by calls.
 
 use std::sync::mpsc;
 
-use verbatim_model::WindowHandle;
+use verbatim_model::{TextUnit, WindowHandle};
+use verbatim_protocol::peer::batch::{Done, Op, Point, ReadText, ReaderChunk, StepOutcome};
 use verbatim_uia::Uia;
 use verbatim_uia_rops::{
     Builder, Comparison, Error, NavigationDirection, Outcome, Reg, Status, TypeTest, Value,
@@ -22,6 +24,7 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::{BSTR, HRESULT};
 
+use super::check;
 use crate::common::{MockApp, WAIT};
 
 /// The page's text (`fixtures/page.json`).
@@ -946,5 +949,45 @@ fn an_element_gone_before_a_run_fails_it_at_its_start() {
         assert_eq!(failure.extended_error, GONE);
         assert_eq!(failure.opcode, None, "no instruction failed");
         assert!(failure.partial.get(name).is_err(), "nothing is answered");
+    }
+}
+
+/// More lines asked than a text has, whose provider says that a point moved
+/// from the last one though the line there is the same: each line once, the
+/// last known to be. A line of a picture alone is one, an empty last line too,
+/// and an empty text is one empty line.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn more_lines_than_a_text_has_end_with_it() {
+    for (fixture, expected) in [
+        (
+            "last_line_whole.json",
+            &["alpha\n", "\u{fffc}\n", "beta"][..],
+        ),
+        ("last_line_empty.json", &["alpha\n", ""]),
+        ("empty_text.json", &[""]),
+    ] {
+        let app = MockApp::start_ending(fixture);
+        let outcomes = check(&app, |node| {
+            let lines = ReadText {
+                subject: node(),
+                at: Point::Start,
+                movement: None,
+                unit: TextUnit::Line,
+                count: 5,
+                whole: false,
+                trim: false,
+                char_offset: false,
+            };
+            vec![Op::from(lines)]
+        });
+        let [StepOutcome::Done(Done::ReadText(read))] = outcomes.as_slice() else {
+            panic!("{outcomes:?}");
+        };
+        let texts: Vec<_> = read.chunks.iter().map(ReaderChunk::text).collect();
+        assert_eq!(texts, expected, "{fixture}");
+        let lasts: Vec<_> = read.chunks.iter().map(ReaderChunk::last).collect();
+        let (last, before) = lasts.split_last().expect("a line");
+        assert!(*last && !before.contains(&true), "{fixture}: {lasts:?}");
     }
 }

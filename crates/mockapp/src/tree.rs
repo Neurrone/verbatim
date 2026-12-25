@@ -135,6 +135,7 @@ pub(crate) struct Formats {
     pub(crate) cultures: Vec<(usize, usize, i32)>,
     pub(crate) styles: crate::fixture::Styles,
     pub(crate) backward_moves_positive: bool,
+    pub(crate) moves_to_the_end: bool,
     pub(crate) page_lines: Option<usize>,
 }
 
@@ -324,6 +325,7 @@ fn insert(
             cultures: node.cultures,
             styles: *node.styles,
             backward_moves_positive: node.backward_moves_positive,
+            moves_to_the_end: node.moves_to_the_end,
             page_lines: node.page_lines,
         },
         parent,
@@ -402,6 +404,7 @@ mod tests {
             cultures: Vec::new(),
             styles: Box::default(),
             backward_moves_positive: false,
+            moves_to_the_end: false,
             page_lines: None,
             native: None,
             control_id: 0,

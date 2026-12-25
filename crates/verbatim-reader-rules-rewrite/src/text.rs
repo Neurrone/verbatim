@@ -282,6 +282,39 @@ impl<P: Apis> Text<'_, P> {
     pub fn unit_at(&mut self, at: &P::Range, unit: TextUnit) -> Result<Unit<P::Range>, Miss> {
         let range = self.platform.expand(at, range_unit(unit)?)?;
         let start = self.at(&range, Endpoint::Start)?;
+        Ok(self.unit_from(start, range, at)?)
+    }
+
+    /// The unit after the one that starts at `last`, `None` when that one is
+    /// the text's last. Microsoft Edge and Notepad move a point from the last
+    /// line to the text's end and answer that it moved, though the line there
+    /// is the same one (seen 2026-12-25), so a unit that starts no later is no
+    /// next one. NVDA's say-all moves a range's end instead, which cannot move
+    /// from the text's end (`speech/sayAll.py` 206 to 232).
+    pub fn unit_after(
+        &mut self,
+        last: &P::Range,
+        unit: TextUnit,
+    ) -> Result<Option<Unit<P::Range>>, Miss> {
+        let (at, moved) = self.moved(last, TextMovement { unit, count: 1 })?;
+        if moved == 0 {
+            return Ok(None);
+        }
+        let range = self.platform.expand(&at, range_unit(unit)?)?;
+        let start = self.at(&range, Endpoint::Start)?;
+        if self.order(&start, last)?.is_le() {
+            return Ok(None);
+        }
+        Ok(Some(self.unit_from(start, range, &at)?))
+    }
+
+    /// The unit `range`, from `start`, read at the point `at`.
+    fn unit_from(
+        &mut self,
+        start: P::Range,
+        range: P::Range,
+        at: &P::Range,
+    ) -> Call<Unit<P::Range>> {
         let before = self
             .platform
             .set_end(&start, Endpoint::End, at, Endpoint::Start)?;
@@ -312,13 +345,10 @@ impl<P: Apis> Text<'_, P> {
             let Some(last) = units.last_mut().filter(|_| reads_ahead(read)) else {
                 break;
             };
-            let next = TextMovement { unit, count: 1 };
-            let (next, moved) = self.moved(&last.start, next)?;
-            if moved == 0 {
+            let Some(found) = self.unit_after(&last.start, unit)? else {
                 last.last = true;
                 break;
-            }
-            let found = self.unit_at(&next, unit)?;
+            };
             read = read.saturating_add(found.text.len());
             units.push(found);
         }

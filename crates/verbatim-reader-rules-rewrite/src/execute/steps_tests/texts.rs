@@ -457,6 +457,13 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
         Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_8_8")),
     );
+    script.compare(
+        el("rdocument_8_8"),
+        Endpoint::Start,
+        el("rdocument_0_0"),
+        Endpoint::Start,
+        Ok::<_, CallError>(8),
+    );
     script.set_end(
         el("rdocument_8_8"),
         Endpoint::End,
@@ -503,6 +510,13 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
         el("rdocument_16_20"),
         Endpoint::Start,
         Ok::<_, CallError>(el("rdocument_16_16")),
+    );
+    script.compare(
+        el("rdocument_16_16"),
+        Endpoint::Start,
+        el("rdocument_8_8"),
+        Endpoint::Start,
+        Ok::<_, CallError>(8),
     );
     script.set_end(
         el("rdocument_16_16"),

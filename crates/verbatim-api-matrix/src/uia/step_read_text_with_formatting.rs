@@ -116,6 +116,7 @@ fn value() {
     let read = read(&mut app, 9, None).chunks;
     let texts: Vec<_> = read.iter().map(ReaderChunk::text).collect();
     assert_eq!(texts, LINES);
+    assert!(read.iter().last().is_some_and(ReaderChunk::last));
     let read: Vec<_> = read.iter().map(said).collect();
     let expected: [&[&str]; 8] = [
         &["<first", "Read ", "<news", "the news", ">", " and \n", ">~"],

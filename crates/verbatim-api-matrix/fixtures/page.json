@@ -9,6 +9,7 @@
    "role": "document",
    "name": "Probe page",
    "text": "Read the news and \n￼\n today.\n• Fruit\n◦ Apple\n◦ Pear\n• Bread\nEnd bold link",
+   "moves_to_the_end": true,
    "bold": [
     [
      64,

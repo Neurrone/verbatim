@@ -477,10 +477,25 @@ fn moved(b: &mut Builder, cx: Cx, from: Range, movement: Movement) -> (Range, Nu
 
 /// `Text::unit_at`.
 fn unit_at(b: &mut Builder, cx: Cx, point: Range, by: RangeUnit) -> UnitRegisters {
+    let (start, range) = enclosing(b, cx, point, by);
+    unit_from(b, cx, (start, range), point)
+}
+
+/// The unit around `point`, before it is read: its start and the whole of it.
+fn enclosing(b: &mut Builder, cx: Cx, point: Range, by: RangeUnit) -> (Range, Range) {
     let by = unit(b, by);
     let range = b.text_range_clone(point);
     b.text_range_expand_to_enclosing_unit(range, by);
-    let start = at(b, cx, range, Endpoint::Start);
+    (at(b, cx, range, Endpoint::Start), range)
+}
+
+/// `Text::unit_from`.
+fn unit_from(
+    b: &mut Builder,
+    cx: Cx,
+    (start, range): (Range, Range),
+    point: Range,
+) -> UnitRegisters {
     let before = b.text_range_clone(start);
     b.text_range_move_endpoint_by_range(before, cx.end, point, cx.start);
     let limit = most(b, MAX_CHUNK_BYTES);
@@ -620,16 +635,30 @@ fn units(
                 |b| {
                     let yes = b.bool(true);
                     b.set(no_next, yes);
-                    let no = b.bool(false);
-                    b.set(going, no);
                 },
                 |b| {
-                    let next = unit_at(b, cx, to, by);
-                    let yes = b.bool(true);
-                    b.set(next_found, yes);
+                    // `Text::unit_after`: a unit that starts no later than the
+                    // one before it is that one again.
+                    let (start, range) = enclosing(b, cx, to, by);
+                    let past = order(b, cx, start, last_start);
+                    let same = b.compare(past, cx.zero, Comparison::LessThanOrEqual);
+                    let ((), next) = b.if_else(
+                        same,
+                        |b| {
+                            let yes = b.bool(true);
+                            b.set(no_next, yes);
+                        },
+                        |b| {
+                            let next = unit_from(b, cx, (start, range), to);
+                            let yes = b.bool(true);
+                            b.set(next_found, yes);
+                            next
+                        },
+                    );
                     next
                 },
             );
+            b.set(going, next_found);
             next
         });
         found.push(next_found);

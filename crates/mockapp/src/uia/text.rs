@@ -48,9 +48,11 @@
 //! to every other such range, every other call on or given it failing with
 //! `RPC_E_SERVERFAULT` (seen in Windows Terminal 1.24.12741, 2026-11-21),
 //! its expansion to a line below the last line with text
-//! give that line (`lines_clamp`), as the console host's does, and its
+//! give that line (`lines_clamp`), as the console host's does, its
 //! backward moves answer with a positive count
-//! (`backward_moves_positive`), as some providers do.
+//! (`backward_moves_positive`), as some providers do, and a point moved
+//! forward from its last unit go to its end and answer that it moved
+//! (`moves_to_the_end`), as Microsoft Edge's and Notepad's do.
 //!
 //! The nodes below the text's that have a `span` are elements in the text,
 //! with the order and the edges seen in Microsoft Edge 159.0.4402.78 over a

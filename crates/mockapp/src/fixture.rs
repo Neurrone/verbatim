@@ -213,6 +213,8 @@ struct RawNode {
     #[serde(default)]
     backward_moves_positive: bool,
     #[serde(default)]
+    moves_to_the_end: bool,
+    #[serde(default)]
     page_lines: Option<usize>,
     #[serde(default)]
     native: Option<String>,
@@ -381,6 +383,10 @@ pub(crate) struct FixtureNode {
     /// Whether a backward `Move` or `MoveEndpointByUnit` answers with a
     /// positive count, as some providers do.
     pub(crate) backward_moves_positive: bool,
+    /// Whether a collapsed range moved forward from the last unit goes to the
+    /// text's end and answers that it moved, as Microsoft Edge's and
+    /// Notepad's do (seen 2026-12-25), where the console hosts' stays.
+    pub(crate) moves_to_the_end: bool,
     /// How many lines make a page of the text, which is otherwise one
     /// page.
     pub(crate) page_lines: Option<usize>,
@@ -591,6 +597,7 @@ fn convert(
         cultures: raw.cultures,
         styles: raw.styles,
         backward_moves_positive: raw.backward_moves_positive,
+        moves_to_the_end: raw.moves_to_the_end,
         page_lines: raw.page_lines,
         native: raw.native,
         control_id: raw.control_id,

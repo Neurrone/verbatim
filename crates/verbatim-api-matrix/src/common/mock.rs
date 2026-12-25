@@ -83,6 +83,12 @@ impl MockApp {
         Self::start_over(Api::Uia, "page.json")
     }
 
+    /// The same over a text field alone, whose text is that of `fixture` and
+    /// moves a point from its last unit to its end, answering that it moved.
+    pub fn start_ending(fixture: &str) -> Self {
+        Self::start_over(Api::Uia, fixture)
+    }
+
     /// The same over a group whose text "Pears" lies as deep below it as a
     /// walk down goes (`fixtures/deep.json`), or a level `deeper`
     /// (`fixtures/deeper.json`).

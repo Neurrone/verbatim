@@ -14,7 +14,7 @@ mod tests;
 mod walk;
 
 use verbatim_log::{self as log, Category};
-use verbatim_model::{TextMovement, TextUnit};
+use verbatim_model::TextUnit;
 use verbatim_protocol::peer::batch::{
     FormattedText, ListedText, MAX_CONTROLS, MAX_RUNS, PlainText, PointOf, ReadTextWithFormatting,
     ReaderChunk, ReaderFields, ReaderFormattedChunks,
@@ -211,13 +211,10 @@ impl<P: Apis> Walk<'_, P> {
                 platform: self.platform,
                 element,
             };
-            let next = TextMovement { unit, count: 1 };
-            let (next, moved) = text.moved(&last.unit.start, next)?;
-            if moved == 0 {
+            let Some(next) = text.unit_after(&last.unit.start, unit)? else {
                 last.unit.last = true;
                 break;
-            }
-            let next = text.unit_at(&next, unit)?;
+            };
             bytes = bytes.saturating_add(next.text.len());
             units.push(self.read(next)?);
         }
