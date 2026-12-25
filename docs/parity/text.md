@@ -98,6 +98,30 @@ Verbatim's caret event for Shift+Right reaches Core before Right, so it says "a 
 
 **Approved**.
 
+### Speech cut off by a modifier
+
+NVDA cuts a key's speech on the queue its events run on (`inputCore.py` 584 to 604), so what a caret event says of a selection is lost to every key pressed after the event joined. With Control+X and then Shift+Control+Right during the read of Control+X's caret event, the read sees both changes, the words are cut, and the next event finds nothing new. A classic edit's caret event runs the waiting cuts first (`NVDAObjects/window/edit.py` 1075), so its words are heard.
+
+Verbatim's words of a changed selection belong to the newest key, no modifier, pressed before the read's answer, in both kinds of text, so a change that only this read saw is heard. A modifier alone changes nothing and still cuts them. Limit: a key whose effect the read did not see yet, such as the Tab of Alt+Tab, does not cut them either; only the window's own change does.
+
+**Pending** (Claude, 2026-12-25).
+
+### Which changes of a selection are told
+
+NVDA compares a classic edit's offsets with those at the last caret event of any edit control (`NVDAObjects/window/edit.py` 1072), so the same offsets selected in a second field are silent. It reads the first selection just after it speaks the focus, and it takes a changed text in Word, consoles and terminals from their text events.
+
+Verbatim compares within one focus, so it says the selection in the second field. It reads the first selection just before the focus is spoken, so a selection made between the two is spoken. A change of the text told after the caret read's answer comes too late for general words: the words name the parts, and the next change has the general ones. A focus found again after its program's reader was lost, or once its program answers, is told of from its next caret event on, also when a rule had silenced it. In Word, consoles and terminals nothing is said until their phases.
+
+**Pending** (Claude, 2026-12-25).
+
+### A caret key pressed over a typed selection
+
+In a classic edit control, with "x" typed over a selection and Right Arrow pressed before the caret event runs, NVDA's flush runs the arrow's script inside the caret event, so it says the character and then "selection removed" (`NVDAObjects/window/edit.py` 1075).
+
+Verbatim says "selection removed" and then the character, since an event's job runs no other job.
+
+**Pending** (Claude, 2026-12-25).
+
 ### The system caret beside other caret events
 
 NVDA reads Windows 11's console host as its UIA console, maps the system caret's location change onto that focus as its caret event (`IAccessibleHandler/__init__.py` 636 to 668), and also takes UIA's text selection changed on the text area as a caret event once it has registered there (`UIAHandler/__init__.py` 278 to 287 and 697 to 739); it checks only that a caret event's window exists, and makes the ghost window and hung application checks only for other events (`IAccessibleHandler/internalWinEventHandler.py` 113 to 133; `IAccessibleHandler/__init__.py` 549 to 576); and it skips the acceptance test for a caret show, asking only its focus's `shouldAcceptShowHideCaretEvent`.

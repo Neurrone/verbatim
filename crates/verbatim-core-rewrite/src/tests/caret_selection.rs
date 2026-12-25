@@ -23,6 +23,9 @@ use crate::{Input, KeySpeech, Press};
 /// A caret event's read: the selection, and what it gained and lost.
 const READ: &str = "ask 40 Caret CompareSelection";
 
+/// What was selected, or not, and its text.
+type Parts<'a> = &'a [(bool, &'a str)];
+
 fn text(text: &str) -> SelectedText {
     SelectedText {
         text: text.to_owned(),
@@ -32,7 +35,7 @@ fn text(text: &str) -> SelectedText {
 
 /// The read's answer: `parts`, each selected or not, with the whole new
 /// selection `now`, empty for none.
-fn changed(parts: &[(bool, &str)], now: NewSelection) -> Vec<StepOutcome> {
+fn changed(parts: Parts<'_>, now: NewSelection) -> Vec<StepOutcome> {
     let parts = parts.iter().map(|(selected, part)| SelectionChange {
         selected: *selected,
         text: text(part),
@@ -111,7 +114,7 @@ fn answers(rig: &mut Rig, answer: Vec<StepOutcome>) -> Did {
 /// with nothing selected says nothing.
 #[test]
 fn a_change_says_what_was_selected_and_unselected() {
-    let said: [(&[(bool, &str)], &[&str]); 4] = [
+    let said: [(Parts<'_>, &[&str]); 4] = [
         (&[(true, "a")], &["say Selected(Text(\"a\"))"]),
         (&[(false, "a")], &["say Unselected(Text(\"a\"))"]),
         (
