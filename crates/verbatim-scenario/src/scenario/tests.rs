@@ -482,3 +482,67 @@ fn an_unheard_step_is_a_crash_of_the_listener_that_ends_on_the_agents_evidence()
         assert_eq!(Scenario::parse("x", &text), Err(error), "{text}");
     }
 }
+
+/// A hang is a step of its own in the text box's program, which a later step
+/// ends; keys sent meanwhile wait for no caret, since nothing answers.
+#[test]
+fn a_hang_is_the_text_boxs_and_recovers() {
+    const HEAD: &str = "fixture text-box text=b\nfixture notepad text=a.txt\nbody\n";
+    let alone = format!("reference none its listener\n{HEAD}");
+    let whole = "hang text-box\n  until caret 0\npress downarrow\n  until handled\nrecover text-box\n  until handled";
+    let scenario = Scenario::parse("x", &format!("{alone}{whole}")).expect("parses");
+    assert_eq!(scenario.steps[0].action, Action::Hang("text-box"));
+    assert_eq!(scenario.headings()[2], "step 3: recover text-box");
+    let keys = format!(
+        "{alone}hang text-box\n  then press end\n  until caret 0\nrecover text-box\n  until handled"
+    );
+    let scenario = Scenario::parse("x", &keys).expect("parses");
+    let then: Vec<_> = scenario.steps[0]
+        .then_after()
+        .map(|(after, _)| after)
+        .collect();
+    assert_eq!(then, [After::Hang]);
+    let only = "only the text box hangs, until a later step's recover";
+    let refused = [
+        (
+            "hang text-box\n  until caret 0",
+            "the text box hangs and never recovers".to_owned(),
+        ),
+        (
+            "hang notepad\n  until caret 0",
+            format!("step 1: hang notepad: {only}"),
+        ),
+        (
+            "recover text-box\n  until handled",
+            format!("step 1: recover text-box: {only}"),
+        ),
+        (
+            "hang text-box\n  until handled",
+            "step 1: hang text-box: a hang waits until caret before the program hangs, and its recover until handled"
+                .to_owned(),
+        ),
+    ];
+    for (steps, why) in refused {
+        let error = Scenario::parse("x", &format!("{alone}{steps}")).expect_err(steps);
+        assert_eq!(error, why, "{steps}");
+    }
+    let error = Scenario::parse("x", &format!("{HEAD}{whole}")).expect_err("NVDA runs it");
+    assert!(
+        error.ends_with("so its scenario says reference none"),
+        "{error}"
+    );
+}
+
+/// Space in File Explorer Options only meets a control known by name.
+#[test]
+fn space_in_folder_options_follows_a_focus_waited_for() {
+    const HEAD: &str = "fixture folder-options\nbody\npress tab\n  until ";
+    let space = "press space\n  until handled";
+    let twice = format!("{HEAD}focus A box\n{space}\n{space}");
+    Scenario::parse("x", &twice).expect("parses");
+    let error = Scenario::parse("x", &format!("{HEAD}handled\n{space}")).expect_err("unknown");
+    assert_eq!(
+        error,
+        "step 2: press space: Space and Enter in File Explorer Options come after a step until focus"
+    );
+}

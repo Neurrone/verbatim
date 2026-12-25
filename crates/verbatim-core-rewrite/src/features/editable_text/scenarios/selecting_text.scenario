@@ -1,0 +1,28 @@
+# Text selected in the Windows Forms text box by a word, a character and a line,
+# a selection made smaller, five held keys faster than speech, a selection left
+# by an arrow key, deleted and typed over, and the whole text selected.
+fixture text-box text="abcdefghij klmnop\nsecond line"
+
+body
+press shift+control+rightarrow
+  until caret 11
+press shift+leftarrow
+  until caret 10
+press rightarrow
+  until caret 10
+press control+home
+  until caret 0
+press shift+rightarrow
+  then press shift+rightarrow
+  then press shift+rightarrow
+  then press shift+rightarrow
+  then press shift+rightarrow
+  until caret 5
+press delete
+  until caret 0
+press shift+end
+  until caret 12
+type "x"
+  until caret 1
+press control+a
+  until caret 13

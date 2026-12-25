@@ -51,6 +51,7 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
         Request::KillProcess { pid, reach } => killed(id, process::kill(pid, reach)),
         Request::CrashProcess { pid } => killed(id, process::crash(pid)),
         Request::SuspendProcess { pid } => killed(id, process::suspend(pid)),
+        Request::ResumeProcess { pid } => killed(id, process::resume_all(pid)),
         request @ (Request::EndLaunched { .. }
         | Request::WriteStdin { .. }
         | Request::EndLaunch { .. }
@@ -456,6 +457,7 @@ fn process_request(id: u64, request: Request) -> Frame {
         | Request::KillProcess { .. }
         | Request::CrashProcess { .. }
         | Request::SuspendProcess { .. }
+        | Request::ResumeProcess { .. }
         | Request::SetForeground { .. }
         | Request::WaitForUiaAnswer { .. }
         | Request::WaitForWindow { .. }

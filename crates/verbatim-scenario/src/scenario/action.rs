@@ -1,0 +1,255 @@
+//! What a step does: its actions and the faults it raises.
+
+use std::fmt;
+
+use super::{Fixture, Keys, head};
+use crate::text;
+
+/// The name of the fixture named `name`, one the scenario opens.
+fn opened(name: &str, fixtures: &[Fixture]) -> Result<&'static str, String> {
+    fixtures
+        .iter()
+        .map(Fixture::name)
+        .find(|fixture| *fixture == name)
+        .ok_or_else(|| format!("no fixture opens {name:?}"))
+}
+
+/// One thing a step does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// `press`: the combinations, back to back.
+    Press(Vec<Keys>),
+    /// `hold`: a key held until its auto-repeat has pressed it this many
+    /// times.
+    Hold(Keys, u32),
+    /// `type`.
+    Type(String),
+    /// `front`: brings the named fixture's window forward, as its taskbar
+    /// button does.
+    Front(&'static str),
+    /// `close`: closes the application in front.
+    Close,
+    /// `hang`: brings the named fixture's window forward and holds every thread
+    /// of its program still, after it gave its control the focus and before
+    /// Verbatim hears of that, so that it answers nothing, as one that hangs
+    /// does, until `recover`. The step's evidence is read before the program
+    /// hangs, and its `then` keys are sent at once after.
+    Hang(&'static str),
+    /// `recover`: lets a program a `hang` holds still go on.
+    Recover(&'static str),
+    /// `start-reader`: starts the reader, as a run's start does, in a
+    /// `start body` scenario.
+    StartReader,
+    /// `quit-reader`: quits the reader through its control plane.
+    QuitReader,
+    /// `fault`: raises a fault in one of Verbatim's processes, which ends
+    /// it, and waits for what replaces it.
+    Fault(Fault),
+    /// `unheard`: does this action while Verbatim's focus listener is
+    /// suspended, waits for the step's evidence, then crashes the listener,
+    /// so that no listener ever tells Core of it.
+    Unheard(Box<Self>),
+}
+
+/// A fault a `fault` step raises, written as the step names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// A fault in Verbatim's Core, raised through its control plane.
+    Core(CoreFault),
+    /// A crash of Verbatim's readers of one kind, raised from outside.
+    Reader(ReaderCrash),
+}
+
+impl Fault {
+    /// Every fault.
+    pub const ALL: [Self; 8] = [
+        Self::Core(CoreFault::PanicCore),
+        Self::Core(CoreFault::PanicThread),
+        Self::Core(CoreFault::PanicHook),
+        Self::Core(CoreFault::Crash),
+        Self::Core(CoreFault::FastFail),
+        Self::Core(CoreFault::Hang),
+        Self::Reader(ReaderCrash::Listener),
+        Self::Reader(ReaderCrash::Outposts),
+    ];
+
+    /// Its word in a scenario file.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Core(fault) => fault.word(),
+            Self::Reader(crash) => crash.word(),
+        }
+    }
+
+    pub(super) fn parse(written: &str) -> Result<Self, String> {
+        Self::ALL
+            .into_iter()
+            .find(|fault| fault.word() == written)
+            .ok_or_else(|| format!("{written:?} is no fault"))
+    }
+}
+
+/// A crash of Verbatim's readers of one kind: an access violation raised
+/// on a new thread of each, so its own unhandled-exception filter ends it
+/// with the exception's code, as any native crash would. Core replaces
+/// each; the step's speech is what the replacement makes Verbatim say,
+/// which for a reader is the error sound of its end's defect line and
+/// nothing more until the next event (ADR 0001, the silent re-take; `docs/design/containment.md`, section 1.6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReaderCrash {
+    /// `crash-listener`: the focus listener.
+    Listener,
+    /// `crash-outposts`: every outpost, the one of the program in front
+    /// among them.
+    Outposts,
+}
+
+impl ReaderCrash {
+    /// Its word in a scenario file.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Listener => "crash-listener",
+            Self::Outposts => "crash-outposts",
+        }
+    }
+}
+
+/// A fault a `fault` step raises in Verbatim's Core through its control
+/// plane. Each ends Core; the step's speech is what the Core its guardian
+/// starts in its place says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CoreFault {
+    /// `panic-core`: a panic on Core's thread.
+    PanicCore,
+    /// `panic-thread`: a panic on another thread of Core's.
+    PanicThread,
+    /// `panic-hook`: a panic in Core's keyboard hook.
+    PanicHook,
+    /// `crash`: an access violation on Core's thread.
+    Crash,
+    /// `fast-fail`: a fast fail on Core's thread, which runs no handler.
+    FastFail,
+    /// `hang`: Core's thread stuck, until its guardian ends it.
+    Hang,
+}
+
+impl CoreFault {
+    /// Its word in a scenario file.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::PanicCore => "panic-core",
+            Self::PanicThread => "panic-thread",
+            Self::PanicHook => "panic-hook",
+            Self::Crash => "crash",
+            Self::FastFail => "fast-fail",
+            Self::Hang => "hang",
+        }
+    }
+}
+
+impl Action {
+    pub(super) fn parse(line: &str, fixtures: &[Fixture]) -> Result<Self, String> {
+        let (verb, rest) = head(line);
+        match verb {
+            "press" => {
+                let keys = rest.split(' ').map(Keys::parse);
+                keys.collect::<Result<_, _>>().map(Self::Press)
+            }
+            "hold" => {
+                let (key, times) = head(rest);
+                let keys = Keys::parse(key)?;
+                match times.parse() {
+                    Ok(times) if times > 1 && keys.count() == 1 => Ok(Self::Hold(keys, times)),
+                    _ => Err(format!("{rest:?} is not one key and how often it repeats")),
+                }
+            }
+            "type" => text::read(rest).map(Self::Type),
+            "front" => opened(rest, fixtures).map(Self::Front),
+            "hang" => opened(rest, fixtures).map(Self::Hang),
+            "recover" => opened(rest, fixtures).map(Self::Recover),
+            "close" if rest.is_empty() => Ok(Self::Close),
+            "start-reader" if rest.is_empty() => Ok(Self::StartReader),
+            "quit-reader" if rest.is_empty() => Ok(Self::QuitReader),
+            "unheard" => match Self::parse(rest, fixtures)? {
+                act @ (Self::Front(_) | Self::Press(_)) => Ok(Self::Unheard(Box::new(act))),
+                Self::Hold(..)
+                | Self::Type(_)
+                | Self::Close
+                | Self::Hang(_)
+                | Self::Recover(_)
+                | Self::StartReader
+                | Self::QuitReader
+                | Self::Fault(_)
+                | Self::Unheard(_) => Err(format!("{rest:?} is not a front or a press")),
+            },
+            "fault" => Fault::parse(rest).map(Self::Fault),
+            _ => Err(format!("{line:?} is no step")),
+        }
+    }
+
+    /// What it does to the applications: an `unheard` step's own action.
+    pub(super) fn heard_or_not(&self) -> &Self {
+        if let Self::Unheard(act) = self {
+            act
+        } else {
+            self
+        }
+    }
+
+    /// Whether it is Shift alone, pressed or held, whose repeats do nothing.
+    pub(super) fn is_pause(&self) -> bool {
+        match self {
+            Self::Press(keys) => matches!(keys.as_slice(), [key] if key.is_pause()),
+            Self::Hold(key, _) => key.is_pause(),
+            Self::Type(_)
+            | Self::Front(_)
+            | Self::Close
+            | Self::Hang(_)
+            | Self::Recover(_)
+            | Self::StartReader
+            | Self::QuitReader
+            | Self::Fault(_)
+            | Self::Unheard(_) => false,
+        }
+    }
+
+    /// Its verb.
+    #[must_use]
+    pub fn verb(&self) -> &'static str {
+        match self {
+            Self::Press(_) => "press",
+            Self::Hold(..) => "hold",
+            Self::Type(_) => "type",
+            Self::Front(_) => "front",
+            Self::Close => "close",
+            Self::Hang(_) => "hang",
+            Self::Recover(_) => "recover",
+            Self::StartReader => "start-reader",
+            Self::QuitReader => "quit-reader",
+            Self::Fault(_) => "fault",
+            Self::Unheard(_) => "unheard",
+        }
+    }
+}
+
+impl fmt::Display for Action {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.verb())?;
+        match self {
+            Self::Press(keys) => keys
+                .iter()
+                .try_for_each(|keys| write!(formatter, " {}", keys.0)),
+            Self::Hold(keys, times) => write!(formatter, " {} {times}", keys.0),
+            Self::Type(typed) => write!(formatter, " {}", text::write(typed)),
+            Self::Front(fixture) | Self::Hang(fixture) | Self::Recover(fixture) => {
+                write!(formatter, " {fixture}")
+            }
+            Self::Fault(fault) => write!(formatter, " {}", fault.word()),
+            Self::Unheard(act) => write!(formatter, " {act}"),
+            Self::Close | Self::StartReader | Self::QuitReader => Ok(()),
+        }
+    }
+}

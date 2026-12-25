@@ -143,10 +143,12 @@ pub use window::{
 /// [`Request::SuspendProcess`](request::Request::SuspendProcess), so a scenario holds a reader
 /// that hears nothing before it crashes it; version 52 removed
 /// `Request::FocusedElement`, `Request::CloseWindows` and the `unsaved`
-/// condition of [`WindowCondition::Foreground`], which no client sent. A test run
+/// condition of [`WindowCondition::Foreground`], which no client sent; version 53
+/// added [`Request::ResumeProcess`](request::Request::ResumeProcess), so a program a scenario
+/// holds still goes on. A test run
 /// against an older agent is refused at `Hello` instead of losing its
 /// connection mid-run, or running without the exclusion.
-pub const AGENT_PROTOCOL_VERSION: u32 = 52;
+pub const AGENT_PROTOCOL_VERSION: u32 = 53;
 
 /// How long the agent gives the taskbar to handle its Minimize All command
 /// ([`Request::MinimizeAll`](request::Request::MinimizeAll)).

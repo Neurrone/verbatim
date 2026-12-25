@@ -271,6 +271,8 @@ struct Window {
     title: String,
     /// Its handle.
     root_owner: u64,
+    /// Its process.
+    pid: u32,
 }
 
 impl Windows {
@@ -288,6 +290,7 @@ impl Windows {
                     fixture,
                     title,
                     root_owner: front.root_owner,
+                    pid: front.pid,
                 });
                 Ok(())
             }
@@ -315,6 +318,23 @@ impl Windows {
             self.act(unheard, scenario)?;
             held(&step.until, scenario)?;
             return scenario.crash_readers(verbatim_scenario::scenario::ReaderCrash::Listener);
+        }
+        // The program hangs after it gave its control the focus and before
+        // the reader hears of that, which the listener held still meanwhile
+        // makes sure of.
+        if let Action::Hang(fixture) = step.action {
+            self.in_front(scenario)?;
+            let window = self.of(fixture)?;
+            let listener = scenario.suspend_listener()?;
+            scenario.bring_window_forward(&window.title)?;
+            held(&step.until, scenario)?;
+            scenario.hold_still(window.pid, true)?;
+            scenario.hold_still(listener, false)?;
+            for (after, action) in step.then_after() {
+                wait(scenario, after)?;
+                self.act(action, scenario)?;
+            }
+            return Ok(());
         }
         self.act(&step.action, scenario)?;
         for (after, action) in step.then_after() {
@@ -360,17 +380,23 @@ impl Windows {
             }
             Action::Front(fixture) => {
                 self.in_front(scenario)?;
-                let mut windows = self.0.iter();
-                let window = windows
-                    .find(|window| window.fixture == *fixture)
-                    .ok_or_else(|| io::Error::other(format!("{fixture} opened no window")))?;
-                scenario.bring_window_forward(&window.title)
+                scenario.bring_window_forward(&self.of(fixture)?.title)
             }
+            Action::Hang(_) => Err(io::Error::other("hang is a step's only action")),
+            Action::Recover(fixture) => scenario.hold_still(self.of(fixture)?.pid, false),
             Action::Close => {
                 let title = self.in_front(scenario)?.title.clone();
                 scenario.close_launched(&title)
             }
         }
+    }
+
+    /// The window `fixture` opened.
+    fn of(&self, fixture: &str) -> io::Result<&Window> {
+        let mut windows = self.0.iter();
+        windows
+            .find(|window| window.fixture == fixture)
+            .ok_or_else(|| io::Error::other(format!("{fixture} opened no window")))
     }
 
     /// Whether input may be sent: while one of these windows, or a dialog
@@ -387,14 +413,19 @@ impl Windows {
         }
     }
 
-    /// The window in front, which must be one of these or own the one that
-    /// is.
+    /// The window in front, which must be one of these, or own the one that
+    /// is, or be the hung one whose place Windows' "Ghost" window has, titled
+    /// as it is and then "(Not Responding)".
     fn in_front(&self, scenario: &mut ScenarioRun) -> io::Result<&Window> {
         let front = scenario.agent().foreground_info()?.foreground;
         let owner = front.as_ref().map(|front| front.root_owner);
         let mut windows = self.0.iter();
+        let ghost = front.as_ref().filter(|front| front.class == "Ghost");
         windows
-            .find(|window| Some(window.root_owner) == owner)
+            .find(|window| {
+                Some(window.root_owner) == owner
+                    || ghost.is_some_and(|ghost| ghost.title.contains(&window.title))
+            })
             .ok_or_else(|| {
                 io::Error::other(format!(
                     "another window is in front, so no input was sent: {front:?}"
@@ -502,6 +533,7 @@ impl Live {
                 heard.extend(scenario.speech().take_collected());
                 let speech = scenario.speech();
                 match after {
+                    After::Hang => {}
                     After::Speech => heard.push(speech.take_next(speech.bound())),
                     After::Playing => {
                         let next = speech.take_next(speech.bound());

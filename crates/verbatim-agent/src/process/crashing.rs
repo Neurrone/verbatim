@@ -12,7 +12,7 @@ use windows::Win32::System::Threading::{
     PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SUSPEND_RESUME,
     PROCESS_VM_OPERATION, PROCESS_VM_READ, PROCESS_VM_WRITE,
 };
-use windows::core::{s, w};
+use windows::core::{PCSTR, s, w};
 
 use super::{already_exited, close};
 use crate::protocol::KillOutcome;
@@ -81,12 +81,28 @@ pub fn crash(pid: u32) -> io::Result<KillOutcome> {
 
 /// Suspends every thread process `pid` has, by `ntdll`'s `NtSuspendProcess`,
 /// so that it hears and answers nothing. A thread started in it later, as
-/// [`crash`] starts one, runs. It stays so until it is ended.
+/// [`crash`] starts one, runs. It stays so until it is ended or [`resume_all`]d.
 ///
 /// # Errors
 ///
 /// When the process exists but cannot be opened, or Windows refuses.
 pub fn suspend(pid: u32) -> io::Result<KillOutcome> {
+    all_threads(pid, s!("NtSuspendProcess"))
+}
+
+/// Resumes every thread process `pid` has, once for the one time it was
+/// [`suspend`]ed, by `ntdll`'s `NtResumeProcess`.
+///
+/// # Errors
+///
+/// As [`suspend`].
+pub fn resume_all(pid: u32) -> io::Result<KillOutcome> {
+    all_threads(pid, s!("NtResumeProcess"))
+}
+
+/// Calls `ntdll`'s `function`, which suspends or resumes every thread of the
+/// process whose handle it takes, on `pid`.
+fn all_threads(pid: u32, function: PCSTR) -> io::Result<KillOutcome> {
     // SAFETY: `OpenProcess` fails safely on any pid; a handle it returns
     // is closed below.
     let handle = opened(pid, unsafe {
@@ -95,33 +111,31 @@ pub fn suspend(pid: u32) -> io::Result<KillOutcome> {
     let Some(handle) = handle else {
         return Ok(KillOutcome::AlreadyExited);
     };
-    let suspended = suspend_process().and_then(|suspend| {
-        // SAFETY: `NtSuspendProcess` takes the handle alone, open with the
-        // access it needs, and gives an `NTSTATUS`.
-        let status = unsafe { suspend(handle) };
+    let called = of_ntdll(function).and_then(|function| {
+        // SAFETY: the function takes the handle alone, open with the access
+        // it needs, and gives an `NTSTATUS`.
+        let status = unsafe { function(handle) };
         windows::Win32::Foundation::NTSTATUS(status)
             .ok()
             .map_err(io::Error::other)
     });
     close(handle);
-    suspended.map(|()| KillOutcome::Terminated)
+    called.map(|()| KillOutcome::Terminated)
 }
 
-/// `NtSuspendProcess`.
-type SuspendProcess = unsafe extern "system" fn(HANDLE) -> i32;
+/// `NtSuspendProcess` or `NtResumeProcess`.
+type OfProcess = unsafe extern "system" fn(HANDLE) -> i32;
 
-/// `ntdll`'s `NtSuspendProcess`.
-fn suspend_process() -> io::Result<SuspendProcess> {
+/// `ntdll`'s `function`, one of the two [`OfProcess`] is.
+fn of_ntdll(function: PCSTR) -> io::Result<OfProcess> {
     // SAFETY: `ntdll` is loaded in every process; the name is a valid
     // string.
     let ntdll = unsafe { GetModuleHandleW(w!("ntdll.dll")) }.map_err(io::Error::other)?;
     // SAFETY: a loaded module and a valid name.
-    let function = unsafe { GetProcAddress(ntdll, s!("NtSuspendProcess")) }
-        .ok_or_else(|| io::Error::other("ntdll exports no NtSuspendProcess"))?;
+    let found = unsafe { GetProcAddress(ntdll, function) }
+        .ok_or_else(|| io::Error::other("ntdll exports no such function"))?;
     // SAFETY: the function's own signature.
-    Ok(unsafe {
-        std::mem::transmute::<unsafe extern "system" fn() -> isize, SuspendProcess>(function)
-    })
+    Ok(unsafe { std::mem::transmute::<unsafe extern "system" fn() -> isize, OfProcess>(found) })
 }
 
 /// What opening process `pid` answered: its handle, `None` when the pid

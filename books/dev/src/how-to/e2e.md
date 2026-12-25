@@ -6,7 +6,7 @@ How to run the end-to-end suite and read what a run leaves. [The end-to-end suit
 
 - Exit NVDA: a run of Verbatim refuses to start while NVDA runs in the agent's session.
 - Install ffmpeg on `PATH` (`winget install ffmpeg`, then a new terminal), or set `VERBATIM_E2E_RECORD=off`.
-- Keep the session unlocked, with a real foreground window and no screensaver, inactivity lock or sleep. A run takes over the desktop while it lasts.
+- Keep the session unlocked, with a real foreground window and no screensaver, inactivity lock or sleep. A run takes over the desktop while it lasts. Nothing else may open windows meanwhile: the API matrix, another worktree's scenarios or a person at the machine takes the foreground from the run's window. On 2026-12-25 a matrix window opened in the middle of a File Explorer Options run and its controls were said in it, and a page in Edge never got the focus while the matrix ran.
 - On a VM reached over Remote Desktop, park the session before disconnecting: register the task once from an elevated PowerShell with `vm\scripts\Register-VerbatimParkTask.ps1`, then run `cargo xtask park`. It moves the session to the console, still unlocked, and fails naming the check that did not pass. Reconnecting takes the session back. While parked, the session is unlocked for anyone at the machine's console.
 
 ## Running scenarios

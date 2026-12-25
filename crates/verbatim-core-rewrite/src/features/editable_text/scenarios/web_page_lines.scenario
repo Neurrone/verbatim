@@ -1,0 +1,26 @@
+# The caret in a web page's editable text in Edge: a line, words of it, a line
+# with a link, and the arrow keys through the link and out of it.
+local-only Edge runs with a profile and a proxy of its own, which was never tried on GitHub's runner
+fixture web-page browser=edge page=words-and-links.html focus=Measured lines
+
+body
+press control+rightarrow
+  until caret 6
+press control+rightarrow
+  until caret 11
+press downarrow
+  until caret 28
+press home
+  until caret 17
+press control+rightarrow
+  until caret 21
+press control+rightarrow
+  until caret 27
+press rightarrow
+  until caret 28
+press leftarrow
+  until caret 27
+press control+rightarrow
+  until caret 32
+press downarrow
+  until caret 51

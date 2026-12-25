@@ -135,8 +135,15 @@ pub enum Request {
         pid: u32,
     },
     /// Suspends every thread a process has, by pid, so that it hears and
-    /// answers nothing until it is ended. Answered as `CrashProcess` is.
+    /// answers nothing until it is ended or resumed. Answered as
+    /// `CrashProcess` is.
     SuspendProcess {
+        /// The OS process id.
+        pid: u32,
+    },
+    /// Resumes every thread of a process that `SuspendProcess` suspended
+    /// once. Answered as it is.
+    ResumeProcess {
         /// The OS process id.
         pid: u32,
     },

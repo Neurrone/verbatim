@@ -128,6 +128,7 @@ pub(super) fn state_request(connection: &mut Connection, id: u64, request: Reque
         | Request::KillProcess { .. }
         | Request::CrashProcess { .. }
         | Request::SuspendProcess { .. }
+        | Request::ResumeProcess { .. }
         | Request::EndLaunched { .. }
         | Request::EndLaunch { .. }
         | Request::EndLaunchedProcess { .. }

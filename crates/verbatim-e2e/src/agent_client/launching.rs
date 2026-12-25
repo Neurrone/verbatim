@@ -300,6 +300,24 @@ impl AgentClient {
         }
     }
 
+    /// Resumes every thread of process `pid`, suspended once by
+    /// [`Self::suspend_process`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails.
+    pub fn resume_process(&mut self, pid: u32) -> io::Result<KillOutcome> {
+        match self.request(Request::ResumeProcess { pid })? {
+            Frame::Reply {
+                payload: ReplyPayload::Killed(outcome),
+                ..
+            } => Ok(outcome),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("ResumeProcess", &other))
+            }
+        }
+    }
+
     fn kill(&mut self, pid: u32, reach: KillReach) -> io::Result<KillOutcome> {
         match self.request(Request::KillProcess { pid, reach })? {
             Frame::Reply {

@@ -137,6 +137,8 @@ impl Log {
             Action::Type(text) => text.chars().count(),
             Action::Front(_)
             | Action::Close
+            | Action::Hang(_)
+            | Action::Recover(_)
             | Action::StartReader
             | Action::QuitReader
             | Action::Unheard(_)
@@ -153,6 +155,8 @@ impl Log {
                 | Action::Hold(..)
                 | Action::Front(_)
                 | Action::Close
+                | Action::Hang(_)
+                | Action::Recover(_)
                 | Action::StartReader
                 | Action::QuitReader
                 | Action::Unheard(_)

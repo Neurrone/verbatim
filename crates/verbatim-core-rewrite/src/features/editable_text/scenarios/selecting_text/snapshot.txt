@@ -1,0 +1,33 @@
+# Verbatim's expected speech for selecting_text.
+
+step 1: press shift+control+rightarrow
+say abcdefghij  selected
+
+step 2: press shift+leftarrow
+say space unselected
+
+step 3: press rightarrow
+say space
+say abcdefghij unselected
+
+step 4: press control+home
+say abcdefghij klmnop
+
+step 5: press shift+rightarrow, then press shift+rightarrow, then press shift+rightarrow, then press shift+rightarrow, then press shift+rightarrow
+cut a selected
+cut b selected
+cut c selected
+cut d selected
+say e selected
+
+step 6: press delete
+say selection removed
+
+step 7: press shift+end
+say fghij klmnop selected
+
+step 8: type x
+say selection removed
+
+step 9: press control+a
+say x  second line selected

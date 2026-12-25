@@ -285,6 +285,7 @@ fn ran(found: &'static Found, scenario: &mut ScenarioRun, dir: &Path) -> io::Res
             windows.step(step, scenario, &mut |_, after| {
                 from = match after {
                     // Shift pauses what NVDA has not begun to play too.
+                    After::Hang => from,
                     After::Speech | After::Playing => nvda.speaking(from)?,
                     After::Paused(paused) => nvda.paused(from, paused)?,
                 };

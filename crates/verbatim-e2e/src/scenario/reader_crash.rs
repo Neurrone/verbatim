@@ -61,18 +61,40 @@ impl ScenarioRun {
     /// # Errors
     ///
     /// Returns an error if Core runs no listener or it cannot be suspended.
-    pub(crate) fn suspend_listener(&mut self) -> io::Result<()> {
+    pub(crate) fn suspend_listener(&mut self) -> io::Result<u32> {
         let core = self.core("suspend the listener of (unheard)")?;
         let mut children = self.agent.child_processes(core)?.into_iter();
         let listener = children
             .find(|child| child.image.eq_ignore_ascii_case(REWRITE_LISTENER))
             .ok_or_else(|| io::Error::other("Core runs no listener to suspend"))?;
-        self.timeline.push_action("unheard", "suspend-listener");
+        self.timeline.push_action("suspend", "listener");
         match self.agent.suspend_process(listener.pid)? {
-            KillOutcome::Terminated => Ok(()),
+            KillOutcome::Terminated => Ok(listener.pid),
             KillOutcome::AlreadyExited => Err(io::Error::other(
                 "the listener exited before it was suspended",
             )),
+        }
+    }
+
+    /// Holds every thread of process `pid` still, as one that hangs, or lets it
+    /// go on.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if Windows refuses, or the program has ended.
+    pub(crate) fn hold_still(&mut self, pid: u32, still: bool) -> io::Result<()> {
+        let word = if still { "hang" } else { "recover" };
+        self.timeline.push_action(word, &format!("process {pid}"));
+        let outcome = if still {
+            self.agent.suspend_process(pid)?
+        } else {
+            self.agent.resume_process(pid)?
+        };
+        match outcome {
+            KillOutcome::Terminated => Ok(()),
+            KillOutcome::AlreadyExited => {
+                Err(io::Error::other(format!("{word}: process {pid} has ended")))
+            }
         }
     }
 
