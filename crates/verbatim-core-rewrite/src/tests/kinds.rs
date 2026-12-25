@@ -229,6 +229,37 @@ fn an_event_replaces_only_one_of_its_watch_and_key() {
     assert!(!foreground.replaces(&foreground.clone()));
 }
 
+/// Two of one element that wait together both run, for each kind whose every
+/// event NVDA says: its queue merges nothing (`eventHandler.py` 48 to 87), and
+/// these say what they carry each time (`event_UIA_systemAlert`,
+/// `event_UIA_dragDropEffect` and `event_UIA_dropTargetEffect`,
+/// `NVDAObjects/UIA/__init__.py` 2516 to 2588; `event_liveRegionChange`,
+/// `NVDAObjects/__init__.py` 1238; `ToolTip.event_show`,
+/// `NVDAObjects/behaviors.py` 992). A change of a property says only what is
+/// new, so the newer stands for both.
+#[test]
+fn two_waiting_events_that_each_speak_both_wait() {
+    let waiting = |kind| {
+        let mut rig = Rig::listening_with(&[APP]);
+        assert_eq!(rig.probe(reads), ["ask 40 Activate"]);
+        rig.tell(kind, 1).nothing();
+        rig.tell(kind, 1).nothing();
+        // A replaced one is logged so.
+        let _ = rig.decided();
+        rig.reducer.dump().waiting()
+    };
+    for kind in [
+        EventKind::UiaSystemAlert,
+        EventKind::UiaToolTipOpened,
+        EventKind::UiaLiveRegionChanged,
+        EventKind::UiaDragEffect,
+        EventKind::UiaDropTargetEffect,
+    ] {
+        assert_eq!(waiting(kind), 2, "{kind:?}");
+    }
+    assert_eq!(waiting(EventKind::UiaPropertyChanged), 1);
+}
+
 /// Each UI Automation event the listener tells is queued as its row of the
 /// table says, so that what waits for a focus sees each one.
 #[test]

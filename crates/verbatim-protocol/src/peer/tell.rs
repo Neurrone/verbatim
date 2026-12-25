@@ -184,7 +184,8 @@ impl WinEventTell {
     /// The event's key, `None` for one never merged.
     #[must_use]
     pub fn merge_key(&self) -> Option<MergeKey> {
-        MergeKey::of(self.event.kind(), None, Merged::Object(self.ids))
+        let of = Merged::Object(self.ids, self.thread);
+        MergeKey::of(self.event.kind(), None, of)
     }
 }
 
@@ -254,12 +255,8 @@ impl HungTell {
     /// The event's key: one of the same window.
     #[must_use]
     pub fn merge_key(&self) -> Option<MergeKey> {
-        let ids = MsaaIds {
-            window: self.window.window.handle,
-            object: 0,
-            child: 0,
-        };
-        MergeKey::of(EventKind::HungWindow, None, Merged::Object(ids))
+        let window = Merged::Window(self.window.window.handle);
+        MergeKey::of(EventKind::HungWindow, None, window)
     }
 }
 
@@ -448,8 +445,10 @@ pub struct MergeKey {
 pub enum Merged {
     /// An element, made only by [`Merged::element`].
     Element(ElementKey),
-    /// An MSAA object.
-    Object(MsaaIds),
+    /// An MSAA object, with the thread that raised its event, both of which
+    /// NVDA's limiter keys an event by
+    /// (`IAccessibleHandler/orderedWinEventLimiter.py` 89).
+    Object(MsaaIds, EventThread),
     /// The one node of their follow.
     Node,
     /// A window.
@@ -469,12 +468,10 @@ impl MergeKey {
     /// property's change, about `of`; `None` for one never merged.
     #[must_use]
     pub fn of(kind: EventKind, property: Option<PropertyId>, of: Merged) -> Option<Self> {
-        let of = match (kind.entry().merge, of) {
-            (Merge::Never, _) => return None,
-            (Merge::Window, Merged::Object(ids)) => Merged::Window(ids.window),
-            (Merge::Object | Merge::Window, of) => of,
-        };
-        Some(Self { kind, property, of })
+        match kind.entry().merge {
+            Merge::Never => None,
+            Merge::Object | Merge::Window => Some(Self { kind, property, of }),
+        }
     }
 }
 
@@ -582,6 +579,25 @@ mod tests {
             assert_eq!(entry.cached, expected, "{kind:?}");
         }
         assert_eq!(EventKind::UiaFocus.entry().merge, Merge::Never);
+    }
+
+    /// A `WinEvent` takes the place of a waiting one of its kind, object and
+    /// raising thread alone, as NVDA keys its caches
+    /// (`IAccessibleHandler/orderedWinEventLimiter.py` 52 to 90).
+    #[test]
+    fn a_win_event_is_merged_with_one_of_its_thread_alone() {
+        let raised = |thread| {
+            let mut told = super::super::fixtures::win(
+                WinEvent::NameChange,
+                super::super::fixtures::client(1),
+            );
+            told.thread = EventThread::of(thread);
+            told.merge_key()
+        };
+        assert!(raised(7).is_some());
+        assert_eq!(raised(7), raised(7));
+        assert_ne!(raised(7), raised(8));
+        assert_ne!(raised(7), raised(0));
     }
 
     /// A property's change of another kind than the property's is refused

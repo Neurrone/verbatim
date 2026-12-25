@@ -388,11 +388,11 @@ event_kinds! {
         /// A UI Automation live region changed.
         LiveRegionChanged => UiaLiveRegionChanged ["UI Automation live region changed",
             ListenerGlobalGroup,
-            UIA_CACHED, Object],
+            UIA_CACHED, Never],
         /// A UI Automation tooltip opened.
-        ToolTipOpened => UiaToolTipOpened ["UI Automation tooltip opened", ListenerGlobalGroup, UIA_CACHED, Object],
+        ToolTipOpened => UiaToolTipOpened ["UI Automation tooltip opened", ListenerGlobalGroup, UIA_CACHED, Never],
         /// A UI Automation system alert.
-        SystemAlert => UiaSystemAlert ["UI Automation system alert", ListenerGlobalGroup, UIA_CACHED, Object],
+        SystemAlert => UiaSystemAlert ["UI Automation system alert", ListenerGlobalGroup, UIA_CACHED, Never],
         /// The layout of a UI Automation element's children changed.
         LayoutInvalidated => UiaLayoutInvalidated ["UI Automation layout invalidated",
             ListenerGlobalGroup,
@@ -406,11 +406,11 @@ event_kinds! {
         /// What dropping a dragged UI Automation element would do changed,
         /// to the text its event's cache gave.
         DragEffect { effect: Result<String, AppFailure> }
-            => UiaDragEffect ["UI Automation drag effect", ListenerGlobalGroup, UIA_CACHED, Object],
+            => UiaDragEffect ["UI Automation drag effect", ListenerGlobalGroup, UIA_CACHED, Never],
         /// What dropping on a UI Automation element would do changed, to
         /// the text its event's cache gave.
         DropTargetEffect { effect: Result<String, AppFailure> }
-            => UiaDropTargetEffect ["UI Automation drop target effect", ListenerGlobalGroup, UIA_CACHED, Object],
+            => UiaDropTargetEffect ["UI Automation drop target effect", ListenerGlobalGroup, UIA_CACHED, Never],
         /// The place being read in a UI Automation element's text moved, as
         /// at a jump to a link's target. The text range the event carries is
         /// not told: the listener holds it, and an outpost, which reads the
