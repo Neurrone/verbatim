@@ -814,7 +814,8 @@ async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Object>) -
     }) {
         cx.say([crate::machinery::speech::Span::new(said)]);
     }
-    let mut texts = cells.read(cx).await;
+    let counted = gained.1.presented().says_selected_unless_alone();
+    let (mut texts, alone) = cells.read(cx, counted).await;
     for (ancestor, data, behaviours) in entered {
         let on = On::Ancestor(ancestor);
         let data = match texts.presented(cx, &on).await {
@@ -831,6 +832,7 @@ async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Object>) -
         Some(presented) => Gained::new(presented),
         None => data,
     };
+    let data = data.told_alone(alone);
     texts.focus_has_its_own_time(cx);
     let _last = run_gaining(cx, &on, data.into(), behaviours).await;
     Ran::Ran

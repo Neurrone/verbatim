@@ -30,9 +30,9 @@ use windows::Win32::UI::Accessibility::{
     UIA_ProcessIdPropertyId, UIA_ProviderDescriptionPropertyId, UIA_RangeValueMaximumPropertyId,
     UIA_RangeValueMinimumPropertyId, UIA_RangeValueValuePropertyId,
     UIA_SelectionCanSelectMultiplePropertyId, UIA_SelectionItemIsSelectedPropertyId,
-    UIA_SizeOfSetPropertyId, UIA_TableItemColumnHeaderItemsPropertyId,
-    UIA_TableItemRowHeaderItemsPropertyId, UIA_ToggleToggleStatePropertyId,
-    UIA_ValueIsReadOnlyPropertyId, UIA_ValueValuePropertyId,
+    UIA_SelectionItemSelectionContainerPropertyId, UIA_SizeOfSetPropertyId,
+    UIA_TableItemColumnHeaderItemsPropertyId, UIA_TableItemRowHeaderItemsPropertyId,
+    UIA_ToggleToggleStatePropertyId, UIA_ValueIsReadOnlyPropertyId, UIA_ValueValuePropertyId,
 };
 
 /// What tells that an element whose cache a program filled lacks a property.
@@ -65,7 +65,10 @@ const PATTERNS: [(UIA_PROPERTY_ID, &[UIA_PROPERTY_ID]); 14] = [
     ),
     (
         UIA_IsSelectionItemPatternAvailablePropertyId,
-        &[UIA_SelectionItemIsSelectedPropertyId],
+        &[
+            UIA_SelectionItemIsSelectedPropertyId,
+            UIA_SelectionItemSelectionContainerPropertyId,
+        ],
     ),
     (
         UIA_IsSelectionPatternAvailablePropertyId,

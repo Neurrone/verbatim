@@ -117,6 +117,9 @@ pub enum Decision {
     NoDialogText(NoDialogText),
     /// What a commit's cells say of their tables was not read, for this reason.
     NoCellTable(NotRead),
+    /// How many are selected beside a selected focus was not read, for this reason,
+    /// so "selected" is said.
+    NoSelectedCount(NotRead),
     /// The walk of a dialog's descendants ended before its tree did, so, at
     /// a tree that loops or is too deep: the text read before it is said.
     DialogTextCut(StopWhy),
@@ -170,6 +173,7 @@ impl Decision {
             | Self::Unmade { .. }
             | Self::NoDialogText(_)
             | Self::NoCellTable(_)
+            | Self::NoSelectedCount(_)
             | Self::DialogTextCut(_)
             | Self::DialogTextTooLong
             | Self::WatchEnded(_, WatchEnd::Refused | WatchEnd::Unanswered(_))

@@ -13,7 +13,7 @@ use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_win32::calls;
 
-use crate::common::{Driver, MockApp, Outcome, Reader, batch, element, path, read, window};
+use crate::common::{Api, Driver, MockApp, Outcome, Reader, batch, element, path, read, window};
 
 /// `property` of what `steps` lead to from `app`'s window, read as `reads` says,
 /// and how many calls into the application it took.
@@ -93,11 +93,12 @@ const TABLE: [PropertyId; 3] = [
 ];
 
 /// The calls into the application of `asked` about what `steps` lead to, run as
-/// `reads` says, its median time of 20, and the values of the last node it read.
+/// `reads` says, its median time of 20, and the values `ids` of the last node it read.
 fn cost(
     app: &MockApp,
     steps: &[StepMove],
     reads: Runs,
+    ids: &[PropertyId],
     asked: impl Fn(&ReaderRef<UiaNode>) -> Op,
 ) -> (u32, u128, Vec<Option<PropertyValue>>) {
     let mut reader = Reader::new();
@@ -131,13 +132,37 @@ fn cost(
         }
         other => panic!("{other:?}"),
     };
-    let values = TABLE.map(|id| node.values.answer(id).expect("asked").value.clone());
-    let values = values.map(|value| value.expect("a value")).to_vec();
+    let value = |id: &PropertyId| node.values.answer(*id).expect("asked").value.clone();
+    let values = ids.iter().map(|id| value(id).expect("a value")).collect();
     reader.release_all(&mut [&mut kept, &mut found]);
     let mut spent = spent.lock().expect("held by no other").split_off(1);
     spent.sort_by_key(|(_, took)| *took);
     let (calls, took) = spent[spent.len() / 2];
     (calls, took, values)
+}
+
+/// How many are selected beside a selected focus, alone and beside a cell's table in
+/// one request: a call for the item and one for its container.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn a_selected_items_count_costs_its_focus() {
+    use StepMove::{FirstChild, LastChild, Previous};
+    let app = MockApp::start_chosen(Api::Uia);
+    let set = [PropertyId::SelectedInContainer];
+    let programs = Runs::Outpost(ReadsBy::Programs);
+    for (steps, count) in [
+        (vec![LastChild, Previous, LastChild], Some(1)),
+        (vec![LastChild, FirstChild], Some(2)),
+        (vec![LastChild], None),
+    ] {
+        let told = cost(&app, &steps, programs, &set, |node| read(node, &set));
+        println!("RESULT {count:?} selected: {told:?}");
+        let calls = if count.is_some() { 2 } else { 1 };
+        assert_eq!(
+            (told.0, told.2),
+            (calls, vec![count.map(PropertyValue::Count)])
+        );
+    }
 }
 
 /// What a cell that is the focus says of its table, read by calls, as the
@@ -165,8 +190,8 @@ fn a_cells_headers_cost_its_focus() {
         let mut steps = vec![StepMove::LastChild];
         steps.resize(place + 1, StepMove::Previous);
         steps.push(StepMove::FirstChild);
-        let by_calls = cost(&app, &steps, Runs::Listener, read);
-        let by_programs = cost(&app, &steps, Runs::Outpost(ReadsBy::Programs), read);
+        let by_calls = cost(&app, &steps, Runs::Listener, &TABLE, read);
+        let by_programs = cost(&app, &steps, Runs::Outpost(ReadsBy::Programs), &TABLE, read);
         println!("RESULT {what}: {by_calls:?} and {by_programs:?}");
         assert_eq!((by_calls.0, by_programs.0), (calls, programs), "{what}");
         assert_eq!(by_calls.2, by_programs.2, "{what}");
@@ -175,19 +200,25 @@ fn a_cells_headers_cost_its_focus() {
         assert_eq!(by_programs.2[0].is_some(), column.is_some(), "{what}");
         if place == 7 {
             steps.push(StepMove::FirstChild);
-            let entered = cost(&app, &steps, Runs::Outpost(ReadsBy::Programs), |node| {
-                let step = Ancestors::Raw {
-                    start: node.into(),
-                    up: UpBy::Container,
-                    include_start: false,
-                    stop: WalkStop {
-                        most: Steps::new(1),
-                        ..WalkStop::default()
-                    },
-                    reads: NodeReads::always(ReadSet::of(&TABLE)),
-                };
-                BatchStep { step, when: None }.into()
-            });
+            let entered = cost(
+                &app,
+                &steps,
+                Runs::Outpost(ReadsBy::Programs),
+                &TABLE,
+                |node| {
+                    let step = Ancestors::Raw {
+                        start: node.into(),
+                        up: UpBy::Container,
+                        include_start: false,
+                        stop: WalkStop {
+                            most: Steps::new(1),
+                            ..WalkStop::default()
+                        },
+                        reads: NodeReads::always(ReadSet::of(&TABLE)),
+                    };
+                    BatchStep { step, when: None }.into()
+                },
+            );
             println!("RESULT {what}, entered: {entered:?}");
             assert_eq!(entered.2, by_programs.2);
         }

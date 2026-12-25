@@ -115,6 +115,7 @@ fn of_cache(ids: &[PropertyId]) -> Option<Vec<CachedId>> {
         | UiaRead::RuntimeId
         | UiaRead::Suggestions
         | UiaRead::ContainingGrid
+        | UiaRead::SelectedInContainer
         | UiaRead::ControllerFor
         | UiaRead::RowHeaderText
         | UiaRead::ColumnHeaderText => None,

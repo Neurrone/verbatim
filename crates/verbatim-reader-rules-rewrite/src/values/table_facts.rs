@@ -1,5 +1,5 @@
 //! What an element says by the other elements its cache names: a cell of its
-//! table, and any of what it controls.
+//! table, an item of its selection container, and any of what it controls.
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::objects::{ElementKey, RuntimeId};
@@ -13,7 +13,7 @@ use verbatim_windows_calls::utf16::Utf16;
 use super::asked::alone;
 use super::uia_values::{Told, Uia, flag_of, text_of};
 use super::{cache_for, uia};
-use crate::platform::{Apis, Call, CallError, Platform, ReadsBy, Runs, TextLength};
+use crate::platform::{Apis, Call, CallError, Platform, ReadsBy, Runs, TextLength, Value};
 use crate::text::range_text;
 
 /// The most elements that one element is told to control.
@@ -149,6 +149,33 @@ impl<P: Apis> Uia<'_, P> {
             return Ok(None);
         };
         alone(self.platform.runtime_id(&grid)).map(|id| Some(id.into()))
+    }
+
+    /// How many items are selected in the element's selection container, by one call
+    /// on it; none for an element that names none, or whose container has no such
+    /// count (`NVDAObjects/UIA/__init__.py` 1718 to 1745). A program would take as
+    /// many: one to fill the element's cache, and itself (Claude, 2026-12-25).
+    pub(super) fn selected_in_container(&mut self) -> Call<Option<u32>> {
+        let named = self
+            .platform
+            .cached_elements(self.element, uia::SELECTION_CONTAINER);
+        let Some(container) = alone(named)?.and_then(|named| named.into_iter().next()) else {
+            return Ok(None);
+        };
+        let container = alone(self.platform.refresh(&container, &[uia::SELECTED_COUNT]))?;
+        let mut read = Uia {
+            platform: &mut *self.platform,
+            element: &container,
+            window: self.window,
+            told: Told::none(),
+            headers: self.headers,
+        };
+        let count = read.cached().ask(uia::SELECTED_COUNT).or_fail()?;
+        Ok(if let Value::I4(count) = count {
+            u32::try_from(count).ok()
+        } else {
+            None
+        })
     }
 
     /// The runtime id of each element the element controls, none when it names

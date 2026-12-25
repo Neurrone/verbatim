@@ -155,6 +155,7 @@ impl Named {
             | PropertyId::LandmarkType
             | PropertyId::HasTablePattern
             | PropertyId::HasInvokePattern
+            | PropertyId::SelectedInContainer
             | PropertyId::ContainingGrid
             | PropertyId::RowHeaderText
             | PropertyId::ColumnHeaderText

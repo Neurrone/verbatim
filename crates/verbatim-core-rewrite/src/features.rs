@@ -274,6 +274,11 @@ property_set! {
 }
 
 property_set! {
+    /// How many are selected where a selected focus is.
+    pub struct SelectionRead, SelectionReadFields { selected: props::SelectedInContainer }
+}
+
+property_set! {
     /// What a change of states reads of its control.
     pub struct StatesRead, StatesReadFields { states: props::States }
 }

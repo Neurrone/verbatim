@@ -59,7 +59,7 @@ fn value() {
 /// A control that names none, and an item, have none.
 fn named_children() {
     use NamedChild::{Focused, Selected};
-    let mut app = MockApp::start_chosen();
+    let mut app = MockApp::start_chosen(Api::Msaa);
     app.apply("focus one");
     let choices = msaa_child(app.window(), 1);
     let list = app.native("SysListView32");

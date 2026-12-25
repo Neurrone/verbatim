@@ -113,7 +113,7 @@ fn remember(
     text: TextContent,
 ) {
     let allows = match said {
-        Said::Object => allowed(reason, text, presented.role),
+        Said::Object | Said::ObjectSelectedAlone => allowed(reason, text, presented.role),
         Said::Name | Said::Value | Said::States | Said::Description => Allowed::only(said),
     };
     reported.remember(&Values::fetch(presented, allows, reason));

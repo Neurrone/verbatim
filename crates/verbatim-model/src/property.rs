@@ -33,9 +33,10 @@ use table::{
     IS_CONTENT, ITEM_STATUS, KEYBOARD_SHORTCUT, LANDMARK_TYPE, LEGACY_DESCRIPTION, LEGACY_STATE,
     LEVEL, LIST_SHORTCUT, LIVE_SETTING, LOCALIZED_CONTROL_TYPE, MSAA_ADDRESS, NAME, NATIVE_WINDOW,
     OFFSCREEN, PARENT_WINDOW_CLASS, POSITION_IN_SET, PROCESS, PROVIDER_DESCRIPTION, RANGE_VALUE,
-    RECT, ROLE, ROW_HEADER_TEXT, ROW_SPAN, RUNTIME_ID, SET_SIZE, STATES, SUGGESTIONS, SYSTEM_MENU,
-    TABLE_COUNTS, TOP_LEVEL_WINDOW_CLASS, UIA_PROVIDER, VALUE, VALUE_FROM_SELECTION,
-    VALUE_IS_READ_ONLY, WINDOW_CLASS, WINDOW_CONTROL_ID, WINDOW_FOCUSED, WINDOW_SHOWN,
+    RECT, ROLE, ROW_HEADER_TEXT, ROW_SPAN, RUNTIME_ID, SELECTED_IN_CONTAINER, SET_SIZE, STATES,
+    SUGGESTIONS, SYSTEM_MENU, TABLE_COUNTS, TOP_LEVEL_WINDOW_CLASS, UIA_PROVIDER, VALUE,
+    VALUE_FROM_SELECTION, VALUE_IS_READ_ONLY, WINDOW_CLASS, WINDOW_CONTROL_ID, WINDOW_FOCUSED,
+    WINDOW_SHOWN,
 };
 pub use value::{
     Attribute, Attributes, Number, PropertyAnswer, PropertyValue, PropertyValues, SetMismatch,
@@ -192,6 +193,11 @@ pub enum PropertyId {
     /// "clickable" of a static text, a grouping, a section or a graphic of a web
     /// page (`nvda/source/NVDAObjects/UIA/web.py` 370 to 383).
     HasInvokePattern,
+    /// How many items are selected in what manages the selection of an item, as UI
+    /// Automation's second selection pattern counts them: none for one that names no
+    /// such container, or whose container has no such pattern. NVDA leaves "selected"
+    /// out of a focus that is the only one (`nvda/source/speech/speech.py` 797 to 816).
+    SelectedInContainer,
     /// The runtime id of the grid a cell is in, which tells which table it is:
     /// NVDA's `tableID` (`nvda/source/NVDAObjects/UIA/__init__.py` 2322 to
     /// 2334). None for what is no cell.
@@ -301,6 +307,7 @@ impl PropertyId {
             Self::LandmarkType => &LANDMARK_TYPE,
             Self::HasTablePattern => &HAS_TABLE_PATTERN,
             Self::HasInvokePattern => &HAS_INVOKE_PATTERN,
+            Self::SelectedInContainer => &SELECTED_IN_CONTAINER,
             Self::ContainingGrid => &CONTAINING_GRID,
             Self::RowHeaderText => &ROW_HEADER_TEXT,
             Self::ColumnHeaderText => &COLUMN_HEADER_TEXT,

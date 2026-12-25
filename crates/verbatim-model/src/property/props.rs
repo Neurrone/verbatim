@@ -286,6 +286,12 @@ marker!(
     Flag
 );
 marker!(
+    /// [`PropertyId::SelectedInContainer`].
+    SelectedInContainer,
+    u32,
+    Count
+);
+marker!(
     /// [`PropertyId::ContainingGrid`].
     ContainingGrid,
     crate::objects::RuntimeId,

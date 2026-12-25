@@ -278,6 +278,22 @@ fn a_list_view_item_says_its_states_only_while_focused() {
     }
 }
 
+/// A selected MSAA focus asks nothing of a container, which NVDA has for an
+/// `IAccessible2` table's cell alone (`NVDAObjects/IAccessible/__init__.py` 1656 to
+/// 1659): it is said at once, so that its next event is read.
+#[test]
+fn a_selected_msaa_focus_asks_for_no_container() {
+    let all = [
+        State::Focused,
+        State::Focusable,
+        State::Selectable,
+        State::Selected,
+    ];
+    let tab = control(NODE, (Role::Tab, "SysTabControl32"), &all, Vec::new());
+    let mut rig = focused(tab);
+    assert_eq!(told(&mut rig, EventKind::StateChange, FOCUS), [READ]);
+}
+
 /// Node 3, a grouping around the focus, node 4 around it, and node 5, the window
 /// that is the foreground object, by their child ids.
 fn containers() -> Vec<NodeRead> {

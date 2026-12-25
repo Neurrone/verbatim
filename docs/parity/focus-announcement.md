@@ -106,14 +106,6 @@ Verbatim reads the attributes of a focus and its ancestors and makes no states o
 
 NVDA spells each key of a shortcut it says, a single character as a character and a longer key as text, joining the keys and the shortcuts as it found them (`speech/shortcutKeys.py` 25 to 151): "Alt+n" is "Alt+" then the character "n". Verbatim splits it the same way, each one-character key a character segment, which the speech process says by its name in the character table and as itself otherwise.
 
-### A single selected item on a focus
-
-NVDA leaves out "selected" from a focused object that is selectable, focusable and selected when its selection container holds only that one selected item (`speech/speech.py` 797 to 816).
-
-Verbatim, in the rewrite's Core, leaves out "selected" only where the role's own rule does, as for a list item, so a selected, selectable cell or other item whose role has no such rule says "selected" on its focus.
-
-**Pending** (Claude, 2026-12-10).
-
 ### The name of Word's spelling field
 
 From Word 2010 on, NVDA keeps the field's own name (`parentSDMCanOverrideName`, `NVDAObjects/IAccessible/winword.py:525`).

@@ -330,6 +330,7 @@ fn get_pattern_provider(
     if pattern_id == UIA_SelectionItemPatternId && props::selection_available(states) {
         let provider: IUnknown = SelectionItemProvider {
             tree: tree.clone(),
+            hwnd,
             index,
         }
         .into();
@@ -630,6 +631,7 @@ impl windows::Win32::UI::Accessibility::IValueProvider_Impl for ValueProvider_Im
 #[implement(ISelectionItemProvider, Agile = false)]
 struct SelectionItemProvider {
     tree: SharedTree,
+    hwnd: HWND,
     index: usize,
 }
 
@@ -659,10 +661,19 @@ impl ISelectionItemProvider_Impl for SelectionItemProvider_Impl {
     }
     fn SelectionContainer(&self) -> WinResult<IRawElementProviderSimple> {
         hits::hit(hits::Method::SelectionContainer);
-        // The containing list is reachable through ordinary navigation;
-        // a null container is the UIA contract for "not exposed", same
-        // as the other legitimate-null results this module documents.
-        Err(Error::empty())
+        // The list it is in; a null container is the UIA contract for "not
+        // exposed", same as the other legitimate-null results this module
+        // documents.
+        let list = {
+            let guard = self
+                .tree
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let parent = guard.nodes[self.index].parent;
+            parent.filter(|&parent| props::selection2_container(guard.nodes[parent].role))
+        };
+        list.and_then(|list| props::child_provider(&self.tree, self.hwnd, list))
+            .ok_or_else(Error::empty)
     }
 }
 

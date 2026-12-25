@@ -33,7 +33,7 @@ impl Allowed {
             level: false,
         };
         match said {
-            Said::Object => none,
+            Said::Object | Said::ObjectSelectedAlone => none,
             Said::Name => Self { name: true, ..none },
             Said::Value => Self {
                 value: true,
@@ -120,7 +120,24 @@ impl<T> Fetched<T> {
     }
 }
 
+impl Presented {
+    /// Whether a focus so presented says "selected" unless it is the only item
+    /// selected in its container (`speech/speech.py` 805 to 813).
+    pub(crate) fn says_selected_unless_alone(&self) -> bool {
+        let needed = [State::Selectable, State::Focusable, State::Selected];
+        needed.into_iter().all(|state| self.states.contains(state))
+            && !drops_selected(self.role.unwrap_or(Role::Unknown))
+    }
+}
+
 impl Values {
+    /// Leaves "selected" out of the states said, not out of those the control has.
+    pub(super) fn leave_out_selected(&mut self) {
+        if let Fetched::Got(states) = &mut self.states {
+            states.remove(State::Selected);
+        }
+    }
+
     /// The values `allowed` fetches of `presented`, with the description
     /// left out when it is the name, but for a change
     /// (`speech/speech.py` 752 to 757).
@@ -307,6 +324,15 @@ pub(super) fn label_states(
     labelled.into_iter().map(|(_, span)| span).collect()
 }
 
+/// Whether a selectable control of `role` says "selected" at a change alone
+/// ([`positive_states`]).
+const fn drops_selected(role: Role) -> bool {
+    matches!(
+        role,
+        Role::ListItem | Role::TreeItem | Role::MenuItem | Role::Row | Role::CheckBox
+    )
+}
+
 /// `_processPositiveStates` (`controlTypes/processAndLabelStates.py` 14 to
 /// 88).
 fn positive_states(role: Role, states: StateSet, reason: Reason, positive: StateSet) -> StateSet {
@@ -342,11 +368,7 @@ fn positive_states(role: Role, states: StateSet, reason: Reason, positive: State
     said.remove(State::Focused);
     if reason != Reason::Change {
         said.remove(State::Linked);
-        let selectable_roles = matches!(
-            role,
-            Role::ListItem | Role::TreeItem | Role::MenuItem | Role::Row | Role::CheckBox
-        );
-        if selectable_roles && states.contains(State::Selectable) {
+        if drops_selected(role) && states.contains(State::Selectable) {
             said.remove(State::Selected);
         }
     }

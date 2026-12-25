@@ -42,6 +42,7 @@ mod read_provider_description;
 mod read_role;
 mod read_row_header_text;
 mod read_row_span;
+mod read_selected_in_container;
 mod read_set_size;
 mod read_states;
 mod read_top_level_window_class;

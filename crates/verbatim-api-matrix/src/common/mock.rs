@@ -45,9 +45,10 @@ impl MockApp {
     /// The same over lists with children selected (`fixtures/chosen.json`):
     /// mockapp's own, whose second child is; a Win32 list view, whose second
     /// and third of three are and whose second has its focus; and a tree view,
-    /// whose second item is.
-    pub fn start_chosen() -> Self {
-        Self::start_over(Api::Msaa, "chosen.json")
+    /// whose second item is; then two more of mockapp's own, whose second child is,
+    /// and both of whose are.
+    pub fn start_chosen(api: Api) -> Self {
+        Self::start_over(api, "chosen.json")
     }
 
     /// The same over controls with what the matrix's fixture leaves out

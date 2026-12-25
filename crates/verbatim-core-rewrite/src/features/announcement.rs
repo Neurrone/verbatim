@@ -426,6 +426,9 @@ fn difference(of: StateSet, without: StateSet) -> StateSet {
 pub enum Said {
     /// The whole object.
     Object,
+    /// The whole object but "selected": the focus, the only item selected in its
+    /// container, which says nothing of it (`speech/speech.py` 797 to 816).
+    ObjectSelectedAlone,
     /// Its name.
     Name,
     /// Its value.
@@ -466,7 +469,12 @@ pub async fn speak_focus(cx: &mut Cx, on: &On, focus: &Gained) -> Result<(), Gav
     };
     let presented = focus.presented();
     let on_text = (on, content);
-    let mut spans = object_speech(cx, on_text, presented, Reason::Focus, Said::Object);
+    let said = if focus.selected_alone() {
+        Said::ObjectSelectedAlone
+    } else {
+        Said::Object
+    };
+    let mut spans = object_speech(cx, on_text, presented, Reason::Focus, said);
     spans.extend(text.as_ref().map(focus_text::speech));
     utter(cx, on, Reason::Focus, Speech::from(spans));
     Ok(())
@@ -531,7 +539,7 @@ fn object_speech(
         None => None,
     };
     let allowed = match said {
-        Said::Object => speech::allowed(reason, text, presented.role),
+        Said::Object | Said::ObjectSelectedAlone => speech::allowed(reason, text, presented.role),
         Said::Name | Said::Value | Said::States | Said::Description => Allowed::only(said),
     };
     let mut values = Values::fetch(presented, allowed, reason);
@@ -550,6 +558,11 @@ fn object_speech(
         && let Some(old) = &old
     {
         old.unchanged(&mut values);
+    }
+    // Once it is cached, so that a later "not selected" is a change
+    // (`speech/speech.py` 814 and 815).
+    if said == Said::ObjectSelectedAlone {
+        values.leave_out_selected();
     }
     let level_first = cx.read(|core| core.features.announcement.level_first());
     let (spans, first) = speech::properties_speech(reason, &values, level_first);

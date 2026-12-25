@@ -113,6 +113,8 @@ pub mod uia {
         LOCALIZED_CONTROL_TYPE = 30004,
         IS_TABLE_PATTERN_AVAILABLE = 30038,
         IS_INVOKE_PATTERN_AVAILABLE = 30031,
+        SELECTION_CONTAINER = 30080,
+        SELECTED_COUNT = 30172,
         CONTAINING_GRID = 30068,
         ROW_HEADER_ITEMS = 30084,
         COLUMN_HEADER_ITEMS = 30085,
@@ -199,6 +201,7 @@ const fn rule_reads(read: UiaRead) -> &'static [UiaPropertyId] {
         UiaRead::RuntimeId
         | UiaRead::Suggestions
         | UiaRead::ContainingGrid
+        | UiaRead::SelectedInContainer
         | UiaRead::ControllerFor
         | UiaRead::RowHeaderText
         | UiaRead::ColumnHeaderText => return &[],
@@ -449,6 +452,7 @@ pub fn read_plain<P: Apis>(
             | PropertyId::LandmarkType
             | PropertyId::HasTablePattern
             | PropertyId::HasInvokePattern
+            | PropertyId::SelectedInContainer
             | PropertyId::ContainingGrid
             | PropertyId::RowHeaderText
             | PropertyId::ColumnHeaderText

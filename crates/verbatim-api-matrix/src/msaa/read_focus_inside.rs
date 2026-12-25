@@ -4,7 +4,7 @@
 
 use verbatim_model::property::PropertyId;
 
-use crate::common::{MockApp, answer_alone, flag, msaa_child, read, values};
+use crate::common::{Api, MockApp, answer_alone, flag, msaa_child, read, values};
 
 /// mockapp's list names its focused child, or itself; Windows' list view names
 /// its focused item only while its window has the keyboard focus, which it has
@@ -16,7 +16,7 @@ fn value() {
         let set = [PropertyId::FocusInside];
         values(&answer_alone(read(msaa_child(window, child), &set)))
     };
-    let mut app = MockApp::start_chosen();
+    let mut app = MockApp::start_chosen(Api::Msaa);
     app.apply("focus choices");
     assert_eq!(inside(app.window(), 1), [flag(false)]);
     app.apply("focus one");

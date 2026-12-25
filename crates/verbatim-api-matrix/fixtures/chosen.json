@@ -31,6 +31,24 @@
         { "id": "hardware", "role": "tree_item", "name": "Hardware" },
         { "id": "software", "role": "tree_item", "name": "Software", "states": ["selected"] }
       ]
+    },
+    {
+      "id": "single",
+      "role": "list",
+      "name": "Single",
+      "children": [
+        { "id": "three", "role": "list_item", "name": "Three" },
+        { "id": "four", "role": "list_item", "name": "Four", "states": ["selected"] }
+      ]
+    },
+    {
+      "id": "several",
+      "role": "list",
+      "name": "Several",
+      "children": [
+        { "id": "five", "role": "list_item", "name": "Five", "states": ["selected"] },
+        { "id": "six", "role": "list_item", "name": "Six", "states": ["selected"] }
+      ]
     }
   ]
 }

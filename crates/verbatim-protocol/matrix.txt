@@ -659,6 +659,15 @@ read HasInvokePattern
   java: not applicable, a UI Automation property
   office: not applicable, not an object model property
 
+read SelectedInContainer
+  uia: supported uia::read_selected_in_container
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  messages: not applicable, read by UI Automation or MSAA, never by a window message
+  ia2: planned browse
+  java: not applicable, a UI Automation property
+  office: not applicable, not an object model property
+
 read ContainingGrid
   uia: supported uia::read_containing_grid
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls

@@ -39,7 +39,10 @@ pub enum UiaRead {
     /// The runtime id, by `GetRuntimeId`, of the grid the cache names, with no
     /// call into the application.
     ContainingGrid,
-    /// The same of each element the controller-for relation names in the cache,
+    /// How many are selected in the selection container the cache names, by one
+    /// call on it.
+    SelectedInContainer,
+    /// The runtime id of each element the controller-for relation names in the cache,
     /// absent when it names none.
     ControllerFor,
     /// The text of each header of its row the cache names but itself, by calls
@@ -60,6 +63,7 @@ impl UiaRead {
             Self::RuntimeId => &[],
             Self::Suggestions => &[uia::HAS_TEXT, uia::AUTOMATION_ID, uia::CONTROLLER_FOR],
             Self::ContainingGrid => &[uia::CONTAINING_GRID],
+            Self::SelectedInContainer => &[uia::SELECTION_CONTAINER],
             Self::ControllerFor => &[uia::CONTROLLER_FOR],
             Self::RowHeaderText => &[uia::ROW_HEADER_ITEMS],
             Self::ColumnHeaderText => &[uia::COLUMN_HEADER_ITEMS],
@@ -74,6 +78,7 @@ impl UiaRead {
             Self::Value | Self::RowHeaderText | Self::ColumnHeaderText => ValueKind::Text,
             Self::RuntimeId | Self::ContainingGrid => ValueKind::RuntimeId,
             Self::ControllerFor => ValueKind::RuntimeIds,
+            Self::SelectedInContainer => ValueKind::Count,
             Self::Suggestions => ValueKind::Flag,
         }
     }
@@ -548,6 +553,7 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
         PropertyId::HasTablePattern => UiaRead::Cached(CachedId::HasTablePattern),
         PropertyId::HasInvokePattern => UiaRead::Cached(CachedId::HasInvokePattern),
         PropertyId::ContainingGrid => UiaRead::ContainingGrid,
+        PropertyId::SelectedInContainer => UiaRead::SelectedInContainer,
         PropertyId::RowHeaderText => UiaRead::RowHeaderText,
         PropertyId::ColumnHeaderText => UiaRead::ColumnHeaderText,
         PropertyId::WindowControlId => UiaRead::Cached(CachedId::WindowControlId),
@@ -625,6 +631,7 @@ pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
         | PropertyId::LandmarkType
         | PropertyId::HasTablePattern
         | PropertyId::HasInvokePattern
+        | PropertyId::SelectedInContainer
         | PropertyId::ContainingGrid
         | PropertyId::RowHeaderText
         | PropertyId::ColumnHeaderText
@@ -694,6 +701,7 @@ pub const fn ia2(id: PropertyId) -> Option<Ia2Read> {
         | PropertyId::LandmarkType
         | PropertyId::HasTablePattern
         | PropertyId::HasInvokePattern
+        | PropertyId::SelectedInContainer
         | PropertyId::ContainingGrid
         | PropertyId::RowHeaderText
         | PropertyId::ColumnHeaderText

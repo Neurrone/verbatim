@@ -139,6 +139,7 @@ pub type Made<'a, E> = Pin<Box<dyn Future<Output = Result<(Judged, E), GaveUp>> 
 #[derive(Debug)]
 pub struct Gained {
     presented: Presented,
+    selected_alone: bool,
 }
 
 /// An ancestor the focus entered, as its handlers are lent it.
@@ -253,7 +254,25 @@ pub struct WindowOpened(MadeByCore);
 
 impl Gained {
     pub(crate) const fn new(presented: Presented) -> Self {
-        Self { presented }
+        Self {
+            presented,
+            selected_alone: false,
+        }
+    }
+
+    /// The same, told whether it is the only item selected in its container.
+    pub(crate) fn told_alone(self, selected_alone: bool) -> Self {
+        Self {
+            selected_alone,
+            ..self
+        }
+    }
+
+    /// Whether it is the only item selected in its container; false too where that
+    /// decides nothing of what is said, or could not be read.
+    #[must_use]
+    pub const fn selected_alone(&self) -> bool {
+        self.selected_alone
     }
 
     /// What the focus is presented as.

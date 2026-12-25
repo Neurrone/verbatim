@@ -483,6 +483,7 @@ impl<P: Apis> Uia<'_, P> {
             UiaRead::Value => self.value(uia::VALUE)?.map(PropertyValue::Text),
             UiaRead::RuntimeId => self.runtime_id()?.map(PropertyValue::RuntimeId),
             UiaRead::ContainingGrid => self.containing_grid()?.map(PropertyValue::RuntimeId),
+            UiaRead::SelectedInContainer => self.selected_in_container()?.map(PropertyValue::Count),
             UiaRead::ControllerFor => self.controller_for()?.map(PropertyValue::RuntimeIds),
             UiaRead::RowHeaderText => self
                 .header_text(uia::ROW_HEADER_ITEMS)?

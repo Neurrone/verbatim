@@ -394,6 +394,14 @@ pub(super) const HAS_TABLE_PATTERN: PropertyEntry = PropertyEntry {
     detail: None,
 };
 
+pub(super) const SELECTED_IN_CONTAINER: PropertyEntry = PropertyEntry {
+    id: PropertyId::SelectedInContainer,
+    name: "selected in its container",
+    kind: ValueKind::Count,
+    apis: PropertyApis::UIA,
+    detail: None,
+};
+
 pub(super) const CONTAINING_GRID: PropertyEntry = PropertyEntry {
     id: PropertyId::ContainingGrid,
     name: "containing grid",
@@ -539,6 +547,7 @@ pub const PROPERTIES: &[PropertyEntry] = &[
     LANDMARK_TYPE,
     HAS_TABLE_PATTERN,
     HAS_INVOKE_PATTERN,
+    SELECTED_IN_CONTAINER,
     CONTAINING_GRID,
     ROW_HEADER_TEXT,
     COLUMN_HEADER_TEXT,
