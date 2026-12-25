@@ -10,10 +10,9 @@ use verbatim_agent::protocol::{
 
 use super::cleanup::Closing;
 use super::launch_evidence::LaunchEvidence;
-use super::starting::minimize_failure;
 use super::{
-    LAUNCHED_PROCESS_FILE_STEM, Launched, MINIMIZE_TIMEOUT, RUNNER_LOAD_FILE_STEM, ScenarioRun,
-    UIA_PROVIDER_ANSWER, WAIT_CHAINS_FILE_NAME, WINDOW_TIMEOUT,
+    LAUNCHED_PROCESS_FILE_STEM, Launched, RUNNER_LOAD_FILE_STEM, ScenarioRun, UIA_PROVIDER_ANSWER,
+    WAIT_CHAINS_FILE_NAME, WINDOW_TIMEOUT,
 };
 use crate::agent_client::{AgentClient, Launched as AgentLaunch};
 
@@ -191,14 +190,7 @@ impl ScenarioRun {
                     describe_foreground(&desktop)
                 ))
             })?;
-        let outcome = self.agent.set_foreground(window.window)?;
-        if !outcome.in_front() {
-            return Err(io::Error::other(format!(
-                "the window {:?} could not be brought to the foreground: {}",
-                window.title,
-                not_brought_forward(&mut self.agent, outcome)
-            )));
-        }
+        self.switch_to(window)?;
         self.wait_for(
             WindowCondition::Foreground {
                 title_contains: marker.clone(),
@@ -208,17 +200,38 @@ impl ScenarioRun {
         )
     }
 
-    /// Minimizes every window and brings the desktop to the front, as the
-    /// run's start does.
+    /// The window in front, the desktop where a run has opened nothing yet, for
+    /// [`Self::switch_to`].
     ///
     /// # Errors
     ///
-    /// Returns an error if the request fails, a window stays, or the desktop
-    /// is not in front in time.
-    pub(crate) fn show_desktop(&mut self) -> io::Result<()> {
-        let (taskbar, outcome, desktop) = self.agent.minimize_all(MINIMIZE_TIMEOUT)?;
-        minimize_failure(&taskbar, outcome, &desktop)
-            .map_or(Ok(()), |failure| Err(io::Error::other(failure)))
+    /// Returns an error if the request fails or no window is in front.
+    pub(crate) fn in_front_now(&mut self) -> io::Result<WindowInfo> {
+        let desktop = self.agent.foreground_info()?;
+        (desktop.foreground).ok_or_else(|| io::Error::other("no window is in front"))
+    }
+
+    /// Brings `window` to the front and minimizes nothing for it.
+    ///
+    /// The taskbar's Minimize All is not used where a window is to come back:
+    /// it answers before Explorer has minimized, so a window restored at once
+    /// after it was minimized a second time and the taskbar took the focus
+    /// (2026-12-25).
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails or `window` does not come to the
+    /// front in time.
+    pub(crate) fn switch_to(&mut self, window: &WindowInfo) -> io::Result<()> {
+        let outcome = self.agent.set_foreground(window.window)?;
+        if outcome.in_front() {
+            return Ok(());
+        }
+        Err(io::Error::other(format!(
+            "the window {:?} could not be brought to the foreground: {}",
+            window.title,
+            not_brought_forward(&mut self.agent, outcome)
+        )))
     }
 
     /// Waits for the window titled with `title`, which `launch` opened as

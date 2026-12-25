@@ -177,8 +177,10 @@ pub fn wait_for(condition: &WindowCondition, timeout: Duration) -> (bool, Foregr
 /// so the desktop's window, Program Manager, is then brought forward
 /// ([`give_foreground`]), injecting no input. Once (2026-10-08) a Notepad
 /// document a scenario had opened just before stayed restored after the
-/// taskbar's command and the run failed; the suspected cause, unconfirmed,
-/// is that the command skips a window the taskbar has not taken in yet.
+/// taskbar's command and the run failed; the command answers
+/// before Explorer has minimized (12 of 20 windows were still restored,
+/// 2026-12-25), and minimizes later even a window restored since: a window
+/// that is to come back is switched away from without it.
 /// So the command is sent and waited for, and only each window still
 /// restored once the taskbar has handled it is logged, at info, with its
 /// class and how long its process has run, and then minimized directly
@@ -428,6 +430,12 @@ pub fn set_foreground(window: u64) -> ForegroundOutcome {
         let tried = bring_forward(window, started, &mut steps);
         if tried != (false, false) {
             return answer(window, started, &steps, tried);
+        }
+        if !minimizable(window) {
+            // The desktop: it cannot be minimized and restored.
+            let accepted = give_foreground(window);
+            let (_, in_front) = bring_forward(window, started, &mut steps);
+            return answer(window, started, &steps, (accepted, in_front));
         }
         let info = window_info(window);
         tracing::info!(
