@@ -143,7 +143,7 @@ fn a_focus_inside_the_committed_focus_first_runs_only_that_focuss_waiting_watch_
     // goes on to its find; the listener's show waits.
     for id in [PropertyId::Value, PropertyId::Name] {
         let same = (id == PropertyId::Name).then(|| PropertyValue::Text("c1".to_owned()));
-        let read = super::inputs::change_read(id, Ok(same));
+        let read = super::inputs::change_read(&rig, id, Ok(same));
         assert_eq!(rig.answer(APP, read), ["ask 40 Read"]);
     }
     let pumped = [EventKind::ValueChange, EventKind::NameChange];

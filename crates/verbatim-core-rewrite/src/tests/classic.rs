@@ -14,7 +14,7 @@ use verbatim_protocol::peer::{EventKind, fixtures};
 use super::APP;
 use super::drain::{accepts, reads, win};
 use super::inputs::{
-    NodeRead, addressed, answers as read_of, committed_read, control_of, has, walk,
+    NodeRead, addressed, answers as read_of, committed_read, control_of, has, role_held, walk,
 };
 use super::msaa::{WINDOW, answers, client, drawn, ia2, msaa_focus};
 use super::rig::{Did, Rig};
@@ -88,7 +88,7 @@ fn told(rig: &mut Rig, kind: EventKind, ids: MsaaIds) -> Did {
 fn now(rig: &mut Rig, (number, ids): (u64, MsaaIds), id: PropertyId, value: PropertyValue) -> Did {
     let given = [has(id, value)];
     let values = if id == PropertyId::States {
-        read_of::<StatesRead>(given)
+        read_of::<StatesRead>(given.into_iter().chain([role_held(rig, 0)]))
     } else if id == PropertyId::Name {
         read_of::<NameRead>(given)
     } else if id == PropertyId::Value {
@@ -156,12 +156,35 @@ fn a_ticked_check_box_says_so_once() {
     ] {
         assert_eq!(told(&mut rig, EventKind::StateChange, FOCUS), [READ]);
         let asked = rig.read.take().expect("a read");
-        for other in ["Name", "Role", "Value", "PositionInSet", "Description"] {
+        for other in ["Name", "Value", "PositionInSet", "Description"] {
             assert!(!asked.contains(other), "{asked}");
         }
         let value = states(&[&on[..], &now_on].concat());
         assert_eq!(now(&mut rig, NODE, PropertyId::States, value), said);
         assert!(rig.idle());
+    }
+}
+
+/// A page's button that gets a pressed state at its first press is a toggle
+/// button from then on, so its release is said too: NVDA reads its role again
+/// with its states (`NVDAObjects/IAccessible/__init__.py` 1060 to 1075).
+#[test]
+fn a_button_that_gains_a_pressed_state_says_its_release() {
+    let on = [State::Focused];
+    let mut rig = focused(control(NODE, (Role::Button, "Button"), &on, Vec::new()));
+    for (now_on, said) in [
+        (&[State::Focused, State::Pressed][..], "say Pressed"),
+        (&on, "say not Pressed"),
+    ] {
+        assert_eq!(changes(&mut rig), [READ]);
+        let toggle = PropertyValue::Role(Role::ToggleButton);
+        let given = [
+            has(PropertyId::Role, toggle),
+            has(PropertyId::States, states(now_on)),
+        ];
+        let read = fixtures::node_read(NODE.0, WINDOW, read_of::<StatesRead>(given));
+        let did = answers(&mut rig, vec![Done::Read(addressed(read, NODE.1))]);
+        assert_eq!(did, [said]);
     }
 }
 

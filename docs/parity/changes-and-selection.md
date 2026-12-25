@@ -98,7 +98,7 @@ What users hear: the window becomes unavailable after such a failed read. NVDA s
 NVDA reads the focus's states by the role it already holds, so a control whose control type fails to be read as its state changes still has the new state said.
 
 - NVDA: reads each state alone, a failed one left out, and the role once (`NVDAObjects/UIA/__init__.py`, `_get_states`).
-- Verbatim: reads the control type with the states of a control that has a toggle state or can be selected, and says nothing when that read fails, keeping what was said before. The next change is read again.
+- Verbatim: reads the role with the states, and keeps the role it held when that cannot be read. But the reader turns the states of a control that has a toggle state or can be selected by its control type, so it answers none when that read fails: nothing is said, and what was said before is kept. The next change is read again. A control type that changed is used as it is now, where NVDA keeps the first.
 
 Seen in no application; found by reading the code.
 

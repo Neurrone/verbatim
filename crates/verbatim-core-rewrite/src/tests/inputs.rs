@@ -419,19 +419,32 @@ pub(super) fn follow_change(kind: EventKind, token: u64) -> ReaderOutpostTell {
 }
 
 /// What the application answers a change's read of the focus, control 1, of
-/// the property `id` that changed: `value`, and nothing else.
-pub(super) fn change_read(id: PropertyId, value: Reading) -> Outcome<Results> {
+/// the property `id` that changed: `value`, its role beside its states, and
+/// nothing else.
+pub(super) fn change_read(rig: &Rig, id: PropertyId, value: Reading) -> Outcome<Results> {
     let given = [PropertyRead { id, value }];
     let read = if id == PropertyId::Name {
         answers::<NameRead>(given)
     } else if id == PropertyId::Value {
         answers::<ValueRead>(given)
     } else if id == PropertyId::States {
-        answers::<StatesRead>(given)
+        answers::<StatesRead>(given.into_iter().chain([role_held(rig, 0)]))
     } else {
         answers::<DescriptionRead>(given)
     };
     answered([StepOutcome::Done(Done::Read(identified(1, 1, read)))])
+}
+
+/// The role that Core holds of the focus, or of the ancestor at `place` from 1
+/// for the nearest: what a control whose role did not change answers.
+pub(super) fn role_held(rig: &Rig, place: usize) -> PropertyRead {
+    let core = rig.reducer.core();
+    let reads = core.focus.reads();
+    let role = reads[place].role().expect("a role read").copied();
+    PropertyRead {
+        id: PropertyId::Role,
+        value: Ok(role.map(PropertyValue::Role)),
+    }
 }
 
 /// The properties whose changes NVDA names as its own events.

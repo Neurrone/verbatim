@@ -12,6 +12,7 @@ use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{ListenerTell, Outcome, fixtures};
 
 use super::super::APP;
+use super::super::events::property_now;
 use super::super::rig::{Did, Rig};
 use super::super::{drain, inputs, msaa};
 use super::{FAKE, FOCUS_READ, READS, answered, menu_ended, program, started};
@@ -358,6 +359,32 @@ fn a_focus_first_told_after_its_element_was_read_at_startup_is_said_once() {
     let mut rig = read_at_startup();
     rig.heard(focused(TOLD, WINDOW, "c7")).nothing();
     assert_eq!(rig.decided(), ["refused Repeat"]);
+}
+
+/// The element read is renamed, which is said, and its program then tells the
+/// focus on it again: a repeat, as in NVDA, which compares the element alone. It
+/// is so of the element read at startup and of the one read after a menu's end.
+#[test]
+fn a_focus_told_again_on_an_element_renamed_since_it_was_read_is_a_repeat() {
+    for mut rig in [read_at_startup(), read_after_a_menu()] {
+        let watch = rig.last(APP);
+        let renamed = PropertyValue::Text("Pause".to_owned());
+        let did = property_now(&mut rig, watch, PropertyId::Name, renamed);
+        assert_eq!(did, ["say Pause"]);
+        rig.heard(focused(TOLD, WINDOW, "Pause")).nothing();
+        assert_eq!(rig.decided(), ["refused Repeat"]);
+    }
+}
+
+/// [`TOLD`] read as the object with the focus after a menu's end, and said.
+fn read_after_a_menu() -> Rig {
+    let mut rig = menu_ended();
+    assert_eq!(rig.pass(FAKE), [READS]);
+    let read = answered(&mut rig, program("RAIL_WINDOW"));
+    assert_eq!(read, ["ask 40 Read"]);
+    assert_eq!(told_read(&mut rig), ["ask 40 Read Ancestors"]);
+    assert_eq!(told_object(&mut rig).said(), ["say c7"]);
+    rig
 }
 
 /// A new element with the runtime id of the one read, which File Explorer

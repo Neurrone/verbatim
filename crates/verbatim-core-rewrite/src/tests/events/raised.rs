@@ -50,7 +50,10 @@ fn read(number: u64, states: &[State]) -> NodeRead {
 /// The application answers the read of control `number` with `states`.
 #[track_caller]
 fn states(rig: &mut Rig, number: u64, states: &[State]) -> Did {
-    let read = with_only(read(number, states), &[PropertyId::States]);
+    let read = with_only(
+        read(number, states),
+        &[PropertyId::Role, PropertyId::States],
+    );
     answers(rig, vec![Done::Read(read)])
 }
 
@@ -221,7 +224,7 @@ fn an_event_raised_on_an_ancestor_with_no_identity_runs_only_in_its_commit() {
         PropertyValue::States([State::Expanded].into_iter().collect()),
     );
     let read = verbatim_protocol::peer::fixtures::msaa_read(5, 9, control_of(5, [expanded]));
-    let read = with_only(read, &[PropertyId::States]);
+    let read = with_only(read, &[PropertyId::Role, PropertyId::States]);
     assert_eq!(answers(&mut rig, vec![Done::Read(read)]), ["say Expanded"]);
 
     let ancestor_5 = entry(&mut rig, 1);

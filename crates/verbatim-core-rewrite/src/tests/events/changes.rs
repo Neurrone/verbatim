@@ -3,16 +3,19 @@
 //! `NVDAObjects/__init__.py` 1341 to 1419): what is said is the control's then,
 //! and not what it was as the event was raised.
 
-use verbatim_model::State;
 use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{Role, State};
+use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{AppFailure, Outcome, RequestNumber, fixtures};
+use verbatim_protocol::peer::{AppFailure, Outcome, PropertyRead, RequestNumber, fixtures};
 
 use super::values::{changes, property_now, reads};
+use crate::Committed;
+use crate::features::StatesRead;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::tests::APP;
-use crate::tests::inputs::{finds, first, focuses, hears};
-use crate::tests::rig::Rig;
+use crate::tests::inputs::{answered, answers, finds, first, focuses, hears, identified};
+use crate::tests::rig::{Did, Rig};
 
 const READ: [&str; 1] = ["ask 40 Read"];
 
@@ -54,10 +57,69 @@ fn a_change_says_what_the_control_is_as_it_is_handled() {
     }
 }
 
+/// What Core holds of the focus after a change is what the change's read found:
+/// the focus report gives it.
+#[test]
+fn the_focus_report_gives_what_a_change_read() {
+    let (mut rig, watch) = focused();
+    for (property, value, says) in spoken() {
+        assert_eq!(property_now(&mut rig, watch, property, value), [says]);
+    }
+    let Committed::Live(_, ancestry) = rig.reducer.focus_report() else {
+        panic!("the focus is committed");
+    };
+    let (focus, new) = (ancestry.focus(), Ok(Some("new".to_owned())));
+    assert_eq!(focus.entry().name(), &new);
+    assert_eq!(focus.value(), &new);
+    let expanded = [State::Expanded].into_iter().collect();
+    assert_eq!(focus.entry().states(), &Ok(Some(expanded)));
+}
+
+/// A change of states told on the focus's watch, read as `role` and `states`.
+#[track_caller]
+fn states_read(
+    rig: &mut Rig,
+    watch: RequestNumber,
+    role: Result<Role, AppFailure>,
+    states: &[State],
+) -> Did {
+    changes(rig, watch, PropertyId::States);
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), READ);
+    let states = states.iter().copied().collect();
+    let read = answers::<StatesRead>([
+        PropertyRead {
+            id: PropertyId::Role,
+            value: role.map(|role| Some(PropertyValue::Role(role))),
+        },
+        PropertyRead {
+            id: PropertyId::States,
+            value: Ok(Some(PropertyValue::States(states))),
+        },
+    ]);
+    let read = Done::Read(identified(1, 1, read));
+    rig.answer(APP, answered([StepOutcome::Done(read)]))
+}
+
+/// A button that gets a pressed state at its first press is a toggle button
+/// from then on, so its release is said too: NVDA reads whether it has a toggle
+/// state as it says its role (`NVDAObjects/UIA/__init__.py` 1898 to 1909). A
+/// role that cannot be read is the one it had, as NVDA keeps the control type.
+#[test]
+fn a_change_of_states_is_said_by_the_role_read_with_them() {
+    let (mut rig, watch) = focused();
+    let toggle = Ok(Role::ToggleButton);
+    let did = states_read(&mut rig, watch, toggle, &[State::Pressed]);
+    assert_eq!(did, ["say Pressed"]);
+    let unread = Err(AppFailure::TimedOut);
+    let did = states_read(&mut rig, watch, unread, &[]);
+    assert_eq!(did, ["say not Pressed"]);
+}
+
 /// Two changes before the first is handled say what the control is by then, and
 /// once: the value between is not said, and one that is back as it was says
-/// nothing. As NVDA's queue merges nothing, the second is read too, and finds
-/// nothing new.
+/// nothing. NVDA's rate limiter merges the changes of one property of one
+/// element that wait in it together, and each found here has had its turn there
+/// before the next came, so the second is read too, and finds nothing new.
 #[test]
 fn changes_before_the_first_is_handled_say_only_the_last_value() {
     for (last, says) in [("C", &["say C", READ[0]][..]), ("c1", &READ)] {

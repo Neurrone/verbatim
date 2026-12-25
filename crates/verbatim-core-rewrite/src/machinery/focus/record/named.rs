@@ -1,31 +1,18 @@
 //! Which control of the focus ancestry an MSAA event is about, by the ids it
-//! names, and what is kept of it that a change is told with.
+//! names, and what a change's read reaches it by.
 
 use verbatim_model::objects::EventIds;
 use verbatim_model::{Role, State, StateSet};
-use verbatim_protocol::peer::{Identity, NodeApi, NodeRef, NodeWindow};
+use verbatim_protocol::peer::{Identity, NodeApi, NodeRef};
 
 use super::ancestry::AncestryEntry;
 use super::kept_facts::Place;
 use super::{Focus, Kept, Now, Reach};
-use crate::features::{FocusRead, Placed};
 use crate::machinery::as_of::AsOf;
 use crate::machinery::commands::AncestryNode;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::foreground::Foreground;
-use crate::objects::behaviours::{Behaviours, Is};
-
-/// What the commit read of a control of the focus ancestry, and its kind.
-#[derive(Debug)]
-pub(in crate::machinery) struct KeptControl {
-    pub(in crate::machinery) api: NodeApi,
-    pub(in crate::machinery) node: Option<NodeRef>,
-    pub(in crate::machinery) identity: Option<Identity>,
-    pub(in crate::machinery) window: NodeWindow,
-    pub(in crate::machinery) read: FocusRead,
-    pub(in crate::machinery) placed: Placed,
-    pub(in crate::machinery) behaviours: Behaviours,
-}
+use crate::objects::behaviours::Is;
 
 impl Focus {
     /// The control of the live ancestry that an MSAA event of the ids `ids` is
@@ -87,16 +74,12 @@ impl Focus {
         })
     }
 
-    /// What is kept of the ancestry entry `at`, while its commit is held.
-    pub(in crate::machinery) fn kept_at(&self, at: &AsOf<Self, Place>) -> Option<KeptControl> {
-        self.entry(at).map(|entry| KeptControl {
-            api: entry.api,
-            node: self.node_at(at),
-            identity: entry.identity.clone(),
-            window: entry.window.clone(),
-            read: FocusRead::new(entry.read.copied()),
-            placed: entry.placed.clone(),
-            behaviours: entry.composed.behaviours(),
-        })
+    /// The API that the ancestry entry `at` was read through, and its node when
+    /// one is kept, while its commit is held.
+    pub(in crate::machinery) fn reached_at(
+        &self,
+        at: &AsOf<Self, Place>,
+    ) -> Option<(NodeApi, Option<NodeRef>)> {
+        Some((self.entry(at)?.api, self.node_at(at)))
     }
 }

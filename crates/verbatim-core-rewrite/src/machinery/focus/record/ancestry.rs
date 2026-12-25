@@ -31,6 +31,8 @@ pub(in crate::machinery::focus) struct AncestryEntry {
     pub(super) window: NodeWindow,
     /// The name of the program serving its window, as of the commit.
     pub(super) app: AppName,
+    /// What it reads as, as last read: by its commit, and each property since
+    /// by the change that told it ([`Focus::read_again`](super::Focus::read_again)).
     pub(super) read: FocusRead,
     /// What its place alone reads.
     pub(super) placed: Placed,

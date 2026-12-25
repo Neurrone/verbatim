@@ -37,7 +37,8 @@ pub(super) fn changes(rig: &mut Rig, watch: RequestNumber, property: PropertyId)
 /// The application answers the change's one read of `property` with `value`.
 #[track_caller]
 pub(super) fn reads(rig: &mut Rig, property: PropertyId, value: Reading) -> Did {
-    rig.answer(APP, change_read(property, value))
+    let read = change_read(rig, property, value);
+    rig.answer(APP, read)
 }
 
 /// The application tells, on the focus's watch `watch`, a change of

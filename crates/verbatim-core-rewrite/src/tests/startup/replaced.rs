@@ -10,6 +10,8 @@ use verbatim_protocol::peer::batch::Done;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{EventKind, fixtures};
 
+use super::super::APP;
+use super::super::events::property_now;
 use super::super::rig::{Did, Rig};
 use super::super::{drain, inputs, msaa};
 use super::{
@@ -136,6 +138,19 @@ fn found(rig: &mut Rig, number: u64, ids: verbatim_model::objects::MsaaIds) -> D
 fn a_ui_automation_focus_told_again_by_the_new_listener_is_not_said() {
     let mut rig = replaced_on_an_element();
     rig.heard(told::focused(1, 1, "c1")).nothing();
+    assert_eq!(rig.decided(), ["refused Repeat"]);
+}
+
+/// The same once the focus was renamed, whose new name was said.
+#[test]
+fn a_renamed_focus_told_again_by_the_new_listener_is_not_said() {
+    let mut rig = on_an_element();
+    let watch = rig.last(APP);
+    let renamed = PropertyValue::Text("Pause".to_owned());
+    let did = property_now(&mut rig, watch, PropertyId::Name, renamed);
+    assert_eq!(did, ["say Pause"]);
+    replaced(&mut rig);
+    rig.heard(told::focused(1, 1, "Pause")).nothing();
     assert_eq!(rig.decided(), ["refused Repeat"]);
 }
 

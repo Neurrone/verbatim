@@ -37,7 +37,7 @@ NVDA reads the object with the focus itself at startup, 50 ms after a menu's end
 
 Verbatim, in the rewrite's Core: the listener, which checks focus events, holds no element of the object Core read, so nothing answers whether that one still has the keyboard focus. Core drops the focus told when it has the keyboard focus and the object's runtime id, and the object is by then committed with the same role and name. The names are compared because File Explorer gives a new item the runtime id of one it destroyed ([the experiment](../../experiments/file-explorer-reuses-a-destroyed-items-runtime-id/readme.md)); NVDA's read of the destroyed element fails, so it says the new one. In both cases above Verbatim says "OK button" as often as NVDA. What differs, **Approved** (Dickson, 2026-12-23):
 
-- The focus is told after the object is read but before it is said, or its name or role changed since: Verbatim says it again, cutting the first, where NVDA says it once.
+- The focus is told after the object is read but before it is said, or after its name or role changed and before Core has read that change: Verbatim says it again, cutting the first, where NVDA says it once. A name Core has read since, as it does for each change told, is the one compared.
 - A new element takes the runtime id, role and name of the object read, with no focus told in between: Verbatim says nothing, where NVDA says it.
 
 ### A focus on a page's document after an unnumbered object in it

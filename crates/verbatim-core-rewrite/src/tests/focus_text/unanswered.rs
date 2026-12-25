@@ -226,8 +226,14 @@ fn check_box() -> Rig {
 /// The check box's states are read, ticked.
 #[track_caller]
 fn ticked(rig: &mut Rig) -> Did {
-    let on = states(&[State::Checkable, State::Checked]);
-    let read = identified(1, 1, read_of::<StatesRead>([has(PropertyId::States, on)]));
+    let given = read_of::<StatesRead>([
+        has(PropertyId::Role, PropertyValue::Role(Role::CheckBox)),
+        has(
+            PropertyId::States,
+            states(&[State::Checkable, State::Checked]),
+        ),
+    ]);
+    let read = identified(1, 1, given);
     rig.answer(APP, answered([StepOutcome::Done(Done::Read(read))]))
 }
 

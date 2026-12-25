@@ -142,8 +142,7 @@ pub(in crate::machinery) async fn described(cx: &mut Cx, on: &On) -> Described {
             // An ancestry held no longer takes no text.
             return Described::Read(cx.with(true, |shared| {
                 let focus = &mut shared.core.focus;
-                let read = focus.read_at_mut(&at)?;
-                *read = read.described(text);
+                focus.read_again(&at, |read, _| read.described(text))?;
                 focus.presented_at(&at)
             }));
         }

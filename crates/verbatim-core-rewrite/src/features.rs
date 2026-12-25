@@ -351,8 +351,14 @@ property_set! {
 }
 
 property_set! {
-    /// What a change of states reads of its control.
-    pub struct StatesRead, StatesReadFields { states: props::States }
+    /// What a change of states reads of its control: the states, and the role,
+    /// by which they are said (`speech/speech.py`, `getPropertiesSpeech`) and
+    /// which can change with them, as a page's button is a toggle button once
+    /// it has a pressed state.
+    pub struct StatesRead, StatesReadFields {
+        role: props::Role,
+        states: props::States,
+    }
 }
 
 property_set! {

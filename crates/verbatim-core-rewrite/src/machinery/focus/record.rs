@@ -506,13 +506,17 @@ impl Focus {
         self.ancestry().map(|ancestry| &ancestry.focus().composed)
     }
 
-    /// What was last read of the ancestry entry `at` names, for Core to write a
-    /// dialog's text into.
-    pub(in crate::machinery) fn read_at_mut(
+    /// Writes what the ancestry entry `at` names reads as now: `now` of what it
+    /// last read as and its window. `None` once its commit is no longer held.
+    /// This is the one write of it after the commit.
+    pub(in crate::machinery) fn read_again(
         &mut self,
         at: &AsOf<Self, Place>,
-    ) -> Option<&mut FocusRead> {
-        self.entry_mut(at).map(|entry| &mut entry.read)
+        now: impl FnOnce(&FocusRead, &NodeWindow) -> FocusRead,
+    ) -> Option<()> {
+        let entry = self.entry_mut(at)?;
+        entry.read = now(&entry.read, &entry.window);
+        Some(())
     }
 
     /// What was last said of the ancestry entry `at` names.

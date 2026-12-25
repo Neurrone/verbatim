@@ -14,6 +14,7 @@ mod dialogs;
 
 pub(in crate::machinery) use dialogs::{Described, Undescribed, described};
 
+use verbatim_model::{Role, StateSet};
 use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::step::{Found, Read};
 use verbatim_protocol::peer::{
@@ -175,9 +176,10 @@ pub(in crate::machinery) enum Changed {
 /// What the control `on` names is presented as after a change of `changed`,
 /// with its behaviours: `None` for a focus whose node was not found. Of the
 /// focus or an ancestor that property alone is read now, as NVDA's handlers
-/// say it alone (`NVDAObjects/__init__.py` 1341 to 1419), and the rest is what
-/// its commit read; what is kept of it stays as it was, since a change is told
-/// against what was said. A dialog's text is walked only for a change of its
+/// say it alone (`NVDAObjects/__init__.py` 1341 to 1419), and written into the
+/// focus's record, so the record keeps what the control was last read as; what
+/// was said of it is kept apart, for the change is told against that. The rest
+/// is as it was last read. A dialog's text is walked only for a change of its
 /// description, as NVDA reads a description only when it is asked for
 /// (`Dialog._get_description`, `NVDAObjects/behaviors.py` 189 to 194).
 pub(in crate::machinery) async fn presented_after(
@@ -195,8 +197,8 @@ pub(in crate::machinery) async fn presented_after(
         let behaviours = Judged::chosen(object.behaviours());
         return Ok(Some((object.presented(), behaviours)));
     };
-    let kept = cx.with(false, |shared| shared.core.focus.kept_at(&at));
-    let mut kept = kept.ok_or(Unanswered::NotThere)?;
+    let kept = cx.with(false, |shared| shared.core.focus.reached_at(&at));
+    let (api, node) = kept.ok_or(Unanswered::NotThere)?;
     let node = match on {
         On::Focus(focus) => {
             let Some(node) = focus.node() else {
@@ -204,52 +206,109 @@ pub(in crate::machinery) async fn presented_after(
             };
             Asked::Focus(node)
         }
-        On::Ancestor(_) | On::Element(_) => {
-            Asked::Ancestor(kept.node.clone().ok_or(Unanswered::NotThere)?)
-        }
+        On::Ancestor(_) | On::Element(_) => Asked::Ancestor(node.ok_or(Unanswered::NotThere)?),
     };
-    let mut fields = kept.read.into_fields();
-    match changed {
-        Changed::States => {
-            let read = one::<StatesRead>(cx, &node).await?;
-            let states = read.states().map(<Option<&_>>::copied);
-            fields.states = caught(kept.api, states)?;
-        }
-        Changed::Name => {
-            let read = one::<NameRead>(cx, &node).await?;
-            fields.name = read.name().map(<Option<&_>>::cloned);
-        }
-        Changed::Value => {
-            let read = one::<ValueRead>(cx, &node).await?;
-            let value = uia::value_of(
-                kept.api,
-                read.class_name().or_empty().map(String::as_str),
-                read.value().map(<Option<&_>>::cloned),
-            );
-            fields.value = caught(kept.api, value)?;
-        }
-        Changed::Description => {
-            let read = one::<DescriptionRead>(cx, &node).await?;
-            fields.description = read.description().map(<Option<&_>>::cloned);
-        }
-    }
-    let read = FocusRead::new(fields);
-    kept.read = own_program::named(read, &kept.window, cx.read(own));
+    let now = Now::read(cx, (&node, api), changed).await?;
+    let own = cx.read(own);
+    write(cx, &at, |read, window| {
+        own_program::named(now.into_read(read), window, own)
+    })?;
     if changed == Changed::Description {
-        let dialog = Undescribed::of(
-            (&kept.read, kept.behaviours),
-            kept.node.take(),
-            (&kept.window, kept.identity.as_ref()),
-        );
+        let dialog = cx.with(false, |shared| shared.core.focus.undescribed_at(&at));
         if let Some(dialog) = dialog
             && let Some(text) = dialogs::text(cx, &dialog).await?
         {
-            kept.read = kept.read.described(text);
+            write(cx, &at, |read, _| read.described(text))?;
         }
     }
-    let behaviours = Judged::chosen(kept.behaviours);
-    let presented = Presented::of(&kept.read, &kept.placed, behaviours, &Rules::loaded());
-    Ok(Some((presented, behaviours)))
+    let presented = cx.with(false, |shared| {
+        let focus = &shared.core.focus;
+        focus.presented_at(&at).zip(focus.behaviours_at(&at))
+    });
+    let (presented, behaviours) = presented.ok_or(Unanswered::NotThere)?;
+    Ok(Some((presented, Judged::chosen(behaviours))))
+}
+
+/// Writes what the ancestry entry `at` names reads as now, `now` of what it
+/// last read as and its window, into the focus's record, its one owner.
+///
+/// # Errors
+///
+/// [`Unanswered::NotThere`] once its commit is no longer held.
+fn write(
+    cx: &mut Cx,
+    at: &AsOf<Focus, Place>,
+    now: impl FnOnce(&FocusRead, &NodeWindow) -> FocusRead,
+) -> Result<(), Unanswered> {
+    cx.with(true, |shared| shared.core.focus.read_again(at, now))
+        .ok_or(Unanswered::NotThere)
+}
+
+/// What a change's read found of a control.
+enum Now {
+    /// Its states, and its role, by which they are said: `None` for a UI
+    /// Automation element whose role could not be read, which keeps the one it
+    /// had, as NVDA keeps the control type its element was made with
+    /// (`NVDAObjects/UIA/__init__.py` 1898 to 1902).
+    States {
+        states: Result<Option<StateSet>, AppFailure>,
+        role: Option<Result<Option<Role>, AppFailure>>,
+    },
+    Name(Result<Option<String>, AppFailure>),
+    Value(Result<Option<String>, AppFailure>),
+    Description(Result<Option<String>, AppFailure>),
+}
+
+impl Now {
+    /// `changed` as `node` has it now, read through `api`.
+    async fn read(
+        cx: &mut Cx,
+        (node, api): (&Asked, NodeApi),
+        changed: Changed,
+    ) -> Result<Self, GaveUp> {
+        Ok(match changed {
+            Changed::States => {
+                let read = one::<StatesRead>(cx, node).await?;
+                let role = read.role().map(<Option<&_>>::copied);
+                Self::States {
+                    states: caught(api, read.states().map(<Option<&_>>::copied))?,
+                    role: Some(role).filter(|role| role.is_ok() || api != NodeApi::Uia),
+                }
+            }
+            Changed::Name => {
+                let read = one::<NameRead>(cx, node).await?;
+                Self::Name(read.name().map(<Option<&_>>::cloned))
+            }
+            Changed::Value => {
+                let read = one::<ValueRead>(cx, node).await?;
+                let value = uia::value_of(
+                    api,
+                    read.class_name().or_empty().map(String::as_str),
+                    read.value().map(<Option<&_>>::cloned),
+                );
+                Self::Value(caught(api, value)?)
+            }
+            Changed::Description => {
+                let read = one::<DescriptionRead>(cx, node).await?;
+                Self::Description(read.description().map(<Option<&_>>::cloned))
+            }
+        })
+    }
+
+    /// `last`, the control as it was last read, as it is now.
+    fn into_read(self, last: &FocusRead) -> FocusRead {
+        let mut fields = last.copied();
+        match self {
+            Self::States { states, role } => {
+                fields.states = states;
+                fields.role = role.unwrap_or(fields.role);
+            }
+            Self::Name(name) => fields.name = name,
+            Self::Value(value) => fields.value = value,
+            Self::Description(description) => fields.description = description,
+        }
+        FocusRead::new(fields)
+    }
 }
 
 /// A changed value or changed states as `read` through `api`. One of a UI
