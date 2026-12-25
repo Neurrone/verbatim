@@ -13,7 +13,7 @@ use windows::Win32::UI::Accessibility::{IUIAutomationElement, UIA_NamePropertyId
 pub fn name(element: &IUIAutomationElement) -> windows::core::Result<String> {
     let mut builder = Builder::new();
     let imported = builder.import_element(element);
-    let name = builder.property(imported, UIA_NamePropertyId.0);
+    let name = builder.property_or_default(imported, UIA_NamePropertyId.0);
     let name = builder.stringify(name);
     builder.add_to_results(name);
     let outcome = builder.finish().execute().map_err(as_windows)?;
@@ -38,7 +38,7 @@ pub fn property(
     if up {
         target = builder.navigate(target, verbatim_uia_rops::NavigationDirection::Parent);
     }
-    let value = builder.property(target, property);
+    let value = builder.property_or_default(target, property);
     let value = builder.stringify(value);
     builder.add_to_results(value);
     let outcome = builder.finish().execute().map_err(as_windows)?;
