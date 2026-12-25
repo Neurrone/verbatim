@@ -93,7 +93,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
     /// reads all the states (`_get_states` and `_getReadOnlyState`, 1984 to
     /// 2119).
     fn flag_or_unset(&mut self, property: UiaPropertyId) -> Call<Option<bool>> {
-        self.ask(property).or_unset().map(flag_of)
+        self.ask(property).or_unset().map(|value| flag_of(&value))
     }
 
     /// Whether a flag is set, by [`Self::flag_or_unset`].
@@ -106,7 +106,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
     /// that default (`NVDAObjects/UIA/__init__.py` 2121 to 2128), and catch no
     /// failure of it; here a value not given reads as absent.
     fn unless_clear_or_fail(&mut self, property: UiaPropertyId) -> Call<bool> {
-        Ok(self.ask(property).or_fail().map(flag_of)? != Some(false))
+        Ok(self.ask(property).or_fail().map(|value| flag_of(&value))? != Some(false))
     }
 
     /// `first`'s count, and `second`'s when there is one, NVDA catching the
@@ -116,9 +116,9 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
         first: UiaPropertyId,
         second: Option<UiaPropertyId>,
     ) -> Call<(Option<u32>, Option<u32>)> {
-        let first = self.ask(first).or_fail().map(count_of)?;
+        let first = self.ask(first).or_fail().map(|value| count_of(&value))?;
         let second = match second {
-            Some(second) => self.ask(second).or_fail().map(count_of)?,
+            Some(second) => self.ask(second).or_fail().map(|value| count_of(&value))?,
             None => None,
         };
         Ok((first, second))
@@ -157,11 +157,11 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
             UiaConversion::ControlTypeToRole => Some(PropertyValue::Role(self.role()?)),
             UiaConversion::States => Some(PropertyValue::States(self.states()?)),
             UiaConversion::Count => {
-                let count = self.ask(first).or_fail().map(count_of)?;
+                let count = self.ask(first).or_fail().map(|value| count_of(&value))?;
                 let count = count.filter(|count| *count != 0);
                 count.map(PropertyValue::Count)
             }
-            UiaConversion::Flag => flag_of(self.ask(first).or_fail()?).map(PropertyValue::Flag),
+            UiaConversion::Flag => flag_of(&self.ask(first).or_fail()?).map(PropertyValue::Flag),
             UiaConversion::Rect => match self.ask(first).or_fail()? {
                 Value::R8s(sides) => rect(&sides).map(PropertyValue::Rect),
                 Value::Absent
@@ -173,10 +173,10 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                 | Value::Mixed => None,
             },
             UiaConversion::Window => self.own_window()?.map(PropertyValue::Window),
-            UiaConversion::Process => count_of(self.ask(first).or_fail()?)
+            UiaConversion::Process => count_of(&self.ask(first).or_fail()?)
                 .and_then(Pid::known)
                 .map(PropertyValue::Process),
-            UiaConversion::Number => real_of(self.ask(first).or_fail()?)
+            UiaConversion::Number => real_of(&self.ask(first).or_fail()?)
                 .map(finite)
                 .transpose()?
                 .map(PropertyValue::Number),
@@ -218,7 +218,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                     },
             )),
             UiaConversion::ControlType => Some(PropertyValue::Integer(
-                number_of(self.ask(first).or_fail()?).unwrap_or(uia::CUSTOM_TYPE),
+                number_of(&self.ask(first).or_fail()?).unwrap_or(uia::CUSTOM_TYPE),
             )),
             UiaConversion::NearestWindowControlId => {
                 Some(PropertyValue::Integer(self.nearest_facts()?.control_id))
@@ -243,7 +243,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
     /// ordinary value is read (`findOverlayClasses`, 1377 to 1402).
     fn lacks_value_pattern(&mut self) -> Call<bool> {
         let pattern = self.ask(uia::IS_VALUE_PATTERN_AVAILABLE);
-        Ok(flag_of(pattern.or_taken_as(Value::Bool(true))?) != Some(true))
+        Ok(flag_of(&pattern.or_taken_as(Value::Bool(true))?) != Some(true))
     }
 
     /// The access key and the accelerator key as one text, without one that
@@ -294,8 +294,8 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
             return Ok(Role::Terminal);
         }
         let role =
-            number_of(self.ask(uia::CONTROL_TYPE).or_fail()?).map_or(Role::Unknown, role_of_type);
-        if role == Role::Button && number_of(self.ask(uia::TOGGLE_STATE).or_unset()?).is_some() {
+            number_of(&self.ask(uia::CONTROL_TYPE).or_fail()?).map_or(Role::Unknown, role_of_type);
+        if role == Role::Button && number_of(&self.ask(uia::TOGGLE_STATE).or_unset()?).is_some() {
             return Ok(Role::ToggleButton);
         }
         Ok(role)
@@ -321,7 +321,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
             self.flag_or_unset(uia::IS_ENABLED)? == Some(false),
         );
         set(State::Offscreen, self.set_or_unset(uia::IS_OFFSCREEN)?);
-        if let Some(toggle) = number_of(self.ask(uia::TOGGLE_STATE).or_unset()?) {
+        if let Some(toggle) = number_of(&self.ask(uia::TOGGLE_STATE).or_unset()?) {
             let role = self.role()?;
             let button = role == Role::ToggleButton;
             set(State::Checkable, !button && role != Role::CheckBox);
@@ -344,7 +344,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                 toggle == 2,
             );
         }
-        let expand = number_of(self.ask(uia::EXPAND_STATE).or_unset()?);
+        let expand = number_of(&self.ask(uia::EXPAND_STATE).or_unset()?);
         set(State::Collapsed, expand == Some(0));
         set(State::Expanded, expand == Some(1));
         // An item that can be selected, whether it is or not
@@ -512,7 +512,7 @@ impl<P: Apis> Uia<'_, P> {
         if class == "UIItem" {
             return Ok(None);
         }
-        let control_type = number_of(cached.ask(uia::CONTROL_TYPE).or_fail()?);
+        let control_type = number_of(&cached.ask(uia::CONTROL_TYPE).or_fail()?);
         let looping = class.contains("LoopingSelector");
         let selector = control_type == Some(uia::COMBO_BOX_TYPE)
             || (control_type == Some(uia::LIST_TYPE) && looping);
@@ -520,12 +520,12 @@ impl<P: Apis> Uia<'_, P> {
             return self.selected_name();
         }
         if control_type == Some(uia::PROGRESS_BAR_TYPE) {
-            let Some(range) = real_of(cached.ask(uia::RANGE_VALUE).or_fail()?) else {
+            let Some(range) = real_of(&cached.ask(uia::RANGE_VALUE).or_fail()?) else {
                 return Ok(given_text(cached.ask(value).or_fail()?));
             };
             // A bound not given is UI Automation's default, 0.
-            let low = real_of(cached.ask(uia::RANGE_MINIMUM).or_fail()?).unwrap_or(0.0);
-            let high = real_of(cached.ask(uia::RANGE_MAXIMUM).or_fail()?).unwrap_or(0.0);
+            let low = real_of(&cached.ask(uia::RANGE_MINIMUM).or_fail()?).unwrap_or(0.0);
+            let high = real_of(&cached.ask(uia::RANGE_MAXIMUM).or_fail()?).unwrap_or(0.0);
             let percent = if low.partial_cmp(&high) == Some(std::cmp::Ordering::Equal) {
                 // No range: the raw value, as NVDA says it.
                 range
@@ -537,7 +537,7 @@ impl<P: Apis> Uia<'_, P> {
         if let Some(text) = given_text(cached.ask(value).or_fail()?) {
             return Ok(Some(text));
         }
-        let range = real_of(cached.ask(uia::RANGE_VALUE).or_fail()?);
+        let range = real_of(&cached.ask(uia::RANGE_VALUE).or_fail()?);
         range.map(|range| Ok(finite(range)?.rounded())).transpose()
     }
 
@@ -569,9 +569,9 @@ fn answered<T>(call: Call<T>, taken: &'static str) -> Call<Option<T>> {
 }
 
 /// `value`, when it is a flag.
-fn flag_of(value: Value) -> Option<bool> {
+const fn flag_of(value: &Value) -> Option<bool> {
     match value {
-        Value::Bool(flag) => Some(flag),
+        Value::Bool(flag) => Some(*flag),
         Value::Absent
         | Value::I4(_)
         | Value::R8(_)
@@ -583,9 +583,9 @@ fn flag_of(value: Value) -> Option<bool> {
 }
 
 /// `value`, when it is a real number.
-fn real_of(value: Value) -> Option<f64> {
+const fn real_of(value: &Value) -> Option<f64> {
     match value {
-        Value::R8(number) => Some(number),
+        Value::R8(number) => Some(*number),
         Value::Absent
         | Value::Bool(_)
         | Value::I4(_)
@@ -611,14 +611,14 @@ fn given_text(value: Value) -> Option<String> {
 }
 
 /// `value`, when it is a count.
-fn count_of(value: Value) -> Option<u32> {
+fn count_of(value: &Value) -> Option<u32> {
     number_of(value).and_then(|count| u32::try_from(count).ok())
 }
 
 /// `value`, when it is a whole number.
-fn number_of(value: Value) -> Option<i32> {
+const fn number_of(value: &Value) -> Option<i32> {
     match value {
-        Value::I4(number) => Some(number),
+        Value::I4(number) => Some(*number),
         Value::Absent
         | Value::Bool(_)
         | Value::R8(_)

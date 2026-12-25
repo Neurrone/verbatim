@@ -173,7 +173,7 @@ impl<T> Carried<T> {
     fn or_unset(self) -> Result<Option<T>, Unclassed> {
         match self {
             Self::Failed => Ok(None),
-            read => read.or_fail(),
+            read @ (Self::Nothing | Self::Read(_)) => read.or_fail(),
         }
     }
 
@@ -446,9 +446,8 @@ fn value<P: Property>(
     changed: Option<PropertyId>,
 ) -> announcement::Change<Option<P::Value>> {
     match carried::<P>(told) {
-        Carried::Nothing => announcement::Change::Keep,
         Carried::Failed if changed == Some(P::ID) => announcement::Change::To(None),
-        Carried::Failed => announcement::Change::Keep,
+        Carried::Failed | Carried::Nothing => announcement::Change::Keep,
         Carried::Read(value) => announcement::Change::To(value),
     }
 }

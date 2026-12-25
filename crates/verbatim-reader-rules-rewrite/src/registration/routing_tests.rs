@@ -158,9 +158,9 @@ fn a_changed_help_text_tells_the_full_description_first() {
         let Said::Uia(UiaEvent::PropertyChanged(change)) = heard.about.said else {
             panic!("{:?}", heard.about.said);
         };
-        change.value().clone().map_err(|_| "failed")
+        change.value().clone().ok()
     };
-    let text = |text: &str| Ok(Some(PropertyValue::Text(text.to_owned())));
+    let text = |text: &str| Some(Some(PropertyValue::Text(text.to_owned())));
     assert_eq!(told(None, None), text("Opens settings"));
     assert_eq!(told(Some("In full"), None), text("In full"));
     assert_eq!(told(Some("In full"), Some(HELP_TEXT)), text("In full"));
@@ -168,7 +168,7 @@ fn a_changed_help_text_tells_the_full_description_first() {
         told(Some("In full"), Some(FULL_DESCRIPTION)),
         text("Opens settings")
     );
-    assert_eq!(told(None, Some(HELP_TEXT)), Err("failed"));
+    assert_eq!(told(None, Some(HELP_TEXT)), None);
 }
 
 /// What a handler for `kind`, whose sender has each value of `cached` in its
