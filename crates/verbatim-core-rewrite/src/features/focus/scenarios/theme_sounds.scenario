@@ -1,10 +1,12 @@
-# File Explorer and a text box whose first line is empty, with a theme that gives
-# roles and "blank" sounds: one before its words at half its volume, one between
-# words, two in one utterance, one with no words at all, and one whose file is
-# nowhere, so that its words are said.
+# File Explorer, a text box whose first line is empty and Notepad's Open dialog,
+# with a theme that gives roles, a state and "blank" sounds: one before its words at
+# half its volume, one between words, two in one utterance, the first at its very
+# start, one with no words at all, and one whose file is nowhere, that of "not
+# selected", so that its words are said.
 reference none NVDA has no themes, so no sound stands among its words
-local-only on GitHub's runner File Explorer's list item focus never reached Verbatim's speech as the folder window opened (run 48535634044); it runs there once it passes there repeatedly (docs/flaky-tests.md)
+local-only it needs Windows 11 Notepad, which GitHub's Windows Server runner lacks (books/dev/src/reference/testing.md, One target, one code path)
 theme sounds-for-a-list
+fixture notepad text="alpha beta"
 fixture text-box text="\nalpha"
 fixture explorer-folder files=items
 
@@ -19,3 +21,9 @@ press downarrow
   until caret 1
 press uparrow
   until caret 0
+front notepad
+  until focus Text editor
+press control+o
+  until focus File name:
+press escape
+  until focus Text editor

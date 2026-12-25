@@ -177,3 +177,35 @@ Verbatim: not built. The rule `acrobat-field-is-editable` will make these fields
 What users hear: selecting text with Shift and the arrows is silent in NVDA. Verbatim says the text and "selected".
 
 **Pending** (Claude, 2026-12-24).
+
+### A line break reached by a character key
+
+NVDA names the character under the caret, and forces Uniscribe for a classic edit control, where a line's carriage return is a character of its own: End on a line of the Windows Forms text box that another follows says "carriage return" (`locale/en/symbols.dic` 40).
+
+Verbatim takes the carriage return and its line feed as one character ("Text is segmented by Unicode's rules"), which has no name of its own, and says "blank" (`text_box_keys`). So a line with text sounds empty at its end. The roadmap has line breaks named again ([text and editing](../roadmap/text.md), "line breaks named").
+
+**Pending** (Claude, 2026-12-25).
+
+### Delete and typed characters over a selection
+
+NVDA says the character now at the caret after Delete (`editableText.py` 329 to 345), and a character typed in an edit field (`NVDAObjects/__init__.py` 1256 and 1257), and then that the selection went: Delete over "abcde" of "abcdefghij" says "f", "selection removed", and "x" typed over a selection says "x", "selection removed".
+
+Verbatim says "selection removed" alone for both (`selecting_text`), since neither the Delete key's speech nor the typed character's is built. Both are on the roadmap ([text](../roadmap/text.md), `EditableText.caret_deleteCharacter` and `EditableTextBase.event_typedCharacter`).
+
+**Pending** (Claude, 2026-12-25).
+
+### A line break inside a selection's text
+
+NVDA's speech holds the carriage return and line feed of a selection over two lines, and it makes a space of each as it gives the text to the synthesizer (`RE_CONVERT_WHITESPACE`, `speech/speech.py` 189 and 209).
+
+Verbatim makes the same two spaces before its speech is recorded, so Control+A over "x" and "second line" is written as "x  second line selected" where NVDA's is "x\r\nsecond line selected" (`selecting_text`). The two sound the same.
+
+**Pending** (Claude, 2026-12-25).
+
+### Links in a line and at the caret
+
+NVDA says that text is a link as the caret or a line enters it, that the link leads to the same page, and that the caret left it (`speech/speech.py` 2560 to 2583; `controlTypes/state.py` 212). In a web page's editable text in Edge, "the first link and more" with "first link" a link to the same page: the line is "the same page link first link and more", its word "first" is "same page link first", and "and" after the link is "out of link and".
+
+Verbatim says the text alone: "the first link and more", "first" and "and" (`web_page_lines`). By Dickson's decision link words are not spoken until the text phase, which builds the speech of a text's controls ([text](../roadmap/text.md)).
+
+**Pending** (Claude, 2026-12-25).

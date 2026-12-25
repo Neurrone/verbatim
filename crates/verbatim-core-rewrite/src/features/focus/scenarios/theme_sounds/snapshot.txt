@@ -16,3 +16,16 @@ say alpha
 
 step 5: press uparrow
 say sound: blank
+
+step 6: front notepad
+say verbatim-e2e-theme_sounds-{run}.txt - Notepad
+say Text editor document alpha beta
+
+step 7: press control+o
+say Open sound: role-dialog File name:
+say File name: sound: role-combo-box combo box collapsed
+say sound: role-editable-text Alt+ n sound: blank
+
+step 8: press escape
+say verbatim-e2e-theme_sounds-{run}.txt - Notepad
+say Text editor document alpha beta

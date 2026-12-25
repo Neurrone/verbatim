@@ -7,12 +7,14 @@ step 2: press control+rightarrow
 say gamma
 
 step 3: press downarrow
+differs docs/parity/text.md#links-in-a-line-and-at-the-caret
 say the first link and more
 
 step 4: press home
 say t
 
 step 5: press control+rightarrow
+differs docs/parity/text.md#links-in-a-line-and-at-the-caret
 say first
 
 step 6: press control+rightarrow
@@ -25,6 +27,7 @@ step 8: press leftarrow
 say l
 
 step 9: press control+rightarrow
+differs docs/parity/text.md#links-in-a-line-and-at-the-caret
 say and
 
 step 10: press downarrow

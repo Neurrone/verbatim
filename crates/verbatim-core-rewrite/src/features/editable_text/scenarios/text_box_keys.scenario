@@ -1,5 +1,6 @@
 # Caret keys in the Windows Forms text box by a character,
-# a word, a line and an empty line, a capital, and three lines more. The first is
+# a word, a line and an empty line, a capital, the text's end reached by End and End
+# pressed again there, and three lines more. The first of them is
 # paused by Shift, resumed by a second and heard to its end, then paused again and
 # ended by a key; Shift is held to its repeat, which does nothing, so that the pause
 # lasts half a second. The second has more than 1,000 characters, which Verbatim
@@ -39,6 +40,12 @@ press downarrow
   then press uparrow
   until caret 12
 press control+end
+  until caret 1136
+press home
+  until caret 1131
+press end
+  until caret 1136
+press end
   until caret 1136
 press home
   until caret 1131

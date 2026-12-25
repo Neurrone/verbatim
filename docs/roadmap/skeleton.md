@@ -75,17 +75,17 @@ The representation is designed first, then this read is built. What is spoken fr
 Every scenario with a recording is recorded again, once, after the last foundation above that changes what a recording holds.
 
 - [ ] Nineteen older scenarios give way to these ten, each deleted once Dickson approves what covers it. Built and passing three times each against its snapshot. Later work extends one of them before it adds another:
-  - `text_box_keys`: caret keys, capitals, a pause and a long line. It has no step that brings the box to the front, since no other window that runs on GitHub's runner can be in front of it; `core_crashes` and `verbatim_menu_exit` have the box announced there.
+  - `text_box_keys`: caret keys, the text's end, capitals, a pause and a long line. It has no step that brings the box to the front, since no other window that runs on GitHub's runner can be in front of it; `core_crashes` and `verbatim_menu_exit` have the box announced there.
   - `explorer_items`, ending at "Inner 1 of 4". It opens no folder, because File Explorer gives its loading text, "Working on it...", the focus for a moment at each folder load, and whether a reader says it is chance. It runs on GitHub once it passes there repeatedly.
   - `windows_in_turn`: File Explorer to the front, the text box to the front, then Down and a close in the middle of a line.
   - `notepad_keys`, on a developer's machine alone: caret keys, the Alt menu and the Open dialog.
-  - `readers_crash`, over File Explorer and a text box: the listener, moves nobody hears, the listener again, the outposts, then Right.
+  - `readers_crash`, over File Explorer and a text box: the listener, moves nobody hears with Right after one, the listener again, then Right, the outposts, then Right, and Core with File Explorer in front, whose title its new run says again.
   - `core_crashes`, over a text box: a crash and a panic in the keyboard hook, then Down.
   - `verbatim_menu_exit`: an exit through the Verbatim menu.
   - `quit_with_the_verbatim_menu_open`.
-  - `theme_sounds`, over File Explorer and a text box whose first line is empty.
+  - `theme_sounds`, over File Explorer, a text box whose first line is empty and Notepad's Open dialog.
   - `trace_dump`, over a text box.
-- [x] A scenario expecting silence after a key waits for evidence that its effects are raised. Only `hang_at_focus` expects it: its program is held still, so nothing is raised.
+- [x] A scenario expecting silence after a key waits for evidence that its effects are raised. Only `hang_at_focus` expects it: its program is held still, so nothing is raised. Its next step, Notepad brought forward, says nothing either: the hung program's focus was dropped, so Notepad's is a repeat of the last queued one, as in NVDA.
 - [x] Each moved scenario checked for timing races, fixed by waiting for evidence.
 - [x] One startup and exit scenario, `verbatim_menu_exit`, the only place startup speech is asserted.
 - [x] The startup assertion removed from every other scenario.

@@ -1,6 +1,9 @@
-# The text box's program hangs just after its text took the focus: keys pressed at
-# it meanwhile, Notepad brought forward and heard as usual, then the text box
-# again once its program goes on. The keys move no caret at a text's start: as the
+# The text box's program hangs as its text takes the focus: keys pressed at it
+# meanwhile, then Notepad brought forward, a caret key in it, and the text box
+# again once its program goes on. The hung text's focus is dropped unread, so
+# Notepad's, which had the focus before it, is still the last queued one: told
+# again it is a repeat and says nothing, as in NVDA (UIAHandler/__init__.py 902 to
+# 917), and the caret key there is heard as usual. The keys move no caret at a text's start: as the
 # program goes on, Windows may give its thread the loss of the foreground first, and
 # the keys then reach nothing.
 reference none Verbatim hears of the focus only once the program hangs, which holding its own listener still makes sure of; NVDA has no such process

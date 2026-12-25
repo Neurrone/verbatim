@@ -13,6 +13,7 @@ step 4: press downarrow
 say a Bc
 
 step 5: press end
+differs docs/parity/text.md#a-line-break-reached-by-a-character-key
 say blank
 
 step 6: press leftarrow
@@ -43,15 +44,24 @@ say three
 step 14: press home
 say t
 
-step 15: press uparrow
+step 15: press end
+say blank
+
+step 16: press end
+say blank
+
+step 17: press home
+say t
+
+step 18: press uparrow
 say Go. If so, eight friends brought their lights through the streets of the town where the wind blew through the night and the ships should have stood in the port while the men who watched them thought that the storm might stretch through the night and through the bridge which their fathers thought through with their neighbours and yet the friends walked on through the church and through the school and through the house on the hill where the light shone through the windows because they had heard that the daughter whom they had thought of throughout had reached the beach with nothing with her other than the clothes which she had brought and the chest which they thought that she had brought through the rough weather so they climbed down the cliff together and thought that they should search through the weather until the moon came through the clouds and showed them the other things and there she was with the others whom she had brought through the weather although they never thought that they would get through.
 
-step 16: press uparrow
+step 19: press uparrow
 say In 1987 the 3,674 ships of the port carried 27,893 passengers and 467,829 boxes to 77 towns.
 
-step 17: hold downarrow 2
+step 20: hold downarrow 2
 cut Go. If so, eight friends brought their lights through the streets of the town where the wind blew through the night and the ships should have stood in the port while the men who watched them thought that the storm might stretch through the night and through the bridge which their fathers thought through with their neighbours and yet the friends walked on through the church and through the school and through the house on the hill where the light shone through the windows because they had heard that the daughter whom they had thought of throughout had reached the beach with nothing with her other than the clothes which she had brought and the chest which they thought that she had brought through the rough weather so they climbed down the cliff together and thought that they should search through the weather until the moon came through the clouds and showed them the other things and there she was with the others whom she had brought through the weather although they never thought that they would get through.
 say three
 
-step 18: press control+home
+step 21: press control+home
 say alpha beta

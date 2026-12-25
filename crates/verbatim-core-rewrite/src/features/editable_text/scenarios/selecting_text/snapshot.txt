@@ -21,13 +21,16 @@ cut d selected
 say e selected
 
 step 6: press delete
+differs docs/parity/text.md#delete-and-typed-characters-over-a-selection
 say selection removed
 
 step 7: press shift+end
 say fghij klmnop selected
 
 step 8: type x
+differs docs/parity/text.md#delete-and-typed-characters-over-a-selection
 say selection removed
 
 step 9: press control+a
+differs docs/parity/text.md#a-line-break-inside-a-selections-text
 say x  second line selected

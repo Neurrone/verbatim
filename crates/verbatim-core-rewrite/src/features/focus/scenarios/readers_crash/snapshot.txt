@@ -11,24 +11,41 @@ step 3: unheard front text-box
 sound error
 say Text edit multi line gamma delta
 
-step 4: unheard front explorer-folder
+step 4: press rightarrow
+say a
+
+step 5: unheard front explorer-folder
 sound error
 say verbatim-e2e-readers_crash-explorer-folder-{run} - File Explorer
 say Items View list
 say alpha 2 of 4
 
-step 5: front text-box
+step 6: front text-box
 say Text edit multi line gamma delta
 
-step 6: fault crash-listener
-sound error
-
-step 7: fault crash-outposts
-sound error
-sound error
-sound error
-sound error
+step 7: fault crash-listener
 sound error
 
 step 8: press rightarrow
-say a
+say m
+
+step 9: fault crash-outposts
+sound error
+sound error
+sound error
+sound error
+sound error
+
+step 10: press rightarrow
+say m
+
+step 11: front explorer-folder
+say verbatim-e2e-readers_crash-explorer-folder-{run} - File Explorer
+say Items View list
+say alpha 2 of 4
+
+step 12: fault crash
+sound start
+say verbatim-e2e-readers_crash-explorer-folder-{run} - File Explorer
+say Items View list
+say alpha 2 of 4
