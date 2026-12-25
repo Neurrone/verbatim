@@ -105,7 +105,10 @@ fn read(app: &mut MockApp, count: u16, then: Option<&str>) -> ReaderFormattedChu
 /// formats is split; the runs joined are the line. A child cut to a range that
 /// lies wholly in a control of its own, as "◦ Pear" is, does not answer that
 /// control, in NVDA either, which asks only the top of a line for what encloses
-/// it (`NVDAObjects/UIA/__init__.py` 768 and 1009).
+/// it (`NVDAObjects/UIA/__init__.py` 768 and 1009). That was seen of both in
+/// Edge for a line that starts inside a link in a group and ends past the
+/// group (2026-12-25). Edge's own line "◦ Pear" ends before the line break, so
+/// it lies in its item, and there both answer both lists and both items.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {

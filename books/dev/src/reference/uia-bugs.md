@@ -52,6 +52,10 @@ Cause: both timeouts are settings of the client process's UIA, not of a client o
 
 [Its record](https://github.com/Neurrone/verbatim/blob/main/uia-facts/a-process-that-used-uia-can-hang-or-crash-as-it-exits/readme.md).
 
+### Reading a range's children with a cache ends the process when one has gone
+
+[Its record](https://github.com/Neurrone/verbatim/blob/main/experiments/a-ranges-children-with-a-cache-end-the-process-when-one-has-gone/readme.md).
+
 ## Limitations
 
 These are not faults: UIA works as designed, or as far as is known, but the design rules out something Verbatim would have used.

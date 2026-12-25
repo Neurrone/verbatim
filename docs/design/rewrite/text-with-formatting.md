@@ -363,7 +363,7 @@ A crossing is one trip into the application: one call, or one run of a remote pr
 | A line in a classic edit control | None | None: it is the plain read | None |
 | A line on a web page | None; one message each way between outpost and helper | None: the questions are function calls inside the browser. Asked lean, a line took under 3 ms but for the two cases ADR 0012 names | Not by UI Automation |
 
-These leave out the properties that make calls of their own ("What is asked, exactly"). That Notepad reports no controls inside a line was not checked live; the measurement below shows it.
+These leave out the properties that make calls of their own ("What is asked, exactly"). Notepad reports no controls inside a line (seen live, 2026-12-25).
 
 ### The remote program
 

@@ -6,7 +6,7 @@ Left out everywhere: screen recordings, ETW traces, symbol caches, binaries and 
 
 The UIA facts are in `uia-facts/`, a folder per fact with a program that reproduces it and the outputs its figures cite; [`uia-facts/readme.md`](../uia-facts/readme.md) is their index. Every experiment of the two UIA documents has moved there; the October experiments' code is in git at commit b0a1989. Of them, the parallel calls experiment keeps only the debugging tools `books/dev/src/how-to/debugging.md` uses.
 
-The faults in `books/dev/src/reference/uia-bugs.md` rest on the facts, and on commits and tests named in their entries, with no separate experiment.
+The faults in `books/dev/src/reference/uia-bugs.md` rest on the facts, and on commits and tests named in their entries, with no separate experiment but one: [Reading a range's children with a cache ends the process when one has gone](a-ranges-children-with-a-cache-end-the-process-when-one-has-gone/readme.md), what the one call does, and that no other call Verbatim makes that fills a cache does so (2026-12-25).
 
 ## Applications
 

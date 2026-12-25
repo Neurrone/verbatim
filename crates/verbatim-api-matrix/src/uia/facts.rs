@@ -8,6 +8,8 @@
 //! The limits are settings of the process, and nextest gives each test one of
 //! its own.
 
+mod gone;
+
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
