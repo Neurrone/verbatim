@@ -231,8 +231,9 @@ fn an_event_replaces_only_one_of_its_watch_and_key() {
 
 /// Two of one element that wait together both run, for each kind whose every
 /// event NVDA says: its queue merges nothing (`eventHandler.py` 48 to 87), and
-/// these say what they carry each time (`event_UIA_systemAlert`,
-/// `event_UIA_dragDropEffect` and `event_UIA_dropTargetEffect`,
+/// these speak at each: what the element is by then (`event_UIA_systemAlert`,
+/// `event_UIA_dragDropEffect` and `event_UIA_dropTargetEffect`, whose
+/// effects are read as each event is handled,
 /// `NVDAObjects/UIA/__init__.py` 2516 to 2588; `event_liveRegionChange`,
 /// `NVDAObjects/__init__.py` 1238; `ToolTip.event_show`,
 /// `NVDAObjects/behaviors.py` 992). A change of a property says only what is

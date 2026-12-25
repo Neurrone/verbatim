@@ -432,7 +432,7 @@ impl ReaderTold {
 }
 
 /// What a waiting event and a newer one that replaces it share. The readers
-/// and Core's queue merge by it alone.
+/// merge by it alone, and Core's queue by what [`MergeKey::in_core`] leaves.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MergeKey {
     kind: EventKind,
@@ -470,7 +470,17 @@ impl MergeKey {
     pub fn of(kind: EventKind, property: Option<PropertyId>, of: Merged) -> Option<Self> {
         match kind.entry().merge {
             Merge::Never => None,
-            Merge::Object | Merge::Window => Some(Self { kind, property, of }),
+            Merge::AtTheReader | Merge::Throughout => Some(Self { kind, property, of }),
+        }
+    }
+
+    /// The key as Core's queue merges by it; `None` for a kind merged at the
+    /// reader alone.
+    #[must_use]
+    pub fn in_core(self) -> Option<Self> {
+        match self.kind.entry().merge {
+            Merge::Never | Merge::AtTheReader => None,
+            Merge::Throughout => Some(self),
         }
     }
 }

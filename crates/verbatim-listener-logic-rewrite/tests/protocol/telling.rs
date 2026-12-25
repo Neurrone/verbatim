@@ -421,6 +421,38 @@ fn an_event_replaces_one_whose_calls_wait() {
     assert_eq!(listening.did(), [event(told)]);
 }
 
+/// Each kind Core speaks event by event is merged at the reader all the same,
+/// as NVDA's limiter does for every UI Automation event of one element in one
+/// flush (`nvdaHelper/local/UIAEventLimiter/eventRecord.h`).
+#[test]
+fn a_kind_core_never_merges_is_merged_while_its_calls_wait() {
+    for kind in [
+        EventKind::UiaSystemAlert,
+        EventKind::UiaToolTipOpened,
+        EventKind::UiaLiveRegionChanged,
+        EventKind::UiaDragEffect,
+        EventKind::UiaDropTargetEffect,
+    ] {
+        let mut listening = Listening::started(&[]);
+        let first = listening.uia(kind, "s1");
+        assert_eq!(listening.did(), first_event(KEY));
+        listening.uia(kind, "s2");
+        let last = listening.uia(kind, "s3");
+        assert_eq!(listening.did(), []);
+        listening.check(CHECK, (&first, "s1"), &[], &[]);
+        listening.checked(CHECK, focus_found(&first, "s1"));
+        let told = focus_told(&first, KEY, 0, none_kept());
+        let release = Did::Gave(CHECK, Given::Release(0, 1));
+        assert_eq!(listening.did(), [event(told), release], "{kind:?}");
+        listening.release(CHECK, (0, 1));
+        assert_eq!(listening.did(), [Did::Gave(CHECK, Given::Check)]);
+        listening.check(CHECK, (&last, "s3"), &[], &[]);
+        listening.checked(CHECK, focus_found(&last, "s3"));
+        let told = focus_told(&last, KEY, 1, none_kept());
+        assert_eq!(listening.did(), [event(told)], "{kind:?}");
+    }
+}
+
 /// An event whose window was hung as it arrived is dropped, its element
 /// released, and the hang reported in its place.
 #[test]

@@ -81,18 +81,23 @@ pub enum Teller {
     AnyReader,
 }
 
-/// Which waiting event a newer one of the same kind replaces, at a reader
-/// as in Core's queue. NVDA keeps the older of two, and the newer is kept
-/// here (`docs/parity/backends.md`, "Two UIA events of one element in one flush").
+/// Where a waiting event is replaced by a newer one of the same kind about the
+/// same object, by the same [`MergeKey`](super::MergeKey) in both places: at the
+/// reader, where NVDA's limiters merge, and in Core's queue, where NVDA merges
+/// nothing (`eventHandler.py` 48 to 87), so that a merge there is right only
+/// for a kind of which NVDA, handling both, says what the newer says. No kind
+/// is merged in Core's queue alone. NVDA's UI Automation limiter keeps the
+/// older of two, and the newer is kept here (`docs/parity/backends.md`, "Two
+/// UIA events of one element in one flush").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Merge {
-    /// None: each is spoken, or ends something, by itself.
+    /// Nowhere: each is spoken, or ends something, by itself.
     Never,
-    /// One of the same object, and of the same property for a property's
-    /// change.
-    Object,
-    /// One of the same window.
-    Window,
+    /// At the reader alone: Core handles each that reaches it, as NVDA says
+    /// what each carries.
+    AtTheReader,
+    /// At the reader and in Core's queue.
+    Throughout,
 }
 
 /// One kind's entry: everything Core and the readers share about it,
@@ -107,7 +112,7 @@ pub struct EventKindEntry {
     /// The properties its tell carries, read from the event's cache with
     /// no call. Empty for a `WinEvent`, which carries only its arguments.
     pub cached: &'static [CachedId],
-    /// Which waiting event a newer one replaces.
+    /// Where a newer one replaces a waiting one.
     pub merge: Merge,
 }
 
@@ -302,57 +307,57 @@ event_kinds! {
         /// An MSAA alert.
         Alert => Alert ["alert", ListenerHook, Never],
         /// An object's name changed.
-        NameChange => NameChange ["name change", ListenerHook, Object],
+        NameChange => NameChange ["name change", ListenerHook, Throughout],
         /// An object's value changed.
-        ValueChange => ValueChange ["value change", ListenerHook, Object],
+        ValueChange => ValueChange ["value change", ListenerHook, Throughout],
         /// An object's states changed.
-        StateChange => StateChange ["state change", ListenerHook, Object],
+        StateChange => StateChange ["state change", ListenerHook, Throughout],
         /// An object's description changed.
         DescriptionChange
-            => DescriptionChange ["description change", ListenerHook, Object],
+            => DescriptionChange ["description change", ListenerHook, Throughout],
         /// An object was selected.
-        Selection => Selection ["selection", ListenerHook, Object],
+        Selection => Selection ["selection", ListenerHook, Throughout],
         /// An object was added to a selection.
-        SelectionAdd => SelectionAdd ["selection add", ListenerHook, Object],
+        SelectionAdd => SelectionAdd ["selection add", ListenerHook, Throughout],
         /// An object was removed from a selection.
-        SelectionRemove => SelectionRemove ["selection remove", ListenerHook, Object],
+        SelectionRemove => SelectionRemove ["selection remove", ListenerHook, Throughout],
         /// The selection within a container changed.
-        SelectionWithin => SelectionWithin ["selection within", ListenerHook, Object],
+        SelectionWithin => SelectionWithin ["selection within", ListenerHook, Throughout],
         /// An object was shown.
-        Show => Show ["show", ListenerHook, Object],
+        Show => Show ["show", ListenerHook, Throughout],
         /// An object was hidden.
-        Hide => Hide ["hide", ListenerHook, Object],
+        Hide => Hide ["hide", ListenerHook, Throughout],
         /// A window was destroyed: told only of a window's own object.
         Destroy => Destroy ["destroy", ListenerHook, Never],
         /// The system caret moved, or was shown again after a move.
-        SystemCaret => SystemCaret ["system caret", ListenerHook, Object],
+        SystemCaret => SystemCaret ["system caret", ListenerHook, Throughout],
         /// A live region changed.
         LiveRegionChange
-            => LiveRegionChange ["live region change", ListenerHook, Object],
+            => LiveRegionChange ["live region change", ListenerHook, Throughout],
         /// An `IAccessible2` text's caret moved.
-        Ia2CaretMoved => Ia2CaretMoved ["IAccessible2 caret moved", ListenerHook, Object],
+        Ia2CaretMoved => Ia2CaretMoved ["IAccessible2 caret moved", ListenerHook, Throughout],
         /// An `IAccessible2` document finished loading.
         Ia2DocumentLoadComplete
             => Ia2DocumentLoadComplete ["IAccessible2 document load complete", ListenerHook, Never],
         /// An `IAccessible2` object's attributes changed.
         Ia2AttributeChanged
-            => Ia2AttributeChanged ["IAccessible2 attribute changed", ListenerHook, Object],
+            => Ia2AttributeChanged ["IAccessible2 attribute changed", ListenerHook, Throughout],
         /// An `IAccessible2` document's page changed.
         Ia2PageChanged
-            => Ia2PageChanged ["IAccessible2 page changed", ListenerHook, Object],
+            => Ia2PageChanged ["IAccessible2 page changed", ListenerHook, Throughout],
         /// The console's caret moved.
-        ConsoleCaret => ConsoleCaret ["console caret", ConsoleHost, Object],
+        ConsoleCaret => ConsoleCaret ["console caret", ConsoleHost, Throughout],
         /// A region of the console's screen changed.
         ConsoleUpdateRegion
-            => ConsoleUpdateRegion ["console update region", ConsoleHost, Object],
+            => ConsoleUpdateRegion ["console update region", ConsoleHost, Throughout],
         /// One character of the console's screen changed.
         ConsoleUpdateSimple
-            => ConsoleUpdateSimple ["console update simple", ConsoleHost, Object],
+            => ConsoleUpdateSimple ["console update simple", ConsoleHost, Throughout],
         /// The console's screen scrolled.
         ConsoleUpdateScroll
-            => ConsoleUpdateScroll ["console update scroll", ConsoleHost, Object],
+            => ConsoleUpdateScroll ["console update scroll", ConsoleHost, Throughout],
         /// The console's layout changed.
-        ConsoleLayout => ConsoleLayout ["console layout", ConsoleHost, Object],
+        ConsoleLayout => ConsoleLayout ["console layout", ConsoleHost, Throughout],
     }
     uia: {
         /// A UI Automation menu opened.
@@ -360,7 +365,7 @@ event_kinds! {
         /// A UI Automation element was selected.
         ElementSelected => UiaElementSelected ["UI Automation element selected",
             ListenerGlobalGroup,
-            UIA_CACHED, Object],
+            UIA_CACHED, Throughout],
         /// A UI Automation window opened, a toast candidate.
         WindowOpened => UiaWindowOpened ["UI Automation window opened", ListenerGlobalGroup, UIA_CACHED, Never],
         /// A UI Automation notification, with its text, kind, processing
@@ -376,43 +381,43 @@ event_kinds! {
         /// the centre of its rectangle, by which its last percentage is
         /// kept, `None` when it reports none.
         Progress { percent: Percent, place: Option<(i32, i32)> }
-            => UiaProgress ["UI Automation progress", ListenerGlobalGroup, UIA_PROGRESS_CACHED, Object],
+            => UiaProgress ["UI Automation progress", ListenerGlobalGroup, UIA_PROGRESS_CACHED, Throughout],
         /// A UI Automation element was added to its container's selection.
         SelectionAdded => UiaSelectionAdded ["UI Automation element added to selection",
             ListenerGlobalGroup,
-            UIA_CACHED, Object],
+            UIA_CACHED, Throughout],
         /// A UI Automation element was removed from its container's
         /// selection.
         SelectionRemoved => UiaSelectionRemoved
             ["UI Automation element removed from selection",
             ListenerGlobalGroup,
-            UIA_CACHED, Object],
+            UIA_CACHED, Throughout],
         /// A UI Automation live region changed.
         LiveRegionChanged => UiaLiveRegionChanged ["UI Automation live region changed",
             ListenerGlobalGroup,
-            UIA_CACHED, Never],
+            UIA_CACHED, AtTheReader],
         /// A UI Automation tooltip opened.
-        ToolTipOpened => UiaToolTipOpened ["UI Automation tooltip opened", ListenerGlobalGroup, UIA_CACHED, Never],
+        ToolTipOpened => UiaToolTipOpened ["UI Automation tooltip opened", ListenerGlobalGroup, UIA_CACHED, AtTheReader],
         /// A UI Automation system alert.
-        SystemAlert => UiaSystemAlert ["UI Automation system alert", ListenerGlobalGroup, UIA_CACHED, Never],
+        SystemAlert => UiaSystemAlert ["UI Automation system alert", ListenerGlobalGroup, UIA_CACHED, AtTheReader],
         /// The layout of a UI Automation element's children changed.
         LayoutInvalidated => UiaLayoutInvalidated ["UI Automation layout invalidated",
             ListenerGlobalGroup,
-            UIA_CACHED, Object],
+            UIA_CACHED, Throughout],
         /// The dragging of a UI Automation element started.
-        DragStarted => UiaDragStarted ["UI Automation drag started", ListenerGlobalGroup, UIA_CACHED, Object],
+        DragStarted => UiaDragStarted ["UI Automation drag started", ListenerGlobalGroup, UIA_CACHED, Throughout],
         /// The dragging of a UI Automation element was cancelled.
-        DragCancelled => UiaDragCancelled ["UI Automation drag cancelled", ListenerGlobalGroup, UIA_CACHED, Object],
+        DragCancelled => UiaDragCancelled ["UI Automation drag cancelled", ListenerGlobalGroup, UIA_CACHED, Throughout],
         /// The dragging of a UI Automation element was completed.
-        DragCompleted => UiaDragCompleted ["UI Automation drag completed", ListenerGlobalGroup, UIA_CACHED, Object],
+        DragCompleted => UiaDragCompleted ["UI Automation drag completed", ListenerGlobalGroup, UIA_CACHED, Throughout],
         /// What dropping a dragged UI Automation element would do changed,
         /// to the text its event's cache gave.
         DragEffect { effect: Result<String, AppFailure> }
-            => UiaDragEffect ["UI Automation drag effect", ListenerGlobalGroup, UIA_CACHED, Never],
+            => UiaDragEffect ["UI Automation drag effect", ListenerGlobalGroup, UIA_CACHED, AtTheReader],
         /// What dropping on a UI Automation element would do changed, to
         /// the text its event's cache gave.
         DropTargetEffect { effect: Result<String, AppFailure> }
-            => UiaDropTargetEffect ["UI Automation drop target effect", ListenerGlobalGroup, UIA_CACHED, Never],
+            => UiaDropTargetEffect ["UI Automation drop target effect", ListenerGlobalGroup, UIA_CACHED, AtTheReader],
         /// The place being read in a UI Automation element's text moved, as
         /// at a jump to a link's target. The text range the event carries is
         /// not told: the listener holds it, and an outpost, which reads the
@@ -426,13 +431,13 @@ event_kinds! {
         /// value it carries.
         PropertyChanged(PropertyChange) => UiaPropertyChanged ["UI Automation property changed",
             OutpostFollowGroup,
-            UIA_FOLLOWED_CACHED, Object],
+            UIA_FOLLOWED_CACHED, Throughout],
         /// The text of a followed UI Automation element changed.
-        TextChanged => UiaTextChanged ["UI Automation text changed", OutpostFollowGroup, &[], Object],
+        TextChanged => UiaTextChanged ["UI Automation text changed", OutpostFollowGroup, &[], Throughout],
         /// The text selection of a followed UI Automation element changed:
         /// its caret moved.
         TextSelectionChanged => UiaTextSelectionChanged
-            ["UI Automation text selection changed", OutpostFollowGroup, &[], Object],
+            ["UI Automation text selection changed", OutpostFollowGroup, &[], Throughout],
     }
     own: {
         /// A UI Automation focus.
@@ -442,8 +447,8 @@ event_kinds! {
         /// element, or one of the console host's five console events of its
         /// console window.
         TerminalChanged ["terminal changed", OutpostTerminal, &[],
-            Object],
+            Throughout],
         /// A UI Automation event came from a window that does not respond.
-        HungWindow ["hung window", AnyReader, &[], Window],
+        HungWindow ["hung window", AnyReader, &[], Throughout],
     }
 }

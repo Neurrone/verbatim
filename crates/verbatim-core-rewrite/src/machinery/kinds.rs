@@ -178,11 +178,11 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
-    /// The kind of the job of an event of `kind` that `teller` told, merged
-    /// by `merge`.
+    /// The kind of the job of an event of `kind` that `teller` told, whose
+    /// key is `merge`, merged by it where Core's queue merges the kind.
     pub(crate) fn of_event(teller: Teller, kind: EventKind, merge: Option<MergeKey>) -> Self {
         match Facts::of(kind).job {
-            JobKind::Event => Self::Event(teller, kind, merge),
+            JobKind::Event => Self::Event(teller, kind, merge.and_then(MergeKey::in_core)),
             JobKind::Focus => Self::Focus,
         }
     }
