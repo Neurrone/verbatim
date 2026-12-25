@@ -35,7 +35,7 @@ Waiting for Dickson: additions to the extension interface for document overlays 
 - [ ] **`RootClient` in `MSHTML`**: a kind of IAccessible. `nvda/source/NVDAObjects/IAccessible/MSHTML.py:1226`.
 - [ ] **`MSAATextLeaf` in `MSHTML`**: a kind of IAccessible. `nvda/source/NVDAObjects/IAccessible/MSHTML.py:1235`.
 - [ ] **`Math` in `MSHTML`**: a kind of MSHTML. `nvda/source/NVDAObjects/IAccessible/MSHTML.py:1239`.
-- [ ] **`Node` in `webKit`**: a kind of IAccessible. `nvda/source/NVDAObjects/IAccessible/webKit.py:16`.
+- [ ] **`Node` in `webKit`**: a kind of IAccessible. `nvda/source/NVDAObjects/IAccessible/webKit.py:16`. A parent is given its child's window, since Windows cannot name the window of some WebKit objects reached as a parent; without this, those parents in iTunes' pages have no window and are not read (`nvda/source/NVDAObjects/IAccessible/webKit.py:21`).
 - [ ] **`EditableText` in `webKit`**: a kind of Node. `nvda/source/NVDAObjects/IAccessible/webKit.py:35`.
 - [ ] **`MSHTMLTextInfo` in `MSHTML`**: a kind of VirtualBufferTextInfo. `nvda/source/virtualBuffers/MSHTML.py:29`.
 - [ ] **`MSHTML` in `MSHTML`**: a kind of VirtualBuffer. `nvda/source/virtualBuffers/MSHTML.py:225`. A hosted Windows app in the background is suspended and must not be asked whether its page still lives, and a page that does not answer is taken as gone, not asked at every focus (`nvda/source/virtualBuffers/MSHTML.py:290`, 298). The faults of its engine are the list below.
@@ -49,10 +49,10 @@ The engine lives on in HTML Help and in programs that show pages in their window
 Frames and the focus:
 
 - [ ] A frame inside a frame is entered to find the focus, since the engine names only the frame; without this, the focus is lost after typing in it (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:503`).
-- [ ] The page's own body has a parent in the frame around it; without this, parts of the document cannot be reached (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:545`, `nvda/source/NVDAObjects/IAccessible/MSHTML.py:1172`).
+- [ ] The page's own body has a parent in the frame around it; without this, parts of the document cannot be reached (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:545`, `nvda/source/NVDAObjects/IAccessible/MSHTML.py:1172`). Where the body does not say that it is focused, the client object passed over above it is asked, since that can be the one that says so; without this, a focus on the page itself is refused and nothing is said (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:1183`).
 - [ ] A frame marked as presentation, which gives no object, is skipped; without this, the page stops being read there (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:251`).
 - [ ] An element is found by its id even where the engine finds only names; without this, the control at a place is not found, or its description is missing (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:198`).
-- [ ] The active descendant is asked for as the focus is read; without this, a suggestion in a list says nothing and focus mode ends (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:889`).
+- [ ] The active descendant is asked for as the focus is read; without this, a suggestion in a list says nothing and focus mode ends (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:889`). Two events with the same ids are the same focus only if the elements' unique numbers agree, since the engine gives different elements the same ids; without this, a move to another link can be dropped as a repeat (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:669`). NVDA means to take the focus of an ARIA grid cell though its states do not say that it is focused, but it asks for an attribute `aria-role`, which pages do not have, in place of `role` (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:705`): do not copy that name, and try first whether moving through a grid is silent.
 - [ ] The focused combo box is read when its value changes, since the event names another object. This is the reader's, since any program can embed the engine; without it, the change is silent (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:1143`).
 - [ ] A table cell that only the engine calls focusable is not; without this, entering it turns focus mode on (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:1036`).
 - [ ] An application, or a dialog with no page around it, starts in focus mode; without this, browse mode takes the keys that the page wants (`nvda/source/virtualBuffers/MSHTML.py:231`).
@@ -60,15 +60,15 @@ Frames and the focus:
 Names, roles and states:
 
 - [ ] Tag names are compared without regard to case; without this, every role of an XHTML page is wrong (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:1160`, `nvda/nvdaHelper/vbufBackends/mshtml/mshtml.cpp:815`).
-- [ ] A name that the engine builds from all the text inside is not taken; without this, entering a section, a dialog, a list or a table reads everything in it (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:732`).
+- [ ] A name that the engine builds from all the text inside is not taken; without this, entering a section, a dialog, a list or a table reads everything in it (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:732`). An `object` or `embed` element answers with another element's MSAA object, so its name, role, value and states come from the element alone; without this, it is said with what belongs to something else (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:636`). Where the title is used in its place and comes back as an object, as a form with a field named "title" gives it, there is no name; without this, the name is garbage or its read fails (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:749`, issue 2121).
 - [ ] A label comes before a tool tip; without this, a field is named by its tool tip (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:720`).
 - [ ] `aria-label` names a control, since the engine does not use it (`nvda/nvdaHelper/vbufBackends/mshtml/mshtml.cpp:1005`).
 - [ ] The text of an ARIA dialog is not gathered; without this, it is read twice (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:565`).
 - [ ] A group of controls is named by its legend; without this, the legend is not said (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:1148`).
-- [ ] The client objects around a page are left out, or have no name or description; without this, the address and "MSAAHTML Registered Handler" are spoken (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:1173`, `nvda/source/NVDAObjects/IAccessible/MSHTML.py:1229`).
+- [ ] The client objects around a page are left out, or have no name or description; without this, the address and "MSAAHTML Registered Handler" are spoken (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:1173`, `nvda/source/NVDAObjects/IAccessible/MSHTML.py:1229`). Nor has a pane a value, which is an address, nor an edit field or an editable combo box, whose value repeats its text; without this, the address, or the text a second time, is said (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:777`, issue 4976).
 - [ ] ARIA states are read from the attributes; without this, "required", "invalid entry", "selected", "expanded" and sorting are not said (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:847`).
 - [ ] A text whose role the engine does not know is no edit field, in browse mode and outside it, and nor is a search landmark (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:841`, `nvda/nvdaHelper/vbufBackends/mshtml/mshtml.cpp:957`, `nvda/nvdaHelper/vbufBackends/mshtml/mshtml.cpp:975`).
-- [ ] A part that can be edited is not read-only (`nvda/nvdaHelper/vbufBackends/mshtml/mshtml.cpp:966`).
+- [ ] A part that can be edited is not read-only (`nvda/nvdaHelper/vbufBackends/mshtml/mshtml.cpp:966`). A picture is never unavailable: the engine marks every one so when the showing of pictures is turned off (`nvda/source/virtualBuffers/MSHTML.py:200`).
 - [ ] A link marked as a button is a button, and a named place without an address is no link (`nvda/nvdaHelper/vbufBackends/mshtml/mshtml.cpp:997`, `nvda/nvdaHelper/vbufBackends/mshtml/mshtml.cpp:1011`).
 - [ ] Form fields get their labels in the text of the page; without this, a field reached by Tab or a letter has none (`nvda/nvdaHelper/vbufBackends/mshtml/mshtml.cpp:1065`, `nvda/nvdaHelper/vbufBackends/mshtml/mshtml.cpp:1183`).
 - [ ] A table used for layout, or marked as presentation, is not announced (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:686`, `nvda/nvdaHelper/vbufBackends/mshtml/mshtml.cpp:1303`).
@@ -86,7 +86,7 @@ The text of a page:
 
 Editable fields, the mouse and the caret:
 
-- [ ] A field is read rightly with the caret at its end; without this, reading there gives nothing or the wrong letter (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:36`).
+- [ ] A field is read rightly with the caret at its end; without this, reading there gives nothing or the wrong letter (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:36`). At the start of a field the range is widened to a character before it is widened to a word; without this, the field's first word is not read (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:364`). It is widened to a character before it is moved back too; without this, Backspace at the end of a line says nothing (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:415`, issue 1605).
 - [ ] The current line of a field with several lines is found by its place on the screen; without this, Up and Down say nothing, or the focus jumps between page and field without end (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:261`).
 - [ ] A caret event without a move is dropped; without this, the reader lags or freezes with braille in an edit field (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:482`).
 - [ ] Places are converted for the screen's scaling and the page's zoom; without this, the mouse and touch read the wrong control (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:161`, `nvda/source/NVDAObjects/IAccessible/MSHTML.py:649`).
@@ -100,7 +100,7 @@ Changes, live regions and leaving:
 Quick navigation:
 
 - [ ] Headings, buttons and pictures made by an ARIA role are found, and a list item that is no field is passed over (`nvda/source/virtualBuffers/MSHTML.py:340`, `nvda/source/virtualBuffers/MSHTML.py:366`, `nvda/source/virtualBuffers/MSHTML.py:411`).
-- [ ] Enter on a link within the page moves the reading position to its target (`nvda/source/virtualBuffers/MSHTML.py:503`).
+- [ ] Enter on a link within the page moves the reading position to its target (`nvda/source/virtualBuffers/MSHTML.py:503`). Enter on a file field presses its Browse button and does not start focus mode; without this, Enter goes into a field that nobody can type in (`nvda/source/virtualBuffers/MSHTML.py:542`, issue 1720).
 
 ### EdgeHTML
 
@@ -131,7 +131,7 @@ Quick navigation:
 - [ ] **`AcrobatTextInfo` in `adobeAcrobat`**: a kind of NVDAObjectTextInfo. `nvda/source/NVDAObjects/IAccessible/adobeAcrobat.py:281`.
 - [ ] **`EditableTextNode` in `adobeAcrobat`**: a kind of EditableText, AcrobatNode. `nvda/source/NVDAObjects/IAccessible/adobeAcrobat.py:295`.
 - [ ] **`BadFocusStates` in `adobeAcrobat`**: a kind of AcrobatNode. `nvda/source/NVDAObjects/IAccessible/adobeAcrobat.py:320`.
-- [ ] **`AdobeAcrobat_TextInfo` in `adobeAcrobat`**: a kind of VirtualBufferTextInfo. `nvda/source/virtualBuffers/adobeAcrobat.py:18`. A page whose document has no number counts as number 0, as in Foxit's PDF editor of 2026; without this, the document scrolls and nothing is said (`nvda/source/virtualBuffers/__init__.py:38`).
+- [ ] **`AdobeAcrobat_TextInfo` in `adobeAcrobat`**: a kind of VirtualBufferTextInfo. `nvda/source/virtualBuffers/adobeAcrobat.py:18`. A page whose document has no number counts as number 0, as in Foxit's PDF editor of 2026; without this, the document scrolls and nothing is said (`nvda/source/virtualBuffers/__init__.py:38`). In the page's text, as on objects, a read-only edit field that is a link and can take the focus loses its focus states and so becomes plain text, since Acrobat marks the text under a link so; without this, link text is "edit read only" (`nvda/source/virtualBuffers/adobeAcrobat.py:55`).
 - [ ] **`AdobeAcrobat` in `adobeAcrobat`**: a kind of VirtualBuffer. `nvda/source/virtualBuffers/adobeAcrobat.py:87`. Two faults bring Acrobat down, since the code that reads the page runs inside it: an empty replacement text, which is taken as none, and a row outside a table, which is left alone (`nvda/nvdaHelper/vbufBackends/adobeAcrobat/adobeAcrobat.cpp:103` and 529). Acrobat's other faults, met in the same reader: 64-bit ids; alternative text mixed with the text below it; doubled characters; a line in several fonts, whose fonts Acrobat does not tell; text that comes out empty; the name of a button or a link, for which it gives other text; children of lists that cannot be read; controls in XFA forms; and pictures called "mc-ref" (`nvda/nvdaHelper/vbufBackends/adobeAcrobat/adobeAcrobat.cpp:58`, 140, 154, 158, 162, 188, 491, 647 and 678).
 - [ ] **`ElementsListDialog` in `adobeAcrobat`**: a kind of browseMode.ElementsListDialog. `nvda/source/virtualBuffers/adobeAcrobat.py:174`.
 - [ ] **Dialog `ElementsListDialog`** `nvda/source/virtualBuffers/adobeAcrobat.py:174`.
@@ -150,9 +150,9 @@ Quick navigation:
 - [ ] **`TopLevelClient` in `itunes`**: a kind of NVDAObjects.IAccessible.IAccessible. `nvda/source/appModules/itunes.py:41`, `nvda/source/appModules/itunes.py:116`. Two objects with the same MSAA identity are one, though the window's place is told differently each way it is reached; without this, iTunes' window is said again (`nvda/source/appModules/itunes.py:117`).
 - [ ] **Application module `bookshelf`**: for the executables bookshelf. `nvda/source/appModules/bookshelf.py:43`, `nvda/source/appModules/bookshelf.py:1`.
 - [ ] Visual Studio Code's status bar found breadth-first by role or IAccessible2 id, and its text read (`nvda/source/appModules/code.py:37` to 101). By the `status-bar` hook, answering with the text.
-- [ ] **Application module `itunes`**: for the executables itunes. `nvda/source/appModules/itunes.py:23`, `nvda/source/appModules/itunes.py:1`.
+- [ ] **Application module `itunes`**: for the executables itunes. `nvda/source/appModules/itunes.py:23`, `nvda/source/appModules/itunes.py:1`. The window object around a page of the store takes its parent from the object itself, not from the window; without this, the objects around a page go round for ever (`nvda/source/appModules/itunes.py:29`).
 - [ ] **Application module `thunderbird`**: for the executables thunderbird. `nvda/source/appModules/thunderbird.py:18`, `nvda/source/appModules/thunderbird.py:1`.
-- [ ] **Application module `whatsapp_root`**: for the executables whatsapp_root. `nvda/source/appModules/whatsapp_root.py:12`, `nvda/source/appModules/whatsapp_root.py:1`.
+- [ ] **Application module `whatsapp_root`**: for the executable WhatsApp.Root.exe, since NVDA writes the dots of a program's name as underscores (`nvda/source/appModuleHandler.py:112`). `nvda/source/appModules/whatsapp_root.py:12`, `nvda/source/appModules/whatsapp_root.py:1`.
 - [ ] **Application module `msedgewebview2`**: for the executables msedgewebview2. `nvda/source/appModules/msedgewebview2.py:1`.
 
 ### Ruled not applicable

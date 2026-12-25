@@ -191,7 +191,7 @@ The prototype (the skeleton phase): `TextInfo` with `make_text_info`, `copy`, `c
 
 The product phase: the edit control's, Scintilla's, the object model's, IAccessible2's and the basic text's sources; `update_selection`, `CompareSelection` and the selection's reads; `MoveBySentence`; `point_at_start` with `Locate` for the location commands; `Visible`, `FindText` and `ReadColours` for the terminal; formatting read in review and say-all through `ReadTextWithFormatting` (`text-with-formatting.md` beside this file), with NVDA's formatting memory (below).
 
-Later phases, each deciding its step when it ports the NVDA code that needs it, Dickson's then: control fields and table units (the browse and office phases); the object at a range's start, NVDA's `NVDAObjectAtStart`, for document and screen review; a range from a screen point, for the mouse; the case-insensitive `FindText`, for browse mode's find.
+Later phases, each deciding its step when it ports the NVDA code that needs it, Dickson's then: control fields and table units (the browse and office phases); the object at a range's start, NVDA's `NVDAObjectAtStart`, for document and screen review; a range from a screen point, for the mouse; the case-insensitive `FindText`, for browse mode's find. For the object at a range's start, the children of the first character's range are asked for before its enclosing element, and a single child is the answer; without this, review and the mouse name the paragraph and not the picture or check box in Word and Edge (`nvda/source/NVDAObjects/UIA/__init__.py:553`).
 
 ## Performance
 
