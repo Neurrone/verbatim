@@ -215,10 +215,21 @@ pub(crate) struct Caches<R, W> {
     /// The walkers of the raw and control views, made at their first use.
     pub(super) raw: Option<W>,
     pub(super) control: Option<W>,
-    /// The windows whose providers run no remote program, by handle with
-    /// their owning thread, so that a reused handle costs calls at most.
+    /// The windows whose providers do not run every remote program, by handle
+    /// with their owning thread, so that a reused handle costs calls at most.
     #[serde(with = "crate::saved::pairs")]
-    classic: BTreeMap<WindowHandle, ThreadId>,
+    classic: BTreeMap<WindowHandle, (ThreadId, Classic)>,
+}
+
+/// Which programs a window's provider was found not to run, whose steps are
+/// read by calls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) enum Classic {
+    /// Any.
+    Every,
+    /// One that reads a text's controls and formatting, which has instructions
+    /// that no other has.
+    Formatted,
 }
 
 impl<R, W> Caches<R, W> {
@@ -433,21 +444,21 @@ impl<A: Apis> Platform<A> {
         }
     }
 
-    /// Whether `window`'s provider was found to run no remote program, and
-    /// the window is still the one it was then: its owning thread the same.
-    pub(crate) fn is_classic(&mut self, window: WindowHandle) -> Read<bool> {
-        let Some(kept) = self.caches.classic.get(&window).copied() else {
-            return Ok(false);
+    /// Which programs `window`'s provider was found not to run, none for a
+    /// window that is no longer the one it was then: its owning thread another.
+    pub(crate) fn classic(&mut self, window: WindowHandle) -> Read<Option<Classic>> {
+        let Some((thread, classic)) = self.caches.classic.get(&window).copied() else {
+            return Ok(None);
         };
-        Ok(self.window_thread(window)? == Some(kept))
+        Ok((self.window_thread(window)? == Some(thread)).then_some(classic))
     }
 
-    /// Keeps `window` as one whose provider runs no remote program. A
+    /// Keeps `window` as one whose provider does not run `classic`. A
     /// window gone already is not kept: its handle names no thread to tell
     /// a reuse by.
-    pub(crate) fn keep_classic(&mut self, window: WindowHandle) -> Read<()> {
+    pub(crate) fn keep_classic(&mut self, window: WindowHandle, classic: Classic) -> Read<()> {
         if let Some(thread) = self.window_thread(window)? {
-            self.caches.classic.insert(window, thread);
+            self.caches.classic.insert(window, (thread, classic));
         }
         Ok(())
     }
@@ -536,7 +547,7 @@ mod cache_tests {
     use verbatim_model::{ThreadId, WindowHandle};
     use verbatim_windows_calls::api::uia::UiaPropertyId;
 
-    use super::{ReplayMayBlock, Runs};
+    use super::{Classic, ReplayMayBlock, Runs};
     use crate::crew::WorkerId;
     use crate::scripted::{el, scripted};
     use crate::worker::Worker;
@@ -559,13 +570,14 @@ mod cache_tests {
             .insert(requests.clone(), el("request"));
         platform.caches.raw = Some(el("raw"));
         platform.caches.control = Some(el("control"));
-        platform.caches.classic.insert(window, thread);
+        let classic = (thread, Classic::Formatted);
+        platform.caches.classic.insert(window, classic);
         let worker_id = WorkerId::mint(2);
         let worker = Worker::new(worker_id, platform, ReplayMayBlock);
         let part = worker.checkpoint().expect("its part");
         let kept = worker.platform.caches();
         assert_eq!(kept.requests.get(&requests), Some(&el("request")));
-        assert_eq!(kept.classic.get(&window), Some(&thread));
+        assert_eq!(kept.classic.get(&window), Some(&classic));
         let api = scripted().end();
         let restored = Worker::restore(worker_id, api, Runs::Listener, ReplayMayBlock, &part)
             .expect("restored");
@@ -573,7 +585,7 @@ mod cache_tests {
         assert_eq!(caches.requests.get(&requests), Some(&el("request")));
         assert_eq!(caches.raw, Some(el("raw")));
         assert_eq!(caches.control, Some(el("control")));
-        assert_eq!(caches.classic.get(&window), Some(&thread));
+        assert_eq!(caches.classic.get(&window), Some(&classic));
         assert_eq!(restored.checkpoint().expect("its part again"), part);
     }
 }

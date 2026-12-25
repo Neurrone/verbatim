@@ -4,9 +4,10 @@
 
 use verbatim_model::TextUnit;
 use verbatim_protocol::peer::batch::{
-    BatchStep, Done, Op, Point, ReadSet, ReadTextWithFormatting, StepOutcome, Subject,
+    BatchStep, ComparePoints, Done, Op, Point, ReadSet, ReadTextWithFormatting, StepOutcome,
+    Subject,
 };
-use verbatim_protocol::peer::{ReaderNodeRef, Time};
+use verbatim_protocol::peer::{FormattedTextNodeRef, ReaderNodeRef, Time};
 use verbatim_test_log::logged;
 use verbatim_windows_calls::api::program::{
     FieldPiece, Fields, FieldsAnswer, FieldsEnd, FieldsFrame, FieldsFrom, FieldsPlace, Of,
@@ -122,6 +123,38 @@ fn asked(from: FieldsFrom, lent: u32) -> Shape {
     })
 }
 
+/// The program that reads the document's first line.
+fn first_line() -> Shapes {
+    let mut shapes = Shapes::new();
+    let shape = Shape::ReadText {
+        at: Spot::Start,
+        movement: None,
+        reading: Reading::Units(RangeUnit::Line),
+        count: 1,
+        char_offset: false,
+    };
+    shapes.push(shape).expect("a step of the text's start");
+    let row = table::row(verbatim_protocol::peer::batch::OpKind::ReadText);
+    let lent = table::LIMIT - row.expect("its row").worst(1);
+    shapes
+        .push(asked(FieldsFrom::Start(Spot::Step(0, Of::Chunk)), lent))
+        .expect("a chunk read before it");
+    shapes
+}
+
+/// The step that reads it.
+fn reads_first_line(document: Subject<FormattedTextNodeRef>) -> Op {
+    Op::ReadTextWithFormatting(BatchStep::boxed(ReadTextWithFormatting {
+        subject: document,
+        at: Point::Start,
+        unit: TextUnit::Line,
+        count: 1,
+        formats: formats(),
+        controls: ReadSet::new(),
+        char_offset: false,
+    }))
+}
+
 /// What the run after `run` is asked, with the controls `open`.
 fn going_on(run: Ran, open: &[&str]) -> (FieldsFrom, Vec<ObjectId>) {
     let ranges = std::iter::once("reached").chain(run.frames.iter().copied());
@@ -216,19 +249,7 @@ fn read_logged(
                 .expect("ranges imported");
             range = ranges;
         } else {
-            let shape = Shape::ReadText {
-                at: Spot::Start,
-                movement: None,
-                reading: Reading::Units(RangeUnit::Line),
-                count: 1,
-                char_offset: false,
-            };
-            shapes.push(shape).expect("a step of the text's start");
-            let row = table::row(verbatim_protocol::peer::batch::OpKind::ReadText);
-            let lent = table::LIMIT - row.expect("its row").worst(1);
-            shapes
-                .push(asked(FieldsFrom::Start(Spot::Step(0, Of::Chunk)), lent))
-                .expect("a chunk read before it");
+            shapes = first_line();
             steps.push(step(StepRead::ReadText(TextAnswer {
                 moved: Ok(0),
                 first: UnitAnswer {
@@ -269,15 +290,7 @@ fn read_logged(
         super::weighs(script, "line", 400);
     }
     let _ = reader.worker.platform.take_counts();
-    let step = Op::ReadTextWithFormatting(BatchStep::boxed(ReadTextWithFormatting {
-        subject: Subject::from(document),
-        at: Point::Start,
-        unit: TextUnit::Line,
-        count: 1,
-        formats: formats(),
-        controls: ReadSet::new(),
-        char_offset: false,
-    }));
+    let step = reads_first_line(Subject::from(document));
     let (outcomes, lines) = logged(|| reader.ask_due(vec![step], due));
     let [StepOutcome::Done(Done::ReadTextWithFormatting(read))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
@@ -367,4 +380,68 @@ fn no_run_starts_once_half_the_time_is_gone() {
     let read = read("one two three", &runs, Some(Time(100)), false);
     let pieces = ["<", "one ", ">Unread", "TimedOut two three"];
     assert_eq!(read, (pieces.map(str::to_owned).to_vec(), 1, 0));
+}
+
+/// A window whose provider lacks an instruction that the read of controls needs
+/// has that read made by calls from then on, with no program sent, and its
+/// other steps by programs still.
+#[test]
+fn an_instruction_missing_for_controls_leaves_the_other_steps_their_programs() {
+    let mut reader = Reader::running_programs();
+    let script = reader.script();
+    focuses_document(script, true, &[]);
+    script.refresh(el("document"), OWN, Ok(el("document")));
+    let outcomes = reader.ask(vec![focus()]);
+    let [StepOutcome::Done(Done::Read(focused))] = outcomes.as_slice() else {
+        panic!("{outcomes:?}");
+    };
+    let ReaderNodeRef::Uia(document) = &focused.node else {
+        panic!("{:?} is not an element", focused.node);
+    };
+    let read = || reads_first_line(Subject::from(document));
+    let compares = Op::ComparePoints(BatchStep::boxed(ComparePoints {
+        subject: Subject::from(document),
+        point: Point::Start,
+        than: Point::End,
+    }));
+    let script = reader.script();
+    script.now(Time(0));
+    let unsupported = Err(ProgramFailure::Unsupported(0x22));
+    script.ran((el("document"), Vec::new()), &first_line(), &unsupported);
+    // The calls find no text, which ends their read.
+    script.document(el("document"), Ok(None));
+    let (_, lines) = logged(|| reader.ask(vec![read()]));
+    let fallback =
+        |line: &verbatim_test_log::Line| line.kind == verbatim_log::LineKind::UiaClassicFallback;
+    assert!(lines.iter().any(fallback), "{lines:?}");
+
+    let script = reader.script();
+    script.now(Time(0));
+    script.document(el("document"), Ok(None));
+    let mut shapes = Shapes::new();
+    let shape = Shape::ComparePoints {
+        point: Spot::Start,
+        than: Spot::End,
+    };
+    shapes.push(shape).expect("the text's ends");
+    let answer = ProgramAnswer {
+        text: Ok(true),
+        steps: vec![StepAnswer {
+            ran: None,
+            read: StepRead::ComparePoints(Ok(-1)),
+        }],
+    };
+    script.ran((el("document"), Vec::new()), &shapes, &Ok(answer));
+    let (outcomes, lines) = logged(|| reader.ask(vec![read(), compares]));
+    assert!(!lines.iter().any(fallback), "{lines:?}");
+    assert!(
+        matches!(
+            outcomes.as_slice(),
+            [
+                StepOutcome::Refused(_),
+                StepOutcome::Done(Done::ComparePoints(_))
+            ]
+        ),
+        "{outcomes:?}"
+    );
 }

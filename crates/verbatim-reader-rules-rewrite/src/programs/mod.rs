@@ -37,7 +37,7 @@ use verbatim_windows_calls::api::uia::TextUnit;
 use verbatim_windows_calls::api::{Missed, Unmade};
 
 use crate::execute::{self, Imported, Raw, Segment, text_range_unit};
-use crate::platform::{Abandoned, Apis, Platform};
+use crate::platform::{Abandoned, Apis, Classic, Platform};
 use crate::values::Object;
 
 pub use self::read::Unread;
@@ -122,12 +122,12 @@ pub fn next<A: Apis>(platform: &mut Platform<A>, segment: &mut Segment<'_, A>) -
         return Some(Next::Calls(first));
     };
     let element = element.clone();
-    match platform.is_classic(of.window().handle) {
-        Ok(false) => {}
+    let classic = match platform.classic(of.window().handle) {
         // A replay's miss is listed by its source, which fails the replay:
         // the steps run by calls, as for a program's miss.
-        Ok(true) | Err(Missed { .. }) => return Some(Next::Calls(first)),
-    }
+        Ok(Some(Classic::Every)) | Err(Missed { .. }) => return Some(Next::Calls(first)),
+        Ok(classic) => classic,
+    };
     let mut plan = Plan::new(first);
     // The place of the last step the program takes.
     let mut last = None;
@@ -136,6 +136,9 @@ pub fn next<A: Apis>(platform: &mut Platform<A>, segment: &mut Segment<'_, A>) -
             break;
         };
         if !(plan.shapes.is_empty() || same(&subject, &fused.subject())) {
+            break;
+        }
+        if classic == Some(Classic::Formatted) && matches!(fused, Fused::Formatted { .. }) {
             break;
         }
         if !plan.takes(platform, segment, &of, row, &fused) {
@@ -599,12 +602,19 @@ impl<A: Apis> Plan<A> {
         let answer = match platform.api().run(element, &ranges, &shapes) {
             Ok(Ok(answer)) => answer,
             Ok(Err(failure)) => {
-                if matches!(
-                    failure,
+                let classic = match failure {
+                    ProgramFailure::Unsupported(_) if fields > 0 => Some(Classic::Formatted),
                     ProgramFailure::Import(_)
-                        | ProgramFailure::Unsupported(_)
-                        | ProgramFailure::Unavailable(_)
-                ) && let Err(miss) = platform.keep_classic(ran.of.window().handle)
+                    | ProgramFailure::Unsupported(_)
+                    | ProgramFailure::Unavailable(_) => Some(Classic::Every),
+                    ProgramFailure::Execute(_)
+                    | ProgramFailure::Uia(_)
+                    | ProgramFailure::ResultType { .. }
+                    | ProgramFailure::MissingResult(_)
+                    | ProgramFailure::Failed { .. } => None,
+                };
+                if let Some(classic) = classic
+                    && let Err(miss) = platform.keep_classic(ran.of.window().handle, classic)
                 {
                     ran.stopped = Some(Stopped::Missed(miss));
                     return ran;
