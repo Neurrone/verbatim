@@ -816,8 +816,10 @@ fn facts<P: Windows>(platform: &mut P, window: WindowHandle) -> Call<WindowFacts
 /// its class does not edit text, else none: the reads NVDA makes to tell an edit
 /// field it does not know, and drawn text, whose window has no lines
 /// (`nvda/source/NVDAObjects/window/__init__.py` 138 to 148). The caret is
-/// Windows' to say; the lines are the application's, by a message bounded as
-/// every other is. NVDA takes a message that failed as no lines
+/// Windows' to say; the lines are the application's, by a message with no time
+/// limit of its own: Core withdraws the request once Windows calls the window
+/// hung or the user has left. NVDA sends the same message at the same point and
+/// waits too (Claude, 2026-12-25). NVDA takes a message that failed as no lines
 /// (`watchdog.py` 429 to 445), which here is a failure.
 ///
 /// # Errors

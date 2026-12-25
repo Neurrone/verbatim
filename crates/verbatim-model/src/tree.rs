@@ -315,8 +315,9 @@ impl Role {
     /// for a control with a text pattern (`nvda/source/NVDAObjects/__init__.py`
     /// 1590 to 1603). The reader asks no such control whether its text can be
     /// selected, and Core gives it the caret keys by its role.
-    // TODO(port): the editable state (1599), which Verbatim's states do not
-    // carry.
+    /// NVDA's other case, the editable state (1599), is no UI Automation
+    /// object's: there NVDA gives it only to a field of a text
+    /// (`nvda/source/NVDAObjects/UIA/web.py` 222).
     #[must_use]
     pub const fn has_navigable_text(self) -> bool {
         matches!(self, Self::EditableText | Self::Terminal | Self::Document)
