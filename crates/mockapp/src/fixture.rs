@@ -440,8 +440,8 @@ pub(crate) struct FixtureNode {
     /// `list_view` for a comctl32 list view in the report view
     /// ([`crate::list_view`]), `group_box` for a group box and the push
     /// buttons beside it ([`crate::group_box`]), or `check_box`,
-    /// `radio_buttons`, `combo_box` or `slider` for one of a dialog's
-    /// ([`crate::dialog_control`]).
+    /// `push_button`, `radio_buttons`, `combo_box`, `list_box`, `slider` or
+    /// `progress_bar` for one of a dialog's ([`crate::dialog_control`]).
     pub(crate) native: Option<String>,
     /// The control id a real list view is made with, 0 for none.
     pub(crate) control_id: u16,

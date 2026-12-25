@@ -33,6 +33,21 @@
       ]
     },
     {
+      "id": "sorted",
+      "role": "combo_box",
+      "name": "Sort by",
+      "children": [
+        { "id": "by_name", "role": "list_item", "name": "Name" },
+        { "id": "by_date", "role": "list_item", "name": "Date", "states": ["selected"] }
+      ]
+    },
+    {
+      "id": "grouped",
+      "role": "combo_box",
+      "name": "Group by",
+      "children": [{ "id": "by_type", "role": "list_item", "name": "Type" }]
+    },
+    {
       "id": "single",
       "role": "list",
       "name": "Single",

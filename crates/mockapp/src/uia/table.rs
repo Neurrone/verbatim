@@ -29,7 +29,7 @@ pub(super) fn pattern_for(
     index: usize,
     pattern_id: UIA_PATTERN_ID,
 ) -> Option<IUnknown> {
-    let (rows, columns, table) = {
+    let (rows, columns, table, counted) = {
         let guard = tree
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -38,10 +38,17 @@ pub(super) fn pattern_for(
             node.row_headers.clone(),
             node.column_headers.clone(),
             node.table,
+            counts(&guard.nodes, index),
         )
     };
     if table && (pattern_id == UIA_TablePatternId || pattern_id == UIA_GridPatternId) {
-        return Some(TableProvider.into());
+        return Some(
+            TableProvider {
+                rows: counted.0,
+                columns: counted.1,
+            }
+            .into(),
+        );
     }
     let headed = !(rows.is_empty() && columns.is_empty());
     (pattern_id == UIA_TableItemPatternId && headed).then(|| {
@@ -56,11 +63,27 @@ pub(super) fn pattern_for(
     })
 }
 
-/// A table, which lists no headers, counts and cells of its own: no test asks
-/// them. UI Automation takes the `Table` pattern as available only where the
+/// How many rows and columns the cells of the grid `grid` reach.
+fn counts(nodes: &[crate::tree::NodeData], grid: usize) -> (u32, u32) {
+    let cells = nodes.iter().filter_map(|node| node.cell);
+    cells
+        .filter(|cell| cell.grid == grid)
+        .fold((0, 0), |(rows, columns), cell| {
+            (
+                rows.max(cell.row.saturating_add(cell.row_span)),
+                columns.max(cell.column.saturating_add(cell.column_span)),
+            )
+        })
+}
+
+/// A table with as many rows and columns as its cells reach, which lists no
+/// headers and cells of its own: no test asks them. UI Automation takes the `Table` pattern as available only where the
 /// node gives the `Grid` pattern too.
 #[implement(ITableProvider, IGridProvider, Agile = false)]
-struct TableProvider;
+struct TableProvider {
+    rows: u32,
+    columns: u32,
+}
 
 impl ITableProvider_Impl for TableProvider_Impl {
     fn GetRowHeaders(&self) -> WinResult<*mut SAFEARRAY> {
@@ -79,10 +102,10 @@ impl IGridProvider_Impl for TableProvider_Impl {
         Err(Error::empty())
     }
     fn RowCount(&self) -> WinResult<i32> {
-        Ok(0)
+        Ok(i32::try_from(self.rows).unwrap_or(i32::MAX))
     }
     fn ColumnCount(&self) -> WinResult<i32> {
-        Ok(0)
+        Ok(i32::try_from(self.columns).unwrap_or(i32::MAX))
     }
 }
 

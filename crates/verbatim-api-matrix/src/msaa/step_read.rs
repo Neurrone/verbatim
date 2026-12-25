@@ -3,10 +3,11 @@
 
 use verbatim_model::Role;
 use verbatim_model::objects::MsaaIds;
-use verbatim_model::property::PropertyId;
+use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::{Missing, StepOutcome};
 use verbatim_reader_rules_rewrite::platform::{CallError, Field, GoneBy, Value};
 
+use crate::common::control::{self, Controls};
 use crate::common::{
     Api, CLIENT, Child, MockApp, Reader, Taskbar, after_gone, answer, hung, on_platform, read,
     role, text, values,
@@ -14,7 +15,7 @@ use crate::common::{
 
 const SET: [PropertyId; 2] = [PropertyId::Name, PropertyId::Role];
 
-/// The fixture's node, and the taskbar, read as they are.
+/// The fixture's node, the taskbar and real controls, read as they are.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
@@ -32,6 +33,40 @@ fn value() {
     assert_eq!(
         read,
         [text("Taskbar"), role(Role::Pane), text("Shell_TrayWnd")]
+    );
+    drop(taskbar);
+    real_controls();
+}
+
+/// Real controls and an item of two, their roles and their names, an access
+/// key's mark left out.
+fn real_controls() {
+    let app = MockApp::start_controls();
+    let on = Controls::of(&app);
+    let both = |read: &dyn Fn(PropertyId) -> Option<PropertyValue>| SET.map(read);
+    let own = |control| both(&|id| control::own(Api::Msaa, control, id));
+    let item = |control| both(&|id| control::of_item(Api::Msaa, control, 1, id));
+    assert_eq!(
+        [
+            own(on.save),
+            own(on.history),
+            own(on.same),
+            own(on.combo_box),
+            own(on.slider),
+            own(on.progress),
+            item(on.days),
+            item(on.tree),
+        ],
+        [
+            [text("Save"), role(Role::Button)],
+            [text("Keep history"), role(Role::CheckBox)],
+            [text("Same window"), role(Role::RadioButton)],
+            [text("Open to"), role(Role::ComboBox)],
+            [text("Volume"), role(Role::Slider)],
+            [text("Copied"), role(Role::ProgressBar)],
+            [text("Monday"), role(Role::ListItem)],
+            [text("Hardware"), role(Role::TreeItem)],
+        ]
     );
 }
 

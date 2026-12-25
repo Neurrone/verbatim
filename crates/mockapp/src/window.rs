@@ -142,6 +142,8 @@ pub(crate) fn run(
             Some("combo_box") => crate::dialog_control::combo_box(hwnd, &node)?,
             Some("list_box") => crate::dialog_control::list_box(hwnd, &node)?,
             Some("slider") => crate::dialog_control::slider(hwnd, &node)?,
+            Some("push_button") => crate::dialog_control::push_button(hwnd, &node)?,
+            Some("progress_bar") => crate::dialog_control::progress_bar(hwnd, &node)?,
             other => {
                 return Err(WindowError(format!(
                     "a fixture node is the native control {other:?}, which mockapp does not make"

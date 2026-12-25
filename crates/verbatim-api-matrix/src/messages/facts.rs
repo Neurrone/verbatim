@@ -12,9 +12,10 @@ use verbatim_reader_rules_rewrite::platform::{
     LineCount, LineStart, PlainFacts, PlainRead, WindowFacts, Windows as _,
 };
 use verbatim_win32::window::{
-    Readability, ghost_of, hung_window_from_ghost, readability, thread_and_process,
-    window_class_name, window_text,
+    Readability, ghost_of, hung_window_from_ghost, input_desktop_opens, readability,
+    thread_and_process, window_class_name, window_text,
 };
+use verbatim_windows_calls::api::Ancestor;
 use verbatim_windows_calls::api::msaa::IntegerMessage;
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -474,6 +475,53 @@ fn a_ghost_and_the_hung_window_it_stands_for_name_each_other() {
     // Answered by the window's thread, which handles messages again.
     app.apply("set-name level Again");
     assert_eq!(readability(window), Readability::Readable);
+}
+
+/// A dialog, an owned window of `WS_POPUP`, is its own root, and its root owner is
+/// the window that owns it, which is its own root owner; a control's of both is
+/// the window it is in. An owned window without that style is its own root owner
+/// too: Windows walks by `GetParent`, which gives a popup's owner alone. A window
+/// of `WS_EX_TOPMOST` alone is topmost.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn a_dialogs_root_owner_is_its_owner() {
+    let app = MockApp::start(Api::Msaa);
+    let owner = OwnWindow::show();
+    let dialog = OwnWindow::show_owned(&owner, true);
+    let overlapped = OwnWindow::show_owned(&owner, false);
+    let windows = [
+        owner.window(),
+        dialog.window(),
+        overlapped.window(),
+        app.native("Edit"),
+    ];
+    let read = on_platform(move |platform| {
+        windows.map(|window| {
+            let mut above = |which| platform.ancestor(window, which).expect("a live call");
+            let above = [above(Ancestor::Root), above(Ancestor::RootOwner)];
+            let facts = platform.window(window).expect("a live call");
+            (above, facts.expect("the window is there").topmost)
+        })
+    });
+    let [owner, dialog, overlapped, _] = windows;
+    assert_eq!(
+        read,
+        [
+            ([Some(owner), Some(owner)], false),
+            ([Some(dialog), Some(owner)], true),
+            ([Some(overlapped), Some(overlapped)], true),
+            ([Some(app.window()), Some(app.window())], false),
+        ]
+    );
+}
+
+/// The user's desktop is open to this process, as Verbatim asks after Windows
+/// switches desktops. The secure desktop, which is not, takes a lock or an
+/// elevation prompt.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn the_users_desktop_opens() {
+    assert!(input_desktop_opens());
 }
 
 /// Checks what was read of an enabled window whose style is visible.

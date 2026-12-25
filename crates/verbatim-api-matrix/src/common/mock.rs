@@ -44,9 +44,11 @@ impl MockApp {
 
     /// The same over the controls of a dialog that a user changes
     /// (`fixtures/controls.json`), its window shown as a dialog's is: a check
-    /// box, a group of two radio buttons with the first chosen, a combo box at the
+    /// box, a push button and a half checked and a disabled check box, a group of
+    /// two radio buttons with the first chosen, a combo box at the
     /// first of its three choices, a slider at 40, a tree view whose first item
-    /// holds two and is collapsed, a tree view with check boxes of its own, and a
+    /// holds two and is collapsed, a tree view with check boxes of its own, a
+    /// progress bar at 43, and a
     /// list view and a list box of which several items can be selected and none is.
     /// Each is changed by its own messages ([`super::control`]).
     pub fn start_controls() -> Self {
@@ -56,8 +58,9 @@ impl MockApp {
     /// The same over lists with children selected (`fixtures/chosen.json`):
     /// mockapp's own, whose second child is; a Win32 list view, whose second
     /// and third of three are and whose second has its focus; and a tree view,
-    /// whose second item is; then two more of mockapp's own, whose second child is,
-    /// and both of whose are.
+    /// whose second item is; then two combo boxes with no value of their own, whose
+    /// second choice is and none of whose are, and two more lists of mockapp's own,
+    /// whose second child is, and both of whose are.
     pub fn start_chosen(api: Api) -> Self {
         Self::start_over(api, "chosen.json")
     }

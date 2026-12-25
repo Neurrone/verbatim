@@ -96,8 +96,8 @@ impl UiaRead {
     /// only when that window is gone, but for its parent's class; for whether
     /// it is content, which it is unless it says not; for whether it is off
     /// screen, which it is not unless it says so; and for the description of
-    /// its provider and its legacy state, which UI Automation makes for every
-    /// element.
+    /// its provider, its process and its legacy state, which UI Automation makes
+    /// for every element.
     #[must_use]
     pub const fn can_miss(self) -> bool {
         !matches!(
@@ -109,6 +109,7 @@ impl UiaRead {
                     | CachedId::TopLevelWindowClass
                     | CachedId::IsContent
                     | CachedId::ProviderDescription
+                    | CachedId::Process
                     | CachedId::LegacyState
                     | CachedId::Offscreen
             )

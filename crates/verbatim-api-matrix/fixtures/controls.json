@@ -88,6 +88,29 @@
       ]
     },
     {
+      "id": "save",
+      "role": "button",
+      "name": "&Save",
+      "native": "push_button",
+      "location": [10, 210, 100, 25]
+    },
+    {
+      "id": "history",
+      "role": "check_box",
+      "name": "&Keep history",
+      "states": ["mixed"],
+      "native": "check_box",
+      "location": [10, 240, 200, 20]
+    },
+    {
+      "id": "updates",
+      "role": "check_box",
+      "name": "Updates",
+      "states": ["checked", "disabled"],
+      "native": "check_box",
+      "location": [10, 265, 200, 20]
+    },
+    {
       "id": "services",
       "role": "tree",
       "native": "tree_view",
@@ -97,6 +120,14 @@
         { "id": "mail", "role": "tree_item", "name": "Mail" },
         { "id": "print", "role": "tree_item", "name": "Print" }
       ]
+    },
+    {
+      "id": "copied",
+      "role": "progress_bar",
+      "name": "Copied",
+      "value": "43",
+      "native": "progress_bar",
+      "location": [430, 310, 200, 20]
     }
   ]
 }

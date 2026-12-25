@@ -4,15 +4,17 @@
 //! with no key pressed on the desktop.
 
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::{State, WindowHandle};
+use verbatim_model::{Rect, State, WindowHandle};
 use verbatim_protocol::peer::EventKind;
+use verbatim_protocol::peer::batch::StepPlace;
+use verbatim_protocol::peer::walk::StepMove;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Controls::{TVGN_CARET, TVM_MAPACCIDTOHTREEITEM, TVM_SELECTITEM};
 use windows::Win32::UI::WindowsAndMessaging::{
     PostMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_SETTEXT,
 };
 
-use super::{CLIENT, Listener, MockApp, WAIT, msaa_child, property_after};
+use super::{Api, CLIENT, Listener, MockApp, Reached, WAIT, msaa_child, path, property_after};
 
 /// The virtual key code of Space.
 pub const SPACE: u16 = 0x20;
@@ -31,6 +33,14 @@ pub struct Controls {
     pub same: WindowHandle,
     /// The radio button "Own window".
     pub own: WindowHandle,
+    /// The push button "&Save".
+    pub save: WindowHandle,
+    /// The check box "&Keep history" of three states, half checked.
+    pub history: WindowHandle,
+    /// The check box "Updates", checked and disabled.
+    pub updates: WindowHandle,
+    /// The progress bar "Copied", at 43.
+    pub progress: WindowHandle,
     /// The combo box "Open to".
     pub combo_box: WindowHandle,
     /// The slider "Volume".
@@ -52,8 +62,8 @@ impl Controls {
     ///
     /// When mockapp made other ones.
     pub fn of(app: &MockApp) -> Self {
-        let [check_box, same, own] = app.natives("Button")[..] else {
-            panic!("the fixture has three buttons");
+        let [check_box, same, own, push, history, updates] = app.natives("Button")[..] else {
+            panic!("the fixture has six buttons");
         };
         let [tree, checks] = app.natives("SysTreeView32")[..] else {
             panic!("the fixture has two tree views");
@@ -62,6 +72,10 @@ impl Controls {
             check_box,
             same,
             own,
+            save: push,
+            history,
+            updates,
+            progress: app.native("msctls_progress32"),
             combo_box: app.native("ComboBox"),
             slider: app.native("msctls_trackbar32"),
             tree,
@@ -114,6 +128,44 @@ impl Controls {
         });
         changes.collect()
     }
+}
+
+/// The value read through `api` of the property `id` of `control`'s own object.
+pub fn own(api: Api, control: WindowHandle, id: PropertyId) -> Option<PropertyValue> {
+    property_after(Vec::new(), api.window(control), id)
+}
+
+/// The value read through `api` of the property `id` of the item `item` of
+/// `control`, counted from 1, one of its first level with none open above it.
+pub fn of_item(api: Api, control: WindowHandle, item: u8, id: PropertyId) -> Option<PropertyValue> {
+    match api {
+        Api::Msaa => property_after(Vec::new(), msaa_child(control, item.into()), id),
+        Api::Uia => {
+            let mut moves = vec![StepMove::FirstChild];
+            moves.extend((1..item).map(|_| StepMove::Next));
+            let to_item = path(api.window(control), &moves, &[]);
+            property_after(vec![to_item], Reached::Answered(StepPlace(0)), id)
+        }
+    }
+}
+
+/// Where Windows says `control` is on the screen.
+///
+/// # Panics
+///
+/// When it is gone.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "compared with a read's answer, which may be none"
+)]
+pub fn place(control: WindowHandle) -> Option<PropertyValue> {
+    let at = verbatim_win32::window::rect(isize::from(control)).expect("the control is there");
+    Some(PropertyValue::Rect(Rect {
+        left: at.left,
+        top: at.top,
+        width: at.right - at.left,
+        height: at.bottom - at.top,
+    }))
 }
 
 /// The handle of the item of the child id `child` of the tree view `tree`.

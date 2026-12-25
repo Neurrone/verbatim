@@ -11,8 +11,9 @@ use verbatim_model::WindowHandle;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MSG, PostMessageW,
-    PostQuitMessage, RegisterClassW, SW_SHOWNA, ShowWindow, WINDOW_EX_STYLE, WM_CLOSE, WM_DESTROY,
-    WM_KEYDOWN, WM_KEYUP, WNDCLASSW, WS_OVERLAPPEDWINDOW,
+    PostQuitMessage, RegisterClassW, SW_SHOWNA, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE,
+    WM_CLOSE, WM_DESTROY, WM_KEYDOWN, WM_KEYUP, WNDCLASSW, WS_CAPTION, WS_EX_TOPMOST,
+    WS_OVERLAPPEDWINDOW, WS_POPUP,
 };
 use windows::core::w;
 
@@ -48,11 +49,31 @@ impl OwnWindow {
     ///
     /// When it cannot be made.
     pub fn show() -> Self {
+        Self::start(WS_OVERLAPPEDWINDOW, None)
+    }
+
+    /// Shows a window that `owner` owns and that stays above every other
+    /// (`WS_EX_TOPMOST`): of the style a dialog has (`WS_POPUP`), or of a
+    /// program's main window.
+    ///
+    /// # Panics
+    ///
+    /// When it cannot be made.
+    pub fn show_owned(owner: &Self, dialog: bool) -> Self {
+        let style = if dialog {
+            WS_POPUP | WS_CAPTION
+        } else {
+            WS_OVERLAPPEDWINDOW
+        };
+        Self::start(style, Some(owner.window))
+    }
+
+    fn start(style: WINDOW_STYLE, owner: Option<WindowHandle>) -> Self {
         let (made, window) = mpsc::channel();
         let (told, keys) = mpsc::channel();
         let thread = std::thread::spawn(move || {
             KEYS.set(Some(told));
-            made.send(create()).expect("the test waits");
+            made.send(create(style, owner)).expect("the test waits");
             pump();
         });
         let window = window.recv_timeout(WAIT).expect("the window is made");
@@ -110,9 +131,10 @@ impl Drop for OwnWindow {
     }
 }
 
-/// Makes the window on the calling thread; its handle.
+/// Makes the window of `style` on the calling thread, topmost where `owner` owns it; its
+/// handle.
 #[expect(unsafe_code, reason = "a window's class and creation are raw calls")]
-fn create() -> isize {
+fn create(style: WINDOW_STYLE, owner: Option<WindowHandle>) -> isize {
     let class = WNDCLASSW {
         lpfnWndProc: Some(window_proc),
         lpszClassName: w!("VerbatimMatrixOwnWindow"),
@@ -122,18 +144,19 @@ fn create() -> isize {
     // and which changes nothing.
     // SAFETY: a class whose name and procedure live as long as the process.
     let _registered = unsafe { RegisterClassW(&raw const class) };
-    // SAFETY: the class is registered; no parent, menu or creation data.
+    // SAFETY: the class is registered; no menu or creation data; an owner is a window of
+    // this process's, which outlives this one.
     let made = unsafe {
         CreateWindowExW(
-            WINDOW_EX_STYLE::default(),
+            owner.map_or(WINDOW_EX_STYLE::default(), |_| WS_EX_TOPMOST),
             w!("VerbatimMatrixOwnWindow"),
             w!("Verbatim Matrix Own Window"),
-            WS_OVERLAPPEDWINDOW,
+            style,
             40,
             40,
             320,
             200,
-            None,
+            owner.map(|owner| HWND(isize::from(owner) as *mut core::ffi::c_void)),
             None,
             None,
             None,

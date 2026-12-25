@@ -7,6 +7,8 @@
 mod act_release_at_exit;
 mod act_send_held_stroke;
 mod facts;
+mod read_name;
+mod read_states;
 mod step_caret;
 mod step_compare_selection;
 mod step_read_range;
@@ -14,12 +16,23 @@ mod step_read_text;
 
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
+use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::{Done, Earlier, Op, StepOutcome, StepPlace, Subject};
 use verbatim_protocol::peer::fixtures::{TRACE, request};
-use verbatim_protocol::peer::{ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef, TextNodeRef};
+use verbatim_protocol::peer::reference::PlainWindow;
+use verbatim_protocol::peer::{CoreRef, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef, TextNodeRef};
 use verbatim_reader_rules_rewrite::run::Run;
 
-use crate::common::{CLIENT, Child, Job, MockApp, Outcome, Reached, batch, hung_after, read};
+use crate::common::{
+    CLIENT, Child, Job, MockApp, Outcome, Reached, batch, hung_after, property_after, read,
+};
+
+/// What a window is read as without its application, a hung one's or one in
+/// front that no API reads: the property `id` from Windows alone.
+pub(crate) fn plain(window: WindowHandle, id: PropertyId) -> Option<PropertyValue> {
+    let window = Subject::<CoreRef<PlainWindow>>::plain(window);
+    property_after(Vec::new(), window, id)
+}
 
 /// The text the steps' cells read: two lines, the second the last.
 pub(crate) const TEXT: &str = "First\r\nSecond";

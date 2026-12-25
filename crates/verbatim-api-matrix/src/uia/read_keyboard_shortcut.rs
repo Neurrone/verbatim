@@ -5,9 +5,11 @@
 
 use verbatim_model::property::PropertyId;
 
+use crate::common::control::{self, Controls};
 use crate::common::{Api, Child, MockApp, property, text};
 
-/// The fixture's shortcut, a control's access key.
+/// The fixture's shortcut, a control's access key; and a real button's and
+/// check box's, which its text marks.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
@@ -15,6 +17,14 @@ fn value() {
     assert_eq!(
         property(&app, Child::Notes, PropertyId::KeyboardShortcut),
         text("Alt+F")
+    );
+    drop(app);
+    let app = MockApp::start_controls();
+    let on = Controls::of(&app);
+    let read = |own| control::own(Api::Uia, own, PropertyId::KeyboardShortcut);
+    assert_eq!(
+        [read(on.save), read(on.history)],
+        [text("Alt+s"), text("Alt+k")]
     );
 }
 

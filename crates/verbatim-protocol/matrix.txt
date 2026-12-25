@@ -238,7 +238,7 @@ read Name
   uia: supported uia::read_name
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_name
-  messages: planned events-objects
+  messages: supported messages::read_name
   ia2: planned browse
   java: planned java
   office: not applicable, not an object model property
@@ -265,7 +265,7 @@ read States
   uia: supported uia::read_states
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_states
-  messages: planned events-objects
+  messages: supported messages::read_states
   ia2: supported ia2::read_states
   java: planned java
   office: not applicable, not an object model property
@@ -316,9 +316,9 @@ read Level
   office: not applicable, not an object model property
 
 read Rect
-  uia: planned events-objects
+  uia: supported uia::read_rect
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned events-objects
+  msaa: supported msaa::read_rect
   messages: planned events-objects
   ia2: planned browse
   java: planned java
@@ -345,14 +345,14 @@ read AutomationId
 read NativeWindow
   uia: supported uia::read_native_window
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: planned events-objects
+  msaa: supported msaa::read_native_window
   messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: not applicable, read from the object's window, not through IAccessible2
   java: not applicable, read from the object's window, not through the Java bridge
   office: not applicable, not an object model property
 
 read Process
-  uia: planned events-objects
+  uia: supported uia::read_process
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: planned events-objects
   messages: not applicable, read by UI Automation or MSAA, never by a window message
@@ -388,7 +388,7 @@ read HasTextPattern
   office: not applicable, not an object model property
 
 read RangeValue
-  uia: planned events-objects
+  uia: supported uia::read_range_value
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message
@@ -406,7 +406,7 @@ read Cell
   office: not applicable, not an object model property
 
 read TableCounts
-  uia: planned events-objects
+  uia: supported uia::read_table_counts
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: planned events-objects
