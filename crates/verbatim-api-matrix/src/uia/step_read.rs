@@ -1,16 +1,20 @@
 //! `step Read` through UI Automation: a read of a node of mockapp's fixture,
 //! and of the shell's taskbar, a real application's window.
 
-use verbatim_model::property::PropertyId;
+use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
-use verbatim_protocol::peer::batch::{Missing, StepOutcome};
+use verbatim_protocol::peer::CoreRef;
+use verbatim_protocol::peer::batch::{Missing, StepOutcome, Subject, SubjectSeal};
+use verbatim_protocol::peer::reference::UiaNode;
 use verbatim_reader_rules_rewrite::platform::{Access, CallError, GoneBy, Value, cached};
 use verbatim_reader_rules_rewrite::values::uia;
 
 use crate::common::{
-    Api, Child, MockApp, Reader, Taskbar, after_gone, answer, hung, on_platform, read, role, text,
-    values,
+    Api, Child, MockApp, Reader, Taskbar, after_gone, answer, hung, hung_after, on_platform, read,
+    role, text, values,
 };
+
+use super::event_uia_focus::in_front;
 
 const SET: [PropertyId; 2] = [PropertyId::Name, PropertyId::Role];
 
@@ -126,4 +130,35 @@ fn hang() {
     // element's cache in that one call, so its answer is whole.
     let outcome = outcome.expect("the held call was the step's last");
     assert_eq!(values(&outcome), [text("Notes")]);
+    drop(app);
+    stops_at_the_first_request_of_its_focus();
+}
+
+/// A program that stops answering exactly as Core first asks it for its focused
+/// element (`focus_of`), mockapp in front with its slider focused: the call
+/// held is the window's own answer to `WM_GETOBJECT`, before mockapp is asked
+/// what has the focus, so the reader has no element. The same request made once
+/// the program answers finds the slider.
+fn stops_at_the_first_request_of_its_focus() {
+    let (mut app, _own, _listener) = in_front();
+    app.apply("focus level");
+    // What `focus_of` asks, the focused element's identity, and its name.
+    let asked = || {
+        let focus = Subject::<CoreRef<UiaNode>>::focus(SubjectSeal::fixture());
+        read(focus, &[PropertyId::RuntimeId, PropertyId::Name])
+    };
+    let (held, outcome) = hung_after(&mut app, Child::Notes, |_, _| vec![asked(), asked()]);
+    assert_eq!(
+        (held.as_str(), outcome.is_none()),
+        ("GetObject", true),
+        "{outcome:?}"
+    );
+    let mut reader = Reader::new();
+    let mut found = reader.keep(vec![asked()]);
+    let read = values(&found[0]);
+    let [name, Some(PropertyValue::RuntimeId(_))] = read.as_slice() else {
+        panic!("the focus is not found: {found:?}");
+    };
+    assert_eq!(name, &text("Level"));
+    reader.release(&mut found);
 }
