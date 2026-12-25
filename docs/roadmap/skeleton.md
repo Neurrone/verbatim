@@ -93,10 +93,8 @@ Every scenario with a recording is recorded again, once, after the last foundati
 
 ### The measure of the goals
 
-The two worked examples use foundations above where they fit.
-
 - [ ] The measure of a change: the crates and modules it touches outside its feature, and its spread against NVDA's files for the same behaviour; files are not counted, since the 1,000-line split raises file counts.
-- [ ] The two worked examples, a UI Automation toggle button's pressed state and the focus's new name, built and measured against the 2-times target. Both are built. Measured beside them (Dickson, 2026-12-26): features of their usual size built since, which are the better test, among them a change on a focused classic control, a selection's changes in an edit field, and the table and headers of a focused cell. Each count takes in everything the feature needed, with what other features share given apart, and names what it did beyond NVDA.
+- [ ] Three features built in this phase measured against the 2-times target (Dickson, 2026-12-26): a change on a focused classic control, a selection's changes in an edit field, and the table and headers of a focused cell. Each count takes in everything the feature needed, its corrections too, gives apart what other features share, and names what it did beyond NVDA.
 - [x] An experiment that times a call into a sandboxed Wasm guest and back, without Core. On 2026-12-24 a call at a key's pace took about 0.13 ms at the median, idle or busy, where [the extensions design](../design/extensions.md) assumed 1 to 1.5 ms; three reads answered at once made it about 0.3 ms. A real read adds the outpost's time, which was not measured, and the guest was written by hand, not in Rust. Starting a host took about 11 ms, so hosts start before an event needs them.
 
 ## What is built
@@ -354,7 +352,7 @@ Each kept crate is checked for unwritable invalid states, no value standing for 
 
 - Every item above checked or ruled.
 - The review of the whole rewrite's architecture that closes a phase is done, in a session of its own (Dickson, 2026-12-25). The performance measurements that go with it are still to be made.
-- The two worked examples measured against the 2-times target.
+- The three features measured against the 2-times target.
 - The scenarios recorded again after the last foundation, in the current format, replayed on every push, and run live on Dickson's machine, since GitHub cannot run those that need Windows 11's Notepad or File Explorer (Dickson, 2026-12-23).
 
 ## Progress

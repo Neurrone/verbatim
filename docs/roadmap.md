@@ -21,7 +21,7 @@ Full web, with every feature of the old product restored, by 2027-01-31.
 A narrow slice that shows whether the rewrite meets its goals, and the foundation for everything else. Its processes, Core's queue, recording and replay, containment and tooling are built. The common reads, the text read with its controls and formatting, and the scenarios recorded again are built too. What remains is a few items of the foundations and the measure of its goals.
 
 - Depends on: the decisions of record; Dickson's approval of the text answer's new shape.
-- Exit: every item checked or ruled; the two worked examples measured against the 2-times target; the scenarios recorded again after the last foundation, replayed on every push and run live on Dickson's machine.
+- Exit: every item checked or ruled; three features built in the phase measured against the 2-times target; the scenarios recorded again after the last foundation, replayed on every push and run live on Dickson's machine.
 - [Skeleton](roadmap/skeleton.md).
 
 ### Compile times
