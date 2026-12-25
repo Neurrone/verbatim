@@ -112,7 +112,7 @@ pub fn print_batches(paths: &[PathBuf], out: &mut dyn Write) -> Result<(), LoadD
     let total = all.len();
     writeln!(
         out,
-        "{total} batches, {several} of more than one call, {worth} that a program might shorten"
+        "{total} batches of the outposts, {several} of more than one call, {worth} that a program might shorten; the listener's are left out, since it makes no program"
     )
     .map_err(LoadDbError::Out)?;
     all.sort_by_key(|(_, batch)| std::cmp::Reverse((batch.saved(), batch.took)));
