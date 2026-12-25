@@ -17,6 +17,8 @@
 //! Tier: Windows-specific. The WASAPI implementation of `verbatim-audio`'s `AudioDevice` seam (decisions D5 and D17), a separate crate so the mixer and everything coded against it carries no Windows dependency. Start reading at `mixer(recorder)` and `WasapiDevice`.
 //!
 //! - The mixer's audio thread makes the device and calls `open`, so COM (MTA) and the stream live on that thread, which its owner registers with MMCSS (`MixerBuilder::on_audio_thread`), and the device is dropped there. The device is not `Send`, which a `compile_fail` doctest on `WasapiDevice` pins.
+//! - What a stream plays after a stop begins with one silent frame, which the mixer never hears of (`Playback`): Windows fades in a stream that starts on a frame that is not silent, over 10 ms, and an utterance's first consonant with it.
+//! - Windows is told, as each stream opens, not to lower Verbatim during a call in another program (`never_lowered`).
 //! - The stream's own running state and the mixer's `Device` record of what it asked are two facts, and neither judges the other's.
 //! - `WasapiEvents::signal` makes auto-reset events, whose set stays until the next wait takes it, so no wake is lost; a wait Windows answers `WAIT_FAILED` is an `AudioError::Device`, never taken for a wake; when Windows cannot make an event the mixer does not build, so no thread waits on a lock in its place.
 //! - The default device's change wakes the audio thread, which may be waiting for it with no stream open (`Stream::Reopening`).
@@ -60,9 +62,9 @@ use windows::Win32::Foundation::{HANDLE, RPC_E_CHANGED_MODE, WAIT_EVENT, WAIT_FA
 use windows::Win32::Media::Audio::{
     AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
     AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioClient,
-    IAudioClock, IAudioRenderClient, IMMDeviceEnumerator, IMMNotificationClient,
-    MMDeviceEnumerator, WAVEFORMATEX, WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0, eConsole,
-    eRender,
+    IAudioClock, IAudioRenderClient, IAudioSessionControl2, IAudioSessionManager2, IMMDevice,
+    IMMDeviceEnumerator, IMMNotificationClient, MMDeviceEnumerator, WAVEFORMATEX,
+    WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0, eConsole, eRender,
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
@@ -71,12 +73,18 @@ use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerforma
 use windows::Win32::System::Threading::{
     CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
 };
-use windows::core::{GUID, HRESULT, PCWSTR};
+use windows::core::{GUID, HRESULT, Interface as _, PCWSTR};
 
 use watcher::DeviceWatcher;
 
 /// WASAPI's units of time, of 100 nanoseconds, in a millisecond.
 const UNITS_PER_MS: i64 = 10_000;
+
+/// The silent frame a stopped stream's audio begins with ([`Playback`]).
+const LEAD_FRAMES: u32 = 1;
+
+/// That frame's length in WASAPI's units, rounded up.
+const LEAD_UNITS: i64 = 209;
 
 /// `WAVE_FORMAT_EXTENSIBLE`, the format tag of a [`WAVEFORMATEXTENSIBLE`].
 const WAVE_FORMAT_EXTENSIBLE: u16 = 0xFFFE;
@@ -230,6 +238,83 @@ impl Defaults {
     }
 }
 
+/// Where a stream is between its stops.
+///
+/// Windows fades a stream in when the first frame it is given after a start is
+/// not silent: measured on 2026-12-25 by capturing what this process played, at
+/// 0.2% of what was given over the first 16 frames, 17% by 5 ms and all of it
+/// from 10 ms. The leading silence of speech is trimmed, and the mixer stops the
+/// stream whenever it has nothing to play, so that took the first consonant of
+/// what is said after a pause. One silent frame before it prevents the fade, as
+/// in NVDA (`nvda/nvdaHelper/local/wasapi.cpp` 360 to 365, NVDA discussion 17697). A
+/// stream that runs dry and is not stopped does not fade.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Playback {
+    /// Stopped, with nothing queued: the next write puts the silent frame first.
+    Stopped,
+    /// Stopped, with the silent frame and what followed it queued.
+    Queued,
+    /// Started, the silent frame first.
+    Running,
+}
+
+impl Playback {
+    /// The silent frames that the next write begins with.
+    fn lead(self) -> u32 {
+        match self {
+            Self::Stopped => LEAD_FRAMES,
+            Self::Queued | Self::Running => 0,
+        }
+    }
+}
+
+/// Whether Windows lowers Verbatim's voice during a call in another program, as
+/// it does every other program's sound by default.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Lowering {
+    /// No stream has opened, so Windows was not asked.
+    NotAsked,
+    /// Windows was asked not to, for the stream opened last.
+    OptedOut,
+    /// Windows refused, which was logged.
+    Refused,
+}
+
+impl Lowering {
+    /// After Windows' answer for one more stream. A refusal costs only the
+    /// opting out, never the stream, and is logged once until one is accepted.
+    fn answered(self, answer: windows::core::Result<()>) -> Self {
+        match answer {
+            Ok(()) => Self::OptedOut,
+            Err(error) => {
+                if self != Self::Refused {
+                    log::handled!(
+                        Category::Audio,
+                        %error, "Windows cannot be told to leave Verbatim's volume alone during calls"
+                    );
+                }
+                Self::Refused
+            }
+        }
+    }
+}
+
+/// Has Windows not lower this process's sound on `device` while a call is on, as
+/// NVDA does for each stream it opens (`nvda/nvdaHelper/local/wasapi.cpp` 309 to
+/// 313 and 694 to 715, NVDA issue 17349). Microsoft asks for it as the stream is
+/// created, since it takes effect only when a stream next starts; it names no
+/// thread, and the audio thread is in COM's multithreaded apartment. The session
+/// is the process's default one, which every stream here joins.
+fn never_lowered(device: &IMMDevice) -> windows::core::Result<()> {
+    // SAFETY: a plain COM call on an object this thread owns.
+    let manager: IAudioSessionManager2 = unsafe { device.Activate(CLSCTX_ALL, None) }?;
+    // SAFETY: as above; no id and no flags name the process's default session.
+    let session = unsafe { manager.GetAudioSessionControl(None, 0) }?;
+    let session: IAudioSessionControl2 = session.cast()?;
+    // SAFETY: as above.
+    unsafe { session.SetDuckingPreference(true) }
+}
+
 /// An open shared-mode stream.
 struct Stream {
     client: IAudioClient,
@@ -239,7 +324,7 @@ struct Stream {
     clock: IAudioClock,
     clock_frequency: u64,
     event: Event,
-    running: bool,
+    playback: Playback,
 }
 
 /// A mixer playing through the WASAPI device: its events made here, the
@@ -315,6 +400,7 @@ pub struct WasapiDevice {
     /// The default device's changes when the last open began.
     opened_at: u64,
     events: WasapiEvents,
+    lowering: Lowering,
     /// Bound to the thread that made it, the mixer's audio thread.
     _audio_thread: PhantomData<*const ()>,
 }
@@ -335,6 +421,7 @@ impl WasapiDevice {
             }),
             opened_at: 0,
             events: events.clone(),
+            lowering: Lowering::NotAsked,
             _audio_thread: PhantomData,
         }
     }
@@ -378,7 +465,7 @@ impl WasapiDevice {
     }
 
     /// Opens a shared-mode stream on the current default render device, with the
-    /// frames its buffer holds.
+    /// frames its buffer holds beside the silent one ([`Playback`]).
     ///
     /// A failure may clear with no notification from Windows, so none is waited
     /// for: an active device refuses a stream while another program holds it in
@@ -424,7 +511,9 @@ impl WasapiDevice {
                 AUDCLNT_STREAMFLAGS_EVENTCALLBACK
                     | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM
                     | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-                i64::from(DEVICE_QUEUE_MS).saturating_mul(UNITS_PER_MS),
+                i64::from(DEVICE_QUEUE_MS)
+                    .saturating_mul(UNITS_PER_MS)
+                    .saturating_add(LEAD_UNITS),
                 0,
                 (&raw const format).cast(),
                 None,
@@ -439,7 +528,7 @@ impl WasapiDevice {
         // SAFETY: as above.
         let buffer_frames = unsafe { client.GetBufferSize() }
             .map_err(|error| device_error("read the buffer size", &error))?;
-        let buffer_frames = NonZeroU32::new(buffer_frames)
+        let buffer_frames = NonZeroU32::new(buffer_frames.saturating_sub(LEAD_FRAMES))
             .ok_or_else(|| AudioError::Device("the stream's buffer holds no frames".to_owned()))?;
         // SAFETY: as above.
         let render: IAudioRenderClient = unsafe { client.GetService() }
@@ -450,6 +539,7 @@ impl WasapiDevice {
         // SAFETY: a plain COM call on the clock just obtained.
         let clock_frequency = unsafe { clock.GetFrequency() }
             .map_err(|error| device_error("read the clock's frequency", &error))?;
+        self.lowering = self.lowering.answered(never_lowered(&device));
         Ok((
             Stream {
                 client,
@@ -457,7 +547,7 @@ impl WasapiDevice {
                 clock,
                 clock_frequency,
                 event,
-                running: false,
+                playback: Playback::Stopped,
             },
             buffer_frames,
         ))
@@ -506,6 +596,8 @@ impl AudioDevice for WasapiDevice {
         Ok(buffer)
     }
 
+    /// Counts the silent frame too until the device takes its first period, which
+    /// the mixer, knowing how much it wrote, leaves out.
     fn queued_frames(&mut self) -> Result<u32, AudioError> {
         let stream = self.stream()?;
         // SAFETY: a plain COM call on the stream this device owns.
@@ -529,30 +621,45 @@ impl AudioDevice for WasapiDevice {
         let bytes = frames
             .saturating_mul(channels.get())
             .saturating_mul(std::mem::size_of::<f32>());
+        let lead = stream.playback.lead();
+        let frame_count = frame_count.saturating_add(lead);
+        let lead_bytes = usize::from(lead > 0)
+            .saturating_mul(channels.get())
+            .saturating_mul(std::mem::size_of::<f32>());
         // SAFETY: GetBuffer returns room for `frames` frames of the stream's
-        // float format, `bytes` bytes, which is exactly what is copied, byte
+        // float format, `bytes` bytes, after the silent one's `lead_bytes`,
+        // which is exactly what is zeroed and copied, byte
         // by byte, so the buffer's alignment, which WASAPI does not
         // document, does not matter; `frames` is not zero, so the pointer is
         // valid. The buffer is released with the same frame count.
         let buffer = unsafe { stream.render.GetBuffer(frame_count) }
             .map_err(|error| device_error("get the render buffer", &error))?;
-        // SAFETY: as above: `buffer` has room for `bytes` bytes, and
-        // `samples` holds at least that many.
+        // SAFETY: as above: `buffer` has room for `lead_bytes` and `bytes`
+        // bytes, and `samples` holds at least the latter. Zero bytes are
+        // silence in a float format.
+        unsafe { std::ptr::write_bytes(buffer, 0, lead_bytes) };
+        // SAFETY: as above, and `lead_bytes` is within the buffer.
+        let after_lead = unsafe { buffer.add(lead_bytes) };
+        // SAFETY: as above.
         unsafe {
-            std::ptr::copy_nonoverlapping(samples.as_ptr().cast::<u8>(), buffer, bytes);
+            std::ptr::copy_nonoverlapping(samples.as_ptr().cast::<u8>(), after_lead, bytes);
         }
         // SAFETY: as above.
         unsafe { stream.render.ReleaseBuffer(frame_count, 0) }
-            .map_err(|error| device_error("release the render buffer", &error))
+            .map_err(|error| device_error("release the render buffer", &error))?;
+        if stream.playback == Playback::Stopped {
+            stream.playback = Playback::Queued;
+        }
+        Ok(())
     }
 
     fn start(&mut self) -> Result<(), AudioError> {
         let stream = self.stream()?;
-        if !stream.running {
+        if stream.playback != Playback::Running {
             // SAFETY: a plain COM call on the stream this device owns.
             unsafe { stream.client.Start() }
                 .map_err(|error| device_error("start the stream", &error))?;
-            stream.running = true;
+            stream.playback = Playback::Running;
         }
         Ok(())
     }
@@ -565,7 +672,7 @@ impl AudioDevice for WasapiDevice {
             let _ = unsafe { stream.client.Stop() };
             // SAFETY: as above.
             let _ = unsafe { stream.client.Reset() };
-            stream.running = false;
+            stream.playback = Playback::Stopped;
         }
     }
 
@@ -602,6 +709,9 @@ impl AudioDevice for WasapiDevice {
         let frames = u128::from(position)
             .checked_mul(u128::from(MIX.sample_rate.get()))?
             .checked_div(u128::from(stream.clock_frequency))?;
+        // The mixer starts a stream only once it has written to it, so what the
+        // clock has counted since the start begins with the silent frame.
+        let frames = frames.saturating_sub(u128::from(LEAD_FRAMES));
         Some(ClockReading {
             frames: u64::try_from(frames).ok()?,
             age: Duration::from_nanos(u64::try_from(age_units.checked_mul(100)?).ok()?),
@@ -613,7 +723,7 @@ impl AudioDevice for WasapiDevice {
         let timeout_ms = u32::try_from(timeout.as_micros().div_ceil(1_000)).unwrap_or(INFINITE);
         // Each wait is on event handles this device owns.
         let result = match &self.stream {
-            Some(stream) if stream.running => {
+            Some(stream) if stream.playback == Playback::Running => {
                 // SAFETY: as above.
                 unsafe {
                     WaitForMultipleObjects(
@@ -659,6 +769,47 @@ mod tests {
         assert!(!device.needs_reopen(), "answered, whether or not it opened");
         device.defaults.changed();
         assert!(device.needs_reopen());
+    }
+
+    /// A refusal by Windows is logged, and no other until Windows has accepted.
+    #[test]
+    fn refusals_to_leave_the_volume_alone_are_logged_once() {
+        let refusal = || Err(windows::core::Error::from_hresult(HRESULT(-1)));
+        let after = |before: Lowering, answer| {
+            let (after, lines) = verbatim_test_log::logged(|| before.answered(answer));
+            (after, lines.len())
+        };
+        assert_eq!(after(Lowering::NotAsked, refusal()), (Lowering::Refused, 1));
+        assert_eq!(after(Lowering::Refused, refusal()), (Lowering::Refused, 0));
+        assert_eq!(after(Lowering::Refused, Ok(())), (Lowering::OptedOut, 0));
+        assert_eq!(after(Lowering::OptedOut, refusal()), (Lowering::Refused, 1));
+    }
+
+    /// Only what a stopped stream is given first begins with a silent frame. What
+    /// that changes in what is heard, `tests/heard.rs` shows on a sound device.
+    #[test]
+    fn only_the_first_write_after_a_stop_begins_with_silence() {
+        assert_eq!(Playback::Stopped.lead(), 1);
+        assert_eq!(Playback::Queued.lead(), 0);
+        assert_eq!(Playback::Running.lead(), 0);
+    }
+
+    /// Opening a stream has Windows leave Verbatim's volume alone during a call,
+    /// which Windows accepts, and the mixer is told of the queue it asked for.
+    /// Windows gives no way to read the preference back.
+    #[test]
+    #[ignore = "needs a sound device (Claude, 2026-12-25): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
+    fn opening_a_stream_opts_out_of_being_lowered_in_a_call() {
+        let events = WasapiEvents::new().expect("an event");
+        let recorder = verbatim_recording::recorder::unrecorded();
+        let mut device = WasapiDevice::new(&events, recorder);
+        assert_eq!(device.lowering, Lowering::NotAsked);
+        let buffer = device.open().expect("a sound device");
+        assert_eq!(device.lowering, Lowering::OptedOut);
+        assert_eq!(
+            buffer.get(),
+            DEVICE_QUEUE_MS * MIX.sample_rate.get() / 1_000
+        );
     }
 
     /// A wait on a handle that is no event fails, and is an error; a wait

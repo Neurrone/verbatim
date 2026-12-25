@@ -46,6 +46,13 @@ A key's cut stops and resets the device, so it takes the same at every length, 0
 
 To mix a new sound into what is queued, the device could be stopped, reset and refilled. That was tried and is not built: the engine at times takes a period during it, heard as a click or 10 ms of silence.
 
+## What Windows does to the stream
+
+Both are kept from the mixer, in [`verbatim-audio-wasapi`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio-wasapi/src/lib.rs), and both are NVDA's.
+
+- **It fades in a stream that starts on a frame that is not silent**, over 10 ms. The mixer stops its stream whenever it has nothing to play, and leading silence is not played, so this took the first consonant of what is said after a pause. One silent frame is played first after each stop. The test [`heard.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio-wasapi/tests/heard.rs) captures what Windows plays; it needs a sound device and is run by hand.
+- **It lowers every other program during a call.** Each stream opts out as it opens. A refusal is logged once and changes nothing else.
+
 ## Where it differs from NVDA
 
 What a user hears differently is in [the parity entry](https://github.com/Neurrone/verbatim/blob/main/docs/parity/speech-audio.md), "An audio device lost or missing". Three things NVDA does are faults not ported:

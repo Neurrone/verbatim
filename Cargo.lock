@@ -2092,7 +2092,9 @@ version = "0.1.0"
 dependencies = [
  "verbatim-audio",
  "verbatim-log",
+ "verbatim-model",
  "verbatim-recording",
+ "verbatim-test-log",
  "windows",
  "windows-core",
  "workspace-hack",
