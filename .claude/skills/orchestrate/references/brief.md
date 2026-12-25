@@ -46,6 +46,8 @@ Every standing ruling of Dickson's the work can reach, quoted. At least:
 
 Where it builds; which end-to-end scenarios it runs, if any, and whether it holds the desktop, under [the landing guide](main-session.md)'s "The desktop"; and which of these it runs when the change is complete. Every build: Clippy (`-p`, never the workspace) and the tests of the crates it touched, the tests elsewhere that its change can reach, named in the brief, the scenario replay where it touches what is recorded or replayed, and `cargo xtask selfcheck`. The whole check is not the builder's: GitHub's run after the landing's push makes it (Dickson, 2026-12-24). And `cargo xtask ownership`, when it adds, moves or removes shared state, and commits the list it rewrites; a new handle is added with `--update-baseline` and a `# reason` line. The builder answers the checklist `cargo xtask selfcheck` prints at its end (`CHECKLIST` in `xtask/src/selfcheck.rs`) in its report's evidence. It runs `cargo xtask check` and pushes only when the brief says so.
 
+A brief for a change that starts to use an event, a read or an act asks for its cell of the real-API matrix to be supported, with its tests, at the same landing, under [the testing standard](../../../../books/dev/src/reference/testing.md#three-kinds-of-test)'s rule, because an audit of 2026-12-26 found 27 cells in use and still planned.
+
 A brief for a live check of what a reader says names the command to use, from `CLAUDE.md`'s "How work is done", and the minutes expected, and points to no leftover script.
 
 ## Commits and cleanup

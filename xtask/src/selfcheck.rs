@@ -377,7 +377,8 @@ fn hits(root: &Path, base: &str) -> Result<Vec<Hit>, String> {
 /// The added lines of `text` that the change only moved: each reads, but for
 /// its indentation, as one of `removed`, how often the change removes each
 /// line, and takes it, so that a line written twice in place of one is new
-/// once.
+/// once. A line that starts with `.` goes on with the line before it, whose
+/// call it is a part of, so it moved only if that line did.
 fn moved_lines(
     text: &str,
     is_added: &dyn Fn(usize) -> bool,
@@ -385,7 +386,9 @@ fn moved_lines(
 ) -> BTreeSet<usize> {
     let mut moved = BTreeSet::new();
     for (line, line_text) in (1..).zip(text.lines()) {
+        let goes_on = line_text.trim_start().starts_with('.');
         if is_added(line)
+            && (!goes_on || moved.contains(&(line - 1)))
             && let Some(left) = removed.get_mut(line_text.trim())
             && *left > 0
         {

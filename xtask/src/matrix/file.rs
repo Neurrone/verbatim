@@ -15,7 +15,8 @@
 //! - Lines indented by two spaces, one per column in [`COLUMNS`]'
 //!   order, `<column>: <cell>`: all seven of a step or an ask, and of a read,
 //!   an event or an act only those that apply, since most do not
-//!   ([`RowKind::leaves_out_cells`]).
+//!   ([`RowKind::leaves_out_cells`]): at least one, and of a read those of
+//!   each API the property table reads it by.
 //! - Then any number of `live: <heading>` lines, also indented.
 //!
 //! A line starting with `#` is a comment; blank lines are ignored.
@@ -297,6 +298,19 @@ fn parse_row(block: &Block<'_>) -> Result<Row, Vec<String>> {
             block.heading
         )]);
     };
+    let apis = PROPERTIES
+        .iter()
+        .find(|entry| kind == RowKind::Read && format!("{:?}", entry.id) == name)
+        .map(|entry| entry.apis);
+    let reads_by = |column| {
+        apis.is_some_and(|apis| match column {
+            "uia" => apis.uia,
+            "msaa" => apis.msaa,
+            "ia2" => apis.ia2,
+            _ => false,
+        })
+    };
+    let mut any = false;
     let mut lines = block.body.iter().peekable();
     let mut cells = Vec::with_capacity(COLUMNS.len());
     for column in COLUMNS {
@@ -305,9 +319,16 @@ fn parse_row(block: &Block<'_>) -> Result<Row, Vec<String>> {
                 .is_some_and(|(found, _)| found == column)
         };
         if kind.leaves_out_cells() && !lines.peek().is_some_and(|(_, line)| written(line)) {
+            if reads_by(column) {
+                problems.push(format!(
+                    "matrix.txt:{at}: row `{} {name}` leaves out its `{column}` cell, an API the property table reads it by",
+                    kind.word()
+                ));
+            }
             cells.push(Status::NotApplicable);
             continue;
         }
+        any = true;
         let Some(&(number, line)) = lines.next() else {
             problems.push(format!(
                 "matrix.txt:{at}: row `{} {name}` has no `{column}` cell",
@@ -325,6 +346,12 @@ fn parse_row(block: &Block<'_>) -> Result<Row, Vec<String>> {
                 kind.word()
             )),
         }
+    }
+    if !any && problems.is_empty() {
+        problems.push(format!(
+            "matrix.txt:{at}: row `{} {name}` has no cell",
+            kind.word()
+        ));
     }
     let mut live = Vec::new();
     for &(number, line) in lines {

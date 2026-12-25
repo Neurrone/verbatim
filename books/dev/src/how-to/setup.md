@@ -298,17 +298,20 @@ thread of its own:
   folder, but the test harness, its agent, the stand-ins
   (`verbatim-term-sim`, `verbatim-test-console`), `verbatim-faults`, the developer tools
   (`verbatim-inspect`, `verbatim-event-record`, `verbatim-trace-waits`)
-  and `workspace-hack`, it counts per file the fields and statics, a
+  and `workspace-hack`, it lists by file and name the fields and statics, a
   `thread_local!`'s among them, whose type names an atomic, `Cell`,
   `RefCell`, `Mutex`, `RwLock`, `OnceLock`, `OnceCell`, `LazyLock`,
   `Lock` or `CheckedLock`, test items and test files left out. A new one, which
   `xtask/ownership-baseline/shared-state.txt` does not list, fails it by name.
   One gone, one moved to another file of its crate under its name, and one
-  that takes another's place in its file are written into the list by the
-  check itself, which says so; on GitHub a list to be rewritten fails. A
+  that takes another's place in its file, which it names with the one it
+  replaces, are written into the list by the check itself, which then fails
+  until it is run again, so that the list is committed before a push; on GitHub
+  a list to be rewritten fails. A
   genuinely new handle is added in the same commit, by
   `cargo xtask ownership --update-baseline`, with a `# reason` line
-  above its file's entry. `cargo xtask ownership` runs this check alone.
+  above its file's entry. `cargo xtask ownership` runs this check alone, and
+  passes once it has written the list.
 - The length of Rust files (`xtask/src/file_length.rs`): no `.rs` file
   under `crates/` or `xtask/` is over 1,000 lines, tests included. The
   file's list of exceptions names what removes each, and one that no

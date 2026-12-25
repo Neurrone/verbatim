@@ -12,7 +12,9 @@ use serde_json::Value;
 
 use crate::{
     cached_reads, copies, coverage, docs, failures, file_length, markers, matrix, ownership, reach,
-    replay, sealing, shared_state, test_features, tiers, uia_facts_trigger, waits, workspace_root,
+    replay, sealing,
+    shared_state::{self, Stale},
+    test_features, tiers, uia_facts_trigger, waits, workspace_root,
 };
 
 /// The tools `ci` lints and tests on a host other than Windows beside the
@@ -137,7 +139,12 @@ pub(super) fn repository_checks(
         one("pure owners' names", ownership::check),
         Box::new(move || {
             vec![timed("shared state against its baseline", || {
-                shared_state::check(root, on_github())
+                let stale = if on_github() {
+                    Stale::Refused
+                } else {
+                    Stale::WrittenAndFailed
+                };
+                shared_state::check(root, stale)
             })]
         }),
         one("sealed records", sealing::check),

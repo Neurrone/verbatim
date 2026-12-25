@@ -198,11 +198,36 @@ fn supported_contract_stands_only_in_the_remote_column() {
     );
 }
 
+/// A row left with no cell says nothing of its member, and a read that leaves
+/// out an API the property table reads it by hides a cell to be tested.
+#[test]
+fn a_row_with_no_cell_or_without_an_api_of_its_property_fails_the_check() {
+    for row in ["read Made", "event FocusChanged", "act CopyText"] {
+        let (rows, problems) = parse(&format!("{row}\n"));
+        assert_eq!(rows, []);
+        assert_eq!(problems, [format!("matrix.txt:1: row `{row}` has no cell")]);
+    }
+    for (read, kept, left_out) in [
+        ("Name", "msaa", "uia"),
+        ("Name", "uia", "msaa"),
+        ("Ia2Attributes", "java", "ia2"),
+    ] {
+        let (_, problems) = parse(&format!("read {read}\n  {kept}: planned browse\n"));
+        assert_eq!(
+            problems,
+            [format!(
+                "matrix.txt:1: row `read {read}` leaves out its `{left_out}` cell, an API the property table reads it by"
+            )]
+        );
+    }
+}
+
 /// A read, an event and an act leave out what is not applicable, in the
 /// columns' order still; a step and an ask leave out nothing.
 #[test]
 fn only_a_read_an_event_and_an_act_leave_out_cells() {
-    let (rows, problems) = parse("read Name\n  uia: planned browse\n  ia2: planned browse\n");
+    let (rows, problems) =
+        parse("read Name\n  uia: planned browse\n  msaa: planned browse\n  ia2: planned browse\n");
     assert_eq!(problems, Vec::<String>::new());
     let planned = Status::Planned {
         phase: "browse".to_owned(),
@@ -214,7 +239,7 @@ fn only_a_read_an_event_and_an_act_leave_out_cells() {
         [
             planned.clone(),
             na.clone(),
-            na.clone(),
+            planned.clone(),
             na.clone(),
             planned,
             na.clone(),

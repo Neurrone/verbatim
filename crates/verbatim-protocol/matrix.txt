@@ -11,9 +11,12 @@
 # A cell is "supported <test module>", "supported contract" (uia-remote only),
 # "planned <phase>", a file in docs/roadmap/, or "not applicable, <reason>".
 # A step and an ask have all seven cells. A read, an event or an act has only
-# those that apply, and a cell left out is not applicable: no window message and
-# no object model of Office's reads a property or raises an event, no remote
-# operation raises one, and a property or an event of one API has no other's cell.
+# those that apply, and a cell left out is not applicable: no window message
+# raises an event, and one reads only what Windows' own controls answer by
+# message; no object model of Office's reads a property or raises an event, no
+# remote operation raises one, and a property or an event of one API has no
+# other's cell. At least one cell is there, and a read has the cell of each API
+# the property table reads it by.
 # In uia-remote a planned cell is "planned <phase>: <item>", words of an open
 # item of that file, and a step over a text is not applicable only where no
 # remote operation can do it. The other steps there, and the reads, whose

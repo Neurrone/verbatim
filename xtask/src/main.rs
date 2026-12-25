@@ -509,7 +509,7 @@ fn workspace_root() -> &'static std::path::Path {
 fn ownership_command(rest: &[String]) -> ExitCode {
     let root = workspace_root();
     let result = match rest {
-        [] => shared_state::check(root, false),
+        [] => shared_state::check(root, shared_state::Stale::Written),
         [flag] if flag == "--update-baseline" => shared_state::update(root),
         _ => {
             eprintln!("usage: cargo xtask ownership [--update-baseline]");

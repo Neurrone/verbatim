@@ -6,11 +6,14 @@
 //!
 //! A new one fails the run, because a flag or a lock beside the record that
 //! owns a fact is how a copy of that fact is usually kept. The check writes
-//! everything else into the baseline itself and passes: a declaration
+//! everything else into the baseline itself: a declaration
 //! gone, one of the same name moved to another file of its crate, and one
-//! that takes the place of another in its file, such as a renamed one. On
+//! that takes the place of another in its file, such as a renamed one, which it
+//! names, old and new, since the new one may be no rename and the old one's
+//! reason not its own. `cargo xtask ownership` passes then; `cargo xtask check`
+//! and `ci` fail, so that the list is committed before a push. On
 //! GitHub, where nothing written is kept, a baseline to be rewritten
-//! fails instead, since a list that names what is gone would let the next new
+//! fails too, since a list that names what is gone would let the next new
 //! one through. `cargo xtask ownership --update-baseline` adds the new ones
 //! too, and a rewrite keeps each entry's `#` lines.
 //!
@@ -209,10 +212,32 @@ fn write_baseline(baseline: &Baseline) -> String {
 struct Judged<'a> {
     /// The new declarations, each with its file.
     new: Vec<(&'a str, &'a Declaration)>,
+    /// Those that take the place of one their file no longer has.
+    replaced: Vec<Replaced<'a>>,
     /// The baseline of the code as it is, the new ones in it. An entry keeps
     /// its `#` lines, and one whose file has none left gives them to the files
     /// its declarations moved to.
     baseline: Baseline,
+}
+
+/// A declaration taken as another's new form.
+struct Replaced<'a> {
+    path: &'a str,
+    /// The key of the one gone.
+    old: String,
+    /// The key of the one in its place.
+    new: String,
+}
+
+/// What a check does with a baseline to be rewritten.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stale {
+    /// Writes nothing and fails: nothing written is kept.
+    Refused,
+    /// Rewrites it and fails, so that it is committed before a push.
+    WrittenAndFailed,
+    /// Rewrites it and passes.
+    Written,
 }
 
 /// The crate of the file `path`, its path up to its `src` folder.
@@ -254,7 +279,18 @@ fn judge<'a>(baseline: &Baseline, current: &'a BTreeMap<String, Vec<Declaration>
         }
         from.is_none()
     });
-    unlisted.retain(|(path, _)| gone.get_mut(path).is_none_or(|gone| gone.pop().is_none()));
+    let mut replaced = Vec::new();
+    unlisted.retain(|(path, declaration)| {
+        let old = gone.get_mut(path).and_then(Vec::pop);
+        if let Some(old) = old {
+            replaced.push(Replaced {
+                path,
+                old: old.to_owned(),
+                new: declaration.key(),
+            });
+        }
+        old.is_none()
+    });
 
     let mut entries = BTreeMap::new();
     for (path, declarations) in current {
@@ -274,6 +310,7 @@ fn judge<'a>(baseline: &Baseline, current: &'a BTreeMap<String, Vec<Declaration>
     }
     Judged {
         new: unlisted,
+        replaced,
         baseline: Baseline {
             header: baseline.header.clone(),
             entries,
@@ -307,9 +344,9 @@ fn finding(new: &[(&str, &Declaration)]) -> String {
 }
 
 /// Runs the ratchet from the workspace root `root`: the finding of what is
-/// new as the error, or what it wrote into the baseline. With `keep` it
-/// writes nothing, and a baseline to be rewritten is an error.
-pub fn check(root: &Path, keep: bool) -> Result<String, String> {
+/// new as the error, or what it wrote into the baseline. `stale` says what a
+/// baseline to be rewritten does.
+pub fn check(root: &Path, stale: Stale) -> Result<String, String> {
     let path = root.join(BASELINE);
     let text = fs::read_to_string(&path).map_err(|error| format!("{BASELINE}: {error}"))?;
     let baseline = parse_baseline(&text)?;
@@ -321,16 +358,35 @@ pub fn check(root: &Path, keep: bool) -> Result<String, String> {
     if judged.baseline == baseline {
         return Ok(String::new());
     }
-    if keep {
+    if stale == Stale::Refused {
         return Err(format!(
             "{BASELINE} lists shared state that has moved or gone: run `cargo xtask ownership`, which rewrites it, and commit it"
         ));
     }
     fs::write(&path, write_baseline(&judged.baseline))
         .map_err(|error| format!("{BASELINE}: {error}"))?;
-    Ok(format!(
-        "shared state has moved or gone, so {BASELINE} is rewritten: commit it with the change"
-    ))
+    // On one line, the one line of a finding that `check` prints.
+    let replaced = replacements(&judged.replaced);
+    match stale {
+        Stale::Refused | Stale::WrittenAndFailed => Err(format!(
+            "shared state has moved or gone, so {BASELINE} is rewritten: commit it and run this again{replaced}"
+        )),
+        Stale::Written => Ok(format!(
+            "shared state has moved or gone, so {BASELINE} is rewritten: commit it with the change{replaced}"
+        )),
+    }
+}
+
+/// What a rewrite says of each of `replaced`, by name; nothing of none.
+fn replacements(replaced: &[Replaced<'_>]) -> String {
+    let mut said = String::new();
+    for Replaced { path, old, new } in replaced {
+        let _ = write!(
+            said,
+            "; in {path}, {new} takes the place of {old}, so see that any `# reason` line there is true of it"
+        );
+    }
+    said
 }
 
 /// Rewrites the baseline from the code under `root`, what is new too.
@@ -341,7 +397,8 @@ pub fn update(root: &Path) -> Result<String, String> {
     let judged = judge(&parse_baseline(&text)?, &current);
     fs::write(&path, write_baseline(&judged.baseline))
         .map_err(|error| format!("{BASELINE}: {error}"))?;
-    let mut report = format!("{BASELINE} is rewritten");
+    let replaced = replacements(&judged.replaced);
+    let mut report = format!("{BASELINE} is rewritten{replaced}");
     for (path, declaration) in judged.new {
         let _ = write!(
             report,
@@ -474,7 +531,8 @@ mod tests {
 
     /// A rewrite is written here and refused where nothing written is kept.
     #[test]
-    fn a_stale_baseline_is_written_or_refused_and_a_new_handle_fails_either_way() {
+    fn a_stale_baseline_is_written_refused_or_written_and_failed_and_a_new_handle_fails_either_way()
+    {
         let temp = verbatim_test_temp::TempFolder::new("xtask-shared-state");
         let root = temp.path();
         let source = root.join("crates/a/src");
@@ -482,16 +540,32 @@ mod tests {
         fs::create_dir_all(root.join("xtask/ownership-baseline")).expect("the baseline's folder");
         fs::write(root.join(BASELINE), BEFORE).expect("the baseline");
         fs::write(source.join("two.rs"), TWO).expect("the source");
-        assert!(check(root, true).is_err_and(|error| error.contains("moved or gone")));
-        assert!(check(root, false).is_ok_and(|report| report.contains("is rewritten")));
-        assert_eq!(check(root, true), Ok(String::new()));
+        assert!(check(root, Stale::Refused).is_err_and(|error| error.contains("moved or gone")));
+        assert_eq!(
+            fs::read_to_string(root.join(BASELINE)).expect("the baseline"),
+            BEFORE
+        );
+        assert!(check(root, Stale::Written).is_ok_and(|report| report.contains("is rewritten")));
+        assert_eq!(check(root, Stale::Refused), Ok(String::new()));
         assert_eq!(
             fs::read_to_string(root.join(BASELINE)).expect("the baseline"),
             "# The list.\n\ncrates/a/src/two.rs: B.one, B.two\n"
         );
         fs::write(source.join("one.rs"), ONE).expect("the source");
-        assert!(check(root, false).is_err_and(|error| error.contains("one.rs:2: A.one")));
+        assert!(check(root, Stale::Written).is_err_and(|error| error.contains("one.rs:2: A.one")));
         assert!(update(root).is_ok_and(|report| report.contains("`# reason` line: A.one")));
-        assert_eq!(check(root, true), Ok(String::new()));
+        assert_eq!(check(root, Stale::Refused), Ok(String::new()));
+        // `cargo xtask check` fails once it has rewritten the list, and the one
+        // line it prints names what took another's place.
+        let renamed = ONE.replace("one", "gate");
+        fs::write(source.join("one.rs"), renamed).expect("the source");
+        let error = check(root, Stale::WrittenAndFailed).expect_err("a list to commit");
+        assert!(error.contains("commit it and run this again"), "{error}");
+        assert!(
+            error.contains("in crates/a/src/one.rs, A.gate takes the place of A.one"),
+            "{error}"
+        );
+        assert_eq!(error.lines().count(), 1);
+        assert_eq!(check(root, Stale::WrittenAndFailed), Ok(String::new()));
     }
 }

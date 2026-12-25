@@ -121,6 +121,23 @@ fn a_moved_line_gives_no_default_or_symbol_prompt() {
     );
 }
 
+/// A call that goes on with a line of its own moved only with the line before
+/// it: a default taken away in one place does not hide a new one in another.
+#[test]
+fn a_line_that_goes_on_with_another_moved_only_with_it() {
+    let removed = ["let a = read()", ".ok()", ".unwrap_or_default();"];
+    let mut removed: HashMap<String, usize> = removed
+        .map(|line| (line.to_owned(), 1))
+        .into_iter()
+        .collect();
+    let new = "let b = other()\n    .unwrap_or_default();\n";
+    let moved = moved_lines(new, &|_| true, &mut removed);
+    assert_eq!(moved, BTreeSet::new());
+    let whole = "let a = read()\n    .ok()\n    .unwrap_or_default();\n";
+    let moved = moved_lines(whole, &|_| true, &mut removed);
+    assert_eq!(moved, BTreeSet::from([1, 2, 3]));
+}
+
 #[test]
 fn a_missing_backticked_path_is_exact_unless_planned_and_a_folder_exists_through_its_files() {
     let corpus = corpus(&["crates/a/src/lib.rs"], &[], "");
