@@ -20,9 +20,9 @@ pub(super) fn choose(read: &ClassRead, chosen: &mut Behaviours) {
     // 1481 to 1491: a text pattern, and text that is navigable or can be
     // selected. Only UI Automation answers whether a control has a text
     // pattern.
-    // TODO(port): `XamlEditableText` and `WpfTextView` (1486 to 1490), and a
-    // pattern whose `SupportedTextSelection` is not none (1484).
-    if read.text_pattern() == Some(true) && navigable(read.role()) {
+    // TODO(port): `XamlEditableText` and `WpfTextView` (1486 to 1490).
+    let navigable = read.role().is_some_and(Role::has_navigable_text);
+    if read.text_pattern() == Some(true) && (navigable || read.text_can_be_selected()) {
         chosen.add(Is::EditableText);
         // TODO(port): the classes that take text change events
         // (`UIAHandler/__init__.py` 778 to 799), which Core does not follow.
@@ -92,17 +92,6 @@ pub(super) fn suggestion_item(presented: &mut Presented) {
     }
     presented.set_role(Some(Role::ListItem));
     presented.set_states(states);
-}
-
-/// Whether text with this role is navigable, NVDA's `_hasNavigableText` for
-/// a control with a text pattern (`NVDAObjects/__init__.py` 1590 to 1603).
-// TODO(port): the editable state (1599), which Verbatim's states do not
-// carry.
-const fn navigable(role: Option<Role>) -> bool {
-    matches!(
-        role,
-        Some(Role::EditableText | Role::Terminal | Role::Document)
-    )
 }
 
 /// UI Automation's override of `presentationType` (2121 to 2128): content

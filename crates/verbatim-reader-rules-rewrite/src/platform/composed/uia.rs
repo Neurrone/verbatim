@@ -230,6 +230,17 @@ impl<A: Apis> Platform<A> {
         Self::uia(read).map(Some)
     }
 
+    /// Whether the element's text can be selected, `None` for an element with
+    /// no text.
+    pub fn text_can_be_selected(&mut self, element: &A::Element) -> Call<Option<bool>> {
+        let Some(pattern) = self.text_pattern(element)? else {
+            return Ok(None);
+        };
+        let read = self.api.supported_selection(&pattern);
+        // `SupportedTextSelection_None` is 0.
+        Self::uia(read).map(|supported| Some(supported != 0))
+    }
+
     /// The element's selection, `None` for an element with no text.
     pub fn selection(&mut self, element: &A::Element) -> Call<Option<Vec<A::Range>>> {
         let Some(pattern) = self.text_pattern(element)? else {

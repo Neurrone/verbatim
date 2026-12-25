@@ -14,7 +14,10 @@ pub mod progress_bar;
 pub mod say_all;
 
 use verbatim_model::FocusTextKind;
-use verbatim_protocol::peer::{AppFailure, EventKind, Identity, NodeApi, property_set, props};
+use verbatim_protocol::peer::set::{PropertyId, PropertyReads, SetMismatch};
+use verbatim_protocol::peer::{
+    AppFailure, EventKind, Failure, Identity, NodeApi, PropertySet, StepFailed, property_set, props,
+};
 
 use crate::core::Core;
 use crate::machinery::commands::{self, Command};
@@ -139,8 +142,8 @@ impl Placed {
     }
 }
 
-/// A read a control of the focus ancestry is made from: [`ControlRead`] for the
-/// focus, [`EnteredRead`] for an ancestor.
+/// A read a control of the focus ancestry is made from: [`FocusedRead`] for the
+/// focus, [`ControlRead`] for an event's object, [`EnteredRead`] for an ancestor.
 pub trait AncestryRead: verbatim_protocol::peer::PropertySet {
     /// What is kept of it, by its place, and what its behaviours are chosen
     /// from, with the `identity` it was read with and the `api` its node was
@@ -217,8 +220,9 @@ property_set! {
 }
 
 property_set! {
-    /// What Core reads of a control as it enters the focus ancestry, or as an
-    /// event about it is made from a read: what is kept, [`FocusRead`], and
+    /// What Core reads of a control as it becomes the focus
+    /// ([`FocusedRead`]), or as an event about it is made from a read: what is
+    /// kept, [`FocusRead`], and
     /// what its behaviours are chosen from,
     /// [`ClassRead`](behaviours::ClassRead), which is not kept; with the facts
     /// of rules that [`EnteredRead`] has, and what the control controls.
@@ -259,6 +263,61 @@ property_set! {
         aria_properties: props::AriaProperties,
         landmark_type: props::LandmarkType,
         invoke_pattern: props::HasInvokePattern,
+    }
+}
+
+property_set! {
+    /// What is asked of a control only as the focus is read, never as an
+    /// event's object is.
+    pub struct FocusAloneRead, FocusAloneReadFields {
+        text_can_be_selected: props::TextCanBeSelected,
+    }
+}
+
+/// What Core reads of the focus as it is read to be committed: [`ControlRead`],
+/// and what is asked of no other control ([`FocusAloneRead`]).
+#[derive(Debug)]
+pub struct FocusedRead {
+    control: ControlRead,
+    alone: FocusAloneRead,
+}
+
+impl FocusedRead {
+    /// The properties of both.
+    const ALL: [PropertyId; ControlRead::PROPERTIES.len() + FocusAloneRead::PROPERTIES.len()] = {
+        let mut all = [PropertyId::Name; _];
+        let (control, _) = all.split_at_mut(ControlRead::PROPERTIES.len());
+        control.copy_from_slice(ControlRead::PROPERTIES);
+        let (_, alone) = all.split_at_mut(ControlRead::PROPERTIES.len());
+        alone.copy_from_slice(FocusAloneRead::PROPERTIES);
+        all
+    };
+
+    /// Why NVDA makes no object of the focus, and so drops it
+    /// (`UIAHandler/__init__.py` 931 to 945): a failure it does not catch as it
+    /// chooses the object's classes, the text selection's
+    /// (`NVDAObjects/UIA/__init__.py` 1484).
+    // TODO(port): the class name's, the control type's and the framework's,
+    // which are judged as the focus arrives from its tell alone
+    // (`machinery::what::told`).
+    pub(crate) fn unmade(&self) -> Option<StepFailed> {
+        let failed = self.alone.text_can_be_selected().err()?;
+        Some(StepFailed::Failed(Failure::Call(failed)))
+    }
+}
+
+impl PropertySet for FocusedRead {
+    const PROPERTIES: &'static [PropertyId] = &Self::ALL;
+
+    fn parse(values: PropertyReads) -> Result<Self, SetMismatch> {
+        let (alone, control) = values
+            .0
+            .into_iter()
+            .partition(|answer| FocusAloneRead::PROPERTIES.contains(&answer.id));
+        Ok(Self {
+            control: ControlRead::parse(PropertyReads(control))?,
+            alone: FocusAloneRead::parse(PropertyReads(alone))?,
+        })
     }
 }
 
@@ -483,6 +542,27 @@ impl AncestryRead for ControlRead {
 
     fn is_cell(&self) -> bool {
         self.cell().or_empty().is_some()
+    }
+}
+
+impl AncestryRead for FocusedRead {
+    fn split(
+        &self,
+        identity: Option<&Identity>,
+        api: NodeApi,
+    ) -> (FocusRead, Placed, behaviours::ClassRead) {
+        let (kept, placed, class) = self.control.split(identity, api);
+        // A failure drops the focus before this ([`FocusedRead::unmade`]).
+        let can_be = self.alone.text_can_be_selected().or_empty().copied();
+        (kept, placed, class.with_text_selection(can_be))
+    }
+
+    fn cell_span(&self) -> CellSpan {
+        self.control.cell_span()
+    }
+
+    fn is_cell(&self) -> bool {
+        self.control.is_cell()
     }
 }
 

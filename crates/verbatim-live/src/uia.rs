@@ -307,6 +307,10 @@ impl UiaApi for Live {
         code(found.map(|found| found.map(Pattern)))
     }
 
+    fn supported_selection(&mut self, pattern: &Pattern) -> Result<Result<i32, i32>, Infallible> {
+        code(pattern.0.supported_selection())
+    }
+
     fn document_range(&mut self, pattern: &Pattern) -> Result<Result<Range, i32>, Infallible> {
         code(pattern.0.document_range().map(Range))
     }

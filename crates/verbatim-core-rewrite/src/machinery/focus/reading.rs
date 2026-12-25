@@ -12,7 +12,7 @@ use verbatim_protocol::peer::{
 
 use super::record::{Kept, MOST_ANCESTORS, Walk};
 use super::{Commit, Instance, NodeFound, Ran, commit_and_run, corrected, left_of, pumped_watch};
-use crate::features::{ControlRead, EnteredRead};
+use crate::features::{EnteredRead, FocusedRead};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
 use crate::machinery::object::{self, Object};
@@ -72,7 +72,7 @@ pub(super) async fn read_and_commit(
     loop {
         let held = cx.read(|core| core.focus.held());
         let mut plan = Plan::new();
-        let read = plan.add(ReadStep::<ControlRead>::of(Subject::from(&node)).with_node());
+        let read = plan.add(ReadStep::<FocusedRead>::of(Subject::from(&node)).with_node());
         let ancestry = plan.add(Ancestors::<EnteredRead> {
             start: Subject::from(&node),
             up: UpBy::Container,
@@ -82,6 +82,9 @@ pub(super) async fn read_and_commit(
         });
         let mut got = cx.ask(&node, plan).await?;
         let found = got.get(read)?;
+        if let Some(why) = found.read.unmade() {
+            return Err(why.into());
+        }
         let ancestry = match got.get(ancestry) {
             Ok(ancestry) => ancestry,
             Err(failed) => match read_no_ancestry(failed)? {

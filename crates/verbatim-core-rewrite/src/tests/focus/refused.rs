@@ -19,8 +19,9 @@ use crate::tests::inputs::{
 };
 use crate::tests::rig::{Did, Rig};
 
-/// The request unanswered, the element's read failed, or the element read and
-/// its walk failed. The last focus accepted is unchanged too, so the same
+/// The request unanswered, the element's read failed, or the read of whether its
+/// text can be selected failed, for which NVDA makes no object
+/// (`UIAHandler/__init__.py` 931 to 945). The last focus accepted is unchanged too, so the same
 /// element is read again, and the listener keeps nothing the job read.
 #[test]
 fn a_focus_whose_read_fails_leaves_the_record_as_it_was() {
@@ -28,18 +29,29 @@ fn a_focus_whose_read_fails_leaves_the_record_as_it_was() {
     let mut each_logged = [
         &["gave up focus after waiting: GaveUp(Unanswered(NotThere))"] as &[&str],
         &["gave up focus after waiting: GaveUp(Step(Failed(Call(TimedOut))))"] as &[&str],
+        &["gave up focus after waiting: GaveUp(Step(Failed(Call(TimedOut))))"] as &[&str],
     ]
     .into_iter();
     // A walk that failed after its element's read is the walk that read no
     // ancestry, which commits
     // (`a_walk_that_read_no_ancestry_commits_by_its_failure`).
-    let failures: [fn(&mut Rig) -> Did; 2] = [
+    let failures: [fn(&mut Rig) -> Did; 3] = [
         |rig| rig.answer(Peer::Listener, Outcome::NotThere),
         |rig| {
             let steps = vec![
                 StepOutcome::Failed(TIMED_OUT),
                 StepOutcome::Failed(TIMED_OUT),
             ];
+            rig.answer(Peer::Listener, crate::tests::inputs::answered(steps))
+        },
+        |rig| {
+            let failed = PropertyRead {
+                id: PropertyId::TextCanBeSelected,
+                value: Err(AppFailure::TimedOut),
+            };
+            let read = identified(4, 1, control_of(4, [failed]));
+            let walked = walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
+            let steps = [Done::Read(read), walked].map(StepOutcome::Done);
             rig.answer(Peer::Listener, crate::tests::inputs::answered(steps))
         },
     ];

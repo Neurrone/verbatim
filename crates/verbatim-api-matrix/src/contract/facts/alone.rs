@@ -165,6 +165,39 @@ fn a_selected_items_count_costs_its_focus() {
     }
 }
 
+/// Whether its text can be selected, asked beside a focus's name: a call for
+/// the item, and for a text whose role does not say, one for its pattern and one
+/// on it; an edit field and a text with no pattern take the item's alone.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn whether_its_text_can_be_selected_costs_a_focus_of_another_role() {
+    use StepMove::{LastChild, Previous};
+    let app = MockApp::start_text_selection();
+    let set = [PropertyId::TextCanBeSelected];
+    let programs = Runs::Outpost(ReadsBy::Programs);
+    for (steps, calls, can_be) in [
+        (vec![LastChild], 1, None),
+        (vec![LastChild, Previous], 1, None),
+        (
+            vec![LastChild, Previous, Previous, Previous],
+            3,
+            Some(false),
+        ),
+        (
+            vec![LastChild, Previous, Previous, Previous, Previous],
+            3,
+            Some(true),
+        ),
+    ] {
+        let told = cost(&app, &steps, programs, &set, |node| read(node, &set));
+        println!("RESULT {can_be:?} selectable: {told:?}");
+        assert_eq!(
+            (told.0, told.2),
+            (calls, vec![can_be.map(PropertyValue::Flag)])
+        );
+    }
+}
+
 /// What a cell that is the focus says of its table, read by calls, as the
 /// listener would, and by programs, as its outpost does: one answer, by one call
 /// for the cell and one for all its headers, however many; the listener's take one

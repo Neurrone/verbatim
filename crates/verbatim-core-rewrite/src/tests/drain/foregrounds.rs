@@ -15,7 +15,7 @@ use super::{
     CANDIDATE, FRONT, READ, TOP, accepts, candidate_of, front_is, holding, reads, reads_node,
     reads_object, told, window,
 };
-use crate::features::ControlRead;
+use crate::features::FocusedRead;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::tests::APP;
 use crate::tests::inputs::{self, NodeRead, has};
@@ -63,7 +63,7 @@ fn document_focus(number: u64, kept: Option<u64>) -> ListenerTell {
 /// Notepad's top-level client, read as node `number`: a pane with a system
 /// menu, named by the window's title.
 fn title(number: u64) -> NodeRead {
-    let values = inputs::answers::<ControlRead>([
+    let values = inputs::answers::<FocusedRead>([
         has(
             PropertyId::Name,
             PropertyValue::Text("a.txt - Notepad".into()),
@@ -76,7 +76,7 @@ fn title(number: u64) -> NodeRead {
 
 /// The document, read as node `number`.
 fn document(number: u64) -> NodeRead {
-    let values = inputs::answers::<ControlRead>([
+    let values = inputs::answers::<FocusedRead>([
         has(PropertyId::Name, PropertyValue::Text("Text editor".into())),
         has(PropertyId::Role, PropertyValue::Role(Role::Document)),
     ]);

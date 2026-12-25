@@ -324,6 +324,18 @@ impl Script {
         })
     }
 
+    /// `element`'s supported text selection.
+    #[track_caller]
+    pub(crate) fn supported_selection(
+        &mut self,
+        element: ObjectId,
+        answer: Answer<Option<i32>>,
+    ) -> &mut Self {
+        self.pattern_read(element, "supported_selection", answer, |pattern| {
+            UiaCall::SupportedSelection { pattern }
+        })
+    }
+
     /// `element`'s selection.
     #[track_caller]
     pub(crate) fn selection(

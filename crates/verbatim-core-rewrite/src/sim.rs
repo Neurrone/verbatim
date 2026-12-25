@@ -16,7 +16,7 @@ use verbatim_protocol::peer::{
     ReaderChecked, ReaderTold, ReaderUiaFocusTell, RequestNumber, fixtures,
 };
 
-use crate::features::{ControlRead, EnteredRead};
+use crate::features::{EnteredRead, FocusAloneRead, FocusedRead};
 
 /// A reader's answer of `steps`, in order.
 #[must_use]
@@ -30,7 +30,7 @@ pub type NodeRead = ReaderNodeAnswer<NodeRef>;
 
 /// A walk's answer: `ancestors`, nearest first, ending at `end`, with no
 /// window probed on the way. A focus's ancestry is walked with [`EnteredRead`],
-/// so an ancestor given as a reader answers [`ControlRead`] is answered with
+/// so an ancestor given as a reader answers [`FocusedRead`] is answered with
 /// that set's values ([`entered`]).
 #[must_use]
 pub fn walk(ancestors: Vec<NodeRead>, end: ReaderCrossingWalkEnd) -> Done {
@@ -42,7 +42,21 @@ pub fn walk(ancestors: Vec<NodeRead>, end: ReaderCrossingWalkEnd) -> Done {
     })
 }
 
-/// `read`, when it answers [`ControlRead`], as the reader answers
+/// `read`, a focus's as [`control_of`] gives it, as the reader answers the read
+/// of an event's object, without what is asked of a focus alone.
+///
+/// # Panics
+///
+/// When `read` gives a value of that.
+pub fn of_an_event(read: &mut NodeRead) {
+    read.values.0.retain(|answer| {
+        let alone = FocusAloneRead::PROPERTIES.contains(&answer.id);
+        assert!(!alone || answer.value == Ok(None), "asked of a focus alone");
+        !alone
+    });
+}
+
+/// `read`, when it answers [`FocusedRead`], as the reader answers
 /// [`EnteredRead`] of the same control: its values of that set, a list's
 /// shortcut none since no test's ancestor is a list with one. A value the
 /// smaller set does not read must be none, so that no test gives an
@@ -53,9 +67,9 @@ pub fn walk(ancestors: Vec<NodeRead>, end: ReaderCrossingWalkEnd) -> Done {
 /// When `read` gives a value the smaller set does not read.
 #[must_use]
 pub fn entered(mut read: NodeRead) -> NodeRead {
-    let set = ControlRead::PROPERTIES.len();
+    let set = FocusedRead::PROPERTIES.len();
     let ids: Vec<_> = read.values.0.iter().map(|answer| answer.id).collect();
-    if ids.get(..set) != Some(ControlRead::PROPERTIES) {
+    if ids.get(..set) != Some(FocusedRead::PROPERTIES) {
         return read;
     }
     let mut given = std::mem::take(&mut read.values.0);
@@ -111,11 +125,11 @@ pub fn has(id: PropertyId, value: PropertyValue) -> PropertyRead {
 }
 
 /// The application's control `number`, named after it, as a reader answers
-/// its read of [`ControlRead`]: with `given`, and no value for the rest.
+/// its read of [`FocusedRead`]: with `given`, and no value for the rest.
 #[must_use]
 pub fn control_of(number: u64, given: impl IntoIterator<Item = PropertyRead>) -> PropertyReads {
     let name = has(PropertyId::Name, PropertyValue::Text(format!("c{number}")));
-    answers::<ControlRead>(std::iter::once(name).chain(given))
+    answers::<FocusedRead>(std::iter::once(name).chain(given))
 }
 
 /// The read of control `number`, its `values` then its identity.

@@ -42,6 +42,9 @@ pub enum UiaRead {
     /// How many are selected in the selection container the cache names, by one
     /// call on it.
     SelectedInContainer,
+    /// Whether its text can be selected, by a call for its text pattern and one
+    /// on it, of an element whose cache says it has one and no navigable role.
+    TextCanBeSelected,
     /// The runtime id of each element the controller-for relation names in the cache,
     /// absent when it names none.
     ControllerFor,
@@ -64,6 +67,7 @@ impl UiaRead {
             Self::Suggestions => &[uia::HAS_TEXT, uia::AUTOMATION_ID, uia::CONTROLLER_FOR],
             Self::ContainingGrid => &[uia::CONTAINING_GRID],
             Self::SelectedInContainer => &[uia::SELECTION_CONTAINER],
+            Self::TextCanBeSelected => &[uia::HAS_TEXT],
             Self::ControllerFor => &[uia::CONTROLLER_FOR],
             Self::RowHeaderText => &[uia::ROW_HEADER_ITEMS],
             Self::ColumnHeaderText => &[uia::COLUMN_HEADER_ITEMS],
@@ -79,7 +83,7 @@ impl UiaRead {
             Self::RuntimeId | Self::ContainingGrid => ValueKind::RuntimeId,
             Self::ControllerFor => ValueKind::RuntimeIds,
             Self::SelectedInContainer => ValueKind::Count,
-            Self::Suggestions => ValueKind::Flag,
+            Self::Suggestions | Self::TextCanBeSelected => ValueKind::Flag,
         }
     }
 
@@ -554,6 +558,7 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
         PropertyId::HasInvokePattern => UiaRead::Cached(CachedId::HasInvokePattern),
         PropertyId::ContainingGrid => UiaRead::ContainingGrid,
         PropertyId::SelectedInContainer => UiaRead::SelectedInContainer,
+        PropertyId::TextCanBeSelected => UiaRead::TextCanBeSelected,
         PropertyId::RowHeaderText => UiaRead::RowHeaderText,
         PropertyId::ColumnHeaderText => UiaRead::ColumnHeaderText,
         PropertyId::WindowControlId => UiaRead::Cached(CachedId::WindowControlId),
@@ -632,6 +637,7 @@ pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
         | PropertyId::HasTablePattern
         | PropertyId::HasInvokePattern
         | PropertyId::SelectedInContainer
+        | PropertyId::TextCanBeSelected
         | PropertyId::ContainingGrid
         | PropertyId::RowHeaderText
         | PropertyId::ColumnHeaderText
@@ -702,6 +708,7 @@ pub const fn ia2(id: PropertyId) -> Option<Ia2Read> {
         | PropertyId::HasTablePattern
         | PropertyId::HasInvokePattern
         | PropertyId::SelectedInContainer
+        | PropertyId::TextCanBeSelected
         | PropertyId::ContainingGrid
         | PropertyId::RowHeaderText
         | PropertyId::ColumnHeaderText

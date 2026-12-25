@@ -9,7 +9,7 @@ use verbatim_protocol::peer::{Outcome, PropertySet};
 use super::APP;
 use super::inputs::{ask, control_of, has};
 use super::rig::Rig;
-use crate::features::ControlRead;
+use crate::features::FocusedRead;
 use crate::{Defect, Input, Peer};
 
 /// The rig's own check: a step whose effects no assertion read fails the
@@ -89,8 +89,8 @@ fn a_control_read_is_one_its_set_parses() {
             PropertyValue::States(verbatim_model::StateSet::new()),
         )],
     );
-    assert_eq!(values.0.len(), ControlRead::PROPERTIES.len());
-    assert!(ControlRead::parse(values).is_ok());
+    assert_eq!(values.0.len(), FocusedRead::PROPERTIES.len());
+    assert!(FocusedRead::parse(values).is_ok());
 }
 
 /// And a value the set does not read fails the test that gives it.

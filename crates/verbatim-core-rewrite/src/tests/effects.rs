@@ -9,14 +9,15 @@ use verbatim_model::objects::FollowGroup;
 use verbatim_model::stroke::SentTransition;
 use verbatim_model::synth::{RunningSynth, SynthId, Wanted};
 use verbatim_model::{SegmentContent, UtteranceId, WindowHandle};
-use verbatim_protocol::peer::batch::{Activate, Batch, Op, Results, Vitals};
+use verbatim_protocol::peer::batch::{Activate, Batch, Done, Op, Results, StepOutcome, Vitals};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::fixtures::{self, focus_subject};
 use verbatim_protocol::peer::walk::Ancestors;
 use verbatim_protocol::peer::{
     Ask, FromListener, FromOutpost, HeldView, ListenerAsk, ListenerResult, NamesIds, NodeRef,
     NodeWindow, Outcome, OutpostAsk, OutpostResult, PeerGeneration, Plan, ProcessKey, ProcessRun,
-    ProgramOf, RequestNumber, ServedBy, ToAssignedOutpost, ToListener, ToUnassignedOutpost,
+    ProgramOf, PropertySet as _, RequestNumber, ServedBy, ToAssignedOutpost, ToListener,
+    ToUnassignedOutpost,
 };
 
 use super::inputs::{reasons, vitals, watched};
@@ -282,6 +283,8 @@ impl Rig {
         self.judged = judged;
         self.deadlines.push(ask.deadline);
         self.asked.push((to, ask.number));
+        let focus_reads = std::mem::take(&mut self.focus_reads_of);
+        self.focus_reads.insert(ask.number, focus_reads);
         Some(format!("ask {peer} {asked}"))
     }
 
@@ -289,6 +292,14 @@ impl Rig {
     /// tree are noted.
     fn steps(&mut self, batch: &Batch) -> Asked {
         let steps = batch.steps();
+        let alone = crate::features::FocusAloneRead::PROPERTIES;
+        let of_focus = |step: &Op| match step {
+            Op::Read(read) => {
+                (read.step.set.of_uia().into_iter()).any(|it| alone.contains(&it.id()))
+            }
+            _ => false,
+        };
+        self.focus_reads_of = steps.iter().map(of_focus).collect();
         for step in steps {
             if matches!(step, Op::Ancestors(_) | Op::Subtree(_) | Op::Resume(_)) {
                 self.verdicts = Some(format!("{:?}", batch.verdicts()));
@@ -650,7 +661,21 @@ impl From<Outcome<Results>> for Reply {
 
 /// `reply` to the request `number`, as the child `from` writes it: the
 /// listener, if it is the rig's listener, or else an outpost.
-pub(super) fn reply(from: PeerGeneration, rig: &Rig, number: RequestNumber, reply: Reply) -> Said {
+pub(super) fn reply(
+    from: PeerGeneration,
+    rig: &Rig,
+    number: RequestNumber,
+    mut reply: Reply,
+) -> Said {
+    let focus_reads = rig.focus_reads.get(&number);
+    if let Reply::Steps(Outcome::Result(results)) = &mut reply {
+        for (at, step) in results.steps.iter_mut().enumerate() {
+            let of_focus = focus_reads.and_then(|reads| reads.get(at)) == Some(&true);
+            if let (false, StepOutcome::Done(Done::Read(read))) = (of_focus, step) {
+                crate::sim::of_an_event(read);
+            }
+        }
+    }
     let listener = rig.reducer.serving(Peer::Listener) == Some(from);
     match (listener, reply) {
         (true, Reply::Steps(outcome)) => {

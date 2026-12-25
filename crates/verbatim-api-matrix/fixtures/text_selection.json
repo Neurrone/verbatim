@@ -1,0 +1,12 @@
+{
+  "id": "root",
+  "role": "window",
+  "name": "Matrix Window",
+  "children": [
+    { "id": "notes", "role": "static_text", "name": "Selectable", "text": "Log line" },
+    { "id": "level", "role": "static_text", "name": "Drawn", "text": "Log line", "text_selection": "none" },
+    { "id": "bare", "role": "static_text", "name": "Broken", "text": "Log line", "text_selection": "fails" },
+    { "id": "field", "role": "editable_text", "name": "Field", "text": "Log line", "text_selection": "fails" },
+    { "id": "plain", "role": "static_text", "name": "Plain" }
+  ]
+}

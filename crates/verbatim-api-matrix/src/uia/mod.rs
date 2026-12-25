@@ -45,6 +45,7 @@ mod read_row_span;
 mod read_selected_in_container;
 mod read_set_size;
 mod read_states;
+mod read_text_can_be_selected;
 mod read_top_level_window_class;
 mod read_value;
 mod read_value_is_read_only;

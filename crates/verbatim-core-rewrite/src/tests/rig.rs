@@ -106,6 +106,11 @@ pub(super) struct Rig {
     /// What the last batch sent names, and the window it is judged by.
     pub(super) named: Vec<Id>,
     pub(super) judged: Option<WindowHandle>,
+    /// Of each request of steps, whether each step reads what is asked of a
+    /// focus alone ([`crate::features::FocusAloneRead`]), and of the batch whose
+    /// request is being noted.
+    pub(super) focus_reads: BTreeMap<RequestNumber, Vec<bool>>,
+    pub(super) focus_reads_of: Vec<bool>,
     /// Each request's deadline, in the order sent.
     pub(super) deadlines: Vec<Option<Time>>,
     /// Where the last walk up the tree asked for stops.
@@ -307,6 +312,8 @@ impl Rig {
             now: Time(0),
             peers: BTreeMap::new(),
             asked: Vec::new(),
+            focus_reads: BTreeMap::new(),
+            focus_reads_of: Vec::new(),
             did: Vec::new(),
             unasserted: Ledger::default(),
             decisions: Vec::new(),

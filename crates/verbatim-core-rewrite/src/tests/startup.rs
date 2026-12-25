@@ -19,7 +19,7 @@ use verbatim_protocol::peer::{
 use super::APP;
 use super::drain::{SWITCHED, answers_object, under_top};
 use super::rig::{Did, Rig};
-use crate::features::{ControlRead, EnteredRead};
+use crate::features::{EnteredRead, FocusedRead};
 use crate::machinery::work::{FocusWindowRead, WorkDone};
 use crate::{Input, Peer};
 
@@ -215,6 +215,32 @@ fn a_ui_automation_window_has_its_programs_focus_read_and_committed() {
         ]
     );
     assert!(rig.read(|core| core.queue.last_focus().is_set()));
+}
+
+/// The same, whose read of whether its text can be selected fails: NVDA makes no
+/// object of it (`nvda/source/NVDAObjects/UIA/__init__.py` 1484), so no focus is
+/// committed.
+#[test]
+fn a_programs_focus_whose_text_selection_is_not_read_is_not_committed() {
+    let (mut rig, did) = started();
+    assert_eq!(did, [READS]);
+    assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
+    let ids = super::drain::ids(9, -4, 0);
+    let candidate = vec![Done::Read(super::msaa::candidate(20, ids, true))];
+    assert_eq!(
+        super::msaa::answers(&mut rig, candidate),
+        ["ask 40 Read Ancestors"]
+    );
+    let failed = PropertyRead {
+        id: PropertyId::TextCanBeSelected,
+        value: Err(verbatim_protocol::peer::AppFailure::TimedOut),
+    };
+    let read = super::inputs::identified(20, 9, super::inputs::control_of(20, [failed]));
+    let walked = super::inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
+    super::msaa::answers(&mut rig, vec![Done::Read(read), walked]).nothing();
+    assert_eq!(super::inputs::reacted(&mut rig), []);
+    let gave_up = "gave up focus after waiting: GaveUp(Step(Failed(Call(TimedOut))))";
+    assert_eq!(rig.decided(), [gave_up]);
 }
 
 /// A recorded run's announcement is owed to the first focus: said after
@@ -477,7 +503,7 @@ fn the_desktops_item_at_startup_says_the_desktop_list_then_the_item_and_its_plac
     use verbatim_model::{State, StateSet};
     use verbatim_protocol::peer::PropertyReads;
 
-    use crate::features::ControlRead;
+    use crate::features::FocusedRead;
     let (mut rig, did) = started();
     assert_eq!(did, [READS]);
     assert_eq!(answered(&mut rig, program("SysListView32")), FOCUS_READ);
@@ -507,7 +533,7 @@ fn the_desktops_item_at_startup_says_the_desktop_list_then_the_item_and_its_plac
         .with(State::Focused)
         .with(State::Selectable)
         .with(State::Selected);
-    let item = super::inputs::answers::<ControlRead>([
+    let item = super::inputs::answers::<FocusedRead>([
         has(PropertyId::Name, text("Recycle Bin")),
         has(PropertyId::Role, PropertyValue::Role(Role::ListItem)),
         has(PropertyId::States, PropertyValue::States(focused)),
@@ -515,7 +541,7 @@ fn the_desktops_item_at_startup_says_the_desktop_list_then_the_item_and_its_plac
         has(PropertyId::SetSize, PropertyValue::Count(5)),
     ]);
     let item = super::inputs::addressed(fixtures::node_read(20, 9, item), ids);
-    let list = super::inputs::answers::<ControlRead>([
+    let list = super::inputs::answers::<FocusedRead>([
         has(PropertyId::Name, text("Desktop")),
         has(PropertyId::Role, PropertyValue::Role(Role::List)),
     ]);
@@ -556,7 +582,7 @@ fn a_hung_window_at_startup_is_read_plain_and_said_with_the_windows_above_it() {
     let asked = ["ask Listener Read Ancestors"];
     let did = rig.answer(Peer::Listener, plain_candidate(9, class));
     assert_eq!(did, asked);
-    let focus = plain_read_below::<ControlRead>(9, class, "inner child", above(8));
+    let focus = plain_read_below::<FocusedRead>(9, class, "inner child", above(8));
     assert_eq!(rig.answer(Peer::Listener, focus), asked);
     let middle = plain_read_below::<EnteredRead>(8, class, "middle pane", above(7));
     assert_eq!(rig.answer(Peer::Listener, middle), asked);
@@ -635,7 +661,7 @@ fn a_second_return_to_a_hung_window_says_the_focus_alone() {
     let mut rig = returned();
     candidate(&mut rig);
     let above = ReaderCrossingWalkEnd::PlainFrom(WindowHandle::of::<7>());
-    let focus = plain_read_below::<ControlRead>(9, class, "inner child", above);
+    let focus = plain_read_below::<FocusedRead>(9, class, "inner child", above);
     assert_eq!(rig.answer(Peer::Listener, focus), asked);
     let top = ReaderCrossingWalkEnd::Exhausted;
     let title = plain_read_below::<EnteredRead>(7, class, "hungwin title", top);
@@ -652,7 +678,7 @@ fn a_second_return_to_a_hung_window_says_the_focus_alone() {
     let until = rig.until.clone().expect("a walk");
     assert_eq!(until.matches("Node(").count(), 2, "{until}");
     let met = ReaderCrossingWalkEnd::Before(1);
-    let focus = plain_read_below::<ControlRead>(9, class, "inner child", met);
+    let focus = plain_read_below::<FocusedRead>(9, class, "inner child", met);
     let did = rig.answer(Peer::Listener, focus);
     assert_eq!(did, ["say inner child Window"]);
 
@@ -705,7 +731,7 @@ fn plain_candidate(handle: u64, class: &str) -> Outcome<Results> {
 /// is the window's text and whose role is the window's.
 fn plain_read(handle: u64, class: &str, text: &str) -> Outcome<Results> {
     let top = ReaderCrossingWalkEnd::Exhausted;
-    plain_read_below::<ControlRead>(handle, class, text, top)
+    plain_read_below::<FocusedRead>(handle, class, text, top)
 }
 
 /// [`plain_read`], asked the properties `S`, whose walk ends at `end`.

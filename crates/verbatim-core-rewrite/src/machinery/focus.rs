@@ -68,7 +68,7 @@ use super::tickets::{Awaited, Ticket};
 use super::what::{Entered, Gained, On, What};
 use crate::core::Core;
 use crate::features::announcement::Presented;
-use crate::features::{self, ControlRead, EnteredRead, FocusSlot};
+use crate::features::{self, EnteredRead, FocusSlot, FocusedRead};
 use crate::objects::behaviours::{Behaviours, Judged};
 
 pub(super) use candidate::Candidate;
@@ -412,11 +412,11 @@ fn fixture_commit(
     ancestors: Vec<(NodeApi, NodeWindow)>,
 ) -> Commit {
     let entry = |(api, window): (NodeApi, NodeWindow)| {
-        let nothing = ControlRead::PROPERTIES.iter().map(|id| PropertyRead {
+        let nothing = FocusedRead::PROPERTIES.iter().map(|id| PropertyRead {
             id: *id,
             value: Ok(None),
         });
-        let read = ControlRead::parse(PropertyReads(nothing.collect()));
+        let read = FocusedRead::parse(PropertyReads(nothing.collect()));
         let read = read.expect("every property answered");
         // Core holds no program's name, and no listener told this window's:
         // it names none.
@@ -633,8 +633,11 @@ async fn gain_element(
         // The read, its walk stopping at the ancestry held or at an MSAA
         // window.
         let heard =
-            cx.read_focus_event::<ControlRead, EnteredRead>(element, held.stop(MOST_ANCESTORS));
+            cx.read_focus_event::<FocusedRead, EnteredRead>(element, held.stop(MOST_ANCESTORS));
         let heard = heard.await?;
+        if let Some(why) = heard.element.read.unmade() {
+            return Err(why.into());
+        }
         let ancestry = match heard.ancestors {
             Ok(ancestry) => ancestry,
             Err(failed) => match read_no_ancestry(failed)? {

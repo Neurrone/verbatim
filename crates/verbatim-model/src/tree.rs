@@ -311,6 +311,17 @@ pub enum Role {
 }
 
 impl Role {
+    /// Whether text with this role is navigable, NVDA's `_hasNavigableText`
+    /// for a control with a text pattern (`nvda/source/NVDAObjects/__init__.py`
+    /// 1590 to 1603). The reader asks no such control whether its text can be
+    /// selected, and Core gives it the caret keys by its role.
+    // TODO(port): the editable state (1599), which Verbatim's states do not
+    // carry.
+    #[must_use]
+    pub const fn has_navigable_text(self) -> bool {
+        matches!(self, Self::EditableText | Self::Terminal | Self::Document)
+    }
+
     /// Every role, in declaration order: the roles of the indication
     /// catalogue (`verbatim_config::Indication`). A role added to the enum is added
     /// here too.

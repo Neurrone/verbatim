@@ -402,6 +402,14 @@ pub(super) const SELECTED_IN_CONTAINER: PropertyEntry = PropertyEntry {
     detail: None,
 };
 
+pub(super) const TEXT_CAN_BE_SELECTED: PropertyEntry = PropertyEntry {
+    id: PropertyId::TextCanBeSelected,
+    name: "text can be selected",
+    kind: ValueKind::Flag,
+    apis: PropertyApis::UIA,
+    detail: None,
+};
+
 pub(super) const CONTAINING_GRID: PropertyEntry = PropertyEntry {
     id: PropertyId::ContainingGrid,
     name: "containing grid",

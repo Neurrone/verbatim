@@ -94,8 +94,9 @@ use windows::Win32::System::Com::SAFEARRAY;
 use windows::Win32::System::Variant::VT_UNKNOWN;
 use windows::Win32::UI::Accessibility::{
     IRawElementProviderSimple, ITextProvider, ITextProvider_Impl, ITextProvider2,
-    ITextProvider2_Impl, ITextRangeProvider, SupportedTextSelection, SupportedTextSelection_Single,
-    TextUnit, TextUnit_Format, TextUnit_Line, TextUnit_Page, UiaPoint,
+    ITextProvider2_Impl, ITextRangeProvider, SupportedTextSelection, SupportedTextSelection_None,
+    SupportedTextSelection_Single, TextUnit, TextUnit_Format, TextUnit_Line, TextUnit_Page,
+    UiaPoint,
 };
 use windows::core::Result as WinResult;
 use windows_core::{Error, IUnknown, implement};
@@ -192,7 +193,13 @@ impl ITextProvider_Impl for TextProvider_Impl {
         Ok(self.range(0, length))
     }
     fn SupportedTextSelection(&self) -> WinResult<SupportedTextSelection> {
-        Ok(SupportedTextSelection_Single)
+        hits::hit(Method::TextSupportedTextSelection);
+        super::props::alive(&self.tree, self.index)?;
+        match formats_of(&self.tree, self.index).text_selection {
+            crate::fixture::TextSelection::Fails => Err(windows::Win32::Foundation::E_FAIL.into()),
+            crate::fixture::TextSelection::None => Ok(SupportedTextSelection_None),
+            crate::fixture::TextSelection::Single => Ok(SupportedTextSelection_Single),
+        }
     }
 }
 

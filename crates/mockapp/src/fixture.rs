@@ -120,6 +120,20 @@ pub(crate) struct Web {
     pub(crate) live_setting: Option<i32>,
 }
 
+/// What a text pattern's `SupportedTextSelection` answers (`text_selection` in
+/// a fixture): one selection unless the fixture says.
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum TextSelection {
+    /// The call fails with `E_FAIL`.
+    Fails,
+    /// `SupportedTextSelection_None`.
+    None,
+    /// `SupportedTextSelection_Single`.
+    #[default]
+    Single,
+}
+
 /// What a node's legacy MSAA pattern answers beside its checked state
 /// (`legacy` in a fixture), as a Windows Forms menu item's does.
 #[derive(Clone, Debug, Deserialize)]
@@ -209,6 +223,9 @@ struct RawNode {
     italic_fails: bool,
     #[serde(default)]
     find_text_fails: bool,
+    /// What its text pattern's `SupportedTextSelection` answers.
+    #[serde(default)]
+    text_selection: TextSelection,
     #[serde(default)]
     no_selection: bool,
     #[serde(default)]
@@ -381,6 +398,8 @@ pub(crate) struct FixtureNode {
     /// Whether `FindText` on the text fails, as Windows Terminal's has
     /// thrown.
     pub(crate) find_text_fails: bool,
+    /// What its text pattern's `SupportedTextSelection` answers.
+    pub(crate) text_selection: TextSelection,
     /// Whether the text reports no selection at all, not even an empty
     /// one at its caret, as a terminal with no cursor does.
     pub(crate) no_selection: bool,
@@ -614,6 +633,7 @@ fn convert(
         italic: raw.italic,
         italic_fails: raw.italic_fails,
         find_text_fails: raw.find_text_fails,
+        text_selection: raw.text_selection,
         no_selection: raw.no_selection,
         empty_text_fails: raw.empty_text_fails,
         find_backward_fails: raw.find_backward_fails,

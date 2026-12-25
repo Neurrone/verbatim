@@ -13,7 +13,7 @@ use super::effects::Reply as Said;
 use super::inputs::{answers, ask, has, identified, says};
 use super::rig::Rig;
 use super::{APP, CHILD, OTHER};
-use crate::features::ControlRead;
+use crate::features::FocusedRead;
 use crate::machinery::reducer::SILENT_FOR;
 use crate::probe;
 use crate::{
@@ -335,8 +335,8 @@ fn the_focus_report_reads_the_committed_focus() {
 fn the_focus_report_gives_the_focuss_value() {
     let name = |number: u64| has(PropertyId::Name, PropertyValue::Text(format!("c{number}")));
     let value = has(PropertyId::Value, PropertyValue::Text("on".to_owned()));
-    let focus = identified(1, 1, answers::<ControlRead>([name(1), value]));
-    let ancestor = identified(2, 1, answers::<ControlRead>([name(2)]));
+    let focus = identified(1, 1, answers::<FocusedRead>([name(1), value]));
+    let ancestor = identified(2, 1, answers::<FocusedRead>([name(2)]));
     let (rig, _) = super::behaviours::commits_ancestry(focus, vec![ancestor], "c1 on");
     let Committed::Live(_, ancestry) = rig.reducer.focus_report() else {
         panic!("a live focus");

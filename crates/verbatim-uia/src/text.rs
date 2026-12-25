@@ -70,6 +70,14 @@ pub trait TextPatternExt {
     /// The call's error if the provider fails.
     fn selection(&self) -> Call<Vec<IUIAutomationTextRange>>;
 
+    /// How much of the text can be selected at once, a
+    /// `SupportedTextSelection`: 0 for none. Cross-process.
+    ///
+    /// # Errors
+    ///
+    /// The call's error if the provider fails.
+    fn supported_selection(&self) -> Call<i32>;
+
     /// The range of the whole text. Cross-process.
     ///
     /// # Errors
@@ -103,6 +111,13 @@ impl TextPatternExt for IUIAutomationTextPattern {
         // call.
         let array = unsafe { self.GetSelection() }.called()?;
         ranges_of(&array)
+    }
+
+    fn supported_selection(&self) -> Call<i32> {
+        count(CallKind::Uia);
+        // SAFETY: as in `selection`.
+        let supported = unsafe { self.SupportedTextSelection() }.called()?;
+        Ok(supported.0)
     }
 
     fn document_range(&self) -> Call<IUIAutomationTextRange> {

@@ -59,6 +59,26 @@ fn read(role: Role) -> FocusRead {
     })
 }
 
+/// NVDA's `findOverlayClasses` (`NVDAObjects/UIA/__init__.py` 1481 to 1491): a
+/// control with a text pattern takes the caret keys by its role, or because its
+/// text can be selected, and by neither without the pattern.
+#[test]
+fn text_that_can_be_selected_takes_the_caret_keys_whatever_its_role() {
+    let edit = set(&[Is::EditableText, Is::SelectionDetected]);
+    let of = |role, pattern, can_be| {
+        let class = class(role, "Chrome_RenderWidgetHostHWND", pattern);
+        super::of(&class.with_text_selection(can_be), &Rules::NONE)
+    };
+    assert_eq!(of(Role::StaticText, Some(true), Some(true)), edit);
+    assert_eq!(
+        of(Role::StaticText, Some(true), Some(false)),
+        Behaviours::NONE
+    );
+    assert_eq!(of(Role::StaticText, Some(true), None), Behaviours::NONE);
+    assert_eq!(of(Role::Document, Some(true), None), edit);
+    assert_eq!(of(Role::StaticText, Some(false), None), Behaviours::NONE);
+}
+
 #[test]
 fn each_layers_rule_removes_then_adds_and_the_highest_layer_wins() {
     let built_in = BehaviourRule::new(set(&[Is::EditableText]), set(&[Is::TreeViewItem]));

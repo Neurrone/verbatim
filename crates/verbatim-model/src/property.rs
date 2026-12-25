@@ -34,9 +34,9 @@ use table::{
     LEVEL, LIST_SHORTCUT, LIVE_SETTING, LOCALIZED_CONTROL_TYPE, MSAA_ADDRESS, NAME, NATIVE_WINDOW,
     OFFSCREEN, PARENT_WINDOW_CLASS, POSITION_IN_SET, PROCESS, PROVIDER_DESCRIPTION, RANGE_VALUE,
     RECT, ROLE, ROW_HEADER_TEXT, ROW_SPAN, RUNTIME_ID, SELECTED_IN_CONTAINER, SET_SIZE, STATES,
-    SUGGESTIONS, SYSTEM_MENU, TABLE_COUNTS, TOP_LEVEL_WINDOW_CLASS, UIA_PROVIDER, VALUE,
-    VALUE_FROM_SELECTION, VALUE_IS_READ_ONLY, WINDOW_CLASS, WINDOW_CONTROL_ID, WINDOW_FOCUSED,
-    WINDOW_SHOWN,
+    SUGGESTIONS, SYSTEM_MENU, TABLE_COUNTS, TEXT_CAN_BE_SELECTED, TOP_LEVEL_WINDOW_CLASS,
+    UIA_PROVIDER, VALUE, VALUE_FROM_SELECTION, VALUE_IS_READ_ONLY, WINDOW_CLASS, WINDOW_CONTROL_ID,
+    WINDOW_FOCUSED, WINDOW_SHOWN,
 };
 pub use value::{
     Attribute, Attributes, Number, PropertyAnswer, PropertyValue, PropertyValues, SetMismatch,
@@ -198,6 +198,14 @@ pub enum PropertyId {
     /// such container, or whose container has no such pattern. NVDA leaves "selected"
     /// out of a focus that is the only one (`nvda/source/speech/speech.py` 797 to 816).
     SelectedInContainer,
+    /// Whether the text of a control can be selected, as its UI Automation text
+    /// pattern says (`SupportedTextSelection`): none for one whose role alone
+    /// makes its text navigable ([`Role::has_navigable_text`]) or that has no
+    /// text pattern, which are not asked. NVDA gives the caret keys to one whose
+    /// text can be (`nvda/source/NVDAObjects/UIA/__init__.py` 1481 to 1491).
+    ///
+    /// [`Role::has_navigable_text`]: crate::Role::has_navigable_text
+    TextCanBeSelected,
     /// The runtime id of the grid a cell is in, which tells which table it is:
     /// NVDA's `tableID` (`nvda/source/NVDAObjects/UIA/__init__.py` 2322 to
     /// 2334). None for what is no cell.
@@ -308,6 +316,7 @@ impl PropertyId {
             Self::HasTablePattern => &HAS_TABLE_PATTERN,
             Self::HasInvokePattern => &HAS_INVOKE_PATTERN,
             Self::SelectedInContainer => &SELECTED_IN_CONTAINER,
+            Self::TextCanBeSelected => &TEXT_CAN_BE_SELECTED,
             Self::ContainingGrid => &CONTAINING_GRID,
             Self::RowHeaderText => &ROW_HEADER_TEXT,
             Self::ColumnHeaderText => &COLUMN_HEADER_TEXT,

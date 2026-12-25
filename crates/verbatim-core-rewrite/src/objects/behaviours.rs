@@ -271,6 +271,9 @@ pub struct ClassRead {
 pub struct UiaFacts {
     /// Whether it has a text pattern.
     text_pattern: Option<bool>,
+    /// Whether its text can be selected, asked of a focus alone, and only where
+    /// its role does not say ([`ClassRead::with_text_selection`]).
+    text_can_be_selected: Option<bool>,
     /// The class name the element itself has, not its window's.
     class_name: Option<String>,
     /// Its automation id.
@@ -296,6 +299,7 @@ impl UiaFacts {
     ) -> Self {
         Self {
             text_pattern,
+            text_can_be_selected: None,
             class_name,
             automation_id,
             framework,
@@ -338,6 +342,21 @@ impl ClassRead {
             self.uia.parent_automation_id = parent.map(str::to_owned);
         }
         self
+    }
+
+    /// The same control, a focus, whose own read says whether its text can be
+    /// selected, which is asked of no other: NVDA asks as it makes any object,
+    /// and an event's object outside the focus is given no caret key.
+    pub(crate) fn with_text_selection(mut self, can_be: Option<bool>) -> Self {
+        if self.api == NodeApi::Uia {
+            self.uia.text_can_be_selected = can_be;
+        }
+        self
+    }
+
+    /// Whether its text can be selected, as far as it was asked.
+    pub(super) fn text_can_be_selected(&self) -> bool {
+        self.uia.text_can_be_selected == Some(true)
     }
 
     /// Its parent's automation id.

@@ -327,6 +327,8 @@ api! {
         TextPattern => fn text_pattern(element: El) -> Result<Option<Pt>, P<i32>>, reads, counts Uia;
         /// `get_DocumentRange`.
         DocumentRange => fn document_range(pattern: Pt) -> Result<Rn, P<i32>>, reads, counts Uia;
+        /// `get_SupportedTextSelection`, its number.
+        SupportedSelection => fn supported_selection(pattern: Pt) -> Result<P<i32>, P<i32>>, reads, counts Uia;
         /// `GetSelection`, its ranges read from their array.
         Selection => fn selection(pattern: Pt) -> Result<Vec<Rn>, P<i32>>, reads, counts Uia;
         /// `GetVisibleRanges`, its ranges read from their array.

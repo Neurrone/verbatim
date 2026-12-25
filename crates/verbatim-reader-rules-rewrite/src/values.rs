@@ -198,6 +198,7 @@ const fn rule_reads(read: UiaRead) -> &'static [UiaPropertyId] {
     let conversion = match read {
         UiaRead::Cached(id) => api_reads::cached(id).conversion,
         UiaRead::Value => return VALUE,
+        UiaRead::TextCanBeSelected => return ROLE,
         UiaRead::RuntimeId
         | UiaRead::Suggestions
         | UiaRead::ContainingGrid
@@ -453,6 +454,7 @@ pub fn read_plain<P: Apis>(
             | PropertyId::HasTablePattern
             | PropertyId::HasInvokePattern
             | PropertyId::SelectedInContainer
+            | PropertyId::TextCanBeSelected
             | PropertyId::ContainingGrid
             | PropertyId::RowHeaderText
             | PropertyId::ColumnHeaderText

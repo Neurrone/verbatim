@@ -292,6 +292,12 @@ marker!(
     Count
 );
 marker!(
+    /// [`PropertyId::TextCanBeSelected`].
+    TextCanBeSelected,
+    bool,
+    Flag
+);
+marker!(
     /// [`PropertyId::ContainingGrid`].
     ContainingGrid,
     crate::objects::RuntimeId,

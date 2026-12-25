@@ -61,6 +61,13 @@ impl MockApp {
         Self::start_over(api, "details.json")
     }
 
+    /// The same over texts (`fixtures/text_selection.json`): one that can be
+    /// selected, one that cannot, one whose text pattern fails when asked, an edit
+    /// field whose pattern would, and one with no pattern.
+    pub fn start_text_selection() -> Self {
+        Self::start_over(Api::Uia, "text_selection.json")
+    }
+
     /// The same over a host whose client area answers MSAA's client role and
     /// has no children (`fixtures/client.json`), as a generic client such as a
     /// hidden frame does.

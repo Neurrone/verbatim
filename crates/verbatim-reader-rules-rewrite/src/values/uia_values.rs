@@ -484,6 +484,7 @@ impl<P: Apis> Uia<'_, P> {
             UiaRead::RuntimeId => self.runtime_id()?.map(PropertyValue::RuntimeId),
             UiaRead::ContainingGrid => self.containing_grid()?.map(PropertyValue::RuntimeId),
             UiaRead::SelectedInContainer => self.selected_in_container()?.map(PropertyValue::Count),
+            UiaRead::TextCanBeSelected => self.text_can_be_selected()?.map(PropertyValue::Flag),
             UiaRead::ControllerFor => self.controller_for()?.map(PropertyValue::RuntimeIds),
             UiaRead::RowHeaderText => self
                 .header_text(uia::ROW_HEADER_ITEMS)?
@@ -508,6 +509,17 @@ impl<P: Apis> Uia<'_, P> {
                 }
             }
         })
+    }
+
+    /// Whether its text can be selected (`NVDAObjects/UIA/__init__.py` 1481 to
+    /// 1484), none for one with no text pattern or whose role makes its text
+    /// navigable, which NVDA does not ask. NVDA catches no failure of it.
+    fn text_can_be_selected(&mut self) -> Call<Option<bool>> {
+        let mut cached = self.cached();
+        if !cached.set_or_unset(uia::HAS_TEXT)? || cached.role()?.has_navigable_text() {
+            return Ok(None);
+        }
+        self.platform.text_can_be_selected(self.element)
     }
 
     /// The reader of its cache.

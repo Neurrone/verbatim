@@ -141,6 +141,8 @@ pub(crate) enum Method {
     TextGetVisibleRanges,
     /// `ITextProvider::RangeFromChild`.
     TextRangeFromChild,
+    /// `ITextProvider::SupportedTextSelection`.
+    TextSupportedTextSelection,
     /// `ITextProvider::DocumentRange`.
     TextDocumentRange,
     /// `ITextProvider2::GetCaretRange`.
