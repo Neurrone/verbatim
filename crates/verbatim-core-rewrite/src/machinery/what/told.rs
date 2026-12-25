@@ -160,11 +160,22 @@ const DESCRIPTION: Becomes =
 /// What an event of `kind`, telling a change of `property` when it is a
 /// property's change, becomes, by NVDA's name for it.
 fn becomes(kind: EventKind, property: Option<PropertyId>) -> Becomes {
-    // TODO(port): IAccessible2's caret, with browse mode, and the progress
-    // bar's and the console's intake.
+    // TODO(port): IAccessible2's caret, with browse mode; the console's
+    // intake; an addition to and a removal from a selection, and a drag's
+    // start and end, which NVDA names `stateChange` and whose states a read
+    // finds; and the progress bar's. A focused bar's value is told twice, by
+    // this and by the change its follow hears, so its intake leaves out the
+    // focus.
     if matches!(
         kind,
-        EventKind::Ia2CaretMoved | EventKind::ConsoleCaret | EventKind::UiaProgress
+        EventKind::Ia2CaretMoved
+            | EventKind::ConsoleCaret
+            | EventKind::UiaProgress
+            | EventKind::UiaSelectionAdded
+            | EventKind::UiaSelectionRemoved
+            | EventKind::UiaDragStarted
+            | EventKind::UiaDragCancelled
+            | EventKind::UiaDragCompleted
     ) {
         return Becomes::Nothing;
     }
@@ -203,6 +214,14 @@ fn becomes(kind: EventKind, property: Option<PropertyId>) -> Becomes {
         | Named::DocumentLoadComplete
         | Named::Ia2AttributeChange
         | Named::PageChange
+        // TODO(port): UI Automation's desktop-wide events that nothing uses
+        // yet, and the active text position, with browse mode.
+        | Named::ToolTipOpened
+        | Named::SystemAlert
+        | Named::LayoutInvalidated
+        | Named::DragDropEffect
+        | Named::DropTargetEffect
+        | Named::ActiveTextPositionChanged
         // A hung window, a property NVDA names no change of, and the
         // terminal's.
         // TODO(port): the terminal's intake.

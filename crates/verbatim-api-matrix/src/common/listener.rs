@@ -120,6 +120,28 @@ impl Listener {
         })
     }
 
+    /// The next `count` UI Automation events of the process `process` whose
+    /// kinds are of `kinds`, in the order UI Automation gave them.
+    ///
+    /// # Panics
+    ///
+    /// When fewer come within [`WAIT`].
+    pub fn uia_events(
+        &self,
+        process: u32,
+        kinds: &[EventKind],
+        count: usize,
+    ) -> Vec<Heard<Element>> {
+        self.next(count, |heard| match heard {
+            Listened::Uia(heard)
+                if kinds.contains(&heard.about.kind()) && heard.about.process.get() == process =>
+            {
+                Some(heard)
+            }
+            Listened::Uia(_) | Listened::WinEvent(_) => None,
+        })
+    }
+
     fn next<T>(&self, count: usize, of: impl Fn(Listened<Element>) -> Option<T>) -> Vec<T> {
         let until = Instant::now() + WAIT;
         let mut found = Vec::new();

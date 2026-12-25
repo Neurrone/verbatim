@@ -59,6 +59,21 @@ impl Plan {
     }
 }
 
+/// What a handler is added for, named shortly.
+fn handled(handled: &Handled) -> String {
+    match handled {
+        Handled::Event { event, scope } => format!("event {event} {scope:?}"),
+        Handled::Properties { properties, scope } => {
+            format!("{} properties {scope:?}", properties.len())
+        }
+        Handled::Notification { scope } => format!("notifications {scope:?}"),
+        Handled::ActiveTextPosition { scope } => {
+            format!("active text position {scope:?}")
+        }
+        Handled::Structure { .. } => panic!("the plan adds none"),
+    }
+}
+
 /// A route named shortly.
 fn route(route: Route) -> String {
     match route {
@@ -92,15 +107,7 @@ impl Source for Plan {
                     },
                 ..
             }) => {
-                let handled = match handled {
-                    Handled::Event { event, scope } => format!("event {event} {scope:?}"),
-                    Handled::Properties { properties, scope } => {
-                        format!("{} properties {scope:?}", properties.len())
-                    }
-                    Handled::Structure { .. } | Handled::Notification { .. } => {
-                        panic!("the plan adds none")
-                    }
-                };
+                let handled = self::handled(handled);
                 (format!("handler {handled} for {}", route(*to)), done)
             }
             Call::Registration(Registration::UiaAddGroup { element, group }) => {
@@ -226,11 +233,7 @@ fn the_desktop_registers_its_root_then_its_focus_then_its_group() {
             caches.push(&part.cache);
             expected.push(format!("cache of {}", part.cache.len()));
         }
-        let Handled::Event { event, scope } = &part.handled else {
-            panic!("the desktop's group has events alone");
-        };
-        assert_eq!(*scope, TreeScope::Subtree);
-        expected.push(format!("handler event {event} Subtree for desktop"));
+        expected.push(format!("handler {} for desktop", handled(&part.handled)));
     }
     expected.push("add o1.4 to o1.2".to_owned());
     assert_eq!(*api.source().calls.borrow(), expected);
@@ -238,6 +241,73 @@ fn the_desktop_registers_its_root_then_its_focus_then_its_group() {
     heard.extend(parts.iter().map(|part| part.kind));
     assert_eq!(kinds, heard);
     assert_eq!(api.source().handlers.len(), parts.len() + 1);
+}
+
+/// The desktop's registrations, written out: NVDA's selective global group
+/// (`UIAHandler/__init__.py` 241 to 285, 599 to 640), each over the
+/// desktop's subtree, and each event's sender cached with its control's
+/// facts, a progress bar's and a drag effect's with what they tell too.
+#[test]
+fn the_desktops_registrations_are_nvdas() {
+    let facts = [
+        30000, 30002, 30003, 30005, 30011, 30012, 30020, 30024, 30040, 30043, 30086, 30107, 30174,
+    ];
+    let event = |event| Handled::Event {
+        event,
+        scope: TreeScope::Subtree,
+    };
+    let property = |property| Handled::Properties {
+        properties: vec![UiaPropertyId(property)],
+        scope: TreeScope::Subtree,
+    };
+    let scope = TreeScope::Subtree;
+    let expected: Vec<(EventKind, Handled, &[i32])> = vec![
+        (EventKind::UiaMenuOpened, event(20003), &[]),
+        (EventKind::UiaElementSelected, event(20012), &[]),
+        (EventKind::UiaWindowOpened, event(20016), &[]),
+        (
+            EventKind::UiaNotification,
+            Handled::Notification { scope },
+            &[],
+        ),
+        (
+            EventKind::UiaProgress,
+            property(30047),
+            &[30001, 30047, 30049, 30050],
+        ),
+        (EventKind::UiaSelectionAdded, event(20010), &[]),
+        (EventKind::UiaSelectionRemoved, event(20011), &[]),
+        (EventKind::UiaLiveRegionChanged, event(20024), &[]),
+        (EventKind::UiaToolTipOpened, event(20000), &[]),
+        (EventKind::UiaSystemAlert, event(20023), &[]),
+        (EventKind::UiaLayoutInvalidated, event(20008), &[]),
+        (EventKind::UiaDragStarted, event(20026), &[]),
+        (EventKind::UiaDragCancelled, event(20027), &[]),
+        (EventKind::UiaDragCompleted, event(20028), &[]),
+        (EventKind::UiaDragEffect, property(30139), &[30139]),
+        (EventKind::UiaDropTargetEffect, property(30142), &[30142]),
+        (
+            EventKind::UiaActiveTextPosition,
+            Handled::ActiveTextPosition { scope },
+            &[],
+        ),
+    ];
+    let expected: Vec<_> = expected
+        .into_iter()
+        .map(|(kind, handled, brings)| {
+            let mut cache = [&facts[..], brings].concat();
+            cache.sort_unstable();
+            (kind, handled, cache)
+        })
+        .collect();
+    let parts: Vec<_> = desktop_parts()
+        .into_iter()
+        .map(|part| {
+            let cache = part.cache.iter().map(|id| id.0).collect();
+            (part.kind, part.handled, cache)
+        })
+        .collect();
+    assert_eq!(parts, expected);
 }
 
 /// A failed group on the desktop's root answers the failure and removes

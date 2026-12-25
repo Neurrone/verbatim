@@ -137,7 +137,9 @@ impl<E: Clone> EventCheck<E> {
                 return found;
             }
         };
-        if !notification {
+        // NVDA tests whether neither of these two is of a native element
+        // (`UIAHandler/__init__.py` 1063 to 1204).
+        if !notification && about.kind() != EventKind::UiaActiveTextPosition {
             match standing_probe(&probes, platform, window) {
                 Ok(probe) => found.probe = probe,
                 Err(miss) => {

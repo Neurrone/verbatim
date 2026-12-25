@@ -20,17 +20,20 @@ mod props;
 use verbatim_model::Role;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{
-    IRawElementProviderFragment, IRawElementProviderSimple, UIA_AutomationFocusChangedEventId,
-    UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId, UIA_ComboBoxControlTypeId,
-    UIA_DocumentControlTypeId, UIA_EVENT_ID, UIA_EditControlTypeId, UIA_GroupControlTypeId,
-    UIA_HyperlinkControlTypeId, UIA_ImageControlTypeId, UIA_ListControlTypeId,
-    UIA_ListItemControlTypeId, UIA_MenuBarControlTypeId, UIA_MenuControlTypeId,
-    UIA_MenuItemControlTypeId, UIA_NamePropertyId, UIA_PROPERTY_ID, UIA_PaneControlTypeId,
-    UIA_ProgressBarControlTypeId, UIA_RadioButtonControlTypeId, UIA_SliderControlTypeId,
-    UIA_SpinnerControlTypeId, UIA_StatusBarControlTypeId, UIA_TabControlTypeId,
-    UIA_TabItemControlTypeId, UIA_Text_TextSelectionChangedEventId, UIA_TextControlTypeId,
-    UIA_ToolBarControlTypeId, UIA_TreeControlTypeId, UIA_TreeItemControlTypeId,
-    UIA_WindowControlTypeId, UiaRaiseAutomationEvent, UiaRaiseAutomationPropertyChangedEvent,
+    IRawElementProviderFragment, IRawElementProviderSimple, NotificationKind_ItemAdded,
+    NotificationProcessing_All, UIA_ActiveTextPositionChangedEventId,
+    UIA_AutomationFocusChangedEventId, UIA_ButtonControlTypeId, UIA_CheckBoxControlTypeId,
+    UIA_ComboBoxControlTypeId, UIA_DocumentControlTypeId, UIA_EVENT_ID, UIA_EditControlTypeId,
+    UIA_GroupControlTypeId, UIA_HyperlinkControlTypeId, UIA_ImageControlTypeId,
+    UIA_ListControlTypeId, UIA_ListItemControlTypeId, UIA_MenuBarControlTypeId,
+    UIA_MenuControlTypeId, UIA_MenuItemControlTypeId, UIA_NamePropertyId, UIA_NotificationEventId,
+    UIA_PROPERTY_ID, UIA_PaneControlTypeId, UIA_ProgressBarControlTypeId,
+    UIA_RadioButtonControlTypeId, UIA_SliderControlTypeId, UIA_SpinnerControlTypeId,
+    UIA_StatusBarControlTypeId, UIA_TabControlTypeId, UIA_TabItemControlTypeId,
+    UIA_Text_TextSelectionChangedEventId, UIA_TextControlTypeId, UIA_ToolBarControlTypeId,
+    UIA_TreeControlTypeId, UIA_TreeItemControlTypeId, UIA_WindowControlTypeId,
+    UiaRaiseActiveTextPositionChangedEvent, UiaRaiseAutomationEvent,
+    UiaRaiseAutomationPropertyChangedEvent, UiaRaiseNotificationEvent,
 };
 use windows_core::Interface;
 
@@ -119,6 +122,14 @@ pub(crate) fn apply_command(
                 .focus(&id)?;
             raise(tree, hwnd, index, UIA_AutomationFocusChangedEventId)?;
         }
+        TreeCommand::Raise(id, number) => {
+            let index = tree
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .index_of(&id)
+                .ok_or_else(|| unknown(&id))?;
+            raise_numbered(tree, hwnd, index, number)?;
+        }
         TreeCommand::ClientIdentity => {
             return Err("client-identity is not supported on the uia backend".into());
         }
@@ -190,6 +201,35 @@ fn raise(tree: &SharedTree, hwnd: HWND, index: usize, event: UIA_EVENT_ID) -> Re
     // SAFETY: `provider` is a live COM object of this thread's.
     unsafe { UiaRaiseAutomationEvent(&provider, event) }
         .map_err(|error| format!("the event could not be raised: {error}"))
+}
+
+/// Raises UI Automation's event `number` on the node at `index`, or its
+/// event of a change of the property `number`: UI Automation numbers its
+/// events from 20000 and its properties from 30000.
+fn raise_numbered(tree: &SharedTree, hwnd: HWND, index: usize, number: i32) -> Result<(), String> {
+    if number >= 30_000 {
+        return raise_property_changed(tree, hwnd, index, UIA_PROPERTY_ID(number));
+    }
+    let event = UIA_EVENT_ID(number);
+    let provider = simple(&props::provider_for(tree.clone(), hwnd, index))?;
+    let raised = if event == UIA_NotificationEventId {
+        // SAFETY: `provider` is a live COM object of this thread's.
+        unsafe {
+            UiaRaiseNotificationEvent(
+                &provider,
+                NotificationKind_ItemAdded,
+                NotificationProcessing_All,
+                &windows_core::BSTR::from("Raised"),
+                &windows_core::BSTR::from("mockapp"),
+            )
+        }
+    } else if event == UIA_ActiveTextPositionChangedEventId {
+        // SAFETY: as above; the range is optional.
+        unsafe { UiaRaiseActiveTextPositionChangedEvent(&provider, None) }
+    } else {
+        return raise(tree, hwnd, index, event);
+    };
+    raised.map_err(|error| format!("the event could not be raised: {error}"))
 }
 
 /// The simple provider of a node's fragment.

@@ -136,6 +136,9 @@ pub(crate) fn apply_command(
                 .focus(&id)?;
             notify(hwnd, EVENT_OBJECT_FOCUS, index);
         }
+        TreeCommand::Raise(..) => {
+            return Err("raise is not supported on the msaa backend".into());
+        }
         TreeCommand::Select(..) => {
             return Err("select is not supported on the msaa backend".into());
         }

@@ -3,10 +3,7 @@
 
 use std::sync::Arc;
 
-use windows::Win32::UI::Accessibility::{
-    IUIAutomationElement, UIA_EVENT_ID, UIA_MenuOpenedEventId, UIA_NotificationEventId,
-    UIA_PROPERTY_ID, UIA_SelectionItem_ElementSelectedEventId, UIA_Window_WindowOpenedEventId,
-};
+use windows::Win32::UI::Accessibility::{IUIAutomationElement, UIA_EVENT_ID, UIA_PROPERTY_ID};
 use windows::core::AgileReference;
 
 use super::{
@@ -25,18 +22,6 @@ pub fn followed_properties() -> Vec<UIA_PROPERTY_ID> {
         .map(|(property, _)| UIA_PROPERTY_ID(property.0))
         .collect()
 }
-
-/// The automation events the focus listener subscribes to desktop-wide:
-/// a selected item, a menu opened, a notification and a window opened.
-/// UIA's proxies are told not to raise them from `WinEvent`s
-/// (`proxy::ignore_win_events`), as NVDA builds its ignore map from its
-/// one event table (`UIAHandler/__init__.py` 291 to 295).
-pub const LISTENER_EVENTS: [UIA_EVENT_ID; 4] = [
-    UIA_SelectionItem_ElementSelectedEventId,
-    UIA_MenuOpenedEventId,
-    UIA_NotificationEventId,
-    UIA_Window_WindowOpenedEventId,
-];
 
 /// Where a registration listens.
 #[derive(Clone)]

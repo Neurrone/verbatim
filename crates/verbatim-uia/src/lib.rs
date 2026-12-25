@@ -96,7 +96,7 @@ pub use probe::{
     RawProbe, UIA_RAW_PROBE_TIMEOUT_MS, raw_probe, raw_probe_parts, raw_probe_verdict,
 };
 pub use subscribe::{
-    ActiveTextPositionCallback, ElementCallback, EventCallback, Group, Keyed, LISTENER_EVENTS,
-    NotificationCallback, Part, PropertyCallback, PropertyValueCallback, Registration, Reply,
-    Scope, StructureCallback, Subscription, Work, followed_properties, start_registering_thread,
+    ActiveTextPositionCallback, ElementCallback, EventCallback, Group, Keyed, NotificationCallback,
+    Part, PropertyCallback, PropertyValueCallback, Registration, Reply, Scope, StructureCallback,
+    Subscription, Work, followed_properties, start_registering_thread,
 };

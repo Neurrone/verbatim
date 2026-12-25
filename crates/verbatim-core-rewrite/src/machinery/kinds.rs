@@ -134,6 +134,24 @@ impl Facts {
             // A UI Automation progress bar's range value change
             // (`UIAHandler/__init__.py` 227 to 239).
             EventKind::UiaProgress => tested(Name(Named::ValueChange), Event),
+            // `UIAEventIdsToNVDAEventNames` and `UIAPropertyIdsToNVDAEventNames`
+            // (`UIAHandler/__init__.py` 227 to 276).
+            EventKind::UiaSelectionAdded => tested(Name(Named::StateChange), Event),
+            EventKind::UiaSelectionRemoved => tested(Name(Named::StateChange), Event),
+            EventKind::UiaLiveRegionChanged => tested(Name(Named::LiveRegionChange), Event),
+            EventKind::UiaToolTipOpened => tested(Name(Named::ToolTipOpened), Event),
+            EventKind::UiaSystemAlert => tested(Name(Named::SystemAlert), Event),
+            EventKind::UiaLayoutInvalidated => tested(Name(Named::LayoutInvalidated), Event),
+            EventKind::UiaDragStarted => tested(Name(Named::StateChange), Event),
+            EventKind::UiaDragCancelled => tested(Name(Named::StateChange), Event),
+            EventKind::UiaDragCompleted => tested(Name(Named::StateChange), Event),
+            EventKind::UiaDragEffect => tested(Name(Named::DragDropEffect), Event),
+            EventKind::UiaDropTargetEffect => tested(Name(Named::DropTargetEffect), Event),
+            // No call in `HandleActiveTextPositionChangedEvent`
+            // (`UIAHandler/__init__.py` 1158).
+            EventKind::UiaActiveTextPosition => {
+                untested(Name(Named::ActiveTextPositionChanged), Event)
+            }
             EventKind::UiaPropertyChanged => tested(NameFrom::Property, Event),
             EventKind::UiaTextChanged => tested(Name(Named::TextChange), Event),
             EventKind::UiaTextSelectionChanged => tested(Name(Named::Caret), Event),
@@ -263,6 +281,42 @@ mod tests {
             (K::UiaWindowOpened, Delayed, N::WindowOpened, true, Event),
             (K::UiaNotification, Delayed, N::Notification, false, Event),
             (K::UiaProgress, Delayed, N::ValueChange, true, Event),
+            (K::UiaSelectionAdded, Delayed, N::StateChange, true, Event),
+            (K::UiaSelectionRemoved, Delayed, N::StateChange, true, Event),
+            (
+                K::UiaLiveRegionChanged,
+                Delayed,
+                N::LiveRegionChange,
+                true,
+                Event,
+            ),
+            (K::UiaToolTipOpened, Delayed, N::ToolTipOpened, true, Event),
+            (K::UiaSystemAlert, Delayed, N::SystemAlert, true, Event),
+            (
+                K::UiaLayoutInvalidated,
+                Delayed,
+                N::LayoutInvalidated,
+                true,
+                Event,
+            ),
+            (K::UiaDragStarted, Delayed, N::StateChange, true, Event),
+            (K::UiaDragCancelled, Delayed, N::StateChange, true, Event),
+            (K::UiaDragCompleted, Delayed, N::StateChange, true, Event),
+            (K::UiaDragEffect, Delayed, N::DragDropEffect, true, Event),
+            (
+                K::UiaDropTargetEffect,
+                Delayed,
+                N::DropTargetEffect,
+                true,
+                Event,
+            ),
+            (
+                K::UiaActiveTextPosition,
+                Delayed,
+                N::ActiveTextPositionChanged,
+                false,
+                Event,
+            ),
             (K::UiaPropertyChanged, Delayed, N::Unnamed, true, Event),
             (K::UiaTextChanged, Delayed, N::TextChange, true, Event),
             (K::UiaTextSelectionChanged, Delayed, N::Caret, true, Event),

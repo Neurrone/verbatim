@@ -478,6 +478,16 @@ fn subscription(handled: &Handled, ids: &[i32], sink: UiaSink<Element>) -> Subsc
                 },
             ),
         },
+        Handled::ActiveTextPosition { .. } => Subscription::ActiveTextPosition {
+            callback: std::sync::Arc::new(move |raw: &IUIAutomationElement, _range| {
+                let made = arrived(raw, &ids, |sender| UiaCallback::ActiveTextPosition {
+                    sender,
+                });
+                if let Some(made) = made {
+                    sink.deliver(made);
+                }
+            }),
+        },
     }
 }
 
@@ -486,7 +496,8 @@ const fn tree_scope(handled: &Handled) -> UiaTreeScope {
     let (Handled::Event { scope, .. }
     | Handled::Properties { scope, .. }
     | Handled::Structure { scope }
-    | Handled::Notification { scope }) = handled;
+    | Handled::Notification { scope }
+    | Handled::ActiveTextPosition { scope }) = handled;
     match scope {
         TreeScope::Element => TreeScope_Element,
         TreeScope::Subtree => TreeScope_Subtree,

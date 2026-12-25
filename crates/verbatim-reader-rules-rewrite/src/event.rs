@@ -16,7 +16,9 @@ use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::WindowRelation;
 use verbatim_model::property::{Number, PropertyId, PropertyValue, ValueKind};
 use verbatim_model::window::ServingProcess;
-use verbatim_model::{Origin, Pid, TraceId, WindowHandle};
+use verbatim_model::{
+    NotificationKind, NotificationProcessing, Origin, Percent, Pid, Role, TraceId, WindowHandle,
+};
 use verbatim_protocol::peer::window::{Active, InFront, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
     AppFailure, Cached, CachedId, EventKind, HungTell, NodeWindow, ProcessKey, Program, ProgramOf,
@@ -110,25 +112,75 @@ impl Said {
         }
     }
 
-    /// What a handler for events of `kind` says, which tells `change` for
-    /// a property's change; `None` for a kind no handler hears so, a
-    /// defect of the plan.
-    fn of(kind: EventKind, change: Option<PropertyChange>) -> Option<Self> {
-        let said = match (kind, change) {
-            (EventKind::UiaFocus, None) => Self::Focus,
-            (EventKind::TerminalChanged, None) => Self::Terminal,
-            (EventKind::UiaPropertyChanged, Some(change)) => {
-                Self::Uia(UiaEvent::PropertyChanged(change))
+    /// What an event of `kind` says that brings nothing beside its
+    /// element; `None` for any other.
+    const fn bare(kind: EventKind, brought: &Brought) -> Option<Self> {
+        let event = match (kind, brought) {
+            (EventKind::UiaFocus, Brought::Nothing) => return Some(Self::Focus),
+            (EventKind::TerminalChanged, Brought::Nothing) => return Some(Self::Terminal),
+            (EventKind::UiaMenuOpened, Brought::Nothing) => UiaEvent::MenuOpened,
+            (EventKind::UiaElementSelected, Brought::Nothing) => UiaEvent::ElementSelected,
+            (EventKind::UiaWindowOpened, Brought::Nothing) => UiaEvent::WindowOpened,
+            (EventKind::UiaSelectionAdded, Brought::Nothing) => UiaEvent::SelectionAdded,
+            (EventKind::UiaSelectionRemoved, Brought::Nothing) => UiaEvent::SelectionRemoved,
+            (EventKind::UiaLiveRegionChanged, Brought::Nothing) => UiaEvent::LiveRegionChanged,
+            (EventKind::UiaToolTipOpened, Brought::Nothing) => UiaEvent::ToolTipOpened,
+            (EventKind::UiaSystemAlert, Brought::Nothing) => UiaEvent::SystemAlert,
+            (EventKind::UiaLayoutInvalidated, Brought::Nothing) => UiaEvent::LayoutInvalidated,
+            (EventKind::UiaDragStarted, Brought::Nothing) => UiaEvent::DragStarted,
+            (EventKind::UiaDragCancelled, Brought::Nothing) => UiaEvent::DragCancelled,
+            (EventKind::UiaDragCompleted, Brought::Nothing) => UiaEvent::DragCompleted,
+            (EventKind::UiaActiveTextPosition, Brought::Nothing) => UiaEvent::ActiveTextPosition,
+            (EventKind::UiaTextChanged, Brought::Nothing) => UiaEvent::TextChanged,
+            (EventKind::UiaTextSelectionChanged, Brought::Nothing) => {
+                UiaEvent::TextSelectionChanged
             }
-            (EventKind::UiaMenuOpened, None) => Self::Uia(UiaEvent::MenuOpened),
-            (EventKind::UiaElementSelected, None) => Self::Uia(UiaEvent::ElementSelected),
-            (EventKind::UiaWindowOpened, None) => Self::Uia(UiaEvent::WindowOpened),
-            (EventKind::UiaTextChanged, None) => Self::Uia(UiaEvent::TextChanged),
-            (EventKind::UiaTextSelectionChanged, None) => Self::Uia(UiaEvent::TextSelectionChanged),
             _ => return None,
         };
-        Some(said)
+        Some(Self::Uia(event))
     }
+}
+
+/// What a handler's invocation brings beside its sender. A desktop-wide
+/// property's change brings nothing: its value is read from the event's
+/// cache ([`brings`]), as NVDA reads the property and not the value the
+/// event names.
+#[derive(Debug)]
+pub enum Brought {
+    /// Nothing.
+    Nothing,
+    /// A followed property's change, with its new value, or why it could not
+    /// be read.
+    Change(PropertyId, Result<Value, AppFailure>),
+    /// A notification's, as the event names them.
+    Notification {
+        /// What it says.
+        text: String,
+        /// `NotificationKind`'s number.
+        kind: i32,
+        /// `NotificationProcessing`'s number.
+        processing: i32,
+        /// Its activity's id.
+        activity: String,
+    },
+}
+
+/// The ids an event of `kind` is cached with beside its control's facts,
+/// from which what it brings is read.
+fn brings(kind: EventKind) -> &'static [UiaPropertyId] {
+    const PROGRESS: &[UiaPropertyId] = &[
+        uia::RANGE_VALUE,
+        uia::RANGE_MINIMUM,
+        uia::RANGE_MAXIMUM,
+        uia::BOUNDING_RECTANGLE,
+    ];
+    let of_its_own = [
+        (EventKind::UiaProgress, PROGRESS),
+        (EventKind::UiaDragEffect, &[uia::DRAG_DROP_EFFECT]),
+        (EventKind::UiaDropTargetEffect, &[uia::DROP_TARGET_EFFECT]),
+    ];
+    let found = of_its_own.into_iter().find(|(each, _)| *each == kind);
+    found.map_or(&[], |(_, ids)| ids)
 }
 
 /// What an event says beside its object.
@@ -315,13 +367,12 @@ pub fn uia_cache(kind: EventKind, changed: Option<PropertyId>) -> Vec<UiaPropert
     let all: Vec<_> = cached.chain(changed.and_then(uia_property)).collect();
     let mut cache = values::cache_for(&all);
     cache.extend([uia::RUNTIME_ID, uia::PROCESS_ID]);
+    cache.extend(brings(kind));
     cache
 }
 
 /// What a UI Automation callback posts for an event of `kind` whose sender
-/// is `sender`, cached as [`uia_cache`] asks, and which tells `change`, a
-/// changed property with its new value, or why the value could not be
-/// read, for a property-change event:
+/// is `sender`, cached as [`uia_cache`] asks, and which brings `brought`:
 /// its runtime id, its own window, its process and what its kind caches,
 /// each from the cache, and the stamps every event takes ([`stamped`]). A property
 /// of the sender's nearest window is read from `nearest`, a follow's window
@@ -335,9 +386,12 @@ pub fn uia_heard<P: CallbackApis + Witnessed>(
     api: &mut P,
     kind: EventKind,
     (sender, nearest): (P::Element, Option<WindowHandle>),
-    change: Option<(PropertyId, Result<Value, AppFailure>)>,
+    brought: Brought,
     trace: TraceId,
 ) -> Result<Heard<P::Element>, NotHeard> {
+    if unwanted(api, kind, &sender)? {
+        return Err(NotHeard::Unwanted);
+    }
     let runtime_id = match values::cached_runtime_id(api, &sender) {
         Ok(id) => id.ok_or(NotHeard::NoRuntimeId)?,
         // Logged as a defect where it was read.
@@ -372,15 +426,7 @@ pub fn uia_heard<P: CallbackApis + Witnessed>(
     let cached =
         values::read_element(api, &sender, nearest, kind.entry().cached).map_err(not_heard)?;
     let cached = told_cached(cached)?;
-    let change = change.map(|change| property_changed(api, (&sender, nearest), change));
-    let Some(said) = Said::of(kind, change.transpose()?) else {
-        log::defect!(
-            Category::Events,
-            ?kind,
-            "a handler heard an event of a kind no handler hears so; it is dropped"
-        );
-        return Err(NotHeard::Defect);
-    };
+    let said = said(api, kind, (&sender, nearest), brought)?;
     let about = stamped(
         &mut WindowReads::new(api),
         said,
@@ -399,6 +445,161 @@ pub fn uia_heard<P: CallbackApis + Witnessed>(
     Ok(Heard { about, object })
 }
 
+/// Whether an event of `kind` is dropped by its sender's role, read from
+/// the event's cache with no call, since Core would do nothing with it (ADR
+/// 0003): a notification of a terminal's text area, one for each few lines
+/// of its output, as a terminal's text is read for what is new and not told
+/// by them; and a range value's change of anything but a progress bar, as a
+/// scroll bar raises it too, and a slider's is told by its follow.
+fn unwanted<P: CallbackApis + Witnessed>(
+    api: &mut P,
+    kind: EventKind,
+    sender: &P::Element,
+) -> Result<bool, NotHeard> {
+    if !matches!(kind, EventKind::UiaNotification | EventKind::UiaProgress) {
+        return Ok(false);
+    }
+    let mut read =
+        values::read_element(api, sender, Nearest::Unread, &[CachedId::Role]).map_err(not_heard)?;
+    // A role that could not be read drops nothing: Core judges the event.
+    Ok(match read.0.pop().map(|role| role.value) {
+        Some(Ok(Some(PropertyValue::Role(role)))) if kind == EventKind::UiaNotification => {
+            role == Role::Terminal
+        }
+        Some(Ok(Some(PropertyValue::Role(role)))) => role != Role::ProgressBar,
+        _ => false,
+    })
+}
+
+/// What an event of `kind` from `sender` says, which brings `brought`.
+///
+/// # Errors
+///
+/// [`NotHeard`] as [`uia_heard`].
+fn said<P: CallbackApis + Witnessed>(
+    api: &mut P,
+    kind: EventKind,
+    (sender, nearest): (&P::Element, Nearest),
+    brought: Brought,
+) -> Result<Said, NotHeard> {
+    let event = match (kind, brought) {
+        (EventKind::UiaPropertyChanged, Brought::Change(property, value)) => {
+            UiaEvent::PropertyChanged(property_changed(api, (sender, nearest), (property, value))?)
+        }
+        (EventKind::UiaProgress, Brought::Nothing) => progress(api, (sender, nearest))?,
+        (EventKind::UiaDragEffect, Brought::Nothing) => UiaEvent::DragEffect {
+            effect: brought_value(api, sender, uia::DRAG_DROP_EFFECT)?.map(values::text_of),
+        },
+        (EventKind::UiaDropTargetEffect, Brought::Nothing) => UiaEvent::DropTargetEffect {
+            effect: brought_value(api, sender, uia::DROP_TARGET_EFFECT)?.map(values::text_of),
+        },
+        (
+            EventKind::UiaNotification,
+            Brought::Notification {
+                text,
+                kind,
+                processing,
+                activity,
+            },
+        ) => UiaEvent::Notification {
+            text,
+            kind: notification_kind(kind),
+            processing: notification_processing(processing),
+            activity,
+        },
+        (kind, brought) => {
+            return Said::bare(kind, &brought).ok_or_else(|| {
+                log::defect!(
+                    Category::Events,
+                    ?kind,
+                    "a handler heard an event of a kind no handler hears so; it is dropped"
+                );
+                NotHeard::Defect
+            });
+        }
+    };
+    Ok(Said::Uia(event))
+}
+
+/// The value of `property` an event of `sender`'s is cached with, or why it
+/// could not be read.
+///
+/// # Errors
+///
+/// [`NotHeard`] as [`uia_heard`].
+fn brought_value<P: CallbackApis + Witnessed>(
+    api: &mut P,
+    sender: &P::Element,
+    property: UiaPropertyId,
+) -> Result<Result<Value, AppFailure>, NotHeard> {
+    match cached(api, sender, property, Access::Plain) {
+        Ok(value) => Ok(Ok(value)),
+        Err(CallError::Failed(failure)) => Ok(Err(failure)),
+        Err(CallError::Gone(_)) => Err(NotHeard::Gone),
+        Err(CallError::Refused) => Err(NotHeard::Refused),
+        // Logged as a defect where it was read.
+        Err(CallError::Defect) => Err(NotHeard::Defect),
+        Err(CallError::Missed(miss)) => Err(NotHeard::Missed(miss)),
+    }
+}
+
+/// A progress bar's change, from its event's cache: its percentage along
+/// its range, as NVDA's overlay makes it (`ProgressBar._get_value`,
+/// `NVDAObjects/UIA/__init__.py` 2939), and the centre of its rectangle.
+///
+/// # Errors
+///
+/// [`NotHeard::NoValue`] for one with no finite range value.
+fn progress<P: CallbackApis + Witnessed>(
+    api: &mut P,
+    (sender, nearest): (&P::Element, Nearest),
+) -> Result<UiaEvent, NotHeard> {
+    let Ok(Value::R8(value)) = brought_value(api, sender, uia::RANGE_VALUE)? else {
+        return Err(NotHeard::NoValue);
+    };
+    let mut bound = |id| match brought_value(api, sender, id)? {
+        Ok(Value::R8(bound)) => Ok(bound),
+        // A bound not given is UI Automation's default.
+        Ok(Value::Absent) => Ok(0.0),
+        Ok(_) | Err(_) => Err(NotHeard::NoValue),
+    };
+    let (low, high) = (bound(uia::RANGE_MINIMUM)?, bound(uia::RANGE_MAXIMUM)?);
+    let percent = Percent::of_range(value, low, high).ok_or(NotHeard::NoValue)?;
+    let mut read =
+        values::read_element(api, sender, nearest, &[CachedId::Rect]).map_err(not_heard)?;
+    let place = match read.0.pop().map(|rect| rect.value) {
+        Some(Ok(Some(PropertyValue::Rect(rect)))) => Some(rect.centre()),
+        _ => None,
+    };
+    Ok(UiaEvent::Progress { percent, place })
+}
+
+/// UI Automation's `NotificationKind`, a number it does not name being any
+/// other kind.
+const fn notification_kind(kind: i32) -> NotificationKind {
+    match kind {
+        0 => NotificationKind::ItemAdded,
+        1 => NotificationKind::ItemRemoved,
+        2 => NotificationKind::ActionCompleted,
+        3 => NotificationKind::ActionAborted,
+        _ => NotificationKind::Other,
+    }
+}
+
+/// UI Automation's `NotificationProcessing`. A number it does not name asks
+/// for nothing to be left out, since NVDA says such a notification too: its
+/// default handler looks at no processing (`event_UIA_notification`,
+/// `NVDAObjects/UIA/__init__.py` 2528).
+const fn notification_processing(processing: i32) -> NotificationProcessing {
+    match processing {
+        0 => NotificationProcessing::ImportantAll,
+        1 => NotificationProcessing::ImportantMostRecent,
+        3 => NotificationProcessing::MostRecent,
+        4 => NotificationProcessing::CurrentThenMostRecent,
+        _ => NotificationProcessing::All,
+    }
+}
+
 /// Why a UI Automation event is not told to Core ([`uia_heard`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotHeard {
@@ -411,6 +612,10 @@ pub enum NotHeard {
     /// cannot make (`nvda/source/UIAHandler/__init__.py`,
     /// `IUIAutomationEventHandler_HandleAutomationEvent`).
     Gone,
+    /// Core would do nothing with it, by its sender's role ([`unwanted`]).
+    Unwanted,
+    /// A progress bar's change with no range value to tell.
+    NoValue,
     /// A read of its cache was refused, which a callback's reads never are:
     /// a defect.
     Refused,

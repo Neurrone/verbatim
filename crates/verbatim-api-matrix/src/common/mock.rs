@@ -111,6 +111,12 @@ impl MockApp {
         Self::start_as(api, "focus.json", &["--show"])
     }
 
+    /// An item that is dragged and a progress bar at 43 (`fixtures/events.json`),
+    /// its window shown, for the events the listener hears.
+    pub fn start_events() -> Self {
+        Self::start_as(Api::Uia, "events.json", &["--show"])
+    }
+
     /// The matrix's fixture through MSAA, its window shown, in a process that
     /// has asked Windows for no ghost window while it is hung.
     pub fn start_without_ghosting() -> Self {

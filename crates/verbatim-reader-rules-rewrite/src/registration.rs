@@ -25,7 +25,7 @@ use verbatim_model::property::PropertyId;
 use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::tell::EVENT_KINDS;
 use verbatim_protocol::peer::window::TellWindow;
-use verbatim_protocol::peer::{AppFailure, EventKind, RequestNumber, Teller};
+use verbatim_protocol::peer::{EventKind, RequestNumber, Teller};
 
 use crate::event_source::{Source as KindSource, source};
 use verbatim_windows_calls::api::{
@@ -33,8 +33,10 @@ use verbatim_windows_calls::api::{
 };
 
 use crate::answers::{self, Api};
-use crate::event::{FOLLOWED, Heard, Listened, NotHeard, acceptance, uia_cache, uia_heard};
-use crate::platform::{Apis, Call, CallError, CallErrorExt as _, CallbackApis, Value, WindowReads};
+use crate::event::{
+    Brought, FOLLOWED, Heard, Listened, NotHeard, acceptance, uia_cache, uia_heard,
+};
+use crate::platform::{Apis, Call, CallError, CallErrorExt as _, CallbackApis, WindowReads};
 use crate::role::FollowRegistered;
 use crate::run::FollowedElement;
 use crate::saved::{Saved, Unrestorable, Unsaved};
@@ -94,7 +96,7 @@ pub trait Of: Copy {
         api: &mut P,
         kind: EventKind,
         sender: P::Element,
-        change: Option<(PropertyId, Result<Value, AppFailure>)>,
+        brought: Brought,
         trace: TraceId,
     ) -> Result<Self::Delivered<P::Element>, NotHeard>;
 }
@@ -122,10 +124,10 @@ impl Of for Desktop {
         api: &mut P,
         kind: EventKind,
         sender: P::Element,
-        change: Option<(PropertyId, Result<Value, AppFailure>)>,
+        brought: Brought,
         trace: TraceId,
     ) -> Result<Listened<P::Element>, NotHeard> {
-        uia_heard(api, kind, (sender, None), change, trace).map(Listened::Uia)
+        uia_heard(api, kind, (sender, None), brought, trace).map(Listened::Uia)
     }
 }
 
@@ -159,14 +161,14 @@ impl Of for Follow {
         api: &mut P,
         kind: EventKind,
         sender: P::Element,
-        change: Option<(PropertyId, Result<Value, AppFailure>)>,
+        brought: Brought,
         trace: TraceId,
     ) -> Result<FollowHeard<P::Element>, NotHeard> {
         let Self(number, window) = self;
         let facts = acceptance(&mut WindowReads::new(api), window).map_err(|miss| {
             CallError::Missed(miss.into()).into_message("a followed event's window facts")
         });
-        let heard = uia_heard(api, kind, (sender, Some(window)), change, trace)?;
+        let heard = uia_heard(api, kind, (sender, Some(window)), brought, trace)?;
         Ok(FollowHeard {
             number,
             window: facts,
@@ -185,10 +187,14 @@ pub(crate) fn heard<P: CallbackApis + Witnessed, O: Of>(
     callback: UiaCallback<P::Element>,
     trace: TraceId,
 ) -> Option<O::Delivered<P::Element>> {
-    let made = match callback {
-        UiaCallback::Focus { sender } | UiaCallback::Event { sender, .. } => {
-            of.heard(api, kind, sender, None, trace)
+    let (sender, brought) = match callback {
+        // A property's own handler: the event says that it changed.
+        UiaCallback::Property { sender, .. } if kind != EventKind::UiaPropertyChanged => {
+            (sender, Brought::Nothing)
         }
+        UiaCallback::Focus { sender }
+        | UiaCallback::Event { sender, .. }
+        | UiaCallback::ActiveTextPosition { sender } => (sender, Brought::Nothing),
         UiaCallback::Property {
             sender,
             property,
@@ -198,9 +204,24 @@ pub(crate) fn heard<P: CallbackApis + Witnessed, O: Of>(
             // A value of a type the readers do not read tells the change
             // with its value unread.
             let value = answers::new_value(&value);
-            of.heard(api, kind, sender, Some((*followed, value)), trace)
+            (sender, Brought::Change(*followed, value))
         }
-        UiaCallback::Structure { .. } | UiaCallback::Notification { .. } => {
+        UiaCallback::Notification {
+            sender,
+            kind,
+            processing,
+            display,
+            activity,
+        } => {
+            let brought = Brought::Notification {
+                text: display.lossy(),
+                kind,
+                processing,
+                activity: activity.lossy(),
+            };
+            (sender, brought)
+        }
+        UiaCallback::Structure { .. } => {
             log::defect!(
                 Category::Uia,
                 ?kind,
@@ -209,6 +230,7 @@ pub(crate) fn heard<P: CallbackApis + Witnessed, O: Of>(
             return None;
         }
     };
+    let made = of.heard(api, kind, sender, brought, trace);
     match made {
         Ok(delivered) => {
             log::debug!(Category::Events, ?kind, "UI Automation event received");
@@ -239,6 +261,20 @@ fn log_not_heard(kind: EventKind, not: NotHeard) {
                 Category::Uia,
                 ?kind,
                 "an event's sender was gone as its cache was read"
+            );
+        }
+        NotHeard::Unwanted => {
+            log::debug!(
+                Category::Uia,
+                ?kind,
+                "an event nothing is done with, by its sender's role, is dropped"
+            );
+        }
+        NotHeard::NoValue => {
+            log::handled!(
+                Category::Uia,
+                ?kind,
+                "a progress bar's change has no range value to tell"
             );
         }
         NotHeard::Refused => {
@@ -279,18 +315,6 @@ pub struct Part {
     pub cache: Vec<UiaPropertyId>,
 }
 
-/// UI Automation's event id of a kind that comes from one.
-fn uia_event(kind: EventKind) -> Option<i32> {
-    match source(kind) {
-        KindSource::Uia(event) => Some(event),
-        KindSource::WinEvent
-        | KindSource::WinEventOfObject
-        | KindSource::UiaPropertyOf(_)
-        | KindSource::TerminalSignals
-        | KindSource::HungWindow => None,
-    }
-}
-
 /// The ids an event of `kind` telling a change of each of `changed` is
 /// cached with: what [`uia_heard`] reads.
 fn cache(kind: EventKind, changed: &[PropertyId]) -> Vec<UiaPropertyId> {
@@ -303,14 +327,25 @@ fn cache(kind: EventKind, changed: &[PropertyId]) -> Vec<UiaPropertyId> {
     ids
 }
 
-/// The handler of automation event `kind` over `scope`.
+/// The handler of UI Automation's events of `kind` over `scope`; `None` for
+/// a kind that comes from no one event or property of UI Automation's.
 fn event_part(kind: EventKind, scope: TreeScope) -> Option<Part> {
-    Some(Part {
-        kind,
-        handled: Handled::Event {
-            event: uia_event(kind)?,
+    let handled = match source(kind) {
+        KindSource::Uia(event) => Handled::Event { event, scope },
+        KindSource::UiaPropertyOf(property) => Handled::Properties {
+            properties: vec![property],
             scope,
         },
+        KindSource::UiaNotification => Handled::Notification { scope },
+        KindSource::UiaActiveTextPosition => Handled::ActiveTextPosition { scope },
+        KindSource::WinEvent
+        | KindSource::WinEventOfObject
+        | KindSource::TerminalSignals
+        | KindSource::HungWindow => return None,
+    };
+    Some(Part {
+        kind,
+        handled,
         cache: cache(kind, &[]),
     })
 }
@@ -321,18 +356,16 @@ pub fn focus_cache() -> Vec<UiaPropertyId> {
     cache(EventKind::UiaFocus, &[])
 }
 
-/// The handlers of the desktop's group, the listener's: the global group's
-/// automation events, over the desktop's subtree.
-// TODO(port): the global group's notifications and progress bars' range
-// values, whose payloads the shared builder makes none of yet, as the
-// replay tells none of them (the slices after the focus slice).
+/// The handlers of the desktop's group, the listener's: every kind the
+/// table says its global group tells, over the desktop's subtree, as NVDA's
+/// `_registerGlobalEventHandlers` (`UIAHandler/__init__.py` 592 to 640). UI
+/// Automation's proxies are told not to raise what any handler here or of a
+/// follow hears (`verbatim_uia`'s `proxy`).
 #[must_use]
 pub fn desktop_parts() -> Vec<Part> {
     EVENT_KINDS
         .iter()
         .filter(|kind| kind.entry().teller == Teller::ListenerGlobalGroup)
-        .filter(|kind| matches!(source(**kind), KindSource::Uia(_)))
-        .filter(|kind| **kind != EventKind::UiaNotification)
         .filter_map(|kind| event_part(*kind, TreeScope::Subtree))
         .collect()
 }

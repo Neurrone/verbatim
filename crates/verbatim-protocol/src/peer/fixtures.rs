@@ -435,6 +435,13 @@ impl Example for verbatim_model::Percent {
     }
 }
 
+impl<T: Example, E> Example for Result<T, E> {
+    /// The value's.
+    fn example() -> Self {
+        Ok(T::example())
+    }
+}
+
 impl<T> Example for Option<T> {
     /// None.
     fn example() -> Self {

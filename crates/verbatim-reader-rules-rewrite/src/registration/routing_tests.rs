@@ -17,7 +17,9 @@ use super::{Desktop, heard};
 use crate::event::{Heard, Listened, Said, uia_cache};
 use crate::platform::Value;
 use crate::scripted::{Scripted, el, scripted};
-use crate::values::uia::{NAME, RUNTIME_ID};
+use crate::values::uia::{
+    CLASS_NAME, DRAG_DROP_EFFECT, DROP_TARGET_EFFECT, NAME, RANGE_VALUE, RUNTIME_ID,
+};
 use verbatim_protocol::peer::UiaEvent;
 use verbatim_windows_calls::object::ObjectId;
 
@@ -124,6 +126,170 @@ fn a_followed_propertys_change_is_heard_with_its_value() {
         &Ok(Some(PropertyValue::Text("Saved".to_owned())))
     );
     assert!(platform.world().done(), "{platform:?}");
+}
+
+/// What a handler for `kind`, whose sender has each value of `cached` in its
+/// event's cache, hears of `callback`, with every call answered made.
+fn heard_of(
+    kind: EventKind,
+    cached: &[(UiaPropertyId, Value)],
+    callback: UiaCallback<ObjectId>,
+) -> Option<Said> {
+    let mut platform = sender(kind, None);
+    for (id, value) in cached {
+        platform.world().caches("sender", *id, value);
+    }
+    let heard = delivered(&mut platform, kind, callback)?;
+    assert!(platform.world().done(), "{kind:?}: {platform:?}");
+    Some(heard.about.said)
+}
+
+/// Whether a handler for `kind` drops `callback`, whose sender is
+/// [`heard_of`]'s: with no more than the cache read, since the platform
+/// answers nothing else.
+fn is_dropped(
+    kind: EventKind,
+    cached: &[(UiaPropertyId, Value)],
+    callback: UiaCallback<ObjectId>,
+) -> bool {
+    let mut platform = cached_sender(kind, None, &Value::I4s(vec![42, 1]));
+    for (id, value) in cached {
+        platform.world().caches("sender", *id, value);
+    }
+    delivered(&mut platform, kind, callback).is_none()
+}
+
+/// A notification of these numbers for its kind and processing.
+fn notification((kind, processing): (i32, i32)) -> UiaCallback<ObjectId> {
+    UiaCallback::Notification {
+        sender: el("sender"),
+        kind,
+        processing,
+        display: Utf16::from("Saved"),
+        activity: Utf16::from("save"),
+    }
+}
+
+/// A notification is heard with its text, activity, kind and processing, a
+/// number of either that UI Automation does not name being any other kind and
+/// one to say in full; a terminal's is dropped by its class.
+#[test]
+fn a_notification_is_heard_but_a_terminals_is_dropped() {
+    use verbatim_model::{NotificationKind as Kind, NotificationProcessing as Processing};
+    let said = |kind, processing| {
+        Some(Said::Uia(UiaEvent::Notification {
+            text: "Saved".to_owned(),
+            kind,
+            processing,
+            activity: "save".to_owned(),
+        }))
+    };
+    let named = [
+        ((0, 0), Kind::ItemAdded, Processing::ImportantAll),
+        ((1, 1), Kind::ItemRemoved, Processing::ImportantMostRecent),
+        ((2, 2), Kind::ActionCompleted, Processing::All),
+        ((3, 3), Kind::ActionAborted, Processing::MostRecent),
+        ((4, 4), Kind::Other, Processing::CurrentThenMostRecent),
+        ((9, 9), Kind::Other, Processing::All),
+    ];
+    for (numbers, kind, processing) in named {
+        let heard = heard_of(EventKind::UiaNotification, &[], notification(numbers));
+        assert_eq!(heard, said(kind, processing));
+    }
+    for terminal in ["TermControl", "WPFTermControl"] {
+        let class = [(CLASS_NAME, Value::Text(terminal.to_owned()))];
+        let kind = EventKind::UiaNotification;
+        assert!(is_dropped(kind, &class, notification((0, 0))), "{terminal}");
+    }
+}
+
+/// A change of the property `property`, which its own handler hears.
+fn changes(property: UiaPropertyId) -> UiaCallback<ObjectId> {
+    UiaCallback::Property {
+        sender: el("sender"),
+        property,
+        // As some providers give a new value, which no read takes.
+        value: Raw::Null,
+    }
+}
+
+/// A progress bar's change is heard as its percentage along its range and
+/// its centre, from the event's cache; one with no range value, and any other
+/// control's, a scroll bar's here, is dropped.
+#[test]
+fn a_range_value_is_heard_of_a_progress_bar_alone() {
+    let bar = |control: i32, range: &[(i32, f64)], place: &Value| {
+        let mut cached = vec![
+            (UiaPropertyId(30003), Value::I4(control)),
+            (UiaPropertyId(30001), place.clone()),
+        ];
+        let range = range.iter();
+        cached.extend(range.map(|(id, value)| (UiaPropertyId(*id), Value::R8(*value))));
+        cached
+    };
+    let kind = EventKind::UiaProgress;
+    let heard = |cached: &[_]| heard_of(kind, cached, changes(RANGE_VALUE));
+    let dropped = |cached: &[_]| is_dropped(kind, cached, changes(RANGE_VALUE));
+    let progress = |hundredths: u16, place| {
+        Some(Said::Uia(UiaEvent::Progress {
+            percent: hundredths.try_into().expect("in range"),
+            place,
+        }))
+    };
+    let half = [(30047, 15.0), (30049, 10.0), (30050, 20.0)];
+    let place = Value::R8s(vec![100.0, 200.0, 50.0, 20.0]);
+    assert_eq!(
+        heard(&bar(50012, &half, &place)),
+        progress(5_000, Some((125, 210)))
+    );
+    // With no range, the value itself.
+    let bare = [(30047, 42.0)];
+    let unplaced = bar(50012, &bare, &Value::Absent);
+    assert_eq!(heard(&unplaced), progress(4_200, None));
+    assert!(dropped(&bar(50012, &[], &place)));
+    assert!(dropped(&bar(50014, &half, &place)));
+}
+
+/// A drag's effects are heard with the text of the event's cache, empty when
+/// the element gives none.
+#[test]
+fn a_drags_effects_are_heard_with_their_text() {
+    let text = Value::Text("Move".to_owned());
+    for (value, effect) in [(text, "Move"), (Value::Absent, "")] {
+        let effect = Ok(effect.to_owned());
+        assert_eq!(
+            heard_of(
+                EventKind::UiaDragEffect,
+                &[(DRAG_DROP_EFFECT, value.clone())],
+                changes(DRAG_DROP_EFFECT)
+            ),
+            Some(Said::Uia(UiaEvent::DragEffect {
+                effect: effect.clone()
+            }))
+        );
+        assert_eq!(
+            heard_of(
+                EventKind::UiaDropTargetEffect,
+                &[(DROP_TARGET_EFFECT, value)],
+                changes(DROP_TARGET_EFFECT)
+            ),
+            Some(Said::Uia(UiaEvent::DropTargetEffect { effect }))
+        );
+    }
+}
+
+/// An active text position's change is heard of its element.
+#[test]
+fn an_active_text_position_is_heard_of_its_element() {
+    let sender = el("sender");
+    assert_eq!(
+        heard_of(
+            EventKind::UiaActiveTextPosition,
+            &[],
+            UiaCallback::ActiveTextPosition { sender }
+        ),
+        Some(Said::Uia(UiaEvent::ActiveTextPosition))
+    );
 }
 
 /// A change of a property no follow asks, and an invocation of a kind no

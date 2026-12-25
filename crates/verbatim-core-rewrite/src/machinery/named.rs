@@ -66,6 +66,18 @@ pub enum Named {
     WindowOpened,
     /// `UIA_notification`.
     Notification,
+    /// `UIA_toolTipOpened`.
+    ToolTipOpened,
+    /// `UIA_systemAlert`.
+    SystemAlert,
+    /// `UIA_layoutInvalidated`.
+    LayoutInvalidated,
+    /// `UIA_dragDropEffect`.
+    DragDropEffect,
+    /// `UIA_dropTargetEffect`.
+    DropTargetEffect,
+    /// `UIA_activeTextPositionChanged`.
+    ActiveTextPositionChanged,
     /// None: NVDA queues no such event, as the console's updates and a hung
     /// window.
     Unnamed,
@@ -168,6 +180,12 @@ impl Named {
             Self::ElementSelected => "UIA_elementSelected",
             Self::WindowOpened => "UIA_window_windowOpen",
             Self::Notification => "UIA_notification",
+            Self::ToolTipOpened => "UIA_toolTipOpened",
+            Self::SystemAlert => "UIA_systemAlert",
+            Self::LayoutInvalidated => "UIA_layoutInvalidated",
+            Self::DragDropEffect => "UIA_dragDropEffect",
+            Self::DropTargetEffect => "UIA_dropTargetEffect",
+            Self::ActiveTextPositionChanged => "UIA_activeTextPositionChanged",
             Self::Unnamed => "none of NVDA's",
         }
     }

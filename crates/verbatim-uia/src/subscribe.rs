@@ -93,7 +93,7 @@ use windows::Win32::UI::Accessibility::{
 
 pub(crate) use handler::add_to_group;
 pub use registration::{Keyed, Registration};
-pub use subscription::{Group, LISTENER_EVENTS, Part, Scope, Subscription, followed_properties};
+pub use subscription::{Group, Part, Scope, Subscription, followed_properties};
 pub(crate) use thread::end_registering_thread;
 pub use thread::{Reply, Work, start_registering_thread};
 

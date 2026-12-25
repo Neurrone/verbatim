@@ -701,6 +701,17 @@ pub struct Rect {
     pub height: i32,
 }
 
+impl Rect {
+    /// The point at its centre, rounded towards its top left.
+    #[must_use]
+    pub const fn centre(&self) -> (i32, i32) {
+        (
+            self.left.saturating_add(self.width / 2),
+            self.top.saturating_add(self.height / 2),
+        )
+    }
+}
+
 /// Where a node is in a grid, when it is a grid's cell
 /// (`docs/parity/focus-announcement.md`, "Table cell coordinates").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

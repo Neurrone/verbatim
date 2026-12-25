@@ -2,6 +2,7 @@
 //! read end when the application has closed or never answers.
 
 mod ask_follow;
+mod event_uia_desktop;
 mod event_uia_focus;
 mod event_uia_text_selection_changed;
 mod facts;

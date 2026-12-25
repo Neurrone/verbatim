@@ -197,6 +197,12 @@ pub(crate) fn should_accept(
         | Named::PageChange
         | Named::WindowOpened
         | Named::Notification
+        | Named::ToolTipOpened
+        | Named::SystemAlert
+        | Named::LayoutInvalidated
+        | Named::DragDropEffect
+        | Named::DropTargetEffect
+        | Named::ActiveTextPositionChanged
         | Named::Unnamed => {}
     }
     if facts.desktop {
@@ -637,6 +643,7 @@ mod tests {
         let none = Requested::default();
         for kind in [
             EventKind::UiaNotification,
+            EventKind::UiaActiveTextPosition,
             EventKind::Destroy,
             EventKind::ConsoleCaret,
             EventKind::TerminalChanged,

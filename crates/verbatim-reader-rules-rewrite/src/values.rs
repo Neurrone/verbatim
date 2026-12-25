@@ -67,6 +67,8 @@ pub mod uia {
     pub const RANGE_VALUE: UiaPropertyId = UiaPropertyId(30047);
     pub const RANGE_MINIMUM: UiaPropertyId = UiaPropertyId(30049);
     pub const RANGE_MAXIMUM: UiaPropertyId = UiaPropertyId(30050);
+    pub const DRAG_DROP_EFFECT: UiaPropertyId = UiaPropertyId(30139);
+    pub const DROP_TARGET_EFFECT: UiaPropertyId = UiaPropertyId(30142);
     pub const COMBO_BOX_TYPE: i32 = 50003;
     pub const LIST_TYPE: i32 = 50008;
     pub const PROGRESS_BAR_TYPE: i32 = 50012;

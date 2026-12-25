@@ -2,7 +2,7 @@
 //!
 //! Commands are one per line: `set-name <id> <text>`,
 //! `caret <id> <start> [<end> [end]]`, `select <id> <start> [<end> [end]]`,
-//! `focus <id>`, `focus-edit`, `disconnect <id> [<method>]`,
+//! `focus <id>`, `raise <id> <event or property id>`, `focus-edit`, `disconnect <id> [<method>]`,
 //! `client-identity`, `slow <ms>`,
 //! `answer-property <property id> <fail|empty|usual>`,
 //! `answer-acc-role <fail|empty|usual>`, `thread-window`,
@@ -132,6 +132,12 @@ pub(crate) enum TreeCommand {
     /// moves over its items, in the recording of the scenario
     /// `explorer_focus`.
     Focus(String),
+    /// `raise <id> <event or property id>`: node `id` raises UI
+    /// Automation's event of that number, or its event of a change of the
+    /// property of that number, with nothing else changed: a notification
+    /// (20035) of an added item, `Raised`, with the activity `mockapp`, and
+    /// an active text position's change (20036) with no range. UIA-only.
+    Raise(String, i32),
     /// `disconnect <id>`: node `id` dies where it stands: its parent
     /// still lists it, but every call on it fails as on an object that is
     /// gone, `UIA_E_ELEMENTNOTAVAILABLE` on UIA and `RPC_E_DISCONNECTED`
@@ -238,6 +244,10 @@ fn command(line: &str) -> Option<Line> {
         "select" => tree(caret(rest, TreeCommand::Select)?),
         "focus" if !rest.is_empty() && !rest.contains(' ') => {
             tree(TreeCommand::Focus(rest.to_owned()))
+        }
+        "raise" => {
+            let (id, number) = rest.split_once(' ')?;
+            tree(TreeCommand::Raise(id.to_owned(), number.parse().ok()?))
         }
         "disconnect" if !rest.is_empty() => {
             let (id, method) = match rest.split_once(' ') {
@@ -352,6 +362,16 @@ mod tests {
             Some(TreeCommand::SetName("btn1".into(), None))
         );
         assert_eq!(tree("set-name"), None);
+    }
+
+    #[test]
+    fn parses_raise() {
+        assert_eq!(
+            tree("raise notes 20023"),
+            Some(TreeCommand::Raise("notes".into(), 20023))
+        );
+        assert_eq!(tree("raise notes"), None);
+        assert_eq!(tree("raise notes soon"), None);
     }
 
     #[test]

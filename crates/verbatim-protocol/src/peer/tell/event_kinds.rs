@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 use verbatim_model::{NotificationKind, NotificationProcessing, Percent};
 
 use super::PropertyChange;
-use crate::peer::CachedId;
 #[cfg(any(test, feature = "fixtures"))]
 use crate::peer::fixtures::Example;
+use crate::peer::{AppFailure, CachedId};
 
 /// What every UI Automation event carries of its element but the caret's and
 /// the text's, which are heard only on a followed control, whose facts Core
@@ -354,6 +354,51 @@ event_kinds! {
         /// kept, `None` when it reports none.
         Progress { percent: Percent, place: Option<(i32, i32)> }
             => UiaProgress ["UI Automation progress", ListenerGlobalGroup, UIA_CACHED, Object],
+        /// A UI Automation element was added to its container's selection.
+        SelectionAdded => UiaSelectionAdded ["UI Automation element added to selection",
+            ListenerGlobalGroup,
+            UIA_CACHED, Object],
+        /// A UI Automation element was removed from its container's
+        /// selection.
+        SelectionRemoved => UiaSelectionRemoved
+            ["UI Automation element removed from selection",
+            ListenerGlobalGroup,
+            UIA_CACHED, Object],
+        /// A UI Automation live region changed.
+        LiveRegionChanged => UiaLiveRegionChanged ["UI Automation live region changed",
+            ListenerGlobalGroup,
+            UIA_CACHED, Object],
+        /// A UI Automation tooltip opened.
+        ToolTipOpened => UiaToolTipOpened ["UI Automation tooltip opened", ListenerGlobalGroup, UIA_CACHED, Object],
+        /// A UI Automation system alert.
+        SystemAlert => UiaSystemAlert ["UI Automation system alert", ListenerGlobalGroup, UIA_CACHED, Object],
+        /// The layout of a UI Automation element's children changed.
+        LayoutInvalidated => UiaLayoutInvalidated ["UI Automation layout invalidated",
+            ListenerGlobalGroup,
+            UIA_CACHED, Object],
+        /// The dragging of a UI Automation element started.
+        DragStarted => UiaDragStarted ["UI Automation drag started", ListenerGlobalGroup, UIA_CACHED, Object],
+        /// The dragging of a UI Automation element was cancelled.
+        DragCancelled => UiaDragCancelled ["UI Automation drag cancelled", ListenerGlobalGroup, UIA_CACHED, Object],
+        /// The dragging of a UI Automation element was completed.
+        DragCompleted => UiaDragCompleted ["UI Automation drag completed", ListenerGlobalGroup, UIA_CACHED, Object],
+        /// What dropping a dragged UI Automation element would do changed,
+        /// to the text its event's cache gave.
+        DragEffect { effect: Result<String, AppFailure> }
+            => UiaDragEffect ["UI Automation drag effect", ListenerGlobalGroup, UIA_CACHED, Object],
+        /// What dropping on a UI Automation element would do changed, to
+        /// the text its event's cache gave.
+        DropTargetEffect { effect: Result<String, AppFailure> }
+            => UiaDropTargetEffect ["UI Automation drop target effect", ListenerGlobalGroup, UIA_CACHED, Object],
+        /// The place being read in a UI Automation element's text moved, as
+        /// at a jump to a link's target. The text range the event carries is
+        /// not told: the listener holds it, and an outpost, which reads the
+        /// document, cannot use another process's range.
+        // TODO(port): the range, with browse mode, NVDA's one use of the
+        // event (`UIAHandler/browseMode.py` 509).
+        ActiveTextPosition => UiaActiveTextPosition ["UI Automation active text position changed",
+            ListenerGlobalGroup,
+            UIA_CACHED, Never],
         /// A property of a followed UI Automation element changed, to the
         /// value it carries.
         PropertyChanged(PropertyChange) => UiaPropertyChanged ["UI Automation property changed",

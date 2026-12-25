@@ -13,34 +13,39 @@
 use windows::Win32::Foundation::E_UNEXPECTED;
 use windows::Win32::UI::Accessibility::{
     IUIAutomation, IUIAutomationProxyFactoryEntry, UIA_ActiveTextPositionChangedEventId,
-    UIA_AutomationPropertyChangedEventId, UIA_EVENT_ID, UIA_PROPERTY_ID,
-    UIA_Text_TextChangedEventId, UIA_Text_TextSelectionChangedEventId,
+    UIA_AutomationPropertyChangedEventId, UIA_EVENT_ID, UIA_NotificationEventId, UIA_PROPERTY_ID,
+    UIA_StructureChangedEventId,
 };
 
-use crate::com::take_i32_safearray;
-use crate::subscribe::{LISTENER_EVENTS, followed_properties};
+use verbatim_model::objects::FollowGroup;
+use verbatim_reader_rules_rewrite::registration::{desktop_parts, follow_parts};
+use verbatim_windows_calls::api::Handled;
 
-/// The events Verbatim subscribes to that UIA's proxies are told not to
-/// raise from `WinEvent`s, each with its property: every property the
-/// focus-following subscription follows ([`followed_properties`]), for property
-/// changes, and 0 for
-/// the automation events, the listener's ([`LISTENER_EVENTS`]) and the
-/// text events.
+use crate::com::take_i32_safearray;
+
+/// The events Verbatim registers for that UIA's proxies are told not to
+/// raise from `WinEvent`s, each with its property, 0 for an event that is no
+/// property's change: what the registration plan's handlers hear, the
+/// desktop's and those of a follow with every part, so that no kind is
+/// registered and left out here.
 fn ignored_events() -> Vec<(UIA_EVENT_ID, UIA_PROPERTY_ID)> {
-    let text_events = [
-        UIA_Text_TextSelectionChangedEventId,
-        UIA_Text_TextChangedEventId,
-        UIA_ActiveTextPositionChangedEventId,
-    ];
-    followed_properties()
+    let parts = desktop_parts()
         .into_iter()
-        .map(|property| (UIA_AutomationPropertyChangedEventId, property))
-        .chain(
-            LISTENER_EVENTS
-                .into_iter()
-                .chain(text_events)
-                .map(|event| (event, UIA_PROPERTY_ID(0))),
-        )
+        .chain(follow_parts(FollowGroup::Extended));
+    parts
+        .flat_map(|part| {
+            let event = |event| vec![(event, UIA_PROPERTY_ID(0))];
+            match part.handled {
+                Handled::Event { event: id, .. } => event(UIA_EVENT_ID(id)),
+                Handled::Properties { properties, .. } => properties
+                    .into_iter()
+                    .map(|id| (UIA_AutomationPropertyChangedEventId, UIA_PROPERTY_ID(id.0)))
+                    .collect(),
+                Handled::Structure { .. } => event(UIA_StructureChangedEventId),
+                Handled::Notification { .. } => event(UIA_NotificationEventId),
+                Handled::ActiveTextPosition { .. } => event(UIA_ActiveTextPositionChangedEventId),
+            }
+        })
         .collect()
 }
 
@@ -120,6 +125,31 @@ mod tests {
                     .collect()
             })
             .collect()
+    }
+
+    /// The events the proxies are told not to raise, written out: a kind the
+    /// plan registers and this list lacks would reach Verbatim twice from
+    /// every classic control.
+    #[test]
+    fn the_proxies_raise_nothing_the_plan_registers() {
+        let mut ignored: Vec<_> = ignored_events()
+            .into_iter()
+            .map(|(event, property)| (event.0, property.0))
+            .collect();
+        ignored.sort_unstable();
+        ignored.dedup();
+        let events = [
+            20000, 20003, 20008, 20010, 20011, 20012, 20014, 20015, 20016, 20023, 20024, 20026,
+            20027, 20028, 20035, 20036,
+        ];
+        let properties = [
+            30005, 30010, 30013, 30045, 30047, 30070, 30086, 30104, 30139, 30142,
+        ];
+        let mut expected: Vec<_> = (events.map(|event| (event, 0)).into_iter())
+            .chain(properties.map(|property| (20004, property)))
+            .collect();
+        expected.sort_unstable();
+        assert_eq!(ignored, expected);
     }
 
     #[test]

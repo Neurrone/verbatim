@@ -93,6 +93,11 @@ pub enum Handled {
         /// Over what.
         scope: TreeScope,
     },
+    /// `AddActiveTextPositionChangedEventHandler`.
+    ActiveTextPosition {
+        /// Over what.
+        scope: TreeScope,
+    },
 }
 
 /// A UI Automation handler's invocation, its sender an object of the API's,
@@ -142,6 +147,12 @@ pub enum UiaCallback<E> {
         /// The activity id.
         activity: Utf16,
     },
+    /// `HandleActiveTextPositionChangedEvent`, without the text range it
+    /// carries, which no other process can use.
+    ActiveTextPosition {
+        /// The sender.
+        sender: E,
+    },
 }
 
 impl<E> UiaCallback<E> {
@@ -152,7 +163,8 @@ impl<E> UiaCallback<E> {
             | Self::Event { sender, .. }
             | Self::Property { sender, .. }
             | Self::Structure { sender, .. }
-            | Self::Notification { sender, .. } => sender,
+            | Self::Notification { sender, .. }
+            | Self::ActiveTextPosition { sender } => sender,
         }
     }
 
@@ -192,6 +204,9 @@ impl<E> UiaCallback<E> {
                 },
                 sender,
             ),
+            Self::ActiveTextPosition { sender } => {
+                (UiaCallback::ActiveTextPosition { sender: to }, sender)
+            }
         }
     }
 }

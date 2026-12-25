@@ -29,7 +29,7 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use crate::arena::Names;
 use crate::crew::WorkerId;
-use crate::event::{uia_cache, uia_heard};
+use crate::event::{Brought, uia_cache, uia_heard};
 use crate::platform::Ancestor;
 use crate::platform::{CallError, Field, GoneBy, ReadsBy, Value, WindowFacts};
 use crate::run::Run;
@@ -406,20 +406,22 @@ fn first_field(read: Option<MsaaRead>) -> Field {
 /// Every UI Automation event kind's sender is read from its cache alone,
 /// its runtime id with it, with no call into the application, so its read
 /// is never gone nor refused: the platform answers only the calls scripted
-/// here, and each kind's event is heard. A notification, whose handler
-/// is not added yet, and a property's change, which comes with its change,
-/// are heard by no handler without what they carry.
+/// here, and each kind's event is heard. A followed property's change, which
+/// is heard by no handler without its change, has tests of its own.
 #[test]
 fn no_event_kind_reads_its_sender_by_a_call() {
     let uia = EVENT_KINDS
         .iter()
-        .filter(|kind| matches!(source(**kind), KindSource::Uia(_)))
         .filter(|kind| {
-            !matches!(
-                kind,
-                EventKind::UiaNotification | EventKind::UiaPropertyChanged
+            matches!(
+                source(**kind),
+                KindSource::Uia(_)
+                    | KindSource::UiaPropertyOf(_)
+                    | KindSource::UiaNotification
+                    | KindSource::UiaActiveTextPosition
             )
-        });
+        })
+        .filter(|kind| **kind != EventKind::UiaPropertyChanged);
     for kind in uia.copied() {
         let mut script = scripted();
         for property in uia_cache(kind, None) {
@@ -434,14 +436,30 @@ fn no_event_kind_reads_its_sender_by_a_call() {
         script
             .world()
             .caches("sender", UiaPropertyId(30000), &Value::I4s(vec![42, 1]));
+        // A progress bar's change is heard of one with a range value.
+        if kind == EventKind::UiaProgress {
+            let world = script.world();
+            world.caches("sender", UiaPropertyId(30003), &Value::I4(50012));
+            world.caches("sender", UiaPropertyId(30047), &Value::R8(1.0));
+        }
         script.world().program(Pid::of::<8120>(), notepad());
         script.world().hung(WindowHandle::of::<31>(), false);
         script.world().now(Time(0));
+        let brought = if kind == EventKind::UiaNotification {
+            Brought::Notification {
+                text: "Saved".to_owned(),
+                kind: 2,
+                processing: 1,
+                activity: "save".to_owned(),
+            }
+        } else {
+            Brought::Nothing
+        };
         let heard = uia_heard(
             script.api(),
             kind,
             (el("sender"), None),
-            None,
+            brought,
             verbatim_protocol::peer::fixtures::TRACE,
         );
         assert!(heard.is_ok(), "{kind:?}: {heard:?}");

@@ -91,6 +91,18 @@ impl UiaEvent {
             | Self::WindowOpened
             | Self::Notification { .. }
             | Self::Progress { .. }
+            | Self::SelectionAdded
+            | Self::SelectionRemoved
+            | Self::LiveRegionChanged
+            | Self::ToolTipOpened
+            | Self::SystemAlert
+            | Self::LayoutInvalidated
+            | Self::DragStarted
+            | Self::DragCancelled
+            | Self::DragCompleted
+            | Self::DragEffect { .. }
+            | Self::DropTargetEffect { .. }
+            | Self::ActiveTextPosition
             | Self::TextChanged
             | Self::TextSelectionChanged => None,
         }
@@ -503,8 +515,8 @@ names_no_ids!(Time, Worked, ElementKey, WinEventTell, UiaEvent);
 mod tests {
     use super::super::read::{PropertyRead, PropertyReads};
     use super::event_kinds::UIA_CACHED;
-    use crate::peer::CachedId;
     use super::*;
+    use crate::peer::CachedId;
 
     /// Each kind's name is its own, and each kind is listed once.
     #[test]

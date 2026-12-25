@@ -21,10 +21,10 @@ use windows::Win32::UI::Accessibility::{
     ISelectionProvider, ISelectionProvider_Impl, ISelectionProvider2, ISelectionProvider2_Impl,
     IToggleProvider, IToggleProvider_Impl, NavigateDirection, ProviderOptions,
     ProviderOptions_ServerSideProvider, ProviderOptions_UseComThreading, UIA_DragPatternId,
-    UIA_ExpandCollapsePatternId, UIA_GridItemPatternId, UIA_InvokePatternId,
-    UIA_LegacyIAccessiblePatternId, UIA_PATTERN_ID, UIA_PROPERTY_ID, UIA_SelectionItemPatternId,
-    UIA_SelectionPattern2Id, UIA_SelectionPatternId, UIA_TextPattern2Id, UIA_TextPatternId,
-    UIA_TogglePatternId, UIA_ValuePatternId, UiaRect,
+    UIA_DropTargetPatternId, UIA_ExpandCollapsePatternId, UIA_GridItemPatternId,
+    UIA_InvokePatternId, UIA_LegacyIAccessiblePatternId, UIA_PATTERN_ID, UIA_PROPERTY_ID,
+    UIA_SelectionItemPatternId, UIA_SelectionPattern2Id, UIA_SelectionPatternId,
+    UIA_TextPattern2Id, UIA_TextPatternId, UIA_TogglePatternId, UIA_ValuePatternId, UiaRect,
 };
 use windows::core::Result as WinResult;
 use windows_core::{Error, IUnknown, Interface, implement};
@@ -296,6 +296,10 @@ fn get_pattern_provider(
             index,
         }
         .into();
+        return Ok(provider);
+    }
+    if pattern_id == UIA_DropTargetPatternId && states.contains(State::Dragging) {
+        let provider: IUnknown = DropTargetProvider.into();
         return Ok(provider);
     }
     if pattern_id == UIA_DragPatternId && states.contains(State::Dragging) {
@@ -655,7 +659,20 @@ fn has_state(tree: &SharedTree, index: usize, state: State) -> bool {
 }
 
 /// The `DragPattern` provider of a node in the `dragging` state: grabbed,
-/// with no effect and nothing else held.
+/// moving where it is dropped, with nothing else held.
+/// The drop target's half of a node that is dragged over itself.
+#[implement(windows::Win32::UI::Accessibility::IDropTargetProvider, Agile = false)]
+struct DropTargetProvider;
+
+impl windows::Win32::UI::Accessibility::IDropTargetProvider_Impl for DropTargetProvider_Impl {
+    fn DropTargetEffect(&self) -> WinResult<windows_core::BSTR> {
+        Ok("Copies here".into())
+    }
+    fn DropTargetEffects(&self) -> WinResult<*mut SAFEARRAY> {
+        Err(Error::empty())
+    }
+}
+
 #[implement(IDragProvider, Agile = false)]
 struct DragProvider;
 
@@ -664,7 +681,7 @@ impl IDragProvider_Impl for DragProvider_Impl {
         Ok(true.into())
     }
     fn DropEffect(&self) -> WinResult<windows_core::BSTR> {
-        Ok(windows_core::BSTR::new())
+        Ok("Moves".into())
     }
     fn DropEffects(&self) -> WinResult<*mut SAFEARRAY> {
         Err(Error::empty())
