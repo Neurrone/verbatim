@@ -20,7 +20,7 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::HRESULT;
 
-use super::{GONE, Page, find, go, link, range, run, span, text};
+use super::{GONE, Page, cached, find, go, link, range, run, span, text};
 use crate::common::{Api, MockApp};
 
 /// How a run that answers nothing ends.
@@ -67,20 +67,12 @@ fn program(cell: &IUIAutomationElement, asked: UIA_PROPERTY_ID) -> (Operation, R
 
 /// Whether a cached property is an element, or a list of them, or the code its
 /// read fails with.
-#[expect(
-    unsafe_code,
-    clippy::multiple_unsafe_ops_per_block,
-    reason = "a raw COM call on a live element, and the type of the value it answers"
-)]
+#[expect(unsafe_code, reason = "the type of a value, which only a union gives")]
 fn holds_elements(cell: &IUIAutomationElement, property: UIA_PROPERTY_ID) -> Result<bool, HRESULT> {
-    // SAFETY: a live interface; the variant's type is read alone.
-    unsafe {
-        let value = cell
-            .GetCachedPropertyValue(property)
-            .map_err(|error| error.code())?;
-        let kind = value.Anonymous.Anonymous.vt;
-        Ok(kind == VT_UNKNOWN || kind.0 == VT_ARRAY.0 | VT_UNKNOWN.0)
-    }
+    let value = cached(cell, property)?;
+    // SAFETY: every variant has a type, which is read alone.
+    let kind = unsafe { value.Anonymous.Anonymous.vt };
+    Ok(kind == VT_UNKNOWN || kind.0 == VT_ARRAY.0 | VT_UNKNOWN.0)
 }
 
 /// What `asked` is of the cell a program answers, `gone` told to mockapp first:

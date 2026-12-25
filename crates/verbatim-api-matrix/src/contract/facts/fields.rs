@@ -10,6 +10,7 @@ use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::FormattedTextNodeRef;
 use verbatim_protocol::peer::batch::ReadSet;
 use verbatim_reader_rules_rewrite::values::cache_for;
+use verbatim_uia::variant_string;
 use verbatim_uia_rops::{Builder, Outcome, Value, counting, kind};
 use verbatim_windows_calls::api::program::{
     FieldPiece, Fields, FieldsEnd, FieldsFrame, FieldsFrom, FieldsPlace, Spot,
@@ -20,7 +21,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_AutomationIdPropertyId, UIA_FontWeightAttributeId, UIA_RuntimeIdPropertyId,
 };
 
-use super::{Page, TEXT, range, runtime_id, span, text};
+use super::{Page, TEXT, cached, range, runtime_id, span, text};
 use crate::common::MockApp;
 use crate::uia::step_read_text_with_formatting::of_uia;
 
@@ -234,11 +235,10 @@ fn kind_of(value: &Value) -> FieldPiece {
     piece(*code).unwrap_or_else(|| panic!("{code} is no piece"))
 }
 
-#[expect(unsafe_code, reason = "a raw COM call on a live element")]
+/// The automation id that the program cached with `element`, empty for none.
 fn cached_id(element: &windows::Win32::UI::Accessibility::IUIAutomationElement) -> String {
-    // SAFETY: a live element, the property cached by the program.
-    let id = unsafe { element.CachedAutomationId() };
-    id.expect("the id the program cached").to_string()
+    let id = cached(element, UIA_AutomationIdPropertyId).expect("the id the program cached");
+    variant_string(&id).unwrap_or_default()
 }
 
 /// Each line as the calls read it, with the instructions each takes, counted,

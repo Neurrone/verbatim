@@ -17,7 +17,7 @@ use std::sync::mpsc;
 
 use verbatim_model::{TextUnit, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, Op, Point, ReadText, ReaderChunk, StepOutcome};
-use verbatim_uia::Uia;
+use verbatim_uia::{ById, CachedRead, Uia, variant_string};
 use verbatim_uia_rops::{
     Builder, Comparison, Error, NavigationDirection, Outcome, Reg, Status, TypeTest, Value,
     counting, kind,
@@ -41,6 +41,18 @@ pub(super) const TEXT: &str =
 
 /// `UIA_E_ELEMENTNOTAVAILABLE`, how a call on a gone element fails.
 pub(super) const GONE: HRESULT = HRESULT(UIA_E_ELEMENTNOTAVAILABLE.cast_signed());
+
+/// `property` as the cache of `element`, one a program answered, holds it, or the
+/// code its read fails with.
+fn cached(element: &IUIAutomationElement, property: UIA_PROPERTY_ID) -> Result<VARIANT, HRESULT> {
+    let read = ById::delivered(element.clone(), &[property.0]).cached_or_default(property.0);
+    read.map_err(|failed| {
+        let CachedRead::Failed(error) = failed else {
+            panic!("{property:?} was asked: {failed:?}");
+        };
+        HRESULT(error.code().expect("a failed call's code"))
+    })
+}
 
 /// mockapp's page, looked up by a client of this thread's.
 pub(super) struct Page {
@@ -494,11 +506,7 @@ fn an_array_of_children_is_kept_inside_another() {
 /// Elements answered in an array carry the cache the program filled: their
 /// names are read from it once the application has ended, when no call can
 /// reach them.
-#[expect(
-    unsafe_code,
-    clippy::multiple_unsafe_ops_per_block,
-    reason = "raw COM calls on live elements"
-)]
+#[expect(unsafe_code, reason = "a raw COM call on a live element")]
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn elements_answered_in_an_array_keep_the_cache_the_program_filled() {
@@ -527,13 +535,11 @@ fn elements_answered_in_an_array_keep_the_cache_the_program_filled() {
                 panic!("{found:?} is no element");
             };
             let element = element.with_defaults();
-            // SAFETY: an element, read from its own cache.
-            unsafe {
-                assert!(element.CurrentName().is_err(), "the application has ended");
-                element.CachedName()
-            }
-            .expect("a cached name")
-            .to_string()
+            // SAFETY: a live interface.
+            let live = unsafe { element.CurrentName() };
+            assert!(live.is_err(), "the application has ended");
+            let name = cached(element, UIA_NamePropertyId).expect("a cached name");
+            variant_string(&name).expect("a name")
         })
         .collect();
     assert_eq!(names, ["the news", "a red square"]);
