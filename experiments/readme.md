@@ -6,7 +6,7 @@ Left out everywhere: screen recordings, ETW traces, symbol caches, binaries and 
 
 The UIA facts are in `uia-facts/`, a folder per fact with a program that reproduces it and the outputs its figures cite; [`uia-facts/readme.md`](../uia-facts/readme.md) is their index. Every experiment of the two UIA documents has moved there; the October experiments' code is in git at commit b0a1989. Of them, the parallel calls experiment keeps only the debugging tools `books/dev/src/how-to/debugging.md` uses.
 
-The faults in `books/dev/src/reference/uia-bugs.md` rest on the facts, and on commits and tests named in their entries, with no separate experiment but one: [Reading a range's children with a cache ends the process when one has gone](a-ranges-children-with-a-cache-end-the-process-when-one-has-gone/readme.md), what the one call does, and that no other call Verbatim makes that fills a cache does so (2026-12-25).
+The faults in `books/dev/src/reference/uia-bugs.md` rest on the facts, and on commits and tests named in their entries, with separate experiments for three: [Reading a range's children with a cache ends the process when one has gone](a-ranges-children-with-a-cache-end-the-process-when-one-has-gone/readme.md), what the one call does, and that no other call Verbatim makes that fills a cache does so (2026-12-25); [a program ends its walk at another thread's child window](a-program-ends-its-walk-at-another-threads-child-window/readme.md), so it misses children without an error (2026-12-25); and [one call for the children answers none when one has gone](one-call-for-the-children-answers-none-when-one-has-gone/readme.md) (2026-12-25).
 
 ## Applications
 
@@ -15,6 +15,7 @@ The faults in `books/dev/src/reference/uia-bugs.md` rest on the facts, and on co
 
 ## Design experiments
 
+- [What a program costs beside calls](what-a-program-costs-beside-calls/readme.md): reads of one to ten controls and the walk up, by a remote program and by calls, in four applications, and how long a run holds an application (2026-12-25).
 - [A caret key in a classic control raises no repeated focus](a-caret-key-in-a-classic-control-raises-no-repeated-focus/readme.md): `verbatim-event-record` captures of caret keys in Character Map's plain edit control and arrow keys in the Sound control panel's list view, which Core's pump, drain and waits cites (2026-12-10).
 - [A list view raises its focus, then its item's](a-list-view-raises-its-focus-then-its-items/readme.md): a `verbatim-event-record` capture of the focus moving into a `SysListView32` list, its window's MSAA focus at child 0 and its item's microseconds later (2026-12-10).
 - [The Start menu opens with its search box focused](the-start-menu-opens-with-its-search-box-focused/readme.md): three `verbatim-event-record` captures of the Windows key opening the Start menu, whose one MSAA focus is on the search host's window, with none from the taskbar (2026-12-10).

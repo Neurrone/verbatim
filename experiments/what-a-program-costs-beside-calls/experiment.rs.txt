@@ -1,0 +1,356 @@
+//! Throwaway.
+#![allow(unsafe_code, warnings, clippy::all, clippy::pedantic, clippy::nursery, clippy::restriction)]
+use std::collections::{BTreeMap, VecDeque};
+use std::time::{Duration, Instant};
+use verbatim_uia::{LackTold, Uia, lack_told, raw_variant};
+use verbatim_uia_rops::{Builder, Error, NavigationDirection as Nav, Reg, Value, kind};
+use verbatim_windows_calls::api::uia::UiaPropertyId;
+use windows::Win32::Foundation::{HWND, LPARAM};
+use windows::Win32::UI::Accessibility::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::BOOL;
+use crate::common::{Api, MockApp};
+
+type El = IUIAutomationElement;
+fn windows() -> Vec<isize> {
+    unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
+        unsafe { if IsWindowVisible(h).as_bool() { (*(l.0 as *mut Vec<isize>)).push(h.0 as isize) } }
+        true.into()
+    }
+    let mut all = Vec::new();
+    unsafe { let _ = EnumWindows(Some(each), LPARAM(&raw mut all as isize)); }
+    all
+}
+fn rid(e: &El) -> Vec<i32> { verbatim_uia::runtime_id(e).unwrap_or_default() }
+fn show(e: &El) -> String {
+    unsafe { format!("{:?} type {} name {:?} class {:?} hwnd {:?}", rid(e), e.CurrentControlType().map(|t| t.0).unwrap_or(-1),
+        e.CurrentName().map(|s| s.to_string().chars().take(30).collect::<String>()).unwrap_or("ERR".into()), e.CurrentClassName().map(|s| s.to_string()).unwrap_or_default(),
+        e.CurrentNativeWindowHandle().map(|h| h.0 as isize).unwrap_or(-1)) }
+}
+fn desc(e: &El) -> String { unsafe { e.CurrentProviderDescription().map(|s| s.to_string()).unwrap_or_default() } }
+const CAP: usize = 60;
+fn call_children(w: &IUIAutomationTreeWalker, e: &El) -> Vec<El> {
+    let mut all = Vec::new();
+    let mut at = unsafe { w.GetFirstChildElement(e) }.ok();
+    while let Some(c) = at { at = unsafe { w.GetNextSiblingElement(&c) }.ok(); all.push(c); if all.len() == CAP { break } }
+    all
+}
+struct Walk { children: Vec<El>, last: Option<El>, parent: Option<El>, inside: Vec<(String, i32, i32)> }
+fn as_el(v: Value) -> Option<El> { if let Value::Element(e) = v { Some(e) } else { None } }
+fn text_of(v: &Value) -> String { if let Value::String(u) = v { String::from_utf16_lossy(u).chars().take(30).collect() } else { format!("{v:?}") } }
+fn int_of(v: &Value) -> i32 { if let Value::Int(i) = v { *i } else { -99 } }
+fn walk_program(e: &El) -> Result<Walk, Error> {
+    let mut b = Builder::new();
+    let el = b.import_element(e);
+    let list = b.new_array(); let list = b.add_to_results(list);
+    let props = b.new_array(); let props = b.add_to_results(props);
+    let at = b.new_null_element();
+    let first = b.navigate(el, Nav::FirstChild); b.set(at, first);
+    let count = b.new_uint(0); let one = b.uint(1); let cap = b.uint(CAP as u32);
+    b.while_(|b| { let n = b.is_null(at); let some = b.not(n); let c = b.compare(count, cap, verbatim_uia_rops::Comparison::LessThan); b.and(some, c) }, |b| {
+        b.array_append(list, at);
+        for id in [UIA_NamePropertyId, UIA_ControlTypePropertyId, UIA_NativeWindowHandlePropertyId] { let v = b.property(at, id.0); b.array_append(props, v); }
+        b.add_assign(count, one);
+        let next = b.navigate(at, Nav::NextSibling); b.set(at, next);
+    });
+    let ends = b.new_array(); let ends = b.add_to_results(ends);
+    let l = b.navigate(el, Nav::LastChild); b.array_append(ends, l);
+    let p = b.navigate(el, Nav::Parent); b.array_append(ends, p);
+    let ran = b.finish().execute()?;
+    let props = ran.get(props)?;
+    let mut ends = ran.get(ends)?.into_iter();
+    Ok(Walk { children: ran.get(list)?.into_iter().filter_map(as_el).collect(), last: ends.next().and_then(as_el), parent: ends.next().and_then(as_el),
+        inside: props.chunks(3).map(|c| (text_of(&c[0]), int_of(&c[1]), int_of(&c[2]))).collect() })
+}
+fn pretty(r: &Result<verbatim_recording::raw::Raw, ()>) -> String {
+    if let Ok(verbatim_recording::raw::Raw::Variant(a)) = r { if let verbatim_recording::raw::Raw::Str(t) = &a.v { return String::from_utf16_lossy(t.units()) } }
+    format!("{r:?}").chars().take(200).collect()
+}
+/// The whole tree below, depth first, in one program.
+fn deep_program(e: &El, cap: u32) -> Result<Vec<(String, i32, Option<El>)>, Error> {
+    let mut b = Builder::new();
+    let el = b.import_element(e);
+    let list = b.new_array(); let list = b.add_to_results(list);
+    let props = b.new_array(); let props = b.add_to_results(props);
+    let count = b.new_uint(0); let one = b.uint(1); let cap = b.uint(cap);
+    let depth = b.new_uint(0); let zero = b.uint(0);
+    let at = b.new_null_element();
+    let first = b.navigate(el, Nav::FirstChild); b.set(at, first);
+    let stack = b.new_array();
+    b.while_(|b| { let n = b.is_null(at); let some = b.not(n); let c = b.compare(count, cap, verbatim_uia_rops::Comparison::LessThan); b.and(some, c) }, |b| {
+        b.array_append(list, at);
+        for id in [UIA_NamePropertyId, UIA_ControlTypePropertyId] { let v = b.property(at, id.0); b.array_append(props, v); }
+        b.add_assign(count, one);
+        let down = b.navigate(at, Nav::FirstChild);
+        let none = b.is_null(down);
+        b.if_else(none, |b| {
+            let look = b.new_bool(true);
+            b.while_(|b| b.and(look, look), |b| {
+                let next = b.navigate(at, Nav::NextSibling);
+                b.set(at, next);
+                let end = b.is_null(at);
+                let size = b.array_size(stack);
+                let more = b.compare(size, zero, verbatim_uia_rops::Comparison::GreaterThan);
+                let goes = b.and(end, more);
+                b.set(look, goes);
+                b.if_(goes, |b| { let last = b.subtract(size, one); let up = b.array_remove_at(stack, last).assume(); b.set(at, up); });
+            });
+        }, |b| { b.array_append(stack, at); b.set(at, down); });
+    });
+    let ran = b.finish().execute()?;
+    let props = ran.get(props)?;
+    Ok(ran.get(list)?.into_iter().zip(props.chunks(2)).map(|(e, c)| (text_of(&c[0]), int_of(&c[1]), as_el(e))).collect())
+}
+fn deep_calls(w: &IUIAutomationTreeWalker, e: &El, cap: usize, out: &mut Vec<(String, i32, Vec<i32>)>) {
+    for c in call_children(w, e) { if out.len() >= cap { return } unsafe { out.push((c.CurrentName().map(|s| s.to_string().chars().take(30).collect()).unwrap_or_default(), c.CurrentControlType().map(|t| t.0).unwrap_or(-1), rid(&c))) } deep_calls(w, &c, cap, out) }
+}
+fn compare_tree(client: &Uia, hwnd: isize) {
+    let raw = client.raw_view_walker().unwrap();
+    let control = client.control_view_walker().unwrap();
+    let root = client.window_live(hwnd).unwrap();
+    println!("\n==== WINDOW {}\n   {}", show(&root), desc(&root));
+    {
+        let mut calls = Vec::new(); let t = Instant::now(); deep_calls(&raw, &root, 200, &mut calls); let by_calls = t.elapsed();
+        let t = Instant::now(); let ran = deep_program(&root, 200); let by_program = t.elapsed();
+        match ran { Err(x) => println!("  DEEP FAILED {x}"), Ok(p) => {
+            let p: Vec<_> = p.into_iter().map(|(n, t, e)| (n, t, e.as_ref().map(rid).unwrap_or(vec![-9]))).collect();
+            let missing: Vec<_> = calls.iter().filter(|c| !p.contains(c)).collect(); let extra: Vec<_> = p.iter().filter(|c| !calls.contains(c)).collect();
+            println!("  DEEP calls {} program {} same {} in {by_calls:?} and {by_program:?}; NOT IN PROGRAM {missing:?}; NOT BY CALLS {extra:?}", calls.len(), p.len(), p == calls);
+        } }
+    }
+    let known: Vec<i32> = (30_000..30_300).filter(|id| client.id_request(&[*id]).is_ok()).collect();
+    let asked: Vec<_> = known.iter().copied().map(UiaPropertyId).collect();
+    let request = client.id_request(&known).unwrap();
+    let mut queue = VecDeque::from([root]);
+    let (mut n, mut same, mut refused, mut up_same, mut cv) = (0, 0, 0, 0, 0);
+    let mut props: BTreeMap<i32, (usize, String)> = BTreeMap::new();
+    let started = Instant::now();
+    while let Some(e) = queue.pop_front() {
+        n += 1;
+        if n > 150 || started.elapsed() > Duration::from_secs(40) { println!("  capped at {n}"); break }
+        let called = call_children(&raw, &e);
+        let up = unsafe { raw.GetParentElement(&e) }.ok();
+        // Control view from raw children.
+        fn flat(raw: &IUIAutomationTreeWalker, e: &El, out: &mut Vec<Vec<i32>>) { for c in call_children(raw, e) { if unsafe { c.CurrentIsControlElement() }.map(|b| b.as_bool()).unwrap_or(false) { out.push(rid(&c)) } else { flat(raw, &c, out) } } }
+        let mut f = Vec::new(); flat(&raw, &e, &mut f);
+        let c: Vec<_> = call_children(&control, &e).iter().map(rid).collect();
+        if f.len() < CAP && f != c { println!("  CONTROL VIEW DIFFERS at {}: raw-made {:?} walker {:?}", show(&e), f, c); } else { cv += 1 }
+        match walk_program(&e) {
+            Err(Error::Import(x)) => { refused += 1; println!("  REFUSED {} ({:?}); children by calls {}; {}", show(&e), x.code(), called.len(), desc(&e)); }
+            Err(x) => { println!("  FAILED {}: {}", show(&e), x) }
+            Ok(w) => {
+                let (a, b): (Vec<_>, Vec<_>) = (called.iter().map(rid).collect(), w.children.iter().map(rid).collect());
+                if a == b { same += 1 } else {
+                    println!("  CHILDREN DIFFER of {} ; {}", show(&e), desc(&e));
+                    for c in &called { println!("     call    {}{}", show(c), if b.contains(&rid(c)) { "" } else { "   <- NOT IN PROGRAM" }) }
+                    for c in &w.children { println!("     program {}{}", show(c), if a.contains(&rid(c)) { "" } else { "   <- NOT BY CALL" }) }
+                }
+                if a != b { println!("     program's last child: {:?}", w.last.as_ref().map(show)); }
+                if a == b && w.last.as_ref().map(rid) != called.last().map(rid) && called.len() < CAP { println!("  LAST CHILD DIFFERS {}", show(&e)) }
+                for (c, i) in w.children.iter().zip(&w.inside) { unsafe {
+                    let by = (c.CurrentName().map(|s| s.to_string().chars().take(30).collect::<String>()).unwrap_or_default(), c.CurrentControlType().map(|t| t.0).unwrap_or(-1), c.CurrentNativeWindowHandle().map(|h| h.0 as isize as i32).unwrap_or(-1));
+                    if by != *i { println!("  INSIDE {i:?} by call {by:?}") } } }
+                if up.as_ref().map(rid) == w.parent.as_ref().map(rid) { up_same += 1 } else { println!("  PARENT DIFFERS of {}: call {:?} program {:?}", show(&e), up.as_ref().map(show), w.parent.as_ref().map(show)) }
+                if let Some(found) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| super::defaults::by_program(&e, &asked))).ok().flatten() {
+                    if let Ok(called) = request.fill(&e) {
+                        let none = raw_variant(&verbatim_uia::not_supported().unwrap());
+                        for id in &known { let r = |x: &verbatim_uia::ById| x.cached(*id, true).map(|v| raw_variant(&v)).map_err(|_| ());
+                            let (c, p) = (r(&called), r(&found));
+                            if c != p && !(c.as_ref() == Ok(&none) && lack_told(*id) == LackTold::AsNone) { let v = props.entry(*id).or_insert((0, String::new())); v.0 += 1; if v.0 <= 1 || (*id == 30107 && unsafe { e.CurrentClassName() }.unwrap().to_string().contains("COMBO")) { v.1 += &format!("\n      {}: call {:.700} program {:.700}", show(&e), pretty(&c), pretty(&p)) } } }
+                    }
+                } else { println!("  PROPERTY PROGRAM FAILED {}", show(&e)) }
+            }
+        }
+        queue.extend(called);
+    }
+    println!("  SUMMARY elements {n} children-same {same} parent-same {up_same} refused {refused} control-view-same {cv} in {:?}", started.elapsed());
+    for (id, (n, s)) in props { println!("  PROPERTY {id} differs {n}: {s}") }
+}
+#[test]
+#[ignore]
+fn experiment_tree() {
+    let client = Uia::new().unwrap();
+    for (n, start) in [("focus", (|| MockApp::start(Api::Uia)) as fn() -> MockApp), ("native", MockApp::start_native), ("group", MockApp::start_group_box), ("page", MockApp::start_page)] {
+        println!("#### mockapp {n}"); let app = start(); compare_tree(&client, isize::from(app.window()));
+    }
+}
+#[test]
+#[ignore]
+fn experiment_apps() {
+    if std::env::var("EXP_DPI").is_ok() { unsafe { let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); } }
+    let mut kids = Vec::new();
+    for app in std::env::var("EXP_APPS").unwrap().split(';') {
+        let before = windows();
+        let mut parts = app.split('|');
+        kids.push(std::process::Command::new(parts.next().unwrap()).args(parts).spawn().unwrap());
+        let t = Instant::now();
+        let mut found = Vec::new();
+        let mut settled = 0;
+        while t.elapsed() < Duration::from_secs(12) && settled < 6 { std::thread::sleep(Duration::from_millis(250)); let now: Vec<_> = windows().into_iter().filter(|w| !before.contains(w)).collect(); if now == found && !now.is_empty() { settled += 1 } else { settled = 0; found = now } }
+        println!("#### {app}: {found:?}");
+        let client = Uia::new().unwrap();
+        for w in found.iter().take(2) { compare_tree(&client, *w) }
+    }
+    for mut k in kids { let _ = k.kill(); }
+}
+
+#[test]
+#[ignore]
+fn experiment_open() {
+    let client = Uia::new().unwrap();
+    for w in std::env::var("EXP_HWND").unwrap().split(',') { compare_tree(&client, w.parse().unwrap()) }
+}
+
+const SET: [i32; 30] = [30003, 30005, 30013, 30159, 30006, 30007, 30008, 30009, 30010, 30011, 30012, 30019, 30022, 30024, 30025, 30026, 30045, 30046, 30047, 30086, 30070, 30079, 30154, 30152, 30153, 30096, 30101, 30102, 30157, 30020];
+fn stats(mut v: Vec<Duration>) -> String { v.sort(); let us = |d: Duration| d.as_micros(); format!("median {} worst {} us", us(v[v.len() / 2]), us(v[v.len() - 1])) }
+fn read_program(els: &[El], ids: &[UiaPropertyId]) -> (Duration, Duration, usize) {
+    use verbatim_live::elements::{Elements, answered};
+    let t = Instant::now();
+    let mut b = Builder::new();
+    let elements = Elements::new(&mut b, ids);
+    let [found, lacks] = [(); 2].map(|()| { let l = b.new_array(); b.add_to_results(l) });
+    for e in els { let i = b.import_element(e); elements.fill(&mut b, i); b.array_append(found, i); }
+    elements.read_again(&mut b, found, lacks);
+    let op = b.finish();
+    let built = t.elapsed();
+    let ran = op.execute().unwrap();
+    let executed = t.elapsed() - built;
+    let lacks = ran.get(lacks).unwrap();
+    let n = answered(ran.get(found).unwrap(), &lacks, ids).unwrap().iter().flatten().count();
+    let _ = executed;
+    (t.elapsed(), executed, n)
+}
+fn pick(client: &Uia, hwnd: isize, want: usize) -> Vec<El> {
+    let raw = client.raw_view_walker().unwrap();
+    let mut q = VecDeque::from([client.window_live(hwnd).unwrap()]); let mut out = Vec::new();
+    while let Some(e) = q.pop_front() { q.extend(call_children(&raw, &e)); let mut b = Builder::new(); let i = b.import_element(&e); let v = b.property(i, 30005); b.add_to_results(v); if b.finish().execute().is_ok() { out.push(e) } if out.len() == want { break } }
+    out
+}
+fn timings(client: &Uia, what: &str, hwnd: isize) {
+    let all = pick(client, hwnd, 30);
+    let together = |x: &[&El]| { let mut b = Builder::new(); for e in x { let i = b.import_element(e); let v = b.property(i, 30005); b.add_to_results(v); } b.finish().execute().map(|_| ()) };
+    let raw = client.raw_view_walker().unwrap();
+    let window_of = |e: &El| unsafe { let mut at = e.clone(); loop { let h: isize = at.CurrentNativeWindowHandle().unwrap().0 as isize; if h != 0 { break h } at = raw.GetParentElement(&at).unwrap() } };
+    let owners: Vec<isize> = all.iter().map(window_of).collect();
+    let mut kinds: BTreeMap<(bool, String), usize> = BTreeMap::new();
+    for i in 0..all.len() { for j in 0..i { let r = match together(&[&all[i], &all[j]]) { Ok(()) => "ok".to_owned(), Err(Error::Failed(f)) => format!("{:?} {:?} {:?}", f.status, f.extended_error, f.instruction), Err(e) => format!("{e}") }; *kinds.entry((owners[i] == owners[j], r)).or_default() += 1; } }
+    println!("PAIRS {what} (same window, result): {kinds:?}");
+    for i in 0..all.len() { if i > 0 && owners[i] == owners[i-1] { continue } let mut bad = vec![]; for j in 0..all.len() { if (j == 0 || owners[j] != owners[j-1]) && together(&[&all[i], &all[j]]).is_err() { bad.push(j) } } unsafe { println!("  PAIR {i} {:?} fails with {bad:?}", all[i].CurrentClassName().unwrap().to_string()); } }
+    // The way up.
+    {
+        let ids: Vec<_> = SET.iter().copied().map(UiaPropertyId).collect();
+        let request = client.id_request(&SET).unwrap();
+        let mut deepest = (0, all[0].clone()); 
+        let known = |e: &El| { let mut n = 0; let mut at = e.clone(); while let Ok(u) = unsafe { raw.GetParentElement(&at) } { n += 1; at = u } n };
+        for e in &all { let n = known(e); if n > deepest.0 { deepest = (n, e.clone()) } }
+        let (mut calls, mut programs, mut found) = (vec![], vec![], 0);
+        let w = client.walker(&client.raw_condition().unwrap()).unwrap();
+        for round in 0..22 {
+            let t = Instant::now(); let mut at = deepest.1.clone(); let mut n = 0;
+            while let Ok(u) = unsafe { w.GetParentElementBuildCache(&at, &{ let cr = client.client().CreateCacheRequest().unwrap(); for id in SET { cr.AddProperty(UIA_PROPERTY_ID(id)).unwrap(); } cr }) } { n += 1; at = u }
+            let c = t.elapsed();
+            let t = Instant::now();
+            use verbatim_live::elements::{Elements, answered};
+            let mut b = Builder::new(); let elements = Elements::new(&mut b, &ids);
+            let [list, lacks] = [(); 2].map(|()| { let l = b.new_array(); b.add_to_results(l) });
+            let i = b.import_element(&deepest.1); let at = b.new_null_element(); let up = b.navigate(i, Nav::Parent); b.set(at, up);
+            b.while_(|b| { let n = b.is_null(at); b.not(n) }, |b| { elements.fill(b, at); b.array_append(list, at); let up = b.navigate(at, Nav::Parent); b.set(at, up); });
+            elements.read_again(&mut b, list, lacks);
+            let ran = b.finish().execute().unwrap(); let l = ran.get(lacks).unwrap(); found = answered(ran.get(list).unwrap(), &l, &ids).unwrap().len();
+            let p = t.elapsed();
+            if round >= 2 { calls.push(c); programs.push(p); } let _ = n;
+        }
+        println!("  UP {} by calls (the desktop last), {found} by a program: calls {} | program {}", deepest.0, stats(calls), stats(programs));
+        let (mut least, mut one, mut title) = (vec![], vec![], vec![]);
+        let bar = call_children(&raw, &client.window_live(hwnd).unwrap()).into_iter().find(|e| { let mut b = Builder::new(); b.import_element(e); matches!(b.finish().execute(), Err(Error::Import(_))) });
+        for _ in 0..20 {
+            let t = Instant::now(); let mut b = Builder::new(); let i = b.import_element(&deepest.1); let v = b.property(i, 30005); b.add_to_results(v); b.finish().execute().unwrap(); least.push(t.elapsed());
+            let t = Instant::now(); unsafe { deepest.1.CurrentName().unwrap(); } one.push(t.elapsed());
+            if let Some(e) = &bar { let t = Instant::now(); let mut b = Builder::new(); let i = b.import_element(e); let v = b.property(i, 30005); b.add_to_results(v); let _ = b.finish().execute(); title.push(t.elapsed()); }
+        }
+        println!("  LEAST a name by a program {} | by a call {} | a title bar's refusal {}", stats(least), stats(one), if title.is_empty() { "none".into() } else { stats(title) });
+    }
+    let mut els: Vec<El> = Vec::new();
+    for h in &owners { let g: Vec<El> = all.iter().zip(&owners).filter(|(_, o)| *o == h).map(|(e, _)| e.clone()).collect(); if g.len() > els.len() { els = g } }
+    els.truncate(10);
+    if together(&els.iter().collect::<Vec<_>>()).is_err() { println!("  they do not run together"); return }
+    let ids: Vec<_> = SET.iter().copied().map(UiaPropertyId).collect();
+    let request = client.id_request(&SET).unwrap();
+    println!("TIMING {what}: {} elements", els.len());
+    for n in [1, 2, 3, 5, 10] {
+        let some: Vec<El> = els.iter().cycle().take(n).cloned().collect();
+        let (mut calls, mut programs, mut execs) = (vec![], vec![], vec![]);
+        for round in 0..22 {
+            let t = Instant::now(); for e in &some { let _ = request.fill(e).unwrap(); } let c = t.elapsed();
+            let (p, x, k) = read_program(&some, &ids); assert_eq!(k, n);
+            if round >= 2 { calls.push(c); programs.push(p); execs.push(x); }
+        }
+        println!("  {n} reads: calls {} | program {} | its execute {}", stats(calls), stats(programs), stats(execs));
+    }
+    // Children lists, one at a time and in one call.
+    let raw = client.raw_view_walker().unwrap();
+    let root = client.window_live(hwnd).unwrap();
+    let cr = unsafe { let cr = client.client().CreateCacheRequest().unwrap(); cr.SetTreeFilter(&client.raw_condition().unwrap()).unwrap(); for id in SET { cr.AddProperty(UIA_PROPERTY_ID(id)).unwrap(); } cr };
+    let cond = client.raw_condition().unwrap();
+    let find = |e: &El| -> Vec<El> { unsafe { let a = e.FindAllBuildCache(TreeScope_Children, &cond, &cr).unwrap(); (0..a.Length().unwrap()).map(|i| a.GetElement(i).unwrap()).collect() } };
+    let mut q = VecDeque::from([root.clone()]); let (mut same, mut lists) = (0, 0); let (mut tw, mut tf) = (vec![], vec![]);
+    while let Some(e) = q.pop_front() { let t = Instant::now(); let w = call_children(&raw, &e); let a = t.elapsed(); let t = Instant::now(); let f = find(&e); let b = t.elapsed(); if w.is_empty() && f.is_empty() { continue } lists += 1; tw.push(a); tf.push(b); if w.len() == CAP || w.iter().map(rid).eq(f.iter().map(rid)) { same += 1 } else { println!("  FINDALL DIFFERS at {}: {} and {}", show(&e), w.len(), f.len()); for x in &w { if !f.iter().any(|y| rid(y) == rid(x)) { println!("      only by walker {}", show(x)) } } } if lists >= 40 { break } q.extend(w); }
+    println!("  one-call children lists same {same} of {lists}; a call for each, bare: {} | one call with 30 properties: {}", stats(tw), stats(tf));
+    // How long a run holds.
+    let exe = std::env::current_exe().unwrap();
+    for reads in [320_u32, 640] { for cached in [false, true] {
+        let mut b = Builder::new(); let imported: Vec<_> = els.iter().map(|e| b.import_element(e)).collect();
+        let mut left = reads as usize;
+        let cr = b.new_cache_request(); for id in SET { b.cache_request_add_property(cr, id); }
+        'o: loop { for i in &imported { if cached { b.populate_cache(*i, cr); if left <= 30 { break 'o } left -= 30 } else { for id in SET { let _ = b.property(*i, id); left -= 1; if left == 0 { break 'o } } } } }
+        let op = b.finish();
+        let probe = std::process::Command::new(&exe).args(["--ignored", "--exact", "contract::experiment::experiment_probe", "--nocapture"]).env("EXP_PROBE", hwnd.to_string()).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(700));
+        let mut runs = vec![]; for _ in 0..20 { let t = Instant::now(); op.execute().unwrap(); runs.push(t.elapsed()); std::thread::sleep(Duration::from_millis(60)); }
+        let out = probe.wait_with_output().unwrap(); let out = String::from_utf8_lossy(&out.stdout).to_string();
+        println!("  {reads} reads {}: run {} ; {}", if cached { "into caches" } else { "one by one" }, stats(runs), out.lines().find(|l| l.contains("PROBE")).unwrap_or("no probe"));
+    } }
+}
+#[test]
+#[ignore]
+fn experiment_probe() {
+    let Ok(h) = std::env::var("EXP_PROBE") else { return }; let client = Uia::new().unwrap(); let e = client.window_live(h.parse().unwrap()).unwrap();
+    let start = Instant::now(); let mut quiet = vec![]; let mut busy = vec![];
+    while start.elapsed() < Duration::from_millis(3200) { let t = Instant::now(); let _ = unsafe { e.CurrentName() }; let d = t.elapsed(); if start.elapsed() < Duration::from_millis(300) { quiet.push(d) } else { busy.push(d) } }
+    busy.sort(); let n = busy.len(); let long = busy.iter().rev().take(20).copied().collect::<Vec<_>>();
+    println!("PROBE another process's name read: quiet {} | during {} of {n} | its 20 longest {}", stats(quiet), stats(busy), stats(long));
+}
+#[test]
+#[ignore]
+fn experiment_time() {
+    let client = Uia::new().unwrap();
+    if std::env::var("EXP_APPS").is_err() { return }
+    { let app = MockApp::start_page(); timings(&client, "mockapp", isize::from(app.window())); }
+    for app in std::env::var("EXP_APPS").unwrap().split(';') {
+        let before = windows(); let mut parts = app.split('|');
+        let mut kid = std::process::Command::new(parts.next().unwrap()).args(parts).spawn().unwrap();
+        let t = Instant::now(); let mut w = None;
+        while w.is_none() && t.elapsed() < Duration::from_secs(10) { std::thread::sleep(Duration::from_millis(1500)); w = windows().into_iter().find(|w| !before.contains(w)); }
+        timings(&client, app, w.unwrap()); let _ = kid.kill();
+    }
+}
+
+#[test]
+#[ignore]
+fn experiment_gone() {
+    // Gone between the import's run and a fill: the page's link, by a program that waits.
+    let client = Uia::new().unwrap();
+    let app = MockApp::start_page();
+    let _ = (client, app);
+    use windows::Win32::UI::WindowsAndMessaging as wm;
+    for start in [MockApp::start_page as fn() -> MockApp, MockApp::start_group_box] {
+        let mut app = start();
+        let client = Uia::new().unwrap();
+        let host = HWND(isize::from(app.window()) as *mut _);
+        let w = HWND(app.thread_window() as *mut _);
+        unsafe { wm::SetWindowLongPtrW(w, wm::GWL_STYLE, (wm::WS_CHILD.0 | wm::WS_VISIBLE.0) as isize); println!("parent {:?}", wm::SetParent(w, Some(host))); let _ = wm::SetWindowPos(w, None, 0, 0, 60, 60, wm::SWP_NOACTIVATE | wm::SWP_SHOWWINDOW); }
+        compare_tree(&client, host.0 as isize);
+        let root = client.window_live(host.0 as isize).unwrap(); let child = client.window_live(w.0 as isize).unwrap();
+        for (a, x) in [("root", vec![&root]), ("child", vec![&child]), ("both", vec![&root, &child]), ("both back", vec![&child, &root])] { let mut b = Builder::new(); for e in x { let i = b.import_element(e); let v = b.property(i, 30005); b.add_to_results(v); } println!("RUN {a}: {:?}", b.finish().execute().map(|_| ()).map_err(|e| e.to_string())); }
+    }
+}

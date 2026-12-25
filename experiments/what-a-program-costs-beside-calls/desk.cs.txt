@@ -1,0 +1,20 @@
+using System;using System.Diagnostics;using System.Runtime.InteropServices;using System.Text;
+static class D{
+[StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]struct SI{public int cb;public string r;public string desk;public string title;public int x,y,w,h,cx,cy,fa,flags;public short show,cb2;public IntPtr r2,i,o,e;}
+[StructLayout(LayoutKind.Sequential)]struct PI{public IntPtr p,t;public int pid,tid;}
+[DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)]static extern IntPtr CreateDesktopW(string n,IntPtr d,IntPtr m,int f,uint a,IntPtr s);
+[DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]static extern bool CreateProcessW(string a,StringBuilder c,IntPtr p,IntPtr t,bool inh,uint f,IntPtr e,string d,ref SI s,out PI i);
+[DllImport("kernel32.dll",CharSet=CharSet.Unicode)]static extern IntPtr CreateJobObjectW(IntPtr a,string n);
+[DllImport("kernel32.dll")]static extern bool SetInformationJobObject(IntPtr j,int c,byte[] i,int l);
+[DllImport("kernel32.dll")]static extern bool AssignProcessToJobObject(IntPtr j,IntPtr p);
+[DllImport("kernel32.dll")]static extern uint ResumeThread(IntPtr t);
+[DllImport("kernel32.dll")]static extern uint WaitForSingleObject(IntPtr h,uint ms);
+[DllImport("kernel32.dll")]static extern bool GetExitCodeProcess(IntPtr h,out int c);
+[DllImport("kernel32.dll")]static extern IntPtr GetStdHandle(int n);
+static int Main(string[] a){ uint limit=uint.Parse(a[0])*1000; string name="vbexp"+Process.GetCurrentProcess().Id;
+ if(CreateDesktopW(name,IntPtr.Zero,IntPtr.Zero,0,0x10000000,IntPtr.Zero)==IntPtr.Zero)return 90;
+ var j=CreateJobObjectW(IntPtr.Zero,null); var info=new byte[144]; info[17]=0x20; // KILL_ON_JOB_CLOSE 0x2000
+ if(!SetInformationJobObject(j,9,info,144))return 92;
+ var s=new SI();s.cb=Marshal.SizeOf(typeof(SI));s.desk="WinSta0\\"+name;s.flags=0x100;s.i=GetStdHandle(-10);s.o=GetStdHandle(-11);s.e=GetStdHandle(-12);PI p;
+ if(!CreateProcessW(null,new StringBuilder(a[1]),IntPtr.Zero,IntPtr.Zero,true,4,IntPtr.Zero,null,ref s,out p)){Console.Error.WriteLine("create "+Marshal.GetLastWin32Error());return 91;}
+ AssignProcessToJobObject(j,p.p);ResumeThread(p.t); int c=99; if(WaitForSingleObject(p.p,limit)==0)GetExitCodeProcess(p.p,out c); else Console.Error.WriteLine("TIME LIMIT"); return c;}}

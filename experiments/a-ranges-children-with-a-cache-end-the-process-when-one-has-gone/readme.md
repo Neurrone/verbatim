@@ -16,7 +16,7 @@ The call throws a C++ exception through its caller instead of answering an error
 
 `GetChildren`, the same call with no cache, fails with an error, and `BuildUpdatedCache` on each child it gave fails for the gone one alone.
 
-Each other call Verbatim makes that fills a cache answers, both for an element that has gone and from one, in mockapp: the steps to a parent, a next and a previous sibling, a first and a last child, and to the nearest ancestor a condition matches; `BuildUpdatedCache`; `GetEnclosingElementBuildCache`; `FindFirstBuildCache`; `ElementFromHandleBuildCache` of a window that has closed and of one whose application was killed; and `GetFocusedElementBuildCache`. `GetRootElementBuildCache` answers the desktop, which does not go. Verbatim calls no `FindAllBuildCache`, so it was not tried.
+Each other call Verbatim makes that fills a cache answers, both for an element that has gone and from one, in mockapp: the steps to a parent, a next and a previous sibling, a first and a last child, and to the nearest ancestor a condition matches; `BuildUpdatedCache`; `GetEnclosingElementBuildCache`; `FindFirstBuildCache`; `ElementFromHandleBuildCache` of a window that has closed and of one whose application was killed; and `GetFocusedElementBuildCache`. `GetRootElementBuildCache` answers the desktop, which does not go. Verbatim calls no `FindAllBuildCache`; with a gone child it [answers an empty list](../one-call-for-the-children-answers-none-when-one-has-gone/readme.md).
 
 ### Workarounds that worked
 

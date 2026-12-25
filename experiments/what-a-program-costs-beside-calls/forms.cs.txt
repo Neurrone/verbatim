@@ -1,0 +1,29 @@
+using System;using System.Drawing;using System.Windows.Forms;using System.Windows.Forms.Integration;
+[assembly:System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8",FrameworkDisplayName=".NET Framework 4.8")]
+class F:Form{protected override bool ShowWithoutActivation{get{return true;}}}
+static class P{[System.Runtime.InteropServices.DllImport("user32.dll")]static extern IntPtr SetParent(IntPtr a,IntPtr b);[STAThread]static void Main(string[] a){Application.EnableVisualStyles();
+if(a[0]=="wpf"){var w=new System.Windows.Window{Title="exp wpf",Width=700,Height=500,ShowActivated=false};var g=new System.Windows.Controls.StackPanel();
+ var m=new System.Windows.Controls.Menu();m.Items.Add(new System.Windows.Controls.MenuItem{Header="File"});g.Children.Add(m);
+ var l=new System.Windows.Controls.ListBox{Height=100};for(int i=0;i<40;i++)l.Items.Add("item "+i);g.Children.Add(l);
+ g.Children.Add(new System.Windows.Controls.TextBox{Text="wpf text"});g.Children.Add(new System.Windows.Controls.Slider{Value=3});g.Children.Add(new System.Windows.Controls.CheckBox{Content="check"});
+ var h=new WindowsFormsHost{Height=60};h.Child=new Button{Text="hosted forms button"};g.Children.Add(h);w.Content=new System.Windows.Controls.ScrollViewer{Content=g,Height=300};
+ new System.Windows.Application().Run(w);return;}
+if(a[0]=="hosts"){var w=new System.Windows.Window{Title="exp hosts",Width=500,Height=400,ShowActivated=false};var g=new System.Windows.Controls.StackPanel();
+ var one=new System.Windows.Controls.GroupBox{Header="only"};one.Content=new WindowsFormsHost{Height=40,Child=new Button{Text="only child"}};g.Children.Add(one);
+ var li=new System.Windows.Controls.ListBox();li.Items.Add(new WindowsFormsHost{Height=40,Width=100,Child=new Button{Text="in a list"}});g.Children.Add(li);
+ var gr=new System.Windows.Controls.StackPanel();var last=new System.Windows.Controls.GroupBox{Header="last"};gr.Children.Add(new System.Windows.Controls.Button{Content="before"});gr.Children.Add(new WindowsFormsHost{Height=40,Child=new Button{Text="last child"}});last.Content=gr;g.Children.Add(last);
+ w.Content=g;new System.Windows.Application().Run(w);return;}
+if(a[0]=="threads"){var m=new F{Text="exp threads",ClientSize=new Size(500,300)};m.Controls.Add(new Button{Text="own thread"});
+ m.Shown+=delegate{IntPtr h=m.Handle;var t=new System.Threading.Thread(delegate(){var c=new F{Text="other thread",TopLevel=true,FormBorderStyle=FormBorderStyle.None,Bounds=new Rectangle(10,60,200,100)};c.Controls.Add(new Button{Text="across"});SetParent(c.Handle,h);Application.Run(c);});t.SetApartmentState(System.Threading.ApartmentState.STA);t.IsBackground=true;t.Start();};
+ Application.Run(m);return;}
+var f=new F{Text="exp forms",ClientSize=new Size(700,500),AutoScroll=true};
+var ms=new MenuStrip();ms.Items.Add("File");f.Controls.Add(ms);
+var tb=new TextBox{Multiline=true,ScrollBars=ScrollBars.Both,WordWrap=false,Text="one\r\ntwo",Bounds=new Rectangle(10,40,200,100),AccessibleName="box"};f.Controls.Add(tb);
+var lb=new ListBox{Bounds=new Rectangle(220,40,150,100)};for(int i=0;i<30;i++)lb.Items.Add("item "+i);f.Controls.Add(lb);
+var cb=new ComboBox{Bounds=new Rectangle(380,40,150,30)};cb.Items.Add("a");cb.Items.Add("b");cb.SelectedIndex=0;f.Controls.Add(cb);
+var gb=new GroupBox{Text="group",Bounds=new Rectangle(10,150,300,100)};gb.Controls.Add(new Button{Text="inside",Location=new Point(10,20)});gb.Controls.Add(new CheckBox{Text="tick",Location=new Point(10,50)});f.Controls.Add(gb);
+var dg=new DataGridView{Bounds=new Rectangle(10,260,300,120)};dg.Columns.Add("c1","C1");dg.Rows.Add("x");f.Controls.Add(dg);
+var tv=new TreeView{Bounds=new Rectangle(320,260,150,100)};tv.Nodes.Add("root").Nodes.Add("leaf");f.Controls.Add(tv);
+var eh=new ElementHost{Bounds=new Rectangle(320,150,200,60),Child=new System.Windows.Controls.Button{Content="hosted wpf button"}};f.Controls.Add(eh);
+f.Controls.Add(new Label{Text="far",Location=new Point(900,900)});
+Application.Run(f);}}

@@ -56,6 +56,14 @@ Cause: both timeouts are settings of the client process's UIA, not of a client o
 
 [Its record](https://github.com/Neurrone/verbatim/blob/main/experiments/a-ranges-children-with-a-cache-end-the-process-when-one-has-gone/readme.md).
 
+### A program ends its walk at another thread's child window
+
+[Its record](https://github.com/Neurrone/verbatim/blob/main/experiments/a-program-ends-its-walk-at-another-threads-child-window/readme.md).
+
+### One call for the children answers none when one has gone
+
+[Its record](https://github.com/Neurrone/verbatim/blob/main/experiments/one-call-for-the-children-answers-none-when-one-has-gone/readme.md).
+
 ## Limitations
 
 These are not faults: UIA works as designed, or as far as is known, but the design rules out something Verbatim would have used.
