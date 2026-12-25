@@ -21,6 +21,7 @@
 //! - `speak` waits on events, never a timer: the synthesis's completion, the waker it registers with the sink (`SynthSink::on_cancel`), and, when it has one, an interrupt event on which it asks the sink's `is_cancelled` and waits again if the answer is no.
 //! - On a cancel it cancels the operation, because `OneCore` produces no audio until it has synthesized the whole utterance, so there is no earlier push at which a cancel would be seen.
 //! - The sequence is sent as SSML written by `verbatim_speech::ssml`, so a window title cannot make the utterance fail to parse. Marks come from `SpeechSynthesisStream.Markers()`.
+//! - A voice that cannot be read or that is no longer installed is logged and not offered, as in NVDA, and the others work (`voices`). Setting one is refused like any unknown voice, so speech keeps the driver's own default.
 //! - Rate, pitch and volume are NVDA-convention numerics mapped onto the `WinRT` options; `rate-boost` mirrors NVDA's `_set_rateBoost` (`nvda/source/synthDrivers/oneCore.py`).
 
 // Unit tests may panic, index, cast and compute freely.
@@ -57,13 +58,16 @@ use verbatim_speech::{
 
 use verbatim_process::event::{Event, wait_any};
 use verbatim_speech::ssml::{Controls, escape};
-use windows::Media::SpeechSynthesis::{SpeechAppendedSilence, SpeechSynthesizer, VoiceInformation};
+use voices::VoiceEntry;
+use windows::Media::SpeechSynthesis::{SpeechAppendedSilence, SpeechSynthesizer};
 use windows::Storage::Streams::DataReader;
 use windows::Win32::Foundation::RPC_E_CHANGED_MODE;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::core::HSTRING;
 use windows::core::Interface;
 use windows_future::IAsyncOperation;
+
+mod voices;
 
 /// The stable id of the `OneCore` driver.
 pub const ONECORE_ID: &str = verbatim_speech::hosting::synth_ids::ONECORE;
@@ -83,15 +87,6 @@ const CHUNK_SAMPLES: usize = 1_102;
 
 /// `TimeSpan` ticks per second (100-nanosecond units).
 const TICKS_PER_SECOND: u64 = 10_000_000;
-
-/// One selectable voice, read once when the driver starts.
-struct VoiceEntry {
-    info: VoiceInformation,
-    id: String,
-    display_name: String,
-    /// BCP 47 tag of the voice's language, for the SSML `xml:lang`.
-    language: String,
-}
 
 /// The `OneCore` synthesizer driver.
 pub struct OneCoreSynth {
@@ -150,13 +145,14 @@ fn max_rate(rate_boost: bool) -> f64 {
 }
 
 impl OneCoreSynth {
-    /// Builds the driver, enumerating installed voices and selecting the
-    /// synthesizer's default voice.
+    /// Builds the driver, enumerating the voices that can speak and selecting the
+    /// synthesizer's default voice, or another where that one cannot
+    /// (`voices`).
     ///
     /// # Errors
     ///
     /// Returns [`SynthError::Unavailable`] when COM or the speech synthesizer
-    /// cannot be initialized, or when no voices are installed.
+    /// cannot be initialized, or when no voice can speak.
     pub fn new() -> Result<Self, SynthError> {
         // Each step is logged once, so a start that never finishes shows
         // in the log which call it stopped in.
@@ -170,45 +166,21 @@ impl OneCoreSynth {
         let count = all
             .Size()
             .map_err(|error| unavailable("voice count", &error))?;
-        // A capacity is a hint only.
-        let mut voices = Vec::with_capacity(usize::try_from(count).unwrap_or_default());
-        for index in 0..count {
-            let info = all
-                .GetAt(index)
-                .map_err(|error| unavailable("read voice", &error))?;
-            let id = info
-                .Id()
-                .map_err(|error| unavailable("voice id", &error))?
-                .to_string();
-            let display_name = info
-                .DisplayName()
-                .map_err(|error| unavailable("voice name", &error))?
-                .to_string();
-            let language = info
-                .Language()
-                .map_err(|error| unavailable("voice language", &error))?
-                .to_string();
-            voices.push(VoiceEntry {
-                info,
-                id,
-                display_name,
-                language,
-            });
-        }
-        let Some(first) = voices.first() else {
-            return Err(SynthError::Unavailable(
-                "no OneCore voices installed".to_owned(),
-            ));
-        };
-
-        // Prefer the synthesizer's own default voice; fall back to the first.
-        let current_voice_id = synth
+        let voices = voices::kept((0..count).map(|index| VoiceEntry::read(all.GetAt(index))));
+        let own_default = synth
             .Voice()
-            .ok()
-            .and_then(|voice| voice.Id().ok())
+            .and_then(|voice| voice.Id())
             .map(|id| id.to_string())
-            .filter(|id| voices.iter().any(|voice| &voice.id == id))
-            .unwrap_or_else(|| first.id.clone());
+            .ok();
+        let current_voice_id = voices::default_voice(
+            &voices
+                .iter()
+                .map(|voice| (voice.id.as_str(), voice.language.as_str())),
+            own_default.as_deref(),
+            &voices::windows_language(),
+        )
+        .ok_or_else(|| SynthError::Unavailable("no OneCore voice can speak".to_owned()))?
+        .to_owned();
 
         Ok(Self {
             synth,
