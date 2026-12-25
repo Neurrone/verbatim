@@ -17,7 +17,7 @@ Some choices here are recommendations that wait for Dickson. Each is marked "ope
 - **Host:** the contained process that runs guests. An **instance** is one running copy of a module.
 - **Reader:** the listener, which hears events, or an outpost, which reads one application.
 - **Crossing:** a message to another process and its answer. Between Core and a host it takes about a tenth of a millisecond (measured; "Cost").
-- **Common reads:** what Core asks about every focus, ancestor and caret, whatever the application. Dickson approved the list on 2026-12-24 (`docs/roadmap/skeleton.md`).
+- **Common reads:** what Core asks about every focus, ancestor and caret, whatever the application. Dickson approved the list on 2026-12-24 (`docs/roadmap/skeleton.md`). An author is not promised what is on it, so a fact can move to a later request (Dickson, 2026-12-25).
 - **Any-application module**: one whose rules match a framework or control class in every program.
 - **Refuse:** the event never happened. For a focus, it never becomes the focus.
 - **Silent:** the focus moves, but Verbatim leaves out the control's own announcement, in speech and braille or in speech alone.
@@ -65,7 +65,7 @@ One mechanism serves them all: the same package, host, containment, breaker and 
 
 The shape is open; it is recommended because an extension built for one version then keeps loading in later ones.
 
-- **Handles, not records.** The event, the focus and the foreground are handles with functions. The host already has their values.
+- **Handles, not records.** The event, the focus and the foreground are handles with functions. Today the host already has their values, which an author is not promised.
 - **Names, not fixed lists.** Properties, roles, states and event kinds are text. Names in `module.toml` are checked at load. Names in code are constants in the Rust SDK; from another language, an unknown name returns an error at the call.
 - **One kind of node handle,** for both APIs. Asking an MSAA object for an automation id returns none.
 - **A handle lasts for the call that got it,** unless the module calls `keep`; then until it is released or the instance ends. Core gives and counts handles, so nothing is reported back. At most 100 kept and 5,000 in one call (provisional); past that a read answers `limit`. Without this, one module could hold tens of thousands of an application's objects and slow it.
@@ -127,7 +127,7 @@ Only application modules have `on-event` and `on-node` at first. NVDA's global p
 - `focus-entered`: the focus enters this container (Open With, the emoji panel).
 - `application-gained` and `application-lost`: the focus comes to the module's application or leaves it (the lock screen, Word). They run before the focus they come with is committed; every other focus hook runs after.
 
-A `state-change` also brings the states gained and lost since Core last announced the control. Typed characters and caret moves are the hot path and have no hook. A registration's `match` names only what the event carries, so matching makes no call.
+A `state-change` also brings the states gained and lost since Core last announced the control. Typed characters and caret moves are the hot path and have no hook. A registration's `match` names only what a rule may name as the event arrives, so today matching makes no call.
 
 **Handing an event on.** Three functions, each with its first user, called before the hook answers:
 
@@ -473,7 +473,7 @@ The budget is 10 ms from event to speech queued. [Measured](../../experiments/wh
 
 - **A key, a caret move, a typed character:** nothing, unless a module binds the key.
 - **An event reaching the listener, choosing an API, an event nobody registered for:** one table lookup each.
-- **A rule:** a lookup. With a relative or a focus fact, one more read, 1 to 1.5 ms, only when the control's own facts match.
+- **A rule, today:** a lookup. With a relative or a focus fact, one more read, 1 to 1.5 ms, only when the control's own facts match.
 - **A hook:** 0.13 ms, plus the guest's own work. **Each read by a hook:** about 1.1 to 1.6 ms.
 - **Explorer's tab switch:** a call, a read, and Core's read to announce the tab: 2.2 to 3.2 ms.
 - **Three separate reads in one hook:** 3.3 to 4.8 ms, within budget. **Total Commander's left or right panel:** 4.4 to 6.4 ms on each panel change, within budget.

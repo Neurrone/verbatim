@@ -546,6 +546,14 @@ match.parent: cannot be used by `refuse` before an MSAA "focus" event is accepte
 both | kind = "alert" ; role = "pane" | "accept"
 match.role: cannot be used by `accept` when an MSAA "alert" event arrives: it is judged before any read, so only facts of the window, `object-id`, `child-id` and `is-window-content` are known
 
+# a fourth of not and any-of
+both | role = "pane" ; not = { any-of = [{ not = { any-of = [{ name = "a" }, { name = "b" }] } }] }
+match.not.any-of[1].not.any-of: stands inside 3 of `not` and `any-of`, the most there may be; split the rule into several, or write the denial in fewer
+
+# a fourth of them inside a relative
+both | role = "pane" ; not = { any-of = [{ not = { parent = { not = { role = "list" } } } }] }
+match.not.any-of[1].not.parent.not: stands inside 3 of `not` and `any-of`, the most there may be; split the rule into several, or write the denial in fewer
+
 # accept, with a state on a UI Automation selection
 uia | kind = "selection" ; states = "selected" | "accept"
 match.states: cannot be used by `accept` when a UI Automation "selection" event arrives: Core makes no read there, so only what the event carries is known

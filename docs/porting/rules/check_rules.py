@@ -84,6 +84,7 @@ spoken-when-shown value-after-keys
 TRANSFORMS = words("strip-ampersand trim")
 PRESENTATIONS = words("layout content")
 PATTERNS = words("value selection text table")
+MOST_NESTED = 3  # of `not` and `any-of`, inside each other
 PATTERNS_ON_DEMAND = words("selection table")
 # UI Automation's own control type names, from Microsoft's documentation.
 CONTROL_TYPES = words("""
@@ -345,9 +346,10 @@ class MatchCheck:
         self.when = when  # the moments, or None if unknown
         self.named = set()
 
-    def group(self, table, path, relatives=(), inside="", identified=False):
+    def group(self, table, path, relatives=(), inside="", identified=False, nested=0):
         """A group of facts. `inside` is the relative, `current-focus` or `redirect-focus` that holds it, and
-        `identified` whether what is around it says which controls the rule is about."""
+        `identified` whether what is around it says which controls the rule is about. `nested` is how
+        many of `not` and `any-of` hold it."""
         if not isinstance(table, dict):
             self.report.add("match-not-table", path, "must be a table of facts")
             return
@@ -365,22 +367,30 @@ class MatchCheck:
                     "is read on demand, so the rule must also directly say which controls it is about, "
                     f"by one of {', '.join(IDENTIFYING)}",
                 )
+            deeper = nested + (key in ("not", "any-of"))
+            if deeper > MOST_NESTED:
+                self.report.add(
+                    "too-nested", here,
+                    f"stands inside {MOST_NESTED} of `not` and `any-of`, the most there may be; split the rule into several, "
+                    "or write the denial in fewer",
+                )
+                continue
             if key in ("any-of", "all-of"):
                 if not isinstance(value, list) or not value:
                     self.report.add("group-not-list", here, "must be a list of one or more tables of facts")
                     continue
                 for number, each in enumerate(value, 1):
-                    self.group(each, f"{here}[{number}]", relatives, inside, identified)
+                    self.group(each, f"{here}[{number}]", relatives, inside, identified, deeper)
             elif key == "not":
-                self.group(value, here, relatives, inside, identified)
+                self.group(value, here, relatives, inside, identified, deeper)
             elif key in ("missing", "blank"):
                 self.absent(key, value, here, relatives, inside)
             elif key in RELATIVES:
                 self.usable(key, here, relatives, inside)
-                self.group(value, here, (*relatives, key), key)
+                self.group(value, here, (*relatives, key), key, nested=nested)
             elif key == "current-focus":
                 self.usable(key, here, relatives, inside)
-                self.group(value, here, relatives, key)
+                self.group(value, here, relatives, key, nested=nested)
             elif key in FACTS:
                 self.usable(key, here, relatives, inside)
                 self.value(key, value, here)

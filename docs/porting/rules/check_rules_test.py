@@ -74,6 +74,7 @@ VALID = {
     "transform": control(ROLE, 'transform.name = "strip-ampersand"\ntransform.value = "strip-ampersand"\ntransform.description = "trim"'),
     "add-states and remove-states": control(ROLE, 'add-states = "checked"\nremove-states = ["busy", "offscreen"]'),
     "add-behaviours and remove-behaviours": control(ROLE, 'add-behaviours = "row-navigation"\nremove-behaviours = ["progress-bar"]'),
+    "three of not and any-of, and all-of between them": control(ROLE + '\nnot = { any-of = [{ all-of = [{ name = "a" }, { not = { all-of = [{ value = "b" }] } }] }, { name = "c" }] }'),
     "redirect-focus": control(ROLE, 'redirect-focus = "active-child"'),
     "redirect-focus, an ancestor": control(ROLE, 'redirect-focus = { ancestor = { role = "menu", not = { any-of = [{ states = "invisible" }, { blank = "name" }] } } }'),
     "redirect-focus, an ancestor by facts of one backend": control(ROLE, 'redirect-focus = { ancestor = { control-type = "Menu", supports = "selection" } }', "uia"),
@@ -231,6 +232,8 @@ BROKEN = [
     ("the committed focus on a UI Automation focus", "fact-action", "match.current-focus", rule(FOCUS + 'current-focus = { role = "list" }', '"refuse"')),
     ("a parent on an MSAA focus", "fact-action", "match.parent", rule(FOCUS + 'parent = { role = "list" }', '"refuse"', "msaa")),
     ("accept, with a role on an MSAA alert", "fact-action", "match.role", rule('kind = "alert"\nrole = "pane"', '"accept"')),
+    ("a fourth of not and any-of", "too-nested", "match.not.any-of[1].not.any-of", control(ROLE + '\nnot = { any-of = [{ not = { any-of = [{ name = "a" }, { name = "b" }] } }] }')),
+    ("a fourth of them inside a relative", "too-nested", "match.not.any-of[1].not.parent.not", control(ROLE + '\nnot = { any-of = [{ not = { parent = { not = { role = "list" } } } }] }')),
     ("accept, with a state on a UI Automation selection", "fact-action", "match.states", rule('kind = "selection"\nstates = "selected"', '"accept"', "uia")),
     ("the selection pattern on a focus", "pattern-at-join", "match.supports", rule(FOCUS + ROLE + '\nsupports = "selection"', '"refuse"', "uia")),
     # The class

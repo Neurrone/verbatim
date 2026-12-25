@@ -79,6 +79,9 @@ both | role = "pane" | add-states = "checked" ; remove-states = ["busy", "offscr
 # add-behaviours and remove-behaviours
 both | role = "pane" | add-behaviours = "row-navigation" ; remove-behaviours = ["progress-bar"]
 
+# three of not and any-of inside each other, and all-of between them
+both | role = "pane" ; not = { any-of = [{ all-of = [{ name = "a" }, { not = { all-of = [{ value = "b" }] } }] }, { name = "c" }] }
+
 # redirect-focus
 both | role = "pane" | redirect-focus = "active-child"
 

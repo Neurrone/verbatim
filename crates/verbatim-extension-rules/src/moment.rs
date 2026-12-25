@@ -1,6 +1,6 @@
 //! When a rule is judged, which facts there are by then, and what the rule
-//! makes Verbatim read ("When each rule is judged" and "What a read on
-//! demand may cost" in the design).
+//! makes Verbatim read ("When each rule is judged" and "What needs
+//! an identifying fact beside it" in the design).
 
 use std::collections::BTreeSet;
 use std::fmt;

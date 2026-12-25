@@ -10,7 +10,7 @@ A control is a `node`, a handle owned by your instance: you cannot make one up, 
 
 | Function | Returns | Notes |
 |---|---|---|
-| `node.properties()` | role, name, value, description, states, check state, expansion state, window class, and the backend's own: automation id, UIA class name, control type, framework and runtime id for UI Automation; control id and MSAA role for MSAA | Read from what Verbatim already holds, with no call into the application. |
+| `node.properties()` | role, name, value, description, states, check state, expansion state, window class, and the backend's own: automation id, UIA class name, control type, framework and runtime id for UI Automation; control id and MSAA role for MSAA | Verbatim usually holds these already. It may ask the application for one that is seldom used. |
 | `node.parent()`, `node.first-child()`, `node.last-child()`, `node.next-sibling()`, `node.previous-sibling()` | a node, or none | |
 | `node.children()` | a list of nodes | |
 | `node.find-descendant(matcher, depth-limit)`, `node.find-ancestor(matcher)` | a node, or none | The [matcher](matchers.md) grammar; one call into the application where the backend allows. |

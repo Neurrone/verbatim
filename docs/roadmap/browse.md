@@ -27,6 +27,7 @@ Waiting for Dickson: each new batch step for live regions and document reads.
 - [ ] The corrections NVDA makes to what a page's elements are said to be, split between Core and built-in rules as [the rules of extensions](../design/extension-rules.md), "Rules in documents", lists. The design draws the exact line, and brings to Dickson the form by which a rule applies to a page's text.
 - [ ] Visual Studio Code used beside Firefox and Chrome for every build of the web rules and of browse mode, since it shows Chromium's controls under a window of its own (Dickson, 2026-12-25). Its items are below; its status bar is in [other browse documents](browse-documents.md).
 - [ ] The editable state of IAccessible2 and MSHTML objects counted for typed-character echo "only in edit controls" (`nvda/source/speech/speech.py:1438`).
+- [ ] Firefox frames: `accParent` gives nothing for the document of a frame in the same process, so the focus ancestry ends there and what surrounds the frame is not said as you enter it. NVDA then asks for the relation `NODE_CHILD_OF` (`nvda/source/NVDAObjects/IAccessible/mozilla.py:179`), which Verbatim does not have.
 
 The roadmap's Alt+Up and Alt+Down by control, native selection mode, quick navigation to clickable elements and the Find dialog's history are the NVDA items `collapseOrExpandControl`, `toggleNativeAppSelectionMode`, `nextClickable` and `virtualBuffers.findHistory` below.
 

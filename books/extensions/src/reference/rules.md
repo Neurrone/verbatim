@@ -59,7 +59,7 @@ A fact can be tested in these ways:
 - A number: `{ at-least = 10 }`, `{ below = 20 }`. A program's version is written as text, `"16.0"`.
 - `states`, `supports`, `missing` and `blank` can hold several at once, so a list must say which it means: `states = { all-of = ["focused", "selected"] }`, or `any-of`.
 - Nothing to say: `blank = "name"`, for a name that is absent, empty or only spaces. `missing = "name"`, in MSAA, is for one absent, only spaces, or whose one reading failed; an empty name is not missing.
-- `not`, `any-of` and `all-of` also combine whole groups of facts.
+- `not`, `any-of` and `all-of` also combine whole groups of facts. At most three of `not` and `any-of` may stand inside each other.
 - `parent`, `previous`, `next`, `first-child`, `last-child`, `ancestor` and `child` describe a nearby control. Looking at one costs time, so the rule must also say which controls it is about, as by `role`; a window's class is not enough.
 - Five facts, such as `is-current-focus`, describe an MSAA focus before it is accepted.
 

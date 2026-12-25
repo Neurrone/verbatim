@@ -160,11 +160,17 @@ impl Level for EventRuleFact {
     }
 }
 
+/// How many of `not` and `any-of` may stand inside each other, relatives
+/// and `all-of` between them or not: what NVDA's corrections need.
+const MOST_NESTED: u8 = 3;
+
 /// What stands around a table.
 #[derive(Clone, Copy, Default)]
 struct Around {
     /// The steps to relatives.
     steps: u8,
+    /// The `not` and `any-of` that hold it.
+    nested: u8,
     /// The relative or `current-focus` that holds it.
     inside: Option<&'static str>,
     /// Whether what is around it says which controls it is read of.
@@ -340,13 +346,21 @@ impl MatchParser<'_> {
                     let reason = "must be a list of one or more tables of facts";
                     return Err(self.report.refuse(here, reason));
                 };
+                let around = if key == "any-of" {
+                    self.nested(around, here)?
+                } else {
+                    around
+                };
                 let mut found = Vec::new();
                 for (number, each) in (1_usize..).zip(list) {
                     found.push(self.group(each, &format!("{here}[{number}]"), around));
                 }
                 self.combined(found, key == "all-of", here)
             }
-            "not" => Ok(Matcher::Not(Box::new(self.group(value, here, around)?))),
+            "not" => {
+                let around = self.nested(around, here)?;
+                Ok(Matcher::Not(Box::new(self.group(value, here, around)?)))
+            }
             "missing" => self.absent(Absence::Missing, value, here, around),
             "blank" => self.absent(Absence::Blank, value, here, around),
             "current-focus" => {
@@ -368,6 +382,21 @@ impl MatchParser<'_> {
                 Err(self.report.unknown(here, &reason))
             }
         }
+    }
+
+    /// What stands around the tables of a `not` or an `any-of`.
+    fn nested(&mut self, around: Around, here: &str) -> Parsed<Around> {
+        if around.nested >= MOST_NESTED {
+            let reason = format!(
+                "stands inside {MOST_NESTED} of `not` and `any-of`, the most there may be; split \
+                 the rule into several, or write the denial in fewer"
+            );
+            return Err(self.report.refuse(here, reason));
+        }
+        Ok(Around {
+            nested: around.nested.saturating_add(1),
+            ..around
+        })
     }
 
     /// The parts of a group, as one.
