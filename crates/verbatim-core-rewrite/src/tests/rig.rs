@@ -117,7 +117,8 @@ pub(super) struct Rig {
     pub(super) ends_at: Option<String>,
     /// The verdicts the last walk sent was given.
     pub(super) verdicts: Option<String>,
-    /// The last read step asked, as it shows.
+    /// The last read step asked, as it shows, or whether the last comparison
+    /// of selections asks for the whole of the new one.
     pub(super) read: Option<String>,
     /// Where the last `ReadText` step asked reads from, as it shows.
     pub(super) text_at: Option<String>,

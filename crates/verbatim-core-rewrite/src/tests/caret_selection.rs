@@ -178,7 +178,7 @@ fn typing_over_a_selection_says_it_was_removed() {
     in_edit(&mut rig);
     assert_eq!(answers(&mut rig, typed_over()), ["say SelectionRemoved"]);
     in_edit(&mut rig);
-    let now = NewSelection::Text(text("a"));
+    let now = NewSelection::NotAsked;
     assert_eq!(
         answers(&mut rig, extended(now)),
         ["say Selected(Character(\"a\"))"]
@@ -203,7 +203,7 @@ fn a_value_change_waiting_is_counted_once() {
         // Two in one drain are one, as NVDA's limiter keeps them.
         assert_eq!(rig.decided().len(), waiting - 1);
         in_edit(&mut rig);
-        let now = NewSelection::Text(text("ba"));
+        let now = NewSelection::NotAsked;
         assert_eq!(
             answers(&mut rig, extended(now)),
             ["say Selected(Character(\"a\"))"]
@@ -211,22 +211,39 @@ fn a_value_change_waiting_is_counted_once() {
     }
 }
 
-/// General words name the whole new selection: once for what was gained, and
-/// once more in place of what was lost.
+/// General words name the whole new selection, which is asked for only then:
+/// once for what was gained, and once more in place of what was lost.
 #[test]
 fn general_words_name_the_new_selection() {
     let mut rig = classic_edit(false);
     value_run(&mut rig);
     in_edit(&mut rig);
+    let answer = |now| changed(&[(true, "ld"), (false, "hello ")], now);
+    assert_eq!(rig.read.as_deref(), Some("whole: false"));
+    assert_eq!(answers(&mut rig, answer(NewSelection::NotAsked)), [READ]);
+    assert_eq!(rig.read.as_deref(), Some("whole: true"));
     let now = NewSelection::Text(text("world"));
-    let answer = changed(&[(true, "ld"), (false, "hello ")], now);
     assert_eq!(
-        answers(&mut rig, answer),
+        answers(&mut rig, answer(now)),
         [
             "say Selected(Text(\"world\"))",
             "say SelectedInstead(Text(\"world\"))"
         ]
     );
+}
+
+/// The selection put back before the whole of it is read is no change: nothing
+/// is said, and the flag stays.
+#[test]
+fn a_selection_put_back_before_its_whole_is_read_says_nothing() {
+    let mut rig = classic_edit(false);
+    value_run(&mut rig);
+    in_edit(&mut rig);
+    assert_eq!(answers(&mut rig, extended(NewSelection::NotAsked)), [READ]);
+    let same = StepOutcome::Done(Done::CompareSelection(SelectionDifference::Unchanged));
+    answers(&mut rig, vec![caret(), same]).nothing();
+    in_edit(&mut rig);
+    assert_eq!(answers(&mut rig, typed_over()), ["say SelectionRemoved"]);
 }
 
 /// An unchanged selection leaves the flag to the next change.
@@ -261,7 +278,7 @@ fn the_words_belong_to_the_newest_key_the_read_could_see() {
             };
             presses(&mut rig, 8, modifiers[0]);
             presses(&mut rig, 9, modifiers[1]);
-            let now = NewSelection::Text(text("a"));
+            let now = NewSelection::NotAsked;
             assert_eq!(
                 answers(&mut rig, extended(now)),
                 ["say Selected(Character(\"a\"))"]
@@ -377,7 +394,7 @@ fn a_focus_not_announced_tells_nothing() {
     let gone = StepOutcome::NotThere(Missing::Object);
     answers(&mut rig, vec![caret(), gone, line]).nothing();
     in_edit(&mut rig);
-    let now = NewSelection::Text(text("a"));
+    let now = NewSelection::NotAsked;
     assert_eq!(
         answers(&mut rig, extended(now)),
         ["say Selected(Character(\"a\"))"]

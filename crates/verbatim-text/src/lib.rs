@@ -108,9 +108,14 @@ pub fn graphemes(text: &str) -> Vec<Range<usize>> {
 /// when `offset` is at or past the end.
 #[must_use]
 pub fn grapheme_at(text: &str, offset: usize) -> Option<Range<usize>> {
-    graphemes(text)
-        .into_iter()
-        .find(|range| range.contains(&offset))
+    let mut start = 0;
+    for end in GraphemeClusterSegmenter::new().segment_str(text) {
+        if end > offset {
+            return Some(start..end);
+        }
+        start = end;
+    }
+    None
 }
 
 /// How many terminal cells `text` takes: two for each wide character (East

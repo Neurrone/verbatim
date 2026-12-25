@@ -57,6 +57,10 @@ pub(crate) struct SelectionHeld {
     /// Whether the text is a classic edit control's, whose words may be
     /// general.
     pub(crate) classic: bool,
+    /// Whether the text is known to have changed since a change of the
+    /// selection was last judged, so that a change of it now is told in
+    /// general words.
+    pub(crate) changed: bool,
 }
 
 /// How a selection just read compares with the one held.
@@ -190,11 +194,15 @@ impl Cx {
         self.with(true, |shared| {
             let focus = &mut shared.core.focus;
             let classic = focus.is_classic_edit();
-            let LastSelection::On { held, .. } = focus.last_selection(of)? else {
+            let LastSelection::On { held, changed, .. } = focus.last_selection(of)? else {
                 return None;
             };
             let before = held.as_ref().map(|held| Before::Baseline(held.into()));
-            Some(SelectionHeld { before, classic })
+            Some(SelectionHeld {
+                before,
+                classic,
+                changed: *changed,
+            })
         })
     }
 

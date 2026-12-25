@@ -301,6 +301,9 @@ impl Rig {
             if let Op::Read(read) = step {
                 self.read = Some(format!("{read:?}"));
             }
+            if let Op::CompareSelection(compare) = step {
+                self.read = Some(format!("whole: {}", compare.whole));
+            }
             if let Op::ReadText(text) = step {
                 self.text_at = Some(format!("{:?}", text.at));
             }

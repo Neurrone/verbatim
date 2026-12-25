@@ -14,7 +14,9 @@ use verbatim_model::{
     Message, NewSelection, Phrase, SelectedText, SelectionChange, SelectionDifference,
     SelectionText,
 };
+use verbatim_protocol::peer::batch::Before;
 use verbatim_protocol::peer::step::CompareSelection;
+use verbatim_protocol::peer::{Baseline, CoreRef};
 
 use super::caret_of;
 use crate::features::announcement::focus_text::selection_message;
@@ -48,26 +50,9 @@ pub async fn caret(cx: &mut Cx, on: &On, _caret: &Caret) -> Result<Verdict, Ende
         return Ok(Verdict::Pass);
     };
     let classic = held.classic;
-    let mut plan = node.plan();
-    let Ok(now) = plan.about_text(caret_of) else {
+    let Some((mut now, mut difference)) = read(cx, &node, held.before.clone(), false).await? else {
         return Ok(Verdict::Pass);
     };
-    let after = plan.place(&now)?;
-    let difference = match held.before {
-        Some(before) => Some(plan.about_text(|subject| CompareSelection {
-            subject,
-            before,
-            after,
-            whole: classic,
-        })?),
-        None => None,
-    };
-    let mut got = cx.ask_focus(plan).await?;
-    cx.saw_later_keys();
-    let Ok(now) = got.get(now) else {
-        return Ok(Verdict::Pass);
-    };
-    let difference = difference.and_then(|difference| got.get(difference).ok());
     let compared = match &difference {
         None => Compared::Not,
         Some(SelectionDifference::Unchanged) => Compared::Unchanged,
@@ -84,7 +69,29 @@ pub async fn caret(cx: &mut Cx, on: &On, _caret: &Caret) -> Result<Verdict, Ende
         }
         Some(SelectionDifference::Changed { .. }) => Compared::Changed { text_waits: false },
     };
-    let words = cx.selection_read(&node, now.held, compared);
+    // The whole selection, whose characters take long to count in a long one,
+    // is asked for only once general words will name it.
+    if let (
+        Some(SelectionDifference::Changed {
+            now: NewSelection::NotAsked,
+            ..
+        }),
+        Compared::Changed { text_waits },
+    ) = (&difference, compared)
+        && classic
+        && (held.changed || text_waits)
+    {
+        let Some(again) = read(cx, &node, held.before, true).await? else {
+            return Ok(Verdict::Pass);
+        };
+        (now, difference) = again;
+    }
+    let compared = match &difference {
+        None => Compared::Not,
+        Some(SelectionDifference::Unchanged) => Compared::Unchanged,
+        Some(SelectionDifference::Changed { .. }) => compared,
+    };
+    let words = cx.selection_read(&node, now, compared);
     if let (Some(words), Some(SelectionDifference::Changed { parts, now, .. })) =
         (words, difference)
     {
@@ -93,6 +100,42 @@ pub async fn caret(cx: &mut Cx, on: &On, _caret: &Caret) -> Result<Verdict, Ende
         }
     }
     Ok(Verdict::Pass)
+}
+
+/// Reads the selection of the focus `node`, and how it differs from `before`,
+/// with the text of the whole of it if `whole`. None for a selection that
+/// cannot be read.
+///
+/// # Errors
+///
+/// The read's, which has no answer.
+async fn read(
+    cx: &mut Cx,
+    node: &FocusNode,
+    before: Option<Before>,
+    whole: bool,
+) -> Result<Option<(CoreRef<Baseline>, Option<SelectionDifference>)>, Ended> {
+    let mut plan = node.plan();
+    let Ok(now) = plan.about_text(caret_of) else {
+        return Ok(None);
+    };
+    let after = plan.place(&now)?;
+    let difference = match before {
+        Some(before) => Some(plan.about_text(|subject| CompareSelection {
+            subject,
+            before,
+            after,
+            whole,
+        })?),
+        None => None,
+    };
+    let mut got = cx.ask_focus(plan).await?;
+    cx.saw_later_keys();
+    let Ok(now) = got.get(now) else {
+        return Ok(None);
+    };
+    let difference = difference.and_then(|difference| got.get(difference).ok());
+    Ok(Some((now.held, difference)))
 }
 
 /// Reads the selection of the focus `on` and holds it, so that its next change
@@ -131,7 +174,8 @@ fn spoken(parts: &[SelectionChange], now: NewSelection, words: Words) -> Vec<Spa
     let whole = match (words, now) {
         (Words::General, NewSelection::Nothing) => None,
         (Words::General, NewSelection::Text(text)) => Some(text),
-        // General words are a classic edit's, whose whole selection is asked.
+        // General words are a classic edit's, whose whole selection is asked
+        // for them.
         (Words::Parts, _) | (Words::General, NewSelection::NotAsked) => {
             let part = |part: &SelectionChange| {
                 let of = if part.selected {
