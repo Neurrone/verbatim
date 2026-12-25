@@ -293,11 +293,12 @@ impl Rig {
     fn steps(&mut self, batch: &Batch) -> Asked {
         let steps = batch.steps();
         let alone = crate::features::FocusAloneRead::PROPERTIES;
-        let of_focus = |step: &Op| match step {
-            Op::Read(read) => {
-                (read.step.set.of_uia().into_iter()).any(|it| alone.contains(&it.id()))
-            }
-            _ => false,
+        let of_focus = |step: &Op| {
+            let Op::Read(read) = step else {
+                return false;
+            };
+            let asked = read.step.set.of_uia();
+            asked.into_iter().any(|it| alone.contains(&it.id()))
         };
         self.focus_reads_of = steps.iter().map(of_focus).collect();
         for step in steps {
