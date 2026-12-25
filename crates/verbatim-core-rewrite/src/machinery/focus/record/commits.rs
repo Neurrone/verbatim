@@ -371,8 +371,13 @@ impl Focus {
 
     /// Whether `sought` is still the focus held, its node not found.
     pub(in crate::machinery::focus) fn still_sought(&self, sought: &SoughtFocus) -> bool {
-        self.generation.still(sought, &SEAL)
-            && matches!(&self.now, Now::Live(live) if matches!(live.reach, Reach::Unanswered))
+        self.generation.still(sought, &SEAL) && self.is_sought()
+    }
+
+    /// Whether the committed focus's node is still to be found, its program
+    /// having stopped answering.
+    pub(in crate::machinery) fn is_sought(&self) -> bool {
+        matches!(&self.now, Now::Live(live) if matches!(live.reach, Reach::Unanswered))
     }
 
     /// The search for the focus's node ended with `reach`, in the step that
@@ -449,7 +454,7 @@ impl Focus {
     }
 
     /// Whether `identity` is the committed focus's, by NVDA's `==`.
-    pub(super) fn is_focus(&self, identity: Option<&Identity>) -> bool {
+    pub(in crate::machinery) fn is_focus(&self, identity: Option<&Identity>) -> bool {
         let held = self
             .ancestry()
             .and_then(|ancestry| ancestry.focus().identity.as_ref());

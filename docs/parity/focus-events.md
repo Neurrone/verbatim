@@ -76,6 +76,8 @@ NVDA waits for a frozen core up to its watchdog's 10 seconds (`watchdog.py` 50) 
 Verbatim waits for a slow application up to each request's due time, with no shorter limit of its own ([ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md), "A frozen window"). What users hear:
 
 - A focus the listener has read whole, whose own element is not found by the focus read's due time, as one that only a slow classic walk finds, is said without its line, and its first caret key after the application answers says the line, where NVDA speaks the focus with its line when its read ends. A focus not read whole by then is lost. **Approved**.
+- A focus of any other kind whose element was not found, such as a check box, is looked for again by the first key pressed in it that is no command, and by its being told again; then its changes are told, and what changed since it was said is said at once. A change with no key before it stays unsaid, where NVDA says it. **Pending** (Claude, 2026-12-25).
+- A focus not read whole, told again by its program once it answers, is read as a new one, where NVDA has said it already. **Pending** (Claude, 2026-12-25).
 - A shell items walk, as the taskbar list makes, that could not read every button fails whole, where NVDA's walk gives what it read. **Pending** (Claude, 2026-11-08).
 
 ### A slow application's calls are not cancelled

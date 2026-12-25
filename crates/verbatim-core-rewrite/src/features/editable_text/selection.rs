@@ -144,7 +144,7 @@ async fn read(
 /// # Errors
 ///
 /// The read's, which has no answer: nothing is held.
-pub(super) async fn hold(cx: &mut Cx, on: &FocusNode) -> Result<(), GaveUp> {
+pub(crate) async fn hold(cx: &mut Cx, on: &FocusNode) -> Result<(), GaveUp> {
     let mut plan = on.plan();
     let now = plan.about_text(caret_of)?;
     let mut got = cx.ask_focus(plan).await?;

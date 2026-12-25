@@ -49,13 +49,13 @@ fn a_focus_whose_read_fails_leaves_the_record_as_it_was() {
         let mut before = held(&mut rig);
         assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
         fails(&mut rig).nothing();
-        // The focus became the last queued focus as it joined, as NVDA's
-        // `lastQueuedFocusObject` does, whatever its handling came to.
-        before.queued = ids(&[4]).first().copied();
+        // It is still the last queued focus, but as one that gave up, which
+        // holds no element: told again it is no repeat.
+        before.queued = None;
         assert_eq!(held(&mut rig), before);
         assert_eq!(reacted(&mut rig), []);
         // The ping that `kept` sends to learn what the listener keeps.
-        assert_eq!(rig.kept(Peer::Listener), ids(&[4]));
+        assert_eq!(rig.kept(Peer::Listener), ids(&[]));
         assert_eq!(focuses(&mut rig, 4, 1), ["ask Listener Read Ancestors"]);
         assert_eq!(rig.until, Some(stops_at(&[1, 2, 3])));
         assert_eq!(rig.decided(), each_logged.next().expect("a pass"));
@@ -74,7 +74,7 @@ fn a_focus_left_while_its_program_hangs_leaves_the_record_as_it_was() {
     );
     rig.goes_to(&[3]);
     assert_eq!(rig.pass(CHECK), ["cancel 40 Withdrawn"]);
-    before.queued = ids(&[4]).first().copied();
+    before.queued = None;
     assert_eq!(held(&mut rig), before);
     assert_eq!(reacted(&mut rig), []);
     assert_eq!(

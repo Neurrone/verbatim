@@ -76,6 +76,32 @@ enum QueuedFocus {
     },
     /// An object Core read.
     Object(QueuedObject),
+    /// One whose job gave up, as a program that stopped answering ends it, so
+    /// that nothing of it was committed: told again it is no repeat, unless the
+    /// same control is the committed focus. NVDA has no such one, since each
+    /// focus it queues becomes its focus object. It answers all else as
+    /// before.
+    GaveUp(QueuedObject),
+}
+
+impl QueuedFocus {
+    /// It as an object with its identity, which names no listener's token.
+    fn into_object(self) -> QueuedObject {
+        match self {
+            Self::Element {
+                identity,
+                root,
+                caret,
+                token: _,
+            } => QueuedObject {
+                identity: Some(identity),
+                root,
+                role: None,
+                caret,
+            },
+            Self::Object(object) | Self::GaveUp(object) => object,
+        }
+    }
 }
 
 /// An object Core read, to be queued as a focus: an MSAA focus, a menu
@@ -217,7 +243,12 @@ impl Shared {
         joining: Joining,
         cause: Cause,
     ) -> Result<(), Decision> {
-        let job = LastQueuedFocus::join(&mut self.core, joining)?;
+        let job = LastQueuedFocus::join(&mut self.core, joining).inspect_err(|why| {
+            // The committed focus may be told again as its program answers.
+            if matches!(why, Decision::Refused(Refusal::Repeat)) {
+                self.look_again(cause);
+            }
+        })?;
         self.arrive(Kind::Focus, job.into(), (None, None), cause);
         Ok(())
     }
@@ -287,22 +318,25 @@ impl LastQueuedFocus {
     /// committed, before the end or since. One never committed was not said,
     /// and [`Self::uia_repeat`] finds no repeat of it.
     pub(crate) fn listener_ended(&mut self, generation: PeerGeneration) {
-        if let Some((_, focus)) = &mut self.0
-            && let QueuedFocus::Element {
-                token,
-                identity,
-                root,
-                caret,
-            } = &*focus
-            && token.object().of() == generation
-        {
-            *focus = QueuedFocus::Object(QueuedObject {
-                identity: Some(identity.clone()),
-                root: *root,
-                role: None,
-                caret: *caret,
-            });
-        }
+        self.0 = self.0.take().map(|(instance, focus)| match focus {
+            QueuedFocus::Element { ref token, .. } if token.object().of() == generation => {
+                (instance, QueuedFocus::Object(focus.into_object()))
+            }
+            QueuedFocus::Element { .. } | QueuedFocus::Object(_) | QueuedFocus::GaveUp(_) => {
+                (instance, focus)
+            }
+        });
+    }
+
+    /// The job of the focus queued as `gave_up` gave up.
+    pub(in crate::machinery) fn gave_up(&mut self, gave_up: Instance) {
+        self.0 = self.0.take().map(|(instance, focus)| {
+            if instance == gave_up {
+                (instance, QueuedFocus::GaveUp(focus.into_object()))
+            } else {
+                (instance, focus)
+            }
+        });
     }
 
     /// The focus was read again and nothing queued: `object`, the committed
@@ -328,7 +362,7 @@ impl LastQueuedFocus {
             Some(QueuedFocus::Element { token, .. }) => {
                 tell.checked.kept.of(token) == Some(Ok(true))
             }
-            Some(QueuedFocus::Object(object)) => {
+            Some(QueuedFocus::Object(object) | QueuedFocus::GaveUp(object)) => {
                 let told = tell.element.identity();
                 object.identity.as_ref().is_some_and(|last| last.is(&told))
                     && tell.checked.keyboard_focus == Some(Ok(true))
@@ -341,9 +375,13 @@ impl LastQueuedFocus {
     /// Whether an MSAA object read as `identity` repeats it, NVDA's
     /// `isDuplicateIAccessibleEvent` (`NVDAObjects/IAccessible/__init__.py`
     /// 863 to 872), judged by the built [`Identity::repeats`].
-    pub(crate) fn repeated_by(&self, identity: Option<&Identity>) -> bool {
+    pub(crate) fn repeated_by(&self, identity: Option<&Identity>, committed: &Focus) -> bool {
         let last = match self.focus() {
             Some(QueuedFocus::Object(object)) => object.identity.as_ref(),
+            Some(QueuedFocus::GaveUp(object)) => {
+                let last = object.identity.as_ref();
+                last.filter(|last| committed.is_focus(Some(last)))
+            }
             None | Some(QueuedFocus::Element { .. }) => None,
         };
         match (last, identity) {
@@ -361,7 +399,10 @@ impl LastQueuedFocus {
         let (root, same) = match self.focus() {
             None => return None,
             Some(QueuedFocus::Element { root, .. }) => (*root, false),
-            Some(QueuedFocus::Object(QueuedObject { identity, root, .. })) => (
+            Some(
+                QueuedFocus::Object(QueuedObject { identity, root, .. })
+                | QueuedFocus::GaveUp(QueuedObject { identity, root, .. }),
+            ) => (
                 *root,
                 identity.as_ref().and_then(Identity::event_ids) == Some(ids.event_ids()),
             ),
@@ -379,7 +420,7 @@ impl LastQueuedFocus {
     /// ids (`IAccessibleHandler/__init__.py` 1025 to 1031).
     pub(crate) fn always_allowed(&self) -> Option<EventIds> {
         match self.focus() {
-            Some(QueuedFocus::Object(object)) => {
+            Some(QueuedFocus::Object(object) | QueuedFocus::GaveUp(object)) => {
                 object.identity.as_ref().and_then(Identity::event_ids)
             }
             None | Some(QueuedFocus::Element { .. }) => None,
@@ -392,7 +433,7 @@ impl LastQueuedFocus {
     /// not count, nor does one that nothing names.
     pub(crate) fn is_menu(&self) -> bool {
         match self.focus() {
-            Some(QueuedFocus::Object(object)) => {
+            Some(QueuedFocus::Object(object) | QueuedFocus::GaveUp(object)) => {
                 let msaa = object.identity.as_ref().and_then(Identity::event_ids);
                 msaa.is_some() && matches!(object.role, Some(Role::Menu | Role::MenuItem))
             }
@@ -413,7 +454,9 @@ impl LastQueuedFocus {
                 QueuedFocus::Element {
                     caret, identity, ..
                 } => (*caret, Some(identity.clone())),
-                QueuedFocus::Object(object) => (object.caret, object.identity.clone()),
+                QueuedFocus::Object(object) | QueuedFocus::GaveUp(object) => {
+                    (object.caret, object.identity.clone())
+                }
             };
             let instance = *instance;
             (caret, SentTo { instance, identity })
@@ -439,7 +482,7 @@ impl LastQueuedFocus {
     pub(crate) fn element_id(&self) -> Option<verbatim_protocol::peer::Id> {
         match self.focus() {
             Some(QueuedFocus::Element { token, .. }) => Some(token.id()),
-            None | Some(QueuedFocus::Object(_)) => None,
+            None | Some(QueuedFocus::Object(_) | QueuedFocus::GaveUp(_)) => None,
         }
     }
 
@@ -449,7 +492,9 @@ impl LastQueuedFocus {
         match self.focus() {
             None => "none".to_owned(),
             Some(QueuedFocus::Element { token, .. }) => format!("element {:?}", token.id()),
-            Some(QueuedFocus::Object(object)) => format!("object {:?}", object.identity),
+            Some(QueuedFocus::Object(object) | QueuedFocus::GaveUp(object)) => {
+                format!("object {:?}", object.identity)
+            }
         }
     }
 }

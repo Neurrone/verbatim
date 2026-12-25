@@ -72,10 +72,21 @@ impl Shared {
                 let cause = *cause.get_or_insert_with(|| self.begin_trace(began));
                 let forget = commands::Job::Forget.into();
                 self.arrive_asking(Urgency::Now, Kind::Other, forget, (None, None), cause);
+                self.look_again(cause);
                 KeyGoes::Yes
             }
             Resolved::Refused(Refused::Passes) => KeyGoes::Yes,
             Resolved::Refused(Refused::Described) => KeyGoes::No,
+        }
+    }
+
+    /// Queues the search for the committed focus's node, when its program stopped
+    /// answering before it was found: a key pressed in it, or its being told
+    /// again, may come once the program answers.
+    pub(in crate::machinery) fn look_again(&mut self, cause: Cause) {
+        if self.core.focus.is_sought() {
+            let find = crate::machinery::focus::Job::find().into();
+            self.arrive_asking(Urgency::Now, Kind::Other, find, (None, None), cause);
         }
     }
 

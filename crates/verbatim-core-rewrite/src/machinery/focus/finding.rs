@@ -11,9 +11,13 @@ use verbatim_protocol::peer::{
 };
 
 use super::record::{CaretFocus, FocusNode, SoughtFocus};
+use crate::features::editable_text::selection;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
 use crate::machinery::thing::Thing;
+use crate::machinery::what::kept_behaviours;
+use crate::machinery::what::{DescriptionChange, NameChange, On, StateChange, ValueChange};
+use crate::objects::behaviours::{Is, Judged};
 
 /// What the outpost's reads found of the focus a job commits.
 #[derive(Debug)]
@@ -24,8 +28,8 @@ pub(super) enum NodeFound {
     /// element is another too, or the reads failed.
     Unfound,
     /// No node, since its program stopped answering before it was found: the
-    /// focus is committed and said without its text, and a caret key or one that
-    /// selects looks for it again.
+    /// focus is committed and said without its text, and any key pressed in it,
+    /// or its being told again, looks for it again ([`again`]).
     Unanswered,
     /// No node, since the reader asked ended: the focus is committed
     /// detached, so that the program's new outpost attaches it again.
@@ -99,6 +103,35 @@ pub(super) async fn by_window(
         .await
         .map(|found| (found.identity, found.node, found.read));
     NodeFound::of(Some(own), found)
+}
+
+/// Looks again for the node of a committed focus whose program stopped
+/// answering, for a key pressed in it that is no command, or for the focus told
+/// again. The key has gone already, so once the focus is found and watched, what
+/// is said of it is compared with what it is now, by the events its program may
+/// have told before the watch: a check box ticked by this key says "checked"
+/// from whichever of the two comes first, and once.
+pub(super) async fn again(mut cx: Cx) -> Result<(), GaveUp> {
+    let Some(on @ CaretFocus::Sought(_)) = cx.read(|core| core.focus.caret_focus()) else {
+        return Ok(());
+    };
+    let Some(node) = cx.caret_node(on).await? else {
+        return Ok(());
+    };
+    let Some(handle) = cx.read(|core| core.focus.handle()) else {
+        return Ok(());
+    };
+    let on = || On::Focus(handle.clone());
+    let behaviours = kept_behaviours(&cx, on().ancestry_entry());
+    let edit = behaviours.and_then(Judged::known);
+    if edit.is_some_and(|behaviours| behaviours.has(Is::EditableText)) {
+        return selection::hold(&mut cx, &node).await;
+    }
+    cx.raise::<StateChange>(on());
+    cx.raise::<NameChange>(on());
+    cx.raise::<ValueChange>(on());
+    cx.raise::<DescriptionChange>(on());
+    Ok(())
 }
 
 impl Cx {

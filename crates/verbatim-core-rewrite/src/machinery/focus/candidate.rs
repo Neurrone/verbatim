@@ -109,7 +109,8 @@ pub(in crate::machinery) async fn unforced(
 ) -> Result<(), Unforced> {
     let identity = object.identity.as_ref();
     if cx.with(false, |shared| {
-        shared.core.queue.last_focus.repeated_by(identity)
+        let core = &shared.core;
+        core.queue.last_focus.repeated_by(identity, &core.focus)
     }) {
         return Err(Unforced::Repeat);
     }
@@ -166,11 +167,11 @@ pub(in crate::machinery) async fn window_api(
 /// with its ancestors and committed at its turn, under ADR 0003's narrow
 /// ordering rule.
 pub(super) async fn gain_drawn(
-    mut cx: Cx,
+    cx: &mut Cx,
     instance: Instance,
     node: NodeRef,
 ) -> Result<(), GaveUp> {
-    read_and_commit(&mut cx, (instance, node), NarrowRule::Kept).await
+    read_and_commit(cx, (instance, node), NarrowRule::Kept).await
 }
 
 /// Whether an ancestor of `node` is focused, its states read live up to the

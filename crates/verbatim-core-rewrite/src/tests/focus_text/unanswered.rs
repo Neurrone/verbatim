@@ -3,17 +3,23 @@
 //! said at once without its text, and read by its caret keys once the program
 //! answers.
 
-use verbatim_model::{FocusTextKind, GestureId, KeySeq, WindowHandle};
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{FocusTextKind, GestureId, KeySeq, Role, State, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{Outcome, ReaderChecked, UiaEvent, fixtures};
 
 use super::{WITH_NO_TEXT, document, moved_on};
+use crate::features::StatesRead;
+use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::reducer::CHECK;
 use crate::sim::found;
 use crate::tests::APP;
 use crate::tests::caret::{PASS, moved};
-use crate::tests::inputs::{answered, control, finds, focus_tell, focuses, walk};
+use crate::tests::inputs::{
+    answered, answers as read_of, control, control_of, finds, focus_tell, focuses, has, identified,
+    walk,
+};
 use crate::tests::rig::{Did, Rig};
 use crate::tests::settings::{caret, line, spoken};
 use crate::{Goes, Input, Peer};
@@ -78,8 +84,10 @@ fn a_program_that_stops_answering_keeps_the_focus_and_its_caret_keys() {
             kept: [(fixtures::sent(1, 1), Ok(true))].into_iter().collect(),
             ..fixtures::checked()
         };
-        rig.heard(focus_tell(1, 1, Some(still))).nothing();
+        // Told again, it is no new focus, and its control is looked for.
+        assert_eq!(rig.heard(focus_tell(1, 1, Some(still))), ["ask 40 Read"]);
         assert_eq!(rig.decided(), ["refused Repeat"]);
+        rig.answer(APP, Outcome::NotResponding).nothing();
 
         assert_eq!(down(&mut rig, 1), ["ask 40 Read"]);
         let did = rig.answer(APP, Outcome::NotResponding);
@@ -177,6 +185,69 @@ fn a_program_with_no_such_element_ends_the_search() {
             assert_eq!(text_kind(&mut rig), FocusTextKind::None);
         }
     }
+}
+
+/// Space is pressed, key `key`, which is no command.
+#[track_caller]
+fn space(rig: &mut Rig, key: u64) -> Did {
+    let gesture = GestureId::parse("kb:space").expect("a gesture");
+    let resolved = crate::commands::resolve(&rig.reducer.core(), &gesture);
+    let speech = crate::KeySpeech::Untouched;
+    let press = crate::Press::new(KeySeq::new(key), Goes::Now, rig.now, speech, false);
+    rig.step(Input::Pressed(press, resolved))
+}
+
+/// A program stops answering as its check box gets the focus. The first Space
+/// after it answers finds the check box, watches it, and says what changed since
+/// it was said, whichever of the change and the search came first; the key while
+/// it is still silent says nothing, and the key after asks for no node.
+#[test]
+fn any_key_finds_a_check_box_whose_program_hung() {
+    let on = |states: &[State]| PropertyValue::States(states.iter().copied().collect());
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
+    let given = [
+        has(PropertyId::Role, PropertyValue::Role(Role::CheckBox)),
+        has(PropertyId::States, on(&[State::Checkable])),
+    ];
+    let steps = [
+        StepOutcome::Done(Done::Read(identified(1, 1, control_of(1, given)))),
+        StepOutcome::Done(walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted)),
+    ];
+    assert_eq!(rig.answer(Peer::Listener, answered(steps)), ["ask 40 Read"]);
+    let said = rig.answer(APP, Outcome::NotResponding);
+    assert_eq!(said.said(), ["say c1 CheckBox not Checked"]);
+
+    assert_eq!(space(&mut rig, 1), ["ask 40 Read"]);
+    rig.answer(APP, Outcome::NotResponding).nothing();
+
+    assert_eq!(space(&mut rig, 2), ["ask 40 Read"]);
+    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow"]);
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), ["ask 40 Read"]);
+    let ticked = [has(
+        PropertyId::States,
+        on(&[State::Checkable, State::Checked]),
+    )];
+    let read = identified(1, 1, read_of::<StatesRead>(ticked));
+    let did = rig.answer(APP, answered([StepOutcome::Done(Done::Read(read))]));
+    assert_eq!(did, ["say Checked", "ask 40 Read"]);
+}
+
+/// The listener could not read a focus, so nothing was said of it. Told again
+/// once its program answers, it is read as a new one.
+#[test]
+fn a_focus_that_gave_up_is_no_repeat() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
+    rig.answer(Peer::Listener, Outcome::NotResponding).nothing();
+    let still = ReaderChecked {
+        kept: [(fixtures::sent(1, 1), Ok(true))].into_iter().collect(),
+        ..fixtures::checked()
+    };
+    let again = rig.heard(focus_tell(1, 1, Some(still)));
+    assert_eq!(again, ["ask Listener Read Ancestors"]);
+    let gave_up = "gave up focus after waiting: GaveUp(Unanswered(NotResponding))";
+    assert_eq!(rig.decided(), [gave_up]);
 }
 
 /// The user goes to another window while the program does not answer: nothing is

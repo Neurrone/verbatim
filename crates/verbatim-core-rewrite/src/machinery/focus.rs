@@ -458,6 +458,9 @@ enum Kind {
         #[serde(with = "crate::machinery::saved::held")] NodeRef,
         Option<EventKind>,
     ),
+    /// The search made again for the node of a focus whose program stopped
+    /// answering.
+    Find,
     Reattach(ProcessRun),
     Initial,
     Fake,
@@ -483,6 +486,11 @@ impl Job {
             instance,
             Box::new(Event::of_focus(tell, element)),
         ))
+    }
+
+    /// Looks again for the committed focus's node.
+    pub(in crate::machinery) const fn find() -> Self {
+        Self(Kind::Find)
     }
 
     /// Attaches a focus detached on `run` again, once `run`'s new outpost is
@@ -533,6 +541,7 @@ impl Entry for Job {
     fn name(&self) -> &'static str {
         match self.0 {
             Kind::Gain(..) | Kind::Drawn(..) => "focus",
+            Kind::Find => "focus search",
             Kind::Reattach(_) => "reattach",
             Kind::Initial => "initial focus",
             Kind::Fake => "fake focus",
@@ -546,20 +555,38 @@ impl Entry for Job {
             Kind::Drawn(_, node, event) => (*event, StartedPlace::of_node(node)),
             Kind::Reattach(run) => (None, StartedPlace::Program(ProcessKey::Run(*run))),
             // Each finds the focus at its turn.
-            Kind::Initial | Kind::Fake | Kind::Retake => (None, StartedPlace::Nowhere),
+            Kind::Find | Kind::Initial | Kind::Fake | Kind::Retake => (None, StartedPlace::Nowhere),
         }
     }
 
-    fn run(self, cx: Cx) -> Running {
+    fn run(self, mut cx: Cx) -> Running {
         match self.0 {
-            Kind::Gain(instance, event) => Box::pin(gain_element(cx, instance, *event)),
-            Kind::Drawn(instance, node, _) => Box::pin(gain_drawn(cx, instance, node)),
+            Kind::Gain(instance, event) => Box::pin(async move {
+                let gained = gain_element(&mut cx, instance, *event).await;
+                or_gave_up(&mut cx, instance, gained)
+            }),
+            Kind::Drawn(instance, node, _) => Box::pin(async move {
+                let gained = gain_drawn(&mut cx, instance, node).await;
+                or_gave_up(&mut cx, instance, gained)
+            }),
+            Kind::Find => Box::pin(finding::again(cx)),
             Kind::Reattach(run) => Box::pin(reattach(cx, run)),
             Kind::Initial => Box::pin(with_focus::initial(cx)),
             Kind::Fake => Box::pin(with_focus::fake(cx)),
             Kind::Retake => Box::pin(with_focus::retake(cx)),
         }
     }
+}
+
+/// `gained`, how the job of the focus queued as `instance` ended. One that gave
+/// up leaves the focus told again to be read, and is no repeat.
+fn or_gave_up(cx: &mut Cx, instance: Instance, gained: Result<(), GaveUp>) -> Result<(), GaveUp> {
+    if gained.is_err() {
+        cx.with(false, |shared| {
+            shared.core.queue.last_focus.gave_up(instance);
+        });
+    }
+    gained
 }
 
 /// A focus detached on `run` becomes live again, silently, when `run`'s new
@@ -584,7 +611,7 @@ async fn reattach(mut cx: Cx, run: ProcessRun) -> Result<(), GaveUp> {
 
 /// A UI Automation focus, judged as it joined.
 async fn gain_element(
-    mut cx: Cx,
+    cx: &mut Cx,
     instance: Instance,
     event: Event<EventElement>,
 ) -> Result<(), GaveUp> {
@@ -670,7 +697,7 @@ async fn gain_element(
         let own_identity = heard.element.identity.as_ref();
         let mut node = match found {
             Some(found) => NodeFound::of(own_identity, found)?,
-            None => finding::by_focus(&mut cx, Thing::from(&event), own_identity).await?,
+            None => finding::by_focus(cx, Thing::from(&event), own_identity).await?,
         };
         // With no identity, no element could be shown to be the event's.
         if matches!(node, NodeFound::Unfound)
@@ -684,7 +711,7 @@ async fn gain_element(
                 })
             });
             let about = Thing::from(&event);
-            node = finding::by_window(&mut cx, about, own_identity, window, above).await?;
+            node = finding::by_window(cx, about, own_identity, window, above).await?;
         }
         // TODO(port): the application switch and its hooks (ADR 0003,
         // "Extensions").
@@ -696,8 +723,8 @@ async fn gain_element(
             end,
             held: held.held,
         };
-        let commit = corrected(&cx, commit);
-        if commit_and_run(&mut cx, node, commit).await == Ran::Stale {
+        let commit = corrected(cx, commit);
+        if commit_and_run(cx, node, commit).await == Ran::Stale {
             // Another focus was committed: its watch is not the one pumped.
             pumped = false;
             continue;
