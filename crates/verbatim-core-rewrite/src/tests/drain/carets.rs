@@ -7,14 +7,16 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{EventKind, NodeApi, fixtures};
+use verbatim_protocol::peer::{EventKind, NodeApi, PropertyReads, fixtures};
 
 use super::{
     CANDIDATE, READ, TOP, accepts, candidate_of, ids, last_focus, msaa_focus_committed, reads,
     reads_node, told, under_top, win,
 };
 use crate::machinery::pump::PUMP_MAX_DELAY;
-use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
+use crate::machinery::queue::last_focus::{
+    CaretEvents, CaretTarget, LastQueuedFocus, QueuedObject,
+};
 use crate::objects::behaviours::{ClassRead, UiaFacts};
 use crate::tests::APP;
 use crate::tests::inputs;
@@ -27,6 +29,21 @@ pub(in crate::tests) fn caret_drained(rig: &mut Rig) -> Did {
     told(rig, EventKind::SystemCaret, ids(9, objid::CARET, 0)).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
     accepts(rig, &[9])
+}
+
+/// As [`caret_drained`], on an element, whose window's own object is asked
+/// first ([`no_ia2_object`]).
+fn caret_drained_on_an_element(rig: &mut Rig) -> Did {
+    assert_eq!(caret_drained(rig), [CANDIDATE]);
+    no_ia2_object(rig)
+}
+
+/// The application answers the own object of the window whose element an MSAA
+/// caret event was sent to: a plain one, no `IAccessible2` object.
+#[track_caller]
+pub(in crate::tests) fn no_ia2_object(rig: &mut Rig) -> Did {
+    let own = fixtures::msaa_read(30, 1, PropertyReads::default());
+    answers(rig, vec![Done::Read(own)])
 }
 
 /// An MSAA caret's location change goes to the last queued focus, as
@@ -54,7 +71,11 @@ fn an_msaa_caret_event_whose_queued_focus_was_never_committed_is_dropped() {
     rig.change(|core| {
         LastQueuedFocus::set(
             core,
-            QueuedObject::unnamed(WindowHandle::of::<TOP>(), None, CaretTarget::Takes),
+            QueuedObject::unnamed(
+                WindowHandle::of::<TOP>(),
+                None,
+                CaretTarget::Judged(CaretEvents::Takes),
+            ),
         );
     })
     .nothing();
@@ -80,7 +101,8 @@ fn sent_behind(rig: &mut Rig, focuses: &[u64]) -> Did {
     let caret = ids(9, objid::CARET, 0);
     rig.heard(win(EventKind::SystemCaret, caret)).nothing();
     assert_eq!(rig.pass(Duration::from_millis(1)), [reads(&[9])]);
-    accepts(rig, &[9])
+    assert_eq!(accepts(rig, &[9]), [CANDIDATE]);
+    no_ia2_object(rig)
 }
 
 /// The listener answers a focus job's read: its element has gone.
@@ -177,7 +199,7 @@ fn an_msaa_caret_event_sent_to_a_focus_replaced_at_once_is_dropped() {
         "say c4",
     ];
     assert_eq!(replaced_at_once(&mut rig, 4), lines);
-    caret_drained(&mut rig).nothing();
+    caret_drained_on_an_element(&mut rig).nothing();
     assert_eq!(rig.decided(), ["dropped NotFocus"]);
     assert_eq!(crate::tests::pump::watched(&mut rig), []);
 }
@@ -198,7 +220,7 @@ fn an_msaa_caret_event_runs_on_a_focus_executed_at_once_on_the_same_control() {
         "say c1",
     ];
     assert_eq!(replaced_at_once(&mut rig, 1), lines);
-    caret_drained(&mut rig).nothing();
+    caret_drained_on_an_element(&mut rig).nothing();
     assert_eq!(
         crate::tests::pump::watched(&mut rig),
         [EventKind::SystemCaret]
@@ -240,11 +262,8 @@ fn an_msaa_caret_event_with_no_queued_focus_is_refused() {
 fn a_word_document_focus_ignores_msaa_caret_events() {
     let mut rig = Rig::listening_with(&[APP]);
     rig.change(|core| {
-        let word = CaretTarget::of_element(&element(
-            true,
-            Some(Role::Document),
-            [Some("_WwG"), None, None],
-        ));
+        let word = element(true, Some(Role::Document), [Some("_WwG"), None, None]);
+        let word = CaretTarget::of_element(&word, Some(&fixtures::window(9)));
         LastQueuedFocus::set(
             core,
             QueuedObject::unnamed(WindowHandle::of::<TOP>(), Some(Role::Document), word),
@@ -260,10 +279,13 @@ fn a_word_document_focus_ignores_msaa_caret_events() {
 #[test]
 fn a_word_document_is_chosen_as_nvda_chooses_it() {
     let doc = Some(Role::Document);
-    let ignores = CaretTarget::IgnoresWordDocument;
+    let ignores = Some(CaretEvents::IgnoresWordDocument);
+    let window = fixtures::window(9);
     let word = Some("_WwG");
     let content = Some("UIA_AutomationId_Word_Content_1");
-    let of = |text, role, names| CaretTarget::of_element(&element(text, role, names));
+    let of = |text, role, names| {
+        CaretTarget::of_element(&element(text, role, names), Some(&window)).judged()
+    };
     assert_eq!(of(true, doc, [word, None, None]), ignores);
     assert_eq!(of(true, doc, [None, word, None]), ignores);
     assert_eq!(of(true, doc, [None, None, content]), ignores);
@@ -272,28 +294,9 @@ fn a_word_document_is_chosen_as_nvda_chooses_it() {
         (true, Some(Role::EditableText), [word, None, None]),
         (true, doc, [Some("Edit"), Some("Edit"), Some("Word")]),
     ] {
-        assert_eq!(of(text, role, names), CaretTarget::Takes);
+        // Its window is asked when the first such event comes.
+        assert_eq!(of(text, role, names), None);
     }
-}
-
-/// NVDA's choice of a Chromium class: the framework, or the window's class.
-#[test]
-fn a_chromium_element_is_chosen_as_nvda_chooses_it() {
-    let edit = Some(Role::EditableText);
-    let of = |text, window: Option<&str>, framework: Option<&str>| {
-        let framework = framework.map(str::to_owned);
-        let uia = UiaFacts::new(Some(text), None, None, framework, None);
-        let window = window.map(str::to_owned);
-        let class = ClassRead::new(NodeApi::Uia, edit, window, uia, None, None, None);
-        CaretTarget::of_element(&class)
-    };
-    let own = CaretTarget::RaisesItsOwn;
-    let (page, browser) = ("Chrome_RenderWidgetHostHWND", "Chrome_WidgetWin_1");
-    assert_eq!(of(false, None, Some("Chrome")), own);
-    assert_eq!(of(false, Some(page), None), own);
-    assert_eq!(of(true, Some(browser), None), own);
-    assert_eq!(of(false, Some(browser), None), CaretTarget::Takes);
-    assert_eq!(of(true, Some("Edit"), Some("Win32")), CaretTarget::Takes);
 }
 
 /// An `IAccessible2` object queued as the focus takes no MSAA caret event
@@ -306,17 +309,14 @@ fn an_ia2_objects_msaa_caret_events_are_refused() {
     let answered = inputs::answers::<crate::features::CandidateRead>([states]);
     let read = fixtures::node_read(20, 9, answered);
     let ia2 = crate::tests::msaa::ia2(read, Some(client(0)), 5);
-    for (read, takes) in [
-        (plain, CaretTarget::Takes),
-        (ia2, CaretTarget::RaisesItsOwn),
-    ] {
+    for (read, takes) in [(plain, CaretEvents::Takes), (ia2, CaretEvents::IgnoresIa2)] {
         let mut rig = Rig::listening_with(&[APP]);
         let did = told(&mut rig, EventKind::MsaaFocus, client(0));
         assert_eq!(did, [reads(&[9])]);
         assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
         assert_eq!(answers(&mut rig, vec![Done::Read(read)]), [READ]);
         let target = rig.reducer.core().queue.last_focus().caret_target();
-        assert_eq!(target.map(|(caret, _)| caret), Some(takes));
+        assert_eq!(target.and_then(|(caret, _)| caret.judged()), Some(takes));
     }
 }
 
@@ -471,7 +471,8 @@ fn a_last_focus_is_a_menu_only_as_an_msaa_object() {
     let mut is_menu = |identity, role| {
         rig.change(move |core| {
             let window = WindowHandle::of::<TOP>();
-            let item = QueuedObject::unnamed(window, Some(role), CaretTarget::Takes);
+            let item =
+                QueuedObject::unnamed(window, Some(role), CaretTarget::Judged(CaretEvents::Takes));
             LastQueuedFocus::set(core, item.with_identity(identity));
         })
         .nothing();

@@ -12,7 +12,7 @@ use verbatim_protocol::peer::batch::{
 
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_protocol::peer::{AppFailure, Failure, Outcome, fixtures};
-use verbatim_protocol::peer::{ListenerTell, NodeApi, ReaderUiaFocusTell};
+use verbatim_protocol::peer::{ListenerTell, NodeApi, PropertyReads, ReaderUiaFocusTell};
 
 use super::APP;
 use super::inputs::{says, unheld};
@@ -21,7 +21,7 @@ use super::settings::{caret, line, listed, spoken};
 use crate::commands::{Pressed, Resolved, SayAllAtPress};
 use crate::features::editable_text;
 use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
-use crate::objects::behaviours::{ClassRead, UiaFacts};
+use crate::objects::behaviours::ClassRead;
 use crate::{Input, SpeechProgress};
 
 /// A focused edit field, control 1 in window 1, committed by a focus the
@@ -494,37 +494,69 @@ fn an_ia2_caret_event_ends_the_wait() {
     assert_eq!(super::drain::accepts(&mut rig, &[9]), ["ask 40 Caret"]);
 }
 
-/// In a Chromium text the MSAA caret moves before the text a reader is given
-/// has the new caret: its event does not end the wait, or the line the caret
-/// had left was said (Edge, 7 of 80 keys). The text's own selection change
-/// does, and the line said is the new one.
-#[test]
-fn a_chromium_texts_msaa_caret_event_leaves_the_wait_to_its_own() {
+/// An edit field read by UI Automation whose nearest window, 9, nobody has
+/// asked for its own object yet, in the wait of a caret key; an MSAA caret
+/// event has come, and that object is asked.
+fn window_asked_at_a_caret_event() -> Rig {
     let mut rig = edit_field();
     rig.change(|core| {
-        let uia = UiaFacts::new(Some(true), None, None, Some("Chrome".to_owned()), None);
         let role = Some(Role::EditableText);
-        let class = ClassRead::new(NodeApi::Uia, role, None, uia, None, None, None);
+        let class = ClassRead::of_role(NodeApi::Uia, role);
+        let caret = CaretTarget::of_element(&class, Some(&fixtures::window(9)));
         let window = verbatim_model::WindowHandle::of::<1>();
-        let caret = CaretTarget::of_element(&class);
         LastQueuedFocus::set_committed(core, QueuedObject::unnamed(window, role, caret));
     })
     .nothing();
     let mut rig = waiting_in(rig);
-    let caret_drawn = super::drain::win(
-        EventKind::SystemCaret,
-        super::drain::ids(9, verbatim_model::objects::objid::CARET, 0),
-    );
-    rig.heard(caret_drawn).nothing();
+    caret_drawn(&mut rig);
+    assert_eq!(super::drain::accepts(&mut rig, &[9]), ["ask 40 Read"]);
+    rig
+}
+
+/// The MSAA caret moves while a pass's read is out, which finds nothing.
+fn caret_drawn(rig: &mut Rig) {
+    let ids = super::drain::ids(9, verbatim_model::objects::objid::CARET, 0);
+    rig.heard(super::drain::win(EventKind::SystemCaret, ids))
+        .nothing();
     assert_eq!(rig.answer(APP, unmoved()), [super::drain::reads(&[9])]);
+}
+
+/// In a control read by UI Automation that is an `IAccessible2` object too,
+/// as a browser's is, the MSAA caret moves before the text a reader is given
+/// has the new caret. Its event does not end the wait, or the line the caret
+/// had left was said (Edge, 7 of 80 keys); the text's own selection change
+/// does, and the line said is the new one. Its window is asked once.
+#[test]
+fn an_msaa_caret_event_leaves_an_ia2_controls_wait_to_its_own_events() {
+    let mut rig = window_asked_at_a_caret_event();
+    let own = super::msaa::ia2(
+        fixtures::node_read(20, 9, PropertyReads::default()),
+        None,
+        -5,
+    );
+    assert_eq!(
+        super::msaa::answers(&mut rig, vec![Done::Read(own)]),
+        [PASS]
+    );
+    caret_drawn(&mut rig);
     assert_eq!(super::drain::accepts(&mut rig, &[9]), [PASS]);
-    assert_eq!(rig.decided(), ["refused OwnCaretEvent"]);
+    assert_eq!(rig.decided(), ["refused Ia2Focus", "refused Ia2Focus"]);
     rig.tell(EventKind::UiaTextSelectionChanged, 1).nothing();
     assert_eq!(rig.answer(APP, unmoved()), ["ask 40 Caret"]);
     let read = super::inputs::answered(vec![caret()]);
     assert_eq!(rig.answer(APP, read), ["ask 40 ReadTextWithFormatting"]);
     let said = rig.answer(APP, super::inputs::answered(vec![spoken("beta")]));
     assert_eq!(said, ["say beta"]);
+}
+
+/// One that is no `IAccessible2` object takes the event, as Visual Studio's
+/// text needs it (#13098), which raises no caret event of its own.
+#[test]
+fn an_msaa_caret_event_ends_the_wait_of_a_control_that_is_no_ia2_object() {
+    let mut rig = window_asked_at_a_caret_event();
+    let own = fixtures::msaa_read(20, 9, PropertyReads::default());
+    let did = super::msaa::answers(&mut rig, vec![Done::Read(own)]);
+    assert_eq!(did, ["ask 40 Caret"]);
 }
 
 /// Sequence A: a UI Automation focus that is not native, told while the

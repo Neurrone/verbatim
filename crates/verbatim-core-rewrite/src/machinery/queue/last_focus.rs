@@ -14,7 +14,8 @@ use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::{
-    CoreRef, EventKind, Identity, NodeApi, NodeRef, PeerGeneration, Token, Told, UiaFocusTell,
+    CoreRef, EventKind, Identity, NodeApi, NodeRef, NodeWindow, PeerGeneration, Token, Told,
+    UiaFocusTell,
 };
 
 use crate::core::Core;
@@ -138,11 +139,7 @@ impl QueuedObject {
 
     /// One that nothing tells from another, for a test.
     #[cfg(test)]
-    pub(crate) const fn unnamed(
-        root: WindowHandle,
-        role: Option<Role>,
-        caret: CaretTarget,
-    ) -> Self {
+    pub(crate) fn unnamed(root: WindowHandle, role: Option<Role>, caret: CaretTarget) -> Self {
         Self {
             identity: None,
             root,
@@ -164,42 +161,74 @@ impl QueuedObject {
 /// Whether an MSAA caret event goes to the last queued focus, as NVDA's
 /// `processGenericWinEvent` judges it by the focus's class
 /// (`IAccessibleHandler/__init__.py` 634 to 667).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) enum CaretTarget {
+    /// The focus is an element, and nobody has asked yet whether it is an
+    /// `IAccessible2` object too, which its nearest window, this one, answers
+    /// for. The first MSAA caret event sent to it asks.
+    Unasked(Box<NodeWindow>),
+    /// What it does with one.
+    Judged(CaretEvents),
+}
+
+/// What a focus does with an MSAA caret event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) enum CaretEvents {
     /// It takes the caret event.
     Takes,
     /// A UI Automation Word document, on which an input method's MSAA
     /// caret events are dropped (#12855, #13098).
     IgnoresWordDocument,
-    /// A control that raises a caret event of its own, on which NVDA drops
-    /// the MSAA caret's (655 to 660): an `IAccessible2` object, or one of
-    /// Chromium's elements ([`ClassRead::is_chromium`]), which is such an
-    /// object too and which NVDA reads as one by default. Chromium moves the
-    /// MSAA caret as it draws it, up to 60 ms before the text a reader is
-    /// given has the new caret, so a caret key's wait that took the event
-    /// read the line the caret had left. The selection change it raises
-    /// follows the move.
-    RaisesItsOwn,
+    /// An `IAccessible2` object, which raises caret events of its own (655 to
+    /// 660), through whichever API it is read. The MSAA caret can move first:
+    /// a browser moves it as it draws it, up to 60 ms before the text a reader
+    /// is given has the new caret, so a caret key's wait that took the event
+    /// read the line the caret had left.
+    IgnoresIa2,
 }
 
-impl CaretTarget {
-    /// Whether the element read or told as `class` takes one.
-    pub(crate) fn of_element(class: &ClassRead) -> Self {
-        if class.is_word_document() {
-            Self::IgnoresWordDocument
-        } else if class.is_chromium() {
-            Self::RaisesItsOwn
-        } else {
-            Self::Takes
+impl CaretEvents {
+    /// Whether the object `node` takes one.
+    pub(crate) const fn of_object(node: &NodeRef) -> Self {
+        match NodeApi::of_held(node) {
+            NodeApi::Ia2 => Self::IgnoresIa2,
+            NodeApi::Uia | NodeApi::Msaa | NodeApi::Window => Self::Takes,
         }
     }
 
-    /// Whether the object `node`, which no element is, takes one.
-    pub(crate) const fn of_object(node: &NodeRef) -> Self {
-        match NodeApi::of_held(node) {
-            NodeApi::Ia2 => Self::RaisesItsOwn,
-            NodeApi::Uia | NodeApi::Msaa | NodeApi::Window => Self::Takes,
+    /// Why one is refused, if it is.
+    pub(crate) const fn refusal(self) -> Option<Refusal> {
+        match self {
+            Self::Takes => None,
+            Self::IgnoresWordDocument => Some(Refusal::WordDocument),
+            Self::IgnoresIa2 => Some(Refusal::Ia2Focus),
         }
+    }
+}
+
+impl CaretTarget {
+    /// Whether the element read or told as `class`, whose nearest window is
+    /// `window`, takes one.
+    pub(crate) fn of_element(class: &ClassRead, window: Option<&NodeWindow>) -> Self {
+        match window {
+            _ if class.is_word_document() => Self::Judged(CaretEvents::IgnoresWordDocument),
+            Some(window) => Self::Unasked(Box::new(window.clone())),
+            None => Self::Judged(CaretEvents::Takes),
+        }
+    }
+
+    /// What it was judged to do, `None` while it is not asked, for a test.
+    #[cfg(test)]
+    pub(crate) const fn judged(&self) -> Option<CaretEvents> {
+        match self {
+            Self::Judged(does) => Some(*does),
+            Self::Unasked(_) => None,
+        }
+    }
+
+    /// Whether the object `node`, which is no element, takes one.
+    pub(crate) const fn of_object(node: &NodeRef) -> Self {
+        Self::Judged(CaretEvents::of_object(node))
     }
 }
 
@@ -470,14 +499,28 @@ impl LastQueuedFocus {
             let (caret, identity) = match focus {
                 QueuedFocus::Element {
                     caret, identity, ..
-                } => (*caret, Some(identity.clone())),
+                } => (caret.clone(), Some(identity.clone())),
                 QueuedFocus::Object(object) | QueuedFocus::GaveUp(object) => {
-                    (object.caret, object.identity.clone())
+                    (object.caret.clone(), object.identity.clone())
                 }
             };
             let instance = *instance;
             (caret, SentTo { instance, identity })
         })
+    }
+
+    /// The window of the focus `to` was asked what it does with an MSAA caret
+    /// event, which is `does`: kept, unless another focus was queued meanwhile.
+    pub(in crate::machinery) fn caret_judged(&mut self, to: &SentTo, does: CaretEvents) {
+        if let Some((instance, focus)) = &mut self.0
+            && *instance == to.instance
+        {
+            let caret = match focus {
+                QueuedFocus::Element { caret, .. } => caret,
+                QueuedFocus::Object(object) | QueuedFocus::GaveUp(object) => &mut object.caret,
+            };
+            *caret = CaretTarget::Judged(does);
+        }
     }
 
     /// Makes `object` the last queued focus of `core` by no rule, for a test.

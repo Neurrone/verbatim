@@ -37,26 +37,6 @@ fn value() {
         read,
         [text("Taskbar"), role(Role::Pane), text("Shell_TrayWnd")]
     );
-    the_focus();
-}
-
-/// The focused element, fetched with what is read of it, in one call: what a
-/// web page's element says of itself too, of which this one knows nothing.
-fn the_focus() {
-    let (mut app, _own, _listener) = in_front();
-    app.apply("focus level");
-    let set = [
-        PropertyId::Name,
-        PropertyId::AriaRole,
-        PropertyId::AriaProperties,
-        PropertyId::LandmarkType,
-    ];
-    let focus = Subject::<CoreRef<UiaNode>>::focus(SubjectSeal::fixture());
-    let mut reader = Reader::new();
-    let mut found = reader.keep(vec![read(focus, &set)]);
-    let read = values(&found[0]);
-    reader.release(&mut found);
-    assert_eq!(read, [text("Level"), text(""), text(""), None]);
 }
 
 /// A node gone where it stands is not there; and a call on an element
@@ -158,7 +138,8 @@ fn hang() {
 /// element (`focus_of`), mockapp in front with its slider focused: the call
 /// held is the window's own answer to `WM_GETOBJECT`, before mockapp is asked
 /// what has the focus, so the reader has no element. The same request made once
-/// the program answers finds the slider.
+/// the program answers finds the slider, fetched with what is read of it: what
+/// a web page's element says of itself too, of which this one says nothing.
 fn stops_at_the_first_request_of_its_focus() {
     let (mut app, _own, _listener) = in_front();
     app.apply("focus level");
@@ -173,12 +154,22 @@ fn stops_at_the_first_request_of_its_focus() {
         ("GetObject", true),
         "{outcome:?}"
     );
+    let of_a_page = read(
+        Subject::<CoreRef<UiaNode>>::focus(SubjectSeal::fixture()),
+        &[
+            PropertyId::AriaRole,
+            PropertyId::AriaProperties,
+            PropertyId::LandmarkType,
+        ],
+    );
     let mut reader = Reader::new();
-    let mut found = reader.keep(vec![asked()]);
+    let mut found = reader.keep(vec![asked(), of_a_page]);
     let read = values(&found[0]);
     let [name, Some(PropertyValue::RuntimeId(_))] = read.as_slice() else {
         panic!("the focus is not found: {found:?}");
     };
     assert_eq!(name, &text("Level"));
+    let nothing = [text(""), text(""), None];
+    assert_eq!(values(&found[1]), nothing);
     reader.release(&mut found);
 }

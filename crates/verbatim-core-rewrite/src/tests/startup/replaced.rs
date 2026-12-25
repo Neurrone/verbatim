@@ -16,7 +16,9 @@ use super::{
     FOCUS_READ, READS, answered, draws, plain_candidate, plain_read, program, started, told,
 };
 use crate::features::CandidateRead;
-use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
+use crate::machinery::queue::last_focus::{
+    CaretEvents, CaretTarget, LastQueuedFocus, QueuedObject,
+};
 use crate::machinery::work::FocusWindowRead;
 use crate::{Input, Peer};
 
@@ -144,7 +146,11 @@ fn a_focus_that_stayed_is_kept_in_silence() {
     let held = rig.read(|core| core.queue.last_focus().shown());
     // A focus queued since, and never committed.
     rig.change(|core| {
-        let lost = QueuedObject::unnamed(WindowHandle::of::<8>(), None, CaretTarget::Takes);
+        let lost = QueuedObject::unnamed(
+            WindowHandle::of::<8>(),
+            None,
+            CaretTarget::Judged(CaretEvents::Takes),
+        );
         LastQueuedFocus::set(core, lost);
     })
     .nothing();

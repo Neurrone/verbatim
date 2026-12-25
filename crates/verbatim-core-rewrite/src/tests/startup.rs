@@ -178,11 +178,13 @@ fn a_focus_queued_first_leaves_the_startup_job_nothing_to_read() {
     let mut rig = Rig::pooled();
     rig.listening();
     rig.change(|core| {
-        use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
+        use crate::machinery::queue::last_focus::{
+            CaretEvents, CaretTarget, LastQueuedFocus, QueuedObject,
+        };
         let queued = QueuedObject::unnamed(
             verbatim_model::WindowHandle::of::<8>(),
             None,
-            CaretTarget::Takes,
+            CaretTarget::Judged(CaretEvents::Takes),
         );
         LastQueuedFocus::set(core, queued);
     })
@@ -399,7 +401,7 @@ fn a_message_of_the_shells_is_said_in_turn() {
 /// method's MSAA caret events on it are then dropped (#12855).
 #[test]
 fn a_word_document_with_the_focus_at_startup_ignores_msaa_caret_events() {
-    use crate::machinery::queue::last_focus::CaretTarget;
+    use crate::machinery::queue::last_focus::CaretEvents;
     let (mut rig, did) = started();
     assert_eq!(did, [READS]);
     assert_eq!(answered(&mut rig, program("RAIL_WINDOW")), FOCUS_READ);
@@ -436,9 +438,9 @@ fn a_word_document_with_the_focus_at_startup_ignores_msaa_caret_events() {
         core.queue
             .last_focus()
             .caret_target()
-            .map(|(caret, _)| caret)
+            .and_then(|(caret, _)| caret.judged())
     });
-    assert_eq!(caret, Some(CaretTarget::IgnoresWordDocument));
+    assert_eq!(caret, Some(CaretEvents::IgnoresWordDocument));
 }
 
 /// A program's MSAA window: its client object is read with its `accFocus`

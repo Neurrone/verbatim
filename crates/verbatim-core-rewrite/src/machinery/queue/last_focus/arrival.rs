@@ -45,7 +45,7 @@ pub(super) fn judge(
             token: token.clone(),
             identity: tell.element.identity(),
             root: facts.root.handle,
-            caret: CaretTarget::of_element(&class),
+            caret: CaretTarget::of_element(&class, token.object().window()),
         }),
         // NVDA makes no object of it (`UIAHandler/__init__.py` 931 to 945).
         Err(Unclassed::Failed) => Err(Decision::Refused(Refusal::Unclassed)),

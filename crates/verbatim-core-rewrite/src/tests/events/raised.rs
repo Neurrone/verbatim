@@ -12,7 +12,9 @@ use verbatim_protocol::peer::{EventKind, Unanswered};
 
 use super::{passed, probe_passed, ran, top};
 use crate::machinery::pump::PUMP_MAX_DELAY;
-use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
+use crate::machinery::queue::last_focus::{
+    CaretEvents, CaretTarget, LastQueuedFocus, QueuedObject,
+};
 use crate::probe::{self, Job};
 use crate::tests::APP;
 use crate::tests::drain::msaa_focus_committed;
@@ -383,7 +385,8 @@ fn a_waiting_caret_event_is_about_the_focus_only_once_that_was_committed() {
         if !committed {
             rig.change(|core| {
                 let window = verbatim_model::WindowHandle::of::<9>();
-                let lost = QueuedObject::unnamed(window, None, CaretTarget::Takes);
+                let lost =
+                    QueuedObject::unnamed(window, None, CaretTarget::Judged(CaretEvents::Takes));
                 LastQueuedFocus::set(core, lost);
             })
             .nothing();
@@ -465,6 +468,8 @@ fn a_waiting_caret_event_is_about_the_focus_it_was_sent_to() {
     let did = rig.pass(Duration::from_millis(1));
     assert_eq!(did, [crate::tests::drain::reads(&[9])]);
     let did = crate::tests::drain::accepts(&mut rig, &[9]);
+    assert_eq!(did, ["ask 40 Read"]);
+    let did = crate::tests::drain::carets::no_ia2_object(&mut rig);
     assert_eq!(did, ["ask Listener Read Ancestors"]);
     let did = commits(&mut rig, 4, ReaderCrossingWalkEnd::Exhausted);
     let lines = [
@@ -536,7 +541,8 @@ fn a_waiting_caret_event_sent_to_an_unnamed_focus_is_about_an_unnamed_one() {
         assert_eq!(did, object_committed("c20"));
         rig.change(move |core| {
             let window = verbatim_model::WindowHandle::of::<9>();
-            let unnamed = QueuedObject::unnamed(window, None, CaretTarget::Takes);
+            let unnamed =
+                QueuedObject::unnamed(window, None, CaretTarget::Judged(CaretEvents::Takes));
             // The focus held has an identity, so the unnamed one is another.
             if named {
                 LastQueuedFocus::set(core, unnamed);
@@ -581,7 +587,7 @@ fn a_focus_a_job_queues_joins_as_the_last_queued_focus_and_is_committed() {
         });
         let found = cx.ask_focus(plan).await?.get(read)?;
         let root = found.window.top_level;
-        let queued = QueuedObject::of(&found, root, CaretTarget::Takes);
+        let queued = QueuedObject::of(&found, root, CaretTarget::Judged(CaretEvents::Takes));
         cx.queue_focus(queued, found.node);
         let waits = cx.queued(crate::machinery::queue::Jobs::focus_waits);
         cx.say(format!("waits {waits}"));

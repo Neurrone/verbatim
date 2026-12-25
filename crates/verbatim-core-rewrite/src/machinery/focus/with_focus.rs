@@ -15,7 +15,9 @@ use crate::features::CandidateRead;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _, WorkFailed};
 use crate::machinery::queue::Jobs;
-use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
+use crate::machinery::queue::last_focus::{
+    CaretEvents, CaretTarget, LastQueuedFocus, QueuedObject,
+};
 use crate::machinery::reducer::{Decision, NoObject, Refusal};
 use crate::machinery::work::{FocusWindowRead, Shell, StartWindow};
 
@@ -244,7 +246,7 @@ async fn object_in(cx: &mut Cx, window: Result<FocusWindowRead, WorkFailed>) -> 
         .await
         .map_err(NoObject::Unread)?;
     let caret = match api {
-        Backend::Uia => CaretTarget::of_element(&object.read.of_element()),
+        Backend::Uia => CaretTarget::of_element(&object.read.of_element(), Some(&object.window)),
         Backend::Msaa => CaretTarget::of_object(&object.node),
     };
     let queued = QueuedObject::of(&object, root, caret);
@@ -260,6 +262,10 @@ async fn plain_with_focus(cx: &mut Cx, window: WindowHandle) -> WithFocus {
         .ask_prepared(Thing::plain(), asked)
         .await
         .map_err(NoObject::Unread)?;
-    let queued = QueuedObject::of(&object, object.window.top_level, CaretTarget::Takes);
+    let queued = QueuedObject::of(
+        &object,
+        object.window.top_level,
+        CaretTarget::Judged(CaretEvents::Takes),
+    );
     Ok((object, queued, Served::Plain))
 }

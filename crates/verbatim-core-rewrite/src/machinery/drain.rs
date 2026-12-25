@@ -10,6 +10,7 @@ use verbatim_model::{Backend, HANDLING_DEADLINE, TraceId, WindowHandle};
 use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::Redirect;
+use verbatim_protocol::peer::plan::of_msaa_event;
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{NotRead, ProcessKey, Time, Unanswered, WinEvent};
 
@@ -23,7 +24,7 @@ use super::focus::{self, Candidate, Tests};
 use super::kinds::{Kind, Teller};
 use super::named::Named;
 use super::pump::{Unsorted, Urgency};
-use super::queue::last_focus::{CaretTarget, JoinRule, Joining};
+use super::queue::last_focus::{CaretEvents, CaretTarget, JoinRule, Joining, SentTo};
 use super::queue::{Entry, Running};
 use super::reducer::{Decision, Defect, Dropped, NotKept, Refusal, Shared};
 use super::settings::ReportBackgroundProgressBars;
@@ -333,6 +334,33 @@ impl Seen {
     }
 }
 
+/// What the focus `to`, judged so far as `target`, does with an MSAA caret
+/// event. NVDA's focus object is an `IAccessible2` object or none; an element
+/// may be one too, as a browser's is, so its window's own object is asked, once
+/// for each focus and not before such an event comes.
+async fn caret_events(
+    cx: &mut Cx,
+    target: CaretTarget,
+    to: &SentTo,
+) -> Result<CaretEvents, NotRead> {
+    let window = match target {
+        CaretTarget::Judged(does) => return Ok(does),
+        CaretTarget::Unasked(window) => window,
+    };
+    let own = MsaaIds {
+        window: window.handle,
+        object: objid::CLIENT,
+        child: 0,
+    };
+    let asked = of_msaa_event::<()>(own, Redirect::No);
+    let object = cx.ask_prepared(Thing::from(&*window), asked).await?;
+    let does = CaretEvents::of_object(&object.node);
+    cx.with(false, |shared| {
+        shared.core.queue.last_focus.caret_judged(to, does);
+    });
+    Ok(does)
+}
+
 /// Reads the acceptance facts of the windows of `events` by one shell
 /// work, its chain set back to the drain's `start` after; `None`, with
 /// every event dropped and logged, when the work had none.
@@ -623,12 +651,13 @@ async fn other(
     let mut sent_to = None;
     let refused = if caret {
         match cx.with(false, |shared| shared.core.queue.last_focus.caret_target()) {
-            Some((CaretTarget::Takes, to)) => {
-                sent_to = Some(to);
-                None
-            }
-            Some((CaretTarget::IgnoresWordDocument, _)) => Some(Refusal::WordDocument),
-            Some((CaretTarget::RaisesItsOwn, _)) => Some(Refusal::OwnCaretEvent),
+            Some((target, to)) => match caret_events(cx, target, &to).await {
+                Ok(does) => {
+                    sent_to = Some(to);
+                    does.refusal()
+                }
+                Err(why) => Some(Refusal::Unread(why)),
+            },
             None => Some(Refusal::NoQueuedFocus),
         }
     } else if event == WinEvent::NameChange && ids.object == objid::CURSOR {

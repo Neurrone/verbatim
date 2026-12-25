@@ -201,7 +201,7 @@ impl Decision {
                 | Refusal::NotMenu
                 | Refusal::ShowObject
                 | Refusal::WordDocument
-                | Refusal::OwnCaretEvent
+                | Refusal::Ia2Focus
                 | Refusal::NoQueuedFocus
                 | Refusal::Ignored
                 | Refusal::Unserved
@@ -305,9 +305,9 @@ pub enum Refusal {
     /// An MSAA caret event while the last queued focus is a UI Automation
     /// Word document, which ignores it.
     WordDocument,
-    /// An MSAA caret event while the last queued focus raises a caret event of
-    /// its own.
-    OwnCaretEvent,
+    /// An MSAA caret event while the last queued focus is an `IAccessible2`
+    /// object, which ignores it.
+    Ia2Focus,
     /// An MSAA caret event with no last queued focus to go to.
     NoQueuedFocus,
     /// A candidate after the drain's due passed.
