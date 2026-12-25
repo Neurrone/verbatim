@@ -418,7 +418,8 @@ pub fn read_plain<P: Apis>(
             | PropertyId::Level
             | PropertyId::Rect
             | PropertyId::ClassName
-            | PropertyId::ListShortcut => None,
+            | PropertyId::ListShortcut
+            | PropertyId::WindowLineCount => None,
             PropertyId::AutomationId
             | PropertyId::RuntimeId
             | PropertyId::HasKeyboardFocus
@@ -456,7 +457,6 @@ pub fn read_plain<P: Apis>(
             | PropertyId::HasInvokePattern
             | PropertyId::SelectedInContainer
             | PropertyId::TextCanBeSelected
-            | PropertyId::WindowLineCount
             | PropertyId::ContainingGrid
             | PropertyId::RowHeaderText
             | PropertyId::ColumnHeaderText

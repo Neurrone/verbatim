@@ -668,6 +668,24 @@ read SelectedInContainer
   java: not applicable, a UI Automation property
   office: not applicable, not an object model property
 
+read TextCanBeSelected
+  uia: supported uia::read_text_can_be_selected
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  messages: not applicable, read by UI Automation or MSAA, never by a window message
+  ia2: planned browse
+  java: not applicable, a UI Automation property
+  office: not applicable, not an object model property
+
+read WindowLineCount
+  uia: supported uia::read_window_line_count
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: supported msaa::read_window_line_count
+  messages: not applicable, asked by a window message of the object UI Automation or MSAA read
+  ia2: not applicable, read from the object's window, not through IAccessible2
+  java: not applicable, read from the object's window, not through the Java bridge
+  office: not applicable, not an object model property
+
 read ContainingGrid
   uia: supported uia::read_containing_grid
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls

@@ -351,6 +351,47 @@ fn a_plain_window_is_read_with_calls_to_windows_alone() {
     }
 }
 
+/// Core asks a focus read plain, as the desktop is when no window is in front,
+/// for the same properties as any other focus, so each one that both APIs read
+/// is answered and none fails the focus.
+#[test]
+fn a_plain_window_answers_every_property_both_apis_read() {
+    use crate::platform::{PlainFacts, PlainRead};
+    use verbatim_model::property::PROPERTIES;
+    let set: Vec<PropertyId> = PROPERTIES
+        .iter()
+        .filter(|property| property.apis.uia && property.apis.msaa)
+        .map(|property| property.id)
+        .collect();
+    let mut reader = Reader::new();
+    let script = reader.script();
+    let found = PlainRead::Found(PlainFacts {
+        text: String::new(),
+        visible: true,
+        disabled: false,
+        multiline: false,
+    });
+    script.plain(DESKTOP, found);
+    script.window(DESKTOP, facts("#32769", NOTEPAD));
+    script.ancestor(DESKTOP, Ancestor::Root, Some(DESKTOP));
+    script.ancestor(DESKTOP, Ancestor::RootOwner, Some(DESKTOP));
+    script.ancestor(DESKTOP, Ancestor::Parent, None);
+    script.program(NOTEPAD, None);
+    script.desktop(Some(DESKTOP));
+    let plain = Subject::<CoreRef<PlainWindow>>::plain(DESKTOP);
+    let outcomes = reader.ask(vec![read(plain.into(), set.clone())]);
+    let [StepOutcome::Done(Done::Read(read))] = outcomes.as_slice() else {
+        panic!("a read: {outcomes:?}");
+    };
+    let answered: Vec<PropertyId> = read.values.0.iter().map(|read| read.id).collect();
+    assert_eq!(answered, set);
+    assert!(
+        read.values.0.iter().all(|read| read.value.is_ok()),
+        "{:?}",
+        read.values
+    );
+}
+
 /// A hung edit window read plain is an edit field by its class, as NVDA's
 /// window classes make it: multiline by its style, a Scintilla always, and no
 /// window of another class, whose style's same bit says something else.
