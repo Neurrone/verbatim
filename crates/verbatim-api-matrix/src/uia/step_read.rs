@@ -37,6 +37,26 @@ fn value() {
         read,
         [text("Taskbar"), role(Role::Pane), text("Shell_TrayWnd")]
     );
+    the_focus();
+}
+
+/// The focused element, fetched with what is read of it, in one call: what a
+/// web page's element says of itself too, of which this one knows nothing.
+fn the_focus() {
+    let (mut app, _own, _listener) = in_front();
+    app.apply("focus level");
+    let set = [
+        PropertyId::Name,
+        PropertyId::AriaRole,
+        PropertyId::AriaProperties,
+        PropertyId::LandmarkType,
+    ];
+    let focus = Subject::<CoreRef<UiaNode>>::focus(SubjectSeal::fixture());
+    let mut reader = Reader::new();
+    let mut found = reader.keep(vec![read(focus, &set)]);
+    let read = values(&found[0]);
+    reader.release(&mut found);
+    assert_eq!(read, [text("Level"), text(""), text(""), None]);
 }
 
 /// A node gone where it stands is not there; and a call on an element

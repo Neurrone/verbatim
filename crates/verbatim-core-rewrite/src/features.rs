@@ -172,7 +172,10 @@ property_set! {
     /// control report read, with a list's shortcut alone of the shortcuts, and
     /// what the rules of extensions tell a control apart by, all asked from the
     /// first, since a property added later changes every recorded request
-    /// (Claude, 2026-12-25).
+    /// (Claude, 2026-12-25). What a web page's element says of itself is read
+    /// too, by which NVDA says a landmark, an author's role, the current item
+    /// and a placeholder (`NVDAObjects/UIA/web.py` 361 to 427).
+    // TODO(port): these are said once web pages are built.
     pub struct EnteredRead, EnteredReadFields {
         name: props::Name,
         role: props::Role,
@@ -203,6 +206,9 @@ property_set! {
         legacy_state: props::LegacyState,
         legacy_description: props::LegacyDescription,
         ia2_attributes: props::Ia2Attributes,
+        aria_role: props::AriaRole,
+        aria_properties: props::AriaProperties,
+        landmark_type: props::LandmarkType,
     }
 }
 
@@ -245,6 +251,9 @@ property_set! {
         legacy_description: props::LegacyDescription,
         controller_for: props::ControllerFor,
         ia2_attributes: props::Ia2Attributes,
+        aria_role: props::AriaRole,
+        aria_properties: props::AriaProperties,
+        landmark_type: props::LandmarkType,
     }
 }
 
@@ -805,6 +814,23 @@ mod tests {
         ] {
             assert_eq!(kept::<ControlRead>(class, api), expected, "{class} {api:?}");
             assert_eq!(kept::<EnteredRead>(class, api), expected, "{class} {api:?}");
+        }
+    }
+
+    /// What a web page's element says of itself is asked of the focus and of
+    /// each entered ancestor, so that a recording holds it before anything is
+    /// said by it.
+    #[test]
+    fn a_focus_and_its_ancestors_are_asked_what_a_web_page_says() {
+        use verbatim_protocol::peer::PropertySet as _;
+        for set in [ControlRead::PROPERTIES, EnteredRead::PROPERTIES] {
+            for id in [
+                PropertyId::AriaRole,
+                PropertyId::AriaProperties,
+                PropertyId::LandmarkType,
+            ] {
+                assert!(set.contains(&id), "{id:?}");
+            }
         }
     }
 
