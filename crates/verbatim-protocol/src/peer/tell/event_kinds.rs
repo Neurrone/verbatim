@@ -433,7 +433,7 @@ event_kinds! {
             ListenerGlobalGroup,
             UIA_CACHED, Never],
         /// A property of a followed UI Automation element changed, to the
-        /// value it carries.
+        /// value it carries, which its control had as the event was raised.
         PropertyChanged(PropertyChange) => UiaPropertyChanged ["UI Automation property changed",
             OutpostFollowGroup,
             UIA_FOLLOWED_CACHED, Throughout],

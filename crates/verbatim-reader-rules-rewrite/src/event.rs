@@ -14,7 +14,7 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_model::class::Class;
 use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::WindowRelation;
-use verbatim_model::property::{Number, PropertyId, PropertyValue, ValueKind};
+use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{
     NotificationKind, NotificationProcessing, Origin, Percent, Pid, Role, TraceId, WindowHandle,
@@ -141,17 +141,15 @@ impl Said {
     }
 }
 
-/// What a handler's invocation brings beside its sender. A desktop-wide
-/// property's change brings nothing: its value is read from the event's
-/// cache ([`brings`]), as NVDA reads the property and not the value the
-/// event names.
+/// What a handler's invocation brings beside its sender. A property's change
+/// brings no value: it is read from the event's cache, as NVDA reads the
+/// property and not the value the event names.
 #[derive(Debug)]
 pub enum Brought {
     /// Nothing.
     Nothing,
-    /// A followed property's change, with its new value, or why it could not
-    /// be read.
-    Change(Followed, Result<Value, AppFailure>),
+    /// A followed property's change.
+    Change(Followed),
     /// A notification's, as the event names them.
     Notification {
         /// What it says.
@@ -493,8 +491,8 @@ fn said<P: CallbackApis + Witnessed>(
     brought: Brought,
 ) -> Result<Said, NotHeard> {
     let event = match (kind, brought) {
-        (EventKind::UiaPropertyChanged, Brought::Change(property, value)) => {
-            UiaEvent::PropertyChanged(property_changed(api, (sender, nearest), (property, value))?)
+        (EventKind::UiaPropertyChanged, Brought::Change(property)) => {
+            UiaEvent::PropertyChanged(property_changed(api, (sender, nearest), property)?)
         }
         (EventKind::UiaProgress, Brought::Nothing) => progress(api, (sender, nearest))?,
         (EventKind::UiaDragEffect, Brought::Nothing) => UiaEvent::DragEffect {
@@ -672,11 +670,14 @@ const fn not_heard(unread: Unread) -> NotHeard {
     }
 }
 
-/// A changed property with its new value. Core's states and description are
-/// made of several properties, so theirs come from the event's cache: a changed
-/// help text is no description where there is a full one, as NVDA reads both
-/// again (`_get_description`, `NVDAObjects/UIA/__init__.py` 1931). Whether there are
-/// suggestions is a call, which Core asks for.
+/// A changed property with what its control says of it, from the event's cache,
+/// which UI Automation fills from the control as it raises the event. The value
+/// the event itself carries is not used, as NVDA uses it for nothing and reads
+/// the property again (`UIAHandler/__init__.py` 973): a program may give none
+/// there, or an old one. NVDA reads it later, as it handles the event, so a
+/// control that changes again in between is told here with each value, the later
+/// by its own event. Whether there are suggestions is a call, which Core asks
+/// for.
 ///
 /// # Errors
 ///
@@ -686,70 +687,30 @@ const fn not_heard(unread: Unread) -> NotHeard {
 fn property_changed<P: CallbackApis + Witnessed>(
     api: &mut P,
     (sender, nearest): (&P::Element, Nearest),
-    (followed, value): (Followed, Result<Value, AppFailure>),
+    followed: Followed,
 ) -> Result<PropertyChange, NotHeard> {
     let Some(changed) = changed(followed) else {
         return Err(NotHeard::Defect);
     };
     let property = changed.id();
-    let value = match value {
-        // A failed property keeps its kind, logged as it was read.
-        _ if matches!(property, PropertyId::States | PropertyId::Description) => {
-            let read = if property == PropertyId::States {
-                values::read_changed_states(api, sender, nearest)
-            } else {
-                values::read_element(api, sender, nearest, &[CachedId::Description])
-            };
-            let mut read = read.map_err(not_heard)?;
-            read.0.pop().map_or(Ok(None), |read| read.value)
-        }
-        // A new value of a type no reader reads is told as unread.
-        Err(failure) => Err(failure),
-        // A value can be missing; no other text can (`values::text_of`).
-        Ok(Value::Text(text)) if property == PropertyId::Value => {
-            Ok(Some(PropertyValue::Text(text)))
-        }
-        Ok(value) if property != PropertyId::Value && property.entry().kind == ValueKind::Text => {
-            Ok(Some(PropertyValue::Text(values::text_of(value))))
-        }
-        Ok(Value::R8(number)) => {
-            let number = Number::finite(number).ok_or_else(|| {
-                log::handled!(
-                    Category::Events,
-                    ?property,
-                    number,
-                    "a changed property's number is not finite; it is told as unread"
-                );
-                AppFailure::Unreadable
-            });
-            number.map(|number| Some(PropertyValue::Number(number)))
-        }
-        Ok(
-            Value::Absent
-            | Value::Bool(_)
-            | Value::I4(_)
-            | Value::Text(_)
-            | Value::I4s(_)
-            | Value::R8s(_)
-            | Value::Mixed,
-        ) => Ok(None),
+    let read = if property == PropertyId::States {
+        values::read_changed_states(api, sender, nearest)
+    } else if property == PropertyId::Value {
+        values::read_changed_value(api, sender, nearest)
+    } else {
+        let texts = [CachedId::Name, CachedId::Description, CachedId::ItemStatus];
+        let text: Vec<_> = texts.into_iter().filter(|id| id.id() == property).collect();
+        values::read_element(api, sender, nearest, &text)
     };
-    // A value of another kind than the property's is none, as a reader
-    // takes a value of a type it does not read for the property.
-    PropertyChange::new(changed, value).or_else(|wrong| {
-        log::handled!(
+    let value = read.map_err(not_heard)?.0.pop();
+    let value = value.map_or(Ok(None), |read| read.value);
+    PropertyChange::new(changed, value).map_err(|wrong| {
+        log::defect!(
             Category::Events,
             ?wrong,
-            "a changed property's value is not of its kind, taken as none"
+            "a changed property's cached value is not of its kind; the event is dropped"
         );
-        PropertyChange::new(changed, Ok(None)).map_err(|none| {
-            log::defect!(
-                Category::Events,
-                ?none,
-                "no value was refused as a changed property's"
-            );
-            NotHeard::Defect
-        })
+        NotHeard::Defect
     })
 }
 
@@ -855,7 +816,8 @@ fn facts<P: Windows>(
 
 /// The properties an outpost follows on the focus, and only there, each by
 /// UI Automation's id, with the property Core is told of when it changes:
-/// name, value (of the `Value` or the `RangeValue` pattern), the
+/// name, value (of the `Value` or the `RangeValue` pattern, either telling the
+/// one value a control has, as `NVDAObjects/UIA/__init__.py` 2370 to 2375), the
 /// state-bearing toggle, enabled, and expand/collapse properties, the help
 /// text (a description change), the `ControllerFor` relation (suggestions
 /// opened or closed), and the item status, which Core uses for nothing yet, as
@@ -870,7 +832,7 @@ fn facts<P: Windows>(
 pub const FOLLOWED: [(UiaPropertyId, Followed); 9] = [
     (uia::NAME, Followed::Property(PropertyId::Name)),
     (uia::VALUE, Followed::Property(PropertyId::Value)),
-    (uia::RANGE_VALUE, Followed::Property(PropertyId::RangeValue)),
+    (uia::RANGE_VALUE, Followed::Property(PropertyId::Value)),
     (uia::TOGGLE_STATE, Followed::States(StateBy::ToggleState)),
     (uia::IS_ENABLED, Followed::States(StateBy::IsEnabled)),
     (uia::EXPAND_STATE, Followed::States(StateBy::ExpandState)),

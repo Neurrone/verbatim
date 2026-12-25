@@ -560,6 +560,32 @@ pub fn read_changed_states<A: CallbackApis + Witnessed>(
     })
 }
 
+/// The value of an event's sender, as it tells of its change, from the event's
+/// cache alone: none for a combo box whose value is its selected item's name,
+/// which takes a call. Where its control type could not be read it is as of a
+/// control of no known one, as in [`read_changed_states`].
+///
+/// # Errors
+///
+/// [`Unread`], as [`read_element`]'s.
+pub fn read_changed_value<A: CallbackApis + Witnessed>(
+    api: &mut A,
+    element: &A::Element,
+    nearest: Nearest,
+) -> Result<PropertyReads, Unread> {
+    let mut cached = Cached {
+        api,
+        element,
+        nearest,
+        role: None,
+    };
+    answers([(PropertyId::Value, ())], |()| {
+        let control_type = uia_values::number_of(&cached.ask(uia::CONTROL_TYPE).or_unset()?);
+        let value = cached.value(control_type, uia::VALUE)?;
+        Ok(value.map(PropertyValue::Text))
+    })
+}
+
 /// The runtime id of an event's sender, as its key, from the event's cache,
 /// whose request always holds it ([`crate::event::uia_cache`]): what
 /// `GetRuntimeId` answers, with no call, since UI Automation's own copy of an

@@ -107,7 +107,7 @@ pub(crate) fn apply_command(
     match command {
         TreeCommand::SetName(id, text) => {
             let index = set_name(tree, &id, text).ok_or_else(|| unknown(&id))?;
-            raise_property_changed(tree, hwnd, index, UIA_NamePropertyId)?;
+            raise_property_changed(tree, hwnd, index, (UIA_NamePropertyId, None))?;
         }
         TreeCommand::SetText(id, text) => {
             let mut tree = tree
@@ -139,13 +139,13 @@ pub(crate) fn apply_command(
                 .focus(&id)?;
             raise(tree, hwnd, index, UIA_AutomationFocusChangedEventId)?;
         }
-        TreeCommand::Raise(id, number) => {
+        TreeCommand::Raise(id, number, value) => {
             let index = tree
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .index_of(&id)
                 .ok_or_else(|| unknown(&id))?;
-            raise_numbered(tree, hwnd, index, number)?;
+            raise_numbered(tree, hwnd, index, (number, value.as_ref()))?;
         }
         TreeCommand::ClientIdentity => {
             return Err("client-identity is not supported on the uia backend".into());
@@ -221,11 +221,19 @@ fn raise(tree: &SharedTree, hwnd: HWND, index: usize, event: UIA_EVENT_ID) -> Re
 }
 
 /// Raises UI Automation's event `number` on the node at `index`, or its
-/// event of a change of the property `number`: UI Automation numbers its
-/// events from 20000 and its properties from 30000.
-fn raise_numbered(tree: &SharedTree, hwnd: HWND, index: usize, number: i32) -> Result<(), String> {
+/// event of a change of the property `number` to `value`: UI Automation
+/// numbers its events from 20000 and its properties from 30000.
+fn raise_numbered(
+    tree: &SharedTree,
+    hwnd: HWND,
+    index: usize,
+    (number, value): (i32, Option<&serde_json::Value>),
+) -> Result<(), String> {
     if number >= 30_000 {
-        return raise_property_changed(tree, hwnd, index, UIA_PROPERTY_ID(number));
+        return raise_property_changed(tree, hwnd, index, (UIA_PROPERTY_ID(number), value));
+    }
+    if value.is_some() {
+        return Err(format!("event {number} carries no value"));
     }
     let event = UIA_EVENT_ID(number);
     let provider = simple(&props::provider_for(tree.clone(), hwnd, index))?;
@@ -258,19 +266,21 @@ fn simple(
         .map_err(|error| format!("the node's provider is not a simple provider: {error}"))
 }
 
+/// Raises a change of `property` on the node at `index` with the new value
+/// given it, or with none: UI Automation passes it on as it is, and fills a
+/// client's cache from the provider.
 fn raise_property_changed(
     tree: &SharedTree,
     hwnd: HWND,
     index: usize,
-    property: UIA_PROPERTY_ID,
+    (property, value): (UIA_PROPERTY_ID, Option<&serde_json::Value>),
 ) -> Result<(), String> {
     let fragment = props::provider_for(tree.clone(), hwnd, index);
     let provider = simple(&fragment)?;
     let old = props::empty_variant();
-    let new = props::empty_variant();
-    // SAFETY: `provider` is a live COM object for the just-updated node; UIA
-    // re-reads the current value via `GetPropertyValue` rather than trusting
-    // the old/new payload, so empty placeholders are sufficient here.
+    let new = value.map_or_else(|| Ok(props::empty_variant()), props::json_variant)?;
+    // SAFETY: `provider` is a live COM object of this thread's, and the
+    // values are locals'.
     unsafe { UiaRaiseAutomationPropertyChangedEvent(&provider, property, &old, &new) }
         .map_err(|error| format!("the property change could not be raised: {error}"))
 }

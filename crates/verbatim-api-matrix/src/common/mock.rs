@@ -194,6 +194,14 @@ impl MockApp {
         Self::start_as(Api::Uia, "events.json", &["--show"])
     }
 
+    /// The same over controls with each property a follow hears change
+    /// (`fixtures/changes.json`): in `Notes`'s place a text field with a value, a
+    /// description, an item status and a list it controls, in `Level`'s a slider
+    /// with a range value and no other, and in `Bare`'s a checked box.
+    pub fn start_changes() -> Self {
+        Self::start_over(Api::Uia, "changes.json")
+    }
+
     /// The matrix's fixture through MSAA, its window shown, in a process that
     /// has asked Windows for no ghost window while it is hung.
     pub fn start_without_ghosting() -> Self {

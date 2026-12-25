@@ -97,12 +97,14 @@ fn a_focus_and_an_event_are_heard_from_the_senders_cache() {
     }
 }
 
-/// A followed property's change is heard with its value, as the property
-/// the follow tells Core of.
+/// A followed property's change is heard with what the sender's cache holds, not
+/// the value the event brings, as the property the follow tells Core of.
 #[test]
 fn a_followed_propertys_change_is_heard_with_its_value() {
     let kind = EventKind::UiaPropertyChanged;
     let mut platform = sender(kind, Some(PropertyId::Name));
+    let now = Value::Text("Saved".to_owned());
+    platform.world().caches("sender", NAME, &now);
     let heard = delivered(
         &mut platform,
         kind,
@@ -112,7 +114,7 @@ fn a_followed_propertys_change_is_heard_with_its_value() {
             // A `VT_BSTR`, as UI Automation hands the new value.
             value: Raw::Variant(Box::new(RawAnswer {
                 vt: 8,
-                v: Raw::Str(Utf16::from("Saved")),
+                v: Raw::Str(Utf16::from("Saving")),
             })),
         },
     )

@@ -1,0 +1,19 @@
+{
+  "id": "root",
+  "role": "window",
+  "name": "Matrix Window",
+  "children": [
+    {
+      "id": "notes",
+      "role": "editable_text",
+      "name": "Notes",
+      "value": "Milk",
+      "description": "What to buy",
+      "item_status": "Saved",
+      "controller_for": "level",
+      "states": ["focusable", "focused"]
+    },
+    { "id": "level", "role": "slider", "name": "Level", "value": "42.5", "range_only": true },
+    { "id": "bare", "role": "check_box", "name": "Bread", "states": ["checked"] }
+  ]
+}

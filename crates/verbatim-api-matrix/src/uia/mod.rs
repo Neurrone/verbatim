@@ -5,6 +5,7 @@
 mod ask_follow;
 mod event_uia_desktop;
 mod event_uia_focus;
+mod event_uia_property_changed;
 mod event_uia_text_selection_changed;
 mod facts;
 mod read_aria_properties;

@@ -26,7 +26,7 @@ use verbatim_windows_calls::api::{
 use crate::common::{Api, Child, FOLLOW, MockApp, Reader, WAIT, follow, node_of, reached, text};
 
 /// The follow's registration is made, and a change of the node's name
-/// reaches the root as the follow's, with its window's facts;
+/// reaches the root as the follow's, with the new name and its window's facts;
 /// it is closed by the follow's number.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
@@ -63,13 +63,11 @@ fn value() {
     };
     assert_eq!(facts.window.handle, app.window());
     assert_eq!(heard.about.kind(), EventKind::UiaPropertyChanged);
-    // mockapp raises the change with no new value, and a name is never
-    // missing in UI Automation, so the change tells an empty one.
     let Said::Uia(UiaEvent::PropertyChanged(change)) = &heard.about.said else {
         panic!("{:?}", heard.about.said);
     };
     assert_eq!(change.changed().id(), PropertyId::Name);
-    assert_eq!(change.value(), &Ok(text("")));
+    assert_eq!(change.value(), &Ok(text("Renamed")));
     reader.unregister(request(FOLLOW));
     reader.release_all(&mut [&mut kept]);
     drop(app);

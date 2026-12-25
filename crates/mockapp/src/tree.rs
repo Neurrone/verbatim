@@ -44,6 +44,8 @@ pub(crate) struct NodeData {
     /// The UIA item status (`ItemStatus`).
     pub(crate) item_status: Option<String>,
     pub(crate) legacy: Option<crate::fixture::Legacy>,
+    /// Whether UIA has its value by the `RangeValue` pattern alone.
+    pub(crate) range_only: bool,
     /// What it says of itself as an element of a web page.
     pub(crate) web: Web,
     pub(crate) value: Option<String>,
@@ -297,6 +299,7 @@ fn insert(
         framework_id: node.framework_id,
         item_status: node.item_status,
         legacy: node.legacy,
+        range_only: node.range_only,
         web: node.web,
         row_headers: Vec::new(),
         column_headers: Vec::new(),
@@ -425,6 +428,7 @@ mod tests {
             legacy: None,
             web: Web::default(),
             columns: Vec::new(),
+            range_only: false,
             state_images: false,
             check_boxes: false,
             edit: crate::fixture::EditKind::Classic,

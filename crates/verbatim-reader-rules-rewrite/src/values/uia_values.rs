@@ -117,6 +117,37 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
         cached(self.api, self.element, property)
     }
 
+    /// The value of an element of the control type `control_type` as its cache
+    /// has it: a progress bar's range value as a percentage of its range
+    /// (`ProgressBar`, 2933 to 2952), or any other's `Value` pattern's, else its
+    /// `RangeValue` pattern's as a whole number (2358 to 2375).
+    pub(super) fn value(
+        &mut self,
+        control_type: Option<i32>,
+        value: UiaPropertyId,
+    ) -> Call<Option<String>> {
+        if control_type == Some(uia::PROGRESS_BAR_TYPE) {
+            let Some(range) = real_of(&self.ask(uia::RANGE_VALUE).or_fail()?) else {
+                return Ok(given_text(self.ask(value).or_fail()?));
+            };
+            // A bound not given is UI Automation's default, 0.
+            let low = real_of(&self.ask(uia::RANGE_MINIMUM).or_fail()?).unwrap_or(0.0);
+            let high = real_of(&self.ask(uia::RANGE_MAXIMUM).or_fail()?).unwrap_or(0.0);
+            let percent = if low.partial_cmp(&high) == Some(std::cmp::Ordering::Equal) {
+                // No range: the raw value, as NVDA says it.
+                range
+            } else {
+                (range - low) / (high - low) * 100.0
+            };
+            return Ok(Some(format!("{}%", finite(percent)?.rounded())));
+        }
+        if let Some(text) = given_text(self.ask(value).or_fail()?) {
+            return Ok(Some(text));
+        }
+        let range = real_of(&self.ask(uia::RANGE_VALUE).or_fail()?);
+        range.map(|range| Ok(finite(range)?.rounded())).transpose()
+    }
+
     /// A flag, none for one whose read failed ([`Asked::or_unset`]), as NVDA
     /// reads all the states (`_get_states` and `_getReadOnlyState`, 1984 to
     /// 2119).
@@ -625,8 +656,7 @@ impl<P: Apis> Uia<'_, P> {
     /// leaves out (`objects::uia` there). A combo box, or a looping selector's list, with no `Value`
     /// pattern has its first selected element's name
     /// (`ComboBoxWithoutValuePattern`, 1377 to 1386 and 2746 to 2766); a
-    /// progress bar its range value as a percentage of its range
-    /// (`ProgressBar`, 2933 to 2952). NVDA catches the failure of no property
+    /// progress bar its own ([`Cached::value`]). NVDA catches the failure of no property
     /// the value is made of, the class name and the control type included, by
     /// which it makes the object.
     fn value(&mut self, value: UiaPropertyId) -> Call<Option<String>> {
@@ -639,26 +669,7 @@ impl<P: Apis> Uia<'_, P> {
         if selector && cached.lacks_value_pattern()? {
             return self.selected_name();
         }
-        if control_type == Some(uia::PROGRESS_BAR_TYPE) {
-            let Some(range) = real_of(&cached.ask(uia::RANGE_VALUE).or_fail()?) else {
-                return Ok(given_text(cached.ask(value).or_fail()?));
-            };
-            // A bound not given is UI Automation's default, 0.
-            let low = real_of(&cached.ask(uia::RANGE_MINIMUM).or_fail()?).unwrap_or(0.0);
-            let high = real_of(&cached.ask(uia::RANGE_MAXIMUM).or_fail()?).unwrap_or(0.0);
-            let percent = if low.partial_cmp(&high) == Some(std::cmp::Ordering::Equal) {
-                // No range: the raw value, as NVDA says it.
-                range
-            } else {
-                (range - low) / (high - low) * 100.0
-            };
-            return Ok(Some(format!("{}%", finite(percent)?.rounded())));
-        }
-        if let Some(text) = given_text(cached.ask(value).or_fail()?) {
-            return Ok(Some(text));
-        }
-        let range = real_of(&cached.ask(uia::RANGE_VALUE).or_fail()?);
-        range.map(|range| Ok(finite(range)?.rounded())).transpose()
+        cached.value(control_type, value)
     }
 
     /// The first selected element's name. NVDA answers none when any of its
@@ -756,7 +767,7 @@ fn count_of(value: &Value) -> Option<u32> {
 }
 
 /// `value`, when it is a whole number.
-const fn number_of(value: &Value) -> Option<i32> {
+pub(super) const fn number_of(value: &Value) -> Option<i32> {
     match value {
         Value::I4(number) => Some(*number),
         Value::Absent

@@ -224,7 +224,7 @@ fn get_pattern_provider(
     index: usize,
     pattern_id: UIA_PATTERN_ID,
 ) -> WinResult<IUnknown> {
-    let (role, states, has_value, invokable, cell, legacy) = {
+    let (role, states, has_value, ranged, invokable, cell, legacy) = {
         let guard = tree
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -232,7 +232,8 @@ fn get_pattern_provider(
         (
             node.role,
             node.states,
-            node.value.is_some(),
+            node.value.is_some() && !node.range_only,
+            node.range_only || node.role == verbatim_model::Role::ProgressBar,
             node.default_action.is_some(),
             node.cell,
             node.legacy.is_some(),
@@ -275,9 +276,7 @@ fn get_pattern_provider(
         .into();
         return Ok(provider);
     }
-    if pattern_id == windows::Win32::UI::Accessibility::UIA_RangeValuePatternId
-        && role == verbatim_model::Role::ProgressBar
-    {
+    if pattern_id == windows::Win32::UI::Accessibility::UIA_RangeValuePatternId && ranged {
         let provider: IUnknown = RangeValueProvider {
             tree: tree.clone(),
             index,
@@ -542,11 +541,9 @@ impl IExpandCollapseProvider_Impl for ExpandCollapseProvider_Impl {
     }
 }
 
-/// The `ValuePattern` provider for any node whose fixture supplies a
-/// `value`. `SetValue` is a no-op, for the same reason `Invoke` does
-/// nothing.
-/// A progress bar's range value, from 0 to 100, its fixture value being
-/// its position: what a real bar's `RangeValue` pattern reports.
+/// A progress bar's range value, or that of a node whose fixture says
+/// `range_only`, from 0 to 100, its fixture value being its position: what a
+/// real bar's `RangeValue` pattern reports.
 #[implement(windows::Win32::UI::Accessibility::IRangeValueProvider, Agile = false)]
 struct RangeValueProvider {
     tree: SharedTree,
@@ -585,6 +582,9 @@ impl windows::Win32::UI::Accessibility::IRangeValueProvider_Impl for RangeValueP
     }
 }
 
+/// The `ValuePattern` provider for any other node whose fixture supplies a
+/// `value`. `SetValue` is a no-op, for the same reason `Invoke` does
+/// nothing.
 #[implement(windows::Win32::UI::Accessibility::IValueProvider, Agile = false)]
 struct ValueProvider {
     tree: SharedTree,

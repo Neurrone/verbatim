@@ -196,15 +196,10 @@ pub(crate) fn heard<P: CallbackApis + Witnessed, O: Of>(
         | UiaCallback::Event { sender, .. }
         | UiaCallback::ActiveTextPosition { sender } => (sender, Brought::Nothing),
         UiaCallback::Property {
-            sender,
-            property,
-            value,
+            sender, property, ..
         } => {
             let (_, followed) = FOLLOWED.iter().find(|(each, _)| *each == property)?;
-            // A value of a type the readers do not read tells the change
-            // with its value unread.
-            let value = answers::new_value(&value);
-            (sender, Brought::Change(*followed, value))
+            (sender, Brought::Change(*followed))
         }
         UiaCallback::Notification {
             sender,

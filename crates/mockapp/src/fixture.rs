@@ -268,6 +268,8 @@ struct RawNode {
     #[serde(default)]
     columns: Vec<(String, i32)>,
     #[serde(default)]
+    range_only: bool,
+    #[serde(default)]
     state_images: bool,
     #[serde(default)]
     check_boxes: bool,
@@ -459,6 +461,9 @@ pub(crate) struct FixtureNode {
     pub(crate) web: Web,
     /// A real list view's columns, each its header and width in pixels.
     pub(crate) columns: Vec<(String, i32)>,
+    /// Whether UIA has the node's `value` by the `RangeValue` pattern and not
+    /// the `Value` pattern, as a slider of XAML's.
+    pub(crate) range_only: bool,
     /// Whether a real tree view gives its items state images, as
     /// applications that draw their own check boxes do.
     pub(crate) state_images: bool,
@@ -660,6 +665,7 @@ fn convert(
         legacy: raw.legacy,
         web: raw.web,
         columns: raw.columns,
+        range_only: raw.range_only,
         state_images: raw.state_images,
         check_boxes: raw.check_boxes,
         edit,

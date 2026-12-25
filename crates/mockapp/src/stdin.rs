@@ -163,8 +163,11 @@ pub(crate) enum TreeCommand {
     /// Automation's event of that number, or its event of a change of the
     /// property of that number, with nothing else changed: a notification
     /// (20035) of an added item, `Raised`, with the activity `mockapp`, and
-    /// an active text position's change (20036) with no range. UIA-only.
-    Raise(String, i32),
+    /// an active text position's change (20036) with no range.
+    /// `raise <id> <property id> <value>`, a JSON string, number or Boolean,
+    /// gives the change that new value whatever the node's own is; without
+    /// one it carries none. UIA-only.
+    Raise(String, i32, Option<serde_json::Value>),
     /// `disconnect <id>`: node `id` dies where it stands: its parent
     /// still lists it, but every call on it fails as on an object that is
     /// gone, `UIA_E_ELEMENTNOTAVAILABLE` on UIA and `RPC_E_DISCONNECTED`
@@ -293,8 +296,16 @@ fn command(line: &str) -> Option<Line> {
             tree(TreeCommand::Focus(rest.to_owned()))
         }
         "raise" => {
-            let (id, number) = rest.split_once(' ')?;
-            tree(TreeCommand::Raise(id.to_owned(), number.parse().ok()?))
+            let (id, rest) = rest.split_once(' ')?;
+            let (number, value) = match rest.split_once(' ') {
+                Some((number, value)) => (number, Some(serde_json::from_str(value).ok()?)),
+                None => (rest, None),
+            };
+            tree(TreeCommand::Raise(
+                id.to_owned(),
+                number.parse().ok()?,
+                value,
+            ))
         }
         "disconnect" if !rest.is_empty() => {
             let (id, method) = match rest.split_once(' ') {
@@ -424,8 +435,17 @@ mod tests {
     fn parses_raise() {
         assert_eq!(
             tree("raise notes 20023"),
-            Some(TreeCommand::Raise("notes".into(), 20023))
+            Some(TreeCommand::Raise("notes".into(), 20023, None))
         );
+        assert_eq!(
+            tree("raise notes 30045 \"two words\""),
+            Some(TreeCommand::Raise(
+                "notes".into(),
+                30045,
+                Some("two words".into())
+            ))
+        );
+        assert_eq!(tree("raise notes 30045 two"), None);
         assert_eq!(tree("raise notes"), None);
         assert_eq!(tree("raise notes soon"), None);
     }

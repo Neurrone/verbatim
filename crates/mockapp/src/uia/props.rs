@@ -13,7 +13,7 @@ use windows::Win32::System::Ole::{
 };
 use windows::Win32::System::Variant::{
     VARENUM, VARIANT, VARIANT_0, VARIANT_0_0, VARIANT_0_0_0, VT_ARRAY, VT_BOOL, VT_BSTR, VT_I4,
-    VT_UNKNOWN,
+    VT_R8, VT_UNKNOWN,
 };
 use windows::Win32::UI::Accessibility::{
     AnnotationType_Comment, ExpandCollapseState, ExpandCollapseState_Collapsed,
@@ -74,6 +74,36 @@ fn i32_variant(value: i32) -> VARIANT {
             }),
         },
     }
+}
+
+fn r8_variant(value: f64) -> VARIANT {
+    VARIANT {
+        Anonymous: VARIANT_0 {
+            Anonymous: ManuallyDrop::new(VARIANT_0_0 {
+                vt: VT_R8,
+                wReserved1: 0,
+                wReserved2: 0,
+                wReserved3: 0,
+                Anonymous: VARIANT_0_0_0 { dblVal: value },
+            }),
+        },
+    }
+}
+
+/// A new value as `raise` gives it: a text, a whole number, another number or a
+/// Boolean.
+pub(super) fn json_variant(value: &serde_json::Value) -> Result<VARIANT, String> {
+    if let Some(text) = value.as_str() {
+        return Ok(bstr_variant(text));
+    }
+    if let Some(flag) = value.as_bool() {
+        return Ok(bool_variant(flag));
+    }
+    let whole = value.as_i64().and_then(|whole| i32::try_from(whole).ok());
+    whole
+        .map(i32_variant)
+        .or_else(|| value.as_f64().map(r8_variant))
+        .ok_or_else(|| format!("no property has the value {value}"))
 }
 
 fn bool_variant(value: bool) -> VARIANT {
@@ -335,9 +365,8 @@ pub(super) fn get_property_value(
             i32_variant(role_to_control_type(node.role))
         }
     } else if id == UIA_ValueValuePropertyId.0 {
-        node.value
-            .as_deref()
-            .map_or_else(empty_variant, bstr_variant)
+        let value = node.value.as_deref().filter(|_| !node.range_only);
+        value.map_or_else(empty_variant, bstr_variant)
     } else if id == UIA_ProcessIdPropertyId.0 {
         i32_variant(i32::try_from(std::process::id()).unwrap_or(0))
     } else if id == UIA_NativeWindowHandlePropertyId.0 {
