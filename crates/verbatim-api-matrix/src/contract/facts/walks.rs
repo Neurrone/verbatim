@@ -13,7 +13,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::HRESULT;
 
-use super::facts::{GONE, Page, go, link, run, text};
+use super::{GONE, Page, go, link, run, text};
 use crate::common::MockApp;
 
 type Id = Vec<i32>;

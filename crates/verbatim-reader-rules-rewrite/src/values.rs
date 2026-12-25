@@ -51,7 +51,7 @@ pub mod uia {
 
             /// Every property that a rule can ask. The API matrix reads each
             /// from a program's answer where a control lacks it, beside a
-            /// call's (`contract::defaults`), so a new one joins that case.
+            /// call's (`contract::facts::defaults`), so a new one joins that case.
             pub const PROPERTIES: &[UiaPropertyId] = &[$($name),+];
         };
     }

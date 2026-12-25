@@ -5,6 +5,12 @@
 //! (`crates/mockapp/src/uia/text.rs`); and that lines asked past a text's last
 //! end with it, both ways.
 
+mod defaults;
+mod element_properties;
+mod fields;
+mod recorded;
+mod walks;
+
 use std::sync::mpsc;
 
 use verbatim_model::{TextUnit, WindowHandle};

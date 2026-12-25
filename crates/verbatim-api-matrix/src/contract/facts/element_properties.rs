@@ -12,7 +12,7 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::core::HRESULT;
 
-use super::facts::{GONE, Page, find, go, link, range, run, span, text};
+use super::{GONE, Page, find, go, link, range, run, span, text};
 use crate::common::{Api, MockApp};
 
 /// How a run that answers nothing ends.
@@ -110,7 +110,9 @@ fn answered(gone: Option<&str>, asked: UIA_PROPERTY_ID) -> Result<Result<bool, H
 /// still, each to fail when it is read. One that goes in the middle of the run,
 /// after the cache was filled, fails the run at its end, though the cell itself
 /// is there and was read again; the readers' calls then answer the steps.
-pub(super) fn a_cells_grid_and_headers_are_kept_in_a_runs_answer() {
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn a_cells_grid_and_headers_are_kept_in_a_runs_answer() {
     let [grid, rows, columns] = ASKED;
     for asked in ASKED {
         assert_eq!(answered(None, asked), Ok(Ok(true)), "{asked:?}");
@@ -129,7 +131,9 @@ pub(super) fn a_cells_grid_and_headers_are_kept_in_a_runs_answer() {
 /// the process that asked goes on. The plain call that
 /// reads a range's children with a cache ends the caller's process there, so
 /// neither the readers nor a program makes it.
-pub(super) fn a_child_gone_in_a_run_fails_what_reads_it_alone() {
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn a_child_gone_in_a_run_fails_what_reads_it_alone() {
     let mut app = MockApp::start_page();
     let page = Page::of(app.window());
     app.apply("disconnect news RangeGetText");

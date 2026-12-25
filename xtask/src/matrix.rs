@@ -17,7 +17,7 @@
 //! - Each test in the matrix crate is in a module a cell names, under one
 //!   of that row kind's outcomes, but for a column's `facts` module
 //!   (`<column>::facts`, such as `messages::facts`, and `contract::facts`
-//!   for `uia-remote`), whose tests pin how
+//!   for `uia-remote`) and the modules inside it, whose tests pin how
 //!   Windows answers the single calls its column's cells rest on, named by
 //!   what they pin. A test is `#[test]` alone on its line, with any other
 //!   attributes on their own lines, and then `fn <name>(`; any other
@@ -146,12 +146,13 @@ fn declared(line: &str) -> Option<(&str, bool)> {
         .then(|| (rest.trim_end_matches('{').trim(), true))
 }
 
-/// Whether the module at `path` is a column's `facts`, `<column>::facts`,
-/// whose tests no cell names; the `uia-remote` column's module is
+/// Whether the module at `path` is a column's `facts`, `<column>::facts`, or
+/// one inside it, whose tests no cell names; the `uia-remote` column's module is
 /// `contract`.
 fn is_facts(path: &str) -> bool {
-    path.strip_suffix("::facts")
-        .is_some_and(|column| column == "contract" || file::COLUMNS.contains(&column))
+    let mut names = path.split("::");
+    let column = names.next().unwrap_or_default();
+    names.next() == Some("facts") && (column == "contract" || file::COLUMNS.contains(&column))
 }
 
 /// The text of each heading line of a Markdown document.
@@ -463,7 +464,11 @@ mod tests {
         let facts = "#[test]\nfn a_line_break_is_on_the_line_it_ends() {}\n";
         let held =
             |path| with_step_read(&[("", ""), ("uia::read_name", READ_TESTS), (path, facts)]);
-        for path in ["messages::facts", "contract::facts"] {
+        for path in [
+            "messages::facts",
+            "contract::facts",
+            "contract::facts::fields",
+        ] {
             assert_eq!(
                 scan(&rows, &held(path), &[], &[]),
                 Vec::<String>::new(),

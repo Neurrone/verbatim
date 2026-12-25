@@ -21,6 +21,7 @@ Waiting for Dickson:
 - **Whether built-in code stays on after Verbatim crashes twice in two minutes.** *Recommend yes:* it runs in its own process, so it can crash Core only through a fault in Core. The price is that if it does, the third crash ends Verbatim. Leaving it out would lose Report title, the clock and the tray lists, and add a second way of running to build and test.
 - **The messages between Core and a host,** kinds and fields (the extension system, "Hosts and messages"). *Recommend* those there, walked through before the build.
 - **Whether speech-text stages also skip Verbatim's own windows.** They apply there (Dickson, 2026-11-06), because skipping them would make it unclear when an extension works. The ruling of 2026-12-24, that installed rules and hooks never apply to Verbatim's own windows and menu, does not name stages. *Recommend skipping them there too:* the speech needed to turn a stage off then never depends on that stage. The cost is that a translator leaves Verbatim's own dialogs untranslated.
+- **Five open points of the API for code:** the first of the extension system's "Limits" lists them. *Recommend* settling them as the host is designed, with an error from `on-event` treated as `pass`.
 
 ## The work
 

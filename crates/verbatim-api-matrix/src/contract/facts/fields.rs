@@ -20,7 +20,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_RuntimeIdPropertyId,
 };
 
-use super::facts::{Page, TEXT, range, runtime_id, span, text};
+use super::{Page, TEXT, range, runtime_id, span, text};
 use crate::common::MockApp;
 use crate::uia::step_read_text_with_formatting::of_uia;
 

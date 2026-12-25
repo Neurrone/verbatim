@@ -60,5 +60,5 @@ pub use opcode::{
     pattern_related_object_method,
 };
 pub use operation::{
-    Import, Operation, Outcome, ProgramCache, Read, Received, StrRead, Value, counting, work,
+    Import, Operation, Outcome, ProgramCache, Read, StrRead, Value, counting, work,
 };

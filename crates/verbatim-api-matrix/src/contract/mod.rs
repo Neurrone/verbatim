@@ -8,11 +8,7 @@
 //! declares. `cargo xtask ci` fails for a kind of the table with no case
 //! here.
 
-mod defaults;
-mod element_properties;
 mod facts;
-mod fields;
-mod recorded;
 mod step_caret;
 mod step_compare_points;
 mod step_compare_selection;
@@ -22,7 +18,6 @@ mod step_read_text;
 mod step_read_text_with_formatting;
 mod step_select;
 mod step_visible;
-mod windows;
 
 use std::sync::{Arc, Mutex, PoisonError};
 

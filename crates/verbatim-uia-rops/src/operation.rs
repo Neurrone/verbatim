@@ -24,7 +24,7 @@ use crate::builder::{Emitted, Reg, kind};
 use crate::error::{Error, Failure};
 use crate::instruction::{Instruction, OperandId};
 use crate::opcode::{Opcode, Status};
-pub use outcome::{Outcome, Read, Received, StrRead, Value};
+pub use outcome::{Outcome, Read, StrRead, Value};
 
 /// An element or text range a program starts from.
 #[derive(Clone)]

@@ -2,7 +2,7 @@
 //! does not have. A call's cache holds UI Automation's "not supported" sentinel
 //! there; a program's holds the property's default alone, which reads like an
 //! answer of the application: a button would be a half-pressed toggle button.
-//! `crates/verbatim-api-matrix`, `contract::defaults`, compares the two for
+//! `crates/verbatim-api-matrix`, `contract::facts::defaults`, compares the two for
 //! every property.
 
 use windows::Win32::UI::Accessibility::{

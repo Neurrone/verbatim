@@ -567,6 +567,7 @@ The Windows built-ins, as `docs/roadmap/windows-builtins.md` plans them. Their r
 
 ## Limits
 
+- **Five points of the API for code are open,** to be settled with Dickson when the host is designed: a notification's text and activity have no named way to be read, which Calculator needs; what an error from `on-event` does to the event (recommended: the same as `pass`); `path` gives a control in one place and a property in another; no read gives a control's own window; and the answer to a list dialog can do little.
 - **What a read costs in the program being read is unmeasured,** and is most of every hook's time. Nor has a real Rust guest been timed.
 - An extension that answers in time but wrongly is not caught. Turning installed extensions off recovers.
 - `REVIEW.md`'s tables are owed: Decisions for the two reader moments before the rules are built; Order, Failures and Lifetimes before the host is.

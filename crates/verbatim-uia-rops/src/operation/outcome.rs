@@ -26,14 +26,6 @@ impl std::fmt::Debug for Outcome {
     }
 }
 
-/// An element or a range a run gave back, to be given its recording id.
-pub enum Received {
-    /// An element.
-    Element(Answered),
-    /// A text range.
-    TextRange(IUIAutomationTextRange),
-}
-
 impl Outcome {
     /// Whether the run produced a value for `reg` (it was requested, and
     /// the run reached the instruction that set it).

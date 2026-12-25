@@ -42,4 +42,4 @@ NVDA walks elements by calls, so it is inferred not to meet it.
 
 ### Reproduction test
 
-`a_program_ends_its_walk_at_a_child_window_of_another_thread` in `crates/verbatim-api-matrix/src/contract/windows.rs`.
+`a_program_ends_its_walk_at_a_child_window_of_another_thread` in `crates/verbatim-api-matrix/src/contract/facts/walks.rs`.

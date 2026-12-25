@@ -107,13 +107,24 @@ fn in_words(way: &Way) -> Vec<Vec<String>> {
     way.read.chunks.iter().map(said).collect()
 }
 
+/// The program's steps read as by calls, over every page. What the program is
+/// made of has its own tests (`contract/facts/`).
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn contract() {
+    each_line_is_one_program();
+    what_a_control_lacks_is_read_as_by_calls();
+    an_annotation_of_a_part_is_found();
+    joins();
+    many();
+    gone();
+}
+
 /// Every line of the page is read alike, each by one program; so is one in
 /// 20 controls, one in another, with an empty one before its
 /// link, one first and one last, which are dropped, and formatting that changes
 /// inside a word where the format unit does not end.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn contract() {
+fn each_line_is_one_program() {
     let [programs, _] = both(&mut MockApp::start_page(), 9, None);
     assert_eq!((programs.read.chunks.len().get(), programs.calls), (8, 8));
 
@@ -134,8 +145,6 @@ fn contract() {
 /// Every property that UI Automation answers of a control, of controls that
 /// lack most of them: what a program's cache holds in place of one is never
 /// taken for the application's answer.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn what_a_control_lacks_is_read_as_by_calls() {
     let [programs, _] = both_of(&mut MockApp::start_lacking(), None, |page| {
         lines_with(page, 1, &of_uia())
@@ -146,8 +155,6 @@ fn what_a_control_lacks_is_read_as_by_calls() {
 /// A line that answers one word's misspelling for the whole of it is split, by
 /// programs as by calls, and only the word is misspelled; a line with none is
 /// one run.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn an_annotation_of_a_part_is_found() {
     let spelling = [FormatAttribute::SpellingErrors];
     let [programs, _] = both_of(&mut MockApp::start_annotated(), None, |page| {
@@ -230,9 +237,7 @@ fn joined(app: &MockApp, count: u16, least: u32, apart: usize) -> u32 {
 /// Lines read by several runs each are what the calls read, with nothing lost or
 /// read otherwise where two join, on every page: under
 /// a few budgets, at each of which the runs stop elsewhere. That every place a run can stop at joins is the
-/// program's own case (`contract/fields.rs`).
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+/// program's own case (`contract/facts/fields.rs`).
 fn joins() {
     let most = joined(&MockApp::start_joins(), 6, 700, 60);
     assert!(most > 12, "{most}");
@@ -246,8 +251,6 @@ fn joins() {
 
 /// A line of 30 links is one program and one of 130 is four, joined where one
 /// stopped; 60 in a group are two, joined inside it; with the answer of the calls.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn many() {
     let mut app = MockApp::start_links();
     let runs = [1, 2, 3, 4].map(|lines| {
@@ -262,8 +265,6 @@ fn many() {
 }
 
 /// A link that has gone, which its paragraph still lists, is read as by calls.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn gone() {
     let [programs, _] = both(&mut MockApp::start_page(), 9, Some("disconnect news"));
     let first = &in_words(&programs)[0];
