@@ -8,8 +8,6 @@ step 1: fault crash-listener
 sound error
 
 step 2: front text-box
-say verbatim-e2e-focus_kept_unheard-text-box-{run} window
-say Text window
 say Text edit multi line gamma delta
 
 step 3: fault crash-listener

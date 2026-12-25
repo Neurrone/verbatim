@@ -141,9 +141,7 @@ pub(super) fn presentable(presented: &Presented, shape: Shape) -> bool {
         if page && presented.role == Some(Role::Row) {
             return false;
         }
-        if let Some(at) = at
-            && let Some(verdict) = iaccessible::presentable(presented.role, at, system_menu)
-        {
+        if let Some(verdict) = iaccessible::presentable(presented.role, at, system_menu) {
             return verdict;
         }
     }

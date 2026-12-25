@@ -148,4 +148,12 @@ fn an_msaa_window_object_is_never_presentable() {
     assert!(!presentable(&window, msaa(0, 0, true)));
     assert!(presentable(&window, msaa(0, 2, true)));
     assert!(presentable(&window, CONTENT));
+    // Reached by `accParent`, with no address of its own, as a Windows Forms
+    // text box's window is.
+    let reached = Shape::Object {
+        at: None,
+        system_menu: true,
+        page: false,
+    };
+    assert!(!presentable(&window, reached));
 }

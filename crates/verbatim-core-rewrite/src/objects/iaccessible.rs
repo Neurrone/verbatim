@@ -152,12 +152,23 @@ pub(super) fn generic_client(presented: &mut Presented) {
 /// role map merges MSAA's client and pane into the pane role, so an MSAA
 /// pane at the client's place is taken for the client
 /// (`docs/parity/focus-announcement.md`, "Entered containers").
-pub(crate) fn presentable(role: Option<Role>, at: EventIds, system_menu: bool) -> Option<bool> {
-    let client = role == Some(Role::Pane) && at.object == objid::CLIENT && at.child == 0;
+///
+/// An ancestor with no address of its own (`at` is `None`) was reached by
+/// `accParent`, whose object NVDA holds by child 0 and gives that child for an
+/// event's (834 to 838), with no object id: never a top-level client, and a
+/// window object if its role is.
+pub(crate) fn presentable(
+    role: Option<Role>,
+    at: Option<EventIds>,
+    system_menu: bool,
+) -> Option<bool> {
+    let child = at.map_or(0, |at| at.child);
+    let client =
+        role == Some(Role::Pane) && at.is_some_and(|at| at.object == objid::CLIENT) && child == 0;
     if client && system_menu {
         return Some(true);
     }
-    if role == Some(Role::Window) && at.child == 0 {
+    if role == Some(Role::Window) && child == 0 {
         return Some(false);
     }
     None

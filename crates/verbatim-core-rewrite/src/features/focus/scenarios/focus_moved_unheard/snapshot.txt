@@ -10,8 +10,6 @@ say alpha 2 of 4
 
 step 2: unheard front text-box
 sound error
-say verbatim-e2e-focus_moved_unheard-text-box-{run} window
-say Text window
 say Text edit multi line gamma delta
 
 step 3: unheard front notepad
