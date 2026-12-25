@@ -140,7 +140,11 @@ default theme, with `report` (`off`, `speech`, `sound`, or
 (percent, 100 by default), `words` (spoken in place of the indication's
 own words, or before them when it carries content of its own, such as a
 description), and `voice` (a voice style's name). Indication ids are
-listed by `Indication::catalogue()`; a role's or state's id is its variant name in kebab case (`role-link`, `state-checked`). A sound file the
+listed by `Indication::catalogue()`; a role's or state's id is its variant name in kebab case (`role-link`, `state-checked`).
+A theme file may also name the states a web page adds that are spoken, which
+that list leaves out: `state-on` and `state-not-on` ("on" and "off"),
+`state-autocomplete` ("has auto complete"), `state-iconified`,
+`state-pinned` and `state-editable`. A sound file the
 theme's directory does not have is looked for in the shared `sounds`
 folder. A theme is shared as a package, its directory zipped.
 

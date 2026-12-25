@@ -2,7 +2,7 @@
 
 The browse document: quick navigation, the elements list, find, the cursor and selection, table navigation, browse settings, browse mode over UI Automation, and live regions, MSAA's included.
 
-Rules: NVDA's behaviour in [browse mode](../nvda/browse-mode.md), [virtual buffers](../nvda/virtual-buffers.md) and [ARIA and annotations](../nvda/aria-and-annotations.md).
+Rules: NVDA's behaviour in [browse mode](../nvda/browse-mode.md), [virtual buffers](../nvda/virtual-buffers.md) and [ARIA and annotations](../nvda/aria-and-annotations.md). For now, a page that opens in Chrome or Edge, which Verbatim reads through UI Automation, is not said until the focus first moves in it, as in NVDA with its UI Automation setting for Chromium at "yes" and at its default (Dickson, 2026-12-25).
 
 Designs:
 
@@ -17,6 +17,7 @@ Waiting for Dickson: each new batch step for live regions and document reads.
 ### Browse mode's own work
 
 - [ ] Focusing a `role=application` element announces the labels of the regions and groupings it enters, as NVDA does.
+- [ ] The text of a web (ARIA) dialog, such as one named "Ask dialog", and of a web tab panel is not read out with its focus, where NVDA leaves it out (Dickson, 2026-12-25). NVDA's `Dialog` class makes `getDialogText` the description (`nvda/source/NVDAObjects/behaviors.py:93` and 189), and NVDA takes that class off an IAccessible2 dialog or property page whose `xml-roles` has `dialog` or `tabpanel` (`nvda/source/NVDAObjects/IAccessible/ia2Web.py:526`), and off an MSHTML dialog whose ARIA role is `dialog` (`nvda/source/NVDAObjects/IAccessible/MSHTML.py:562`).
 - [ ] Document attributes whose names are not valid XML are dropped.
 - [ ] Interaction before a very large page has fully rendered: commands answer while it loads.
 - [ ] Scan mode over an ordinary application: the same document projection over a window that is not a web document (Verbatim's own).

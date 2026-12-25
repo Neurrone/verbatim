@@ -87,9 +87,9 @@ Not ported, each a `TODO(port)` in the reader: the encoded descriptions of the Q
 
 NVDA adds draggable, dragging, drop target and sorted to an IAccessible2 object's states by its attributes (`NVDAObjects/IAccessible/__init__.py` 1117 to 1135), and says "draggable" and "sorted ascending" on a focus.
 
-Verbatim reads the attributes of a focus and its ancestors and makes no states of them yet (Claude, 2026-12-25; a `TODO(port)` in `crates/verbatim-reader-rules-rewrite/src/values/msaa_values.rs`), so it says neither.
+Verbatim reads the attributes of a focus and its ancestors and makes no states of them yet (a `TODO(port)` in `crates/verbatim-reader-rules-rewrite/src/values/msaa_values.rs`), so it says neither.
 
-**Pending** (Claude, 2026-12-25).
+**Approved** (Dickson, 2026-12-25).
 
 ### Keyboard shortcuts
 

@@ -45,8 +45,8 @@ impl IndicationCategory {
 /// they have none. Focused, offscreen and invisible are spoken only on a
 /// query, and always then, so they deliberately have no entry either. The
 /// states a web page adds that are spoken, on, editable, having auto
-/// completion, iconified and pinned, have no entry yet, since an entry's id is
-/// part of the theme files' format.
+/// completion, iconified and pinned, are not listed here, but a theme file may
+/// name them, on's absence too, as [`Indication::from_id`] takes any state.
 const SPOKEN_STATES: [State; 17] = [
     State::Selected,
     State::Checked,
