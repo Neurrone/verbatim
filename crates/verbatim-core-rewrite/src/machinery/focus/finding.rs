@@ -24,8 +24,8 @@ pub(super) enum NodeFound {
     /// element is another too, or the reads failed.
     Unfound,
     /// No node, since its program stopped answering before it was found: the
-    /// focus is committed and said without its text, and a caret key looks for
-    /// it again.
+    /// focus is committed and said without its text, and a caret key or one that
+    /// selects looks for it again.
     Unanswered,
     /// No node, since the reader asked ended: the focus is committed
     /// detached, so that the program's new outpost attaches it again.
@@ -102,7 +102,7 @@ pub(super) async fn by_window(
 }
 
 impl Cx {
-    /// The node a caret key of `focus` reads: the one held, or, of a focus
+    /// The node a caret key of `focus`, or one that selects, reads: the one held, or, of a focus
     /// whose program stopped answering before its node was found, the one looked
     /// for again as its commit did. `None` when it cannot be found, or when
     /// another focus was committed since.

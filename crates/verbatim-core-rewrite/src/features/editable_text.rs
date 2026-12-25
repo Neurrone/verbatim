@@ -34,6 +34,9 @@ pub enum Script {
     MoveByCharacter,
     /// `caret_moveByWord`.
     MoveByWord,
+    /// A key that selects, in a focus whose node is looked for: Verbatim's
+    /// own.
+    Select,
 }
 
 /// An edit field's commands, which move the caret.
@@ -71,15 +74,49 @@ pub const COMMANDS: &[Command] = &[
         &["kb:control+leftarrow", "kb:control+rightarrow"],
         Flags::DEFAULT,
     ),
+    // The hook passes these at once, and in any other focus they are no
+    // command (`verbatim_input::selection_bindings`).
+    Command::new(
+        CommandName::EditableText(Script::Select),
+        Scope::Focus(Is::EditableText, select_job),
+        &[
+            "kb:leftarrow+shift",
+            "kb:rightarrow+shift",
+            "kb:control+leftarrow+shift",
+            "kb:control+rightarrow+shift",
+            "kb:shift+uparrow",
+            "kb:downarrow+shift",
+            "kb:control+shift+uparrow",
+            "kb:control+downarrow+shift",
+            "kb:home+shift",
+            "kb:end+shift",
+            "kb:pageup+shift",
+            "kb:pagedown+shift",
+            "kb:control+home+shift",
+            "kb:control+end+shift",
+            "kb:a+control",
+        ],
+        Flags::DEFAULT,
+    ),
 ];
 
-/// An edit field's job: a caret key's, bound at the press to the focus then.
+/// An edit field's job: a caret key's or a selecting key's, bound at the press
+/// to the focus then.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Job {
     on: CaretFocus,
-    unit: TextUnit,
+    does: Does,
     #[serde(with = "crate::machinery::saved::held")]
     press: Pressed,
+}
+
+/// What an edit field's key does.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+enum Does {
+    /// It moves the caret by this unit.
+    MovesBy(TextUnit),
+    /// It selects.
+    Selects,
 }
 
 impl Job {
@@ -87,8 +124,11 @@ impl Job {
     /// test that stamps the press itself.
     #[cfg(test)]
     pub(crate) const fn of(on: FocusNode, unit: TextUnit, press: Pressed) -> Self {
-        let on = CaretFocus::Found(on);
-        Self { on, unit, press }
+        Self {
+            on: CaretFocus::Found(on),
+            does: Does::MovesBy(unit),
+            press,
+        }
     }
 
     /// The press it was bound to.
@@ -113,7 +153,11 @@ impl Entry for Job {
     }
 
     fn run(self, cx: Cx) -> Running {
-        Box::pin(caret(cx, self))
+        let Self { on, does, press } = self;
+        match does {
+            Does::MovesBy(unit) => Box::pin(caret(cx, (on, unit, press))),
+            Does::Selects => Box::pin(select(cx, on)),
+        }
     }
 }
 
@@ -122,14 +166,43 @@ impl Entry for Job {
 /// edit field's.
 fn caret_job(focus: &OnFocus<'_>, press: Pressed, unit: TextUnit) -> Option<super::Job> {
     let on = focus.focus().caret_focus()?;
-    Some(Job { on, unit, press }.into())
+    let does = Does::MovesBy(unit);
+    Some(Job { on, does, press }.into())
+}
+
+/// The job of a key that selects, only while the focus's node is looked for:
+/// once it is held, the selection is told by its caret events.
+fn select_job(focus: &OnFocus<'_>, press: Pressed) -> Option<super::Job> {
+    match focus.focus().caret_focus()? {
+        on @ CaretFocus::Sought(_) => {
+            let does = Does::Selects;
+            Some(Job { on, does, press }.into())
+        }
+        CaretFocus::Found(_) => None,
+    }
+}
+
+/// Finds the node of the focus `on`, whose program stopped answering, once it
+/// answers, and holds its selection, so that the next change of it is told.
+/// The key has gone already, so its own change is not known.
+async fn select(mut cx: Cx, on: CaretFocus) -> Result<(), GaveUp> {
+    // A key before this one found it, and its caret events tell this change.
+    if cx.read(|core| core.focus.node()).is_some() {
+        return Ok(());
+    }
+    match cx.caret_node(on).await? {
+        Some(on) => selection::hold(&mut cx, &on).await,
+        None => Ok(()),
+    }
 }
 
 /// `_caretMovementScriptHelper` (181 to 192): reads the caret, sends the key
 /// and waits for the caret to move, then `_caretScriptPostMovedHelper` (165
 /// to 179) speaks the unit at the caret.
-async fn caret(mut cx: Cx, job: Job) -> Result<(), GaveUp> {
-    let Job { on, unit, press } = job;
+async fn caret(
+    mut cx: Cx,
+    (on, unit, press): (CaretFocus, TextUnit, Pressed),
+) -> Result<(), GaveUp> {
     // With no node there is nothing to read, and the key goes as the job ends.
     let Some(on) = cx.caret_node(on).await? else {
         return Ok(());

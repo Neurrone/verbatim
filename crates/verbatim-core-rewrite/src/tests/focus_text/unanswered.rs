@@ -3,10 +3,10 @@
 //! said at once without its text, and read by its caret keys once the program
 //! answers.
 
-use verbatim_model::{FocusTextKind, GestureId, WindowHandle};
+use verbatim_model::{FocusTextKind, GestureId, KeySeq, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{Outcome, ReaderChecked, fixtures};
+use verbatim_protocol::peer::{Outcome, ReaderChecked, UiaEvent, fixtures};
 
 use super::{WITH_NO_TEXT, document, moved_on};
 use crate::machinery::reducer::CHECK;
@@ -16,7 +16,7 @@ use crate::tests::caret::{PASS, moved};
 use crate::tests::inputs::{answered, control, finds, focus_tell, focuses, walk};
 use crate::tests::rig::{Did, Rig};
 use crate::tests::settings::{caret, line};
-use crate::{Input, Peer};
+use crate::{Goes, Input, Peer};
 
 /// The document read by the listener as the first focus since Verbatim started,
 /// its walk ending with `end`, which has `asked` for its element.
@@ -92,6 +92,39 @@ fn a_program_that_stops_answering_keeps_the_focus_and_its_caret_keys() {
 
         assert_eq!(down(&mut rig, 3), ["ask 40 Caret ReadText"]);
         says_beta(&mut rig, "keys held 3");
+    }
+}
+
+/// Shift+Right is pressed, key `key`, which the hook passes on.
+#[track_caller]
+fn selects(rig: &mut Rig, key: u64) -> Did {
+    let gesture = GestureId::parse("kb:shift+rightarrow").expect("a gesture");
+    let resolved = crate::commands::resolve(&rig.reducer.core(), &gesture);
+    let speech = crate::KeySpeech::Untouched;
+    let press = crate::Press::new(KeySeq::new(key), Goes::Now, rig.now, speech, false);
+    rig.step(Input::Pressed(press, resolved))
+}
+
+/// A key that selects finds the control too, once its program answers, and its
+/// selection is held, so that the next change is said. The key after it, pressed
+/// while the search was out, takes no second search, and one pressed later is no
+/// command.
+#[test]
+fn a_selecting_key_ends_the_search_too() {
+    for mut rig in stopped() {
+        assert_eq!(selects(&mut rig, 1), ["ask 40 Read"]);
+        rig.answer(APP, Outcome::NotResponding).nothing();
+
+        assert_eq!(selects(&mut rig, 2), ["ask 40 Read"]);
+        selects(&mut rig, 3).nothing();
+        assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow", "ask 40 Caret"]);
+        let watch = rig.asked[rig.asked.len() - 2].1;
+        rig.answer(APP, answered(vec![caret()])).nothing();
+        selects(&mut rig, 4).nothing();
+        let tell = fixtures::followed(UiaEvent::TextSelectionChanged, 1);
+        let read = rig.followed_pumped(APP, watch, tell);
+        assert_eq!(read, ["ask 40 Caret CompareSelection"]);
+        rig.answer(APP, Outcome::NotThere).nothing();
     }
 }
 

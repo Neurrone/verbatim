@@ -21,7 +21,8 @@ use crate::features::announcement::focus_text::selection_message;
 use crate::machinery::cx::Cx;
 use crate::machinery::drain::Drain;
 use crate::machinery::events::{Ended, Verdict};
-use crate::machinery::focus::{Compared, Words};
+use crate::machinery::failure::GaveUp;
+use crate::machinery::focus::{Compared, FocusNode, Words};
 use crate::machinery::queue::Jobs;
 use crate::machinery::speech::Span;
 use crate::machinery::what::{Caret, On, ValueChange};
@@ -92,6 +93,22 @@ pub async fn caret(cx: &mut Cx, on: &On, _caret: &Caret) -> Result<Verdict, Ende
         }
     }
     Ok(Verdict::Pass)
+}
+
+/// Reads the selection of the focus `on` and holds it, so that its next change
+/// is told: `initAutoSelectDetection` (`editableText.py` 417 to 427).
+///
+/// # Errors
+///
+/// The read's, which has no answer: nothing is held.
+pub(super) async fn hold(cx: &mut Cx, on: &FocusNode) -> Result<(), GaveUp> {
+    let mut plan = on.plan();
+    let now = plan.about_text(caret_of)?;
+    let mut got = cx.ask_focus(plan).await?;
+    let now = got.get(now)?;
+    // With none held before, there is no change to word.
+    let _ = cx.selection_read(on, now.held, Compared::Not);
+    Ok(())
 }
 
 /// One changed part, or the whole selection, as it is said: a lone character is
