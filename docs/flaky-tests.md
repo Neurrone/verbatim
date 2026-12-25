@@ -6,20 +6,20 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 
 ## UI Automation focus never delivered on GitHub's runner
 
-- Scenario: `explorer_focus`, the rewrite's (run 48535634044, 2026-12-10, at 97f1f1e66, its first run on GitHub's runner), local-only since (Claude, 2026-12-10): as the folder window opened, "File Explorer" was said for its pane 3.1 s after the event's trace began, and the list item "Inner", which the video shows focused and the agent read as the focus, was never said in 75 s. Core's focus stayed the pane, with nothing pending or asked (`focus.txt`), and the runner was idle (processor 6.6%, disks' queue 0). The run's logs are at info and the build keeps no input ring, so whether the listener received the item's focus is not shown. The process the harness dumped, 8028, is the guardian, not Core.
+- Scenarios: `explorer_items`, `windows_in_turn` and `readers_crash`, local-only for it (Claude, 2026-12-10). It was seen in the first run on GitHub's runner of a scenario over the same folder (run 48535634044, 2026-12-10, at 97f1f1e66): as the folder window opened, "File Explorer" was said for its pane 3.1 s after the event's trace began, and the list item "Inner", which the video shows focused and the agent read as the focus, was never said in 75 s. Core's focus stayed the pane, with nothing pending or asked (`focus.txt`), and the runner was idle (processor 6.6%, disks' queue 0). The run's logs are at info and the build keeps no input ring, so whether the listener received the item's focus is not shown. The process the harness dumped, 8028, is the guardian, not Core.
 - Cause: UI Automation never delivered the focus to the listener's desktop-wide handler. This is the fault "A new process's focus events reach the desktop-wide handler late or not at all" ([UIA faults](../books/dev/src/reference/uia-bugs.md)); a focus UI Automation never delivers is lost, as in NVDA ([ADR 0001](../books/dev/src/reference/adr/0001-focus.md), its limits).
 - Fix: none in Verbatim; a recurrence on GitHub is matched to this entry.
 
 ## NVDA repeats Notepad's title as it comes forward
 
-- Run: an NVDA run of `switching_windows` (`cargo xtask scenario nvda`, run token `mxbbslpk`, 2026-12-06); NVDA's other runs of it that day said the title once.
+- Run: one NVDA run (`cargo xtask scenario nvda`, run token `mxbbslpk`, 2026-12-06) of a scenario that brought Notepad forward from File Explorer; NVDA's other runs of it that day said the title once. No scenario run with NVDA has that step now; `windows_in_turn` brings other windows forward.
 - How: in the step that brings Notepad forward, NVDA queued Notepad's window title, then "Text editor document alpha beta", then the title again, all within 10 ms of each other and 44 ms after the window came forward. The second title cut the document's line, so the step's speech was the title twice.
 - Cause: not yet known. NVDA's log is not at debug level and shows only a 0.5 s freeze 30 s earlier, so which event made NVDA say the title again is not shown.
 - Fix: none yet. A recurrence in a reference run is read with NVDA's log at debug level.
 
 ## The Open dialog said without its text
 
-- Scenario: `dialog_in_notepad`, the rewrite's, locally, 2 of 77 kept runs in the probe of 2026-12-19, after 1 of 10, 1 of 20 and 1 of 20 on 2026-12-17 and 2026-12-18.
+- Scenarios: `notepad_keys` and `theme_sounds`, which open Notepad's Open dialog. Seen locally in the same step of an earlier scenario, in 2 of 77 kept runs in the probe of 2026-12-19, after 1 of 10, 1 of 20 and 1 of 20 on 2026-12-17 and 2026-12-18.
 - How: Control+O said "Open dialog" where the snapshot has "Open dialog File name:".
 - Cause: Notepad cuts `AccessibleChildren` short while it lays the dialog out. In each failing run's recording the dialog's client answered `accChildCount` with 17 and `AccessibleChildren`, asked at once for 17, gave 8, so the "File name:" label was not among the children walked; in the runs that said the text, the same call gave all 17. The probe's recordings were scratch files and are not kept. NVDA makes the same two calls once (`_get_children`, `nvda/source/NVDAObjects/IAccessible/__init__.py` 1372 to 1417) and has the same exposure.
 - Fix: none; accepted as Notepad's, as NVDA's (Claude, 2026-12-19). A read cut short logs a handled line, "AccessibleChildren answered fewer children than accChildCount", with both counts, so a recurrence is matched to this entry from the log.

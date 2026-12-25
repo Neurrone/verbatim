@@ -585,8 +585,8 @@ mod tests {
         assert_eq!(kept_at(keep(None), None), Ok(keep(None)));
         // A traced run's scenario has no recording to keep.
         assert_eq!(
-            parse(&args(&["dump_in_notepad", "--keep-recording"])),
-            Err("--keep-recording keeps a recorded run, and dump_in_notepad's check dump runs Verbatim traced".to_owned())
+            parse(&args(&["trace_dump", "--keep-recording"])),
+            Err("--keep-recording keeps a recorded run, and trace_dump's check dump runs Verbatim traced".to_owned())
         );
         assert_eq!(
             kept_at(asked(&["a"], 1), Some("video")),
@@ -630,10 +630,7 @@ mod tests {
     fn no_scenario_or_a_zero_count_is_refused() {
         assert!(parse(&args(&["--runs", "2"])).is_err());
         let local = parse(&args(&["--local-only"])).unwrap().scenarios;
-        assert!(
-            local.iter().any(|name| name == "notepad_caret"),
-            "{local:?}"
-        );
+        assert!(local.iter().any(|name| name == "notepad_keys"), "{local:?}");
         assert!(
             !local.iter().any(|name| name == "verbatim_menu_exit"),
             "{local:?}"

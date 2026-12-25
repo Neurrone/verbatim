@@ -1,6 +1,0 @@
-# Verbatim's expected speech for hang_in_notepad.
-
-step 1: fault hang
-sound start
-say verbatim-e2e-hang_in_notepad-{run}.txt - Notepad
-say Text editor document alpha beta

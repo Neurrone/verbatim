@@ -490,10 +490,10 @@ mod tests {
     const ONE_STEP: &str = "body\npress a\n  until handled";
     const KEY: &str = r#"[1,"key",[65,30,16,"a",null,2]]"#;
 
-    /// `explorer_focus` from its first wait to the speech it leaves.
+    /// `explorer_items` from its first wait to the speech it leaves.
     #[test]
     fn a_scenario_is_run_from_its_fixtures_to_its_speech() {
-        let scenario = &scenario("explorer_focus").scenario;
+        let scenario = &scenario("explorer_items").scenario;
         let runs = [
             TempFolder::new("e2e-nvda-run-walk-1"),
             TempFolder::new("e2e-nvda-run-walk-2"),
@@ -521,7 +521,7 @@ mod tests {
         keep_runs(scenario, &folders, &kept).expect("kept");
         let said = fs::read_to_string(kept.join(files::NVDA)).expect("the speech");
         assert!(
-            said.starts_with("# NVDA's speech for explorer_focus.\n\nstep 1: press downarrow\nsay alpha 1\n\nstep 2: press downarrow\nsay beta 2\n"),
+            said.starts_with("# NVDA's speech for explorer_items.\n\nstep 1: press downarrow\nsay alpha 1\n\nstep 2: press uparrow\nsay Inner 2\n"),
             "{said}"
         );
     }

@@ -72,5 +72,5 @@ Each supported cell has one test per outcome its row's kind requires, against mo
 ## Limits
 
 - Speech NVDA says after its own report and the multi-press timeout is counted in the next step; only a difference between NVDA's two runs or in `nvda.txt`'s diff shows it. None came in the 10 seconds measured runs waited (2026-12-17).
-- NVDA's speech in `switching_windows` varies from run to run, saying a window's title again or "not selected" where the committed runs do not; the cause is not established, so `nvda.txt`'s diff is read before it is committed.
+- NVDA's speech as a window comes forward varies from run to run, saying the window's title again or, in File Explorer, "not selected" where other runs do not; the cause is not established, so `nvda.txt`'s diff is read before it is committed.
 - A step whose effect the agent cannot read, such as a value changing in place, ends on the reader's report and settling alone.

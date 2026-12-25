@@ -79,7 +79,7 @@ pub const REWRITE_BOUND: Duration = Duration::from_secs(20);
 
 /// The longest `text` takes to be said, which a wait for its end allows beyond
 /// [`REWRITE_BOUND`]: speech plays in real time, and the 1,000 characters of
-/// `long_line_in_text_box` alone take 18 s of that bound's 20.
+/// the long line in `text_box_keys` alone take 18 s of that bound's 20.
 pub(crate) fn playing_limit(text: &str) -> Duration {
     /// Over the 18 ms that eSpeak NG takes for one at the default rate.
     const CHARACTER: Duration = Duration::from_millis(25);

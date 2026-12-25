@@ -584,11 +584,11 @@ mod tests {
     fn notepad(owners: Vec<u32>) -> Launched {
         Launched {
             pid: 100,
-            title: Some("verbatim-e2e-notepad_caret-x".to_owned()),
+            title: Some("verbatim-e2e-notepad_keys-x".to_owned()),
             window: None,
             owners,
             closing: Closing::NotepadTabs,
-            document: Some(r"C:\stage\verbatim-e2e-notepad_caret-x.txt".to_owned()),
+            document: Some(r"C:\stage\verbatim-e2e-notepad_keys-x.txt".to_owned()),
             also_exit: Vec::new(),
         }
     }

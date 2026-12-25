@@ -149,7 +149,7 @@ pub(crate) enum TreeCommand {
     /// `select <id> <start> [<end> [end]]`: `caret`, and then the node
     /// raises UI Automation's text selection change, as an application
     /// does once its caret has moved: Notepad's document raises one after
-    /// each caret key in the recording of the scenario `notepad_caret`.
+    /// each caret key in the recording of the scenario `notepad_keys`.
     /// UIA-only.
     Select(String, usize, usize, bool),
     /// `focus <id>`: node `id` takes the focus from the node that had it,
@@ -157,7 +157,7 @@ pub(crate) enum TreeCommand {
     /// `EVENT_OBJECT_FOCUS` naming the node by an object id of its own and
     /// child 0. File Explorer raises both, one after another as the focus
     /// moves over its items, in the recording of the scenario
-    /// `explorer_focus`.
+    /// `explorer_items`.
     Focus(String),
     /// `raise <id> <event or property id>`: node `id` raises UI
     /// Automation's event of that number, or its event of a change of the

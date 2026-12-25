@@ -1,6 +1,0 @@
-# Verbatim's expected speech for crash_in_notepad.
-
-step 1: fault crash
-sound start
-say verbatim-e2e-crash_in_notepad-{run}.txt - Notepad
-say Text editor document alpha beta

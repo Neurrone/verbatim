@@ -41,8 +41,8 @@
 //! (`docs/design/containment.md`, section 4).
 //!
 //! A change to the hook thread passes `verbatim_menu_exit` (keys in Core's
-//! own popup menu) and `alt_menu_in_notepad` (Notepad's Alt menu) end to
-//! end, beside `notepad_caret`.
+//! own popup menu) and `notepad_keys` (caret keys and Notepad's Alt menu) end
+//! to end.
 //!
 //! # The never-block constraint
 //!

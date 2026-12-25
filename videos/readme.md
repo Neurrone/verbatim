@@ -3,8 +3,8 @@
 Recordings of Verbatim, each of one end-to-end scenario, with Verbatim's
 own speech. They are in two folders:
 
-- `demos` holds videos of the present scenarios, and the old product's
-  demonstrations, whose scenarios are on the `legacy` branch.
+- `demos` holds demonstrations. The scenarios of the old product's are on the
+  `legacy` branch.
 - `tests` holds recordings of the old product's test scenarios.
 
 The videos are stored with Git LFS (`.gitattributes`), so a clone needs
@@ -31,7 +31,7 @@ sound card.
 Each entry gives the video's file name and the scenario it records, then
 what a viewer sees and hears, step by step.
 
-### switching-windows.mp4, from switching_windows
+### switching-windows.mp4, from a scenario that `windows_in_turn` and `explorer_items` replaced
 
 Following the focus between Notepad, File Explorer and a text box, in 20
 seconds.

@@ -9,7 +9,7 @@
 //! queued in the application. Verbatim's outposts send remote operations into the
 //! scenario's applications, and each of the agent's UI Automation requests
 //! makes a client of its own, so without the holds the agent's evidence
-//! waited 3 seconds in most `notepad_caret` runs.
+//! waited 3 seconds in most runs of caret keys in Notepad.
 //!
 //! The windows are the scenario's own, looked up by handle: the shown
 //! top-level windows not in its baseline

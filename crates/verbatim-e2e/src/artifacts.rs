@@ -742,7 +742,7 @@ mod tests {
     /// and the same text in spoken text and routine detail is not.
     #[test]
     fn the_run_s_own_text_is_found_in_a_line_of_the_default_level() {
-        let title = "verbatim-e2e-dialog_in_notepad-mxpybwaz";
+        let title = "verbatim-e2e-notepad_keys-mxpybwaz";
         let line = |word: &str| {
             format!("2026-12-17T09:52:33.611204Z core-1 {word} speech [-] about \"{title}\"")
         };

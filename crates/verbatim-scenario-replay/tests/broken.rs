@@ -101,20 +101,16 @@ fn a_changed_answer_is_said() {
 /// one its call names.
 #[test]
 fn another_held_key_sent_on_is_noticed() {
-    noticed(
-        "focus/scenarios/notepad_keys",
-        "SendKeys",
-        |_, _, text| {
-            let sends = text.contains("send_keys");
-            sends.then(|| {
-                instead(
-                    text,
-                    r#"{"Held":{"stroke":{"vk":39,"#,
-                    r#"{"Held":{"stroke":{"vk":37,"#,
-                )
-            })?
-        },
-    );
+    noticed("focus/scenarios/notepad_keys", "SendKeys", |_, _, text| {
+        let sends = text.contains("send_keys");
+        sends.then(|| {
+            instead(
+                text,
+                r#"{"Held":{"stroke":{"vk":39,"#,
+                r#"{"Held":{"stroke":{"vk":37,"#,
+            )
+        })?
+    });
 }
 
 /// A cut that the hook told Core of and never posted to speech is noticed, though

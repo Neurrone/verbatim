@@ -110,7 +110,7 @@ mod tests {
     #[test]
     fn a_name_the_harness_makes_is_its_own() {
         assert_eq!(token_of(THEN), TOKEN);
-        for name in ["dialog_in_notepad", "review_word-text-box"] {
+        for name in ["notepad_keys", "review_word-text-box"] {
             assert!(is_made_by(&marked(name, TOKEN), "later", THEN), "{name}");
             assert!(is_harness_name(&harness_marker(name)), "{name}");
         }

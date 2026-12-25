@@ -3,8 +3,5 @@
 # `cargo xtask e2e-durations`; `cargo xtask e2e-plan` sizes the CI groups
 # by it.
 # One scenario per line: seconds, then the name.
-24.7 capital_letter
-25.7 long_line_in_text_box
 6.7 quit_with_the_verbatim_menu_open
-6.8 text_box_caret
 6.8 verbatim_menu_exit

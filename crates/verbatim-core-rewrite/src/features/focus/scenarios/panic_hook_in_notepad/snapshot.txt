@@ -1,6 +1,0 @@
-# Verbatim's expected speech for panic_hook_in_notepad.
-
-step 1: fault panic-hook
-sound start
-say verbatim-e2e-panic_hook_in_notepad-{run}.txt - Notepad
-say Text editor document alpha beta

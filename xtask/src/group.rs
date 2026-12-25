@@ -169,7 +169,7 @@ mod tests {
 
     #[test]
     fn the_suite_leaves_out_local_only_scenarios() {
-        assert!(!in_suite("notepad_caret"));
+        assert!(!in_suite("notepad_keys"));
         assert!(in_suite("verbatim_menu_exit"));
         assert!(in_suite("agent_reports_an_interactive_window_station"));
     }
