@@ -351,7 +351,7 @@ Each kept crate is checked for unwritable invalid states, no value standing for 
 ## Exit
 
 - Every item above checked or ruled.
-- The review of the whole rewrite's architecture that closes a phase is done, in a session of its own (Dickson, 2026-12-25). The performance measurements that go with it are still to be made.
+- The review of the whole rewrite's architecture that closes a phase is done, in a session of its own (Dickson, 2026-12-25). The performance measurements that go with it are made ([the figures](../../books/dev/src/reference/performance/core.md), "From a key to its speech" and "Wake-ups and processor time").
 - The three features measured against the 2-times target, met or not (Dickson, 2026-12-26).
 - The scenarios recorded again after the last foundation, in the current format, replayed on every push, and run live on Dickson's machine, since GitHub cannot run those that need Windows 11's Notepad or File Explorer (Dickson, 2026-12-23).
 

@@ -34,6 +34,12 @@ with `VERBATIM_E2E_LOG=info`, and on default-mode workloads. Compare with the ea
 records rather than rebuilding old commits, except where no earlier
 figure exists. No per-process energy estimates: they are impractical.
 
+In a web page, a measured key's step ends `until handled`, not `until
+caret`. The agent finds a caret there by reading the page's text before
+it, in Edge while Edge handles the key, so the time to speech grew with
+the caret's place in the page, from 12 to 50 ms over 80 lines
+(2026-12-26).
+
 ### Wake-ups and processor time: cargo xtask trace scenario
 
 `cargo xtask trace scenario <name> --after <seconds> --seconds <seconds>

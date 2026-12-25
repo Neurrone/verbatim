@@ -5,7 +5,7 @@ How fast Verbatim answers depends mostly on how many times it waits for another 
 A figure a test pins is written only in that test; these pages name the test and say what it bounds. Figures only a measurement records are kept in the page for their area:
 
 - [The readers](performance/readers.md): what a reader's callback and its remote programs cost.
-- [Core and input](performance/core.md): a key through the keyboard hook, a caret key's wait, the audio pass, and a line of a process's log.
+- [Core and input](performance/core.md): a key to its speech, wake-ups and processor time, a key through the keyboard hook, a caret key's wait, the audio pass, and a line of a process's log.
 
 How a measurement is taken is in [measuring](../how-to/measuring.md). "This machine" is the development machine: x64, a QEMU virtual machine with 12 virtual processors of an AMD Ryzen 7 5700G and 16 GB of memory under Proxmox, running Windows 11 Pro 25H2, build 26200. Its display adapter, a VirtIO display-only driver, has no 3D acceleration, so the Desktop Window Manager composes on the processor.
 

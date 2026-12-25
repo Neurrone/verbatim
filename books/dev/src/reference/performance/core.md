@@ -1,6 +1,31 @@
 # Performance: Core and input
 
-What a key, a caret key's wait and the audio cost. What counts as a call is in [Performance](../performance.md).
+What a key, a caret key's wait and the audio cost, and what a user waits for from a key to its speech. What counts as a call is in [Performance](../performance.md).
+
+## From a key to its speech
+
+Release build of 1fadab9e8, 2026-12-26, on Windows 11 26H2, build 26300, with nothing else running, by scenarios that are not committed, so nothing in the tree pins these figures. Each is from the key's arrival at the keyboard hook to Core's request to speech, in milliseconds; the first sound follows 0.6 ms later at the median. With fewer than 100 keys, P99 is the maximum.
+
+| Key | Keys | Min | P50 | P95 | P99 | Max |
+|---|---|---|---|---|---|---|
+| Down Arrow in Notepad | 80 | 6.1 | 9.7 | 12.8 | 21.1 | 21.1 |
+| Down Arrow in the Windows Forms text box | 40 | 5.3 | 7.5 | 9.9 | 10.8 | 10.8 |
+| Down Arrow to a plain line of a page in Edge | 60 | 9.2 | 11.7 | 24.1 | 48.9 | 48.9 |
+| Down Arrow to a line with one link in Edge | 60 | 9.9 | 13.1 | 23.9 | 26.0 | 26.0 |
+| Down Arrow to a line with 30 links in Edge | 60 | 34.9 | 42.5 | 54.2 | 61.5 | 61.5 |
+| Up and Down Arrow in a File Explorer folder | 40 | 23.0 | 27.8 | 35.6 | 53.4 | 53.4 |
+| Tab and Shift+Tab in File Explorer Options | 42 | 9.0 | 11.4 | 13.9 | 15.5 | 15.5 |
+| Control while speech plays, to the cut | 40 | 0.0 | 0.1 | 0.4 | 0.4 | 0.4 |
+
+- A caret key's largest part is the wait for its effect, about 4 ms in Notepad and in Edge; the line's read is 1.5 ms in Notepad, 2 to 3 ms for a plain line in Edge and 22 ms for 30 links, all in one remote program.
+- In File Explorer the focus stands in the listener's queue 7 ms at the median, behind the item's selection event, whose walk to its window File Explorer answers first.
+- Notepad's Open dialog is the longest wait seen for a key: 697, 759 and 799 ms from Control+O to its first speech, in 3 runs. The reads wait for the dialog's thread while it builds the dialog, one walk through UI Automation alone for up to 0.3 s.
+- A window's opening makes its first reads slow. In a File Explorer folder's opening, the request that reads its first item's focus took 218 to 273 ms in five recordings, 38 to 65 ms of it UI Automation and the rest MSAA; a CPU trace shows the thread of the folder's window running throughout, filling the folder.
+- The first read of a program's path can wait for the antivirus: once, as Edge opened, `QueryFullProcessImageNameW` held Core's thread for 244 ms until Microsoft Defender's process woke it, in a run with a CPU trace. Of 10,726 such reads in 77 recordings, the next longest took 22 ms.
+
+## Wake-ups and processor time
+
+The same build, by CPU traces, all of Verbatim's processes together. With Down Arrow pressed in Notepad about every half second and its line spoken, 8 s: 4,194 wake-ups and 355 ms of processor time, about 4 per cent of one processor, of which Core's process has 2,057 and 161 ms. The audio thread wakes the most, 874 times. Idle, about 30 s: 321 wake-ups and 32 ms, about 10 a second and a thousandth of one processor; the audio thread does not wake.
 
 ## A key through the keyboard hook
 
