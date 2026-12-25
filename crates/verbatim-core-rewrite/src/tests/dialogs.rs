@@ -1,6 +1,8 @@
-//! The text of a dialog a focus enters, read before the focus is committed.
+//! The text of a dialog a focus enters, read once the focus is committed.
 //! What of a dialog is text is `features::announcement::dialog`'s tests'; here
 //! are the requests.
+
+mod after_commit;
 
 use verbatim_model::objects::{HeldIds, Probe, ProviderAnswer};
 use verbatim_model::property::{PropertyId, PropertyValue};
@@ -27,12 +29,17 @@ use crate::features::announcement::dialog::{BasicRead, ChildRead, NameRead};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::reducer::CHECK;
 
-/// The first requests for the text of a dialog that only the listener read:
-/// its window's element, and the walk.
-const FROM_WINDOW: [&str; 1] = ["ask 40 Read Subtree"];
+/// What the commit does before the text of a dialog that only the listener
+/// read: its watch, then the text's first request, its window's element and the
+/// walk; the old focus's watch ends with the step.
+const COMMITS: [&str; 3] = [
+    "ask 40 Follow",
+    "ask 40 Read Subtree",
+    "cancel 40 Withdrawn",
+];
 
-/// What the commit that follows the text does.
-const COMMITTED: [&str; 3] = ["ask 40 Follow", "say c5 Button", "cancel 40 Withdrawn"];
+/// What follows the text.
+const SAID: [&str; 1] = ["say c5 Button"];
 
 fn text(text: &str) -> PropertyValue {
     PropertyValue::Text(text.to_owned())
@@ -58,11 +65,11 @@ fn enters_a_dialog() -> Rig {
     ];
     let did = rig.answer(Peer::Listener, done(steps));
     assert_eq!(did, ["ask 40 Read"]);
-    assert_eq!(finds(&mut rig, 5, 1), FROM_WINDOW);
+    assert_eq!(finds(&mut rig, 5, 1), COMMITS);
     rig
 }
 
-/// What was read as the dialog's description, once the focus is committed.
+/// What the focus's record holds as the dialog's description.
 #[track_caller]
 fn description(rig: &mut Rig) -> Option<String> {
     let read = super::focus::held(rig).ancestry[1].read.clone();
@@ -159,12 +166,12 @@ fn an_entered_dialogs_text_is_its_description_in_the_ancestry() {
         rig.answer(APP, names(&["Pick a file"])),
         ["ask 40 Read ReadRange"]
     );
-    assert_eq!(rig.answer(APP, only_named(1)), COMMITTED);
+    assert_eq!(rig.answer(APP, only_named(1)), SAID);
     assert_eq!(description(&mut rig).as_deref(), Some("Pick a file"));
     assert_eq!(rig.decided(), Vec::<String>::new());
 
     let mut rig = enters_a_dialog();
-    assert_eq!(rig.answer(APP, from_window(8, walked())), COMMITTED);
+    assert_eq!(rig.answer(APP, from_window(8, walked())), SAID);
     assert_eq!(description(&mut rig), None);
     assert_eq!(rig.decided(), ["no dialog text NotTheWindows"]);
 }
@@ -235,7 +242,12 @@ fn a_dialog_the_outpost_read_is_walked_from_its_node() {
         inputs::committed_read(super::msaa::object(105, ids, true)),
         inputs::walk(vec![dialog], ReaderCrossingWalkEnd::Exhausted),
     ];
-    assert_eq!(rig.answer(APP, done(steps)), ["ask 40 Subtree"]);
+    let committed = [
+        "work FocusWindow(Foreground)",
+        "stop all speech",
+        "ask 40 Subtree",
+    ];
+    assert_eq!(rig.answer(APP, done(steps)), committed);
     let sent = rig.descended.clone().expect("a walk");
     assert!(sent.starts_with("Raw { start: Node(Msaa(Plain("), "{sent}");
     assert!(sent.contains("106"), "{sent}");
@@ -282,8 +294,6 @@ fn a_dialog_the_outpost_read_is_walked_from_its_node() {
         basic("web"),
     ]);
     let said = [
-        "work FocusWindow(Foreground)",
-        "stop all speech",
         "say c106 Dialog Pick a file\nFolder\nC:\\Windows\nAbout\nrich\nPage\nweb",
         "say c105",
     ];
@@ -323,14 +333,14 @@ fn a_dialog_read_for_an_event_is_described_by_its_text() {
         inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
     ];
     assert_eq!(rig.answer(Peer::Listener, done(steps)), ["ask 40 Read"]);
-    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Subtree"]);
     let committed = [
         "ask 40 Follow",
         "work FocusWindow(Foreground)",
         "stop all speech",
-        "say c1 Dialog Saving",
+        "ask 40 Subtree",
     ];
-    assert_eq!(one_text(&mut rig, "Saving"), committed);
+    assert_eq!(finds(&mut rig, 1, 1), committed);
+    assert_eq!(one_text(&mut rig, "Saving"), ["say c1 Dialog Saving"]);
     let mut changed = |text| {
         rig.does(|cx| {
             let focus = cx.focus().expect("a focus");
@@ -369,7 +379,7 @@ fn a_dialog_outside_the_ancestry_read_for_an_event_is_walked_from_its_window() {
     let read = rig.tell_pumped(EventKind::UiaWindowOpened, 1);
     assert_eq!(read, ["ask Listener Read PathFrom"]);
     let read = inputs::event_read(dialog(1));
-    assert_eq!(rig.answer(Peer::Listener, read), FROM_WINDOW);
+    assert_eq!(rig.answer(Peer::Listener, read), ["ask 40 Read Subtree"]);
     let label = child(6, Role::StaticText, &[], None);
     let walked = from_window(1, part(vec![label], ReaderTreeEnd::Done));
     assert_eq!(rig.answer(APP, walked), ["ask 40 Read"]);
@@ -405,7 +415,7 @@ fn a_dialogs_walk_goes_on_through_each_pause() {
         rig.answer(APP, names(&["Two"])),
         ["ask 40 Read ReadRange Read ReadRange Read ReadRange"]
     );
-    assert_eq!(rig.answer(APP, only_named(3)), COMMITTED);
+    assert_eq!(rig.answer(APP, only_named(3)), SAID);
     assert_eq!(description(&mut rig).as_deref(), Some("One\\nTwo\\nThree"));
 }
 
@@ -421,7 +431,7 @@ fn a_focus_in_a_property_page_of_a_dialog_gives_it_no_text() {
         child(8, Role::CheckBox, &[State::Focused], Some(1)),
     ];
     let focused = part(nodes, paused(PauseWhy::Matched));
-    assert_eq!(rig.answer(APP, from_window(4, focused)), COMMITTED);
+    assert_eq!(rig.answer(APP, from_window(4, focused)), SAID);
     assert_eq!(description(&mut rig), None);
     assert_eq!(rig.decided(), Vec::<String>::new());
 }
@@ -437,7 +447,7 @@ fn a_dialogs_walk_cut_short_keeps_its_text() {
         assert_eq!(rig.answer(APP, from_window(4, cut)), ["ask 40 Read"]);
         let did = rig.answer(APP, names(&["Kept"]));
         assert_eq!(did, ["ask 40 Read ReadRange"]);
-        assert_eq!(rig.answer(APP, only_named(1)), COMMITTED);
+        assert_eq!(rig.answer(APP, only_named(1)), SAID);
         assert_eq!(description(&mut rig).as_deref(), Some("Kept"));
         assert_eq!(rig.decided(), [format!("dialog text cut {why:?}")]);
     }
@@ -464,16 +474,16 @@ fn a_dialogs_text_cut_by_its_read_is_said_and_logged() {
             padded: None,
         }),
     ]);
-    assert_eq!(rig.answer(APP, texts), COMMITTED);
+    assert_eq!(rig.answer(APP, texts), SAID);
     assert_eq!(description(&mut rig).as_deref(), Some("its start"));
     assert_eq!(rig.decided(), ["dialog text too long"]);
 }
 
 /// Every request of a dialog's text shares the due of the focus's job, so a
-/// dialog that takes longer, as one that gives new children without end,
-/// gives the focus up: neither it nor the text read is said.
+/// dialog that takes longer, as one that gives new children without end, is
+/// said without its text, and the focus is said.
 #[test]
-fn a_dialog_whose_text_takes_longer_than_the_focuss_due_gives_the_focus_up() {
+fn a_dialog_whose_text_takes_longer_than_the_focuss_due_is_said_without_it() {
     let mut rig = enters_a_dialog();
     let texts = |from: u64| {
         let nodes = vec![child(from, Role::StaticText, &[], None)];
@@ -486,10 +496,14 @@ fn a_dialog_whose_text_takes_longer_than_the_focuss_due_gives_the_focus_up() {
         rig.pass(third).nothing();
         assert_eq!(rig.answer(APP, resumed(number)), ["ask 40 Resume"]);
     }
-    assert_eq!(rig.pass(third + CHECK), ["cancel 40 Withdrawn"]);
+    assert_eq!(
+        rig.pass(third + CHECK),
+        ["say c5 Button", "cancel 40 Withdrawn"]
+    );
+    assert_eq!(description(&mut rig), None);
     assert_eq!(
         rig.decided(),
-        ["gave up focus after waiting: GaveUp(Unanswered(NotResponding))"]
+        ["no dialog text Unread(Unanswered(NotResponding))"]
     );
 }
 
@@ -516,7 +530,7 @@ fn a_label_of_the_next_control_is_left_out() {
         rig.answer(APP, names(&["File name:", "Other"])),
         ["ask 40 Read ReadRange Read ReadRange"]
     );
-    assert_eq!(rig.answer(APP, only_named(2)), COMMITTED);
+    assert_eq!(rig.answer(APP, only_named(2)), SAID);
     assert_eq!(description(&mut rig).as_deref(), Some("Type:"));
 }
 
@@ -556,7 +570,7 @@ fn a_dialogs_texts_are_the_objects_own() {
         basic("v4"),
         failed,
     ];
-    assert_eq!(rig.answer(APP, answered(texts)), COMMITTED);
+    assert_eq!(rig.answer(APP, answered(texts)), SAID);
     assert_eq!(
         description(&mut rig).as_deref(),
         Some("its text\\nLink\\nthe link's\\nBlank v3 described\\nEdit v4 described")
@@ -575,20 +589,20 @@ fn a_dialogs_texts_past_one_request_are_read_by_several() {
     assert_eq!(rig.answer(APP, names(&["last"])), asks("Read ReadRange", 8));
     assert_eq!(rig.answer(APP, only_named(8)), asks("Read ReadRange", 8));
     assert_eq!(rig.answer(APP, only_named(8)), asks("Read ReadRange", 1));
-    assert_eq!(rig.answer(APP, only_named(1)), COMMITTED);
+    assert_eq!(rig.answer(APP, only_named(1)), SAID);
     let said = format!("{}last", "n\\n".repeat(16));
     assert_eq!(description(&mut rig), Some(said));
 }
 
 /// A dialog whose reads fail is said without its text, and why is logged:
-/// its walk, a later part of it, or a whole request. A window that does
-/// not answer ends the focus's job, with nothing committed.
+/// its walk, a later part of it, or a whole request, also of a window that
+/// does not answer.
 #[test]
 fn a_dialog_whose_reads_fail_is_said_without_its_text() {
     let mut rig = enters_a_dialog();
     let root = Done::Read(identified(4, 1, PropertyReads::default()));
     let failed = [StepOutcome::Done(root), StepOutcome::Failed(TIMED_OUT)];
-    assert_eq!(rig.answer(APP, answered(failed)), COMMITTED);
+    assert_eq!(rig.answer(APP, answered(failed)), SAID);
     assert_eq!(description(&mut rig), None);
     assert_eq!(
         rig.decided(),
@@ -600,22 +614,22 @@ fn a_dialog_whose_reads_fail_is_said_without_its_text() {
     let first = part(first, paused(PauseWhy::Budget));
     assert_eq!(rig.answer(APP, from_window(4, first)), ["ask 40 Resume"]);
     let gone = answered([StepOutcome::NotThere(Missing::Id)]);
-    assert_eq!(rig.answer(APP, gone), COMMITTED);
+    assert_eq!(rig.answer(APP, gone), SAID);
     assert_eq!(description(&mut rig), None);
     assert_eq!(rig.decided(), ["no dialog text Unread(Step(NotThere))"]);
 
     let mut rig = enters_a_dialog();
-    assert_eq!(rig.answer(APP, Outcome::NotThere), COMMITTED);
+    assert_eq!(rig.answer(APP, Outcome::NotThere), SAID);
     assert_eq!(
         rig.decided(),
         ["no dialog text Unread(Unanswered(NotThere))"]
     );
 
     let mut rig = enters_a_dialog();
-    rig.answer(APP, Outcome::NotResponding).nothing();
+    assert_eq!(rig.answer(APP, Outcome::NotResponding), SAID);
     assert_eq!(
         rig.decided(),
-        ["gave up focus after waiting: GaveUp(Unanswered(NotResponding))"]
+        ["no dialog text Unread(Unanswered(NotResponding))"]
     );
 }
 
@@ -650,7 +664,7 @@ fn a_text_that_cannot_be_read_says_nothing_and_a_request_past_its_due_ends_the_t
         gone(),
         gone(),
     ];
-    assert_eq!(rig.answer(APP, answered(texts)), COMMITTED);
+    assert_eq!(rig.answer(APP, answered(texts)), SAID);
     assert_eq!(description(&mut rig).as_deref(), Some("Read"));
     assert_eq!(rig.decided(), Vec::<String>::new());
 
@@ -660,7 +674,7 @@ fn a_text_that_cannot_be_read_says_nothing_and_a_request_past_its_due_ends_the_t
         StepOutcome::Failed(Failure::PastDue),
         StepOutcome::Failed(Failure::PastDue),
     ]);
-    assert_eq!(rig.answer(APP, due), COMMITTED);
+    assert_eq!(rig.answer(APP, due), SAID);
     assert_eq!(description(&mut rig), None);
     assert_eq!(
         rig.decided(),
@@ -679,7 +693,7 @@ fn a_dialog_walks_probe_is_written_as_its_answer_arrives() {
     let mut walked = part(Vec::new(), ReaderTreeEnd::Done);
     walked.probes = vec![probe];
     let did: Did = rig.answer(APP, from_window(4, walked));
-    assert_eq!(did, COMMITTED);
+    assert_eq!(did, SAID);
     assert_eq!(focuses(&mut rig, 6, 1), ["ask Listener Read Ancestors"]);
     assert_eq!(
         rig.verdicts.as_deref(),

@@ -88,6 +88,8 @@ pub fn walk(start: Subject<NodeRef>) -> Subtree<ChildRead> {
 /// the node `N` of each that may be read again.
 #[derive(Debug)]
 pub struct Descendants<N = NodeRef> {
+    /// The dialog's automation id, which its own children's roles turn on.
+    dialog: Option<String>,
     nodes: Vec<Child<N>>,
     /// The last of the dialog's own children.
     last: Option<usize>,
@@ -152,9 +154,12 @@ impl<'a, N> Text<'a, N> {
     }
 }
 
-impl<N> Default for Descendants<N> {
-    fn default() -> Self {
+impl<N> Descendants<N> {
+    /// None yet, of a dialog whose automation id is `dialog`.
+    #[must_use]
+    pub const fn of(dialog: Option<String>) -> Self {
         Self {
+            dialog,
             nodes: Vec::new(),
             last: None,
         }
@@ -194,7 +199,8 @@ impl<N> Descendants<N> {
         } = facts;
         let place = self.nodes.len();
         let above = parent.and_then(|parent| self.nodes.get(parent));
-        let role = role_under(role, api, above.and_then(|up| up.automation_id.as_deref()));
+        let up = above.map_or(&self.dialog, |up| &up.automation_id);
+        let role = role_under(role, api, up.as_deref());
         let reached = above.is_none_or(|above| above.entered);
         let entered = reached && role.is_some_and(|role| CONTAINERS.contains(&role));
         let last = match parent {

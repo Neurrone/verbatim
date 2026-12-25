@@ -8,12 +8,17 @@ type Row = (&'static str, Role, &'static [State], Option<usize>);
 
 /// The tree of `rows`, each child's name its node.
 fn tree(rows: &[Row]) -> Descendants<&'static str> {
-    tree_with(rows, &[])
+    tree_with(rows, &[], None)
 }
 
-/// [`tree`], the rows named in `ids` having those automation ids.
-fn tree_with(rows: &[Row], ids: &[(&str, &str)]) -> Descendants<&'static str> {
-    let mut tree = Descendants::default();
+/// [`tree`], the rows named in `ids` having those automation ids,
+/// in a dialog whose own is `dialog`.
+fn tree_with(
+    rows: &[Row],
+    ids: &[(&str, &str)],
+    dialog: Option<&str>,
+) -> Descendants<&'static str> {
+    let mut tree = Descendants::of(dialog.map(str::to_owned));
     for &(name, role, states, parent) in rows {
         let states = states.iter().copied().fold(StateSet::new(), StateSet::with);
         let id = ids.iter().find(|(named, _)| *named == name);
@@ -63,7 +68,7 @@ fn a_suggestion_in_a_dialog_gives_no_text() {
         ("the focus", Role::Button, focused, Some(4)),
     ];
     let texts = |id| {
-        let tree = tree_with(&rows, &[("results", id)]);
+        let tree = tree_with(&rows, &[("results", id)], None);
         let texts: Vec<_> = tree.texts().iter().map(|text| *text.node).collect();
         (texts, tree.end_the_text())
     };
@@ -72,6 +77,24 @@ fn a_suggestion_in_a_dialog_gives_no_text() {
         texts("Results"),
         (vec!["a suggestion", "in the page"], true)
     );
+}
+
+/// So is a static text right in a dialog that is itself the suggestions list.
+#[test]
+fn a_suggestion_right_in_the_dialog_gives_no_text() {
+    let rows = [
+        ("a suggestion", Role::StaticText, &[][..], None),
+        ("a group", Role::Group, &[], None),
+        ("in the group", Role::StaticText, &[], Some(1)),
+    ];
+    let texts = |id| {
+        let tree = tree_with(&rows, &[], Some(id));
+        let texts: Vec<_> = tree.texts().iter().map(|text| *text.node).collect();
+        texts
+    };
+    // The group is a list item too, which is no container.
+    assert_eq!(texts("SuggestionsList"), Vec::<&str>::new());
+    assert_eq!(texts("Results"), ["a suggestion", "in the group"]);
 }
 
 /// A label gives text as a static text does, and its own text is said without

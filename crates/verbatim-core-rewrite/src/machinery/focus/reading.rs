@@ -124,7 +124,7 @@ pub(super) async fn read_and_commit(
             end,
             held: held.held,
         };
-        let commit = corrected(cx, commit, Some(&node)).await?;
+        let commit = corrected(cx, commit);
         if commit_and_run(cx, NodeFound::Node(node.clone()), commit).await == Ran::Stale {
             // Another focus was committed: its watch is not the one pumped.
             pumped = false;

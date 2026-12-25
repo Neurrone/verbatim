@@ -53,15 +53,16 @@ use super::event::{Event, EventElement};
 use super::events::{self, Ended, Refocused, Start};
 use super::failure::{GaveUp, OrEmpty as _};
 use super::links::Watcher;
-use super::object::{self, Object, correct};
+use super::object::{self, Object};
 use super::queue::{Entry, Running};
 use super::reducer::{Decision, NotKept, Shared};
 use super::settings::AppName;
 use super::started::StartedPlace;
 use super::thing::{KeptElement, Thing};
 use super::tickets::{Awaited, Ticket};
-use super::what::{Entered, Gained, On};
+use super::what::{Entered, Gained, On, What};
 use crate::core::Core;
+use crate::features::announcement::Presented;
 use crate::features::{self, ControlRead, EnteredRead, FocusSlot};
 use crate::objects::behaviours::{Behaviours, Judged};
 
@@ -108,23 +109,7 @@ struct Commit<E = AncestryEntry> {
 }
 
 impl Commit<Object> {
-    /// Each control the commit brings into the ancestry, the focus, whose node
-    /// is `focus` when found, then each ancestor walked, with its node.
-    fn objects<'a>(
-        &'a mut self,
-        focus: Option<&'a NodeRef>,
-    ) -> impl Iterator<Item = (&'a mut Object, Option<&'a NodeRef>)> {
-        let walked = self.walked.iter_mut().map(|(object, kept)| {
-            let node = match kept {
-                Kept::Node(node) => Some(&*node),
-                Kept::Unkept => None,
-            };
-            (object, node)
-        });
-        std::iter::once((&mut self.focus, focus)).chain(walked)
-    }
-
-    /// The same, each control's kind chosen again by its parent's automation id:
+    /// The commit, each control's kind chosen again by its parent's automation id:
     /// the next control's up, and the last's that of the entry the walk met,
     /// `met`. A walk that ended short of a control's parent leaves its parent
     /// unknown.
@@ -684,11 +669,7 @@ async fn gain_element(
             end,
             held: held.held,
         };
-        let focus_node = match &node {
-            NodeFound::Node(node) => Some(node.clone()),
-            NodeFound::Unfound | NodeFound::ReaderEnded => None,
-        };
-        let commit = corrected(&mut cx, commit, focus_node.as_ref()).await?;
+        let commit = corrected(&cx, commit);
         if commit_and_run(&mut cx, node, commit).await == Ran::Stale {
             // Another focus was committed: its watch is not the one pumped.
             pumped = false;
@@ -698,21 +679,13 @@ async fn gain_element(
     }
 }
 
-/// `commit`, each control's kind chosen by its parent, then with the reads its
-/// kind's corrections need ([`correct`]). `focus` is the focus's node when
-/// found.
-async fn corrected(
-    cx: &mut Cx,
-    commit: Commit<Object>,
-    focus: Option<&NodeRef>,
-) -> Result<Commit<Object>, GaveUp> {
+/// `commit`, each control's kind chosen by its parent.
+fn corrected(cx: &Cx, commit: Commit<Object>) -> Commit<Object> {
     let met = cx.with(false, |shared| {
         let focus = &shared.core.focus;
         focus.automation_id_met(&commit.held, commit.met)
     });
-    let mut commit = commit.under_parents(met.as_deref());
-    correct(cx, commit.objects(focus)).await?;
-    Ok(commit)
+    commit.under_parents(met.as_deref())
 }
 
 /// How many of `most` ancestors are left to take after `taken`; `None` when
@@ -756,6 +729,10 @@ enum Ran {
 /// the `FocusEntered` list for each ancestor entered, outermost first, and
 /// the `GainFocus` list. A failure, logged by its entry, ends only its list; a
 /// focus executed inside them ends the rest.
+///
+/// A dialog's text is read just before its own list runs, as NVDA reads it
+/// inside the event, once its focus is set (`eventHandler.py` 386 to 419): so
+/// while it is read a key is judged by the new focus.
 async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Object>) -> Ran {
     let committed = cx.with_turn(true, |shared, turn| {
         let trace = turn.borrow().trace();
@@ -783,20 +760,73 @@ async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Object>) -
     }) {
         cx.say([crate::machinery::speech::Span::new(said)]);
     }
-    let (focus, gained, behaviours) = gained;
-    let entered = entered
-        .into_iter()
-        .map(|(ancestor, data, behaviours)| (On::Ancestor(ancestor), data.into(), behaviours));
-    let gained = (On::Focus(focus), gained.into(), behaviours);
-    for (on, what, behaviours) in entered.chain([gained]) {
-        let number = cx.nesting.number();
-        let behaviours = Judged::chosen(behaviours);
-        match events::run(cx, &on, what, behaviours, Start::Top, number).await {
-            Ok(()) | Err(Ended::GaveUp(_)) => {}
-            Err(Ended::Refocused(_)) => return Ran::Ran,
+    let mut texts = DialogTexts::Read;
+    for (ancestor, data, behaviours) in entered {
+        let on = On::Ancestor(ancestor);
+        let data = match texts.presented(cx, &on).await {
+            Some(presented) => data.presented_as(presented),
+            None => data,
+        };
+        if run_gaining(cx, &on, data.into(), behaviours).await == Gaining::Ended {
+            return Ran::Ran;
         }
     }
+    let (focus, data, behaviours) = gained;
+    let on = On::Focus(focus);
+    let data = match texts.presented(cx, &on).await {
+        Some(presented) => Gained::new(presented),
+        None => data,
+    };
+    let _last = run_gaining(cx, &on, data.into(), behaviours).await;
     Ran::Ran
+}
+
+/// Whether a commit's events go on after one of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Gaining {
+    GoesOn,
+    /// A focus executed inside it replaced the commit.
+    Ended,
+}
+
+/// Runs one of a commit's events, `what` about `on`, whose failure ends only
+/// it.
+async fn run_gaining(cx: &mut Cx, on: &On, what: What, behaviours: Behaviours) -> Gaining {
+    let number = cx.nesting.number();
+    let behaviours = Judged::chosen(behaviours);
+    match events::run(cx, on, what, behaviours, Start::Top, number).await {
+        Ok(()) | Err(Ended::GaveUp(_)) => Gaining::GoesOn,
+        Err(Ended::Refocused(_)) => Gaining::Ended,
+    }
+}
+
+/// Whether the texts of a commit's dialogs are still read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DialogTexts {
+    Read,
+    /// One could not be read in time, so no later one is read, however many
+    /// dialogs were entered.
+    Skipped,
+}
+
+impl DialogTexts {
+    /// What the ancestry entry `on` is presented as with its text as its
+    /// description, when it is a dialog with none of its own; `None` when it
+    /// stays as the commit presented it.
+    ///
+    /// Once a text used up the job's time, the job's chain of requests begins
+    /// again, once at most, so that the focus's own text is still read.
+    async fn presented(&mut self, cx: &mut Cx, on: &On) -> Option<Presented> {
+        if *self == Self::Skipped {
+            return None;
+        }
+        let read = object::described(cx, on).await;
+        read.unwrap_or_else(|object::TimeUsedUp| {
+            *self = Self::Skipped;
+            cx.chain_from(cx.now());
+            None
+        })
+    }
 }
 
 impl Cx {

@@ -77,7 +77,7 @@ async fn fails(_cx: &mut Cx, _on: &On, _: &dyn Any) -> Result<Verdict, Ended> {
 }
 
 const ASKS: EntryScript = |cx, on, data| Box::pin(asks(cx, on, data));
-const REFOCUSES: EntryScript = |cx, on, data| Box::pin(refocuses(cx, on, data));
+pub(super) const REFOCUSES: EntryScript = |cx, on, data| Box::pin(refocuses(cx, on, data));
 const PASSES: EntryScript = |_, _, _| Box::pin(async { Ok(Verdict::Pass) });
 const FAILS: EntryScript = |cx, on, data| Box::pin(fails(cx, on, data));
 

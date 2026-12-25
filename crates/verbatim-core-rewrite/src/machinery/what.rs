@@ -267,6 +267,11 @@ impl Entered {
         Self { presented, shape }
     }
 
+    /// The same ancestor, presented as `presented`.
+    pub(crate) fn presented_as(self, presented: Presented) -> Self {
+        Self { presented, ..self }
+    }
+
     /// What the presentability rules read of it beyond what it presents.
     #[must_use]
     pub const fn shape(&self) -> Shape {

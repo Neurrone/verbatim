@@ -7,29 +7,65 @@ use verbatim_protocol::peer::step::{Read as ReadStep, ResumeTree, TreeEnd};
 use verbatim_protocol::peer::walk::Budget;
 use verbatim_protocol::peer::walk_answers::PauseWhy;
 use verbatim_protocol::peer::{
-    CoreRef, Failure, MsaaNodeRef, NodeApi, NodeRef, NotRead, Plan, StepFailed, TextNodeRef,
-    UiaNode, Unanswered,
+    CoreRef, Failure, Identity, MsaaNodeRef, NodeApi, NodeRef, NodeWindow, NotRead, Plan,
+    StepFailed, TextNodeRef, UiaNode, Unanswered,
 };
 
-use super::Object;
+use crate::features::FocusRead;
+use crate::features::announcement::Presented;
 use crate::features::announcement::dialog::{self, BasicRead, Descendants, NameRead, Text, Words};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
-use crate::machinery::reducer::{Decision, NoDialogText};
+use crate::machinery::reducer::{Decision, Defect, NoDialogText, PlanFault};
 use crate::machinery::thing::Thing;
+use crate::machinery::what::On;
+use crate::objects::behaviours::{Behaviours, Is};
+
+/// A dialog with no description of its own, whose text is its description,
+/// NVDA's `Dialog` (`NVDAObjects/behaviors.py` 184 to 189): what its text is
+/// read by.
+#[derive(Debug)]
+pub(in crate::machinery) struct Undescribed {
+    /// `None` when no job and no record holds one.
+    node: Option<NodeRef>,
+    window: NodeWindow,
+    identity: Option<Identity>,
+    automation_id: Option<String>,
+}
+
+impl Undescribed {
+    /// The control of `read` and `behaviours`, found as `node`, in `window`
+    /// with `identity`; `None` for one that is no dialog, or has a description.
+    pub(in crate::machinery) fn of(
+        (read, behaviours): (&FocusRead, Behaviours),
+        node: Option<NodeRef>,
+        (window, identity): (&NodeWindow, Option<&Identity>),
+    ) -> Option<Self> {
+        let own = read.description().or_empty();
+        let blank = own.is_none_or(|own| own.trim().is_empty());
+        (blank && behaviours.has(Is::Dialog)).then(|| Self {
+            node,
+            window: window.clone(),
+            identity: identity.cloned(),
+            automation_id: read.automation_id().or_empty().cloned(),
+        })
+    }
+}
 
 /// Why a dialog has no text to say.
 enum NoText {
-    /// The whole job ends, so.
-    Job(GaveUp),
+    /// Nothing more is answered in the job's time, so.
+    Late(Unanswered),
     /// The dialog is said without it, so.
     Dialog(NoDialogText),
+    /// Its plan named no step: Core's own defect.
+    Defect(NoPlace),
 }
 
 impl From<Unanswered> for NoText {
     fn from(why: Unanswered) -> Self {
         match why {
-            Unanswered::NotResponding | Unanswered::Left => Self::Job(why.into()),
+            Unanswered::NotResponding | Unanswered::Left => Self::Late(why),
             Unanswered::NotThere | Unanswered::ReaderEnded | Unanswered::Malformed => {
                 Self::Dialog(NoDialogText::Unread(NotRead::Unanswered(why)))
             }
@@ -54,40 +90,86 @@ impl From<NotRead> for NoText {
 
 impl From<NoPlace> for NoText {
     fn from(why: NoPlace) -> Self {
-        Self::Job(why.into())
+        Self::Defect(why)
     }
 }
 
-/// The text of `dialog`, a dialog with no description of its own, whose node
-/// is `node`, for its description: NVDA's `Dialog._get_description`
-/// (`NVDAObjects/behaviors.py` 184 to 189). `None` when it has none, or its
-/// reads failed or its reader ended, which is logged.
-pub(super) async fn text(
-    cx: &mut Cx,
-    dialog: &Object,
-    node: Option<&NodeRef>,
-) -> Result<Option<String>, GaveUp> {
-    match text_of(cx, dialog, node).await {
+/// The text of `dialog`, for its description, for an event that reads it.
+/// `None` when it has none, or its reads failed or its reader ended, which is
+/// logged.
+pub(super) async fn text(cx: &mut Cx, dialog: &Undescribed) -> Result<Option<String>, GaveUp> {
+    match text_of(cx, dialog).await {
         Ok(text) => Ok((!text.is_empty()).then_some(text)),
         Err(NoText::Dialog(why)) => {
             cx.log(Decision::NoDialogText(why));
             Ok(None)
         }
-        Err(NoText::Job(why)) => Err(why),
+        Err(NoText::Late(why)) => Err(why.into()),
+        Err(NoText::Defect(why)) => Err(why.into()),
     }
 }
 
-/// The text of `dialog`, whose node is `node`: NVDA's `getDialogText`, empty
-/// when nothing gives text, or the focus in a nested dialog takes it.
+/// A dialog's text was not read in the job's time, its window did not answer or
+/// the user left it, so no later request of the job's chain can be answered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::machinery) struct TimeUsedUp;
+
+/// What the ancestry entry `on` is presented as, its text read now and written
+/// as its description in the focus's record, when it is a dialog with no
+/// description of its own; `None` when nothing changed. Why a text could not be
+/// read is logged, and the dialog is said without it.
+pub(in crate::machinery) async fn described(
+    cx: &mut Cx,
+    on: &On,
+) -> Result<Option<Presented>, TimeUsedUp> {
+    let Some(at) = on.ancestry_entry() else {
+        return Ok(None);
+    };
+    let dialog = cx.with(false, |shared| shared.core.focus.undescribed_at(&at));
+    let Some(dialog) = dialog else {
+        return Ok(None);
+    };
+    let (why, ends) = match text_of(cx, &dialog).await {
+        Ok(text) if text.is_empty() => return Ok(None),
+        Ok(text) => {
+            // An ancestry held no longer takes no text.
+            return Ok(cx.with(true, |shared| {
+                let focus = &mut shared.core.focus;
+                let (read, _, _) = focus.read_at_mut(&at)?;
+                *read = read.described(text);
+                focus.presented_at(&at)
+            }));
+        }
+        Err(NoText::Late(why)) => {
+            let why = NoDialogText::Unread(NotRead::Unanswered(why));
+            (why, Err(TimeUsedUp))
+        }
+        // The reader stopped at the job's due.
+        Err(NoText::Dialog(
+            why @ NoDialogText::Unread(NotRead::Step(StepFailed::Failed(Failure::PastDue))),
+        )) => (why, Err(TimeUsedUp)),
+        Err(NoText::Dialog(why)) => (why, Ok(None)),
+        Err(NoText::Defect(why)) => {
+            let fault = PlanFault::no_place(why);
+            cx.log(Decision::Defect(Defect::Plan(fault)));
+            return Ok(None);
+        }
+    };
+    cx.log(Decision::NoDialogText(why));
+    ends
+}
+
+/// The text of `dialog`: NVDA's `getDialogText`, empty when nothing gives text,
+/// or the focus in a nested dialog takes it.
 ///
 /// With no node, the dialog is a UI Automation element that the listener
 /// read, since the outpost keeps the node of each object it reads: it is
 /// found again as the element of its window, which is the dialog only when
 /// their identities are one.
-async fn text_of(cx: &mut Cx, dialog: &Object, node: Option<&NodeRef>) -> Result<String, NoText> {
+async fn text_of(cx: &mut Cx, dialog: &Undescribed) -> Result<String, NoText> {
     let about = Thing::from(&dialog.window);
     let mut plan = Plan::new();
-    let (start, found) = if let Some(node) = node {
+    let (start, found) = if let Some(node) = &dialog.node {
         (Subject::from(node), None)
     } else {
         let window = Subject::<CoreRef<UiaNode>>::window(dialog.window.handle);
@@ -107,7 +189,7 @@ async fn text_of(cx: &mut Cx, dialog: &Object, node: Option<&NodeRef>) -> Result
         }
     }
     let mut part = got.get(walk)?;
-    let mut below = Descendants::default();
+    let mut below = Descendants::of(dialog.automation_id.clone());
     loop {
         for branch in part.nodes {
             below.take(branch);

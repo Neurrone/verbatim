@@ -12,6 +12,8 @@
 
 mod dialogs;
 
+pub(in crate::machinery) use dialogs::{TimeUsedUp, Undescribed, described};
+
 use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::step::{Found, Read};
 use verbatim_protocol::peer::{
@@ -28,7 +30,7 @@ use super::what::On;
 use crate::core::Core;
 use crate::features::announcement::Presented;
 use crate::features::{AncestryRead, ControlRead, FocusRead, ParentRead, Placed, own_program};
-use crate::objects::behaviours::{self, Behaviours, ClassRead, Is, Judged, Rules};
+use crate::objects::behaviours::{self, Behaviours, ClassRead, Judged, Rules};
 
 /// A control as read, with its kind.
 pub(crate) struct Object {
@@ -114,22 +116,19 @@ pub(in crate::machinery) const fn own(core: &Core) -> ProcessRun {
     core.own
 }
 
-/// Makes the reads that the corrections of each of `objects` need, each with
-/// its node when a job holds it, and writes what they answer into it. A
-/// correction whose reads fail leaves its object as it was read.
-pub(in crate::machinery) async fn correct<'a>(
-    cx: &mut Cx,
-    objects: impl IntoIterator<Item = (&'a mut Object, Option<&'a NodeRef>)>,
-) -> Result<(), GaveUp> {
-    for (object, node) in objects {
-        let own = object.read.description().or_empty();
-        let blank = own.is_none_or(|own| own.trim().is_empty());
-        if blank
-            && object.behaviours().has(Is::Dialog)
-            && let Some(text) = dialogs::text(cx, object, node).await?
-        {
-            object.read = object.read.described(text);
-        }
+/// Makes the reads that the corrections of `object` need, whose node is `node`
+/// when a job holds it, and writes what they answer into it. A correction
+/// whose reads fail leaves the object as it was read.
+async fn correct(cx: &mut Cx, object: &mut Object, node: Option<NodeRef>) -> Result<(), GaveUp> {
+    let dialog = Undescribed::of(
+        (&object.read, object.behaviours()),
+        node,
+        (&object.window, object.identity.as_ref()),
+    );
+    if let Some(dialog) = dialog
+        && let Some(text) = dialogs::text(cx, &dialog).await?
+    {
+        object.read = object.read.described(text);
     }
     Ok(())
 }
@@ -152,7 +151,7 @@ pub(crate) async fn presented(cx: &mut Cx, on: &On) -> Result<Option<(Presented,
     if let Some(kept) = kept {
         object.behaviours = kept;
     }
-    correct(cx, [(&mut object, node.as_ref())]).await?;
+    correct(cx, &mut object, node).await?;
     Ok(Some((
         object.presented(),
         Judged::chosen(object.behaviours()),

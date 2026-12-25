@@ -24,6 +24,7 @@ use crate::machinery::commands::AncestryNode;
 use crate::machinery::dump::TopLevelApi;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::foreground::Foreground;
+use crate::machinery::object::Undescribed;
 use crate::machinery::settings::AppName;
 use crate::machinery::speech::{Announced, Utterances};
 use crate::machinery::text::HeldRange;
@@ -375,6 +376,30 @@ impl Focus {
             (_, Kept::Node(node)) => Some(node.clone()),
             (_, Kept::Unkept) => None,
         }
+    }
+
+    /// The ancestry entry `at` as a dialog with no description of its own,
+    /// while its commit is held; `None` for any other.
+    pub(in crate::machinery) fn undescribed_at(
+        &self,
+        at: &AsOf<Self, Place>,
+    ) -> Option<Undescribed> {
+        let entry = self.entry(at)?;
+        let node = match self.place(at)? {
+            0 => match &self.now {
+                Now::Live(live) => match &live.reach {
+                    Reach::Watched { node, .. } => Some(node.clone()),
+                    Reach::Unfound => None,
+                },
+                Now::Starting | Now::Detached(_) => None,
+            },
+            _ => self.ancestor_node(at),
+        };
+        Undescribed::of(
+            (&entry.read, entry.composed.behaviours()),
+            node,
+            (&entry.window, entry.identity.as_ref()),
+        )
     }
 
     /// The automation id of the entry a walk given the ancestry `held` met at

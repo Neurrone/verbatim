@@ -64,7 +64,7 @@ The rules NVDA writes as class methods, a simple child's parent at child 0 with 
 
 ## A dialog's text
 
-An entered dialog says its text, NVDA's `Dialog._get_description`: its own description, else `getDialogText`, which Core runs over the nodes the reader's walk down answers (`features/announcement/dialog.rs`). The walk crosses into a child window by that window's API, as NVDA's children do, so a static text's next child is the control's window, as NVDA sees it. On Notepad's Open dialog that says "Open dialog File name:", as NVDA does; the walk took 382 ms and 1,949 calls for 46 nodes in one live run (2026-12-16, debug build), most of it in UI Automation's own walker.
+An entered dialog says its text, NVDA's `Dialog._get_description`: its own description, else `getDialogText`, which Core runs over the nodes the reader's walk down answers (`features/announcement/dialog.rs`). Each entered dialog's text is read once the focus is committed, just before the dialog is said, so while it is read the old speech has stopped and a key acts on the new focus. A text that runs out of the job's time costs the dialogs their text and never the focus. The walk crosses into a child window by that window's API, as NVDA's children do, so a static text's next child is the control's window, as NVDA sees it. On Notepad's Open dialog that says "Open dialog File name:", as NVDA does; the walk took 382 ms and 1,949 calls for 46 nodes in one live run (2026-12-16, debug build), most of it in UI Automation's own walker.
 
 ## Time limits
 
