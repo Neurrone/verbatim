@@ -1,0 +1,259 @@
+//! Throwaway: where a program's walk ends early, whether a call at each of its ends
+//! finds all that it missed, and what that costs.
+//! edges scan|time <label> (<program> <arguments>...)
+//! `elements.rs` is a copy of `crates/verbatim-live/src/program/elements.rs`. Run by the
+//! `desk` tool of `../what-a-program-costs-beside-calls/desk.cs.txt`.
+#![allow(unsafe_code, missing_docs, warnings)]
+#[path = "elements.rs"]
+mod elements;
+use elements::Elements;
+use std::collections::{BTreeMap, HashMap};
+use std::time::{Duration, Instant};
+use verbatim_uia::Uia;
+use verbatim_uia_rops::{Builder, Comparison, Error, NavigationDirection as Nav, Value};
+use verbatim_windows_calls::api::uia::UiaPropertyId;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::UI::Accessibility::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{BOOL, Interface};
+type El = IUIAutomationElement;
+type Id = Vec<i32>;
+/// What the recorded dialog walks asked of each control, with what the walk turns on.
+const SET: [i32; 17] = [30003, 30008, 30009, 30010, 30011, 30012, 30016, 30019, 30020, 30022, 30025, 30046, 30070, 30079, 30086, 30103, 30174];
+const CONTROL: i32 = 30016;
+fn windows_of(parent: Option<isize>, all: bool) -> Vec<isize> {
+    unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL { unsafe { (*(l.0 as *mut Vec<isize>)).push(h.0 as isize) }; true.into() }
+    let mut v: Vec<isize> = Vec::new();
+    unsafe { match parent { None => { let _ = EnumWindows(Some(each), LPARAM(&raw mut v as isize)); } Some(p) => { let _ = EnumChildWindows(Some(HWND(p as *mut _)), Some(each), LPARAM(&raw mut v as isize)); } } }
+    if !all { v.retain(|h| unsafe { IsWindowVisible(HWND(*h as *mut _)).as_bool() }) }
+    v
+}
+fn owner(h: isize) -> (u32, u32) { let mut p = 0; let t = unsafe { GetWindowThreadProcessId(HWND(h as *mut _), Some(&mut p)) }; (p, t) }
+fn class(h: isize) -> String { let mut b = [0u16; 200]; let n = unsafe { GetClassNameW(HWND(h as *mut _), &mut b) }; String::from_utf16_lossy(&b[..n as usize]) }
+fn rid(e: &El) -> Id { verbatim_uia::runtime_id(e).unwrap_or_default() }
+fn hwnd(e: &El) -> isize { unsafe { e.CurrentNativeWindowHandle().map(|h| h.0 as isize).unwrap_or(0) } }
+fn show(e: &El) -> String { unsafe { format!("[type {} {:?} class {:?} {:?}]", e.CurrentControlType().map(|t| t.0).unwrap_or(-1), e.CurrentName().map(|s| s.to_string().chars().take(25).collect::<String>()).unwrap_or("ERR".into()), e.CurrentClassName().map(|s| s.to_string().chars().take(40).collect::<String>()).unwrap_or_default(), rid(e)) } }
+fn ms(d: Duration) -> f64 { d.as_secs_f64() * 1000.0 }
+fn stats(v: &[Duration]) -> String { if v.is_empty() { return "none".into() } let mut v = v.to_vec(); v.sort(); format!("{:.2}, {:.2}", ms(v[v.len() / 2]), ms(v[v.len() - 1])) }
+fn found(r: windows::core::Result<El>) -> Result<Option<El>, i32> { match r { Ok(e) => Ok(Some(e)), Err(x) if x.code().is_ok() => Ok(None), Err(x) => Err(x.code().0) } }
+
+struct T { client: Uia, raw: IUIAutomationTreeWalker, control: IUIAutomationTreeWalker, cr: IUIAutomationCacheRequest, ids: Vec<UiaPropertyId> }
+/// How a walk goes: everything in the raw view, or as the dialog's.
+#[derive(Clone, Copy, PartialEq)]
+enum View { All, Dialog }
+/// Whether each end is asked again by a call.
+#[derive(Clone, Copy, PartialEq)]
+enum Ends { Asked, Taken, Window }
+#[derive(Default, Debug, Clone)]
+struct Cost { programs: usize, refused: usize, calls: usize, ends: usize, resumed: usize, errors: Vec<String> }
+const CONTAINERS: [i32; 4] = [50033, 50032, 50026, 50025];
+const CAP: usize = 1500;
+fn cached_i(e: &El, id: i32) -> i32 { unsafe { e.GetCachedPropertyValue(UIA_PROPERTY_ID(id)).ok().and_then(|v| i32::try_from(&v).ok()).unwrap_or(0) } }
+fn cached_b(e: &El, id: i32) -> bool { unsafe { e.GetCachedPropertyValue(UIA_PROPERTY_ID(id)).ok().and_then(|v| bool::try_from(&v).ok()).unwrap_or(false) } }
+impl T {
+    fn new() -> Self {
+        let client = Uia::new().unwrap();
+        unsafe { if let Ok(c) = client.client().cast::<IUIAutomation2>() { let _ = c.SetConnectionTimeout(4000); let _ = c.SetTransactionTimeout(4000); } }
+        let raw = client.raw_view_walker().unwrap(); let control = client.control_view_walker().unwrap();
+        let cr = unsafe { let cr = client.client().CreateCacheRequest().unwrap(); for id in SET { cr.AddProperty(UIA_PROPERTY_ID(id)).unwrap(); } cr.SetTreeFilter(&client.raw_condition().unwrap()).unwrap(); cr };
+        T { client, raw, control, cr, ids: SET.iter().copied().map(UiaPropertyId).collect() }
+    }
+    /// What each neighbour of `e` is by a call.
+    fn calls4(&self, e: &El) -> [Result<Option<El>, i32>; 4] { unsafe { [found(self.raw.GetFirstChildElement(e)), found(self.raw.GetNextSiblingElement(e)), found(self.raw.GetLastChildElement(e)), found(self.raw.GetParentElement(e))] } }
+    fn program4(&self, e: &El) -> Result<Vec<Option<El>>, String> {
+        let mut b = Builder::new(); let i = b.import_element(e); let l = b.new_array(); let l = b.add_to_results(l);
+        for d in [Nav::FirstChild, Nav::NextSibling, Nav::LastChild, Nav::Parent] { let x = b.navigate(i, d); b.array_append(l, x); }
+        let ran = b.finish().execute().map_err(|x| if let Error::Import(c) = &x { format!("import {:?}", c.code()) } else { x.to_string() })?;
+        Ok(ran.get(l).map_err(|x| x.to_string())?.into_iter().map(|v| if let Value::Element(e) = v { Some(e) } else { None }).collect())
+    }
+    fn enters(e: &El, view: View) -> bool { view == View::All || !cached_b(e, CONTROL) || CONTAINERS.contains(&cached_i(e, 30003)) && cached_b(e, 30010) && !cached_b(e, 30022) }
+    fn kept(e: &El, view: View) -> bool { view == View::All || cached_b(e, CONTROL) }
+    /// `start` and all after it at its level, with what is below each, by programs; and
+    /// from every end, by a call, on to what the program did not find.
+    fn from(&self, start: El, view: View, ends: Ends, out: &mut Vec<El>, cost: &mut Cost) {
+        let mut at = Some(start);
+        while let Some(x) = at.take() {
+            if out.len() > CAP { return }
+            cost.programs += 1;
+            match self.run(&x, view, ends == Ends::Window && cached_i(&x, 30020) != 0) {
+                Ok((elements, marks)) => {
+                    let mut nodes = elements.iter();
+                    for m in marks.chunks(2) {
+                        if m[0] == 0 { let e = nodes.next().unwrap(); if Self::kept(e, view) { out.push(e.clone()) } continue }
+                        cost.ends += 1;
+                        if ends == Ends::Taken { continue }
+                        let e = &elements[m[1] as usize]; cost.calls += 1;
+                        let more = unsafe { if m[0] == 1 { found(self.raw.GetFirstChildElementBuildCache(e, &self.cr)) } else { found(self.raw.GetNextSiblingElementBuildCache(e, &self.cr)) } };
+                        match more { Ok(None) => {} Ok(Some(y)) => { cost.resumed += 1; self.from(y, view, ends, out, cost) } Err(c) => cost.errors.push(format!("{c:x} at {}", show(e))) }
+                    }
+                }
+                Err(why) => {
+                    // This one by calls, and the next again by a program.
+                    cost.refused += 1; if cost.errors.len() < 6 { cost.errors.push(why) }
+                    if Self::kept(&x, view) { out.push(x.clone()) }
+                    if Self::enters(&x, view) { cost.calls += 1; if let Ok(Some(y)) = found(unsafe { self.raw.GetFirstChildElementBuildCache(&x, &self.cr) }) { self.from(y, view, ends, out, cost) } }
+                    cost.calls += 1; at = found(unsafe { self.raw.GetNextSiblingElementBuildCache(&x, &self.cr) }).ok().flatten();
+                }
+            }
+        }
+    }
+    /// `held`: a window found by a call, from which a program steps down past its child
+    /// windows and its title bar with no sign, so that a call takes that step.
+    fn run(&self, start: &El, view: View, held: bool) -> Result<(Vec<El>, Vec<u32>), String> {
+        let mut b = Builder::new();
+        let fill = Elements::new(&mut b, &self.ids);
+        let [list, marks] = [(); 2].map(|()| { let l = b.new_array(); b.add_to_results(l) });
+        let i = b.import_element(start); let at = b.new_null_element(); b.set(at, i);
+        let (count, index, one, zero, two, cap) = (b.new_uint(0), b.new_uint(0), b.uint(1), b.uint(0), b.uint(2), b.uint(400));
+        let (stack, places) = (b.new_array(), b.new_array());
+        let go = b.new_bool(true); let held = b.new_bool(held); let no = b.bool(false);
+        b.while_(|b| { let c = b.compare(count, cap, Comparison::LessThan); b.and(go, c) }, |b| {
+            fill.fill(b, at); b.array_append(list, at); b.array_append(marks, zero); b.set(index, count); b.array_append(marks, index); b.add_assign(count, one);
+            let enter = b.new_bool(view == View::All);
+            if view == View::Dialog {
+                let control: verbatim_uia_rops::Reg<verbatim_uia_rops::kind::Bool> = b.property(at, CONTROL).assume();
+                let other = b.not(control);
+                b.if_else(other, |b| b.set(enter, other), |b| {
+                    let kind: verbatim_uia_rops::Reg<verbatim_uia_rops::kind::Int> = b.property(at, 30003).assume();
+                    let is = b.new_bool(false);
+                    for c in CONTAINERS { let c = b.int(c); let e = b.equal(kind, c); let v = b.or(is, e); b.set(is, v); }
+                    b.if_(is, |b| {
+                        let on: verbatim_uia_rops::Reg<verbatim_uia_rops::kind::Bool> = b.property(at, 30010).assume();
+                        let off: verbatim_uia_rops::Reg<verbatim_uia_rops::kind::Bool> = b.property(at, 30022).assume();
+                        let seen = b.not(off); let v = b.and(on, seen); b.set(enter, v);
+                    });
+                });
+            }
+            let down = b.new_null_element();
+            b.if_(enter, |b| {
+                b.if_else(held, |_| {}, |b| { let d = b.navigate(at, Nav::FirstChild); b.set(down, d); });
+                let none = b.is_null(down); b.if_(none, |b| { b.array_append(marks, one); b.array_append(marks, index); });
+            });
+            b.set(held, no);
+            let none = b.is_null(down);
+            b.if_else(none, |b| {
+                let look = b.new_bool(true);
+                b.while_(|b| b.and(look, look), |b| {
+                    let next = b.navigate(at, Nav::NextSibling);
+                    let end = b.is_null(next);
+                    b.if_else(end, |b| {
+                        b.array_append(marks, two); b.array_append(marks, index);
+                        let size = b.array_size(stack); let empty = b.equal(size, zero);
+                        b.if_else(empty, |b| { b.set(look, no); b.set(go, no); }, |b| { let last = b.subtract(size, one); let up = b.array_remove_at(stack, last).assume(); b.set(at, up); let p = b.array_remove_at(places, last).assume(); b.set(index, p); });
+                    }, |b| { b.set(at, next); b.set(look, no); });
+                });
+            }, |b| {
+                b.array_append(stack, at);
+                // A register is appended as it is, not as what it held: a copy.
+                let copy = b.add(index, zero); b.array_append(places, copy); b.set(at, down);
+            });
+        });
+        let ran = b.finish().execute().map_err(|x| if let Error::Import(c) = &x { format!("import {:?}", c.code()) } else { x.to_string() })?;
+        let e = ran.get(list).map_err(|x| x.to_string())?.into_iter().filter_map(|v| if let Value::Element(e) = v { Some(e) } else { None }).collect();
+        let m: Vec<u32> = ran.get(marks).map_err(|x| x.to_string())?.into_iter().map(|v| match v { Value::Uint(u) => u, o => panic!("{o:?}") }).collect();
+        Ok((e, m))
+    }
+    /// The same by calls, as the outpost walks: the control view for a dialog.
+    fn by_calls(&self, start: Option<El>, view: View, out: &mut Vec<El>, calls: &mut usize) {
+        let w = if view == View::All { &self.raw } else { &self.control };
+        let mut at = start;
+        while let Some(x) = at.take() {
+            if out.len() > CAP { return }
+            out.push(x.clone());
+            if Self::enters(&x, view) { *calls += 1; let y = found(unsafe { w.GetFirstChildElementBuildCache(&x, &self.cr) }).ok().flatten(); if y.is_some() { self.by_calls(y, view, out, calls) } }
+            *calls += 1; at = found(unsafe { w.GetNextSiblingElementBuildCache(&x, &self.cr) }).ok().flatten();
+        }
+    }
+    fn way(&self, root: &El, view: View, way: usize) -> (Vec<Id>, Duration, Cost) {
+        let (mut out, mut cost) = (vec![], Cost::default()); let t = Instant::now(); cost.calls = 1;
+        if way == 0 { let w = if view == View::All { &self.raw } else { &self.control }; self.by_calls(found(unsafe { w.GetFirstChildElementBuildCache(root, &self.cr) }).ok().flatten(), view, &mut out, &mut cost.calls); }
+        else if let Ok(Some(x)) = found(unsafe { self.raw.GetFirstChildElementBuildCache(root, &self.cr) }) { self.from(x, view, match way { 1 => Ends::Window, 2 => Ends::Taken, _ => Ends::Asked }, &mut out, &mut cost) }
+        let took = t.elapsed(); (out.iter().map(rid).collect(), took, cost)
+    }
+    fn scan(&self, h: isize) {
+        let Ok(root) = self.client.window_live(h) else { println!("  no element"); return };
+        println!("\n== window {} {:?} owner {:?}; child windows {:?}", show(&root), class(h), owner(h), { let mut m: BTreeMap<(String, bool, bool), usize> = BTreeMap::new(); for c in windows_of(Some(h), true) { *m.entry((class(c), owner(c).1 == owner(h).1, owner(c).0 == owner(h).0)).or_default() += 1 } m });
+        // Everything by calls, with each one's nearest window.
+        let mut todo = vec![(root, h)]; let mut n = 0; let mut tally: BTreeMap<String, usize> = BTreeMap::new(); let mut told: BTreeMap<String, usize> = BTreeMap::new();
+        let began = Instant::now();
+        while let Some((e, near)) = todo.pop() {
+            n += 1; if n > 700 || began.elapsed() > Duration::from_secs(45) { println!("  capped at {n}"); break }
+            let near = match hwnd(&e) { 0 => near, x => x };
+            let c = self.calls4(&e); 
+            let mut at = c[0].clone().ok().flatten(); let mut kids = vec![];
+            while let Some(k) = at { at = found(unsafe { self.raw.GetNextSiblingElement(&k) }).ok().flatten(); kids.push((k, near)); if kids.len() > 400 { break } }
+            kids.reverse(); todo.extend(kids);
+            let p = match self.program4(&e) { Ok(p) => p, Err(x) => { *tally.entry(format!("refused: {x}")).or_default() += 1; let k = format!("refused {x} class {:?} window {}", unsafe { e.CurrentClassName() }.map(|s| s.to_string()).unwrap_or_default(), hwnd(&e) != 0); *told.entry(k).or_default() += 1; continue } };
+            for (d, (c, p)) in ["first", "next", "last", "parent"].iter().zip(c.iter().zip(&p)) {
+                let c = match c { Ok(c) => c, Err(x) => { *tally.entry(format!("{d} call failed {x:x}")).or_default() += 1; continue } };
+                let (ci, pi) = (c.as_ref().map(rid), p.as_ref().map(rid));
+                let what = match (&ci, &pi) { (a, b) if a == b => if a.is_none() { "both none" } else { "same" }, (Some(_), None) => "LOST", (None, Some(_)) => "ONLY PROGRAM", _ => "OTHER ONE" };
+                *tally.entry(format!("{d} {what}")).or_default() += 1;
+                if what != "same" && what != "both none" {
+                    let y = c.as_ref().or(p.as_ref()).unwrap(); let own = hwnd(y);
+                    let held = windows_of(Some(near), true);
+                    let sign = if *d == "parent" { "up".to_string() } else if own == 0 { "NO WINDOW".into() } else { let (a, b) = (owner(own), owner(near)); format!("{} {}", if a.0 != b.0 { "other process" } else if a.1 != b.1 { "other thread" } else { "same thread" }, if held.contains(&own) { "held by nearest" } else { "NOT HELD BY NEAREST" }) };
+                    let k = format!("{what} {d} of {} near {:?}: {sign}; call {} program {}", show(&e), class(near), c.as_ref().map(show).unwrap_or_default(), p.as_ref().map(show).unwrap_or_default());
+                    if told.len() < 26 { *told.entry(k).or_default() += 1; }
+                }
+            }
+        }
+        println!("  {n} controls: {tally:?}"); for (k, v) in told { println!("    {v}x {k}") }
+        for view in [View::All, View::Dialog] {
+            let (a, b, c, d) = (self.way(&self.client.window_live(h).unwrap(), view, 0), self.way(&self.client.window_live(h).unwrap(), view, 1), self.way(&self.client.window_live(h).unwrap(), view, 2), self.way(&self.client.window_live(h).unwrap(), view, 3)); 
+            let name = if view == View::All { "WHOLE TREE" } else { "AS A DIALOG" };
+            println!("  {name}: by calls {} in {:.1} ms, {} calls; by programs with calls at their ends {} in {:.1}, SAME {}, {:?}; ends taken {} in {:.1}, same {}", a.0.len(), ms(a.1), a.2.calls, b.0.len(), ms(b.1), a.0 == b.0, b.2, c.0.len(), ms(c.1), a.0 == c.0);
+            println!("    a found window given to a program: same {}, {:?}, missing {:?}", a.0 == d.0, d.2, a.0.iter().filter(|x| !d.0.contains(x)).take(6).collect::<Vec<_>>());
+            if a.0 != b.0 { let m: Vec<_> = a.0.iter().filter(|x| !b.0.contains(x)).take(5).collect(); let x: Vec<_> = b.0.iter().filter(|x| !a.0.contains(x)).take(5).collect(); println!("    missing {m:?} extra {x:?}; first difference at {:?}", a.0.iter().zip(&b.0).position(|(x, y)| x != y)) }
+        }
+    }
+    fn siblings(&self, e: &El, most: u32, way: usize) -> usize {
+        let step = |x: &El| found(unsafe { self.raw.GetNextSiblingElementBuildCache(x, &self.cr) }).ok().flatten();
+        let mut n = 0;
+        if way == 0 { let mut at = step(e); while let Some(x) = at { n += 1; if n == most as usize { break } at = step(&x) } return n }
+        let mut from = e.clone();
+        loop {
+            let mut b = Builder::new(); let fill = Elements::new(&mut b, &self.ids); let l = b.new_array(); let l = b.add_to_results(l);
+            let i = b.import_element(&from); let at = b.new_null_element(); let x = b.navigate(i, Nav::NextSibling); b.set(at, x);
+            let (count, one, cap) = (b.new_uint(n as u32), b.uint(1), b.uint(most));
+            b.while_(|b| { let z = b.is_null(at); let s = b.not(z); let c = b.compare(count, cap, Comparison::LessThan); b.and(s, c) }, |b| { fill.fill(b, at); b.array_append(l, at); b.add_assign(count, one); let x = b.navigate(at, Nav::NextSibling); b.set(at, x); });
+            let got = b.finish().execute().unwrap().get(l).unwrap(); n += got.len();
+            if n == most as usize || way == 2 { return n }
+            if let Some(Value::Element(x)) = got.into_iter().last() { from = x }
+            match step(&from) { None => return n, Some(x) => { n += 1; from = x; if n == most as usize { return n } } }
+        }
+    }
+    fn time(&self, h: isize, kind: i32) {
+        let root = self.client.window_live(h).unwrap(); let mut t = vec![vec![]; 9]; let mut n = vec![(0, 0); 9]; let mut costs = vec![Cost::default(); 3];
+        // The first control of the kind, and one of its row with only three after it.
+        let c = unsafe { self.client.client().CreatePropertyCondition(UIA_ControlTypePropertyId, &windows::Win32::System::Variant::VARIANT::from(kind)).unwrap() };
+        let all = unsafe { root.FindAll(TreeScope_Subtree, &c) }.unwrap(); let len = unsafe { all.Length() }.unwrap_or(0).min(200);
+        let mut row: Vec<El> = vec![];
+        for i in 0..len { let e = unsafe { all.GetElement(i).unwrap() }; let mut r = vec![e]; while r.len() < 100 { match found(unsafe { self.raw.GetNextSiblingElement(r.last().unwrap()) }) { Ok(Some(x)) => r.push(x), _ => break } } if r.len() > row.len() && self.program4(&r[0]).is_ok() { row = r } if row.len() > 11 { break } }
+        println!("  row of {}", row.len());
+        for round in 0..22 { for k in 0..9 { let way = (k + round * 4) % 9;
+            let count; let took;
+            if way < 3 { let (ids, d, cost) = self.way(&root, View::Dialog, way); count = (ids.len(), cost.calls); took = d; costs[way] = cost }
+            else { if row.len() < 5 { continue } let e = if way < 6 { &row[0] } else { &row[row.len() - 4] }; let at = Instant::now(); let c = self.siblings(e, 10, way % 3); took = at.elapsed(); count = (c, 0) }
+            if round > 1 { t[way].push(took); n[way] = count }
+        } }
+        for (i, name) in ["dialog walk by calls", "dialog walk by programs, ends asked", "dialog walk by programs, ends taken", "ten siblings by calls", "ten by a program, end asked", "ten by a program, end taken", "last three by calls", "last three by a program, end asked", "last three by a program, end taken"].iter().enumerate() { println!("  {name}: {} ms; found, calls {:?}", stats(&t[i]), n[i]) }
+        println!("  {:?}", costs[1]);
+    }
+}
+fn main() {
+    unsafe { let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2); }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let t = T::new(); let before = windows_of(None, false);
+    let settle = Duration::from_secs(std::env::var("EDGES_SETTLE").ok().and_then(|s| s.parse().ok()).unwrap_or(5));
+    let kind = std::env::var("EDGES_KIND").ok().and_then(|s| s.parse().ok()).unwrap_or(50000);
+    println!("######## {}", args[1]);
+    let mut kid = std::process::Command::new(&args[2]).args(&args[3..]).stdin(std::process::Stdio::piped()).spawn().expect("starts");
+    let began = Instant::now(); let mut now = vec![];
+    while began.elapsed() < Duration::from_secs(20) { std::thread::sleep(Duration::from_millis(300)); now = windows_of(None, false); now.retain(|w| !before.contains(w) && class(*w) != "ConsoleWindowClass" && class(*w) != "PseudoConsoleWindow"); if !now.is_empty() && began.elapsed() > settle { break } }
+    // The first ask may build a tree.
+    for h in &now { if let Ok(r) = t.client.window_live(*h) { let _ = unsafe { r.FindAll(TreeScope_Subtree, &t.client.raw_condition().unwrap()) }; } }
+    std::thread::sleep(Duration::from_millis(1500));
+    for h in now.iter().take(4) { if args[0] == "scan" { t.scan(*h) } else { println!("-- {:?}", class(*h)); t.time(*h, kind) } }
+    let _ = kid.kill(); let _ = kid.wait();
+}

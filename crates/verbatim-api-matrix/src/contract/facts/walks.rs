@@ -1,6 +1,9 @@
 //! What a program sees of a window's children, beside what calls see: the parts
 //! that UI Automation adds, and child windows, of the window's own thread and of
-//! another. The walk down stays on calls by it.
+//! another. The walk down stays on calls by it. A program that walks sideways
+//! misses nothing if a call asks again at its end, and one that walks down only
+//! if a call also takes the step down from a window it is given
+//! (`experiments/a-program-ends-its-walk-at-another-threads-child-window/`).
 
 use verbatim_uia::{Uia, runtime_id};
 use verbatim_uia_rops::{Builder, Error, NavigationDirection, Status, Value};
@@ -101,12 +104,50 @@ fn by_program(element: &IUIAutomationElement) -> Around {
     }
 }
 
+#[expect(unsafe_code, reason = "a raw COM call on a live element")]
+fn next_by_a_call(client: &Uia, element: &IUIAutomationElement) -> IUIAutomationElement {
+    let walker = client.raw_view_walker().expect("a walker");
+    // SAFETY: a live walker and a live element.
+    unsafe { walker.GetNextSiblingElement(element) }.expect("a next sibling")
+}
+
+/// Every sibling after `element` that a program finds.
+fn on_by_program(element: &IUIAutomationElement) -> Vec<Id> {
+    let mut b = Builder::new();
+    let element = b.import_element(element);
+    let found = b.new_array();
+    let found = b.add_to_results(found);
+    let at = b.new_null_element();
+    let next = b.navigate(element, NavigationDirection::NextSibling);
+    b.set(at, next);
+    b.while_(
+        |b| {
+            let none = b.is_null(at);
+            b.not(none)
+        },
+        |b| {
+            b.array_append(found, at);
+            let next = b.navigate(at, NavigationDirection::NextSibling);
+            b.set(at, next);
+        },
+    );
+    let found = run(b).get(found).expect("the siblings");
+    (found.iter())
+        .map(|value| {
+            let Value::Element(element) = value else {
+                panic!("{value:?}");
+            };
+            id(element.with_defaults())
+        })
+        .collect()
+}
+
 /// A program that walks a window's children finds what a call does, the title bar
 /// and the child windows with it, until one of the child windows belongs to
 /// another thread, as those of Windows 11's Notepad do. That one is null to the
 /// program, which ends its walk with no error, so every child after it is missing
-/// too; and from that one the program finds no parent. No program can take an
-/// element of each of the two windows.
+/// too; and from that one the program finds no parent. A call from where the walk
+/// ended goes on from it. No program can take an element of each of the two windows.
 #[expect(
     unsafe_code,
     clippy::multiple_unsafe_ops_per_block,
@@ -143,6 +184,11 @@ fn a_program_ends_its_walk_at_a_child_window_of_another_thread() {
     assert_eq!(program.children, Vec::<Id>::new());
     assert_eq!(program.last.as_ref(), called.last());
     assert_eq!(by_program(&child).parent, None);
+    // Nor does it go on from that window; a call does, and a program from there.
+    assert_eq!(on_by_program(&child), Vec::<Id>::new());
+    let next = next_by_a_call(&client, &child);
+    assert_eq!(id(&next), called[0]);
+    assert_eq!(on_by_program(&next), called[1..]);
 
     let mut b = Builder::new();
     for element in [&window, &child] {

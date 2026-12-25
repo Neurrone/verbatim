@@ -1,0 +1,68 @@
+using System;using System.Drawing;using System.Windows.Forms;using System.Runtime.InteropServices;using System.Runtime.InteropServices.ComTypes;using System.Reflection;
+using System.Windows.Automation;using System.Windows.Automation.Provider;
+class F:Form{public IRawElementProviderSimple P;protected override bool ShowWithoutActivation{get{return true;}}
+ protected override void WndProc(ref Message m){if(m.Msg==0x3D&&P!=null&&(int)m.LParam.ToInt64()==-25){m.Result=AutomationInteropProvider.ReturnRawElementProvider(Handle,m.WParam,m.LParam,P);return;}base.WndProc(ref m);}}
+/// A control with no window, whose neighbours are set.
+[ComVisible(true),ClassInterface(ClassInterfaceType.AutoDispatch)]public class Part:IRawElementProviderFragment,IRawElementProviderFragmentRoot{
+ public string N="";public int No;public IntPtr H;public object Up,Prev,Next,First,Last,Root;
+ public void Link(object up,object prev,object next,object root){Up=up;Prev=prev;Next=next;Root=root;}
+ public ProviderOptions ProviderOptions{get{return ProviderOptions.ServerSideProvider|(Environment.GetEnvironmentVariable("EDGES_COM")==null?0:ProviderOptions.UseComThreading);}}
+ public object GetPatternProvider(int p){return null;}
+ public object GetPropertyValue(int p){if(p==30005)return N;if(p==30003)return H!=IntPtr.Zero?50032:50000;if(p==30016||p==30017||p==30010)return true;return null;}
+ public IRawElementProviderSimple HostRawElementProvider{get{return H==IntPtr.Zero?null:AutomationInteropProvider.HostProviderFromHandle(H);}}
+ public System.Windows.Rect BoundingRectangle{get{return new System.Windows.Rect(10,10+20*No,100,18);}}
+ public IRawElementProviderFragmentRoot FragmentRoot{get{return (IRawElementProviderFragmentRoot)Root;}}
+ public IRawElementProviderSimple[] GetEmbeddedFragmentRoots(){return null;}
+ public int[] GetRuntimeId(){return H!=IntPtr.Zero?null:new[]{AutomationInteropProvider.AppendRuntimeId,No};}
+ public IRawElementProviderFragment Navigate(NavigateDirection d){object o=d==NavigateDirection.Parent?Up:d==NavigateDirection.NextSibling?Next:d==NavigateDirection.PreviousSibling?Prev:d==NavigateDirection.FirstChild?First:Last;return (IRawElementProviderFragment)o;}
+ public void SetFocus(){}
+ public IRawElementProviderFragment ElementProviderFromPoint(double x,double y){return this;}public IRawElementProviderFragment GetFocus(){return null;}}
+[ComImport,Guid("3cbcf1bf-2f76-4e9c-96ab-e84b37972554"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]interface INativeSource{void AttachToWindow(IntPtr h);IntPtr WindowHandle{get;}}
+/// ICoreWebView2CompositionController2, whose first eight are the earlier interface's.
+[ComImport,Guid("0b6a3d24-49cb-4806-ba20-b5e0734a7b26"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]interface IComposed{void a();void b();void c();void d();void e();void f();void g();void h();[return:MarshalAs(UnmanagedType.IUnknown)]object Provider();}
+static class P{
+static object Provider(object v){foreach(var t in new[]{v.GetType(),v.GetType().BaseType})foreach(var x in t.GetFields(BindingFlags.NonPublic|BindingFlags.Public|BindingFlags.Instance)){var o=x.GetValue(v);if(o!=null&&Marshal.IsComObject(o)){var c=o as IComposed;if(c!=null)return c.Provider();}}return null;}
+[DllImport("ole32")]static extern int GetRunningObjectTable(int r,out IRunningObjectTable t);
+[DllImport("ole32",CharSet=CharSet.Unicode)]static extern int CreateItemMoniker(string d,string n,out IMoniker m);
+[DllImport("user32")]static extern IntPtr SetParent(IntPtr a,IntPtr b);
+[DllImport("user32")]static extern bool SetWindowPos(IntPtr h,IntPtr a,int x,int y,int w,int t,uint f);
+static Button B(string t,int y){return new Button{Text=t,Bounds=new Rectangle(10,y,150,25)};}
+[STAThread]static void Main(string[] a){Application.EnableVisualStyles();IRunningObjectTable rot;GetRunningObjectTable(0,out rot);IMoniker mk;
+ if(a[0]=="msgbox"){MessageBox.Show("The text of the message.","edges message",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Warning);return;}
+ if(a[0]=="open"){new OpenFileDialog{InitialDirectory=a[1],Title="edges open"}.ShowDialog();return;}
+ if(a[0]=="serve"){var p=new Part{N="from another process",No=2};CreateItemMoniker("!",a[1],out mk);rot.Register(1,p,mk);var t=new System.Windows.Forms.Timer{Interval=60000};t.Tick+=delegate{Application.Exit();};t.Start();Application.Run();return;}
+ if(a[0]=="island"){Island(a);return;}
+ if(a[0]=="web"||a[0]=="webc"){Web(a[0]=="webc",a[1]);return;}
+ if(a[0]=="nest"||a[0]=="across"){var f=new Form{Text="edges "+a[0],ClientSize=new Size(400,400)};f.Controls.Add(B("before",5));
+  Func<F> make=delegate{var c=new F{TopLevel=a[0]=="across",Text="own provider",FormBorderStyle=FormBorderStyle.FixedSingle,Bounds=new Rectangle(10,40,250,250),AutoScroll=true,AutoScrollMinSize=new Size(0,900)};c.Controls.Add(B("a window in it",100));c.Controls.Add(B("another",140));var r=new Part{N=c.Text,H=c.Handle};r.Root=r;var one=new Part{N="one",No=1};var two=new Part{N="two",No=2};one.Link(r,null,two,r);two.Link(r,one,null,r);r.First=one;r.Last=two;c.P=r;return c;};
+  if(a[0]=="nest"){var c=make();f.Controls.Add(c);c.Show();}
+  else f.Shown+=delegate{IntPtr h=f.Handle;var t=new System.Threading.Thread(delegate(){var c=make();SetParent(c.Handle,h);Application.Run(c);});t.SetApartmentState(System.Threading.ApartmentState.STA);t.IsBackground=true;t.Start();};
+  f.Controls.Add(B("after",372));Application.Run(f);return;}
+ if(a[0]=="inner"){var f=new Form{Text="edges inner",ClientSize=new Size(400,400)};f.Controls.Add(B("before",5));
+  foreach(var y in new[]{40,220}){var c=new F{TopLevel=false,Text=y==40?"with a title bar":"with a scroll bar",FormBorderStyle=y==40?FormBorderStyle.FixedSingle:FormBorderStyle.None,Bounds=new Rectangle(10,y,250,150),AutoScroll=true,AutoScrollMinSize=new Size(0,900)};var r=new Part{N=c.Text,H=c.Handle};r.Root=r;var one=new Part{N="one",No=1};var two=new Part{N="two",No=2};one.Link(r,null,two,r);two.Link(r,one,null,r);r.First=one;r.Last=two;c.P=r;f.Controls.Add(c);c.Show();}
+  f.Controls.Add(B("after",372));Application.Run(f);return;}
+ if(a[0]=="foreign"){string name="edges"+System.Diagnostics.Process.GetCurrentProcess().Id;var kid=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Assembly.GetExecutingAssembly().Location,"serve "+name){UseShellExecute=false});
+  CreateItemMoniker("!",name,out mk);object far=null;for(int i=0;i<60&&far==null;i++){System.Threading.Thread.Sleep(100);try{rot.GetObject(mk,out far);}catch(Exception){}}
+  if(far==null)throw new Exception("no far");Host(far);return;}
+}
+/// A window whose own provider has a control, `far`, and a control.
+static void Host(object far){var f=new F{Text="edges foreign",ClientSize=new Size(300,200)};var r=new Part{N="root",H=f.Handle};r.Root=r;var one=new Part{N="before",No=1};var three=new Part{N="after",No=3};
+  one.Link(r,null,far,r);three.Link(r,far,null,r);r.First=one;r.Last=three;
+  far.GetType().InvokeMember("Link",BindingFlags.InvokeMethod,null,far,new object[]{r,one,three,r});
+  f.P=r;Application.Run(f);}
+static void Island(string[] a){var f=new F{Text="edges island",ClientSize=new Size(500,400)};f.Controls.Add(B("before",5));f.Controls.Add(B("after",360));
+  var m=Windows.UI.Xaml.Hosting.WindowsXamlManager.InitializeForCurrentThread();var s=new Windows.UI.Xaml.Hosting.DesktopWindowXamlSource();var n=(INativeSource)(object)s;n.AttachToWindow(f.Handle);
+  SetWindowPos(n.WindowHandle,IntPtr.Zero,10,40,450,300,0x40);
+  var g=new Windows.UI.Xaml.Controls.StackPanel();for(int i=0;i<14;i++)g.Children.Add(new Windows.UI.Xaml.Controls.Button{Content="xaml "+i});g.Children.Add(new Windows.UI.Xaml.Controls.TextBox{Text="typed"});s.Content=g;
+  Application.Run(f);GC.KeepAlive(m);}
+static void Web(bool composed,string data){var f=new F{Text="edges web",ClientSize=new Size(600,400)};if(!composed){f.Controls.Add(B("before",5));f.Controls.Add(B("after",360));}
+  f.Shown+=async delegate{try{
+   var o=new Microsoft.Web.WebView2.Core.CoreWebView2EnvironmentOptions("--force-renderer-accessibility");
+   var e=await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(null,data,o);string page="<title>t</title><h1>Page</h1>"+string.Concat(System.Linq.Enumerable.Repeat("<button>web button</button>",12));
+   if(!composed){var c=await e.CreateCoreWebView2ControllerAsync(f.Handle);c.Bounds=new Rectangle(10,40,550,300);c.IsVisible=true;c.CoreWebView2.NavigateToString(page);GC.KeepAlive(c);f.Tag=c;return;}
+   var v=await e.CreateCoreWebView2CompositionControllerAsync(f.Handle);v.Bounds=new Rectangle(10,40,550,300);v.IsVisible=true;v.CoreWebView2.NavigateToString(page);f.Tag=v;
+   var r=new Part{N="root",H=f.Handle};r.Root=r;var one=new Part{N="before",No=1};var two=new Part{N="holds the page",No=2};var three=new Part{N="after",No=3};
+   one.Link(r,null,two,r);two.Link(r,one,three,r);three.Link(r,two,null,r);r.First=one;r.Last=three;two.First=two.Last=Provider(v);f.P=r;Console.WriteLine("page provider "+(two.First!=null)+" "+(two.First is IRawElementProviderFragment));
+  }catch(Exception x){Console.WriteLine("WEB FAILED "+x);}};
+  Application.Run(f);}
+}
