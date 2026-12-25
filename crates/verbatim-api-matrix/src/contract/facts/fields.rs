@@ -18,7 +18,6 @@ use verbatim_windows_calls::api::uia::{UiaAttributeId, UiaPropertyId};
 use windows::Win32::UI::Accessibility::{
     AnnotationType_SpellingError, IUIAutomationTextRange, UIA_AnnotationTypesAttributeId,
     UIA_AutomationIdPropertyId, UIA_FontWeightAttributeId, UIA_RuntimeIdPropertyId,
-    UIA_TableItemRowHeaderItemsPropertyId,
 };
 
 use super::{Page, TEXT, range, runtime_id, span, text};
@@ -59,26 +58,11 @@ const SPELLED: (&[i32], &[i32]) = (
     &[UIA_AnnotationTypesAttributeId.0],
 );
 
-/// What is asked of a header, for a control read with its headers' texts.
-fn headers(properties: &[i32]) -> Vec<UiaPropertyId> {
-    if !properties.contains(&UIA_TableItemRowHeaderItemsPropertyId.0) {
-        return Vec::new();
-    }
-    let asked = [
-        PropertyId::Name,
-        PropertyId::Value,
-        PropertyId::Description,
-        PropertyId::HasTextPattern,
-    ];
-    cache_for(&ReadSet::<FormattedTextNodeRef>::of_an_element(&asked).of_uia())
-}
-
 /// What a program is asked, from the start of a range it is given.
 fn asked((properties, attributes): (&[i32], &[i32]), lent: i32) -> Fields {
     Fields {
         from: FieldsFrom::Start(Spot::Start),
         properties: properties.iter().copied().map(UiaPropertyId).collect(),
-        headers: headers(properties),
         attributes: attributes.iter().copied().map(UiaAttributeId).collect(),
         lent: u32::try_from(lent).expect("a count"),
     }
@@ -552,7 +536,7 @@ fn of_a_control() -> Vec<i32> {
         .collect()
 }
 
-/// What reading a cell's headers and a combo box's selected item executes is
+/// What reading a combo box's selected item executes is
 /// charged, whatever is left of what the program is lent.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
@@ -562,7 +546,7 @@ fn what_is_read_by_others_is_charged() {
     let properties = of_a_control();
     for lent in [LENT, 4_000, 3_000] {
         let read = read_by(&page, (0, 18), (&properties, &SPOKEN), (lent, lent), true);
-        println!("RESULT cells lent {lent}: {:?}", read.runs);
+        println!("RESULT combo boxes lent {lent}: {:?}", read.runs);
         assert!(read.whole, "lent {lent}");
         within(&read, lent);
     }

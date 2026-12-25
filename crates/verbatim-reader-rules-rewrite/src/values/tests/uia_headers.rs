@@ -1,15 +1,16 @@
 //! What a cell says of its table: the grid it is in and its headers' texts.
 
+use verbatim_model::MAX_RANGE_BYTES;
+use verbatim_model::objects::{ElementKey, RuntimeId};
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::{MAX_RANGE_BYTES, objects::RuntimeId};
 use verbatim_protocol::peer::{AppFailure, NodeRef, ReadSet};
-use verbatim_windows_calls::api::program::{Beside, Header};
+use verbatim_windows_calls::api::program::ProgramFailure;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::utf16::Utf16;
 
-use super::{cache_for, element, of_uia, readings, shown, text, uia};
-use crate::platform::{CallError, GoneBy, Value};
-use crate::scripted::{Scripted, el, most, uia_gone};
+use super::{cache_for, element, element_reading, of_uia, readings, shown, text, uia};
+use crate::platform::{CallError, GoneBy, ReadsBy, Value};
+use crate::scripted::{Script, Scripted, el, most, uia_gone};
 use crate::values::{ControlReads, Told};
 
 /// How a call on what has gone fails its property.
@@ -18,6 +19,12 @@ fn gone() -> AppFailure {
         panic!("an element gone is told by its code");
     };
     AppFailure::Code(code)
+}
+
+/// The runtime id of the element named `name`.
+fn key(name: &str) -> ElementKey {
+    let id: Vec<i32> = name.bytes().map(i32::from).collect();
+    verbatim_protocol::peer::fixtures::element_key(&id)
 }
 
 /// Element `header`, no other than the cell, caching `values` once refilled.
@@ -31,7 +38,7 @@ fn header(script: &mut Scripted, header: &'static str, values: &[(UiaPropertyId,
     let cache = cache_for(&of_uia(&set));
     let world = script.world();
     world
-        .same(el(header), el("e"), Ok(false))
+        .runtime_id(el(header), Ok(key(header)))
         .refresh(el(header), &cache, Ok(el(header)));
     for property in &cache {
         world.caches(header, *property, &Value::Absent);
@@ -55,7 +62,7 @@ fn a_cells_headers_are_their_texts_but_its_own() {
         script
             .world()
             .cached_elements(el("e"), items, Ok(Some(named)));
-        script.world().same(el("e"), el("e"), Ok(true));
+        script.world().runtime_id(el("e"), Ok(key("e")));
         header(
             &mut script,
             "plain",
@@ -100,35 +107,113 @@ fn a_cells_headers_are_their_texts_but_its_own() {
     }
 }
 
-/// The headers that a program told are read from what it cached of them and the
-/// text it read, with no call.
-#[test]
-fn the_headers_a_program_told_are_read_with_no_call() {
-    let mut script = element(&[]);
-    let world = script.world();
-    for property in super::super::table_facts::header_cache() {
-        world.caches("plain", property, &Value::Absent);
-        world.caches("text", property, &Value::Absent);
+/// The runtime ids of the headers that the two cells name.
+fn ids(world: &mut Script) {
+    for name in ["f", "size", "text"] {
+        world.runtime_id(el(name), Ok(key(name)));
     }
-    world.caches("plain", uia::NAME, &text("Size"));
-    world.caches("text", uia::HAS_TEXT, &Value::Bool(true));
-    let header = |name, text: Option<&str>| Header {
-        element: el(name),
-        text: text.map(Utf16::from),
-    };
-    let beside = Beside {
-        columns: Some(vec![header("plain", None), header("text", Some("on disk"))]),
-        ..Beside::NONE
-    };
-    let told = Told {
-        read_only: None,
-        beside,
-    };
+}
+
+/// What cells `e` and `f` say of their columns where a program answers `told` of
+/// the headers they name, each asked once though both name "size" and `f` is one
+/// of them, and what that took. The calls that follow are `then`'s.
+fn two_cells(
+    reads: ReadsBy,
+    told: impl FnOnce(&mut Script),
+    then: impl FnOnce(&mut Scripted),
+) -> ([Result<Option<PropertyValue>, AppFailure>; 2], u32) {
+    let mut script = element_reading(reads, &[]);
+    let world = script.world();
+    let named = |names: &[&'static str]| Ok(Some(names.iter().copied().map(el).collect()));
+    world
+        .cached_elements(el("e"), uia::COLUMN_HEADER_ITEMS, named(&["size", "f"]))
+        .cached_elements(
+            el("f"),
+            uia::COLUMN_HEADER_ITEMS,
+            named(&["f", "text", "size"]),
+        );
+    world.runtime_id(el("e"), Ok(key("e")));
+    told(world);
+    then(&mut script);
     let set = ReadSet::<NodeRef>::of(&[PropertyId::ColumnHeaderText]);
-    let read = ControlReads::new(&set).read(&mut script, &el("e"), super::WINDOW, told);
-    let value = read.expect("a read").0.remove(0).value;
-    assert_eq!(value, Ok(Some(shown("Size on disk"))));
-    assert_eq!(script.take_counts().uia, 0);
+    let mut lines = ControlReads::new(&set);
+    let cells = [el("e"), el("f")];
+    lines
+        .read_headers(&mut script, super::WINDOW, cells.iter())
+        .expect("no refusal");
+    let read = cells.map(|cell| {
+        let read = lines.read(&mut script, &cell, super::WINDOW, Told::none());
+        read.expect("a read").0.remove(0).value
+    });
+    assert!(script.world().done(), "{script:?}");
+    (read, script.take_counts().uia)
+}
+
+/// The headers of a line's cells are read by one program, each once, from what it
+/// cached of them and the text it read, with no call.
+#[test]
+fn a_lines_headers_are_read_by_one_program() {
+    let cache = super::super::table_facts::header_cache();
+    let read = two_cells(
+        ReadsBy::Programs,
+        |world| {
+            ids(world);
+            for name in ["size 2", "f 2", "text 2"] {
+                for property in &cache {
+                    world.caches(name, *property, &Value::Absent);
+                }
+            }
+            world.caches("size 2", uia::NAME, &text("Size"));
+            world.caches("f 2", uia::NAME, &text("Own"));
+            world.caches("text 2", uia::HAS_TEXT, &Value::Bool(true));
+            let told = vec![
+                Some((el("size 2"), None)),
+                Some((el("f 2"), None)),
+                Some((el("text 2"), Some(Utf16::from("on disk")))),
+            ];
+            let headers = vec![el("size"), el("f"), el("text")];
+            world.headers(headers, cache.clone(), &Ok(told));
+        },
+        |_| (),
+    );
+    let said = |said| Ok(Some(shown(said)));
+    assert_eq!(read, ([said("Size Own"), said("on disk Size")], 1));
+}
+
+/// One that the program could not read, all of a program that fails, and all where
+/// none runs, are read by calls.
+#[test]
+fn a_header_no_program_read_is_read_by_calls() {
+    let cache = super::super::table_facts::header_cache();
+    let headers = || vec![el("size"), el("f"), el("text")];
+    let calls = |script: &mut Scripted| {
+        header(script, "size", &[(uia::NAME, text("Size"))]);
+        header(script, "f", &[(uia::NAME, text("Own"))]);
+        header(script, "text", &[(uia::NAME, text("on disk"))]);
+    };
+    let said = |said| Ok(Some(shown(said)));
+    let both = [said("Size Own"), said("on disk Size")];
+    let by_calls = two_cells(ReadsBy::Calls, |_| (), calls);
+    assert_eq!(by_calls, (both.clone(), 4));
+    let failed = Err(ProgramFailure::Execute(-7));
+    let told = |world: &mut Script| {
+        world.headers(headers(), cache.clone(), &failed);
+    };
+    assert_eq!(two_cells(ReadsBy::Programs, told, calls), (both, 5));
+
+    // One gone since the cells named it fails their texts alone.
+    let told = |world: &mut Script| {
+        ids(world);
+        for property in &cache {
+            world.caches("f 2", *property, &Value::Absent);
+            world.caches("text 2", *property, &Value::Absent);
+        }
+        let told = vec![None, Some((el("f 2"), None)), Some((el("text 2"), None))];
+        world.headers(headers(), cache.clone(), &Ok(told));
+        world.refresh(el("size"), &cache, Err(uia_gone()));
+    };
+    let read = two_cells(ReadsBy::Programs, told, |_| ());
+    assert_eq!(read, ([Err(gone()), Err(gone())], 3));
 }
 
 /// An element that is no cell has no headers and no grid; a cell with none has
@@ -153,7 +238,8 @@ fn what_is_no_cell_has_no_headers_and_no_grid() {
     let none = Ok(Some(Vec::new()));
     script
         .world()
-        .cached_elements(el("e"), uia::ROW_HEADER_ITEMS, none);
+        .cached_elements(el("e"), uia::ROW_HEADER_ITEMS, none)
+        .runtime_id(el("e"), Ok(key("e")));
     assert_eq!(readings(&mut script, &set[..1]), [Ok(Some(shown("")))]);
 }
 
@@ -243,6 +329,8 @@ fn a_header_or_a_grid_that_has_gone_fails_alone() {
     script
         .world()
         .cached_elements(el("e"), uia::ROW_HEADER_ITEMS, Ok(Some(vec![el("row")])))
+        .runtime_id(el("e"), Ok(key("e")))
+        .runtime_id(el("row"), Err(uia_gone()))
         .same(el("row"), el("e"), Err(uia_gone()))
         .cached_elements(el("e"), uia::COLUMN_HEADER_ITEMS, Err(uia_gone()))
         .cached_elements(el("e"), uia::CONTAINING_GRID, Ok(Some(vec![el("grid")])))

@@ -116,9 +116,17 @@ impl MockApp {
     /// The same over a document of two lines (`fixtures/cells.json`), whose
     /// controls say something by others: a cell by its headers, a combo box with
     /// no value by the item selected in it, one with none selected, and a cell
-    /// with more headers than a program reads.
+    /// with five headers in one direction, one of them named twice.
     pub fn start_cells() -> Self {
         Self::start_over(Api::Uia, "cells.json")
+    }
+
+    /// The same over six documents of one line (`fixtures/headers.json`): one with
+    /// no table; a cell with one header each way; one with six in one direction;
+    /// ten cells that share their headers; one with 40, more than one program
+    /// reads; and one that names itself among them.
+    pub fn start_headers() -> Self {
+        Self::start_over(Api::Uia, "headers.json")
     }
 
     /// The same over a document (`fixtures/annotated.json`) whose first line,

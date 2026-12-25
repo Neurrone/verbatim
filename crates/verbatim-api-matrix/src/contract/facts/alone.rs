@@ -55,7 +55,7 @@ fn way(
     (value, calls)
 }
 
-/// Whether a text's document is read-only, and the name of the item selected in
+/// Whether a text's document is read-only, a cell's headers, and the name of the item selected in
 /// a combo box with no value, or of none.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
@@ -74,6 +74,8 @@ fn one_program_reads_what_several_calls_do() {
     drop(app);
     let app = MockApp::start_cells();
     read(&app, &[LastChild, FirstChild, Next], PropertyId::Value, 3);
+    let first = [LastChild, FirstChild];
+    read(&app, &first, PropertyId::ColumnHeaderText, 7);
     read(
         &app,
         &[LastChild, FirstChild, Next, Next],

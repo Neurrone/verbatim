@@ -7,7 +7,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use verbatim_model::WindowHandle;
 
-use super::program::{Answered, ProgramFailure, Shapes};
+use super::program::{Answered, ProgramFailure, Shapes, Text};
 use super::{Arg, Held, Lent, P, Recorded, Records, Replays, Shape, ShapeIn, Wire, Writes};
 use crate::blob::Hash;
 use crate::object::ObjectId;
@@ -198,6 +198,13 @@ impl<A: UiaObjects> Arg<A> for Vec<Rn> {
     }
 }
 
+/// A list of elements, as a remote program imports them.
+impl<A: UiaObjects> Arg<A> for Vec<El> {
+    fn inner(at: &Vec<Held<A::Element>>) -> Lent<'_, Vec<A::Element>> {
+        Lent::Owned(at.iter().map(|at| at.inner.clone()).collect())
+    }
+}
+
 /// The elements a property's value names, or another value ([`ElementsOr`]).
 pub enum Named {}
 
@@ -364,5 +371,9 @@ api! {
         /// `element`'s text with `ranges` imported: built from its steps,
         /// run, and each of its registers read.
         Run => fn run(element: El, ranges: Vec<Rn>, shapes: P<Shapes>) -> Result<Answered, P<ProgramFailure>>, acts if shapes.selects, counts Uia;
+        /// The remote program that reads `elements`, headers of a table: each
+        /// with `properties` cached and its text pattern's whole text, none for
+        /// one with no such pattern; or none for one that it could not read.
+        Headers => fn headers(elements: Vec<El>, properties: P<Vec<UiaPropertyId>>) -> Result<Vec<Option<(El, P<Text>)>>, P<ProgramFailure>>, reads, counts Uia;
     }
 }

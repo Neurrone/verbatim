@@ -100,7 +100,7 @@ fn answered(ran: Ran) -> FieldsAnswer<ObjectId> {
         ended: Ok(ran.ended),
         pieces: Ok(pieces),
         read_only: Ok(vec![None; elements.len()]),
-        beside: Ok(Vec::new()),
+        selected: Ok(Vec::new()),
         elements: Ok(elements),
         texts: Ok(texts),
         formats: Ok(runs),
@@ -120,7 +120,6 @@ fn asked(from: FieldsFrom, lent: u32) -> Shape {
     Shape::Fields(Fields {
         from,
         properties: CACHE.to_vec(),
-        headers: Vec::new(),
         attributes: ids(formats()),
         lent,
     })

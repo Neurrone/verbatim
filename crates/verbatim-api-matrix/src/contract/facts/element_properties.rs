@@ -2,8 +2,16 @@
 //! or a list of them: the grid a cell is in and the headers it has, which a
 //! text's controls are read with, and what one of them that has gone does.
 
+use verbatim_live::elements;
+use verbatim_model::property::PropertyId;
+use verbatim_protocol::peer::NodeRef;
+use verbatim_protocol::peer::batch::ReadSet;
+use verbatim_reader_rules_rewrite::programs::table::{HEADERS_AT_ONCE, LIMIT};
+use verbatim_reader_rules_rewrite::values::cache_for;
 use verbatim_uia::Uia;
-use verbatim_uia_rops::{Builder, Error, Operation, Reg, Status, Value, kind};
+use verbatim_uia_rops::{Builder, Error, Operation, Reg, Status, Value, counting, kind};
+use verbatim_windows_calls::api::program::Header;
+use verbatim_windows_calls::utf16::Utf16;
 use windows::Win32::System::Variant::{VT_ARRAY, VT_UNKNOWN};
 use windows::Win32::UI::Accessibility::{
     IUIAutomationElement, TextUnit_Character, UIA_GridItemContainingGridPropertyId,
@@ -123,6 +131,77 @@ fn a_cells_grid_and_headers_are_kept_in_a_runs_answer() {
     assert_eq!(answered(gone, grid), Ok(Err(GONE)));
     assert_eq!(answered(gone, rows), Ok(Ok(true)));
     assert_eq!(answered(gone, columns), Ok(Ok(true)));
+}
+
+/// What the program that reads `headers` tells of each, or how the run ends, when
+/// it answers nothing.
+fn read_headers(headers: &[IUIAutomationElement]) -> Result<Vec<Header<()>>, Failed> {
+    let asked = [
+        PropertyId::Name,
+        PropertyId::Value,
+        PropertyId::Description,
+        PropertyId::HasTextPattern,
+    ];
+    let properties = cache_for(&ReadSet::<NodeRef>::of(&asked).of_uia());
+    let mut b = Builder::new();
+    let headers: Vec<_> = (headers.iter())
+        .map(|header| b.import_element(header))
+        .collect();
+    let told = elements::headers(&mut b, &headers, &properties);
+    let ran = match b.finish().execute() {
+        Ok(ran) => ran,
+        Err(Error::Failed(failure)) => return Err((failure.status, failure.extended_error)),
+        Err(other) => panic!("{other:?}"),
+    };
+    let told = ran.get(told).expect("the headers");
+    let read = told
+        .into_iter()
+        .map(|told| elements::header(told, &properties, &|_| ()).expect("a header or none"));
+    Ok(read.collect())
+}
+
+/// A header that went after the program that named it fails the whole run that
+/// is given it; the readers' calls then read the others.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn a_header_gone_between_two_programs_fails_the_second() {
+    let mut app = MockApp::start_headers();
+    let client = Uia::new().expect("a client");
+    let window = client
+        .window_live(isize::from(app.window()))
+        .expect("mockapp's window");
+    let headers = ["Name 1", "Name 2", "Name 3"]
+        .map(|name| find(&client, &window, (UIA_NamePropertyId, name)));
+    let text = |text| Some(((), Some(Utf16::from(text))));
+    let all = [text("Text 1"), Some(((), None)), text("Text 3")];
+    assert_eq!(read_headers(&headers), Ok(all.to_vec()));
+    app.apply("disconnect h1");
+    let gone = Err((Status::ExecutionFailure, GONE));
+    assert_eq!(read_headers(&headers), gone);
+}
+
+/// A program of the most headers one reads, each with a text, fits the limit.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn a_program_of_the_most_headers_fits() {
+    let app = MockApp::start_headers();
+    let client = Uia::new().expect("a client");
+    let window = client
+        .window_live(isize::from(app.window()))
+        .expect("mockapp's window");
+    let header = find(&client, &window, (UIA_NamePropertyId, "Name 1"));
+    for many in [1, 2, HEADERS_AT_ONCE] {
+        counting::start();
+        let read = read_headers(&vec![header.clone(); many]);
+        let ran = counting::stop().into_iter().flatten().next();
+        let ran = ran.expect("a count");
+        println!("RESULT {many} headers execute {ran}");
+        assert_eq!(
+            read,
+            Ok(vec![Some(((), Some(Utf16::from("Text 1")))); many])
+        );
+        assert!(ran < LIMIT, "{ran}");
+    }
 }
 
 /// A child that goes in the middle of a run, once it is listed: the fill of its

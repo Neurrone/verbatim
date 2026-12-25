@@ -197,7 +197,6 @@ fn a_read_with_formatting_is_in_the_program_of_the_steps_beside_it() {
         Shape::Fields(Fields {
             from: FieldsFrom::Start(Spot::Step(3, Of::Chunk)),
             properties: vec![NATIVE_WINDOW],
-            headers: Vec::new(),
             // The language, which is asked whatever is.
             attributes: vec![UiaAttributeId(40004)],
             lent: 9_575,
@@ -220,7 +219,7 @@ fn a_read_with_formatting_is_in_the_program_of_the_steps_beside_it() {
         pieces: Ok(vec![FieldPiece::Run]),
         elements: Ok(Vec::new()),
         read_only: Ok(Vec::new()),
-        beside: Ok(Vec::new()),
+        selected: Ok(Vec::new()),
         texts: Ok(vec![Some(Utf16::from("one two\r"))]),
         formats: Ok(vec![Ok(vec![Raw::Variant(Box::new(RawAnswer {
             vt: 13,

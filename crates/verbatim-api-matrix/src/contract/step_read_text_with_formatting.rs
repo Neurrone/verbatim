@@ -14,6 +14,7 @@ use verbatim_protocol::peer::batch::{
 };
 use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::walk::StepMove;
+use verbatim_reader_rules_rewrite::platform::{ReadsBy, Runs};
 use verbatim_reader_rules_rewrite::programs::run_segment;
 use verbatim_reader_rules_rewrite::run::Run;
 use verbatim_test_log::logged;
@@ -60,13 +61,30 @@ fn both_of(
     then: Option<&str>,
     asked: impl Fn(Subject<FormattedTextNodeRef>) -> Op,
 ) -> [Way; 2] {
+    both_at(app, &[StepMove::LastChild], then, asked)
+}
+
+/// The same of the page that `steps` lead to.
+fn both_at(
+    app: &mut MockApp,
+    steps: &[StepMove],
+    then: Option<&str>,
+    asked: impl Fn(Subject<FormattedTextNodeRef>) -> Op,
+) -> [Way; 2] {
     let mut reader = Reader::new();
-    let found = reader.keep(vec![path(window(app), &[StepMove::LastChild], &[])]);
+    let found = reader.keep(vec![path(window(app), steps, &[])]);
     let page = || Subject::from(&element(found.last().expect("the page's outcome")));
     if let Some(command) = then {
         app.apply(command);
     }
-    let programs: fn() -> Driver = || Box::new(run_segment);
+    let programs: fn() -> Driver = || {
+        Box::new(|platform, segment| {
+            platform.run_as(Runs::Outpost(ReadsBy::Programs));
+            let ran = run_segment(platform, segment);
+            platform.run_as(Runs::Outpost(ReadsBy::Calls));
+            ran
+        })
+    };
     let by_calls: fn() -> Driver =
         || Box::new(|platform, mut segment| segment.run_calls(platform, 0));
     let ways = [programs, by_calls].map(|way| {
@@ -116,6 +134,7 @@ fn contract() {
     what_a_control_lacks_is_read_as_by_calls();
     a_texts_document_says_whether_it_is_read_only();
     what_a_control_says_by_others_is_read_as_by_calls();
+    a_lines_headers_are_read_by_one_program_more();
     an_annotation_of_a_part_is_found();
     joins();
     many();
@@ -176,9 +195,8 @@ fn a_texts_document_says_whether_it_is_read_only() {
     );
 }
 
-/// A cell's headers and the item selected in a combo box with no value are read
-/// by the program: no call follows it. A cell with more headers than it takes is
-/// read by calls, alike.
+/// The item selected in a combo box with no value is read by the line's program,
+/// and the headers of its cells by one more: no call follows them.
 fn what_a_control_says_by_others_is_read_as_by_calls() {
     let asked = [
         PropertyId::RowHeaderText,
@@ -196,9 +214,40 @@ fn what_a_control_says_by_others_is_read_as_by_calls() {
     for said in ["\"Files\"", "\"Size 40 on disk Files\"", "\"Dark\""] {
         assert!(read.contains(said), "{said} in {read}");
     }
-    assert_eq!(programs.calls, 1);
+    assert_eq!(programs.calls, 2);
     let [programs, _] = of(2);
-    assert!(programs.calls > 2, "{}", programs.calls);
+    assert_eq!(programs.calls, 4);
+}
+
+/// The headers of a line's cells are read by one program after the line's, each
+/// once: a line without cells makes no second one, and more than one takes make a
+/// third.
+fn a_lines_headers_are_read_by_one_program_more() {
+    let asked = [PropertyId::RowHeaderText, PropertyId::ColumnHeaderText];
+    let line = |page| lines_with(page, 1, &asked);
+    let names: Vec<_> = (0..40)
+        .map(|n| format!("{} {n}", if n % 2 == 0 { "Name" } else { "Text" }))
+        .collect();
+    let mut app = MockApp::start_headers();
+    for (place, columns, programs) in [
+        (0, "", 1),
+        (1, "Name 0", 2),
+        (2, &names[1..7].join(" "), 2),
+        (3, "Name 0 Text 1", 2),
+        (4, &names.join(" "), 3),
+        (5, "Name 0 Text 1", 2),
+    ] {
+        let mut steps = vec![StepMove::LastChild];
+        steps.resize(place + 1, StepMove::Previous);
+        let ways = both_at(&mut app, &steps, None, line);
+        println!(
+            "RESULT headers {place}: {:?}",
+            ways.each_ref().map(|way| (way.calls, way.took))
+        );
+        let read = whole(&ways[0].read).concat();
+        assert!(read.contains(columns), "{columns} in {read}");
+        assert_eq!(ways[0].calls, programs, "page {place}");
+    }
 }
 
 /// A line that answers one word's misspelling for the whole of it is split, by

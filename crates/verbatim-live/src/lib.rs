@@ -73,6 +73,7 @@ pub struct Live {
     charge: Charge,
     /// The remote programs this thread built.
     programs: program::Programs,
+    header_programs: program::HeaderPrograms,
 }
 
 impl std::fmt::Debug for Live {
@@ -94,6 +95,7 @@ impl Live {
             uia: Uia::new()?,
             charge,
             programs: program::Programs::default(),
+            header_programs: program::HeaderPrograms::default(),
         })
     }
 

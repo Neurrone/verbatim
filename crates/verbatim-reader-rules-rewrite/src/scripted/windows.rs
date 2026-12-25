@@ -6,9 +6,9 @@ use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, ThreadId, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, AppName, ProcessKey, Program};
 use verbatim_windows_calls::api::msaa::{IntegerMessage, MsaaCall};
-use verbatim_windows_calls::api::program::{ProgramAnswer, ProgramFailure, Shapes};
+use verbatim_windows_calls::api::program::{Header, ProgramAnswer, ProgramFailure, Shapes};
 use verbatim_windows_calls::api::uia::{
-    ERROR_INVALID_WINDOW_HANDLE, ERROR_TIMEOUT, PROVIDER_ANSWER, Probe, UiaCall,
+    ERROR_INVALID_WINDOW_HANDLE, ERROR_TIMEOUT, PROVIDER_ANSWER, Probe, UiaCall, UiaPropertyId,
 };
 use verbatim_windows_calls::api::{Call, GuiThreadOf, ProcessCall, WindowOwner, WindowsCall};
 use verbatim_windows_calls::object::ObjectId;
@@ -38,6 +38,23 @@ impl Script {
             element,
             ranges,
             shapes: shapes.clone(),
+        });
+        self.put(fact, &call, answer);
+        self
+    }
+
+    /// The program that reads `elements` as headers, answered as `answer`.
+    #[track_caller]
+    pub(crate) fn headers(
+        &mut self,
+        elements: Vec<ObjectId>,
+        properties: Vec<UiaPropertyId>,
+        answer: &Result<Vec<Header<ObjectId>>, ProgramFailure>,
+    ) -> &mut Self {
+        let fact = self.fact(format!("headers({elements:?}): {answer:?}"));
+        let call = Call::Uia(UiaCall::Headers {
+            elements,
+            properties,
         });
         self.put(fact, &call, answer);
         self

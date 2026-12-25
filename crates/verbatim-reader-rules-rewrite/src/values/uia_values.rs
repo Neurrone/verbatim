@@ -7,13 +7,14 @@ use verbatim_model::{
     CellPosition, LiveSetting, Pid, Role, State, StateSet, TableCounts, WindowHandle,
 };
 use verbatim_protocol::peer::{AppFailure, CachedId, UiaProperty};
-use verbatim_windows_calls::api::program::{Beside, ReadOnly, Shape, StepRead};
+use verbatim_windows_calls::api::program::{ReadOnly, Shape, StepRead};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{Gated, Witnessed};
 use verbatim_windows_calls::raw::Raw;
 
 use super::asked::alone;
 use super::roles::role_of_type;
+use super::table_facts::Headers;
 use super::{Asked, Nearest, cached, class_above, facts, own_window_read, rect, uia};
 use crate::answers::{self, Attribute};
 use crate::api_reads::{self, CachedRead, UiaConversion, UiaRead, uia_read};
@@ -443,24 +444,26 @@ pub(super) struct Uia<'a, P: Apis> {
     pub(super) window: WindowHandle,
     /// What the program that found it told. Where it told nothing, another asks,
     /// or calls.
-    pub(super) told: Told<P::Element>,
+    pub(super) told: Told,
+    /// The headers that programs read, of it where it is a cell.
+    pub(super) headers: &'a Headers<P::Element>,
 }
 
 /// What a program that found an element told of it beside its cache.
 #[derive(Debug)]
-pub(crate) struct Told<E> {
+pub(crate) struct Told {
     /// Of its text's document.
     pub(crate) read_only: ReadOnly,
-    /// Of what it says by other elements.
-    pub(crate) beside: Beside<E>,
+    /// Of the item selected in it, as `FieldsAnswer::selected` has it.
+    pub(crate) selected: Option<Raw>,
 }
 
-impl<E> Told<E> {
+impl Told {
     /// Nothing.
     pub(crate) const fn none() -> Self {
         Self {
             read_only: None,
-            beside: Beside::NONE,
+            selected: None,
         }
     }
 }
@@ -626,7 +629,7 @@ impl<P: Apis> Uia<'_, P> {
     /// calls fails, a selected element that has gone among them (2762 to 2766).
     fn selected_name(&mut self) -> Call<Option<String>> {
         const TAKEN: &str = "a selected element's name, taken as none";
-        if let Some(name) = self.told.beside.selected.take() {
+        if let Some(name) = self.told.selected.take() {
             return Ok(name_of(&name));
         }
         let read = self

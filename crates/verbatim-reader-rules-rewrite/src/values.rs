@@ -37,6 +37,7 @@ pub(crate) use controls::{ControlReads, WindowsMet};
 use msaa_values::Msaa;
 pub(crate) use msaa_values::is_client_object;
 pub(crate) use roles::states_of_msaa;
+use table_facts::Headers;
 use uia_values::{Cached, Uia, UnreadRole};
 pub(crate) use uia_values::{Told, text_of};
 
@@ -295,14 +296,17 @@ pub(crate) fn read_among<P: Apis>(
 ) -> Call<PropertyReads> {
     let read = match source {
         Source::Object(Object::Uia(element), set) => {
+            let mut headers = Headers::none();
+            let set = set.of_uia();
+            headers.read(platform, window, std::iter::once(element), &set)?;
             // One reader for the whole set, so that its role is judged once.
             let mut uia = Uia {
                 platform,
                 element,
                 window,
                 told: Told::none(),
+                headers: &headers,
             };
-            let set = set.of_uia();
             answers(set.into_iter().map(|p| (p.id(), p)), |p| {
                 met.once(window, p.id(), || uia.read(p))
             })

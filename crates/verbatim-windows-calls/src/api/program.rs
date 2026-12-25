@@ -175,9 +175,6 @@ pub struct Fields {
     pub from: FieldsFrom,
     /// The properties each control's element is answered with in its cache.
     pub properties: Vec<UiaPropertyId>,
-    /// The properties each header of a control that is a cell is answered with in
-    /// its cache, none where no header is read.
-    pub headers: Vec<UiaPropertyId>,
     /// The attributes read of each run of text.
     pub attributes: Vec<UiaAttributeId>,
     /// The most instructions it executes: it stops before.
@@ -531,7 +528,7 @@ pub enum StepRead<R, E = R> {
     Fields(FieldsAnswer<R, E>),
     /// A `ReadOnly`'s.
     ReadOnly(Got<ReadOnly>),
-    /// A `Selected`'s: the name as [`Beside::selected`] has it, or the code that
+    /// A `Selected`'s: the name as [`FieldsAnswer::selected`] has it, or the code that
     /// its read failed with.
     Selected(Got<Result<Raw, i32>>),
 }
@@ -549,8 +546,11 @@ pub struct FieldsAnswer<R, E = R> {
     /// Whether each of them is in a text whose document is read-only, as far as
     /// the program asked it.
     pub read_only: Got<Vec<ReadOnly>>,
-    /// What each of them says by other elements, as far as the program asked it.
-    pub beside: Got<Vec<Beside<E>>>,
+    /// The name of the first item selected in each that is a combo box with no
+    /// `Value` pattern, no text where none is selected. None for any other, where
+    /// the program had no room left, and where a read failed; empty where nothing
+    /// was asked of any.
+    pub selected: Got<Vec<Option<Raw>>>,
     /// Each run of text.
     pub texts: Got<Vec<Text>>,
     /// Each run's formatting: the value of each attribute asked, or the code
@@ -568,59 +568,10 @@ pub struct FieldsAnswer<R, E = R> {
 /// is, or it has no text.
 pub type ReadOnly = Option<Result<bool, i32>>;
 
-/// What a control says by other elements. None is what the program did not read:
-/// there is nothing to read, it had no room left, or a read failed.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Beside<E> {
-    /// The name of the first item selected in a combo box with no `Value`
-    /// pattern, no text where none is selected.
-    pub selected: Option<Raw>,
-    /// A cell's row headers, but the cell itself.
-    pub rows: Option<Vec<Header<E>>>,
-    /// Its column headers.
-    pub columns: Option<Vec<Header<E>>>,
-}
-
-impl<E> Beside<E> {
-    /// Nothing read.
-    pub const NONE: Self = Self {
-        selected: None,
-        rows: None,
-        columns: None,
-    };
-
-    fn map<'e, T, X>(
-        &'e self,
-        mut element: impl FnMut(&'e E) -> Result<T, X>,
-    ) -> Result<Beside<T>, X> {
-        let mut headers = |headers: &'e Option<Vec<Header<E>>>| {
-            let mapped = headers.as_ref().map(|headers| {
-                let each = headers.iter().map(|header| {
-                    Ok(Header {
-                        element: element(&header.element)?,
-                        text: header.text.clone(),
-                    })
-                });
-                each.collect()
-            });
-            mapped.transpose()
-        };
-        Ok(Beside {
-            selected: self.selected.clone(),
-            rows: headers(&self.rows)?,
-            columns: headers(&self.columns)?,
-        })
-    }
-}
-
-/// A cell's header.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Header<E> {
-    /// Its element, with its cache.
-    pub element: E,
-    /// Its text pattern's whole text, none for one with no such pattern.
-    pub text: Text,
-}
+/// A header that a program read: its element, with its cache, and its text
+/// pattern's whole text, none for one with no such pattern. None for one that the
+/// program could not read.
+pub type Header<E> = Option<(E, Text)>;
 
 /// How a `Fields` ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -820,13 +771,7 @@ impl<'a, F, G> Through<'_, F, G> {
             pieces: fields.pieces.clone(),
             elements,
             read_only: fields.read_only.clone(),
-            beside: match &fields.beside {
-                Ok(all) => Ok(all
-                    .iter()
-                    .map(|beside| beside.map(|element| (self.1)(element)))
-                    .collect::<Result<_, X>>()?),
-                Err(failure) => Err(*failure),
-            },
+            selected: fields.selected.clone(),
             texts: fields.texts.clone(),
             formats: fields.formats.clone(),
             reached: self.range(&fields.reached)?,

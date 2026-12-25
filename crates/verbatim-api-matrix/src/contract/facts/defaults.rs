@@ -43,7 +43,7 @@ fn all(client: &Uia, app: &MockApp) -> Vec<IUIAutomationElement> {
 fn by_program(element: &IUIAutomationElement, ids: &[UiaPropertyId]) -> Option<ById> {
     let mut b = Builder::new();
     let imported = b.import_element(element);
-    let elements = Elements::new(&mut b, ids, &[]);
+    let elements = Elements::new(&mut b, ids);
     elements.fill(&mut b, imported);
     let [found, lacks, read_only] = [(); 3].map(|()| {
         let list = b.new_array();

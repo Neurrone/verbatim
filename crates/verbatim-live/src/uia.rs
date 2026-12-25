@@ -10,7 +10,7 @@ use verbatim_recording::utf16::Utf16;
 use verbatim_uia::text::{TextPatternExt, TextRangeExt};
 use verbatim_uia::{ById, ByIdExt, CachedRead, Held, InMta, Subscription};
 use verbatim_win32::threads::{MayBlock, Mta};
-use verbatim_windows_calls::api::program::{ProgramAnswer, ProgramFailure, Shapes};
+use verbatim_windows_calls::api::program::{Header, ProgramAnswer, ProgramFailure, Shapes};
 use verbatim_windows_calls::api::uia::{
     CachedFailure, ConditionValue, ElementsOr, Endpoint, Probe, TextUnit, TreeStep, UiaAttributeId,
     UiaPropertyId,
@@ -466,6 +466,19 @@ impl UiaApi for Live {
             shapes,
             &held,
         ))
+    }
+
+    fn headers(
+        &mut self,
+        headers: &Vec<Element>,
+        properties: &Vec<UiaPropertyId>,
+    ) -> Result<Result<Vec<Header<Element>>, ProgramFailure>, Infallible> {
+        let headers: Vec<_> = (headers.iter())
+            .map(|header| self.opened(header).element().clone())
+            .collect();
+        let held = |element| self.element(element);
+        let programs = &self.header_programs;
+        Ok(program::headers(programs, &headers, properties, &held))
     }
 }
 

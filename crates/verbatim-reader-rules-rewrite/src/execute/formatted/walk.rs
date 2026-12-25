@@ -85,7 +85,7 @@ pub(super) struct Walk<'a, P: Apis> {
     pub(super) window: NodeWindow,
     /// When half the time the request had is gone, none without a due.
     pub(super) half: Option<Time>,
-    pub(super) controls: ControlReads,
+    pub(super) controls: ControlReads<P::Element>,
     pub(super) asked: FormatSet,
     pub(super) attributes: Vec<UiaAttributeId>,
     /// The last language read, by its locale.
@@ -446,7 +446,7 @@ impl<P: Apis> Walk<'_, P> {
         control: &Known<P::Element>,
         edge: StartEdge,
         inner: Inner,
-        (empty, told): (bool, Told<P::Element>),
+        (empty, told): (bool, Told),
     ) -> Walked<()> {
         let element = &control.element;
         let window = self.window_of(element)?;

@@ -7,7 +7,7 @@ use verbatim_protocol::peer::UiaProperty;
 use verbatim_protocol::peer::batch::ReadSet;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
-use super::table_facts::header_cache;
+use super::table_facts::Headers;
 use super::uia_values::{Told, Uia};
 use super::{alone, answers, cache_for};
 use crate::platform::{Apis, Call, CallError, Platform};
@@ -15,14 +15,13 @@ use verbatim_protocol::peer::PropertyReads;
 
 /// What is read of each control of a text.
 #[derive(Debug)]
-pub(crate) struct ControlReads {
+pub(crate) struct ControlReads<E> {
     properties: Vec<UiaProperty>,
     /// What each control's element holds in its cache: what `properties` are
     /// read from.
     pub(crate) cache: Vec<UiaPropertyId>,
-    /// What a header of one that is a cell holds in its cache, none where no
-    /// header is read.
-    pub(crate) headers: Vec<UiaPropertyId>,
+    /// The headers of the cells among them that programs read.
+    headers: Headers<E>,
     windows: WindowsMet,
 }
 
@@ -65,24 +64,34 @@ const fn of_window(property: PropertyId) -> bool {
     )
 }
 
-impl ControlReads {
+impl<E> ControlReads<E> {
     pub(crate) fn new<R>(set: &ReadSet<R>) -> Self {
         let properties = set.of_uia();
         Self {
             cache: cache_for(&properties),
-            headers: if properties.iter().any(|asked| {
-                matches!(
-                    asked.id(),
-                    PropertyId::RowHeaderText | PropertyId::ColumnHeaderText
-                )
-            }) {
-                header_cache()
-            } else {
-                Vec::new()
-            },
+            headers: Headers::none(),
             properties,
             windows: WindowsMet::default(),
         }
+    }
+
+    /// Reads the headers of those of `cells` that are cells, in `window`, by
+    /// programs, for [`Self::read`].
+    ///
+    /// # Errors
+    ///
+    /// A refusal, or a replay's miss.
+    pub(crate) fn read_headers<'c, P: Apis<Element = E>>(
+        &mut self,
+        platform: &mut Platform<P>,
+        window: WindowHandle,
+        cells: impl Iterator<Item = &'c E>,
+    ) -> Call<()>
+    where
+        E: 'c,
+    {
+        let asked = &self.properties;
+        self.headers.read(platform, window, cells, asked)
     }
 
     /// The properties of `element`, a control in `window` with
@@ -92,18 +101,19 @@ impl ControlReads {
     ///
     /// None that the application or the window makes: a property that failed,
     /// or whose object has gone, carries its failure.
-    pub(crate) fn read<P: Apis>(
+    pub(crate) fn read<P: Apis<Element = E>>(
         &mut self,
         platform: &mut Platform<P>,
         element: &P::Element,
         window: WindowHandle,
-        told: Told<P::Element>,
+        told: Told,
     ) -> Call<PropertyReads> {
         let mut uia = Uia {
             platform,
             element,
             window,
             told,
+            headers: &self.headers,
         };
         let windows = &mut self.windows;
         let properties = self.properties.iter().map(|asked| (asked.id(), *asked));

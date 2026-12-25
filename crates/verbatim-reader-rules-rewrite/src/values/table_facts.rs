@@ -2,17 +2,18 @@
 //! table, and any of what it controls.
 
 use verbatim_log::{self as log, Category};
-use verbatim_model::MAX_RANGE_BYTES;
-use verbatim_model::objects::RuntimeId;
+use verbatim_model::objects::{ElementKey, RuntimeId};
 use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{MAX_RANGE_BYTES, WindowHandle};
 use verbatim_protocol::peer::{CachedId, UiaProperty};
-use verbatim_windows_calls::api::program::{Header, Text};
+use verbatim_windows_calls::api::program::Text;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
+use verbatim_windows_calls::utf16::Utf16;
 
 use super::asked::alone;
 use super::uia_values::{Told, Uia, flag_of, text_of};
 use super::{cache_for, uia};
-use crate::platform::{Apis, Call, TextLength};
+use crate::platform::{Apis, Call, CallError, Platform, ReadsBy, Runs, TextLength};
 use crate::text::range_text;
 
 /// The most elements that one element is told to control.
@@ -29,6 +30,104 @@ fn basic_text() -> impl Iterator<Item = UiaProperty> {
 pub(super) fn header_cache() -> Vec<UiaPropertyId> {
     let has_text = CachedId::HasTextPattern.into();
     cache_for(&basic_text().chain([has_text]).collect::<Vec<_>>())
+}
+
+/// The headers that programs read, each once, by its runtime id: its element with
+/// [`header_cache`] cached, and its text pattern's text.
+#[derive(Debug)]
+pub(super) struct Headers<E>(Vec<(ElementKey, (E, Text))>);
+
+impl<E> Headers<E> {
+    pub(super) const fn none() -> Self {
+        Self(Vec::new())
+    }
+
+    /// Reads every header of `cells`, elements in `window`, that `asked` needs and
+    /// that is not read yet, by one program, or more where one has no room for
+    /// all. One that is not read so, and all where no program runs, are left to
+    /// [`Uia::header_text`]'s calls, as is what failed of a cell.
+    pub(super) fn read<'c, P: Apis<Element = E>>(
+        &mut self,
+        platform: &mut Platform<P>,
+        window: WindowHandle,
+        cells: impl Iterator<Item = &'c E>,
+        asked: &[UiaProperty],
+    ) -> Call<()>
+    where
+        E: 'c,
+    {
+        let asks = |id| asked.iter().any(|asked| asked.id() == id);
+        let items = [
+            asks(PropertyId::RowHeaderText).then_some(uia::ROW_HEADER_ITEMS),
+            asks(PropertyId::ColumnHeaderText).then_some(uia::COLUMN_HEADER_ITEMS),
+        ];
+        if items == [None, None] || platform.runs() != Runs::Outpost(ReadsBy::Programs) {
+            return Ok(());
+        }
+        let (mut keys, mut headers) = (Vec::new(), Vec::new());
+        for cell in cells {
+            for items in items.into_iter().flatten() {
+                let named = match others(platform, cell, items) {
+                    Err(CallError::Failed(_)) => continue,
+                    named => named?.unwrap_or_default(),
+                };
+                for (key, header) in named {
+                    if let Some(key) = key
+                        && !keys.contains(&key)
+                        && self.of(&key).is_none()
+                    {
+                        keys.push(key);
+                        headers.push(header);
+                    }
+                }
+            }
+        }
+        let read = platform.headers(&headers, window, &header_cache())?;
+        let read = keys.into_iter().zip(read);
+        self.0
+            .extend(read.filter_map(|(key, read)| Some((key, read?))));
+        Ok(())
+    }
+
+    fn of(&self, key: &ElementKey) -> Option<&(E, Text)> {
+        let read = self.0.iter().find(|(read, _)| read == key);
+        read.map(|(_, header)| header)
+    }
+}
+
+/// An element, with its runtime id where it gives one.
+type Keyed<E> = (Option<ElementKey>, E);
+
+/// The elements that `items` names of `cell` but the cell itself; none when it has
+/// no such property.
+fn others<P: Apis>(
+    platform: &mut Platform<P>,
+    cell: &P::Element,
+    items: UiaPropertyId,
+) -> Call<Option<Vec<Keyed<P::Element>>>> {
+    let key = |platform: &mut Platform<P>, element: &P::Element| match alone(
+        platform.runtime_id(element),
+    ) {
+        Err(CallError::Failed(_)) => Ok(None),
+        key => key.map(Some),
+    };
+    let Some(named) = alone(platform.cached_elements(cell, items))? else {
+        return Ok(None);
+    };
+    let own = key(platform, cell)?;
+    let mut others = Vec::new();
+    for header in named {
+        let id = key(platform, &header)?;
+        let same = if let (Some(id), Some(own)) = (&id, &own) {
+            id == own
+        } else {
+            alone(platform.same(&header, cell))?
+        };
+        if !same {
+            others.push((id, header));
+        }
+    }
+    Ok(Some(others))
 }
 
 /// `texts` with spaces between, those with none left out.
@@ -89,27 +188,17 @@ impl<P: Apis> Uia<'_, P> {
     /// (`NVDAObjects/UIA/__init__.py` 2257 to 2309), so one that failed, or has
     /// gone, fails the text and leaves the cell's other properties.
     pub(super) fn header_text(&mut self, items: UiaPropertyId) -> Call<Option<String>> {
-        let told = if items == uia::ROW_HEADER_ITEMS {
-            self.told.beside.rows.take()
-        } else {
-            self.told.beside.columns.take()
-        };
-        if let Some(headers) = told {
-            let mut texts = Vec::new();
-            for Header { element, text } in headers {
-                texts.push(alone(self.text_in(&element, text))?);
-            }
-            return Ok(Some(joined(texts)));
-        }
-        let Some(headers) = alone(self.platform.cached_elements(self.element, items))? else {
+        let Some(others) = others(self.platform, self.element, items)? else {
             return Ok(None);
         };
+        let headers = self.headers;
         let mut texts = Vec::new();
-        for header in &headers {
-            if alone(self.platform.same(header, self.element))? {
-                continue;
-            }
-            texts.push(alone(self.text_of(header))?);
+        for (key, header) in &others {
+            let read = key.as_ref().and_then(|key| headers.of(key));
+            texts.push(alone(match read {
+                Some((header, text)) => self.text_in(header, text.as_ref()),
+                None => self.text_of(header),
+            })?);
         }
         Ok(Some(joined(texts)))
     }
@@ -124,12 +213,13 @@ impl<P: Apis> Uia<'_, P> {
 
     /// The same of a header with [`header_cache`] cached, `told` its text pattern's
     /// text where a program read it.
-    fn text_in(&mut self, header: &P::Element, told: Text) -> Call<String> {
+    fn text_in(&mut self, header: &P::Element, told: Option<&Utf16>) -> Call<String> {
         let mut read = Uia {
             platform: &mut *self.platform,
             element: header,
             window: self.window,
             told: Told::none(),
+            headers: self.headers,
         };
         let has_text = read.cached().ask(uia::HAS_TEXT).or_fail()?;
         let has_text = flag_of(&has_text) == Some(true);

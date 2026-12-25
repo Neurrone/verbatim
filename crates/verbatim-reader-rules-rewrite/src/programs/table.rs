@@ -77,6 +77,11 @@ pub const FIELDS: u32 = 2_500;
 /// most, but for that read.
 pub const ALONE: u32 = 20;
 
+/// The most headers one program reads, which always fit the limit
+/// (`a_program_of_the_most_headers_fits`, `crates/verbatim-api-matrix`; Claude,
+/// 2026-12-25).
+pub const HEADERS_AT_ONCE: usize = 32;
+
 /// How a kind of step stays within a program. There is no third way: a step too
 /// large for a program would run by calls unseen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

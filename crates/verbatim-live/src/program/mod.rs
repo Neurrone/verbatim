@@ -20,7 +20,7 @@ use verbatim_recording::raw::{F64Bits, Raw, RawAnswer};
 use verbatim_recording::utf16::Utf16;
 use verbatim_uia_rops::{Error, Import, Outcome, ProgramCache, Read, Reg, StrRead, Value, kind};
 use verbatim_windows_calls::api::program::{
-    CaretAnswer, FieldsAnswer, FieldsFrame, Got, MoveAnswer, ProgramAnswer, ProgramFailure,
+    CaretAnswer, FieldsAnswer, FieldsFrame, Got, Header, MoveAnswer, ProgramAnswer, ProgramFailure,
     RangeGot, ReadOnly, SelectionAnswer, Shape, Shapes, StepAnswer, StepRead, Text, TextAnswer,
     UnitAnswer, VisibleAnswer,
 };
@@ -37,6 +37,9 @@ use verbatim_uia::ById;
 /// The programs a client's thread built, by their steps' shapes: a cache
 /// of calls that judges nothing.
 pub(crate) type Programs = ProgramCache<Shapes, Registers>;
+
+/// The programs that read headers, by how many and what is cached of each.
+pub(crate) type HeaderPrograms = ProgramCache<(usize, Vec<UiaPropertyId>), Reg<kind::Array>>;
 
 /// Runs the program of `shapes` on `element`'s text with `ranges`
 /// imported, and reads each of its registers.
@@ -79,20 +82,42 @@ pub(crate) fn run(
                 ran: step.ran.map(|ran| got(&outcome, ran)),
                 read: {
                     // What the program put in an element's cache.
-                    let (properties, headers): (&[_], &[_]) = if let Shape::Fields(asked) = shape {
-                        (&asked.properties, &asked.headers)
+                    let properties: &[_] = if let Shape::Fields(asked) = shape {
+                        &asked.properties
                     } else {
-                        (&[], &[])
+                        &[]
                     };
                     let held = Held {
                         properties,
-                        headers,
                         by: held,
                     };
                     read(&outcome, &step.read, &held)
                 },
             })
             .collect(),
+    })
+}
+
+/// Runs the program that reads `headers`, each with `properties` cached and its
+/// text: none for one that it could not read.
+pub(crate) fn headers(
+    programs: &HeaderPrograms,
+    headers: &[IUIAutomationElement],
+    properties: &[UiaPropertyId],
+    held: &dyn Fn(ById) -> Element,
+) -> Result<Vec<Header<Element>>, ProgramFailure> {
+    let key = (headers.len(), properties.to_vec());
+    let imports = || headers.iter().cloned().map(Import::Element).collect();
+    let (operation, told) = programs.operation(key, imports, |b| {
+        let headers: Vec<_> = headers
+            .iter()
+            .map(|header| b.import_element(header))
+            .collect();
+        elements::headers(b, &headers, properties)
+    });
+    let outcome = operation.execute().map_err(failure)?;
+    list(&outcome, told, |told| {
+        elements::header(told, properties, held)
     })
 }
 
@@ -149,11 +174,9 @@ fn unit(outcome: &Outcome, registers: &UnitRegisters) -> UnitAnswer<Range> {
     }
 }
 
-/// The properties asked of a step's elements and of their headers, and how one is
-/// held.
+/// The properties asked of a step's elements, and how one is held.
 struct Held<'a> {
     properties: &'a [UiaPropertyId],
-    headers: &'a [UiaPropertyId],
     by: &'a dyn Fn(ById) -> Element,
 }
 
@@ -287,8 +310,8 @@ fn fields_of(
             Ok(all.into_iter().map(held).collect())
         }),
         read_only: list(outcome, registers.read_only, |value| read_only(&value)),
-        beside: list(outcome, registers.beside, |value| {
-            elements::beside_answered(value, held.headers, held.by)
+        selected: list(outcome, registers.selected, |value| {
+            Some((!matches!(value, Value::Null)).then(|| attribute(value)))
         }),
         texts: list(outcome, registers.texts, |value| {
             if let Value::String(units) = value {

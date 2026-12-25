@@ -5,7 +5,7 @@ use verbatim_model::State;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::{NodeRef, ReadSet};
 use verbatim_windows_calls::api::program::{
-    Beside, ProgramAnswer, ProgramFailure, Shape, Shapes, StepAnswer, StepRead,
+    ProgramAnswer, ProgramFailure, Shape, Shapes, StepAnswer, StepRead,
 };
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::object::ObjectId;
@@ -100,10 +100,7 @@ fn a_combo_box_a_program_found_has_the_name_the_program_told() {
     }));
     let told = Told {
         read_only: None,
-        beside: Beside {
-            selected: Some(name),
-            ..Beside::NONE
-        },
+        selected: Some(name),
     };
     let read = reads.read(&mut script, &el("e"), WINDOW, told);
     let value = read.expect("a read").0.remove(0).value;
