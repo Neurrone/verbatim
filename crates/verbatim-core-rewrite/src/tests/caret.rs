@@ -3,10 +3,12 @@
 //! `_caretScriptPostMovedHelper` end (`editableText.py` 165 to 192).
 
 use std::time::Duration;
-use verbatim_model::{FocusTextKind, FormatSet, Role, TextUnit, UtteranceId};
+use verbatim_model::{FocusTextKind, Format, FormatSet, Role, TextUnit, UtteranceId};
 use verbatim_protocol::peer::EventKind;
 
-use verbatim_protocol::peer::batch::{Done, Missing, Order, Results, StepOutcome, StepRefusal};
+use verbatim_protocol::peer::batch::{
+    Done, Missing, Order, Piece, Results, StepOutcome, StepRefusal, TextRun,
+};
 
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_protocol::peer::{AppFailure, Failure, Outcome, fixtures};
@@ -15,7 +17,7 @@ use verbatim_protocol::peer::{ListenerTell, ReaderUiaFocusTell};
 use super::APP;
 use super::inputs::{says, unheld};
 use super::rig::Rig;
-use super::settings::{caret, line, spoken};
+use super::settings::{caret, line, listed, spoken};
 use crate::commands::{Pressed, Resolved, SayAllAtPress};
 use crate::features::editable_text;
 use crate::{Input, SpeechProgress};
@@ -108,6 +110,25 @@ fn a_caret_that_moved_says_the_new_line() {
     );
     assert_eq!(rig.decided(), [""; 0]);
     assert!(rig.idle());
+}
+
+/// A line whose controls and formatting could not be read is said whole: the
+/// failure is of the run's formatting alone.
+#[test]
+fn a_line_whose_formatting_could_not_be_read_is_said() {
+    let mut rig = waiting();
+    let read = ["ask 40 ReadTextWithFormatting"];
+    assert_eq!(rig.answer(APP, moved()), read);
+    let run = |end, format| Piece::Run(TextRun { end, format });
+    let line = listed(
+        "beta gamma",
+        vec![
+            run(5, Ok(Format::default())),
+            run(10, Err(AppFailure::Unreadable)),
+        ],
+    );
+    let did = rig.answer(APP, super::inputs::answered(vec![line]));
+    assert_eq!(did, ["say beta gamma"]);
 }
 
 /// A classic edit control's client object, an MSAA object read as node 20

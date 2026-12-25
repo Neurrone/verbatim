@@ -144,6 +144,22 @@ Verbatim speaks the rest of the focus, and nothing in place of its line until it
 
 **Pending**: built with no recorded decision.
 
+### A line whose controls cannot all be read
+
+A spoken line of a UI Automation text is read together with its controls and formatting, as NVDA reads it (`nvda/source/NVDAObjects/UIA/__init__.py:726`). Three faults of a program's answer lose or repeat text in NVDA, and Verbatim says the line whole, once:
+
+- **A control in the line has just gone,** while its parent still lists it, so the list of controls fails. NVDA's error rises out of the read (line 755) and it says nothing.
+- **An empty control comes first or last** in a line. NVDA reads the text before it without moving on (line 984): "abc", an empty control, "def" is said as "abc", then "abcdef".
+- **The program answers one stretch of text twice** as a line is split by its formatting. NVDA stops there and loses the rest (`nvda/source/UIAHandler/utils.py:147`).
+
+**Pending** (Claude, 2026-12-25). Recommended: approve, since the text is on the screen.
+
+### A line of a program that answers slowly
+
+NVDA reads a line's controls and formatting for as long as the program takes. Verbatim stops reading them once half of the time that its request may take has gone, about 5.5 seconds, and says the line without the rest of them.
+
+**Pending** (Claude, 2026-12-25). Recommended: approve, since the line is then heard and not lost.
+
 ### Direction marks in names and values
 
 NVDA removes the left-to-right and right-to-left marks from list view items, File Explorer's values, and the clock ("Direction marks in names and values" in [Object model](../nvda/object-model.md)).
