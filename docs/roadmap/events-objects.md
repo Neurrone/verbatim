@@ -8,7 +8,7 @@ Rules: [Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md),
 
 ### Rules for corrections
 
-Built first, so that this phase's corrections for applications and UI frameworks are written once, as built-in extensions. The format and its meaning are in [the rules of extensions](../design/extension-rules.md); NVDA's corrections written in it, 229 rules that no program has tried, are in [their own folder](../porting/rules/readme.md).
+Built first, so that this phase's corrections for applications and UI frameworks are written once, as built-in extensions. The format and its meaning are in [the rules of extensions](../design/extension-rules.md); NVDA's corrections written in it, 232 rules that no program has tried, are in [their own folder](../porting/rules/readme.md).
 
 What must exist before the rules are judged:
 

@@ -98,7 +98,7 @@ fn every_rule_for_nvdas_corrections_loads() {
     }
     // As the folder's readme counts them, so that a folder read wrongly
     // does not pass. The count falls as rules move into built-in modules.
-    assert_eq!(rules, 270);
+    assert_eq!(rules, 273);
 }
 
 /// The TOML blocks of a page that hold rules, each with whether the text

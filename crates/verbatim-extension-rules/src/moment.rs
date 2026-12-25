@@ -39,6 +39,8 @@ pub enum Moment {
 pub enum Read {
     /// A nearby control, to match it or to copy a text from it.
     Relative(Relative),
+    /// How many children the control has.
+    ChildCount,
     /// Whether something inside the control has the focus.
     FocusInside,
     /// A pattern that is not read with the control.
@@ -232,6 +234,7 @@ impl Used {
     pub(crate) const fn on_demand(self) -> Option<Read> {
         match self {
             Self::Relative(relative) => Some(Read::Relative(relative)),
+            Self::Fact(Fact::ChildCount) => Some(Read::ChildCount),
             Self::Fact(Fact::FocusInside) => Some(Read::FocusInside),
             Self::Pattern(pattern) if pattern.is_read_on_demand() => Some(Read::Pattern(pattern)),
             Self::Fact(_) | Self::Pattern(_) | Self::CurrentFocus => None,

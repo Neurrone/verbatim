@@ -525,7 +525,7 @@ Sizes are estimated product lines.
 
 At every step the parser refuses a key it does not know, by name, so a file never seems to work when part of it is ignored.
 
-6. **Synthesizers,** then the **Windows built-ins.** The corrections for the month calendar and the toolkits are rules, but for two of Qt's. The keys of its table cells wait for commands on one control, in Office's second set. A client with one widget hands its focus to that widget (`qt.py` 35 to 57), which needs a hook in every application, and that too comes only with the second set.
+6. **Synthesizers,** then the **Windows built-ins.** The corrections for the month calendar and the toolkits are rules, but for the keys of Qt's table cells, which wait for commands on one control, in Office's second set.
 7. **Browse mode:** `browse-mode = "off"`.
 8. **After the deadline:** third-party application modules; the speech-text stage, network and data folder; other programs asking Verbatim to speak; braille and its drivers; the console; and Office's second set, listed whole in `docs/roadmap/office-second-set.md`: acting on controls, setting the focus among it; sending keys; window messages; own windows and controls a module makes up; commands on one control; text supplied by a module, and caret keys; typed characters and caret events; the mouse; packaged sounds and say all; reading every application. Also: send a key, wait until a read differs, the time ends, a key is pressed or a focus arrives, then say which; and the control at a place on the screen. And:
    - **Timers,** which fire only while the module's application is in front. An hourly chime therefore has no place.

@@ -14,6 +14,18 @@ pub(crate) fn shown(value: &Value) -> String {
         .map_or_else(|| value.to_string(), |text| format!("\"{text}\""))
 }
 
+/// The place of a key in the table at `path`, as TOML would have its author
+/// write it: a key that is not bare stands in quotes, so that one with dots
+/// in it is not read as several.
+pub(crate) fn key_path(path: &str, key: &str) -> String {
+    let is_bare = |each: char| each.is_ascii_alphanumeric() || matches!(each, '-' | '_');
+    if !key.is_empty() && key.chars().all(is_bare) {
+        format!("{path}.{key}")
+    } else {
+        format!("{path}.{}", Value::String(key.to_owned()))
+    }
+}
+
 /// The items of a list, or nothing for any other value.
 pub(crate) fn items(value: Option<&Value>) -> &[Value] {
     value.and_then(Value::as_array).map_or(&[], Vec::as_slice)

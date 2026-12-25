@@ -247,6 +247,28 @@ pub struct AttributeTest {
     pub tests: OneOrMore<TextTest>,
 }
 
+/// How many children a control has, as a rule tests it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChildCount(u16);
+
+impl ChildCount {
+    /// How many children `child` looks at, and so how many are counted.
+    pub const MOST_SEEN: u16 = 4096;
+
+    /// This count, or `None` for one that the children seen cannot prove: a
+    /// control with [`Self::MOST_SEEN`] of them may have more.
+    pub(crate) fn new(count: i64) -> Option<Self> {
+        let count = u16::try_from(count).ok()?;
+        (count < Self::MOST_SEEN).then_some(Self(count))
+    }
+
+    /// The number.
+    #[must_use]
+    pub const fn get(self) -> u16 {
+        self.0
+    }
+}
+
 /// A fact of one control, or of its window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ObjectFact {
@@ -268,6 +290,10 @@ pub enum ObjectFact {
     /// Whether it fills its window. Neither value matches when that cannot
     /// be told.
     IsWindowContent(bool),
+    /// It has exactly this many of the children [`Relative::Child`] looks
+    /// at. None matches when they cannot be read, or when there are
+    /// [`ChildCount::MOST_SEEN`] of them, since there may be more.
+    ChildCount(ChildCount),
     /// UI Automation's control type is one of these.
     ControlType(OneOrMore<ControlType>),
     /// The UI Automation patterns it offers.
@@ -286,14 +312,19 @@ pub enum Step<F> {
     Missing(Relative),
 }
 
-/// A fact of a control one step away, from which one step more is allowed.
+/// A fact of a nearby control, from which one step more is allowed, to a
+/// control whose facts are an `F`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum NearFact {
+pub enum NearFact<F> {
     /// One of the control itself.
     Object(ObjectFact),
     /// One of a control near it.
-    Step(Step<ObjectFact>),
+    Step(Step<F>),
 }
+
+/// A fact of a control one step away, from which two steps more are
+/// allowed: three in all.
+pub type FirstStepFact = NearFact<NearFact<ObjectFact>>;
 
 /// What a rule on a control can test.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -301,7 +332,7 @@ pub enum RuleFact {
     /// A fact of the control itself.
     Object(ObjectFact),
     /// One of a control near it.
-    Step(Step<NearFact>),
+    Step(Step<FirstStepFact>),
     /// One of the control that has the focus now.
     CurrentFocus(FocusTest),
 }
@@ -438,6 +469,8 @@ impl Changes {
 pub enum Redirect {
     /// The child that is focused or selected.
     ActiveChild,
+    /// The one [`OneStep::FirstChild`] names.
+    FirstChild,
     /// The nearest ancestor of which this holds. It is judged on that
     /// ancestor alone, so it holds no relative.
     Ancestor(Box<Matcher<ObjectFact>>),
@@ -545,6 +578,7 @@ impl Uses for ObjectFact {
             Self::Missing(text) => Text::from(*text).fact(),
             Self::Presentation(_) => Fact::Presentation,
             Self::IsWindowContent(_) => Fact::IsWindowContent,
+            Self::ChildCount(_) => Fact::ChildCount,
             Self::ControlType(_) => Fact::ControlType,
             Self::Attributes(_) => Fact::Attributes,
         }));
@@ -563,7 +597,7 @@ impl<F: Uses> Uses for Step<F> {
     }
 }
 
-impl Uses for NearFact {
+impl<F: Uses> Uses for NearFact<F> {
     fn uses(&self, see: &mut dyn FnMut(Used)) {
         match self {
             Self::Object(fact) => fact.uses(see),

@@ -47,7 +47,7 @@ Verbatim reads TOML 1.1, so you may spread an inline table, `{ ... }`, over seve
 
 About a window: its class, its parent's and top-level window's classes, its control id (a number the program gives it), and versions of the program and Windows.
 
-About a control: `role`, `states`, `name`, `value` and `description`, and `is-window-content`, true for the control that fills its window. `uia` adds others, such as `automation-id` (the developer's name for it) and `framework` (the toolkit the program is built with). `msaa` adds `attributes`, from web browsers.
+About a control: `role`, `states`, `name`, `value` and `description`, `is-window-content`, true for the control that fills its window, and `child-count`, exactly how many children it has. `uia` adds others, such as `automation-id` (the developer's name for it) and `framework` (the toolkit the program is built with). `msaa` adds `attributes`, from web browsers.
 
 About an event: `kind`, such as `focus` or `name-change`. A rule on an event must write it; `"any"` means all, and then the rule may name only facts that every kind has.
 
@@ -60,7 +60,7 @@ A fact can be tested in these ways:
 - `states`, `supports`, `missing` and `blank` can hold several at once, so a list must say which it means: `states = { all-of = ["focused", "selected"] }`, or `any-of`.
 - Nothing to say: `blank = "name"`, for a name that is absent, empty or only spaces. `missing = "name"`, in MSAA, is for one absent, only spaces, or whose one reading failed; an empty name is not missing.
 - `not`, `any-of` and `all-of` also combine whole groups of facts. At most three of `not` and `any-of` may stand inside each other.
-- `parent`, `previous`, `next`, `first-child`, `last-child`, `ancestor` and `child` describe a nearby control. The rule must also say directly which controls it is about, as by `role`; a window's class is not enough. A rule on a focus may name `parent` or `ancestor` without it ([nearby controls](matchers.md#nearby-controls)).
+- `parent`, `previous`, `next`, `first-child`, `last-child`, `ancestor` and `child` describe a nearby control, as in `parent.role = "list"`. The rule must also say directly which controls it is about, as by `role`; a window's class is not enough. A rule on a focus may name `parent` or `ancestor` without it ([nearby controls](matchers.md#nearby-controls)).
 - Five facts, such as `is-current-focus`, describe an MSAA focus before it is accepted.
 
 If a control no longer answers, no test of it matches, so a `not` does.
@@ -94,7 +94,7 @@ With `applications = "any"`, every rule must name a class, framework, automation
 - `transform`: tidy a text: remove every ampersand, or the spaces at both ends.
 - `add-states`, `remove-states`.
 - `add-behaviours`, `remove-behaviours`: something Verbatim does for a type of control, such as `dialog`: reading its text as you enter. A new role brings none.
-- `redirect-focus`: to its `"active-child"`, the one focused or selected, or to the nearest control around it that matches: `{ ancestor = { role = "menu" } }`. If there is none, the focus stays.
+- `redirect-focus`: to its `"active-child"`, the one focused or selected; to its `"first-child"`; or to the nearest control around it that matches: `redirect-focus.ancestor.role = "menu"`. If there is none, the focus stays.
 
 Roles and states have the names theme files use. [The design of the rules](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md) has the lists of names and behaviours, and says exactly when each rule is judged.
 

@@ -19,6 +19,7 @@ In both backends:
 - `role`, `states`, `name`, `value`, `description`.
 - `presentation`: `"layout"` or `"content"`.
 - `is-window-content = true`: the control that fills its window.
+- `child-count`: exactly how many children it has, one whole number from 0 to 4,095. A control with more matches none.
 
 With `backend = "uia"`: `automation-id`, `uia-class-name`, `framework`, `provider-description`, `control-type`, and `supports`, which takes `value`, `text`, `selection` or `table`.
 
@@ -42,8 +43,9 @@ An event does not carry every fact of its control. A rule that names one it lack
 ## Nearby controls
 
 - `parent`, `previous`, `next`, `first-child` and `last-child` each name one control. `ancestor` and `child` match if any one does; `child` looks at the first 4,096.
-- They nest once, so at most two steps away.
-- The rule must also say directly which controls it is about, by `role`, `states`, `name`, `value`, `presentation`, `control-type`, `automation-id`, `uia-class-name`, `is-window-content = true` or `attributes`. The same holds for `focus-inside` and for `supports` with `selection` or `table`. A rule on a focus may name `parent` or `ancestor` without it.
+- Write them with dots: `parent.role = "list"`, or `first-child.next.role = "list"` for two steps. For several conditions on one control, write a section, `[rules.match.parent]`.
+- At most three steps, since each may cost a call to the program.
+- The rule must also say directly which controls it is about, by `role`, `states`, `name`, `value`, `presentation`, `control-type`, `automation-id`, `uia-class-name`, `is-window-content = true` or `attributes`. The same holds for `child-count`, for `focus-inside` and for `supports` with `selection` or `table`. A rule on a focus may name `parent` or `ancestor` without it.
 
 ## Missing, empty and unreadable
 

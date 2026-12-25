@@ -70,7 +70,7 @@ id = "old-sign-in-pane-is-announced"
 [file.rules.match]
 window-class = "NativeHWNDHost"
 role = ["pane", "window"]
-parent = { missing = "parent" }
+parent.missing = "parent"
 [file.rules.action]
 set.announced-as-container = true
 
@@ -83,7 +83,7 @@ backend = "msaa"
 window-class = "Edit"
 is-window-content = true
 blank = "name"
-parent = { role = "window" }
+parent.role = "window"
 [file.rules.action]
 set.name = { from = "name", of = "parent" }
 

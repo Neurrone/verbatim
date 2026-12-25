@@ -8,7 +8,7 @@ mod supported;
 
 use cases::{file, rule};
 use supported::{all, core_of_today};
-use verbatim_extension_rules::{Behaviour, Module, Origin, load};
+use verbatim_extension_rules::{About, Behaviour, Module, Origin, Redirect, load};
 
 /// What is refused, each as an author reads it but without the name of a
 /// rule `a`.
@@ -299,4 +299,37 @@ fn a_text_test_names_every_way_a_text_can_match() {
     };
     let tests: Vec<&TextTest> = tests.iter().collect();
     assert_eq!(tests.len(), 2, "{tests:?}");
+}
+
+#[test]
+fn a_relative_in_braces_with_dots_and_in_a_section_is_one_rule() {
+    let action = "redirect-focus = { ancestor = { role = \"menu\", states = \"focused\" } }";
+    let dotted = "redirect-focus.ancestor.role = \"menu\"\n\
+                  redirect-focus.ancestor.states = \"focused\"";
+    let braces = good(&rule(
+        "role = \"pane\"\nparent = { role = \"list\", next = { name = \"a\" } }",
+        action,
+    ));
+    for other in [
+        "role = \"pane\"\nparent.role = \"list\"\nparent.next.name = \"a\"",
+        "role = \"pane\"\n[rules.match.parent]\nrole = \"list\"\nnext.name = \"a\"",
+    ] {
+        assert_eq!(good(&rule(other, dotted)), braces, "{other}");
+    }
+    let another = "role = \"pane\"\nparent.role = \"list\"\nnext.name = \"a\"";
+    assert_ne!(good(&rule(another, dotted)), braces);
+}
+
+#[test]
+fn a_redirect_goes_where_it_says() {
+    let redirect = |written: &str| {
+        let action = format!("redirect-focus = \"{written}\"");
+        let mut module = good(&rule("role = \"pane\"", &action));
+        match module.rules.remove(0).about {
+            About::Control { changes, .. } => changes.redirect_focus,
+            About::Window(_) | About::Event(_) => None,
+        }
+    };
+    assert_eq!(redirect("first-child"), Some(Redirect::FirstChild));
+    assert_eq!(redirect("active-child"), Some(Redirect::ActiveChild));
 }

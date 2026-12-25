@@ -4,7 +4,7 @@ use toml::Value;
 use verbatim_model::class::NonEmptyString;
 
 use crate::names::{Fact, Vocabulary, names, near};
-use crate::raw::shown;
+use crate::raw::{key_path, shown};
 use crate::refusal::{Parsed, Refused, Report};
 use crate::rule::{OneOrMore, SetTest};
 
@@ -264,13 +264,7 @@ pub(crate) fn tests<C: Condition>(
     if let Some(table) = value.as_table() {
         let mut found = Vec::new();
         for (key, value) in table {
-            found.push(test::<C>(
-                report,
-                fact,
-                key,
-                value,
-                &format!("{path}.{key}"),
-            ));
+            found.push(test::<C>(report, fact, key, value, &key_path(path, key)));
         }
         let found = found.into_iter().collect::<Parsed<Vec<C>>>()?;
         return OneOrMore::new(found).ok_or_else(|| report.refuse(path, "holds no test"));

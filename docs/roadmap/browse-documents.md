@@ -19,7 +19,7 @@ Waiting for Dickson: additions to the extension interface for document overlays 
 - [ ] **`event_caret` on `MSHTML`**: the caret moved. `nvda/source/NVDAObjects/IAccessible/MSHTML.py:471`.
 - [ ] **`event_valueChange` on `V6ComboBox`**: its value changed. `nvda/source/NVDAObjects/IAccessible/MSHTML.py:1138`. See the list below.
 - [ ] **`event_valueChange` on `EditableText`**: its value changed. `nvda/source/NVDAObjects/IAccessible/webKit.py:36`.
-- [ ] **`ShellDocObjectView` in `__init__`**: a kind of IAccessible. `nvda/source/NVDAObjects/IAccessible/__init__.py:2912`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2344`.
+- [ ] **`ShellDocObjectView` in `__init__`**: a kind of IAccessible. `nvda/source/NVDAObjects/IAccessible/__init__.py:2912`, `nvda/source/NVDAObjects/IAccessible/__init__.py:2344`. The rule `document-view-to-its-document`.
 - [ ] **`super().treeInterceptorClass | virtualBuffers.MSHTML.MSHTML` in `MSHTML`** `nvda/source/NVDAObjects/IAccessible/MSHTML.py:571`, `nvda/source/NVDAObjects/IAccessible/MSHTML.py:434`.
 - [ ] **`virtualBuffers.webKit.WebKit` in `webKit`** `nvda/source/NVDAObjects/IAccessible/webKit.py:29`, `nvda/source/NVDAObjects/IAccessible/webKit.py:28`.
 - [ ] **`WebDialog` in `behaviors`**: a kind of NVDAObject. `nvda/source/NVDAObjects/behaviors.py:1020`.

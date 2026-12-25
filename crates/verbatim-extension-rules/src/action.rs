@@ -12,11 +12,15 @@ use crate::names::{
     Behaviour, OneStep, Presentation, SpokenText, Text, Transform, Vocabulary, names, near,
 };
 use crate::planned::{RoleName, StateName};
-use crate::raw::{refuse_misplaced, shown};
+use crate::raw::{key_path, refuse_misplaced, shown};
 use crate::refusal::{NOT_YET, Parsed, Refused, Report};
 use crate::rule::{
     Backends, Change, Changes, ClassPart, LevelChange, Redirect, TextChange, TextSource,
 };
+
+/// What `redirect-focus` can say, as a refusal shows it.
+const REDIRECTS: &str = "\"active-child\", \"first-child\" or the facts of an ancestor, as in \
+                         `redirect-focus.ancestor.role = \"menu\"`";
 
 names! {
     /// The word of an action on an event.
@@ -159,7 +163,7 @@ fn subject(report: &mut Report, table: &Table, wrong: &mut Parsed<()>) -> Parsed
     let mut on_event = Vec::new();
     let mut on_control = Vec::new();
     for key in table.keys() {
-        let path = format!("action.{key}");
+        let path = key_path("action", key);
         if let Some(word) = WindowWord::named(key) {
             on_window.push(word);
         } else if let Some(word) = EventWord::named(key) {
@@ -241,7 +245,7 @@ fn class(report: &mut Report, value: &Value) -> Parsed<Action> {
     for key in table.keys() {
         if !matches!(key.as_str(), "after" | "before") {
             let reason = "is not a part of a name; there are `after` and `before`";
-            let path = format!("{path}.{key}");
+            let path = key_path(path, key);
             wrong = Err(report.unknown(&path, reason));
         }
     }
@@ -556,25 +560,28 @@ impl<'a> Changing<'a> {
     fn redirect(&mut self, value: &Value, path: &str) {
         let Some(table) = value.as_table() else {
             let word = value.as_str().unwrap_or_default();
-            if word == "active-child" {
-                self.changes.redirect_focus = Some(Redirect::ActiveChild);
-            } else {
-                let reason = format!(
-                    "{} is not \"active-child\" or {{ ancestor = {{ ... }} }}{}",
-                    shown(value),
-                    near(word, &["active-child".to_owned()])
-                );
-                self.unknown(path, &reason);
+            match word {
+                "active-child" => self.changes.redirect_focus = Some(Redirect::ActiveChild),
+                "first-child" => self.changes.redirect_focus = Some(Redirect::FirstChild),
+                _ => {
+                    let reason = format!(
+                        "{} is not {REDIRECTS}{}",
+                        shown(value),
+                        near(word, &["active-child", "first-child"].map(str::to_owned))
+                    );
+                    self.unknown(path, &reason);
+                }
             }
             return;
         };
         if table.is_empty() {
-            self.refuse(path, "must be \"active-child\" or { ancestor = { ... } }");
+            self.refuse(path, format!("must be {REDIRECTS}"));
         }
         for (key, value) in table {
-            let path = format!("{path}.{key}");
+            let path = key_path(path, key);
             if key != "ancestor" {
-                self.unknown(&path, "is not a target; there is `ancestor`");
+                let reason = "is not a target with facts of its own; only `ancestor` is";
+                self.unknown(&path, reason);
                 continue;
             }
             match redirect_target(self.report, self.backends, value, &path) {

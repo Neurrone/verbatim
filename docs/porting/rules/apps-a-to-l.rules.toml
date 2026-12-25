@@ -200,7 +200,7 @@ backend = "msaa"
 window-class = "ToolbarWindow32"
 parent-window-class = "SysPager"
 role = "tool-bar"
-child = { states = "focused" }
+child.states = "focused"
 [file.rules.action]
 redirect-focus = "active-child"
 
@@ -244,7 +244,7 @@ id = "context-menu-has-no-name"
 [file.rules.match]
 window-class = "#32768"
 role = ["menu", "window"]
-parent = { missing = "parent" }
+parent.missing = "parent"
 [file.rules.action]
 clear = "name"
 
@@ -444,6 +444,6 @@ backend = "uia"
 [file.rules.match]
 window-class = "LogonUI Logon Window"
 is-window-content = true
-first-child = { states = "focused" }
+first-child.states = "focused"
 [file.rules.action]
 redirect-focus = "active-child"

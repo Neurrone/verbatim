@@ -15,7 +15,7 @@ backend = "msaa"
 [file.rules.match]
 window-class = "AfxWnd42u"
 role = "table"
-child = { states = "selected" }
+child.states = "selected"
 [file.rules.action]
 redirect-focus = "active-child"
 
@@ -341,7 +341,7 @@ id = "conversation-message-level"
 backend = "uia"
 [file.rules.match]
 uia-class-name = "ThreadItem"
-parent = { uia-class-name = ["LeafRow", "ThreadItem", "ThreadHeader"] }
+parent.uia-class-name = ["LeafRow", "ThreadItem", "ThreadHeader"]
 [file.rules.action]
 set.level = 2
 
@@ -359,9 +359,10 @@ action = "refuse"
 kind = "focus"
 window-class = { prefix = "Chrome_" }
 role = "document"
-ancestor = { window-class = "Windows.UI.Core.CoreComponentInputSource" }
-[file.rules.match.not]
-ancestor = { window-class = "Windows.UI.Core.CoreComponentInputSource", states = "focused" }
+ancestor.window-class = "Windows.UI.Core.CoreComponentInputSource"
+[file.rules.match.not.ancestor]
+window-class = "Windows.UI.Core.CoreComponentInputSource"
+states = "focused"
 
 # searchui.py 39. Heard: the results page when it really has the focus, whatever state it shows.
 [[file.rules]]
@@ -372,7 +373,9 @@ action = "trust-focus"
 kind = "focus"
 window-class = { prefix = "Chrome_" }
 role = "document"
-ancestor = { window-class = "Windows.UI.Core.CoreComponentInputSource", states = "focused" }
+[file.rules.match.ancestor]
+window-class = "Windows.UI.Core.CoreComponentInputSource"
+states = "focused"
 
 # searchui.py 89 to 98. Heard: the results at all; asking them by UI Automation can freeze.
 [[file.rules]]
@@ -388,7 +391,7 @@ id = "search-box-says-its-highlight"
 backend = "uia"
 [file.rules.match]
 automation-id = "SearchTextBox"
-last-child = { automation-id = "PlaceholderTextContentPresenter" }
+last-child.automation-id = "PlaceholderTextContentPresenter"
 [file.rules.action]
 set.description = { from = "name", of = "last-child" }
 
@@ -436,7 +439,7 @@ id = "output-volume-meter"
 backend = "uia"
 [file.rules.match]
 uia-class-name = "ProgressBar"
-next = { automation-id = { prefix = "SystemSettings_Audio_Output_VolumeValue_" } }
+next.automation-id = { prefix = "SystemSettings_Audio_Output_VolumeValue_" }
 [file.rules.action]
 remove-behaviours = "progress-bar"
 
@@ -451,7 +454,9 @@ id = "row-contents-are-content"
 backend = "uia"
 [file.rules.match]
 presentation = "layout"
-ancestor = { automation-id = "TmViewRow", not = { presentation = "content" } }
+[file.rules.match.ancestor]
+automation-id = "TmViewRow"
+not = { presentation = "content" }
 [file.rules.match.not]
 automation-id = "TmRowIcon"
 [file.rules.action]
@@ -611,10 +616,12 @@ uia-class-name = ["CRootKey", "GridViewItem"]
 automation-id = ["TEMPLATE_PART_ClipboardItemsList", "TEMPLATE_PART_Search_TextBlock"]
 [[file.rules.match.not.any-of]]
 role = "list-item"
-parent = { automation-id = ["IME_Candidate_Window", "IME_Prediction_Window", "TEMPLATE_PART_CandidatePanel"] }
+parent.automation-id = ["IME_Candidate_Window", "IME_Prediction_Window", "TEMPLATE_PART_CandidatePanel"]
 [[file.rules.match.not.any-of]]
 role = "list-item"
-parent = { automation-id = ["ExpandedCandidateList", "TEMPLATE_PART_AdaptiveSuggestionList"], parent = { automation-id = "IME_Candidate_Window" } }
+[file.rules.match.not.any-of.parent]
+automation-id = ["ExpandedCandidateList", "TEMPLATE_PART_AdaptiveSuggestionList"]
+parent.automation-id = "IME_Candidate_Window"
 [[file.rules.match.not.any-of]]
 role = ["pane", "list", "menu"]
 automation-id = ["IME_Candidate_Window", "IME_Prediction_Window", "TEMPLATE_PART_CandidatePanel"]
@@ -663,7 +670,7 @@ action = "refuse"
 [file.rules.match]
 kind = "live-region-change"
 role = "data-item"
-parent = { role = ["row", "list"] }
+parent.role = ["row", "list"]
 
 # The same file, 80 to 87, with 404 to 419. Heard: "Candidate" for the list that holds an input method's
 # candidates, without its description. The items themselves wait for input composition. Differs: NVDA
@@ -673,11 +680,11 @@ id = "candidate-list-name"
 backend = "uia"
 [[file.rules.match.any-of]]
 automation-id = ["IME_Candidate_Window", "IME_Prediction_Window", "TEMPLATE_PART_CandidatePanel"]
-child = { role = "list-item" }
+child.role = "list-item"
 [[file.rules.match.any-of]]
 automation-id = ["ExpandedCandidateList", "TEMPLATE_PART_AdaptiveSuggestionList"]
-parent = { automation-id = "IME_Candidate_Window" }
-child = { role = "list-item" }
+parent.automation-id = "IME_Candidate_Window"
+child.role = "list-item"
 [file.rules.action]
 set.name = { message = "candidate-list" } # "Candidate"
 clear = "description"

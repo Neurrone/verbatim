@@ -29,7 +29,8 @@ A file has no key for its kind. Whether global modules need one, or `application
 - For a text: `prefix`, `contains` and `has-word`. `has-word = "dialog"` is for a text that is a list of words with single spaces between them, and matches one whole word. For a number or version: `at-least` and `below`. Each takes a list as above. Two of them in one table must both hold. There are no regular expressions.
 - `missing`: a fact or relative that is not there. `blank`: a text with nothing to say. "Missing, empty and unreadable", below, has both.
 - `any-of`, `all-of`, `not`, each holding matchers. `not` over several facts denies them together: it matches unless every one of them is true. To deny each, write `not = { any-of = [...] }`. At most three of `not` and `any-of` may stand inside each other, whatever relative or `all-of` is between them; `all-of` itself is not counted. A fourth is refused.
-- A relative holding a matcher. `parent`, `previous`, `next`, `first-child` and `last-child` each name one control by its place. `ancestor` and `child` match if any one of them does. Relatives nest once, so at most two steps; `missing = "parent"` is a step.
+- A relative holding a matcher. `parent`, `previous`, `next`, `first-child` and `last-child` each name one control by its place. `ancestor` and `child` match if any one of them does. At most three steps (Dickson, 2026-12-25); `missing = "parent"` is one.
+- *How it is written:* with dots, `parent.role = "list"`, or `first-child.next.role = "list"` for two steps. Several conditions on one relative are a section, `[rules.match.parent]`; inside a list each has its own dotted name. To TOML an inline table, `parent = { role = "list" }`, says the same, and the parser takes it; the check of Verbatim's own rules refuses it (Dickson, 2026-12-25). A refusal names the place with dots, however it was written.
 - `current-focus`, holding a matcher on the control that has the focus now. It is not a step, and it holds no relative: a rule with one is refused.
 
 **Also refused:** an empty text in `prefix`, `contains` or `has-word`; a space in `has-word`; `all-of` on a fact with one value; a name written twice in an action's list; setting a text to `""`, for which there is `clear`; a copy of a property to itself; and `of` in a copied `set.level`. An `all-of` counts as naming what its entries name.
@@ -38,11 +39,11 @@ A file has no key for its kind. Whether global modules need one, or `application
 
 - Each relative is read through whichever interface reads its own window, so a step can cross from one interface to the other.
 - In UI Automation, single steps and `ancestor` use the raw view, and `child` the control view, as NVDA does. In MSAA a parent the application skips is put back, as NVDA does (`NVDAObjects/IAccessible/__init__.py` 1229 to 1261).
-- The desktop is a control with no parent, so `parent = { missing = "parent" }` finds a control directly on it.
+- The desktop is a control with no parent, so `parent.missing = "parent"` finds a control directly on it.
 - Above the application's own process, a control is a window described by Windows without calling the other program: the role `pane`, its window's facts, its title as its name, and `focused` if it has its thread's keyboard focus.
 - A matcher on a relative may use the shared facts and those of the rule's own `backend`. A relative read through the other interface has none of the latter, so a test of one does not match, and a `not` around it does. So a rule that denies such a fact can start to apply when a program changes the interface of that window; deny a shared fact instead where one serves.
 - `missing = "child"` means that there is none in the view `child` uses, so in UI Automation none in the control view. `missing = "first-child"` asks the raw view, and the two can differ.
-- `child` looks at the first 4,096 children, the most one request may walk, and ends at the first that matches. NVDA has no limit.
+- `child` looks at the first 4,096 children, the most one request may walk, and ends at the first that matches. NVDA has no limit. `child.child` looks at the children of every child until one matches.
 - A step that fails while the control itself answers finds no relative, as in NVDA.
 
 **A matcher sees raw values,** as the application gave them, never what another rule made of them. So an author must not copy the role Verbatim speaks. The focus report shows both: "role: edit, set by notepad/goto-line-is-edit, raw: dialog". The exceptions are `window-class`, `parent-window-class` and `top-level-window-class`, which are seen after `read-class-as` ("Wrapped class names").
@@ -89,6 +90,13 @@ An IAccessible2 attribute that is not there matches no test. There is no test fo
 - `presentation`, `layout` or `content`: worked out from the raw facts.
 - `is-window-content = true`: the control is what fills its window, not something inside. In MSAA it is the window's client object with child id 0; for an event, by the event's ids, and otherwise by the object's own identity, which is one more question, and matches neither `true` nor `false` if the object has none. In UI Automation it is an element with a window handle of its own, which is read with it.
 
+- `child-count`: exactly how many children there are, one whole number from 0 (Dickson, 2026-12-25). It is a fact of a relative too: `parent.child-count = 1`.
+  - *What is counted:* the children that `child` looks at, so `child-count = 0` and `missing = "child"` agree, and in UI Automation it is the control view, where `first-child` asks the raw one. NVDA instead takes the number an MSAA control gives of itself (`NVDAObjects/IAccessible/__init__.py` 1187 to 1193).
+  - *The limit:* 4,096 children are looked at, and a control with that many may have more. So its count matches no number, and a rule may name at most 4,095 (Claude, 2026-12-25).
+  - *If the children cannot be read,* no number matches, so a `not` around one does. NVDA counts none.
+  - *When it is asked:* only when a rule needs it, and beside an identifying fact, as a relative. Counting can stop one past the number named.
+  - *Its users:* Qt's client with one widget (`qt.py` 35 to 57), an Office tool bar around one control (`msOffice.py` 93 to 98) and Explorer's status bar (`explorer.py` 348 and 354).
+
 **A control, with `backend = "uia"`:** `automation-id`, `uia-class-name`, `framework`, `provider-description`, `control-type`, and `supports` (the control patterns it offers) with `value`, `text`, `selection` or `table`. Today all but the last two are read with the control: with the focus and its ancestors, and with each control inside a dialog whose text is read.
 
 **A control, with `backend = "msaa"`:** `attributes`, a table of IAccessible2's own attributes, never the page's HTML attributes, which a browser must not be asked for too early ([ADR 0013](../../books/dev/src/reference/adr/0013-the-helper-in-applications.md)). Each is tested as any text: `attributes = { tag = "blockquote" }`, `attributes = { xml-roles = { has-word = "treegrid" } }`. Today they are read with the focus, its ancestors and the caret's containers; for a focus not yet accepted they are one call more, made only when a rule needs them. Their names are open, so a misspelt one cannot be refused; the focus report lists the ones a control has.
@@ -101,7 +109,7 @@ An IAccessible2 attribute that is not there matches no test. There is no test fo
 
 **A rule never causes a read of an event's control.** It is judged after Core's own tests have decided to read that control, and what the rule needs is read only with it or after it. If Core would not read it, nothing would be spoken, so the rule has nothing to do. So a rule naming the `role` and `states` of every changed list item costs nothing when you press Select All in a long list.
 
-**What needs an identifying fact beside it.** A rule that uses a relative, `focus-inside`, `supports` with `selection` or `table`, or a text copied from a relative must also directly say which controls it is about, by `role`, `states`, `name`, `value`, `presentation`, `control-type`, `automation-id`, `uia-class-name`, `is-window-content = true` or `attributes`. It is refused otherwise. A window's class or control id is not enough, since everything in the window shares it: a rule for Excel's sheet that named only a `child` would have read the children of every cell you arrow to.
+**What needs an identifying fact beside it.** A rule that uses a relative, `child-count`, `focus-inside`, `supports` with `selection` or `table`, or a text copied from a relative must also directly say which controls it is about, by `role`, `states`, `name`, `value`, `presentation`, `control-type`, `automation-id`, `uia-class-name`, `is-window-content = true` or `attributes`. It is refused otherwise. A window's class or control id is not enough, since everything in the window shares it: a rule for Excel's sheet that named only a `child` would have read the children of every cell you arrow to.
 
 - *Both lists belong to the format,* and not to what is read first. A fact that moves to a later request keeps its place in them, so no file that loads is refused for it.
 - *Today* what needs an identifying fact is read on demand: asked for only once everything else in the rule matches.
@@ -172,7 +180,7 @@ For any other event `silent` would do what `refuse` does, so only `refuse` and `
 - `clear`: `name`, `value`, `description` or `position` ("2 of 5"), one or a list of all to clear.
 - `transform.name`, `transform.value`, `transform.description`: `strip-ampersand`, which removes every `&` as NVDA does (`audacity.py` 19), or `trim`, which removes the spaces at both ends. There is no word for direction marks, since Verbatim removes them from every name, value and description ([the parity entry](../parity/text.md)). It works on the raw text or, with `set` on the same property in the same rule, on what `set` gave. No other two changes to one property are allowed in a rule.
 - `add-states`, `remove-states`, `add-behaviours`, `remove-behaviours`: one or a list of all.
-- `redirect-focus`: `"active-child"`, or the nearest ancestor that matches, as in `{ ancestor = { role = "menu" } }` ("Handing the focus to an ancestor", below). If there is none, the focus stays. A focus is moved once: rules do not move it on from the control it went to, as in NVDA (`eventHandler.py` 330 to 331). The active child is found in this order:
+- `redirect-focus`: `"active-child"`; `"first-child"`, the one the relative of that name gives (Dickson, 2026-12-25); or the nearest ancestor that matches, as in `redirect-focus.ancestor.role = "menu"` ("Handing the focus to an ancestor", below). If there is none, the focus stays. A focus is moved once: rules do not move it on from the control it went to, as in NVDA (`eventHandler.py` 330 to 331). The active child is found in this order:
   1. the child the control names when asked which one has the focus (MSAA only);
   2. the first child it names when asked what is selected;
   3. the first of its first 4,096 children, in order, that is focused or selected.
@@ -190,7 +198,7 @@ backend = "uia"
 [rules.match]
 uia-class-name = "NetUIDropdownAnchor"
 blank = "name"
-previous = { role = "static-text" }
+previous.role = "static-text"
 [rules.action]
 set.name = { from = "name", of = "previous" }
 ```
@@ -212,7 +220,7 @@ control-type = "MenuItem"
 blank = "name"
 missing = "previous"
 [rules.action]
-redirect-focus = { ancestor = { role = "menu" } }
+redirect-focus.ancestor.role = "menu"
 ```
 
 The nearest ancestor that matches takes the focus (Claude, 2026-12-25).
@@ -292,7 +300,7 @@ The action, the backend and the facts named decide the moment; the author does n
 
    What a rule may name there:
    - **A UI Automation event:** what the event carries, `name` included. A relative, `current-focus`, `states` and `supports` with anything but `text` are not possible for a focus, since Core makes no read there.
-   - **An MSAA focus, foreground or menu start:** the object's `role`, `states`, `is-window-content` and `attributes`, with `ancestor` and `child`, and the facts below. Not `name`, `value`, `description` or `presentation`, of the object or of any other control: only NVDA's support for Kindle 1.19 and older needs one.
+   - **An MSAA focus, foreground or menu start:** the object's `role`, `states`, `is-window-content` and `attributes`, with `ancestor`, `child` and `child-count`, and the facts below. Not `name`, `value`, `description` or `presentation`, of the object or of any other control: only NVDA's support for Kindle 1.19 and older needs one.
    - **Any other MSAA event:** what the event carries. So `accept` cannot ask an alert's role.
 4. **At the event's turn, or when a control is read:** everything about the control and its relatives, and `current-focus`. Here `silent`, `silent-in-speech`, any other `refuse` and all control actions are judged, `redirect-focus` before the focus is committed, as NVDA does.
 
@@ -337,7 +345,7 @@ That is uTorrent's correction, without its exceptions for the list's own window 
 **What Core has then, and what a rule adds, today.** Before a focus is accepted, Core has what the event carried and one read of the object: its role, states, window class, class name, automation id and whether it has text (`CandidateRead`, `features.rs`). It has no ancestor, child or attribute. Rules get theirs in that same read:
 
 - Core first tests what the event itself carries: the program, the window and the ids. Rules these rule out ask for nothing.
-- For the rest, Core adds to its request the `ancestor`, `child`, `focus-inside`, `attributes`, `window-focused` or `current-focus` states they name. A step of a request can already run only if an earlier step found an object with a given role and states (`Test` and `Condition`, `verbatim-protocol/src/peer/condition.rs` and `matcher.rs`; run by `runs` in the reader's `execute.rs`). So the outpost asks for each only if they leave its rule possible. Such a test reads the role and states again, two calls in MSAA, because no step reuses what another read; rules with the same test share it. It can test for equal values only, so a rule's `prefix`, `contains` and `has-word` are judged by Core on the answer. Rules share one walk up and one list of children, and a request holds 16 steps.
+- For the rest, Core adds to its request the `ancestor`, `child`, `child-count`, `focus-inside`, `attributes`, `window-focused` or `current-focus` states they name. A step of a request can already run only if an earlier step found an object with a given role and states (`Test` and `Condition`, `verbatim-protocol/src/peer/condition.rs` and `matcher.rs`; run by `runs` in the reader's `execute.rs`). So the outpost asks for each only if they leave its rule possible. Such a test reads the role and states again, two calls in MSAA, because no step reuses what another read; rules with the same test share it. It can test for equal values only, so a rule's `prefix`, `contains` and `has-word` are judged by Core on the answer. Rules share one walk up and one list of children, whose length is `child-count`, and a request holds 16 steps.
 - So today there is no second request, no new kind of request and no new waiting state. The steps and conditions exist. New are three answers, asked only when a rule needs them (Dickson, 2026-12-24): whether the focus is inside an object (`focus-inside`), whether its window has the keyboard (`window-focused`), and which child is selected (`active-child`).
 
 What it costs, in calls to the application inside that request, beside the two of a test:
@@ -443,8 +451,8 @@ While rules are only built-in, readers and Core have the same files compiled in.
 ## What stops this becoming a programming language
 
 - One matcher, and changes to one control only. No variables, arithmetic, counters, order of events, comparison of two facts, joining of two texts, or reference to another rule. A rule cannot ask for a Verbatim setting, the keys held down or a window's style bits.
-- At most two steps to a relative (`ancestor` and `child` count as one), and one step to a copied text.
-- At most three of `not` and `any-of` inside each other (Dickson, 2026-12-25). That is the most that NVDA's 229 corrections use, in `qt-application-focus-proves-nothing`; seven more use two. Without a limit a match could become any formula, and after 1.0 a limit could not be added. `all-of` is not counted, since it adds no alternative. It stays because it alone says that one text contains two words, or that two lists of `any-of` both hold.
+- At most three steps to a relative (`ancestor` and `child` count as one each), and one step to a copied text. Each step may cost a call into the program, made only where a rule needs it, and is one of the 16 steps a request holds; rules that go the same way share it. Three is what NVDA's corrections need, in `qt-client-with-one-widget` (Dickson, 2026-12-25).
+- At most three of `not` and `any-of` inside each other (Dickson, 2026-12-25). That is the most that NVDA's 232 corrections use, in `qt-application-focus-proves-nothing`; seven more use two. Without a limit a match could become any formula, and after 1.0 a limit could not be added. `all-of` is not counted, since it adds no alternative. It stays because it alone says that one text contains two words, or that two lists of `any-of` both hold.
 - No action stops a fact from being read (Dickson, 2026-12-25). What NVDA avoids for a faulty program is a single call, left out by the code that makes it, with a test of the program's version. A fact left unread would look blank to another rule, and the facts sent with an event are asked for before the program is known.
 - A new form or fact needs two unrelated users in living programs, or one where no hook can do it because it happens before the focus is accepted (moments 1 to 3 of "When each rule is judged"). Everything else is a hook, or Core's.
 - Choosing an interface by a user's setting is Core's: Word's documents, Excel's cells and Chromium's pages, where NVDA also weighs the version, the package, the user the program runs as, and whether its helper got in (`UIAHandler/__init__.py` 298 to 345, 1290 to 1345).
@@ -487,7 +495,7 @@ Until 1.0 a name may still change, and built-in files change with it (Dickson, 2
 - *What each behaviour does,* such as the keys of `value-after-keys` and the one second of `spoken-when-shown`. A different one gets a new name.
 - *What each action lifts or skips.* A new test in Core of where an event comes from is not lifted by the `accept` of an older file.
 - *Which facts a rule may name* at each moment and for each event kind. They may grow and never shrink. When a fact is asked is not frozen.
-- *The settled meanings of this page:* missing and failed facts, the numbering of ids, the tree relatives walk, parent classes, the limit of `child`, which child is active, how far `redirect-focus` looks, and what a copy of a missing text does.
+- *The settled meanings of this page:* missing and failed facts, the numbering of ids, the tree relatives walk, parent classes, the limit of `child`, which children `child-count` counts, which child is active, how far `redirect-focus` looks, and what a copy of a missing text does.
 
 **A file that needs a newer Verbatim** says so by the `api` in its package's `manifest.toml`: there is one version for the calls and the rules, so adding a fact raises it. Verbatim reads that line first and refuses the package with "needs Verbatim's extension API 1.1 or later", before it looks at a rule. The keys `id`, `name`, `version` and `api` of the manifest therefore never change. A file in the developer folder has no manifest. There an unknown word is refused by name, and the message adds that a newer Verbatim may know it.
 

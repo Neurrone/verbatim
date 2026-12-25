@@ -59,9 +59,9 @@ pub use names::{
 pub use planned::{ModelName, PlannedName, RoleName, StateName};
 pub use refusal::{Refusal, RuleName, Warning};
 pub use rule::{
-    About, AttributeTest, Backends, Change, Changes, ClassPart, ClassStep, EventAction, EventFact,
-    EventRule, EventRuleFact, FocusAction, FocusTest, LevelChange, Matcher, NearFact, ObjectFact,
-    OneOrMore, Redirect, RenameFact, Rule, RuleFact, SetTest, Step, TextChange, TextSource,
-    WindowClass, WindowFact, WindowRule,
+    About, AttributeTest, Backends, Change, Changes, ChildCount, ClassPart, ClassStep, EventAction,
+    EventFact, EventRule, EventRuleFact, FirstStepFact, FocusAction, FocusTest, LevelChange,
+    Matcher, NearFact, ObjectFact, OneOrMore, Redirect, RenameFact, Rule, RuleFact, SetTest, Step,
+    TextChange, TextSource, WindowClass, WindowFact, WindowRule,
 };
 pub use values::{NumberTest, OrderedTest, TextTest, Version, VersionTest, Word};

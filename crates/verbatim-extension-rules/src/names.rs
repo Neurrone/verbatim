@@ -98,6 +98,7 @@ facts! {
         Description = "description",
         Presentation = "presentation",
         IsWindowContent = "is-window-content",
+        ChildCount = "child-count",
     }
     UiaControl {
         AutomationId = "automation-id",

@@ -72,7 +72,9 @@ backend = "uia"
 [file.rules.match]
 window-class = "SysListView32"
 control-type = "ListItem"
-parent = { control-type = "List", supports = "table" }
+[file.rules.match.parent]
+control-type = "List"
+supports = "table"
 [file.rules.action]
 add-behaviours = "row-navigation"
 
@@ -108,7 +110,7 @@ backend = "uia"
 [file.rules.match]
 uia-class-name = "NetUIDropdownAnchor"
 blank = "name"
-previous = { role = "static-text" }
+previous.role = "static-text"
 [file.rules.action]
 set.name = { from = "name", of = "previous" }
 
@@ -126,7 +128,7 @@ control-type = "MenuItem"
 blank = "name"
 missing = "previous"
 [file.rules.action]
-redirect-focus = { ancestor = { role = "menu" } }
+redirect-focus.ancestor.role = "menu"
 
 # init 1489 to 1490, 2841 to 2852. Without it: the text view's events, one a second and more, slow Verbatim down.
 [[file.rules]]
@@ -295,7 +297,9 @@ backend = "uia"
 [file.rules.match]
 states = "selected"
 not = { role = ["data-item", "header-item"] }
-child = { window-class = "EXCEL7", role = "data-grid" }
+[file.rules.match.child]
+window-class = "EXCEL7"
+role = "data-grid"
 [file.rules.action]
 set.announced-as-container = true
 remove-states = "selected"
@@ -370,7 +374,7 @@ backend = "uia"
 [file.rules.match]
 framework = "WPF"
 uia-class-name = "IntellisenseMenuItem"
-parent = { automation-id = ["listBoxCompletions", "CompletionList"] }
+parent.automation-id = ["listBoxCompletions", "CompletionList"]
 [file.rules.action]
 set.name = { from = "automation-id" }
 
@@ -385,4 +389,4 @@ action = "refuse"
 kind = "live-region-change"
 framework = "WPF"
 uia-class-name = "LiveTextBlock"
-previous = { previous = { automation-id = ["listBoxCompletions", "CompletionList"] } }
+previous.previous.automation-id = ["listBoxCompletions", "CompletionList"]

@@ -198,6 +198,18 @@ fn a_rule_says_what_it_reads_on_demand() {
             vec![previous],
         ),
         (
+            "",
+            "role = \"pane\"\nnot = { child-count = 1 }",
+            "{ clear = \"name\" }",
+            vec![Read::ChildCount],
+        ),
+        (
+            "",
+            "role = \"pane\"\nparent.child-count = 1",
+            "{ clear = \"name\" }",
+            vec![parent, Read::ChildCount],
+        ),
+        (
             "uia",
             "role = \"pane\"\nsupports = { any-of = [\"text\", \"table\"] }",
             "{ clear = \"name\" }",

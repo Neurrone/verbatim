@@ -85,6 +85,21 @@ both | role = "pane" ; not = { any-of = [{ all-of = [{ name = "a" }, { not = { a
 # redirect-focus
 both | role = "pane" | redirect-focus = "active-child"
 
+# redirect-focus to the first child
+both | role = "pane" | redirect-focus = "first-child"
+
+# child-count, of the control and of relatives
+both | role = "pane" ; child-count = 0 ; parent = { child-count = 4095, not = { child-count = 1 } }
+
+# child-count of a focus before it is accepted, of its ancestor and of the current focus
+msaa | kind = "focus" ; role = "pane" ; child-count = 1 ; ancestor.child-count = 1 ; current-focus = { role = "list", child-count = 2 } | "refuse"
+
+# three steps to a relative, the last of them missing or not
+msaa | role = "pane" ; any-of = [{ first-child.next.first-child.role = "scroll-bar" }, { parent.parent.missing = "parent" }]
+
+# three steps from a control at an event's turn
+uia | kind = "name-change" ; role = "pane" ; parent.parent.parent.role = "list" | "refuse"
+
 # redirect-focus to an ancestor
 both | role = "pane" | redirect-focus = { ancestor = { role = "menu", not = { any-of = [{ states = "invisible" }, { blank = "name" }] } } }
 

@@ -245,6 +245,17 @@ is-window-content = true
 [file.rules.action]
 clear = ["name", "description"]
 
+# __init__.py 2344 to 2351; map entry Shell DocObject View. Hear: the licence or web page and not the pane around it.
+[[file.rules]]
+id = "document-view-to-its-document"
+backend = "msaa"
+[file.rules.match]
+window-class = "Shell DocObject View"
+role = "pane"
+first-child.window-class = "Internet Explorer_Server"
+[file.rules.action]
+redirect-focus = "first-child"
+
 [[file]]
 # delphi: Delphi's controls, in every program that uses them
 applications = "any"
@@ -362,6 +373,19 @@ not = { states = "focused" }
 # qt: Qt's own accessibility, versions 4 and 5
 applications = "any"
 
+# qt.py 35 to 57. Hear: the control and not the pane around it. Two children count as one when the second holds a scroll bar.
+# The map gives NVDA's class only to MSAA's client; its pane is `pane` here too, so a Qt pane with one child also hands on.
+# No other rule here is about a `pane`. As in NVDA, the focus is moved once: a list it goes to does not hand it on.
+[[file.rules]]
+id = "qt-client-with-one-widget"
+backend = "msaa"
+[file.rules.match]
+window-class = "QWidget"
+role = "pane"
+any-of = [{ child-count = 1 }, { first-child.next.first-child.role = "scroll-bar" }]
+[file.rules.action]
+redirect-focus = "first-child"
+
 # qt.py 72 to 73; the map gives Qt 5 only lists and trees. Hear: the item and not only the list.
 [[file.rules]]
 id = "qt-container-focus"
@@ -382,7 +406,7 @@ backend = "msaa"
 action = "trust-focus"
 [file.rules.match]
 kind = "focus"
-child = { states = { any-of = ["focused", "selected"] } }
+child.states = { any-of = ["focused", "selected"] }
 [[file.rules.match.any-of]]
 window-class = "QWidget"
 role = ["list", "tree", "menu-bar", "row"]
@@ -415,15 +439,17 @@ window-class = ["QWidget", "Qt5QWindowIcon", "QPopup"]
 states = "focused"
 not = { role = "application" }
 [[file.rules.match.not.any-of]]
-ancestor = { states = "focused", not = { role = "application" } }
+[file.rules.match.not.any-of.ancestor]
+states = "focused"
+not = { role = "application" }
 [[file.rules.match.not.any-of]]
 window-class = "QWidget"
 role = ["list", "tree", "menu-bar", "row"]
-child = { states = { any-of = ["focused", "selected"] } }
+child.states = { any-of = ["focused", "selected"] }
 [[file.rules.match.not.any-of]]
 window-class = "Qt5QWindowIcon"
 role = ["list", "tree"]
-child = { states = { any-of = ["focused", "selected"] } }
+child.states = { any-of = ["focused", "selected"] }
 
 # qt.py 77 to 78. Hear: the cell alone.
 [[file.rules]]
@@ -538,6 +564,18 @@ role = "tool-bar"
 name = { prefix = "MSO Generic Control Container" }
 [file.rules.action]
 clear = "name"
+
+# msOffice.py 93 to 98. Hear: the control and not the tool bar that holds only it.
+# Asking for children crashed the tool bars of Office XP to 2003 (msOffice.py 110 to 113), so try it in a current Office first.
+[[file.rules]]
+id = "command-bar-around-one-control"
+backend = "msaa"
+[file.rules.match]
+window-class = "MsoCommandBar"
+role = "tool-bar"
+child-count = 1
+[file.rules.action]
+set.announced-as-container = false
 
 # msOffice.py 107 and msOffice.py 135. Hear: the toolbar's name alone.
 [[file.rules]]
@@ -825,7 +863,7 @@ window-class = ["AVL_AVView", "FoxitDocWnd"]
 role = "editable-text"
 states = { all-of = ["read-only", "focusable", "linked"] }
 [[file.rules.match.not.any-of]]
-ancestor = { states = "focused" }
+ancestor.states = "focused"
 [[file.rules.match.not.any-of]]
 is-window-content = true
 

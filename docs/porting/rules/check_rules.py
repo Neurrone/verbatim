@@ -7,7 +7,8 @@ A study tool, not product code.
 Each path is a rule file, a collection of [[file]] tables, or a .md file, whose ```toml blocks
 that hold rules are each checked as one file. Every mistake is reported. The exit code is 1 if
 there is any. Warnings do not change it. With --installed, the files are judged as an extension's, so
-an action only for Verbatim's own rules is a mistake.
+an action only for Verbatim's own rules is a mistake; without it, so is a brace after a relative, which our own
+rules write with dots.
 
 A block of a .md file may leave out `applications`. If the text between its heading and the block
 says `any` in backticks, it is checked as an any-application file.
@@ -94,9 +95,9 @@ TreeItem Custom Group Thumb DataGrid DataItem Document SplitButton Window Pane H
 Table TitleBar Separator SemanticZoom AppBar
 """)
 
-TEXT, NUMBER, VERSION, YES_NO, TABLE = "text", "number", "version", "yes or no", "table"
+TEXT, NUMBER, VERSION, YES_NO, TABLE, COUNT = "text", "number", "version", "yes or no", "table", "count"
 
-# Each fact's type: one of the five above, or the names it may have.
+# Each fact's type: one of the six above, or the names it may have.
 WINDOW_FACTS = {
     "window-class": TEXT,
     "raw-window-class": TEXT,
@@ -115,6 +116,7 @@ CONTROL_FACTS = {
     "description": TEXT,
     "presentation": PRESENTATIONS,
     "is-window-content": YES_NO,
+    "child-count": COUNT,
 }
 UIA_FACTS = {
     "automation-id": TEXT,
@@ -157,7 +159,11 @@ is-window-content supports
 IDENTIFYING = words("""
 role states name value control-type automation-id uia-class-name is-window-content presentation attributes
 """)
-ON_DEMAND = (*RELATIVES, "focus-inside")
+ON_DEMAND = (*RELATIVES, "child-count", "focus-inside")
+# How many steps a rule may take to a relative, `missing` ones included.
+MOST_STEPS = 3
+# How many children `child` looks at, and so how many are counted. With so many there may be more.
+MOST_CHILDREN = 4096
 # A focus has few of these and there is one focus an event, so they need no such fact.
 FEW_FOR_FOCUS = words("parent ancestor")
 TEXTS = words("name value description automation-id uia-class-name framework provider-description activity")
@@ -259,6 +265,11 @@ def near(word, known):
     return f'; did you mean "{found[0]}"?' if found else ""
 
 
+def key_path(path, key):
+    """A key's place as its author would write it: in quotes if it is not bare, so that its dots are no steps."""
+    return f"{path}.{key}" if re.fullmatch(r"[A-Za-z0-9_-]+", key) else f'{path}."{key}"'
+
+
 # --- What a rule may use --------------------------------------------------------------------------
 
 
@@ -356,11 +367,11 @@ class MatchCheck:
         if not table:
             self.report.add("empty-match", path, "holds no fact, so it would match everything")
             return
-        identified = identified or inside not in ("", "redirect-focus") or names_directly(table, identifies)
+        identified = identified or names_directly(table, identifies)
         if table.get("object-id") == -4 and is_number(table.get("child-id")) and table["child-id"] == 0:
             self.report.add("content-by-ids", f"{path}.object-id", "-4 with `child-id = 0` is written `is-window-content = true`")
         for key, value in table.items():
-            here = f"{path}.{key}"
+            here = key_path(path, key)
             if not identified and self.costs(key, value, inside):
                 self.report.add(
                     "costly", here,
@@ -387,10 +398,10 @@ class MatchCheck:
                 self.absent(key, value, here, relatives, inside)
             elif key in RELATIVES:
                 self.usable(key, here, relatives, inside)
-                self.group(value, here, (*relatives, key), key, nested=nested)
+                self.group(value, here, (*relatives, key), key, identified, nested)
             elif key == "current-focus":
                 self.usable(key, here, relatives, inside)
-                self.group(value, here, relatives, key, nested=nested)
+                self.group(value, here, relatives, key, identified, nested)
             elif key in FACTS:
                 self.usable(key, here, relatives, inside)
                 self.value(key, value, here)
@@ -407,7 +418,7 @@ class MatchCheck:
         """Whether this read needs a fact that says which controls the rule is about."""
         if self.action in WINDOW_ACTIONS:
             return False  # Refused for another reason.
-        if inside == "redirect-focus" and (key in RELATIVES or key == "missing"):
+        if (inside == "redirect-focus" and (key in RELATIVES or key == "missing")) or (inside and key == "focus-inside"):
             return False  # The same.
         focus = self.when and all(each.kind in FOCUS_KINDS for each in self.when)
         if focus and (key in FEW_FOR_FOCUS or (key == "missing" and all(each in FEW_FOR_FOCUS for each in plain_names(value)))):
@@ -421,8 +432,8 @@ class MatchCheck:
         if fact in RELATIVES and inside in ("current-focus", "redirect-focus"):
             add("relative-of-focus", path, f"cannot stand in `{inside}`, which holds no relative")
             return
-        if fact in RELATIVES and len(relatives) >= 2:
-            add("too-deep", path, "is a third step; relatives nest once, so at most two steps")
+        if fact in RELATIVES and len(relatives) >= MOST_STEPS:
+            add("too-deep", path, f"is one step too many: a rule goes at most {MOST_STEPS} steps to a relative")
         if inside and (fact in EVENT_FACTS or fact in FOCUS_FACTS or fact == "current-focus"):
             add("fact-in-relative", path, f"belongs to the event, so it cannot stand in `{inside}`")
             return
@@ -469,13 +480,16 @@ class MatchCheck:
         kind = FACTS[fact]
         if fact in ("window-class", "parent-window-class", "top-level-window-class"):
             self.warn_renamed(value, path)
-        if kind == TABLE:
+        if kind == COUNT:
+            if not is_number(value) or not 0 <= value < MOST_CHILDREN:
+                self.report.add("wrong-count", path, f"must be one whole number from 0 to {MOST_CHILDREN - 1}, not {shown(value)}")
+        elif kind == TABLE:
             if not isinstance(value, dict) or not value:
                 self.report.add("wrong-type", path, "must be a table of attribute names, each with a test of its text")
                 return
             for name, test in value.items():
-                self.tests(fact, TEXT, test, f"{path}.{name}") if isinstance(test, dict) else self.items(
-                    fact, TEXT, test if isinstance(test, list) else [test], f"{path}.{name}"
+                self.tests(fact, TEXT, test, key_path(path, name)) if isinstance(test, dict) else self.items(
+                    fact, TEXT, test if isinstance(test, list) else [test], key_path(path, name)
                 )
         elif isinstance(value, dict):
             self.tests(fact, kind, value, path)
@@ -787,9 +801,12 @@ def check_redirect(report, value, backend):
                 check = MatchCheck(report, "control", False, backend, moments("control", backend, None))
                 check.group(each, f"{path}.ancestor", inside="redirect-focus")
             else:
-                report.add("action-value", f"{path}.{key}", "is not a target; there is `ancestor`")
-    elif value != "active-child":
-        report.add("action-value", path, f'{shown(value)} is not "active-child" or {{ ancestor = {{ ... }} }}')
+                report.add("action-value", key_path(path, key), "is not a target with facts of its own; only `ancestor` is")
+    elif value not in ("active-child", "first-child"):
+        report.add(
+            "action-value", path,
+            f'{shown(value)} is not "active-child", "first-child" or the facts of an ancestor, as in `redirect-focus.ancestor.role = "menu"`',
+        )
 
 
 def check_copy(report, value, what, path, backend):
@@ -968,8 +985,34 @@ def check_file(report, data, needs_applications=True, any_application=False):
     report.rule = ""
 
 
+# A text or comment, or else a relative that opens an inline table with something in it.
+BRACES = re.compile(
+    r'"(?:\\.|[^"\\\n])*"|\'[^\'\n]*\'|#[^\n]*'
+    + rf"|(?<![\w-])(?P<relative>{'|'.join(RELATIVES)})[ \t]*=[ \t]*{{(?!\s*}})"
+)
+
+
+def check_writing(place, text):
+    """Our own files write a condition on a relative with dots, or as a section. TOML reads braces alike, so the
+    parser takes both and only the text shows it."""
+    return [
+        Problem(
+            f"{place}, line {text.count(chr(10), 0, each.start()) + 1}", "", each["relative"], "braces",
+            f'opens a brace; write `{each["relative"]}.role = ...`, or a section for several conditions',
+        )
+        for each in BRACES.finditer(text)
+        if each["relative"]
+    ]
+
+
 def check_text(place, text, needs_applications=True, any_application=False, installed=False):
     """A rule file or a collection. Returns its problems and how many rules it holds."""
+    writing = [] if installed else check_writing(place, text)
+    problems, rules = check_tables(place, text, needs_applications, any_application, installed)
+    return writing + problems, rules
+
+
+def check_tables(place, text, needs_applications, any_application, installed):
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as error:

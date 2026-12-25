@@ -9,13 +9,14 @@ use crate::file::Origin;
 use crate::moment::Moment;
 use crate::names::{Fact, FactOf, Relative, SpokenText, Text, Vocabulary as _, near};
 use crate::raw::{
-    IDENTIFYING, has_ids_of_content, identifies, is_on_demand, items, names_directly,
+    IDENTIFYING, has_ids_of_content, identifies, is_on_demand, items, key_path, names_directly,
     refuse_misplaced, relatives, shown,
 };
 use crate::refusal::{Parsed, Refused, Report};
 use crate::rule::{
-    AttributeTest, Backends, EventFact, EventRuleFact, FocusTest, Matcher, NearFact, ObjectFact,
-    OneOrMore, RenameFact, RuleFact, Step, Used, Uses as _, WindowClass, WindowFact,
+    AttributeTest, Backends, ChildCount, EventFact, EventRuleFact, FirstStepFact, FocusTest,
+    Matcher, NearFact, ObjectFact, OneOrMore, RenameFact, RuleFact, Step, Used, Uses as _,
+    WindowClass, WindowFact,
 };
 use crate::values::{Condition, OneOf, TextTest, plain_list, tests};
 
@@ -109,14 +110,14 @@ flat!(OneOrMore<TextTest>, atom => match atom {
     Atom::Object(_) | Atom::Event(_) | Atom::UnwrappedClass(_) => None,
 });
 
-impl Level for NearFact {
-    type Near = ObjectFact;
+impl<F: Level> Level for NearFact<F> {
+    type Near = F;
 
     fn atom(atom: Atom) -> Option<Self> {
         ObjectFact::atom(atom).map(Self::Object)
     }
 
-    fn step(step: Step<ObjectFact>) -> Option<Self> {
+    fn step(step: Step<F>) -> Option<Self> {
         Some(Self::Step(step))
     }
 
@@ -126,13 +127,13 @@ impl Level for NearFact {
 }
 
 impl Level for RuleFact {
-    type Near = NearFact;
+    type Near = FirstStepFact;
 
     fn atom(atom: Atom) -> Option<Self> {
         ObjectFact::atom(atom).map(Self::Object)
     }
 
-    fn step(step: Step<NearFact>) -> Option<Self> {
+    fn step(step: Step<FirstStepFact>) -> Option<Self> {
         Some(Self::Step(step))
     }
 
@@ -142,7 +143,7 @@ impl Level for RuleFact {
 }
 
 impl Level for EventRuleFact {
-    type Near = NearFact;
+    type Near = FirstStepFact;
 
     fn atom(atom: Atom) -> Option<Self> {
         match atom {
@@ -151,7 +152,7 @@ impl Level for EventRuleFact {
         }
     }
 
-    fn step(step: Step<NearFact>) -> Option<Self> {
+    fn step(step: Step<FirstStepFact>) -> Option<Self> {
         RuleFact::step(step).map(Self::Control)
     }
 
@@ -163,6 +164,11 @@ impl Level for EventRuleFact {
 /// How many of `not` and `any-of` may stand inside each other, relatives
 /// and `all-of` between them or not: what NVDA's corrections need.
 const MOST_NESTED: u8 = 3;
+
+/// How many steps a rule may take from its control to a relative, `missing`
+/// ones included, as [`FirstStepFact`] holds them: each may cost a call to
+/// the application.
+const MOST_STEPS: u8 = 3;
 
 /// What stands around a table.
 #[derive(Clone, Copy, Default)]
@@ -288,7 +294,7 @@ impl MatchParser<'_> {
             ..around
         };
         for (key, value) in table {
-            let here = format!("{path}.{key}");
+            let here = key_path(path, key);
             if !around.is_identified && self.is_costly(key, value, around) {
                 let reason = format!(
                     "is read on demand, so the rule must also directly say which controls it \
@@ -458,8 +464,10 @@ impl MatchParser<'_> {
                 let reason = format!("cannot stand in `{inside}`, which holds no relative");
                 return Err(self.report.refuse(path, reason));
             }
-            if around.steps >= 2 {
-                let reason = "is a third step; relatives nest once, so at most two steps";
+            if around.steps >= MOST_STEPS {
+                let reason = format!(
+                    "is one step too many: a rule goes at most {MOST_STEPS} steps to a relative"
+                );
                 result = Err(self.report.refuse(path, reason));
             }
         }
@@ -609,6 +617,7 @@ impl MatchParser<'_> {
             Fact::ProviderDescription => text(self, Text::ProviderDescription)?,
             Fact::Presentation => ObjectFact::Presentation(self.one_of(fact, value, path)?).into(),
             Fact::IsWindowContent => ObjectFact::IsWindowContent(self.yes_no(value, path)?).into(),
+            Fact::ChildCount => ObjectFact::ChildCount(self.child_count(value, path)?).into(),
             Fact::ControlType => ObjectFact::ControlType(self.one_of(fact, value, path)?).into(),
             Fact::Supports => ObjectFact::Supports(self.tests(fact, value, path)?).into(),
             Fact::Attributes => ObjectFact::Attributes(self.attributes(value, path)?).into(),
@@ -653,6 +662,19 @@ impl MatchParser<'_> {
         })
     }
 
+    /// One exact number: a rule needs to know no more of the children.
+    fn child_count(&mut self, value: &Value, path: &str) -> Parsed<ChildCount> {
+        let count = value.as_integer().and_then(ChildCount::new);
+        count.ok_or_else(|| {
+            let reason = format!(
+                "must be one whole number from 0 to {}, not {}",
+                ChildCount::MOST_SEEN - 1,
+                shown(value)
+            );
+            self.report.refuse(path, reason)
+        })
+    }
+
     /// Warns of a class no control is seen with, in a built-in file. In an
     /// installed one the real name matches too.
     fn warn_of_renamed(&mut self, tests: &OneOrMore<TextTest>, path: &str) {
@@ -682,7 +704,7 @@ impl MatchParser<'_> {
         };
         let mut found = Vec::new();
         for (name, value) in table {
-            let tests = self.tests(Fact::Attributes, value, &format!("{path}.{name}"));
+            let tests = self.tests(Fact::Attributes, value, &key_path(path, name));
             found.push(tests.map(|tests| AttributeTest {
                 name: name.clone(),
                 tests,
@@ -733,7 +755,7 @@ impl MatchParser<'_> {
         };
         let mut found = Vec::new();
         for (key, value) in table {
-            let here = format!("{path}.{key}");
+            let here = key_path(path, key);
             found.push(match key.as_str() {
                 "any-of" | "all-of" => self.absent_names(absence, value, key, path, around),
                 _ => {
