@@ -21,7 +21,7 @@ NVDA's behaviour is described in [Maths](../nvda/math.md).
 - Waiting for Dickson:
   - where the engine runs;
   - the highlight's per-node rectangle map, a bulk location read against the rule that bulk reads carry only cheap properties ([architecture](../../books/dev/src/explanation/architecture.md); `nvda/source/mathPres/MathCAT/_navNodeMapping.py:116`);
-  - the speech items maths needs that the speech model lacks (breaks, volume, rate, character mode, phonemes, language change, tones), a change to the synthesizer contract.
+  - the speech items maths needs that the speech model lacks (breaks, volume, rate, character mode, phonemes, language change, tones), a change to the synthesizer contract. For every program, a space follows spoken maths; without this, the character after an equation runs into it (`nvda/source/mathPres/MathCAT/speech.py:112`).
 
 ## NVDA's items
 

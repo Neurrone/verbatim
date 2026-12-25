@@ -6,9 +6,11 @@ Rules: NVDA's behaviour in [browse mode](../nvda/browse-mode.md), [virtual buffe
 
 Designs:
 
-- The browse document. Web pages are read as [ADR 0012](../../books/dev/src/reference/adr/0012-reading-web-pages.md) decides. Browse mode over UI Automation keeps as little cached state as it can, its commands querying the document live as NVDA's does (`nvda/source/UIAHandler/browseMode.py`).
+- The browse document. Web pages are read as [ADR 0012](../../books/dev/src/reference/adr/0012-reading-web-pages.md) decides. Browse mode over UI Automation keeps as little cached state as it can, its commands querying the document live as NVDA's does (`nvda/source/UIAHandler/browseMode.py`). A built-in rule that decides which text a page has, or what a quick navigation key finds, must reach the helper, which lays out the text and searches it inside the browser before Core sees either (NVDA hands its searches over at `nvda/source/virtualBuffers/gecko_ia2.py:493`).
 - The text interface over documents and their fields, after [the text interface](../design/rewrite/text-interface.md).
 - Live regions: `EVENT_OBJECT_LIVEREGIONCHANGED` through the listener and Core with NVDA's repeat suppression, and IAccessible2 live regions through the helper.
+  - A live region in a tab that is not in front is not spoken. Firefox gives all its tabs one window, so the region's page is compared with the page in front; without this, background tabs speak over the one being read (`nvda/nvdaHelper/remote/ia2LiveRegions.cpp:152`).
+  - A text that can be edited is never a live region, whatever its author wrote; without this, typing in it is echoed with echo off (`nvda/nvdaHelper/remote/ia2LiveRegions.cpp:163`).
 
 Waiting for Dickson: each new batch step for live regions and document reads.
 
@@ -25,6 +27,10 @@ Waiting for Dickson: each new batch step for live regions and document reads.
 - [ ] How often a key meets a stopped browser, measured early, as soon as a line can be read live: real key presses, from the key to the speech, on the four pages of the corpus while they load and while they change, in Firefox, Chrome and Edge. NVDA is timed beside it, its second key in a stop too, since its first speaks from its copy. If keys often wait over 100 ms, what to do goes to Dickson with the figures; the cache of [ADR 0012](../../books/dev/src/reference/adr/0012-reading-web-pages.md) holds no states or formatting, so a line cannot be read from it as it stands.
 - [ ] A fixed corpus of pages measured against NVDA for speed and speech, at parity or consciously accepted near it. The one-page HTML standard (192,677 elements) is the main page, being the most punishing; Wikipedia's World War I article, the ARIA specification and German Wikipedia's list of Tatort episodes, with its table of 1,351 rows, are the smaller samples that show how the time grows with a page. All are saved copies served locally, with the credit and notice their licences ask for (Dickson, 2026-12-24). What is timed is what the user waits, from the key to the speech, the browser's own part included.
 - [ ] The corrections NVDA makes to what a page's elements are said to be, split between Core and built-in rules as [the rules of extensions](../design/extension-rules.md), "Rules in documents", lists. The design draws the exact line, and brings to Dickson the form by which a rule applies to a page's text.
+- [ ] The text of a page, as the helper lays it out:
+  - A picture that its page marks as maths is read as a picture; without this, its alternative text is lost (`nvda/nvdaHelper/vbufBackends/gecko_ia2/gecko_ia2.cpp:621`).
+  - A control marked as presentation is left out even if it can take the focus, since Firefox does not hide it itself; without this, a control is read that the author took away (`nvda/nvdaHelper/vbufBackends/gecko_ia2/gecko_ia2.cpp:709`).
+  - Characters for private use, which icon fonts draw as pictures, are cut from both ends of a text, and those cut from the start are counted for the caret's position. Without this, a link that is one icon is read as an unknown character, and its title or address is never used (`nvda/nvdaHelper/vbufBase/storage.cpp:595`, `nvda/nvdaHelper/vbufBase/utils.cpp:157`).
 - [ ] Visual Studio Code used beside Firefox and Chrome for every build of the web rules and of browse mode, since it shows Chromium's controls under a window of its own (Dickson, 2026-12-25). Its items are below; its status bar is in [other browse documents](browse-documents.md).
 - [ ] The editable state of IAccessible2 and MSHTML objects counted for typed-character echo "only in edit controls" (`nvda/source/speech/speech.py:1438`).
 - [ ] Firefox frames: `accParent` gives nothing for the document of a frame in the same process, so the focus ancestry ends there and what surrounds the frame is not said as you enter it. NVDA then asks for the relation `NODE_CHILD_OF` (`nvda/source/NVDAObjects/IAccessible/mozilla.py:179`), which Verbatim does not have.
@@ -111,9 +117,9 @@ The roadmap's Alt+Up and Alt+Down by control, native selection mode, quick navig
 - [ ] **`nextToggleButton` and `previousToggleButton` (`BrowseModeTreeInterceptor`)**: moves to the next toggle button; moves to the previous toggle button. `nvda/source/browseMode.py:1331`.
 - [ ] **`nextProgressBar` and `previousProgressBar` (`BrowseModeTreeInterceptor`)**: moves to the next progress bar; moves to the previous progress bar. `nvda/source/browseMode.py:1345`.
 - [ ] **`nextMath` and `previousMath` (`BrowseModeTreeInterceptor`)**: moves to the next math formula; moves to the previous math formula. `nvda/source/browseMode.py:1359`.
-- [ ] **`nextTextParagraph` and `previousTextParagraph` (`BrowseModeTreeInterceptor`) (p; shift+p)**: moves to the next text paragraph; moves to the previous text paragraph. `nvda/source/browseMode.py:1373`.
+- [ ] **`nextTextParagraph` and `previousTextParagraph` (`BrowseModeTreeInterceptor`) (p; shift+p)**: moves to the next text paragraph; moves to the previous text paragraph. `nvda/source/browseMode.py:1373`. For every program, a move that does not advance is no move; without this, the key stays on the last paragraph for ever (`nvda/source/browseMode.py:2795`).
 - [ ] **`nextVerticalParagraph` and `previousVerticalParagraph` (`BrowseModeTreeInterceptor`)**: moves to the next vertically aligned paragraph; moves to the previous vertically aligned paragraph. `nvda/source/browseMode.py:1388`.
-- [ ] **`nextSameStyle` and `previousSameStyle` (`BrowseModeTreeInterceptor`)**: moves to the next same style text; moves to the previous same style text. `nvda/source/browseMode.py:1403`.
+- [ ] **`nextSameStyle` and `previousSameStyle` (`BrowseModeTreeInterceptor`)**: moves to the next same style text; moves to the previous same style text. `nvda/source/browseMode.py:1403`. In Word a link's colour is left out of the comparison, since Word reports it wrongly; without this, the key stops at every link (`nvda/source/browseMode.py:2668`).
 - [ ] **`nextDifferentStyle` and `previousDifferentStyle` (`BrowseModeTreeInterceptor`)**: moves to the next different style text; moves to the previous different style text. `nvda/source/browseMode.py:1417`.
 - [ ] **`nextReference` and `previousReference` (`BrowseModeTreeInterceptor`)**: moves to the next reference; moves to the previous reference. `nvda/source/browseMode.py:1431`.
 - [ ] **`` in `__init__`** `nvda/source/NVDAObjects/__init__.py:421`.
@@ -193,7 +199,7 @@ The roadmap's Alt+Up and Alt+Down by control, native selection mode, quick navig
 ### Browse mode over UI Automation
 
 - [ ] **`event_UIA_activeTextPositionChanged` on `UIABrowseModeDocument`**: the active text position moved, such as to a same-page link's target. `nvda/source/UIAHandler/browseMode.py:509`.
-- [ ] **`ChromiumUIATextInfo` in `chromium`**: a kind of web.UIAWebTextInfo. `nvda/source/NVDAObjects/UIA/chromium.py:18`.
+- [ ] **`ChromiumUIATextInfo` in `chromium`**: a kind of web.UIAWebTextInfo. `nvda/source/NVDAObjects/UIA/chromium.py:18`. A combo box's value is its text, a table without the table pattern is layout, a heading is said once, and a control's name is always said (`nvda/source/NVDAObjects/UIA/chromium.py:34` to 63). An empty document has no line; without this, a line is said that is not there (`nvda/source/NVDAObjects/UIA/chromium.py:20`).
 - [ ] **`ChromiumUIA` in `chromium`**: a kind of web.UIAWeb. `nvda/source/NVDAObjects/UIA/chromium.py:67`.
 - [ ] **`ChromiumUIATreeInterceptor` in `chromium`**: a kind of web.UIAWebTreeInterceptor. `nvda/source/NVDAObjects/UIA/chromium.py:77`.
 - [ ] **`ChromiumUIADocument` in `chromium`**: a kind of ChromiumUIA. `nvda/source/NVDAObjects/UIA/chromium.py:85`.

@@ -25,7 +25,7 @@ Waiting for Dickson: where mouse input is taken in.
 - [ ] **`toggleMouseTracking`**: Toggles the reporting of information as the mouse moves. `nvda/source/globalCommands.py:3150`.
 - [ ] **`toggleMouseTextResolution`**: Toggles how much text will be spoken when the mouse moves. `nvda/source/globalCommands.py:3183`.
 - [ ] **`activateMouseSettingsDialog`**: Shows NVDA's mouse settings. `nvda/source/globalCommands.py:3562`.
-- [ ] **`event_mouseMove` on `NVDAObject`**: the mouse moved over it. `nvda/source/NVDAObjects/__init__.py:1269`. Traversal: typed-protocol site 8.
+- [ ] **`event_mouseMove` on `NVDAObject`**: the mouse moved over it. `nvda/source/NVDAObjects/__init__.py:1269`. Traversal: typed-protocol site 8. In every page, the mouse over a piece of text, or over a piece of an editor, counts as over its parent; without this, only the piece is said (`nvda/source/NVDAObjects/IAccessible/mozilla.py:238`, `nvda/source/NVDAObjects/IAccessible/ia2Web.py:333`).
 - [ ] **Setting `mouse.enableMouseTracking`**: default boolean(default=True) #must be true for any of the other settings to work. `nvda/source/config/configSpec.py:154`. Generated.
 - [ ] **Setting `mouse.mouseTextUnit`**: default string(default="paragraph"). `nvda/source/config/configSpec.py:155`. Generated.
 - [ ] **Setting `mouse.reportObjectRoleOnMouseEnter`**: default boolean(default=False). `nvda/source/config/configSpec.py:156`. Generated.

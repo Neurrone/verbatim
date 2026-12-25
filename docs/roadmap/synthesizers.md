@@ -12,6 +12,8 @@ Designs: the contract suite and host, restated against the speech reducer: what 
 
 - [ ] Generated tests for OneCore's WAV and mark parsing (any bytes: no panic, no read past the end) and eSpeak NG's mark splitting (every sample delivered once, marks in order).
 - [ ] Synthesizer escapes covering control and NUL characters (J1), tested with SSML, NULs and control characters spoken as text by both built-in drivers.
+- [ ] Verbatim's audio stream tells Windows, as it opens, not to lower it during calls; without this, the reader's own voice drops to a fraction of its volume in a call by Discord, Signal or Phone Link (`nvda/nvdaHelper/local/wasapi.cpp:309` and 694).
+- [ ] Whether the first sound of an utterance is cut once the silence before it is removed, by one test. NVDA plays one silent frame first (`nvda/nvdaHelper/local/wasapi.cpp:361`); Verbatim keeps one stream open.
 
 ### The synthesizers
 
@@ -26,11 +28,20 @@ Each synthesizer is an extension in a host of its own and passes the one contrac
 - [ ] The host's command handling as one pure module both host builds share, and the speech reducer's view of a host as pure state (what the host owes, what drains, a host hung once it has owed a message for the timeout with nothing sent), unit-tested against a model of the pair: every `Speak` ends once, nothing of a cancelled utterance plays, a host that stops answering is judged hung within the timeout. The adapters' mark tables: every mark reported once and in order, the PCM length exact.
 - [ ] Pipes carry the audio; a shared-memory PCM ring only if the pipes miss the budget for Eloquence, and then a well-tested crate or one with a `loom` model.
 - [ ] eSpeak NG: NVDA's eSpeak driver (`nvda/source/synthDrivers/espeak.py:31`); built-in. Verbatim: `verbatim-synth-espeak`. Legacy: "Synthesizer drivers".
-- [ ] OneCore voices: NVDA's OneCore driver (`nvda/source/synthDrivers/oneCore.py:165`); built-in. Verbatim: `verbatim-synth-onecore`, scenario `switch_to_onecore`.
+- [ ] OneCore voices: NVDA's OneCore driver (`nvda/source/synthDrivers/oneCore.py:165`); built-in. Verbatim: `verbatim-synth-onecore`, scenario `switch_to_onecore`. A voice that was uninstalled is not offered, since it cannot speak, and one voice whose details cannot be read is left out alone; without this, one such voice makes the whole synthesizer unavailable (`nvda/source/synthDrivers/oneCore.py:565`).
 - [ ] SAPI 5 voices: NVDA's SAPI 5 driver (`nvda/source/synthDrivers/sapi5.py:529`); built-in, x64 host.
+  - Voices are fetched by their number, not by enumeration, and one that cannot be read is skipped; without this, voices are missing from the list (`nvda/source/synthDrivers/sapi5.py:620`).
+  - The voice is set before the audio output; without this, a changed voice can sound poor (`nvda/source/synthDrivers/sapi5.py:733`).
+  - One text is given to the engine at a time, never SAPI's own queue, which can deadlock (`nvda/source/synthDrivers/sapi5.py:833`).
+  - Pausing is the mixer's, since the engine's own takes over half a second or does nothing (`nvda/source/synthDrivers/sapi5.py:1062`).
 - [ ] 32-bit SAPI 5 voices: NVDA's 32-bit SAPI 5 driver (`nvda/source/synthDrivers/sapi5_32.py:12`); built-in, the same extension in the x86 host.
 - [ ] Speech Platform voices: NVDA's `mssp` driver, SAPI 5 with Speech Platform's COM classes (`nvda/source/synthDrivers/mssp.py:10`); a variant of the SAPI 5 synthesizer extension.
 - [ ] SAPI 4 voices: NVDA's 32-bit SAPI 4 driver (`nvda/source/synthDrivers/sapi4_32.py:15`); a synthesizer extension in the x86 host.
+  - The receiver of the audio outlives the engine's own releases, since some engines release it too often and crash (`nvda/source/_synthDrivers32/sapi4.py:911`).
+  - Pitch, rate and volume are set back to their defaults at both ends of a text that changes one; without this, some voices go on with the wrong ones (`nvda/source/_synthDrivers32/sapi4.py:944`). A volume over 65535 is never sent (`nvda/source/_synthDrivers32/sapi4.py:982`).
+  - Spelling is switched off after each spelled text; without this, some engines spell all that follows (`nvda/source/_synthDrivers32/sapi4.py:993`).
+  - A pause of 1 ms ends each text, since some engines ignore a mark after the last word and say all then stops (`nvda/source/_synthDrivers32/sapi4.py:995`).
+  - A paused engine is resumed before it is reset; without this, some voices stay silent (`nvda/source/_synthDrivers32/sapi4.py:1018`).
 - [ ] No speech: NVDA's silence driver, which speaks nothing (`nvda/source/synthDrivers/silence.py:11`); built-in.
 - [ ] Eloquence: an adapter written from IBM's documented SDK as `eloquence-x86.dll`, with the engine files supplied by the user; the `eloquence_` scenarios run by Dickson by hand, never in CI. Not an NVDA item.
 

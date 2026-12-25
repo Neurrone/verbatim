@@ -41,7 +41,8 @@ Rules: NVDA's behaviour in [review modes](../nvda/review-modes.md) and [speech](
 - [ ] `review_endOfSelection`: Moves the review cursor to the last character of the selection, and speaks it. `nvda/source/globalCommands.py:2445`. Legacy: "Selection start and end".
 - [ ] `review_currentSymbol`: Reports the symbol where the review cursor is positioned. Pressed twice, shows the symbol and the text used to speak it in browse mode. `nvda/source/globalCommands.py:2482`.
 - [ ] `review_sayAll`: Reads from the review cursor up to the end of the current text, moving the review cursor as it goes. `nvda/source/globalCommands.py:2649`. Legacy: "Say all from review".
-- [ ] `sayAll`: Reads from the system caret up to the end of the text, moving the caret as it goes. `nvda/source/globalCommands.py:2661`. Legacy: "Say all from caret".
+- [ ] `sayAll`: Reads from the system caret up to the end of the text, moving the caret as it goes. `nvda/source/globalCommands.py:2661`. Legacy: "Say all from caret". For every program, say all ends at a line that does not advance; without this, it reads the last line for ever (`nvda/source/speech/sayAll.py:288`).
+- [ ] Read the active window (Verbatim+B) is built here, with say all, as Core's own command; its item is in [the Windows built-ins](windows-builtins.md).
 - [ ] `readStatusLine`: Reads the current application status bar. `nvda/source/globalCommands.py:3038`.
 - [ ] `spellStatusLine`: Spells the current application status bar. `nvda/source/globalCommands.py:3056`.
 - [ ] `copyStatusLine`: Copies content of the status bar of current application to the clipboard. `nvda/source/globalCommands.py:3073`.

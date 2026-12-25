@@ -21,7 +21,6 @@ Waiting for Dickson:
 - **Whether built-in code stays on after Verbatim crashes twice in two minutes.** *Recommend yes:* it runs in its own process, so it can crash Core only through a fault in Core. The price is that if it does, the third crash ends Verbatim. Leaving it out would lose Report title, the clock and the tray lists, and add a second way of running to build and test.
 - **The messages between Core and a host,** kinds and fields (the extension system, "Hosts and messages"). *Recommend* those there, walked through before the build.
 - **Whether speech-text stages also skip Verbatim's own windows.** They apply there (Dickson, 2026-11-06), because skipping them would make it unclear when an extension works. The ruling of 2026-12-24, that installed rules and hooks never apply to Verbatim's own windows and menu, does not name stages. *Recommend skipping them there too:* the speech needed to turn a stage off then never depends on that stage. The cost is that a translator leaves Verbatim's own dialogs untranslated.
-- Speech observers: Repeat and Copy last spoken information need a read of speech history.
 
 ## The work
 
@@ -49,6 +48,8 @@ Report title, then File Explorer's tab switch, through everything a call needs. 
 
 - [ ] `on-node`, on the controls Core reads for its own speech, with the module and rule or hook that set each property shown in the focus report.
 - [ ] The `status-bar` hook.
+- [ ] The time or date as text in the user's own format, and the battery's charge with the time left: two reads, for Speak time and date and for Battery status ([the extension system](../design/extensions.md), "Reads").
+- [ ] Asking Windows again which control has the focus: a request with no answer, for the emoji panel and clipboard history ([the extension system](../design/extensions.md), "Effects").
 - [ ] Handing an event on: `hand-on`, `raise` and `navigate`, each with its first user.
 - [ ] `show-list` and `on-list-dialog`, a list held until the time for a further press has passed, its record in the instance's; and the remaining effects: `tone`, `browseable-message`, `click` for built-ins, and `log`; and the read `clipboard-text`, for Report clipboard text.
 - [ ] `pass-through` commands, a module's settings with a page of their own, `reads-settings`, and the `typing-echo` declaration ("Settings and declarations").

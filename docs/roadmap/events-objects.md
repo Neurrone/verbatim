@@ -19,7 +19,7 @@ What must exist before the rules are judged:
 The rules:
 
 - [x] The rule types and the parser of `module.toml` with its load checks (`crates/verbatim-extension-rules`), which say when each rule is judged and what it reads. Its tests hold the cases of `docs/porting/rules/check_rules.py` and load every rule under `docs/porting/rules/`.
-- [ ] The matcher, with the built-in files compiled into Verbatim and what the loader says of each rule logged ([the extension system](../design/extensions.md), "What is built when", which lists what this build settles). Loading installed files stays with [the extension host](extension-host.md). It must also have `application-version`, which seven rules use and nothing in Verbatim reads yet: which process reads it is still to be decided, and it must be in the recording. For `windows-version` Core holds the build of Windows from its start (`Reducer::windows`).
+- [ ] The matcher, with the built-in files compiled into Verbatim and what the loader says of each rule logged ([the extension system](../design/extensions.md), "What is built when", which lists what this build settles). Loading installed files stays with [the extension host](extension-host.md). It must also have `application-version`, which seven rules use and nothing in Verbatim reads yet. The process that reads from the program reads it on demand ([the rules of extensions](../design/extension-rules.md), "What can be matched"), with this build or with the first rule that needs it, and it must be in the recording. For `windows-version` Core holds the build of Windows from its start (`Reducer::windows`).
 - [ ] The facts by which a rule refuses a focus before the commit, carried by the candidate's one read ("Refusing a focus" in the rules of extensions). They cover NVDA's `shouldAllowIAccessibleFocusEvent` overrides in its application and toolkit code.
 - [ ] The ten rules to try first, each in its program, since each rests on a different part of the format:
   - `office-dialog-field` with `sdm-focus-elsewhere`, in Word's Font dialog;
@@ -163,7 +163,7 @@ Decided, and not wired into the rewrite:
 - [ ] `UIA.event_UIA_elementSelected`: speaks the item selected. `nvda/source/NVDAObjects/UIA/__init__.py:2508`. Legacy: "Selection and controlled lists".
 - [ ] `UIA.event_valueChange`: speaks a changed value. `nvda/source/NVDAObjects/UIA/__init__.py:2511`. Legacy: "Value changes and sliders".
 - [ ] `UIA.event_UIA_systemAlert`: speaks a system alert. `nvda/source/NVDAObjects/UIA/__init__.py:2516`.
-- [ ] `UIA.event_UIA_notification`: speaks a UI Automation notification. `nvda/source/NVDAObjects/UIA/__init__.py:2528`. Legacy: "UIA notifications".
+- [ ] `UIA.event_UIA_notification`: speaks a UI Automation notification. `nvda/source/NVDAObjects/UIA/__init__.py:2528`. Legacy: "UIA notifications". While say all runs, a notification marked "most recent" is spoken at once and say all goes on; without this, "Loading complete" in Edge ends the reading of a page (`nvda/source/NVDAObjects/UIA/__init__.py:2552`).
 - [ ] `UIA.event_UIA_dragDropEffect`: speaks a drag's drop effect. `nvda/source/NVDAObjects/UIA/__init__.py:2559`.
 - [ ] `UIA.event_UIA_dropTargetEffect`: speaks a drop target's effect. `nvda/source/NVDAObjects/UIA/__init__.py:2566`.
 - [ ] `SensitiveSlider.event_focusEntered`: speaks a container the focus entered. `nvda/source/NVDAObjects/UIA/__init__.py:2711`. Legacy: "Focus ancestry and window on switching".

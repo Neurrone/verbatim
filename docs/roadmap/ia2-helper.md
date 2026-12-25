@@ -19,6 +19,13 @@ Designs:
   - Recording and replaying what is read inside the browser.
   - How the helper checks that Chromium recognised it, and what happens when it did not, or when the helper leaves and loads again ([ADR 0013](../../books/dev/src/reference/adr/0013-the-helper-in-applications.md)).
   - The version check of X8, which cannot use the file's own version while the file has NVDA's name, and an update while a browser holds the file.
+  - Where IAccessible2 is not registered. In a process that Windows can suspend, such as Search and other Store applications, registering it deadlocks; in an app container it damages memory and can crash the program, Adobe Reader among them (`nvda/nvdaHelper/remote/IA2Support.cpp:158` and 164).
+  - Faults of the browsers. Without these a page is not read, loses a part, or takes the browser down:
+    - Work is posted to the window's thread and never run by `SendMessage`. From there Firefox cannot call its other processes, and its pages are not read (`nvda/nvdaHelper/remote/inProcess.cpp:172`).
+    - A Chromium object is released on the thread that got it, as the page closes; otherwise the browser crashes (`nvda/nvdaHelper/vbufBackends/gecko_ia2/gecko_ia2.cpp:1500`).
+    - A relation's name is passed as a `BSTR`; otherwise 32-bit Firefox crashes (`nvda/nvdaHelper/vbufBackends/gecko_ia2/gecko_ia2.cpp:73`).
+    - A node that was moved in the page is read afresh and never reused; otherwise a whole column can be missing until the page is refreshed (`nvda/nvdaHelper/vbufBackends/gecko_ia2/gecko_ia2.cpp:1474`).
+    - What is held of a dead page is dropped before its ids are used again. A closed tab's ids can belong to another page, which is then read broken (`nvda/nvdaHelper/vbufBackends/gecko_ia2/gecko_ia2.cpp:1389` and 1464).
 
 Waiting for Dickson:
 
@@ -68,9 +75,9 @@ Waiting for Dickson:
 - [ ] **`ToggleButton` in `chromium`**: a kind of ia2Web.Ia2Web. `nvda/source/NVDAObjects/IAccessible/chromium.py:134`.
 - [ ] **`PresentationalList` in `chromium`**: a kind of ia2Web.Ia2Web. `nvda/source/NVDAObjects/IAccessible/chromium.py:142`.
 - [ ] **`Figure` in `chromium`**: a kind of ia2Web.Ia2Web. `nvda/source/NVDAObjects/IAccessible/chromium.py:158`.
-- [ ] **`EditorTextInfo` in `chromium`**: a kind of ia2Web.MozillaCompoundTextInfo. `nvda/source/NVDAObjects/IAccessible/chromium.py:163`. The text at the caret's own offset is never asked: in large files in Visual Studio Code it is very slow (`nvda/source/NVDAObjects/IAccessible/chromium.py:171`).
+- [ ] **`EditorTextInfo` in `chromium`**: a kind of ia2Web.MozillaCompoundTextInfo. `nvda/source/NVDAObjects/IAccessible/chromium.py:163`. The text at the caret's own offset is never asked: in large files in Visual Studio Code it is very slow (`nvda/source/NVDAObjects/IAccessible/chromium.py:171`). Nor can Chromium tell the end of a wrapped line from the start of the next, so it is not asked, and at the end of a wrapped line the next line is read, as in NVDA (`nvda/source/NVDAObjects/IAccessible/chromium.py:166`).
 - [ ] **`Editor` in `chromium`**: a kind of ia2Web.Editor. `nvda/source/NVDAObjects/IAccessible/chromium.py:176`.
-- [ ] **`MozillaCompoundTextInfo` in `ia2TextMozilla`**: a kind of CompoundTextInfo. `nvda/source/NVDAObjects/IAccessible/ia2TextMozilla.py:45`.
+- [ ] **`MozillaCompoundTextInfo` in `ia2TextMozilla`**: a kind of CompoundTextInfo. `nvda/source/NVDAObjects/IAccessible/ia2TextMozilla.py:45`. For every program, a button that cannot be edited inside a text that can has its name as its text, since the caret cannot enter it. Without this, the addresses in the To field of Outlook on the web and of the new Outlook are only "button" (`nvda/source/NVDAObjects/IAccessible/ia2TextMozilla.py:57`).
 - [ ] **`IA2WebAnnotationTarget` in `ia2Web`**: a kind of AnnotationTarget. `nvda/source/NVDAObjects/IAccessible/ia2Web.py:42`.
 - [ ] **`IA2WebAnnotation` in `ia2Web`**: a kind of AnnotationOrigin. `nvda/source/NVDAObjects/IAccessible/ia2Web.py:59`.
 - [ ] **`Ia2Web` in `ia2Web`**: a kind of IAccessible. `nvda/source/NVDAObjects/IAccessible/ia2Web.py:108`.

@@ -4,7 +4,7 @@ Braille output and input: liblouis translation, the braille viewer so tests need
 
 Rules: NVDA's behaviour in [braille](../nvda/braille.md).
 
-Designs: braille output as a Core effect, `Show(region)`, to the driver's host; the display's state as a Core record; display gestures as items of a standing request on the driver's host; the driver's channel as the extension API's contract; drivers in their own hosts with Core opening their devices; reads carrying braille's unit; what the display shows during a terminal flood; braille at a desktop switch; how a braille gesture is numbered against the keyboard's keys. Decided: liblouis is adopted.
+Designs: braille output as a Core effect, `Show(region)`, to the driver's host; the display's state as a Core record; display gestures as items of a standing request on the driver's host; the driver's channel as the extension API's contract; drivers in their own hosts with Core opening their devices; reads carrying braille's unit; what the display shows during a terminal flood; braille at a desktop switch; how a braille gesture is numbered against the keyboard's keys. Decided: liblouis is adopted. The design says what add-ons get of NVDA's extension points for braille (`nvda/source/braille/extensions.py`) and of the one for its viewer (`nvda/source/brailleViewer/__init__.py:62`).
 
 Waiting for Dickson: the driver channel in the extension API; which process opens devices for the drivers.
 

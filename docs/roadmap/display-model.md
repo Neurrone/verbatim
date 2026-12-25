@@ -15,6 +15,7 @@ NVDA's behaviour is described in [The display model](../nvda/display-model.md).
   - the GDI text-output hooks (`ExtTextOutW` and family) in the helper, and a per-window text model of chunk rectangles, baseline ordering and invalidation on redraw;
   - a live-text diff over that model, feeding the terminal's announcements;
   - screen review's third source and text under the mouse.
+  - a module's read of the text drawn in a control's rectangle, without which the console's tool tips, uTorrent's file column and Office's old dialogs cannot be corrected by their modules (`nvda/source/appModules/utorrent.py:43`).
 
 ## NVDA's items
 
@@ -32,7 +33,7 @@ Every row of the port list in this phase (27 rows), one item per behaviour, with
 - [ ] `securecrt` chooses `DisplayModelEditableText` (selected when: (RE_TERMINAL_WINCLASS.match(obj.windowClassName) and obj.IAccessibleRole == oleacc.ROLE_SYSTEM_CLIENT)). `nvda/source/appModules/securecrt.py:22`.
 - [ ] `ttermpro` chooses `DisplayModelEditableText` (selected when: (obj.windowClassName == 'VTWin32' and obj.IAccessibleRole == oleacc.ROLE_SYSTEM_CLIENT)). `nvda/source/appModules/ttermpro.py:16`.
 - [ ] Class `mintty.AppModule` (bases: putty.AppModule). `nvda/source/appModules/mintty.py:6`.
-- [ ] Class `mirc.Input` (bases: Window; selected by: (obj.windowClassName == 'RichEdit20W' and obj.windowControlID == 32921) [appModules/mirc.py:34 chooseNVDAObjectO). `nvda/source/appModules/mirc.py:15`.
+- [ ] Class `mirc.Input` (bases: Window; selected by: (obj.windowClassName == 'RichEdit20W' and obj.windowControlID == 32921) [appModules/mirc.py:34 chooseNVDAObjectO). `nvda/source/appModules/mirc.py:15`. While the focus is in the input line, new text of the message window beside it is spoken: it is live text of a control that a rule names, and needs no hook for losing the focus.
 - [ ] Class `mirc.AppModule` (bases: appModuleHandler.AppModule). `nvda/source/appModules/mirc.py:33`.
 - [ ] Class `putty.AppModule` (bases: appModuleHandler.AppModule). `nvda/source/appModules/putty.py:17`.
 - [ ] Class `securecrt.AppModule` (bases: appModuleHandler.AppModule). `nvda/source/appModules/securecrt.py:21`.
@@ -45,6 +46,7 @@ Every row of the port list in this phase (27 rows), one item per behaviour, with
 - [ ] Microsoft Management Console's unnamed tool tips (`toolTipWithEmptyName`, chosen for a `tooltips_class32` window with no name): named from their drawn text, and the same tool tip not repeated. `nvda/source/appModules/mmc.py:42`, `nvda/source/appModules/mmc.py:45`, `nvda/source/appModules/mmc.py:50`, `nvda/source/appModules/mmc.py:68`. Until then the tool tip is heard with no name.
 - [ ] uTorrent's Add Torrent dialog (`TorrentContentsListItem`): the file name column, which no API exposes, read from the drawn text in the column's rectangle. `nvda/source/appModules/utorrent.py:38`, `nvda/source/appModules/utorrent.py:43`, `nvda/source/appModules/utorrent.py:72`.
 - [ ] Fast Log Entry's edit fields (`TSynMemo`), read through the display model with no name, since their window text is garbage. `nvda/source/appModules/fastlogentry.py:1`, `nvda/source/appModules/fastlogentry.py:11`, `nvda/source/appModules/fastlogentry.py:15`, `nvda/source/appModules/fastlogentry.py:18`.
+- [ ] Lists in Office's old dialogs (`bosa_sdm`): an unnamed item is named by its drawn text, tried first in a current Office; without this, it has no name (`nvda/source/NVDAObjects/IAccessible/msOffice.py:27`).
 
 ### The display model
 
@@ -55,7 +57,7 @@ Every row of the port list in this phase (27 rows), one item per behaviour, with
 
 ### NVDA mechanisms behind the items
 
-- [ ] Text in a rectangle read from the model, with right-to-left runs normalized and chunks ordered into lines. `nvda/source/displayModel.py:233`, `nvda/source/displayModel.py:46`, `nvda/source/displayModel.py:89`. Never asked of Start's search or of Windows' shell flyouts, whose suspended process would freeze the caller (`nvda/source/appModules/searchui.py:71`, `nvda/source/appModules/shellexperiencehost.py:61`).
+- [ ] Text in a rectangle read from the model, with right-to-left runs normalized and chunks ordered into lines. `nvda/source/displayModel.py:233`, `nvda/source/displayModel.py:46`, `nvda/source/displayModel.py:89`. Never asked of Start's search or of Windows' shell flyouts, whose suspended process would freeze the caller (`nvda/source/appModules/searchui.py:71`, `nvda/source/appModules/shellexperiencehost.py:61`). In a line from right to left, the direction of a run that holds numbers is decided here, since Windows tells it wrong; without this, numbers in Arabic or Hebrew lines are reversed (`nvda/nvdaHelper/remote/gdiHooks.cpp:458`). KMPlayer draws a picture over its menu items, which must not clear their text; without this, they have none (`nvda/nvdaHelper/remote/gdiHooks.cpp:960`). A copy to or from a rectangle without width or height is left out; without this, the program is brought down (`nvda/nvdaHelper/remote/displayModel.cpp:233`). The item's place in a menu is converted for the display's scaling before its drawn text is read; without this, nameless menu items of old 32-bit programs get a wrong label at more than 100% (`nvda/source/NVDAObjects/IAccessible/__init__.py:2616`).
 - [ ] Caret and focus rectangles found from the drawn caret and highlight. `nvda/source/displayModel.py:209`, `nvda/source/displayModel.py:276`.
 - [ ] Text change notifications requested per window and delivered on redraw. `nvda/source/displayModel.py:296`, `nvda/source/displayModel.py:319`.
 - [ ] The display model's text range, editable form included, for review and the caret. `nvda/source/displayModel.py:327`, `nvda/source/displayModel.py:699`.

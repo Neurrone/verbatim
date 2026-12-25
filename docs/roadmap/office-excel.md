@@ -39,7 +39,7 @@ The module `powerpnt` (`nvda/source/appModules/powerpnt.py:1`, `nvda/source/appM
 - [ ] The object model fetched from the document window, and its application events received (`nvda/source/appModules/powerpnt.py:57`, 77, 283).
 - [ ] The document window bouncing focus to the selected slide, shape or text frame; Tab, Shift+Tab and the arrows changing the selection (`nvda/source/appModules/powerpnt.py:306`).
 - [ ] The outline pane, slides, masters and their base object, Escape changing the selection (`nvda/source/appModules/powerpnt.py:505`, 510, 529, 537, 540, 559, 583).
-- [ ] Shapes read with their position and overlap, moved by the arrows with their new place spoken, Enter or F2 into their text (`nvda/source/appModules/powerpnt.py:588`).
+- [ ] Shapes read with their position and overlap, moved by the arrows with their new place spoken, Enter or F2 into their text (`nvda/source/appModules/powerpnt.py:588`). A shape's role is said in words of its own, "10-point star" for one; without this, it is only "shape" (`nvda/source/appModules/powerpnt.py:969`). The rule and the hook that say it come with this item ([the rules of extensions](../design/extension-rules.md), "How the format grows").
 - [ ] Chart shapes: Enter or Space interacts with the chart (`nvda/source/appModules/powerpnt.py:1027`, 1053).
 - [ ] Tables and their cells with row and column counts (`nvda/source/appModules/powerpnt.py:1259`, 1273).
 - [ ] Text frames, table cell text frames (Tab and arrows into the next cell) and notes, their text from the object model, and Backspace spoken (`nvda/source/appModules/powerpnt.py:1062`, 1304, 1333, 1340, 1352). Gap: the text provider hook.
@@ -52,10 +52,10 @@ The module `soffice` (`nvda/source/appModules/soffice.py:1`, `nvda/source/appMod
 - [ ] Text with formatting read from IAccessible2's attribute strings, and the helper methods (`nvda/source/appModules/soffice.py:33`, 54). Gap: the text provider hook.
 - [ ] Text fields: value changes spoken after a formatting command (`nvda/source/appModules/soffice.py:245`, 257).
 - [ ] Table cells without redundant states and row and column numbers; IAccessible2 table cells speaking selection added and removed (`nvda/source/appModules/soffice.py:269`, 302, 305, 314).
-- [ ] Tables speaking selection within them (`nvda/source/appModules/soffice.py:377`, 378).
+- [ ] Tables speaking selection within them (`nvda/source/appModules/soffice.py:377`, 378). The cells that are selected are read from the table, so that "A1 5 through B3 7" and a merged cell's span are said; without this, Calc does not say which cells are selected (`nvda/source/appModules/soffice.py:328`).
 - [ ] Toolbar toggle buttons' new state spoken after a formatting command (`nvda/source/appModules/soffice.py:384`, 385). Traversal: typed-protocol site 37.
 - [ ] Paragraphs without redundant information (`nvda/source/appModules/soffice.py:405`).
-- [ ] The document: its text with the page and position, and formatting commands (Control+0 to 5, Control+B, I, U and the rest) announcing what changed, with the Catalan, Spanish, French and Italian layouts' bindings (`nvda/source/appModules/soffice.py:434`, 451, 562). Traversal: typed-protocol site 32.
+- [ ] The document: its text with the page and position, and formatting commands (Control+0 to 5, Control+B, I, U and the rest) announcing what changed, with the Catalan, Spanish, French and Italian layouts' bindings (`nvda/source/appModules/soffice.py:434`, 451, 562). Traversal: typed-protocol site 32. Backspace: the character is read before the key is sent, as Core's own Backspace does; try LibreOffice against it first (`nvda/source/appModules/soffice.py:493`). A table with no caret of its own is still announced; without this, tables in Writer are not read (`nvda/source/compoundDocuments.py:554`).
 - [ ] Word processor documents recognised (`nvda/source/appModules/soffice.py:610`).
 - [ ] LibreOffice's status bar found by a pre-order search below the foreground, depth 5, through dialogs, frames and panes only (`nvda/source/appModules/soffice.py:621` to 644).
 

@@ -24,11 +24,11 @@ Every row of the port list in this phase (15 rows), one item per behaviour, with
 
 ### Java Access Bridge events
 
-- [ ] Event `gainFocus` handled by `<module>` in `JABHandler`. `nvda/source/JABHandler.py:983`.
+- [ ] Event `gainFocus` handled by `<module>` in `JABHandler`. `nvda/source/JABHandler.py:983`. A changed descendant is a focus only if the object that reports it has the focus; without this, a tree elsewhere in the window is announced while you type (`nvda/source/JABHandler.py:1006`).
 - [ ] Event `nameChange` handled by `<module>` in `JABHandler`. `nvda/source/JABHandler.py:1034`.
 - [ ] Event `descriptionChange` handled by `<module>` in `JABHandler`. `nvda/source/JABHandler.py:1061`.
 - [ ] Event `valueChange` handled by `<module>` in `JABHandler`. `nvda/source/JABHandler.py:1088`.
-- [ ] Event `stateChange` handled by `<module>` in `JABHandler`. `nvda/source/JABHandler.py:1109`.
+- [ ] Event `stateChange` handled by `<module>` in `JABHandler`. `nvda/source/JABHandler.py:1109`. A tab, a menu or a menu item that becomes "selected" is a focus; without this, moving between them says nothing in programs that send no focus event (`nvda/source/JABHandler.py:1115`).
 - [ ] Event `caret` handled by `<module>` in `JABHandler`. `nvda/source/JABHandler.py:1147`.
 - [ ] Event `enterJavaWindow` handled by `<module>` in `JABHandler`. `nvda/source/JABHandler.py:1162`.
 
@@ -37,17 +37,18 @@ Every row of the port list in this phase (15 rows), one item per behaviour, with
 - [ ] A Java object's editable state counted for typed-character echo "only in edit controls" (`nvda/source/NVDAObjects/JAB/__init__.py:100`, `nvda/source/speech/speech.py:1438`).
 - [ ] Event `gainFocus` handled by `JAB` in `NVDAObjects`. `nvda/source/NVDAObjects/JAB/__init__.py:689`.
 - [ ] Class `__init__.JavaVMRoot` (bases: IAccessible; selected by: (self.event_objectID == winUser.OBJID_CLIENT and JABHandler.isJavaWindow(self.windowHandle)) [NVDAObjects/I). `nvda/source/NVDAObjects/IAccessible/__init__.py:2354`.
-- [ ] Class `__init__.JABTextInfo` (bases: textInfos.offsets.OffsetsTextInfo). `nvda/source/NVDAObjects/JAB/__init__.py:128`.
-- [ ] Class `__init__.JAB` (bases: Window; selected by: always [NVDAObjects/JAB/__init__.py:235 findOverlayClasses]). `nvda/source/NVDAObjects/JAB/__init__.py:234`. Its relations and position (`docs/design/typed-protocol.md`, sections A5 and site 22; `nvda/source/NVDAObjects/JAB/__init__.py:466` to 497, 507 to 545): parent from the context, siblings by `indexInParent` against the parent's `childrenCount`, and a list, tree or tab item's position from the same index and count.
-- [ ] Class `__init__.ComboBox` (bases: JAB; selected by: (role == 'combo box') [NVDAObjects/JAB/__init__.py:235 findOverlayClasses]). `nvda/source/NVDAObjects/JAB/__init__.py:700`.
+- [ ] Class `__init__.JABTextInfo` (bases: textInfos.offsets.OffsetsTextInfo). `nvda/source/NVDAObjects/JAB/__init__.py:128`. The bridge fills at most 10,239 characters, so a longer text is read in pieces; without this, the reader crashes when a large text is selected (`nvda/source/JABHandler.py:707`).
+- [ ] Class `__init__.JAB` (bases: Window; selected by: always [NVDAObjects/JAB/__init__.py:235 findOverlayClasses]). `nvda/source/NVDAObjects/JAB/__init__.py:234`. Its relations and position (`docs/design/typed-protocol.md`, sections A5 and site 22; `nvda/source/NVDAObjects/JAB/__init__.py:466` to 497, 507 to 545): parent from the context, siblings by `indexInParent` against the parent's `childrenCount`, and a list, tree or tab item's position from the same index and count. A label, a panel or an object of no known role is named by its parent's: a list item, a tree item or a table cell; without this, the items of a list, tree or table are called labels or panels (`nvda/source/NVDAObjects/JAB/__init__.py:391`). An object that cannot be expanded is not "collapsed", as the bridge says of a tree item without children (`nvda/source/NVDAObjects/JAB/__init__.py:426`).
+- [ ] Class `__init__.ComboBox` (bases: JAB; selected by: (role == 'combo box') [NVDAObjects/JAB/__init__.py:235 findOverlayClasses]). `nvda/source/NVDAObjects/JAB/__init__.py:700`. Whether it is open is told by its popup menu, and its value by its active descendant; without this, neither is said (`nvda/source/NVDAObjects/JAB/__init__.py:703` and 720).
 - [ ] Class `__init__.Table` (bases: JAB; selected by: (role == 'table') [NVDAObjects/JAB/__init__.py:235 findOverlayClasses]). `nvda/source/NVDAObjects/JAB/__init__.py:729`.
 - [ ] Class `__init__.TableCell` (bases: JAB; selected by: (self._hasTableParent()) [NVDAObjects/JAB/__init__.py:235 findOverlayClasses] ; _staticMap[('QWidget', oleacc.ROLE_). `nvda/source/NVDAObjects/JAB/__init__.py:748`.
-- [ ] App module `javaw` (executables: javaw). `nvda/source/appModules/javaw.py:1`.
+- [ ] App module `javaw` (executables: javaw). `nvda/source/appModules/javaw.py:1`. A Java program is named by the launcher that started it, or else by its main class or jar file, in the one resolver that names a process; without this, every Java program is "javaw", and no profile, rule or extension can be for one of them (`nvda/source/appModules/javaw.py:35`).
 
 ### NVDA mechanisms behind the items
 
 - [ ] Bridge functions loaded and fixed up, with queued releases of bridge contexts. `nvda/source/JABHandler.py:337`, `nvda/source/JABHandler.py:551`.
-- [ ] A bridge context's window handle found for arbitration with the other readers. `nvda/source/JABHandler.py:595`.
+- [ ] A bridge context's window handle found for arbitration with the other readers. `nvda/source/JABHandler.py:595`. An event that carries no window is tied to the last window known for its Java machine, and dropped when there is none (`nvda/source/JABHandler.py:606`, `nvda/source/JABHandler.py:1111`).
+- [ ] The bridge's key bindings. The marks for a function key and a control code are no modifiers: the key they stand for is named; without this, function keys are missing from a menu item's shortcut (`nvda/source/JABHandler.py:1283`).
 
 ## Verbatim's own work
 

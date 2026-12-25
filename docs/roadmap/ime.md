@@ -22,7 +22,7 @@ Designs: which source echoes typed characters (`nvda/source/keyboardHandler.py:1
 - [ ] **`activate` (`MSCandUI21_candidateMenuItem`)** `nvda/source/NVDAObjects/IAccessible/mscandui.py:141`.
 - [ ] **`event_show` on `MSCandUI21`**: it was shown. `nvda/source/NVDAObjects/IAccessible/mscandui.py:167`. Traversal: typed-protocol site 19.
 - [ ] **`event_show` on `MSCandUIWindow`**: it was shown. `nvda/source/NVDAObjects/IAccessible/mscandui.py:232`.
-- [ ] **`event_stateChange` on `ModernCandidateUICandidateItem`**: a state changed. `nvda/source/NVDAObjects/IAccessible/mscandui.py:281`.
+- [ ] **`event_stateChange` on `ModernCandidateUICandidateItem`**: a state changed. `nvda/source/NVDAObjects/IAccessible/mscandui.py:281`. While the focus is a candidate, a composition that starts is not read; without this, Microsoft Pinyin's composition is read in place of the candidate (`nvda/source/NVDAHelper/__init__.py:444`).
 - [ ] **`CandidateItem` in `behaviors`**: a kind of NVDAObject. `nvda/source/NVDAObjects/behaviors.py:636`. Traversal: typed-protocol site 19.
 - [ ] **`BaseCandidateItem` in `mscandui`**: a kind of CandidateItemBehavior, IAccessible. `nvda/source/NVDAObjects/IAccessible/mscandui.py:37`.
 - [ ] **`MSCandUI_candidateListItem` in `mscandui`**: a kind of BaseCandidateItem. `nvda/source/NVDAObjects/IAccessible/mscandui.py:72`.
@@ -33,12 +33,12 @@ Designs: which source echoes typed characters (`nvda/source/keyboardHandler.py:1
 - [ ] **`ModernCandidateUICandidateItem` in `mscandui`**: a kind of BaseCandidateItem. `nvda/source/NVDAObjects/IAccessible/mscandui.py:240`.
 - [ ] **`InputCompositionTextInfo` in `inputComposition`**: a kind of OffsetsTextInfo. `nvda/source/NVDAObjects/inputComposition.py:37`.
 - [ ] **`InputComposition` in `inputComposition`**: a kind of EditableTextWithAutoSelectDetection, Window. `nvda/source/NVDAObjects/inputComposition.py:55`.
-- [ ] **`CandidateList` in `inputComposition`**: a kind of Window. `nvda/source/NVDAObjects/inputComposition.py:129`.
-- [ ] **`CandidateItem` in `inputComposition`**: a kind of CandidateItemBehavior, Window. `nvda/source/NVDAObjects/inputComposition.py:148`.
+- [ ] **`CandidateList` in `inputComposition`**: a kind of Window. `nvda/source/NVDAObjects/inputComposition.py:129`. It is read only where the input method says it has one; without this, garbage is spoken on the desktop with ATOK or Google's Japanese input (`nvda/nvdaHelper/remote/ime.cpp:325`).
+- [ ] **`CandidateItem` in `inputComposition`**: a kind of CandidateItemBehavior, Window. `nvda/source/NVDAObjects/inputComposition.py:148`. Boshiamy (`LIUNT.IME`) counts its candidates from 0 and every other input method from 1; without this, Boshiamy's are one number too high (`nvda/source/NVDAObjects/inputComposition.py:167`).
 - [ ] **Setting `inputComposition.autoReportAllCandidates`**: default boolean(default=True). `nvda/source/config/configSpec.py:329`. Generated.
 - [ ] **Setting `inputComposition.announceSelectedCandidate`**: default boolean(default=True). `nvda/source/config/configSpec.py:330`. Generated.
 - [ ] **Setting `inputComposition.alwaysIncludeShortCharacterDescriptionInCandidateName`**: default boolean(default=True). `nvda/source/config/configSpec.py:331`. Generated.
-- [ ] **Setting `inputComposition.reportReadingStringChanges`**: default boolean(default=True). `nvda/source/config/configSpec.py:332`. Generated.
+- [ ] **Setting `inputComposition.reportReadingStringChanges`**: default boolean(default=True). `nvda/source/config/configSpec.py:332`. Generated. EasyDots tells its reading string by a message of its own, without which none is said; try it once, and leave it out if the program is gone (`nvda/nvdaHelper/remote/ime.cpp:476`).
 - [ ] **Setting `inputComposition.reportCompositionStringChanges`**: default boolean(default=True). `nvda/source/config/configSpec.py:333`. Generated.
 - [ ] **Settings panel `InputCompositionPanel`**: the "Input Composition" category of the settings dialog. `nvda/source/gui/settingsDialogs.py:2341`.
 
