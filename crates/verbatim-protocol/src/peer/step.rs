@@ -17,6 +17,7 @@ use super::reference::{FormattedTextNodeRef, Holding, IntoCore as _, NodeRef, Re
 use super::set::PropertySet;
 use super::subject::{Can, Slot};
 use super::walk_answers::{ReaderNodeAnswer, Tested};
+use verbatim_model::property::PropertyId;
 use verbatim_model::{ActionName, FormatSet, TextUnit};
 
 pub use super::batch::{
@@ -334,7 +335,19 @@ impl<S: PropertySet> Step for ReadTextWithFormatting<S> {
 /// The properties asked of a node a step answers: the set's, then those of
 /// its identity, each in the list of the APIs that read it.
 pub(super) fn asked<S: PropertySet>() -> ReadSet<NodeRef> {
-    ReadSet::<NodeRef>::of(&[S::PROPERTIES, &Identity::PROPERTIES].concat())
+    ReadSet::<NodeRef>::of(&[S::PROPERTIES, identity_asked(S::PROPERTIES)].concat())
+}
+
+/// The properties of a node's identity asked beside `set`. A window asked its
+/// provider alone is told by its address: an `IAccessible2` object's unique id
+/// needs that object, whose fetch from another process takes longer than the
+/// probe does.
+fn identity_asked(set: &[PropertyId]) -> &'static [PropertyId] {
+    if set == [PropertyId::UiaProvider] {
+        &[PropertyId::RuntimeId, PropertyId::MsaaAddress]
+    } else {
+        &Identity::PROPERTIES
+    }
 }
 
 /// The same of a step that answers only UI Automation elements.

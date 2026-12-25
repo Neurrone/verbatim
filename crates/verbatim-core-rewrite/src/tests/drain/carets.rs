@@ -7,6 +7,7 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
+use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{EventKind, NodeApi, PropertyReads, fixtures};
 
 use super::{
@@ -328,18 +329,47 @@ fn element(text: bool, role: Option<Role>, names: [Option<&str>; 3]) -> ClassRea
     ClassRead::new(NodeApi::Uia, role, window_class, uia, None, None, None)
 }
 
+/// The facts of window 9, whose class decides no API.
+fn undecided() -> Box<WindowFacts> {
+    let mut unknown = under_top(9);
+    unknown.window.class = verbatim_model::class::Class::of("Unknown");
+    unknown.root.class = verbatim_model::class::Class::of("Unknown");
+    unknown
+}
+
 /// A generic MSAA event in a window neither its class nor a verdict
 /// standing decides has the window's provider probed, as the focus's
-/// candidate does.
+/// candidate does; nothing is asked beside it that needs the window's object.
 #[test]
 fn a_generic_event_in_an_undecided_window_probes_it() {
     let mut rig = Rig::listening_with(&[APP]);
     rig.heard(win(EventKind::NameChange, client(0))).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
-    let mut unknown = under_top(9);
-    unknown.window.class = verbatim_model::class::Class::of("Unknown");
-    unknown.root.class = verbatim_model::class::Class::of("Unknown");
-    assert_eq!(rig.accepts([unknown]), ["ask 40 Read"]);
+    assert_eq!(rig.accepts([undecided()]), ["ask 40 Read"]);
+    let asked = rig.read.take().expect("a read");
+    assert!(asked.contains("UiaProvider"), "{asked}");
+    assert!(!asked.contains("Ia2UniqueId"), "{asked}");
+}
+
+/// A window whose element is the focus is UI Automation's, so an MSAA event in
+/// it is refused with nothing asked, long after its probe lapsed: a browser
+/// raises one at each caret key, and the key's wait waited for the answer.
+#[test]
+fn an_event_in_the_window_of_a_focused_element_is_refused_unasked() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(
+        inputs::focuses(&mut rig, 1, 9),
+        ["ask Listener Read Ancestors"]
+    );
+    let end = ReaderCrossingWalkEnd::Exhausted;
+    assert_eq!(inputs::hears(&mut rig, 1, 9, &[], end), ["ask 40 Read"]);
+    assert_eq!(inputs::finds(&mut rig, 1, 9), committed("c1"));
+    rig.pass(Duration::from_secs(1)).nothing();
+    let moved = win(EventKind::Ia2CaretMoved, client(0));
+    rig.heard(moved).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[9])]);
+    rig.accepts([undecided()]).nothing();
+    assert_eq!(rig.decided(), ["refused UiaWindow"]);
 }
 
 /// A caret's show goes to the focus as a caret event, as NVDA queues it as

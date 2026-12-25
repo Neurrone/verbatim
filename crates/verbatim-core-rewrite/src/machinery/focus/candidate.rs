@@ -133,20 +133,34 @@ pub(in crate::machinery) async fn unforced(
 
 /// The API that reads `handle`, whose facts are `window`, as NVDA's
 /// `isUIAWindow` judges it (`IAccessibleHandler/__init__.py` 577): by its
-/// class, else by the verdict standing, else by its probe, asked of the
-/// program `about` names.
+/// class, else by the verdict standing, else by the focus held, else by its
+/// probe, asked of the program `about` names.
+///
+/// A window whose element is the focus held is not probed. NVDA asks it again
+/// each half second (`UIAHandler/__init__.py` 1368 to 1381), but its answer
+/// can be no other: it took that focus only from a window judged to be UI
+/// Automation's (1534 to 1541), and of what that judging reads (1206 to 1366)
+/// only whether the window has a provider can change, which stays so while the
+/// provider's element has the focus (Claude, 2026-12-25). A browser's caret
+/// events ask it at each key.
 pub(in crate::machinery) async fn window_api(
     cx: &mut Cx,
     about: &Thing,
     (handle, window): (verbatim_model::WindowHandle, Option<&WindowFacts>),
 ) -> Result<Backend, NotRead> {
-    let api =
-        class_backend(window).or_else(|| cx.with(false, |shared| shared.core.verdict_on(handle)));
+    let api = class_backend(window).or_else(|| {
+        cx.with(false, |shared| {
+            let core = &shared.core;
+            let focused = || core.focus.is_element_of(handle).then_some(Backend::Uia);
+            core.verdict_on(handle).or_else(focused)
+        })
+    });
     if let Some(api) = api {
         return Ok(api);
     }
     // The probe is the window's own fact, read by its handle with no MSAA
-    // object, as NVDA's `isUIAWindow` reads it. The outpost answers it for
+    // object, as NVDA's `isUIAWindow` reads it: the request asks nothing that
+    // needs one (`identity_asked` in the protocol's `step.rs`). The outpost answers it for
     // every window and fails the read of one gone: an answer without it is
     // malformed. A probe that timed out answers "no provider", as NVDA's
     // cancelled check does (`docs/parity/backends.md`, "The UIA provider
