@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::iter;
 
 use verbatim_model::{Role, UtteranceId, WindowHandle};
-use verbatim_protocol::peer::{Identity, NodeApi, NodeRef, NodeWindow, PeerGeneration, ServedBy};
+use verbatim_protocol::peer::{Identity, NodeRef, NodeWindow, PeerGeneration, ServedBy};
 
 use super::WatchPump;
 use super::instance::{Instance, Instances};
@@ -202,15 +202,6 @@ impl Focus {
     #[must_use]
     pub(in crate::machinery) fn window(&self) -> Option<&NodeWindow> {
         self.ancestry().map(|ancestry| &ancestry.focus().window)
-    }
-
-    /// Whether the committed focus is an element whose nearest window is
-    /// `window`: that window had a provider as the focus was taken.
-    pub(super) fn is_element_of(&self, window: WindowHandle) -> bool {
-        self.ancestry().is_some_and(|ancestry| {
-            let focus = ancestry.focus();
-            focus.api == NodeApi::Uia && focus.window.handle == window
-        })
     }
 
     /// The committed focus as an event's control.

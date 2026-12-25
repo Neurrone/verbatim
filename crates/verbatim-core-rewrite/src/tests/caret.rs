@@ -494,26 +494,6 @@ fn an_ia2_caret_event_ends_the_wait() {
     assert_eq!(super::drain::accepts(&mut rig, &[9]), ["ask 40 Caret"]);
 }
 
-/// A browser's caret event at each caret key, long after its window was probed,
-/// asks the application nothing: the requests are the key's own, where the
-/// window's probe was one more at about half of 80 keys in Edge.
-#[test]
-fn a_browsers_caret_event_adds_no_request_to_a_caret_key() {
-    let mut rig = edit_field();
-    rig.pass(Duration::from_secs(1)).nothing();
-    let mut rig = waiting_in(rig);
-    let ids = super::drain::ids(1, verbatim_model::objects::objid::CLIENT, 0);
-    rig.heard(super::drain::win(EventKind::Ia2CaretMoved, ids))
-        .nothing();
-    assert_eq!(rig.answer(APP, unmoved()), [super::drain::reads(&[1])]);
-    let window = super::drain::carets::undecided(1);
-    assert_eq!(rig.accepts([window]), [PASS]);
-    assert_eq!(rig.decided(), ["refused UiaWindow"]);
-    assert_eq!(rig.answer(APP, moved()), ["ask 40 ReadTextWithFormatting"]);
-    let said = rig.answer(APP, super::inputs::answered(vec![spoken("beta")]));
-    assert_eq!(said, ["say beta"]);
-}
-
 /// An edit field read by UI Automation whose nearest window, 9, nobody has
 /// asked for its own object yet, in the wait of a caret key; an MSAA caret
 /// event has come, and that object is asked.

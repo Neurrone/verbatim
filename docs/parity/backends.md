@@ -12,8 +12,6 @@ What users hear: on a busy machine, an ancestor whose probe times out is read fr
 
 **Approved**.
 
-Limit: the window of the element that is the focus held is not probed for an MSAA event that is no focus and no foreground change, since a browser raises one at each caret key and the key waited for the answer (`event_window_api`, `machinery/focus/candidate.rs`). A window that drops its provider while its element is the focus has its MSAA events left out until its next focus, where NVDA takes them after half a second. **Pending** (Claude, 2026-12-25).
-
 ### When a focus's window is judged
 
 NVDA judges whether a focus's window is UI Automation's once, as the event arrives and before it is queued: a UI Automation focus by `isNativeUIAElement` on its UI Automation thread (`UIAHandler/__init__.py` 887), an MSAA focus by `isUIAWindow` in `processFocusWinEvent` (`IAccessibleHandler/__init__.py` 577, before `queueEvent` at 782), each against the verdict standing then ([The UIA provider probe](#the-uia-provider-probe)).

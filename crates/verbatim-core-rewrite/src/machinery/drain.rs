@@ -647,8 +647,7 @@ async fn other(
         return hung(cx, &heard, &seen, (teller, reported));
     }
     // `winEventToNVDAEvent` makes no other object in a UI Automation window
-    // (576 to 582), judged as the focus's candidate judges it, but in the
-    // window of the element that has the focus.
+    // (576 to 582), judged as the focus's candidate judges it.
     let mut sent_to = None;
     let refused = if caret {
         match cx.with(false, |shared| shared.core.queue.last_focus.caret_target()) {
@@ -665,7 +664,7 @@ async fn other(
         Some(Refusal::Cursor)
     } else {
         let about = seen.thing();
-        match focus::event_window_api(cx, &about, (ids.window, Some(&seen.facts))).await {
+        match focus::window_api(cx, &about, (ids.window, Some(&seen.facts))).await {
             Ok(Backend::Msaa) => None,
             Ok(Backend::Uia) => Some(Refusal::UiaWindow),
             Err(why) => Some(Refusal::Unread(why)),
