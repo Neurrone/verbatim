@@ -285,19 +285,17 @@ fn frame(value: Value) -> Option<FieldsFrame<Range>> {
     let Value::Array(values) = value else {
         return None;
     };
-    match <[Value; 3]>::try_from(values) {
-        Ok(
-            [
-                Value::TextRange(range),
-                Value::Uint(next),
-                Value::Uint(size),
-            ],
-        ) => Some(FieldsFrame {
-            range: Range(range),
-            next,
-            size,
-        }),
-        Ok(_) | Err(_) => None,
+    // Its range is taken, not copied, so the list is read in order.
+    let mut values = values.into_iter();
+    match (values.next(), values.next(), values.next(), values.next()) {
+        (Some(Value::TextRange(range)), Some(Value::Uint(next)), Some(Value::Uint(size)), None) => {
+            Some(FieldsFrame {
+                range: Range(range),
+                next,
+                size,
+            })
+        }
+        _ => None,
     }
 }
 
