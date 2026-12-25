@@ -24,9 +24,12 @@ use windows::Win32::UI::Accessibility::{
     TreeScope_Children, TreeScope_Descendants, UIA_AutomationIdPropertyId, UIA_SizeOfSetPropertyId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GUITHREADINFO, GetClassNameW, GetForegroundWindow, GetGUIThreadInfo,
+    EVENT_OBJECT_FOCUS, EVENT_SYSTEM_FOREGROUND, GUITHREADINFO, GetClassNameW, GetForegroundWindow,
+    GetGUIThreadInfo,
 };
 use windows::core::BSTR;
+
+use crate::wait::{Events, until_read};
 
 pub(crate) use edit::ClassicEdit;
 pub(crate) use facts::ElementFacts;
@@ -248,18 +251,42 @@ pub(crate) fn focused_edit() -> Option<ClassicEdit> {
     focused_window().and_then(ClassicEdit::of)
 }
 
+/// Waits up to `timeout` for the thread in the foreground to have given a window
+/// the focus: one just restored has none for a moment while it is in front, and a
+/// Windows Forms one then gives its control the focus.
+pub(crate) fn await_focused_window(timeout: Duration) -> io::Result<bool> {
+    let events = Events {
+        ranges: &[
+            (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
+            (EVENT_OBJECT_FOCUS, EVENT_OBJECT_FOCUS),
+        ],
+        process: 0,
+        thread: 0,
+        any_object: true,
+        handles: &[],
+    };
+    let focused = || Ok(gui_thread().filter(|info| !info.hwndFocus.is_invalid()));
+    Ok(until_read(&events, focused, timeout)?.is_some())
+}
+
 /// The window with the keyboard focus of the thread in the foreground,
-/// else its active window (`GetGUIThreadInfo`, local).
+/// else its active window.
 fn focused_window() -> Option<HWND> {
+    let info = gui_thread()?;
+    [info.hwndFocus, info.hwndActive]
+        .into_iter()
+        .find(|window| !window.is_invalid())
+}
+
+/// The windows of the thread in the foreground (`GetGUIThreadInfo`, local).
+fn gui_thread() -> Option<GUITHREADINFO> {
     let mut info = GUITHREADINFO {
         cbSize: u32::try_from(size_of::<GUITHREADINFO>()).unwrap_or(0),
         ..Default::default()
     };
     // SAFETY: `info` is a local with `cbSize` set, which the call fills in.
     unsafe { GetGUIThreadInfo(0, &raw mut info) }.ok()?;
-    [info.hwndFocus, info.hwndActive]
-        .into_iter()
-        .find(|window| !window.is_invalid())
+    Some(info)
 }
 
 /// Waits up to `timeout` for `read` to find what it looks for: reads once

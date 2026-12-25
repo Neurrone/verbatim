@@ -19,7 +19,9 @@ use windows::core::HRESULT;
 
 pub(crate) use follower::Follower;
 
-use crate::focus::{ElementFacts, focused_edit, found, last_shown_line, through_uia};
+use crate::focus::{
+    ElementFacts, await_focused_window, focused_edit, found, last_shown_line, through_uia,
+};
 
 pub(crate) fn automation() -> io::Result<IUIAutomation> {
     // SAFETY: initializes COM on this thread; a thread already in another
@@ -33,8 +35,8 @@ pub(crate) fn automation() -> io::Result<IUIAutomation> {
 /// Waits up to `timeout` for the caret's offset in the focused element's
 /// text, in characters from 0, a line's end as one, to be `want`, and returns
 /// the last one read, with the text's facts when it was not `want`. The
-/// step's input went to a text the reader already reported focused, so the
-/// focus is taken once. A focused classic edit control is read by its own
+/// step's input went to a text the reader already reported focused, or brought its
+/// window forward, so the focus is taken once the window in front has given it. A focused classic edit control is read by its own
 /// messages ([`ClassicEdit`](crate::focus::ClassicEdit)), whichever UI Automation provider serves it;
 /// any other focus through UI Automation, where one with no text pattern
 /// fails at once, naming the element. Either way the text's process ending
@@ -49,6 +51,8 @@ pub(crate) fn caret_offset(
     want: u32,
     timeout: Duration,
 ) -> io::Result<(u32, Option<String>)> {
+    // A window that never gives it is read through UI Automation all the same.
+    let _ = await_focused_window(timeout)?;
     if let Some(edit) = focused_edit() {
         return edit.caret_offset(want, timeout);
     }
