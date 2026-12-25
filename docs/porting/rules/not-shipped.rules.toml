@@ -413,6 +413,20 @@ kind = "menu-start"
 attributes.xml-roles = "menu"
 
 [[file]]
+# For Windows before 11 only, which Verbatim leaves out: from build 18277 of Windows 10 on, brightness is a slider. From apps-m-to-z.
+applications = ["shellexperiencehost", "shellhost"]
+
+# shellexperiencehost.py 48 to 55. Heard: "button", and no "not checked".
+[[file.rules]]
+id = "brightness-is-a-button"
+backend = "uia"
+[file.rules.match]
+automation-id = "Microsoft.QuickAction.Brightness"
+[file.rules.action]
+set.role = "button"
+remove-states = "checkable"
+
+[[file]]
 # Left out (Dickson, 2026-12-24). From apps-m-to-z.
 applications = ["tween"]
 

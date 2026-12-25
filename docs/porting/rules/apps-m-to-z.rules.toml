@@ -391,18 +391,6 @@ set.name = { from = "first-child.name" }
 [[file]]
 applications = ["shellexperiencehost", "shellhost"]
 
-# shellexperiencehost.py 48 to 55. The roadmap lists it (docs/roadmap/windows-builtins.md, line 95), but NVDA
-# needs it only before build 18277 of Windows 10. Heard: "button", and
-# no "not checked".
-[[file.rules]]
-id = "brightness-is-a-button"
-backend = "uia"
-[file.rules.match]
-automation-id = "Microsoft.QuickAction.Brightness"
-[file.rules.action]
-set.role = "button"
-remove-states = "checkable"
-
 # shellexperiencehost.py 78 to 83. Heard: quick settings under the mouse.
 [[file.rules]]
 id = "control-centre-through-uia"
