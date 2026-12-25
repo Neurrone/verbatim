@@ -231,11 +231,17 @@ impl Timers {
         self.waiting.get(&due.timer).map(|(time, _)| *time)
     }
 
-    /// How many timers of a job, a direct job or a held key wait.
+    /// How many timers of a job, a direct job, a held key or a pump wait: a
+    /// pump's holds the MSAA events heard and not yet sorted.
     pub(crate) fn work(&self) -> usize {
         let waiting = self.waiting.values();
         waiting
-            .filter(|(_, timed)| matches!(timed, Timed::Job(..) | Timed::Key(_) | Timed::Direct))
+            .filter(|(_, timed)| {
+                matches!(
+                    timed,
+                    Timed::Job(..) | Timed::Key(_) | Timed::Direct | Timed::Pump
+                )
+            })
             .count()
     }
 

@@ -536,7 +536,7 @@ impl Shared {
     }
 
     /// Whether Core's own work is done: its queue empty, no request out that
-    /// is work, no job's or held key's timer, no child starting or ending,
+    /// is work, no job's, held key's or pump's timer, no child starting or ending,
     /// and every utterance it records ended.
     fn quiet(&self) -> bool {
         let outstanding = self.outstanding(None);

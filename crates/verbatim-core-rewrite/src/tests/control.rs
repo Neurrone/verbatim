@@ -7,7 +7,7 @@ use std::time::Duration;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{HANDLING_DEADLINE, UtteranceId};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_protocol::peer::{NodeApi, Outcome, RequestNumber, fixtures};
+use verbatim_protocol::peer::{EventKind, NodeApi, Outcome, RequestNumber, fixtures};
 
 use super::effects::Reply as Said;
 use super::inputs::{answers, ask, has, identified, says};
@@ -575,4 +575,22 @@ fn a_watch_or_a_ping_out_does_not_keep_idle_back() {
     assert_eq!(rig.pass(SILENT_FOR), ["ask 40 Ping"]);
     let (input, _answers) = await_idle(None, LONG);
     assert_eq!(rig.step(input), ["ask Listener Barrier", "ask 40 Barrier"]);
+}
+
+/// An MSAA event heard and not yet sorted keeps idle back until the pump's
+/// 10 ms have passed: a caret event so held said "e selected" after a
+/// scenario's step had ended.
+#[test]
+fn an_event_that_waits_for_the_pump_keeps_idle_back() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let ids = super::drain::ids(9, verbatim_model::objects::objid::CARET, 0);
+    rig.heard(super::drain::win(EventKind::SystemCaret, ids))
+        .nothing();
+    let (input, answers) = await_idle(None, LONG);
+    rig.step(input).nothing();
+    assert_eq!(
+        rig.pass(Duration::from_millis(20)),
+        [super::drain::reads(&[9])]
+    );
+    assert_eq!(answered(&answers), None);
 }
