@@ -378,6 +378,14 @@ pub(super) const LANDMARK_TYPE: PropertyEntry = PropertyEntry {
     detail: None,
 };
 
+pub(super) const HAS_INVOKE_PATTERN: PropertyEntry = PropertyEntry {
+    id: PropertyId::HasInvokePattern,
+    name: "has an invoke pattern",
+    kind: ValueKind::Flag,
+    apis: PropertyApis::UIA,
+    detail: None,
+};
+
 pub(super) const HAS_TABLE_PATTERN: PropertyEntry = PropertyEntry {
     id: PropertyId::HasTablePattern,
     name: "has a table pattern",
@@ -530,6 +538,7 @@ pub const PROPERTIES: &[PropertyEntry] = &[
     ARIA_PROPERTIES,
     LANDMARK_TYPE,
     HAS_TABLE_PATTERN,
+    HAS_INVOKE_PATTERN,
     CONTAINING_GRID,
     ROW_HEADER_TEXT,
     COLUMN_HEADER_TEXT,

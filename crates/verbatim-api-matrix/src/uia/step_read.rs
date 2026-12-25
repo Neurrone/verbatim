@@ -160,6 +160,7 @@ fn stops_at_the_first_request_of_its_focus() {
             PropertyId::AriaRole,
             PropertyId::AriaProperties,
             PropertyId::LandmarkType,
+            PropertyId::HasInvokePattern,
         ],
     );
     let mut reader = Reader::new();
@@ -169,7 +170,7 @@ fn stops_at_the_first_request_of_its_focus() {
         panic!("the focus is not found: {found:?}");
     };
     assert_eq!(name, &text("Level"));
-    let nothing = [text(""), text(""), None];
+    let nothing = [text(""), text(""), None, None];
     assert_eq!(values(&found[1]), nothing);
     reader.release(&mut found);
 }

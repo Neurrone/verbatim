@@ -173,8 +173,8 @@ property_set! {
     /// what the rules of extensions tell a control apart by, all asked from the
     /// first, since a property added later changes every recorded request
     /// (Claude, 2026-12-25). What a web page's element says of itself is read
-    /// too, by which NVDA says a landmark, an author's role, the current item
-    /// and a placeholder (`NVDAObjects/UIA/web.py` 361 to 427).
+    /// too, by which NVDA says a landmark, an author's role, the current item,
+    /// a placeholder and "clickable" (`NVDAObjects/UIA/web.py` 361 to 427).
     // TODO(port): these are said once web pages are built.
     pub struct EnteredRead, EnteredReadFields {
         name: props::Name,
@@ -209,6 +209,7 @@ property_set! {
         aria_role: props::AriaRole,
         aria_properties: props::AriaProperties,
         landmark_type: props::LandmarkType,
+        invoke_pattern: props::HasInvokePattern,
     }
 }
 
@@ -254,6 +255,7 @@ property_set! {
         aria_role: props::AriaRole,
         aria_properties: props::AriaProperties,
         landmark_type: props::LandmarkType,
+        invoke_pattern: props::HasInvokePattern,
     }
 }
 
@@ -828,6 +830,7 @@ mod tests {
                 PropertyId::AriaRole,
                 PropertyId::AriaProperties,
                 PropertyId::LandmarkType,
+                PropertyId::HasInvokePattern,
             ] {
                 assert!(set.contains(&id), "{id:?}");
             }

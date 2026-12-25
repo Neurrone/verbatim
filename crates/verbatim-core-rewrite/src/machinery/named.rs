@@ -154,6 +154,7 @@ impl Named {
             | PropertyId::AriaProperties
             | PropertyId::LandmarkType
             | PropertyId::HasTablePattern
+            | PropertyId::HasInvokePattern
             | PropertyId::ContainingGrid
             | PropertyId::RowHeaderText
             | PropertyId::ColumnHeaderText

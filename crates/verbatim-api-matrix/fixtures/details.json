@@ -12,6 +12,7 @@
       "automation_id": "FileList",
       "framework_id": "MockFramework",
       "item_status": "3 new files",
+      "default_action": "Open",
       "web": {
         "localized_control_type": "file list",
         "aria_role": "main list",

@@ -16,14 +16,14 @@ use windows::Win32::UI::Accessibility::{
     UIA_HasKeyboardFocusPropertyId, UIA_HelpTextPropertyId, UIA_IsContentElementPropertyId,
     UIA_IsControlElementPropertyId, UIA_IsDialogPropertyId, UIA_IsDragPatternAvailablePropertyId,
     UIA_IsExpandCollapsePatternAvailablePropertyId, UIA_IsGridItemPatternAvailablePropertyId,
-    UIA_IsGridPatternAvailablePropertyId, UIA_IsKeyboardFocusablePropertyId,
-    UIA_IsLegacyIAccessiblePatternAvailablePropertyId, UIA_IsOffscreenPropertyId,
-    UIA_IsPasswordPropertyId, UIA_IsRangeValuePatternAvailablePropertyId,
-    UIA_IsRequiredForFormPropertyId, UIA_IsSelectionItemPatternAvailablePropertyId,
-    UIA_IsSelectionPatternAvailablePropertyId, UIA_IsTableItemPatternAvailablePropertyId,
-    UIA_IsTablePatternAvailablePropertyId, UIA_IsTextPatternAvailablePropertyId,
-    UIA_IsTogglePatternAvailablePropertyId, UIA_IsValuePatternAvailablePropertyId,
-    UIA_ItemStatusPropertyId, UIA_LandmarkTypePropertyId,
+    UIA_IsGridPatternAvailablePropertyId, UIA_IsInvokePatternAvailablePropertyId,
+    UIA_IsKeyboardFocusablePropertyId, UIA_IsLegacyIAccessiblePatternAvailablePropertyId,
+    UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
+    UIA_IsRangeValuePatternAvailablePropertyId, UIA_IsRequiredForFormPropertyId,
+    UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsSelectionPatternAvailablePropertyId,
+    UIA_IsTableItemPatternAvailablePropertyId, UIA_IsTablePatternAvailablePropertyId,
+    UIA_IsTextPatternAvailablePropertyId, UIA_IsTogglePatternAvailablePropertyId,
+    UIA_IsValuePatternAvailablePropertyId, UIA_ItemStatusPropertyId, UIA_LandmarkTypePropertyId,
     UIA_LegacyIAccessibleDescriptionPropertyId, UIA_LegacyIAccessibleStatePropertyId,
     UIA_LevelPropertyId, UIA_LocalizedControlTypePropertyId, UIA_NamePropertyId,
     UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID, UIA_PositionInSetPropertyId,
@@ -54,7 +54,7 @@ pub enum LackTold {
 
 /// The properties of each pattern that a read asks, by the one that says whether
 /// it is there.
-const PATTERNS: [(UIA_PROPERTY_ID, &[UIA_PROPERTY_ID]); 13] = [
+const PATTERNS: [(UIA_PROPERTY_ID, &[UIA_PROPERTY_ID]); 14] = [
     (
         UIA_IsTogglePatternAvailablePropertyId,
         &[UIA_ToggleToggleStatePropertyId],
@@ -118,6 +118,7 @@ const PATTERNS: [(UIA_PROPERTY_ID, &[UIA_PROPERTY_ID]); 13] = [
     // Read for themselves, with no property of theirs.
     (UIA_IsTextPatternAvailablePropertyId, &[]),
     (UIA_IsTablePatternAvailablePropertyId, &[]),
+    (UIA_IsInvokePatternAvailablePropertyId, &[]),
 ];
 
 /// The properties of [`LackTold::AsNone`].

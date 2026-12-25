@@ -483,6 +483,7 @@ pub const fn cached(id: CachedId) -> CachedRead {
         CachedId::AriaProperties => (&[uia::ARIA_PROPERTIES], UiaConversion::Text),
         CachedId::LandmarkType => (&[uia::LANDMARK_TYPE], UiaConversion::LandmarkType),
         CachedId::HasTablePattern => (&[uia::IS_TABLE_PATTERN_AVAILABLE], UiaConversion::Flag),
+        CachedId::HasInvokePattern => (&[uia::IS_INVOKE_PATTERN_AVAILABLE], UiaConversion::Flag),
         CachedId::WindowControlId => (&[uia::NATIVE_WINDOW], UiaConversion::NearestWindowControlId),
         CachedId::ParentWindowClass => (
             &[uia::NATIVE_WINDOW],
@@ -545,6 +546,7 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
         PropertyId::AriaProperties => UiaRead::Cached(CachedId::AriaProperties),
         PropertyId::LandmarkType => UiaRead::Cached(CachedId::LandmarkType),
         PropertyId::HasTablePattern => UiaRead::Cached(CachedId::HasTablePattern),
+        PropertyId::HasInvokePattern => UiaRead::Cached(CachedId::HasInvokePattern),
         PropertyId::ContainingGrid => UiaRead::ContainingGrid,
         PropertyId::RowHeaderText => UiaRead::RowHeaderText,
         PropertyId::ColumnHeaderText => UiaRead::ColumnHeaderText,
@@ -622,6 +624,7 @@ pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
         | PropertyId::AriaProperties
         | PropertyId::LandmarkType
         | PropertyId::HasTablePattern
+        | PropertyId::HasInvokePattern
         | PropertyId::ContainingGrid
         | PropertyId::RowHeaderText
         | PropertyId::ColumnHeaderText
@@ -690,6 +693,7 @@ pub const fn ia2(id: PropertyId) -> Option<Ia2Read> {
         | PropertyId::AriaProperties
         | PropertyId::LandmarkType
         | PropertyId::HasTablePattern
+        | PropertyId::HasInvokePattern
         | PropertyId::ContainingGrid
         | PropertyId::RowHeaderText
         | PropertyId::ColumnHeaderText

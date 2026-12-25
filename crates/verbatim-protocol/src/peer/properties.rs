@@ -179,6 +179,7 @@ cached_ids!(
     AriaProperties,
     LandmarkType,
     HasTablePattern,
+    HasInvokePattern,
     WindowControlId,
     ParentWindowClass,
     TopLevelWindowClass,

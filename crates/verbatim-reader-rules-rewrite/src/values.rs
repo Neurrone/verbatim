@@ -111,6 +111,7 @@ pub mod uia {
         IS_DIALOG = 30174,
         LOCALIZED_CONTROL_TYPE = 30004,
         IS_TABLE_PATTERN_AVAILABLE = 30038,
+        IS_INVOKE_PATTERN_AVAILABLE = 30031,
         CONTAINING_GRID = 30068,
         ROW_HEADER_ITEMS = 30084,
         COLUMN_HEADER_ITEMS = 30085,
@@ -443,6 +444,7 @@ pub fn read_plain<P: Apis>(
             | PropertyId::AriaProperties
             | PropertyId::LandmarkType
             | PropertyId::HasTablePattern
+            | PropertyId::HasInvokePattern
             | PropertyId::ContainingGrid
             | PropertyId::RowHeaderText
             | PropertyId::ColumnHeaderText

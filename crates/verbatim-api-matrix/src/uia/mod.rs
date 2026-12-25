@@ -19,6 +19,7 @@ mod read_control_type;
 mod read_controller_for;
 mod read_description;
 mod read_framework_id;
+mod read_has_invoke_pattern;
 mod read_has_table_pattern;
 mod read_has_text_pattern;
 mod read_has_value_pattern;

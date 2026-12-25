@@ -456,25 +456,28 @@ fn a_cells_spans_are_its_own_and_none_when_it_gives_none() {
 }
 
 /// A landmark is its own number, none when it is 0 or not given, and whether
-/// there is a table is what the element says.
+/// there is a table, or it can be invoked, is what the element says.
 #[test]
-fn a_landmark_and_a_table_are_what_the_element_says() {
+fn a_landmark_a_table_and_what_can_be_invoked_are_what_the_element_says() {
     let landmark = |value| one(&[(uia::LANDMARK_TYPE, value)], PropertyId::LandmarkType);
     let main = Some(PropertyValue::Integer(80_002));
     assert_eq!(landmark(Value::I4(80_002)), main);
     for none in [Value::I4(0), Value::Absent] {
         assert_eq!(landmark(none), None);
     }
-    let table = |value| {
-        one(
-            &[(uia::IS_TABLE_PATTERN_AVAILABLE, value)],
-            PropertyId::HasTablePattern,
-        )
-    };
-    for is in [true, false] {
-        assert_eq!(table(Value::Bool(is)), Some(PropertyValue::Flag(is)));
+    for (asked, id) in [
+        (uia::IS_TABLE_PATTERN_AVAILABLE, PropertyId::HasTablePattern),
+        (
+            uia::IS_INVOKE_PATTERN_AVAILABLE,
+            PropertyId::HasInvokePattern,
+        ),
+    ] {
+        let read = |value| one(&[(asked, value)], id);
+        for is in [true, false] {
+            assert_eq!(read(Value::Bool(is)), Some(PropertyValue::Flag(is)));
+        }
+        assert_eq!(read(Value::Absent), None);
     }
-    assert_eq!(table(Value::Absent), None);
 }
 
 /// The control type is UI Automation's number, whatever role it is read as,

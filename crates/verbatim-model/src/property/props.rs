@@ -280,6 +280,12 @@ marker!(
     Flag
 );
 marker!(
+    /// [`PropertyId::HasInvokePattern`].
+    HasInvokePattern,
+    bool,
+    Flag
+);
+marker!(
     /// [`PropertyId::ContainingGrid`].
     ContainingGrid,
     crate::objects::RuntimeId,
