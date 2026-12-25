@@ -65,7 +65,7 @@ Report title, then File Explorer's tab switch, through everything a call needs. 
 
 - [ ] The loader thread: installed folders and packages read, their manifests and rules checked by the same parser as the built-ins', and their code compiled once, at install or update, by the extension's own host ("Loading").
 - [ ] Installed rules: sent to the readers and Core as numbered sets, judged in Core where a built-in rule may be judged in the listener, and never applied to Verbatim's own windows and menu, nor any hook called for them ("Trust, and what is refused"; "When the rules change while Verbatim runs" in [the rules](../design/extension-rules.md)).
-- [ ] Every scenario recorded again when the rule sets get their numbers, since each event told then carries one ("Recording and replay"). Any other change to what a recording holds lands with it.
+- [ ] The rule sets' numbers written into every recording by a one-way converter when the sets get them, since each event told then carries one ("Recording and replay"). No answer of Windows is missing, so no scenario is recorded again for it.
 - [ ] Packaging: a `.vext` zip made by hand, installed through a small helper executable and the control plane, never by a flag on `verbatim.exe`; or from the Extensions dialog's Install from file button. Extraction through a hidden staging folder renamed into place once every file is checked; the checks run again at every load.
 - [ ] Claims: at most one installed extension claims an application, above the built-in, and no two modules of one extension claim the same one; a second is refused at install.
 - [ ] One resolver, in the listener, of which application a process is, told to Core before the first event that names the process.

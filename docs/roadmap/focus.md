@@ -8,9 +8,7 @@ Rules: [ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), [ADR 0004](.
 
 ### One walk for an MSAA focus
 
-First in this phase, because it changes messages and so the focus recordings.
-
-- [ ] A trial: an MSAA focus is judged and announced from one walk of its ancestors. Today Core walks once to find the focused state on the object or an ancestor (`crates/verbatim-core-rewrite/src/machinery/focus/candidate.rs`), and again at the focus job's turn to read what is announced. NVDA keeps the parents its test finds (`shouldAllowIAccessibleFocusEvent`, in NVDAObjects/IAccessible). Kept only if speech stays the same and it is measurably faster. First compare, in the existing recordings, the role and states each candidate answers with the later read of the same object: a state that changes between the two without an event would be spoken old.
+- [x] An MSAA focus keeps its two walks: one to find the focused state on an ancestor, only when the object itself is not focused (`crates/verbatim-core-rewrite/src/machinery/focus/candidate.rs`), and one at the focus job's turn to read what is announced. Joining them would save nothing seen: in the 20 recordings the first walk ran 26 times, found no focused ancestor each time and so refused its focus, which is read no further. Joined, each focus would also be announced from states read before its turn, and each refused one would be read in full (Claude, 2026-12-25).
 
 ### NVDA's focus and announcements
 
