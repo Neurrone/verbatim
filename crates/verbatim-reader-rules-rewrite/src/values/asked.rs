@@ -6,7 +6,7 @@ use crate::platform::{Call, CallError, CallErrorExt as _, GoneBy, Value};
 
 /// `call` of what a property is made of, one that found it gone the
 /// property's own failure, which leaves the element's others read.
-pub(super) fn alone<T>(call: Call<T>) -> Call<T> {
+pub(crate) fn alone<T>(call: Call<T>) -> Call<T> {
     call.map_err(|error| match error {
         CallError::Gone(GoneBy::Answer(code)) => CallError::Failed(AppFailure::Code(code)),
         CallError::Gone(GoneBy::Check) => CallError::Failed(AppFailure::Unreadable),

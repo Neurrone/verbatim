@@ -135,6 +135,12 @@ impl<C> Piece<C> {
         }
     }
 
+    /// It with its control as `keep` gives it.
+    pub fn with_control<D>(self, keep: impl FnOnce(C) -> D) -> Piece<D> {
+        let Ok(piece) = self.turned(|control| Ok::<_, std::convert::Infallible>(keep(control)));
+        piece
+    }
+
     /// It with its control as `turn` gives it.
     fn turned<D, E>(self, turn: impl FnOnce(C) -> Result<D, E>) -> Result<Piece<D>, E> {
         Ok(match self {

@@ -7,7 +7,8 @@
 
 use windows::Win32::UI::Accessibility::{
     TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, TextUnit_Character,
-    TextUnit_Document, TextUnit_Line, TextUnit_Page, TextUnit_Paragraph, TextUnit_Word,
+    TextUnit_Document, TextUnit_Format, TextUnit_Line, TextUnit_Page, TextUnit_Paragraph,
+    TextUnit_Word,
 };
 
 use verbatim_model::{MAX_CHUNK_BYTES, MAX_RANGE_BYTES};
@@ -180,6 +181,7 @@ fn unit(b: &mut Builder, unit: RangeUnit) -> Number {
             RangeUnit::Paragraph => TextUnit_Paragraph,
             RangeUnit::Page => TextUnit_Page,
             RangeUnit::Document => TextUnit_Document,
+            RangeUnit::Format => TextUnit_Format,
         }
         .0,
     )

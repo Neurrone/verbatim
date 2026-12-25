@@ -500,6 +500,68 @@ impl Script {
         self
     }
 
+    /// The children in `range`, with no cache.
+    #[track_caller]
+    pub(crate) fn children_in_range(
+        &mut self,
+        range: ObjectId,
+        answer: Answer<Vec<ObjectId>>,
+    ) -> &mut Self {
+        let fact = self.fact(format!("children_in_range({range:?}): {answer:?}"));
+        let answer = Self::result(By::Uia, answer);
+        let call = Call::Uia(UiaCall::ChildrenInRange { range });
+        self.put(fact, &call, &answer);
+        self
+    }
+
+    /// The element around `range`, with `cache` cached.
+    #[track_caller]
+    pub(crate) fn enclosing_element(
+        &mut self,
+        range: ObjectId,
+        cache: &[UiaPropertyId],
+        answer: Answer<Option<ObjectId>>,
+    ) -> &mut Self {
+        let fact = self.fact(format!("enclosing_element({range:?}): {answer:?}"));
+        let request = self.request(cache);
+        let answer = Self::result(By::Uia, answer);
+        let call = Call::Uia(UiaCall::EnclosingElement { range, request });
+        self.put(fact, &call, &answer);
+        self
+    }
+
+    /// The range of `child` in `element`'s text.
+    #[track_caller]
+    pub(crate) fn range_of_child(
+        &mut self,
+        element: ObjectId,
+        child: ObjectId,
+        answer: Answer<Option<ObjectId>>,
+    ) -> &mut Self {
+        self.pattern_read(element, "range_of_child", answer.map(Some), |pattern| {
+            UiaCall::RangeFromChild { pattern, child }
+        })
+    }
+
+    /// Several text attributes' values over `range`.
+    #[track_caller]
+    pub(crate) fn attributes(
+        &mut self,
+        range: ObjectId,
+        attributes: &[UiaAttributeId],
+        answer: Answer<Vec<Value>>,
+    ) -> &mut Self {
+        let fact = self.fact(format!("attributes({range:?}): {answer:?}"));
+        let values = answer.map(|values| values.iter().map(raw).collect::<Vec<_>>());
+        let answer = Self::result(By::Uia, values);
+        let call = Call::Uia(UiaCall::AttributeValues {
+            range,
+            attributes: attributes.to_vec(),
+        });
+        self.put(fact, &call, &answer);
+        self
+    }
+
     /// `range` selected.
     #[track_caller]
     pub(crate) fn select(&mut self, range: ObjectId, answer: Answer<()>) -> &mut Self {

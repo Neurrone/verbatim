@@ -50,13 +50,13 @@ fn element(node: &ReaderNodeRef) -> Subject<TextNodeRef> {
 }
 
 /// The focus read with nothing asked of it.
-fn focus() -> Op {
+pub(super) fn focus() -> Op {
     read(focus_subject(), Vec::new())
 }
 
 /// Scripts the read of the focus, Notepad's document, `first` of its
 /// answer to name Notepad, and the element's refresh for `cache`.
-fn focuses_document(script: &mut Script, first: bool, cache: &[UiaPropertyId]) {
+pub(super) fn focuses_document(script: &mut Script, first: bool, cache: &[UiaPropertyId]) {
     script.focused(&[NATIVE_WINDOW], Ok::<_, CallError>(el("document")));
     script.caches("document", NATIVE_WINDOW, &Value::I4(31));
     place(script, IN_EDIT, first);
@@ -241,4 +241,4 @@ fn msaa_verdict(window: u64) -> Verdict {
 }
 
 /// The cache of an element's own window alone.
-const OWN: &[UiaPropertyId] = &[NATIVE_WINDOW];
+pub(super) const OWN: &[UiaPropertyId] = &[NATIVE_WINDOW];

@@ -94,6 +94,30 @@ pub fn new_value(raw: &Raw) -> Result<Value, AppFailure> {
     parsed.ok_or(AppFailure::Unreadable)
 }
 
+/// A text attribute's value.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Attribute {
+    /// A value a reader reads, [`Value::Absent`] where the provider supports
+    /// none.
+    Value(Value),
+    /// An object, such as the range a link leads to.
+    Object,
+    /// A value of a type no reader reads.
+    Unreadable,
+}
+
+/// A text attribute's value from its raw one.
+#[must_use]
+pub fn attribute(raw: &Raw) -> Attribute {
+    if let Raw::Variant(variant) = raw
+        && variant.vt == VT_UNKNOWN
+        && matches!(variant.v, Raw::Object(_))
+    {
+        return Attribute::Object;
+    }
+    new_value(raw).map_or(Attribute::Unreadable, Attribute::Value)
+}
+
 /// A list of 32-bit integers, `None` if any item is not one.
 fn ints(items: &[Raw]) -> Option<Vec<i32>> {
     items

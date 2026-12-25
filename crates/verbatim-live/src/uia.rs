@@ -23,9 +23,9 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomationElement, IUIAutomationElementArray, IUIAutomationTextRange, NotificationKind,
     NotificationProcessing, StructureChangeType, TextUnit as UiaUnit, TextUnit_Character,
-    TextUnit_Document, TextUnit_Line, TextUnit_Page, TextUnit_Paragraph, TextUnit_Word,
-    TreeScope as UiaTreeScope, TreeScope_Element, TreeScope_Subtree, UIA_EVENT_ID, UIA_PROPERTY_ID,
-    UIA_TEXTATTRIBUTE_ID,
+    TextUnit_Document, TextUnit_Format, TextUnit_Line, TextUnit_Page, TextUnit_Paragraph,
+    TextUnit_Word, TreeScope as UiaTreeScope, TreeScope_Element, TreeScope_Subtree, UIA_EVENT_ID,
+    UIA_PROPERTY_ID, UIA_TEXTATTRIBUTE_ID,
 };
 use windows::core::Interface;
 
@@ -40,6 +40,7 @@ impl Opens<Element> for MayBlock {}
 pub(super) const fn unit(unit: TextUnit) -> UiaUnit {
     match unit {
         TextUnit::Character => TextUnit_Character,
+        TextUnit::Format => TextUnit_Format,
         TextUnit::Word => TextUnit_Word,
         TextUnit::Line => TextUnit_Line,
         TextUnit::Paragraph => TextUnit_Paragraph,
@@ -311,11 +312,11 @@ impl UiaApi for Live {
     fn children_in_range(
         &mut self,
         range: &Range,
-        request: &Request,
     ) -> Result<Result<Vec<Element>, i32>, Infallible> {
-        let children = request.0.children(&range.0);
+        let children = verbatim_uia::children_in_range(&range.0);
         code(children.map(|children| {
             let children = children.into_iter();
+            let children = children.map(|child| ById::delivered(child, &[]));
             children.map(|child| self.element(child)).collect()
         }))
     }

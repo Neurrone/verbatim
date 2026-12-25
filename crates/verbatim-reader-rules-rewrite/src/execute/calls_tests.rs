@@ -108,13 +108,13 @@ pub(super) const CLIENT: HeldIds = HeldIds {
     held_child: 0,
 };
 
-pub(super) struct Reader {
-    pub(super) worker: Worker<Apis>,
+pub(in crate::execute) struct Reader {
+    pub(in crate::execute) worker: Worker<Apis>,
     asked: u64,
 }
 
 impl Reader {
-    pub(super) fn new() -> Self {
+    pub(in crate::execute) fn new() -> Self {
         Self {
             worker: Worker::new(WorkerId::mint(1), scripted(), MayBlock),
             asked: 0,
@@ -134,13 +134,13 @@ impl Reader {
         }
     }
 
-    pub(super) fn script(&mut self) -> &mut Script {
+    pub(in crate::execute) fn script(&mut self) -> &mut Script {
         self.worker.platform.world()
     }
 
     /// Runs `steps` as one batch: every call scripted for it is made.
     #[track_caller]
-    pub(super) fn ask(&mut self, steps: Vec<Op>) -> Vec<StepOutcome> {
+    pub(in crate::execute) fn ask(&mut self, steps: Vec<Op>) -> Vec<StepOutcome> {
         self.ask_due(steps, None)
     }
 
@@ -173,7 +173,11 @@ impl Reader {
     /// Runs `steps` as one batch due by `deadline`: every call scripted for
     /// it is made.
     #[track_caller]
-    pub(super) fn ask_due(&mut self, steps: Vec<Op>, deadline: Option<Time>) -> Vec<StepOutcome> {
+    pub(in crate::execute) fn ask_due(
+        &mut self,
+        steps: Vec<Op>,
+        deadline: Option<Time>,
+    ) -> Vec<StepOutcome> {
         let Outcome::Ran(run) = self.outcome(steps, deadline) else {
             panic!("the steps ran");
         };

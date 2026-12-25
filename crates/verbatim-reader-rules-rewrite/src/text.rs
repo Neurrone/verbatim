@@ -117,6 +117,11 @@ fn utf8(units: &[u16], most: usize) -> (String, bool) {
     (text, cut)
 }
 
+/// A chunk's text from all that was read of it, and whether it was cut.
+pub(crate) fn chunk_text(units: &[u16]) -> (String, bool) {
+    utf8(units, MAX_CHUNK_BYTES)
+}
+
 /// A range's text from what was read of it, one unit past the limit, and
 /// whether it was cut ([`Text::range`]).
 #[must_use]

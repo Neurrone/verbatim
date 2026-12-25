@@ -21,8 +21,8 @@
 
 use windows::Win32::UI::Accessibility::{
     IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement,
-    IUIAutomationElementArray, IUIAutomationTreeWalker, TreeScope, UIA_CONTROLTYPE_ID,
-    UIA_PATTERN_ID, UIA_PROPERTY_ID,
+    IUIAutomationElementArray, IUIAutomationTextRange, IUIAutomationTreeWalker, TreeScope,
+    UIA_CONTROLTYPE_ID, UIA_PATTERN_ID, UIA_PROPERTY_ID,
 };
 use windows::core::Interface;
 
@@ -197,6 +197,23 @@ pub fn elements_of(array: &IUIAutomationElementArray) -> Vec<IUIAutomationElemen
         // `E_INVALIDARG`, and these are all within its length.
         .filter_map(|index| unsafe { array.GetElement(index) }.ok())
         .collect()
+}
+
+/// The elements in `range`'s text, with no cache
+/// (`IUIAutomationTextRange::GetChildren`). Cross-process.
+/// `GetChildrenBuildCache` is not used: seen on Windows 11 build 26300, it
+/// throws a C++ exception when a child has gone, which no Rust caller can
+/// catch.
+///
+/// # Errors
+///
+/// The call's error when the provider fails, as one does whose text still lists
+/// an element that has gone.
+pub fn children_in_range(range: &IUIAutomationTextRange) -> Call<Vec<IUIAutomationElement>> {
+    count(CallKind::Uia);
+    // SAFETY: a live range.
+    let children = unsafe { range.GetChildren() }.found()?;
+    children.map_or_else(|| Ok(Vec::new()), |children| elements_read(&children))
 }
 
 /// The elements of a UIA element array, in order, each read with its

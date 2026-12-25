@@ -166,6 +166,8 @@ pub(crate) struct Script {
     held: BTreeMap<ObjectId, (HeldIds, usize)>,
     /// The time the clock reads, with its fact.
     now: Option<(u64, usize)>,
+    /// The time it reads once it was read so many times more.
+    later: Option<(usize, u64)>,
     /// How many counted calls the gate lets through before it refuses,
     /// until it has refused.
     refuse_from: Option<usize>,
@@ -292,6 +294,7 @@ impl Script {
             by_event: BTreeMap::new(),
             held: BTreeMap::new(),
             now: None,
+            later: None,
             refuse_from: None,
             asks: 0,
             answered: 0,
@@ -668,6 +671,11 @@ impl Source for Script {
             panic!("the test scripted no time");
         };
         self.facts[fact].read = true;
+        match &mut self.later {
+            Some((0, later)) => return Some(*later),
+            Some((reads, _)) => *reads -= 1,
+            None => {}
+        }
         Some(now)
     }
 
@@ -731,6 +739,12 @@ impl Source for Script {
 /// The facts a test scripts, each at the level of a reader's call, and
 /// expanded once into the raw answers of the calls that read it.
 impl Script {
+    /// The clock reads `later` once it was read `reads` times more.
+    pub(crate) const fn now_after(&mut self, reads: usize, later: Time) -> &mut Self {
+        self.later = Some((reads, later.0));
+        self
+    }
+
     /// The clock reads `now`, from now on.
     #[track_caller]
     pub(crate) fn now(&mut self, now: Time) -> &mut Self {

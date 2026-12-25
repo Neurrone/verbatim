@@ -3,6 +3,7 @@
 //! roles and states.
 
 mod asked;
+mod controls;
 mod ia2_attributes;
 mod msaa_values;
 mod roles;
@@ -31,6 +32,8 @@ use crate::platform::{Apis, CallbackApis, MsaaObject};
 use verbatim_windows_calls::api::Missed;
 
 pub use asked::Asked;
+pub(crate) use asked::alone;
+pub(crate) use controls::ControlReads;
 use msaa_values::Msaa;
 pub(crate) use msaa_values::is_client_object;
 pub(crate) use roles::states_of_msaa;

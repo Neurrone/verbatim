@@ -323,8 +323,11 @@ fn a_texts_controls_are_read_by_raw_calls() {
         let outside = api.range_from_child(&pattern, &root).expect("made");
         assert_eq!(outside.err(), Some(INVALID));
 
-        let children = api.children_in_range(&inside, &request);
-        let children = children.expect("made").expect("a read");
+        let children = api.children_in_range(&inside).expect("made");
+        let fill = |child| api.refill(child, &request).expect("made");
+        let children = children.expect("a read");
+        let children = children.iter().map(fill);
+        let children: Vec<_> = children.map(|child| child.expect("a read")).collect();
         let id = |element| {
             let read = cached(api, element, uia::AUTOMATION_ID, Access::Plain);
             read.or_fail().expect("its id")

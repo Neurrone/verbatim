@@ -88,7 +88,7 @@ pub use com::{
     variant_element, variant_f64, variant_i32, variant_i32_array, variant_optional_bool,
     variant_string,
 };
-pub use element::{ElementExt, WalkerExt, elements_of, elements_read};
+pub use element::{ElementExt, WalkerExt, children_in_range, elements_of, elements_read};
 pub use focus::FocusCallback;
 pub use group::{FocusHandle, HandlerGroup};
 pub use mta::{Apartment, InMta};

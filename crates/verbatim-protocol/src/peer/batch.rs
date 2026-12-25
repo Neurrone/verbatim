@@ -15,7 +15,8 @@ pub use super::condition::{
     BatchStep, Condition, Conditioned, Guard, Holds, StepHolds, TextCondition, When,
 };
 pub use super::fields::{
-    ControlStart, EndEdge, Inner, Piece, ReaderFields, ReaderFormattedChunks, StartEdge, TextRun,
+    ControlStart, EndEdge, Inner, MAX_CONTROLS, MAX_OPENING, MAX_RUNS, Piece, ReaderFields,
+    ReaderFormattedChunks, StartEdge, TextRun,
 };
 use super::ids::names_no_ids;
 pub use super::matcher::Matcher;

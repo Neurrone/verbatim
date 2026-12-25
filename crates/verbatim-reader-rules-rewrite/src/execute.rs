@@ -4,6 +4,7 @@
 #[cfg(test)]
 mod calls_tests;
 mod edit_text;
+mod formatted;
 mod program_reads;
 #[cfg(test)]
 mod programs_tests;
@@ -571,6 +572,10 @@ impl<P: Apis> Segment<'_, P> {
             Op::TakeFocus(step) => {
                 Done::TakeFocus(self.take_focus(platform, step.subject.named())?)
             }
+            Op::ReadTextWithFormatting(step) => {
+                let node = self.one(platform, step.subject.named())?;
+                Done::ReadTextWithFormatting(self.read_formatted(platform, &node, step, found)?)
+            }
             op @ (Op::Activate(_)
             | Op::Caret(_)
             | Op::ReadText(_)
@@ -582,7 +587,6 @@ impl<P: Apis> Segment<'_, P> {
             | Op::Visible(_)
             | Op::Move(_)
             | Op::FindText(_)
-            | Op::ReadTextWithFormatting(_)
             | Op::ReadColours(_)
             | Op::ComparePoints(_)) => return self.text_step(platform, op, found),
         })

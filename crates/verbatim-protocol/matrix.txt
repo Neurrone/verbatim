@@ -77,7 +77,7 @@ step ReadText
   office: planned office-word-outlook
 
 step ReadTextWithFormatting
-  uia: planned text
+  uia: supported uia::step_read_text_with_formatting
   uia-remote: planned text
   msaa: not applicable, MSAA has no text interface, and a classic edit control's text is read plain by ReadText
   messages: not applicable, an edit control's messages give no formatting

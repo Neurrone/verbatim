@@ -74,6 +74,8 @@ pub enum Endpoint {
 pub enum TextUnit {
     /// `TextUnit_Character`.
     Character,
+    /// `TextUnit_Format`.
+    Format,
     /// `TextUnit_Word`.
     Word,
     /// `TextUnit_Line`.
@@ -324,8 +326,10 @@ api! {
         VisibleRanges => fn visible_ranges(pattern: Pt) -> Result<Vec<Rn>, P<i32>>, reads, counts Uia;
         /// `RangeFromChild`, none when the provider names no range.
         RangeFromChild => fn range_from_child(pattern: Pt, child: El) -> Result<Option<Rn>, P<i32>>, reads, counts Uia;
-        /// `GetChildrenBuildCache`, building `request`'s cache of each child.
-        ChildrenInRange => fn children_in_range(range: Rn, request: Rq) -> Result<Vec<El>, P<i32>>, reads, counts Uia;
+        /// `GetChildren`, each child with no cache. `GetChildrenBuildCache` is
+        /// never called: a child that has gone makes it throw a C++ exception
+        /// through its caller, which ends the process, where this call fails.
+        ChildrenInRange => fn children_in_range(range: Rn) -> Result<Vec<El>, P<i32>>, reads, counts Uia;
         /// `GetEnclosingElementBuildCache`, building `request`'s cache, none
         /// when the provider names no element.
         EnclosingElement => fn enclosing_element(range: Rn, request: Rq) -> Result<Option<El>, P<i32>>, reads, counts Uia;

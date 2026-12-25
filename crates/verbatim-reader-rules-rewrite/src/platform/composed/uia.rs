@@ -226,7 +226,7 @@ impl<A: Apis> Platform<A> {
 
     /// The element's text pattern, `None` for an element with no text: a
     /// miss, which the text step's taker answers, not a failure.
-    fn text_pattern(&mut self, element: &A::Element) -> Call<Option<A::Pattern>> {
+    pub fn text_pattern(&mut self, element: &A::Element) -> Call<Option<A::Pattern>> {
         let read = self.api.text_pattern(element);
         Self::uia(read)
     }
@@ -346,6 +346,46 @@ impl<A: Apis> Platform<A> {
     pub fn attribute(&mut self, range: &A::Range, attribute: UiaAttributeId) -> Call<Value> {
         let read = self.api.attribute_value(range, &attribute);
         answers::value(&Self::uia(read)?)
+    }
+
+    /// Several text attributes' values over `range`, one for each in order, by
+    /// one call, which fails as a whole.
+    pub fn attributes(
+        &mut self,
+        range: &A::Range,
+        attributes: &[UiaAttributeId],
+    ) -> Call<Vec<answers::Attribute>> {
+        let read = self.api.attribute_values(range, &attributes.to_vec());
+        Ok(Self::uia(read)?.iter().map(answers::attribute).collect())
+    }
+
+    /// The elements in `range` that are no other's child there, with no cache:
+    /// [`Self::refresh`] fills one.
+    pub fn children_in_range(&mut self, range: &A::Range) -> Call<Vec<A::Element>> {
+        let read = self.api.children_in_range(range);
+        Self::uia(read)
+    }
+
+    /// The innermost element all of `range` is in, with `cache` cached.
+    pub fn enclosing_element(
+        &mut self,
+        range: &A::Range,
+        cache: &[UiaPropertyId],
+    ) -> Call<Option<A::Element>> {
+        let request = self.request(cache)?;
+        let read = self.api.enclosing_element(range, &request);
+        Self::uia(read)
+    }
+
+    /// The range of `child` in the text whose pattern is `pattern`, `None` for
+    /// one with none.
+    pub fn range_of_child(
+        &mut self,
+        pattern: &A::Pattern,
+        child: &A::Element,
+    ) -> Call<Option<A::Range>> {
+        let read = self.api.range_from_child(pattern, child);
+        Self::uia(read)
     }
 
     /// The name of locale `id`, `None` for one with none.
