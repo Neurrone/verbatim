@@ -3,6 +3,8 @@
 //! read of each (`uia/step_read_text_with_formatting.rs`), and no more
 //! instructions than it charges itself.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use verbatim_live::fields::{Registers, end, least, piece, walk};
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::FormattedTextNodeRef;
@@ -33,12 +35,15 @@ struct Read {
     runs: Vec<(Option<u32>, i32)>,
     /// Whether it was read to its end.
     whole: bool,
+    /// Where the first run stopped: its pieces, and each range it was reading
+    /// with its next child.
+    stop: (Vec<String>, Vec<u32>),
 }
 
 /// Runs the program over `at` of the page's text, lent `lent` instructions, and
 /// another where each stops.
 fn read(page: &Page, at: (i32, i32), lent: i32) -> Read {
-    read_by(page, at, PLAIN, lent, true)
+    read_by(page, at, PLAIN, (lent, lent), true)
 }
 
 /// The id of each control, and whether text is bold.
@@ -59,7 +64,15 @@ fn asked((properties, attributes): (&[i32], &[i32]), lent: i32) -> Fields {
 
 /// The same with what is `asked`, each run `counted` or not. It ends early where
 /// a run reads nothing.
-fn read_by(page: &Page, at: (i32, i32), what: (&[i32], &[i32]), lent: i32, counted: bool) -> Read {
+/// The first run is lent `first`, and each later one `after`.
+fn read_by(
+    page: &Page,
+    at: (i32, i32),
+    what: (&[i32], &[i32]),
+    (first, after): (i32, i32),
+    counted: bool,
+) -> Read {
+    let mut lent = first;
     let mut all = Read::default();
     let mut asked = asked(what, lent);
     let mut ranges: Vec<IUIAutomationTextRange> = Vec::new();
@@ -89,6 +102,9 @@ fn read_by(page: &Page, at: (i32, i32), what: (&[i32], &[i32]), lent: i32, count
         all.runs.push((counts, lent - unspent));
         let said = all.said.len();
         say(&ran, &out, &mut open, &mut all.said);
+        if all.runs.len() == 1 {
+            all.stop.0.clone_from(&all.said);
+        }
         match end(ran.get(out.ended).expect("an end")) {
             Some(FieldsEnd::Whole) => {
                 all.said
@@ -121,7 +137,12 @@ fn read_by(page: &Page, at: (i32, i32), what: (&[i32], &[i32]), lent: i32, count
                 size: *size,
             }
         });
-        let frames = frames.collect();
+        let frames: Vec<_> = frames.collect();
+        if all.runs.len() == 1 {
+            all.stop.1 = frames.iter().map(|frame| frame.next).collect();
+        }
+        lent = after;
+        asked.lent = u32::try_from(lent).expect("a count");
         asked.from = FieldsFrom::Stopped(FieldsPlace {
             reached: Spot::Imported(0),
             open: open.iter().map(|(_, id)| id.clone()).collect(),
@@ -290,92 +311,91 @@ const JOINS: &str = "aaa bbb ccc ddd mixed eee\ng0 g1 g2 glast after\n\
     n0 n1 n2 nlast past\nin bolder! x i0 yz i1 w v\nw0 w1\nw2 w3 end";
 const NESTED: &str = "abc def ghi\nplain";
 
-/// How many mockapps a page is read in at once.
-const AT_ONCE: usize = 8;
-
-/// Each of `lines` of the page `start` opens, whose text is `text`, read whole
-/// and then lent every budget from the least a program is lent up to one with which
-/// it is read whole: the runs read what one does, so a join at any place loses
-/// nothing.
-fn joined_anywhere(start: fn() -> MockApp, text: &str, which: std::ops::Range<usize>) {
-    let mut lines = Vec::new();
+/// Each line of the page `start` opens, whose text is `text`, joined at every
+/// place where a run can stop: the runs read what one does. A run lent more reads
+/// at least as far, since what it is lent only decides where it stops, so two
+/// budgets that stop at one place leave nothing to try between them.
+fn joined_anywhere(start: fn() -> MockApp, text: &str) {
+    let app = start();
+    let page = Page::of(app.window());
     let mut from = 0;
     for line in text.split_inclusive('\n') {
         let to = from + i32::try_from(line.encode_utf16().count()).expect("a short line");
-        lines.push((line, (from, to)));
+        let (stops, reads) = joined_in(&page, line, (from, to));
+        println!("RESULT {line:?}: {stops} places, by {reads} reads");
         from = to;
-    }
-    let lines = lines.get(which).expect("the page's lines");
-    let shares = std::thread::scope(|scope| {
-        let share = |first| {
-            scope.spawn(move || {
-                let app = start();
-                let page = Page::of(app.window());
-                let read = |line: &(&str, (i32, i32))| joined_from(&page, *line, first);
-                lines.iter().map(read).collect::<Vec<_>>()
-            })
-        };
-        let shares: Vec<_> = (0..AT_ONCE).map(share).collect();
-        let read = shares
-            .into_iter()
-            .map(|share| share.join().expect("its reads"));
-        read.collect::<Vec<_>>()
-    });
-    for (place, (line, _)) in lines.iter().enumerate() {
-        let budgets: usize = shares.iter().map(|share| share[place].0).sum();
-        let runs = shares.iter().map(|share| share[place].1).max();
-        println!("RESULT {line:?}: {budgets} budgets, at most {runs:?} runs");
-        assert!(budgets > 0);
     }
 }
 
-/// One share of a line's budgets: how many read it whole, and the most runs one
-/// took.
-fn joined_from(page: &Page, (line, at): (&str, (i32, i32)), first: usize) -> (usize, usize) {
-    let all = merged(&read(page, at, 10_000).said);
+/// How many places a run of `line` stops at, each joined, and how many reads
+/// found them.
+fn joined_in(page: &Page, line: &str, at: (i32, i32)) -> (usize, usize) {
+    let whole = read(page, at, 10_000);
+    assert!(whole.whole && whole.runs.len() == 1, "{line:?}");
+    let all = merged(&whole.said);
     let words = all
         .iter()
         .filter(|piece| !piece.starts_with(['<', '~', '=', '>']));
     let words: String = words.map(|piece| piece.trim_start_matches('*')).collect();
     assert_eq!(words, line);
-    let (mut budgets, mut most) = (0, 0);
-    for lent in (least(&asked(PLAIN, 0))..).skip(first).step_by(AT_ONCE) {
-        let read = read_by(page, at, PLAIN, lent, false);
-        if !read.whole {
-            continue;
+    let mut reads = 0;
+    // One that stops before it reads anything has no other after it.
+    let mut stopped = |lent, after| {
+        reads += 1;
+        let read = read_by(page, at, PLAIN, (lent, after), false);
+        if read.whole {
+            assert_eq!(
+                merged(&read.said),
+                all,
+                "{line:?} lent {lent}, then {after}"
+            );
+        } else {
+            assert!(
+                after < 10_000 || read.runs.len() == 1,
+                "{line:?} lent {lent}"
+            );
         }
-        assert_eq!(merged(&read.said), all, "{line:?} lent {lent}");
-        budgets += 1;
-        most = most.max(read.runs.len());
-        if read.runs.len() == 1 {
-            break;
+        read
+    };
+    let least = least(&asked(PLAIN, 0));
+    // What the whole read is charged is enough for it, but for the room its last
+    // pass asks for.
+    let most = whole.runs[0].1 + 400;
+    let one = stopped(most, 10_000);
+    assert_eq!(one.runs.len(), 1, "{line:?} lent {most}");
+    let mut stops = BTreeSet::new();
+    let mut between = vec![(least, most)];
+    let mut tried = BTreeMap::new();
+    while let Some((low, high)) = between.pop() {
+        for lent in [low, high] {
+            tried
+                .entry(lent)
+                .or_insert_with(|| stopped(lent, 10_000).stop);
+        }
+        stops.insert(tried[&low].clone());
+        stops.insert(tried[&high].clone());
+        let middle = i32::midpoint(low, high);
+        if tried[&low] != tried[&high] && middle > low {
+            between.extend([(low, middle), (middle, high)]);
         }
     }
-    (budgets, most)
+    // The least with which every run goes on: joined at the most places at once.
+    let small = (least..most)
+        .step_by(20)
+        .find(|lent| stopped(*lent, *lent).whole);
+    assert!(small.is_some(), "{line:?}");
+    (stops.len(), reads)
 }
 
+/// Two runs of a line join with nothing lost and nothing read otherwise,
+/// wherever the first one stopped, and so do the many of a line read with as
+/// little as reads it at all.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn runs_joined_anywhere_lose_nothing() {
-    joined_anywhere(MockApp::start_joins, JOINS, 0..3);
-}
-
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn runs_joined_anywhere_lose_nothing_of_groups() {
-    joined_anywhere(MockApp::start_joins, JOINS, 3..6);
-}
-
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn runs_joined_anywhere_lose_nothing_of_edges_page() {
-    joined_anywhere(MockApp::start_page, TEXT, 0..8);
-}
-
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn runs_joined_anywhere_lose_nothing_of_nested_controls() {
-    joined_anywhere(MockApp::start_nested, NESTED, 0..2);
+    joined_anywhere(MockApp::start_joins, JOINS);
+    joined_anywhere(MockApp::start_page, TEXT);
+    joined_anywhere(MockApp::start_nested, NESTED);
 }
 
 /// A runtime id as text is that of a list of its numbers, by which a run knows
@@ -441,7 +461,13 @@ fn a_line_of_many_links_is_read_in_few_runs() {
         let place = (at, at + i32::try_from(line.len()).expect("a short line"));
         at = place.1;
         for lent in [LENT, 4_500] {
-            let read = read_by(&page, place, (&properties, &SPOKEN), lent, lent < LENT);
+            let read = read_by(
+                &page,
+                place,
+                (&properties, &SPOKEN),
+                (lent, lent),
+                lent < LENT,
+            );
             println!(
                 "RESULT {links} links lent {lent}: {} runs, {:?}",
                 read.runs.len(),

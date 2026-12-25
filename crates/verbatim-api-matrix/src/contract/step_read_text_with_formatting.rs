@@ -2,9 +2,6 @@
 //! answer, whole, over mockapp's pages; the runs that a line of many links
 //! takes; and a line that no program can read.
 
-use std::collections::BTreeMap;
-use std::iter::StepBy;
-use std::ops::Range;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -144,66 +141,22 @@ fn what_a_control_lacks_is_read_as_by_calls() {
     assert_eq!(programs.calls, 1);
 }
 
-/// What reads with one budget after another gave.
-#[derive(Debug, Default)]
-struct Joined {
-    /// The budgets tried, and those with which programs read every line.
-    budgets: u32,
-    alone: u32,
-    /// The highest budget with which the calls read a line.
-    by_calls: u32,
-    /// The most programs one read took.
-    most: u32,
-    /// The first difference from the calls' answer, with the budgets it had.
-    wrong: BTreeMap<(Option<String>, Option<String>), Vec<u32>>,
-}
-
-/// How many mockapps a page is read in at once.
-const AT_ONCE: usize = 6;
-
-/// The lines of the page `start` opens, by calls, and by programs lent each of
-/// `budgets` at most, up to one with which each of the `lines` is one program:
-/// the same answer, wherever two runs join. Under a budget that is too small to
-/// begin a line the calls read it, which says nothing of a join.
-fn joined(start: fn() -> MockApp, lines: u32, budgets: &StepBy<Range<u32>>) {
-    let reads = std::thread::scope(|scope| {
-        let share = |first| {
-            let mine = budgets.clone().skip(first).step_by(AT_ONCE);
-            scope.spawn(move || joined_in(&start(), lines, mine))
-        };
-        let shares: Vec<_> = (0..AT_ONCE).map(share).collect();
-        let mut all = Joined::default();
-        for share in shares {
-            let read = share.join().expect("its reads");
-            all.budgets += read.budgets;
-            all.alone += read.alone;
-            all.by_calls = all.by_calls.max(read.by_calls);
-            all.most = all.most.max(read.most);
-            for (difference, budgets) in read.wrong {
-                all.wrong.entry(difference).or_default().extend(budgets);
-            }
-        }
-        all
-    });
-    println!(
-        "RESULT {lines} lines, {} budgets, {} by programs alone, all above {}; at most {} programs",
-        reads.budgets, reads.alone, reads.by_calls, reads.most
-    );
-    assert!(reads.wrong.is_empty(), "{:#?}", reads.wrong);
-    assert!(reads.alone > 10 && reads.most > lines, "{reads:?}");
-}
-
-fn joined_in(app: &MockApp, count: u32, budgets: impl Iterator<Item = u32>) -> Joined {
+/// The lines of `app`'s page by calls, and by programs lent at most the least
+/// from `least` on that reads each of them by programs, then four more such
+/// budgets, `apart` from one to the next: the same answer. Under a budget too
+/// small to begin a line the calls read it, which says nothing of a join. The
+/// most programs one read took.
+fn joined(app: &MockApp, count: u16, least: u32, apart: usize) -> u32 {
     let mut reader = Reader::new();
     let found = reader.keep(vec![path(window(app), &[StepMove::LastChild], &[])]);
     let page = || {
         let page = Subject::from(&element(found.last().expect("the page's outcome")));
-        lines(page, u16::try_from(count).expect("few lines") + 1)
+        lines(page, count + 1)
     };
     let by_calls: Driver = Box::new(|platform, mut segment| segment.run_calls(platform, 0));
     let expected = whole(&timed(&reader, page(), by_calls).read);
-    let mut joined = Joined::default();
-    for budget in budgets {
+    let (mut most, mut alone) = (0, 0);
+    for budget in (least..10_000).step_by(apart) {
         let fell = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&fell);
         let within: Driver = Box::new(move |platform, segment| {
@@ -217,57 +170,41 @@ fn joined_in(app: &MockApp, count: u32, budgets: impl Iterator<Item = u32>) -> J
         });
         let way = timed(&reader, page(), within);
         let fell = fell.lock().expect("held by no other");
+        assert_eq!(whole(&way.read), expected, "lent {budget}");
         for line in fell.iter() {
             let line = format!("{line:?}");
             let small = ["nothing to go on", "more controls than a run has room for"];
             let small = small.iter().any(|why| line.contains(why));
             assert!(small, "lent {budget}: {line}");
         }
-        joined.budgets += 1;
         if fell.is_empty() {
-            joined.alone += 1;
-            joined.most = joined.most.max(way.calls);
-        } else {
-            joined.by_calls = budget;
-        }
-        let read = whole(&way.read);
-        if read != expected {
-            let at = (0..=read.len()).find(|at| read.get(*at) != expected.get(*at));
-            let [read, expected] =
-                [read, expected.clone()].map(|way| at.and_then(|at: usize| way.get(at).cloned()));
-            let same = joined.wrong.entry((read, expected)).or_default();
-            same.push(budget);
-        }
-        if fell.is_empty() && way.calls == count {
-            break;
+            println!("RESULT {count} lines lent {budget}: {} programs", way.calls);
+            most = most.max(way.calls);
+            alone += 1;
+            if alone == 5 {
+                break;
+            }
         }
     }
-    joined
+    assert_eq!(alone, 5, "too few budgets read every line");
+    most
 }
 
-/// Two runs of a line join with nothing lost and nothing read otherwise,
-/// wherever the first one stopped: each page is read with one budget in 29 up
-/// to the whole of its longest line. The program alone is read with every one
-/// (`contract/fields.rs`).
+/// Lines read by several runs each are what the calls read, with nothing lost or
+/// read otherwise where two join, on every page: under
+/// a few budgets, at each of which the runs stop elsewhere. That every place a run can stop at joins is the
+/// program's own case (`contract/fields.rs`).
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn joins() {
-    joined(MockApp::start_joins, 6, &(300..9_900).step_by(29));
-}
-
-/// The same of the page as Edge gives it, and of the nested one.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn joins_of_pages() {
-    joined(MockApp::start_page, 8, &(300..9_900).step_by(29));
-    joined(MockApp::start_nested, 2, &(300..9_900).step_by(29));
-}
-
-/// The same of the lines of many links, with one budget in 390.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn joins_of_links() {
-    joined(MockApp::start_links, 4, &(600..9_900).step_by(390));
+    let most = joined(&MockApp::start_joins(), 6, 700, 60);
+    assert!(most > 12, "{most}");
+    let most = joined(&MockApp::start_page(), 8, 450, 40);
+    assert!(most > 12, "{most}");
+    let most = joined(&MockApp::start_nested(), 2, 1_400, 90);
+    assert!(most > 3, "{most}");
+    let most = joined(&MockApp::start_links(), 4, 600, 900);
+    assert!(most > 100, "{most}");
 }
 
 /// A line of 30 links is one program and one of 130 is four, joined where one
