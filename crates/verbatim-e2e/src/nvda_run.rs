@@ -411,7 +411,7 @@ mod tests {
     use std::net::{Shutdown, TcpListener, TcpStream};
     use std::thread;
 
-    use verbatim_scenario::scenario::Evidence;
+    use verbatim_scenario::scenario::{Action, Evidence};
 
     use verbatim_test_temp::TempFolder;
 
@@ -504,7 +504,14 @@ mod tests {
                 plugin.say(1, "Inner not selected 1 of 4");
                 run.hear("Inner")?;
                 Ok(move |step: &Step, _: &mut Nvda| {
-                    plugin.send(r#"[1,"key",[40,80,17,"",null,2]]"#);
+                    // A held key comes once for each of its presses.
+                    let presses = match step.action {
+                        Action::Hold(_, times) => times,
+                        _ => 1,
+                    };
+                    for _ in 0..presses {
+                        plugin.send(r#"[1,"key",[40,80,17,"",null,2]]"#);
+                    }
                     let Evidence::Focus(name) = &step.until else {
                         panic!("a focus");
                     };
