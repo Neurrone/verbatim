@@ -120,7 +120,6 @@ fn a_focus_texts_read_is_one_call_into_the_application() {
     let mut reader = Reader::running_programs();
     let script = reader.script();
     focuses_document(script, true, &[]);
-    script.refresh(el("document"), OWN, Ok::<_, CallError>(el("document")));
     let outcomes = reader.ask(vec![focus()]);
     let [StepOutcome::Done(Done::Read(focused))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
@@ -172,7 +171,6 @@ fn a_read_with_formatting_is_in_the_program_of_the_steps_beside_it() {
     let mut reader = Reader::running_programs();
     let script = reader.script();
     focuses_document(script, true, &[]);
-    script.refresh(el("document"), OWN, Ok::<_, CallError>(el("document")));
     let outcomes = reader.ask(vec![focus()]);
     let [StepOutcome::Done(Done::Read(focused))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");

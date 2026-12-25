@@ -138,8 +138,6 @@ fn a_runtime_id_whose_call_failed_is_no_identity() {
         script.focused(&[UiaPropertyId(30020)], Ok::<_, CallError>(el("document")));
         script.caches("document", UiaPropertyId(30020), &Value::I4(31));
         place(script, IN_EDIT, true);
-        let document = Ok::<_, CallError>(el("document"));
-        script.refresh(el("document"), &[UiaPropertyId(30020)], document);
         let kept = reader.ask(vec![read(focus_subject(), Vec::new())]);
         let [StepOutcome::Done(document)] = kept.as_slice() else {
             panic!("{kept:?}");

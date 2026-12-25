@@ -25,8 +25,8 @@ use verbatim_protocol::peer::walk_answers::{
 };
 use verbatim_protocol::peer::{CoreRef, MsaaNodeRef, NodeRef, Time, UiaNode};
 use verbatim_test_log::{kinds, logged};
-use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
+use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::object::ObjectId;
 
 /// A walk up from a top-level window's node whose first parent read times
@@ -39,8 +39,6 @@ fn a_walk_that_fails_at_its_first_parent_logs_the_failure_once() {
     script.focused(&[NATIVE_WINDOW], Ok::<_, CallError>(el("notepad")));
     script.caches("notepad", NATIVE_WINDOW, &Value::I4(30));
     place(script, (NOTEPAD_TOP, "Notepad", NOTEPAD), true);
-    let notepad = Ok::<_, CallError>(el("notepad"));
-    script.refresh(el("notepad"), &[NATIVE_WINDOW], notepad);
     let timed_out = CallError::Failed(AppFailure::TimedOut);
     let up = Err::<Option<ObjectId>, _>(timed_out);
     script.walk(
@@ -76,14 +74,12 @@ fn an_element_gone_after_its_cache_fill_answers_its_role() {
         UiaPropertyId(30086),
         UiaPropertyId(30174),
     ];
-    script.focused(&[NATIVE_WINDOW], Ok::<_, CallError>(el("notepad")));
+    script.focused(&cache, Ok::<_, CallError>(el("notepad")));
     script.caches("notepad", NATIVE_WINDOW, &Value::I4(30));
     script.caches("notepad", UiaPropertyId(30003), &Value::I4(50004));
     script.caches("notepad", UiaPropertyId(30012), &Value::Absent);
     script.caches("notepad", UiaPropertyId(30174), &Value::Absent);
     place(script, (NOTEPAD_TOP, "Notepad", NOTEPAD), true);
-    let notepad = Ok::<_, CallError>(el("notepad"));
-    script.refresh(el("notepad"), &cache, notepad);
     script.walk(
         el("notepad"),
         TreeStep::Parent,
@@ -487,11 +483,16 @@ fn a_window_objects_parent_is_its_parent_windows_client_by_event_ids() {
 }
 
 /// Scripts the pane of window 34 and `up`, each the one before's parent in
-/// that window, with its name; and gives the pane as a walk's start.
-fn below(script: &mut Script, up: &[&'static str], cache: &[UiaPropertyId]) -> Subject<NodeRef> {
+/// that window, with its name; and gives the pane as a walk's start, fetched
+/// with `start`.
+fn below(
+    script: &mut Script,
+    up: &[&'static str],
+    (start, cache): (&[UiaPropertyId], &[UiaPropertyId]),
+) -> Subject<NodeRef> {
     let pane = WindowHandle::of::<34>();
     script.window(pane, facts("Fruit", NOTEPAD));
-    script.window_element(pane, &[NATIVE_WINDOW], Ok::<_, CallError>(el("pane")));
+    script.window_element(pane, start, Ok::<_, CallError>(el("pane")));
     place(script, (pane, "Fruit", NOTEPAD), true);
     let mut from = "pane";
     for parent in up {
@@ -537,7 +538,7 @@ fn a_walk_up_ends_with_the_node_it_is_at_or_after_its_most() {
     for (stop, end, count) in cases {
         let mut reader = Reader::new();
         let up = &["first", "second"][..count];
-        let start = below(reader.script(), up, &cache);
+        let start = below(reader.script(), up, (&[NATIVE_WINDOW], &cache));
         // The walk reads nothing but what its matcher asks.
         let asked: &[PropertyId] = if stop.at.is_some() {
             &[]
@@ -550,9 +551,8 @@ fn a_walk_up_ends_with_the_node_it_is_at_or_after_its_most() {
     }
 
     let mut reader = Reader::new();
-    let start = below(reader.script(), &[], &cache);
+    let start = below(reader.script(), &[], (&cache, &cache));
     let script = reader.script();
-    script.refresh(el("pane"), &cache, Ok::<_, CallError>(el("pane")));
     script.caches(
         "pane",
         UiaPropertyId(30005),

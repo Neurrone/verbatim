@@ -30,7 +30,6 @@ fn texts(chunks: &ReaderChunks) -> Vec<&str> {
 /// the line at its caret answering `line`.
 fn scripts_the_line_at_the_caret(script: &mut Script, line: &'static str) {
     focuses_document(script, true, &[]);
-    script.refresh(el("document"), OWN, Ok::<_, CallError>(el("document")));
     script.selection(
         el("document"),
         Ok::<_, CallError>(Some(vec![el("rdocument_0_0")])),
@@ -651,11 +650,6 @@ fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     );
     script.program(Pid::of::<9000>(), program);
     script.desktop(Some(DESKTOP));
-    script.refresh(
-        el("terminal"),
-        &[NATIVE_WINDOW],
-        Ok::<_, CallError>(el("terminal")),
-    );
     script.walk(
         el("terminal"),
         TreeStep::FirstChild,
@@ -821,7 +815,6 @@ fn a_ui_automation_range_is_read_whole_and_cut() {
     let mut reader = Reader::new();
     let script = reader.script();
     focuses_document(script, true, &[]);
-    script.refresh(el("document"), OWN, Ok::<_, CallError>(el("document")));
     for (end, at) in [
         (Endpoint::End, "rdocument_0_0"),
         (Endpoint::Start, "rdocument_20_20"),

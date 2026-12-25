@@ -31,6 +31,7 @@ use verbatim_model::window::ServingProcess;
 use verbatim_model::{Backend, Pid, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, NodeWindow, Program, ProgramOf, ServedBy};
 use verbatim_window_classes::UiaLists;
+use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use crate::answers::windows::CONSOLE_WINDOW_CLASS;
 use crate::arena::{Arena, HeldObject, Names, Node, NotHeld, Still, WindowNode};
@@ -73,6 +74,9 @@ pub(crate) struct Crossing<'a> {
 /// ([`Finder::client`]).
 #[derive(Debug)]
 pub(crate) enum Reached<P: Apis> {
+    /// An element the step fetched, its cache filled with what the step reads
+    /// of it, so that nothing asks its application for it again.
+    Fetched(Node<P>),
     Node(Node<P>),
     Window(WindowNode),
     /// A window as NVDA's plain `Window`, kept with no check that it still
@@ -515,20 +519,24 @@ impl<P: Apis> Finder<'_, P> {
     /// Automation focus job asks for it, once Core has judged the focus's
     /// window by its own verdict, so no API is chosen here: NVDA's focus
     /// object is the element its focus event built, after the native test
-    /// (`UIAHandler/__init__.py` 887 and 931).
-    pub(crate) fn focus(&mut self) -> Call<Node<P>> {
-        let element = self.platform.focused(&[uia::NATIVE_WINDOW])?;
+    /// (`UIAHandler/__init__.py` 887 and 931). Its `cache`, which holds its own
+    /// window, is filled as it is fetched.
+    pub(crate) fn focus(&mut self, cache: &[UiaPropertyId]) -> Call<Node<P>> {
+        let element = self.platform.focused(cache)?;
         self.node(Object::Uia(element))
     }
 
-    /// A window's own element; not there when no window has its handle.
-    pub(crate) fn uia_window(&mut self, window: WindowHandle) -> Call<Node<P>> {
+    /// A window's own element, its `cache` filled as [`Self::focus`]'s is;
+    /// not there when no window has its handle.
+    pub(crate) fn uia_window(
+        &mut self,
+        window: WindowHandle,
+        cache: &[UiaPropertyId],
+    ) -> Call<Node<P>> {
         self.platform
             .window(window)?
             .ok_or(CallError::Gone(GoneBy::Check))?;
-        let element = self
-            .platform
-            .window_element(window, &[uia::NATIVE_WINDOW])?;
+        let element = self.platform.window_element(window, cache)?;
         self.node_in(Object::Uia(element), window)
     }
 

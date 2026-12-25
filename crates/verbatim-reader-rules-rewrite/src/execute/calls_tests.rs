@@ -325,8 +325,6 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
     script.focused(&[UiaPropertyId(30020)], Ok::<_, CallError>(el("document")));
     script.caches("document", UiaPropertyId(30020), &Value::I4(31));
     place(script, IN_EDIT, true);
-    let document = Ok::<_, CallError>(el("document"));
-    script.refresh(el("document"), &[UiaPropertyId(30020)], document);
     reader.fetches_fruit(false);
     let kept = reader.ask(vec![
         read(focus_subject(), Vec::new()),

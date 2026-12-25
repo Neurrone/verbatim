@@ -205,7 +205,6 @@ fn read_logged(
     let mut reader = Reader::running_programs();
     let script = reader.script();
     focuses_document(script, true, &[]);
-    script.refresh(el("document"), OWN, Ok(el("document")));
     let outcomes = reader.ask(vec![focus()]);
     let [StepOutcome::Done(Done::Read(focused))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
@@ -390,7 +389,6 @@ fn an_instruction_missing_for_controls_leaves_the_other_steps_their_programs() {
     let mut reader = Reader::running_programs();
     let script = reader.script();
     focuses_document(script, true, &[]);
-    script.refresh(el("document"), OWN, Ok(el("document")));
     let outcomes = reader.ask(vec![focus()]);
     let [StepOutcome::Done(Done::Read(focused))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");

@@ -51,10 +51,15 @@ use crate::platform::{
 };
 use crate::run::{FollowedElement, Found, Opened, Owners, Run};
 use verbatim_windows_calls::api::Missed;
+use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use crate::edit::EditRead;
 use crate::text::Miss;
 use crate::values::{self, Object, Source, WindowSet, cache_for};
+
+/// What an element is fetched with when its step reads nothing of it: the
+/// window it is, which places it.
+const OWN_WINDOW: [UiaPropertyId; 1] = [values::uia::NATIVE_WINDOW];
 
 /// What a follow of `follow` finds to register on: its element, and the
 /// element followed with it, each with its nearest window. A follow names
@@ -581,13 +586,11 @@ impl<P: Apis> Segment<'_, P> {
         }
         Ok(match op {
             Op::Read(step) => {
-                let subject = self.one_reached(platform, step.subject.named())?;
-                Done::Read(self.read(platform, subject, &step.set, found)?)
+                Done::Read(self.read_named(platform, step.subject.named(), &step.set, found)?)
             }
             Op::Test(step) => {
-                let subject = self.one_reached(platform, step.subject.named())?;
                 let set = step.matcher.reads();
-                let node = self.read(platform, subject, &set, found)?;
+                let node = self.read_named(platform, step.subject.named(), &set, found)?;
                 let matched = matches(&step.matcher, NodeApi::of(&node.node), &node.values)?;
                 found.holds = matched;
                 Done::Test(ReaderTested { matched, node })
@@ -610,9 +613,9 @@ impl<P: Apis> Segment<'_, P> {
                 Done::Resume(self.resume(platform, walk, &batch, found)?)
             }
             Op::IsOneOf(step) => {
-                let which = match self.one_reached(platform, step.subject.named())? {
+                let which = match self.one_reached(platform, step.subject.named(), &OWN_WINDOW)? {
                     Reached::Plain(window, _) => self.plain_one_of(window.handle, step)?,
-                    reached @ (Reached::Node(_) | Reached::Window(_)) => {
+                    reached @ (Reached::Fetched(_) | Reached::Node(_) | Reached::Window(_)) => {
                         let node = self.fetch(platform, reached)?;
                         self.is_one_of(platform, &node, step)?
                     }
@@ -718,13 +721,15 @@ impl<P: Apis> Segment<'_, P> {
         first.ok_or(Unanswered::NotThere(Missing::Object))
     }
 
-    /// What a subject names first, a window's object not fetched.
+    /// What a subject names first, a window's object not fetched, and an
+    /// element that is fetched with `cache`.
     fn one_reached(
         &mut self,
         platform: &mut Platform<P>,
         subject: Named<'_>,
+        cache: &[UiaPropertyId],
     ) -> Answered<Reached<P>> {
-        let first = self.reached(platform, subject)?.into_iter().next();
+        let first = self.reached(platform, subject, cache)?.into_iter().next();
         first.ok_or(Unanswered::NotThere(Missing::Object))
     }
 
@@ -734,7 +739,7 @@ impl<P: Apis> Segment<'_, P> {
         platform: &mut Platform<P>,
         subject: Named<'_>,
     ) -> Answered<Vec<Node<P>>> {
-        let reached = self.reached(platform, subject)?;
+        let reached = self.reached(platform, subject, &OWN_WINDOW)?;
         reached
             .into_iter()
             .map(|reached| self.fetch(platform, reached))
@@ -747,17 +752,19 @@ impl<P: Apis> Segment<'_, P> {
     /// (`NVDAObjects/__init__.py` 612 to 616).
     fn fetch(&mut self, platform: &mut Platform<P>, reached: Reached<P>) -> Answered<Node<P>> {
         match reached {
-            Reached::Node(node) => Ok(node),
+            Reached::Fetched(node) | Reached::Node(node) => Ok(node),
             Reached::Window(window) => Ok(self.finder(platform).client(&window)?),
             Reached::Plain(..) => Err(UNSUPPORTED),
         }
     }
 
-    /// What a subject names, a window's own object not fetched.
+    /// What a subject names, a window's own object not fetched, and an element
+    /// that is fetched with `cache`, which holds its own window.
     fn reached(
         &mut self,
         platform: &mut Platform<P>,
         subject: Named<'_>,
+        cache: &[UiaPropertyId],
     ) -> Answered<Vec<Reached<P>>> {
         let found = match subject {
             Named::Node(name) => {
@@ -784,12 +791,15 @@ impl<P: Apis> Segment<'_, P> {
             Named::MsaaEvent { ids, redirect } => {
                 self.finder(platform).msaa(ids, redirect).map(Reached::Node)
             }
-            Named::UiaWindow(window) => self.finder(platform).uia_window(window).map(Reached::Node),
+            Named::UiaWindow(window) => self
+                .finder(platform)
+                .uia_window(window, cache)
+                .map(Reached::Fetched),
             Named::MsaaWindow(window) => self
                 .finder(platform)
                 .msaa_window(window)
                 .map(Reached::Window),
-            Named::Focus => self.finder(platform).focus().map(Reached::Node),
+            Named::Focus => self.finder(platform).focus(cache).map(Reached::Fetched),
             Named::Plain(window) => self
                 .finder(platform)
                 .plain(window)
@@ -805,7 +815,21 @@ impl<P: Apis> Segment<'_, P> {
             .ok_or(Unanswered::NotThere(Missing::Object))
     }
 
-    /// Reads an object for the answer, an element's properties together. A
+    /// Reads `set` of what `subject` names, for the answer ([`Self::read`]).
+    fn read_named(
+        &mut self,
+        platform: &mut Platform<P>,
+        subject: Named<'_>,
+        set: &ReadSet<NodeRef>,
+        found: &mut Found,
+    ) -> Answered<ReaderNodeAnswer<NodeRef>> {
+        let cache = cache_for(&set.of_uia());
+        let reached = self.one_reached(platform, subject, &cache)?;
+        self.read(platform, reached, set, found)
+    }
+
+    /// Reads an object for the answer, an element's properties together, one
+    /// just fetched having been fetched with them. A
     /// window's own object is fetched only when a property in `set` needs
     /// it, not for the window's facts alone, nor for an empty set.
     fn read(
@@ -828,6 +852,7 @@ impl<P: Apis> Segment<'_, P> {
                 let values = values::read_plain(platform, window.handle, &facts, set.commons())?;
                 return Ok(self.read_plain(window, values, found));
             }
+            Reached::Fetched(node) => return self.read_cached(platform, node, set, found),
             Reached::Node(node) => node,
             Reached::Window(window) => {
                 if let Some(facts) = WindowSet::of(set) {

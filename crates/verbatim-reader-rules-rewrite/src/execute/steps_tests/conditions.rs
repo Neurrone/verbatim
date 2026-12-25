@@ -19,9 +19,7 @@ use verbatim_windows_calls::failure::{AppFailure, FailureCode, GoneBy};
 /// reads and order tests compare.
 fn conditions_calls(script: &mut Script) {
     focuses_document(script, true, &[]);
-    script.refresh(el("document"), OWN, Ok::<_, CallError>(el("document")));
     focuses_document(script, false, &[]);
-    script.refresh(el("document"), OWN, Ok::<_, CallError>(el("document")));
     focuses_document(script, false, &[]);
     script.selection(
         el("document"),
@@ -345,7 +343,6 @@ fn a_pass_compares_with_the_held_selections_ends() {
     let mut reader = Reader::new();
     let script = reader.script();
     focuses_document(script, true, &[]);
-    script.refresh(el("document"), OWN, Ok::<_, CallError>(el("document")));
     script.selection(
         el("document"),
         Ok::<_, CallError>(Some(vec![el("rdocument_8_8")])),
@@ -494,7 +491,6 @@ fn a_caret_pass_is_one_call_into_the_application() {
     let mut reader = Reader::running_programs();
     let script = reader.script();
     focuses_document(script, true, &[]);
-    script.refresh(el("document"), OWN, Ok::<_, CallError>(el("document")));
     script.now(Time(5));
     let answer = ProgramAnswer {
         text: Ok(true),

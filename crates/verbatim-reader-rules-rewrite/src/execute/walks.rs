@@ -22,7 +22,7 @@ use verbatim_protocol::peer::{
 use verbatim_windows_calls::api::uia::TreeStep;
 
 use super::record::{Record, WalkReads};
-use super::{Answered, Segment, UNSUPPORTED, Unanswered, missed};
+use super::{Answered, OWN_WINDOW, Segment, UNSUPPORTED, Unanswered, missed};
 use crate::arena::{Held, HeldObject, Node};
 use crate::node::{Crossing, Finder, Reached, WalkStep};
 use crate::platform::{Apis, Call, CallError, CallErrorExt as _, Condition, Platform};
@@ -65,10 +65,17 @@ impl<P: Apis> Segment<'_, P> {
             reads,
         } = path;
         let reads = WalkReads::new(reads.clone(), []);
-        let reached = self.one_reached(platform, path.start())?;
         let missed = |at| Ok(Done::PathFrom(ReaderPathAnswer::Missed { at }));
         let relations = relations.relations();
+        // The start is read only when the path goes nowhere.
+        let cache = if relations.is_empty() {
+            &reads.cache[..]
+        } else {
+            &OWN_WINDOW
+        };
+        let reached = self.one_reached(platform, path.start(), cache)?;
         let mut node = match reached {
+            Reached::Fetched(node) => node,
             // A plain window has no relation it reads, the approved
             // difference of `docs/parity/focus-events.md`, "Reads of the
             // focus NVDA makes itself".
@@ -77,11 +84,14 @@ impl<P: Apis> Segment<'_, P> {
                 let node = self.read(platform, reached, reads.always(), found)?;
                 return Ok(Done::PathFrom(ReaderPathAnswer::Node(node)));
             }
-            reached @ (Reached::Node(_) | Reached::Window(_)) => self.fetch(platform, reached)?,
+            reached @ (Reached::Node(_) | Reached::Window(_)) => {
+                let mut node = self.fetch(platform, reached)?;
+                if relations.is_empty() {
+                    node.refresh(|element| platform.refresh(element, &reads.cache))?;
+                }
+                node
+            }
         };
-        if relations.is_empty() {
-            node.refresh(|element| platform.refresh(element, &reads.cache))?;
-        }
         let mut crossing = self.crossing(batch.verdicts());
         for (at, relation) in (0..).zip(relations) {
             let mut finder = self.finder(platform);
@@ -140,7 +150,13 @@ impl<P: Apis> Segment<'_, P> {
             reads,
         } = walk;
         let reads = WalkReads::new(reads.clone(), &stop.at);
-        let mut start = match self.one_reached(platform, walk.start())? {
+        let cache = if *include_start {
+            &reads.cache[..]
+        } else {
+            &OWN_WINDOW
+        };
+        let start = match self.one_reached(platform, walk.start(), cache)? {
+            Reached::Fetched(start) => start,
             // A plain window's parents are windows, which Core reads.
             Reached::Plain(window, _) => {
                 let mut finder = self.finder(platform);
@@ -153,11 +169,14 @@ impl<P: Apis> Segment<'_, P> {
                     probes: Vec::new(),
                 }));
             }
-            reached @ (Reached::Node(_) | Reached::Window(_)) => self.fetch(platform, reached)?,
+            reached @ (Reached::Node(_) | Reached::Window(_)) => {
+                let mut start = self.fetch(platform, reached)?;
+                if *include_start {
+                    start.refresh(|element| platform.refresh(element, &reads.cache))?;
+                }
+                start
+            }
         };
-        if *include_start {
-            start.refresh(|element| platform.refresh(element, &reads.cache))?;
-        }
         let from = start.window.process;
         let mut crossing = self.crossing(batch.verdicts());
         let mut before = self.finder(platform).until(&stop.before)?;
@@ -243,10 +262,10 @@ impl<P: Apis> Segment<'_, P> {
                 *budget,
             ),
         };
-        let mut walk = match self.one_reached(platform, walk.start())? {
+        let mut walk = match self.one_reached(platform, walk.start(), &OWN_WINDOW)? {
             // A plain window has no child it reads, as for a path.
             Reached::Plain(..) => Box::new(SubtreeWalk::new(tree, enter, levels, reads)),
-            reached @ (Reached::Node(_) | Reached::Window(_)) => {
+            reached @ (Reached::Fetched(_) | Reached::Node(_) | Reached::Window(_)) => {
                 let start = self.fetch(platform, reached)?;
                 let mut walk = Box::new(SubtreeWalk::new(tree, enter, levels, reads));
                 if let Some(start) = visited(&mut self.finder(platform), &start) {

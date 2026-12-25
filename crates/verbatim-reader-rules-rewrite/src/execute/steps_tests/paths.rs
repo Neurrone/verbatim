@@ -444,8 +444,6 @@ fn a_path_is_its_relations_in_order_and_says_which_gave_none() {
 
     let mut reader = Reader::new();
     let start = from_pane(reader.script(), true);
-    let pane = Ok::<_, CallError>(el("pane"));
-    reader.script().refresh(el("pane"), &[NATIVE_WINDOW], pane);
     let outcomes = reader.ask(vec![path(start, &[])]);
     assert_eq!(format!("{:?}", reached(&outcomes)), read_of(0, 34));
 }

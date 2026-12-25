@@ -54,15 +54,14 @@ pub(super) fn focus() -> Op {
     read(focus_subject(), Vec::new())
 }
 
-/// Scripts the read of the focus, Notepad's document, `first` of its
-/// answer to name Notepad, and the element's refresh for `cache`.
+/// Scripts the read of the focus, Notepad's document, fetched with `cache`,
+/// or with its own window alone when that is empty, and `first` of its answer
+/// to name Notepad.
 pub(super) fn focuses_document(script: &mut Script, first: bool, cache: &[UiaPropertyId]) {
-    script.focused(&[NATIVE_WINDOW], Ok::<_, CallError>(el("document")));
+    let cache = if cache.is_empty() { OWN } else { cache };
+    script.focused(cache, Ok::<_, CallError>(el("document")));
     script.caches("document", NATIVE_WINDOW, &Value::I4(31));
     place(script, IN_EDIT, first);
-    if !cache.is_empty() {
-        script.refresh(el("document"), cache, Ok::<_, CallError>(el("document")));
-    }
 }
 
 /// The place, as text, of a node of Notepad's in `window`.

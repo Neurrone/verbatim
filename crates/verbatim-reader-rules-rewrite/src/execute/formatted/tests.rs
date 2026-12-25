@@ -79,7 +79,6 @@ fn lines(
     let mut reader = Reader::new();
     let script = reader.script();
     focuses_document(script, true, &[]);
-    script.refresh(el("document"), OWN, Ok(el("document")));
     let outcomes = reader.ask(vec![focus()]);
     let [StepOutcome::Done(Done::Read(focused))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");

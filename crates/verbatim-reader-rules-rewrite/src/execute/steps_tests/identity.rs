@@ -139,11 +139,6 @@ fn an_element_with_anothers_runtime_id_is_another_object() {
     script.focused(&[NATIVE_WINDOW], Ok::<_, CallError>(el("later")));
     script.caches("later", NATIVE_WINDOW, &Value::I4(31));
     place(script, IN_EDIT, true);
-    script.refresh(
-        el("later"),
-        &[NATIVE_WINDOW],
-        Ok::<_, CallError>(el("later")),
-    );
     let new = reader.ask(vec![focus()]);
     let ([StepOutcome::Done(old)], [StepOutcome::Done(new)]) = (old.as_slice(), new.as_slice())
     else {
