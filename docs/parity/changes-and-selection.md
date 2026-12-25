@@ -92,3 +92,14 @@ Verbatim (the rewrite's Core): says no change of the foreground object's states,
 What users hear: the window becomes unavailable after such a failed read. NVDA says "unavailable"; Verbatim says nothing.
 
 **Pending** (Claude, 2026-12-25).
+
+### A state change of a focused UI Automation control whose type cannot be read
+
+NVDA reads the focus's states by the role it already holds, so a control whose control type fails to be read as its state changes still has the new state said.
+
+- NVDA: reads each state alone, a failed one left out, and the role once (`NVDAObjects/UIA/__init__.py`, `_get_states`).
+- Verbatim: reads the control type with the states of a control that has a toggle state or can be selected, and says nothing when that read fails, keeping what was said before. The next change is read again.
+
+Seen in no application; found by reading the code.
+
+**Pending** (Claude, 2026-12-26).
