@@ -80,8 +80,8 @@ An IAccessible2 attribute that is not there matches no test. There is no test fo
 
 - `window-class`, `parent-window-class`, `top-level-window-class`, all after `read-class-as`, and `raw-window-class`, always the real name;
 - `control-id`, a signed whole number as Windows gives it, 0 for a window without one, so never missing;
-- `windows-version`: the build, a whole number, as in `{ at-least = 22000 }`;
-- `application-version`: a text of numbers and dots, as in `{ at-least = "16.0.15000" }`, compared part by part as numbers, an absent part counting as 0. A longer text counts by the numbers and dots it starts with; one that starts with none is no version. For a process with a package identity it is the package's version, for any other the `ProductVersion` text of its file. A program with neither has none, and matches no test. It is read once per process.
+- `windows-version`: the build, a whole number, as in `{ at-least = 22000 }`, read once as Core starts;
+- `application-version`: a text of numbers and dots, as in `{ at-least = "16.0.15000" }`, compared part by part as numbers, an absent part counting as 0. A longer text counts by the numbers and dots it starts with; one that starts with none is no version. For a process with a package identity it is the package's version, for any other the `ProductVersion` text of its file. A program with neither has none, and matches no test. It is read once per process, on demand: only when the rest of a rule that names it matches. The process that reads from the program reads it, by opening the program's file: its outpost, or the listener's check thread for a focus not yet accepted. The rule waits for it, so it is judged right on the first focus of a program too.
 
 **A control, in both backends:**
 
@@ -140,7 +140,7 @@ These lists are closed, one per backend, and Core and the readers share them. Fo
 - `notification`: also `activity`.
 - `name-change`, with `property` `name`; `description-change`, `help-text`; `item-status-change`, `item-status`; `value-change`, `value` or `range-value`; `state-change`, `expand-state`, `toggle-state` or `is-enabled`. A `property` that none of the rule's kinds has, or a kind that has none of the rule's properties, is refused.
 
-Caret, terminal and console events are Core's hot path and are not offered.
+Caret, terminal and console events are Core's hot path and are not offered. One exception is planned, with Word's module ("How the format grows").
 
 **Three of these facts join the common reads for the rules** (Dickson, 2026-12-24): the UI Automation class name with a followed control's changes (WPF's and Visual Studio's text views); a window's control id (Media Player Classic, Outlook, Word's spelling field, Explorer, Poedit); and the class of a control's parent window (Explorer's address bar, Excel), which events already carry.
 
@@ -475,6 +475,8 @@ Until 1.0 a name may still change, and built-in files change with it (Dickson, 2
 - *Sentence navigation* as one key with `yes` or `never`, with the caret keys of [Office's second set](../roadmap/office-second-set.md); the behaviours `terminal` and `live-text`, with their phases.
 - *Facts:* a window's title, by what Windows keeps and never by asking the program; a list whose items hold no text.
 - *Event kinds:* a document's page change, a changed layout, a changed "controller for", and drag and drop.
+- *Two event kinds for `refuse` alone,* `caret-move` and `caret-show`, with [Word's module](../roadmap/office-word-outlook.md). Chinese input methods send Word a flood of old caret events, which would have the line read again and again. For these kinds `current-focus` means the focus that the caret event would go to, the last one queued, as in NVDA (`IAccessibleHandler/__init__.py` 635), and can name a control read through UI Automation. The cost is one lookup for each caret event; a wrong rule can silence the caret in its own program. Until then Core keeps the test itself.
+- *`set.role-text`,* a role in words, in a rule and in `on-node`, with [PowerPoint's module](../roadmap/office-excel.md): "10-point star" where the role alone would say "shape" (`powerpnt.py` 969).
 - *Words for `clear`:* the keyboard shortcut and the header texts of a row. *`set.level` from an attribute.*
 - *Where a parent or children are read from,* `own-window` or `parent-window`.
 
