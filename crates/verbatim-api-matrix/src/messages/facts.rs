@@ -21,6 +21,7 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use crate::common::{
     Api, MockApp, OwnWindow, TextBox, WAIT, bring_to_front, on_platform, until_ghosted, until_hung,
+    until_readable,
 };
 
 /// Which real edit control a fact is pinned on.
@@ -474,7 +475,11 @@ fn a_ghost_and_the_hung_window_it_stands_for_name_each_other() {
     app.release();
     // Answered by the window's thread, which handles messages again.
     app.apply("set-name level Again");
-    assert_eq!(readability(window), Readability::Readable);
+    until_readable(app.window());
+    assert_eq!(
+        (ghost_of(window), hung_window_from_ghost(ghost)),
+        (None, None)
+    );
 }
 
 /// A dialog, an owned window of `WS_POPUP`, is its own root, and its root owner is

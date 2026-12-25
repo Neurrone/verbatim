@@ -117,9 +117,10 @@ fn a_change_of_states_is_said_by_the_role_read_with_them() {
 
 /// Two changes before the first is handled say what the control is by then, and
 /// once: the value between is not said, and one that is back as it was says
-/// nothing. NVDA's rate limiter merges the changes of one property of one
-/// element that wait in it together, and each found here has had its turn there
-/// before the next came, so the second is read too, and finds nothing new.
+/// nothing. Core merges the changes of one property of one element that wait
+/// together, as NVDA's rate limiter does, but the first here came to an idle
+/// queue and so had its turn already: the second is read too, and finds nothing
+/// new.
 #[test]
 fn changes_before_the_first_is_handled_say_only_the_last_value() {
     for (last, says) in [("C", &["say C", READ[0]][..]), ("c1", &READ)] {
@@ -210,6 +211,29 @@ fn a_change_is_said_before_the_focus_told_after_it_and_not_after_that_focus() {
     assert_eq!(committed.said(), ["say c4"]);
     rig.pass(PUMP_MAX_DELAY).nothing();
     assert!(rig.idle());
+}
+
+/// A change told again after a focus elsewhere, while both and the focus wait,
+/// takes the later one's place, and so is of a control no longer the focus:
+/// nothing is said of it, where NVDA's limiter keeps the earlier place
+/// (`docs/parity/changes-and-selection.md`, "A change told again after the focus
+/// left its control").
+#[test]
+fn a_change_told_again_after_a_focus_elsewhere_is_not_said() {
+    let (mut rig, watch) = focused();
+    changes(&mut rig, watch, PropertyId::Name);
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), READ);
+    changes(&mut rig, watch, PropertyId::Description);
+    focuses(&mut rig, 4, 1).nothing();
+    changes(&mut rig, watch, PropertyId::Description);
+    let did = reads(&mut rig, PropertyId::Name, Ok(Some(text("new"))));
+    assert_eq!(did, ["say new", "ask Listener Read Ancestors"]);
+    let end = ReaderCrossingWalkEnd::Exhausted;
+    assert_eq!(hears(&mut rig, 4, 1, &[], end), READ);
+    assert_eq!(finds(&mut rig, 4, 1).said(), ["say c4"]);
+    rig.pass(PUMP_MAX_DELAY).nothing();
+    assert!(rig.idle());
+    assert_eq!(rig.decided().len(), 1);
 }
 
 /// A change NVDA has no handler of reads nothing.

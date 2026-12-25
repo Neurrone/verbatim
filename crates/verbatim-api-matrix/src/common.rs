@@ -48,7 +48,7 @@ use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, carrier};
 use verbatim_win32::threads::{MayBlock, Mta};
 
-pub use hang::{until_ghosted, until_hung};
+pub use hang::{until_ghosted, until_hung, until_readable};
 pub use listener::Listener;
 pub use mock::MockApp;
 pub use own_window::{KeyMoved, OwnWindow, bring_to_front};

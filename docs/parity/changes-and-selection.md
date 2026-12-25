@@ -63,15 +63,26 @@ What users hear: a focused progress bar fills in silence.
 
 **Pending** (Claude, 2026-12-25).
 
-### A program that stops answering as a classic control changes
+### A program that stops answering as a control changes
 
 NVDA reads the control when it handles the change, and waits for a program that answers late, up to its watchdog's limit. It then says "checked".
 
-Verbatim (the rewrite's Core): the read of the changed states is given up as any request to a hung window is, and nothing is said or remembered. The next change is compared with what was last read.
+Verbatim (the rewrite's Core): the read of the change, through MSAA or UI Automation, is given up as any request to a hung window is, and nothing is said or remembered. The next change is compared with what was last read.
 
 What users hear: a program hangs as a check box is ticked, then answers. NVDA says "checked", and "not checked" when it is cleared; Verbatim says nothing of either, since the box then has the states last read.
 
 **Pending** (Claude, 2026-12-25).
+
+### A change told again after the focus left its control
+
+A property of the focus changes, the focus moves, and the same property of the control it left changes again, all before the first change is handled.
+
+- NVDA: its UI Automation rate limiter merges the two changes into the first one's place ([two UIA events of one element in one flush](backends.md)), or passes both on. Either way the first is handled while its control is still the focus, and is said, then the new focus. Its MSAA limiter keeps the later place (`IAccessibleHandler/orderedWinEventLimiter.py` 52 to 90), and says the new focus alone.
+- Verbatim (the rewrite's Core): merges into the later place for both, so the change is handled after the focus has moved, and only the new focus is said.
+
+What users hear: through UI Automation, with Verbatim busy as all three arrive, a button renamed as it is left is not said by its new name. Seen in no application; found by reading the code.
+
+**Pending** (Claude, 2026-12-26).
 
 ### Typing in a classic text field Verbatim cannot read yet
 
