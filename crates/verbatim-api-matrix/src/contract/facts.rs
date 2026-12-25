@@ -93,7 +93,7 @@ pub(super) fn find(
     clippy::multiple_unsafe_ops_per_block,
     reason = "raw COM calls on a live element"
 )]
-fn runtime_id(element: &IUIAutomationElement) -> Vec<i32> {
+pub(super) fn runtime_id(element: &IUIAutomationElement) -> Vec<i32> {
     use windows::Win32::System::Ole::{SafeArrayDestroy, SafeArrayGetElement, SafeArrayGetUBound};
     // SAFETY: a live element, and the `VT_I4` vector it answers, which is
     // owned here and read within its bounds.

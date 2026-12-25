@@ -3,33 +3,37 @@
 //! read of each (`uia/step_read_text_with_formatting.rs`), and no more
 //! instructions than it charges itself.
 
-use verbatim_live::fields::{Registers, least, piece, walk};
-use verbatim_uia_rops::{Builder, Reg, Value, counting, kind};
-use verbatim_windows_calls::api::program::{FieldPiece, Fields, Spot};
+use verbatim_live::fields::{Registers, end, least, piece, walk};
+use verbatim_uia_rops::{Builder, Outcome, Value, counting, kind};
+use verbatim_windows_calls::api::program::{
+    FieldPiece, Fields, FieldsEnd, FieldsFrame, FieldsFrom, FieldsPlace, Spot,
+};
 use verbatim_windows_calls::api::uia::{UiaAttributeId, UiaPropertyId};
 use windows::Win32::UI::Accessibility::{
     IUIAutomationTextRange, UIA_AutomationIdPropertyId, UIA_FontWeightAttributeId,
+    UIA_RuntimeIdPropertyId,
 };
 
-use super::facts::{Page, TEXT, Text, range, span, text};
+use super::facts::{Page, TEXT, range, runtime_id, span, text};
 use crate::common::MockApp;
 
-/// What a run read of one line.
+/// What runs read of one range, each after the first where the last stopped.
+#[derive(Default)]
 struct Read {
     /// Its pieces in words: `<` where a control starts, `~<` where it had
     /// started, `=` for a leaf, `>` and `>~` where one ends or goes on, `*`
     /// before bold text.
     said: Vec<String>,
+    /// Each run's instructions, executed where they are counted, and charged.
+    runs: Vec<(Option<u32>, i32)>,
+    /// Whether it was read to its end.
     whole: bool,
-    clean: usize,
-    /// The range left.
-    left: Option<IUIAutomationTextRange>,
-    charged: i32,
 }
 
-/// Runs the program over `at` of the page's text, lent `lent` instructions.
+/// Runs the program over `at` of the page's text, lent `lent` instructions, and
+/// another where each stops.
 fn read(page: &Page, at: (i32, i32), lent: i32) -> Read {
-    read_by(page, |b, within| range(b, within, at), PLAIN, lent)
+    read_by(page, at, PLAIN, lent, true)
 }
 
 /// The id of each control, and whether text is bold.
@@ -38,85 +42,137 @@ const PLAIN: (&[i32], &[i32]) = (
     &[UIA_FontWeightAttributeId.0],
 );
 
-/// What a program is asked, of a range it is given.
+/// What a program is asked, from the start of a range it is given.
 fn asked((properties, attributes): (&[i32], &[i32]), lent: i32) -> Fields {
     Fields {
-        range: Spot::Start,
+        from: FieldsFrom::Start(Spot::Start),
         properties: properties.iter().copied().map(UiaPropertyId).collect(),
         attributes: attributes.iter().copied().map(UiaAttributeId).collect(),
         lent: u32::try_from(lent).expect("a count"),
     }
 }
 
-/// The same over the range `at` makes, with what is `asked`.
-fn read_by(
-    page: &Page,
-    at: impl FnOnce(&mut Builder, &Text) -> Reg<kind::TextRange>,
-    (properties, attributes): (&[i32], &[i32]),
-    lent: i32,
-) -> Read {
-    let mut b = Builder::new();
-    let within = text(&mut b, &page.document);
-    let part = at(&mut b, &within);
-    let asked = asked((properties, attributes), lent);
-    let out = walk(&mut b, (within.element, within.pattern), part, &asked);
-    let ran = b
-        .finish()
-        .execute()
-        .unwrap_or_else(|error| panic!("the program failed: {error:?}"));
-    let Registers {
-        whole,
-        left,
-        pieces,
-        elements,
-        texts,
-        formats,
-        clean,
-        rest,
-    } = out;
-    let list = |of| ran.get::<kind::Array>(of).expect("a list").into_iter();
-    let (mut elements, mut texts, mut formats) = (list(elements), list(texts), list(formats));
-    let said = list(pieces).map(|piece| match kind_of(&piece) {
-        FieldPiece::Run => {
-            let text = match texts.next() {
-                Some(Value::String(units)) => String::from_utf16(&units).expect("whole characters"),
-                Some(Value::Null) => String::new(),
-                other => panic!("{other:?} is no text"),
-            };
-            match formats.next() {
-                Some(Value::Array(values)) => match values.as_slice() {
-                    [Value::Int(700), ..] => format!("*{text}"),
-                    [_, ..] => text,
-                    other @ [] => panic!("{other:?} are not the values asked"),
-                },
-                Some(Value::Int(_)) => format!("?{text}"),
-                other => panic!("{other:?} is no format"),
+/// The same with what is `asked`, each run `counted` or not. It ends early where
+/// a run reads nothing.
+fn read_by(page: &Page, at: (i32, i32), what: (&[i32], &[i32]), lent: i32, counted: bool) -> Read {
+    let mut all = Read::default();
+    let mut asked = asked(what, lent);
+    let mut ranges: Vec<IUIAutomationTextRange> = Vec::new();
+    // Each control open: whether it goes on, and its runtime id.
+    let mut open: Vec<(bool, Vec<i32>)> = Vec::new();
+    loop {
+        if counted {
+            counting::start();
+        }
+        let mut b = Builder::new();
+        let within = text(&mut b, &page.document);
+        let imported: Vec<_> = ranges
+            .iter()
+            .map(|range| b.import_text_range(range))
+            .collect();
+        let spot = |b: &mut Builder, spot| match spot {
+            Spot::Imported(place) => imported[place],
+            Spot::Start | Spot::End | Spot::Step(..) => range(b, &within, at),
+        };
+        let out = walk(&mut b, (within.element, within.pattern), spot, &asked);
+        let ran = b
+            .finish()
+            .execute()
+            .unwrap_or_else(|error| panic!("the program failed: {error:?}"));
+        let unspent = ran.get(out.left).expect("what is left");
+        let counts = counting::stop().into_iter().flatten().next();
+        all.runs.push((counts, lent - unspent));
+        let said = all.said.len();
+        say(&ran, &out, &mut open, &mut all.said);
+        match end(ran.get(out.ended).expect("an end")) {
+            Some(FieldsEnd::Whole) => {
+                all.said
+                    .extend(open.iter().rev().map(|(later, _)| over(*later)));
+                all.whole = true;
+                return all;
             }
+            Some(FieldsEnd::NoRoom) if all.said.len() > said => {}
+            Some(FieldsEnd::NoRoom | FieldsEnd::TooDeep) => return all,
+            other => panic!("{other:?} of a page whose controls have ids"),
         }
-        FieldPiece::End { later } => if later { ">~" } else { ">" }.to_owned(),
-        FieldPiece::Start {
-            earlier,
-            leaf,
-            empty,
-        } => {
-            assert!(!empty, "no control of the page is empty");
-            format!(
-                "{}{}{}",
-                if earlier { "~" } else { "" },
-                if leaf { "=" } else { "<" },
-                match elements.next() {
-                    Some(Value::Element(element)) => cached_id(&element),
-                    other => panic!("{other:?} is no element"),
+        ranges = vec![ran.get(out.reached).expect("a range").expect("no null")];
+        let frames = ran.get::<kind::Array>(out.frames).expect("a list");
+        let frames = frames.into_iter().map(|frame| {
+            let Value::Array(frame) = frame else {
+                panic!("{frame:?} is no place");
+            };
+            let [
+                Value::TextRange(range),
+                Value::Uint(next),
+                Value::Uint(size),
+            ] = &frame[..]
+            else {
+                panic!("{frame:?} is no place");
+            };
+            ranges.push(range.clone());
+            FieldsFrame {
+                range: Spot::Imported(ranges.len() - 1),
+                next: *next,
+                size: *size,
+            }
+        });
+        let frames = frames.collect();
+        asked.from = FieldsFrom::Stopped(FieldsPlace {
+            reached: Spot::Imported(0),
+            open: open.iter().map(|(_, id)| id.clone()).collect(),
+            frames,
+        });
+    }
+}
+
+fn over(later: bool) -> String {
+    if later { ">~" } else { ">" }.to_owned()
+}
+
+/// Adds what one run read, in words.
+fn say(ran: &Outcome, out: &Registers, open: &mut Vec<(bool, Vec<i32>)>, said: &mut Vec<String>) {
+    let list = |of| ran.get::<kind::Array>(of).expect("a list").into_iter();
+    let (mut elements, mut texts, mut formats) =
+        (list(out.elements), list(out.texts), list(out.formats));
+    for piece in list(out.pieces) {
+        said.push(match kind_of(&piece) {
+            FieldPiece::Run => {
+                let text = match texts.next() {
+                    Some(Value::String(units)) => {
+                        String::from_utf16(&units).expect("whole characters")
+                    }
+                    Some(Value::Null) => String::new(),
+                    other => panic!("{other:?} is no text"),
+                };
+                match formats.next() {
+                    Some(Value::Array(values)) => match values.as_slice() {
+                        [Value::Int(700), ..] => format!("*{text}"),
+                        [_, ..] => text,
+                        other @ [] => panic!("{other:?} are not the values asked"),
+                    },
+                    Some(Value::Int(_)) => format!("?{text}"),
+                    other => panic!("{other:?} is no format"),
                 }
-            )
-        }
-    });
-    Read {
-        said: said.collect(),
-        whole: ran.get(whole).expect("whether it is whole"),
-        clean: usize::try_from(ran.get(clean).expect("a count")).expect("a count"),
-        left: ran.get(rest).expect("the range left"),
-        charged: lent - ran.get(left).expect("what is left"),
+            }
+            FieldPiece::End => over(open.pop().expect("a control open").0),
+            FieldPiece::Start {
+                earlier,
+                leaf,
+                empty,
+                later,
+            } => {
+                let Some(Value::Element(element)) = elements.next() else {
+                    panic!("no element for a control");
+                };
+                open.push((later, runtime_id(&element)));
+                format!(
+                    "{}{}{}",
+                    if earlier { "~" } else { "" },
+                    if leaf { "=" } else { "<" },
+                    cached_id(&element) + if empty { " empty" } else { "" }
+                )
+            }
+        });
     }
 }
 
@@ -125,13 +181,6 @@ fn kind_of(value: &Value) -> FieldPiece {
         panic!("{value:?} is no piece");
     };
     piece(*code).unwrap_or_else(|| panic!("{code} is no piece"))
-}
-
-#[expect(unsafe_code, reason = "a raw COM call on a live range")]
-fn text_of(range: &IUIAutomationTextRange) -> String {
-    // SAFETY: a live range the program answered.
-    let text = unsafe { range.GetText(-1) };
-    text.expect("the text left").to_string()
 }
 
 #[expect(unsafe_code, reason = "a raw COM call on a live element")]
@@ -143,7 +192,9 @@ fn cached_id(element: &windows::Win32::UI::Accessibility::IUIAutomationElement) 
 
 /// Each line as the calls read it, with the instructions each takes, counted,
 /// within those it charges.
-pub(super) fn each_line_is_read_as_by_calls() {
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn each_line_is_read_as_by_calls() {
     let app = MockApp::start_page();
     let page = Page::of(app.window());
     let expected: [&[&str]; 8] = [
@@ -169,64 +220,179 @@ pub(super) fn each_line_is_read_as_by_calls() {
     ];
     let mut wrong = Vec::new();
     for (line, expected) in TEXT.split_inclusive('\n').zip(expected) {
-        let (read, counts) = {
-            counting::start();
-            let read = read(&page, span(line), 10_000);
-            (read, counting::stop())
-        };
-        println!("RESULT {line:?}: {:?} of {} charged", counts, read.charged);
-        assert!(read.whole);
+        let read = read(&page, span(line), 10_000);
+        println!("RESULT {line:?}: {:?}", read.runs);
+        assert!(read.whole && read.runs.len() == 1);
+        within(&read, 10_000);
         if read.said != expected {
             wrong.push(read.said);
-        }
-        for count in counts.into_iter().flatten() {
-            let charged = u32::try_from(read.charged).expect("a count");
-            assert!(
-                count <= charged,
-                "{line:?}: {count} executed, {charged} charged"
-            );
         }
     }
     assert_eq!(wrong, Vec::<Vec<String>>::new());
 }
 
-/// Lent too few instructions for a line, the program stops, and the text of the
-/// pieces before its last clean place, with the text it says is left, is the
-/// line; the pieces before that place are those of the whole read.
-pub(super) fn a_run_with_no_more_room_leaves_the_rest_from_a_clean_place() {
-    let app = MockApp::start_page();
-    let page = Page::of(app.window());
-    let mut places = std::collections::BTreeSet::new();
-    for line in TEXT.split_inclusive('\n') {
-        let all = read(&page, span(line), 10_000).said;
-        for lent in (least(&asked(PLAIN, 0))..650).step_by(25) {
-            counting::start();
-            let read = read(&page, span(line), lent);
-            let executed = counting::stop().into_iter().flatten().next();
-            let charged = u32::try_from(read.charged).expect("a count");
-            assert!(read.charged <= lent, "{} of {lent}", read.charged);
-            assert!(executed.is_some_and(|executed| executed <= charged));
-            if read.whole {
-                assert_eq!(read.said, all);
-                continue;
+/// That each run executed no more than it charged, and charged no more than it
+/// was lent.
+fn within(read: &Read, lent: i32) {
+    let kept = |(executed, charged): &(Option<u32>, i32)| {
+        *charged <= lent && executed.is_none_or(|ran| i64::from(ran) <= i64::from(*charged))
+    };
+    assert!(read.runs.iter().all(kept), "lent {lent}: {:?}", read.runs);
+}
+
+/// Texts of equal formatting that nothing separates, which a join leaves, made
+/// one.
+fn merged(said: &[String]) -> Vec<String> {
+    let mut all: Vec<String> = Vec::new();
+    for piece in said {
+        let marked = |piece: &str| piece.starts_with(['<', '~', '=', '>']);
+        let bold = |piece: &str| piece.starts_with('*');
+        match all.last_mut() {
+            Some(last) if !marked(last) && !marked(piece) && bold(last.as_str()) == bold(piece) => {
+                last.push_str(piece.trim_start_matches('*'));
             }
-            let kept = read
-                .said
-                .get(..read.clean)
-                .expect("the place is in what was read");
-            assert_eq!(Some(kept), all.get(..read.clean), "{line:?} at {lent}");
-            let words: String = kept
-                .iter()
-                .filter(|piece| !piece.starts_with(['<', '~', '=', '>']))
-                .map(|piece| piece.trim_start_matches('*'))
-                .collect();
-            let rest = text_of(&read.left.expect("the range left"));
-            assert_eq!(words + &rest, line, "at {lent}");
-            places.insert((line, read.clean));
+            _ => all.push(piece.clone()),
         }
     }
-    println!("RESULT stops at {places:?}");
-    assert!(places.iter().any(|(_, clean)| *clean > 0), "{places:?}");
+    all
+}
+
+/// Lent too few instructions for a line, the program stops, and those after it
+/// go on: together they read what one would, each within what it is lent.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn a_run_with_no_more_room_leaves_the_rest_to_the_next() {
+    let app = MockApp::start_page();
+    let page = Page::of(app.window());
+    let mut most = 0;
+    for line in TEXT.split_inclusive('\n') {
+        let all = merged(&read(&page, span(line), 10_000).said);
+        for lent in (least(&asked(PLAIN, 0))..900).step_by(25) {
+            let read = read(&page, span(line), lent);
+            within(&read, lent);
+            if read.whole {
+                most = most.max(read.runs.len());
+                assert_eq!(merged(&read.said), all, "{line:?} at {lent}");
+            }
+        }
+    }
+    println!("RESULT at most {most} runs");
+    assert!(most > 2, "{most}");
+}
+
+/// The text of `fixtures/joins.json`, and of `fixtures/nested.json`.
+const JOINS: &str = "aaa bbb ccc ddd mixed eee\ng0 g1 g2 glast after\n\
+    n0 n1 n2 nlast past\nin bolder! x i0 yz i1 w v\nw0 w1\nw2 w3 end";
+const NESTED: &str = "abc def ghi\nplain";
+
+/// How many mockapps a page is read in at once.
+const AT_ONCE: usize = 8;
+
+/// Each of `lines` of the page `start` opens, whose text is `text`, read whole
+/// and then lent every budget from the least a program is lent up to one with which
+/// it is read whole: the runs read what one does, so a join at any place loses
+/// nothing.
+fn joined_anywhere(start: fn() -> MockApp, text: &str, which: std::ops::Range<usize>) {
+    let mut lines = Vec::new();
+    let mut from = 0;
+    for line in text.split_inclusive('\n') {
+        let to = from + i32::try_from(line.encode_utf16().count()).expect("a short line");
+        lines.push((line, (from, to)));
+        from = to;
+    }
+    let lines = lines.get(which).expect("the page's lines");
+    let shares = std::thread::scope(|scope| {
+        let share = |first| {
+            scope.spawn(move || {
+                let app = start();
+                let page = Page::of(app.window());
+                let read = |line: &(&str, (i32, i32))| joined_from(&page, *line, first);
+                lines.iter().map(read).collect::<Vec<_>>()
+            })
+        };
+        let shares: Vec<_> = (0..AT_ONCE).map(share).collect();
+        let read = shares
+            .into_iter()
+            .map(|share| share.join().expect("its reads"));
+        read.collect::<Vec<_>>()
+    });
+    for (place, (line, _)) in lines.iter().enumerate() {
+        let budgets: usize = shares.iter().map(|share| share[place].0).sum();
+        let runs = shares.iter().map(|share| share[place].1).max();
+        println!("RESULT {line:?}: {budgets} budgets, at most {runs:?} runs");
+        assert!(budgets > 0);
+    }
+}
+
+/// One share of a line's budgets: how many read it whole, and the most runs one
+/// took.
+fn joined_from(page: &Page, (line, at): (&str, (i32, i32)), first: usize) -> (usize, usize) {
+    let all = merged(&read(page, at, 10_000).said);
+    let words = all
+        .iter()
+        .filter(|piece| !piece.starts_with(['<', '~', '=', '>']));
+    let words: String = words.map(|piece| piece.trim_start_matches('*')).collect();
+    assert_eq!(words, line);
+    let (mut budgets, mut most) = (0, 0);
+    for lent in (least(&asked(PLAIN, 0))..).skip(first).step_by(AT_ONCE) {
+        let read = read_by(page, at, PLAIN, lent, false);
+        if !read.whole {
+            continue;
+        }
+        assert_eq!(merged(&read.said), all, "{line:?} lent {lent}");
+        budgets += 1;
+        most = most.max(read.runs.len());
+        if read.runs.len() == 1 {
+            break;
+        }
+    }
+    (budgets, most)
+}
+
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn runs_joined_anywhere_lose_nothing() {
+    joined_anywhere(MockApp::start_joins, JOINS, 0..3);
+}
+
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn runs_joined_anywhere_lose_nothing_of_groups() {
+    joined_anywhere(MockApp::start_joins, JOINS, 3..6);
+}
+
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn runs_joined_anywhere_lose_nothing_of_edges_page() {
+    joined_anywhere(MockApp::start_page, TEXT, 0..8);
+}
+
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn runs_joined_anywhere_lose_nothing_of_nested_controls() {
+    joined_anywhere(MockApp::start_nested, NESTED, 0..2);
+}
+
+/// A runtime id as text is that of a list of its numbers, by which a run knows
+/// the controls that the one before it left open.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn a_runtime_id_is_known_by_its_numbers() {
+    let app = MockApp::start_page();
+    let page = Page::of(app.window());
+    let mut b = Builder::new();
+    let within = text(&mut b, &page.document);
+    let id = b.property(within.element, UIA_RuntimeIdPropertyId.0);
+    let numbers = b.new_array();
+    for number in runtime_id(&page.document) {
+        let number = b.int(number);
+        b.array_append(numbers, number);
+    }
+    let [id, numbers] = [b.stringify(id), b.stringify(numbers)];
+    let same = b.equal(id, numbers);
+    let same = b.add_to_results(same);
+    let ran = b.finish().execute().expect("the program");
+    assert!(ran.get(same).expect("whether they are one"));
 }
 
 /// About what a program may execute.
@@ -238,7 +404,9 @@ const SPOKEN: [i32; 4] = [40004, 40031, 40034, 40035];
 
 /// The runs that a line of 1, 30 and 130 links takes, with the instructions
 /// executed and charged, asked as Core asks and lent as much as a program may.
-pub(super) fn a_line_of_many_links_is_read_in_few_runs() {
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn a_line_of_many_links_is_read_in_few_runs() {
     let app = MockApp::start_links();
     let page = Page::of(app.window());
     let properties: Vec<i32> = (30_000..30_054).collect();
@@ -249,53 +417,23 @@ pub(super) fn a_line_of_many_links_is_read_in_few_runs() {
         let place = (at, at + i32::try_from(line.len()).expect("a short line"));
         at = place.1;
         for lent in [LENT, 4_500] {
-            let mut said = String::new();
-            let (mut runs, mut starts) = (Vec::new(), 0);
-            let mut left = None;
-            loop {
-                if lent < LENT {
-                    counting::start();
-                }
-                let read = read_by(
-                    &page,
-                    |b, within| match &left {
-                        Some(left) => b.import_text_range(left),
-                        None => range(b, within, place),
-                    },
-                    (&properties, &SPOKEN),
-                    lent,
-                );
-                let executed = counting::stop().into_iter().flatten().next();
-                let kept = if read.whole {
-                    &read.said[..]
-                } else {
-                    &read.said[..read.clean]
-                };
-                runs.push((executed, read.charged));
-                starts += kept.iter().filter(|piece| piece.contains('<')).count();
-                said.extend(
-                    kept.iter()
-                        .filter(|piece| !piece.starts_with(['<', '~', '>']))
-                        .cloned(),
-                );
-                if read.whole {
-                    break;
-                }
-                assert!(read.clean > 0, "a run of {links} links went on by nothing");
-                left = read.left;
-            }
+            let read = read_by(&page, place, (&properties, &SPOKEN), lent, lent < LENT);
             println!(
-                "RESULT {links} links lent {lent}: {} runs, {runs:?}",
-                runs.len()
+                "RESULT {links} links lent {lent}: {} runs, {:?}",
+                read.runs.len(),
+                read.runs
             );
-            assert_eq!(said, line);
+            assert!(read.whole, "a run of {links} links went on by nothing");
+            let starts = read.said.iter().filter(|piece| piece.contains('<')).count();
+            let texts = read
+                .said
+                .iter()
+                .filter(|piece| !piece.starts_with(['<', '~', '>']));
+            assert_eq!(texts.cloned().collect::<String>(), line);
             assert_eq!(starts, links);
-            let within = |(executed, charged): &(Option<u32>, i32)| {
-                *charged <= lent && executed.is_none_or(|ran| i64::from(ran) <= i64::from(*charged))
-            };
-            assert!(runs.iter().all(within), "{runs:?}");
+            within(&read, lent);
             if lent == LENT {
-                assert_eq!(runs.len(), if links == 130 { 4 } else { 1 });
+                assert_eq!(read.runs.len(), if links == 130 { 4 } else { 1 });
             }
         }
     }

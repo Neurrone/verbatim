@@ -98,6 +98,14 @@ impl MockApp {
         Self::start_over(Api::Uia, "links.json")
     }
 
+    /// The same over a document whose lines each have a place where two runs
+    /// that join could lose something (`fixtures/joins.json`): mixed text before
+    /// a link and inside one, text after a group, a group in a group, and a
+    /// navigation region round a list of the same span.
+    pub fn start_joins() -> Self {
+        Self::start_over(Api::Uia, "joins.json")
+    }
+
     /// The same over a text field alone, whose text is that of `fixture` and
     /// moves a point from its last unit to its end, answering that it moved.
     pub fn start_ending(fixture: &str) -> Self {

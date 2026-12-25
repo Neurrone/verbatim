@@ -31,6 +31,10 @@ pub enum Unread {
     NoList,
     /// A run read no part of a text that another could go on from.
     NoProgress,
+    /// A control of a text gives no runtime id, by which a program knows one.
+    NoRuntimeId,
+    /// A run had no room for the controls around a text.
+    TooDeep,
     /// A read the replay's recording does not answer, a miss its source
     /// listed; never live.
     Missed(Missed),
@@ -43,6 +47,8 @@ impl fmt::Display for Unread {
             Self::NullRange => f.write_str("a range result is null"),
             Self::UnitMissing => f.write_str("a unit after one with a next was not found"),
             Self::NoList => f.write_str("the controls and the text are not those of the pieces"),
+            Self::NoRuntimeId => f.write_str("a control gives no runtime id"),
+            Self::TooDeep => f.write_str("a text is in more controls than a run has room for"),
             Self::NoProgress => f.write_str("a run left nothing to go on from"),
             Self::Missed(_) => f.write_str("the recording does not answer a read"),
         }

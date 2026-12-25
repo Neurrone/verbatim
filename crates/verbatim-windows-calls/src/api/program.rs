@@ -121,11 +121,58 @@ pub enum Reading {
     Units(TextUnit),
 }
 
+/// A range whose children a `Fields` was reading.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct FieldsFrame<R> {
+    /// It.
+    pub range: R,
+    /// The place of its next child.
+    pub next: u32,
+    /// How many children it has: another number means another list, in which
+    /// `next` says nothing.
+    pub size: u32,
+}
+
+/// Where a `Fields` stopped: what the next one goes on with, so that the two
+/// make the list that one would.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct FieldsPlace<R> {
+    /// A range whose end is where the text is read to.
+    pub reached: R,
+    /// The runtime id of each control open there, outermost first, empty for
+    /// one that has gone.
+    pub open: Vec<Vec<i32>>,
+    /// The ranges it was reading: the unit's, then that of each of the
+    /// innermost controls open, but for those around the unit.
+    pub frames: Vec<FieldsFrame<R>>,
+}
+
+/// Where a `Fields` begins.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldsFrom {
+    /// At the start of this range.
+    Start(Spot),
+    /// Where another stopped.
+    Stopped(FieldsPlace<Spot>),
+}
+
+impl FieldsFrom {
+    fn spots(&self) -> Vec<Spot> {
+        match self {
+            Self::Start(range) => vec![*range],
+            Self::Stopped(place) => std::iter::once(place.reached)
+                .chain(place.frames.iter().map(|frame| frame.range))
+                .collect(),
+        }
+    }
+}
+
 /// The read of a range with its controls and formatting.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Fields {
-    /// The range.
-    pub range: Spot,
+    /// Where it begins.
+    pub from: FieldsFrom,
     /// The properties each control's element is answered with in its cache.
     pub properties: Vec<UiaPropertyId>,
     /// The attributes read of each run of text.
@@ -202,7 +249,7 @@ impl Shape {
             Self::ReadRange(ends) | Self::Select(ends) => ends.spots().collect(),
             Self::ComparePoints { point, than } => vec![*point, *than],
             Self::CompareSelection { before, after, .. } => vec![*before, *after],
-            Self::Fields(fields) => vec![fields.range],
+            Self::Fields(fields) => fields.from.spots(),
         }
     }
 
@@ -271,6 +318,15 @@ impl Shapes {
                 fields.lent = instructions;
             }
         }
+    }
+
+    /// Whether a program of it may run again: one that goes on where another
+    /// stopped holds that place, which is met once.
+    #[must_use]
+    pub fn recur(&self) -> bool {
+        !self.0.iter().any(|shape| {
+            matches!(shape, Shape::Fields(fields) if matches!(fields.from, FieldsFrom::Stopped(_)))
+        })
     }
 
     /// Whether one of its steps selects, which its run does in the
@@ -462,8 +518,8 @@ pub enum StepRead<R, E = R> {
 /// A `Fields`'s registers: what was read of a range, in reading order.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FieldsAnswer<R, E = R> {
-    /// Whether the range was read to its end.
-    pub whole: Got<bool>,
+    /// How the read ended.
+    pub ended: Got<FieldsEnd>,
     /// The pieces.
     pub pieces: Got<Vec<FieldPiece>>,
     /// The element of each piece that starts a control, with its cache; none
@@ -474,11 +530,25 @@ pub struct FieldsAnswer<R, E = R> {
     /// Each run's formatting: the value of each attribute asked, or the code
     /// their read failed with.
     pub formats: Got<Vec<Result<Vec<Raw>, i32>>>,
-    /// How many pieces come before the last place another run can go on from,
-    /// none for no place.
-    pub clean: Got<u32>,
-    /// What is left from that place.
-    pub rest: RangeGot<R>,
+    /// Where the text is read to: the end of this range.
+    pub reached: RangeGot<R>,
+    /// The ranges it was reading when it ended with no more room, outermost
+    /// first.
+    pub frames: Got<Vec<FieldsFrame<R>>>,
+}
+
+/// How a `Fields` ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldsEnd {
+    /// It read the range to its end.
+    Whole,
+    /// It had no room for more: another can go on.
+    NoRoom,
+    /// A control gives no runtime id, by which a program knows one.
+    NoRuntimeId,
+    /// It had no room for the controls around the range.
+    TooDeep,
 }
 
 /// One piece of what a `Fields` read.
@@ -495,12 +565,12 @@ pub enum FieldPiece {
         leaf: bool,
         /// Its range is empty.
         empty: bool,
-    },
-    /// A control ends.
-    End {
         /// It goes on past the range.
         later: bool,
     },
+    /// The innermost control open ends. Those around the range, which the read
+    /// begins with, end with it, and nothing says so.
+    End,
 }
 
 /// A range register's value: a range, or none for a null.
@@ -661,13 +731,25 @@ impl<'a, F, G> Through<'_, F, G> {
             Err(failure) => Err(*failure),
         };
         Ok(FieldsAnswer {
-            whole: fields.whole,
+            ended: fields.ended,
             pieces: fields.pieces.clone(),
             elements,
             texts: fields.texts.clone(),
             formats: fields.formats.clone(),
-            clean: fields.clean,
-            rest: self.range(&fields.rest)?,
+            reached: self.range(&fields.reached)?,
+            frames: match &fields.frames {
+                Ok(frames) => Ok(frames
+                    .iter()
+                    .map(|frame| {
+                        Ok(FieldsFrame {
+                            range: (self.0)(&frame.range)?,
+                            next: frame.next,
+                            size: frame.size,
+                        })
+                    })
+                    .collect::<Result<_, X>>()?),
+                Err(failure) => Err(*failure),
+            },
         })
     }
 

@@ -17,8 +17,8 @@ use verbatim_recording::raw::{F64Bits, Raw, RawAnswer};
 use verbatim_recording::utf16::Utf16;
 use verbatim_uia_rops::{Error, Import, Outcome, ProgramCache, Read, Reg, StrRead, Value, kind};
 use verbatim_windows_calls::api::program::{
-    CaretAnswer, FieldsAnswer, Got, MoveAnswer, ProgramAnswer, ProgramFailure, RangeGot,
-    SelectionAnswer, Shape, Shapes, StepAnswer, StepRead, Text, TextAnswer, UnitAnswer,
+    CaretAnswer, FieldsAnswer, FieldsFrame, Got, MoveAnswer, ProgramAnswer, ProgramFailure,
+    RangeGot, SelectionAnswer, Shape, Shapes, StepAnswer, StepRead, Text, TextAnswer, UnitAnswer,
     VisibleAnswer,
 };
 
@@ -57,7 +57,13 @@ pub(crate) fn run(
             .collect();
         emit::program(b, element, &ranges, shapes)
     };
-    let (operation, registers) = programs.operation(shapes.clone(), imports, build);
+    let (operation, registers) = if shapes.recur() {
+        programs.operation(shapes.clone(), imports, build)
+    } else {
+        let mut b = verbatim_uia_rops::Builder::new();
+        let registers = build(&mut b);
+        (b.finish(), registers)
+    };
     let outcome = operation.execute().map_err(failure)?;
     let Registers { text, steps } = registers;
     Ok(ProgramAnswer {
@@ -242,7 +248,12 @@ fn fields_of(
     held: impl Fn(IUIAutomationElement) -> Element,
 ) -> FieldsAnswer<Range, Element> {
     FieldsAnswer {
-        whole: got(outcome, registers.whole),
+        ended: got(outcome, registers.ended).and_then(|code| {
+            fields::end(code).ok_or(ProgramFailure::ResultType {
+                operand: registers.ended.id().0,
+                code: E_NOINTERFACE.0,
+            })
+        }),
         pieces: list(outcome, registers.pieces, |value| {
             int(&value).and_then(fields::piece)
         }),
@@ -264,8 +275,29 @@ fn fields_of(
             }
             int(&value).map(Err)
         }),
-        clean: got(outcome, registers.clean),
-        rest: range(outcome, registers.rest),
+        reached: range(outcome, registers.reached),
+        frames: list(outcome, registers.frames, frame),
+    }
+}
+
+/// A range that was being read, as the program keeps it.
+fn frame(value: Value) -> Option<FieldsFrame<Range>> {
+    let Value::Array(values) = value else {
+        return None;
+    };
+    match <[Value; 3]>::try_from(values) {
+        Ok(
+            [
+                Value::TextRange(range),
+                Value::Uint(next),
+                Value::Uint(size),
+            ],
+        ) => Some(FieldsFrame {
+            range: Range(range),
+            next,
+            size,
+        }),
+        Ok(_) | Err(_) => None,
     }
 }
 

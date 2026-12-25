@@ -577,6 +577,7 @@ impl<A: Apis> Plan<A> {
             fields,
         } = self;
         if let Some(lent) = table::LIMIT.saturating_sub(cost).checked_div(fields) {
+            let lent = platform.lent(lent);
             shapes.lend(lent);
             cost = cost.saturating_add(lent.saturating_mul(fields));
         }

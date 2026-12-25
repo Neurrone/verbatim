@@ -190,6 +190,8 @@ pub struct Platform<A: Apis> {
     runs: Runs,
     /// Its call caches, which its worker's part holds.
     caches: Caches<A::Request, A::Walker>,
+    /// The most instructions a read of a text's controls is lent.
+    lends: u32,
 }
 
 /// A platform's call caches, kept until its worker ends and saved in the
@@ -316,7 +318,19 @@ impl<A: Apis> Platform<A> {
             ),
             runs,
             caches: Caches::new(),
+            lends: u32::MAX,
         }
+    }
+
+    /// Lends no read of a text's controls more than `instructions`, so that the
+    /// API matrix makes two runs join at each place they can.
+    pub const fn lend_at_most(&mut self, instructions: u32) {
+        self.lends = instructions;
+    }
+
+    /// `spare`, or the most a read of a text's controls is lent.
+    pub(crate) fn lent(&self, spare: u32) -> u32 {
+        spare.min(self.lends)
     }
 
     /// A platform over `api` with the caches a worker's part held.

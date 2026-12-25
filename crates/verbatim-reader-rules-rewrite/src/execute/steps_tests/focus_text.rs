@@ -17,8 +17,9 @@ use verbatim_protocol::peer::batch::{
     ReadText, ReadTextWithFormatting, StepOutcome, StepPlace, Subject,
 };
 use verbatim_windows_calls::api::program::{
-    CaretAnswer, Ends, FieldPiece, Fields, FieldsAnswer, Of, ProgramAnswer, ProgramFailure,
-    Reading, SelectionAnswer, Shape, Shapes, Spot, StepAnswer, StepRead, TextAnswer, UnitAnswer,
+    CaretAnswer, Ends, FieldPiece, Fields, FieldsAnswer, FieldsEnd, FieldsFrom, Of, ProgramAnswer,
+    ProgramFailure, Reading, SelectionAnswer, Shape, Shapes, Spot, StepAnswer, StepRead,
+    TextAnswer, UnitAnswer,
 };
 use verbatim_windows_calls::api::uia::{TextUnit as RangeUnit, UiaAttributeId};
 use verbatim_windows_calls::raw::{Raw, RawAnswer};
@@ -196,7 +197,7 @@ fn a_read_with_formatting_is_in_the_program_of_the_steps_beside_it() {
             char_offset: false,
         },
         Shape::Fields(Fields {
-            range: Spot::Step(3, Of::Chunk),
+            from: FieldsFrom::Start(Spot::Step(3, Of::Chunk)),
             properties: vec![NATIVE_WINDOW],
             // The language, which is asked whatever is.
             attributes: vec![UiaAttributeId(40004)],
@@ -216,7 +217,7 @@ fn a_read_with_formatting_is_in_the_program_of_the_steps_beside_it() {
     let line = answered.steps.last().cloned().expect("the line's read");
     let caret = answered.steps.first().cloned().expect("the caret's read");
     let fields = StepRead::Fields(FieldsAnswer {
-        whole: Ok(true),
+        ended: Ok(FieldsEnd::Whole),
         pieces: Ok(vec![FieldPiece::Run]),
         elements: Ok(Vec::new()),
         texts: Ok(vec![Some(Utf16::from("one two\r"))]),
@@ -224,8 +225,8 @@ fn a_read_with_formatting_is_in_the_program_of_the_steps_beside_it() {
             vt: 13,
             v: Raw::NotSupported,
         }))])]),
-        clean: Ok(0),
-        rest: Ok(Some(el("line"))),
+        reached: Ok(Some(el("line"))),
+        frames: Ok(Vec::new()),
     });
     answered.steps.extend([
         line,

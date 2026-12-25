@@ -3,9 +3,9 @@
 //! error ending it.
 
 use super::{
-    CaretAnswer, Ends, FieldPiece, FieldsAnswer, MoveAnswer, Movement, Of, ProgramAnswer,
-    ProgramFailure, Reading, Shape, Shapes, Spot, StepAnswer, StepRead, TextAnswer, UnitAnswer,
-    VisibleAnswer,
+    CaretAnswer, Ends, FieldPiece, FieldsAnswer, FieldsEnd, FieldsFrame, MoveAnswer, Movement, Of,
+    ProgramAnswer, ProgramFailure, Reading, Shape, Shapes, Spot, StepAnswer, StepRead, TextAnswer,
+    UnitAnswer, VisibleAnswer,
 };
 use crate::api::uia::TextUnit;
 use crate::utf16::Utf16;
@@ -66,13 +66,24 @@ fn answer<R>(r: impl Fn(u32) -> R) -> ProgramAnswer<R> {
             })),
             step(StepRead::ComparePoints(Ok(1))),
             step(StepRead::Fields(FieldsAnswer {
-                whole: Ok(false),
+                ended: Ok(FieldsEnd::NoRoom),
                 pieces: Ok(vec![FieldPiece::Run]),
                 elements: Ok(vec![Some(r(11)), None, Some(r(12))]),
                 texts: Ok(Vec::new()),
                 formats: Ok(vec![Err(-7)]),
-                clean: Ok(1),
-                rest: Ok(Some(r(13))),
+                reached: Ok(Some(r(13))),
+                frames: Ok(vec![
+                    FieldsFrame {
+                        range: r(14),
+                        next: 2,
+                        size: 3,
+                    },
+                    FieldsFrame {
+                        range: r(15),
+                        next: 0,
+                        size: 1,
+                    },
+                ]),
             })),
         ],
     }
@@ -96,7 +107,7 @@ fn an_answer_through_a_function_gives_each_range_in_order() {
     );
     assert_eq!(elements, [11, 12]);
     assert_eq!(through, Ok(answer(|n| format!("r{n}"))));
-    assert_eq!(seen, (1..=10).chain([13]).collect::<Vec<_>>());
+    assert_eq!(seen, (1..=10).chain(13..=15).collect::<Vec<_>>());
 }
 
 /// The function's first error is the answer's, and no range after it is

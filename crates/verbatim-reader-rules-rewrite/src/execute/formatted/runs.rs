@@ -1,9 +1,8 @@
 //! The read of a text's controls and formatting by a remote program: what a
 //! program is asked, and the join of its runs into the list the calls make
 //! (`docs/design/rewrite/text-with-formatting.md`, "The remote program"). A
-//! run that stops short is gone on from the last place it could be left at; a
-//! unit whose run fails, or leaves no such place, is read by calls from its
-//! start.
+//! run that stops short answers where it was, which the next one takes up; a unit
+//! whose run fails, or reads nothing, is read by calls from its start.
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::Format;
@@ -13,14 +12,15 @@ use verbatim_protocol::peer::batch::{
 use verbatim_protocol::peer::{AppFailure, Failure, Time};
 use verbatim_windows_calls::api::Unmade;
 use verbatim_windows_calls::api::program::{
-    FieldPiece, Fields, FieldsAnswer, ProgramAnswer, ProgramFailure, Shape, Shapes, Spot, StepRead,
+    FieldPiece, Fields, FieldsAnswer, FieldsEnd, FieldsFrame, FieldsFrom, FieldsPlace,
+    ProgramAnswer, ProgramFailure, Shape, Shapes, Spot, StepRead,
 };
 use verbatim_windows_calls::raw::Raw;
 
 use super::Read;
 use super::attributes::{self, Attributes};
 use super::list::{Full, List};
-use super::walk::{Stop, Walk};
+use super::walk::{Known, Stop, Walk};
 use crate::answers;
 use crate::arena::Node;
 use crate::execute::text::text_of;
@@ -35,12 +35,15 @@ use crate::values::{ControlReads, alone};
 /// for `step`, lent nothing yet.
 pub(crate) fn fields(step: &ReadTextWithFormatting, range: Spot) -> Fields {
     Fields {
-        range,
+        from: FieldsFrom::Start(range),
         properties: ControlReads::new(&step.controls).cache,
         attributes: attributes::ids(step.formats),
         lent: 0,
     }
 }
+
+/// Where another run goes on, with the ranges it is given.
+type Rest<R> = (FieldsFrom, Vec<R>);
 
 /// Why a unit's runs ended before all of it was read.
 enum Unfinished {
@@ -147,32 +150,36 @@ impl<P: Apis> Walk<'_, P> {
     ) -> Result<(), Unfinished> {
         let mut part = match first {
             Some(first) => first,
-            None => self.run_on(unit)?,
+            None => self.run_from(FieldsFrom::Start(Spot::Imported(0)), &vec![unit.clone()])?,
         };
-        while let Some(rest) = self.join(part)? {
-            part = self.run_on(&rest)?;
+        // How each control open ends, outermost first.
+        let mut ends = Vec::new();
+        while let Some((from, ranges)) = self.join(part, &mut ends)? {
+            part = self.run_from(from, &ranges)?;
         }
         Ok(())
     }
 
-    /// Runs a program on `range` alone.
-    fn run_on(
+    /// Runs a program that reads `from` alone, `ranges` those it is given.
+    fn run_from(
         &mut self,
-        range: &P::Range,
+        from: FieldsFrom,
+        ranges: &Vec<P::Range>,
     ) -> Result<FieldsAnswer<P::Range, P::Element>, Unfinished> {
         let mut shapes = Shapes::new();
         let shape = Shape::Fields(Fields {
-            range: Spot::Imported(0),
+            from,
             properties: self.controls.cache.clone(),
             attributes: self.attributes.clone(),
-            lent: table::LIMIT.saturating_sub(table::ALONE),
+            lent: self
+                .platform
+                .lent(table::LIMIT.saturating_sub(table::ALONE)),
         });
         if shapes.push(shape).is_err() {
             return Err(Unread::NoList.into());
         }
         let element = self.root.element.clone();
-        let ranges = vec![range.clone()];
-        let answer = match self.on()?.api().run(&element, &ranges, &shapes) {
+        let answer = match self.on()?.api().run(&element, ranges, &shapes) {
             Ok(answer) => answer?,
             Err(Unmade::Refused) => return Err(CallError::Refused.into()),
             Err(Unmade::Missed(miss)) => return Err(CallError::Missed(miss.into()).into()),
@@ -185,38 +192,23 @@ impl<P: Apis> Walk<'_, P> {
         }
     }
 
-    /// Joins to the list what a run read, up to where another can go on from:
-    /// the range it left, none when it read all.
+    /// Joins to the list what a run read, `ends` how each control open will end:
+    /// where another goes on, with the ranges it is given, none when all is read.
     fn join(
         &mut self,
         part: FieldsAnswer<P::Range, P::Element>,
-    ) -> Result<Option<P::Range>, Unfinished> {
-        let (whole, mut pieces) = (part.whole?, part.pieces?);
-        if !whole {
-            let clean = usize::try_from(part.clean?).unwrap_or(usize::MAX);
-            if clean == 0 {
-                return Err(Unread::NoProgress.into());
-            }
-            pieces.truncate(clean);
+        ends: &mut Vec<EndEdge>,
+    ) -> Result<Option<Rest<P::Range>>, Unfinished> {
+        let (ended, pieces) = (part.ended?, part.pieces?);
+        match ended {
+            FieldsEnd::NoRoom if pieces.is_empty() => return Err(Unread::NoProgress.into()),
+            FieldsEnd::Whole | FieldsEnd::NoRoom => {}
+            FieldsEnd::NoRuntimeId => return Err(Unread::NoRuntimeId.into()),
+            FieldsEnd::TooDeep => return Err(Unread::TooDeep.into()),
         }
-        let mut elements = part.elements?.into_iter().peekable();
+        let mut elements = part.elements?.into_iter();
         let mut runs = part.texts?.into_iter().zip(part.formats?);
-        // A fresh read gives the controls open at its start first, outermost
-        // first: those the list has open already go on.
-        let mut going_on = Some(0);
         for piece in pieces {
-            if let Some(depth) = going_on {
-                if self.goes_on(piece, elements.peek(), depth)? {
-                    elements.next();
-                    going_on = Some(depth.saturating_add(1));
-                    continue;
-                }
-                // One not met again ends where the last run stopped.
-                while self.open.len() > depth {
-                    self.end(EndEdge::Later);
-                }
-                going_on = None;
-            }
             match piece {
                 FieldPiece::Run => {
                     let (text, format) = runs.next().ok_or(Unread::NoList)?;
@@ -229,7 +221,9 @@ impl<P: Apis> Walk<'_, P> {
                     earlier,
                     leaf,
                     empty,
+                    later,
                 } => {
+                    ends.push(if later { EndEdge::Later } else { EndEdge::Here });
                     let edge = if earlier {
                         StartEdge::Earlier
                     } else {
@@ -247,48 +241,51 @@ impl<P: Apis> Walk<'_, P> {
                         let control = self.known(element)?;
                         self.start(&control, edge, inner, empty)?;
                     } else {
-                        // It has gone. What is in it is read, and the text's
-                        // own element, which is never a control, holds its
-                        // place among those open.
+                        // It has gone. What is in it is read, and it holds its
+                        // place among those open with no key.
                         self.list.start(None)?;
                         let around = self.open.last().map_or(&self.window, |(_, window)| window);
-                        self.open.push((self.root.clone(), around.clone()));
+                        let gone = Known {
+                            element: self.root.element.clone(),
+                            key: None,
+                        };
+                        self.open.push((gone, around.clone()));
                     }
                 }
-                FieldPiece::End { later } => {
-                    if self.open.is_empty() {
-                        return Err(Unread::NoList.into());
-                    }
-                    self.end(if later { EndEdge::Later } else { EndEdge::Here });
-                }
+                FieldPiece::End => self.end(ends.pop().ok_or(Unread::NoList)?),
             }
         }
-        if !whole {
-            self.list.note_clean();
-            return Ok(Some(part.rest?.ok_or(Unread::NullRange)?));
+        if ended == FieldsEnd::Whole {
+            // Those around the unit.
+            while let Some(edge) = ends.pop() {
+                self.end(edge);
+            }
+            return Ok(None);
         }
-        if self.open.is_empty() {
-            Ok(None)
-        } else {
-            Err(Unread::NoList.into())
-        }
-    }
-
-    /// Whether `piece` starts, as one that had started before, the control open
-    /// at `depth`; `element` is its element.
-    fn goes_on(
-        &mut self,
-        piece: FieldPiece,
-        element: Option<&Option<P::Element>>,
-        depth: usize,
-    ) -> Result<bool, Stop> {
-        let (FieldPiece::Start { earlier: true, .. }, Some(Some(element)), Some((open, _))) =
-            (piece, element, self.open.get(depth).cloned())
-        else {
-            return Ok(false);
+        let mut ranges = vec![part.reached?.ok_or(Unread::NullRange)?];
+        let frame = |frame: FieldsFrame<P::Range>| {
+            let range = Spot::Imported(ranges.len());
+            ranges.push(frame.range);
+            FieldsFrame {
+                range,
+                next: frame.next,
+                size: frame.size,
+            }
         };
-        let element = self.known(element.clone())?;
-        self.is(&element, &open)
+        let frames: Vec<_> = part.frames?.into_iter().map(frame).collect();
+        if frames.is_empty() || frames.len() > self.open.len().saturating_add(1) {
+            return Err(Unread::NoList.into());
+        }
+        let id = |(control, _): &(Known<P::Element>, _)| {
+            let key = control.key.as_ref();
+            key.map_or_else(Vec::new, |key| key.runtime_id().0.clone())
+        };
+        let from = FieldsFrom::Stopped(FieldsPlace {
+            reached: Spot::Imported(0),
+            open: self.open.iter().map(id).collect(),
+            frames,
+        });
+        Ok(Some((from, ranges)))
     }
 
     /// The formatting a program read, or why its read failed.

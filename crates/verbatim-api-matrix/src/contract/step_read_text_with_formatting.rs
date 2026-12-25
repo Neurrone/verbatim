@@ -2,10 +2,13 @@
 //! answer, whole, over mockapp's pages; the runs that a line of many links
 //! takes; and a line that no program can read.
 
-use super::{element_properties, fields};
+use std::collections::BTreeMap;
+use std::iter::StepBy;
+use std::ops::Range;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use verbatim_log::LineKind;
 use verbatim_protocol::peer::batch::{
     Done, Op, Piece, ReaderFormattedChunks, StepOutcome, Subject,
 };
@@ -13,6 +16,7 @@ use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::walk::StepMove;
 use verbatim_reader_rules_rewrite::programs::run_segment;
 use verbatim_reader_rules_rewrite::run::Run;
+use verbatim_test_log::logged;
 use verbatim_win32::calls;
 
 use crate::common::{Driver, MockApp, Outcome, Reader, batch, element, path, window};
@@ -94,26 +98,13 @@ fn in_words(way: &Way) -> Vec<Vec<String>> {
     way.read.chunks.iter().map(said).collect()
 }
 
-/// Everything pinned of the program: the steps read as by calls here, then the
-/// program run alone and what its answer holds.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn contract() {
-    each_line_is_one_program();
-    many();
-    gone();
-    fields::each_line_is_read_as_by_calls();
-    fields::a_run_with_no_more_room_leaves_the_rest_from_a_clean_place();
-    fields::a_line_of_many_links_is_read_in_few_runs();
-    element_properties::a_cells_grid_and_headers_are_kept_in_a_runs_answer();
-    element_properties::a_child_gone_in_a_run_fails_what_reads_it_alone();
-}
-
 /// Every line of the page is read alike, each by one program; so is one in
 /// 20 controls, one in another, with an empty one before its
 /// link, one first and one last, which are dropped, and formatting that changes
 /// inside a word where the format unit does not end.
-fn each_line_is_one_program() {
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn contract() {
     let [programs, _] = both(&mut MockApp::start_page(), 9, None);
     assert_eq!((programs.read.chunks.len().get(), programs.calls), (8, 8));
 
@@ -131,8 +122,136 @@ fn each_line_is_one_program() {
     assert!(words[0].contains(&"*e".to_owned()), "{words:?}");
 }
 
+/// What reads with one budget after another gave.
+#[derive(Debug, Default)]
+struct Joined {
+    /// The budgets tried, and those with which programs read every line.
+    budgets: u32,
+    alone: u32,
+    /// The highest budget with which the calls read a line.
+    by_calls: u32,
+    /// The most programs one read took.
+    most: u32,
+    /// The first difference from the calls' answer, with the budgets it had.
+    wrong: BTreeMap<(Option<String>, Option<String>), Vec<u32>>,
+}
+
+/// How many mockapps a page is read in at once.
+const AT_ONCE: usize = 6;
+
+/// The lines of the page `start` opens, by calls, and by programs lent each of
+/// `budgets` at most, up to one with which each of the `lines` is one program:
+/// the same answer, wherever two runs join. Under a budget that is too small to
+/// begin a line the calls read it, which says nothing of a join.
+fn joined(start: fn() -> MockApp, lines: u32, budgets: &StepBy<Range<u32>>) {
+    let reads = std::thread::scope(|scope| {
+        let share = |first| {
+            let mine = budgets.clone().skip(first).step_by(AT_ONCE);
+            scope.spawn(move || joined_in(&start(), lines, mine))
+        };
+        let shares: Vec<_> = (0..AT_ONCE).map(share).collect();
+        let mut all = Joined::default();
+        for share in shares {
+            let read = share.join().expect("its reads");
+            all.budgets += read.budgets;
+            all.alone += read.alone;
+            all.by_calls = all.by_calls.max(read.by_calls);
+            all.most = all.most.max(read.most);
+            for (difference, budgets) in read.wrong {
+                all.wrong.entry(difference).or_default().extend(budgets);
+            }
+        }
+        all
+    });
+    println!(
+        "RESULT {lines} lines, {} budgets, {} by programs alone, all above {}; at most {} programs",
+        reads.budgets, reads.alone, reads.by_calls, reads.most
+    );
+    assert!(reads.wrong.is_empty(), "{:#?}", reads.wrong);
+    assert!(reads.alone > 10 && reads.most > lines, "{reads:?}");
+}
+
+fn joined_in(app: &MockApp, count: u32, budgets: impl Iterator<Item = u32>) -> Joined {
+    let mut reader = Reader::new();
+    let found = reader.keep(vec![path(window(app), &[StepMove::LastChild], &[])]);
+    let page = || {
+        let page = Subject::from(&element(found.last().expect("the page's outcome")));
+        lines(page, u16::try_from(count).expect("few lines") + 1)
+    };
+    let by_calls: Driver = Box::new(|platform, mut segment| segment.run_calls(platform, 0));
+    let expected = whole(&timed(&reader, page(), by_calls).read);
+    let mut joined = Joined::default();
+    for budget in budgets {
+        let fell = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&fell);
+        let within: Driver = Box::new(move |platform, segment| {
+            platform.lend_at_most(budget);
+            let (ran, lines) = logged(|| run_segment(platform, segment));
+            let fell = lines
+                .into_iter()
+                .filter(|line| line.kind == LineKind::UiaClassicFallback);
+            *seen.lock().expect("held by no other") = fell.collect();
+            ran
+        });
+        let way = timed(&reader, page(), within);
+        let fell = fell.lock().expect("held by no other");
+        for line in fell.iter() {
+            let line = format!("{line:?}");
+            let small = ["nothing to go on", "more controls than a run has room for"];
+            let small = small.iter().any(|why| line.contains(why));
+            assert!(small, "lent {budget}: {line}");
+        }
+        joined.budgets += 1;
+        if fell.is_empty() {
+            joined.alone += 1;
+            joined.most = joined.most.max(way.calls);
+        } else {
+            joined.by_calls = budget;
+        }
+        let read = whole(&way.read);
+        if read != expected {
+            let at = (0..=read.len()).find(|at| read.get(*at) != expected.get(*at));
+            let [read, expected] =
+                [read, expected.clone()].map(|way| at.and_then(|at: usize| way.get(at).cloned()));
+            let same = joined.wrong.entry((read, expected)).or_default();
+            same.push(budget);
+        }
+        if fell.is_empty() && way.calls == count {
+            break;
+        }
+    }
+    joined
+}
+
+/// Two runs of a line join with nothing lost and nothing read otherwise,
+/// wherever the first one stopped: each page is read with one budget in 29 up
+/// to the whole of its longest line. The program alone is read with every one
+/// (`contract/fields.rs`).
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn joins() {
+    joined(MockApp::start_joins, 6, &(300..9_900).step_by(29));
+}
+
+/// The same of the page as Edge gives it, and of the nested one.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn joins_of_pages() {
+    joined(MockApp::start_page, 8, &(300..9_900).step_by(29));
+    joined(MockApp::start_nested, 2, &(300..9_900).step_by(29));
+}
+
+/// The same of the lines of many links, with one budget in 390.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn joins_of_links() {
+    joined(MockApp::start_links, 4, &(600..9_900).step_by(390));
+}
+
 /// A line of 30 links is one program and one of 130 is four, joined where one
 /// stopped; 60 in a group are two, joined inside it; with the answer of the calls.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn many() {
     let mut app = MockApp::start_links();
     let runs = [1, 2, 3, 4].map(|lines| {
@@ -147,6 +266,8 @@ fn many() {
 }
 
 /// A link that has gone, which its paragraph still lists, is read as by calls.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn gone() {
     let [programs, _] = both(&mut MockApp::start_page(), 9, Some("disconnect news"));
     let first = &in_words(&programs)[0];

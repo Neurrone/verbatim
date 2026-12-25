@@ -295,8 +295,7 @@ fn emit(b: &mut Builder, cx: Cx, ranges: &[Range], done: &[Step], shape: &Shape)
     let point = |b: &mut Builder, spot: Spot| at_spot(b, cx, ranges, done, spot);
     match *shape {
         Shape::Fields(ref asked) => {
-            let range = point(b, asked.range);
-            Gathered::Fields(fields::walk(b, (cx.element, cx.pattern), range, asked))
+            Gathered::Fields(fields::walk(b, (cx.element, cx.pattern), point, asked))
         }
         Shape::Caret { char_offset } => Gathered::Caret(caret(b, cx, char_offset)),
         Shape::ReadText {

@@ -11,6 +11,7 @@
 mod element_properties;
 mod facts;
 mod fields;
+mod recorded;
 mod step_caret;
 mod step_compare_points;
 mod step_compare_selection;
