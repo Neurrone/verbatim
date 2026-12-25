@@ -100,10 +100,15 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 
 ### Text with controls and formatting
 
-Browse mode, Word and other documents need these. The read they speak from, its representation and the roles are in [the skeleton](skeleton.md#text-read-with-its-controls-and-formatting).
+Browse mode, Word and other documents need these. The read they speak from, its representation and the roles are in [the skeleton](skeleton.md#text-read-with-its-controls-and-formatting), and [its design](../design/rewrite/text-with-formatting.md) says how a line is compared with the last and what else is built here.
 
-- [ ] A control spoken as it is entered and left (`getControlFieldSpeech`, `nvda/source/speech/speech.py:2288`), as part of reading text with fields (`getTextInfoSpeech`, `nvda/source/speech/speech.py:1570`).
-- [ ] Formatting changes spoken (`getFormatFieldSpeech`, `nvda/source/speech/speech.py:2620`), with NVDA's negative for an attribute that disappears ("no bold", `nvda/source/speech/speech.py:2909`).
+Core already asks for controls and formatting after a caret key and at the focus of an edit field (`FocusPlan::spoken_text`, `crates/verbatim-core-rewrite/src/machinery/focus/kept.rs`), and only the text is spoken until this phase (Dickson, 2026-12-25). So on a web page read through UI Automation, until the first item below is built, Edge's stray white space after a control stays in the line, and a picture says neither that it is one nor its name.
+
+- [ ] What the application answered corrected once, before anything is compared or spoken, in the order of the design's "Rules, and raw or corrected": Core's own reading of each control and the rules, then NVDA's work on the whole list, for web pages in `nvda/source/NVDAObjects/UIA/web.py:193` to 340.
+- [ ] What was last spoken of a text, kept in the record of the object whose text it is (`SpeakTextInfoState`, `nvda/source/speech/speech.py:1494`; the design's "Comparing with what was last spoken").
+
+- [ ] A control spoken as it is entered and left (`getControlFieldSpeech`, `nvda/source/speech/speech.py:2288`), as part of reading text with fields (`getTextInfoSpeech`, `nvda/source/speech/speech.py:1570`). Which controls are said, and whether as a container or a single one, is `getPresentationCategory` (`nvda/source/textInfos/__init__.py:71`).
+- [ ] Formatting changes spoken (`getFormatFieldSpeech`, `nvda/source/speech/speech.py:2620`), with NVDA's negative for an attribute that disappears ("no bold", `nvda/source/speech/speech.py:2909`). First those that NVDA's default settings report and the read already asks for: links, headings, spelling and grammar errors, comments, bookmarks and revisions. With this item come the two parity entries that the design's "Differences from NVDA" names.
 - [ ] Tables in text: rows, columns and headers (`getTableInfoSpeech`, `nvda/source/speech/speech.py:3132`, for the size, column and row; `getControlFieldSpeech`, `nvda/source/speech/speech.py:2504`, for a cell's headers).
 - [ ] Indentation and spelling speech (`getIndentationSpeech`, `nvda/source/speech/speech.py:1064`; `getSpellingSpeech`, `nvda/source/speech/speech.py:597`).
 
