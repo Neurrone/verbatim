@@ -776,7 +776,7 @@ impl Cx {
     /// start, after a wait of the drain's that ended it: the job goes on in
     /// the drain's chain, as NVDA's watchdog counts from
     /// `processPendingEvents` (`api.py` 388). The focus job begins a second
-    /// chain so, once a dialog's text used up its first.
+    /// chain so for the focus's own event, once it read a dialog's text.
     pub(super) fn chain_from(&mut self, start: Time) {
         self.with_turn(false, |_shared, turn| {
             let mut turn = turn.borrow_mut();

@@ -12,7 +12,7 @@
 
 mod dialogs;
 
-pub(in crate::machinery) use dialogs::{TimeUsedUp, Undescribed, described};
+pub(in crate::machinery) use dialogs::{Described, Undescribed, described};
 
 use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::step::{Found, Read};

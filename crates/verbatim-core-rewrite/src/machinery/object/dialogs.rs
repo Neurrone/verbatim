@@ -109,31 +109,38 @@ pub(super) async fn text(cx: &mut Cx, dialog: &Undescribed) -> Result<Option<Str
     }
 }
 
-/// A dialog's text was not read in the job's time, its window did not answer or
-/// the user left it, so no later request of the job's chain can be answered.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::machinery) struct TimeUsedUp;
+/// What came of reading the text of a dialog in the focus ancestry.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::machinery) enum Described {
+    /// The entry is no dialog, or one with a description of its own: nothing
+    /// was asked.
+    NothingToRead,
+    /// The text was asked for: what the entry is presented as with it, or
+    /// `None` when it has none, or it could not be read.
+    Read(Option<Presented>),
+    /// The text was not read in the job's time, its window did not answer or
+    /// the user left it, so no later request of the job's chain can be
+    /// answered.
+    TimeUsedUp,
+}
 
 /// What the ancestry entry `on` is presented as, its text read now and written
 /// as its description in the focus's record, when it is a dialog with no
-/// description of its own; `None` when nothing changed. Why a text could not be
-/// read is logged, and the dialog is said without it.
-pub(in crate::machinery) async fn described(
-    cx: &mut Cx,
-    on: &On,
-) -> Result<Option<Presented>, TimeUsedUp> {
+/// description of its own. Why a text could not be read is logged, and the
+/// dialog is said without it.
+pub(in crate::machinery) async fn described(cx: &mut Cx, on: &On) -> Described {
     let Some(at) = on.ancestry_entry() else {
-        return Ok(None);
+        return Described::NothingToRead;
     };
     let dialog = cx.with(false, |shared| shared.core.focus.undescribed_at(&at));
     let Some(dialog) = dialog else {
-        return Ok(None);
+        return Described::NothingToRead;
     };
     let (why, ends) = match text_of(cx, &dialog).await {
-        Ok(text) if text.is_empty() => return Ok(None),
+        Ok(text) if text.is_empty() => return Described::Read(None),
         Ok(text) => {
             // An ancestry held no longer takes no text.
-            return Ok(cx.with(true, |shared| {
+            return Described::Read(cx.with(true, |shared| {
                 let focus = &mut shared.core.focus;
                 let (read, _, _) = focus.read_at_mut(&at)?;
                 *read = read.described(text);
@@ -142,17 +149,17 @@ pub(in crate::machinery) async fn described(
         }
         Err(NoText::Late(why)) => {
             let why = NoDialogText::Unread(NotRead::Unanswered(why));
-            (why, Err(TimeUsedUp))
+            (why, Described::TimeUsedUp)
         }
         // The reader stopped at the job's due.
         Err(NoText::Dialog(
             why @ NoDialogText::Unread(NotRead::Step(StepFailed::Failed(Failure::PastDue))),
-        )) => (why, Err(TimeUsedUp)),
-        Err(NoText::Dialog(why)) => (why, Ok(None)),
+        )) => (why, Described::TimeUsedUp),
+        Err(NoText::Dialog(why)) => (why, Described::Read(None)),
         Err(NoText::Defect(why)) => {
             let fault = PlanFault::no_place(why);
             cx.log(Decision::Defect(Defect::Plan(fault)));
-            return Ok(None);
+            return Described::Read(None);
         }
     };
     cx.log(Decision::NoDialogText(why));

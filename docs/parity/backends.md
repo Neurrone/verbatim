@@ -48,7 +48,7 @@ What users hear: an element that path does not reach, such as a Windows Terminal
 
 NVDA reads a focus's ancestors until they meet the previous focus's chain. Its watchdog cancels the main thread's COM calls once the thread has made no progress for 10 seconds, or for half a second when the focus is in another window (`nvda/source/watchdog.py` 133 to 240), counting afresh at each ancestor it compares (`nvda/source/api.py` 127). A cancelled call raises `CallCancelled` (`nvda/source/monkeyPatches/comtypesMonkeyPatches.py` 37 to 40), which ends the focus's event with nothing said (`nvda/source/eventHandler.py`, `executeEvent`). A UI Automation call is not cancelled so (`uia-facts/nothing-cancels-a-uia-call/`), and NVDA waits for its answer or UI Automation's own timeout.
 
-Verbatim, in the rewrite's Core: reads them the same way, but every request of the focus's job shares one due time, 11 seconds from the job's first (`HANDLING_DEADLINE`). Past it the job is given up and the focus is not committed.
+Verbatim, in the rewrite's Core: reads them the same way, but every request the focus's job makes before it commits the focus shares one due time, 11 seconds from the job's first (`HANDLING_DEADLINE`). Past it the job is given up and the focus is not committed. What is read after the commit is described in [the focus announcement](focus-announcement.md), "Dialog text, which NVDA reads on entering a dialog".
 
 What users hear: when the ancestors take longer, nothing of that focus. NVDA says nothing either when its watchdog cancels an MSAA call, and announces the focus late when its calls answer, as slow UI Automation ones can.
 

@@ -53,7 +53,7 @@ use super::event::{Event, EventElement};
 use super::events::{self, Ended, Refocused, Start};
 use super::failure::{GaveUp, OrEmpty as _};
 use super::links::Watcher;
-use super::object::{self, Object};
+use super::object::{self, Described, Object};
 use super::queue::{Entry, Running};
 use super::reducer::{Decision, NotKept, Shared};
 use super::settings::AppName;
@@ -760,7 +760,7 @@ async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Object>) -
     }) {
         cx.say([crate::machinery::speech::Span::new(said)]);
     }
-    let mut texts = DialogTexts::Read;
+    let mut texts = DialogTexts::NoneRead;
     for (ancestor, data, behaviours) in entered {
         let on = On::Ancestor(ancestor);
         let data = match texts.presented(cx, &on).await {
@@ -777,6 +777,7 @@ async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Object>) -
         Some(presented) => Gained::new(presented),
         None => data,
     };
+    texts.focus_has_its_own_time(cx);
     let _last = run_gaining(cx, &on, data.into(), behaviours).await;
     Ran::Ran
 }
@@ -800,9 +801,12 @@ async fn run_gaining(cx: &mut Cx, on: &On, what: What, behaviours: Behaviours) -
     }
 }
 
-/// Whether the texts of a commit's dialogs are still read.
+/// How far the texts of a commit's dialogs are read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum DialogTexts {
+    /// No dialog has had a text to read.
+    NoneRead,
+    /// Those met so far were read, all in the job's time.
     Read,
     /// One could not be read in time, so no later one is read, however many
     /// dialogs were entered.
@@ -813,19 +817,33 @@ impl DialogTexts {
     /// What the ancestry entry `on` is presented as with its text as its
     /// description, when it is a dialog with none of its own; `None` when it
     /// stays as the commit presented it.
-    ///
-    /// Once a text used up the job's time, the job's chain of requests begins
-    /// again, once at most, so that the focus's own text is still read.
     async fn presented(&mut self, cx: &mut Cx, on: &On) -> Option<Presented> {
         if *self == Self::Skipped {
             return None;
         }
-        let read = object::described(cx, on).await;
-        read.unwrap_or_else(|object::TimeUsedUp| {
-            *self = Self::Skipped;
-            cx.chain_from(cx.now());
-            None
-        })
+        match object::described(cx, on).await {
+            Described::NothingToRead => None,
+            Described::Read(presented) => {
+                *self = Self::Read;
+                presented
+            }
+            Described::TimeUsedUp => {
+                *self = Self::Skipped;
+                None
+            }
+        }
+    }
+
+    /// Begins the job's chain of requests again, once a dialog's text was
+    /// asked for, however it was answered: the focus's own event has 11
+    /// seconds, however little of the job's time the texts left. So the texts
+    /// share the job's first chain and the focus has the second, and there is
+    /// no third.
+    fn focus_has_its_own_time(self, cx: &mut Cx) {
+        match self {
+            Self::NoneRead => {}
+            Self::Read | Self::Skipped => cx.chain_from(cx.now()),
+        }
     }
 }
 

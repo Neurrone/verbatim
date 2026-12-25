@@ -147,6 +147,37 @@ fn endless_dialogs_take_the_jobs_time_once_and_the_focus_is_said() {
     assert_eq!(did, ["say c5 EditableText alpha"]);
 }
 
+/// A dialog's text read just before the job's time ran out: the dialog is
+/// said with it, and an edit field in it has 11 seconds of its own for its
+/// text, without which nothing of it would be said.
+#[test]
+fn a_dialogs_text_read_late_leaves_the_focus_time_for_its_own() {
+    let mut rig = on_a_pane();
+    enters(&mut rig, &[4]);
+    rig.pass(HANDLING_DEADLINE - CHECK).nothing();
+    let did = one_text(&mut rig, 4, "Saving");
+    assert_eq!(did, ["say c4 Dialog Saving", FOCUS_TEXT]);
+    rig.pass(HANDLING_DEADLINE - CHECK).nothing();
+    let did = inputs::text_read(&mut rig, "alpha");
+    assert_eq!(did, ["say c5 EditableText alpha"]);
+}
+
+/// A window that answers neither the dialog's text nor the edit field's: the
+/// dialog is said and the field is not, as NVDA says nothing of an object whose
+/// text raises, its name and role included, which it speaks only once the
+/// text is read (`speech/speech.py` 850 to 934).
+#[test]
+fn a_field_whose_own_text_is_not_answered_either_is_not_said() {
+    let mut rig = on_a_pane();
+    enters(&mut rig, &[4]);
+    let did = rig.pass(HANDLING_DEADLINE + CHECK);
+    assert_eq!(did, ["say c4 Dialog", FOCUS_TEXT, "cancel 40 Withdrawn"]);
+    let late = ["no dialog text Unread(Unanswered(NotResponding))"];
+    assert_eq!(rig.decided(), late);
+    let did = rig.pass(HANDLING_DEADLINE + CHECK);
+    assert_eq!(did, ["cancel 40 Withdrawn"]);
+}
+
 /// A handler of the outer dialog that moves the focus ends the rest: the inner
 /// dialog's text is never read, nor the inner dialog or the old focus said.
 #[test]
