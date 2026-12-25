@@ -77,10 +77,10 @@ The shape is open; it is recommended because an extension built for one version 
 Seven functions (open, with the shape), each one request. None holds several reads, since at the figures under "Cost" that is not worth it; an outpost's own read is measured before one is added:
 
 - `read`: properties of a node;
-- `path`: up to ten steps of parent, next, previous, first child or last child;
+- `path`: the control at a path written as a rule writes it, `"first-child.next"`, with `active-child` among its words (Claude, 2026-12-25). It takes any number of steps, each perhaps a call into the program; a path longer than one request holds takes a second. `ancestor` and `child` need conditions, so `ancestors` and `find` do their work;
 - `children`;
-- `ancestors`: up to a matching one;
-- `find`: the first descendants matching a matcher;
+- `ancestors`: up to one that a match, written as a rule's, fits;
+- `find`: the first descendants that a match fits;
 - `window`: a window by its class path or control id in an application the module may read;
 - `status-bar`: the foreground's, as Report status bar finds it.
 
@@ -90,11 +90,11 @@ Two more, with the rest for built-ins, ask no application. One gives the time or
 
 A global module reads only what `reads` names: applications, or the words `focus` and `foreground` for those two controls and their ancestors in any program. ADR 0003 does not yet allow the two words; that change is open.
 
-**Errors are values:** `outside`, `gone`, `failed`, `cancelled`, `limit`, `bad-request` with the reason.
+**Errors are values:** `outside`, `gone`, `failed`, `cancelled`, `limit`, `bad-request` with the reason, such as a word of a path that is none.
 
 ### Hooks
 
-- `on-event`: for what its `match` says, which is written as a rule's is, with `kind` in it and the same paths. `kind = "any"` with nothing else asks for every event of the program. A focus is one of the kinds, after it is committed. A hook that must act before that cannot exist; a rule does it. The event waits for the answer.
+- `on-event`: for what its `match` says, which is written as a rule's is, with `kind` in it. It names only what the event carries, so no nearby control: that would be a read for each event, and the code makes it when it wants it. `kind = "any"` with nothing else asks for every event of the program that code is called for (below). A focus is one of the kinds, after it is committed. A hook that must act before that cannot exist; a rule does it. The event waits for the answer.
 - `on-node`: for matching controls Core reads for its own speech. It may read and change the control, but not speak. Not for terminal output or progress, whose answers nothing waits for; rules still apply there.
 - `on-command`: a gesture. Later keys and events do not wait.
 - `status-bar`: gives Report status bar a control to read, or the text to say, as NVDA's two hooks do (`api.py`, `getStatusBar` and `getStatusBarText`). File Explorer and Visual Studio Code use the second. It may read, but not speak.
@@ -102,7 +102,13 @@ A global module reads only what `reads` names: applications, or the words `focus
 
 A module is called for nothing it did not register.
 
-**Code is the way out when a rule cannot do a job,** so what it asks for is not limited: every event, any number of controls, any path. *What it costs:* a call of the module holds up speech by about 0.13 ms and each read by 1 to 1.5 ms more, so a hook on 1,000 changes a second that reads for each never catches up; name in the `match` what you need, and read many controls in one call.
+**Code is the way out when a rule cannot do a job,** so what it asks for is not limited: any number of events and controls, and any path, none of them listed beforehand (Dickson, 2026-12-25). It is not called for these:
+
+- *Terminal and console output.* One command can print thousands of lines, more than a call for each could keep up with, and Core reads the terminal's text, not its events.
+- *Typed characters,* which are the hot path and would show an extension all that is typed. They are planned with Office's second set.
+- *An event that does not happen for Verbatim:* one that a rule refuses, or that Core leaves out for where it comes from and no `accept` lets in.
+
+*What it costs:* a call of the module holds up speech by about 0.13 ms and each read by 1 to 1.5 ms more, so a hook on 1,000 changes a second that reads for each never catches up; name in the `match` what you need, and read many controls in one call.
 
 For one event, every layer's rules apply first. Then the hooks run from the highest layer down, each seeing the control as those before it left it. `pass` goes on to the next layer, and after the last to Verbatim's own handling; `handled` ends it. For `status-bar`, the highest layer that gives one wins. This order is part of the API's shape, so it is open too. "Layers" are in [the rules](extension-rules.md), "How rules combine".
 
@@ -132,7 +138,17 @@ Only application modules have `on-event` and `on-node` at first. NVDA's global p
 - `focus-entered`: the focus enters this container (Open With, the emoji panel).
 - `application-gained` and `application-lost`: the focus comes to the module's application or leaves it (the lock screen, Word). They run before the focus they come with is committed; every other focus hook runs after.
 
-A `state-change` also brings the states gained and lost since Core last announced the control. Typed characters and caret moves are the hot path and have no hook. A registration's `match` names only what a rule may name as the event arrives, so today matching makes no call.
+A `state-change` also brings the states gained and lost since Core last announced the control. A registration's `match` names only what a rule may name as the event arrives, so matching makes no call.
+
+**`caret-moved`: told after Verbatim has done its own work for the move, with nothing waiting for the module** (Dickson, 2026-12-25). It arrives with its first user, Eclipse's module, which closes its suggestions by it (`eclipse.py` 36).
+
+- *Who has it:* application modules only, in their own applications. Never on a secure screen, and as for every hook, not while Windows is locked.
+- *What it says:* that the caret moved, and in which control. The module reads the text itself.
+- *What it cannot do:* change or delay what is said for that move, so its answer means nothing. Correcting a text is for `on-text`, which is designed later.
+- **Several moves can come as one.** While the module is busy with one, those that follow become one, the newest. So never count them. Core holds that one waiting move in the module's record, in one place with no queue, and it goes with the record.
+- *Beside the module's other hooks* it stands as a command does: a hook that holds an event goes first, and ends a running call for a caret move, which then waits as the newest (Claude, 2026-12-25).
+- *What it costs an author:* about 0.13 ms for a call, and 1 to 1.5 ms for each read, in the program where the user is typing. Speech waits for none of it, but a module that reads much for each move is seldom told of every one.
+- *Not the same as* `caret-move`, Windows' own event, which a rule may one day refuse before Verbatim does anything with it ([the rules](extension-rules.md), "How the format grows").
 
 **Handing an event on.** Three functions, each with its first user, called before the hook answers:
 
@@ -217,28 +233,30 @@ A correction that is only a rule, for WPF's text view, is in [the Extensions gui
 
 ### A correction that needs code
 
-In the "Open with" of Windows 8, applications in the list had no name of their own. NVDA takes it from the second child (`openwith.py` 16 to 22). A rule copies a text from one step away, and this is two.
+A toggle button in Quick Settings has a status in words, UI Automation's item status. NVDA gives it as the button's value (`shellexperiencehost.py` 33). A rule can copy only the texts it can test, and the item status is not one.
 
 ```toml
-applications = ["openwith"]
-component = "openwith.wasm"
+applications = ["shellexperiencehost"]
+component = "quick-settings.wasm"
 
 [[hooks]]
 hook = "on-node"
 backend = "uia"
-match = { automation-id = "NonDefaultAppTile" }
+[hooks.match]
+role = "toggle-button"
+uia-class-name = "ToggleButton"
 ```
 
 ```rust
 fn on_node(&mut self, cx: &mut Cx, control: &mut Control) -> Result<(), Error> {
-    if let Some(name) = cx.path::<Name>(control, &[FirstChild, Next])? {   // one read
-        control.set_name(name);
+    if let Some(status) = cx.read::<ItemStatus>(control)? {   // one read
+        control.set_value(status);
     }
     Ok(())
 }
 ```
 
-If the read fails, the control keeps its name.
+If the read fails, the control keeps its value. A text from a nearby control needs no code: `set.name = { from = "first-child.next.name" }` is a rule.
 
 ### An application module with a command
 
@@ -257,7 +275,7 @@ description = "elapsed-description"
 ```rust
 fn on_command(&mut self, cx: &mut Cx, _command: &str, _trigger: Trigger) -> Result<(), Error> {
     let text = match cx.status_bar()? {
-        Some(bar) => cx.first_child::<Name>(&bar)?,
+        Some(bar) => cx.path::<Name>(&bar, "first-child")?,
         None => None,
     };
     let elapsed = text.as_deref()
@@ -487,7 +505,7 @@ The budget is 10 ms from event to speech queued. [Measured](../../experiments/wh
 
 **Not measured:** what a read costs in the program being read. Below it is 1 to 1.5 ms, an old figure from a debug build that also counted logging, so probably too high. It is now nearly all of every total. Totals are estimates.
 
-- **A key, a caret move, a typed character:** nothing, unless a module binds the key.
+- **A key, a caret move, a typed character:** nothing, unless a module binds the key. A module that asks for `caret-moved` is called after Verbatim's own work for the move.
 - **An event reaching the listener, choosing an API, an event nobody registered for:** one table lookup each.
 - **A rule, today:** a lookup. With a relative or a focus fact, one more read, 1 to 1.5 ms, only when the control's own facts match.
 - **A hook:** 0.13 ms, plus the guest's own work. **Each read by a hook:** about 1.1 to 1.6 ms.
@@ -530,7 +548,7 @@ At every step the parser refuses a key it does not know, by name, so a file neve
 
 6. **Synthesizers,** then the **Windows built-ins.** The corrections for the month calendar and the toolkits are rules, but for the keys of Qt's table cells, which wait for commands on one control, in Office's second set.
 7. **Browse mode:** `browse-mode = "off"`.
-8. **After the deadline:** third-party application modules; the speech-text stage, network and data folder; other programs asking Verbatim to speak; braille and its drivers; the console; and Office's second set, listed whole in `docs/roadmap/office-second-set.md`: acting on controls, setting the focus among it; sending keys; window messages; own windows and controls a module makes up; commands on one control; text supplied by a module, and caret keys; typed characters and caret events; the mouse; packaged sounds and say all; reading every application. Also: send a key, wait until a read differs, the time ends, a key is pressed or a focus arrives, then say which; and the control at a place on the screen. And:
+8. **After the deadline:** third-party application modules, and `caret-moved` with Eclipse's; the speech-text stage, network and data folder; other programs asking Verbatim to speak; braille and its drivers; the console; and Office's second set, listed whole in `docs/roadmap/office-second-set.md`: acting on controls, setting the focus among it; sending keys; window messages; own windows and controls a module makes up; commands on one control; text supplied by a module, and caret keys; typed characters; the mouse; packaged sounds and say all; reading every application. Also: send a key, wait until a read differs, the time ends, a key is pressed or a focus arrives, then say which; and the control at a place on the screen. And:
    - **Timers,** which fire only while the module's application is in front. An hourly chime therefore has no place.
    - **Reading the clipboard beyond its text,** and hearing that it changed. NVDA's application modules never read it.
    - **`on-text`,** by which a module corrects a text after it is read, such as Visual Studio's line numbers, and Word's bullets and end-of-row marks. The stretches to be spoken go in and come back; the text itself and the places in it never change. Never for a protected field, for Verbatim's own windows or while Windows is locked. It gives a module every text unasked and lets it hide or change what is said, so installing one says that it reads and changes the text, and built-in modules get it first. Its design comes with Office's second set and still needs Dickson's approval.
@@ -542,7 +560,7 @@ The Windows built-ins, as `docs/roadmap/windows-builtins.md` plans them. Their r
 
 - **File Explorer:** hooks for tab switches, the notification area's focus and the menu bar's exit, the last two answering `handled` while another focus is pending; its status bar by the `status-bar` hook. Its tool tips and the mouse moved out of the tray's way wait for the mouse (Office's second set), and its handing of a window's opening to the input panel for the emoji panel. Its list view's repeated focus is Core's repeat test.
 - **Notepad:** tab switches, the status bar, the line number box as an edit field.
-- **Calculator:** as above. **Settings, Task Manager, Quick Settings, Open With, Start and search:** rules, and `on-node` for the names that are two steps away.
+- **Calculator:** as above. **Settings, Task Manager, Quick Settings, Open With, Start and search:** rules, and `on-node` for what no rule can copy, such as the status of a Quick Settings button.
 - **Windows Terminal:** a rule for its second identity. The terminal itself is Core's.
 - **Global modules:** the system tray and taskbar lists, from NVDA's `systrayList` add-on; time and date; battery status; Report focus; Report title.
 - **Synthesizers:** eSpeak NG and OneCore.
