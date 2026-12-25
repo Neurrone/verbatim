@@ -16,6 +16,10 @@
 //! (`verbatim_scenario_replay::checks`), which must change nothing; what
 //! `--check-dump` and `--keep` ask always includes it.
 //!
+//! `--failing`, which `cargo xtask e2e --keep-recording --failing-replay` runs,
+//! replays every scenario's recording and prints the name of each that fails and
+//! nothing else; what the replays said is on standard error.
+//!
 //! `--check-dump <folder>`, which the end-to-end suite's `check dump` runs,
 //! replays the dump in `<folder>` so and fails too where the replay shows less
 //! than such a scenario asks (`DumpChecked::unshown`).
@@ -62,7 +66,7 @@ use verbatim_scenario_replay::heard::held_to;
 use verbatim_scenario_replay::keep::{Build, Candidate, awaited, no_longer_awaiting, refusals};
 use verbatim_scenario_replay::whole::{self, Checked, Checks, DumpChecked, Listed, Of};
 
-use apart::{apart, limited};
+use apart::{Ended, apart, limited};
 
 /// The argument that asks for [`Checks::Restores`].
 const CHECKS: &str = "--checks";
@@ -113,6 +117,15 @@ fn run(arguments: &[String], checks: Checks) -> Result<bool, String> {
             let keep = Keep::parse(rest)?;
             limited(&keep.name, LIMIT);
             keep.run(&found)
+        }
+        Some((first, [])) if first == "--failing" => {
+            replay_apart(&chosen(&found, &[])?.replay, checks, |name, ended, _| {
+                eprint!("{}", ended.said);
+                if !ended.passed {
+                    println!("{name}");
+                }
+            })?;
+            Ok(true)
         }
         _ => replay_all(&found, arguments, checks),
     }
@@ -199,8 +212,27 @@ fn replay_all(found: &[Found], names: &[String], checks: Checks) -> Result<bool,
     if let ([_], [recording]) = (names, chosen.replay.as_slice()) {
         return Ok(replay_one(recording, checks));
     }
+    let mut passed = true;
+    replay_apart(&chosen.replay, checks, |name, ended, took| {
+        print!("{}", ended.said);
+        passed &= ended.passed;
+        if every {
+            let (took, limit) = (took.as_millis(), LIMIT.as_millis());
+            println!("replay time: {name}: {took} ms of {limit} ms");
+        }
+    })?;
+    Ok(passed)
+}
+
+/// Replays each of `recordings` by `checks`, [`apart()`], and gives `each` its name,
+/// how it ended and how long it took, in order.
+fn replay_apart(
+    recordings: &[Recorded],
+    checks: Checks,
+    each: impl FnMut(&str, Ended, Duration),
+) -> Result<(), String> {
     let program = std::env::current_exe().map_err(|error| error.to_string())?;
-    let replays = chosen.replay.iter().map(|recording| {
+    let replays = recordings.iter().map(|recording| {
         let mut replay = Command::new(&program);
         replay.arg(recording.name());
         if checks == Checks::Restores {
@@ -208,16 +240,8 @@ fn replay_all(found: &[Found], names: &[String], checks: Checks) -> Result<bool,
         }
         (recording.name(), replay)
     });
-    let mut passed = true;
-    apart(replays.collect(), |name, ended, took| {
-        print!("{}", ended.said);
-        passed &= ended.passed;
-        if every {
-            let (took, limit) = (took.as_millis(), LIMIT.as_millis());
-            println!("replay time: {name}: {took} ms of {limit} ms");
-        }
-    });
-    Ok(passed)
+    apart(replays.collect(), each);
+    Ok(())
 }
 
 /// Replays `recording`, this process's one, by `checks`; whether it passed.

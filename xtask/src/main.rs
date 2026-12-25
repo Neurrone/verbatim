@@ -361,7 +361,7 @@ fn usage() {
     );
     #[cfg(windows)]
     eprintln!(
-        "  e2e   run end-to-end scenarios against this machine with an agent it starts and ends (cargo xtask e2e <scenario>... [--runs <n>]); --keep-recording keeps one run's recording as the scenario's where nothing refuses it (cargo xtask e2e <scenario> --keep-recording [--into <folder>])"
+        "  e2e   run end-to-end scenarios against this machine with an agent it starts and ends (cargo xtask e2e <scenario>... [--runs <n>]); --keep-recording keeps each scenario's recording of one run where nothing refuses it, and --failing-replay adds every scenario whose recording fails its replay (cargo xtask e2e [<scenario>...] --keep-recording [--failing-replay], or cargo xtask e2e <scenario> --keep-recording --into <folder>)"
     );
     #[cfg(windows)]
     eprintln!(

@@ -89,7 +89,7 @@ Every scenario with a recording is recorded again, once, after the last foundati
 - [ ] Each moved scenario checked for timing races, fixed by waiting for evidence.
 - [ ] One startup and exit scenario, the only place startup speech is asserted.
 - [ ] The startup assertion removed from every scenario, once the startup scenario exists.
-- [ ] `cargo xtask e2e --keep-recording` takes several scenarios, with an option for every scenario whose recording fails its replay. Built before the scenarios are recorded again.
+- [x] `cargo xtask e2e --keep-recording` takes several scenarios, and `--failing-replay` adds every scenario whose recording fails its replay.
 - [ ] Every scenario replayed on every push and run live on Dickson's machine (Dickson, 2026-12-23).
 
 ### The measure of the goals

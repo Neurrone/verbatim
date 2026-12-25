@@ -1,4 +1,4 @@
-//! `cargo xtask e2e <scenario>... [--local-only] [--runs <n>] [--keep-recording [--into <folder>]]`: runs end-to-end scenarios
+//! `cargo xtask e2e <scenario>... [--local-only] [--runs <n>] [--keep-recording [--failing-replay] [--into <folder>]]`: runs end-to-end scenarios
 //! against this machine, each `n` times, with an agent this command starts
 //! and ends. The
 //! agent is this command's child, inside its job (`crate::contain`), so
@@ -25,14 +25,17 @@
 //! is still slower than the rest: it is the first launch of each new
 //! executable, each of Verbatim's processes starting later.
 //!
-//! `--keep-recording` runs one scenario once on this machine, recorded at
-//! `detailed`, and once it passes has `verbatim-scenario-replay --keep` keep
-//! its recording as the scenario's, or name each reason it may not
+//! `--keep-recording` runs each scenario once on this machine, recorded at
+//! `detailed`, and has `verbatim-scenario-replay --keep` keep each that passes
+//! as its scenario's recording, or name each reason it may not
 //! (`books/dev/src/explanation/design/recording.md`, "Keeping a recording for
 //! a scenario"): the
-//! build that ran it replays it, so more scenarios or runs, another machine
-//! or another level are refused. `--into <folder>` keeps it there instead of
-//! beside the scenario. A recording not kept stays in the run's artifacts.
+//! build that ran it replays it, so more runs, another machine
+//! or another level are refused. One that is not kept stops none after it, is
+//! named again at the end, and stays in its run's artifacts.
+//! `--failing-replay` adds every scenario whose recording fails its replay by
+//! this build, which `verbatim-scenario-replay --failing` names. `--into <folder>`
+//! keeps the one scenario's recording there instead of beside it.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -57,8 +60,10 @@ struct Asked {
     runs: u32,
     /// The other machine's agent and Verbatim folder, if they are named.
     remote: Option<Remote>,
-    /// Where to keep the one run's recording, if it is kept.
+    /// Where to keep each run's recording, if they are kept.
     keep: Option<Kept>,
+    /// Whether every scenario whose recording fails its replay runs too.
+    failing: bool,
 }
 
 /// Where a run's recording is kept.
@@ -66,7 +71,7 @@ struct Asked {
 enum Kept {
     /// Beside its scenario, as the scenario's recording.
     Beside,
-    /// In this folder.
+    /// In this folder, the recording of one scenario.
     Into(String),
 }
 
@@ -88,7 +93,7 @@ pub fn run(args: &[String]) -> ExitCode {
         Err(message) => {
             eprintln!("{message}");
             eprintln!(
-                "usage: cargo xtask e2e <scenario>... [--local-only] [--runs <n>] [--endpoint <host:port> --verbatim-dir <folder>] [--keep-recording [--into <folder>]]"
+                "usage: cargo xtask e2e <scenario>... [--local-only] [--runs <n>] [--endpoint <host:port> --verbatim-dir <folder>] [--keep-recording [--failing-replay] [--into <folder>]]"
             );
             return ExitCode::from(2);
         }
@@ -108,11 +113,13 @@ fn parse(args: &[String]) -> Result<Asked, String> {
     let mut scenarios = Vec::new();
     let mut runs = None;
     let (mut endpoint, mut verbatim_dir) = (None, None);
-    let (mut keep, mut into, mut local_only) = (false, None, false);
+    let (mut keep, mut failing, mut into, mut local_only) = (false, false, None, false);
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         if arg == "--keep-recording" {
             keep = true;
+        } else if arg == "--failing-replay" {
+            failing = true;
         } else if arg == "--into" {
             into = Some(args.next().ok_or("--into takes a folder")?.clone());
         } else if arg == "--endpoint" {
@@ -139,7 +146,7 @@ fn parse(args: &[String]) -> Result<Asked, String> {
             scenarios.push(arg.clone());
         }
     }
-    if scenarios.is_empty() {
+    if scenarios.is_empty() && !failing {
         return Err("name at least one scenario".to_owned());
     }
     let remote = match (endpoint, verbatim_dir) {
@@ -149,15 +156,24 @@ fn parse(args: &[String]) -> Result<Asked, String> {
     };
     let keep = match (keep, into) {
         (false, Some(_)) => return Err("--into goes with --keep-recording".to_owned()),
+        (false, None) if failing => {
+            return Err("--failing-replay goes with --keep-recording".to_owned());
+        }
         (false, None) => None,
         (true, into) => {
-            // Its own build must replay the recording, so it is made here,
-            // once, of one scenario.
-            if scenarios.len() > 1 || local_only {
-                return Err("--keep-recording keeps one scenario's recording".to_owned());
+            if local_only {
+                return Err(
+                    "--keep-recording takes the scenarios' names or --failing-replay".to_owned(),
+                );
             }
+            if into.is_some() && (scenarios.len() != 1 || failing) {
+                return Err("--into takes one scenario's recording".to_owned());
+            }
+            // Its own build must replay the recording, so it is made here, once.
             if runs.is_some_and(|runs| runs > 1) {
-                return Err("--keep-recording keeps one run's recording".to_owned());
+                return Err(
+                    "--keep-recording keeps one run's recording of each scenario".to_owned(),
+                );
             }
             if remote.is_some() {
                 return Err(
@@ -165,13 +181,14 @@ fn parse(args: &[String]) -> Result<Asked, String> {
                         .to_owned(),
                 );
             }
-            let dumped = verbatim_e2e::registry::find(&scenarios[0]).is_some_and(|def| {
-                def.found.scenario.check == Some(verbatim_scenario::scenario::Check::Dump)
-            });
-            if dumped {
+            let dumped = |name: &&String| {
+                verbatim_e2e::registry::find(name).is_some_and(|def| {
+                    def.found.scenario.check == Some(verbatim_scenario::scenario::Check::Dump)
+                })
+            };
+            if let Some(dumped) = scenarios.iter().find(dumped) {
                 return Err(format!(
-                    "--keep-recording keeps a recorded run, and {}'s check dump runs Verbatim traced",
-                    scenarios[0]
+                    "--keep-recording keeps a recorded run, and {dumped}'s check dump runs Verbatim traced"
                 ));
             }
             Some(into.map_or(Kept::Beside, Kept::Into))
@@ -182,6 +199,7 @@ fn parse(args: &[String]) -> Result<Asked, String> {
         runs: runs.unwrap_or(1),
         remote,
         keep,
+        failing,
     })
 }
 
@@ -199,14 +217,15 @@ fn kept_at(asked: Asked, level: Option<&str>) -> Result<Asked, String> {
 
 /// Builds, starts the agent unless `asked` names one, and runs each
 /// scenario as many times as it asks, round after round, keeping the
-/// recording it asks to keep; true when every run passed and the recording was
-/// kept.
+/// recordings it asks to keep; true when every run passed and every recording
+/// was kept.
 fn run_all(asked: &Asked) -> Result<bool, String> {
     let Asked {
         scenarios,
         runs,
         remote,
         keep,
+        failing,
     } = asked;
     let (runs, remote) = (*runs, remote.as_ref());
     let root = workspace();
@@ -230,6 +249,15 @@ fn run_all(asked: &Asked) -> Result<bool, String> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(format!("could not empty {}: {error}", logs.display())),
     }
+    let mut scenarios = scenarios.clone();
+    if *failing {
+        for name in failing_replay(&root)? {
+            if !scenarios.contains(&name) {
+                scenarios.push(name);
+            }
+        }
+        println!("to record: {}", scenarios.join(" "));
+    }
     fs::create_dir_all(&logs)
         .map_err(|error| format!("could not create {}: {error}", logs.display()))?;
     let artifacts = verbatim_e2e::artifacts::artifacts_root();
@@ -238,8 +266,9 @@ fn run_all(asked: &Asked) -> Result<bool, String> {
         .then(|| Agent::start(&root, &logs, PORT))
         .transpose()?;
     let mut all_passed = true;
+    let mut not_kept = Vec::new();
     for run in 1..=runs {
-        for scenario in scenarios {
+        for scenario in &scenarios {
             let log = logs.join(format!("{scenario}-{run}.log"));
             let started = Instant::now();
             let passed = run_one(&root, scenario, &log, remote, keep.is_some())?;
@@ -260,11 +289,44 @@ fn run_all(asked: &Asked) -> Result<bool, String> {
             if let Some(kept_as) = keep {
                 // A run with no snapshot has nothing to hold its speech to.
                 let held = passed && result == Some(RunResult::Pass);
-                all_passed &= held && keep_recording(&root, scenario, &kept, kept_as)?;
+                if !held || !keep_recording(&root, scenario, &kept, kept_as)? {
+                    not_kept.push(scenario.as_str());
+                }
             }
         }
     }
-    Ok(all_passed)
+    if keep.is_some() {
+        println!(
+            "recordings kept: {} of {}",
+            scenarios.len().saturating_sub(not_kept.len()),
+            scenarios.len()
+        );
+    }
+    if !not_kept.is_empty() {
+        println!("not kept: {}", not_kept.join(" "));
+    }
+    Ok(all_passed && not_kept.is_empty())
+}
+
+/// Each scenario whose recording fails its replay by this build, by name. What
+/// the replays said is on standard error.
+fn failing_replay(root: &Path) -> Result<Vec<String>, String> {
+    let command = crate::replay::command("verbatim-scenario-replay", &["--failing".to_owned()]);
+    let output = Command::new(env!("CARGO"))
+        .args(&command)
+        .current_dir(root)
+        .stderr(Stdio::inherit())
+        .output()
+        .map_err(|error| format!("could not run cargo {}: {error}", command.join(" ")))?;
+    if !output.status.success() {
+        return Err(format!(
+            "cargo {} failed ({})",
+            command.join(" "),
+            output.status
+        ));
+    }
+    let names = String::from_utf8_lossy(&output.stdout);
+    Ok(names.lines().map(|name| name.trim().to_owned()).collect())
 }
 
 /// Has `verbatim-scenario-replay` keep the one recording among a run's
@@ -450,6 +512,7 @@ mod tests {
             runs,
             remote: None,
             keep: None,
+            failing: false,
         }
     }
 
@@ -461,11 +524,12 @@ mod tests {
         );
     }
 
-    /// A recording is kept of one scenario's one run on this machine, at the
-    /// level the replay is held to, beside the scenario or where `--into`
-    /// says.
+    /// A recording is kept of each scenario's one run on this machine, at the
+    /// level the replay is held to, beside the scenario or, of one, where
+    /// `--into` says; with `--failing-replay`, of those that fail their replay
+    /// too.
     #[test]
-    fn a_recording_is_kept_of_one_run_here() {
+    fn a_recording_is_kept_of_each_scenarios_one_run_here() {
         let keep = |into: Option<&str>| Asked {
             keep: Some(into.map_or(Kept::Beside, |into| Kept::Into(into.to_owned()))),
             ..asked(&["a"], 1)
@@ -479,8 +543,29 @@ mod tests {
             parse(&args(&["a", "--keep-recording", "--runs", "1"])),
             Ok(keep(None))
         );
+        assert_eq!(
+            parse(&args(&["a", "b", "--keep-recording"])),
+            Ok(Asked {
+                keep: Some(Kept::Beside),
+                ..asked(&["a", "b"], 1)
+            })
+        );
+        for named in [&[][..], &["a"]] {
+            let line = [named, &["--keep-recording", "--failing-replay"]].concat();
+            assert_eq!(
+                parse(&args(&line)),
+                Ok(Asked {
+                    keep: Some(Kept::Beside),
+                    failing: true,
+                    ..asked(named, 1)
+                })
+            );
+        }
         for refused in [
-            &["a", "b", "--keep-recording"][..],
+            &["a", "b", "--keep-recording", "--into", "f"][..],
+            &["a", "--keep-recording", "--failing-replay", "--into", "f"],
+            &["a", "--failing-replay"],
+            &["--keep-recording"],
             &["a", "--keep-recording", "--runs", "2"],
             &["a", "--keep-recording", "--local-only"],
             &[
