@@ -184,7 +184,7 @@ NVDA names the character under the caret, and forces Uniscribe for a classic edi
 
 Verbatim takes the carriage return and its line feed as one character ("Text is segmented by Unicode's rules"), which has no name of its own, and says "blank" (`text_box_keys`). So a line with text sounds empty at its end. The roadmap has line breaks named again ([text and editing](../roadmap/text.md), "line breaks named").
 
-**Pending** (Claude, 2026-12-25).
+**Approved** (Dickson, 2026-12-25), temporary: until line breaks are named again ([text and editing](../roadmap/text.md), "Re-add: Text and editing as the old product had them").
 
 ### Delete and typed characters over a selection
 
@@ -192,7 +192,7 @@ NVDA says the character now at the caret after Delete (`editableText.py` 329 to 
 
 Verbatim says "selection removed" alone for both (`selecting_text`), since neither the Delete key's speech nor the typed character's is built. Both are on the roadmap ([text](../roadmap/text.md), `EditableText.caret_deleteCharacter` and `EditableTextBase.event_typedCharacter`).
 
-**Pending** (Claude, 2026-12-25).
+**Approved** (Dickson, 2026-12-25), temporary: until `EditableText.caret_deleteCharacter` and `EditableTextBase.event_typedCharacter` are built ([text and editing](../roadmap/text.md)).
 
 ### A line break inside a selection's text
 
@@ -200,7 +200,7 @@ NVDA's speech holds the carriage return and line feed of a selection over two li
 
 Verbatim makes the same two spaces before its speech is recorded, so Control+A over "x" and "second line" is written as "x  second line selected" where NVDA's is "x\r\nsecond line selected" (`selecting_text`). The two sound the same.
 
-**Pending** (Claude, 2026-12-25).
+**Approved** (Dickson, 2026-12-25).
 
 ### Links in a line and at the caret
 
@@ -208,4 +208,4 @@ NVDA says that text is a link as the caret or a line enters it, that the link le
 
 Verbatim says the text alone: "the first link and more", "first" and "and" (`web_page_lines`). By Dickson's decision link words are not spoken until the text phase, which builds the speech of a text's controls ([text](../roadmap/text.md)).
 
-**Pending** (Claude, 2026-12-25).
+**Approved** (Dickson, 2026-12-25), temporary: until controls are spoken as they are entered and left ([text and editing](../roadmap/text.md), "A control spoken as it is entered and left").

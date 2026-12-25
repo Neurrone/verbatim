@@ -84,7 +84,7 @@ Every scenario with a recording is recorded again, once, after the last foundati
   - `verbatim_menu_exit`: an exit through the Verbatim menu.
   - `quit_with_the_verbatim_menu_open`.
   - `theme_sounds`, over File Explorer, a text box whose first line is empty and Notepad's Open dialog.
-  - `trace_dump`, over a text box.
+  - `trace_dump`, over a text box. It keeps no recording: each run replays its own dump.
 - [x] A scenario expecting silence after a key waits for evidence that its effects are raised. Only `hang_at_focus` expects it: its program is held still, so nothing is raised. Its next step, Notepad brought forward, says nothing either: the hung program's focus was dropped, so Notepad's is a repeat of the last queued one, as in NVDA.
 - [x] Each moved scenario checked for timing races, fixed by waiting for evidence.
 - [x] One startup and exit scenario, `verbatim_menu_exit`, the only place startup speech is asserted.
