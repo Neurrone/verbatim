@@ -1,7 +1,11 @@
 //! The error mode this process chose, applied again after a launch: a test
 //! binary of its own, since the mode and the choice are the process's.
 
-#![allow(clippy::expect_used, reason = "a test")]
+#![allow(
+    clippy::expect_used,
+    clippy::wildcard_enum_match_arm,
+    reason = "a test"
+)]
 #![expect(unsafe_code, reason = "the test sets and reads the error mode")]
 
 use std::time::Duration;

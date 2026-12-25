@@ -8,7 +8,7 @@
 //! (`crates/verbatim-guardian/tests/guardian/removed.rs`), and lines out of
 //! their place are the loader's (`crates/verbatim-recording/src/tests`).
 
-#![allow(clippy::expect_used, clippy::panic)]
+#![allow(clippy::expect_used, clippy::panic, clippy::wildcard_enum_match_arm)]
 
 use std::collections::BTreeMap;
 use std::path::Path;

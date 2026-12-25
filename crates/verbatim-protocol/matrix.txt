@@ -4,16 +4,21 @@
 # in verbatim-model: the steps (OpKind::ALL), the asks beside the batch that
 # call into an application (matrix::ASKS), the property table (PROPERTIES),
 # the event kinds (EVENT_KINDS) and the acts outside the batch (Act::ALL). A row is
-# its kind and its name, then its seven cells in the fixed column order, then
+# its kind and its name, then its cells in the fixed column order, then
 # a line "live: <heading>" for each quirk of its call in
 # books/dev/src/reference/uia-bugs.md that only live runs can produce.
 #
 # A cell is "supported <test module>", "supported contract" (uia-remote only),
 # "planned <phase>", a file in docs/roadmap/, or "not applicable, <reason>".
+# A step and an ask have all seven cells. A read, an event or an act has only
+# those that apply, and a cell left out is not applicable: no window message and
+# no object model of Office's reads a property or raises an event, no remote
+# operation raises one, and a property or an event of one API has no other's cell.
 # In uia-remote a planned cell is "planned <phase>: <item>", words of an open
 # item of that file, and a step over a text is not applicable only where no
-# remote operation can do it. The other steps there, and the reads, run by
-# calls with no item yet that would make them programs.
+# remote operation can do it. The other steps there, and the reads, whose
+# cells there are left out, run by calls with no item yet that would make
+# them programs.
 # The acts are Win32 calls with no accessibility API, so their cells are in
 # the messages column, the column of Windows' own window calls.
 
@@ -236,1127 +241,459 @@ ask Follow
 
 read Name
   uia: supported uia::read_name
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_name
   messages: supported messages::read_name
   ia2: planned browse
   java: planned java
-  office: not applicable, not an object model property
 
 read Role
   uia: supported uia::read_role
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_role
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: supported ia2::read_role
   java: planned java
-  office: not applicable, not an object model property
 
 read Value
   uia: supported uia::read_value
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_value
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
   java: planned java
-  office: not applicable, not an object model property
 
 read States
   uia: supported uia::read_states
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_states
   messages: supported messages::read_states
   ia2: supported ia2::read_states
   java: planned java
-  office: not applicable, not an object model property
 
 read Description
   uia: supported uia::read_description
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_description
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
   java: planned java
-  office: not applicable, not an object model property
 
 read KeyboardShortcut
   uia: supported uia::read_keyboard_shortcut
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_keyboard_shortcut
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
   java: planned java
-  office: not applicable, not an object model property
 
 read PositionInSet
   uia: supported uia::read_position_in_set
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_position_in_set
   messages: planned events-objects
   ia2: supported ia2::read_position_in_set
   java: planned java
-  office: not applicable, not an object model property
 
 read SetSize
   uia: supported uia::read_set_size
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_set_size
   messages: planned events-objects
   ia2: supported ia2::read_set_size
   java: planned java
-  office: not applicable, not an object model property
 
 read Level
   uia: supported uia::read_level
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_level
   messages: planned events-objects
   ia2: supported ia2::read_level
   java: planned java
-  office: not applicable, not an object model property
 
 read Rect
   uia: supported uia::read_rect
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_rect
   messages: planned events-objects
   ia2: planned browse
   java: planned java
-  office: not applicable, not an object model property
 
 read ClassName
   uia: supported uia::read_class_name
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_class_name
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, read from the object's window, not through IAccessible2
-  java: not applicable, read from the object's window, not through the Java bridge
-  office: not applicable, not an object model property
 
 read AutomationId
   uia: supported uia::read_automation_id
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read NativeWindow
   uia: supported uia::read_native_window
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_native_window
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, read from the object's window, not through IAccessible2
-  java: not applicable, read from the object's window, not through the Java bridge
-  office: not applicable, not an object model property
 
 read Process
   uia: supported uia::read_process
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: planned events-objects
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, read from the object's window, not through IAccessible2
-  java: not applicable, read from the object's window, not through the Java bridge
-  office: not applicable, not an object model property
 
 read RuntimeId
   uia: planned events-objects
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read HasKeyboardFocus
   uia: planned events-objects
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read HasTextPattern
   uia: supported uia::read_has_text_pattern
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read RangeValue
   uia: supported uia::read_range_value
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
   java: planned java
-  office: not applicable, not an object model property
 
 read Cell
   uia: supported uia::read_cell
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: planned events-objects
   ia2: planned browse
   java: planned java
-  office: not applicable, not an object model property
 
 read TableCounts
   uia: supported uia::read_table_counts
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: planned events-objects
   ia2: planned browse
   java: planned java
-  office: not applicable, not an object model property
 
 read ValueFromSelection
   uia: planned events-objects
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read Suggestions
   uia: planned events-objects
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read HasValuePattern
   uia: supported uia::read_has_value_pattern
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read ValueIsReadOnly
   uia: supported uia::read_value_is_read_only
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read WindowClass
   uia: supported uia::read_window_class
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_window_class
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, read from the object's window, not through IAccessible2
-  java: not applicable, read from the object's window, not through the Java bridge
-  office: not applicable, not an object model property
 
 read ComboBoxList
   uia: planned events-objects
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read ChildCount
-  uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   msaa: supported msaa::read_child_count
   messages: planned events-objects
   ia2: planned browse
   java: planned java
-  office: not applicable, not an object model property
 
 read MsaaAddress
-  uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   msaa: planned events-objects
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, the ids MSAA reached the object at
-  java: not applicable, the ids MSAA reached the object at
-  office: not applicable, not an object model property
 
 read WindowShown
   uia: planned events-objects
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: planned events-objects
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, read from the object's window, not through IAccessible2
-  java: not applicable, read from the object's window, not through the Java bridge
-  office: not applicable, not an object model property
 
 read IsContent
   uia: supported uia::read_is_content
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read SystemMenu
-  uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   msaa: supported msaa::read_system_menu
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, read from the object's window, not through IAccessible2
-  java: not applicable, read from the object's window, not through the Java bridge
-  office: not applicable, not an object model property
 
 read UiaProvider
-  uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   msaa: supported msaa::read_uia_provider
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
   live: UiaHasServerSideProvider says no for a new conhost window while another process has an event handler
   live: A new connection fails while another process's remote operation is queued
 
 read ListShortcut
   uia: supported uia::read_list_shortcut
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_list_shortcut
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
   java: planned java
-  office: not applicable, not an object model property
 
 read ClientChildCount
-  uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   msaa: supported msaa::read_client_child_count
-  messages: not applicable, read by MSAA, never by a window message
   ia2: planned browse
   java: planned java
-  office: not applicable, not an object model property
 
 read FrameworkId
   uia: supported uia::read_framework_id
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read ProviderDescription
   uia: supported uia::read_provider_description
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read Offscreen
   uia: supported uia::read_offscreen
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read ItemStatus
   uia: supported uia::read_item_status
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read ControlType
   uia: supported uia::read_control_type
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read RowSpan
   uia: supported uia::read_row_span
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: planned events-objects
   ia2: planned browse
   java: planned java
-  office: not applicable, not an object model property
 
 read ColumnSpan
   uia: supported uia::read_column_span
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: planned events-objects
   ia2: planned browse
   java: planned java
-  office: not applicable, not an object model property
 
 read LocalizedControlType
   uia: supported uia::read_localized_control_type
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read AriaRole
   uia: supported uia::read_aria_role
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read AriaProperties
   uia: supported uia::read_aria_properties
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read LandmarkType
   uia: supported uia::read_landmark_type
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read HasTablePattern
   uia: supported uia::read_has_table_pattern
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read HasInvokePattern
   uia: supported uia::read_has_invoke_pattern
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read SelectedInContainer
   uia: supported uia::read_selected_in_container
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read TextCanBeSelected
   uia: supported uia::read_text_can_be_selected
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
   ia2: planned browse
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read WindowLineCount
   uia: supported uia::read_window_line_count
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_window_line_count
-  messages: not applicable, asked by a window message of the object UI Automation or MSAA read
-  ia2: not applicable, read from the object's window, not through IAccessible2
-  java: not applicable, read from the object's window, not through the Java bridge
-  office: not applicable, not an object model property
 
 read ContainingGrid
   uia: supported uia::read_containing_grid
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: planned events-objects
   ia2: planned browse
   java: planned java
-  office: not applicable, not an object model property
 
 read RowHeaderText
   uia: supported uia::read_row_header_text
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: planned events-objects
   ia2: planned browse
   java: planned java
-  office: not applicable, not an object model property
 
 read ColumnHeaderText
   uia: supported uia::read_column_header_text
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: planned events-objects
   ia2: planned browse
   java: planned java
-  office: not applicable, not an object model property
 
 read WindowControlId
   uia: supported uia::read_window_control_id
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_window_control_id
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, read from the object's window, not through IAccessible2
-  java: not applicable, read from the object's window, not through the Java bridge
-  office: not applicable, not an object model property
 
 read ParentWindowClass
   uia: supported uia::read_parent_window_class
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_parent_window_class
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, read from the object's window, not through IAccessible2
-  java: not applicable, read from the object's window, not through the Java bridge
-  office: not applicable, not an object model property
 
 read TopLevelWindowClass
   uia: supported uia::read_top_level_window_class
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: supported msaa::read_top_level_window_class
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, read from the object's window, not through IAccessible2
-  java: not applicable, read from the object's window, not through the Java bridge
-  office: not applicable, not an object model property
 
 read ControllerFor
   uia: supported uia::read_controller_for
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read LiveSetting
   uia: supported uia::read_live_setting
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read LegacyState
   uia: supported uia::read_legacy_state
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read LegacyDescription
   uia: supported uia::read_legacy_description
-  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
-  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
-  messages: not applicable, read by UI Automation or MSAA, never by a window message
-  ia2: not applicable, a UI Automation property
-  java: not applicable, a UI Automation property
-  office: not applicable, not an object model property
 
 read Ia2Attributes
-  uia: not applicable, IAccessible2's own
-  uia-remote: not applicable, IAccessible2's own
-  msaa: not applicable, IAccessible2's own
-  messages: not applicable, read by IAccessible2, never by a window message
   ia2: supported ia2::read_ia2_attributes
-  java: not applicable, IAccessible2's own
-  office: not applicable, not an object model property
 
 read Ia2UniqueId
-  uia: not applicable, IAccessible2's own
-  uia-remote: not applicable, IAccessible2's own
-  msaa: not applicable, IAccessible2's own
-  messages: not applicable, read by IAccessible2, never by a window message
   ia2: supported ia2::read_ia2_unique_id
-  java: not applicable, IAccessible2's own
-  office: not applicable, not an object model property
 
 read FocusInside
-  uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   msaa: supported msaa::read_focus_inside
-  messages: not applicable, read by MSAA or from Windows, never by a window message
   ia2: planned browse
   java: planned java
-  office: not applicable, not an object model property
 
 read WindowFocused
-  uia: not applicable, read through MSAA alone: the property table has no UI Automation read for it
-  uia-remote: not applicable, read through MSAA alone: the property table has no UI Automation read for it
   msaa: supported msaa::read_window_focused
-  messages: not applicable, read by MSAA or from Windows, never by a window message
-  ia2: not applicable, read from the object's window, not through IAccessible2
-  java: not applicable, read from the object's window, not through the Java bridge
-  office: not applicable, not an object model property
 
 event MsaaFocus
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: supported msaa::event_msaa_focus
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event Foreground
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: supported msaa::event_foreground
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event MenuStart
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: supported msaa::event_menu_start
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event MenuEnd
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: supported msaa::event_menu_end
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event PopupStart
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: supported msaa::event_popup_start
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event PopupEnd
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: supported msaa::event_popup_end
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event SwitchEnd
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: supported msaa::event_switch_end
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event ScrollingStart
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: planned events-objects
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event DesktopSwitch
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: planned events-objects
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event Alert
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: planned events-objects
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event NameChange
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: supported msaa::event_name_change
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event ValueChange
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: supported msaa::event_value_change
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event StateChange
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: supported msaa::event_state_change
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event DescriptionChange
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: supported msaa::event_description_change
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event Selection
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: supported msaa::event_selection
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event SelectionAdd
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: supported msaa::event_selection_add
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event SelectionRemove
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: supported msaa::event_selection_remove
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event SelectionWithin
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: supported msaa::event_selection_within
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event Show
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: supported msaa::event_show
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event Hide
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: supported msaa::event_hide
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event Destroy
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: planned events-objects
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event SystemCaret
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: supported msaa::event_system_caret
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event LiveRegionChange
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: planned browse
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event Ia2CaretMoved
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, an IAccessible2 event, heard in the ia2 column
-  messages: not applicable, an event, never a window message
   ia2: planned browse
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event Ia2DocumentLoadComplete
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, an IAccessible2 event, heard in the ia2 column
-  messages: not applicable, an event, never a window message
   ia2: planned browse
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event Ia2AttributeChanged
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, an IAccessible2 event, heard in the ia2 column
-  messages: not applicable, an event, never a window message
   ia2: planned browse
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event Ia2PageChanged
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, an IAccessible2 event, heard in the ia2 column
-  messages: not applicable, an event, never a window message
   ia2: planned browse
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event ConsoleCaret
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: planned events-objects
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event ConsoleUpdateRegion
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: planned events-objects
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event ConsoleUpdateSimple
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: planned events-objects
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event ConsoleUpdateScroll
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: planned events-objects
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event ConsoleLayout
-  uia: not applicable, a WinEvent, heard by the WinEvent hook
-  uia-remote: not applicable, remote operations raise no events
   msaa: planned events-objects
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a WinEvent, heard in the msaa column
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event UiaMenuOpened
   uia: supported uia::event_uia_desktop
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, a UI Automation event
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a UI Automation event
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event UiaElementSelected
   uia: supported uia::event_uia_desktop
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, a UI Automation event
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a UI Automation event
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event UiaWindowOpened
   uia: supported uia::event_uia_desktop
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, a UI Automation event
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a UI Automation event
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event UiaNotification
   uia: supported uia::event_uia_desktop
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, a UI Automation event
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a UI Automation event
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event UiaProgress
   uia: supported uia::event_uia_desktop
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, a UI Automation event
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a UI Automation event
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event UiaSelectionAdded
   uia: supported uia::event_uia_desktop
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, a UI Automation event
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a UI Automation event
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event UiaSelectionRemoved
   uia: supported uia::event_uia_desktop
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, a UI Automation event
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a UI Automation event
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event UiaLiveRegionChanged
   uia: supported uia::event_uia_desktop
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, a UI Automation event
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a UI Automation event
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event UiaToolTipOpened
   uia: supported uia::event_uia_desktop
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, a UI Automation event
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a UI Automation event
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event UiaSystemAlert
   uia: supported uia::event_uia_desktop
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, a UI Automation event
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a UI Automation event
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event UiaLayoutInvalidated
   uia: supported uia::event_uia_desktop
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, a UI Automation event
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a UI Automation event
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event UiaDragStarted
   uia: supported uia::event_uia_desktop
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, a UI Automation event
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a UI Automation event
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event UiaDragCancelled
   uia: supported uia::event_uia_desktop
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, a UI Automation event
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a UI Automation event
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event UiaDragCompleted
   uia: supported uia::event_uia_desktop
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, a UI Automation event
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a UI Automation event
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event UiaDragEffect
   uia: supported uia::event_uia_desktop
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, a UI Automation event
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a UI Automation event
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event UiaDropTargetEffect
   uia: supported uia::event_uia_desktop
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, a UI Automation event
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a UI Automation event
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event UiaActiveTextPosition
   uia: supported uia::event_uia_desktop
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, a UI Automation event
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a UI Automation event
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event UiaPropertyChanged
   uia: supported uia::event_uia_property_changed
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, a UI Automation event
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a UI Automation event
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event UiaTextChanged
   uia: planned events-objects
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, a UI Automation event
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a UI Automation event
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event UiaTextSelectionChanged
   uia: supported uia::event_uia_text_selection_changed
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, a UI Automation event
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a UI Automation event
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event UiaFocus
   uia: supported uia::event_uia_focus
-  uia-remote: not applicable, remote operations raise no events
-  msaa: not applicable, a UI Automation event
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a UI Automation event
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event TerminalChanged
   uia: planned events-objects
-  uia-remote: not applicable, remote operations raise no events
   msaa: planned events-objects
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a console's or a window's signal
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 event HungWindow
   uia: supported uia::event_hung_window
-  uia-remote: not applicable, remote operations raise no events
   msaa: supported msaa::event_hung_window
-  messages: not applicable, an event, never a window message
-  ia2: not applicable, a console's or a window's signal
-  java: not applicable, the Java bridge reports through callbacks of its own
-  office: not applicable, not an object model event
 
 act SendHeldStroke
-  uia: not applicable, a keystroke sent by SendInput, through no accessibility API
-  uia-remote: not applicable, a keystroke sent by SendInput, through no accessibility API
-  msaa: not applicable, a keystroke sent by SendInput, through no accessibility API
   messages: supported messages::act_send_held_stroke
-  ia2: not applicable, a keystroke sent by SendInput, through no accessibility API
-  java: not applicable, a keystroke sent by SendInput, through no accessibility API
-  office: not applicable, a keystroke sent by SendInput, through no accessibility API
 
 act ReleaseAtExit
-  uia: not applicable, a keystroke sent by SendInput, through no accessibility API
-  uia-remote: not applicable, a keystroke sent by SendInput, through no accessibility API
-  msaa: not applicable, a keystroke sent by SendInput, through no accessibility API
   messages: supported messages::act_release_at_exit
-  ia2: not applicable, a keystroke sent by SendInput, through no accessibility API
-  java: not applicable, a keystroke sent by SendInput, through no accessibility API
-  office: not applicable, a keystroke sent by SendInput, through no accessibility API
 
 act PressChord
-  uia: not applicable, a keystroke sent by SendInput, through no accessibility API
-  uia-remote: not applicable, a keystroke sent by SendInput, through no accessibility API
-  msaa: not applicable, a keystroke sent by SendInput, through no accessibility API
   messages: planned braille-core
-  ia2: not applicable, a keystroke sent by SendInput, through no accessibility API
-  java: not applicable, a keystroke sent by SendInput, through no accessibility API
-  office: not applicable, a keystroke sent by SendInput, through no accessibility API
 
 act WriteClipboard
-  uia: not applicable, the clipboard written by Windows' clipboard calls, through no accessibility API
-  uia-remote: not applicable, the clipboard written by Windows' clipboard calls, through no accessibility API
-  msaa: not applicable, the clipboard written by Windows' clipboard calls, through no accessibility API
   messages: planned windows-builtins
-  ia2: not applicable, the clipboard written by Windows' clipboard calls, through no accessibility API
-  java: not applicable, the clipboard written by Windows' clipboard calls, through no accessibility API
-  office: not applicable, the clipboard written by Windows' clipboard calls, through no accessibility API
 
 act Open
-  uia: not applicable, opened by the Windows shell, through no accessibility API
-  uia-remote: not applicable, opened by the Windows shell, through no accessibility API
-  msaa: not applicable, opened by the Windows shell, through no accessibility API
   messages: planned logging-tools
-  ia2: not applicable, opened by the Windows shell, through no accessibility API
-  java: not applicable, opened by the Windows shell, through no accessibility API
-  office: not applicable, opened by the Windows shell, through no accessibility API
 
 act MovePointer
-  uia: not applicable, the pointer moved by Windows' cursor calls, through no accessibility API
-  uia-remote: not applicable, the pointer moved by Windows' cursor calls, through no accessibility API
-  msaa: not applicable, the pointer moved by Windows' cursor calls, through no accessibility API
   messages: planned mouse-touch
-  ia2: not applicable, the pointer moved by Windows' cursor calls, through no accessibility API
-  java: not applicable, the pointer moved by Windows' cursor calls, through no accessibility API
-  office: not applicable, the pointer moved by Windows' cursor calls, through no accessibility API

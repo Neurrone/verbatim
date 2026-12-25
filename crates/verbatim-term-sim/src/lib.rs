@@ -13,6 +13,7 @@
 //! - The oracle does not decide what must be heard, which is the speech rules' business: it checks that every silence has a true reason, judging by text as a reader can observe it. A reason is accepted when any explanation consistent with what the reads showed makes it true.
 //! - Not modelled: wide characters, autowrap turned off (mode 7) and the colon form of true colour.
 
+#![cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
 // This crate is deleted in the rewrite's deletion order, so its
 // violations of the panic-free lints are not fixed.
 #![allow(

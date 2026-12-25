@@ -24,10 +24,6 @@ impl TerminalReader {
     }
 
     /// One read, against `memory`, as [`TerminalReader::read`].
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one read's rules in the design's order, each a short step"
-    )]
     fn handle(
         &mut self,
         memory: &mut TerminalMemory,

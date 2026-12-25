@@ -55,14 +55,14 @@ their uninstrumented time. Like `cargo xtask ci`, the run makes
 windows on the desktop it was started from, so it is not run while a
 scenario is.
 
-On Linux the unit level is the crates in `LINUX_CRATES`
-(`xtask/src/ci.rs`) through `cargo test`, as `cargo xtask ci` tests
+On Linux the unit level is the crates of `linux_crates`
+(`xtask/src/ci.rs`), those of the vocabulary and logic tiers and three tools, through `cargo test`, as `cargo xtask ci` tests
 them there.
 
 ## The unit level's gate
 
 `cargo xtask ci` on Linux, which GitHub runs as the `ci-linux` job, runs
-the unit tests of `LINUX_CRATES` instrumented, as `cargo xtask coverage
+the unit tests of `linux_crates` instrumented, as `cargo xtask coverage
 gate`, rather than through a plain `cargo test`, and fails when the line
 coverage of the vocabulary and logic crates
 (`xtask/src/tiers.rs`) over their total is below 90%. It prints each crate's figure and the total, and also fails

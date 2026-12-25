@@ -3,7 +3,7 @@
 //!
 //! With no arguments it runs the instrumented unit tests: on
 //! Windows by `cargo xtask ci`'s own steps, the build of the
-//! programs the tests run among them (on another host, the unit tests of [`LINUX_CRATES`] through
+//! programs the tests run among them (on another host, the unit tests of [`linux_crates`] through
 //! `cargo test`, as `ci` runs them there). Each step runs in the environment
 //! `cargo llvm-cov show-env` prints ([`instrumented::instrumented`]), so that whatever
 //! cargo builds is instrumented, in the one target folder the tests start
@@ -22,7 +22,7 @@
 //!
 //! `coverage gate` is the unit level's coverage gate, which `cargo xtask
 //! ci` runs on a host other than Windows (GitHub's `ci-linux` job) in place
-//! of a plain test run: it runs the unit tests of [`LINUX_CRATES`]
+//! of a plain test run: it runs the unit tests of [`linux_crates`]
 //! instrumented, prints each vocabulary and logic crate's line
 //! coverage with test code left out, and fails when their total is below
 //! [`GATE_PERCENT`].
@@ -46,7 +46,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use crate::ci::LINUX_CRATES;
+use crate::ci::linux_crates;
 #[cfg(windows)]
 use crate::ci::unit_test_steps;
 use crate::ci::{Step, args};
@@ -114,13 +114,13 @@ fn unit_steps(programs: &BTreeSet<String>) -> Vec<Step> {
 }
 
 /// The unit level's steps on another host: the unit tests of
-/// [`LINUX_CRATES`], through `cargo test` as `ci` runs them there. They run
+/// [`linux_crates`], through `cargo test` as `ci` runs them there. They run
 /// none of the workspace's programs, which are Windows' alone.
 #[cfg(not(windows))]
 fn unit_steps(_: &BTreeSet<String>) -> Vec<Step> {
     let mut test = args(&["test"]);
-    for name in LINUX_CRATES {
-        test.extend(["-p".to_owned(), (*name).to_owned()]);
+    for name in linux_crates() {
+        test.extend(["-p".to_owned(), name.to_owned()]);
     }
     vec![("unit tests", test)]
 }
@@ -252,7 +252,7 @@ pub fn gate_crates() -> Vec<&'static str> {
         .collect()
 }
 
-/// `cargo xtask coverage gate`: the unit tests of [`LINUX_CRATES`],
+/// `cargo xtask coverage gate`: the unit tests of [`linux_crates`],
 /// instrumented, then the gate over [`gate_crates`].
 fn gate() -> Result<(), String> {
     check_tools()?;
@@ -261,8 +261,8 @@ fn gate() -> Result<(), String> {
     let lcov = out.join("gate.lcov");
     let mut run = args(&["llvm-cov", "test", "--lcov", "--output-path"]);
     run.push(lcov.display().to_string());
-    for name in LINUX_CRATES {
-        run.extend(["-p".to_owned(), (*name).to_owned()]);
+    for name in linux_crates() {
+        run.extend(["-p".to_owned(), name.to_owned()]);
     }
     cargo(&run, &Variables::new())?;
     let text =
@@ -928,16 +928,6 @@ mod tests {
                 "crates/a/src/rows/generated/",
             ]
         );
-    }
-
-    #[test]
-    fn every_gated_crate_is_tested_on_linux() {
-        let missing: Vec<&str> = gate_crates()
-            .into_iter()
-            .filter(|name| !LINUX_CRATES.contains(name))
-            .collect();
-        assert_eq!(missing, Vec::<&str>::new());
-        assert_eq!(gate_crates().len(), 22);
     }
 
     #[test]

@@ -1,7 +1,11 @@
 //! The exit-only GUI ended before it runs: a test binary of its own, since
 //! wxWidgets runs once per process.
 
-#![allow(clippy::expect_used, reason = "a test")]
+#![allow(
+    clippy::expect_used,
+    clippy::wildcard_enum_match_arm,
+    reason = "a test"
+)]
 
 use std::time::Instant;
 

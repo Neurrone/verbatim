@@ -465,7 +465,6 @@ const SWEEP_PAUSES: [u64; 4] = [250, 300, 350, 400];
 /// The moves of the lapse's sweep at each pause.
 const SWEEP_MOVES_EACH: usize = 3;
 
-#[expect(clippy::too_many_lines, reason = "the lapse's claims, read in turn")]
 fn lapse(args: &Args, report: &mut Report) {
     let mut w = window();
     let cold = Duration::from_millis(1_000);

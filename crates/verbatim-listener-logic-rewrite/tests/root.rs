@@ -4,7 +4,12 @@
 //! a failed start ending it, and a due as the shell's defect.
 
 // Test code may panic, index, cast and compute freely.
-#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    clippy::wildcard_enum_match_arm
+)]
 
 use std::collections::BTreeSet;
 

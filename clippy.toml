@@ -26,7 +26,3 @@ disallowed-macros = [
     { path = "tracing::debug", reason = "log through verbatim-log, whose calls name a category" },
     { path = "tracing::trace", reason = "log through verbatim-log, whose calls name a category" },
 ]
-
-# Naming every enum variant, which `wildcard_enum_match_arm` requires,
-# lengthens matches (Claude, 2026-12-08).
-too-many-lines-threshold = 172

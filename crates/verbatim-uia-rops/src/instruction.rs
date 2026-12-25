@@ -502,7 +502,6 @@ pub enum Instruction {
 impl Instruction {
     /// The instruction's opcode.
     #[must_use]
-    #[allow(clippy::too_many_lines)] // One arm per instruction.
     pub fn opcode(&self) -> Opcode {
         match self {
             Self::Nop => Opcode::Nop,

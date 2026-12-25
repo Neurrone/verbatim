@@ -18,7 +18,7 @@ impl Instruction {
     /// Appends the instruction's bytes, opcode first.
     // One arm per parameter layout, binding the parameters `a` to `e` in
     // the order they are written.
-    #[allow(clippy::too_many_lines, clippy::many_single_char_names)]
+    #[allow(clippy::many_single_char_names)]
     pub fn encode(&self, out: &mut Vec<u8>) {
         use Instruction as I;
         let mut w = Writer(out);

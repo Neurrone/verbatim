@@ -14,6 +14,7 @@
 //! - Each video slot is due at its number's time from the start, so a late frame delays no later one.
 //! - ffmpeg runs in a kill-on-close job of its own. `recorder.jsonl` is one `verbatim_recording::account::Account`, which the end-to-end harness reads through the same type.
 
+#![cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
 #![deny(unsafe_code)]
 
 #[cfg(test)]

@@ -15,6 +15,7 @@
 //!
 //! The folder is removed when the value is dropped, and a failure to remove it fails the test unless the test is already failing, when the folder stays and its path is printed. A test whose processes write in the folder declares it before them, so that they have ended when it is removed. Code that returns its errors rather than failing a test uses `TempFolder::create` and `TempFolder::remove`, which return theirs.
 
+#![cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
 // A test-only crate, which may panic as test code does.
 #![allow(
     clippy::arithmetic_side_effects,

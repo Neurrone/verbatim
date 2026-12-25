@@ -10,6 +10,7 @@
 //! - While recording, a second process holds a desktop-wide UI Automation focus handler, so Verbatim's own focus can arrive late and speech during a recording can be wrong.
 //! - What a file cannot show: a window UI Automation proxies raises some events only as MSAA lines, since `ignore_win_events` stays as every client sets it; a `registered` line says the registration was made, not that it holds, since `AddEventHandlerGroup` reports no failure per element; a focus event can come before the first `registered` line, raised by the handlers being added, not by the steps; a new window's events before its registration completes are lost, but for menu, window and tool tip openings; a provider that delivers through an owner's subtree can write an owned window's events twice, since the owned window is registered beside its owner; and without `UIAccess` an elevated target cannot be read.
 
+#![cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
 // This crate is deleted in the rewrite's deletion order, so its
 // violations of the panic-free lints are not fixed.
 #![allow(

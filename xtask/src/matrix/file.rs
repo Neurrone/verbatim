@@ -12,8 +12,10 @@
 //!
 //! - A heading line, at the start of a line: the row's kind (`step`, `ask`,
 //!   `read`, `event` or `act`) and its name as the build names it.
-//! - Seven lines indented by two spaces, one per column in [`COLUMNS`]'
-//!   order, `<column>: <cell>`.
+//! - Lines indented by two spaces, one per column in [`COLUMNS`]'
+//!   order, `<column>: <cell>`: all seven of a step or an ask, and of a read,
+//!   an event or an act only those that apply, since most do not
+//!   ([`RowKind::leaves_out_cells`]).
 //! - Then any number of `live: <heading>` lines, also indented.
 //!
 //! A line starting with `#` is a comment; blank lines are ignored.
@@ -70,6 +72,13 @@ impl RowKind {
             .find(|kind| kind.word() == word)
     }
 
+    /// Whether its rows leave out the cells that are not applicable. A step's
+    /// and an ask's write them with their reasons, so that one that a program
+    /// could run is not passed over.
+    const fn leaves_out_cells(self) -> bool {
+        matches!(self, Self::Read | Self::Event | Self::Act)
+    }
+
     /// The outcomes a supported cell's test module holds one test of each,
     /// but for a read that cannot miss or whose `gone` is its
     /// column's `step Read`'s ([`Row::outcomes`]).
@@ -103,11 +112,9 @@ pub enum Status {
         /// that builds it; none in any other column.
         item: Option<String>,
     },
-    /// Never filled.
-    NotApplicable {
-        /// Why.
-        reason: String,
-    },
+    /// Never filled: written with its reason, or left out
+    /// ([`RowKind::leaves_out_cells`]).
+    NotApplicable,
 }
 
 /// One row.
@@ -290,9 +297,17 @@ fn parse_row(block: &Block<'_>) -> Result<Row, Vec<String>> {
             block.heading
         )]);
     };
-    let mut lines = block.body.iter();
+    let mut lines = block.body.iter().peekable();
     let mut cells = Vec::with_capacity(COLUMNS.len());
     for column in COLUMNS {
+        let written = |line: &str| {
+            line.split_once(": ")
+                .is_some_and(|(found, _)| found == column)
+        };
+        if kind.leaves_out_cells() && !lines.peek().is_some_and(|(_, line)| written(line)) {
+            cells.push(Status::NotApplicable);
+            continue;
+        }
         let Some(&(number, line)) = lines.next() else {
             problems.push(format!(
                 "matrix.txt:{at}: row `{} {name}` has no `{column}` cell",
@@ -316,7 +331,7 @@ fn parse_row(block: &Block<'_>) -> Result<Row, Vec<String>> {
         match line.strip_prefix("live: ") {
             Some(heading) if !heading.trim().is_empty() => live.push(heading.to_owned()),
             _ => problems.push(format!(
-                "matrix.txt:{number}: after its seven cells a row holds only `live: <heading>` lines, not `{line}`"
+                "matrix.txt:{number}: after its cells a row holds only `live: <heading>` lines, not `{line}`"
             )),
         }
     }
@@ -338,9 +353,7 @@ fn parse_cell(column: &str, cell: &str) -> Result<Status, String> {
         if reason.trim().is_empty() {
             return Err(format!("the `{column}` cell gives no reason"));
         }
-        return Ok(Status::NotApplicable {
-            reason: reason.to_owned(),
-        });
+        return Ok(Status::NotApplicable);
     }
     if let Some(phase) = cell.strip_prefix("planned ") {
         // A step no program runs yet needs the item that builds one, so that
@@ -463,8 +476,8 @@ pub fn check(text: &str, phases: &[(&str, &str)]) -> Vec<String> {
                 ));
             }
         }
-        if let [uia, Status::NotApplicable { .. }, ..] = &row.cells
-            && !matches!(uia, Status::NotApplicable { .. })
+        if let [uia, Status::NotApplicable, ..] = &row.cells
+            && !matches!(uia, Status::NotApplicable)
             && row.kind == RowKind::Step
             && verbatim_protocol::peer::batch::OpKind::ALL
                 .iter()

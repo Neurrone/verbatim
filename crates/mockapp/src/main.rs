@@ -12,6 +12,7 @@
 //!
 //! Tier: tool. A real, separate-process Win32 application: its window runs on a single-threaded apartment whose message loop must keep pumping, since every provider object is apartment-bound; a stdin thread reads commands. `mockapp --fixture <path.json> --backend <uia|msaa> [--title <title>] [--show] [--no-ghosting]` prints `ready` once the provider answers, then applies each stdin command until `quit`, acknowledging it with `applied` or `rejected: <reason>` once it has taken effect. The fixture's fields are documented on `RawNode` in `fixture.rs`, and each command in `stdin.rs`. Used by `verbatim-api-matrix`.
 
+#![cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
 // The scripted provider sleeps to stand in for a slow application.
 // A test-only crate, which may panic as test code does.
 #![allow(

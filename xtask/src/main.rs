@@ -19,7 +19,7 @@
 //! documentation check. On Windows it
 //! then runs the workspace-hack checks, rustfmt, and clippy (warnings
 //! denied) and unit tests for the whole workspace; on any other host,
-//! clippy for [`LINUX_CRATES`](crate::ci::LINUX_CRATES) alone, then their unit tests instrumented
+//! clippy for [`linux_crates`](crate::ci::linux_crates) alone, then their unit tests instrumented
 //! as the coverage gate (`coverage gate`), which GitHub Actions runs as
 //! the `ci-linux` job. On both, clippy of the rewrite's Core's library
 //! alone builds it without its `sim` feature, which every
@@ -104,6 +104,7 @@
 //! `trace start` and `trace stop` record a WPR trace of the CPU's
 //! scheduling through two elevated tasks. See `xtask/src/trace.rs`.
 
+#![cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
 // Its commands poll external processes and pace measurements.
 // A developer's tool, never shipped or run by Verbatim, held to the
 // test code's rules.
@@ -295,7 +296,7 @@ fn usage() {
     );
     #[cfg(not(windows))]
     eprintln!(
-        "  ci    crate tier check, source scans, documentation check, and clippy and unit tests for the crates in LINUX_CRATES (xtask/src/ci.rs), for the host's architecture"
+        "  ci    crate tier check, source scans, documentation check, and clippy and unit tests for the crates `linux_crates` gives on another host (xtask/src/ci.rs), for the host's architecture"
     );
     eprintln!(
         "  e2e-plan  print the CI e2e job's matrix of groups, sized by xtask/e2e-durations.txt (--coverage for a coverage run's instrumented build)"
@@ -503,12 +504,12 @@ fn workspace_root() -> &'static std::path::Path {
 }
 
 /// `cargo xtask ownership`: the shared-state ratchet, as `ci` runs it
-/// (`xtask/src/shared_state.rs`), or with `--update-baseline`, its counts
-/// rewritten from the code.
+/// (`xtask/src/shared_state.rs`), or with `--update-baseline`, its list
+/// rewritten from the code, what is new too.
 fn ownership_command(rest: &[String]) -> ExitCode {
     let root = workspace_root();
     let result = match rest {
-        [] => shared_state::check(root),
+        [] => shared_state::check(root, false),
         [flag] if flag == "--update-baseline" => shared_state::update(root),
         _ => {
             eprintln!("usage: cargo xtask ownership [--update-baseline]");
@@ -516,7 +517,12 @@ fn ownership_command(rest: &[String]) -> ExitCode {
         }
     };
     match result {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(report) => {
+            if !report.is_empty() {
+                println!("xtask ownership: {report}");
+            }
+            ExitCode::SUCCESS
+        }
         Err(error) => {
             eprintln!("xtask ownership: {error}");
             ExitCode::FAILURE

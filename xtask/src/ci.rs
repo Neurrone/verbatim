@@ -10,45 +10,25 @@ use std::{env, str};
 
 use serde_json::Value;
 
-#[cfg(not(windows))]
-use crate::coverage;
 use crate::{
-    cached_reads, copies, docs, failures, file_length, markers, matrix, ownership, reach, replay,
-    sealing, shared_state, test_features, tiers, uia_facts_trigger, waits, workspace_root,
+    cached_reads, copies, coverage, docs, failures, file_length, markers, matrix, ownership, reach,
+    replay, sealing, shared_state, test_features, tiers, uia_facts_trigger, waits, workspace_root,
 };
 
+/// The tools `ci` lints and tests on a host other than Windows beside the
+/// crates of the two tiers, so that the unit tests of the documentation check
+/// and the scans, and the scenario files' checks and replay, run there too.
+const LINUX_TOOLS: [&str; 3] = ["verbatim-scenario", "verbatim-scenario-replay", "xtask"];
+
 /// The crates `ci` lints and tests on a host other than Windows, each
-/// passed to cargo as `-p`: the vocabulary tier, the logic crates
-/// and xtask itself, so
-/// the unit tests of the documentation check and the scans run there too. Every crate here
+/// passed to cargo as `-p`: those of the vocabulary and logic tiers
+/// ([`coverage::gate_crates`]) and [`LINUX_TOOLS`]. Every crate here
 /// must build on Linux, which GitHub's `ci-linux` job proves.
-pub(super) const LINUX_CRATES: &[&str] = &[
-    "verbatim-model",
-    "verbatim-log",
-    "verbatim-protocol",
-    "verbatim-windows-calls",
-    "verbatim-recording-line",
-    "verbatim-names-ids",
-    "verbatim-window-classes",
-    "verbatim-extension-rules",
-    "verbatim-core-rewrite",
-    "verbatim-speech",
-    "verbatim-config",
-    "verbatim-i18n",
-    "verbatim-input",
-    "verbatim-audio",
-    "verbatim-text",
-    "verbatim-recording",
-    "verbatim-recording-db",
-    "verbatim-core-shell-logic",
-    "verbatim-ext-api",
-    "verbatim-reader-rules-rewrite",
-    "verbatim-outpost-logic-rewrite",
-    "verbatim-listener-logic-rewrite",
-    "verbatim-scenario",
-    "verbatim-scenario-replay",
-    "xtask",
-];
+pub(super) fn linux_crates() -> Vec<&'static str> {
+    let mut crates = coverage::gate_crates();
+    crates.extend(LINUX_TOOLS);
+    crates
+}
 
 /// `cargo xtask ci`: every step runs, whichever fails, so one run reports
 /// every failure; the run fails at the end, naming each failed step.
@@ -155,7 +135,11 @@ pub(super) fn repository_checks(
         one("waits in test code", waits::check),
         one("UI Automation cached reads", cached_reads::check),
         one("pure owners' names", ownership::check),
-        one("shared state against its baseline", shared_state::check),
+        Box::new(move || {
+            vec![timed("shared state against its baseline", || {
+                shared_state::check(root, on_github())
+            })]
+        }),
         one("sealed records", sealing::check),
         one("the length of Rust files", file_length::check),
         one("the real-API matrix's test modules", matrix::check),
@@ -578,15 +562,15 @@ pub(super) fn unit_test_steps(programs: &BTreeSet<String>, command: &[&str]) -> 
 }
 
 /// `ci`'s cargo steps on any other host: clippy (warnings denied, all
-/// targets) for [`LINUX_CRATES`] alone, and the scenarios' replay with
+/// targets) for [`linux_crates`] alone, and the scenarios' replay with
 /// `--checks`, which one host's run is enough for; the unit
 /// tests of those crates run after them, as the coverage gate. rustfmt and the workspace-hack checks read source
 /// and metadata the same way on every host, and the Windows jobs run every
 /// crate's doctests, so the Windows jobs' run of them suffices.
 fn other_host_steps() -> Vec<Step> {
-    let packages: Vec<String> = LINUX_CRATES
-        .iter()
-        .flat_map(|name| ["-p".to_owned(), (*name).to_owned()])
+    let packages: Vec<String> = linux_crates()
+        .into_iter()
+        .flat_map(|name| ["-p".to_owned(), name.to_owned()])
         .collect();
     let mut clippy = args(&["clippy", "--all-targets"]);
     clippy.extend(packages);

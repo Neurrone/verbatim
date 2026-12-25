@@ -36,7 +36,8 @@
         clippy::indexing_slicing,
         clippy::panic,
         clippy::panic_in_result_fn,
-        clippy::unwrap_used
+        clippy::unwrap_used,
+        clippy::wildcard_enum_match_arm
     )
 )]
 

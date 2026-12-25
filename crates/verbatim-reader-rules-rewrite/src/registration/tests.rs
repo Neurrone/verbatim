@@ -83,10 +83,6 @@ fn route(route: Route) -> String {
 }
 
 impl Source for Plan {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "the plan's source answers the registration's calls alone, and fails the test at any other"
-    )]
     fn answer(&mut self, call: &Call) -> Option<Json> {
         let done = Json::of(&Ok::<(), i32>(())).unwrap();
         let (name, answer) = match call {

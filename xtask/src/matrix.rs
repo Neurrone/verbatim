@@ -392,9 +392,7 @@ mod tests {
     use super::*;
 
     fn row(kind: RowKind, name: &str, cell: Status, live: &[&str]) -> Row {
-        let na = || Status::NotApplicable {
-            reason: "none".to_owned(),
-        };
+        let na = || Status::NotApplicable;
         Row {
             kind,
             name: name.to_owned(),
@@ -620,9 +618,7 @@ mod tests {
             headings,
             vec!["Faults".to_owned(), "A known fault".to_owned()]
         );
-        let na = Status::NotApplicable {
-            reason: "none".to_owned(),
-        };
+        let na = Status::NotApplicable;
         let rows = [row(
             RowKind::Read,
             "UiaProvider",
@@ -707,14 +703,7 @@ mod tests {
     #[test]
     fn a_kind_of_the_emitter_table_needs_its_contract_case() {
         let remote = |name: &str, cell: Status| {
-            let mut row = row(
-                RowKind::Step,
-                name,
-                Status::NotApplicable {
-                    reason: "none".to_owned(),
-                },
-                &[],
-            );
+            let mut row = row(RowKind::Step, name, Status::NotApplicable, &[]);
             row.cells[1] = cell;
             row
         };

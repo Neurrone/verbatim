@@ -35,6 +35,7 @@
 //! - A pid in the agent's protocol is a raw OS process id naming a process a test drives, not a `verbatim_model::Pid`.
 //! - A process is ended only through the handles kept from its launch, never by image name, and a pid the agent holds no launch for is reported exited and never opened, since it may name another process by then.
 
+#![cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
 // A test-only crate, which may panic as test code does.
 #![allow(
     clippy::arithmetic_side_effects,

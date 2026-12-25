@@ -1,6 +1,6 @@
 //! When each rule is judged, and what it makes Verbatim read.
 
-#![allow(clippy::panic, clippy::unwrap_used)]
+#![allow(clippy::panic, clippy::unwrap_used, clippy::wildcard_enum_match_arm)]
 
 mod supported;
 

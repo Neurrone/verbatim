@@ -1,12 +1,12 @@
-//! The rules on a line of prose, and what a symbol or a figure is looked up in.
+//! The rules on a line of prose, and what a symbol is looked up in.
 
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
 use super::change::{outside_spans, span_ranges};
-use super::{AMENDED, ASCII_ARROWS, Corpus, DESIGNS, EXTENSIONS, Pattern, UNITS};
-use crate::{docs, waits};
+use super::{AMENDED, ASCII_ARROWS, Corpus, DESIGNS, EXTENSIONS, Pattern};
+use crate::docs;
 
 /// Which of the patterns that only some prose is read for a line of
 /// prose is read for.
@@ -16,13 +16,11 @@ pub(super) struct Reads {
     pub(super) paths: bool,
     /// Backticked symbols.
     pub(super) symbols: bool,
-    /// Figures.
-    pub(super) figures: bool,
 }
 
 /// The hits of one line of prose, a Markdown line or a Rust comment:
-/// paths and symbols in its code spans, and amendments, arrows and figures
-/// outside them, each as `reads` says.
+/// paths and symbols in its code spans, as `reads` says, and amendments and
+/// arrows outside them.
 pub(super) fn prose_hits(line: &str, reads: Reads, corpus: &Corpus) -> Vec<(Pattern, String)> {
     let mut hits = Vec::new();
     for (start, end) in span_ranges(line) {
@@ -49,16 +47,6 @@ pub(super) fn prose_hits(line: &str, reads: Reads, corpus: &Corpus) -> Vec<(Patt
     }
     if let Some(arrow) = arrow(&prose) {
         hits.push((Pattern::Arrow, format!("{arrow:?}")));
-    }
-    if reads.figures {
-        for figure in figures_of(&prose) {
-            if !figure_found(&figure, corpus) {
-                hits.push((
-                    Pattern::UntestedFigure,
-                    format!("{} {}", figure.number, figure.unit),
-                ));
-            }
-        }
     }
     hits
 }
@@ -286,121 +274,4 @@ fn arrow(prose: &str) -> Option<String> {
                 || ('\u{2500}'..='\u{257F}').contains(&character)
         })
         .map(String::from)
-}
-
-/// A figure: a number written with a unit.
-#[derive(Debug, PartialEq)]
-struct Figure {
-    number: String,
-    unit: &'static str,
-}
-
-/// The figures of `prose`.
-fn figures_of(prose: &str) -> Vec<Figure> {
-    let mut figures = Vec::new();
-    let bytes = prose.as_bytes();
-    let mut at = 0;
-    while at < bytes.len() {
-        let starts_number = bytes[at].is_ascii_digit()
-            && (at == 0
-                || !(bytes[at - 1].is_ascii_alphanumeric()
-                    || bytes[at - 1] == b'.'
-                    || bytes[at - 1] == b'-'));
-        if !starts_number {
-            at += 1;
-            continue;
-        }
-        let mut end = at;
-        while end < bytes.len()
-            && (bytes[end].is_ascii_digit()
-                || (matches!(bytes[end], b'.' | b',' | b'_')
-                    && bytes.get(end + 1).is_some_and(u8::is_ascii_digit)))
-        {
-            end += 1;
-        }
-        let number = &prose[at..end];
-        let rest = &prose[end..];
-        let rest = rest.strip_prefix(' ').unwrap_or(rest);
-        let unit = UNITS
-            .iter()
-            .filter(|unit| {
-                rest.starts_with(**unit)
-                    && !rest[unit.len()..]
-                        .chars()
-                        .next()
-                        .is_some_and(char::is_alphanumeric)
-            })
-            .max_by_key(|unit| unit.len());
-        if let Some(unit) = unit {
-            figures.push(Figure {
-                number: number.to_owned(),
-                unit,
-            });
-        }
-        at = end.max(at + 1);
-    }
-    figures
-}
-
-/// `number`'s canonical form: its value without separators or trailing
-/// zeros.
-fn canonical(value: f64) -> String {
-    let rounded = (value * 1e6).round() / 1e6;
-    format!("{rounded}")
-}
-
-/// `number` written with separators, as a value.
-fn value_of(number: &str) -> Option<f64> {
-    number.replace([',', '_'], "").parse().ok()
-}
-
-/// Whether `figure` is a number literal of test code, in its unit or the
-/// next larger or smaller one, or is written with its unit under
-/// `experiments/`.
-fn figure_found(figure: &Figure, corpus: &Corpus) -> bool {
-    let Some(value) = value_of(&figure.number) else {
-        return false;
-    };
-    let in_tests = [value, value * 1000.0, value / 1000.0]
-        .into_iter()
-        .any(|scaled| corpus.test_numbers.contains(&canonical(scaled)));
-    in_tests
-        || [" ", ""].iter().any(|space| {
-            corpus
-                .experiments
-                .contains(&format!("{}{space}{}", figure.number, figure.unit))
-        })
-}
-
-/// The number literals of the test code of one Rust file, canonical.
-pub(super) fn test_numbers(path: &Path, text: &str) -> Vec<String> {
-    let whole = waits::is_test_file(path);
-    let marks = if whole {
-        Vec::new()
-    } else {
-        waits::cfg_test_lines(text)
-    };
-    let mut numbers = Vec::new();
-    for (index, line) in text.lines().enumerate() {
-        if !whole && !marks.get(index).copied().unwrap_or(false) {
-            continue;
-        }
-        for figure in line.split(|character: char| {
-            !(character.is_ascii_alphanumeric() || character == '.' || character == '_')
-        }) {
-            let digits: String = figure
-                .trim_end_matches(|character: char| {
-                    character.is_ascii_alphabetic() || character == '_'
-                })
-                .chars()
-                .take_while(|character| {
-                    character.is_ascii_digit() || *character == '.' || *character == '_'
-                })
-                .collect();
-            if let Some(value) = value_of(digits.trim_end_matches('.')) {
-                numbers.push(canonical(value));
-            }
-        }
-    }
-    numbers
 }

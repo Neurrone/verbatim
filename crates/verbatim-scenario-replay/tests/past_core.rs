@@ -4,7 +4,7 @@
 //! reader's. The stop is made of a committed recording, Core's log cut before
 //! such a word, its readers' where they were to end.
 
-#![allow(clippy::expect_used, clippy::panic)]
+#![allow(clippy::expect_used, clippy::panic, clippy::wildcard_enum_match_arm)]
 
 use std::collections::BTreeSet;
 use std::path::Path;

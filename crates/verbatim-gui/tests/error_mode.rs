@@ -1,7 +1,12 @@
 //! The error mode the process chose, applied again after wxWidgets' start: a
 //! test binary of its own, since wxWidgets runs once per process.
 
-#![allow(clippy::expect_used, clippy::panic, reason = "a test")]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::wildcard_enum_match_arm,
+    reason = "a test"
+)]
 #![expect(unsafe_code, reason = "the test sets and reads the error mode")]
 
 use verbatim_gui::{LoopEnd, menu};

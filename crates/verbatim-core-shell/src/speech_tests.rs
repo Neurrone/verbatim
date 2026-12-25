@@ -33,10 +33,6 @@ use super::*;
 use crate::shell::Item;
 
 #[path = "speech/again_tests.rs"]
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "each match picks the few kinds of line it is about"
-)]
 mod again;
 
 /// How long a test waits for what it is owed before it fails.

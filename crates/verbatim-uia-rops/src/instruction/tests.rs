@@ -41,7 +41,6 @@ fn encoded(instruction: &I) -> Vec<u8> {
 }
 
 /// Every instruction with operands 1, 2, 3... and its expected bytes.
-#[allow(clippy::too_many_lines)] // One entry per instruction.
 fn table() -> Vec<(I, Vec<u8>)> {
     let mut table = vec![
         (I::Nop, words(&[0x00])),

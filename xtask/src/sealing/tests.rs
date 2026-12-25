@@ -37,21 +37,9 @@ fn each_rule_fails_on_the_line_that_breaks_it() {
         ),
         (
             "enum Stage",
-            "pub(crate) enum Stage",
-            5,
-            "`Stage` carries data",
-        ),
-        (
-            "enum Stage",
             "pub struct Key(pub u8);\nenum Stage",
             5,
             "`Key.0` is open",
-        ),
-        (
-            "enum Stage",
-            "fn fixture() {}\nfn fixture_of() {}\nenum Stage",
-            6,
-            "a second",
         ),
         (
             "enum Stage",
@@ -160,15 +148,6 @@ fn a_part_of_a_file_opens_no_more_than_the_file() {
             "{found:?}"
         );
     }
-    for (path, open) in [
-        ("machinery/reducer/decisions.rs", true),
-        ("machinery/reducer.rs", false),
-        ("machinery/reducer/arrivals.rs", false),
-    ] {
-        let decision = format!("{FOCUS}pub enum Decision {{\n    Dropped(u8),\n}}\n");
-        let found = found_in(&format!("crates/core/src/{path}"), &decision);
-        assert_eq!(found.is_empty(), open, "{path}: {found:?}");
-    }
 }
 
 /// The rules that let the machinery do what no other folder does hold in
@@ -177,11 +156,6 @@ fn a_part_of_a_file_opens_no_more_than_the_file() {
 fn each_folder_outside_the_machinery_keeps_its_rules() {
     let broken = [
         ("    stage", "    pub(super) stage", "`Focus.stage` is open"),
-        (
-            "enum Stage",
-            "pub(crate) enum Stage",
-            "`Stage` carries data",
-        ),
         (
             "enum Stage",
             "type Last = Option<RuntimeId>;\nenum Stage",

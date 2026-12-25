@@ -38,7 +38,8 @@
         clippy::unimplemented,
         clippy::unreachable,
         clippy::unwrap_in_result,
-        clippy::unwrap_used
+        clippy::unwrap_used,
+        clippy::wildcard_enum_match_arm
     )
 )]
 

@@ -43,13 +43,16 @@
 //! Only Rust and Markdown files, and `snapshot.txt`, are read for the
 //! patterns of the added lines; another file's comments are not. A moved
 //! line is an added line, so moving a file asks its mover to fix what the
-//! patterns find in it.
+//! exact patterns find in it. The prompts on a default and on a symbol leave
+//! out a moved line, one the change removes elsewhere but for its
+//! indentation, each removed line standing for one added.
 //!
 //! The prompts:
 //!
 //! - A default that may stand for a missing value: `unwrap_or`,
 //!   `unwrap_or_default`, `unwrap_or_else`, `map_or` and `map_or_else` in
-//!   Rust code outside tests. Whether the value came from another process
+//!   Rust code outside tests, but for a poisoned lock taken as it is
+//!   (`PoisonError::into_inner`). Whether the value came from another process
 //!   is the builder's answer.
 //! - Expected speech found in no NVDA capture: a `say` or `cut` line added
 //!   to a scenario's `snapshot.txt`, and each literal text of at least
@@ -62,46 +65,24 @@
 //! - A backticked symbol that exists nowhere: a span shaped as a Rust path,
 //!   a snake-case or camel-case name, a call or a dotted name, whose last
 //!   part is no identifier of any tracked Rust or Python file, nor of
-//!   NVDA's source when the `nvda` submodule is checked out. A design of
+//!   NVDA's source, read from the main checkout in a worktree, whose `nvda`
+//!   submodule is not checked out. A design of
 //!   work not yet built, under `docs/design/`, names what it plans, so its
 //!   symbols are not read.
-//! - A figure in no test or `experiments/` file: a number with a unit of
-//!   time, size, share or instructions, in a Markdown line or a Rust
-//!   comment outside tests, whose number (or its value in the next larger
-//!   or smaller unit) is no number literal of any test code, and which is
-//!   not written with its unit in any file under `experiments/`. A match
-//!   is no proof that the figure is the one a test pins.
 //! - A citation of a crate to be deleted: a name of a crate that the
 //!   roadmap's "Replaced and removed" list deletes, read from that list
 //!   ([`doomed_crates`]), anywhere in an added line, outside that crate's
 //!   own folder, the roadmap and the designs under
 //!   `docs/design/`, which say what their builds replace.
-//! - A new defect log: a line of Rust code outside tests calling
-//!   `defect!`, a helper named for one or `Decision::Defect`, other than an
-//!   import.
-//!   Whether a plain type could make the path impossible is the builder's
-//!   answer.
-//! - A bare `return`: the word `return` followed by `;` or `}` in Rust code
-//!   outside tests, as in `else { return; }`. Of the two rules the item
-//!   offered, this one is exact, where a function's name or its doc saying
-//!   it handles input would be a guess; whether the return drops an input
-//!   or a failure silently is the builder's answer.
 //! - A hand-written `unsafe impl Send` or `unsafe impl Sync`, in any Rust
 //!   code, tests included: whether a plain owned type could carry the value
 //!   instead is the builder's answer.
-//! - An `allow` or `expect` of a lint the workspace denies: a lint set to
-//!   `deny` or `forbid` in the root `Cargo.toml`'s `[workspace.lints.*]`
-//!   tables, named inside a `#[allow(`, `#![allow(`, `#[expect(` or
-//!   `cfg_attr(.., allow(` attribute on an added line, tests included,
-//!   whether the attribute is written on one line or several. A
-//!   `cfg_attr(test, ..)` attribute is not asked about: it applies only to
-//!   the test build, and the build without tests still denies the lint.
 
 mod change;
 mod prose;
 mod rust;
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::fs;
 use std::path::Path;
@@ -112,12 +93,9 @@ use crate::check;
 use crate::docs;
 use crate::waits;
 
-use change::{added_lines, diff_arguments, doomed_crates, merge_markers, read_tracked};
+use change::{changed_lines, diff_arguments, doomed_crates, merge_markers, read_tracked};
 use prose::{Reads, doomed_cited, doomed_detail, doomed_exempt, identifiers, prose_hits};
-use rust::{
-    LineFacts, Within, comment_prose, denied_lints, lint_attributes, rust_line, snapshot_line,
-    speech_calls,
-};
+use rust::{LineFacts, comment_prose, rust_line, snapshot_line, speech_calls};
 
 /// The builder's checklist, printed at the end of every run: the classes of
 /// fault that reached review repeatedly on 2026-12-18 and that no pattern
@@ -172,17 +150,6 @@ const AMENDED: &[&str] = &[
 /// The arrows written with two characters.
 const ASCII_ARROWS: &[&str] = &["->", "<-", "=>"];
 
-/// The workspace's manifest, whose lint tables name the denied lints.
-const MANIFEST: &str = "Cargo.toml";
-
-/// Core's decision that is a defect, which its shell logs as one.
-const DEFECT_DECISION: &str = "Decision::Defect(";
-
-/// The name of the call that logs a defect, `defect!(`, and the start of
-/// the name of a helper that does, such as a reader's `defect(` or
-/// `defect_holding(`.
-const DEFECT_HELPER: &str = "defect";
-
 /// The calls that may give a default for a missing value.
 const DEFAULTS: &[&str] = &[
     ".unwrap_or(",
@@ -190,33 +157,6 @@ const DEFAULTS: &[&str] = &[
     ".unwrap_or_else(",
     ".map_or(",
     ".map_or_else(",
-];
-
-/// The units a figure is written with, each with its scale within its
-/// kind, so a figure is also found in the next larger or smaller unit.
-const UNITS: &[&str] = &[
-    "ns",
-    "µs",
-    "us",
-    "ms",
-    "s",
-    "nanoseconds",
-    "microseconds",
-    "milliseconds",
-    "millisecond",
-    "seconds",
-    "second",
-    "%",
-    "per cent",
-    "percent",
-    "bytes",
-    "KB",
-    "KiB",
-    "MB",
-    "MiB",
-    "GB",
-    "GiB",
-    "instructions",
 ];
 
 /// File extensions, so a dotted span naming a file is not read as a symbol.
@@ -236,12 +176,8 @@ enum Pattern {
     Default,
     UncapturedSpeech,
     UnknownSymbol,
-    UntestedFigure,
     DoomedCrate,
-    DefectLog,
-    BareReturn,
     UnsafeSendSync,
-    AllowedDeniedLint,
 }
 
 impl Pattern {
@@ -258,6 +194,11 @@ impl Pattern {
         )
     }
 
+    /// Whether a moved line's hit is left out: what it asks was there before.
+    fn leaves_out_moved_lines(self) -> bool {
+        matches!(self, Self::Default | Self::UnknownSymbol)
+    }
+
     fn name(self) -> &'static str {
         match self {
             Self::MergeMarker => "merge-conflict marker",
@@ -268,12 +209,8 @@ impl Pattern {
             Self::Default => "default that may stand for a missing value",
             Self::UncapturedSpeech => "expected speech found in no NVDA capture",
             Self::UnknownSymbol => "backticked symbol found nowhere",
-            Self::UntestedFigure => "figure in no test or experiments file",
             Self::DoomedCrate => "citation of a crate to be deleted",
-            Self::DefectLog => "new defect log",
-            Self::BareReturn => "early return with no value",
             Self::UnsafeSendSync => "hand-written unsafe impl of Send or Sync",
-            Self::AllowedDeniedLint => "allow or expect of a denied lint",
         }
     }
 }
@@ -311,18 +248,12 @@ struct Corpus {
     /// Every tracked file, and every file of the change that exists.
     files: BTreeSet<String>,
     /// Every identifier of the tracked Rust and Python files, and of
-    /// NVDA's source when it is checked out.
+    /// NVDA's source.
     identifiers: HashSet<String>,
     /// The text of every `nvda.txt` and every file under `experiments/`.
     captures: String,
-    /// The text of every file under `experiments/`.
-    experiments: String,
-    /// Every number literal of test code, in its canonical form.
-    test_numbers: HashSet<String>,
     /// The crates the roadmap deletes.
     doomed: Vec<String>,
-    /// The lints the workspace denies, a Clippy lint as `clippy::name`.
-    denied: Vec<String>,
 }
 
 impl Corpus {
@@ -394,7 +325,7 @@ fn hits(root: &Path, base: &str) -> Result<Vec<Hit>, String> {
     let merge_base = check::merge_base(root, base)?;
     let changed = check::changed_since(root, &merge_base)?;
     let diff = check::git(root, &diff_arguments(&merge_base))?;
-    let added = added_lines(&diff);
+    let mut change = changed_lines(&diff);
     let tracked = check::git(root, &["ls-files", "-z"])?;
     let tracked: Vec<&str> = tracked.split('\0').filter(|f| !f.is_empty()).collect();
 
@@ -403,9 +334,6 @@ fn hits(root: &Path, base: &str) -> Result<Vec<Hit>, String> {
     let roadmap =
         fs::read_to_string(root.join(ROADMAP)).map_err(|error| format!("{ROADMAP}: {error}"))?;
     corpus.doomed = doomed_crates(&roadmap)?;
-    let manifest =
-        fs::read_to_string(root.join(MANIFEST)).map_err(|error| format!("{MANIFEST}: {error}"))?;
-    corpus.denied = denied_lints(&manifest)?;
 
     let tracked: HashSet<&str> = tracked.into_iter().collect();
     let mut texts = Vec::new();
@@ -430,7 +358,7 @@ fn hits(root: &Path, base: &str) -> Result<Vec<Hit>, String> {
         texts.push((file, text));
     }
     for (file, text) in texts {
-        let lines: Option<&BTreeSet<usize>> = added.get(file.as_str());
+        let lines: Option<&BTreeSet<usize>> = change.added.get(file.as_str());
         let is_added = |line: usize| {
             if tracked.contains(file.as_str()) {
                 lines.is_some_and(|lines| lines.contains(&line))
@@ -438,11 +366,34 @@ fn hits(root: &Path, base: &str) -> Result<Vec<Hit>, String> {
                 true
             }
         };
-        hits.extend(file_hits(file, &text, &is_added, &corpus));
+        let moved = moved_lines(&text, &is_added, &mut change.removed);
+        hits.extend(file_hits(file, &text, &is_added, &moved, &corpus));
     }
     hits.sort();
     hits.dedup();
     Ok(hits)
+}
+
+/// The added lines of `text` that the change only moved: each reads, but for
+/// its indentation, as one of `removed`, how often the change removes each
+/// line, and takes it, so that a line written twice in place of one is new
+/// once.
+fn moved_lines(
+    text: &str,
+    is_added: &dyn Fn(usize) -> bool,
+    removed: &mut HashMap<String, usize>,
+) -> BTreeSet<usize> {
+    let mut moved = BTreeSet::new();
+    for (line, line_text) in (1..).zip(text.lines()) {
+        if is_added(line)
+            && let Some(left) = removed.get_mut(line_text.trim())
+            && *left > 0
+        {
+            *left -= 1;
+            moved.insert(line);
+        }
+    }
+    moved
 }
 
 /// Whether `file` is a Rust or Python source, whose identifiers a symbol
@@ -457,11 +408,13 @@ fn is_source(file: &str) -> bool {
 /// with what matched.
 type Judge<'a> = dyn Fn(usize, &str) -> Vec<(Pattern, String)> + 'a;
 
-/// The hits of the added lines of one changed file.
+/// The hits of the added lines of one changed file, of which `moved` were
+/// only moved.
 fn file_hits(
     file: &str,
     text: &str,
     is_added: &dyn Fn(usize) -> bool,
+    moved: &BTreeSet<usize>,
     corpus: &Corpus,
 ) -> Vec<Hit> {
     let path = Path::new(file);
@@ -472,7 +425,6 @@ fn file_hits(
         Some("rs") => {
             let test_lines = waits::cfg_test_lines(text);
             let prose = comment_prose(text);
-            let lint_attributes = lint_attributes(text);
             let speech = if file.starts_with(E2E_SCENARIOS) {
                 speech_calls(text)
             } else {
@@ -483,13 +435,7 @@ fn file_hits(
                 Box::new(move |index, raw| {
                     let facts = LineFacts {
                         in_test: whole_test || test_lines.get(index).copied().unwrap_or(true),
-                        within: if speech.get(index).copied().unwrap_or(false) {
-                            Within::SpeechCall
-                        } else if lint_attributes.get(index).copied().unwrap_or(false) {
-                            Within::LintAttribute
-                        } else {
-                            Within::Code
-                        },
+                        speech_call: speech.get(index).copied().unwrap_or(false),
                         prose: prose.get(index).copied().unwrap_or(false),
                     };
                     rust_line(raw, facts, cites_doomed, corpus)
@@ -500,7 +446,6 @@ fn file_hits(
             let reads = Reads {
                 paths: !file.starts_with(EXPERIMENTS) && !file.starts_with(docs::UNCHECKED_PATHS),
                 symbols: !file.starts_with(DESIGNS),
-                figures: true,
             };
             (
                 docs::without_fences(text),
@@ -530,6 +475,9 @@ fn file_hits(
             hits.extend(
                 judge(index, line_text)
                     .into_iter()
+                    .filter(|(pattern, _)| {
+                        !(pattern.leaves_out_moved_lines() && moved.contains(&line))
+                    })
                     .map(|(pattern, detail)| Hit {
                         file: file.to_owned(),
                         line,

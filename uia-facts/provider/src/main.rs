@@ -338,10 +338,6 @@ fn on_ui_thread(
     answered.recv().expect("the UI thread answers")
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "one arm per request, read as a table"
-)]
 fn handle(line: &str) -> String {
     let words: Vec<&str> = line.split_whitespace().collect();
     let Some((&verb, rest)) = words.split_first() else {

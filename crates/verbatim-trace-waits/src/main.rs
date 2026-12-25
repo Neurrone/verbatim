@@ -78,6 +78,7 @@
 //! - Symbols come through `DbgHelp` from the images' own folders; `--symbol-server`, off by default, fetches PDBs from Microsoft's public symbol server into a cache (`server.rs`).
 //! - The event layouts it reads are the kernel's documented ones on 64-bit Windows, written as offsets in the code.
 
+#![cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
 // A developer's tool, never shipped or run by Verbatim, held to the
 // test code's rules.
 #![allow(

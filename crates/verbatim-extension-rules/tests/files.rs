@@ -6,7 +6,7 @@
 //! refusals must be its only ones, and without what they name it must load,
 //! so that every rule becomes typed.
 
-#![allow(clippy::panic, clippy::unwrap_used)]
+#![allow(clippy::panic, clippy::unwrap_used, clippy::wildcard_enum_match_arm)]
 
 mod supported;
 

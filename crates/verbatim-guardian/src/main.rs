@@ -17,6 +17,7 @@
 //!
 //! - Every Windows call it makes is in `verbatim_process::guardian`, and the only unsafe code here is the clock's hand-on at the start of `main`.
 
+#![cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
 #![deny(unsafe_code)]
 
 mod launch;

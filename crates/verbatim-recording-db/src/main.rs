@@ -6,6 +6,8 @@
 //! calls a remote program would have shortened most (`batches.rs`).
 //! A path is the database, or the folder that holds it.
 
+#![cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

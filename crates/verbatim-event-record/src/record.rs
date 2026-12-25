@@ -114,7 +114,6 @@ struct Recording {
 /// Refuses what is wrong before anything is written, then starts recording
 /// in the order that loses no window: the hook, then the listing, then the
 /// registrations, then the steps.
-#[allow(clippy::too_many_lines, reason = "the recording's start-up in order")]
 fn start(options: Options) -> Result<Recording, String> {
     let stop_key = stop_key::parse(&options.stop_key)?;
     let target = resolve(&options.target)?;

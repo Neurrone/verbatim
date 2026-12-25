@@ -1,119 +1,118 @@
-# The declarations of shared state each product file may keep, as `path
-# count`, which `cargo xtask ci` checks (xtask/src/shared_state.rs): fields
+# The shared state each product file declares, as `path: declaration,
+# declaration`, which `cargo xtask ci` checks (xtask/src/shared_state.rs): fields
 # and statics whose type names an atomic, `Cell`, `RefCell`, `Mutex`,
-# `RwLock`, `OnceLock`, `OnceCell`, `LazyLock` or the outpost's `Lock`. A
-# count may only fall, and is lowered when it does. A genuinely new handle
-# raises its file's count in the same commit as the code, with a `# reason`
-# line above the entry saying why the hand-off cannot be removed.
-# `cargo xtask ownership --update-baseline` rewrites the counts, keeping
-# each entry's `#` lines.
+# `RwLock`, `OnceLock`, `OnceCell`, `LazyLock` or the outpost's `Lock`. The
+# check itself rewrites what has moved or gone; commit it. A genuinely new
+# handle is added in the same commit as the code by `cargo xtask ownership
+# --update-baseline`, with a `# reason` line above its file's entry saying why
+# the hand-off cannot be removed.
 
 # reason: how often the default device has changed, raised on Windows' thread,
 # which may not wait, and read by the audio thread, whose pass may not lock.
-crates/verbatim-audio-wasapi/src/lib.rs 1
-crates/verbatim-audio/src/lib.rs 1
-crates/verbatim-audio/src/mixer/mod.rs 2
+crates/verbatim-audio-wasapi/src/lib.rs: Defaults.changes
+crates/verbatim-audio/src/lib.rs: CondvarSignal.set
+crates/verbatim-audio/src/mixer/mod.rs: Shared.shutdown, Shared.underruns
 # reason: what the audio thread drops and whether it holds speech, stored by the
 # speech reducer's thread and read at each pass, which may not lock: a record in
 # the lane would be taken only behind all that a cut is to drop.
-crates/verbatim-audio/src/mixer/part_lane.rs 3
-crates/verbatim-audio/src/silent.rs 1
-crates/verbatim-audio/src/sound.rs 1
+crates/verbatim-audio/src/mixer/part_lane.rs: Controls.dropped, Controls.lowest, Controls.paused
+crates/verbatim-audio/src/silent.rs: SilentWake.0
+crates/verbatim-audio/src/sound.rs: Sound.converted
 # reason: whether the tap is on, set by Core's thread and loaded by the audio
 # thread each pass, and the count of blocks it had no room for, which the
 # file's writer loads as a file starts and ends: the audio thread can take
 # or send neither as a message without a queue of its own. Each is one fact,
 # counted at the handle of both its threads.
-crates/verbatim-audio/src/wav.rs 4
+crates/verbatim-audio/src/wav.rs: SoundRecorder.lost, SoundRecorder.on, SoundTap.lost, SoundTap.on
 # reason: the driver and its running job take turns on one thread, and a job's
 # calls that act at once need Core's records.
-crates/verbatim-core-rewrite/src/machinery/cx.rs 1
+crates/verbatim-core-rewrite/src/machinery/cx.rs: Cx.shared
 # reason: a started entry's turn is shared by its job's context and the
 # reducer, on one thread, so a job's calls act on its own turn and no lookup
 # of the front can miss it; it replaces the queue's shared running job.
-crates/verbatim-core-rewrite/src/machinery/queue/turn.rs 1
+crates/verbatim-core-rewrite/src/machinery/queue/turn.rs: Front.turn
 # reason: the reducer and a job's context share Core's records on one
 # thread, taking turns, since a job's calls that act at once need them.
-crates/verbatim-core-rewrite/src/machinery/reducer.rs 1
+crates/verbatim-core-rewrite/src/machinery/reducer.rs: Reducer.shared
 # reason: serde's derives pass no context to a field, so a save's table of
 # shared records and what a restore supplies are a scope of the saving
 # thread's, set for the one call and cleared as it ends.
-crates/verbatim-core-rewrite/src/machinery/saved.rs 1
+crates/verbatim-core-rewrite/src/machinery/saved.rs: static SCOPE
 # reason: the panic hook is called with nothing of its caller's, so Core's
 # inbox, set once at the start, is how another thread's panic asks Core's
 # thread to end the process.
-crates/verbatim-core-shell/src/core_exit.rs 1
+crates/verbatim-core-shell/src/core_exit.rs: static INBOX
 # reason: what the close of the sound file told, set once by its writer's
 # thread in the token that it shares with the threads saving the rests, and
 # taken by whichever lets go of the token last.
-crates/verbatim-core-shell/src/shell/recording.rs 1
+crates/verbatim-core-shell/src/shell/recording.rs: Saving.sound
 # reason: the guardian's ring, which no parent holds for it, is shared by its
 # writers and its copier, and by the save of its rest as it quits.
-crates/verbatim-guardian/src/recording.rs 1
+crates/verbatim-guardian/src/recording.rs: GuardianRecording.ring
 # reason: the console-close handler runs on a thread Windows starts, with
 # nothing of the guardian's, and must clear the screen reader flag only if
 # the guardian raised it.
-crates/verbatim-guardian/src/run/flag.rs 1
-crates/verbatim-gui/src/gui_core.rs 1
-crates/verbatim-gui/src/lib.rs 1
+crates/verbatim-guardian/src/run/flag.rs: static FLAG
+crates/verbatim-gui/src/gui_core.rs: GuiCore.lifecycle
+crates/verbatim-gui/src/lib.rs: static STARTED
 # reason: the old app's pages' state, moved unchanged from `lib.rs` into `Pages`,
 # which the settings and list dialogs call back into on the GUI thread
 # during their nested loops; it goes with the old app.
-crates/verbatim-gui/src/pages.rs 6
-crates/verbatim-i18n/src/locale.rs 1
+crates/verbatim-gui/src/pages.rs: Pages.list_buttons, Pages.on_ready, Pages.speech, Pages.switching, Pages.terminal, Pages.theme
+crates/verbatim-i18n/src/locale.rs: static LOADER
 # reason: each hook's sink by its handle, on the thread that set it, the
 # one record the hook procedure reads, as Windows gives it no context of
 # its own; it copies no fact.
-crates/verbatim-ia2/src/sink_hook.rs 1
-crates/verbatim-input-windows/src/hook.rs 1
+crates/verbatim-ia2/src/sink_hook.rs: static SINKS
+crates/verbatim-input-windows/src/hook.rs: static HOOK_STATE
 # reason: the table of registrars on verbatim-uia's registering
 # thread, a thread-local that thread alone reads, holds each reader's
 # registrar between the work items queued to it, which are boxed closures
 # that cannot carry it from one to the next; it copies no fact.
 # The hook thread's one API is shared by its hooks' sinks, which name it.
-crates/verbatim-live/src/reader/events.rs 2
-crates/verbatim-process/src/clock.rs 1
+crates/verbatim-live/src/reader/events.rs: WinEventCallbacks.api, static SERVED
+crates/verbatim-process/src/clock.rs: static CLOCK
 # reason: the panic hook and the exception filter are called with nothing of
 # their caller's, so the crash link and the one claim are set once.
-crates/verbatim-process/src/crash/child.rs 2
+crates/verbatim-process/src/crash/child.rs: static CLAIMED, static LINK
 # reason: the crash record is memory a crashing child shares with its parent.
-crates/verbatim-process/src/crash/record.rs 3
+crates/verbatim-process/src/crash/record.rs: CrashPage.pointers, CrashPage.reason, CrashPage.thread
 # reason: the error mode is the whole process's and other threads replace it
 # for a moment, so the choice each launch and the GUI's start apply again is
 # kept beside it, never read back from it.
-crates/verbatim-process/src/error_reporting.rs 1
+crates/verbatim-process/src/error_reporting.rs: static CHOSEN
 # reason: the Core page is memory shared between Core and its guardian, the
 # busy stamp its design names (books/dev/src/reference/adr/0010-the-guardian.md).
-crates/verbatim-process/src/guardian/page.rs 3
+crates/verbatim-process/src/guardian/page.rs: Page.reducer_busy, StampReader.0, StampWriter.0
 # reason: the guardian's thread and the thread that waits for a stopped
 # recording's seal each write a whole answer to Core's one pipe, so its writer is
 # behind a lock; each request reaches it weakly, so that the pipe's close is the
 # answer of those still held (books/dev/src/explanation/design/copying-the-ring.md).
-crates/verbatim-process/src/guardian/requests.rs 2
+crates/verbatim-process/src/guardian/requests.rs: Asked.to, Open.answers
 # reason: the window procedure and the console-close handler are called by
 # Windows with nothing of the guardian's, so the session messages they turn
 # into values, and the handlers, are handed over through thread-local and
 # once-set values.
-crates/verbatim-process/src/guardian/window.rs 3
+crates/verbatim-process/src/guardian/window.rs: static ON_CONSOLE, static ON_END, static TOLD
 # reason: only under `test-support`, the count of wakes the system pool's
 # thread posted, which nothing else tells a test: Windows resets the timer as
 # the pool takes its signal, and reading the port would take the wake.
-crates/verbatim-process/src/link/root_port.rs 1
+crates/verbatim-process/src/link/root_port.rs: SleepWakes.posted
 # reason: the log's hand-offs, set once at the process's start: the
 # writer's sender, which every thread that logs posts to; the bytes queued
 # and lines dropped, counted by those threads against the bound; the
 # launch's folder, read by a child's launch; and the error hook. Each is
 # the hand-off itself, and the writer owns the lines (logging-latency
 # design 3.1).
-crates/verbatim-process/src/log.rs 5
-crates/verbatim-process/src/overlapped/new_pipe.rs 1
+crates/verbatim-process/src/log.rs: Sink.failed, Writer.failed, Writer.guard, static LOG, static ON_ERROR
+crates/verbatim-process/src/overlapped/new_pipe.rs: static ROOT
 # The panic hook is one process-wide function Rust calls with nothing of
 # its caller's, so what it judges a thread by is that thread's own
 # thread-local: its catching mark, written only by `catching`, and the
 # keyboard hook thread's mark, set once at its start (containment design 1.2).
-crates/verbatim-process/src/panics.rs 2
-crates/verbatim-process/src/port_queue.rs 3
-crates/verbatim-process/src/transport/sender.rs 1
+crates/verbatim-process/src/panics.rs: static KEY_HOOK, static MARK
+crates/verbatim-process/src/port_queue.rs: Shared.items, Shared.open, Shared.posters
+crates/verbatim-process/src/transport/sender.rs: Shared.state
 # reason: a test's workers all call the one replayed Windows, and count
 # their new connections to it together. A bench's workers are reached by its
 # root's main thread through a channel, as the live ones are: the messages
@@ -121,20 +120,20 @@ crates/verbatim-process/src/transport/sender.rs 1
 # bench and by every worker's channel.
 # What its threads and callbacks handed its root, until the root takes it, is
 # the bench's too, one list that each sink names.
-crates/verbatim-reader-rules-rewrite/src/bench.rs 5
+crates/verbatim-reader-rules-rewrite/src/bench.rs: Bench.did, Bench.posted, Channel.did, Channel.posted, Handed.0
 # reason: the reader rules' rig's checks that a root releases no element as
 # it steps, and that no element in transit is dropped on its way, which a
 # drop can be told only through the thread.
-crates/verbatim-reader-rules-rewrite/src/rig.rs 2
+crates/verbatim-reader-rules-rewrite/src/rig.rs: static RELEASED, static STRAYED
 # reason: serde's derives pass no context to a field, so whether a save or
 # a restore is under way, and the stray a restore supplies, are a scope of
 # the saving thread's, set for the one call and cleared as it ends.
-crates/verbatim-reader-rules-rewrite/src/saved.rs 1
+crates/verbatim-reader-rules-rewrite/src/saved.rs: static SCOPE
 # reason: why a copier's copying ended,
 # which it alone sets and its process looks at; the copier may be stuck in a
 # write, so no message or lock that either waits for can carry it. How far it
 # has read is beside it, the `Position` of `ring/words.rs`, for the same reason.
-crates/verbatim-recording/src/copying.rs 1
+crates/verbatim-recording/src/copying.rs: Copying.ended
 # reason: the run recording's one lock per process, which every recording
 # thread appends its lines through and which holds only the log's bytes
 # written and its sink (the recording's design, section 8.1); each
@@ -149,8 +148,8 @@ crates/verbatim-recording/src/copying.rs 1
 # test share the buffer, and the leaked recorder is the 'static the writers take.
 # The in-memory blob store's map is shared the same way: a test reads back
 # what its recorder stored.
-crates/verbatim-recording/src/memory.rs 3
-crates/verbatim-recording/src/recorder.rs 1
+crates/verbatim-recording/src/memory.rs: Buffer.0, Memory.bytes, MemoryStore.blobs
+crates/verbatim-recording/src/recorder.rs: static INSTALLED
 # reason: the panic hook is called with nothing of its caller's, so a
 # thread's mark that it holds the recorder's lock, set and cleared by the
 # guard of that lock alone, is how the hook knows not to wait for a lock its
@@ -162,84 +161,84 @@ crates/verbatim-recording/src/recorder.rs 1
 # count of places a recording's log ends at, added to under the lock as a line is
 # lost on any thread, and loaded with none by Core's between turns, so that a turn
 # asks whether its recording has ended without waiting on a recorder's lock.
-crates/verbatim-recording/src/recorder/log.rs 6
+crates/verbatim-recording/src/recorder/log.rs: Log.broken, Log.left, Log.state, static HOLDING, static SERIALS, static THREADS
 # A ring's one lock, shared by its sink and its store, since a blob is
 # stored outside the recorder's lock (docs/design/trace.md, "1. Rings"):
 # the lock is the hand-off between the two, and the frames it orders are
 # the ring's own fact.
-crates/verbatim-recording/src/ring.rs 2
+crates/verbatim-recording/src/ring.rs: RingSink.ring, RingStore.ring
 # reason: a panic's location reaches the replay's catch only through the
 # panic hook, a plain function apart from the catch; the thread's last
 # location is the hand-off the catch takes.
-crates/verbatim-scenario-replay/src/caught.rs 1
+crates/verbatim-scenario-replay/src/caught.rs: static LOCATION
 # reason: Core's process's recorded answers, which Core's replayed Windows
 # reads inside the product's composition while the replay's scheduler places
 # Core's turns in the same record: the one process's answers, held once,
 # reached from both.
-crates/verbatim-scenario-replay/src/core/replaying.rs 1
+crates/verbatim-scenario-replay/src/core/replaying.rs: Replaying.world
 # reason: the replay's one list of misses and departures, which every
 # process's answers add to, and each process's recorded answers, which its
 # replayed platform reads inside the product's composition while the
 # scheduler places its turns: each held once, reached from both.
-crates/verbatim-scenario-replay/src/lib.rs 2
+crates/verbatim-scenario-replay/src/lib.rs: Replay.judge, Replay.worlds
 # reason: a reader's process's recorded answers, which its replayed
 # Windows reads inside the product's composition while the scheduler
 # places its turns: the one process's answers, held once, reached from both.
 # A job's catch reads the same for its one job, through `Turns`.
-crates/verbatim-scenario-replay/src/reader.rs 1
+crates/verbatim-scenario-replay/src/reader.rs: Reading.world
 # reason: a replayed hook's sink, which the world keeps, names the world,
 # weakly, to read its answers there, and adds no state.
-crates/verbatim-scenario-replay/src/reader/hooks.rs 1
+crates/verbatim-scenario-replay/src/reader/hooks.rs: HookHearing.world
 # reason: Core's process's recorded lines, which speech's replayed thread
 # holds what it makes against while the scheduler places its turns and Core's
 # in the same record: the one process's, held once, reached from both.
-crates/verbatim-scenario-replay/src/speech.rs 1
+crates/verbatim-scenario-replay/src/speech.rs: Replaying.world
 # reason: the one list of misses and departures, which every process's
 # answers add to as the replay runs; it is read once, at the end. And
 # `Turns`, the replayed APIs' source, the handle on a process's recorded
 # answers that `Replayed` reads while the scheduler places its turns: the
 # one process's answers, held once, reached from both, in place of the
 # deleted reader replay's `Shared`.
-crates/verbatim-scenario-replay/src/world.rs 1
+crates/verbatim-scenario-replay/src/world.rs: World.judge
 # reason: the one list of a replay's misses, departures and notes, which each
 # thread's cursor adds to as it finds one, beside the world's own.
-crates/verbatim-scenario-replay/src/world/cursor.rs 1
+crates/verbatim-scenario-replay/src/world/cursor.rs: Cursor.judge
 # `Turns`, moved out of world.rs with its count: the handle each platform
 # of a process shares to the one world that answers its calls.
-crates/verbatim-scenario-replay/src/world/turns.rs 1
-crates/verbatim-synth-espeak/src/lib.rs 1
-crates/verbatim-synth-host/src/lib.rs 3
+crates/verbatim-scenario-replay/src/world/turns.rs: Turns.0
+crates/verbatim-synth-espeak/src/lib.rs: static IN_USE
+crates/verbatim-synth-host/src/lib.rs: Host.broken, Host.commands, Host.replies
 # reason: ANOTHER is a second subscriber that only has to exist, and Lines
 # holds a closure's lines for the one thread that runs it: a subscriber must
 # be `Sync`, and `tracing` calls it by shared reference.
-crates/verbatim-test-log/src/lib.rs 2
+crates/verbatim-test-log/src/lib.rs: Lines.0, static ANOTHER
 # reason: NEXT numbers a process's test folders, so that no name is used twice: the
 # tests that take a number share nothing but the process, so nothing could
 # hand the count from one to the next.
-crates/verbatim-test-temp/src/lib.rs 1
-crates/verbatim-text/src/lib.rs 1
-crates/verbatim-uia-rops/src/operation.rs 5
-crates/verbatim-uia/src/calls.rs 1
-crates/verbatim-uia/src/client/setup.rs 1
-crates/verbatim-uia/src/com.rs 1
-crates/verbatim-uia/src/subscribe/follower.rs 1
-crates/verbatim-uia/src/subscribe/registration.rs 3
-crates/verbatim-uia/src/subscribe/thread.rs 3
+crates/verbatim-test-temp/src/lib.rs: static NEXT
+crates/verbatim-text/src/lib.rs: static JIEBA
+crates/verbatim-uia-rops/src/operation.rs: Program.verified, ProgramCache.programs, static BUILT, static CHECKED, static COUNTS
+crates/verbatim-uia/src/calls.rs: static FAILED_READS
+crates/verbatim-uia/src/client/setup.rs: static SETUP
+crates/verbatim-uia/src/com.rs: static CALLBACK_THREAD_NAMED
+crates/verbatim-uia/src/subscribe/follower.rs: Follower.failed_reads
+crates/verbatim-uia/src/subscribe/registration.rs: Registration.commands, Registration.failed_reads, static NEXT_ID
+crates/verbatim-uia/src/subscribe/thread.rs: Command::Start.failed_reads, static REGISTERING, static REGISTRAR
 # NO_COM marks, for the thread's life, a thread that must stay responsive,
 # set by that thread and read only on it by a COM release's debug check:
 # the thread's own fact, which no other record holds.
-crates/verbatim-win32/src/calls.rs 2
+crates/verbatim-win32/src/calls.rs: static COUNTS, static NO_COM
 # CheckedLock's mutex is the lock its users hold, recorded in HELD as it is
 # taken; it is the one lock type the rewrite's locks share, and copies no
 # fact.
-crates/verbatim-win32/src/held_locks.rs 2
-crates/verbatim-win32/src/integrity.rs 1
-crates/verbatim-win32/src/window.rs 2
+crates/verbatim-win32/src/held_locks.rs: CheckedLock.0, static HELD
+crates/verbatim-win32/src/integrity.rs: static OWN
+crates/verbatim-win32/src/window.rs: static FUNCTION, static FUNCTION
 # reason: a reader's one count of the events Windows delivered it, the number
 # of each one's trace, which UI Automation's threads and the hook thread each
 # take the next of as the platform enters their sink, before its `delivered`
 # line is written, with no thread between them to number for them.
-crates/verbatim-windows-calls/src/api/callback/sinks.rs 1
+crates/verbatim-windows-calls/src/api/callback/sinks.rs: EventNumbers.0
 # reason: that a thread has one `LiveTurns` is a fact of the thread, which no
 # value handed to it can hold: two callers on it know nothing of each other.
-crates/verbatim-windows-calls/src/api/turn.rs 1
+crates/verbatim-windows-calls/src/api/turn.rs: static OPENED

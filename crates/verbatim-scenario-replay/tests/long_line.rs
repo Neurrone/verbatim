@@ -2,7 +2,7 @@
 //! whole in pieces, and cut by a key once its first piece was over. The scenario's
 //! snapshot holds an utterance's text, not which of it was given or heard.
 
-#![allow(clippy::expect_used, clippy::panic)]
+#![allow(clippy::expect_used, clippy::panic, clippy::wildcard_enum_match_arm)]
 
 use std::path::Path;
 

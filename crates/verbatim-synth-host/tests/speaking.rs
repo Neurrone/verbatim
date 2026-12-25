@@ -12,7 +12,8 @@
     clippy::expect_used,
     clippy::indexing_slicing,
     clippy::panic,
-    clippy::unwrap_used
+    clippy::unwrap_used,
+    clippy::wildcard_enum_match_arm
 )]
 
 use std::num::{NonZeroU32, NonZeroU64};
@@ -269,10 +270,6 @@ struct Teller {
 }
 
 impl Told for Teller {
-    #[expect(
-        clippy::wildcard_enum_match_arm,
-        reason = "every other item is one speech never tells"
-    )]
     fn core(&self, told: Stamped<Item>) {
         let _ = self.heard.send(match told.item() {
             Item::SpeechApplied { running, .. } => Heard::Applied(running.synthesizer.clone()),

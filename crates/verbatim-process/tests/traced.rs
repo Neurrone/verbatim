@@ -14,7 +14,12 @@
 //! holds the child's start lines.
 
 // Tests may panic and expect freely.
-#![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    clippy::wildcard_enum_match_arm
+)]
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;

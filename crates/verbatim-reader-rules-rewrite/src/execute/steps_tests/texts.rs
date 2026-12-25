@@ -177,10 +177,6 @@ fn a_trimmed_read_takes_the_spaces_from_its_lines_ends() {
 /// is read (`nvda/source/globalCommands.py`, the review cursor's
 /// `script_review_nextWord`, and `nvda/source/textInfos/__init__.py`).
 #[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one scripted call per line, each a call the step makes"
-)]
 fn a_review_key_reads_on_from_the_point_core_holds() {
     let mut reader = Reader::new();
     focuses_document(reader.script(), true, &[NATIVE_WINDOW]);
@@ -373,10 +369,6 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
 /// and moves the caret to a line it read
 /// (`nvda/source/speech/sayAll.py`, `_TextReader`).
 #[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one scripted call per line, each a call the step makes"
-)]
 fn say_all_reads_lines_ahead_and_moves_the_caret() {
     let mut reader = Reader::new();
     focuses_document(reader.script(), true, &[NATIVE_WINDOW]);
@@ -607,10 +599,6 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
 /// (`nvda/source/NVDAObjects/UIA/winConsoleUIA.py`, the visible ranges'
 /// text).
 #[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one scripted call per line, each a call the step makes"
-)]
 fn a_terminals_screen_is_read_as_the_lines_it_shows() {
     let facts = Some(WindowFacts {
         control_id: 0,

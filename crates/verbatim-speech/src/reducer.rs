@@ -33,10 +33,6 @@ mod messages;
 mod non_empty;
 mod saved;
 #[cfg(test)]
-#[expect(
-    clippy::wildcard_enum_match_arm,
-    reason = "a case picks the one kind of effect it is about"
-)]
 mod tests;
 mod utterance;
 

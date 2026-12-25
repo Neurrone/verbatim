@@ -12,6 +12,7 @@
 //! Output is plain text, one fact per line, matching `verbatim-inspect`'s
 //! convention.
 
+#![cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
 // A test-only crate, which may panic as test code does.
 #![allow(
     clippy::arithmetic_side_effects,

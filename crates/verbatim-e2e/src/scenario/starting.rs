@@ -246,10 +246,6 @@ impl ScenarioRun {
 
     /// [`ScenarioRun::launch_with`], or a run against another reader when
     /// `other` connects to its speech.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the launch's steps in order, each one's failure cleaned up where it happens"
-    )]
     fn start(
         theme: Option<&Path>,
         before: Option<Opened>,

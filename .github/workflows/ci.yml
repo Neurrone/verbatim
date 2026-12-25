@@ -243,7 +243,7 @@ jobs:
 
   # `cargo xtask ci` on Linux: the dependency check, the scans and the
   # documentation check, then clippy and unit tests for the crates in
-  # LINUX_CRATES (xtask/src/ci.rs), the vocabulary and logic tiers and xtask,
+  # linux_crates (xtask/src/ci.rs), the vocabulary and logic tiers and xtask,
   # the tests instrumented: the vocabulary and logic crates' line
   # coverage must reach 90% (the coverage gate, books/dev/src/how-to/coverage.md);
   # and the replay of every scenario's recording, which the checkout brings whole.

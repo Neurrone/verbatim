@@ -12,7 +12,7 @@
 //! with no hook.
 
 // Tests may panic and expect freely.
-#![allow(clippy::expect_used, clippy::panic)]
+#![allow(clippy::expect_used, clippy::panic, clippy::wildcard_enum_match_arm)]
 
 use std::io::{Read as _, Write as _};
 use std::num::{NonZeroU32, NonZeroU64};

@@ -3,7 +3,12 @@
 //! does. This crate's own unit tests cannot show it, since they build Core
 //! as no other crate does.
 
-#![allow(clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::wildcard_enum_match_arm
+)]
 
 use std::num::NonZeroU32;
 

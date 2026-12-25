@@ -1,7 +1,7 @@
 //! Every load check, on files with one mistake each, and what a good file
 //! becomes.
 
-#![allow(clippy::panic, clippy::unwrap_used)]
+#![allow(clippy::panic, clippy::unwrap_used, clippy::wildcard_enum_match_arm)]
 
 mod cases;
 mod supported;

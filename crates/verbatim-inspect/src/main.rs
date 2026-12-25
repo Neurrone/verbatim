@@ -28,7 +28,8 @@
         clippy::string_slice,
         clippy::unreachable,
         clippy::unwrap_in_result,
-        clippy::unwrap_used
+        clippy::unwrap_used,
+        clippy::wildcard_enum_match_arm
     )
 )]
 // Its Windows calls are made here until the shared safe wrappers take them, which is

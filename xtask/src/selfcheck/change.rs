@@ -1,16 +1,16 @@
 //! The change the check reads: its tracked files, its added lines, and where
 //! each line's code and prose are.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use super::prose::{add_python_identifiers, identifiers, test_numbers};
+use super::prose::{add_python_identifiers, identifiers};
 use super::{Corpus, EXPERIMENTS, Hit, NVDA_SPEECH, Pattern, REMOVED_HEADING, ROADMAP, is_source};
+use crate::check;
 
 /// Reads every file of `tracked` into `corpus`, and NVDA's source's
-/// identifiers when it is checked out, returning the merge-conflict
-/// markers found.
+/// identifiers, returning the merge-conflict markers found.
 pub(super) fn read_tracked(
     root: &Path,
     tracked: &[&str],
@@ -29,39 +29,39 @@ pub(super) fn read_tracked(
         let Ok(text) = String::from_utf8(bytes) else {
             continue;
         };
-        let is_experiment = file.starts_with(EXPERIMENTS);
-        if is_experiment {
-            corpus.experiments.push_str(&text);
-            corpus.experiments.push('\n');
-        }
-        if is_experiment || file.ends_with(&format!("/{NVDA_SPEECH}")) {
+        if file.starts_with(EXPERIMENTS) || file.ends_with(&format!("/{NVDA_SPEECH}")) {
             corpus.captures.push_str(&text);
             corpus.captures.push('\n');
         }
         if is_source(file) {
             corpus.identifiers.extend(identifiers(&text));
         }
-        if Path::new(file)
-            .extension()
-            .is_some_and(|extension| extension == "rs")
-        {
-            corpus
-                .test_numbers
-                .extend(test_numbers(Path::new(file), &text));
-        }
     }
-    let nvda_source = root.join("nvda").join("source");
-    if nvda_source.is_dir() {
-        add_python_identifiers(&nvda_source, &mut corpus.identifiers)?;
-    } else {
-        println!(
+    match nvda_source(root) {
+        Some(source) => add_python_identifiers(&source, &mut corpus.identifiers)?,
+        None => println!(
             "xtask selfcheck: NVDA's source is not checked out, so a symbol of NVDA's alone is a prompt"
-        );
+        ),
     }
     Ok(hits)
 }
 
-/// The arguments of the `git diff` whose added lines [`added_lines`]
+/// NVDA's source where it is checked out: under `root`, or, as a worktree has
+/// none, under the main checkout, which holds the repository's git folder.
+fn nvda_source(root: &Path) -> Option<PathBuf> {
+    let common = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+    let main = check::git(root, &common).ok();
+    let main = main
+        .as_deref()
+        .and_then(|git| Path::new(git.trim()).parent());
+    [Some(root), main]
+        .into_iter()
+        .flatten()
+        .map(|checkout| checkout.join("nvda").join("source"))
+        .find(|source| source.is_dir())
+}
+
+/// The arguments of the `git diff` whose changed lines [`changed_lines`]
 /// reads: no context, no renames, and the prefixes it reads, whatever the
 /// user's `diff.noprefix` or `diff.mnemonicPrefix` say.
 pub(super) fn diff_arguments(base: &str) -> [&str; 11] {
@@ -80,12 +80,22 @@ pub(super) fn diff_arguments(base: &str) -> [&str; 11] {
     ]
 }
 
-/// The lines each file gains in `diff`, a `git diff -U0` with the
-/// prefixes `a/` and `b/`, by file and line number in the new file. A
+/// The lines a change adds and removes.
+pub(super) struct Changed {
+    /// The lines each file gains, by file and line number in the new file.
+    pub(super) added: BTreeMap<String, BTreeSet<usize>>,
+    /// How often each line is removed from any file, without its indentation;
+    /// blank lines are left out.
+    pub(super) removed: HashMap<String, usize>,
+}
+
+/// The lines `diff` adds and removes, a `git diff -U0` with the
+/// prefixes `a/` and `b/`. A
 /// file's header runs from its `diff --git` line to its first hunk, so a
 /// changed line whose text starts as a header's does is not read as one.
-pub(super) fn added_lines(diff: &str) -> BTreeMap<String, BTreeSet<usize>> {
+pub(super) fn changed_lines(diff: &str) -> Changed {
     let mut added: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
+    let mut removed: HashMap<String, usize> = HashMap::new();
     let mut file: Option<String> = None;
     let mut in_header = false;
     for line in diff.lines() {
@@ -94,24 +104,30 @@ pub(super) fn added_lines(diff: &str) -> BTreeMap<String, BTreeSet<usize>> {
             file = None;
         } else if in_header && let Some(path) = line.strip_prefix("+++ ") {
             file = path.strip_prefix("b/").map(str::to_owned);
-        } else if let Some(hunk) = line.strip_prefix("@@ ")
-            && let Some(file) = &file
-            && let Some(new) = hunk.split(' ').find_map(|part| part.strip_prefix('+'))
-        {
-            let (start, count) = match new.split_once(',') {
-                Some((start, count)) => (start.parse::<usize>(), count.parse::<usize>()),
-                None => (new.parse::<usize>(), Ok(1)),
-            };
+        } else if let Some(hunk) = line.strip_prefix("@@ ") {
             in_header = false;
-            if let (Ok(start), Ok(count)) = (start, count) {
-                added
-                    .entry(file.clone())
-                    .or_default()
-                    .extend(start..start + count);
+            if let Some(file) = &file
+                && let Some(new) = hunk.split(' ').find_map(|part| part.strip_prefix('+'))
+            {
+                let (start, count) = match new.split_once(',') {
+                    Some((start, count)) => (start.parse::<usize>(), count.parse::<usize>()),
+                    None => (new.parse::<usize>(), Ok(1)),
+                };
+                if let (Ok(start), Ok(count)) = (start, count) {
+                    added
+                        .entry(file.clone())
+                        .or_default()
+                        .extend(start..start + count);
+                }
             }
+        } else if !in_header
+            && let Some(gone) = line.strip_prefix('-').map(str::trim)
+            && !gone.is_empty()
+        {
+            *removed.entry(gone.to_owned()).or_default() += 1;
         }
     }
-    added
+    Changed { added, removed }
 }
 
 /// The crates the roadmap's "Replaced and removed" list deletes: each

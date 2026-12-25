@@ -10,10 +10,6 @@ use crate::terminal_rows::{NewRow, OldRow, Outcome, Row};
 use crate::{WordRules, is_space};
 
 impl TerminalReader {
-    #[expect(
-        clippy::too_many_lines,
-        reason = "the cases of the caret's line rule in order, each short"
-    )]
     /// The caret step ("The caret's line"), the one place the keys' kinds
     /// are read: the caret's line when the keys own the read, compared with
     /// the last read's caret `before` by the read's `movement`. The caret

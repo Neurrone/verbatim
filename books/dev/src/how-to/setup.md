@@ -173,11 +173,11 @@ amendment note, and an arrow or a box-drawing character in prose. Prompts never 
 a reader can judge them: a default such as `unwrap_or` outside tests,
 expected speech in a `snapshot.txt` or an end-to-end scenario that no
 `nvda.txt` or experiment holds, a backticked symbol no Rust or Python
-file names, a figure no test or experiment holds, and a citation of a
+file names, a hand-written `unsafe impl` of `Send` or `Sync`, and a citation of a
 crate the roadmap's "Replaced and removed" list deletes. An exact hit is
 fixed; a prompt is fixed or answered in the builder's report. A moved
 line counts as added, so moving a file asks its mover to fix what the
-patterns find in it. Every run ends with the builder's checklist, the
+exact patterns find in it, but gives no prompt for a default or a symbol. Every run ends with the builder's checklist, the
 faults no pattern can find, which the builder answers in its report's
 evidence and which never fails the command; the list is `CHECKLIST` in
 [`xtask/src/selfcheck.rs`](https://github.com/Neurrone/verbatim/blob/main/xtask/src/selfcheck.rs). It builds nothing beyond
@@ -196,8 +196,8 @@ scenario's recording (`cargo xtask scenario replay`, which the Linux job runs wi
 own architecture into `target/debug`; no build names a target, so an ARM64
 machine checks ARM64. On Linux, where the `ci-linux` job runs it on
 `ubuntu-latest`, it runs the tier check, the scans and the
-documentation check, then Clippy and unit tests only for the crates in
-`LINUX_CRATES` (`xtask/src/ci.rs`), the tests instrumented as the
+documentation check, then Clippy and unit tests only for the crates of
+`linux_crates` (`xtask/src/ci.rs`), those of the vocabulary and logic tiers and three tools, the tests instrumented as the
 unit level's coverage gate (`books/dev/src/how-to/coverage.md`, "The unit level's
 gate"), so the Linux job also installs cargo-llvm-cov, and replays every scenario's
 recording.
@@ -301,14 +301,14 @@ thread of its own:
   and `workspace-hack`, it counts per file the fields and statics, a
   `thread_local!`'s among them, whose type names an atomic, `Cell`,
   `RefCell`, `Mutex`, `RwLock`, `OnceLock`, `OnceCell`, `LazyLock`,
-  `Lock` or `CheckedLock`, test items and test files left out. Each count must
-  equal `xtask/ownership-baseline/shared-state.txt`'s: a rise or a new
-  file fails it, naming the file's declarations, and so does a fall until
-  the baseline is lowered, so the count only tightens. A genuinely new
-  handle raises the count in the same commit, with a `# reason` line
-  above the entry. `cargo xtask ownership` runs this check alone, and
-  `cargo xtask ownership --update-baseline` rewrites the counts from the
-  code.
+  `Lock` or `CheckedLock`, test items and test files left out. A new one, which
+  `xtask/ownership-baseline/shared-state.txt` does not list, fails it by name.
+  One gone, one moved to another file of its crate under its name, and one
+  that takes another's place in its file are written into the list by the
+  check itself, which says so; on GitHub a list to be rewritten fails. A
+  genuinely new handle is added in the same commit, by
+  `cargo xtask ownership --update-baseline`, with a `# reason` line
+  above its file's entry. `cargo xtask ownership` runs this check alone.
 - The length of Rust files (`xtask/src/file_length.rs`): no `.rs` file
   under `crates/` or `xtask/` is over 1,000 lines, tests included. The
   file's list of exceptions names what removes each, and one that no
@@ -318,7 +318,7 @@ thread of its own:
   its manifest's `[package.metadata.verbatim] runs`, and declares nothing
   else ("Which check to run" above).
 - Sealed records (`xtask/src/sealing.rs`), which holds the rewrite's Core to
-  private fields, to private enums for what carries data, to the marker
+  private fields, to the marker
   that stops a job keeping a record across a wait, and to no future made
   outside a job's context (`machinery/cx.rs`): no `Future` or `IntoFuture`
   implemented and no path into `std::future` or `core::future`, so a job

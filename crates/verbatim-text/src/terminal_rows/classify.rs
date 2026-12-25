@@ -18,10 +18,6 @@ use super::{LingerId, Lingering, NewRow, OldRow, Read, ReadCaret, Row, Screen, n
 /// and a read with no kept row pairs nothing; a gone
 /// row that a program had rewritten, or that was at or below the caret,
 /// lingers; and a new row with a lingering row's text is that row back.
-#[expect(
-    clippy::too_many_lines,
-    reason = "the alignment's steps in the design's order, each short"
-)]
 pub(super) fn classify(
     memory: &Screen,
     rows: &[Row],

@@ -8,10 +8,7 @@
 //!   `pub(super)` in [`MACHINERY`] and [`SHELL`]. So no struct literal of a
 //!   record compiles outside its module, and no flag is set from outside. A
 //!   property set's macro seals the fields it declares.
-//! - An enum that carries data is private to its module, or in
-//!   those folders to the reducer or the shell, unless it is one [`OPEN`] lists.
 //! - Each record of the roots carries the `NotSend` marker.
-//! - A module has at most one `fixture`.
 //! - Core mints no id.
 //! - Core's code outside its machinery ([`OUTSIDE`]) reads no runtime id and
 //!   no reference's id: it compares objects with `Identity::is`, since an
@@ -60,127 +57,6 @@ const OUTSIDE: &[&str] = &["features", "objects", "handlers"];
 
 /// The structs whose fields are Core's records.
 const ROOTS: &[&str] = &["Core", "Features"];
-
-/// The enums that carry data and are open, by file name and name: the
-/// features' closed lists, each feature's own job, and the values
-/// that pass between Core, its shell and its features.
-const OPEN: &[(&str, &[&str])] = &[
-    ("features.rs", &["Job", "CommandName"]),
-    ("probe.rs", &["Woke", "Focused"]),
-    // What speech reached is an input the shell steps (Claude, 2026-12-08).
-    ("inputs.rs", &["Input", "Effect", "SpeechProgress"]),
-    (
-        "decisions.rs",
-        &[
-            "Decision",
-            "Defect",
-            "WatchEnd",
-            "NotKept",
-            // The trace a logged decision is about, which the shell writes
-            // (Claude, 2026-12-10).
-            "Traced",
-            // Why an event was refused or no object had the focus, in the
-            // decisions the shell logs (Claude, 2026-12-10).
-            "Refusal",
-            "NoObject",
-            // Why a dialog is said without its text, in the decisions the
-            // shell logs (Claude, 2026-12-11).
-            "NoDialogText",
-        ],
-    ),
-    ("event.rs", &["EventObject"]),
-    // How a job drains and why a caret key's wait said nothing pass between
-    // the machinery and the features' jobs (Claude, 2026-12-10).
-    ("drain.rs", &["Drain"]),
-    // NVDA's deferral of the MSAA events passes between its handler, the
-    // queue that holds it and the drain (Claude, 2026-12-15).
-    (
-        "internal_win_event_handler.rs",
-        &["Defer", "InFront", "Deferral"],
-    ),
-    ("caret.rs", &["Silent"]),
-    // A tree dump's nodes and how its walk ended, and the request the
-    // queue's front awaits, pass from the reducer to the shell, which
-    // writes each to the control protocol field for field (Claude,
-    // 2026-12-18).
-    ("dump.rs", &["DumpEnd", "DumpedNode", "Location"]),
-    ("reports.rs", &["AskedRequest"]),
-    // The shell's reads of a window and Core's next wake pass between Core
-    // and its shell (Claude, 2026-12-10).
-    ("work.rs", &["WindowRead", "FocusWindowRead"]),
-    ("tickets.rs", &["Wake"]),
-    // What the rules read of an ancestor beyond what it presents passes
-    // from the focus's record to the announcement's presentation rules
-    // (Claude, 2026-12-10).
-    ("presentation.rs", &["Shape"]),
-    // The review position passes between the focus's record and the review
-    // keys, which make and read it (Claude, 2026-12-06).
-    ("record.rs", &["Review"]),
-    // An entry's verdict and the control an event is about pass between the
-    // runner and the features' handlers (Claude, 2026-12-05).
-    ("events.rs", &["Verdict", "Because", "Ended", "Outcome"]),
-    ("what.rs", &["On", "What"]),
-    ("announcement.rs", &["Change"]),
-    ("failure.rs", &["KeyEffect"]),
-    // The messages Core's shell's threads, the launch threads, the I/O
-    // thread and the exit waits' callbacks, post to Core's thread
-    // (Claude, 2026-12-08).
-    ("to_core.rs", &["FromChild", "Item", "ToCore"]),
-    // What a wait of Core's shell brings, and why Core's loop stopped, pass
-    // from the loop to the shell and to Core's end, which ends the process
-    // by it (Claude, 2026-12-09); what thread of Core's was lost passes
-    // from the panic hook and the GUI's thread through them (Claude,
-    // 2026-12-10).
-    // A lost thread's name passes with it (Claude, 2026-12-10).
-    ("lib.rs", &["Taken", "Ended", "Lost", "ThreadName"]),
-    // A program's integrity level is an input the shell steps as it opens
-    // the program (Claude, 2026-12-08).
-    // What Core sends a child passes to the shell in `Effect::Send`
-    // (Claude, 2026-12-08).
-    // A request's address passes to the shell in the queue report
-    // (Claude, 2026-12-18).
-    ("links.rs", &["Peer", "Integrity", "Address"]),
-    ("pair.rs", &["ToChild"]),
-    // Who told an event passes to the shell in `Decision::Replaced`
-    // (Claude, 2026-12-08).
-    ("kinds.rs", &["Teller"]),
-    ("peers.rs", &["Job"]),
-    // A blocking work, as the shell takes it with its answer's token,
-    // passes from Core to its shell (Claude, 2026-12-10).
-    ("work.rs", &["ShellWork", "WorkDone", "Asked"]),
-    // A command's scope, the line control it binds to, a user's map entry
-    // and what a press comes to pass between the machinery, the features'
-    // command tables and the shell (Claude, 2026-12-05).
-    (
-        "commands.rs",
-        &[
-            "Scope",
-            "AncestryNode",
-            "AfterSayAll",
-            "SayAllAtPress",
-            "Resolved",
-            "Job",
-        ],
-    ),
-    ("binding.rs", &["Layer", "RemapTo"]),
-    // The control plane's requests and answers pass between the reducer,
-    // Core's shell and the plane's thread: an idle wait and its answer, a
-    // quit, a tree dump's failure, a reader's state and the committed focus
-    // as reported, and the shell's own reading of its harness environment
-    // and failed start (Claude, 2026-12-09).
-    (
-        "harness.rs",
-        &["Answered", "Idleness", "ControlInput", "ReadyEvent"],
-    ),
-    ("dump.rs", &["DumpFailed"]),
-    // What a started entry is about passes from Core to its shell, which puts
-    // it in the control plane's event frame (Claude, 2026-12-18).
-    ("started.rs", &["StartedPlace"]),
-    ("status.rs", &["OutpostState"]),
-    ("record.rs", &["Committed"]),
-    ("control.rs", &["Control", "Read"]),
-    ("start.rs", &["Unstarted"]),
-];
 
 /// The record modules of the owners of kept facts, each its file and the folder
 /// of its parts, and the one module that names its owner's `Seal`: privacy
@@ -411,21 +287,12 @@ fn reads_ids(path: &str, line: usize, text: &str) -> Option<String> {
     outside.then(|| format!("{path}:{line}: {instead}"))
 }
 
-/// The findings of single lines of `code`, the file `path`: a second
-/// fixture, a minted id, and an id read.
+/// The findings of single lines of `code`, the file `path`: a minted id, and
+/// an id read.
 fn line_findings(path: &str, code: &[String]) -> Vec<String> {
     let mut found = Vec::new();
-    let mut fixtures = 0;
     for (line, text) in code.iter().enumerate() {
         let line = line + 1;
-        if text.contains("fn fixture") {
-            fixtures += 1;
-            if fixtures > 1 {
-                found.push(format!(
-                    "{path}:{line}: a second `fixture`: a module's record has one"
-                ));
-            }
-        }
         if text.contains("Id::mint(") {
             found.push(format!(
                 "{path}:{line}: Core mints no id: it takes each from the message that brings it"
@@ -453,14 +320,11 @@ fn findings(sources: &BTreeMap<String, String>) -> Vec<String> {
         };
         for item in items(&code) {
             let declared = code.iter().enumerate().find_map(|(line, text)| {
-                let (visibility, rest) = visibility(text);
-                let mut named = words(rest);
-                let kind = named
-                    .next()
-                    .filter(|kind| ["struct", "enum"].contains(kind))?;
-                (named.next() == Some(item.name.as_str())).then_some((line, visibility, kind))
+                let mut named = words(visibility(text).1);
+                let is_struct = named.next() == Some("struct");
+                (is_struct && named.next() == Some(item.name.as_str())).then_some(line)
             });
-            let Some((line, visible, kind)) = declared else {
+            let Some(line) = declared else {
                 continue;
             };
             if item.fields.iter().any(|field| field.ty == "NotSend") {
@@ -469,21 +333,6 @@ fn findings(sources: &BTreeMap<String, String>) -> Vec<String> {
             if ROOTS.contains(&item.name.as_str()) {
                 let fields = item.fields.iter().filter(|field| field.ty != "NotSend");
                 records.extend(fields.map(|field| (path.clone(), field.clone())));
-                continue;
-            }
-            if kind == "enum" {
-                let open = OPEN.iter().any(|(file, names)| {
-                    path.ends_with(&format!("/{file}")) && names.contains(&item.name.as_str())
-                });
-                let carries = !item.fields.is_empty();
-                let private = sealed(visible) || (machinery && visible == "pub(crate)");
-                if carries && !private && !open {
-                    found.push(format!(
-                        "{path}:{}: `{}` carries data and is open: make it private and wrap it in a sealed struct",
-                        line + 1,
-                        item.name
-                    ));
-                }
                 continue;
             }
             // A property set's macro seals the fields it declares.

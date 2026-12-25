@@ -198,6 +198,48 @@ fn supported_contract_stands_only_in_the_remote_column() {
     );
 }
 
+/// A read, an event and an act leave out what is not applicable, in the
+/// columns' order still; a step and an ask leave out nothing.
+#[test]
+fn only_a_read_an_event_and_an_act_leave_out_cells() {
+    let (rows, problems) = parse("read Name\n  uia: planned browse\n  ia2: planned browse\n");
+    assert_eq!(problems, Vec::<String>::new());
+    let planned = Status::Planned {
+        phase: "browse".to_owned(),
+        item: None,
+    };
+    let na = Status::NotApplicable;
+    assert_eq!(
+        rows[0].cells,
+        [
+            planned.clone(),
+            na.clone(),
+            na.clone(),
+            na.clone(),
+            planned,
+            na.clone(),
+            na
+        ]
+    );
+    let (_, problems) = parse("act CopyText\n  ia2: planned browse\n  uia: planned browse\n");
+    assert_eq!(
+        problems,
+        [
+            "matrix.txt:3: after its cells a row holds only `live: <heading>` lines, not `uia: planned browse`"
+        ]
+    );
+    for kind in ["step Read", "ask Follow"] {
+        let (rows, problems) = parse(&format!("{kind}\n  uia: planned browse\n"));
+        assert_eq!(rows, Vec::<Row>::new());
+        assert_eq!(
+            problems,
+            [format!(
+                "matrix.txt:1: row `{kind}` has no `uia-remote` cell"
+            )]
+        );
+    }
+}
+
 #[test]
 fn a_rows_live_lines_follow_its_cells() {
     let (rows, _) = parse(FILE);
@@ -222,7 +264,7 @@ fn a_rows_live_lines_follow_its_cells() {
         check_with_phases(&broken),
         vec![
             format!(
-                "matrix.txt:{at}: after its seven cells a row holds only `live: <heading>` lines, not `alive: A new connection`"
+                "matrix.txt:{at}: after its cells a row holds only `live: <heading>` lines, not `alive: A new connection`"
             ),
             "matrix.txt: no row `read UiaProvider`".to_owned(),
         ]
