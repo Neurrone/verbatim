@@ -600,7 +600,7 @@ fn deliveries(reader: &Process) -> Vec<u64> {
 #[test]
 fn a_recording_cut_inside_a_registration_that_called_back_replays() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../verbatim-core-rewrite/src/features/editable_text/scenarios/notepad_caret");
+        .join("../verbatim-core-rewrite/src/features/focus/scenarios/notepad_keys");
     let parts = split(loaded(&folder)).expect("it splits by its Cores");
     let [part] = <[Part; 1]>::try_from(parts.parts).expect("one Core");
     let whole = Loaded {

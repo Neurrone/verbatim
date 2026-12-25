@@ -1,4 +1,4 @@
-//! A line of more than 1,000 characters, by the recording of its scenario: heard
+//! A line of more than 1,000 characters, in the recording of `text_box_keys`: heard
 //! whole in pieces, and cut by a key once its first piece was over. The scenario's
 //! snapshot holds an utterance's text, not which of it was given or heard.
 
@@ -14,7 +14,7 @@ use verbatim_speech::reducer::PIECE;
 fn core() -> Vec<(u64, Value)> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../verbatim-core-rewrite/src/features")
-        .join("editable_text/scenarios/long_line_in_text_box")
+        .join("editable_text/scenarios/text_box_keys")
         .join(verbatim_recording_db::DATABASE);
     let folder = verbatim_recording_db::load(&path).expect("the committed recording loads");
     let mut logs = folder.logs.iter();

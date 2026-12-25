@@ -88,7 +88,7 @@ const fn of_a_reader(log: LogId) -> bool {
 #[test]
 fn a_changed_answer_is_said() {
     noticed(
-        "focus/scenarios/dialog_in_notepad",
+        "focus/scenarios/notepad_keys",
         r#"replayed the utterance "Abort button""#,
         |log, line, text| {
             let answer = of_a_reader(log) && matches!(line.kind, Kind::Returned(_));
@@ -102,7 +102,7 @@ fn a_changed_answer_is_said() {
 #[test]
 fn another_held_key_sent_on_is_noticed() {
     noticed(
-        "editable_text/scenarios/notepad_caret",
+        "focus/scenarios/notepad_keys",
         "SendKeys",
         |_, _, text| {
             let sends = text.contains("send_keys");
@@ -122,7 +122,7 @@ fn another_held_key_sent_on_is_noticed() {
 #[test]
 fn a_cut_that_speech_never_took_is_noticed() {
     noticed(
-        "editable_text/scenarios/notepad_caret",
+        "focus/scenarios/notepad_keys",
         "speech never took the Cancel of key 1,",
         |_, line, text| {
             let takes = matches!(line.kind, Kind::Take(_));
@@ -159,7 +159,7 @@ fn utterance(folder: &Folder, said: &str) -> u64 {
 /// replayed speech tells, which is what the replayed Core takes.
 #[test]
 fn a_cut_utterance_whose_end_is_not_told_is_noticed() {
-    let name = "focus/scenarios/dialog_in_notepad";
+    let name = "focus/scenarios/notepad_keys";
     let cut = utterance(&recording(name), "Encoding:");
     let ended = |utterance| format!(r#"{{"Spoke":{{"Ended":{{"utterance":{utterance}}}}}}}"#);
     let why = format!("replayed {}, recorded {}", ended(cut), ended(u64::MAX));
@@ -173,7 +173,7 @@ fn a_cut_utterance_whose_end_is_not_told_is_noticed() {
 #[test]
 fn a_caret_not_yet_moved_keeps_its_key_waiting() {
     noticed(
-        "editable_text/scenarios/notepad_caret",
+        "focus/scenarios/notepad_keys",
         "\n  recorded the utterance \"l\"\n  replayed nothing",
         |log, line, text| {
             let answer = of_a_reader(log) && matches!(line.kind, Kind::Returned(_));

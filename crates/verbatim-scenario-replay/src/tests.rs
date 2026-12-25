@@ -155,7 +155,7 @@ fn a_message_a_readers_root_never_read_is_a_miss_unless_lines_were_lost() {
 #[test]
 fn a_message_from_before_cores_window_is_not_past_its_end() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../verbatim-core-rewrite/src/features/editable_text/scenarios/text_box_caret")
+        .join("../verbatim-core-rewrite/src/features/editable_text/scenarios/text_box_keys")
         .join(verbatim_recording_db::DATABASE);
     let folder = verbatim_recording_db::load(&path).unwrap();
     let part = split(folder).unwrap().parts.remove(0);
@@ -210,7 +210,7 @@ fn a_message_from_before_cores_window_is_not_past_its_end() {
 #[test]
 fn nothing_of_a_finished_replay_is_left_alive() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../verbatim-core-rewrite/src/features/focus/scenarios/dialog_in_notepad")
+        .join("../verbatim-core-rewrite/src/features/focus/scenarios/notepad_keys")
         .join(verbatim_recording_db::DATABASE);
     let folder = verbatim_recording_db::load(&path).unwrap();
     let mut alive: Vec<Box<dyn Fn() -> usize>> = Vec::new();

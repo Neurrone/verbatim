@@ -86,7 +86,7 @@ fn running(mut folder: Folder) -> Folder {
 #[test]
 fn a_reader_told_past_the_end_of_cores_log_leaks_nothing() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../verbatim-core-rewrite/src/features/editable_text/scenarios/text_box_caret")
+        .join("../verbatim-core-rewrite/src/features/editable_text/scenarios/text_box_keys")
         .join(verbatim_recording_db::DATABASE);
     let whole = running(verbatim_recording_db::load(&path).expect("the committed recording loads"));
     let word = let_go(&whole).expect("Core let go of an object");
