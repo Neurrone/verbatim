@@ -7,13 +7,15 @@ use std::time::Duration;
 
 use crate::tests::inputs::NodeRead;
 use verbatim_model::synth::SpeechSettings;
-use verbatim_model::{Pid, ReaderSettings, TextUnit, TypingEcho};
+use verbatim_model::{Format, Pid, ReaderSettings, TextUnit, TypingEcho};
 use verbatim_protocol::peer::batch::{
-    Done, ReaderCaretAt, ReaderChunk, ReaderChunks, StepOutcome, UncheckedChunk,
+    Done, FormattedText, ListedText, Piece, PlainText, ReaderCaretAt, ReaderChunk, ReaderChunks,
+    ReaderFormattedChunks, StepOutcome, TextRun, UncheckedChunk,
 };
-use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
+use verbatim_protocol::peer::walk_answers::{ReaderCrossingWalkEnd, ReaderNodeAnswer};
 use verbatim_protocol::peer::{
-    FromListener, NonEmpty, ProcessKey, Program, ProgramOf, ServedBy, fixtures,
+    FormattedTextNodeRef, FromListener, NonEmpty, ProcessKey, Program, ProgramOf, ServedBy,
+    fixtures,
 };
 
 use super::APP;
@@ -771,6 +773,41 @@ pub(super) fn line(text: &str) -> StepOutcome {
     }))
 }
 
+/// The same of a read with controls and formatting, as a text of UI Automation
+/// that is spoken is read: one run in no control.
+pub(super) fn spoken(text: &str) -> StepOutcome {
+    let run = TextRun {
+        end: u32::try_from(text.len()).expect("a short text"),
+        format: Ok(Format::default()),
+    };
+    listed(text, vec![Piece::Run(run)])
+}
+
+/// The same with its controls and its runs.
+pub(super) fn listed(
+    text: &str,
+    pieces: Vec<Piece<ReaderNodeAnswer<FormattedTextNodeRef>>>,
+) -> StepOutcome {
+    let listed = ListedText {
+        text: text.to_owned(),
+        pieces,
+        outer_missing: false,
+        truncated: false,
+    };
+    let plain = PlainText {
+        text,
+        offset: 0,
+        truncated: false,
+    };
+    let (text, broken) = FormattedText::of(listed, plain);
+    assert_eq!(broken, None);
+    let chunk = ReaderChunk::with_controls(TextUnit::Line, text, fixtures::sent(3, 1), true);
+    StepOutcome::Done(Done::ReadTextWithFormatting(ReaderFormattedChunks {
+        chunks: NonEmpty::one(chunk),
+        char_offset: None,
+    }))
+}
+
 /// Where the caret is.
 pub(super) fn caret() -> StepOutcome {
     StepOutcome::Done(Done::Caret(ReaderCaretAt {
@@ -820,8 +857,8 @@ fn a_caret_command_leaves_say_all_to_read_on_when_the_profile_lets_it_skim() {
         );
         let moved = rig.answer(APP, super::caret::moved());
         if let Some(said) = said {
-            assert_eq!(moved, ["ask 40 ReadText"], "{skim:?}");
-            let steps = vec![line("beta")];
+            assert_eq!(moved, ["ask 40 ReadTextWithFormatting"], "{skim:?}");
+            let steps = vec![spoken("beta")];
             assert_eq!(rig.answer(APP, super::inputs::answered(steps)), [said]);
         } else {
             moved.nothing();

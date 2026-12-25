@@ -1,15 +1,19 @@
 //! A focus a job may keep across its waits: its node, its plans, and the
 //! subjects they name.
 
-use verbatim_protocol::peer::batch::{Point, PointOf, StepPlace, StepRefusal, Subject};
+use std::marker::PhantomData;
+
+use verbatim_model::{FormatSet, TextUnit};
+use verbatim_protocol::peer::batch::{Chunk, Point, PointOf, StepPlace, StepRefusal, Subject};
 use verbatim_protocol::peer::plan::Prepared;
-use verbatim_protocol::peer::step::{GivesNodes, Step};
+use verbatim_protocol::peer::step::{Fields, GivesNodes, ReadText, ReadTextWithFormatting, Step};
 use verbatim_protocol::peer::{
-    ActionNodeRef, Answers, Asks, CoreRef, Earlier, Handle, MsaaNodeRef, NoPlace, NodeRef, Plan,
-    StepFailed, TextNodeRef, UiaNode,
+    ActionNodeRef, Answers, Asks, CoreRef, Earlier, FormattedTextNodeRef, Handle, MsaaNodeRef,
+    NoPlace, NodeRef, Plan, StepFailed, TextNodeRef, UiaNode,
 };
 
 use super::record::FocusNode;
+use crate::features::TextControl;
 use crate::machinery::thing::Thing;
 
 pub use keeping::KeptNode;
@@ -203,7 +207,72 @@ impl FocusNode {
     }
 }
 
+/// A unit of the focus's text that is to be spoken, asked by
+/// [`FocusPlan::spoken_text`].
+#[derive(Debug)]
+pub(crate) enum SpokenText {
+    /// Of UI Automation: its controls and formatting are read with it.
+    Formatted(Handle<ReadTextWithFormatting<TextControl>>),
+    /// Of a classic edit control, whose messages tell of neither.
+    Plain(Handle<ReadText>),
+}
+
+impl SpokenText {
+    /// The unit, with the controls it is in and its formatting: one run in no
+    /// control, of formatting not given, for a classic edit control.
+    ///
+    /// # Errors
+    ///
+    /// Why it has none.
+    pub(crate) fn of(self, got: &mut Answers) -> Result<Chunk<Fields<TextControl>>, StepFailed> {
+        Ok(match self {
+            Self::Formatted(read) => got.get(read)?.chunks.into_last(),
+            Self::Plain(read) => got.get(read)?.chunks.into_last().unformatted(),
+        })
+    }
+}
+
 impl FocusPlan {
+    /// Adds the read of one `unit` of the focus's text at `at` that is to be
+    /// spoken, with the `formats` the settings report. A text that is only
+    /// compared is read by `ReadText`.
+    ///
+    /// # Errors
+    ///
+    /// As [`about_text`](Self::about_text).
+    pub(crate) fn spoken_text(
+        &mut self,
+        at: Point,
+        unit: TextUnit,
+        formats: FormatSet,
+    ) -> Result<SpokenText, StepFailed> {
+        if let NodeRef::Uia(element) = self.focus.node_ref() {
+            let subject = Subject::<FormattedTextNodeRef>::from(element);
+            return Ok(SpokenText::Formatted(self.plan.add(
+                ReadTextWithFormatting {
+                    subject,
+                    at,
+                    unit,
+                    count: 1,
+                    formats,
+                    char_offset: false,
+                    set: PhantomData,
+                },
+            )));
+        }
+        self.about_text(|subject| ReadText {
+            subject,
+            at,
+            unit,
+            movement: None,
+            count: 1,
+            whole: false,
+            trim: false,
+            char_offset: false,
+        })
+        .map(SpokenText::Plain)
+    }
+
     /// The request, the focus it is about, kept for its late result, and
     /// what it is about.
     pub(in crate::machinery) fn prepare(self) -> (Thing, FocusNode, Prepared<Answers>) {

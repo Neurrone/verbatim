@@ -304,12 +304,22 @@ pub(super) fn as_found(mut read: NodeRead) -> NodeRead {
 
 /// The one request a committed edit field's text is read with: its caret,
 /// its selection's text and its caret's line.
-pub(super) const FOCUS_TEXT: &str = "ask 40 Caret ReadRange ReadText";
+pub(super) const FOCUS_TEXT: &str = "ask 40 Caret ReadRange ReadTextWithFormatting";
+
+/// The same of a classic edit control, whose messages give no formatting.
+pub(super) const CLASSIC_TEXT: &str = "ask 40 Caret ReadRange ReadText";
 
 /// The application answers [`FOCUS_TEXT`]: no selection, and the caret's
 /// line `text`.
 #[track_caller]
 pub(super) fn text_read(rig: &mut Rig, text: &str) -> Did {
+    text_answered(rig, super::settings::spoken(text))
+}
+
+/// The application answers [`FOCUS_TEXT`] or [`CLASSIC_TEXT`]: no selection, and
+/// `line` for the caret's line.
+#[track_caller]
+fn text_answered(rig: &mut Rig, line: StepOutcome) -> Did {
     let range = verbatim_protocol::peer::batch::RangeText {
         text: String::new(),
         truncated: false,
@@ -319,7 +329,7 @@ pub(super) fn text_read(rig: &mut Rig, text: &str) -> Did {
     let steps = [
         super::settings::caret(),
         StepOutcome::Done(Done::ReadRange(range)),
-        super::settings::line(text),
+        line,
     ];
     rig.answer(APP, answered(steps))
 }
@@ -329,9 +339,14 @@ pub(super) fn text_read(rig: &mut Rig, text: &str) -> Did {
 #[track_caller]
 pub(super) fn with_text_read(rig: &mut Rig, mut did: Did, text: &str) -> Vec<String> {
     let mut lines = std::mem::take(&mut did.lines);
-    if lines.last().is_some_and(|last| last == FOCUS_TEXT) {
+    let line = match lines.last().map(String::as_str) {
+        Some(FOCUS_TEXT) => Some(super::settings::spoken(text)),
+        Some(CLASSIC_TEXT) => Some(super::settings::line(text)),
+        _ => None,
+    };
+    if let Some(line) = line {
         lines.pop();
-        let mut read = text_read(rig, text);
+        let mut read = text_answered(rig, line);
         lines.append(&mut read.lines);
     }
     lines

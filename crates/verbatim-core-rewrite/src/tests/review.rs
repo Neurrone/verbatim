@@ -12,7 +12,7 @@ use super::inputs::{caret_read, ids};
 use super::inputs::{first, gains, joined};
 use super::rig::Did;
 use super::rig::Rig;
-use super::settings::{caret, line};
+use super::settings::{caret, line, spoken};
 use crate::commands::{Pressed, Resolved, SayAllAtPress};
 use crate::features::editable_text;
 use crate::machinery::settings::FollowCaret;
@@ -173,8 +173,11 @@ fn after_a_caret_key(follows: bool) -> &'static str {
         rig.answer(APP, super::inputs::answered(steps)),
         ["keys held 1", super::caret::PASS]
     );
-    assert_eq!(rig.answer(APP, super::caret::moved()), ["ask 40 ReadText"]);
-    let steps = vec![line("beta")];
+    assert_eq!(
+        rig.answer(APP, super::caret::moved()),
+        ["ask 40 ReadTextWithFormatting"]
+    );
+    let steps = vec![spoken("beta")];
     assert_eq!(
         rig.answer(APP, super::inputs::answered(steps)),
         ["say beta"]

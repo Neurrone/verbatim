@@ -15,7 +15,7 @@ use crate::tests::APP;
 use crate::tests::caret::{PASS, moved};
 use crate::tests::inputs::{answered, control, finds, focus_tell, focuses, walk};
 use crate::tests::rig::{Did, Rig};
-use crate::tests::settings::{caret, line};
+use crate::tests::settings::{caret, line, spoken};
 use crate::{Goes, Input, Peer};
 
 /// The document read by the listener as the first focus since Verbatim started,
@@ -133,8 +133,8 @@ fn a_selecting_key_ends_the_search_too() {
 fn says_beta(rig: &mut Rig, sent: &str) {
     let steps = vec![caret(), line("alpha")];
     assert_eq!(rig.answer(APP, answered(steps)), [sent, PASS]);
-    assert_eq!(rig.answer(APP, moved()), ["ask 40 ReadText"]);
-    let did = rig.answer(APP, answered(vec![line("beta")]));
+    assert_eq!(rig.answer(APP, moved()), ["ask 40 ReadTextWithFormatting"]);
+    let did = rig.answer(APP, answered(vec![spoken("beta")]));
     assert_eq!(did, ["say beta"]);
 }
 

@@ -11,13 +11,14 @@
 
 use verbatim_model::TextUnit;
 use verbatim_protocol::peer::StepFailed;
-use verbatim_protocol::peer::TextNodeRef;
-use verbatim_protocol::peer::batch::{Point, PointOf, Subject};
-use verbatim_protocol::peer::step::{Caret, ReadRange, ReadText};
+use verbatim_protocol::peer::batch::{Point, PointOf};
+use verbatim_protocol::peer::step::{Caret, ReadRange};
 
 use super::record::{Compared, FocusNode};
+use crate::core::Core;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
+use crate::machinery::settings::ReportFormats;
 
 /// What a focus's text says.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,6 +55,7 @@ impl Cx {
         focus: &FocusNode,
     ) -> Result<Option<FocusText>, GaveUp> {
         self.detect_selection(focus);
+        let formats = self.read(Core::setting::<ReportFormats>);
         let mut plan = focus.plan();
         let Ok(caret) = plan.about_text(|subject| Caret {
             subject,
@@ -73,7 +75,7 @@ impl Cx {
             through: None,
             trim: false,
         })?;
-        let line = plan.about_text(|subject| line_at(subject, at))?;
+        let line = plan.spoken_text(at, TextUnit::Line, formats)?;
         let mut got = self.ask_focus(plan).await?;
         let caret = match got.get(caret) {
             Ok(caret) => caret,
@@ -87,8 +89,10 @@ impl Cx {
         let empty = caret.selection.is_none();
         self.selection_read(focus, caret.held, Compared::Not);
         if empty {
-            let line = got.get(line).ok();
-            return Ok(line.map(|line| FocusText::Line(line.chunks.into_last().text)));
+            return Ok(line
+                .of(&mut got)
+                .ok()
+                .map(|line| FocusText::Line(line.text)));
         }
         let Ok(selected) = got.get(selected) else {
             return Ok(None);
@@ -101,26 +105,15 @@ impl Cx {
 
     /// The first line of the text of `focus`.
     async fn first_line(&mut self, focus: &FocusNode) -> Result<Option<FocusText>, GaveUp> {
+        let formats = self.read(Core::setting::<ReportFormats>);
         let mut plan = focus.plan();
-        let Ok(line) = plan.about_text(|subject| line_at(subject, Point::Start)) else {
+        let Ok(line) = plan.spoken_text(Point::Start, TextUnit::Line, formats) else {
             return Ok(None);
         };
         let mut got = self.ask_focus(plan).await?;
-        let line = got.get(line).ok();
-        Ok(line.map(|line| FocusText::Line(line.chunks.into_last().text)))
-    }
-}
-
-/// The line of `subject`'s text at `at`.
-const fn line_at(subject: Subject<TextNodeRef>, at: Point) -> ReadText {
-    ReadText {
-        subject,
-        at,
-        unit: TextUnit::Line,
-        movement: None,
-        count: 1,
-        whole: false,
-        trim: false,
-        char_offset: false,
+        Ok(line
+            .of(&mut got)
+            .ok()
+            .map(|line| FocusText::Line(line.text)))
     }
 }

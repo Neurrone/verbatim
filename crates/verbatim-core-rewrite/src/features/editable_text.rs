@@ -19,7 +19,7 @@ use crate::machinery::events::{Because, Ended, Verdict};
 use crate::machinery::failure::GaveUp;
 use crate::machinery::focus::{CaretFocus, FocusNode, Review};
 use crate::machinery::queue::{Entry, Jobs, Running};
-use crate::machinery::settings::{AllowSkimReadingInSayAll, FollowCaret};
+use crate::machinery::settings::{AllowSkimReadingInSayAll, FollowCaret, ReportFormats};
 use crate::machinery::speech::Span;
 use crate::machinery::started::StartedPlace;
 use crate::machinery::what::{On, ValueChange};
@@ -210,7 +210,7 @@ async fn caret(
     let mut start = on.plan();
     let from = start.about_text(caret_of)?;
     let at = start.point(&from, PointOf::Caret)?;
-    let line = start.about_text(|subject| read(subject, at, TextUnit::Line))?;
+    let line = start.about_text(|subject| line_at(subject, at))?;
     // A caret that cannot be read: the key goes as the job ends (182 to 185).
     let mut got = cx.ask_focus(start).await?;
     let (from, lines) = (got.get(from)?, got.get(line)?);
@@ -271,9 +271,10 @@ async fn post_moved(
         return Ok(());
     }
     let mut question = on.plan();
-    let text = question.about_text(|subject| read(subject, at.point(), unit))?;
+    let formats = cx.read(Core::setting::<ReportFormats>);
+    let text = question.spoken_text(at.point(), unit, formats)?;
     let mut got = cx.ask_focus(question).await?;
-    let chunk = got.get(text)?.chunks.into_last();
+    let chunk = text.of(&mut got)?;
     cx.say([spoken(&chunk.text, unit)]);
     Ok(())
 }
@@ -301,12 +302,12 @@ const fn caret_of(subject: Subject<TextNodeRef>) -> Caret {
     }
 }
 
-/// One `unit` of `subject`'s text from `at`.
-const fn read(subject: Subject<TextNodeRef>, at: Point, unit: TextUnit) -> ReadText {
+/// The line of `subject`'s text at `at`, to compare.
+const fn line_at(subject: Subject<TextNodeRef>, at: Point) -> ReadText {
     ReadText {
         subject,
         at,
-        unit,
+        unit: TextUnit::Line,
         movement: None,
         count: 1,
         whole: false,

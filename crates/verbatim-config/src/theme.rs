@@ -375,20 +375,7 @@ mod tests {
             ReportedDetails {
                 node: NodeDetailSet::ALL,
                 // The theme's switches, and NVDA's defaults where it has none.
-                text: FormatSet::of(&[
-                    FormatAttribute::SpellingErrors,
-                    FormatAttribute::GrammarErrors,
-                    FormatAttribute::Links,
-                    FormatAttribute::Headings,
-                    FormatAttribute::Comments,
-                    FormatAttribute::Revisions,
-                    FormatAttribute::Bookmarks,
-                    FormatAttribute::Highlight,
-                    FormatAttribute::Pages,
-                    FormatAttribute::Tables,
-                    FormatAttribute::Lists,
-                    FormatAttribute::Graphics,
-                ]),
+                text: FormatSet::BY_DEFAULT,
             }
         );
     }

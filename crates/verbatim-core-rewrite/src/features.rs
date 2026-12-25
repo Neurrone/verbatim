@@ -279,7 +279,7 @@ property_set! {
     /// exactly", which is all that speech, braille and an extension's rule may
     /// name, so that loading a rule changes no recorded call. Its window's
     /// class, control id and parent's class are in it, since the control's
-    /// reference holds none of them. No feature asks the step yet.
+    /// reference holds none of them. [`FocusPlan::spoken_text`](crate::machinery::focus) asks it.
     pub struct TextControl, TextControlFields {
         name: props::Name,
         role: props::Role,

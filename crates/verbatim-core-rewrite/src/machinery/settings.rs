@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
+use verbatim_model::FormatSet;
 use verbatim_model::synth::{SpeechSettings, SynthId, Wanted, ids};
 use verbatim_model::{ReaderSettings, SayAllUnit, TerminalLines, TypingEcho};
 pub(crate) use verbatim_protocol::peer::{AppName, Executable};
@@ -100,6 +101,10 @@ settings! {
     /// Whether say-all goes on after a command that moves the caret
     /// (`keyboard.allowSkimReadingInSayAll`, `config/configSpec.py` 211: off).
     AllowSkimReadingInSayAll, allow_skim_reading: SkimReading = SkimReading::Off;
+    /// The formatting read of a text that is spoken (`documentFormatting`).
+    // TODO(port): the theme's own choice (`Theme::reported`), with the text
+    // phase's settings of formatting.
+    ReportFormats, report_formats: FormatSet = FormatSet::BY_DEFAULT;
 }
 
 impl Profile {
@@ -132,6 +137,7 @@ impl Profile {
             report_background_progress_bars: Some(report_background_progress_bars),
             multi_press_timeout: None,
             allow_skim_reading: None,
+            report_formats: None,
         }
     }
 

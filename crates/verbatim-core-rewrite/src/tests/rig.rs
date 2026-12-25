@@ -120,7 +120,7 @@ pub(super) struct Rig {
     /// The last read step asked, as it shows, or whether the last comparison
     /// of selections asks for the whole of the new one.
     pub(super) read: Option<String>,
-    /// Where the last `ReadText` step asked reads from, as it shows.
+    /// Where the last step asked that reads units of text reads from, as it shows.
     pub(super) text_at: Option<String>,
     /// The requests each check asked about.
     pub(super) checked: Vec<Vec<RequestNumber>>,

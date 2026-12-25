@@ -3,7 +3,7 @@
 //! `_caretScriptPostMovedHelper` end (`editableText.py` 165 to 192).
 
 use std::time::Duration;
-use verbatim_model::{FocusTextKind, Role, TextUnit, UtteranceId};
+use verbatim_model::{FocusTextKind, FormatSet, Role, TextUnit, UtteranceId};
 use verbatim_protocol::peer::EventKind;
 
 use verbatim_protocol::peer::batch::{Done, Missing, Order, Results, StepOutcome, StepRefusal};
@@ -15,7 +15,7 @@ use verbatim_protocol::peer::{ListenerTell, ReaderUiaFocusTell};
 use super::APP;
 use super::inputs::{says, unheld};
 use super::rig::Rig;
-use super::settings::{caret, line};
+use super::settings::{caret, line, spoken};
 use crate::commands::{Pressed, Resolved, SayAllAtPress};
 use crate::features::editable_text;
 use crate::{Input, SpeechProgress};
@@ -96,11 +96,15 @@ fn a_caret_that_moved_says_the_new_line() {
     let mut rig = waiting();
     assert_eq!(
         rig.answer(APP, pass(Order::After, Order::After, "beta")),
-        ["ask 40 ReadText"]
+        ["ask 40 ReadTextWithFormatting"]
     );
     assert_eq!(
-        rig.answer(APP, super::inputs::answered(vec![line("beta")])),
+        rig.answer(APP, super::inputs::answered(vec![spoken("beta")])),
         ["say beta"]
+    );
+    assert_eq!(
+        rig.read.take(),
+        Some(format!("Line {:?}", FormatSet::BY_DEFAULT))
     );
     assert_eq!(rig.decided(), [""; 0]);
     assert!(rig.idle());
@@ -256,7 +260,11 @@ fn each_kind_of_evidence_ends_the_wait() {
     ] {
         let mut rig = waiting();
         let name = format!("{answer:?}");
-        let then: &[&str] = if ends { &["ask 40 ReadText"] } else { &[PASS] };
+        let then: &[&str] = if ends {
+            &["ask 40 ReadTextWithFormatting"]
+        } else {
+            &[PASS]
+        };
         assert_eq!(rig.answer(APP, answer), then, "{name}");
     }
 }
@@ -283,7 +291,11 @@ fn a_failed_comparison_is_no_move_and_a_refused_one_is() {
     ] {
         let mut rig = waiting();
         let name = format!("{outcome:?}");
-        let then: &[&str] = if ends { &["ask 40 ReadText"] } else { &[PASS] };
+        let then: &[&str] = if ends {
+            &["ask 40 ReadTextWithFormatting"]
+        } else {
+            &[PASS]
+        };
         assert_eq!(rig.answer(APP, compared(outcome)), then, "{name}");
     }
 }
@@ -302,7 +314,7 @@ fn a_caret_that_never_moves_is_read_until_the_timeout_and_its_line_said() {
             passes += 1;
             continue;
         }
-        if did == ["ask 40 ReadText"] {
+        if did == ["ask 40 ReadTextWithFormatting"] {
             break;
         }
         did.nothing();
@@ -312,7 +324,7 @@ fn a_caret_that_never_moves_is_read_until_the_timeout_and_its_line_said() {
     assert_eq!(passes, 14);
     assert_eq!(rig.now.since(began), Ok(100_000));
     assert_eq!(
-        rig.answer(APP, super::inputs::answered(vec![line("alpha")])),
+        rig.answer(APP, super::inputs::answered(vec![spoken("alpha")])),
         ["say alpha"]
     );
     assert!(rig.idle());
@@ -400,10 +412,10 @@ fn a_focus_during_the_wait_is_seen_at_the_next_pass_and_the_line_said() {
     assert_eq!(rig.answer(APP, unmoved()), ["ask 40 Caret"]);
     assert_eq!(
         rig.answer(APP, super::inputs::answered(vec![caret()])),
-        ["ask 40 ReadText"]
+        ["ask 40 ReadTextWithFormatting"]
     );
     assert_eq!(
-        rig.answer(APP, super::inputs::answered(vec![line("beta")])),
+        rig.answer(APP, super::inputs::answered(vec![spoken("beta")])),
         ["say beta", "ask Listener Read Ancestors"]
     );
 }
@@ -479,9 +491,9 @@ fn a_caret_wait_keeps_idle_back_through_its_sleeps_and_passes() {
     let (input, answers) = super::control::await_idle(None, Duration::from_secs(60));
     rig.step(input).nothing();
     assert_eq!(rig.pass(Duration::from_millis(10)), [PASS]);
-    assert_eq!(rig.answer(APP, moved()), ["ask 40 ReadText"]);
+    assert_eq!(rig.answer(APP, moved()), ["ask 40 ReadTextWithFormatting"]);
     assert_eq!(super::control::answered(&answers), None);
-    let said = rig.answer(APP, super::inputs::answered(vec![line("beta")]));
+    let said = rig.answer(APP, super::inputs::answered(vec![spoken("beta")]));
     let round = ["say beta", "ask Listener Barrier", "ask 40 Barrier"];
     assert_eq!(said, round);
     assert_eq!(super::control::answered(&answers), None);
@@ -502,7 +514,7 @@ fn control_pressed_during_the_wait_queues_a_cut_and_ends_nothing() {
     );
     let passes = Resolved::Refused(crate::commands::Refused::Passes);
     rig.step(Input::Pressed(control, passes)).nothing();
-    assert_eq!(rig.answer(APP, moved()), ["ask 40 ReadText"]);
-    let said = rig.answer(APP, super::inputs::answered(vec![line("beta")]));
+    assert_eq!(rig.answer(APP, moved()), ["ask 40 ReadTextWithFormatting"]);
+    let said = rig.answer(APP, super::inputs::answered(vec![spoken("beta")]));
     assert_eq!(said, ["say beta"]);
 }

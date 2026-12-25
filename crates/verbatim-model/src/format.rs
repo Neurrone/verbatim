@@ -491,6 +491,23 @@ impl From<FormatSet> for u32 {
 impl FormatSet {
     /// No attribute.
     pub const NONE: Self = Self(0);
+    /// What NVDA's settings report by default (`config/configSpec.py` 239 to
+    /// 287), of what decides which formatting is read. The default theme
+    /// reports the same.
+    pub const BY_DEFAULT: Self = Self::of(&[
+        FormatAttribute::SpellingErrors,
+        FormatAttribute::GrammarErrors,
+        FormatAttribute::Links,
+        FormatAttribute::Headings,
+        FormatAttribute::Comments,
+        FormatAttribute::Revisions,
+        FormatAttribute::Bookmarks,
+        FormatAttribute::Highlight,
+        FormatAttribute::Pages,
+        FormatAttribute::Tables,
+        FormatAttribute::Lists,
+        FormatAttribute::Graphics,
+    ]);
     /// Every attribute.
     pub const ALL: Self = Self::of(&FormatAttribute::ALL);
 

@@ -15,11 +15,11 @@ use super::APP;
 use super::inputs::{NodeRead, answered, finds, focus_tell, focuses, has, identified, walk};
 use super::msaa::{answers, client, drawn, msaa_focus};
 use super::rig::{Did, Rig};
-use super::settings::{caret, line};
+use super::settings::{caret, line, spoken};
 use crate::sim::{classed, found};
 use crate::{Decision, Input, Peer};
 
-use super::inputs::FOCUS_TEXT as TEXT;
+use super::inputs::{CLASSIC_TEXT, FOCUS_TEXT as TEXT};
 
 /// A Notepad document, control 1, read by the listener.
 fn document() -> NodeRead {
@@ -74,7 +74,7 @@ fn text(selected: bool, range: RangeText, line_text: &str) -> Vec<StepOutcome> {
     vec![
         caret,
         StepOutcome::Done(Done::ReadRange(range)),
-        line(line_text),
+        spoken(line_text),
     ]
 }
 
@@ -143,9 +143,12 @@ fn a_text_with_no_caret_says_its_first_line() {
     assert_eq!(committing(&mut rig, document(), Vec::new()), reading());
     let none = || StepOutcome::NotThere(Missing::Object);
     let answer = vec![none(), none(), none()];
-    assert_eq!(rig.answer(APP, answered(answer)), ["ask 40 ReadText"]);
+    assert_eq!(
+        rig.answer(APP, answered(answer)),
+        ["ask 40 ReadTextWithFormatting"]
+    );
     assert_eq!(rig.text_at.take().as_deref(), Some("Start"));
-    let did = rig.answer(APP, answered([line("first")]));
+    let did = rig.answer(APP, answered([spoken("first")]));
     assert_eq!(did, ["say c1 Document first"]);
 }
 
@@ -173,9 +176,16 @@ fn an_empty_classic_edit_says_blank() {
             Done::Read(read(false)),
             walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted),
         ];
-        let committed = ["work FocusWindow(Foreground)", "stop all speech", TEXT];
+        let committed = [
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            CLASSIC_TEXT,
+        ];
         assert_eq!(answers(&mut rig, steps), committed, "{empty:?}");
-        let did = rig.answer(APP, answered(text(false, whole(""), empty)));
+        let mut read = text(false, whole(""), empty);
+        read.truncate(2);
+        read.push(line(empty));
+        let did = rig.answer(APP, answered(read));
         assert_eq!(did, ["say c20 EditableText Blank"], "{empty:?}");
     }
 }
