@@ -505,9 +505,10 @@ mod tests {
                 run.hear("Inner")?;
                 Ok(move |step: &Step, _: &mut Nvda| {
                     // A held key comes once for each of its presses.
-                    let presses = match step.action {
-                        Action::Hold(_, times) => times,
-                        _ => 1,
+                    let presses = if let Action::Hold(_, times) = step.action {
+                        times
+                    } else {
+                        1
                     };
                     for _ in 0..presses {
                         plugin.send(r#"[1,"key",[40,80,17,"",null,2]]"#);
