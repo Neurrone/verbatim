@@ -1,6 +1,6 @@
 # Skeleton
 
-A narrow slice that shows whether the rewrite meets its goals, and the foundation for everything else. Built: the processes and their transport, Core's queue and records, logging, the run recording and its replay, the scenario format, the real-API matrix, containment, the guardian, the lints and the porting tooling, proved on the prototype slice of a focus and a caret key. What remains is the foundations later phases rely on and the measure of the goals; the tests, checks and cleanup that no feature depends on are in the phases that own them and in [checks and cleanup](logging-tools.md#checks-and-cleanup).
+A narrow slice that shows whether the rewrite meets its goals, and the foundation for everything else. Built: the processes and their transport, Core's queue and records, logging, the run recording and its replay, the scenario format, the real-API matrix, containment, the guardian, the lints and the porting tooling, proved on the prototype slice of a focus and a caret key; the common reads, the text read with its controls and formatting, the changes of a focused classic control, and the scenarios recorded again; and the goals measured. Nothing of it remains: the phase is closed with the 2-times target missed (Dickson, 2026-12-26), which [the study that follows it](../roadmap.md#why-a-feature-costs-its-lines) takes up. The tests, checks and cleanup that no feature depends on are in the phases that own them and in [checks and cleanup](logging-tools.md#checks-and-cleanup).
 
 ## Rules that apply
 
@@ -13,14 +13,10 @@ A narrow slice that shows whether the rewrite meets its goals, and the foundatio
 
 All written: [the text interface](../design/rewrite/text-interface.md), the code forms in [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), [the scenario format and the real-API matrix](../../books/dev/src/explanation/design/e2e.md), [the protocol](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md), [the typed protocol](../design/typed-protocol.md), [logging and latency](../../books/dev/src/reference/adr/0011-logging-and-latency.md), [the recording](../../books/dev/src/explanation/design/recording.md), [the settings owner](../design/settings-owner.md), [containment](../design/containment.md), [the crash trace](../design/trace.md), [the guardian](../../books/dev/src/reference/adr/0010-the-guardian.md) and [lints and unsafe](../design/lints-and-unsafe.md).
 
-Waiting for Dickson:
+Waiting for Dickson, beyond this phase:
 
 - Every new batch step (books/dev/src/reference/adr/0007-the-rewrite.md, "How Core asks the readers").
 - The outcome-rule form where NVDA's outcomes depend on thread order, revisited with worked examples.
-
-## Order of the remaining work
-
-What remains is the open items under "The work", in their order: the recording of classic controls, and the measure of the goals. The scenarios were recorded again once the foundations that change what a recording holds were built.
 
 ## The work
 
@@ -38,7 +34,7 @@ What remains is the open items under "The work", in their order: the recording o
 - [x] Core takes keys and events in the order they arrived, each a packet of its own on Core's port ([ADR 0010](../../books/dev/src/reference/adr/0010-the-guardian.md), "Limits", says which keys are lost).
 - [x] A job queues an event as NVDA's `queueEvent` does (`nvda/source/eventHandler.py:48`), at the back of Core's queue as an event of its kind on its object, a queued focus as the last queued focus, run by the focus job; and it can ask whether an event of a kind waits on an object, as `isPendingEvents(name, obj)` (`nvda/source/eventHandler.py:90`). These two queue operations, and no others, are approved (Dickson, 2026-12-25). [The porting guide](../porting/idioms-focus.md) says how a feature uses them; the native lists and text areas are the first to.
 - [x] The focus is committed before an entered dialog's text is read, so the old speech stops, and keys are judged by the new focus, while the text is read. Each text is read as its dialog is said (`crates/verbatim-core-rewrite/src/machinery/focus.rs`), as NVDA does (`doPreGainFocus`, `nvda/source/eventHandler.py`), and the focus is also said when only a text fails.
-- [x] The cells of the real-API matrix that this phase's focus, its ancestors and a dialog's text already read (`crates/verbatim-protocol/matrix.txt`): `step ReadRange` by calls, and the shortcuts, position, set size, level, class name, automation id, child count and system menu, each with its case against mockapp. One is left, whether a UI Automation element is content, with the common reads below, since its case shows a wrong value.
+- [x] The cells of the real-API matrix that this phase's focus, its ancestors and a dialog's text already read (`crates/verbatim-protocol/matrix.txt`): `step ReadRange` by calls, and the shortcuts, position, set size, level, class name, automation id, child count and system menu, each with its case against mockapp. Whether a UI Automation element is content has its case with the common reads below.
 
 ### The common reads
 
@@ -94,7 +90,7 @@ Every scenario with a recording is recorded again, once, after the last foundati
 ### The measure of the goals
 
 - [x] The measure of a change: the crates and modules it touches outside its feature, and its spread against NVDA's files for the same behaviour; files are not counted, since the 1,000-line split raises file counts. The three features' own code is in 23, 32 and 20 files of 4, 8 and 5 crates, where NVDA's is in 9, 6 and 2 files; 10, 19 and 10 of Verbatim's are neither in the feature's home nor lists that every feature adds a line to.
-- [x] Three features built in this phase measured against the 2-times target of [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), which they miss. Their own code, without what goes beyond NVDA, is 7.1 times NVDA's for a change on a focused classic control (729 lines against 103), 4.0 times for a selection's changes in an edit field (623 against 155), and 3.6 times for the table and headers of a focused cell (245 against 68), which are read and not spoken yet. Beyond NVDA are 38, 307 and 188 lines more. Dickson closes the phase with the target missed (2026-12-26); [the study that follows it](../roadmap.md#why-a-feature-costs-its-lines) looks for what lowers it.
+- [x] Three features built in this phase measured against the 2-times target of [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), which they miss ([the count](../../experiments/feature-size/readme.md)). Their own code, without what goes beyond NVDA, is 7.1 times NVDA's for a change on a focused classic control (729 lines against 103), 4.0 times for a selection's changes in an edit field (623 against 155), and 3.6 times for the table and headers of a focused cell (245 against 68), which are read and not spoken yet. Beyond NVDA are 38, 307 and 188 lines more. Dickson closes the phase with the target missed (2026-12-26); [the study that follows it](../roadmap.md#why-a-feature-costs-its-lines) looks for what lowers it.
 - [x] An experiment that times a call into a sandboxed Wasm guest and back, without Core. On 2026-12-24 a call at a key's pace took about 0.13 ms at the median, idle or busy, where [the extensions design](../design/extensions.md) assumed 1 to 1.5 ms; three reads answered at once made it about 0.3 ms. A real read adds the outpost's time, which was not measured, and the guest was written by hand, not in Rust. Starting a host took about 11 ms, so hosts start before an event needs them.
 
 ## What is built
@@ -150,7 +146,7 @@ Every scenario with a recording is recorded again, once, after the last foundati
 
 ### Recording and replay
 
-Every item is built. A later change to what a recording holds records the scenarios again, once, after its last change; the next is the foundations' ([recording the scenarios again](#recording-the-scenarios-again)).
+Every item is built. A later change to what a recording holds records the scenarios again, once, after its last change.
 
 - [x] The recording's format, loader, finalizing and sealing into `recording.sqlite`. Built: c796cf73c.
 - [x] The writers in each process and the recording process, `verbatim-recorder`, with the video level. Built: 3b9e3b437 through 8c2165f1b.

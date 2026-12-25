@@ -1,0 +1,7 @@
+# 3, NVDA: the table and headers of a focused cell, read
+O | nvda/source/NVDAObjects/UIA/__init__.py | UIA._getTextFromHeaderElement; UIA._get_rowHeaderText; UIA._get_columnHeaderText; UIA._get_table; UIA._get_tableID; 123-123; 125-125; 128-128
+O | nvda/source/speech/speech.py | 794-799 | the table's id
+O | nvda/source/speech/speech.py | 1000-1009 | the headers asked for
+SAID | nvda/source/speech/speech.py | 2085-2152 | said, which Verbatim has not
+# --- shared with other features
+S | nvda/source/NVDAObjects/UIA/__init__.py | UIA._getUIACacheablePropertyValue; UIA._getUIACacheablePropertyValue_handlesCOMErrors; UIA._get_name; UIA._get_value; UIA._get_description; UIA._get_UIATextPattern; UIA._getUIAPattern; UIATextInfo._getTextFromUIARange; UIATextInfo._get_text; UIATextInfo.__init__

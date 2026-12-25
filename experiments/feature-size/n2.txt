@@ -1,0 +1,23 @@
+# 2, NVDA: a selection's changes in an edit field
+O | nvda/source/editableText.py | 42-42; 415-415; EditableText.initAutoSelectDetection; EditableText.detectPossibleSelectionChange; EditableText._updateSelectionAnchor; EditableText.terminateAutoSelectDetection
+O | nvda/source/NVDAObjects/behaviors.py | EditableTextWithAutoSelectDetection
+O | nvda/source/NVDAObjects/window/edit.py | Edit.event_caret; Edit.event_valueChange
+O | nvda/source/NVDAObjects/UIA/__init__.py | 1491-1491
+O | nvda/source/speech/speech.py | speakTextSelected; speakSelectionMessage; speakSelectionChange
+N | nvda/source/NVDAObjects/__init__.py | 1427-1429
+O | nvda/source/NVDAObjects/__init__.py | event_caret
+# --- shared with other features
+# the way in of any WinEvent
+S | nvda/source/IAccessibleHandler/internalWinEventHandler.py | 26-63 | ids to event names, state
+S | nvda/source/IAccessibleHandler/internalWinEventHandler.py | winEventCallback; _shouldGetEvents
+S | nvda/source/IAccessibleHandler/orderedWinEventLimiter.py | 1-128
+S | nvda/source/IAccessibleHandler/__init__.py | winEventToNVDAEvent; processGenericWinEvent; pumpAll; processFocusWinEvent; processForegroundWinEvent; processMenuStartWinEvent; processFakeFocusWinEvent; _fakeFocus; processShowWinEvent; liveNVDAObjectTable; accessibleObjectFromEvent; normalizeIAccessible; windowFromAccessibleObject
+S | nvda/source/NVDAObjects/IAccessible/__init__.py | getNVDAObjectFromEvent; IAccessible.__init__
+# running an event
+S | nvda/source/eventHandler.py | 33-40; queueEvent; _queueEventCallback; isPendingEvents; _EventExecuter; executeEvent; shouldAcceptEvent
+# the selection and the text read
+S | nvda/source/speech/speech.py | _getSelectionMessageSpeech; MAX_LENGTH_FOR_SELECTION_REPORTING; _getSpeakMessageSpeech; speakMessage; _getSpellingCharAddCapNotification; _getSpellingSpeechWithoutCharMode; getSpellingSpeech
+S | nvda/source/NVDAObjects/window/edit.py | EditTextInfo._getSelectionOffsets; EditTextInfo._getStoryText; EditTextInfo._getStoryLength; EditTextInfo._getTextRange
+S | nvda/source/textInfos/offsets.py | OffsetsTextInfo.__init__; OffsetsTextInfo._get_isCollapsed; OffsetsTextInfo.compareEndPoints; OffsetsTextInfo.setEndPoint; OffsetsTextInfo._get_text; Offsets
+S | nvda/source/textInfos/__init__.py | 550-553; TextInfo._get_isCollapsed
+S | nvda/source/NVDAObjects/UIA/__init__.py | UIATextInfo.__init__; UIATextInfo._getTextFromUIARange; UIATextInfo._get_text; UIATextInfo.compareEndPoints; UIATextInfo.setEndPoint; UIA._get_UIATextPattern; UIA._getUIAPattern

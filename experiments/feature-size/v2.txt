@@ -1,0 +1,70 @@
+# 2, Verbatim: a selection's changes in an edit field
+OX | crates/verbatim-core-rewrite/src/features/editable_text.rs | 79-100; Does; select_job; select | a selection key finds the node of a program that hung
+OX | crates/verbatim-core-rewrite/src/machinery/cx.rs | Cx.saw_later_keys | a later key's cut does not lose the change
+OX | crates/verbatim-core-rewrite/src/machinery/focus/finding.rs | 184-188 | the hold after a hang
+O | crates/verbatim-core-rewrite/src/features/editable_text/selection.rs | caret; read; hold; named; spoken
+O | crates/verbatim-core-rewrite/src/machinery/focus/record/selection.rs | LastSelection; impl LastSelection; SelectionHeld; impl SelectionHeld; Compared; Words; Focus.last_selection; Focus.is_classic_edit; Focus.text_changed; Focus.selection_read; impl Cx
+O | crates/verbatim-core-rewrite/src/features/events.rs | CARET
+O | crates/verbatim-core-rewrite/src/objects/uia.rs | 29-31
+O | crates/verbatim-core-rewrite/src/objects/window.rs | 40-40
+O | crates/verbatim-core-rewrite/src/objects/behaviours.rs | 34-34; 86-86; 113-113; 131-131; 210-210
+O | crates/verbatim-model/src/text.rs | SelectionChange; SelectionDifference; NewSelection
+O | crates/verbatim-model/src/speech.rs | 311-316; 511-511
+O | crates/verbatim-i18n/src/phrases.rs | 62-62; 127-145
+O | crates/verbatim-protocol/src/peer/batch.rs | 180-191; 401-414
+O | crates/verbatim-protocol/src/peer/rules.rs | 36-36; 80-80; 106-106; 149-149; 188-193
+O | crates/verbatim-protocol/src/peer/outcome.rs | 79-79
+O | crates/verbatim-protocol/src/peer/step.rs | 196-196
+O | crates/verbatim-reader-rules-rewrite/src/selection.rs | Ends; Part; impl Part; parts; difference; selected
+O | crates/verbatim-reader-rules-rewrite/src/execute/edit_text.rs | edit_difference; 119-127
+O | crates/verbatim-reader-rules-rewrite/src/selection.rs | impl Text | NVDA's comparison by separate calls, when a program cannot run
+O | crates/verbatim-reader-rules-rewrite/src/execute/text.rs | Segment.compared; Segment.range_before; Segment.kept_selection; 335-339 | likewise
+O | crates/verbatim-reader-rules-rewrite/src/execute/text.rs | 104-105; 239-239; 448-450
+OX | crates/verbatim-reader-rules-rewrite/src/programs/mod.rs | 240-240; 258-258; 276-276; 311-311; 446-446; 508-518; Plan.selection | the remote program
+OX | crates/verbatim-reader-rules-rewrite/src/programs/read.rs | 126-126; read_difference
+OX | crates/verbatim-reader-rules-rewrite/src/programs/table.rs | 215-215
+OX | crates/verbatim-reader-rules-rewrite/src/execute/program_reads.rs | 111-111
+OX | crates/verbatim-windows-calls/src/api/program.rs | 229-236; 256-256; 277-277; 525-526; SelectionAnswer; 838-838
+OX | crates/verbatim-live/src/program/emit.rs | 65-66; SelectionRegisters; 278-278; 379-387; 443-443; compare_selection
+OX | crates/verbatim-live/src/program/mod.rs | 251-275
+O | crates/verbatim-speech/src/theme/presenter.rs | selected_capital
+O | crates/verbatim-core-rewrite/src/objects/behaviours.rs | ClassRead.takes_text_changes
+O | crates/verbatim-reader-rules-rewrite/src/arena.rs | Arena.selection; Arena.selection_range | the selection held
+O | crates/verbatim-reader-rules-rewrite/src/run.rs | Run.held_selection
+OX | crates/verbatim-reader-rules-rewrite/src/execute.rs | Segment.import_before; Segment.import_after
+OX | crates/verbatim-reader-rules-rewrite/src/programs/mod.rs | Plan.imported
+O | crates/verbatim-core-rewrite/src/machinery/queue.rs | Queue.last
+O | crates/verbatim-core-rewrite/src/machinery/queue/run.rs | EntryId.NONE_YET
+# --- shared with other features
+# the way in of any WinEvent
+S | crates/verbatim-reader-rules-rewrite/src/win_event.rs | 22-77 | the ids
+S | crates/verbatim-reader-rules-rewrite/src/win_event.rs | RawWinEvent; is_shell_foreground_class; LISTENER_EVENTS; HookReads; listened; hooked_tell; ApiReads; impl ApiReads; impl HookReads@ApiReads
+SX | crates/verbatim-reader-rules-rewrite/src/win_event.rs | 146-158 | no id twice, checked as it compiles
+SX | crates/verbatim-core-rewrite/src/machinery/drain.rs | hung | a hung window's event waits
+S | crates/verbatim-core-rewrite/src/machinery/drain.rs | FAKE_FOCUS_DELAY; Drain; MayFlush; impl MayFlush; Drained; impl Shared; Runs; Candidacy; Fake; Job; impl Job; impl From@Job; impl Entry@Job; background; drain_unsorted; fake_focus; Seen; impl Seen; caret_events; read_windows; accepted; try_run; focus_event; foreground; other; menu_start
+S | crates/verbatim-core-rewrite/src/handlers/iaccessible_handler/internal_win_event_handler.rs | MAX_DEFERS; Defer; DeferTries; impl DeferTries; InFront; Deferral; impl Defer
+S | crates/verbatim-core-rewrite/src/handlers/iaccessible_handler/ordered_win_event_limiter.rs | MAX_PER_THREAD; MAX_FOCUS_ITEMS; Heard; impl Heard; Counter; Key; impl Key; Limiter; Place; Added; impl Added; Flushed; impl Flushed; impl Limiter
+# running an event
+S | crates/verbatim-core-rewrite/src/machinery/events.rs | MOST_NESTED; Entry; Who; Run; Handler; Ruling; Judge; Hooks; impl Entry; no_rules; no_hooks; Verdict; impl Verdict; Because; Ended; Refocused; impl Refocused; impl From@Ended; RuleId; impl RuleId; HookId; impl HookId; Hooked; Cause; OnCancel; HookAnswer; HandedOn; impl HandedOn; HandedKind; HandedTo; Then; Start; Outcome; Nesting; impl Nesting; impl Cx; run; Control; impl Control; run_list; call_hooks; hand_on; run_as; Job; About; impl Job; impl From@Job; impl Queued@Job; told
+S | crates/verbatim-core-rewrite/src/machinery/events/raised.rs | RaisedOn; impl RaisedOn; Object; impl Object; impl Job; impl Cx; raised; run
+S | crates/verbatim-core-rewrite/src/machinery/what.rs | On; impl On; impl From@On; What; Carried; Runnable; Made; MadeByCore
+S | crates/verbatim-core-rewrite/src/machinery/what/run.rs | kept_behaviours; reported; reported_at; presented_at; presented; kept; bare; RunKind; impl RunKind; bare!; run_kinds!
+# the selection and the text read, also by the caret keys and the focus's text
+S | crates/verbatim-core-rewrite/src/features/editable_text.rs | caret_of
+S | crates/verbatim-core-rewrite/src/features/announcement/focus_text.rs | MAX_LENGTH_FOR_SELECTION_REPORTING; selection_message
+S | crates/verbatim-model/src/speech.rs | SelectionText
+S | crates/verbatim-model/src/text.rs | SelectedText; EditSelection; Order
+S | crates/verbatim-i18n/src/phrases.rs | selection_text
+S | crates/verbatim-speech/src/theme/presenter.rs | capital_of; Output.capital; Output.pitched
+S | crates/verbatim-reader-rules-rewrite/src/execute/text.rs | text_of; CaretRead; Segment.caret; Segment.caret_at; Segment.range_after; uncompared
+S | crates/verbatim-reader-rules-rewrite/src/execute/edit_text.rs | Segment.gather_edit; 66-80
+S | crates/verbatim-reader-rules-rewrite/src/text.rs | Selected; characters; char_count; range_text; utf8; RangeRead; impl RangeRead; Text.at; Text.edge; Text.order; Text.selected; Text.range; Text.range_read
+S | crates/verbatim-reader-rules-rewrite/src/edit.rs | is_edit; EditText; EditRead; EditText.new; EditText.after; EditText.into_read; EditText.selection; EditText.length; EditText.story; EditText.range; EditText.protected
+S | crates/verbatim-reader-rules-rewrite/src/platform/composed/edit.rs | 1-172
+S | crates/verbatim-live/src/uia.rs | UiaApi@Live.text_pattern; UiaApi@Live.supported_selection; UiaApi@Live.document_range; UiaApi@Live.selection; UiaApi@Live.text; UiaApi@Live.compare_endpoints; UiaApi@Live.clone_range; UiaApi@Live.move_endpoint_by_range
+S | crates/verbatim-live/src/msaa.rs | message; MsaaApi@Live.send_message; MsaaApi@Live.edit_selection; MsaaApi@Live.window_text
+SX | crates/verbatim-live/src/program/emit.rs | CaretRegisters; caret; at_spot; between_ends
+SX | crates/verbatim-reader-rules-rewrite/src/programs/read.rs | read_caret
+SX | crates/verbatim-windows-calls/src/api/program.rs | CaretAnswer
+S | crates/verbatim-text/src/lib.rs | grapheme_at
+S | crates/verbatim-speech/src/theme/presenter.rs | 63-67; Output.words

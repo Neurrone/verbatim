@@ -68,7 +68,7 @@ What users hear: of two changes of one element raised close together, Verbatim s
 
 NVDA judges a UI Automation event by a window. For an event of its focus object, that is the window the object stored when it was made (`nvda/source/UIAHandler/__init__.py` 809 to 825 and 1011 to 1026). For any other sender, it finds the sender's nearest window afresh for each event (`getNearestWindowHandle`, 1383), on the callback's new wrapper of the element.
 
-Verbatim matches NVDA: the focus's events are judged by the window stored when its follow opened, and every other sender's by its nearest window found again for each event, a read made off the event callback. Until that is built (`docs/roadmap/skeleton.md`), the rewrite's readers judge every followed element by the window found when its follow opened.
+Verbatim matches NVDA: the focus's events are judged by the window stored when its follow opened, and every other sender's by its nearest window found again for each event, a read made off the event callback. The rewrite's outposts follow the focus alone, so any other sender's event comes by the listener's desktop-wide registrations, whose check finds that window.
 
 ### What ends an MSAA event run
 
