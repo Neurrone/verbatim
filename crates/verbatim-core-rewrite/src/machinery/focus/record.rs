@@ -441,6 +441,11 @@ impl Focus {
         Some(self.entry_met(held, met)?.window.handle)
     }
 
+    /// The nearest window of the focus's nearest ancestor.
+    pub(super) fn window_above(&self) -> Option<WindowHandle> {
+        Some(self.ancestry()?.entries().nth(1)?.window.handle)
+    }
+
     /// The entry a walk given the ancestry `held` met at `met`, `None` once
     /// another ancestry is held.
     fn entry_met(&self, held: &AsOf<Self, Held>, met: Option<usize>) -> Option<&AncestryEntry> {

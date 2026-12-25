@@ -4,6 +4,7 @@
 
 use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::batch::Subject;
+use verbatim_protocol::peer::plan::focus_of;
 use verbatim_protocol::peer::step::Read as ReadStep;
 use verbatim_protocol::peer::{
     CoreRef, Identity, NodeRef, NotRead, StepFailed, UiaNode, Unanswered,
@@ -22,9 +23,9 @@ pub(super) enum NodeFound {
     /// No node: its program reports another element focused and its window's
     /// element is another too, or the reads failed.
     Unfound,
-    /// No node, since its program stopped answering as its window's element
-    /// was read: the focus is committed and said without its text, and a caret
-    /// key asks for that element again.
+    /// No node, since its program stopped answering before it was found: the
+    /// focus is committed and said without its text, and a caret key looks for
+    /// it again.
     Unanswered,
     /// No node, since the reader asked ended: the focus is committed
     /// detached, so that the program's new outpost attaches it again.
@@ -33,9 +34,12 @@ pub(super) enum NodeFound {
 
 impl NodeFound {
     /// What a read of the outpost's, `found`, gives of the element told by
-    /// `own`: its node only when the two are one. A program that does not
-    /// respond, or that the user left, ends the job (ADR 0001, "A focus read
-    /// is complete or nothing").
+    /// `own`: its node only when the two are one. A program that stops answering
+    /// here loses only the focus's node, which is looked for again by `own`:
+    /// by now the listener has read the focus whole, and NVDA has set its focus
+    /// object before it reads any text of it (`eventHandler.py` 386; ADR 0001,
+    /// "A focus is said once it is read whole"). A program that the user left
+    /// ends the job.
     pub(super) fn of(
         own: Option<&Identity>,
         found: Result<(Option<Identity>, NodeRef, ()), NotRead>,
@@ -45,9 +49,12 @@ impl NodeFound {
                 (Some(found), Some(own)) if found.is(own) => Self::Node(node),
                 _ => Self::Unfound,
             }),
-            Err(NotRead::Unanswered(why @ (Unanswered::NotResponding | Unanswered::Left))) => {
-                Err(why.into())
-            }
+            Err(NotRead::Unanswered(why @ Unanswered::Left)) => Err(why.into()),
+            Err(NotRead::Unanswered(Unanswered::NotResponding)) => Ok(match own {
+                Some(_) => Self::Unanswered,
+                // With no identity, no element could be shown to be it.
+                None => Self::Unfound,
+            }),
             Err(NotRead::Unanswered(Unanswered::ReaderEnded)) => Ok(Self::ReaderEnded),
             Err(
                 NotRead::Unanswered(Unanswered::NotThere | Unanswered::Malformed)
@@ -59,31 +66,45 @@ impl NodeFound {
     }
 }
 
+/// The focus of the program `about` names, when it is the one told as `own`.
+pub(super) async fn by_focus(
+    cx: &mut Cx,
+    about: Thing,
+    own: Option<&Identity>,
+) -> Result<NodeFound, GaveUp> {
+    let found = cx.ask_prepared(about, focus_of::<()>()).await;
+    NodeFound::of(
+        own,
+        found.map(|found| (found.identity, found.node, found.read)),
+    )
+}
+
 /// The element of `window`, asked of the program `about` names, when it is the
-/// focus told as `own`. A program that stops answering here loses only the
-/// focus's node: by now the focus is read whole, and NVDA has set its focus
-/// object before it reads any text of it (`eventHandler.py` 386).
+/// focus told as `own`, which the program does not report focused. Not asked
+/// when the focus's nearest ancestor is in `window` too, `above` being that
+/// one's: then its element is the ancestor's or one above it.
 pub(super) async fn by_window(
     cx: &mut Cx,
     about: Thing,
     own: &Identity,
     window: WindowHandle,
+    above: Option<WindowHandle>,
 ) -> Result<NodeFound, GaveUp> {
+    if above == Some(window) {
+        return Ok(NodeFound::Unfound);
+    }
     let window = Subject::<CoreRef<UiaNode>>::window(window);
     let found = cx
         .ask(about, ReadStep::<()>::of(window).with_node())
         .await
         .map(|found| (found.identity, found.node, found.read));
-    if matches!(found, Err(NotRead::Unanswered(Unanswered::NotResponding))) {
-        return Ok(NodeFound::Unanswered);
-    }
     NodeFound::of(Some(own), found)
 }
 
 impl Cx {
     /// The node a caret key of `focus` reads: the one held, or, of a focus
-    /// whose program stopped answering before its node was found, its window's
-    /// element, asked for again. `None` when it cannot be found, or when
+    /// whose program stopped answering before its node was found, the one looked
+    /// for again as its commit did. `None` when it cannot be found, or when
     /// another focus was committed since.
     ///
     /// # Errors
@@ -105,10 +126,14 @@ impl Cx {
             return Ok(Some(node));
         }
         let (own, window) = sought.sought();
-        let found = by_window(self, sought.asked(), own, window).await?;
+        let mut found = by_focus(self, sought.asked(), Some(own)).await?;
+        if matches!(found, NodeFound::Unfound) {
+            let above = self.read(|core| core.focus.window_above());
+            found = by_window(self, sought.asked(), own, window, above).await?;
+        }
         Ok(match found {
             NodeFound::Node(node) => self.found(&sought, Some(node)),
-            // It answered: the window is no longer the focus's.
+            // It answered: neither is the focus.
             NodeFound::Unfound => self.found(&sought, None),
             NodeFound::Unanswered | NodeFound::ReaderEnded => None,
         })

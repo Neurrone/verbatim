@@ -11,6 +11,7 @@ use verbatim_protocol::peer::{
 
 use super::{gained, held, stops_at};
 use crate::Peer;
+use crate::machinery::reducer::CHECK;
 use crate::tests::APP;
 use crate::tests::inputs::{
     TIMED_OUT, answered, control, control_of, finds, first, focus_tell, focuses, has, hears,
@@ -62,7 +63,7 @@ fn a_focus_whose_read_fails_leaves_the_record_as_it_was() {
 }
 
 #[test]
-fn a_focus_whose_find_ends_unanswered_leaves_the_record_as_it_was() {
+fn a_focus_left_while_its_program_hangs_leaves_the_record_as_it_was() {
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     let mut before = held(&mut rig);
@@ -71,13 +72,17 @@ fn a_focus_whose_find_ends_unanswered_leaves_the_record_as_it_was() {
         hears(&mut rig, 4, 1, &[], ReaderCrossingWalkEnd::Before(1)),
         ["ask 40 Read"]
     );
-    rig.answer(APP, Outcome::NotResponding).nothing();
+    rig.goes_to(&[3]);
+    assert_eq!(rig.pass(CHECK), ["cancel 40 Withdrawn"]);
     before.queued = ids(&[4]).first().copied();
     assert_eq!(held(&mut rig), before);
     assert_eq!(reacted(&mut rig), []);
     assert_eq!(
         rig.decided(),
-        ["gave up focus after waiting: GaveUp(Unanswered(NotResponding))"]
+        [
+            "left 13",
+            "gave up focus after waiting: GaveUp(Unanswered(Left))"
+        ]
     );
 }
 

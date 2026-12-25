@@ -1,13 +1,15 @@
-//! A focus whose program stops answering as the element of the focus's own
-//! window is read: said at once without its text, and read by its caret keys
-//! once the program answers.
+//! A focus whose program stops answering before its element is found, at the
+//! first request made of it or as the element of the focus's own window is read:
+//! said at once without its text, and read by its caret keys once the program
+//! answers.
 
-use verbatim_model::{FocusTextKind, GestureId};
+use verbatim_model::{FocusTextKind, GestureId, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{Outcome, ReaderChecked, fixtures};
 
 use super::{WITH_NO_TEXT, document, moved_on};
+use crate::machinery::reducer::CHECK;
 use crate::sim::found;
 use crate::tests::APP;
 use crate::tests::caret::{PASS, moved};
@@ -16,13 +18,36 @@ use crate::tests::rig::{Did, Rig};
 use crate::tests::settings::{caret, line};
 use crate::{Input, Peer};
 
-/// The document committed as its program stopped answering.
-fn stopped() -> Rig {
-    let mut rig = moved_on();
-    assert_eq!(rig.answer(APP, Outcome::NotResponding), WITH_NO_TEXT);
-    rig.goes_to(&[1]);
-    rig.decided();
+/// The document read by the listener as the first focus since Verbatim started,
+/// its walk ending with `end`, which has `asked` for its element.
+#[track_caller]
+fn told(end: ReaderCrossingWalkEnd, asked: &str) -> Rig {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
+    let steps = [
+        StepOutcome::Done(Done::Read(document())),
+        StepOutcome::Done(walk(Vec::new(), end)),
+    ];
+    assert_eq!(rig.answer(Peer::Listener, answered(steps)), [asked]);
     rig
+}
+
+/// The document committed as its program stopped answering, at each request its
+/// focus makes of it: the program's focused element; the same with the rest of
+/// a walk that ended at an MSAA window; its window's element.
+fn stopped() -> [Rig; 3] {
+    let msaa = ReaderCrossingWalkEnd::Msaa(WindowHandle::of::<5>());
+    [
+        told(ReaderCrossingWalkEnd::Exhausted, "ask 40 Read"),
+        told(msaa, "ask 40 Read Ancestors"),
+        moved_on(),
+    ]
+    .map(|mut rig| {
+        assert_eq!(rig.answer(APP, Outcome::NotResponding), WITH_NO_TEXT);
+        rig.goes_to(&[1]);
+        rig.decided();
+        rig
+    })
 }
 
 /// Down is pressed, key `key`, held as the hook holds it by Core's view, and
@@ -47,26 +72,27 @@ fn text_kind(rig: &mut Rig) -> FocusTextKind {
 /// finds the control's node and says its line. The key after asks for no node.
 #[test]
 fn a_program_that_stops_answering_keeps_the_focus_and_its_caret_keys() {
-    let mut rig = stopped();
-    assert_eq!(text_kind(&mut rig), FocusTextKind::Field);
-    let still = ReaderChecked {
-        kept: [(fixtures::sent(1, 1), Ok(true))].into_iter().collect(),
-        ..fixtures::checked()
-    };
-    rig.heard(focus_tell(1, 1, Some(still))).nothing();
-    assert_eq!(rig.decided(), ["refused Repeat"]);
+    for mut rig in stopped() {
+        assert_eq!(text_kind(&mut rig), FocusTextKind::Field);
+        let still = ReaderChecked {
+            kept: [(fixtures::sent(1, 1), Ok(true))].into_iter().collect(),
+            ..fixtures::checked()
+        };
+        rig.heard(focus_tell(1, 1, Some(still))).nothing();
+        assert_eq!(rig.decided(), ["refused Repeat"]);
 
-    assert_eq!(down(&mut rig, 1), ["ask 40 Read"]);
-    let did = rig.answer(APP, Outcome::NotResponding);
-    assert_eq!(did, ["keys held 1"]);
+        assert_eq!(down(&mut rig, 1), ["ask 40 Read"]);
+        let did = rig.answer(APP, Outcome::NotResponding);
+        assert_eq!(did, ["keys held 1"]);
 
-    assert_eq!(down(&mut rig, 2), ["ask 40 Read"]);
-    let asked = ["ask 40 Follow", "ask 40 Caret ReadText"];
-    assert_eq!(finds(&mut rig, 1, 1), asked);
-    says_beta(&mut rig, "keys held 2");
+        assert_eq!(down(&mut rig, 2), ["ask 40 Read"]);
+        let asked = ["ask 40 Follow", "ask 40 Caret ReadText"];
+        assert_eq!(finds(&mut rig, 1, 1), asked);
+        says_beta(&mut rig, "keys held 2");
 
-    assert_eq!(down(&mut rig, 3), ["ask 40 Caret ReadText"]);
-    says_beta(&mut rig, "keys held 3");
+        assert_eq!(down(&mut rig, 3), ["ask 40 Caret ReadText"]);
+        says_beta(&mut rig, "keys held 3");
+    }
 }
 
 /// The caret key held as `sent` moves the caret to the line "beta".
@@ -83,33 +109,66 @@ fn says_beta(rig: &mut Rig, sent: &str) {
 /// a focus that is gone: it goes unsaid and asks nothing.
 #[test]
 fn a_key_of_a_focus_left_since_asks_for_no_node() {
-    let mut rig = stopped();
-    let told = ["ask Listener Read Ancestors"];
-    assert_eq!(focuses(&mut rig, 2, 1), told);
-    down(&mut rig, 1).nothing();
-    let steps = [
-        StepOutcome::Done(Done::Read(control(2, 1))),
-        StepOutcome::Done(walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted)),
-    ];
-    assert_eq!(rig.answer(Peer::Listener, answered(steps)), ["ask 40 Read"]);
-    let did = [
-        "ask 40 Follow",
-        "work FocusWindow(Foreground)",
-        "stop all speech",
-        "say c2",
-        "keys held 1",
-    ];
-    assert_eq!(finds(&mut rig, 2, 1), did);
+    for mut rig in stopped() {
+        let told = ["ask Listener Read Ancestors"];
+        assert_eq!(focuses(&mut rig, 2, 1), told);
+        down(&mut rig, 1).nothing();
+        let steps = [
+            StepOutcome::Done(Done::Read(control(2, 1))),
+            StepOutcome::Done(walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted)),
+        ];
+        assert_eq!(rig.answer(Peer::Listener, answered(steps)), ["ask 40 Read"]);
+        let did = [
+            "ask 40 Follow",
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+            "say c2",
+            "keys held 1",
+        ];
+        assert_eq!(finds(&mut rig, 2, 1), did);
+    }
 }
 
-/// A program that answers with another element than the focus's has none for
-/// it: the key goes, and the hook holds no more of them.
+/// A program that answers, to both requests of the search, that another element
+/// is the focus, or that nothing is there, as once its window is destroyed, has
+/// none for it: the key goes, and the hook holds no more of them.
 #[test]
-fn a_window_that_answers_another_element_ends_the_search() {
-    let mut rig = stopped();
-    assert_eq!(down(&mut rig, 1), ["ask 40 Read"]);
-    assert_eq!(finds(&mut rig, 3, 1), ["keys held 1"]);
+fn a_program_with_no_such_element_ends_the_search() {
+    let other: fn(&mut Rig) -> Did = |rig| finds(rig, 3, 1);
+    let gone: fn(&mut Rig) -> Did = |rig| rig.answer(APP, Outcome::NotThere);
+    for answers in [other, gone] {
+        for mut rig in stopped() {
+            assert_eq!(down(&mut rig, 1), ["ask 40 Read"]);
+            assert_eq!(answers(&mut rig), ["ask 40 Read"]);
+            assert_eq!(answers(&mut rig), ["keys held 1"]);
+            assert_eq!(text_kind(&mut rig), FocusTextKind::None);
+        }
+    }
+}
+
+/// The user goes to another window while the program does not answer: nothing is
+/// said of the focus left, and none is committed.
+#[test]
+fn a_focus_left_while_its_program_hangs_is_not_said() {
+    let mut rig = told(ReaderCrossingWalkEnd::Exhausted, "ask 40 Read");
+    rig.goes_to(&[3]);
+    assert_eq!(rig.pass(CHECK), ["cancel 40 Withdrawn"]);
+    let gave_up = "gave up focus after waiting: GaveUp(Unanswered(Left))";
+    assert_eq!(rig.decided(), ["left 9", gave_up]);
     assert_eq!(text_kind(&mut rig), FocusTextKind::None);
+    assert!(rig.read(|core| core.focus().focus_handle().is_none()));
+}
+
+/// The listener's own read of the focus hung, so that nothing whole is known of
+/// it: nothing is said, and no focus is committed.
+#[test]
+fn a_focus_the_listener_could_not_read_is_not_said() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
+    rig.answer(Peer::Listener, Outcome::NotResponding).nothing();
+    let gave_up = "gave up focus after waiting: GaveUp(Unanswered(NotResponding))";
+    assert_eq!(rig.decided(), [gave_up]);
+    assert!(rig.read(|core| core.focus().focus_handle().is_none()));
 }
 
 /// A focus whose nearest ancestor is in the same window has no window of its
@@ -126,4 +185,20 @@ fn a_focus_inside_a_larger_window_asks_for_no_window_element() {
     let other = [StepOutcome::Done(Done::Read(found(3, 1)))];
     let did = rig.answer(APP, answered(other));
     assert_eq!(did, WITH_NO_TEXT);
+}
+
+/// Nor does its caret key ask for that element, once its program answers.
+#[test]
+fn a_key_inside_a_larger_window_asks_for_no_window_element() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
+    let steps = [
+        StepOutcome::Done(Done::Read(document())),
+        StepOutcome::Done(walk(vec![control(5, 1)], ReaderCrossingWalkEnd::Exhausted)),
+    ];
+    assert_eq!(rig.answer(Peer::Listener, answered(steps)), ["ask 40 Read"]);
+    assert_eq!(rig.answer(APP, Outcome::NotResponding), WITH_NO_TEXT);
+    assert_eq!(down(&mut rig, 1), ["ask 40 Read"]);
+    assert_eq!(finds(&mut rig, 3, 1), ["keys held 1"]);
+    assert_eq!(text_kind(&mut rig), FocusTextKind::None);
 }

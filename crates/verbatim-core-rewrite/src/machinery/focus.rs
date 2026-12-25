@@ -615,8 +615,8 @@ async fn gain_element(
         let mut end = ancestry.end;
         // The program's focus, with the walk on through MSAA when the
         // listener's ended at an MSAA window (ADR 0003, "A UI Automation
-        // focus read"); a completion that fails leaves the listener's part,
-        // which meets nothing.
+        // focus read"); a completion that fails, or that the program stops
+        // answering, leaves the listener's part, which meets nothing.
         let mut found = None;
         if let CrossingWalkEnd::Msaa(window) = end
             && let Some(left) = left_of(MOST_ANCESTORS, walked.len())
@@ -638,8 +638,9 @@ async fn gain_element(
                         .map(|found| (found.identity, found.node, found.read));
                     found = Some(focus.map_err(NotRead::Step));
                 }
-                Err(why @ (Unanswered::NotResponding | Unanswered::Left)) => {
-                    return Err(why.into());
+                Err(why @ Unanswered::Left) => return Err(why.into()),
+                Err(why @ Unanswered::NotResponding) => {
+                    found = Some(Err(NotRead::Unanswered(why)));
                 }
                 // The walk's part is kept, which meets nothing past the window.
                 Err(Unanswered::NotThere | Unanswered::ReaderEnded | Unanswered::Malformed) => {}
@@ -666,15 +667,11 @@ async fn gain_element(
         // TODO(port): find an element inside a larger window by its path (ADR
         // 0001, "The outpost's own element"); until then its focus has no node
         // when its program reports another element as focused.
-        let found = if let Some(found) = found {
-            found
-        } else {
-            let asked = cx.ask_prepared(Thing::from(&event), focus_of::<()>());
-            let found = asked.await;
-            found.map(|found| (found.identity, found.node, found.read))
-        };
         let own_identity = heard.element.identity.as_ref();
-        let mut node = NodeFound::of(own_identity, found)?;
+        let mut node = match found {
+            Some(found) => NodeFound::of(own_identity, found)?,
+            None => finding::by_focus(&mut cx, Thing::from(&event), own_identity).await?,
+        };
         // With no identity, no element could be shown to be the event's.
         if matches!(node, NodeFound::Unfound)
             && let Some(own_identity) = own_identity
@@ -686,12 +683,8 @@ async fn gain_element(
                     shared.core.focus.window_met(&held.held, met)
                 })
             });
-            // A window its nearest ancestor is in too is no window of its
-            // own: that window's element is the ancestor's or one above it.
-            if above != Some(window) {
-                let about = Thing::from(&event);
-                node = finding::by_window(&mut cx, about, own_identity, window).await?;
-            }
+            let about = Thing::from(&event);
+            node = finding::by_window(&mut cx, about, own_identity, window, above).await?;
         }
         // TODO(port): the application switch and its hooks (ADR 0003,
         // "Extensions").

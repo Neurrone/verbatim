@@ -75,7 +75,7 @@ NVDA waits for a frozen core up to its watchdog's 10 seconds (`watchdog.py` 50) 
 
 Verbatim waits for a slow application up to each request's due time, with no shorter limit of its own ([ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md), "A frozen window"). What users hear:
 
-- A text focus whose element only a slow classic walk finds waits for it, and is lost if its read passes the focus read's due time, where NVDA speaks it when the read ends. **Approved**.
+- A focus the listener has read whole, whose own element is not found by the focus read's due time, as one that only a slow classic walk finds, is said without its line, and its first caret key after the application answers says the line, where NVDA speaks the focus with its line when its read ends. A focus not read whole by then is lost. **Approved**.
 - A shell items walk, as the taskbar list makes, that could not read every button fails whole, where NVDA's walk gives what it read. **Pending** (Claude, 2026-11-08).
 
 ### A slow application's calls are not cancelled
@@ -95,7 +95,7 @@ NVDA's UIA handlers and its MSAA intake drop an event from a hung window as it a
 
 Verbatim stops waiting for a request whose window Windows reports hung, and says nothing for it, then or when the window answers again. An event a reader hears from a hung window is reported to Core, which does nothing with it.
 
-- A UI Automation focus whose program reports another element focused, and then stops answering as the element of the focus's own window is read, is said at once by its name and role, "Text editor document", without its line; its caret keys go to the application unsaid until it answers, and from the next one on say what they say in NVDA. NVDA waits for its reads and says the control with its line, or nothing when a read fails; its focus is the new control either way. NVDA's speech for it is not captured. **Pending** (Claude, 2026-12-25).
+- A UI Automation focus that the listener has read, whose program then stops answering before Core has its element, is said at once by its name and role, "Text editor document", without its line, and without the ancestors above an MSAA window that only the program could give; its caret keys go to the application unsaid until it answers, and from the next one on say what they say in NVDA. NVDA waits for its reads and says the control with its line, or nothing when a read fails; its focus is the new control either way. NVDA's speech for it is not captured. **Approved**.
 
 What users are to hear, decided and not built yet ([the resilience phase](../roadmap/resilience.md#the-old-products-features); [ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md), "A frozen window"):
 
