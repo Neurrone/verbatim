@@ -3,7 +3,9 @@
 //! Nothing in Core decides from it.
 
 use verbatim_model::{TraceId, WindowHandle};
-use verbatim_protocol::peer::{EventKind, NoAnswer, NodeRef, ProcessKey, ServedBy, Time};
+use verbatim_protocol::peer::{
+    EventKind, NoAnswer, NodeRef, NodeWindow, ProcessKey, ServedBy, Time,
+};
 
 use super::event::Event;
 use super::thing::window_of;
@@ -123,6 +125,14 @@ impl StartedPlace {
                 },
                 None => Self::Program(program),
             },
+        }
+    }
+
+    /// The window `window`.
+    pub(crate) const fn of_window(window: &NodeWindow) -> Self {
+        Self::Window {
+            program: window.process,
+            window: window.handle,
         }
     }
 

@@ -64,6 +64,8 @@ Core holds the one focus ancestry and judges repeats, acceptance and the foregro
 
 Chosen: Verbatim waits for a slow or hung application as NVDA does and says nothing for it until it answers. Only Core stops waiting: it gives a read up on Windows' live hung report, at its due time (`HANDLING_DEADLINE`, shared by every request of a focus's job) or once the user has left its window and the focus's, and drops every late answer; the readers keep no deadline and no moved-on rule ([ADR 0003](0003-readers-tell-core-asks.md), "A frozen window"). Decided and not built yet ([the resilience phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/resilience.md#the-old-products-features)): when a window Core gave up on as hung answers again, Core asks the application for its current focus, so the focus is spoken when the hang ends, as NVDA's is, and a control focused just before a hang is spoken with its line (capture of 2026-11-07). Until then Core says nothing when the window answers.
 
+The element of the focus's own window, asked for only when the program reports another element focused, is no part of that read: a program that stops answering there has its focus committed and said at once without its text, and each caret key asks for the element again until it is found (Claude, 2026-12-25). Reason: by then the focus and its ancestry are read whole, and NVDA sets its focus object before it reads its text (`eventHandler.py` 386).
+
 Evaluated and discarded, because the application is not responding anyway and anything said before it answers is partial or guessed:
 
 - Speaking a partial read when a walk takes too long, completing the rest of the ancestry from Windows' state.

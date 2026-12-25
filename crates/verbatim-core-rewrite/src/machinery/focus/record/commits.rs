@@ -12,7 +12,7 @@ use verbatim_protocol::peer::{
 };
 
 use super::ancestry::{AncestryEntry, HeldAncestry};
-use super::kept_facts::{FocusCommit, Handled, Held, Next, Place, Reattach, Walk};
+use super::kept_facts::{FocusCommit, Handled, Held, Next, Place, Reattach, SoughtFocus, Walk};
 use super::{Ancestry, Focus, Kept, Live, Now, Reach, SEAL};
 use crate::features::FocusSlot;
 use crate::machinery::as_of::AsOf;
@@ -43,7 +43,7 @@ impl Focus {
             Now::Live(live) => {
                 let node = match &live.reach {
                     Reach::Watched { node, .. } => Some(node),
-                    Reach::Unfound => None,
+                    Reach::Unfound | Reach::Unanswered => None,
                 };
                 stop(0, &live.ancestry.focus, node);
                 for (place, (entry, kept)) in (1..).zip(&live.ancestry.ancestors) {
@@ -119,7 +119,7 @@ impl Focus {
                 // if the new ancestry keeps it.
                 let node = match reach {
                     Reach::Watched { node, .. } => Kept::Node(node),
-                    Reach::Unfound => Kept::Unkept,
+                    Reach::Unfound | Reach::Unanswered => Kept::Unkept,
                 };
                 let limited = ancestry.limited;
                 let entries = iter::once((ancestry.focus, node)).chain(ancestry.ancestors);
@@ -149,10 +149,7 @@ impl Focus {
                 )
             });
         let entered = entered.collect();
-        let node = match &reach {
-            Reach::Watched { node, .. } => Some(node.clone()),
-            Reach::Unfound => None,
-        };
+        let node = reach.handled(&focus.window);
         let identity = focus.identity.clone();
         let handle = self.stamp(Handled { identity, node });
         let gained = (
@@ -361,6 +358,21 @@ impl Focus {
             reach,
             late: BTreeMap::new(),
         }));
+    }
+
+    /// Whether `sought` is still the focus held, its node not found.
+    pub(in crate::machinery::focus) fn still_sought(&self, sought: &SoughtFocus) -> bool {
+        self.generation.still(sought, &SEAL)
+            && matches!(&self.now, Now::Live(live) if matches!(live.reach, Reach::Unanswered))
+    }
+
+    /// The search for the focus's node ended with `reach`, in the step that
+    /// [`Self::still_sought`] allowed it. It is the same commit, so nothing
+    /// held about it goes stale.
+    pub(in crate::machinery::focus) fn sought_ends(&mut self, reach: Reach) {
+        if let Now::Live(live) = &mut self.now {
+            live.reach = reach;
+        }
     }
 
     /// The reader `ended` ended: a focus whose ancestry holds a node it kept,

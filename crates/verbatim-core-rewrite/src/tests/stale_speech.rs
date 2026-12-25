@@ -452,11 +452,8 @@ fn item_then(item: Read, under: bool, menu: Read) -> Did {
         .chain(menu_said.into_iter().flatten())
         .chain(["say c1"])
         .collect();
-    // An element whose identity is an MSAA object's is not found: neither the
-    // program's focus nor its window's element has it.
-    if item.1 {
-        assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Read"]);
-    }
+    // An element whose identity is an MSAA object's is not found: the
+    // program's focus does not have it, and its window is its ancestors' too.
     assert_eq!(finds(&mut rig, 1, 1), first);
     // The walk meets the window, the last entry a walk can stop at, which
     // follows each UI Automation element of the ancestry.
@@ -472,16 +469,13 @@ fn item_then(item: Read, under: bool, menu: Read) -> Did {
         ReaderCrossingWalkEnd::Before(window),
     ));
     did.push(finds(&mut rig, 2, 1));
-    if menu.1 {
-        did.push(finds(&mut rig, 2, 1));
-    }
     did
 }
 
 /// The second commit of [`item_then`], whose focus's node is not found,
 /// saying `said`.
 fn unfound(said: &[&str]) -> Vec<String> {
-    let did = ["ask Listener Read Ancestors", "ask 40 Read", "ask 40 Read"];
+    let did = ["ask Listener Read Ancestors", "ask 40 Read"];
     did.into_iter()
         .chain(said.iter().copied())
         .map(str::to_owned)

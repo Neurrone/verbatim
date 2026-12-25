@@ -235,7 +235,6 @@ fn a_first_focus_not_found_is_committed_unfound() {
     let unfound = [
         "ask Listener Read Ancestors",
         "ask 40 Read",
-        "ask 40 Read",
         "work FocusWindow(Foreground)",
         "stop all speech",
         "say c1",

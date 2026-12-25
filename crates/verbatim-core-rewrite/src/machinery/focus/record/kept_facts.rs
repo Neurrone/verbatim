@@ -1,6 +1,7 @@
 //! The kinds of kept focus, and
 //! what judges each.
 
+use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::batch::{Known, Subject};
 use verbatim_protocol::peer::walk::{Steps, WalkStop};
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
@@ -18,9 +19,41 @@ use crate::machinery::thing::Thing;
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Handled {
     pub(super) identity: Option<Identity>,
-    #[serde(with = "crate::machinery::saved::held")]
-    pub(super) node: Option<NodeRef>,
+    pub(super) node: HandledNode,
 }
+
+/// The node of an event's control that is the committed focus.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub(super) enum HandledNode {
+    /// Its node.
+    Node(#[serde(with = "crate::machinery::saved::held")] NodeRef),
+    /// None was found, or its reader ended.
+    NoNode,
+    /// Its program stopped answering before it was found: the element of
+    /// this window, the focus's own.
+    Sought(Box<NodeWindow>),
+}
+
+/// The committed focus whose program stopped answering before its node was
+/// found: how it is told, and its own window. Judged by `still`.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Sought {
+    identity: Identity,
+    window: Box<NodeWindow>,
+}
+
+/// The committed focus, as a caret key is bound to it.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub enum CaretFocus {
+    /// Its node.
+    Found(#[serde(with = "crate::machinery::saved::held")] FocusNode),
+    /// Its node is asked for again as the key's job runs
+    /// ([`crate::Cx`]'s `caret_node`).
+    Sought(#[serde(with = "crate::machinery::saved::held")] SoughtFocus),
+}
+
+/// A committed focus whose node is looked for. Only Core makes one.
+pub type SoughtFocus = AsOf<Focus, Sought>;
 
 /// The committed focus's identity and node. Judged by `is` and `still`.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -137,7 +170,7 @@ macro_rules! judges_still {
     )*};
 }
 
-judges_still!((), Handled, Located, Place, WatchPump);
+judges_still!((), Handled, Located, Sought, Place, WatchPump);
 
 impl AsOf<Focus, Held> {
     /// The place in the held ancestry of the entry a walk that ended at `end`
@@ -179,6 +212,36 @@ impl AsOf<Focus, NodeWindow> {
     }
 }
 
+impl SoughtFocus {
+    /// What the search asks: the focus's window.
+    pub(in crate::machinery::focus) fn asked(&self) -> Thing {
+        Thing::from(&*self.open(&SEAL).window)
+    }
+
+    /// How the focus is told, and its window.
+    pub(in crate::machinery::focus) fn sought(&self) -> (&Identity, WindowHandle) {
+        let Sought { identity, window } = self.open(&SEAL);
+        (identity, window.handle)
+    }
+
+    /// The focus as an event's control, found as `node`.
+    pub(in crate::machinery::focus) fn found(&self, node: NodeRef) -> FocusHandle {
+        let identity = Some(self.open(&SEAL).identity.clone());
+        let node = HandledNode::Node(node);
+        self.restamp(Handled { identity, node }, &SEAL)
+    }
+}
+
+impl CaretFocus {
+    /// Its window, for the entry of a job bound to it.
+    pub(crate) fn started_place(&self) -> StartedPlace {
+        match self {
+            Self::Found(node) => node.started_place(),
+            Self::Sought(sought) => StartedPlace::of_window(&sought.open(&SEAL).window),
+        }
+    }
+}
+
 impl Next {
     /// The new focus as an event's control, `identity`, found as `node`:
     /// what its watch's events are about.
@@ -208,7 +271,7 @@ pub(super) fn handle(
     identity: Option<Identity>,
     node: NodeRef,
 ) -> FocusHandle {
-    let node = Some(node);
+    let node = HandledNode::Node(node);
     at.restamp(Handled { identity, node }, &SEAL)
 }
 
@@ -244,10 +307,32 @@ impl FocusHandle {
     /// Its node, when its program reports it focused and its reader runs.
     #[must_use]
     pub fn node(&self) -> Option<FocusNode> {
-        let handled = self.open(&SEAL);
-        let identity = handled.identity.clone();
-        let node = handled.node.clone()?;
+        let Handled {
+            identity,
+            node: HandledNode::Node(node),
+        } = self.open(&SEAL)
+        else {
+            return None;
+        };
+        let (identity, node) = (identity.clone(), node.clone());
         Some(self.restamp(Located { identity, node }, &SEAL))
+    }
+
+    /// The focus as a caret key reads it, `None` when it has no node to read
+    /// or to look for.
+    #[must_use]
+    pub fn caret_focus(&self) -> Option<CaretFocus> {
+        let handled = self.open(&SEAL);
+        match &handled.node {
+            HandledNode::Node(_) => self.node().map(CaretFocus::Found),
+            HandledNode::NoNode => None,
+            HandledNode::Sought(window) => {
+                let identity = handled.identity.clone()?;
+                let window = window.clone();
+                let sought = Sought { identity, window };
+                Some(CaretFocus::Sought(self.restamp(sought, &SEAL)))
+            }
+        }
     }
 
     /// Its identity, `None` when nothing tells it from another.

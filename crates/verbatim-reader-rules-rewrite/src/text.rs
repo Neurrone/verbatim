@@ -290,7 +290,7 @@ impl<P: Apis> Text<'_, P> {
     /// line to the text's end and answer that it moved, though the line there
     /// is the same one (seen 2026-12-25), so a unit that starts no later is no
     /// next one. NVDA's say-all moves a range's end instead, which cannot move
-    /// from the text's end (`speech/sayAll.py` 206 to 232).
+    /// from the text's end (`speech/sayAll.py` 260 to 296).
     pub fn unit_after(
         &mut self,
         last: &P::Range,

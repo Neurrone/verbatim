@@ -9,6 +9,8 @@ use verbatim_protocol::peer::batch::{ReaderCaretAt, ReaderHeldSelection};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{Outcome, ReaderChecked, fixtures};
 
+mod unanswered;
+
 use super::APP;
 use super::inputs::{NodeRead, answered, finds, focus_tell, focuses, has, identified, walk};
 use super::msaa::{answers, client, drawn, msaa_focus};

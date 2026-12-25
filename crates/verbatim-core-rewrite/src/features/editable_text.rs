@@ -15,7 +15,7 @@ use crate::machinery::commands::{Command, Flags, OnFocus, Pressed, SayAllMode, S
 use crate::machinery::cx::Cx;
 use crate::machinery::events::{Because, Ended, Verdict};
 use crate::machinery::failure::GaveUp;
-use crate::machinery::focus::{FocusNode, Review};
+use crate::machinery::focus::{CaretFocus, FocusNode, Review};
 use crate::machinery::queue::{Entry, Jobs, Running};
 use crate::machinery::settings::{AllowSkimReadingInSayAll, FollowCaret};
 use crate::machinery::speech::Span;
@@ -74,8 +74,7 @@ pub const COMMANDS: &[Command] = &[
 /// An edit field's job: a caret key's, bound at the press to the focus then.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Job {
-    #[serde(with = "crate::machinery::saved::held")]
-    on: FocusNode,
+    on: CaretFocus,
     unit: TextUnit,
     #[serde(with = "crate::machinery::saved::held")]
     press: Pressed,
@@ -86,6 +85,7 @@ impl Job {
     /// test that stamps the press itself.
     #[cfg(test)]
     pub(crate) const fn of(on: FocusNode, unit: TextUnit, press: Pressed) -> Self {
+        let on = CaretFocus::Found(on);
         Self { on, unit, press }
     }
 
@@ -116,9 +116,10 @@ impl Entry for Job {
 }
 
 /// The job of a caret key moving by `unit` in the focus, which can be asked
-/// only while its node is found; otherwise the key is not the edit field's.
+/// only while its node is found or looked for; otherwise the key is not the
+/// edit field's.
 fn caret_job(focus: &OnFocus<'_>, press: Pressed, unit: TextUnit) -> Option<super::Job> {
-    let on = focus.focus().node()?;
+    let on = focus.focus().caret_focus()?;
     Some(Job { on, unit, press }.into())
 }
 
@@ -127,6 +128,10 @@ fn caret_job(focus: &OnFocus<'_>, press: Pressed, unit: TextUnit) -> Option<supe
 /// to 179) speaks the unit at the caret.
 async fn caret(mut cx: Cx, job: Job) -> Result<(), GaveUp> {
     let Job { on, unit, press } = job;
+    // With no node there is nothing to read, and the key goes as the job ends.
+    let Some(on) = cx.caret_node(on).await? else {
+        return Ok(());
+    };
     let mut start = on.plan();
     let from = start.about_text(caret_of)?;
     let at = start.point(&from, PointOf::Caret)?;

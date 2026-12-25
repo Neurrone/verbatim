@@ -339,11 +339,6 @@ fn completed(rig: &mut Rig) {
                 super::inputs::walk(walked, ReaderCrossingWalkEnd::Exhausted)
             ],
         ),
-        ["ask 40 Read"]
-    );
-    // Nor is it its window's element.
-    assert_eq!(
-        finds(rig, 8, 1),
         ["work FocusWindow(Foreground)", "stop all speech", "say c1"]
     );
 }

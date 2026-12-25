@@ -11,7 +11,7 @@ mod kept_facts;
 use std::collections::BTreeMap;
 use std::iter;
 
-use verbatim_model::{Role, UtteranceId};
+use verbatim_model::{Role, UtteranceId, WindowHandle};
 use verbatim_protocol::peer::{Identity, NodeRef, NodeWindow, PeerGeneration, ServedBy};
 
 use super::WatchPump;
@@ -36,8 +36,10 @@ pub(super) use ancestry::AncestryEntry;
 pub(crate) use ancestry::EntryFields;
 use ancestry::HeldAncestry;
 pub use ancestry::{ReportedAncestry, ReportedEntry, ReportedFocus};
+use kept_facts::HandledNode;
 pub use kept_facts::{
-    AncestorNode, FocusCommit, FocusHandle, FocusNode, Handled, Held, Located, Place,
+    AncestorNode, CaretFocus, FocusCommit, FocusHandle, FocusNode, Handled, Held, Located, Place,
+    SoughtFocus,
 };
 pub(super) use kept_facts::{MOST_ANCESTORS, Next, Walk};
 
@@ -127,6 +129,9 @@ pub(super) enum Reach {
     },
     /// Its program reports another element focused.
     Unfound,
+    /// Its program stopped answering before it was found: a caret key asks
+    /// for it again.
+    Unanswered,
 }
 
 /// The review position in the committed focus, which is the navigator
@@ -194,16 +199,21 @@ impl Focus {
 
     /// The committed focus as an event's control.
     pub(in crate::machinery) fn handle(&self) -> Option<FocusHandle> {
+        let focus = self.ancestry()?.focus();
         let node = match &self.now {
             Now::Starting => return None,
-            Now::Live(live) => match &live.reach {
-                Reach::Watched { node, .. } => Some(node.clone()),
-                Reach::Unfound => None,
-            },
-            Now::Detached(_) => None,
+            Now::Live(live) => live.reach.handled(&focus.window),
+            Now::Detached(_) => HandledNode::NoNode,
         };
-        let identity = self.ancestry()?.focus().identity.clone();
+        let identity = focus.identity.clone();
         Some(self.stamp(Handled { identity, node }))
+    }
+
+    /// The committed focus as a caret key reads it, `None` when it has no
+    /// node to read or to look for.
+    #[must_use]
+    pub fn caret_focus(&self) -> Option<CaretFocus> {
+        self.handle()?.caret_focus()
     }
 
     /// The subject of an announcement of `focus`, said now: always marked,
@@ -300,7 +310,7 @@ impl Focus {
         match &self.now {
             Now::Live(live) => match &live.reach {
                 Reach::Watched { watch, .. } => Some(watch.of()),
-                Reach::Unfound => None,
+                Reach::Unfound | Reach::Unanswered => None,
             },
             Now::Starting | Now::Detached(_) => None,
         }
@@ -389,7 +399,7 @@ impl Focus {
             0 => match &self.now {
                 Now::Live(live) => match &live.reach {
                     Reach::Watched { node, .. } => Some(node.clone()),
-                    Reach::Unfound => None,
+                    Reach::Unfound | Reach::Unanswered => None,
                 },
                 Now::Starting | Now::Detached(_) => None,
             },
@@ -410,11 +420,27 @@ impl Focus {
         held: &AsOf<Self, Held>,
         met: Option<usize>,
     ) -> Option<String> {
+        let entry = self.entry_met(held, met)?;
+        entry.read.automation_id().or_empty().cloned()
+    }
+
+    /// The nearest window of the entry a walk given the ancestry `held` met
+    /// at `met`, as [`Self::automation_id_met`].
+    pub(super) fn window_met(
+        &self,
+        held: &AsOf<Self, Held>,
+        met: Option<usize>,
+    ) -> Option<WindowHandle> {
+        Some(self.entry_met(held, met)?.window.handle)
+    }
+
+    /// The entry a walk given the ancestry `held` met at `met`, `None` once
+    /// another ancestry is held.
+    fn entry_met(&self, held: &AsOf<Self, Held>, met: Option<usize>) -> Option<&AncestryEntry> {
         if !self.generation.still(held, &SEAL) {
             return None;
         }
-        let entry = self.ancestry()?.entries().nth(met?)?;
-        entry.read.automation_id().or_empty().cloned()
+        self.ancestry()?.entries().nth(met?)
     }
 
     /// What the presentability rules read of the ancestry entry `at`, while
@@ -586,7 +612,7 @@ impl Focus {
         let of = |node: &NodeRef| node.object().of() == run;
         let focus = match &live.reach {
             Reach::Watched { node, .. } => of(node),
-            Reach::Unfound => false,
+            Reach::Unfound | Reach::Unanswered => false,
         };
         let mut ancestors = live.ancestry.ancestors.iter();
         focus
@@ -674,7 +700,7 @@ impl Focus {
         let node = self.node()?;
         match &live.reach {
             Reach::Watched { review, .. } => Some((node, review.clone())),
-            Reach::Unfound => None,
+            Reach::Unfound | Reach::Unanswered => None,
         }
     }
 
@@ -695,9 +721,20 @@ impl Focus {
                     *held = review;
                     Ok(())
                 }
-                Reach::Unfound => Err(review),
+                Reach::Unfound | Reach::Unanswered => Err(review),
             },
             Now::Live(_) | Now::Starting | Now::Detached(_) => Err(review),
+        }
+    }
+}
+
+impl Reach {
+    /// What a handle to the focus carries of it, the focus being in `window`.
+    fn handled(&self, window: &NodeWindow) -> HandledNode {
+        match self {
+            Self::Watched { node, .. } => HandledNode::Node(node.clone()),
+            Self::Unfound => HandledNode::NoNode,
+            Self::Unanswered => HandledNode::Sought(Box::new(window.clone())),
         }
     }
 }

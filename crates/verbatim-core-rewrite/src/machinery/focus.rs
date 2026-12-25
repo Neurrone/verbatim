@@ -9,6 +9,7 @@
 //! `UnkeptFocus::keep_for`.
 
 mod candidate;
+mod finding;
 mod foreground;
 mod instance;
 mod judge;
@@ -24,15 +25,12 @@ use std::convert::Infallible;
 
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::{TraceId, UtteranceId};
-use verbatim_protocol::peer::StepFailed;
 use verbatim_protocol::peer::UiaFocusTell;
-use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::plan::{completion, focus_of};
-use verbatim_protocol::peer::step::Read as ReadStep;
 use verbatim_protocol::peer::walk::Steps;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{
-    CoreRef, EventKind, NodeWindow, ProcessKey, ProcessRun, ProgramOf, Token, UiaNode,
+    CoreRef, EventKind, NodeWindow, ProcessKey, ProcessRun, ProgramOf, Token,
 };
 use verbatim_protocol::peer::{Identity, NodeRef, NotRead, Unanswered};
 #[cfg(any(test, feature = "sim"))]
@@ -44,7 +42,10 @@ use verbatim_protocol::peer::{PropertyRead, PropertyReads, PropertySet};
 pub(crate) use record::EntryFields;
 
 pub(crate) use record::Place;
-pub use record::{AncestorNode, Committed, Focus, FocusCommit, FocusHandle, FocusNode, Review};
+pub use record::{
+    AncestorNode, CaretFocus, Committed, Focus, FocusCommit, FocusHandle, FocusNode, Review,
+    SoughtFocus,
+};
 use record::{AncestryEntry, Held, Kept, MOST_ANCESTORS, Next, Reach};
 pub use record::{ReportedAncestry, ReportedEntry, ReportedFocus};
 
@@ -71,6 +72,7 @@ use crate::objects::behaviours::{Behaviours, Judged};
 pub(super) use candidate::Candidate;
 use candidate::gain_drawn;
 pub(in crate::machinery) use candidate::{Tests, Unforced, candidate, unforced, window_api};
+use finding::NodeFound;
 use foreground::foreground_steps;
 pub(in crate::machinery) use instance::Instance;
 pub(in crate::machinery) use judge::judge_event;
@@ -79,46 +81,6 @@ pub use kept::{FocusPlan, KeptNode, KeptPlan};
 pub(crate) use kept::{action_subject, text_subject};
 use reading::{NarrowRule, read_and_commit, read_no_ancestry};
 pub(crate) use text::FocusText;
-
-/// What the outpost's reads found of the focus a job commits.
-#[derive(Debug)]
-enum NodeFound {
-    /// Its node.
-    Node(NodeRef),
-    /// No node: its program reports another element focused and its window's
-    /// element is another too, or the reads failed.
-    Unfound,
-    /// No node, since the reader asked ended: the focus is committed
-    /// detached, so that the program's new outpost attaches it again.
-    ReaderEnded,
-}
-
-impl NodeFound {
-    /// What a read of the outpost's, `found`, gives of the element told by
-    /// `own`: its node only when the two are one. A program that does not
-    /// respond, or that the user left, ends the job.
-    fn of(
-        own: Option<&Identity>,
-        found: Result<(Option<Identity>, NodeRef, ()), NotRead>,
-    ) -> Result<Self, GaveUp> {
-        match found {
-            Ok((identity, node, ())) => Ok(match (&identity, own) {
-                (Some(found), Some(own)) if found.is(own) => Self::Node(node),
-                _ => Self::Unfound,
-            }),
-            Err(NotRead::Unanswered(why @ (Unanswered::NotResponding | Unanswered::Left))) => {
-                Err(why.into())
-            }
-            Err(NotRead::Unanswered(Unanswered::ReaderEnded)) => Ok(Self::ReaderEnded),
-            Err(
-                NotRead::Unanswered(Unanswered::NotThere | Unanswered::Malformed)
-                | NotRead::Step(
-                    StepFailed::NotThere | StepFailed::Failed(_) | StepFailed::Refused(_),
-                ),
-            ) => Ok(Self::Unfound),
-        }
-    }
-}
 
 /// What a commit writes, besides its node: its entries [`Object`]s as read,
 /// then `AncestryEntry`s once they are committed.
@@ -258,6 +220,7 @@ impl Shared {
                 self.reach(trace, handle, node)
             }
             NodeFound::Unfound | NodeFound::ReaderEnded => Reach::Unfound,
+            NodeFound::Unanswered => Reach::Unanswered,
         };
         let committed = self.core.commit(next, commit, reach);
         if ended {
@@ -292,6 +255,28 @@ impl Shared {
         };
         let reach = self.reach(trace, next.handle(identity, node.clone()), node);
         self.core.focus.reattach(next, reach);
+    }
+
+    /// The search for the node of the focus `sought` ended with `node`, or
+    /// with the answer that it has none: its node, watched, when it was found
+    /// and the focus is still that one. It writes no new focus.
+    fn found(
+        &mut self,
+        trace: TraceId,
+        sought: &SoughtFocus,
+        node: Option<NodeRef>,
+    ) -> Option<FocusNode> {
+        if !self.core.focus.still_sought(sought) {
+            return None;
+        }
+        let Some(node) = node else {
+            self.core.focus.sought_ends(Reach::Unfound);
+            return None;
+        };
+        let handle = sought.found(node.clone());
+        let reach = self.reach(trace, handle, node);
+        self.core.focus.sought_ends(reach);
+        self.core.focus.node()
     }
 
     /// Keeps a late result about the focus `of` in `slot`, or drops it.
@@ -678,12 +663,22 @@ async fn gain_element(
         let own_identity = heard.element.identity.as_ref();
         let mut node = NodeFound::of(own_identity, found)?;
         // With no identity, no element could be shown to be the event's.
-        if matches!(node, NodeFound::Unfound) && own_identity.is_some() {
-            let window = Subject::<CoreRef<UiaNode>>::window(heard.element.window.handle);
-            let asked = cx.ask(Thing::from(&event), ReadStep::<()>::of(window).with_node());
-            let found = asked.await;
-            let found = found.map(|found| (found.identity, found.node, found.read));
-            node = NodeFound::of(own_identity, found)?;
+        if matches!(node, NodeFound::Unfound)
+            && let Some(own_identity) = own_identity
+        {
+            let window = heard.element.window.handle;
+            let above = walked.first().map(|(object, _)| object.window.handle);
+            let above = above.or_else(|| {
+                cx.with(false, |shared| {
+                    shared.core.focus.window_met(&held.held, met)
+                })
+            });
+            // A window its nearest ancestor is in too is no window of its
+            // own: that window's element is the ancestor's or one above it.
+            if above != Some(window) {
+                let about = Thing::from(&event);
+                node = finding::by_window(&mut cx, about, own_identity, window).await?;
+            }
         }
         // TODO(port): the application switch and its hooks (ADR 0003,
         // "Extensions").

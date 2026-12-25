@@ -95,6 +95,8 @@ NVDA's UIA handlers and its MSAA intake drop an event from a hung window as it a
 
 Verbatim stops waiting for a request whose window Windows reports hung, and says nothing for it, then or when the window answers again. An event a reader hears from a hung window is reported to Core, which does nothing with it.
 
+- A UI Automation focus whose program reports another element focused, and then stops answering as the element of the focus's own window is read, is said at once by its name and role, "Text editor document", without its line; its caret keys go to the application unsaid until it answers, and from the next one on say what they say in NVDA. NVDA waits for its reads and says the control with its line, or nothing when a read fails; its focus is the new control either way. NVDA's speech for it is not captured. **Pending** (Claude, 2026-12-25).
+
 What users are to hear, decided and not built yet ([the resilience phase](../roadmap/resilience.md#the-old-products-features); [ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md), "A frozen window"):
 
 - A key, command or focus whose request is stopped or refused as hung plays the "not responding" sound while its application holds attention, where NVDA plays nothing. **Approved**. It plays once, for the first window of its application to join the recovery set, and a window joining while another of its application is there plays nothing. **Pending** (Claude, 2026-11-21).

@@ -497,7 +497,9 @@ pub(super) fn gains(
     let mut did = focuses(rig, number, 1);
     did.push(hears(rig, number, 1, ancestors, end));
     did.push(finds(rig, focused, 1));
-    if focused != number {
+    // One with an ancestor, in the same window here, has no window of its own.
+    let own = ancestors.is_empty() && end == ReaderCrossingWalkEnd::Exhausted;
+    if focused != number && own {
         did.push(finds(rig, focused, 1));
     }
     did
