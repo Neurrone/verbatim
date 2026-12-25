@@ -115,6 +115,7 @@ fn contract() {
     each_line_is_one_program();
     what_a_control_lacks_is_read_as_by_calls();
     a_texts_document_says_whether_it_is_read_only();
+    what_a_control_says_by_others_is_read_as_by_calls();
     an_annotation_of_a_part_is_found();
     joins();
     many();
@@ -145,14 +146,13 @@ fn each_line_is_one_program() {
 
 /// Every property that UI Automation answers of a control, of controls that
 /// lack most of them: what a program's cache holds in place of one is never
-/// taken for the application's answer. The last has a text of its own: its
-/// suggestions, which Core asks of no control of a text, are the one call after
-/// the program.
+/// taken for the application's answer. No call follows the program, though the last
+/// has a text of its own.
 fn what_a_control_lacks_is_read_as_by_calls() {
     let [programs, _] = both_of(&mut MockApp::start_lacking(), None, |page| {
         lines_with(page, 1, &of_uia())
     });
-    assert_eq!(programs.calls, 2);
+    assert_eq!(programs.calls, 1);
 }
 
 /// A control with a text and no value is read-only as its document says, which
@@ -174,6 +174,31 @@ fn a_texts_document_says_whether_it_is_read_only() {
         states.collect::<Vec<_>>(),
         [false, false, false, false, true]
     );
+}
+
+/// A cell's headers and the item selected in a combo box with no value are read
+/// by the program: no call follows it. A cell with more headers than it takes is
+/// read by calls, alike.
+fn what_a_control_says_by_others_is_read_as_by_calls() {
+    let asked = [
+        PropertyId::RowHeaderText,
+        PropertyId::ColumnHeaderText,
+        PropertyId::Value,
+    ];
+    let of = |count| {
+        both_of(&mut MockApp::start_cells(), None, |page| {
+            lines_with(page, count, &asked)
+        })
+    };
+    let [programs, by_calls] = of(1);
+    println!("RESULT cells: {programs:?} and {by_calls:?}");
+    let read = whole(&programs.read).concat();
+    for said in ["\"Files\"", "\"Size 40 on disk Files\"", "\"Dark\""] {
+        assert!(read.contains(said), "{said} in {read}");
+    }
+    assert_eq!(programs.calls, 1);
+    let [programs, _] = of(2);
+    assert!(programs.calls > 2, "{}", programs.calls);
 }
 
 /// A line that answers one word's misspelling for the whole of it is split, by

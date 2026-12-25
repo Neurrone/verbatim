@@ -125,7 +125,10 @@ pub fn raw<A: Apis>(
         StepRead::ComparePoints(order) => Raw::ComparePoints(order?.cmp(&0)),
         StepRead::CompareSelection(compared) => Raw::CompareSelection(read_difference(compared)?),
         // The plan has it after its text, which takes it ([`with_fields`]).
-        StepRead::Fields(_) => return Err(Unread::NoList),
+        StepRead::Fields(_)
+        // Of a program of their own, which answers no step.
+        | StepRead::ReadOnly(_)
+        | StepRead::Selected(_) => return Err(Unread::NoList),
     })
 }
 

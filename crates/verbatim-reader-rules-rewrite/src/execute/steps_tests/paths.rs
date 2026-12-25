@@ -371,6 +371,7 @@ fn a_controller_for_names_the_elements_it_controls() {
     let named = Ok(["list", "menu"].map(el).to_vec());
     script.elements(el("pane"), crate::values::uia::CONTROLLER_FOR, named);
     for element in ["list", "menu"] {
+        script.refresh(el(element), &[NATIVE_WINDOW], Ok(el(element)));
         script.caches(element, NATIVE_WINDOW, &Value::I4(34));
     }
     let outcomes = reader.ask(vec![controls()]);

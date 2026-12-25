@@ -2,12 +2,15 @@
 
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{MAX_RANGE_BYTES, objects::RuntimeId};
-use verbatim_protocol::peer::AppFailure;
+use verbatim_protocol::peer::{AppFailure, NodeRef, ReadSet};
+use verbatim_windows_calls::api::program::{Beside, Header};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
+use verbatim_windows_calls::utf16::Utf16;
 
 use super::{cache_for, element, of_uia, readings, shown, text, uia};
 use crate::platform::{CallError, GoneBy, Value};
 use crate::scripted::{Scripted, el, most, uia_gone};
+use crate::values::{ControlReads, Told};
 
 /// How a call on what has gone fails its property.
 fn gone() -> AppFailure {
@@ -95,6 +98,37 @@ fn a_cells_headers_are_their_texts_but_its_own() {
         );
         assert!(script.world().done(), "{script:?}");
     }
+}
+
+/// The headers that a program told are read from what it cached of them and the
+/// text it read, with no call.
+#[test]
+fn the_headers_a_program_told_are_read_with_no_call() {
+    let mut script = element(&[]);
+    let world = script.world();
+    for property in super::super::table_facts::header_cache() {
+        world.caches("plain", property, &Value::Absent);
+        world.caches("text", property, &Value::Absent);
+    }
+    world.caches("plain", uia::NAME, &text("Size"));
+    world.caches("text", uia::HAS_TEXT, &Value::Bool(true));
+    let header = |name, text: Option<&str>| Header {
+        element: el(name),
+        text: text.map(Utf16::from),
+    };
+    let beside = Beside {
+        columns: Some(vec![header("plain", None), header("text", Some("on disk"))]),
+        ..Beside::NONE
+    };
+    let told = Told {
+        read_only: None,
+        beside,
+    };
+    let set = ReadSet::<NodeRef>::of(&[PropertyId::ColumnHeaderText]);
+    let read = ControlReads::new(&set).read(&mut script, &el("e"), super::WINDOW, told);
+    let value = read.expect("a read").0.remove(0).value;
+    assert_eq!(value, Ok(Some(shown("Size on disk"))));
+    assert_eq!(script.take_counts().uia, 0);
 }
 
 /// An element that is no cell has no headers and no grid; a cell with none has

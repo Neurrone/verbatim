@@ -47,9 +47,6 @@ pub(crate) use msaa::saved_object;
 pub use msaa::{ChildId, MsaaKind, MsaaObject};
 pub use uia::cached;
 
-/// The property a window's element is read with as a property names it.
-const NATIVE_WINDOW: UiaPropertyId = UiaPropertyId(30020);
-
 /// MSAA's `CHILDID_SELF`.
 const CHILDID_SELF: i32 = 0;
 
@@ -337,6 +334,12 @@ impl<A: Apis> Platform<A> {
     /// API matrix makes two runs join at each place they can.
     pub const fn lend_at_most(&mut self, instructions: u32) {
         self.lends = instructions;
+    }
+
+    /// Runs its steps as `runs` says from now on, so that the API matrix reads one
+    /// element both ways.
+    pub const fn run_as(&mut self, runs: Runs) {
+        self.runs = runs;
     }
 
     /// `spare`, or the most a read of a text's controls is lent.

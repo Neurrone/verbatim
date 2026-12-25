@@ -21,8 +21,8 @@ use verbatim_recording::utf16::Utf16;
 use verbatim_uia_rops::{Error, Import, Outcome, ProgramCache, Read, Reg, StrRead, Value, kind};
 use verbatim_windows_calls::api::program::{
     CaretAnswer, FieldsAnswer, FieldsFrame, Got, MoveAnswer, ProgramAnswer, ProgramFailure,
-    RangeGot, SelectionAnswer, Shape, Shapes, StepAnswer, StepRead, Text, TextAnswer, UnitAnswer,
-    VisibleAnswer,
+    RangeGot, ReadOnly, SelectionAnswer, Shape, Shapes, StepAnswer, StepRead, Text, TextAnswer,
+    UnitAnswer, VisibleAnswer,
 };
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
@@ -79,12 +79,17 @@ pub(crate) fn run(
                 ran: step.ran.map(|ran| got(&outcome, ran)),
                 read: {
                     // What the program put in an element's cache.
-                    let properties: &[UiaPropertyId] = if let Shape::Fields(asked) = shape {
-                        &asked.properties
+                    let (properties, headers): (&[_], &[_]) = if let Shape::Fields(asked) = shape {
+                        (&asked.properties, &asked.headers)
                     } else {
-                        &[]
+                        (&[], &[])
                     };
-                    read(&outcome, &step.read, (properties, held))
+                    let held = Held {
+                        properties,
+                        headers,
+                        by: held,
+                    };
+                    read(&outcome, &step.read, &held)
                 },
             })
             .collect(),
@@ -144,11 +149,16 @@ fn unit(outcome: &Outcome, registers: &UnitRegisters) -> UnitAnswer<Range> {
     }
 }
 
-/// The properties asked of a step's elements, and how one is held.
-type Held<'a> = (&'a [UiaPropertyId], &'a dyn Fn(ById) -> Element);
+/// The properties asked of a step's elements and of their headers, and how one is
+/// held.
+struct Held<'a> {
+    properties: &'a [UiaPropertyId],
+    headers: &'a [UiaPropertyId],
+    by: &'a dyn Fn(ById) -> Element,
+}
 
 /// Each register of one step's program, read raw.
-fn read(outcome: &Outcome, read: &Gathered, held: Held<'_>) -> StepRead<Range, Element> {
+fn read(outcome: &Outcome, read: &Gathered, held: &Held<'_>) -> StepRead<Range, Element> {
     match read {
         Gathered::Caret(CaretRegisters {
             has,
@@ -241,6 +251,12 @@ fn read(outcome: &Outcome, read: &Gathered, held: Held<'_>) -> StepRead<Range, E
             whole: *whole,
         }),
         Gathered::Fields(registers) => StepRead::Fields(fields_of(outcome, registers, held)),
+        Gathered::ReadOnly(told) => {
+            StepRead::ReadOnly(one(outcome, *told, |told| read_only(&told)))
+        }
+        Gathered::Selected(told) => StepRead::Selected(one(outcome, *told, |told| {
+            Some(int(&told).map_or_else(|| Ok(attribute(told)), Err))
+        })),
     }
 }
 
@@ -248,7 +264,7 @@ fn read(outcome: &Outcome, read: &Gathered, held: Held<'_>) -> StepRead<Range, E
 fn fields_of(
     outcome: &Outcome,
     registers: &fields::Registers,
-    (properties, held): Held<'_>,
+    held: &Held<'_>,
 ) -> FieldsAnswer<Range, Element> {
     FieldsAnswer {
         ended: got(outcome, registers.ended).and_then(|code| {
@@ -262,22 +278,17 @@ fn fields_of(
         }),
         elements: got(outcome, registers.elements).and_then(|elements| {
             let lacks = got(outcome, registers.lacks)?;
-            let all = elements::answered(elements, &lacks, properties);
+            let all = elements::answered(elements, &lacks, held.properties);
             let all = all.ok_or(ProgramFailure::ResultType {
                 operand: registers.elements.id().0,
                 code: E_NOINTERFACE.0,
             })?;
-            let held = |element: Option<ById>| element.map(held);
+            let held = |element: Option<ById>| element.map(held.by);
             Ok(all.into_iter().map(held).collect())
         }),
-        read_only: list(outcome, registers.read_only, |value| {
-            if let Value::Bool(read_only) = value {
-                return Some(Some(Ok(read_only)));
-            }
-            if matches!(value, Value::Null) {
-                return Some(None);
-            }
-            int(&value).map(|code| Some(Err(code)))
+        read_only: list(outcome, registers.read_only, |value| read_only(&value)),
+        beside: list(outcome, registers.beside, |value| {
+            elements::beside_answered(value, held.headers, held.by)
         }),
         texts: list(outcome, registers.texts, |value| {
             if let Value::String(units) = value {
@@ -294,6 +305,26 @@ fn fields_of(
         reached: range(outcome, registers.reached),
         frames: list(outcome, registers.frames, frame),
     }
+}
+
+/// Whether a document is read-only, as [`elements::document`] tells it.
+fn read_only(told: &Value) -> Option<ReadOnly> {
+    if let Value::Bool(read_only) = told {
+        return Some(Some(Ok(*read_only)));
+    }
+    if matches!(told, Value::Null) {
+        return Some(None);
+    }
+    int(told).map(|code| Some(Err(code)))
+}
+
+/// One value of any type, as `read` has it; one it does not know is of another type
+/// than its register's.
+fn one<T>(outcome: &Outcome, reg: Reg<kind::Any>, read: impl FnOnce(Value) -> Option<T>) -> Got<T> {
+    read(got(outcome, reg)?).ok_or(ProgramFailure::ResultType {
+        operand: reg.id().0,
+        code: E_NOINTERFACE.0,
+    })
 }
 
 /// A range that was being read, as the program keeps it.

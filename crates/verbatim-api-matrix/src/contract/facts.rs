@@ -5,6 +5,7 @@
 //! (`crates/mockapp/src/uia/text.rs`); and that lines asked past a text's last
 //! end with it, both ways.
 
+mod alone;
 mod defaults;
 mod element_properties;
 mod fields;

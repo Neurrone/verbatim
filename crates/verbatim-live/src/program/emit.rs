@@ -15,6 +15,7 @@ use verbatim_model::{MAX_CHUNK_BYTES, MAX_RANGE_BYTES};
 use verbatim_uia_rops::{Builder, Comparison, Reg, kind};
 use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as RangeUnit};
 
+use super::elements;
 use super::fields::{self, Registers as FieldsRegisters};
 use verbatim_windows_calls::api::program::{Ends, Movement, Of, Reading, Shape, Shapes, Spot};
 
@@ -65,6 +66,10 @@ pub enum Gathered {
     CompareSelection(SelectionRegisters),
     /// A `Fields`'s.
     Fields(FieldsRegisters),
+    /// A `ReadOnly`'s, as [`elements::document`] tells it.
+    ReadOnly(Reg<kind::Any>),
+    /// A `Selected`'s: [`elements::selected_name`]'s, or its failure's code.
+    Selected(Reg<kind::Any>),
 }
 
 /// A `Caret`'s registers.
@@ -233,14 +238,19 @@ pub fn program(
     // Each step's flag, which the steps that start from its points need
     // set, is made before the text's branch, so that it holds false for
     // a text with none.
-    let steps = b.if_(text, |b| {
+    let every = |b: &mut Builder| {
         let mut done: Vec<Step> = Vec::new();
         for shape in shapes {
             let step = emit_step(b, cx, ranges, &done, shape);
             done.push(step);
         }
         done
-    });
+    };
+    let steps = if shapes.alone() {
+        every(b)
+    } else {
+        b.if_(text, every)
+    };
     Registers { text, steps }
 }
 
@@ -266,7 +276,9 @@ fn ok(step: &Step) -> Option<Flag> {
         | Gathered::Move(_)
         | Gathered::ComparePoints(_)
         | Gathered::CompareSelection(_)
-        | Gathered::Fields(_) => step.ran,
+        | Gathered::Fields(_)
+        | Gathered::ReadOnly(_)
+        | Gathered::Selected(_) => step.ran,
     }
 }
 
@@ -296,6 +308,21 @@ fn emit(b: &mut Builder, cx: Cx, ranges: &[Range], done: &[Step], shape: &Shape)
     match *shape {
         Shape::Fields(ref asked) => {
             Gathered::Fields(fields::walk(b, (cx.element, cx.pattern), point, asked))
+        }
+        Shape::ReadOnly => {
+            let told = elements::document(b, cx.element);
+            Gathered::ReadOnly(b.add_to_results(told))
+        }
+        Shape::Selected => {
+            let told = b.new_null();
+            b.try_catch(
+                |b| {
+                    let name = elements::selected_name(b, cx.element);
+                    b.set(told, name);
+                },
+                |b, status| b.set(told.assume(), status),
+            );
+            Gathered::Selected(b.add_to_results(told))
         }
         Shape::Caret { char_offset } => Gathered::Caret(caret(b, cx, char_offset)),
         Shape::ReadText {
@@ -414,7 +441,9 @@ impl Gathered {
             | Self::Select
             | Self::ComparePoints(_)
             | Self::CompareSelection(_)
-            | Self::Fields(_) => None,
+            | Self::Fields(_)
+            | Self::ReadOnly(_)
+            | Self::Selected(_) => None,
         }
     }
 }

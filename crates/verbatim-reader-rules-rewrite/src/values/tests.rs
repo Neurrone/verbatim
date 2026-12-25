@@ -7,6 +7,7 @@ mod ia2_values;
 mod msaa_values;
 mod uia_failures;
 mod uia_headers;
+mod uia_programs;
 mod uia_table;
 mod uia_values;
 
@@ -23,8 +24,9 @@ use super::{
 };
 use crate::api_reads::{UiaRead, uia as uia_of};
 use crate::platform::Field;
+use crate::platform::ReadsBy;
 use crate::platform::{Ancestor, CallError, GoneBy, Value, WindowFacts};
-use crate::scripted::{Apis, Scripted, el, scripted};
+use crate::scripted::{Apis, Scripted, el, scripted, scripted_reading};
 
 use msaa_values::msaa;
 
@@ -68,7 +70,12 @@ const SEPARATOR: i32 = 50038;
 /// A platform whose element `e` caches `values`, and every other property
 /// a role or state read looks at as absent.
 fn element(values: &[(UiaPropertyId, Value)]) -> Scripted {
-    let mut script = scripted();
+    element_reading(ReadsBy::Calls, values)
+}
+
+/// The same in an outpost that reads as `reads` says.
+fn element_reading(reads: ReadsBy, values: &[(UiaPropertyId, Value)]) -> Scripted {
+    let mut script = scripted_reading(reads);
     for property in [
         uia::CONTROL_TYPE,
         uia::CLASS_NAME,

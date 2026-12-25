@@ -113,6 +113,14 @@ impl MockApp {
         Self::start_over(Api::Uia, "lacking.json")
     }
 
+    /// The same over a document of two lines (`fixtures/cells.json`), whose
+    /// controls say something by others: a cell by its headers, a combo box with
+    /// no value by the item selected in it, one with none selected, and a cell
+    /// with more headers than a program reads.
+    pub fn start_cells() -> Self {
+        Self::start_over(Api::Uia, "cells.json")
+    }
+
     /// The same over a document (`fixtures/annotated.json`) whose first line,
     /// asked whole, answers the misspelling of one of its words as its own.
     pub fn start_annotated() -> Self {

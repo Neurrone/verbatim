@@ -1,0 +1,49 @@
+{
+  "id": "root",
+  "role": "window",
+  "name": "Matrix Window",
+  "children": [
+    { "id": "files", "role": "list", "name": "Files" },
+    { "id": "size", "role": "slider", "name": "Size", "value": "40" },
+    { "id": "note", "role": "tree_item", "name": "unread", "text": "on disk" },
+    { "id": "blank", "role": "unknown" },
+    {
+      "id": "grid",
+      "role": "document",
+      "name": "Cells page",
+      "automation_id": "page",
+      "text": "first theme empty\nmany",
+      "moves_to_the_end": true,
+      "children": [
+        {
+          "id": "first",
+          "automation_id": "first",
+          "role": "tree_item",
+          "name": "first",
+          "span": [0, 5],
+          "cell": { "row": 0, "column": 0, "row_span": 1, "column_span": 1, "grid": "grid", "row_headers": ["files"], "column_headers": ["size", "first", "note", "files"] }
+        },
+        {
+          "id": "theme",
+          "automation_id": "theme",
+          "role": "combo_box",
+          "name": "Theme",
+          "span": [6, 11],
+          "children": [
+            { "id": "light", "role": "list_item", "name": "Light" },
+            { "id": "dark", "role": "list_item", "name": "Dark", "states": ["selected"] }
+          ]
+        },
+        { "id": "empty", "automation_id": "empty", "role": "combo_box", "name": "Empty", "span": [12, 17] },
+        {
+          "id": "many",
+          "automation_id": "many",
+          "role": "tree_item",
+          "name": "many",
+          "span": [18, 22],
+          "cell": { "row": 1, "column": 0, "row_span": 1, "column_span": 1, "grid": "grid", "row_headers": ["files"], "column_headers": ["size", "note", "files", "blank", "size"] }
+        }
+      ]
+    }
+  ]
+}

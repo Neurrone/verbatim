@@ -37,8 +37,8 @@ pub(crate) use controls::{ControlReads, WindowsMet};
 use msaa_values::Msaa;
 pub(crate) use msaa_values::is_client_object;
 pub(crate) use roles::states_of_msaa;
-pub(crate) use uia_values::text_of;
 use uia_values::{Cached, Uia, UnreadRole};
+pub(crate) use uia_values::{Told, text_of};
 
 /// UI Automation's numbers for the properties the rules name.
 pub mod uia {
@@ -299,7 +299,7 @@ pub(crate) fn read_among<P: Apis>(
                 platform,
                 element,
                 window,
-                read_only: None,
+                told: Told::none(),
             };
             let set = set.of_uia();
             answers(set.into_iter().map(|p| (p.id(), p)), |p| {

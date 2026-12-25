@@ -5,10 +5,10 @@ use verbatim_model::WindowHandle;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::UiaProperty;
 use verbatim_protocol::peer::batch::ReadSet;
-use verbatim_windows_calls::api::program::ReadOnly;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
-use super::uia_values::Uia;
+use super::table_facts::header_cache;
+use super::uia_values::{Told, Uia};
 use super::{alone, answers, cache_for};
 use crate::platform::{Apis, Call, CallError, Platform};
 use verbatim_protocol::peer::PropertyReads;
@@ -20,6 +20,9 @@ pub(crate) struct ControlReads {
     /// What each control's element holds in its cache: what `properties` are
     /// read from.
     pub(crate) cache: Vec<UiaPropertyId>,
+    /// What a header of one that is a cell holds in its cache, none where no
+    /// header is read.
+    pub(crate) headers: Vec<UiaPropertyId>,
     windows: WindowsMet,
 }
 
@@ -67,13 +70,23 @@ impl ControlReads {
         let properties = set.of_uia();
         Self {
             cache: cache_for(&properties),
+            headers: if properties.iter().any(|asked| {
+                matches!(
+                    asked.id(),
+                    PropertyId::RowHeaderText | PropertyId::ColumnHeaderText
+                )
+            }) {
+                header_cache()
+            } else {
+                Vec::new()
+            },
             properties,
             windows: WindowsMet::default(),
         }
     }
 
     /// The properties of `element`, a control in `window` with
-    /// [`Self::cache`] cached, and what a program told of its text's document.
+    /// [`Self::cache`] cached, and what a program told of it.
     ///
     /// # Errors
     ///
@@ -84,13 +97,13 @@ impl ControlReads {
         platform: &mut Platform<P>,
         element: &P::Element,
         window: WindowHandle,
-        read_only: ReadOnly,
+        told: Told<P::Element>,
     ) -> Call<PropertyReads> {
         let mut uia = Uia {
             platform,
             element,
             window,
-            read_only,
+            told,
         };
         let windows = &mut self.windows;
         let properties = self.properties.iter().map(|asked| (asked.id(), *asked));

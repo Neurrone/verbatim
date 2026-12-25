@@ -63,6 +63,8 @@ pub struct Registers {
     /// Whether the document of each one's text is read-only, null where that is
     /// not asked, or the code its read failed with.
     pub read_only: List,
+    /// What each says by others, as [`Elements::beside`] adds it.
+    pub beside: List,
     /// The runs' texts.
     pub texts: List,
     /// The runs' formatting: a list with each attribute's value, null for one
@@ -109,7 +111,7 @@ fn text_cost(asked: &Fields) -> i32 {
 fn once(asked: &Fields) -> i32 {
     let count = |many: usize| i32::try_from(many).unwrap_or(i32::MAX);
     let mut most = (cost::ONCE + cost::LAST)
-        .saturating_add(elements::once(&asked.properties))
+        .saturating_add(elements::once(&asked.properties, &asked.headers))
         // The unit's one formatting.
         .saturating_add(text_cost(asked));
     if let FieldsFrom::Stopped(place) = &asked.from {
@@ -147,8 +149,16 @@ pub fn walk(
     };
     let ended = b.new_int(WHOLE);
     let budget = b.new_int(lent);
-    let [pieces, elements, lacks, read_only, texts, formats, frames] =
-        [(); 7].map(|()| b.new_array());
+    let [
+        pieces,
+        elements,
+        lacks,
+        read_only,
+        beside,
+        texts,
+        formats,
+        frames,
+    ] = [(); 8].map(|()| b.new_array());
     let start = b.int(TextPatternRangeEndpoint_Start.0);
     let end = b.int(TextPatternRangeEndpoint_End.0);
     let reached = b.text_range_clone(from);
@@ -162,6 +172,7 @@ pub fn walk(
         elements: b.add_to_results(elements),
         lacks: b.add_to_results(lacks),
         read_only: b.add_to_results(read_only),
+        beside: b.add_to_results(beside),
         texts: b.add_to_results(texts),
         formats: b.add_to_results(formats),
         reached: b.add_to_results(reached),
@@ -175,7 +186,7 @@ pub fn walk(
         zero: b.int(0),
         null: b.new_null(),
         pattern,
-        elements: Elements::new(b, &asked.properties),
+        elements: Elements::new(b, &asked.properties, &asked.headers),
         open: b.new_string_map(),
         stopped: b.new_bool(false),
         alike: b.new_bool(false),
@@ -201,6 +212,8 @@ pub fn walk(
     };
     walk.read(b, frame, stack, going);
     walk.elements.read_again(b, elements, lacks, read_only);
+    walk.elements
+        .beside(b, elements, beside, (out.left, &asked.headers));
     out
 }
 

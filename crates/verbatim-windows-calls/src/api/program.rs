@@ -175,6 +175,9 @@ pub struct Fields {
     pub from: FieldsFrom,
     /// The properties each control's element is answered with in its cache.
     pub properties: Vec<UiaPropertyId>,
+    /// The properties each header of a control that is a cell is answered with in
+    /// its cache, none where no header is read.
+    pub headers: Vec<UiaPropertyId>,
     /// The attributes read of each run of text.
     pub attributes: Vec<UiaAttributeId>,
     /// The most instructions it executes: it stops before.
@@ -237,6 +240,11 @@ pub enum Shape {
     },
     /// A range's controls and formatting.
     Fields(Fields),
+    /// Whether the document of the element's own text is read-only, by a program
+    /// of its own.
+    ReadOnly,
+    /// The name of the element's first selected item, by a program of its own.
+    Selected,
 }
 
 impl Shape {
@@ -244,7 +252,7 @@ impl Shape {
     #[must_use]
     pub fn spots(&self) -> Vec<Spot> {
         match self {
-            Self::Caret { .. } | Self::Visible => Vec::new(),
+            Self::Caret { .. } | Self::Visible | Self::ReadOnly | Self::Selected => Vec::new(),
             Self::ReadText { at, .. } | Self::Move { at, .. } => vec![*at],
             Self::ReadRange(ends) | Self::Select(ends) => ends.spots().collect(),
             Self::ComparePoints { point, than } => vec![*point, *than],
@@ -270,7 +278,9 @@ impl Shape {
             | Self::Move { .. }
             | Self::ComparePoints { .. }
             | Self::CompareSelection { .. }
-            | Self::Fields(_) => 0,
+            | Self::Fields(_)
+            | Self::ReadOnly
+            | Self::Selected => 0,
         }
     }
 }
@@ -327,6 +337,12 @@ impl Shapes {
         !self.0.iter().any(|shape| {
             matches!(shape, Shape::Fields(fields) if matches!(fields.from, FieldsFrom::Stopped(_)))
         })
+    }
+
+    /// Whether it asks one thing of an element, which may have no text.
+    #[must_use]
+    pub fn alone(&self) -> bool {
+        matches!(self.0.as_slice(), [Shape::ReadOnly | Shape::Selected])
     }
 
     /// Whether one of its steps selects, which its run does in the
@@ -513,6 +529,11 @@ pub enum StepRead<R, E = R> {
     CompareSelection(SelectionAnswer),
     /// A `Fields`'s.
     Fields(FieldsAnswer<R, E>),
+    /// A `ReadOnly`'s.
+    ReadOnly(Got<ReadOnly>),
+    /// A `Selected`'s: the name as [`Beside::selected`] has it, or the code that
+    /// its read failed with.
+    Selected(Got<Result<Raw, i32>>),
 }
 
 /// A `Fields`'s registers: what was read of a range, in reading order.
@@ -528,6 +549,8 @@ pub struct FieldsAnswer<R, E = R> {
     /// Whether each of them is in a text whose document is read-only, as far as
     /// the program asked it.
     pub read_only: Got<Vec<ReadOnly>>,
+    /// What each of them says by other elements, as far as the program asked it.
+    pub beside: Got<Vec<Beside<E>>>,
     /// Each run of text.
     pub texts: Got<Vec<Text>>,
     /// Each run's formatting: the value of each attribute asked, or the code
@@ -544,6 +567,60 @@ pub struct FieldsAnswer<R, E = R> {
 /// its read failed with. None where nothing was asked: its value says whether it
 /// is, or it has no text.
 pub type ReadOnly = Option<Result<bool, i32>>;
+
+/// What a control says by other elements. None is what the program did not read:
+/// there is nothing to read, it had no room left, or a read failed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Beside<E> {
+    /// The name of the first item selected in a combo box with no `Value`
+    /// pattern, no text where none is selected.
+    pub selected: Option<Raw>,
+    /// A cell's row headers, but the cell itself.
+    pub rows: Option<Vec<Header<E>>>,
+    /// Its column headers.
+    pub columns: Option<Vec<Header<E>>>,
+}
+
+impl<E> Beside<E> {
+    /// Nothing read.
+    pub const NONE: Self = Self {
+        selected: None,
+        rows: None,
+        columns: None,
+    };
+
+    fn map<'e, T, X>(
+        &'e self,
+        mut element: impl FnMut(&'e E) -> Result<T, X>,
+    ) -> Result<Beside<T>, X> {
+        let mut headers = |headers: &'e Option<Vec<Header<E>>>| {
+            let mapped = headers.as_ref().map(|headers| {
+                let each = headers.iter().map(|header| {
+                    Ok(Header {
+                        element: element(&header.element)?,
+                        text: header.text.clone(),
+                    })
+                });
+                each.collect()
+            });
+            mapped.transpose()
+        };
+        Ok(Beside {
+            selected: self.selected.clone(),
+            rows: headers(&self.rows)?,
+            columns: headers(&self.columns)?,
+        })
+    }
+}
+
+/// A cell's header.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Header<E> {
+    /// Its element, with its cache.
+    pub element: E,
+    /// Its text pattern's whole text, none for one with no such pattern.
+    pub text: Text,
+}
 
 /// How a `Fields` ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -743,6 +820,13 @@ impl<'a, F, G> Through<'_, F, G> {
             pieces: fields.pieces.clone(),
             elements,
             read_only: fields.read_only.clone(),
+            beside: match &fields.beside {
+                Ok(all) => Ok(all
+                    .iter()
+                    .map(|beside| beside.map(|element| (self.1)(element)))
+                    .collect::<Result<_, X>>()?),
+                Err(failure) => Err(*failure),
+            },
             texts: fields.texts.clone(),
             formats: fields.formats.clone(),
             reached: self.range(&fields.reached)?,
@@ -808,6 +892,8 @@ impl<'a, F, G> Through<'_, F, G> {
             StepRead::ComparePoints(order) => StepRead::ComparePoints(*order),
             StepRead::CompareSelection(read) => StepRead::CompareSelection(read.clone()),
             StepRead::Fields(fields) => StepRead::Fields(self.fields(fields)?),
+            StepRead::ReadOnly(told) => StepRead::ReadOnly(*told),
+            StepRead::Selected(told) => StepRead::Selected(told.clone()),
         })
     }
 }

@@ -10,7 +10,7 @@ use verbatim_windows_calls::api::uia::{
 use verbatim_windows_calls::api::{UiaCacheApi, Witnessed};
 use verbatim_windows_calls::utf16::Utf16;
 
-use super::{Apis, NATIVE_WINDOW, Platform, Runs, missed};
+use super::{Apis, Platform, Runs, missed};
 use crate::answers::{self, Api};
 use crate::platform::{Access, Call, CallError, Condition, Read, TextLength, Value, element_key};
 use crate::values::Asked;
@@ -124,36 +124,26 @@ impl<A: Apis> Platform<A> {
         }
     }
 
-    /// The elements a property's current value names, each read with its
-    /// own window cached.
+    /// The elements a property's current value names, with no cache of their own.
     pub fn elements(
         &mut self,
         element: &A::Element,
         property: UiaPropertyId,
     ) -> Call<Vec<A::Element>> {
         let read = self.api.current_elements(element, &property);
-        let named = match Self::uia(read)? {
-            ElementsOr::Elements(named) => named,
-            ElementsOr::Value(value) => {
-                return match answers::value(&value)? {
-                    Value::Absent => Ok(Vec::new()),
-                    Value::Bool(_)
-                    | Value::I4(_)
-                    | Value::R8(_)
-                    | Value::Text(_)
-                    | Value::I4s(_)
-                    | Value::R8s(_)
-                    | Value::Mixed => Err(CallError::Failed(AppFailure::Unreadable)),
-                };
-            }
-        };
-        let request = self.request(&[NATIVE_WINDOW])?;
-        let mut built = Vec::with_capacity(named.len());
-        for named in &named {
-            let read = self.api.refill(named, &request);
-            built.push(Self::uia(read)?);
+        match Self::uia(read)? {
+            ElementsOr::Elements(named) => Ok(named),
+            ElementsOr::Value(value) => match answers::value(&value)? {
+                Value::Absent => Ok(Vec::new()),
+                Value::Bool(_)
+                | Value::I4(_)
+                | Value::R8(_)
+                | Value::Text(_)
+                | Value::I4s(_)
+                | Value::R8s(_)
+                | Value::Mixed => Err(CallError::Failed(AppFailure::Unreadable)),
+            },
         }
-        Ok(built)
     }
 
     /// An element's runtime id, as its key, by `GetRuntimeId`: a worker's

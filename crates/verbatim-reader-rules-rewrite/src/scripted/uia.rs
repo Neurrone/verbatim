@@ -178,8 +178,7 @@ impl Script {
         self
     }
 
-    /// The elements `element`'s `property` names, each read with its window
-    /// cached.
+    /// The elements `element`'s `property` names.
     #[track_caller]
     pub(crate) fn elements(
         &mut self,
@@ -196,16 +195,8 @@ impl Script {
                 self.put(fact, &call, &none);
             }
             Ok(named) => {
-                let answer: Result<_, i32> = Ok(ElementsOr::Elements(named.clone()));
+                let answer: Result<_, i32> = Ok(ElementsOr::Elements(named));
                 self.put(fact, &call, &answer);
-                let request = self.request(&[crate::values::uia::NATIVE_WINDOW]);
-                for id in named {
-                    let call = Call::Uia(UiaCall::Refill {
-                        element: id,
-                        request,
-                    });
-                    self.put(fact, &call, &Ok::<_, i32>(id));
-                }
             }
             Err(error) => {
                 let answer: Result<ElementsOr<ObjectId>, i32> = Err(Self::code(By::Uia, error));

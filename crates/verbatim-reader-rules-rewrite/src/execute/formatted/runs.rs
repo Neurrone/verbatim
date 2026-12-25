@@ -12,7 +12,7 @@ use verbatim_protocol::peer::batch::{
 use verbatim_protocol::peer::{AppFailure, Failure, Time};
 use verbatim_windows_calls::api::Unmade;
 use verbatim_windows_calls::api::program::{
-    FieldPiece, Fields, FieldsAnswer, FieldsEnd, FieldsFrame, FieldsFrom, FieldsPlace,
+    Beside, FieldPiece, Fields, FieldsAnswer, FieldsEnd, FieldsFrame, FieldsFrom, FieldsPlace,
     ProgramAnswer, ProgramFailure, Shape, Shapes, Spot, StepRead,
 };
 use verbatim_windows_calls::raw::Raw;
@@ -30,14 +30,16 @@ use crate::programs::Unread;
 use crate::programs::table::{self, Reached};
 use crate::run::Found;
 use crate::text::Unit;
-use crate::values::{ControlReads, alone};
+use crate::values::{ControlReads, Told, alone};
 
 /// What a program that reads `range` with its controls and formatting is asked
 /// for `step`, lent nothing yet.
 pub(crate) fn fields(step: &ReadTextWithFormatting, range: Spot) -> Fields {
+    let controls = ControlReads::new(&step.controls);
     Fields {
         from: FieldsFrom::Start(range),
-        properties: ControlReads::new(&step.controls).cache,
+        properties: controls.cache,
+        headers: controls.headers,
         attributes: attributes::ids(step.formats),
         lent: 0,
     }
@@ -170,6 +172,7 @@ impl<P: Apis> Walk<'_, P> {
         let shape = Shape::Fields(Fields {
             from,
             properties: self.controls.cache.clone(),
+            headers: self.controls.headers.clone(),
             attributes: self.attributes.clone(),
             lent: self
                 .platform
@@ -206,10 +209,16 @@ impl<P: Apis> Walk<'_, P> {
             FieldsEnd::TooDeep => return Err(Unread::TooDeep.into()),
         }
         let (elements, read_only) = (part.elements?, part.read_only?);
-        if elements.len() != read_only.len() {
+        let mut beside = part.beside?;
+        // Empty where nothing was asked of any.
+        if beside.is_empty() {
+            beside.resize_with(elements.len(), || Beside::NONE);
+        }
+        if elements.len() != read_only.len() || elements.len() != beside.len() {
             return Err(Unread::NoList.into());
         }
-        let mut elements = elements.into_iter().zip(read_only);
+        let told = read_only.into_iter().zip(beside);
+        let mut elements = elements.into_iter().zip(told);
         let mut runs = part.texts?.into_iter().zip(part.formats?);
         for piece in pieces {
             match piece {
@@ -240,10 +249,10 @@ impl<P: Apis> Walk<'_, P> {
                     if !empty {
                         self.list.note_clean();
                     }
-                    let (element, read_only) = elements.next().ok_or(Unread::NoList)?;
+                    let (element, (read_only, beside)) = elements.next().ok_or(Unread::NoList)?;
                     if let Some(element) = element {
                         let control = self.known(element)?;
-                        self.start(&control, edge, inner, (empty, read_only))?;
+                        self.start(&control, edge, inner, (empty, Told { read_only, beside }))?;
                     } else {
                         // It has gone. What is in it is read, and it holds its
                         // place among those open with no key.

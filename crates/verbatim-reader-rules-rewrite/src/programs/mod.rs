@@ -24,7 +24,12 @@
 //! fails; a window whose provider runs no program (an import refused,
 //! an instruction unsupported, or no remote operations at all) is read by
 //! calls from then on, until the worker ends.
+//!
+//! A read of an object that needs what no cache holds, such as whether its text's
+//! document is read-only, asks it by a program of its own in the middle of the
+//! step (`alone.rs`).
 
+mod alone;
 mod read;
 pub mod table;
 
@@ -33,7 +38,7 @@ use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::Named;
 use verbatim_protocol::peer::batch::{self, Before, Op, Point, PointOf, StepPlace, When};
 use verbatim_windows_calls::api::program::{
-    Ends, Movement, Of, ProgramAnswer, ProgramFailure, Reading, Shape, Shapes, Spot, StepRead,
+    Ends, Movement, Of, ProgramAnswer, Reading, Shape, Shapes, Spot, StepRead,
 };
 use verbatim_windows_calls::api::uia::TextUnit;
 use verbatim_windows_calls::api::{Missed, Unmade};
@@ -622,17 +627,7 @@ impl<A: Apis> Plan<A> {
         let answer = match platform.api().run(element, &ranges, &shapes) {
             Ok(Ok(answer)) => answer,
             Ok(Err(failure)) => {
-                let classic = match failure {
-                    ProgramFailure::Unsupported(_) if fields > 0 => Some(Classic::Formatted),
-                    ProgramFailure::Import(_)
-                    | ProgramFailure::Unsupported(_)
-                    | ProgramFailure::Unavailable(_) => Some(Classic::Every),
-                    ProgramFailure::Execute(_)
-                    | ProgramFailure::Uia(_)
-                    | ProgramFailure::ResultType { .. }
-                    | ProgramFailure::MissingResult(_)
-                    | ProgramFailure::Failed { .. } => None,
-                };
+                let classic = alone::classic(failure, fields > 0);
                 if let Some(classic) = classic
                     && let Err(miss) = platform.keep_classic(ran.of.window().handle, classic)
                 {

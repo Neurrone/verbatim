@@ -296,7 +296,10 @@ fn control(row: &Row, expected: &Is) -> Scripted {
             .elements(el("e"), uia::SELECTED_ITEMS, one)
             .current(el("first"), uia::NAME, Access::DefaultIfLacking, second);
     } else if row.of == PropertyId::Suggestions && *expected == flag(true) {
-        script.world().elements(el("e"), uia::CONTROLLER_FOR, one);
+        let one = one.map(Some);
+        script
+            .world()
+            .cached_elements(el("e"), uia::CONTROLLER_FOR, one);
     }
     script
 }

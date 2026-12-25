@@ -13,20 +13,22 @@ use crate::scripted::el;
 use crate::values::uia;
 
 #[test]
-fn a_property_whose_call_fails_carries_its_failure_and_the_rest_are_read() {
+fn a_property_that_could_not_be_cached_carries_its_failure_and_the_rest_are_read() {
     let mut script = element(&[
         (uia::HAS_TEXT, Value::Bool(true)),
         (uia::AUTOMATION_ID, text("")),
         (uia::NAME, text("Search")),
     ]);
-    script.world().elements(
-        el("e"),
-        uia::CONTROLLER_FOR,
-        Err::<Vec<ObjectId>, _>(CallError::Failed(AppFailure::TimedOut)),
-    );
+    let gone = Err::<Option<Vec<ObjectId>>, _>(crate::scripted::uia_gone());
+    script
+        .world()
+        .cached_elements(el("e"), uia::CONTROLLER_FOR, gone);
+    let CallError::Gone(GoneBy::Answer(code)) = crate::scripted::uia_gone() else {
+        panic!("an element gone is told by its code");
+    };
     assert_eq!(
         readings(&mut script, &[PropertyId::Name, PropertyId::Suggestions]),
-        [Ok(Some(shown("Search"))), Err(AppFailure::TimedOut)]
+        [Ok(Some(shown("Search"))), Err(AppFailure::Code(code))]
     );
 }
 
@@ -188,32 +190,20 @@ fn each_cached_property_failing_costs_only_what_it_tells() {
 }
 
 #[test]
-fn a_call_made_on_what_is_gone_or_refused_fails_the_whole_read() {
-    for error in [
-        crate::scripted::uia_gone(),
-        CallError::Refused,
-        CallError::Defect,
-    ] {
+fn a_call_refused_and_a_defect_fail_the_whole_read() {
+    for error in [CallError::Refused, CallError::Defect] {
         let mut script = element(&[
             (uia::HAS_TEXT, Value::Bool(true)),
-            (uia::AUTOMATION_ID, text("")),
+            (uia::VALUE_IS_READ_ONLY, Value::Absent),
         ]);
         if error == CallError::Defect {
             // No call into an application answers a defect: a cached read
             // of a property its request did not hold is one.
             script.world().not_requested("e", uia::HAS_TEXT);
-        } else if error == CallError::Refused {
-            // The suggestions' read is the first counted call.
-            script.world().refuse_from(0);
         } else {
-            let failed = Err::<Vec<ObjectId>, _>(error);
-            script
-                .world()
-                .elements(el("e"), uia::CONTROLLER_FOR, failed);
+            // The read of the text's document is the first counted call.
+            script.world().refuse_from(0);
         }
-        assert_eq!(
-            by_worker(&mut script, &[PropertyId::Suggestions]),
-            Err(error)
-        );
+        assert_eq!(by_worker(&mut script, &[PropertyId::States]), Err(error));
     }
 }

@@ -6,16 +6,36 @@ use verbatim_model::MAX_RANGE_BYTES;
 use verbatim_model::objects::RuntimeId;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::{CachedId, UiaProperty};
+use verbatim_windows_calls::api::program::{Header, Text};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use super::asked::alone;
-use super::uia_values::{Uia, flag_of, text_of};
+use super::uia_values::{Told, Uia, flag_of, text_of};
 use super::{cache_for, uia};
 use crate::platform::{Apis, Call, TextLength};
 use crate::text::range_text;
 
 /// The most elements that one element is told to control.
 const MOST_CONTROLLED: usize = 16;
+
+/// The properties that a header with no text pattern has its text of.
+fn basic_text() -> impl Iterator<Item = UiaProperty> {
+    [PropertyId::Name, PropertyId::Value, PropertyId::Description]
+        .into_iter()
+        .filter_map(UiaProperty::of)
+}
+
+/// What is cached of a header to tell its text.
+pub(super) fn header_cache() -> Vec<UiaPropertyId> {
+    let has_text = CachedId::HasTextPattern.into();
+    cache_for(&basic_text().chain([has_text]).collect::<Vec<_>>())
+}
+
+/// `texts` with spaces between, those with none left out.
+fn joined(mut texts: Vec<String>) -> String {
+    texts.retain(|text| !text.is_empty());
+    texts.join(" ")
+}
 
 impl<P: Apis> Uia<'_, P> {
     /// The runtime id of the grid the element is a cell of, none for one that
@@ -69,6 +89,18 @@ impl<P: Apis> Uia<'_, P> {
     /// (`NVDAObjects/UIA/__init__.py` 2257 to 2309), so one that failed, or has
     /// gone, fails the text and leaves the cell's other properties.
     pub(super) fn header_text(&mut self, items: UiaPropertyId) -> Call<Option<String>> {
+        let told = if items == uia::ROW_HEADER_ITEMS {
+            self.told.beside.rows.take()
+        } else {
+            self.told.beside.columns.take()
+        };
+        if let Some(headers) = told {
+            let mut texts = Vec::new();
+            for Header { element, text } in headers {
+                texts.push(alone(self.text_in(&element, text))?);
+            }
+            return Ok(Some(joined(texts)));
+        }
         let Some(headers) = alone(self.platform.cached_elements(self.element, items))? else {
             return Ok(None);
         };
@@ -77,36 +109,34 @@ impl<P: Apis> Uia<'_, P> {
             if alone(self.platform.same(header, self.element))? {
                 continue;
             }
-            let text = alone(self.text_of(header))?;
-            if !text.is_empty() {
-                texts.push(text);
-            }
+            texts.push(alone(self.text_of(header))?);
         }
-        Ok(Some(texts.join(" ")))
+        Ok(Some(joined(texts)))
     }
 
     /// All the text of another element, as NVDA's text info of the whole
     /// object is: its text pattern's, else its name, value and description
     /// (`NVDAObjects/__init__.py` 1450 to 1463). One call fills what it reads.
     fn text_of(&mut self, header: &P::Element) -> Call<String> {
-        let texts = [PropertyId::Name, PropertyId::Value, PropertyId::Description]
-            .into_iter()
-            .filter_map(UiaProperty::of);
-        let set: Vec<_> = texts
-            .clone()
-            .chain([CachedId::HasTextPattern.into()])
-            .collect();
-        let header = self.platform.refresh(header, &cache_for(&set))?;
+        let header = self.platform.refresh(header, &header_cache())?;
+        self.text_in(&header, None)
+    }
+
+    /// The same of a header with [`header_cache`] cached, `told` its text pattern's
+    /// text where a program read it.
+    fn text_in(&mut self, header: &P::Element, told: Text) -> Call<String> {
         let mut read = Uia {
             platform: &mut *self.platform,
-            element: &header,
+            element: header,
             window: self.window,
-            read_only: None,
+            told: Told::none(),
         };
         let has_text = read.cached().ask(uia::HAS_TEXT).or_fail()?;
-        if flag_of(&has_text) == Some(true)
-            && let Some(document) = read.platform.document(&header)?
-        {
+        let has_text = flag_of(&has_text) == Some(true);
+        if has_text && let Some(told) = told {
+            return Ok(range_text(told.units()).0);
+        }
+        if has_text && let Some(document) = read.platform.document(header)? {
             let length = TextLength::most(MAX_RANGE_BYTES + 1)?;
             let units = read.platform.text(&document, length)?;
             return Ok(range_text(&units).0);
@@ -115,7 +145,7 @@ impl<P: Apis> Uia<'_, P> {
         // `UIItem` leaves out of their text.
         let item = text_of(read.cached().ask(uia::CLASS_NAME).or_fail()?) == "UIItem";
         let mut all = Vec::new();
-        for property in texts {
+        for property in basic_text() {
             if item && property.id() == PropertyId::Value {
                 continue;
             }

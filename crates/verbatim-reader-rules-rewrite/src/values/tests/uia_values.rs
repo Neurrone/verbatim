@@ -20,7 +20,7 @@ use super::{
 };
 use crate::platform::{Access, Ancestor, CallError, GoneBy, Value, WindowFacts};
 use crate::scripted::el;
-use crate::values::{ControlReads, Nearest, Unread, own_window, read_element, uia};
+use crate::values::{ControlReads, Nearest, Told, Unread, own_window, read_element, uia};
 
 #[test]
 fn a_control_type_is_read_by_nvdas_table() {
@@ -662,20 +662,20 @@ fn suggestions_are_read_only_for_a_text_field_by_its_controller_for_relation() {
         ])
     };
     let mut script = field(true, "");
-    script.world().elements(
+    script.world().cached_elements(
         el("e"),
         uia::CONTROLLER_FOR,
-        Ok::<_, CallError>(vec![el("list")]),
+        Ok::<_, CallError>(Some(vec![el("list")])),
     );
     assert_eq!(
         readings(&mut script, &[PropertyId::Suggestions]),
         [Ok(Some(PropertyValue::Flag(true)))]
     );
     let mut script = field(false, "SearchTextBox");
-    script.world().elements(
+    script.world().cached_elements(
         el("e"),
         uia::CONTROLLER_FOR,
-        Ok::<_, CallError>(Vec::<ObjectId>::new()),
+        Ok::<_, CallError>(Some(Vec::<ObjectId>::new())),
     );
     assert_eq!(
         readings(&mut script, &[PropertyId::Suggestions]),
@@ -745,7 +745,11 @@ fn a_text_a_program_found_is_read_only_as_the_program_told() {
             (uia::HAS_TEXT, Value::Bool(true)),
         ]);
         let mut reads = ControlReads::new(&ReadSet::<NodeRef>::of(&[PropertyId::States]));
-        let read = reads.read(&mut script, &el("e"), WINDOW, Some(told));
+        let told = Told {
+            read_only: Some(told),
+            ..Told::none()
+        };
+        let read = reads.read(&mut script, &el("e"), WINDOW, told);
         read.expect("a read").0.remove(0).value
     };
     let only = Ok(Some(states(&[State::ReadOnly])));

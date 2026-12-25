@@ -7,12 +7,15 @@ use verbatim_model::{
     CellPosition, LiveSetting, Pid, Role, State, StateSet, TableCounts, WindowHandle,
 };
 use verbatim_protocol::peer::{AppFailure, CachedId, UiaProperty};
-use verbatim_windows_calls::api::program::ReadOnly;
+use verbatim_windows_calls::api::program::{Beside, ReadOnly, Shape, StepRead};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{Gated, Witnessed};
+use verbatim_windows_calls::raw::Raw;
 
+use super::asked::alone;
 use super::roles::role_of_type;
 use super::{Asked, Nearest, cached, class_above, facts, own_window_read, rect, uia};
+use crate::answers::{self, Attribute};
 use crate::api_reads::{self, CachedRead, UiaConversion, UiaRead, uia_read};
 use crate::platform::{
     Access, Ancestor, Apis, Call, CallError, CallErrorExt as _, CallbackApis, Platform, Tally,
@@ -438,9 +441,28 @@ pub(super) struct Uia<'a, P: Apis> {
     pub(super) element: &'a P::Element,
     /// Its nearest window.
     pub(super) window: WindowHandle,
-    /// What the program that found it told of its text's document. Where it told
-    /// nothing, calls ask.
-    pub(super) read_only: ReadOnly,
+    /// What the program that found it told. Where it told nothing, another asks,
+    /// or calls.
+    pub(super) told: Told<P::Element>,
+}
+
+/// What a program that found an element told of it beside its cache.
+#[derive(Debug)]
+pub(crate) struct Told<E> {
+    /// Of its text's document.
+    pub(crate) read_only: ReadOnly,
+    /// Of what it says by other elements.
+    pub(crate) beside: Beside<E>,
+}
+
+impl<E> Told<E> {
+    /// Nothing.
+    pub(crate) const fn none() -> Self {
+        Self {
+            read_only: None,
+            beside: Beside::NONE,
+        }
+    }
 }
 
 impl<P: Apis> Uia<'_, P> {
@@ -473,8 +495,10 @@ impl<P: Apis> Uia<'_, P> {
                 let field = cached.set_or_unset(uia::HAS_TEXT)?
                     || matches!(id.as_str(), "SearchTextBox" | "TextBox");
                 if field {
-                    let open = self.platform.elements(self.element, uia::CONTROLLER_FOR)?;
-                    Some(PropertyValue::Flag(!open.is_empty()))
+                    // Its cache holds them, and none is read.
+                    let open = (self.platform).cached_elements(self.element, uia::CONTROLLER_FOR);
+                    let open = alone(open)?.is_some_and(|open| !open.is_empty());
+                    Some(PropertyValue::Flag(open))
                 } else {
                     None
                 }
@@ -507,7 +531,11 @@ impl<P: Apis> Uia<'_, P> {
             return Ok(false);
         }
         let taken = "a document's read-only attribute, taken as not read-only";
-        if let Some(told) = self.read_only {
+        let told = match self.told.read_only {
+            Some(told) => Some(told),
+            None => self.document_told()?,
+        };
+        if let Some(told) = told {
             let told = told.map_err(Platform::<P>::failed);
             return Ok(answered(told, taken)?.unwrap_or(false));
         }
@@ -528,6 +556,18 @@ impl<P: Apis> Uia<'_, P> {
                 | Value::I4s(_)
                 | Value::R8s(_),
             ) => false,
+        })
+    }
+
+    /// What a program of its own told of the document's attribute, none where none
+    /// ran, and the calls ask.
+    fn document_told(&mut self) -> Call<ReadOnly> {
+        let read = self
+            .platform
+            .ask_alone(self.element, self.window, Shape::ReadOnly)?;
+        Ok(match read {
+            Some(StepRead::ReadOnly(Ok(told))) => told,
+            _ => None,
         })
     }
 
@@ -586,6 +626,16 @@ impl<P: Apis> Uia<'_, P> {
     /// calls fails, a selected element that has gone among them (2762 to 2766).
     fn selected_name(&mut self) -> Call<Option<String>> {
         const TAKEN: &str = "a selected element's name, taken as none";
+        if let Some(name) = self.told.beside.selected.take() {
+            return Ok(name_of(&name));
+        }
+        let read = self
+            .platform
+            .ask_alone(self.element, self.window, Shape::Selected)?;
+        if let Some(StepRead::Selected(Ok(told))) = read {
+            let told = told.map_err(Platform::<P>::failed);
+            return Ok(answered(told, TAKEN)?.and_then(|name| name_of(&name)));
+        }
         let selected = self.platform.elements(self.element, uia::SELECTED_ITEMS);
         let Some(first) = answered(selected, TAKEN)?.and_then(|all| all.into_iter().next()) else {
             return Ok(None);
@@ -594,6 +644,14 @@ impl<P: Apis> Uia<'_, P> {
             .platform
             .current(&first, uia::NAME, Access::DefaultIfLacking);
         Ok(answered(name, TAKEN)?.and_then(given_text))
+    }
+}
+
+/// The name a program read of a selected element, none where there is none.
+fn name_of(read: &Raw) -> Option<String> {
+    match answers::attribute(read) {
+        Attribute::Value(name) => given_text(name),
+        Attribute::Object | Attribute::Unreadable => None,
     }
 }
 
