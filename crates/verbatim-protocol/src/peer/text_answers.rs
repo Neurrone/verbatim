@@ -108,12 +108,30 @@ impl IntoCore for ReaderCaretAt {
 pub trait OfText {
     /// Whether its places are places of `text`.
     fn fits(&self, text: &str) -> bool;
+
+    /// It with each place inside a character of `text` moved back to that
+    /// character's start.
+    #[must_use]
+    fn rounded(self, text: &str) -> Self;
+}
+
+/// `offset`, moved back to the start of the character of `text` it is inside.
+/// One past the text's end stays there.
+pub(super) fn rounded_in(text: &str, offset: u32) -> u32 {
+    let at = usize::try_from(offset).unwrap_or(usize::MAX);
+    if at >= text.len() {
+        return offset;
+    }
+    // The start is not after `offset`, so it fits.
+    u32::try_from(text.floor_char_boundary(at)).unwrap_or(offset)
 }
 
 impl OfText for () {
     fn fits(&self, _text: &str) -> bool {
         true
     }
+
+    fn rounded(self, _text: &str) -> Self {}
 }
 
 /// One unit of text, `F` being what its read answers beside the text: nothing
@@ -155,29 +173,30 @@ impl<F> Chunk<F> {
 }
 
 /// A [`Chunk`] in a message. One whose offset is not a character boundary
-/// of its text, or whose fields are not of its text, does not decode.
+/// of its text, or whose fields are not of its text, is neither made
+/// ([`Self::new`]) nor decoded:
+///
+/// ```compile_fail,E0616
+/// use verbatim_protocol::peer::batch::ReaderChunk;
+///
+/// fn cut(chunk: &mut ReaderChunk<()>) {
+///     chunk.text = String::new();
+/// }
+/// ```
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(
-    try_from = "ChunkFields<F>",
+    try_from = "UncheckedChunk<F>",
     bound(deserialize = "F: OfText + serde::de::DeserializeOwned")
 )]
 pub struct ReaderChunk<F> {
-    /// The unit.
-    pub unit: TextUnit,
-    /// The text, at most [`MAX_CHUNK_BYTES`].
-    pub text: String,
-    /// Its start.
-    pub start: ReaderRef<Anchor>,
-    /// The byte offset of the point the read was about.
-    pub offset: u32,
-    /// What is read of it beside the text.
-    pub fields: F,
-    /// Whether it is known to be the text's first.
-    pub first: bool,
-    /// Whether it is known to be the text's last.
-    pub last: bool,
-    /// Whether it was cut.
-    pub truncated: bool,
+    unit: TextUnit,
+    text: String,
+    start: ReaderRef<Anchor>,
+    offset: u32,
+    fields: F,
+    first: bool,
+    last: bool,
+    truncated: bool,
 }
 
 // Written by hand, as [`Piece`](super::fields::Piece)'s is.
@@ -199,22 +218,30 @@ impl<F: NamesIds> NamesIds for ReaderChunk<F> {
 }
 
 /// A [`ReaderChunk`] before its offset and its fields are checked.
-#[derive(Deserialize)]
-struct ChunkFields<F> {
-    unit: TextUnit,
-    text: String,
-    start: ReaderRef<Anchor>,
-    offset: u32,
-    fields: F,
-    first: bool,
-    last: bool,
-    truncated: bool,
+#[derive(Debug, Deserialize)]
+pub struct UncheckedChunk<F> {
+    /// The unit.
+    pub unit: TextUnit,
+    /// The text, at most [`MAX_CHUNK_BYTES`].
+    pub text: String,
+    /// Its start.
+    pub start: ReaderRef<Anchor>,
+    /// The byte offset of the point the read was about.
+    pub offset: u32,
+    /// What is read of it beside the text.
+    pub fields: F,
+    /// Whether it is known to be the text's first.
+    pub first: bool,
+    /// Whether it is known to be the text's last.
+    pub last: bool,
+    /// Whether it was cut.
+    pub truncated: bool,
 }
 
-impl<F: OfText> TryFrom<ChunkFields<F>> for ReaderChunk<F> {
+impl<F: OfText> TryFrom<UncheckedChunk<F>> for ReaderChunk<F> {
     type Error = &'static str;
 
-    fn try_from(chunk: ChunkFields<F>) -> Result<Self, Self::Error> {
+    fn try_from(chunk: UncheckedChunk<F>) -> Result<Self, Self::Error> {
         if chunk.text.len() > MAX_CHUNK_BYTES {
             return Err("a chunk is longer than the most one carries");
         }
@@ -238,7 +265,72 @@ impl<F: OfText> TryFrom<ChunkFields<F>> for ReaderChunk<F> {
     }
 }
 
+impl<F: OfText> ReaderChunk<F> {
+    /// The chunk a reader answers. Its offset and the ends of its runs that
+    /// are inside a character are moved back to that character's start: a
+    /// provider counts UTF-16 units, so its formatting can change between the
+    /// two halves of one, as of an emoji.
+    ///
+    /// # Errors
+    ///
+    /// What it breaks: its text is too long, or its offset or its runs are not
+    /// of its text.
+    pub fn new(mut chunk: UncheckedChunk<F>) -> Result<Self, &'static str> {
+        chunk.offset = rounded_in(&chunk.text, chunk.offset);
+        chunk.fields = chunk.fields.rounded(&chunk.text);
+        Self::try_from(chunk)
+    }
+}
+
 impl<F> ReaderChunk<F> {
+    /// The unit.
+    #[must_use]
+    pub const fn unit(&self) -> TextUnit {
+        self.unit
+    }
+
+    /// The text.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Its start.
+    #[must_use]
+    pub const fn start(&self) -> &ReaderRef<Anchor> {
+        &self.start
+    }
+
+    /// The byte offset of the point the read was about.
+    #[must_use]
+    pub const fn offset(&self) -> u32 {
+        self.offset
+    }
+
+    /// What is read of it beside the text.
+    #[must_use]
+    pub const fn fields(&self) -> &F {
+        &self.fields
+    }
+
+    /// Whether it is known to be the text's first.
+    #[must_use]
+    pub const fn first(&self) -> bool {
+        self.first
+    }
+
+    /// Whether it is known to be the text's last.
+    #[must_use]
+    pub const fn last(&self) -> bool {
+        self.last
+    }
+
+    /// Whether it was cut.
+    #[must_use]
+    pub const fn truncated(&self) -> bool {
+        self.truncated
+    }
+
     /// The chunk as Core holds it, its fields as `fields` parses them first,
     /// so that Core holds its start only once they are right.
     pub(super) fn parse<'h, G, E>(

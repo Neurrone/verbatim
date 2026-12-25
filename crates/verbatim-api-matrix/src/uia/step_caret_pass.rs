@@ -42,7 +42,7 @@ fn value() {
     let StepOutcome::Done(Done::ReadText(line)) = &moved[3] else {
         panic!("{moved:?}");
     };
-    assert_eq!(line.chunks.last().text, "alpha line\n", "{moved:?}");
+    assert_eq!(line.chunks.last().text(), "alpha line\n", "{moved:?}");
     reader.release_all(&mut [&mut unmoved, &mut moved, &mut held, &mut kept]);
 }
 

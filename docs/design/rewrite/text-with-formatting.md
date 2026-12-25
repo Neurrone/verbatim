@@ -32,7 +32,7 @@ In the protocol crate. `ReadText`, `ReadRange` and their answers answer no contr
 /// Units of text with the controls they are in and their formatting.
 ReadTextWithFormatting [TextCondition] {
     /// The text's element: UI Automation alone has formatting today.
-    subject: Subject<CoreRef<UiaNode>>,
+    subject: Subject<FormattedTextNodeRef>,
     at: Point,
     unit: TextUnit,
     /// How many, 1 to `MAX_UNITS`.
@@ -40,7 +40,7 @@ ReadTextWithFormatting [TextCondition] {
     /// The formatting the settings report.
     formats: FormatSet,
     /// What is read of each control.
-    controls: ReadSet<CoreRef<UiaNode>>,
+    controls: ReadSet<FormattedTextNodeRef>,
     char_offset: bool,
 } => ReaderFormattedChunks,
 
@@ -50,7 +50,7 @@ pub struct ReaderFormattedChunks {
 }
 ```
 
-Each `Reader` type is the form below in a message, with `ReaderNodeAnswer<CoreRef<UiaNode>>` for each control.
+Each `Reader` type is the form below in a message, with `ReaderNodeAnswer<FormattedTextNodeRef>` for each control.
 
 ### The step and its answer, in Core
 
@@ -60,7 +60,7 @@ The step is written by hand beside `Read<S>`, not in `plain!`, whose `parse` kno
 /// Units of text with the controls they are in, each read as the set `S`,
 /// and their formatting: NVDA's `getTextWithFields`.
 pub struct ReadTextWithFormatting<S> {
-    pub subject: Subject<CoreRef<UiaNode>>,
+    pub subject: Subject<FormattedTextNodeRef>,
     pub at: Point,
     pub unit: TextUnit,
     pub count: u16,
@@ -94,7 +94,7 @@ pub struct FormattedRange<S> { pub text: String, pub truncated: bool, pub fields
 /// and within its limits. Private; made by the parse of a decoded answer,
 /// and by `Chunk::unformatted` for a plain one.
 pub struct Fields<S> {
-    pieces: Vec<Piece<Found<S, CoreRef<UiaNode>>>>,
+    pieces: Vec<Piece<Found<S, FormattedTextNodeRef>>>,
     /// Whether outer controls were left out, the text being too deep.
     outer_missing: bool,
 }
@@ -149,13 +149,13 @@ pub struct Children<'a, S> { fields: &'a Fields<S>, next: usize }
 
 impl<S> Fields<S> {
     /// The list, in reading order.
-    pub fn pieces(&self) -> &[Piece<Found<S, CoreRef<UiaNode>>>];
+    pub fn pieces(&self) -> &[Piece<Found<S, FormattedTextNodeRef>>];
     /// The outermost nodes.
     pub fn roots(&self) -> Children<'_, S>;
 }
 
 impl<'a, S> Node<'a, S> {
-    pub fn piece(self) -> &'a Piece<Found<S, CoreRef<UiaNode>>>;
+    pub fn piece(self) -> &'a Piece<Found<S, FormattedTextNodeRef>>;
     pub fn parent(self) -> Option<Self>;
     /// Empty for text and for a stand-in.
     pub fn children(self) -> Children<'a, S>;
@@ -171,7 +171,7 @@ impl<'a, S> Iterator for Children<'a, S> { type Item = Node<'a, S>; /* next */ }
 
 ### Which text can be asked
 
-**The subject is a UI Automation element,** as `ReadColours`' is, so a plain MSAA object does not compile:
+**The subject is a `FormattedTextNodeRef`,** an enum declared and widened as `TextNodeRef` is, whose one variant today is a UI Automation element, so a plain MSAA object does not compile. Each control's reference is one too. It is an enum from the start because a message writes a reference inside an enum under its API's name: another API's text then joins with no change to what a recording holds (Claude, 2026-12-25).
 
 ```rust
 /// ```compile_fail,E0308
@@ -187,9 +187,9 @@ The real doctest writes every field, beside one that compiles with a `CoreRef<Ui
 
 **How another kind of text joins,** each when it gains a source that has formatting, with no refusal at run time:
 
-- **IAccessible2 text.** `Ia2Node` is a kind of reference already. The subject becomes an enum, `FormattedTextNodeRef { Uia, Ia2 }`, declared and widened as `TextNodeRef` is, and the controls' references widen with it. A plain MSAA object still does not compile.
+- **IAccessible2 text.** `Ia2Node` is a kind of reference already. `FormattedTextNodeRef` gains the variant `Ia2`, for the subject and the controls alike. A plain MSAA object still does not compile.
 - **Rich edit controls and Scintilla.** Core holds them as plain MSAA nodes today, and only the window's class tells them apart. The reader, which sees the class, gives them a kind of reference of their own when it makes the reference, as it does for `Ia2Node`, and the enum gains it. A plain edit control never has that kind.
-- NVDA's "Report formatting changes after the cursor" is obeyed only by these sources (`NVDAObjects/window/edit.py:909`; `textInfos/offsets.py:765`), so its field comes with them.
+- NVDA's "Report formatting changes after the cursor" is obeyed only by these sources (`NVDAObjects/window/edit.py:909`; `textInfos/offsets.py:765`), so it comes with them, as a bit of `FormatSet`: it is off by default, so no request of the default settings changes.
 
 In the model crate:
 
@@ -229,7 +229,7 @@ pub struct Format {
 }
 ```
 
-`FormatSet` is a bit set of 32 bits, with one member for each setting of NVDA's that changes what a provider is asked; one with an unknown bit does not decode. Word's table information, borders and text columns are added by the office phase, as new fields.
+`FormatSet` is a bit set of 32 bits, with one member for each setting of NVDA's document formatting (`config/configSpec.py` 239 to 286) that changes what a provider is asked, by any of NVDA's sources; one with an unknown bit does not decode. Pages, highlighting, tables, lists and graphics, which NVDA reports by default, are members though only Office's object models are asked them, and so are line numbers, layout tables and cell borders. So the set the settings give is the same for every text, and the office phase changes no request of Notepad's. A source with no such formatting asks nothing for the member and answers `None`: nothing is refused. What `Format` holds of Word's tables, borders and text columns is added by the office phase, as new fields.
 
 A range read with formatting is cut by a chunk's limits, not by the 1 MB of a plain one. It has no `code_points`: the count said of a long selection stays the plain read's.
 
@@ -238,7 +238,7 @@ A range read with formatting is cut by a chunk's limits, not by the 1 MB of a pl
 - **A range that starts inside a control.** Every control around the start, below the object whose text it is, comes first, outermost first, its start `Earlier`. The object itself is left out, as NVDA leaves out the root (`NVDAObjects/UIA/__init__.py:825`).
 - **A range that ends inside one.** The control is still ended, `Later`. So the list is always balanced.
 - **Text runs.** They hold no text of their own. The chunk's text is the one copy, and is the runs joined, a stand-in's run among them, so a run cannot overlap another or leave a gap.
-- **Which read owns the text.** The outpost's assembly of the one step, which joins the runs' texts in order, whichever run of the program read each. A run that stops short, and the calls first of all, also read the plain text left; it is used only when time runs short, or as the text of a stretch that is the whole range, and otherwise dropped. `offset` is the length of the text from the unit's start to the point, read with the first run, cut to the joined text and moved back to a character's start, as `at_offset` does today (`crates/verbatim-reader-rules-rewrite/src/text.rs`). So an edit during the read can leave `offset` a little out, never past the text or inside a character, and the edit's own event follows. The anchor keeps this same text. When calls take over, they go on from the place the program reached.
+- **Which read owns the text.** The outpost's assembly of the one step, which joins the runs' texts in order, whichever run of the program read each. A run that stops short, and the calls first of all, also read the plain text left; it is used only when time runs short, or as the text of a stretch that is the whole range, and otherwise dropped. `offset` is the length of the text from the unit's start to the point, read with the first run, cut to the joined text and moved back to a character's start, as `at_offset` does today (`crates/verbatim-reader-rules-rewrite/src/text.rs`). A run's end is a byte offset too, and is moved back to its character's start the same way: a provider counts UTF-16 units, so its formatting can change between the two halves of an emoji, whose whole then belongs to the later run. Half a pair alone is one character, the replacement character. `ReaderChunk::new`, the one way a reader makes a chunk, does both. So an edit during the read can leave `offset` a little out, never past the text or inside a character, and the edit's own event follows. The anchor keeps this same text. When calls take over, they go on from the place the program reached.
 - **Formatting changes.** Each run has its whole formatting, as each of NVDA's `formatChange` fields does. Core finds what changed.
 - **Embedded objects.** A picture with no text interface is one piece, a `StandIn` with its control and its run. NVDA puts a space there and the object's name in the field's `content` (`NVDAObjects/IAccessible/ia2TextMozilla.py:324`); here the name is a raw property and Core decides that it is the content.
 - **A control whose range answers only itself,** such as a check box in UI Automation, is `LeafText`. The only child is compared with the control being read, or at the top with the text's own element, as NVDA does, and never with the enclosing one. NVDA stops descending there and still yields its text (`NVDAObjects/UIA/__init__.py:756` to 766), so a control with the text "OK" is spoken "OK". Only its web class replaces that text, when the control has a value or a name to say instead (`NVDAObjects/UIA/web.py:236`), and Core does that. Core tests that value or name as NVDA does, by whether it is empty, so one the provider gives empty and one it does not give are the same here, and one that could not be read is neither.
@@ -247,7 +247,7 @@ A range read with formatting is cut by a chunk's limits, not by the 1 MB of a pl
 - **A control that goes during a run.** A program answers null in its place ("The remote program"), its properties lost with it. The outpost drops its start and its end and keeps what is between them; of a stand-in it keeps the run. By calls, a control that goes after its cache was filled is answered from that cache.
 - **No text at all.** An answer always has a run. An empty document answers one empty run, whose formatting NVDA also reads.
 - **Truncation.** A chunk is cut at 64 KB of text, as today, at 2,048 controls or at 2,048 runs, whichever comes first; a stand-in counts as one of each. Ends are not counted, so the controls open at the cut can always be ended, `Later`, and `truncated` is set. A read of several units adds no further unit once its controls or its runs reach 2,048.
-- **Very deep text.** The opening controls are the starts before the first run, stand-in or end, whether they start here or earlier. They take at most 1,024 of the 2,048, so there is always room for text. Deeper than that, the innermost 1,024 are kept, `outer_missing` is set and the outermost are left out with their ends and logged; the text is still spoken. A walk up also ends at a control already reached, which a faulty tree can cause.
+- **Very deep text.** The opening controls are the starts before the first run, stand-in or end, whether they start here or earlier. They take at most 1,024 of the 2,048, so there is always room for text. Deeper than that, the innermost 1,024 are kept, `outer_missing` is set and the outermost are left out with their ends and logged; the text is still spoken. One of those kept that goes during the read is dropped after this cut, so a list with `outer_missing` may open in fewer than 1,024. A walk up also ends at a control already reached, which a faulty tree can cause.
 
 ### Options weighed
 
@@ -431,7 +431,7 @@ It is built on the common reads, and both stay off main until they are recorded 
 - `ReadRangeWithFormatting`, the helper's source and IAccessible2's: the browse and helper phases. In Edge, `GetChildren` of a range over several paragraphs does not return the links inside them, since the paragraphs are not in the control view, so that read must go paragraph by paragraph or by another way that finds them.
 - Word's and the browsers' own sets of control properties: the office and browse phases.
 - Word's own attributes, such as page and section, which NVDA reads by a remote call each (`NVDAObjects/UIA/wordDocument.py:865`), and rich edit controls: the office and text phases.
-- Formatting keys with no field yet: highlight colour, table information, text columns, section and column breaks, and hidden text, from Word's object model; vertical alignment, borders, second background colour and pattern, from Excel. All the office phase. Font family, from Java and the old Internet Explorer engine, comes with those sources. The line prefix, Word's bullet, is made by Core from the text.
+- Formatting keys with no field yet: highlight colour, table information, text columns, section and column breaks, and hidden text, from Word's object model; its kinds of revision beside insertions and deletions, such as a formatting change or text moved (`NVDAObjects/window/winword.py` 1239 to 1242); vertical alignment, borders, second background colour and pattern, from Excel. All the office phase. Font family, from Java and the old Internet Explorer engine, comes with those sources. The line prefix, Word's bullet, is made by Core from the text.
 - Whether a control's whole text is blank, which decides if its label is spoken in its place (`NVDAObjects/UIA/web.py:236`). Core cannot see it when only part is read, so browse mode's design makes it a fact the source answers.
 
 The recordings committed today stop replaying with this change, since the caret keys and focuses then run other programs, as with the common reads. The one new recording replaces them in the same landing.
@@ -474,9 +474,10 @@ Only added or changed rows.
 | `ReadTextWithFormatting.count` | 0, or over `MAX_UNITS`, 32 | Decoding refuses both, as for `ReadText`. 32 units cost about 850 of a program |
 | The answer's kind | An answer with fields to a plain read, or the reverse | Each step's parse refuses the other's answer, `Malformed::Kind` |
 | `Fields` | An end with no start, a start left open, a control or a stand-in inside a leaf, no run at all, or more than 2,048 controls or runs | Private list; decoding refuses each |
-| `Fields.outer_missing` | Set without exactly 1,024 opening controls; or more than 1,024 of them, set or not | Decoding refuses both |
+| `Fields` | More than 1,024 opening controls | Decoding refuses it |
+| `Fields.outer_missing` | Set where every opening control would have fitted | Left: controls that went during the read leave fewer than 1,024, and it only says that some are missing |
 | `Node` | A place at an `End`, or in another list | Cannot be made: private, made only by the view, and it borrows its list |
-| `TextRun` | `end` before the last run's, off a character boundary, or the last one short of the text | Depends on the text beside it; the chunk's or the range's decoding refuses it |
+| `TextRun` | `end` before the last run's, off a character boundary, or the last one short of the text | Depends on the text beside it. A chunk's fields are private: `ReaderChunk::new` moves an end inside a character to its start and refuses the rest, and decoding refuses each. The range's decoding does the same |
 | `FormattedRange` | Over a chunk's limits of text, controls or runs | Decoding refuses it |
 | `FormatSet` | An unknown bit | Decoding refuses it. An empty set is valid, as the language is always asked |
 | A control | Properties other than those asked | `Found::parse` refuses it, `Malformed::Properties` |

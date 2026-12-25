@@ -13,9 +13,9 @@ use super::identity::Identity;
 use super::program::NodeWindow;
 use super::properties::{NodeApi, ReadSet};
 use super::read::{PropertyRead, PropertyReads, answers_in_order};
-use super::reference::{CoreRef, Holding, IntoCore as _, NodeRef, ReaderNodeRef, UiaNode};
+use super::reference::{FormattedTextNodeRef, Holding, IntoCore as _, NodeRef, ReaderNodeRef};
 use super::set::PropertySet;
-use super::subject::Slot;
+use super::subject::{Can, Slot};
 use super::walk_answers::{ReaderNodeAnswer, Tested};
 use verbatim_model::{ActionName, FormatSet, TextUnit};
 
@@ -280,7 +280,7 @@ impl<S: PropertySet> Step for ReadNode<S> {
 #[derive(Debug)]
 pub struct ReadTextWithFormatting<S> {
     /// The text's element.
-    pub subject: batch::Subject<CoreRef<UiaNode>>,
+    pub subject: batch::Subject<FormattedTextNodeRef>,
     /// Where it starts.
     pub at: batch::Point,
     /// The unit.
@@ -308,7 +308,7 @@ impl<S: PropertySet> Step for ReadTextWithFormatting<S> {
             unit: self.unit,
             count: self.count,
             formats: self.formats,
-            controls: asked_of_uia::<S>(),
+            controls: asked_of_uia::<S, _>(),
             char_offset: self.char_offset,
         };
         BatchStep { step, when }.into()
@@ -333,7 +333,7 @@ pub(super) fn asked<S: PropertySet>() -> ReadSet<NodeRef> {
 }
 
 /// The same of a step that answers only UI Automation elements.
-pub(super) fn asked_of_uia<S: PropertySet>() -> ReadSet<CoreRef<UiaNode>> {
+pub(super) fn asked_of_uia<S: PropertySet, R: Slot<Uia = Can<true>>>() -> ReadSet<R> {
     ReadSet::of_an_element(&[S::PROPERTIES, &Identity::PROPERTIES].concat())
 }
 

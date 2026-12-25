@@ -240,7 +240,7 @@ fn line_read(
         }),
     ]);
     let read = match outcomes.get(2) {
-        Some(StepOutcome::Done(Done::ReadText(read))) => read.chunks.first().text.clone(),
+        Some(StepOutcome::Done(Done::ReadText(read))) => read.chunks.first().text().to_owned(),
         other => panic!("{other:?}"),
     };
     reader.release(&mut outcomes);

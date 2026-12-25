@@ -15,7 +15,7 @@ use verbatim_windows_calls::api::{Call, UiaCall};
 use verbatim_model::{TextMovement, TextUnit};
 use verbatim_protocol::peer::TextNodeRef;
 use verbatim_protocol::peer::batch::{
-    Caret, Done, Op, Point, PointOf, ReadText, StepOutcome, StepPlace, Subject,
+    Caret, Done, Op, Point, PointOf, ReadText, ReaderChunk, StepOutcome, StepPlace, Subject,
 };
 
 use super::check_recorded;
@@ -82,12 +82,9 @@ fn contract() {
     let texts: Vec<Vec<&str>> = outcomes
         .iter()
         .filter_map(|outcome| match outcome {
-            StepOutcome::Done(Done::ReadText(read)) => Some(
-                read.chunks
-                    .iter()
-                    .map(|chunk| chunk.text.as_str())
-                    .collect(),
-            ),
+            StepOutcome::Done(Done::ReadText(read)) => {
+                Some(read.chunks.iter().map(ReaderChunk::text).collect())
+            }
             StepOutcome::Done(_)
             | StepOutcome::Refused(_)
             | StepOutcome::NotThere(_)

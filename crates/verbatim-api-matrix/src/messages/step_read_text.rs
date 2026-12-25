@@ -49,7 +49,7 @@ fn value() {
                 panic!("{outcome:?}");
             };
             let chunk = chunks.chunks.first();
-            (chunk.text.clone(), chunk.offset, chunks.char_offset)
+            (chunk.text().to_owned(), chunk.offset(), chunks.char_offset)
         })
         .collect();
     assert_eq!(

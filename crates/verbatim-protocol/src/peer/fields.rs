@@ -12,10 +12,10 @@ use verbatim_windows_calls::failure::AppFailure;
 use super::batch::Malformed;
 use super::ids::{NamesIds, SeenRef};
 use super::program::NonEmpty;
-use super::reference::{CoreRef, Holding, UiaNode};
+use super::reference::{FormattedTextNodeRef, Holding};
 use super::set::PropertySet;
 use super::step::Found;
-use super::text_answers::{Chunk, OfText, ReaderChunk};
+use super::text_answers::{Chunk, OfText, ReaderChunk, rounded_in};
 use super::walk_answers::ReaderNodeAnswer;
 
 /// The most controls one list holds, a stand-in counting as one.
@@ -157,9 +157,11 @@ impl<C> Piece<C> {
     }
 }
 
-/// Whether `pieces` are balanced and within their limits, the outer controls
-/// left out or not as `outer_missing` says.
-fn check<C>(pieces: &[Piece<C>], outer_missing: bool) -> Result<(), &'static str> {
+/// Whether `pieces` are balanced and within their limits. Nothing is asked of
+/// a list whose outer controls are left out: it opens in the most controls one
+/// carries, or in fewer when some of those went during the read and were
+/// dropped.
+fn check<C>(pieces: &[Piece<C>]) -> Result<(), &'static str> {
     // What is in each control started and not yet ended, outermost first.
     let mut open: Vec<Inner> = Vec::new();
     for piece in pieces {
@@ -190,9 +192,6 @@ fn check<C>(pieces: &[Piece<C>], outer_missing: bool) -> Result<(), &'static str
     if opening > MAX_OPENING {
         return Err("the text opens in more controls than the most one carries");
     }
-    if outer_missing && opening != MAX_OPENING {
-        return Err("outer controls are left out of a text that has room for them");
-    }
     Ok(())
 }
 
@@ -201,14 +200,14 @@ fn check<C>(pieces: &[Piece<C>], outer_missing: bool) -> Result<(), &'static str
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 #[serde(try_from = "ListFields")]
 pub struct ReaderFields {
-    pieces: Vec<Piece<ReaderNodeAnswer<CoreRef<UiaNode>>>>,
+    pieces: Vec<Piece<ReaderNodeAnswer<FormattedTextNodeRef>>>,
     outer_missing: bool,
 }
 
 /// A [`ReaderFields`] before it is checked.
 #[derive(Deserialize)]
 struct ListFields {
-    pieces: Vec<Piece<ReaderNodeAnswer<CoreRef<UiaNode>>>>,
+    pieces: Vec<Piece<ReaderNodeAnswer<FormattedTextNodeRef>>>,
     outer_missing: bool,
 }
 
@@ -229,18 +228,24 @@ impl ReaderFields {
     /// What the list breaks: it is not balanced, has something other than
     /// text in a leaf, has no run, or passes a limit.
     pub fn new(
-        pieces: Vec<Piece<ReaderNodeAnswer<CoreRef<UiaNode>>>>,
+        pieces: Vec<Piece<ReaderNodeAnswer<FormattedTextNodeRef>>>,
         outer_missing: bool,
     ) -> Result<Self, &'static str> {
-        check(&pieces, outer_missing)?;
+        check(&pieces)?;
         Ok(Self {
             pieces,
             outer_missing,
         })
     }
 
+    /// The list, in reading order.
+    #[must_use]
+    pub fn pieces(&self) -> &[Piece<ReaderNodeAnswer<FormattedTextNodeRef>>] {
+        &self.pieces
+    }
+
     /// Its controls.
-    pub(super) fn controls(&self) -> impl Iterator<Item = &ReaderNodeAnswer<CoreRef<UiaNode>>> {
+    pub(super) fn controls(&self) -> impl Iterator<Item = &ReaderNodeAnswer<FormattedTextNodeRef>> {
         self.pieces.iter().filter_map(Piece::control)
     }
 
@@ -268,6 +273,15 @@ impl OfText for ReaderFields {
         }
         last == text.len()
     }
+
+    fn rounded(mut self, text: &str) -> Self {
+        for piece in &mut self.pieces {
+            if let Piece::Run(run) | Piece::StandIn { run, .. } = piece {
+                run.end = rounded_in(text, run.end);
+            }
+        }
+        self
+    }
 }
 
 /// The controls and the formatting of a text: balanced, in reading order and
@@ -283,7 +297,7 @@ impl OfText for ReaderFields {
 /// ```
 #[derive(Debug)]
 pub struct Fields<S> {
-    pieces: Vec<Piece<Found<S, CoreRef<UiaNode>>>>,
+    pieces: Vec<Piece<Found<S, FormattedTextNodeRef>>>,
     /// Whether outer controls were left out, the text being too deep.
     outer_missing: bool,
 }
@@ -291,7 +305,7 @@ pub struct Fields<S> {
 impl<S> Fields<S> {
     /// The list, in reading order.
     #[must_use]
-    pub fn pieces(&self) -> &[Piece<Found<S, CoreRef<UiaNode>>>] {
+    pub fn pieces(&self) -> &[Piece<Found<S, FormattedTextNodeRef>>] {
         &self.pieces
     }
 

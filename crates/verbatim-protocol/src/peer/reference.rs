@@ -863,6 +863,17 @@ reference_enums! {
         /// A plain MSAA object.
         Msaa(CoreRef<PlainMsaaNode>, ReaderRef<PlainMsaaNode>),
     }
+
+    /// A node Core holds with a text whose controls and formatting a step
+    /// reads, and each of those controls. UI Automation alone has them today;
+    /// another API's joins as a variant, with no change to what a recording
+    /// holds (Claude, 2026-12-25).
+    FormattedTextNodeRef,
+    /// A [`FormattedTextNodeRef`] in a message.
+    ReaderFormattedTextNodeRef {
+        /// A UI Automation element.
+        Uia(CoreRef<UiaNode>, ReaderRef<UiaNode>),
+    }
 }
 
 /// Implements each widening of a reference into an enum that takes its
@@ -906,6 +917,8 @@ widens! {
     [CoreRef<PlainMsaaNode>, ReaderRef<PlainMsaaNode>] => [TextNodeRef, ReaderTextNodeRef]:
         |node| Self::Msaa(node);
     [TextNodeRef, ReaderTextNodeRef] => [NodeRef, ReaderNodeRef]: |node| node.widened();
+    [CoreRef<UiaNode>, ReaderRef<UiaNode>] => [FormattedTextNodeRef, ReaderFormattedTextNodeRef]:
+        |node| Self::Uia(node);
 }
 
 /// Implements what the widening of an action's or a text's node into any
@@ -932,3 +945,17 @@ widened!(
     TextNodeRef => NodeRef,
     ReaderTextNodeRef => ReaderNodeRef
 );
+
+impl From<FormattedTextNodeRef> for NodeRef {
+    fn from(node: FormattedTextNodeRef) -> Self {
+        let FormattedTextNodeRef::Uia(node) = node;
+        Self::Uia(node)
+    }
+}
+
+impl From<ReaderFormattedTextNodeRef> for ReaderNodeRef {
+    fn from(node: ReaderFormattedTextNodeRef) -> Self {
+        let ReaderFormattedTextNodeRef::Uia(node) = node;
+        Self::Uia(node)
+    }
+}

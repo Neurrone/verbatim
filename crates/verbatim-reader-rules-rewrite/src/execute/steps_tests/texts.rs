@@ -10,8 +10,8 @@ use verbatim_model::ThreadId;
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{Pid, TextMovement, TextUnit, WindowHandle};
 use verbatim_protocol::peer::batch::{
-    BatchStep, Done, Earlier, Move, Op, Point, PointOf, ReaderChunks, Select, StepOutcome,
-    StepPlace, Subject, Visible,
+    BatchStep, Done, Earlier, Move, Op, Point, PointOf, ReaderChunk, ReaderChunks, Select,
+    StepOutcome, StepPlace, Subject, Visible,
 };
 use verbatim_protocol::peer::walk::StepMove;
 use verbatim_protocol::peer::walk_answers::ReaderPathAnswer;
@@ -22,7 +22,7 @@ use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as UiaTextUnit, TreeSt
 
 /// The lines of a text read.
 fn texts(chunks: &ReaderChunks) -> Vec<&str> {
-    let texts = chunks.chunks.iter().map(|chunk| chunk.text.as_str());
+    let texts = chunks.chunks.iter().map(ReaderChunk::text);
     texts.collect()
 }
 
@@ -242,7 +242,7 @@ fn a_review_key_reads_on_from_the_point_core_holds() {
     let [StepOutcome::Done(Done::ReadText(line))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
     };
-    let start = line.chunks.first().start.clone();
+    let start = line.chunks.first().start().clone();
     let script = reader.script();
     script.extend(
         el("rdocument_0_0"),
@@ -555,11 +555,11 @@ fn say_all_reads_lines_ahead_and_moves_the_caret() {
         panic!("{outcomes:?}");
     };
     assert_eq!(texts(lines), ["one two\r", "red fox\r", "end\r"]);
-    let last: Vec<_> = lines.chunks.iter().map(|chunk| chunk.last).collect();
+    let last: Vec<_> = lines.chunks.iter().map(ReaderChunk::last).collect();
     assert_eq!(last, [false, false, true]);
     let third = lines.chunks.iter().nth(2).expect("a third line");
     let point = Point::Held {
-        anchor: third.start.clone(),
+        anchor: third.start().clone(),
         offset: 0,
     };
     let script = reader.script();

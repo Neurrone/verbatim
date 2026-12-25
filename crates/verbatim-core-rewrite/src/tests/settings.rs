@@ -8,7 +8,9 @@ use std::time::Duration;
 use crate::tests::inputs::NodeRead;
 use verbatim_model::synth::SpeechSettings;
 use verbatim_model::{Pid, ReaderSettings, TextUnit, TypingEcho};
-use verbatim_protocol::peer::batch::{Done, ReaderCaretAt, ReaderChunk, ReaderChunks, StepOutcome};
+use verbatim_protocol::peer::batch::{
+    Done, ReaderCaretAt, ReaderChunk, ReaderChunks, StepOutcome, UncheckedChunk,
+};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
     FromListener, NonEmpty, ProcessKey, Program, ProgramOf, ServedBy, fixtures,
@@ -750,7 +752,7 @@ fn a_press_is_counted_again_within_the_multi_press_timeout_of_the_profile() {
 
 /// A line of text at the caret.
 pub(super) fn line(text: &str) -> StepOutcome {
-    let chunk = ReaderChunk {
+    let chunk = ReaderChunk::new(UncheckedChunk {
         unit: TextUnit::Line,
         text: text.to_owned(),
         start: fixtures::sent(3, 1),
@@ -759,7 +761,8 @@ pub(super) fn line(text: &str) -> StepOutcome {
         first: true,
         last: true,
         truncated: false,
-    };
+    });
+    let chunk = chunk.expect("a chunk of its text");
     StepOutcome::Done(Done::ReadText(ReaderChunks {
         moved: 0,
         chunks: NonEmpty::one(chunk),

@@ -92,7 +92,7 @@ impl Done {
             }
             Self::ReadTextWithFormatting(read) => {
                 let chunks = read.chunks.iter();
-                let controls = chunks.flat_map(|chunk| chunk.fields.controls());
+                let controls = chunks.flat_map(|chunk| chunk.fields().controls());
                 controls.filter_map(ReaderNodeAnswer::probe).collect()
             }
             Self::Ancestors(walked) => {

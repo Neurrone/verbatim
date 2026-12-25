@@ -137,7 +137,7 @@ fn a_focus_texts_read_is_one_call_into_the_application() {
     };
     assert!(caret.selection.is_none());
     assert_eq!(range.text, "");
-    assert_eq!(line.chunks.first().text, "one two\r");
+    assert_eq!(line.chunks.first().text(), "one two\r");
     let counts = reader.worker.platform.take_counts();
     assert_eq!((counts.uia, counts.msaa, counts.window_messages), (1, 0, 0));
 }

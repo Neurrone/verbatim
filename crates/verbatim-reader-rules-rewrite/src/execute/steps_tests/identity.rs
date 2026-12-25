@@ -99,7 +99,7 @@ fn a_reference_to_what_is_not_kept_here_is_not_there_and_as_another_sort_a_defec
     let [StepOutcome::Done(Done::ReadText(line))] = line.as_slice() else {
         panic!("{line:?}");
     };
-    let start = &line.chunks.first().start;
+    let start = line.chunks.first().start();
     let place_as_node = ReaderNodeRef::Uia(ReaderRef::sent(start.id(), None));
     let node_as_place = Point::Held {
         anchor: ReaderRef::sent(document.id(), None),

@@ -12,9 +12,9 @@ use serde::{Deserialize, Serialize};
 use super::batch::{Malformed, Redirect, StepPlace};
 use super::ids::{NamesIds, SeenRef, names_no_ids};
 use super::reference::{
-    ActionNodeRef, CoreRef, Ia2Node, IntoCore, MsaaNodeRef, NodeRef, PlainMsaaNode, PlainWindow,
-    ReaderActionNodeRef, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef, ReaderTextNodeRef,
-    TextNodeRef, Token, UiaNode,
+    ActionNodeRef, CoreRef, FormattedTextNodeRef, Ia2Node, IntoCore, MsaaNodeRef, NodeRef,
+    PlainMsaaNode, PlainWindow, ReaderActionNodeRef, ReaderFormattedTextNodeRef, ReaderMsaaNodeRef,
+    ReaderNodeRef, ReaderRef, ReaderTextNodeRef, TextNodeRef, Token, UiaNode,
 };
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::MsaaIds;
@@ -145,6 +145,13 @@ slot!(
     [token, uia_window, focus],
     uia: true,
     msaa: true,
+    ia2: false
+);
+slot!(
+    FormattedTextNodeRef => ReaderFormattedTextNodeRef,
+    [token, uia_window, focus],
+    uia: true,
+    msaa: false,
     ia2: false
 );
 slot!(
@@ -451,6 +458,12 @@ impl From<&CoreRef<UiaNode>> for Subject<TextNodeRef> {
     }
 }
 
+impl From<&CoreRef<UiaNode>> for Subject<FormattedTextNodeRef> {
+    fn from(element: &CoreRef<UiaNode>) -> Self {
+        Subject::<CoreRef<UiaNode>>::from(element).into()
+    }
+}
+
 /// A plain MSAA object as a text step's subject, which only an edit
 /// control's client object answers.
 impl From<&CoreRef<PlainMsaaNode>> for Subject<TextNodeRef> {
@@ -470,6 +483,14 @@ impl From<&ReaderRef<UiaNode>> for Subject<NodeRef> {
 /// The same, for a text step.
 #[cfg(any(test, feature = "fixtures"))]
 impl From<&ReaderRef<UiaNode>> for Subject<TextNodeRef> {
+    fn from(element: &ReaderRef<UiaNode>) -> Self {
+        Subject::<CoreRef<UiaNode>>::from(element).into()
+    }
+}
+
+/// The same, for a text step that reads formatting.
+#[cfg(any(test, feature = "fixtures"))]
+impl From<&ReaderRef<UiaNode>> for Subject<FormattedTextNodeRef> {
     fn from(element: &ReaderRef<UiaNode>) -> Self {
         Subject::<CoreRef<UiaNode>>::from(element).into()
     }
@@ -550,6 +571,7 @@ widen!(
     MsaaNodeRef => ActionNodeRef,
     ActionNodeRef => NodeRef,
     CoreRef<UiaNode> => TextNodeRef,
+    CoreRef<UiaNode> => FormattedTextNodeRef,
 );
 
 /// What a subject names, as a reader resolves it: a view that writes no

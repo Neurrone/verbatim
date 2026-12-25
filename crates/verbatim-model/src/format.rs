@@ -327,9 +327,16 @@ pub enum BulletStyle {
     Other,
 }
 
-/// A kind of formatting a read may ask for, one for each setting that changes
-/// what a provider is asked (`_getFormatFieldAtRange`,
-/// `NVDAObjects/UIA/__init__.py` 391 to 418). The language is always asked.
+/// A kind of formatting a read may ask for, one for each setting of NVDA's
+/// document formatting (`config/configSpec.py` 239 to 286) that changes what a
+/// provider is asked: UI Automation (`_getFormatFieldAtRange`,
+/// `NVDAObjects/UIA/__init__.py` 391 to 418, and `UIA/wordDocument.py`), an
+/// edit control, or Office's object models (`NVDAObjects/window/winword.py` 489
+/// to 512, `excel.py`). A source that has no such formatting leaves it `None`,
+/// so what is asked is the same of every text. The settings that only change
+/// what is said of an answer are not here, nor whether formatting after the
+/// cursor is looked for, which is no kind of formatting. The language is always
+/// asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum FormatAttribute {
     /// The font's name.
@@ -372,11 +379,27 @@ pub enum FormatAttribute {
     Revisions,
     /// Bookmarks.
     Bookmarks,
+    /// Highlighted text.
+    Highlight,
+    /// Page and section numbers, and the text's columns.
+    Pages,
+    /// Line numbers.
+    LineNumbers,
+    /// What a table and its cells are, where the source answers it as formatting.
+    Tables,
+    /// The same of tables used for layout.
+    LayoutTables,
+    /// A cell's borders.
+    CellBorders,
+    /// Lists, where the source answers them only when asked.
+    Lists,
+    /// Pictures, the same.
+    Graphics,
 }
 
 impl FormatAttribute {
     /// Every attribute, in declaration order.
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 28] = [
         Self::FontName,
         Self::FontSize,
         Self::Color,
@@ -397,6 +420,14 @@ impl FormatAttribute {
         Self::Comments,
         Self::Revisions,
         Self::Bookmarks,
+        Self::Highlight,
+        Self::Pages,
+        Self::LineNumbers,
+        Self::Tables,
+        Self::LayoutTables,
+        Self::CellBorders,
+        Self::Lists,
+        Self::Graphics,
     ];
 
     const fn bit(self) -> u32 {
@@ -421,6 +452,14 @@ impl FormatAttribute {
             Self::Comments => 1 << 17,
             Self::Revisions => 1 << 18,
             Self::Bookmarks => 1 << 19,
+            Self::Highlight => 1 << 20,
+            Self::Pages => 1 << 21,
+            Self::LineNumbers => 1 << 22,
+            Self::Tables => 1 << 23,
+            Self::LayoutTables => 1 << 24,
+            Self::CellBorders => 1 << 25,
+            Self::Lists => 1 << 26,
+            Self::Graphics => 1 << 27,
         }
     }
 }

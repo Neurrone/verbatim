@@ -24,14 +24,14 @@ pub use super::outcome::{Missing, Results, StepOutcome};
 use super::program::NonEmpty;
 pub use super::properties::ReadSet;
 use super::reference::{
-    ActionNodeRef, Addressed, Anchor, Baseline, CoreRef, NodeRef, ReaderNodeRef, ReaderRef,
-    TextNodeRef, UiaNode,
+    ActionNodeRef, Addressed, Anchor, Baseline, CoreRef, FormattedTextNodeRef, NodeRef,
+    ReaderNodeRef, ReaderRef, TextNodeRef, UiaNode,
 };
 pub use super::subject::{Earlier, Named, Subject, SubjectSeal};
 pub use super::text_answers::{
     CaretAt, Chunk, Chunks, HeldSelection, Moved, ReaderCaretAt, ReaderChunk, ReaderChunks,
     ReaderHeldSelection, ReaderMoved, ReaderSentenceMoved, ReaderVisibleText, Sentence,
-    SentenceMoved, VisibleText,
+    SentenceMoved, UncheckedChunk, VisibleText,
 };
 use super::walk::{Ancestors, PathFrom, Resume, Subtree, UiaControllerFor};
 use super::walk_answers::{
@@ -360,7 +360,7 @@ steps! {
     ReadTextWithFormatting [TextCondition] {
         /// The text's element: UI Automation alone has formatting today
         /// ([`TextNodeRef`] says what no other node can be written).
-        subject: Subject<CoreRef<UiaNode>>,
+        subject: Subject<FormattedTextNodeRef>,
         /// Where it starts.
         at: Point,
         /// The unit.
@@ -370,7 +370,7 @@ steps! {
         /// The formatting read, beside the language.
         formats: FormatSet,
         /// What is read of each control.
-        controls: ReadSet<CoreRef<UiaNode>>,
+        controls: ReadSet<FormattedTextNodeRef>,
         /// Whether the first chunk's character offset is answered.
         char_offset: bool,
     } => ReaderFormattedChunks,

@@ -8,9 +8,9 @@ use verbatim_model::{Format, FormatSet, MAX_CHUNK_BYTES, TextUnit};
 
 use super::{Named, answer_to, encoded, name};
 use crate::peer::batch::{
-    self, Batch, Done, MAX_UNITS, Malformed, Op, Point, PointOf, StepOutcome, StepPlace,
+    self, Batch, Done, MAX_UNITS, Malformed, Op, Point, PointOf, StepOutcome, StepPlace, Subject,
 };
-use crate::peer::fields::{MAX_CONTROLS, MAX_OPENING, MAX_RUNS};
+use crate::peer::fields::{MAX_CONTROLS, MAX_OPENING, MAX_RUNS, ReaderFields};
 use crate::peer::fixtures::{focus_subject, node_read, request, result, sent};
 use crate::peer::reference::{HeldObjects, IntoCore as _};
 use crate::peer::step::{
@@ -20,12 +20,12 @@ use crate::peer::step::{
 use crate::peer::walk_answers::ReaderNodeAnswer;
 use crate::peer::*;
 
-type Sent = Piece<ReaderNodeAnswer<CoreRef<UiaNode>>>;
+type Sent = Piece<ReaderNodeAnswer<FormattedTextNodeRef>>;
 
 /// The control numbered `number`, of the name "Two".
-fn control(number: u64) -> ReaderNodeAnswer<CoreRef<UiaNode>> {
+fn control(number: u64) -> ReaderNodeAnswer<FormattedTextNodeRef> {
     ReaderNodeAnswer {
-        node: sent(number, 1),
+        node: ReaderFormattedTextNodeRef::Uia(sent(number, 1)),
         values: node_read(number, 1, name("Two")).values,
     }
 }
@@ -239,8 +239,10 @@ fn an_invalid_text_does_not_decode() {
     let opens = "the text opens in more controls than the most one carries";
     invalid(&deep(MAX_OPENING + 1), false, opens);
     invalid(&deep(MAX_OPENING + 1), true, opens);
-    let room = "outer controls are left out of a text that has room for them";
-    invalid(&deep(MAX_OPENING - 1), true, room);
+    // One of the innermost that goes during the read is dropped, after the
+    // outer ones were left out.
+    assert!(decoded(TEXT, &deep(MAX_OPENING - 1), true).is_ok());
+    assert!(decoded(TEXT, &[run(END)], true).is_ok());
 
     let not_text = "a chunk's runs are not its text, in order and by whole characters";
     invalid(&[run(5), run(4), run(END)], false, not_text);
@@ -254,6 +256,44 @@ fn an_invalid_text_does_not_decode() {
         refused.starts_with("a chunk is longer than the most one carries"),
         "{refused}"
     );
+}
+
+/// A chunk as a reader makes it: a run that ends, or an offset, inside a
+/// character is moved back to its start, as a provider's formatting may change
+/// between the two halves of an emoji; a lone half is a character of its own,
+/// a replacement. A place past the text's end is refused still.
+#[test]
+fn a_chunks_places_inside_a_character_are_moved_to_its_start() {
+    let made = |text: &[u16], ends: &[u32], offset: u32| {
+        let text = String::from_utf16_lossy(text);
+        let pieces = ends.iter().map(|end| run(*end)).collect();
+        let chunk = batch::ReaderChunk::new(batch::UncheckedChunk {
+            unit: TextUnit::Line,
+            text,
+            start: sent(1, 1),
+            offset,
+            fields: ReaderFields::new(pieces, false).unwrap(),
+            first: true,
+            last: true,
+            truncated: false,
+        });
+        let decoded = serde_json::from_str::<batch::ReaderChunk<ReaderFields>>(&encoded(&chunk?));
+        let chunk = decoded.expect("what a reader makes decodes");
+        let runs = chunk.fields().pieces().iter().filter_map(Piece::run);
+        Ok::<_, &str>((chunk.offset(), runs.map(|run| run.end).collect::<Vec<_>>()))
+    };
+    // "a", an emoji of 4 bytes, "b".
+    let emoji = [0x61, 0xD83D, 0xDE00, 0x62];
+    for inside in 2..5 {
+        assert_eq!(made(&emoji, &[inside, 6], inside), Ok((1, vec![1, 6])));
+    }
+    assert_eq!(made(&emoji, &[5, 6], 6), Ok((6, vec![5, 6])));
+    // "a", half an emoji, "b": the half is 3 bytes.
+    let half = [0x61, 0xD83D, 0x62];
+    assert_eq!(made(&half, &[4, 5], 4), Ok((4, vec![4, 5])));
+    assert!(made(&half, &[4, 6], 0).is_err());
+    assert!(made(&half, &[4], 0).is_err());
+    assert!(made(&half, &[5], 6).is_err());
 }
 
 /// Core holds each control as the set it asked and its references, and the
@@ -375,7 +415,7 @@ fn a_formatted_reads_batch_keeps_its_rules() {
 #[test]
 fn a_plain_chunk_is_one_run_in_no_control() {
     let mut objects = HeldObjects::of(PeerGeneration(request(2)));
-    let chunk = batch::ReaderChunk {
+    let chunk = batch::ReaderChunk::new(batch::UncheckedChunk {
         unit: TextUnit::Line,
         text: TEXT.to_owned(),
         start: sent(1, 1),
@@ -384,8 +424,9 @@ fn a_plain_chunk_is_one_run_in_no_control() {
         first: true,
         last: false,
         truncated: false,
-    };
+    });
     let chunk = chunk
+        .unwrap()
         .into_core(&mut objects.holding(None))
         .unformatted::<Named>();
     let [Piece::Run(run)] = chunk.fields.pieces() else {
@@ -396,4 +437,29 @@ fn a_plain_chunk_is_one_run_in_no_control() {
         format: Ok(Format::default()),
     };
     assert_eq!((run, chunk.offset, chunk.first), (&whole, 5, true));
+}
+
+/// The text's element and each control travel under the name of their API, as
+/// a text step's subject does, so that another API's join them with no change
+/// to what a recording holds.
+#[test]
+fn a_formatted_texts_references_name_their_api() {
+    use crate::peer::step::Step as _;
+    let json = |value: &str| -> serde_json::Value { serde_json::from_str(value).unwrap() };
+    let element = sent::<UiaNode>(7, 1);
+    let mut formatted = ask();
+    formatted.subject = Subject::from(&element);
+    let mut unformatted = plain();
+    unformatted.subject = Subject::from(&element);
+    let subject = |op: Op| {
+        let op = json(&encoded(&op));
+        let op = op.as_object().unwrap().values().next().unwrap().clone();
+        op["step"]["subject"].clone()
+    };
+    let formatted = subject(formatted.op(None));
+    assert_eq!(formatted, subject(unformatted.op(None)));
+    let element = json(&encoded(&element));
+    assert_eq!(formatted["Node"]["Uia"], element, "{formatted}");
+    let start = json(&encoded(&start(7, StartEdge::Here, Inner::Contents)));
+    assert_eq!(start["Start"]["control"]["node"]["Uia"], element, "{start}");
 }

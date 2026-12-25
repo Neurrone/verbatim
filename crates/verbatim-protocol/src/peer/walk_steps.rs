@@ -105,7 +105,7 @@ walks! {
     UiaControllerFor from CoreRef<UiaNode> {}
     sent as UiaControllerFor(step) walk::UiaControllerFor {
         start: step.start,
-        reads: NodeReads::always(asked_of_uia::<S>()),
+        reads: NodeReads::always(asked_of_uia::<S, _>()),
     },
     places |_| 0,
     answers Vec<Found<S, CoreRef<UiaNode>>>: |done, _places, by| {
@@ -183,7 +183,7 @@ walks! {
         enter: step.enter,
         levels: step.levels,
         order: WalkOrder::Depth,
-        reads: NodeReads::always(asked_of_uia::<S>()),
+        reads: NodeReads::always(asked_of_uia::<S, _>()),
         budget: step.budget,
     },
     places |_| 0,

@@ -139,15 +139,18 @@ fn each_text_answer_keeps_every_value_and_holds_every_reference() {
     );
     assert!(selection.at_text_start);
     assert_eq!((caret.offsets, caret.char_offset), (offsets, Some(5)));
-    let chunk = |number, text: &str| batch::ReaderChunk {
-        unit: TextUnit::Word,
-        text: text.to_owned(),
-        start: sent(number, 1),
-        offset: 1,
-        fields: (),
-        first: false,
-        last: true,
-        truncated: false,
+    let chunk = |number, text: &str| {
+        batch::ReaderChunk::new(batch::UncheckedChunk {
+            unit: TextUnit::Word,
+            text: text.to_owned(),
+            start: sent(number, 1),
+            offset: 1,
+            fields: (),
+            first: false,
+            last: true,
+            truncated: false,
+        })
+        .unwrap()
     };
     let chunks = batch::ReaderChunks {
         moved: 2,

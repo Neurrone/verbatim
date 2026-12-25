@@ -18,7 +18,7 @@ fn value() {
     let read: Vec<(TextUnit, &str)> = read
         .chunks
         .iter()
-        .map(|chunk| (chunk.unit, chunk.text.as_str()))
+        .map(|chunk| (chunk.unit(), chunk.text()))
         .collect();
     assert_eq!(
         read,

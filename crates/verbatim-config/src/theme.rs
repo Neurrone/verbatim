@@ -168,12 +168,20 @@ impl Theme {
                     FormatAttribute::Headings
                     | FormatAttribute::Comments
                     | FormatAttribute::Revisions
-                    | FormatAttribute::Bookmarks => return true,
+                    | FormatAttribute::Bookmarks
+                    | FormatAttribute::Highlight
+                    | FormatAttribute::Pages
+                    | FormatAttribute::Tables
+                    | FormatAttribute::Lists
+                    | FormatAttribute::Graphics => return true,
                     FormatAttribute::Position
                     | FormatAttribute::Indentation
                     | FormatAttribute::Alignment
                     | FormatAttribute::LineSpacing
-                    | FormatAttribute::Style => return false,
+                    | FormatAttribute::Style
+                    | FormatAttribute::LineNumbers
+                    | FormatAttribute::LayoutTables
+                    | FormatAttribute::CellBorders => return false,
                 };
                 on(indication)
             })
@@ -375,6 +383,11 @@ mod tests {
                     FormatAttribute::Comments,
                     FormatAttribute::Revisions,
                     FormatAttribute::Bookmarks,
+                    FormatAttribute::Highlight,
+                    FormatAttribute::Pages,
+                    FormatAttribute::Tables,
+                    FormatAttribute::Lists,
+                    FormatAttribute::Graphics,
                 ]),
             }
         );

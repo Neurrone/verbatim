@@ -11,7 +11,7 @@ use std::marker::PhantomData;
 use serde::{Deserialize, Serialize};
 
 use super::ids::{NamesIds, SeenRef};
-use super::reference::{CoreRef, MsaaNodeRef, NodeRef, ReaderMsaaNodeRef, ReaderNodeRef, UiaNode};
+use super::reference::{MsaaNodeRef, NodeRef, ReaderMsaaNodeRef, ReaderNodeRef};
 use super::subject::{Ability as _, Can, Slot};
 use verbatim_model::property::{PropertyApis, PropertyId};
 
@@ -504,7 +504,7 @@ impl<R> ReadSet<R> {
     }
 }
 
-impl ReadSet<CoreRef<UiaNode>> {
+impl<R: Slot<Uia = Can<true>>> ReadSet<R> {
     /// The set of a UI Automation element reading those of `ids` that UI
     /// Automation reads, each in its list.
     #[must_use]

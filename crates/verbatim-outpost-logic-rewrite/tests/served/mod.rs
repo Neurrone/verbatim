@@ -17,7 +17,7 @@ use verbatim_model::objects::FollowGroup;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{
     Batch, BatchStep, Done, Op, Read, ReadSet, ReaderChunk, ReaderChunks, Results, StepOutcome,
-    Subject, Vitals,
+    Subject, UncheckedChunk, Vitals,
 };
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::fixtures::{RUN, ended, outpost, program, request, uia, window};
@@ -138,7 +138,7 @@ pub fn line(start: Id, ends: &[Id]) -> Step {
 
 /// One line, "one two", from the start `start`.
 pub fn chunks(start: Id) -> ReaderChunks {
-    let chunk = ReaderChunk {
+    let chunk = ReaderChunk::new(UncheckedChunk {
         unit: TextUnit::Line,
         text: "one two\r".to_owned(),
         start: reference(start),
@@ -147,7 +147,8 @@ pub fn chunks(start: Id) -> ReaderChunks {
         first: true,
         last: false,
         truncated: false,
-    };
+    });
+    let chunk = chunk.expect("a chunk of its text");
     ReaderChunks {
         moved: 0,
         chunks: NonEmpty::one(chunk),

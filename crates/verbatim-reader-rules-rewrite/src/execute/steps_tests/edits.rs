@@ -119,7 +119,7 @@ fn a_classic_edits_caret_line_is_read_by_its_messages() {
     );
     assert_eq!(caret.offsets, None);
     let chunk = line.chunks.first();
-    assert_eq!((chunk.text.as_str(), chunk.offset), ("two\r\n", 1));
+    assert_eq!((chunk.text(), chunk.offset()), ("two\r\n", 1));
     assert_eq!(line.char_offset, Some(5));
 }
 
@@ -180,10 +180,10 @@ fn a_classic_edits_document_and_word_at_its_end() {
     };
     let document = document.chunks.first();
     assert_eq!(
-        (document.text.as_str(), document.offset),
+        (document.text(), document.offset()),
         ("one\r\ntwo\r\nend", 13)
     );
-    assert_eq!(word.chunks.first().text, "");
+    assert_eq!(word.chunks.first().text(), "");
 }
 
 /// Points of an edit control are compared as offsets, with no message:
@@ -433,7 +433,7 @@ fn focus_sends(edit: &Edit<'_>, steps: Vec<Op>) -> ((String, String), (u32, u32)
         panic!("{outcomes:?}");
     };
     (
-        (range.text.clone(), line.chunks.first().text.clone()),
+        (range.text.clone(), line.chunks.first().text().to_owned()),
         (
             with_text.msaa - object_alone.msaa,
             with_text.window_messages - object_alone.window_messages,
@@ -543,7 +543,7 @@ fn caret_pass(edit: &Edit<'_>) -> (String, (u32, u32)) {
     let [.., StepOutcome::Done(Done::ReadText(line))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
     };
-    let line = line.chunks.first().text.clone();
+    let line = line.chunks.first().text().to_owned();
     reader.ask(vec![object(CLIENT)]);
     let object_alone = reader.worker.platform.take_counts();
     (

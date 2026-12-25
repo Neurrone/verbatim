@@ -11,7 +11,7 @@ use verbatim_model::{TerminalText, TextUnit};
 use verbatim_protocol::peer::batch::{
     Done, Missing, Op, Order, Point, PointOf, RangeText, ReaderCaretAt, ReaderChunk, ReaderChunks,
     ReaderHeldSelection, ReaderMoved, ReaderVisibleText, StepOutcome, StepPlace, StepRefusal,
-    Through,
+    Through, UncheckedChunk,
 };
 use verbatim_protocol::peer::{Id, ReaderRef, Time};
 use verbatim_protocol::peer::{NodeWindow, NonEmpty};
@@ -350,7 +350,8 @@ impl<P: Apis> Segment<'_, P> {
                     let id = self.keep(place::<P, K>(at));
                     found.points.push((of, id));
                 }
-                let chunks = units.map(|unit| self.chunk::<K>(window.clone(), step.unit, unit));
+                let chunks =
+                    units.try_map(|unit| self.chunk::<K>(window.clone(), step.unit, unit))?;
                 Done::ReadText(ReaderChunks {
                     moved: read.moved,
                     chunks,
@@ -522,9 +523,9 @@ impl<P: Apis> Segment<'_, P> {
         window: NodeWindow,
         unit: TextUnit,
         read: Unit<K::Point>,
-    ) -> ReaderChunk<()> {
+    ) -> Result<ReaderChunk<()>, Unassembled> {
         let start = K::point(read.start, read.text.clone());
-        ReaderChunk::<()> {
+        let chunk = ReaderChunk::new(UncheckedChunk {
             unit,
             text: read.text,
             start: self.anchor(window, start).1,
@@ -533,7 +534,15 @@ impl<P: Apis> Segment<'_, P> {
             first: false,
             last: read.last,
             truncated: read.truncated,
-        }
+        });
+        chunk.map_err(|broken| {
+            log::defect!(
+                Category::Uia,
+                broken,
+                "a chunk read is not one an answer holds"
+            );
+            Unassembled::Failed(Failure::Defect)
+        })
     }
 
     /// Keeps a place in the text of a node in `window` for the answer.
