@@ -407,15 +407,20 @@ pub fn of_token<S: PropertySet, P: PropertySet>(
         verdicts,
         parse: Box::new(move |results, misread, by| {
             let got = parse(results, misread, by)?;
-            Ok(got.map_err(NotRead::from).and_then(|mut got| {
-                let element = got.get(element)?.without_node();
-                let parent = match got.get(parent) {
-                    Ok(PathAnswer::Node(parent)) => Some(parent.read),
-                    // The reader logged a read that failed.
-                    Ok(PathAnswer::Missed { .. }) | Err(_) => None,
-                };
-                Ok((element, parent))
-            }))
+            Ok(
+                got.map_err(NotRead::from).and_then(|mut got| {
+                    let element = got.get(element)?.without_node();
+                    let parent = match got.get(parent) {
+                        Ok(PathAnswer::Node(parent)) => Some(parent.read),
+                        // The reader logged a read that failed.
+                        Ok(PathAnswer::Missed { .. })
+                        | Err(
+                            StepFailed::NotThere | StepFailed::Failed(_) | StepFailed::Refused(_),
+                        ) => None,
+                    };
+                    Ok((element, parent))
+                }),
+            )
         }),
     }
 }
