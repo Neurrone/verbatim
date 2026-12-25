@@ -26,11 +26,13 @@ use verbatim_model::objects::FollowGroup;
 use verbatim_model::{TraceId, UtteranceId};
 use verbatim_protocol::peer::StepFailed;
 use verbatim_protocol::peer::UiaFocusTell;
+use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::plan::{completion, focus_of};
+use verbatim_protocol::peer::step::Read as ReadStep;
 use verbatim_protocol::peer::walk::Steps;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{
-    CoreRef, EventKind, NodeWindow, ProcessKey, ProcessRun, ProgramOf, Token,
+    CoreRef, EventKind, NodeWindow, ProcessKey, ProcessRun, ProgramOf, Token, UiaNode,
 };
 use verbatim_protocol::peer::{Identity, NodeRef, NotRead, Unanswered};
 #[cfg(any(test, feature = "sim"))]
@@ -78,17 +80,44 @@ pub(crate) use kept::{action_subject, text_subject};
 use reading::{NarrowRule, read_and_commit, read_no_ancestry};
 pub(crate) use text::FocusText;
 
-/// What the program's focus read found of the focus a job commits.
+/// What the outpost's reads found of the focus a job commits.
 #[derive(Debug)]
 enum NodeFound {
     /// Its node.
     Node(NodeRef),
-    /// No node: its program reports another element focused, or the read
-    /// failed.
+    /// No node: its program reports another element focused and its window's
+    /// element is another too, or the reads failed.
     Unfound,
     /// No node, since the reader asked ended: the focus is committed
     /// detached, so that the program's new outpost attaches it again.
     ReaderEnded,
+}
+
+impl NodeFound {
+    /// What a read of the outpost's, `found`, gives of the element told by
+    /// `own`: its node only when the two are one. A program that does not
+    /// respond, or that the user left, ends the job.
+    fn of(
+        own: Option<&Identity>,
+        found: Result<(Option<Identity>, NodeRef, ()), NotRead>,
+    ) -> Result<Self, GaveUp> {
+        match found {
+            Ok((identity, node, ())) => Ok(match (&identity, own) {
+                (Some(found), Some(own)) if found.is(own) => Self::Node(node),
+                _ => Self::Unfound,
+            }),
+            Err(NotRead::Unanswered(why @ (Unanswered::NotResponding | Unanswered::Left))) => {
+                Err(why.into())
+            }
+            Err(NotRead::Unanswered(Unanswered::ReaderEnded)) => Ok(Self::ReaderEnded),
+            Err(
+                NotRead::Unanswered(Unanswered::NotThere | Unanswered::Malformed)
+                | NotRead::Step(
+                    StepFailed::NotThere | StepFailed::Failed(_) | StepFailed::Refused(_),
+                ),
+            ) => Ok(Self::Unfound),
+        }
+    }
 }
 
 /// What a commit writes, besides its node: its entries [`Object`]s as read,
@@ -632,10 +661,13 @@ async fn gain_element(
                 continue;
             }
         }
-        // The node: the program's focus, when it is the element read.
-        // TODO(port): find the element by its path first (ADR 0001, "The outpost's
-        // own element"); until then a focus has no node when its program reports
-        // another element as focused, as Start's search results do.
+        // The node: the program's focus, when it is the element read, or else
+        // the event's own window's element, when it is: by now the
+        // program's focus may have moved on for a moment, as Notepad's does
+        // while its window comes to the front.
+        // TODO(port): find an element inside a larger window by its path (ADR
+        // 0001, "The outpost's own element"); until then its focus has no node
+        // when its program reports another element as focused.
         let found = if let Some(found) = found {
             found
         } else {
@@ -643,22 +675,16 @@ async fn gain_element(
             let found = asked.await;
             found.map(|found| (found.identity, found.node, found.read))
         };
-        let node = match found {
-            Ok((identity, node, ())) => match (&identity, &heard.element.identity) {
-                (Some(focused), Some(heard)) if focused.is(heard) => NodeFound::Node(node),
-                _ => NodeFound::Unfound,
-            },
-            Err(NotRead::Unanswered(why @ (Unanswered::NotResponding | Unanswered::Left))) => {
-                return Err(why.into());
-            }
-            Err(NotRead::Unanswered(Unanswered::ReaderEnded)) => NodeFound::ReaderEnded,
-            Err(
-                NotRead::Unanswered(Unanswered::NotThere | Unanswered::Malformed)
-                | NotRead::Step(
-                    StepFailed::NotThere | StepFailed::Failed(_) | StepFailed::Refused(_),
-                ),
-            ) => NodeFound::Unfound,
-        };
+        let own_identity = heard.element.identity.as_ref();
+        let mut node = NodeFound::of(own_identity, found)?;
+        // With no identity, no element could be shown to be the event's.
+        if matches!(node, NodeFound::Unfound) && own_identity.is_some() {
+            let window = Subject::<CoreRef<UiaNode>>::window(heard.element.window.handle);
+            let asked = cx.ask(Thing::from(&event), ReadStep::<()>::of(window).with_node());
+            let found = asked.await;
+            let found = found.map(|found| (found.identity, found.node, found.read));
+            node = NodeFound::of(own_identity, found)?;
+        }
         // TODO(port): the application switch and its hooks (ADR 0003,
         // "Extensions").
         let commit = Commit {

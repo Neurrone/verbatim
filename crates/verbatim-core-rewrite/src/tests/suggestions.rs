@@ -223,13 +223,14 @@ fn a_focus_whose_element_goes_after_its_read_is_said() {
         let steps = [StepOutcome::Done(read), walked];
         let did = rig.answer(Peer::Listener, answered(steps));
         assert_eq!(did, ["ask 40 Read"]);
-        let gone = answered([StepOutcome::NotThere(Missing::Object)]);
+        let gone = || answered([StepOutcome::NotThere(Missing::Object)]);
         let committed = [
             "work FocusWindow(Foreground)",
             "stop all speech",
             "say c1 Button",
         ];
-        assert_eq!(rig.answer(APP, gone), committed);
+        assert_eq!(rig.answer(APP, gone()), ["ask 40 Read"]);
+        assert_eq!(rig.answer(APP, gone()), committed);
     }
 }
 

@@ -3,19 +3,19 @@
 //! committed focus's node, in one request after its commit, only for a
 //! focus whose text is read.
 
-use verbatim_model::{Role, WindowHandle};
+use verbatim_model::{FocusTextKind, Role, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, Missing, RangeText, StepOutcome};
 use verbatim_protocol::peer::batch::{ReaderCaretAt, ReaderHeldSelection};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{Outcome, fixtures};
+use verbatim_protocol::peer::{Outcome, ReaderChecked, fixtures};
 
 use super::APP;
-use super::inputs::{NodeRead, answered, focuses, has, identified, walk};
+use super::inputs::{NodeRead, answered, finds, focus_tell, focuses, has, identified, walk};
 use super::msaa::{answers, client, drawn, msaa_focus};
 use super::rig::{Did, Rig};
 use super::settings::{caret, line};
 use crate::sim::{classed, found};
-use crate::{Decision, Peer};
+use crate::{Decision, Input, Peer};
 
 use super::inputs::FOCUS_TEXT as TEXT;
 
@@ -290,12 +290,10 @@ fn a_focus_with_no_text_node_asks_no_text() {
     assert_eq!(answers(&mut rig, steps), said);
 }
 
-/// A UI Automation focus whose program reports another element focused has
-/// no node, and asks and says no text, where NVDA says the selection or
-/// caret line of the object it announces (`docs/parity/focus-announcement.md`,
-/// "Text on focus").
-#[test]
-fn a_focus_whose_program_reports_another_element_says_no_text() {
+/// The listener tells of a focus on control 1, the document, and reads it; its
+/// program reports control 2 focused, so that the element of the document's
+/// own window is asked for.
+fn moved_on() -> Rig {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let steps = [
@@ -303,14 +301,91 @@ fn a_focus_whose_program_reports_another_element_says_no_text() {
         StepOutcome::Done(walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted)),
     ];
     assert_eq!(rig.answer(Peer::Listener, answered(steps)), ["ask 40 Read"]);
-    let other = found(2, 1);
-    let did = rig.answer(APP, answered([StepOutcome::Done(Done::Read(other))]));
-    let said = [
-        "work FocusWindow(Foreground)",
-        "stop all speech",
-        "say c1 Document",
-    ];
-    assert_eq!(did, said);
+    assert_eq!(finds(&mut rig, 2, 1), ["ask 40 Read"]);
+    let asked = rig.read.take().expect("the window's element was read");
+    assert!(asked.contains("Window"), "{asked}");
+    rig
+}
+
+/// The commit of the document with no node, up to its speech, which has no
+/// text.
+const WITH_NO_TEXT: [&str; 3] = [
+    "work FocusWindow(Foreground)",
+    "stop all speech",
+    "say c1 Document",
+];
+
+/// Notepad's document, focused while the application moves its focus to the
+/// window above and back as it comes to the front, so that its program reports
+/// that window focused when Core asks: the element of the document's own window
+/// is the event's, so the line is said, the document is watched and its caret
+/// keys are held, and its focus told again is a repeat.
+#[test]
+fn a_focus_with_its_own_window_says_its_line_when_the_programs_focus_moved_on() {
+    let mut rig = moved_on();
+    assert_eq!(finds(&mut rig, 1, 1), reading());
+    let did = rig.answer(APP, answered(text(false, whole(""), "alpha")));
+    assert_eq!(did, ["say c1 Document alpha"]);
+    let node = rig.read(|core| core.focus().node().is_some());
+    assert!(node, "the focus has its node");
+    let kind = rig.read(|core| crate::features::focus_text(core));
+    assert_eq!(kind, FocusTextKind::Field);
+    rig.decided();
+    let still = ReaderChecked {
+        kept: [(fixtures::sent(1, 1), Ok(true))].into_iter().collect(),
+        ..fixtures::checked()
+    };
+    rig.heard(focus_tell(1, 1, Some(still))).nothing();
+    assert_eq!(rig.decided(), ["refused Repeat"]);
+}
+
+/// A focus inside a larger window, whose program reports another element
+/// focused, has no node, since the window's element is another too: it asks and
+/// says no text, where NVDA says the selection or caret line of the object it
+/// announces (`docs/parity/focus-announcement.md`, "Text on focus").
+#[test]
+fn a_focus_whose_program_and_window_answer_another_element_says_no_text() {
+    let mut rig = moved_on();
+    assert_eq!(finds(&mut rig, 3, 1), WITH_NO_TEXT);
+}
+
+/// A window gone before its element is asked for leaves its focus said with no
+/// text, whether the request or its step found it gone.
+#[test]
+fn a_focus_whose_window_goes_before_its_element_is_read_says_no_text() {
+    let step = StepOutcome::NotThere(Missing::Object);
+    for gone in [Outcome::NotThere, answered([step])] {
+        let mut rig = moved_on();
+        assert_eq!(rig.answer(APP, gone), WITH_NO_TEXT);
+    }
+}
+
+/// The program's reader ends while the window's element is asked for: the focus
+/// is committed detached, and the new reader's find attaches it.
+#[test]
+fn a_reader_that_ends_as_the_windows_element_is_read_detaches_the_focus() {
+    let mut rig = moved_on();
+    let did = rig.step(Input::PipeEnded(rig.generation(APP)));
+    let [work, stop, say] = WITH_NO_TEXT;
+    assert_eq!(did, ["close gone", work, stop, say]);
+    let did = rig.pass(std::time::Duration::ZERO);
+    assert_eq!(did, ["open 40", "launch Outpost"]);
+    assert!(rig.read(|core| core.focus().detached()));
+    rig.decided();
+    rig.ended();
+}
+
+/// Focus moves to another control while the window's element is asked for: the
+/// newer focus waits its turn, as NVDA's next event does, and the first is said
+/// with its text until then.
+#[test]
+fn a_focus_told_as_the_windows_element_is_read_follows_the_first() {
+    let mut rig = moved_on();
+    focuses(&mut rig, 2, 1).nothing();
+    assert_eq!(finds(&mut rig, 1, 1), reading());
+    let did = rig.answer(APP, answered(text(false, whole(""), "alpha")));
+    let next = ["say c1 Document alpha", "ask Listener Read Ancestors"];
+    assert_eq!(did, next);
 }
 
 /// A text read with no answer says nothing of the focus, as a focus read

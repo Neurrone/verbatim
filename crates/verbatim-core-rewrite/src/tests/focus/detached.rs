@@ -441,6 +441,7 @@ fn the_end_of_the_readers_run_leaves_an_unfound_focus_as_it_was() {
         [
             "ask Listener Read Ancestors",
             "ask 40 Read",
+            "ask 40 Read",
             "work FocusWindow(Foreground)",
             "stop all speech",
             "say c1"

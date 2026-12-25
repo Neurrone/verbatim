@@ -485,7 +485,8 @@ pub(super) fn refinds(rig: &mut Rig, number: u64, window: u64) -> Did {
 }
 
 /// A focus on control `number` in window 1, its walk given `ancestors` up to
-/// `end`, and the application reporting control `focused`: what Core did.
+/// `end`, and the application reporting control `focused`, which it answers as
+/// the element of the focus's window too when that is asked for: what Core did.
 #[track_caller]
 pub(super) fn gains(
     rig: &mut Rig,
@@ -496,6 +497,9 @@ pub(super) fn gains(
     let mut did = focuses(rig, number, 1);
     did.push(hears(rig, number, 1, ancestors, end));
     did.push(finds(rig, focused, 1));
+    if focused != number {
+        did.push(finds(rig, focused, 1));
+    }
     did
 }
 

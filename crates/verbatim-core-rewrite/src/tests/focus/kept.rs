@@ -226,7 +226,12 @@ fn a_focus_has_a_node_only_if_the_focused_element_is_its_own() {
         let watched = has_node.then_some("ask 40 Follow");
         let cut = ["work FocusWindow(Foreground)", "stop all speech", "say c1"];
         let did: Vec<_> = watched.into_iter().chain(cut).collect();
-        let found = rig.answer(APP, crate::tests::inputs::answered(steps));
+        let mut found = rig.answer(APP, crate::tests::inputs::answered(steps));
+        if identified_read && !has_node {
+            // Its window's element is asked for next, and is another too.
+            assert_eq!(found, ["ask 40 Read"], "{label}");
+            found = crate::tests::inputs::finds(&mut rig, 2, 1);
+        }
         assert_eq!(found, did, "{label}");
         let found = has_node.then_some(1);
         let mut expected = live(2, found, &[1]);

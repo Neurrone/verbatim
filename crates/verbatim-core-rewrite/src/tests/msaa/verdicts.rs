@@ -345,6 +345,10 @@ fn the_probe_of_the_outposts_completion_is_written() {
                 walked
             ]
         ),
+        ["ask 40 Read"]
+    );
+    assert_eq!(
+        finds(&mut rig, 8, 1),
         ["work FocusWindow(Foreground)", "stop all speech", "say c1"]
     );
     a_verdict_stands(&mut rig);

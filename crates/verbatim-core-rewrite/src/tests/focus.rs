@@ -208,13 +208,14 @@ fn a_focus_whose_node_is_not_found_is_committed_unfound() {
     let did = gains(&mut rig, 1, (&[2], ReaderCrossingWalkEnd::Exhausted), 1);
     assert_eq!(did, FOUND);
     assert_eq!(reacted(&mut rig), [entered(2), gained(1, true)]);
-    // The application reports another element focused, as Start's search
-    // results do.
+    // The application reports another element focused, and its window's
+    // element is another, as Start's search results do.
     let did = gains(&mut rig, 4, (&[], ReaderCrossingWalkEnd::Exhausted), 9);
     // Control 1 left the ancestry, so its speech is dropped; the walk met
     // nothing, so the foreground steps run.
     let unfound = [
         "ask Listener Read Ancestors",
+        "ask 40 Read",
         "ask 40 Read",
         "drop stale 1",
         "work FocusWindow(Foreground)",
@@ -233,6 +234,7 @@ fn a_first_focus_not_found_is_committed_unfound() {
     let did = gains(&mut rig, 1, (&[2], ReaderCrossingWalkEnd::Exhausted), 9);
     let unfound = [
         "ask Listener Read Ancestors",
+        "ask 40 Read",
         "ask 40 Read",
         "work FocusWindow(Foreground)",
         "stop all speech",

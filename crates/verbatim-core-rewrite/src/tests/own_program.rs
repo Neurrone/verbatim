@@ -60,7 +60,12 @@ fn commits_in(rig: &mut Rig, read: NodeRead) -> Did {
         rig.answer(Peer::Listener, super::inputs::answered(steps)),
         ["ask 40 Read"]
     );
-    finds(rig, 1, 1)
+    let found = finds(rig, 1, 1);
+    if found.lines == ["ask 40 Read"] {
+        // Its window's element, asked for next, is no more the event's.
+        return found.and(finds(rig, 1, 1));
+    }
+    found
 }
 
 /// The commit's requests and cut, then `said`.
@@ -161,7 +166,11 @@ fn frame(run: ProcessRun, children: u32) -> NodeRead {
 fn verbatims_childless_frame_is_a_generic_client_and_silent() {
     // An MSAA focus has no watch to follow.
     let committed = |said: &[&str]| {
-        let did = ["work FocusWindow(Foreground)", "stop all speech"];
+        let did = [
+            "ask 40 Read",
+            "work FocusWindow(Foreground)",
+            "stop all speech",
+        ];
         did.iter()
             .chain(said)
             .map(|it| (*it).to_owned())
