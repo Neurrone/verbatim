@@ -102,8 +102,8 @@ impl Controls {
 
     /// The next `count` events of `kinds` that `listener` hears of these
     /// controls: the kind, the control and the child id of each, whose object is
-    /// the client area. One more than a test expects comes in the place of the
-    /// next it waits for, which then differs.
+    /// the client area; and after them any more that Windows was told of by then,
+    /// so that one a test does not expect differs from what it expects.
     pub fn heard(
         &self,
         listener: &Listener,
@@ -114,6 +114,10 @@ impl Controls {
             self.check_box,
             self.same,
             self.own,
+            self.save,
+            self.history,
+            self.updates,
+            self.progress,
             self.combo_box,
             self.slider,
             self.tree,
@@ -121,7 +125,8 @@ impl Controls {
             self.files,
             self.days,
         ];
-        let heard = listener.win_events(&windows, kinds, count);
+        let mut heard = listener.win_events(&windows, kinds, count);
+        heard.extend(listener.win_events_left(&windows, kinds));
         let changes = heard.iter().map(|tell| {
             assert_eq!(tell.ids.object, CLIENT, "{tell:?}");
             (tell.event.kind(), tell.ids.window, tell.ids.child)

@@ -17,7 +17,11 @@ use verbatim_reader_rules_rewrite::shell::Item;
 use verbatim_recording::recorder::testing::by;
 use verbatim_win32::threads::Mta;
 
-use super::WAIT;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::Accessibility::NotifyWinEvent;
+use windows::Win32::UI::WindowsAndMessaging::EVENT_SYSTEM_ALERT;
+
+use super::{CLIENT, WAIT};
 
 /// What listens to the desktop until it is dropped.
 pub struct Listener {
@@ -100,6 +104,49 @@ impl Listener {
             }
             Listened::WinEvent(_) | Listened::Uia(_) => None,
         })
+    }
+
+    /// The `WinEvent`s of `kinds` that name a window of `windows` and that
+    /// Windows was told of before this call: every one until it hears an event
+    /// this process raises now of `windows`' first, an alert of a child no
+    /// control has. Windows hands a hook's thread its events in the order they
+    /// were raised.
+    ///
+    /// # Panics
+    ///
+    /// When the alert does not come within [`WAIT`].
+    pub fn win_events_left(
+        &self,
+        windows: &[WindowHandle],
+        kinds: &[EventKind],
+    ) -> Vec<WinEventTell> {
+        const LAST: i32 = 0x7EAD;
+        let marked = *windows.first().expect("a window to raise an alert of");
+        #[expect(unsafe_code, reason = "an event raised of another process's window")]
+        // SAFETY: the call takes no pointer.
+        unsafe {
+            NotifyWinEvent(
+                EVENT_SYSTEM_ALERT,
+                HWND(isize::from(marked) as *mut _),
+                CLIENT,
+                LAST,
+            );
+        }
+        let left = std::cell::RefCell::new(Vec::new());
+        self.next(1, |heard| {
+            let Listened::WinEvent(tell) = heard else {
+                return None;
+            };
+            let last = (EventKind::Alert, marked, LAST);
+            if (tell.event.kind(), tell.ids.window, tell.ids.child) == last {
+                return Some(());
+            }
+            if windows.contains(&tell.ids.window) && kinds.contains(&tell.event.kind()) {
+                left.borrow_mut().push(tell);
+            }
+            None
+        });
+        left.into_inner()
     }
 
     /// The next `count` `WinEvent`s of `kinds` that the thread of `window` raised,

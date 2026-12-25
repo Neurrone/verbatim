@@ -4,6 +4,7 @@
 use verbatim_model::WindowHandle;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::EventKind::{StateChange, ValueChange};
+use windows::Win32::UI::Controls::PBM_SETPOS;
 use windows::Win32::UI::WindowsAndMessaging::{CB_SETCURSEL, WM_USER};
 
 use crate::common::control::{Controls, DOWN, RIGHT, key, send};
@@ -23,7 +24,8 @@ fn value(control: WindowHandle) -> Option<PropertyValue> {
 /// Each control names itself, and a read then answers the new value. A combo
 /// box whose choice its own program sets (`CB_SETCURSEL`) raises none, so the
 /// one event is the key's. A slider first says that the part past its thumb
-/// changed, which is another object than the slider.
+/// changed, which is another object than the slider. A progress bar says each
+/// new position.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn delivered() {
@@ -49,6 +51,11 @@ fn delivered() {
     key(on.slider, RIGHT, None);
     assert_eq!(on.changes(&listener, 2), moved);
     assert_eq!(value(on.slider), text("51"));
+
+    assert_eq!(value(on.progress), text("43%"));
+    send(on.progress, PBM_SETPOS, 50, 0);
+    assert_eq!(on.changes(&listener, 1), [(ValueChange, on.progress, 0)]);
+    assert_eq!(value(on.progress), text("50%"));
 }
 
 /// Changes of two controls are heard in the order they were made.

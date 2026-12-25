@@ -16,7 +16,7 @@ use crate::common::{
     Child, FOLLOW, MockApp, Reader, WAIT, follow_as, node_of, property, reached, text,
 };
 
-/// Follows of each control of the fixture, and what they hear.
+/// Follows of controls of a fixture, and what they hear.
 struct Follows {
     reader: Reader,
     heard: mpsc::Receiver<FollowHeard<Element>>,
@@ -24,14 +24,15 @@ struct Follows {
 }
 
 impl Follows {
-    fn of(app: &MockApp) -> Self {
+    /// Of each of `children`, whose follows are numbered in their order.
+    fn of(app: &MockApp, children: &[Child]) -> Self {
         let (sent, heard) = mpsc::channel();
         let mut reader = Reader::delivering(Arc::new(move |delivered| {
             // The test may have stopped waiting; a later event goes nowhere.
             let _ = sent.send(delivered);
         }));
         let mut all = Vec::new();
-        for (number, child) in (FOLLOW..).zip([Child::Notes, Child::Level, Child::Bare]) {
+        for (number, child) in (FOLLOW..).zip(children.iter().copied()) {
             let (node, kept) = reached(app, child, |steps| reader.keep(steps));
             all.push(kept);
             let (node, _) = node_of(&mut |steps| reader.keep(steps), &node);
@@ -73,7 +74,7 @@ impl Follows {
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn delivered() {
     let mut app = MockApp::start_changes();
-    let follows = Follows::of(&app);
+    let follows = Follows::of(&app, &[Child::Notes, Child::Level, Child::Bare]);
     let milk = || Some(text("Milk"));
     let mut wrong = Vec::new();
     let states = Changed::States;
@@ -141,23 +142,54 @@ fn delivered() {
     assert_eq!(wrong, [""; 0]);
     assert_eq!(FOLLOWED.len(), 9, "each followed property is raised here");
     follows.end();
+    drop(app);
+    a_progress_bars_new_value();
 }
 
-/// Changes of two properties of one element are heard in the order they were
-/// made. A read made for the first finds what the control says by then, a name
-/// it was given since.
+/// A progress bar's new range value is told as its value, and what is read then is
+/// the part of the whole the bar says it is at, not the event's number.
+fn a_progress_bars_new_value() {
+    let mut app = MockApp::start_events();
+    let follows = Follows::of(&app, &[Child::Level]);
+    let read = |app: &MockApp| property(app, Child::Level, PropertyId::Value);
+    assert_eq!(read(&app), text("43%"));
+    app.apply("raise level 30047 50.0");
+    assert_eq!(follows.next(), Changed::Value);
+    assert_eq!(read(&app), text("43%"));
+    follows.end();
+}
+
+/// Changes of three properties of one element are heard in the order they were
+/// made. Of two changes of one property, one comes at least: Windows promises a
+/// client that has it coalesce events, as Verbatim's does, only "a subset where
+/// duplicate events are detected and filtered" (`IUIAutomation6::CoalesceEvents`),
+/// and says nothing of which are duplicates. So a read as the last one comes,
+/// which finds the name the control has by then, is all Verbatim may rest on.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn order() {
     let mut app = MockApp::start_changes();
-    let follows = Follows::of(&app);
+    let follows = Follows::of(&app, &[Child::Notes]);
     app.apply("set-name notes One");
     app.apply("raise notes 30045");
-    assert_eq!(follows.next(), Changed::Name);
-    assert_eq!(follows.next(), Changed::Value);
+    app.apply("raise notes 30013");
+    let three = [follows.next(), follows.next(), follows.next()];
+    assert_eq!(three, [Changed::Name, Changed::Value, Changed::Description]);
     app.apply("set-name notes Two");
     app.apply("set-name notes Three");
-    assert_eq!(follows.next(), Changed::Name);
+    app.apply("raise notes 30026");
+    let mut names = 0;
+    loop {
+        match follows.next() {
+            Changed::Name => names += 1,
+            Changed::ItemStatus => break,
+            other @ (Changed::Value
+            | Changed::States(_)
+            | Changed::Description
+            | Changed::Suggestions) => panic!("not a change that was raised: {other:?}"),
+        }
+    }
+    assert!((1..=2).contains(&names), "{names} changes of the name");
     assert_eq!(
         property(&app, Child::Notes, PropertyId::Name),
         text("Three")

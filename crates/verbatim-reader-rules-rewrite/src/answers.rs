@@ -43,8 +43,8 @@ pub fn value(raw: &Raw) -> Result<Value, CallError> {
     new_value(raw).map_err(CallError::Failed)
 }
 
-/// A property's new value as a change event gives it: as [`value`], but
-/// for no call, so only a value of a type no reader reads fails.
+/// The value `raw` is, for one that is not a call's whole answer, such as a text
+/// attribute's: as [`value`], but only a value of a type no reader reads fails.
 ///
 /// # Errors
 ///
