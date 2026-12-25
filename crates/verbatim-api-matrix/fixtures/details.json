@@ -25,6 +25,6 @@
       "states": ["read_only"],
       "cell": { "row": 2, "column": 1, "row_span": 2, "column_span": 3, "grid": "notes" }
     },
-    { "id": "bare", "role": "unknown", "content": false }
+    { "id": "bare", "role": "unknown", "content": false, "states": ["offscreen"] }
   ]
 }

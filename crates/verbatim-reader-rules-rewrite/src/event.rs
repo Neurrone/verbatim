@@ -450,7 +450,9 @@ pub fn uia_heard<P: CallbackApis + Witnessed>(
 /// 0003): a notification of a terminal's text area, one for each few lines
 /// of its output, as a terminal's text is read for what is new and not told
 /// by them; and a range value's change of anything but a progress bar, as a
-/// scroll bar raises it too, and a slider's is told by its follow.
+/// scroll bar raises it too. A focused slider's is told by its follow; one
+/// whose thumb has the focus is told by neither, where NVDA speaks it
+/// (`SensitiveSlider.event_valueChange`, `NVDAObjects/UIA/__init__.py` 2714).
 fn unwanted<P: CallbackApis + Witnessed>(
     api: &mut P,
     kind: EventKind,

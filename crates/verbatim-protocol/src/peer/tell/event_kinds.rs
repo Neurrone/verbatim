@@ -15,7 +15,8 @@ use crate::peer::{AppFailure, CachedId};
 /// (`UIAHandler/__init__.py` 61 to 74), by which a control's behaviours and
 /// the rules of extensions tell it apart, and the Value pattern's presence,
 /// which decides whether a told range value is the control's value, as only
-/// a control with no Value pattern has its range value as its value. A
+/// a control with no Value pattern has its range value as its value, and
+/// whether it is off screen, where NVDA says nothing of a progress bar. A
 /// property's change also carries what the changed property is read from.
 ///
 /// One list for every kind, which no extension grows, since a registration
@@ -33,6 +34,7 @@ pub(super) const UIA_CACHED: &[CachedId] = &[
     CachedId::FrameworkId,
     CachedId::ProviderDescription,
     CachedId::ControlType,
+    CachedId::Offscreen,
 ];
 
 /// Who tells Core of a kind of event (ADR 0003, "Who holds what": each

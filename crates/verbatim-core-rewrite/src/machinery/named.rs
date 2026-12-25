@@ -144,6 +144,7 @@ impl Named {
             | PropertyId::FocusInside
             | PropertyId::WindowFocused
             | PropertyId::ProviderDescription
+            | PropertyId::Offscreen
             | PropertyId::ControlType
             | PropertyId::RowSpan
             | PropertyId::ColumnSpan

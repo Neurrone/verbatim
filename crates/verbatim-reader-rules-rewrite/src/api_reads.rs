@@ -66,8 +66,9 @@ impl UiaRead {
     /// value answers as an empty one:
     /// false for a read of the nearest window's facts from Windows, absent
     /// only when that window is gone, but for its parent's class; for whether
-    /// it is content, which it is unless it says not; and for the description
-    /// of its provider, which UI Automation makes for every element.
+    /// it is content, which it is unless it says not; for whether it is off
+    /// screen, which it is not unless it says so; and for the description of
+    /// its provider, which UI Automation makes for every element.
     #[must_use]
     pub const fn can_miss(self) -> bool {
         !matches!(
@@ -78,6 +79,7 @@ impl UiaRead {
                     | CachedId::WindowControlId
                     | CachedId::IsContent
                     | CachedId::ProviderDescription
+                    | CachedId::Offscreen
             )
         )
     }
@@ -432,6 +434,7 @@ pub const fn cached(id: CachedId) -> CachedRead {
         ),
         CachedId::FrameworkId => (&[uia::FRAMEWORK_ID], UiaConversion::Text),
         CachedId::ProviderDescription => (&[uia::PROVIDER_DESCRIPTION], UiaConversion::Text),
+        CachedId::Offscreen => (&[uia::IS_OFFSCREEN], UiaConversion::Flag),
         CachedId::ItemStatus => (&[uia::ITEM_STATUS], UiaConversion::Text),
         CachedId::ControlType => (&[uia::CONTROL_TYPE], UiaConversion::ControlType),
         CachedId::RowSpan => (&[uia::GRID_ITEM_ROW_SPAN], UiaConversion::Count),
@@ -480,6 +483,7 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
         PropertyId::Suggestions => UiaRead::Suggestions,
         PropertyId::FrameworkId => UiaRead::Cached(CachedId::FrameworkId),
         PropertyId::ProviderDescription => UiaRead::Cached(CachedId::ProviderDescription),
+        PropertyId::Offscreen => UiaRead::Cached(CachedId::Offscreen),
         PropertyId::ItemStatus => UiaRead::Cached(CachedId::ItemStatus),
         PropertyId::ControlType => UiaRead::Cached(CachedId::ControlType),
         PropertyId::RowSpan => UiaRead::Cached(CachedId::RowSpan),
@@ -541,6 +545,7 @@ pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
         | PropertyId::IsContent
         | PropertyId::FrameworkId
         | PropertyId::ProviderDescription
+        | PropertyId::Offscreen
         | PropertyId::ItemStatus
         | PropertyId::ControlType
         | PropertyId::RowSpan
@@ -595,6 +600,7 @@ pub const fn ia2(id: PropertyId) -> Option<Ia2Read> {
         | PropertyId::WindowFocused
         | PropertyId::FrameworkId
         | PropertyId::ProviderDescription
+        | PropertyId::Offscreen
         | PropertyId::ItemStatus
         | PropertyId::ControlType
         | PropertyId::RowSpan

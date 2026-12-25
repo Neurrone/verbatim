@@ -33,7 +33,7 @@ fn every_property_has_one_entry_in_the_table_in_order() {
             1
         );
     }
-    assert_eq!(PROPERTIES.len(), 45);
+    assert_eq!(PROPERTIES.len(), 46);
 }
 
 #[test]

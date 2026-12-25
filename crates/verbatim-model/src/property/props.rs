@@ -214,6 +214,12 @@ marker!(
     Text
 );
 marker!(
+    /// [`PropertyId::Offscreen`].
+    Offscreen,
+    bool,
+    Flag
+);
+marker!(
     /// [`PropertyId::ItemStatus`].
     ItemStatus,
     String,

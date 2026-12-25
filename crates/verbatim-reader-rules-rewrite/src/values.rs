@@ -372,6 +372,7 @@ pub fn read_plain<P: Apis>(
             | PropertyId::Ia2Attributes
             | PropertyId::Ia2UniqueId
             | PropertyId::ProviderDescription
+            | PropertyId::Offscreen
             | PropertyId::ItemStatus
             | PropertyId::ControlType
             | PropertyId::RowSpan

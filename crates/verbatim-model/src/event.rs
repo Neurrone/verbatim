@@ -352,7 +352,7 @@ impl Percent {
     }
 
     /// The percentage `value` is along the range from `minimum` to
-    /// `maximum`, rounded to a whole percent, as NVDA's progress bar overlay
+    /// `maximum`, rounded to a whole percent, a half to the even one, as NVDA's progress bar overlay
     /// reads a UIA bar's range value; with no range, `value` itself, as the
     /// pattern gave it, as that overlay uses it. `None` for values that are
     /// not finite numbers.
@@ -367,7 +367,7 @@ impl Percent {
         } else {
             (value - minimum) / (maximum - minimum) * 100.0
         };
-        Self::of_fraction(percentage.round() / 100.0)
+        Self::of_fraction(percentage.round_ties_even() / 100.0)
     }
 
     /// The percentage a bar's text value says, as NVDA reads it: a number
@@ -478,6 +478,9 @@ mod percent_tests {
         assert_eq!(of(500.0, 0.0, 1000.0), Percent::parse("50"));
         assert_eq!(of(50.0, 50.0, 50.0), Percent::parse("50"));
         assert_eq!(of(f64::NAN, 0.0, 100.0), None);
+        // A half goes to the even whole percent, as Python's `round` takes it.
+        assert_eq!(of(1.0, 0.0, 8.0), Percent::parse("12"));
+        assert_eq!(of(3.0, 0.0, 8.0), Percent::parse("38"));
     }
 
     /// A value's text, within its percent signs, held between 0 and 100,

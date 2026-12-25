@@ -298,6 +298,14 @@ pub(super) const PROVIDER_DESCRIPTION: PropertyEntry = PropertyEntry {
     detail: None,
 };
 
+pub(super) const OFFSCREEN: PropertyEntry = PropertyEntry {
+    id: PropertyId::Offscreen,
+    name: "off screen",
+    kind: ValueKind::Flag,
+    apis: PropertyApis::UIA,
+    detail: None,
+};
+
 pub(super) const ITEM_STATUS: PropertyEntry = PropertyEntry {
     id: PropertyId::ItemStatus,
     name: "item status",
@@ -399,6 +407,7 @@ pub const PROPERTIES: &[PropertyEntry] = &[
     CLIENT_CHILD_COUNT,
     FRAMEWORK_ID,
     PROVIDER_DESCRIPTION,
+    OFFSCREEN,
     ITEM_STATUS,
     CONTROL_TYPE,
     ROW_SPAN,

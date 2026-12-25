@@ -274,7 +274,8 @@ struct Carries {
     states: announcement::Change<Option<StateSet>>,
     description: announcement::Change<Option<String>>,
     /// Whether the control's states can leave out that its document is
-    /// read-only: it has a text, and no Value pattern that says so itself. The
+    /// read-only: it has a text, or did not say, and has no Value pattern
+    /// that says so itself. The
     /// reader asks the document with a call (`_getReadOnlyState`,
     /// `NVDAObjects/UIA/__init__.py` 2105 to 2119), which no event's handler may
     /// make, so what a read found is kept through a told change of the rest.
@@ -283,10 +284,10 @@ struct Carries {
 
 impl Carries {
     /// What `told` carries, with a change of `changed` when it tells a
-    /// property's. A name is taken only as the change itself: every event has
-    /// its control's cached, and one whose read failed beside another
-    /// property's change would clear the name kept. A new name is told by its
-    /// own change.
+    /// property's. A name is taken only as the change itself, since every event
+    /// has its control's cached and a new one is told by its own change. A
+    /// value whose read failed beside another property's change is not taken,
+    /// as it would clear the one kept.
     fn of(told: &Cached, changed: Option<PropertyId>) -> Self {
         let name = if changed == Some(PropertyId::Name) {
             value::<props::Name>(told)
@@ -298,7 +299,7 @@ impl Carries {
         // is not supported (`NVDAObjects/UIA/__init__.py` 2370 to 2375). A
         // control with one, or not known to lack one, keeps what was known:
         // its Value's own change tells the value.
-        let now = match value::<props::Value>(told) {
+        let now = match beside::<props::Value>(told, changed) {
             announcement::Change::Keep => match cached::<props::HasValuePattern>(told) {
                 Ok(Some(false)) => match range_value(told) {
                     announcement::Change::To(Some(range)) => announcement::Change::To(Some(range)),
@@ -312,11 +313,12 @@ impl Carries {
         };
         Self {
             name,
-            role: value::<props::Role>(told),
+            role: beside::<props::Role>(told, changed),
             value: now,
-            states: value::<props::States>(told),
-            description: value::<props::Description>(told),
-            document_unasked: matches!(cached::<props::HasTextPattern>(told), Ok(Some(true)))
+            states: beside::<props::States>(told, changed),
+            description: beside::<props::Description>(told, changed),
+            document_unasked: (failed::<props::HasTextPattern>(told)
+                || matches!(cached::<props::HasTextPattern>(told), Ok(Some(true))))
                 && !matches!(cached::<props::HasValuePattern>(told), Ok(Some(true))),
         }
     }
@@ -376,6 +378,23 @@ fn value<P: Property>(told: &Cached) -> announcement::Change<Option<P::Value>> {
     announcement::Change::To(answer.value.clone().or_empty().and_then(P::take))
 }
 
+/// Whether `told` carries `P`, its read failed.
+fn failed<P: Property>(told: &Cached) -> bool {
+    told.answer(P::ID).is_some_and(|read| read.value.is_err())
+}
+
+/// What `told` carries for `P` with a change of `changed`: as [`value`], but
+/// `Keep` when its read failed beside another property's change.
+fn beside<P: Property>(
+    told: &Cached,
+    changed: Option<PropertyId>,
+) -> announcement::Change<Option<P::Value>> {
+    if changed != Some(P::ID) && failed::<P>(told) {
+        return announcement::Change::Keep;
+    }
+    value::<P>(told)
+}
+
 /// The value a carried range value stands for, as NVDA writes it.
 fn range_value(told: &Cached) -> announcement::Change<Option<String>> {
     match value::<props::RangeValue>(told) {
@@ -393,8 +412,8 @@ mod tests {
     use verbatim_protocol::peer::{AppFailure, Cached, PropertyRead, PropertyReads};
 
     use super::{Becomes, Carries, MadeByCore, becomes, nothing_read};
-    use crate::features::Placed;
     use crate::features::announcement::Presented;
+    use crate::features::{FocusRead, FocusReadFields, Placed};
     use crate::objects::behaviours::{Judged, Rules};
 
     /// A change of states is told from the event's cache, which cannot say that
@@ -454,6 +473,77 @@ mod tests {
         assert_eq!(after(Err(AppFailure::TimedOut), value), kept);
         assert_eq!(after(text("New"), value), kept);
         assert_eq!(after(text("New"), name), Some("New".to_owned()));
+    }
+
+    /// Each value a property's change carries, its read failing beside the
+    /// change, clears nothing of what a read of the focus found.
+    #[test]
+    fn a_failed_read_beside_a_change_clears_nothing() {
+        let text = |text: &str| Ok(Some(PropertyValue::Text(text.to_owned())));
+        let range = verbatim_model::property::Number::finite(5.0).expect("finite");
+        let new = [
+            (PropertyId::Name, text("new")),
+            (PropertyId::Value, text("new")),
+            (
+                PropertyId::RangeValue,
+                Ok(Some(PropertyValue::Number(range))),
+            ),
+            (PropertyId::Description, text("new")),
+            (
+                PropertyId::States,
+                Ok(Some(PropertyValue::States(StateSet::default()))),
+            ),
+        ];
+        let kept = || {
+            FocusRead::new(FocusReadFields {
+                name: Ok(Some("Kept name".to_owned())),
+                role: Ok(Some(verbatim_model::Role::EditableText)),
+                value: Ok(Some("Kept value".to_owned())),
+                states: Ok(Some([State::ReadOnly].into_iter().collect())),
+                description: Ok(Some("Kept description".to_owned())),
+                position_in_set: Ok(None),
+                set_size: Ok(None),
+                is_content: Ok(None),
+                system_menu: Ok(None),
+                automation_id: Ok(None),
+                ia2_attributes: Ok(None),
+            })
+        };
+        let cached = K::UiaPropertyChanged.entry().cached.iter();
+        let mut failing: Vec<PropertyId> = cached.map(|id| id.id()).collect();
+        failing.extend(new.iter().map(|(id, _)| *id));
+        failing.dedup();
+        for (changed, value) in &new {
+            for id in failing.iter().filter(|id| *id != changed) {
+                let mut reads = vec![(*changed, value.clone())];
+                for (flag, set) in [
+                    (PropertyId::HasTextPattern, true),
+                    (PropertyId::HasValuePattern, false),
+                ] {
+                    if flag != *id {
+                        reads.push((flag, Ok(Some(PropertyValue::Flag(set)))));
+                    }
+                }
+                reads.push((*id, Err(AppFailure::TimedOut)));
+                let reads = reads.into_iter();
+                let reads = reads.map(|(id, value)| PropertyRead { id, value });
+                let told = Cached::new(PropertyReads(reads.collect())).expect("of their kinds");
+                let after = Carries::of(&told, Some(*changed)).update(&kept());
+                let what = format!("{id:?} failing beside {changed:?}");
+                let kept = kept();
+                assert_eq!(after.role(), kept.role(), "{what}");
+                assert_eq!(after.states(), kept.states(), "{what}");
+                if *changed != PropertyId::Name {
+                    assert_eq!(after.name(), kept.name(), "{what}");
+                }
+                if *changed != PropertyId::Description {
+                    assert_eq!(after.description(), kept.description(), "{what}");
+                }
+                if !matches!(changed, PropertyId::Value | PropertyId::RangeValue) {
+                    assert_eq!(after.value(), kept.value(), "{what}");
+                }
+            }
+        }
     }
 
     /// The variant of `What` an event becomes, `None` for none.

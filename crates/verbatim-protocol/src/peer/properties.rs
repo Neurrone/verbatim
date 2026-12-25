@@ -168,6 +168,7 @@ cached_ids!(
     ListShortcut,
     FrameworkId,
     ProviderDescription,
+    Offscreen,
     ItemStatus,
     ControlType,
     RowSpan,

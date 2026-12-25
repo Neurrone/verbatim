@@ -29,10 +29,10 @@ use table::{
     AUTOMATION_ID, CELL, CHILD_COUNT, CLASS_NAME, CLIENT_CHILD_COUNT, COLUMN_SPAN, COMBO_BOX_LIST,
     CONTROL_TYPE, DESCRIPTION, FOCUS_INSIDE, FRAMEWORK_ID, HAS_KEYBOARD_FOCUS, HAS_TEXT_PATTERN,
     HAS_VALUE_PATTERN, IA2_ATTRIBUTES, IA2_UNIQUE_ID, IS_CONTENT, ITEM_STATUS, KEYBOARD_SHORTCUT,
-    LEVEL, LIST_SHORTCUT, MSAA_ADDRESS, NAME, NATIVE_WINDOW, PARENT_WINDOW_CLASS, POSITION_IN_SET,
-    PROCESS, PROVIDER_DESCRIPTION, RANGE_VALUE, RECT, ROLE, ROW_SPAN, RUNTIME_ID, SET_SIZE, STATES,
-    SUGGESTIONS, SYSTEM_MENU, TABLE_COUNTS, UIA_PROVIDER, VALUE, VALUE_FROM_SELECTION,
-    WINDOW_CLASS, WINDOW_CONTROL_ID, WINDOW_FOCUSED, WINDOW_SHOWN,
+    LEVEL, LIST_SHORTCUT, MSAA_ADDRESS, NAME, NATIVE_WINDOW, OFFSCREEN, PARENT_WINDOW_CLASS,
+    POSITION_IN_SET, PROCESS, PROVIDER_DESCRIPTION, RANGE_VALUE, RECT, ROLE, ROW_SPAN, RUNTIME_ID,
+    SET_SIZE, STATES, SUGGESTIONS, SYSTEM_MENU, TABLE_COUNTS, UIA_PROVIDER, VALUE,
+    VALUE_FROM_SELECTION, WINDOW_CLASS, WINDOW_CONTROL_ID, WINDOW_FOCUSED, WINDOW_SHOWN,
 };
 pub use value::{
     Attribute, Attributes, Number, PropertyAnswer, PropertyValue, PropertyValues, SetMismatch,
@@ -146,6 +146,10 @@ pub enum PropertyId {
     FrameworkId,
     /// UI Automation's description of the providers that serve the object.
     ProviderDescription,
+    /// Whether UI Automation says that the object is off screen: cached with an
+    /// event whose states are not, as NVDA says nothing of a progress bar that
+    /// is (`nvda/source/NVDAObjects/behaviors.py` 44 to 52).
+    Offscreen,
     /// What the application says of the state of an object's item, as UI
     /// Automation's `ItemStatus` gives it (`nvda/source/UIAHandler/__init__.py`
     /// 236): told as the focus's changes, and read in no read set.
@@ -225,6 +229,7 @@ impl PropertyId {
             Self::ClientChildCount => &CLIENT_CHILD_COUNT,
             Self::FrameworkId => &FRAMEWORK_ID,
             Self::ProviderDescription => &PROVIDER_DESCRIPTION,
+            Self::Offscreen => &OFFSCREEN,
             Self::ItemStatus => &ITEM_STATUS,
             Self::ControlType => &CONTROL_TYPE,
             Self::RowSpan => &ROW_SPAN,

@@ -20,6 +20,7 @@ mod read_keyboard_shortcut;
 mod read_level;
 mod read_list_shortcut;
 mod read_name;
+mod read_offscreen;
 mod read_parent_window_class;
 mod read_position_in_set;
 mod read_provider_description;

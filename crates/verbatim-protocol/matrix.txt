@@ -538,6 +538,15 @@ read ProviderDescription
   java: not applicable, a UI Automation property
   office: not applicable, not an object model property
 
+read Offscreen
+  uia: supported uia::read_offscreen
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  messages: not applicable, read by UI Automation or MSAA, never by a window message
+  ia2: not applicable, a UI Automation property
+  java: not applicable, a UI Automation property
+  office: not applicable, not an object model property
+
 read ItemStatus
   uia: supported uia::read_item_status
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
