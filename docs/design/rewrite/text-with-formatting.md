@@ -446,9 +446,7 @@ It is built on the common reads, and both stay off main until they are recorded 
 - Formatting keys with no field yet: highlight colour, table information, text columns, section and column breaks, and hidden text, from Word's object model; its kinds of revision beside insertions and deletions, such as a formatting change or text moved (`NVDAObjects/window/winword.py` 1239 to 1242); vertical alignment, borders, second background colour and pattern, from Excel. All the office phase. Font family, from Java and the old Internet Explorer engine, comes with those sources. The line prefix, Word's bullet, is made by Core from the text.
 - Whether a control's whole text is blank, which decides if its label is spoken in its place (`NVDAObjects/UIA/web.py:236`). Core cannot see it when only part is read, so browse mode's design makes it a fact the source answers.
 
-The recordings committed today stop replaying with this change, since the caret keys and focuses then run other programs, as with the common reads. The one new recording replaces them in the same landing.
-
-**What the recordings hold:** in Notepad, the programs that read controls and formatting after each caret key and at each focus of a text, with NVDA's default settings; in the text box, a classic edit control, the plain read, with no call more. So the text phase can speak them without a new recording there. Word, web pages and settings that are off by default are in none of the ten scenarios, and are recorded when their phases add them.
+**What the recordings hold:** in Notepad, the programs that read controls and formatting after each caret key and at each focus of a text, with NVDA's default settings; in the text box, a classic edit control, the plain read, with no call more. So the text phase can speak them without a new recording there. A web page's text is in `web_page_lines`. Word and settings that are off by default are in no scenario, and are recorded when their phases add them.
 
 ## Review tables
 
