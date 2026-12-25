@@ -1,13 +1,9 @@
 # Verbatim quit while its own menu is open: the menu ends with the reader,
-# which exits cleanly. The reader starts on the text box, so what it says
-# as it starts is the same on every machine.
+# which exits cleanly.
 reference none Verbatim's own menu, which NVDA has no counterpart of
-start body
 fixture text-box text="alpha"
 
 body
-start-reader
-  until handled
 press verbatim+v
   until handled
 quit-reader

@@ -1,0 +1,12 @@
+# Verbatim's expected speech for core_crashes.
+
+step 1: fault crash
+sound start
+say Text edit multi line alpha beta
+
+step 2: fault panic-hook
+sound start
+say Text edit multi line alpha beta
+
+step 3: press downarrow
+say gamma

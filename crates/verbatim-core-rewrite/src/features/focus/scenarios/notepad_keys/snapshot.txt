@@ -1,0 +1,47 @@
+# Verbatim's expected speech for notepad_keys.
+
+step 1: press rightarrow
+say l
+
+step 2: press control+rightarrow
+say beta
+
+step 3: press downarrow
+say delta epsilon
+
+step 4: press home
+say d
+
+step 5: press alt
+say File collapsed Alt, F 1 of 3
+
+step 6: press alt
+say Text editor document delta epsilon
+
+step 7: hold alt 4
+say File collapsed Alt, F 1 of 3
+
+step 8: press escape
+say Text editor document delta epsilon
+
+step 9: press control+o
+say Open dialog File name:
+say File name: combo box collapsed
+say edit Alt+ n blank
+
+step 10: hold tab 4
+cut Files of type: combo box Text documents (*.txt) collapsed Alt+ t
+cut Encoding: combo box Auto-Detect collapsed
+cut Open button Alt+ o
+say Cancel button
+
+step 11: press alt+n
+say File name: combo box collapsed
+say edit Alt+ n blank
+
+step 12: press leftarrow
+say blank
+
+step 13: press escape
+say verbatim-e2e-notepad_keys-{run}.txt - Notepad
+say Text editor document delta epsilon

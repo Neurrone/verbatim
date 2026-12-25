@@ -1,0 +1,57 @@
+# NVDA's speech for text_box_keys.
+
+step 1: press rightarrow
+say l
+
+step 2: press control+rightarrow
+say beta
+
+step 3: press downarrow
+say blank
+
+step 4: press downarrow
+say a Bc
+
+step 5: press end
+say carriage return
+
+step 6: press leftarrow
+say c
+
+step 7: press leftarrow
+say B
+
+step 8: press leftarrow
+say space
+
+step 9: press home
+say a
+
+step 10: press downarrow, then hold shift 2, then press shift
+say In 1987 the 3,674 ships of the port carried 27,893 passengers and 467,829 boxes to 77 towns.
+
+step 11: press uparrow
+say a Bc
+
+step 12: press downarrow, then hold shift 2, then press uparrow
+cut In 1987 the 3,674 ships of the port carried 27,893 passengers and 467,829 boxes to 77 towns.
+say a Bc
+
+step 13: press control+end
+say three
+
+step 14: press home
+say t
+
+step 15: press uparrow
+say Go. If so, eight friends brought their lights through the streets of the town where the wind blew through the night and the ships should have stood in the port while the men who watched them thought that the storm might stretch through the night and through the bridge which their fathers thought through with their neighbours and yet the friends walked on through the church and through the school and through the house on the hill where the light shone through the windows because they had heard that the daughter whom they had thought of throughout had reached the beach with nothing with her other than the clothes which she had brought and the chest which they thought that she had brought through the rough weather so they climbed down the cliff together and thought that they should search through the weather until the moon came through the clouds and showed them the other things and there she was with the others whom she had brought through the weather although they never thought that they would get through.
+
+step 16: press uparrow
+say In 1987 the 3,674 ships of the port carried 27,893 passengers and 467,829 boxes to 77 towns.
+
+step 17: hold downarrow 2
+cut Go. If so, eight friends brought their lights through the streets of the town where the wind blew through the night and the ships should have stood in the port while the men who watched them thought that the storm might stretch through the night and through the bridge which their fathers thought through with their neighbours and yet the friends walked on through the church and through the school and through the house on the hill where the light shone through the windows because they had heard that the daughter whom they had thought of throughout had reached the beach with nothing with her other than the clothes which she had brought and the chest which they thought that she had brought through the rough weather so they climbed down the cliff together and thought that they should search through the weather until the moon came through the clouds and showed them the other things and there she was with the others whom she had brought through the weather although they never thought that they would get through.
+say three
+
+step 18: press control+home
+say alpha beta

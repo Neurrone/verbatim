@@ -74,21 +74,21 @@ The representation is designed first, then this read is built. What is spoken fr
 
 Every scenario with a recording is recorded again, once, after the last foundation above that changes what a recording holds.
 
-- [ ] Today's scenarios give way to these ten, each old one deleted once what replaces it passes, with `panic_core_in_notepad`, `panic_thread_in_notepad` and `hang_in_notepad`. Later work extends one of them before it adds another:
-  - A text box: caret keys, capitals, a pause and a long line; its first step brings the box to the front.
-  - File Explorer: `explorer_focus`, ending at "Inner 1 of 4". It loses its Enter and Backspace steps, because File Explorer gives its loading text, "Working on it...", the focus for a moment at each folder load, and whether a reader says it is chance. It runs on GitHub once it passes there repeatedly.
-  - Switching windows: File Explorer to the front, the text box to the front, then Down and a close in the middle of a line.
-  - Notepad, on a developer's machine alone: caret keys, the Alt menu and the Open dialog.
-  - The readers crash, over File Explorer and a text box: the listener, moves nobody hears, the listener again, the outposts, then Right.
-  - Core crashes, over a text box: a crash and a panic in the keyboard hook, then Down.
-  - An exit through the Verbatim menu.
-  - A quit with the Verbatim menu open.
-  - Theme sounds, over File Explorer and a text box whose first line is empty.
-  - A trace dump over a text box.
-- [ ] A scenario expecting silence after a key waits for evidence that its effects are raised.
-- [ ] Each moved scenario checked for timing races, fixed by waiting for evidence.
-- [ ] One startup and exit scenario, the only place startup speech is asserted.
-- [ ] The startup assertion removed from every scenario, once the startup scenario exists.
+- [ ] Nineteen older scenarios give way to these ten, each deleted once Dickson approves what covers it. Built and passing three times each against its snapshot. Later work extends one of them before it adds another:
+  - `text_box_keys`: caret keys, capitals, a pause and a long line. It has no step that brings the box to the front, since no other window that runs on GitHub's runner can be in front of it; `core_crashes` and `verbatim_menu_exit` have the box announced there.
+  - `explorer_items`, ending at "Inner 1 of 4". It opens no folder, because File Explorer gives its loading text, "Working on it...", the focus for a moment at each folder load, and whether a reader says it is chance. It runs on GitHub once it passes there repeatedly.
+  - `windows_in_turn`: File Explorer to the front, the text box to the front, then Down and a close in the middle of a line.
+  - `notepad_keys`, on a developer's machine alone: caret keys, the Alt menu and the Open dialog.
+  - `readers_crash`, over File Explorer and a text box: the listener, moves nobody hears, the listener again, the outposts, then Right.
+  - `core_crashes`, over a text box: a crash and a panic in the keyboard hook, then Down.
+  - `verbatim_menu_exit`: an exit through the Verbatim menu.
+  - `quit_with_the_verbatim_menu_open`.
+  - `theme_sounds`, over File Explorer and a text box whose first line is empty.
+  - `trace_dump`, over a text box.
+- [x] A scenario expecting silence after a key waits for evidence that its effects are raised. Only `hang_at_focus` expects it: its program is held still, so nothing is raised.
+- [x] Each moved scenario checked for timing races, fixed by waiting for evidence.
+- [x] One startup and exit scenario, `verbatim_menu_exit`, the only place startup speech is asserted.
+- [x] The startup assertion removed from every other scenario.
 - [x] `cargo xtask e2e --keep-recording` takes several scenarios, and `--failing-replay` adds every scenario whose recording fails its replay.
 - [ ] Every scenario replayed on every push and run live on Dickson's machine (Dickson, 2026-12-23).
 

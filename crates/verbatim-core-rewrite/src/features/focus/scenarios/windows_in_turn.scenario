@@ -1,0 +1,15 @@
+# File Explorer brought to the front, then the text box, which is closed while its
+# line is being said, so that File Explorer comes forward again.
+parity docs/parity/focus-context.md#window-announcement-on-switching-applications
+local-only on GitHub's runner File Explorer's list item focus never reached Verbatim's speech as the folder window opened (run 48535634044); it runs there once it passes there repeatedly (docs/flaky-tests.md)
+fixture explorer-folder files=items
+fixture text-box text=long-line.txt
+
+body
+front explorer-folder
+  until focus Inner
+front text-box
+  until caret 0
+press downarrow
+  then close
+  until focus Inner

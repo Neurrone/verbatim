@@ -1,0 +1,32 @@
+# The readers crashed while the run goes on, in windows read through UI Automation
+# (File Explorer) and through MSAA (the text box), each by an access violation that
+# its own exception filter ends it at. Core starts each again and says nothing but
+# the error sound of each end's defect line while the focus stays where it is
+# (docs/design/containment.md, section 1.6; ADR 0001, the silent re-take). A move
+# made while the listener was suspended, inside a window and between the two, is
+# read by Core itself once the new listener is registered (ADR 0003, "Limits
+# accepted"). A window brought forward next, which only the new listener hears,
+# and a caret key, which the text box's new outpost reads, are spoken as without
+# the crashes.
+reference none Verbatim's own replacement of a crashed reader, which NVDA has no counterpart of (docs/design/containment.md, section 1.6)
+local-only on GitHub's runner File Explorer's list item focus never reached Verbatim's speech as the folder window opened (run 48535634044); it runs there once it passes there repeatedly (docs/flaky-tests.md)
+fixture text-box text="gamma delta"
+fixture explorer-folder files=items
+
+body
+fault crash-listener
+  until handled
+unheard press downarrow
+  until focus alpha
+unheard front text-box
+  until caret 0
+unheard front explorer-folder
+  until focus alpha
+front text-box
+  until caret 0
+fault crash-listener
+  until handled
+fault crash-outposts
+  until handled
+press rightarrow
+  until caret 1

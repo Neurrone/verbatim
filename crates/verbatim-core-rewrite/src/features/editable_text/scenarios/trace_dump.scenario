@@ -1,0 +1,22 @@
+# Caret keys in the text box, Verbatim traced on small rings rather than recorded,
+# then dumped through its control plane's DumpRecorder: the dump, which
+# wraps Core's ring, replays from Core's checkpoints and says what the run
+# said after them (docs/design/trace.md, "5. Load and replay"). NVDA has no
+# trace to dump, so it is not run here; text_box_keys has its speech for such keys.
+reference none Verbatim's own dump of its trace, which NVDA has no counterpart of (docs/design/trace.md)
+fixture text-box text=five-lines.txt
+
+body
+press downarrow
+  until caret 8
+press downarrow
+  until caret 19
+press control+home
+  until caret 0
+press control+rightarrow
+  until caret 4
+press downarrow
+  until caret 12
+press control+end
+  until caret 48
+check dump

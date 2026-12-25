@@ -1,0 +1,15 @@
+# Verbatim's expected speech for windows_in_turn.
+
+step 1: front explorer-folder
+say verbatim-e2e-windows_in_turn-explorer-folder-{run} - File Explorer
+say Items View list
+say Inner not selected 1 of 4
+
+step 2: front text-box
+say Text edit multi line First
+
+step 3: press downarrow, then close
+cut This line goes on for long enough to be playing when another window comes forward
+say verbatim-e2e-windows_in_turn-explorer-folder-{run} - File Explorer
+say Items View list
+say Inner not selected 1 of 4

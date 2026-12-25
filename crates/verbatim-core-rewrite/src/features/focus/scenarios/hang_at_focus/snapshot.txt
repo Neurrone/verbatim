@@ -1,6 +1,6 @@
 # Verbatim's expected speech for hang_at_focus.
 
-step 1: hang text-box, then press downarrow uparrow rightarrow
+step 1: hang text-box, then press uparrow leftarrow home
 nothing
 
 step 2: front notepad
@@ -13,9 +13,7 @@ step 4: recover text-box
 nothing
 
 step 5: front text-box
-say verbatim-e2e-hang_at_focus-text-box-{run} window
-say Text window
 say Text edit multi line gamma delta
 
 step 6: press rightarrow
-say m
+say a

@@ -1,0 +1,23 @@
+# The theme of the scenario that holds sounds inside what is said. Its sounds
+# are the shared ones (sounds/readme.md), but for one that is nowhere, so that
+# its role is said in words.
+id = "sounds-for-a-list"
+name = "Sounds for a list"
+
+[indications.role-list]
+report = "speech-and-sound"
+sound = "focusMode.wav"
+gain = 50
+
+[indications.role-editable-text]
+report = "sound"
+sound = "suggestionsOpened.wav"
+
+[indications.role-window]
+report = "sound"
+sound = "no-such-sound.wav"
+
+[indications.blank]
+report = "sound"
+sound = "suggestionsClosed.wav"
+gain = 80

@@ -1,0 +1,31 @@
+# NVDA's speech for web_page_lines.
+
+step 1: press control+rightarrow
+say beta
+
+step 2: press control+rightarrow
+say gamma
+
+step 3: press downarrow
+say the same page link first link and more
+
+step 4: press home
+say t
+
+step 5: press control+rightarrow
+say same page link first
+
+step 6: press control+rightarrow
+say link
+
+step 7: press rightarrow
+say i
+
+step 8: press leftarrow
+say l
+
+step 9: press control+rightarrow
+say out of link and
+
+step 10: press downarrow
+say last words

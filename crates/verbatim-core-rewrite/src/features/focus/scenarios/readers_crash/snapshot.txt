@@ -1,0 +1,34 @@
+# Verbatim's expected speech for readers_crash.
+
+step 1: fault crash-listener
+sound error
+
+step 2: unheard press downarrow
+sound error
+say alpha 2 of 4
+
+step 3: unheard front text-box
+sound error
+say Text edit multi line gamma delta
+
+step 4: unheard front explorer-folder
+sound error
+say verbatim-e2e-readers_crash-explorer-folder-{run} - File Explorer
+say Items View list
+say alpha 2 of 4
+
+step 5: front text-box
+say Text edit multi line gamma delta
+
+step 6: fault crash-listener
+sound error
+
+step 7: fault crash-outposts
+sound error
+sound error
+sound error
+sound error
+sound error
+
+step 8: press rightarrow
+say a

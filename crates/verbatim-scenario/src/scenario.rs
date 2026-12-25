@@ -484,7 +484,6 @@ impl Scenario {
             );
         }
         scenario.closes_no_notepad()?;
-        scenario.focuses_no_item_by_front()?;
         scenario.starts_and_quits_in_its_place()?;
         scenario.caret_keys_wait_for_the_caret()?;
         scenario.faults_in_their_place()?;
@@ -495,12 +494,12 @@ impl Scenario {
 
     /// Refuses the reader's own verbs and evidence out of their place: a
     /// `start body` scenario's first step, and its only, is `start-reader`,
-    /// which sends no input and so ends `until handled` alone; `quit-reader`
-    /// is only in such a scenario, which has no NVDA run and opens at most
+    /// which sends no input and so ends `until handled` alone; such a scenario
+    /// has no NVDA run and opens at most
     /// one fixture, a text box, before the reader starts, in front for the
     /// reader to start on, since the text box is the one target whose
-    /// startup speech is the same on every machine; and `until exit` ends
-    /// only the last step.
+    /// startup speech is the same on every machine; `quit-reader` is only in a
+    /// scenario with no NVDA run; and `until exit` ends only the last step.
     fn starts_and_quits_in_its_place(&self) -> Result<(), String> {
         let in_front_alone = matches!(self.fixtures.as_slice(), [] | [Fixture::TextBox(_)]);
         if self.start == Start::InBody && !in_front_alone {
@@ -525,9 +524,9 @@ impl Scenario {
                     };
                     return Err(format!("{}: {why}", step.heading()));
                 }
-                if *action == Action::QuitReader && self.start != Start::InBody {
+                if *action == Action::QuitReader && self.reference == Reference::Nvda {
                     return Err(format!(
-                        "{}: quit-reader comes only in a start body scenario",
+                        "{}: Verbatim is quit through its own control plane, so a scenario that quits it says reference none",
                         step.heading()
                     ));
                 }
@@ -701,13 +700,23 @@ impl Scenario {
     /// before the reader's
     /// start or after its quit nowhere, so in a scenario that starts the
     /// reader before the body and opens a fixture, whose window the focus
-    /// spoken again is in. Such a scenario neither starts nor quits the
-    /// reader in its body ([`Scenario::starts_and_quits_in_its_place`]),
+    /// spoken again is in. Such a scenario neither starts the
+    /// reader in its body ([`Scenario::starts_and_quits_in_its_place`]) nor
+    /// quits it,
     /// so the restart's generations count from one launch. The same holds of an
     /// `unheard` step, which crashes the listener, but that it ends on the
     /// agent's evidence, since no reader hears what it does.
     fn faults_in_their_place(&self) -> Result<(), String> {
         let faulted = |action: &Action| matches!(action, Action::Fault(_) | Action::Unheard(_));
+        let quits = |step: &Step| step.actions().any(|action| *action == Action::QuitReader);
+        if self.steps.iter().any(|step| faulted(&step.action))
+            && let Some(step) = self.steps.iter().find(|step| quits(step))
+        {
+            return Err(format!(
+                "{}: a fault's scenario does not quit the reader",
+                step.heading()
+            ));
+        }
         for step in &self.steps {
             if step.then.iter().any(faulted) {
                 return Err(format!(
@@ -775,23 +784,6 @@ impl Scenario {
             }
         }
         Ok(())
-    }
-
-    /// Refuses a step that waits for the focus File Explorer does not take:
-    /// its window is minimized and restored to bring it forward, after which
-    /// none of its items has the focus.
-    fn focuses_no_item_by_front(&self) -> Result<(), String> {
-        let waits = |step: &&Step| {
-            step.actions().last().map(Action::heard_or_not)
-                == Some(&Action::Front("explorer-folder"))
-                && matches!(step.until, Evidence::Focus(_))
-        };
-        self.steps.iter().find(waits).map_or(Ok(()), |step| {
-            Err(format!(
-                "{}: no item of a folder brought forward has the focus; close the window in front of it instead",
-                step.heading()
-            ))
-        })
     }
 
     fn header(&mut self, line: &str) -> Result<(), String> {

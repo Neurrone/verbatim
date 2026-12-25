@@ -211,7 +211,7 @@ fn the_readers_own_verbs_are_refused_out_of_their_place() {
         ),
         (
             "body\nquit-reader\n  until exit",
-            "step 1: quit-reader: quit-reader comes only in a start body scenario",
+            "step 1: quit-reader: Verbatim is quit through its own control plane, so a scenario that quits it says reference none",
         ),
         (
             "reference none r\nstart body\nbody\nstart-reader\n  until focus a",
@@ -348,10 +348,6 @@ fn what_is_no_valid_scenario_is_refused() {
             "step 1: close: Notepad may show another of its tabs as one closes, and the reader would say that",
         ),
         (
-            "fixture explorer-folder files=items\nbody\npress a\n  then front explorer-folder\n  until focus b",
-            "step 1: press a, then front explorer-folder: no item of a folder brought forward has the focus; close the window in front of it instead",
-        ),
-        (
             "body\npress a\n  until soon",
             "line 3: \"soon\" is no evidence",
         ),
@@ -418,7 +414,7 @@ fn a_fault_is_a_step_of_its_own_in_a_scenario_of_verbatim_alone() {
         ),
         (
             format!("{HEAD}fault hang\n  until handled\nquit-reader\n  until exit"),
-            "step 2: quit-reader: quit-reader comes only in a start body scenario",
+            "step 2: quit-reader: a fault's scenario does not quit the reader",
         ),
     ];
     for (text, error) in refused {
@@ -464,10 +460,6 @@ fn an_unheard_step_is_a_crash_of_the_listener_that_ends_on_the_agents_evidence()
         (
             format!("{FOLDER}unheard front text-box\n  until caret 0\npress end\n  until handled"),
             "step 2: press end: a caret key's step waits until caret, the agent's evidence, not until handled".to_owned(),
-        ),
-        (
-            format!("{FOLDER}unheard front explorer-folder\n  until focus alpha"),
-            "step 1: unheard front explorer-folder: no item of a folder brought forward has the focus; close the window in front of it instead".to_owned(),
         ),
         (
             format!("{HEAD}press a\n  then unheard press end\n  until caret 1"),

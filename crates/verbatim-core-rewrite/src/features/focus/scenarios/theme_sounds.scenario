@@ -1,0 +1,21 @@
+# File Explorer and a text box whose first line is empty, with a theme that gives
+# roles and "blank" sounds: one before its words at half its volume, one between
+# words, two in one utterance, one with no words at all, and one whose file is
+# nowhere, so that its words are said.
+reference none NVDA has no themes, so no sound stands among its words
+local-only on GitHub's runner File Explorer's list item focus never reached Verbatim's speech as the folder window opened (run 48535634044); it runs there once it passes there repeatedly (docs/flaky-tests.md)
+theme sounds-for-a-list
+fixture text-box text="\nalpha"
+fixture explorer-folder files=items
+
+body
+front text-box
+  until caret 0
+front explorer-folder
+  until focus Inner
+front text-box
+  until caret 0
+press downarrow
+  until caret 1
+press uparrow
+  until caret 0

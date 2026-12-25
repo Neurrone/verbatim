@@ -1,0 +1,36 @@
+# NVDA's speech for folder_options.
+
+step 1: press tab
+say Browse folders grouping
+say Open each folder in the same window radio button checked Alt+ m
+
+step 2: press downarrow
+say Open each folder in its own window radio button checked Alt+ w
+
+step 3: press tab
+say Click items as follows grouping
+say Double-click to open an item (single-click to select) radio button checked Alt+ d
+
+step 4: press tab
+say Privacy grouping
+say Show recently used files check box checked
+
+step 5: press space, then press space, then press control+tab
+cut not checked
+cut checked
+say View property page You can apply this view (such as Details or Icons) to all folders of this type.
+say Folder views grouping
+say Reset Folders button Alt+ r
+
+step 6: press tab
+say Advanced settings: tree view
+say level 0 Files and Folders expanded 1 of 2
+
+step 7: press downarrow
+say Always show icons, never thumbnails-ON check box checked
+
+step 8: press space, then press space, then press shift+tab
+cut Always show icons, never thumbnails-OFF
+cut Always show icons, never thumbnails-ON
+say Folder views grouping
+say Reset Folders button Alt+ r

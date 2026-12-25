@@ -1,0 +1,17 @@
+# Verbatim's Core ended twice through the control plane while the text box is in
+# front, by an access violation on its thread and by a panic in its keyboard hook, at
+# a key the control plane sends: the guardian starts a new Core each time, which
+# speaks the text box's focus again, as a cold start does, and then hears a caret key.
+# NVDA has no restart of this kind, so the speech is Verbatim's own (ADR 0010,
+# "Decisions", the silence budget). The time from each fault to the focus speech is
+# in the run's restarts.txt.
+reference none Verbatim's own restart of Core after a fault, which NVDA has no counterpart of (ADR 0010)
+fixture text-box text="alpha beta\ngamma"
+
+body
+fault crash
+  until handled
+fault panic-hook
+  until handled
+press downarrow
+  until caret 11

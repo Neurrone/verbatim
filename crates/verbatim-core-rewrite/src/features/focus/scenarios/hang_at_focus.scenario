@@ -1,6 +1,8 @@
 # The text box's program hangs just after its text took the focus: keys pressed at
 # it meanwhile, Notepad brought forward and heard as usual, then the text box
-# again once its program goes on.
+# again once its program goes on. The keys move no caret at a text's start: as the
+# program goes on, Windows may give its thread the loss of the foreground first, and
+# the keys then reach nothing.
 reference none Verbatim hears of the focus only once the program hangs, which holding its own listener still makes sure of; NVDA has no such process
 local-only it needs Windows 11 Notepad, which GitHub's Windows Server runner lacks (books/dev/src/reference/testing.md, One target, one code path)
 fixture text-box text="gamma delta\nepsilon"
@@ -8,7 +10,7 @@ fixture notepad text="alpha beta"
 
 body
 hang text-box
-  then press downarrow uparrow rightarrow
+  then press uparrow leftarrow home
   until caret 0
 front notepad
   until focus Text editor
@@ -17,6 +19,6 @@ press rightarrow
 recover text-box
   until handled
 front text-box
-  until caret 1
+  until caret 0
 press rightarrow
-  until caret 2
+  until caret 1

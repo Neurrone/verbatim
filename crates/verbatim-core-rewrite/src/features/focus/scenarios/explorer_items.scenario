@@ -1,0 +1,21 @@
+# The focus moving through a File Explorer folder's items, a key at a time and with
+# one held. The last item's focus is found by its one trace id in every process's
+# lines. No folder is opened: File Explorer gives its loading text, "Working on
+# it...", the focus for a moment at each folder load, and whether a reader says it
+# is chance.
+parity docs/parity/focus-announcement.md#focus-announcement-content-and-property-order
+local-only on GitHub's runner File Explorer's list item focus never reached Verbatim's speech as the folder window opened (run 48535634044); it runs there once it passes there repeatedly (docs/flaky-tests.md)
+fixture explorer-folder files=items
+
+body
+press downarrow
+  until focus alpha
+press uparrow
+  until focus Inner
+hold downarrow 2
+  until focus beta
+press uparrow
+  until focus alpha
+press uparrow
+  until focus Inner
+check traced

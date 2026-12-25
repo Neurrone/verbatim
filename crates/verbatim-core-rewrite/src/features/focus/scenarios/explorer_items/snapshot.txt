@@ -1,0 +1,17 @@
+# Verbatim's expected speech for explorer_items.
+
+step 1: press downarrow
+say alpha 2 of 4
+
+step 2: press uparrow
+say Inner 1 of 4
+
+step 3: hold downarrow 2
+say alpha 2 of 4
+say beta 3 of 4
+
+step 4: press uparrow
+say alpha 2 of 4
+
+step 5: press uparrow
+say Inner 1 of 4

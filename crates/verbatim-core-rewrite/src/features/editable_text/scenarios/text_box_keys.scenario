@@ -1,0 +1,52 @@
+# Caret keys in the Windows Forms text box by a character,
+# a word, a line and an empty line, a capital, and three lines more. The first is
+# paused by Shift, resumed by a second and heard to its end, then paused again and
+# ended by a key; Shift is held to its repeat, which does nothing, so that the pause
+# lasts half a second. The second has more than 1,000 characters, which Verbatim
+# gives the synthesizer in four pieces: it is heard whole, then cut by the held key's
+# repeat once its first piece, the word "Go.", is over. An edit control breaks a line
+# at 1,024 characters, so it is just short of that.
+parity docs/parity/speech-audio.md#a-long-text-is-synthesized-in-pieces
+fixture text-box text=text-box-lines.txt
+
+body
+press rightarrow
+  until caret 1
+press control+rightarrow
+  until caret 6
+press downarrow
+  until caret 11
+press downarrow
+  until caret 12
+press end
+  until caret 16
+press leftarrow
+  until caret 15
+press leftarrow
+  until caret 14
+press leftarrow
+  until caret 13
+press home
+  until caret 12
+press downarrow
+  then hold shift 2
+  then press shift
+  until caret 17
+press uparrow
+  until caret 12
+press downarrow
+  then hold shift 2
+  then press uparrow
+  until caret 12
+press control+end
+  until caret 1136
+press home
+  until caret 1131
+press uparrow
+  until caret 110
+press uparrow
+  until caret 17
+hold downarrow 2
+  until caret 1131
+press control+home
+  until caret 0
