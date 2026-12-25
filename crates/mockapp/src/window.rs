@@ -33,7 +33,7 @@ use windows::core::{PCWSTR, w};
 use windows_core::Interface;
 
 use crate::hits;
-use crate::stdin::{self, Command};
+use crate::stdin::{self, Command, TreeCommand};
 use crate::tree::SharedTree;
 use crate::{msaa, uia};
 
@@ -405,7 +405,7 @@ fn apply(hwnd: HWND, context: &'static WindowContext, command: Command) -> bool 
             Ok(())
         }
         Command::Hang => {
-            hits::hang();
+            hits::hang(|command| answer(&apply_tree(hwnd, context, command)));
             return true;
         }
         Command::HostCaret(lines) => host_caret(hwnd, lines),
@@ -431,19 +431,32 @@ fn apply(hwnd: HWND, context: &'static WindowContext, command: Command) -> bool 
             .ok_or_else(|| "the window hosts no edit control".to_owned())
             .map(|edit| crate::edit::set_text(edit, &text)),
         Command::Unrecognized(line) => Err(format!("unrecognized command: {line}")),
-        Command::Tree(command) => match context.backend {
-            Backend::Uia => uia::apply_command(&context.tree, hwnd, command),
-            Backend::Msaa => msaa::apply_command(&context.tree, hwnd, command),
-        },
+        Command::Tree(command) => apply_tree(hwnd, context, command),
     };
-    // Acknowledged once it has taken effect, events raised, so a test
-    // that waits for the line knows; a command that cannot be applied,
-    // such as one naming a node the fixture lacks, says why instead.
+    answer(&applied);
+    true
+}
+
+/// Applies a change to the tree by the window's backend.
+fn apply_tree(
+    hwnd: HWND,
+    context: &'static WindowContext,
+    command: TreeCommand,
+) -> Result<(), String> {
+    match context.backend {
+        Backend::Uia => uia::apply_command(&context.tree, hwnd, command),
+        Backend::Msaa => msaa::apply_command(&context.tree, hwnd, command),
+    }
+}
+
+/// Acknowledges a command once it has taken effect, events raised, so a test
+/// that waits for the line knows; one that cannot be applied, such as one
+/// naming a node the fixture lacks, says why instead.
+fn answer(applied: &Result<(), String>) {
     match applied {
         Ok(()) => acknowledge("applied"),
         Err(reason) => acknowledge(&format!("rejected: {reason}")),
     }
-    true
 }
 
 /// `focus-control`: gives `control`, the host window `host` or one of its

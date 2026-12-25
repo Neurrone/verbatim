@@ -344,6 +344,12 @@ impl MockApp {
         self.apply("hang");
     }
 
+    /// Has the hung window's thread apply `command` and go on handling no
+    /// message, as an application busy on that thread raises events.
+    pub fn while_hung(&mut self, command: &str) {
+        self.apply(&format!("while-hung {command}"));
+    }
+
     /// Holds the next provider call made to mockapp until [`Self::release`].
     pub fn hold(&mut self) {
         self.apply("hold");

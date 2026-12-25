@@ -5,9 +5,12 @@
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_model::property::{PropertyId, PropertyValue};
 
-use crate::common::{Api, Child, MockApp, after_gone, property, read, values};
+use crate::common::{
+    Api, Child, MockApp, after_gone, msaa_child, property, property_after, read, values,
+};
 
-/// mockapp's MSAA window has no UI Automation provider of its own.
+/// mockapp's MSAA window has no UI Automation provider of its own, and its UI
+/// Automation window has one.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn value() {
@@ -19,6 +22,18 @@ fn value() {
     assert_eq!(
         (probe.window, probe.answer),
         (app.window(), ProviderAnswer::NoProvider)
+    );
+    drop(app);
+
+    let app = MockApp::start(Api::Uia);
+    let own = msaa_child(app.window(), 0);
+    let probe = property_after(Vec::new(), own, PropertyId::UiaProvider);
+    let Some(PropertyValue::Probe(probe)) = probe else {
+        panic!("{probe:?}");
+    };
+    assert_eq!(
+        (probe.window, probe.answer),
+        (app.window(), ProviderAnswer::Provider)
     );
 }
 

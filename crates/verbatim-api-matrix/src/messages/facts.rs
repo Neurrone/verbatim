@@ -5,17 +5,22 @@
 //! facts the edit source's unit tests script.
 
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use verbatim_model::{EditSelection, WindowHandle};
 use verbatim_reader_rules_rewrite::platform::{
     LineCount, LineStart, PlainFacts, PlainRead, WindowFacts, Windows as _,
 };
-use verbatim_win32::window::{Readability, ghost_of, readability};
+use verbatim_win32::window::{
+    Readability, ghost_of, hung_window_from_ghost, readability, thread_and_process,
+    window_class_name, window_text,
+};
 use verbatim_windows_calls::api::msaa::IntegerMessage;
 use verbatim_windows_calls::utf16::Utf16;
 
-use crate::common::{Api, MockApp, TextBox, WAIT, on_platform};
+use crate::common::{
+    Api, MockApp, OwnWindow, TextBox, WAIT, bring_to_front, on_platform, until_ghosted, until_hung,
+};
 
 /// Which real edit control a fact is pinned on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -393,10 +398,6 @@ fn a_formatted_line_is_copied_without_its_soft_break() {
     });
 }
 
-/// How long Windows may take to call a window hung once its thread handles no
-/// message, about 5 seconds, with room for a busy runner.
-const HUNG_WITHIN: Duration = Duration::from_secs(8);
-
 /// How long a read that sends no message may take.
 const READ_WITHIN: Duration = Duration::from_secs(1);
 
@@ -411,7 +412,8 @@ fn a_hung_window_is_read_without_its_application() {
     let windows = [app.window(), app.native("Edit")];
     app.hang();
     for window in windows {
-        hung(window);
+        until_hung(window);
+        assert_eq!(readability(isize::from(window)), Readability::Hung);
     }
     assert_eq!(ghost_of(isize::from(windows[0])), None);
     let (reading, started) = mpsc::channel();
@@ -439,6 +441,41 @@ fn a_hung_window_is_read_without_its_application() {
     assert_window(edit, "Edit", "alpha line\r\nbeta line\r\n", true);
 }
 
+/// An application that has asked for nothing gets a ghost as Windows calls its
+/// window hung: a window of the class Ghost, of another process, with the hung
+/// window's title in its own. Each of the two calls answers the other's window,
+/// and none for a window that is not what it asks about. Windows calls the ghost
+/// hung too. Once the application handles messages again there is none.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn a_ghost_and_the_hung_window_it_stands_for_name_each_other() {
+    let mut app = MockApp::start_shown(Api::Msaa);
+    let _own = OwnWindow::show_in_front();
+    bring_to_front(app.window());
+    let window = isize::from(app.window());
+    assert_eq!(
+        (ghost_of(window), hung_window_from_ghost(window)),
+        (None, None)
+    );
+    app.hang();
+    let ghost = isize::from(until_ghosted(app.window()));
+    assert_eq!(hung_window_from_ghost(ghost), Some(window));
+    assert_eq!(
+        (ghost_of(ghost), hung_window_from_ghost(window)),
+        (None, None)
+    );
+    assert_eq!(window_class_name(ghost), "Ghost");
+    let title = window_text(ghost).expect("the ghost has a title");
+    assert!(title.starts_with("Matrix Window"), "{title}");
+    let (_, process) = thread_and_process(ghost).expect("the ghost has a process");
+    assert_ne!(process.get(), app.process());
+    assert_eq!(readability(ghost), Readability::Hung);
+    app.release();
+    // Answered by the window's thread, which handles messages again.
+    app.apply("set-name level Again");
+    assert_eq!(readability(window), Readability::Readable);
+}
+
 /// Checks what was read of an enabled window whose style is visible.
 fn assert_window(
     (plain, facts): (PlainRead, WindowFacts),
@@ -454,20 +491,4 @@ fn assert_window(
     };
     assert_eq!(plain, PlainRead::Found(expected));
     assert_eq!(facts.class, class);
-}
-
-/// Waits until Windows calls `window` hung.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "Windows raises no event as it comes to call a window hung"
-)]
-fn hung(window: WindowHandle) {
-    let started = Instant::now();
-    while readability(isize::from(window)) != Readability::Hung {
-        assert!(
-            started.elapsed() < HUNG_WITHIN,
-            "Windows did not call the window hung within {HUNG_WITHIN:?}"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
 }

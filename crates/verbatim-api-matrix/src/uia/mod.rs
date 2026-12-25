@@ -3,6 +3,7 @@
 //! calls of a text's controls answer.
 
 mod ask_follow;
+mod event_hung_window;
 mod event_uia_desktop;
 mod event_uia_focus;
 mod event_uia_property_changed;

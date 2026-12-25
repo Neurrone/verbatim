@@ -4,6 +4,7 @@
 //! while its call is held.
 
 pub mod control;
+mod hang;
 mod listener;
 pub mod menu;
 mod mock;
@@ -47,6 +48,7 @@ use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, carrier};
 use verbatim_win32::threads::{MayBlock, Mta};
 
+pub use hang::{until_ghosted, until_hung};
 pub use listener::Listener;
 pub use mock::MockApp;
 pub use own_window::{KeyMoved, OwnWindow, bring_to_front};

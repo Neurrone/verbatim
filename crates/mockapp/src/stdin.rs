@@ -10,6 +10,7 @@
 //! `answer-acc-role <fail|empty|usual>`,
 //! `answer-acc-navigate <fail|usual|child id>`, `thread-window`,
 //! `close-thread-window <hwnd>`, `host-caret <lines|hidden>`, `edit-text <JSON string>`, `hold`, `release`, `hang`,
+//! `while-hung <command>`,
 //! `popup-menu <JSON array of strings>`, and `quit`.
 //! Parsing runs on a dedicated thread (reading stdin blocks, and the window
 //! thread must keep pumping its message loop); the commands the window
@@ -17,7 +18,8 @@
 //! posted message. The window thread acknowledges each command on stdout
 //! once it has taken effect: `applied`, or `rejected: <reason>`; `quit` not
 //! at all. `release` is applied and acknowledged by the reading thread
-//! itself, since the window thread is the one a `hold` or a `hang` holds.
+//! itself, since the window thread is the one a `hold` or a `hang` holds, and
+//! `while-hung` is handed to a hung window thread by it.
 
 use std::io::BufRead;
 use std::sync::mpsc::Sender;
@@ -56,6 +58,11 @@ pub(crate) enum Line {
     /// acknowledged on the stdin thread, since the window thread is the
     /// one held.
     Release,
+    /// `while-hung <command>`: the window thread that `hang` holds applies this
+    /// change to the tree and acknowledges it, and still handles no message, as
+    /// an application busy on its window's thread goes on raising events.
+    /// Rejected when it does not hang.
+    WhileHung(TreeCommand),
 }
 
 /// A command the window thread applies.
@@ -311,6 +318,10 @@ fn command(line: &str) -> Option<Line> {
     let tree = |command| Some(Line::Window(Command::Tree(command)));
     match verb {
         "release" if rest.is_empty() => Some(Line::Release),
+        "while-hung" => match command(rest)? {
+            Line::Window(Command::Tree(command)) => Some(Line::WhileHung(command)),
+            Line::Window(_) | Line::Release | Line::WhileHung(_) => None,
+        },
         "set-name" => {
             let (id, text) = match rest.split_once(' ') {
                 Some((id, text)) => (id, Some(text.trim().to_owned())),
@@ -418,6 +429,12 @@ pub(crate) fn run(sink: &Sender<Command>, wake: impl Fn()) {
             Parsed::Line(Line::Release) => {
                 crate::hits::release();
                 crate::window::acknowledge("applied");
+                continue;
+            }
+            Parsed::Line(Line::WhileHung(command)) => {
+                if !crate::hits::hand_to_hung(command) {
+                    crate::window::acknowledge("rejected: the window thread does not hang");
+                }
                 continue;
             }
             Parsed::Blank => continue,
@@ -654,6 +671,13 @@ mod tests {
     #[test]
     fn parses_the_stdin_threads_command() {
         assert_eq!(parse_line("release"), Parsed::Line(Line::Release));
+        let focus = TreeCommand::Focus("level".into());
+        assert_eq!(
+            parse_line("while-hung focus level"),
+            Parsed::Line(Line::WhileHung(focus))
+        );
+        let refused = "while-hung hang";
+        assert_eq!(parse_line(refused), Parsed::Unrecognized(refused.into()));
     }
 
     #[test]

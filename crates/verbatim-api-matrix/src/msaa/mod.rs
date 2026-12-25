@@ -5,6 +5,7 @@
 mod event_description_change;
 mod event_foreground;
 mod event_hide;
+mod event_hung_window;
 mod event_menu_end;
 mod event_menu_start;
 mod event_msaa_focus;

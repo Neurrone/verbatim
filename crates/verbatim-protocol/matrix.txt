@@ -1299,9 +1299,9 @@ event TerminalChanged
   office: not applicable, not an object model event
 
 event HungWindow
-  uia: planned events-objects
+  uia: supported uia::event_hung_window
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned events-objects
+  msaa: supported msaa::event_hung_window
   messages: not applicable, an event, never a window message
   ia2: not applicable, a console's or a window's signal
   java: not applicable, the Java bridge reports through callbacks of its own

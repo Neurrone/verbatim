@@ -11,6 +11,8 @@ use std::sync::{Condvar, Mutex};
 
 use serde::Deserialize;
 
+use crate::stdin::TreeCommand;
+
 /// A provider method, named as its interface names it, which a held call
 /// is announced by.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -268,21 +270,64 @@ pub(crate) fn held(call: &str) {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
 }
 
-/// Says `applied` on stdout and then waits until [`release`]: the `hang`
-/// command, on the window thread, which handles no message meanwhile.
-pub(crate) fn hang() {
+/// Whether a `hang` holds the window thread, and the command that thread is to
+/// apply next while it does (`while-hung`).
+static HUNG: Mutex<(bool, Option<TreeCommand>)> = Mutex::new((false, None));
+
+/// The `hang` command, on the window thread, which handles no message
+/// meanwhile: says `applied` on stdout, and then waits until [`release`],
+/// giving `apply` each command of [`hand_to_hung`].
+pub(crate) fn hang(mut apply: impl FnMut(TreeCommand)) {
+    fn hung() -> std::sync::MutexGuard<'static, (bool, Option<TreeCommand>)> {
+        HUNG.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
     let mut released = RELEASED
         .0
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     *released = false;
+    *hung() = (true, None);
     // Said with the lock held, so that a `release` sent on hearing it comes
     // after the wait has begun.
     print_line("applied");
+    while !*released {
+        let command = hung().1.take();
+        if let Some(command) = command {
+            // Applied without the lock, which a held provider call takes.
+            drop(released);
+            apply(command);
+            released = RELEASED
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        } else {
+            released = RELEASED
+                .1
+                .wait(released)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+    }
+    *hung() = (false, None);
+}
+
+/// Has the window thread that [`hang`] holds apply `command`; false when none
+/// hangs.
+pub(crate) fn hand_to_hung(command: TreeCommand) -> bool {
+    // Held, so that the thread is not between its look and its wait.
     let _released = RELEASED
-        .1
-        .wait_while(released, |released| !*released)
+        .0
+        .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut hung = HUNG
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !hung.0 {
+        return false;
+    }
+    hung.1 = Some(command);
+    RELEASED.1.notify_all();
+    true
 }
 
 /// Lets a held call go on: the `release` command, which the stdin thread
