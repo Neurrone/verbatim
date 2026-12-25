@@ -525,7 +525,7 @@ Until 1.0 a name may still change, and built-in files change with it (Dickson, 2
 - *What each behaviour does,* such as the keys of `value-after-keys` and the one second of `spoken-when-shown`. A different one gets a new name.
 - *What each action lifts or skips.* A new test in Core of where an event comes from is not lifted by the `accept` of an older file.
 - *Which facts a rule may name* at each moment and for each event kind. They may grow and never shrink. When a fact is asked is not frozen.
-- *The settled meanings of this page:* missing and failed facts, the numbering of ids, the tree relatives walk, parent classes, the limit of `child`, which children `child-count` counts, which child is active, how far `redirect-focus` looks, and what a copy of a missing text does.
+- *The settled meanings of this page:* missing and failed facts, the numbering of ids, the tree relatives walk, parent classes, the one limit of 1,000 controls, which children `child-count` counts, which child is active, how far `redirect-focus` looks, and what a copy of a missing text does.
 
 **A file that needs a newer Verbatim** says so by the `api` in its package's `manifest.toml`: there is one version for the calls and the rules, so adding a fact raises it. Verbatim reads that line first and refuses the package with "needs Verbatim's extension API 1.1 or later", before it looks at a rule. The keys `id`, `name`, `version` and `api` of the manifest therefore never change. A file in the developer folder has no manifest. There an unknown word is refused by name, and the message adds that a newer Verbatim may know it.
 
