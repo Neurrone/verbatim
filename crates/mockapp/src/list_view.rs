@@ -10,11 +10,12 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Controls::{
     ICC_LISTVIEW_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx, LIST_VIEW_ITEM_STATE_FLAGS,
     LVCF_SUBITEM, LVCF_TEXT, LVCF_WIDTH, LVCOLUMNW, LVIF_STATE, LVIF_TEXT, LVIS_FOCUSED,
-    LVIS_SELECTED, LVITEMW, LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETITEMTEXTW, LVS_REPORT,
-    WC_LISTVIEWW,
+    LVIS_SELECTED, LVITEMW, LVM_INSERTCOLUMNW, LVM_INSERTITEMW, LVM_SETITEMSTATE, LVM_SETITEMTEXTW,
+    LVS_REPORT, WC_LISTVIEWW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, HMENU, SendMessageW, WINDOW_EX_STYLE, WINDOW_STYLE, WS_CHILD, WS_VISIBLE,
+    CreateWindowExW, FindWindowExW, HMENU, SendMessageW, WINDOW_EX_STYLE, WINDOW_STYLE, WS_CHILD,
+    WS_VISIBLE,
 };
 use windows::core::{PCWSTR, PWSTR};
 
@@ -43,6 +44,11 @@ fn create_in_context(parent: HWND, node: &FixtureNode) -> windows::core::Result<
     // SAFETY: `controls` is fully initialized and outlives the call.
     let _ = unsafe { InitCommonControlsEx(&raw const controls) };
     let style = WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | LVS_REPORT);
+    // One whose fixture gives no place is 400 pixels by 300.
+    let [left, top, width, height] = match node.location {
+        [0, 0, 0, 0] => [0, 0, 400, 300],
+        place => place,
+    };
     // SAFETY: comctl32's list view class; `parent` is the host window,
     // created on this thread.
     let list = unsafe {
@@ -51,10 +57,10 @@ fn create_in_context(parent: HWND, node: &FixtureNode) -> windows::core::Result<
             WC_LISTVIEWW,
             PCWSTR::null(),
             style,
-            0,
-            0,
-            400,
-            300,
+            left,
+            top,
+            width,
+            height,
             Some(parent),
             Some(HMENU(std::ptr::without_provenance_mut(usize::from(
                 node.control_id,
@@ -120,6 +126,57 @@ fn create_in_context(parent: HWND, node: &FixtureNode) -> windows::core::Result<
         }
     }
     Ok(list)
+}
+
+/// `focus-item`: moves the focus of `parent`'s first list view to `row`.
+///
+/// # Errors
+///
+/// Why it did not move.
+pub(crate) fn focus_item(parent: HWND, row: usize) -> Result<(), String> {
+    set_state(parent, Some(row), LVIS_FOCUSED, true)
+}
+
+/// `select-item`: selects or clears `row` of `parent`'s first list view, or
+/// every row for none.
+///
+/// # Errors
+///
+/// Why it did not change.
+pub(crate) fn select_item(parent: HWND, row: Option<usize>, on: bool) -> Result<(), String> {
+    set_state(parent, row, LVIS_SELECTED, on)
+}
+
+/// Sets or clears `state` of `row`, or of every row for none
+/// (`LVM_SETITEMSTATE`, whose row is then -1).
+fn set_state(
+    parent: HWND,
+    row: Option<usize>,
+    state: LIST_VIEW_ITEM_STATE_FLAGS,
+    on: bool,
+) -> Result<(), String> {
+    // SAFETY: looks among the children of this thread's own window.
+    let list = unsafe { FindWindowExW(Some(parent), None, WC_LISTVIEWW, PCWSTR::null()) }
+        .map_err(|_| "the window hosts no list view".to_owned())?;
+    let change = LVITEMW {
+        state: if on {
+            state
+        } else {
+            LIST_VIEW_ITEM_STATE_FLAGS(0)
+        },
+        stateMask: state,
+        ..Default::default()
+    };
+    let changed = send(
+        list,
+        LVM_SETITEMSTATE,
+        row.unwrap_or(usize::MAX),
+        std::ptr::from_ref(&change) as isize,
+    );
+    if changed == 0 {
+        return Err(format!("the list view did not change row {row:?}"));
+    }
+    Ok(())
 }
 
 /// Sends `msg` to the list view on this thread.

@@ -21,7 +21,9 @@ mod passed_on;
 use verbatim_model::{Role, State, StateSet};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{IAccessible, NotifyWinEvent};
-use windows::Win32::UI::WindowsAndMessaging::{EVENT_OBJECT_FOCUS, EVENT_OBJECT_NAMECHANGE};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EVENT_OBJECT_DESCRIPTIONCHANGE, EVENT_OBJECT_FOCUS, EVENT_OBJECT_NAMECHANGE,
+};
 
 use crate::stdin::TreeCommand;
 use crate::tree::SharedTree;
@@ -140,6 +142,17 @@ pub(crate) fn apply_command(
             let index = set_name(tree, &id, text).ok_or_else(|| unknown(&id))?;
             notify(hwnd, EVENT_OBJECT_NAMECHANGE, index);
         }
+        TreeCommand::SetDescription(id, text) => {
+            let index = {
+                let mut guard = tree
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let index = guard.index_of(&id).ok_or_else(|| unknown(&id))?;
+                guard.nodes[index].description = Some(text);
+                index
+            };
+            notify(hwnd, EVENT_OBJECT_DESCRIPTIONCHANGE, index);
+        }
         TreeCommand::SetText(..) => {
             return Err("set-text is not supported on the msaa backend".into());
         }
@@ -154,8 +167,16 @@ pub(crate) fn apply_command(
         TreeCommand::Unlink(..) => {
             return Err("unlink is not supported on the msaa backend".into());
         }
-        TreeCommand::Raise(..) => {
-            return Err("raise is not supported on the msaa backend".into());
+        TreeCommand::Raise(_, _, Some(_)) => {
+            return Err("a WinEvent carries no value".into());
+        }
+        TreeCommand::Raise(id, event, None) => {
+            let index = tree
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .index_of(&id)
+                .ok_or_else(|| unknown(&id))?;
+            notify(hwnd, event.cast_unsigned(), index);
         }
         TreeCommand::Select(..) => {
             return Err("select is not supported on the msaa backend".into());

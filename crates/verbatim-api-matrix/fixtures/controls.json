@@ -64,6 +64,30 @@
       ]
     },
     {
+      "id": "files",
+      "role": "list",
+      "native": "list_view",
+      "location": [430, 10, 200, 160],
+      "columns": [["Name", 120]],
+      "children": [
+        { "id": "readme", "role": "list_item", "name": "readme.txt" },
+        { "id": "notes", "role": "list_item", "name": "notes.md" },
+        { "id": "todo", "role": "list_item", "name": "todo.txt" },
+        { "id": "photo", "role": "list_item", "name": "photo.png" }
+      ]
+    },
+    {
+      "id": "days",
+      "role": "list",
+      "native": "list_box",
+      "location": [430, 180, 200, 100],
+      "children": [
+        { "id": "monday", "role": "list_item", "name": "Monday" },
+        { "id": "tuesday", "role": "list_item", "name": "Tuesday" },
+        { "id": "friday", "role": "list_item", "name": "Friday" }
+      ]
+    },
+    {
       "id": "services",
       "role": "tree",
       "native": "tree_view",

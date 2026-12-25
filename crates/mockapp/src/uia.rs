@@ -105,6 +105,9 @@ pub(crate) fn apply_command(
 ) -> Result<(), String> {
     let unknown = |id: &str| format!("no node has the id {id}");
     match command {
+        TreeCommand::SetDescription(..) => {
+            return Err("set-description is not supported on the uia backend".into());
+        }
         TreeCommand::SetName(id, text) => {
             let index = set_name(tree, &id, text).ok_or_else(|| unknown(&id))?;
             raise_property_changed(tree, hwnd, index, (UIA_NamePropertyId, None))?;

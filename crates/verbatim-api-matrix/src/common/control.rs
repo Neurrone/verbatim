@@ -3,15 +3,16 @@
 //! which reach the control as a pressed key's do once its thread has them,
 //! with no key pressed on the desktop.
 
-use verbatim_model::WindowHandle;
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{State, WindowHandle};
 use verbatim_protocol::peer::EventKind;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Controls::{TVGN_CARET, TVM_MAPACCIDTOHTREEITEM, TVM_SELECTITEM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_CHAR, WM_KEYDOWN, WM_KEYUP,
+    SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_SETTEXT,
 };
 
-use super::{CLIENT, Listener, MockApp, WAIT};
+use super::{CLIENT, Listener, MockApp, WAIT, msaa_child, property_after};
 
 /// The virtual key code of Space.
 pub const SPACE: u16 = 0x20;
@@ -36,6 +37,10 @@ pub struct Controls {
     pub tree: WindowHandle,
     /// The tree view with check boxes of its own.
     pub checks: WindowHandle,
+    /// The list view of four files, several of which can be selected.
+    pub files: WindowHandle,
+    /// The list box of three days, several of which can be selected.
+    pub days: WindowHandle,
 }
 
 impl Controls {
@@ -59,16 +64,34 @@ impl Controls {
             slider: app.native("msctls_trackbar32"),
             tree,
             checks,
+            files: app.native("SysListView32"),
+            days: app.native("ListBox"),
         }
     }
 
     /// The next `count` changes of a state, a value or a name that `listener`
-    /// hears of these controls: the kind, the control and the child id of each,
-    /// whose object is the client area. One more than a test expects comes in
-    /// the place of the next it waits for, which then differs.
+    /// hears of these controls, as [`Self::heard`] gives them.
     pub fn changes(
         &self,
         listener: &Listener,
+        count: usize,
+    ) -> Vec<(EventKind, WindowHandle, i32)> {
+        let kinds = [
+            EventKind::StateChange,
+            EventKind::ValueChange,
+            EventKind::NameChange,
+        ];
+        self.heard(listener, &kinds, count)
+    }
+
+    /// The next `count` events of `kinds` that `listener` hears of these
+    /// controls: the kind, the control and the child id of each, whose object is
+    /// the client area. One more than a test expects comes in the place of the
+    /// next it waits for, which then differs.
+    pub fn heard(
+        &self,
+        listener: &Listener,
+        kinds: &[EventKind],
         count: usize,
     ) -> Vec<(EventKind, WindowHandle, i32)> {
         let windows = [
@@ -79,13 +102,10 @@ impl Controls {
             self.slider,
             self.tree,
             self.checks,
+            self.files,
+            self.days,
         ];
-        let kinds = [
-            EventKind::StateChange,
-            EventKind::ValueChange,
-            EventKind::NameChange,
-        ];
-        let heard = listener.win_events(&windows, &kinds, count);
+        let heard = listener.win_events(&windows, kinds, count);
         let changes = heard.iter().map(|tell| {
             assert_eq!(tell.ids.object, CLIENT, "{tell:?}");
             (tell.event.kind(), tell.ids.window, tell.ids.child)
@@ -123,7 +143,8 @@ pub fn select(tree: WindowHandle, child: usize) {
 pub fn send(control: WindowHandle, message: u32, wparam: usize, lparam: isize) -> isize {
     let mut answer = 0;
     #[expect(unsafe_code, reason = "a message to a control of another process")]
-    // SAFETY: the message carries plain numbers alone; the answer is a local's.
+    // SAFETY: the message carries plain numbers, or a live text that Windows
+    // copies to the other process; the answer is a local's.
     let sent = unsafe {
         SendMessageTimeoutW(
             HWND(isize::from(control) as *mut _),
@@ -137,6 +158,30 @@ pub fn send(control: WindowHandle, message: u32, wparam: usize, lparam: isize) -
     };
     assert_ne!(sent.0, 0, "message {message:#x} had no answer");
     answer.cast_signed()
+}
+
+/// Whether the item `child` of `control` is now read selected.
+///
+/// # Panics
+///
+/// When it has no states.
+pub fn selected(control: WindowHandle, child: i32) -> bool {
+    match property_after(Vec::new(), msaa_child(control, child), PropertyId::States) {
+        Some(PropertyValue::States(states)) => states.contains(State::Selected),
+        other => panic!("no states: {other:?}"),
+    }
+}
+
+/// Gives `control` the text `text` (`WM_SETTEXT`), as its application does.
+///
+/// # Panics
+///
+/// When the control does not take it within [`WAIT`].
+pub fn set_text(control: WindowHandle, text: &str) {
+    let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+    // Windows copies the text of this message to the control's process.
+    let taken = send(control, WM_SETTEXT, 0, wide.as_ptr() as isize);
+    assert_eq!(taken, 1, "the control did not take the text");
 }
 
 /// The messages of the key `key` pressed and let go, with the character it

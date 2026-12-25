@@ -46,7 +46,8 @@ impl MockApp {
     /// (`fixtures/controls.json`), its window shown as a dialog's is: a check
     /// box, a group of two radio buttons with the first chosen, a combo box at the
     /// first of its three choices, a slider at 40, a tree view whose first item
-    /// holds two and is collapsed, and a tree view with check boxes of its own.
+    /// holds two and is collapsed, a tree view with check boxes of its own, and a
+    /// list view and a list box of which several items can be selected and none is.
     /// Each is changed by its own messages ([`super::control`]).
     pub fn start_controls() -> Self {
         Self::start_as(Api::Msaa, "controls.json", &["--show"])
@@ -330,6 +331,12 @@ impl MockApp {
     pub fn apply(&mut self, command: &str) {
         self.write(command);
         self.expect("applied");
+    }
+
+    /// Gives `control`, one of its window's or the window itself, the keyboard
+    /// focus, as its user does.
+    pub fn focus(&mut self, control: WindowHandle) {
+        self.apply(&format!("focus-control {}", isize::from(control)));
     }
 
     /// Has its window's thread handle no message until [`Self::release`].

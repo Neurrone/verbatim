@@ -2,8 +2,14 @@
 //! application ends when it is cancelled through COM, and what enabling
 //! cancellation costs.
 
+mod event_description_change;
 mod event_foreground;
 mod event_msaa_focus;
+mod event_name_change;
+mod event_selection;
+mod event_selection_add;
+mod event_selection_remove;
+mod event_selection_within;
 mod event_state_change;
 mod event_system_caret;
 mod event_value_change;

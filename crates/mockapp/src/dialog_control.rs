@@ -1,7 +1,8 @@
 //! The real Win32 controls of a dialog for the MSAA backend, each made from a
 //! fixture node by its `native`: `check_box`, `radio_buttons` (a group whose
 //! children are the buttons), `combo_box` (a drop-down list whose children are
-//! its choices) and `slider`. Each is at its node's `location`, in the host
+//! its choices), `list_box` (whose children are its items, several of which can
+//! be selected, a range by Shift with an arrow key) and `slider`. Each is at its node's `location`, in the host
 //! window's client coordinates, and starts as its states and value say. A
 //! client changes one as its user would, by the control's own messages, which
 //! any process may send. A combo box or a slider with a name has a label of
@@ -13,8 +14,8 @@ use windows::Win32::UI::Controls::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     BM_SETCHECK, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON, CB_ADDSTRING, CB_SETCURSEL, CBS_DROPDOWNLIST,
-    CreateWindowExW, HMENU, SendMessageW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_USER, WS_CHILD,
-    WS_GROUP, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    CreateWindowExW, HMENU, LB_ADDSTRING, LBS_EXTENDEDSEL, SendMessageW, WINDOW_EX_STYLE,
+    WINDOW_STYLE, WM_USER, WS_CHILD, WS_GROUP, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 use windows::core::{PCWSTR, w};
 
@@ -73,6 +74,22 @@ pub(crate) fn combo_box(parent: HWND, node: &FixtureNode) -> windows::core::Resu
         if choice.states.contains(State::Selected) {
             send(combo, CB_SETCURSEL, index, 0);
         }
+    }
+    Ok(())
+}
+
+/// Creates the list box `node` describes inside `parent`, its children the
+/// items, none selected.
+///
+/// # Errors
+///
+/// The window creation's error.
+pub(crate) fn list_box(parent: HWND, node: &FixtureNode) -> windows::core::Result<()> {
+    let style = WS_TABSTOP.0 | WS_GROUP.0 | LBS_EXTENDEDSEL.cast_unsigned();
+    let list = window(parent, w!("LISTBOX"), PCWSTR::null(), style, node.location)?;
+    for item in &node.children {
+        let text = to_wide(item.name.as_deref().unwrap_or_default());
+        send(list, LB_ADDSTRING, 0, text.as_ptr() as isize);
     }
     Ok(())
 }

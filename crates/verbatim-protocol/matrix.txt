@@ -905,7 +905,7 @@ event Alert
 event NameChange
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned events-objects
+  msaa: supported msaa::event_name_change
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -932,7 +932,7 @@ event StateChange
 event DescriptionChange
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned events-objects
+  msaa: supported msaa::event_description_change
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -941,7 +941,7 @@ event DescriptionChange
 event Selection
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned events-objects
+  msaa: supported msaa::event_selection
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -950,7 +950,7 @@ event Selection
 event SelectionAdd
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned events-objects
+  msaa: supported msaa::event_selection_add
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -959,7 +959,7 @@ event SelectionAdd
 event SelectionRemove
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned events-objects
+  msaa: supported msaa::event_selection_remove
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -968,7 +968,7 @@ event SelectionRemove
 event SelectionWithin
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned events-objects
+  msaa: supported msaa::event_selection_within
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own

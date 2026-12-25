@@ -140,6 +140,7 @@ pub(crate) fn run(
             Some("check_box") => crate::dialog_control::check_box(hwnd, &node)?,
             Some("radio_buttons") => crate::dialog_control::radio_buttons(hwnd, &node)?,
             Some("combo_box") => crate::dialog_control::combo_box(hwnd, &node)?,
+            Some("list_box") => crate::dialog_control::list_box(hwnd, &node)?,
             Some("slider") => crate::dialog_control::slider(hwnd, &node)?,
             other => {
                 return Err(WindowError(format!(
@@ -411,6 +412,9 @@ fn apply(hwnd: HWND, context: &'static WindowContext, command: Command) -> bool 
         Command::FocusEdit => crate::edit::find(hwnd)
             .ok_or_else(|| "the window hosts no edit control".to_owned())
             .and_then(crate::edit::focus),
+        Command::FocusControl(control) => focus_control(hwnd, control),
+        Command::FocusItem(row) => crate::list_view::focus_item(hwnd, row),
+        Command::SelectItem(row, on) => crate::list_view::select_item(hwnd, row, on),
         Command::ThreadWindow => {
             match thread_window() {
                 Ok(window) => acknowledge(&format!("thread-window {window}")),
@@ -436,6 +440,28 @@ fn apply(hwnd: HWND, context: &'static WindowContext, command: Command) -> bool 
         Err(reason) => acknowledge(&format!("rejected: {reason}")),
     }
     true
+}
+
+/// `focus-control`: gives `control`, the host window `host` or one of its
+/// children, the keyboard focus.
+fn focus_control(host: HWND, control: isize) -> Result<(), String> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetFocus, SetFocus};
+    use windows::Win32::UI::WindowsAndMessaging::IsChild;
+    let window = HWND(control as *mut core::ffi::c_void);
+    // SAFETY: reads the parents of any handle; always sound.
+    if window != host && !unsafe { IsChild(host, window) }.as_bool() {
+        return Err(format!("{control} is not one of the host's controls"));
+    }
+    // `SetFocus` answers the window that had it, none when none had, so its
+    // failure is read from who has it after.
+    // SAFETY: `window` is this thread's own.
+    let _had = unsafe { SetFocus(Some(window)) };
+    // SAFETY: GetFocus has no preconditions.
+    if unsafe { GetFocus() } == window {
+        Ok(())
+    } else {
+        Err(format!("{control} did not take the focus"))
+    }
 }
 
 /// `thread-window`: a hidden top-level window of the system's `STATIC`

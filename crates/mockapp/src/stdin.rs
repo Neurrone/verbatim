@@ -1,8 +1,9 @@
 //! Stdin command parsing and the reader thread.
 //!
-//! Commands are one per line: `set-name <id> <text>`, `set-text <id> <JSON string>`,
+//! Commands are one per line: `set-name <id> <text>`, `set-description <id> <text>`, `set-text <id> <JSON string>`,
 //! `caret <id> <start> [<end> [end]]`, `select <id> <start> [<end> [end]]`,
-//! `focus <id>`, `raise <id> <event or property id>`, `focus-edit`, `disconnect <id> [<method>]`,
+//! `focus <id>`, `raise <id> <event or property id>`, `focus-edit`,
+//! `focus-control <hwnd>`, `focus-item <row>`, `select-item <row|all> <on|off>`, `disconnect <id> [<method>]`,
 //! `unlink <id>`,
 //! `client-identity`, `slow <ms>`,
 //! `answer-property <property id> <fail|empty|usual>`,
@@ -114,6 +115,20 @@ pub(crate) enum Command {
     /// makes its caret; Windows and the control raise what they raise.
     /// MSAA-only.
     FocusEdit,
+    /// `focus-control <hwnd>`: gives a real control, or the host window
+    /// itself, by its decimal handle, the keyboard focus (`SetFocus`), as an
+    /// application or the Tab key does; Windows and the control raise what
+    /// they raise.
+    FocusControl(isize),
+    /// `focus-item <row>`: moves the focus of the first list view to that
+    /// row, the first being 0, its selection left as it is, as Control with
+    /// an arrow key does.
+    FocusItem(usize),
+    /// `select-item <row> <on|off>`: selects or clears that row of the first
+    /// list view, its other rows left as they are, as Control with Space or a
+    /// click does; with `all`, `None`, every row, as Select All does. A
+    /// client cannot send either message itself, since its item is a pointer.
+    SelectItem(Option<usize>, bool),
     /// `hang`: acknowledged, and then the window thread handles no message
     /// until `release`, as a hung application's does.
     Hang,
@@ -130,6 +145,9 @@ pub(crate) enum TreeCommand {
     /// `set-name <id> <text>`, raising the backend's name change; `None`
     /// clears the name (`set-name <id>` with nothing after the id).
     SetName(String, Option<String>),
+    /// `set-description <id> <text>`, raising `EVENT_OBJECT_DESCRIPTIONCHANGE`.
+    /// MSAA-only.
+    SetDescription(String, String),
     /// `set-text <id> <JSON string>`: replaces a node's text, raising
     /// nothing. A range a client holds past the text's new end is at that
     /// end, as Notepad and a WPF text box put it. UIA-only; `edit-text` is
@@ -166,7 +184,8 @@ pub(crate) enum TreeCommand {
     /// an active text position's change (20036) with no range.
     /// `raise <id> <property id> <value>`, a JSON string, number or Boolean,
     /// gives the change that new value whatever the node's own is; without
-    /// one it carries none. UIA-only.
+    /// one it carries none. On MSAA the number is a `WinEvent`'s, raised for
+    /// the node as `focus` raises its own, and there is no value to give.
     Raise(String, i32, Option<serde_json::Value>),
     /// `disconnect <id>`: node `id` dies where it stands: its parent
     /// still lists it, but every call on it fails as on an object that is
@@ -221,6 +240,21 @@ fn answer_property(rest: &str) -> Option<Command> {
     let (property, answer) = rest.split_once(' ')?;
     let answer = property_answer(answer)?;
     Some(Command::AnswerProperty(property.parse().ok()?, answer))
+}
+
+/// `select-item`'s arguments, a row or every row, and whether it is selected.
+fn select_item(rest: &str) -> Option<Command> {
+    let (row, on) = rest.split_once(' ')?;
+    let row = match row {
+        "all" => None,
+        row => Some(row.parse().ok()?),
+    };
+    let on = match on.trim() {
+        "on" => true,
+        "off" => false,
+        _ => return None,
+    };
+    Some(Command::SelectItem(row, on))
 }
 
 /// How a property is answered: `fail`, `empty` or `usual`.
@@ -283,6 +317,13 @@ fn command(line: &str) -> Option<Line> {
             }
             tree(TreeCommand::SetName(id.to_owned(), text))
         }
+        "set-description" => {
+            let (id, text) = rest.split_once(' ')?;
+            tree(TreeCommand::SetDescription(
+                id.to_owned(),
+                text.trim().to_owned(),
+            ))
+        }
         "set-text" => {
             let (id, text) = rest.split_once(' ')?;
             tree(TreeCommand::SetText(
@@ -329,6 +370,9 @@ fn command(line: &str) -> Option<Line> {
                 "quit" if rest.is_empty() => Command::Quit,
                 "hold" if rest.is_empty() => Command::Hold,
                 "focus-edit" if rest.is_empty() => Command::FocusEdit,
+                "focus-control" => Command::FocusControl(rest.parse().ok()?),
+                "focus-item" => Command::FocusItem(rest.parse().ok()?),
+                "select-item" => select_item(rest)?,
                 "hang" if rest.is_empty() => Command::Hang,
                 "slow" => Command::Slow(rest.parse().ok()?),
                 "answer-property" => answer_property(rest)?,
@@ -429,6 +473,39 @@ mod tests {
             Some(TreeCommand::SetText("notes".into(), "one\ntwo".into()))
         );
         assert_eq!(tree("set-text notes one"), None);
+    }
+
+    #[test]
+    fn parses_the_real_controls_commands() {
+        assert_eq!(
+            tree("set-description level How loud"),
+            Some(TreeCommand::SetDescription(
+                "level".into(),
+                "How loud".into()
+            ))
+        );
+        assert_eq!(tree("set-description level"), None);
+        assert_eq!(
+            window("focus-control 4660"),
+            Some(Command::FocusControl(4660))
+        );
+        assert_eq!(window("focus-item 2"), Some(Command::FocusItem(2)));
+        assert_eq!(
+            window("select-item 1 on"),
+            Some(Command::SelectItem(Some(1), true))
+        );
+        assert_eq!(
+            window("select-item all off"),
+            Some(Command::SelectItem(None, false))
+        );
+        for refused in [
+            "focus-control",
+            "focus-item all",
+            "select-item 1",
+            "select-item 1 yes",
+        ] {
+            assert_eq!(window(refused), None, "{refused}");
+        }
     }
 
     #[test]
