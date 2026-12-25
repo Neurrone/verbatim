@@ -5,6 +5,7 @@
 //! program, and what the values mean, are the readers' logic's.
 
 mod emit;
+pub mod fields;
 
 use windows::Win32::UI::Accessibility::{IUIAutomationElement, IUIAutomationTextRange};
 

@@ -32,6 +32,7 @@
 pub mod core_shell;
 mod msaa;
 mod program;
+pub use program::fields;
 pub mod reader;
 mod start;
 mod system;

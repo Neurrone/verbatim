@@ -28,7 +28,7 @@ use super::check;
 use crate::common::{MockApp, WAIT};
 
 /// The page's text (`fixtures/page.json`).
-const TEXT: &str =
+pub(super) const TEXT: &str =
     "Read the news and \n\u{fffc}\n today.\n• Fruit\n◦ Apple\n◦ Pear\n• Bread\nEnd bold link";
 
 /// `UIA_E_ELEMENTNOTAVAILABLE`, how a call on a gone element fails.
@@ -114,8 +114,8 @@ fn runtime_id(element: &IUIAutomationElement) -> Vec<i32> {
 
 /// What a program is built with: its text pattern and its whole text.
 pub(super) struct Text {
-    element: Reg<kind::Element>,
-    pattern: Reg<kind::TextPattern>,
+    pub(super) element: Reg<kind::Element>,
+    pub(super) pattern: Reg<kind::TextPattern>,
     whole: Reg<kind::TextRange>,
 }
 
