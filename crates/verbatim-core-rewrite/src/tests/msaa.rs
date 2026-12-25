@@ -74,6 +74,24 @@ pub(super) fn candidate(number: u64, ids: MsaaIds, focused: bool) -> NodeRead {
     super::inputs::addressed(read, ids)
 }
 
+/// `read` as of an `IAccessible2` object with the unique id `unique_id`, made by
+/// the event ids `event`, or reached from another object.
+pub(super) fn ia2(mut read: NodeRead, event: Option<MsaaIds>, unique_id: i32) -> NodeRead {
+    use verbatim_model::objects::HeldIds;
+    use verbatim_protocol::peer::{ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef};
+    let held = HeldIds {
+        event: event.map(MsaaIds::event_ids),
+        held_child: 0,
+    };
+    read.values.0.extend([
+        has(PropertyId::MsaaAddress, PropertyValue::MsaaAddress(held)),
+        has(PropertyId::Ia2UniqueId, PropertyValue::Integer(unique_id)),
+    ]);
+    let sent = ReaderRef::sent(read.node.id(), read.node.window());
+    read.node = ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Ia2(sent));
+    read
+}
+
 /// The application answers the candidate's read of `ids` with its object,
 /// focused, as node `number`: the drawn focus's job then asks for that
 /// node and its ancestry.
@@ -432,13 +450,11 @@ fn a_found_ui_automation_focus_is_unchanged_with_no_msaa_window() {
 }
 
 /// A page's row is not said as the focus enters it, though its cell names it
-/// by `accParent`, with no event ids: its unique id is its identity
+/// by `accParent`, which gives no event ids: its unique id is its identity
 /// (`NVDAObjects/IAccessible/ia2Web.py` 187 to 192). Its table is said.
 #[test]
 fn a_pages_row_reached_from_its_cell_is_not_said() {
     use verbatim_model::Role;
-    use verbatim_model::objects::HeldIds;
-    use verbatim_protocol::peer::{ReaderMsaaNodeRef, ReaderNodeRef};
     let reached = |number: u64, role: Role, class: &str| {
         let values = control_of(
             number,
@@ -450,22 +466,8 @@ fn a_pages_row_reached_from_its_cell_is_not_said() {
                 has(PropertyId::Role, PropertyValue::Role(role)),
             ],
         );
-        let mut read =
-            super::inputs::addressed(fixtures::node_read(number, WINDOW, values), client(0));
-        for value in &mut read.values.0 {
-            if value.id == PropertyId::MsaaAddress {
-                let (event, held_child) = (None, 0);
-                let held = HeldIds { event, held_child };
-                value.value = Ok(Some(PropertyValue::MsaaAddress(held)));
-            }
-        }
         let id = i32::try_from(number).expect("a small number");
-        read.values
-            .0
-            .push(has(PropertyId::Ia2UniqueId, PropertyValue::Integer(-id)));
-        let sent = fixtures::sent(number, WINDOW);
-        read.node = ReaderNodeRef::Msaa(ReaderMsaaNodeRef::Ia2(sent));
-        read
+        ia2(fixtures::node_read(number, WINDOW, values), None, -id)
     };
     let start = ["work FocusWindow(Foreground)", "stop all speech"];
     for (class, entered) in [

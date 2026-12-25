@@ -655,6 +655,39 @@ fn a_property_whose_call_fails_carries_its_failure_and_the_rest_are_read() {
     );
 }
 
+/// An element that goes while its cache is filled leaves the failure of the
+/// property it went at there: that state is not set, that property is sent as
+/// failed, and the others are read.
+#[test]
+fn a_property_at_which_the_element_went_as_its_cache_was_filled_fails_alone() {
+    let mut script = element(&[
+        (uia::HAS_KEYBOARD_FOCUS, Value::Bool(true)),
+        (uia::NAME, text("Search")),
+    ]);
+    script
+        .world()
+        .cached_gone("e", uia::IS_KEYBOARD_FOCUSABLE)
+        .cached_gone("e", uia::FULL_DESCRIPTION);
+    let crate::platform::CallError::Gone(GoneBy::Answer(gone)) = crate::scripted::uia_gone() else {
+        panic!("an element gone is told by its code");
+    };
+    assert_eq!(
+        readings(
+            &mut script,
+            &[
+                PropertyId::Name,
+                PropertyId::States,
+                PropertyId::Description
+            ]
+        ),
+        [
+            Ok(Some(shown("Search"))),
+            Ok(Some(states(&[State::Focused]))),
+            Err(AppFailure::Code(gone)),
+        ]
+    );
+}
+
 #[test]
 fn a_call_made_on_what_is_gone_or_refused_fails_the_whole_read() {
     for error in [

@@ -24,11 +24,11 @@ use crate::machinery::work::{FocusWindowRead, WorkDone};
 use crate::{Input, Peer};
 
 /// The work that reads the window NVDA's `objectWithFocus` starts from.
-const READS: &str = "work FocusWindow(Focus)";
+pub(super) const READS: &str = "work FocusWindow(Focus)";
 
 /// The application's outpost taken from the pool, asked for the focus
 /// alone, and the pool filled again.
-const FOCUS_READ: [&str; 4] = ["open 40", "assign 40", "ask 40 Read", "launch Outpost"];
+pub(super) const FOCUS_READ: [&str; 4] = ["open 40", "assign 40", "ask 40 Read", "launch Outpost"];
 
 /// The application answers the read of the object with the focus with
 /// the object of `ids`, focused, as node `number`: its job then reads that
@@ -53,7 +53,7 @@ const SHORT: Duration = Duration::from_millis(209);
 
 /// The shell answers the focus window's work with `read`: what Core did.
 #[track_caller]
-fn answered(rig: &mut Rig, read: FocusWindowRead) -> Did {
+pub(super) fn answered(rig: &mut Rig, read: FocusWindowRead) -> Did {
     let number = rig.work.take().expect("the work was begun");
     rig.step(Input::worked(number, Some(WorkDone::FocusWindow(read))))
 }
@@ -80,7 +80,7 @@ fn a_console_whose_host_is_unread_gives_no_object() {
 
 /// The application's window 9, of class `class`, served by the
 /// application's run.
-fn program(class: &str) -> FocusWindowRead {
+pub(super) fn program(class: &str) -> FocusWindowRead {
     let mut facts = under_top(9);
     facts.window.class = verbatim_model::class::Class::of(class);
     FocusWindowRead::Program {
@@ -91,7 +91,7 @@ fn program(class: &str) -> FocusWindowRead {
 
 /// Core with its children up, its listener's filters set and its hook
 /// installed, the startup focus job begun: what Core did.
-fn started() -> (Rig, Did) {
+pub(super) fn started() -> (Rig, Did) {
     let mut rig = Rig::pooled();
     rig.listening();
     let did = rig.step(Input::Hooked);

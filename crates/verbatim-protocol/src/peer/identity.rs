@@ -5,7 +5,7 @@ use super::read::{PropertyReads, Reading};
 use super::reference::{ReaderMsaaNodeRef, ReaderNodeRef};
 use std::num::NonZeroI32;
 use verbatim_model::WindowHandle;
-use verbatim_model::objects::{ElementKey, EventIds, HeldIds, Ia2Key, MsaaIds};
+use verbatim_model::objects::{ElementKey, EventIds, HeldIds, Ia2Key, MsaaIds, objid};
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_windows_calls::failure::AppFailure;
 
@@ -38,13 +38,15 @@ pub struct Identity(Which);
 enum Which {
     /// An element of UI Automation's.
     Element(ElementKey),
-    /// An `IAccessible2` object with a unique id, which one reached from
-    /// another has though it has no event ids.
+    /// An `IAccessible2` object with a unique id.
     Ia2 {
         /// Its window, within which the id is its own.
         window: WindowHandle,
         unique_id: NonZeroI32,
-        ids: Option<EventIds>,
+        /// Those that made it, or, for one reached from another object, its
+        /// window's client object and its unique id, which its own events
+        /// name (`NVDAObjects/IAccessible/__init__.py` 829 to 838).
+        ids: EventIds,
         /// The child id its reader holds it by.
         held_child: i32,
     },
@@ -129,7 +131,15 @@ impl Identity {
                         (Some(window), Some(unique_id), ids) => Some(Which::Ia2 {
                             window,
                             unique_id,
-                            ids,
+                            ids: ids.unwrap_or_else(|| {
+                                let (object, child) = (objid::CLIENT, unique_id.get());
+                                let ids = MsaaIds {
+                                    window,
+                                    object,
+                                    child,
+                                };
+                                ids.event_ids()
+                            }),
                             held_child,
                         }),
                         (Some(window), None, Some(ids)) => Some(Which::Unnumbered {
@@ -141,6 +151,10 @@ impl Identity {
                             ids,
                             held_child: Some(held_child),
                         }),
+                        // An `IAccessible2` object reached from another whose
+                        // unique id is 0 or unread has no identity: NVDA's
+                        // ids for it, child 0, would make every such object
+                        // of one window the same.
                         (_, _, None) => None,
                     }
                     .map(Self)
@@ -246,13 +260,13 @@ impl Identity {
     }
 
     /// An MSAA object's ids: those its event named, or the address it was
-    /// read at; `None` for an element, and for an `IAccessible2` object that
-    /// was reached from another.
+    /// read at; `None` for an element.
     #[must_use]
     pub const fn event_ids(&self) -> Option<EventIds> {
         match self.0 {
-            Which::Ia2 { ids, .. } => ids,
-            Which::Object { ids, .. } | Which::Unnumbered { ids, .. } => Some(ids),
+            Which::Ia2 { ids, .. } | Which::Object { ids, .. } | Which::Unnumbered { ids, .. } => {
+                Some(ids)
+            }
             Which::Element(_) => None,
         }
     }

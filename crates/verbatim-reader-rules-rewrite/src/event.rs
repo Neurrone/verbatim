@@ -24,7 +24,7 @@ use verbatim_protocol::peer::{
 };
 
 use crate::node::top;
-use crate::platform::{Access, Ancestor, UnopenedElement, Value, Windows};
+use crate::platform::{Access, Ancestor, CallErrorExt, UnopenedElement, Value, Windows};
 use crate::platform::{CallError, CallbackApis, WindowReads, cached};
 use crate::values::{self, Nearest, Unread, uia};
 use verbatim_windows_calls::api::{
@@ -341,8 +341,9 @@ pub fn uia_heard<P: CallbackApis + Witnessed>(
     let runtime_id = match values::cached_runtime_id(api, &sender) {
         Ok(id) => id.ok_or(NotHeard::NoRuntimeId)?,
         // Logged as a defect where it was read.
-        Err(CallError::Failed(_) | CallError::Defect) => return Err(NotHeard::Defect),
-        Err(CallError::Gone(_)) => return Err(NotHeard::Gone),
+        Err(CallError::Defect) => return Err(NotHeard::Defect),
+        // The sender went while its cache was filled.
+        Err(CallError::Failed(_) | CallError::Gone(_)) => return Err(NotHeard::Gone),
         Err(CallError::Refused) => return Err(NotHeard::Refused),
         Err(CallError::Missed(miss)) => return Err(NotHeard::Missed(miss)),
     };
@@ -361,10 +362,10 @@ pub fn uia_heard<P: CallbackApis + Witnessed>(
             | Value::R8s(_)
             | Value::Mixed,
         ) => None,
-        // The event's cache request always holds the process, so a failed
-        // read is a defect, logged as one; its window's process stands in.
+        Err(CallError::Missed(miss)) => return Err(NotHeard::Missed(miss)),
+        // Its window's process stands in.
         Err(error) => {
-            values::cache_failed(uia::PROCESS_ID, error);
+            error.log_taken("an event's process, taken as its window's");
             None
         }
     };

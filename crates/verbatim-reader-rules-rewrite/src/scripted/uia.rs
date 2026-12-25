@@ -60,6 +60,28 @@ impl Script {
         self
     }
 
+    /// `element`'s cache, read for `property`, at which `element` went as the
+    /// cache was filled.
+    #[track_caller]
+    pub(crate) fn cached_gone(
+        &mut self,
+        element: &'static str,
+        property: UiaPropertyId,
+    ) -> &mut Self {
+        const UIA_E_ELEMENTNOTAVAILABLE: i32 = 0x8004_0201_u32.cast_signed();
+        let fact = self.fact(format!("{element} went at {property}"));
+        for ignore_default in [false, true] {
+            let call = Call::UiaCache(UiaCacheCall::Cached {
+                element: el(element),
+                property,
+                ignore_default,
+            });
+            let answer = Err::<Raw, _>(CachedFailure::Failed(UIA_E_ELEMENTNOTAVAILABLE));
+            self.put(fact, &call, &answer);
+        }
+        self
+    }
+
     /// The focus, read with `cache` cached.
     #[track_caller]
     pub(crate) fn focused(

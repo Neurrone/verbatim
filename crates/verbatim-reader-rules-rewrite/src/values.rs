@@ -449,7 +449,7 @@ pub fn read_element<A: CallbackApis + Witnessed>(
 ///
 /// # Errors
 ///
-/// [`CallError::Defect`], logged, when the cache could not be read.
+/// As [`cached`] fails.
 pub fn cached_runtime_id<A: UiaCacheApi + Witnessed>(
     api: &mut A,
     element: &A::Element,
@@ -669,32 +669,28 @@ fn own_window_read<A: UiaCacheApi + Witnessed>(
 }
 
 /// A property from an element's cache, which its request filled: a local
-/// read, with no call into the application, that fails only for a
-/// property the request did not hold, which is the reader asking what it
-/// did not request, a defect logged here.
+/// read, with no call into the application. An element that went while its cache
+/// was filled leaves the failure of the property it went at in the cache, whose
+/// other properties are read all the same: that one property fails, never the
+/// read, as NVDA catches each property's failure
+/// (`_getUIACacheablePropertyValue_handlesCOMErrors`,
+/// `NVDAObjects/UIA/__init__.py` 1155 to 1170). A property the request did not
+/// hold is a defect, logged where it is read.
 fn cached<A: UiaCacheApi + Witnessed>(
     api: &mut A,
     element: &A::Element,
     property: UiaPropertyId,
 ) -> Call<Value> {
-    crate::platform::cached(api, element, property, Access::IgnoreDefault)
-        .map_err(|error| cache_failed(property, error))
-}
-
-/// A failed read of a property an element's cache request held, which only
-/// a defect can cause: logged as a defect.
-pub(crate) fn cache_failed(property: UiaPropertyId, error: CallError) -> CallError {
-    // A replay's miss is no defect of the request: it is passed on.
-    if let CallError::Missed(_) = error {
-        return error;
-    }
-    log::defect!(
-        Category::Uia,
-        property = property.0,
-        ?error,
-        "a read of an element's cache failed"
-    );
-    CallError::Defect
+    crate::platform::cached(api, element, property, Access::IgnoreDefault).map_err(|error| {
+        match error {
+            CallError::Gone(GoneBy::Answer(code)) => CallError::Failed(AppFailure::Code(code)),
+            CallError::Gone(GoneBy::Check) => CallError::Failed(AppFailure::Unreadable),
+            CallError::Failed(_)
+            | CallError::Refused
+            | CallError::Defect
+            | CallError::Missed(_) => error,
+        }
+    })
 }
 
 /// What Windows says of `window`.

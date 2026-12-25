@@ -111,29 +111,34 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
     }
 
     fn number(&mut self, property: UiaPropertyId) -> Call<Option<i32>> {
-        Ok(match self.cached(property)? {
-            Value::I4(number) => Some(number),
-            Value::Absent
-            | Value::Bool(_)
-            | Value::R8(_)
-            | Value::Text(_)
-            | Value::I4s(_)
-            | Value::R8s(_)
-            | Value::Mixed => None,
-        })
+        self.cached(property).map(|value| number_of(&value))
+    }
+
+    /// What the states take of a property: one whose read failed is as one
+    /// with no value, logged here as taken, so that the other states are read
+    /// (NVDA's `_get_states` and `_getReadOnlyState`, 1998 to 2119).
+    fn of_states(&mut self, property: UiaPropertyId) -> Call<Value> {
+        match self.cached(property) {
+            Err(error @ CallError::Failed(_)) => {
+                error.log_taken("a state's property, taken as having no value");
+                Ok(Value::Absent)
+            }
+            read => read,
+        }
+    }
+
+    /// A state's flag, by [`Self::of_states`].
+    fn state_flag(&mut self, property: UiaPropertyId) -> Call<Option<bool>> {
+        self.of_states(property).map(|value| flag_of(&value))
+    }
+
+    /// Whether a state's flag is set, by [`Self::of_states`].
+    fn state_set(&mut self, property: UiaPropertyId) -> Call<bool> {
+        Ok(self.state_flag(property)? == Some(true))
     }
 
     fn flag(&mut self, property: UiaPropertyId) -> Call<Option<bool>> {
-        Ok(match self.cached(property)? {
-            Value::Bool(flag) => Some(flag),
-            Value::Absent
-            | Value::I4(_)
-            | Value::R8(_)
-            | Value::Text(_)
-            | Value::I4s(_)
-            | Value::R8s(_)
-            | Value::Mixed => None,
-        })
+        self.cached(property).map(|value| flag_of(&value))
     }
 
     /// Whether a flag is set: false when it is clear or has no value.
@@ -350,11 +355,20 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                 states.insert(state);
             }
         };
-        set(State::Focused, self.set(uia::HAS_KEYBOARD_FOCUS)?);
-        set(State::Focusable, self.set(uia::IS_KEYBOARD_FOCUSABLE)?);
-        set(State::Disabled, self.flag(uia::IS_ENABLED)? == Some(false));
-        set(State::Offscreen, self.set(uia::IS_OFFSCREEN)?);
-        if let Some(toggle) = self.number(uia::TOGGLE_STATE)? {
+        set(State::Focused, self.state_set(uia::HAS_KEYBOARD_FOCUS)?);
+        set(
+            State::Focusable,
+            self.state_set(uia::IS_KEYBOARD_FOCUSABLE)?,
+        );
+        set(
+            State::Disabled,
+            self.state_flag(uia::IS_ENABLED)? == Some(false),
+        );
+        set(State::Offscreen, self.state_set(uia::IS_OFFSCREEN)?);
+        if let Some(toggle) = self
+            .of_states(uia::TOGGLE_STATE)
+            .map(|value| number_of(&value))?
+        {
             let button = role == Role::ToggleButton;
             set(State::Checkable, !button && role != Role::CheckBox);
             set(
@@ -376,13 +390,15 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                 toggle == 2,
             );
         }
-        let expand = self.number(uia::EXPAND_STATE)?;
+        let expand = self
+            .of_states(uia::EXPAND_STATE)
+            .map(|value| number_of(&value))?;
         set(State::Collapsed, expand == Some(0));
         set(State::Expanded, expand == Some(1));
         // An item that can be selected, whether it is or not
         // (`NVDAObjects/UIA/__init__.py` 2003 to 2022).
-        if self.set(uia::IS_SELECTION_ITEM_PATTERN_AVAILABLE)? {
-            let selected = self.set(uia::IS_SELECTED)?;
+        if self.state_set(uia::IS_SELECTION_ITEM_PATTERN_AVAILABLE)? {
+            let selected = self.state_set(uia::IS_SELECTED)?;
             let radio = role == Role::RadioButton;
             set(
                 if radio {
@@ -401,16 +417,19 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
                 selected,
             );
         }
-        set(State::Protected, self.set(uia::IS_PASSWORD)?);
-        set(State::Required, self.set(uia::IS_REQUIRED)?);
+        set(State::Protected, self.state_set(uia::IS_PASSWORD)?);
+        set(State::Required, self.state_set(uia::IS_REQUIRED)?);
         set(
             State::InvalidEntry,
-            self.flag(uia::IS_DATA_VALID)? == Some(false),
+            self.state_flag(uia::IS_DATA_VALID)? == Some(false),
         );
-        set(State::ReadOnly, self.set(uia::VALUE_IS_READ_ONLY)?);
-        set(State::MultiSelectable, self.set(uia::CAN_SELECT_MULTIPLE)?);
+        set(State::ReadOnly, self.state_set(uia::VALUE_IS_READ_ONLY)?);
+        set(
+            State::MultiSelectable,
+            self.state_set(uia::CAN_SELECT_MULTIPLE)?,
+        );
         // 2084 to 2099.
-        let comment = match self.cached(uia::ANNOTATION_TYPES)? {
+        let comment = match self.of_states(uia::ANNOTATION_TYPES)? {
             Value::I4s(types) => types.contains(&uia::COMMENT_ANNOTATION),
             Value::Absent
             | Value::Bool(_)
@@ -421,7 +440,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
             | Value::Mixed => false,
         };
         set(State::HasComment, comment);
-        set(State::Dragging, self.set(uia::IS_GRABBED)?);
+        set(State::Dragging, self.state_set(uia::IS_GRABBED)?);
         // TODO(port): a menu item's checked state in its legacy MSAA state.
         Ok(states)
     }
@@ -499,7 +518,9 @@ impl<P: Apis> Uia<'_, P> {
     /// says all the same; a refusal ends the read.
     fn document_is_read_only(&mut self) -> Call<bool> {
         let mut cached = self.cached();
-        if cached.flag(uia::VALUE_IS_READ_ONLY)?.is_some() || !cached.set(uia::HAS_TEXT)? {
+        if cached.state_flag(uia::VALUE_IS_READ_ONLY)?.is_some()
+            || !cached.state_set(uia::HAS_TEXT)?
+        {
             return Ok(false);
         }
         let attribute = match self.platform.document(self.element) {
@@ -596,5 +617,33 @@ impl<P: Apis> Uia<'_, P> {
             return Ok(Some(text));
         }
         range.map(|range| Ok(finite(range)?.rounded())).transpose()
+    }
+}
+
+/// `value`, when it is a flag.
+const fn flag_of(value: &Value) -> Option<bool> {
+    match value {
+        Value::Bool(flag) => Some(*flag),
+        Value::Absent
+        | Value::I4(_)
+        | Value::R8(_)
+        | Value::Text(_)
+        | Value::I4s(_)
+        | Value::R8s(_)
+        | Value::Mixed => None,
+    }
+}
+
+/// `value`, when it is a whole number.
+const fn number_of(value: &Value) -> Option<i32> {
+    match value {
+        Value::I4(number) => Some(*number),
+        Value::Absent
+        | Value::Bool(_)
+        | Value::R8(_)
+        | Value::Text(_)
+        | Value::I4s(_)
+        | Value::R8s(_)
+        | Value::Mixed => None,
     }
 }

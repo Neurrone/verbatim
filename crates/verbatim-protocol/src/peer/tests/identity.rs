@@ -76,7 +76,7 @@ fn unique(id: i32) -> PropertyRead {
 
 /// The identity of an `IAccessible2` object in window `window`, its unique id
 /// read as `id`: at child id `child` of its event's window, or reached from
-/// another and so with no event ids.
+/// another, which gives no event ids.
 fn ia2_identity(window: u64, child: Option<i32>, id: PropertyRead) -> Option<Identity> {
     let event = child.map(|child| msaa(child).event_ids());
     let held_child = 0;
@@ -99,7 +99,12 @@ fn ia2_objects_are_told_apart_by_their_unique_ids() {
     assert!(field.is(&at(1, None, -5)));
     assert!(!field.is(&at(1, Some(1), -6)));
     assert!(!field.is(&at(2, Some(1), -5)));
-    assert!(at(1, None, -5).event_ids().is_none());
+    // One reached from another has its window's client object and its unique id
+    // as its event ids (829 to 838), so its own focus event repeats it.
+    let reached = at(1, None, -5);
+    assert_eq!(reached.event_ids(), Some(msaa(-5).event_ids()));
+    assert!(msaa_identity(msaa(-5)).repeats(&reached));
+    assert!(!msaa_identity(msaa(-6)).repeats(&reached));
     // An event says no unique id.
     assert!(field.is(&msaa_identity(msaa(1))));
     assert!(!field.is(&msaa_identity(msaa(2))));
@@ -113,6 +118,8 @@ fn ia2_objects_are_told_apart_by_their_unique_ids() {
     assert!(!unnumbered.is(&at(1, Some(2), 0)));
     assert!(!unnumbered.is(&at(2, Some(1), 0)));
     assert!(unnumbered.is(&msaa_identity(msaa(1))));
+    // Reached from another, one with none is told from nothing, so that no two
+    // such objects of one window are taken for one.
     assert!(ia2_identity(1, None, unique(0)).is_none());
     let failed = PropertyRead {
         id: PropertyId::Ia2UniqueId,

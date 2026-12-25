@@ -2,13 +2,17 @@
 //! object.
 
 use verbatim_model::objects::MsaaIds;
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{State, StateSet};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
+use verbatim_protocol::peer::fixtures;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 
 use super::{answers, candidate, client, drawn, msaa_focus, object, object_committed, unread};
 use crate::tests::APP;
-use crate::tests::inputs::{first, focuses};
+use crate::tests::inputs::{self, first, focuses};
 use crate::tests::rig::{Did, Rig};
+use crate::tests::startup::{FOCUS_READ, READS, answered, program, started};
 
 /// Commits the MSAA focus on `ids`, in a window whose class says MSAA, its
 /// object read as node `number`.
@@ -35,6 +39,54 @@ fn an_msaa_focus_that_repeats_the_last_one_accepted_is_dropped_after_its_read() 
     let again = vec![Done::Read(candidate(21, client(0), true))];
     assert_eq!(answers(&mut rig, again), [""; 0]);
     assert_eq!(rig.decided(), ["repeat"]);
+}
+
+/// A page's focus read at startup by `accFocus`, which gives no event ids, holds
+/// the ids its own focus event names: its window's client object and its unique
+/// id (`NVDAObjects/IAccessible/__init__.py` 829 to 838). So that event, coming
+/// after, repeats it (863 to 872); another object's does not.
+#[test]
+fn a_focus_event_on_the_page_object_read_at_startup_is_a_repeat() {
+    for (unique_id, repeated) in [(-7, true), (-8, false)] {
+        let (mut rig, did) = started();
+        assert_eq!(did, [READS]);
+        assert_eq!(
+            answered(&mut rig, program("MozillaWindowClass")),
+            FOCUS_READ
+        );
+        rig.read.take().expect("a read was asked");
+        let candidate = |number, event, unique_id| {
+            let focused = PropertyValue::States(StateSet::new().with(State::Focused));
+            let states = inputs::has(PropertyId::States, focused);
+            let values = inputs::answers::<crate::features::CandidateRead>([states]);
+            let read = fixtures::node_read(number, 9, values);
+            vec![Done::Read(super::ia2(read, event, unique_id))]
+        };
+        let asked = answers(&mut rig, candidate(20, None, -7));
+        assert_eq!(asked, ["ask 40 Read Ancestors"]);
+        let read = fixtures::node_read(20, 9, inputs::control_of(20, []));
+        let read = inputs::committed_read(super::ia2(read, None, -7));
+        let walk = inputs::walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
+        let did = answers(&mut rig, vec![read, walk]);
+        let committed = [
+            "work FocusWindow(Foreground)",
+            "ready",
+            "stop all speech",
+            "say c20",
+        ];
+        assert_eq!(did, committed);
+        let ids = client(unique_id);
+        let did = msaa_focus(&mut rig, ids, "MozillaWindowClass");
+        assert_eq!(did, ["watch 40 created 1", "ask 40 Read"]);
+        let did = answers(&mut rig, candidate(21, Some(ids), unique_id));
+        let (expected, decided): (&[&str], &[&str]) = if repeated {
+            (&[], &["repeat"])
+        } else {
+            (&["ask 40 Read Ancestors"], &[])
+        };
+        assert_eq!(did, expected, "{unique_id}");
+        assert_eq!(rig.decided(), decided, "{unique_id}");
+    }
 }
 
 /// The review's list sequence: a list's focus on its item 3 is taken, and
