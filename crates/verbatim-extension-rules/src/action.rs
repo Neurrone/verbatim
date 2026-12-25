@@ -7,13 +7,16 @@ use toml::{Table, Value};
 use verbatim_model::Backend;
 use verbatim_model::class::NonEmptyString;
 
+use crate::matcher::redirect_target;
 use crate::names::{
     Behaviour, OneStep, Presentation, SpokenText, Text, Transform, Vocabulary, names, near,
 };
 use crate::planned::{RoleName, StateName};
 use crate::raw::{refuse_misplaced, shown};
 use crate::refusal::{NOT_YET, Parsed, Refused, Report};
-use crate::rule::{Backends, Change, Changes, ClassPart, LevelChange, TextChange, TextSource};
+use crate::rule::{
+    Backends, Change, Changes, ClassPart, LevelChange, Redirect, TextChange, TextSource,
+};
 
 names! {
     /// The word of an action on an event.
@@ -551,7 +554,43 @@ impl<'a> Changing<'a> {
     }
 
     fn redirect(&mut self, value: &Value, path: &str) {
-        self.changes.redirect_focus = self.name(value, path, "\"parent\" or \"active-child\"");
+        let Some(table) = value.as_table() else {
+            let word = value.as_str().unwrap_or_default();
+            match word {
+                "active-child" => self.changes.redirect_focus = Some(Redirect::ActiveChild),
+                "parent" => {
+                    let reason = "\"parent\" is not a target; write { ancestor = { ... } } with \
+                                  facts of the control meant, such as its role, and the nearest \
+                                  ancestor that matches takes the focus";
+                    self.refuse(path, reason);
+                }
+                _ => {
+                    let reason = format!(
+                        "{} is not \"active-child\" or {{ ancestor = {{ ... }} }}{}",
+                        shown(value),
+                        near(word, &["active-child".to_owned()])
+                    );
+                    self.unknown(path, &reason);
+                }
+            }
+            return;
+        };
+        if table.is_empty() {
+            self.refuse(path, "must be \"active-child\" or { ancestor = { ... } }");
+        }
+        for (key, value) in table {
+            let path = format!("{path}.{key}");
+            if key != "ancestor" {
+                self.unknown(&path, "is not a target; there is `ancestor`");
+                continue;
+            }
+            match redirect_target(self.report, self.backends, value, &path) {
+                Ok(target) => {
+                    self.changes.redirect_focus = Some(Redirect::Ancestor(Box::new(target)));
+                }
+                Err(refused) => self.result = Err(refused),
+            }
+        }
     }
 
     /// One name of a list, or `None` once it is refused.

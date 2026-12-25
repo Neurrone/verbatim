@@ -27,6 +27,7 @@ fn judged(backend: &str, matched: &str, action: &str, origin: Origin) -> (Vec<Mo
 
 const SHOW: Event = Event::Msaa(MsaaKind::Show);
 const NOTIFICATION: Event = Event::Uia(UiaKind::Notification);
+const SELECTION: Event = Event::Uia(UiaKind::Selection);
 const UIA_FOCUS: Event = Event::Uia(UiaKind::Focus);
 
 #[test]
@@ -82,6 +83,12 @@ fn a_refusal_is_judged_as_early_as_what_it_names_is_there() {
             "kind = \"notification\"\nstates = \"busy\"",
             Moment::Turn(NOTIFICATION),
             Moment::Turn(NOTIFICATION),
+        ),
+        (
+            "uia",
+            "kind = \"selection\"\nstates = \"selected\"",
+            Moment::Turn(SELECTION),
+            Moment::Turn(SELECTION),
         ),
         (
             "msaa",
@@ -195,6 +202,19 @@ fn a_rule_says_what_it_reads_on_demand() {
             "role = \"pane\"\nsupports = { any-of = [\"text\", \"table\"] }",
             "{ clear = \"name\" }",
             vec![Read::Pattern(Pattern::Table)],
+        ),
+        // The ancestors are read with the focus, but not this pattern.
+        (
+            "uia",
+            "role = \"list-item\"",
+            "{ redirect-focus = { ancestor = { role = \"list\" } } }",
+            vec![],
+        ),
+        (
+            "uia",
+            "role = \"list-item\"",
+            "{ redirect-focus = { ancestor = { role = \"list\", supports = \"selection\" } } }",
+            vec![Read::Pattern(Pattern::Selection)],
         ),
         (
             "msaa",

@@ -131,8 +131,7 @@ These lists are closed, one per backend, and Core and the readers share them. A 
 **UI Automation:** every event but `foreground` carries the window's facts, `role`, `control-type`, `name`, `uia-class-name`, `automation-id`, `framework`, `provider-description`, `is-window-content` and `supports` with `text`. Its kinds:
 
 - `foreground`, which Windows tells of a window, whichever backend reads it: only the window's facts and `is-window-content`.
-- `focus`, `menu-start`, `alert`, `window-open`, `tool-tip-open`, `live-region-change`, `text-change`, `selection-add`, `selection-remove`: nothing more.
-- `selection`: also `states`.
+- `focus`, `menu-start`, `alert`, `window-open`, `tool-tip-open`, `live-region-change`, `text-change`, `selection`, `selection-add`, `selection-remove`: nothing more. Whether the element of a `selection` is still selected is asked when the event is handled, as NVDA does (`explorer.py` 503; Dickson, 2026-12-25).
 - `notification`: also `activity`.
 - `name-change`, with `property` `name`; `description-change`, `help-text`; `item-status-change`, `item-status`; `value-change`, `value` or `range-value`; `state-change`, `expand-state`, `toggle-state` or `is-enabled`. A `property` that none of the rule's kinds has, or a kind that has none of the rule's properties, is refused.
 
@@ -168,7 +167,7 @@ For any other event `silent` would do what `refuse` does, so only `refuse` and `
 - `clear`: `name`, `value`, `description` or `position` ("2 of 5"), one or a list of all to clear.
 - `transform.name`, `transform.value`, `transform.description`: `strip-ampersand`, which removes every `&` as NVDA does (`audacity.py` 19), or `trim`, which removes the spaces at both ends. There is no word for direction marks, since Verbatim removes them from every name, value and description ([the parity entry](../parity/text.md)). It works on the raw text or, with `set` on the same property in the same rule, on what `set` gave. No other two changes to one property are allowed in a rule.
 - `add-states`, `remove-states`, `add-behaviours`, `remove-behaviours`: one or a list of all.
-- `redirect-focus`: `parent` or `active-child`. If there is none, the focus stays. The active child is found in this order:
+- `redirect-focus`: `"active-child"`, or the nearest ancestor that matches, as in `{ ancestor = { role = "menu" } }` ("Handing the focus to an ancestor", below). If there is none, the focus stays. A focus is moved once: rules do not move it on from the control it went to, as in NVDA (`eventHandler.py` 330 to 331). The active child is found in this order:
   1. the child the control names when asked which one has the focus (MSAA only);
   2. the first child it names when asked what is selected;
   3. the first of its first 4,096 children, in order, that is focused or selected.
@@ -194,6 +193,30 @@ set.name = { from = "name", of = "previous" }
 A rule with several changes makes them all or, if one is not valid, is refused. The focus report names the rule beside each property it changed.
 
 **Declarations** are module-wide settings Core applies without a call: `sleep-mode` (refused with `applications = "any"`), `typing-echo = true` (Calculator speaks typed keys outside edit fields), and later `browse-mode = "off"`. Visual Studio Code also needs browse mode refused for one document only (`code.py` 98); that is a control action, and comes with browse mode.
+
+### Handing the focus to an ancestor
+
+```toml
+# Office reports the focus on an empty item when nothing in a menu is selected.
+[[rules]]
+id = "empty-menu-item-is-its-menu"
+backend = "uia"
+[rules.match]
+uia-class-name = "NetUITWMenuItem"
+control-type = "MenuItem"
+blank = "name"
+missing = "previous"
+[rules.action]
+redirect-focus = { ancestor = { role = "menu" } }
+```
+
+The nearest ancestor that matches takes the focus (Claude, 2026-12-25).
+
+- *What is judged:* facts of that ancestor alone, those the rule's `backend` has. A relative, `current-focus` or a fact of an event is refused there; what must hold of other controls stands in the rule's `match`. A fact read on demand needs one beside it that says which ancestor is meant, as in any match.
+- *How far it looks:* at every ancestor in the same program that Verbatim reads with the focus, at most 99 (`MOST_ANCESTORS`). A group box around an MSAA control's window is one of them. They are read before the focus is committed anyway, so a lower limit would save nothing. NVDA's one climb of this kind stops at the fourth parent (`NVDAObjects/UIA/__init__.py` 2910 to 2919), so a menu farther up takes the focus here and not in NVDA. A window of another program, the desktop included, never takes it.
+- *What it costs:* nothing while no ancestor matches. The one that matches is then read as a focus is, in one request, since an ancestor is read without its level and all its keyboard shortcuts. If it no longer answers, the focus stays.
+- *An ancestor the last focus had too* is not read again with the new focus. Of it Core holds the role, automation id and `attributes`, by which it is judged. If the matcher names another fact, one request reads it for every such ancestor that no nearer match rules out. That includes the name, value, description and states, which may have changed since. Office's rule names a role, so it never needs this request.
+- *What you hear:* that ancestor, with its own corrections, as any focus, after the containers around it that the focus enters. Nothing is said of the control that reported the focus, or of those between the two, since NVDA changes the control before it works out the ancestors (`eventHandler.py` 331, 351 and 418). An ancestor that already has the focus is said again: NVDA's test for a repeat compares the control that reported the focus (`UIAHandler/__init__.py` 902 to 910), not the one it goes to.
 
 ## Raw or corrected
 
@@ -270,7 +293,7 @@ The action, the backend and the facts named decide the moment; the author does n
 
 So a refused focus never becomes the last queued focus, and a later repeat is not judged against it. With no `backend`, a rule may use only what the moment has in both.
 
-**One UI Automation focus does need a relative,** and stays in the reader's code: Office's empty menu item, trusted only if it has no name and nothing before it (`UIA/__init__.py` 1226 to 1233; `focus_reads` in `check.rs`). NVDA's other overrides of the UI Automation focus test need only what the event carries. Letting `trust-focus` name `previous` can be added later without breaking a file.
+**One UI Automation focus does need a relative,** and stays in the reader's code: that Office's empty menu item, whose rule `empty-menu-item-is-its-menu` says only where the focus goes, is trusted only if it has no name and nothing before it (`UIA/__init__.py` 1226 to 1233; `focus_reads` in `check.rs`). NVDA's other overrides of the UI Automation focus test need only what the event carries. Letting `trust-focus` name `previous` can be added later without breaking a file.
 
 No module extends what an event carries, because the registration is a recorded call and a changed one would fail every recording.
 
@@ -441,7 +464,6 @@ NVDA's classes, which serve the focus, and its buffer test some of these differe
 
 Until 1.0 a name may still change, and built-in files change with it (Dickson, 2026-12-24). After 1.0 a new fact, action, kind or name only adds. These, which NVDA's corrections need, can all be added later, since a file that used one today is refused:
 
-- *`redirect-focus` to an ancestor that matches,* `{ ancestor = { role = "menu" } }`. Office's empty menu item needs it: NVDA climbs up to four parents (`UIA/__init__.py` 2910), and `parent` goes one. Until then a hook of a module for the Office programs hands that focus on to the menu.
 - *`read-text-with`,* with the text phase, for built-in rules only, since some readers write into the program's memory. Its values name the readers Verbatim will have: `accessibility` (the interface's own text), `name-and-value` (the control's name and value as its text), and `screen` (text as drawn). Edit, rich edit and Scintilla controls are known by `window-class`, which `read-class-as` already corrects, so they need no value.
 - *Sentence navigation* as one key with `yes` or `never`, with the caret keys of [Office's second set](../roadmap/office-second-set.md); the behaviours `terminal` and `live-text`, with their phases.
 - *Facts:* a window's title, by what Windows keeps and never by asking the program; a list whose items hold no text.
@@ -456,7 +478,7 @@ Until 1.0 a name may still change, and built-in files change with it (Dickson, 2
 - *What each behaviour does,* such as the keys of `value-after-keys` and the one second of `spoken-when-shown`. A different one gets a new name.
 - *What each action lifts or skips.* A new test in Core of where an event comes from is not lifted by the `accept` of an older file.
 - *What each moment and event kind has.* It may grow and never shrink.
-- *The settled meanings of this page:* missing and failed facts, the numbering of ids, the tree relatives walk, parent classes, the limit of `child`, which child is active, and what a copy of a missing text does.
+- *The settled meanings of this page:* missing and failed facts, the numbering of ids, the tree relatives walk, parent classes, the limit of `child`, which child is active, how far `redirect-focus` looks, and what a copy of a missing text does.
 
 **A file that needs a newer Verbatim** says so by the `api` in its package's `manifest.toml`: there is one version for the calls and the rules, so adding a fact raises it. Verbatim reads that line first and refuses the package with "needs Verbatim's extension API 1.1 or later", before it looks at a rule. The keys `id`, `name`, `version` and `api` of the manifest therefore never change. A file in the developer folder has no manifest. There an unknown word is refused by name, and the message adds that a newer Verbatim may know it.
 

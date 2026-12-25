@@ -82,6 +82,12 @@ both | role = "pane" | add-behaviours = "row-navigation" ; remove-behaviours = [
 # redirect-focus
 both | role = "pane" | redirect-focus = "active-child"
 
+# redirect-focus to an ancestor
+both | role = "pane" | redirect-focus = { ancestor = { role = "menu", not = { any-of = [{ states = "invisible" }, { blank = "name" }] } } }
+
+# redirect-focus to an ancestor by facts of one backend
+uia | role = "pane" | redirect-focus = { ancestor = { control-type = "Menu", supports = "selection" } }
+
 # a read named beside what identifies the control
 both | any-of = [{ role = "pane", last-child = { role = "list" } }, { value = "b" }]
 

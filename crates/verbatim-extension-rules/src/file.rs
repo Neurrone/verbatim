@@ -302,13 +302,7 @@ impl RuleParser<'_> {
             (Ok(Subject::ReadWith | Subject::ReadClassAs { .. }), _) => {
                 vec![Moment::BackendChosen]
             }
-            (Ok(Subject::Control), _) => match backends {
-                Ok(backends) => {
-                    let each = backends.each().iter();
-                    each.map(|one| Moment::ControlRead(*one)).collect()
-                }
-                Err(Refused { .. }) => Vec::new(),
-            },
+            (Ok(Subject::Control), _) => backends.map_or_default(Moment::of_control),
             (Ok(Subject::Event(word)), Some(events)) => {
                 let each = events.known.iter();
                 each.map(|event| Moment::latest(word, *event)).collect()

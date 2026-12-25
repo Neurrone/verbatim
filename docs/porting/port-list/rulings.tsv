@@ -218,7 +218,7 @@ class	NVDAObjects/UIA/__init__.py	Dialog	events-objects	core	UI Automation backe
 class	NVDAObjects/UIA/__init__.py	ListItem	events-objects	core	UI Automation backend
 class	NVDAObjects/UIA/__init__.py	MenuItem	events-objects	core	UI Automation backend
 class	NVDAObjects/UIA/__init__.py	NetUIDropdownAnchor	office-word-outlook	extension	`on-node` and an `on-focus` redirect
-class	NVDAObjects/UIA/__init__.py	PlaceholderNetUITWMenuItem	office-word-outlook	extension	`on-node` and an `on-focus` redirect
+class	NVDAObjects/UIA/__init__.py	PlaceholderNetUITWMenuItem	office-word-outlook	extension	the rule `empty-menu-item-is-its-menu`
 class	NVDAObjects/UIA/__init__.py	ProgressBar	events-objects	core	UI Automation backend
 class	NVDAObjects/UIA/__init__.py	SearchField	events-objects	core	UI Automation backend
 class	NVDAObjects/UIA/__init__.py	SensitiveSlider	events-objects	core	UI Automation backend
@@ -715,7 +715,7 @@ class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert ListItem
 class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert MenuItem	events-objects	core	UI Automation backend
 class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert NVDAObjects.window.edit.EditBase	text	core	Edit and RichEdit text
 class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert NetUIDropdownAnchor	office-word-outlook	extension	`on-node` and an `on-focus` redirect
-class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert PlaceholderNetUITWMenuItem	office-word-outlook	extension	`on-node` and an `on-focus` redirect
+class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert PlaceholderNetUITWMenuItem	office-word-outlook	extension	the rule `empty-menu-item-is-its-menu`
 class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert ProgressBar	events-objects	core	UI Automation backend
 class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert RowWithFakeNavigation	focus	core	list-view rows as tables
 class choice	NVDAObjects/UIA/__init__.py	UIA.findOverlayClasses: insert SearchField	events-objects	core	UI Automation backend

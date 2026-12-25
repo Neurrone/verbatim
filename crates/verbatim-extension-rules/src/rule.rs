@@ -9,8 +9,8 @@ use verbatim_model::class::NonEmptyString;
 
 use crate::event::{Event, FocusEvent};
 use crate::names::{
-    Behaviour, ControlType, Fact, OneStep, Pattern, Presentation, Property, Redirect, Relative,
-    SpokenText, Text, Transform,
+    Behaviour, ControlType, Fact, OneStep, Pattern, Presentation, Property, Relative, SpokenText,
+    Text, Transform,
 };
 use crate::planned::{RoleName, StateName};
 use crate::refusal::Parsed;
@@ -430,6 +430,17 @@ impl Changes {
             redirect_focus: None,
         }
     }
+}
+
+/// Where a rule sends the focus on. If there is no such control, the focus
+/// stays.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Redirect {
+    /// The child that is focused or selected.
+    ActiveChild,
+    /// The nearest ancestor of which this holds. It is judged on that
+    /// ancestor alone, so it holds no relative.
+    Ancestor(Box<Matcher<ObjectFact>>),
 }
 
 /// Whether a rule adds something or takes it away.

@@ -109,11 +109,11 @@ For one event, every layer's rules apply first. Then the hooks run from the high
 hook = "on-event"
 kinds = ["selection"]
 backend = "uia"
-match = { role = "tab", states = "selected" }
+match = { role = "tab" }
 on-cancel = "pass"
 ```
 
-That is Explorer's tab switch. Its code reads the parent's automation id, and calls `cx.announce` if it is `TabListView` and no other selection is waiting.
+That is Explorer's tab switch. Its code asks for the tab's states and its parent's automation id, and calls `cx.announce` if the tab is still selected, the parent is `TabListView` and no other selection is waiting. The event does not carry the states.
 
 **A module never waits for itself.** One instance runs one call at a time, so:
 

@@ -54,14 +54,14 @@ pub use file::{Applications, Module, Origin, ProgramName, Supported, load};
 pub use moment::{Moment, Read};
 pub use names::{
     Behaviour, ControlType, Fact, FocusKind, MsaaKind, OneStep, Pattern, Presentation, Property,
-    Redirect, Relative, SpokenText, Text, Transform, UiaKind,
+    Relative, SpokenText, Text, Transform, UiaKind,
 };
 pub use planned::{ModelName, PlannedName, RoleName, StateName};
 pub use refusal::{Refusal, RuleName, Warning};
 pub use rule::{
     About, AttributeTest, Backends, Change, Changes, ClassPart, ClassStep, EventAction, EventFact,
     EventRule, EventRuleFact, FocusAction, FocusTest, LevelChange, Matcher, NearFact, ObjectFact,
-    OneOrMore, RenameFact, Rule, RuleFact, SetTest, Step, TextChange, TextSource, WindowClass,
-    WindowFact, WindowRule,
+    OneOrMore, Redirect, RenameFact, Rule, RuleFact, SetTest, Step, TextChange, TextSource,
+    WindowClass, WindowFact, WindowRule,
 };
 pub use values::{NumberTest, OrderedTest, TextTest, Version, VersionTest, Word};

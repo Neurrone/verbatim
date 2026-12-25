@@ -546,6 +546,10 @@ match.parent: cannot be used by `refuse` before an MSAA "focus" event is accepte
 both | kind = "alert" ; role = "pane" | "accept"
 match.role: cannot be used by `accept` when an MSAA "alert" event arrives: it is judged before any read, so only facts of the window, `object-id`, `child-id` and `is-window-content` are known
 
+# accept, with a state on a UI Automation selection
+uia | kind = "selection" ; states = "selected" | "accept"
+match.states: cannot be used by `accept` when a UI Automation "selection" event arrives: Core makes no read there, so only what the event carries is known
+
 # the selection pattern on a focus
 uia | kind = "focus" ; role = "pane" ; supports = "selection" | "refuse"
 match.supports: cannot be used by `refuse` when a UI Automation "focus" event arrives: Core makes no read there, so only what the event carries is known
@@ -664,7 +668,47 @@ action.add-behaviours: "list" is not a name it takes
 
 # an unknown target
 both | role = "pane" | redirect-focus = "next"
-action.redirect-focus: "next" is not "parent" or "active-child"
+action.redirect-focus: "next" is not "active-child" or { ancestor = { ... } }
+
+# a redirect to the parent
+both | role = "pane" | redirect-focus = "parent"
+action.redirect-focus: "parent" is not a target; write { ancestor = { ... } } with facts of the control meant, such as its role, and the nearest ancestor that matches takes the focus
+
+# a redirect to a relative that is no target
+both | role = "pane" | redirect-focus = { child = { role = "list" } }
+action.redirect-focus.child: is not a target; there is `ancestor`
+
+# a redirect that names nothing
+both | role = "pane" | redirect-focus = {}
+action.redirect-focus: must be "active-child" or { ancestor = { ... } }
+
+# a redirect to any ancestor
+both | role = "pane" | redirect-focus = { ancestor = {} }
+action.redirect-focus.ancestor: holds no fact, so it would match everything
+
+# a relative of a redirect's ancestor
+both | role = "pane" | redirect-focus = { ancestor = { role = "menu", parent = { role = "window" } } }
+action.redirect-focus.ancestor.parent: cannot stand in `redirect-focus`, which holds no relative
+
+# a missing relative of a redirect's ancestor, with nothing else
+both | role = "pane" | redirect-focus = { ancestor = { missing = "parent" } }
+action.redirect-focus.ancestor.missing: cannot stand in `redirect-focus`, which holds no relative
+
+# the focus in a redirect's ancestor
+both | role = "pane" | redirect-focus = { ancestor = { current-focus = { role = "menu" } } }
+action.redirect-focus.ancestor.current-focus: belongs to the event, so it cannot stand in `redirect-focus`
+
+# a fact of one backend in a redirect's ancestor
+both | role = "pane" | redirect-focus = { ancestor = { automation-id = "a" } }
+action.redirect-focus.ancestor.automation-id: is not a shared fact; it needs `backend = "uia"`
+
+# a read on demand in a redirect's ancestor that says not which
+uia | role = "pane" | redirect-focus = { ancestor = { supports = "selection" } }
+action.redirect-focus.ancestor.supports: is read on demand, so the rule must also directly say which controls it is about, by one of role, states, name, value, control-type, automation-id, uia-class-name, is-window-content = true, presentation, attributes
+
+# an unknown role of a redirect's ancestor
+both | role = "pane" | redirect-focus = { ancestor = { role = "menuu" } }
+action.redirect-focus.ancestor.role: "menuu" is not one of the names for `role`; did you mean "menu"?
 
 # a copy of an unknown fact
 both | role = "pane" | set.name = { from = "help-text" }

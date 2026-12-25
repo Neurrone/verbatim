@@ -12,7 +12,8 @@ use crate::event::{Event, FocusEvent};
 use crate::file::Origin;
 use crate::names::{Fact, FactOf, FocusKind, MsaaKind, Pattern, Property, Relative, UiaKind};
 use crate::rule::{
-    About, EventAction, EventRule, FocusAction, Rule, TextChange, TextSource, Used, Uses,
+    About, Backends, EventAction, EventRule, FocusAction, Redirect, Rule, TextChange, TextSource,
+    Used, Uses,
 };
 
 /// When a rule is judged.
@@ -66,6 +67,12 @@ impl fmt::Display for Moment {
 }
 
 impl Moment {
+    /// The moments a rule on a control is judged at.
+    pub(crate) fn of_control(backends: Backends) -> Vec<Self> {
+        let each = backends.each().iter();
+        each.map(|backend| Self::ControlRead(*backend)).collect()
+    }
+
     /// The latest moment an action on an event is judged at, whose facts
     /// are all its rule may name.
     pub(crate) fn latest(word: EventWord, event: Event) -> Self {
@@ -161,7 +168,7 @@ impl Moment {
             Self::Arrived(Event::Uia(UiaKind::Foreground)) => {
                 why("Windows tells it of a window, so only the window's facts are known")
             }
-            Self::Arrived(Event::Uia(kind)) => (!is_carried_by_uia(kind, used)).then(|| {
+            Self::Arrived(Event::Uia(_)) => (!is_carried_by_uia(used)).then(|| {
                 "Core makes no read there, so only what the event carries is known".to_owned()
             }),
             Self::Arrived(Event::Msaa(_)) => why(
@@ -189,7 +196,7 @@ impl Moment {
 
 /// Whether a UI Automation event other than a foreground carries this,
 /// beside its window's facts.
-fn is_carried_by_uia(kind: UiaKind, used: Used) -> bool {
+const fn is_carried_by_uia(used: Used) -> bool {
     matches!(
         used,
         Used::Fact(
@@ -202,7 +209,7 @@ fn is_carried_by_uia(kind: UiaKind, used: Used) -> bool {
                 | Fact::ProviderDescription
                 | Fact::Supports
         ) | Used::Pattern(Pattern::Text)
-    ) || (used == Used::Fact(Fact::States) && kind == UiaKind::Selection)
+    )
 }
 
 /// Whether the listener has this before any call to the application.
@@ -298,16 +305,13 @@ impl Rule {
                 let events = rule.action.events().into_iter();
                 events.map(|event| rule.moment(event, origin)).collect()
             }
-            About::Control { backends, .. } => backends
-                .each()
-                .iter()
-                .map(|backend| Moment::ControlRead(*backend))
-                .collect(),
+            About::Control { backends, .. } => Moment::of_control(*backends),
         }
     }
 
     /// What the rule makes Verbatim read that it would not read anyway:
-    /// nothing, for most rules.
+    /// nothing, for most rules. The ancestors a `redirect-focus` looks among
+    /// are read with every focus.
     #[must_use]
     pub fn reads(&self) -> BTreeSet<Read> {
         let mut reads = BTreeSet::new();
@@ -321,6 +325,9 @@ impl Rule {
                     if let TextChange::Set(TextSource::Near(step, _), _) = change {
                         see(Used::Relative(Relative::One(*step)));
                     }
+                }
+                if let Some(Redirect::Ancestor(target)) = &changes.redirect_focus {
+                    target.uses(&mut see);
                 }
             }
         }

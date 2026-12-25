@@ -204,6 +204,35 @@ fn every<T>(results: Vec<Parsed<T>>) -> Parsed<Vec<T>> {
     results.into_iter().collect()
 }
 
+/// Whether what this names holds a matcher on one control, with no relative.
+fn holds_no_relative(inside: &str) -> bool {
+    matches!(inside, "current-focus" | "redirect-focus")
+}
+
+/// Reads which ancestor a `redirect-focus` hands the focus to. Every fact of
+/// a control it may name is known when the redirect is judged.
+pub(crate) fn redirect_target(
+    report: &mut Report,
+    backends: Parsed<Backends>,
+    value: &Value,
+    path: &str,
+) -> Parsed<Matcher<ObjectFact>> {
+    let mut parser = MatchParser {
+        report,
+        subject: Ok(Subject::Control),
+        backends,
+        moments: backends.map_or_default(Moment::of_control),
+        kinds: Ok(()),
+        names_raw_class: false,
+        names_unwrapped_class: false,
+    };
+    let around = Around {
+        inside: Some("redirect-focus"),
+        ..Around::default()
+    };
+    parser.group(value, path, around)
+}
+
 impl MatchParser<'_> {
     /// The whole match, `None` when it holds nothing beside the kind of
     /// event.
@@ -372,8 +401,8 @@ impl MatchParser<'_> {
         );
         let is_of_event = Fact::named(key) == Some(Fact::FocusInside) && around.inside.is_some();
         let relatives = relatives(key, value);
-        let is_in_focus = around.inside == Some("current-focus") && !relatives.is_empty();
-        if is_on_window || is_of_event || is_in_focus {
+        let is_misplaced = around.inside.is_some_and(holds_no_relative) && !relatives.is_empty();
+        if is_on_window || is_of_event || is_misplaced {
             return false; // Refused for another reason.
         }
         // With no moments, the kind was refused, and may have been a focus.
@@ -396,8 +425,8 @@ impl MatchParser<'_> {
         self.names_unwrapped_class |= used == Used::Fact(Fact::UnwrappedWindowClass);
         let mut result = Ok(());
         if matches!(used, Used::Relative(_)) {
-            if around.inside == Some("current-focus") {
-                let reason = "cannot stand in `current-focus`, which holds no relative";
+            if let Some(inside) = around.inside.filter(|inside| holds_no_relative(inside)) {
+                let reason = format!("cannot stand in `{inside}`, which holds no relative");
                 return Err(self.report.refuse(path, reason));
             }
             if around.steps >= 2 {

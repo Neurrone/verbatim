@@ -4,7 +4,7 @@ NVDA's corrections of applications and UI frameworks, written as rules for Verba
 
 - `apps-a-to-l`, `apps-m-to-z`, `handlers`, `msaa`, `shared` and `uia`, each ending in `.rules.toml`: 229 rules, each with NVDA's lines and what is heard. Each moves into its module under `extensions/builtin/` (planned) as it is built and tried in its program ([events and objects](../../roadmap/events-objects.md), "Rules for corrections"), and a file goes when it is empty.
 - `not-shipped.rules.toml`: 41 rules for programs Verbatim leaves out, kept as test cases for the parser. It goes with the last of the others.
-- `hooks.tsv`: the 159 NVDA functions that need code, each with the hook that replaces it and how. The first line names the columns: NVDA's file, class and method; `code` or `rule-and-code`; the rules' ids; and how. Rows marked "Not shipped" are for programs left out. A row goes when it is built.
+- `hooks.tsv`: the 158 NVDA functions that need code, each with the hook that replaces it and how. The first line names the columns: NVDA's file, class and method; `code` or `rule-and-code`; the rules' ids; and how. Rows marked "Not shipped" are for programs left out. A row goes when it is built.
 - `check_rules.py` and `check_rules_test.py`: the load checks as a program, and its tests. The Rust parser, `crates/verbatim-extension-rules`, makes the same checks and its tests hold their cases.
 
 To check the rules, in this folder:

@@ -549,18 +549,6 @@ role = "tool-bar"
 [file.rules.action]
 clear = "description"
 
-# msOffice.py 93 to 98. Hear: a button alone, not the toolbar around it that holds nothing else.
-# NVDA counts the children; here the first child has none after it.
-[[file.rules]]
-id = "command-bar-with-one-child"
-backend = "msaa"
-[file.rules.match]
-window-class = "MsoCommandBar"
-role = "tool-bar"
-first-child = { missing = "next" }
-[file.rules.action]
-set.announced-as-container = false
-
 # msOffice.py 205 to 215. Hear: "tab" on the ribbon.
 [[file.rules]]
 id = "ribbon-tab-role"

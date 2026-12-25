@@ -255,12 +255,6 @@ names! {
         Trim = "trim",
     }
 
-    /// Where a rule sends the focus on.
-    Redirect {
-        Parent = "parent",
-        ActiveChild = "active-child",
-    }
-
     /// UI Automation's control types, by its own names.
     ControlType {
         Button = "Button",

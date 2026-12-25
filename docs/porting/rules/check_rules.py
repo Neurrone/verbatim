@@ -185,7 +185,6 @@ LISTED = {
     "remove-behaviours": BEHAVIOURS,
 }
 CONTROL_ACTIONS = ("set", "transform", *LISTED, "redirect-focus")
-REDIRECTS = words("parent active-child")
 COPIED = words("name value description automation-id uia-class-name framework provider-description")
 
 FILE_KEYS = words("applications sleep-mode typing-echo rules")
@@ -298,7 +297,7 @@ class Moment:
         if self.backend == "uia" and self.kind == "foreground":
             return "Windows tells it of a window, so only the window's facts are known"
         if self.backend == "uia":
-            if fact in UIA_CARRIED or (fact == "states" and self.kind == "selection"):
+            if fact in UIA_CARRIED:
                 return None
             return "Core makes no read there, so only what the event carries is known"
         if self.kind in FOCUS_KINDS:
@@ -347,7 +346,7 @@ class MatchCheck:
         self.named = set()
 
     def group(self, table, path, relatives=(), inside="", identified=False):
-        """A group of facts. `inside` is the relative or `current-focus` that holds it, and
+        """A group of facts. `inside` is the relative, `current-focus` or `redirect-focus` that holds it, and
         `identified` whether what is around it says which controls the rule is about."""
         if not isinstance(table, dict):
             self.report.add("match-not-table", path, "must be a table of facts")
@@ -355,12 +354,12 @@ class MatchCheck:
         if not table:
             self.report.add("empty-match", path, "holds no fact, so it would match everything")
             return
-        identified = identified or bool(inside) or names_directly(table, identifies)
+        identified = identified or inside not in ("", "redirect-focus") or names_directly(table, identifies)
         if table.get("object-id") == -4 and is_number(table.get("child-id")) and table["child-id"] == 0:
             self.report.add("content-by-ids", f"{path}.object-id", "-4 with `child-id = 0` is written `is-window-content = true`")
         for key, value in table.items():
             here = f"{path}.{key}"
-            if not identified and self.costs(key, value):
+            if not identified and self.costs(key, value, inside):
                 self.report.add(
                     "costly", here,
                     "is read on demand, so the rule must also directly say which controls it is about, "
@@ -394,10 +393,12 @@ class MatchCheck:
                 known = (*FACTS, *RELATIVES, *GROUPS, "missing", "blank", "current-focus")
                 self.report.add("unknown-fact", here, f"is not a fact{near(key, known)}")
 
-    def costs(self, key, value):
+    def costs(self, key, value, inside):
         """Whether this read needs a fact that says which controls the rule is about."""
         if self.action in WINDOW_ACTIONS:
             return False  # Refused for another reason.
+        if inside == "redirect-focus" and (key in RELATIVES or key == "missing"):
+            return False  # The same.
         focus = self.when and all(each.kind in FOCUS_KINDS for each in self.when)
         if focus and (key in FEW_FOR_FOCUS or (key == "missing" and all(each in FEW_FOR_FOCUS for each in plain_names(value)))):
             return False
@@ -407,8 +408,8 @@ class MatchCheck:
         """Whether the action, the backend and the moment have this fact."""
         self.named.add(fact)
         add = self.report.add
-        if fact in RELATIVES and inside == "current-focus":
-            add("relative-of-focus", path, "cannot stand in `current-focus`, which holds no relative")
+        if fact in RELATIVES and inside in ("current-focus", "redirect-focus"):
+            add("relative-of-focus", path, f"cannot stand in `{inside}`, which holds no relative")
             return
         if fact in RELATIVES and len(relatives) >= 2:
             add("too-deep", path, "is a third step; relatives nest once, so at most two steps")
@@ -764,8 +765,24 @@ def check_control(report, action, backend):
     names = action.get("add-behaviours")
     if isinstance(names, list) and sum(str(each).startswith("editable-text") for each in names) > 1:
         add("two-editable", "action.add-behaviours", "adds both kinds of `editable-text`; a control has at most one")
-    if "redirect-focus" in action and action["redirect-focus"] not in REDIRECTS:
-        add("action-value", "action.redirect-focus", f'{shown(action["redirect-focus"])} is not "parent" or "active-child"')
+    if "redirect-focus" in action:
+        check_redirect(report, action["redirect-focus"], backend)
+
+
+def check_redirect(report, value, backend):
+    path = "action.redirect-focus"
+    if isinstance(value, dict) and value:
+        for key, each in value.items():
+            if key == "ancestor":
+                check = MatchCheck(report, "control", False, backend, moments("control", backend, None))
+                check.group(each, f"{path}.ancestor", inside="redirect-focus")
+            else:
+                report.add("action-value", f"{path}.{key}", "is not a target; there is `ancestor`")
+    elif value == "parent":
+        report.add("action-value", path, '"parent" is not a target; write { ancestor = { ... } } with facts of the control meant, '
+            "such as its role, and the nearest ancestor that matches takes the focus")
+    elif value != "active-child":
+        report.add("action-value", path, f'{shown(value)} is not "active-child" or {{ ancestor = {{ ... }} }}')
 
 
 def check_copy(report, value, what, path, backend):
