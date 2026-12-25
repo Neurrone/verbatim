@@ -20,13 +20,23 @@ use windows::Win32::System::Com::{
 };
 use windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation2, IUIAutomationElement, IUIAutomationTextPattern,
-    TreeScope_Subtree, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId,
+    TreeScope_Subtree, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID,
     UIA_ProcessIdPropertyId, UIA_Text_TextChangedEventId, UIA_Text_TextSelectionChangedEventId,
     UIA_TextPatternId,
 };
 
+use verbatim_uia::ById;
+
 use super::unless_gone;
 use crate::focus::{ProcessWatch, focused_text_now, present, process_of};
+
+/// What every focus event's element brings in its cache: its name, its process
+/// and the window it is.
+const CACHED: [UIA_PROPERTY_ID; 3] = [
+    UIA_NamePropertyId,
+    UIA_ProcessIdPropertyId,
+    UIA_NativeWindowHandlePropertyId,
+];
 
 /// What wakes a wait.
 enum Wake {
@@ -43,8 +53,9 @@ unsafe impl Send for Wake {}
 
 /// The focus, and each text that had it while a request read a text.
 pub(crate) struct Follower {
-    /// The element of the latest focus event, or of the focus as this began.
-    focus: Option<IUIAutomationElement>,
+    /// The element of the latest focus event, or of the focus as this began, with
+    /// what came cached with it.
+    focus: Option<ById>,
     texts: Vec<Text>,
     wakes: Receiver<Wake>,
     /// What each new handler sends its wakes to.
@@ -57,6 +68,11 @@ pub(crate) struct Text {
     pub(crate) element: IUIAutomationElement,
     pub(crate) pattern: IUIAutomationTextPattern,
     process: ProcessWatch,
+}
+
+/// `element`, its cache filled with [`CACHED`].
+fn delivered(element: IUIAutomationElement) -> ById {
+    ById::delivered(element, &CACHED.map(|id| id.0))
 }
 
 impl Follower {
@@ -78,11 +94,7 @@ impl Follower {
         let (sender, wakes) = mpsc::channel();
         // SAFETY: plain COM calls on live interfaces, here and below.
         let cached = unsafe { client.CreateCacheRequest() }.map_err(io::Error::other)?;
-        for property in [
-            UIA_NamePropertyId,
-            UIA_ProcessIdPropertyId,
-            UIA_NativeWindowHandlePropertyId,
-        ] {
+        for property in CACHED {
             // SAFETY: as above.
             unsafe { cached.AddProperty(property) }.map_err(io::Error::other)?;
         }
@@ -100,7 +112,8 @@ impl Follower {
         };
         // SAFETY: as above.
         follower.focus =
-            unless_gone(unsafe { follower.client.GetFocusedElementBuildCache(&cached) })?;
+            unless_gone(unsafe { follower.client.GetFocusedElementBuildCache(&cached) })?
+                .map(delivered);
         Ok(follower)
     }
 
@@ -133,19 +146,19 @@ impl Follower {
 
     fn take(&mut self, wake: Wake) {
         match wake {
-            Wake::Focus(element) => self.focus = Some(element),
+            Wake::Focus(element) => self.focus = Some(delivered(element)),
             Wake::Text => {}
         }
     }
 
-    pub(crate) fn focus(&self) -> Option<&IUIAutomationElement> {
+    pub(crate) const fn focus(&self) -> Option<&ById> {
         self.focus.as_ref()
     }
 
     /// The focused element's text, followed from its first read on, or
     /// `None` of a focus with no text pattern.
     pub(crate) fn text(&mut self) -> io::Result<Option<&Text>> {
-        let Some(focus) = self.focus.clone() else {
+        let Some(focus) = self.focus.as_ref().map(|focus| focus.element().clone()) else {
             return Ok(None);
         };
         for (index, text) in self.texts.iter().enumerate() {
@@ -169,7 +182,8 @@ impl Follower {
         if self.text()?.is_none() {
             let (focus, pattern) = focused_text_now(&self.client)?;
             tracing::warn!("the focused text came by no focus event: the focus was looked up");
-            self.focus = Some(focus.clone());
+            // Looked up with no cache request, so nothing came with it.
+            self.focus = Some(ById::delivered(focus.clone(), &[]));
             return self.follow(focus, pattern);
         }
         self.text()?

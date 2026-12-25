@@ -8,13 +8,15 @@ mod follower;
 use std::io;
 use std::time::{Duration, Instant};
 
+use verbatim_uia::{ById, variant_i32, variant_string};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
 };
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationTextPattern,
-    IUIAutomationTextRange, TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start,
-    UIA_E_ELEMENTNOTAVAILABLE, UIA_E_TIMEOUT,
+    CUIAutomation, IUIAutomation, IUIAutomationTextPattern, IUIAutomationTextRange,
+    TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, UIA_E_ELEMENTNOTAVAILABLE,
+    UIA_E_TIMEOUT, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_ProcessIdPropertyId,
 };
 use windows::Win32::UI::WindowsAndMessaging::IsWindow;
 use windows::core::HRESULT;
@@ -81,7 +83,7 @@ fn unmet(follower: &Follower, met: Option<()>) -> Option<String> {
         Some(()) => None,
         None => follower
             .focus()
-            .map(|focus| ElementFacts::of(focus).to_string()),
+            .map(|focus| ElementFacts::of(focus.element()).to_string()),
     }
 }
 
@@ -192,19 +194,20 @@ pub(crate) fn focus_named(
             let Some(focus) = follower.focus() else {
                 return Ok(None);
             };
-            // SAFETY: plain COM calls on a live interface, here and below.
-            if unsafe { focus.CachedName() }.is_ok_and(|cached| cached == name) {
+            let cached = |id| focus.cached_or_default(id).ok();
+            let cached_name =
+                cached(UIA_NamePropertyId.0).map(|name| variant_string(&name).unwrap_or_default());
+            if cached_name.is_some_and(|cached| cached == name) {
                 name.clone_into(&mut last);
                 return Ok(Some(()));
             }
-            // SAFETY: as above.
-            let process = unsafe { focus.CachedProcessId() };
-            if process.is_ok_and(|process| still.contains(&process.cast_unsigned())) {
+            let process = cached(UIA_ProcessIdPropertyId.0).and_then(|id| variant_i32(&id));
+            if process.is_some_and(|process| still.contains(&process.cast_unsigned())) {
                 return Ok(None);
             }
             let asked = Instant::now();
-            // SAFETY: as above.
-            let read = unsafe { focus.CurrentName() };
+            // SAFETY: a plain COM call on a live interface.
+            let read = unsafe { focus.element().CurrentName() };
             let took = asked.elapsed();
             let Some(read) = unless_window_gone(read, took, || own_window_went(focus))? else {
                 return Ok(None);
@@ -250,11 +253,17 @@ fn unless_window_gone<T>(
 
 /// Whether the window that came with `focus`'s event as its own is no more;
 /// not of an element with no window of its own, which nothing tells.
-fn own_window_went(focus: &IUIAutomationElement) -> bool {
-    // SAFETY: a plain COM call on a live interface.
-    let window = unsafe { focus.CachedNativeWindowHandle() };
-    // SAFETY: a plain query of any window handle.
-    window.is_ok_and(|window| !window.is_invalid() && !unsafe { IsWindow(Some(window)) }.as_bool())
+fn own_window_went(focus: &ById) -> bool {
+    let cached = focus.cached_or_default(UIA_NativeWindowHandlePropertyId.0);
+    let handle = cached.ok().and_then(|handle| variant_i32(&handle));
+    handle.is_some_and(|handle| {
+        // Windows' handles are 32 bits, which UI Automation gives as a number.
+        let window = HWND(std::ptr::with_exposed_provenance_mut(
+            usize::try_from(handle.cast_unsigned()).unwrap_or_default(),
+        ));
+        // SAFETY: a plain query of any window handle.
+        !window.is_invalid() && !unsafe { IsWindow(Some(window)) }.as_bool()
+    })
 }
 
 #[cfg(test)]
