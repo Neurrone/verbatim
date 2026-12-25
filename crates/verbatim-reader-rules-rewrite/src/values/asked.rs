@@ -4,6 +4,18 @@ use verbatim_protocol::peer::AppFailure;
 
 use crate::platform::{Call, CallError, CallErrorExt as _, GoneBy, Value};
 
+/// `call` of what a property is made of, one that found it gone the
+/// property's own failure, which leaves the element's others read.
+pub(super) fn alone<T>(call: Call<T>) -> Call<T> {
+    call.map_err(|error| match error {
+        CallError::Gone(GoneBy::Answer(code)) => CallError::Failed(AppFailure::Code(code)),
+        CallError::Gone(GoneBy::Check) => CallError::Failed(AppFailure::Unreadable),
+        CallError::Failed(_) | CallError::Refused | CallError::Defect | CallError::Missed(_) => {
+            error
+        }
+    })
+}
+
 /// A cached property's read, not yet opened. NVDA catches the failure of some
 /// properties and not of others, so each read says which it is by how it is
 /// opened: [`Self::or_unset`], [`Self::or_taken_as`] or [`Self::or_fail`]. No `?` opens it, so a new
@@ -36,14 +48,7 @@ impl Asked {
     /// properties are read all the same, so that one property fails and never
     /// the whole read.
     pub(crate) fn new(read: Call<Value>) -> Self {
-        Self(read.map_err(|error| match error {
-            CallError::Gone(GoneBy::Answer(code)) => CallError::Failed(AppFailure::Code(code)),
-            CallError::Gone(GoneBy::Check) => CallError::Failed(AppFailure::Unreadable),
-            CallError::Failed(_)
-            | CallError::Refused
-            | CallError::Defect
-            | CallError::Missed(_) => error,
-        }))
+        Self(alone(read))
     }
 
     /// NVDA catches its failure: the property is taken as one with no value,

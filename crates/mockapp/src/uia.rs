@@ -16,6 +16,7 @@
 
 mod handler;
 mod props;
+mod table;
 
 use verbatim_model::Role;
 use windows::Win32::Foundation::HWND;

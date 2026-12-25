@@ -46,6 +46,8 @@ pub(crate) enum FixtureError {
     UnknownControlled { id: String, controlled: String },
     /// A `cell`'s `grid` named an `id` no node declares.
     UnknownGrid { id: String, grid: String },
+    /// A `cell`'s header named an `id` no node declares.
+    UnknownHeader { id: String, header: String },
 }
 
 impl fmt::Display for FixtureError {
@@ -69,6 +71,9 @@ impl fmt::Display for FixtureError {
             Self::UnknownGrid { id, grid } => {
                 write!(f, "cell {id:?} is in unknown grid {grid:?}")
             }
+            Self::UnknownHeader { id, header } => {
+                write!(f, "cell {id:?} has unknown header {header:?}")
+            }
         }
     }
 }
@@ -90,6 +95,27 @@ pub(crate) struct FixtureCell {
     pub(crate) column_span: u32,
     /// The `id` of its containing grid.
     pub(crate) grid: String,
+    /// The `id`s of its row headers (UIA `TableItem`), which make its grid a
+    /// table.
+    #[serde(default)]
+    pub(crate) row_headers: Vec<String>,
+    /// The `id`s of its column headers.
+    #[serde(default)]
+    pub(crate) column_headers: Vec<String>,
+}
+
+/// What an element of a web page says of itself (`web` in a fixture).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub(crate) struct Web {
+    /// UIA's `LocalizedControlType`.
+    pub(crate) localized_control_type: Option<String>,
+    /// UIA's `AriaRole`.
+    pub(crate) aria_role: Option<String>,
+    /// UIA's `AriaProperties`.
+    pub(crate) aria_properties: Option<String>,
+    /// UIA's `LandmarkType`.
+    pub(crate) landmark_type: Option<i32>,
 }
 
 /// The span of a cell that spans nothing else.
@@ -200,6 +226,8 @@ struct RawNode {
     framework_id: Option<String>,
     #[serde(default)]
     item_status: Option<String>,
+    #[serde(default)]
+    web: Web,
     #[serde(default)]
     columns: Vec<(String, i32)>,
     #[serde(default)]
@@ -374,6 +402,8 @@ pub(crate) struct FixtureNode {
     pub(crate) framework_id: Option<String>,
     /// The UIA item status the node reports.
     pub(crate) item_status: Option<String>,
+    /// What it says of itself as an element of a web page.
+    pub(crate) web: Web,
     /// A real list view's columns, each its header and width in pixels.
     pub(crate) columns: Vec<(String, i32)>,
     /// Whether a real tree view gives its items state images, as
@@ -482,6 +512,16 @@ fn check_controlled(
             grid: cell.grid.clone(),
         });
     }
+    let headers = node
+        .cell
+        .iter()
+        .flat_map(|cell| cell.row_headers.iter().chain(&cell.column_headers));
+    if let Some(header) = headers.into_iter().find(|header| !ids.contains(*header)) {
+        return Err(FixtureError::UnknownHeader {
+            id: node.id.clone(),
+            header: header.clone(),
+        });
+    }
     node.children
         .iter()
         .try_for_each(|child| check_controlled(child, ids))
@@ -558,6 +598,7 @@ fn convert(
         class_name: raw.class_name,
         framework_id: raw.framework_id,
         item_status: raw.item_status,
+        web: raw.web,
         columns: raw.columns,
         state_images: raw.state_images,
         edit,

@@ -601,6 +601,78 @@ read ColumnSpan
   java: planned java
   office: not applicable, not an object model property
 
+read LocalizedControlType
+  uia: supported uia::read_localized_control_type
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  messages: not applicable, read by UI Automation or MSAA, never by a window message
+  ia2: not applicable, a UI Automation property
+  java: not applicable, a UI Automation property
+  office: not applicable, not an object model property
+
+read AriaRole
+  uia: supported uia::read_aria_role
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  messages: not applicable, read by UI Automation or MSAA, never by a window message
+  ia2: not applicable, a UI Automation property
+  java: not applicable, a UI Automation property
+  office: not applicable, not an object model property
+
+read AriaProperties
+  uia: supported uia::read_aria_properties
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  messages: not applicable, read by UI Automation or MSAA, never by a window message
+  ia2: not applicable, a UI Automation property
+  java: not applicable, a UI Automation property
+  office: not applicable, not an object model property
+
+read LandmarkType
+  uia: supported uia::read_landmark_type
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  messages: not applicable, read by UI Automation or MSAA, never by a window message
+  ia2: not applicable, a UI Automation property
+  java: not applicable, a UI Automation property
+  office: not applicable, not an object model property
+
+read HasTablePattern
+  uia: supported uia::read_has_table_pattern
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  messages: not applicable, read by UI Automation or MSAA, never by a window message
+  ia2: not applicable, a UI Automation property
+  java: not applicable, a UI Automation property
+  office: not applicable, not an object model property
+
+read ContainingGrid
+  uia: supported uia::read_containing_grid
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  messages: planned events-objects
+  ia2: planned browse
+  java: planned java
+  office: not applicable, not an object model property
+
+read RowHeaderText
+  uia: supported uia::read_row_header_text
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  messages: planned events-objects
+  ia2: planned browse
+  java: planned java
+  office: not applicable, not an object model property
+
+read ColumnHeaderText
+  uia: supported uia::read_column_header_text
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  messages: planned events-objects
+  ia2: planned browse
+  java: planned java
+  office: not applicable, not an object model property
+
 read WindowControlId
   uia: supported uia::read_window_control_id
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls

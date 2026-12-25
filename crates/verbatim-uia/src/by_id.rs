@@ -17,8 +17,9 @@ use std::sync::Arc;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement,
-    IUIAutomationTreeWalker, UIA_PROPERTY_ID,
+    IUIAutomationTextRange, IUIAutomationTextRange3, IUIAutomationTreeWalker, UIA_PROPERTY_ID,
 };
+use windows::core::Interface as _;
 
 use verbatim_model::CallKind;
 use verbatim_win32::calls::{count, count_connection};
@@ -27,7 +28,7 @@ use verbatim_windows_calls::failure::{Call, CallError};
 
 use crate::Uia;
 use crate::com::Called as _;
-use crate::element::{ElementExt, WalkerExt};
+use crate::element::{ElementExt, WalkerExt, elements_read};
 
 /// A cache request of property ids, for the element alone, in full mode.
 #[derive(Clone, Debug)]
@@ -152,6 +153,42 @@ impl IdRequest {
             TreeStep::Normalize => walker.normalize(from, cache),
         }?;
         Ok(reached.map(|element| self.filled(element)))
+    }
+
+    /// The elements in `range`'s text, each filled by this request
+    /// (`IUIAutomationTextRange3::GetChildrenBuildCache`). Cross-process.
+    ///
+    /// # Errors
+    ///
+    /// The call's error when the provider fails, as one does whose text still
+    /// lists an element that has gone.
+    pub fn children(&self, range: &IUIAutomationTextRange) -> Call<Vec<ById>> {
+        // A local query of the client's range object.
+        let range = range.cast::<IUIAutomationTextRange3>().called()?;
+        count(CallKind::Uia);
+        // SAFETY: a live range and cache request.
+        let children = unsafe { range.GetChildrenBuildCache(&self.request) }.found()?;
+        let Some(children) = children else {
+            return Ok(Vec::new());
+        };
+        let children = elements_read(&children)?.into_iter();
+        Ok(children.map(|child| self.filled(child)).collect())
+    }
+
+    /// The innermost element around all of `range`, filled by this request
+    /// (`IUIAutomationTextRange3::GetEnclosingElementBuildCache`), `None` when
+    /// the provider names none. Cross-process.
+    ///
+    /// # Errors
+    ///
+    /// The call's error when the provider fails.
+    pub fn enclosing_element(&self, range: &IUIAutomationTextRange) -> Call<Option<ById>> {
+        // A local query of the client's range object.
+        let range = range.cast::<IUIAutomationTextRange3>().called()?;
+        count(CallKind::Uia);
+        // SAFETY: a live range and cache request.
+        let element = unsafe { range.GetEnclosingElementBuildCache(&self.request) }.found()?;
+        Ok(element.map(|element| self.filled(element)))
     }
 }
 

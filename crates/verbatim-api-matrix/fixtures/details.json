@@ -11,7 +11,13 @@
       "class_name": "DetailList",
       "automation_id": "FileList",
       "framework_id": "MockFramework",
-      "item_status": "3 new files"
+      "item_status": "3 new files",
+      "web": {
+        "localized_control_type": "file list",
+        "aria_role": "main list",
+        "aria_properties": "roledescription=files;current=true",
+        "landmark_type": 80002
+      }
     },
     {
       "id": "level",
@@ -23,7 +29,7 @@
       "level": 4,
       "text": "Disks",
       "states": ["read_only"],
-      "cell": { "row": 2, "column": 1, "row_span": 2, "column_span": 3, "grid": "notes" }
+      "cell": { "row": 2, "column": 1, "row_span": 2, "column_span": 3, "grid": "notes", "row_headers": ["notes"], "column_headers": ["level", "bare", "notes"] }
     },
     { "id": "bare", "role": "unknown", "content": false, "states": ["offscreen"] }
   ]

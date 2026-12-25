@@ -6,6 +6,7 @@
 mod ia2_values;
 mod msaa_values;
 mod uia_failures;
+mod uia_headers;
 mod uia_table;
 mod uia_values;
 
@@ -101,7 +102,12 @@ fn element(values: &[(UiaPropertyId, Value)]) -> Scripted {
 fn of_cache(ids: &[PropertyId]) -> Option<Vec<CachedId>> {
     let each = ids.iter().map(|&id| match uia_of(id)? {
         UiaRead::Cached(id) => Some(id),
-        UiaRead::Value | UiaRead::RuntimeId | UiaRead::Suggestions => None,
+        UiaRead::Value
+        | UiaRead::RuntimeId
+        | UiaRead::Suggestions
+        | UiaRead::ContainingGrid
+        | UiaRead::RowHeaderText
+        | UiaRead::ColumnHeaderText => None,
     });
     each.collect()
 }

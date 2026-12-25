@@ -26,14 +26,15 @@ pub use crate::objects::RuntimeId;
 
 pub use table::PROPERTIES;
 use table::{
-    AUTOMATION_ID, CELL, CHILD_COUNT, CLASS_NAME, CLIENT_CHILD_COUNT, COLUMN_SPAN, COMBO_BOX_LIST,
-    CONTROL_TYPE, DESCRIPTION, FOCUS_INSIDE, FRAMEWORK_ID, HAS_KEYBOARD_FOCUS, HAS_TEXT_PATTERN,
+    ARIA_PROPERTIES, ARIA_ROLE, AUTOMATION_ID, CELL, CHILD_COUNT, CLASS_NAME, CLIENT_CHILD_COUNT,
+    COLUMN_HEADER_TEXT, COLUMN_SPAN, COMBO_BOX_LIST, CONTAINING_GRID, CONTROL_TYPE, DESCRIPTION,
+    FOCUS_INSIDE, FRAMEWORK_ID, HAS_KEYBOARD_FOCUS, HAS_TABLE_PATTERN, HAS_TEXT_PATTERN,
     HAS_VALUE_PATTERN, IA2_ATTRIBUTES, IA2_UNIQUE_ID, IS_CONTENT, ITEM_STATUS, KEYBOARD_SHORTCUT,
-    LEVEL, LIST_SHORTCUT, MSAA_ADDRESS, NAME, NATIVE_WINDOW, OFFSCREEN, PARENT_WINDOW_CLASS,
-    POSITION_IN_SET, PROCESS, PROVIDER_DESCRIPTION, RANGE_VALUE, RECT, ROLE, ROW_SPAN, RUNTIME_ID,
-    SET_SIZE, STATES, SUGGESTIONS, SYSTEM_MENU, TABLE_COUNTS, UIA_PROVIDER, VALUE,
-    VALUE_FROM_SELECTION, VALUE_IS_READ_ONLY, WINDOW_CLASS, WINDOW_CONTROL_ID, WINDOW_FOCUSED,
-    WINDOW_SHOWN,
+    LANDMARK_TYPE, LEVEL, LIST_SHORTCUT, LOCALIZED_CONTROL_TYPE, MSAA_ADDRESS, NAME, NATIVE_WINDOW,
+    OFFSCREEN, PARENT_WINDOW_CLASS, POSITION_IN_SET, PROCESS, PROVIDER_DESCRIPTION, RANGE_VALUE,
+    RECT, ROLE, ROW_HEADER_TEXT, ROW_SPAN, RUNTIME_ID, SET_SIZE, STATES, SUGGESTIONS, SYSTEM_MENU,
+    TABLE_COUNTS, UIA_PROVIDER, VALUE, VALUE_FROM_SELECTION, VALUE_IS_READ_ONLY, WINDOW_CLASS,
+    WINDOW_CONTROL_ID, WINDOW_FOCUSED, WINDOW_SHOWN,
 };
 pub use value::{
     Attribute, Attributes, Number, PropertyAnswer, PropertyValue, PropertyValues, SetMismatch,
@@ -167,6 +168,37 @@ pub enum PropertyId {
     RowSpan,
     /// How many columns a grid's cell spans, as [`Self::RowSpan`] (2289).
     ColumnSpan,
+    /// The control type's name in the application's own words, as UI
+    /// Automation's `LocalizedControlType` gives it: empty when none.
+    LocalizedControlType,
+    /// The ARIA roles of an element of a web page, as UI Automation's
+    /// `AriaRole` gives them, several with spaces between: empty when none
+    /// (`nvda/source/NVDAObjects/UIA/web.py` 361 and 427).
+    AriaRole,
+    /// The ARIA properties of an element of a web page, as UI Automation's
+    /// `AriaProperties` gives them, `name=value` with semicolons between: empty
+    /// when none (`nvda/source/NVDAObjects/UIA/web.py` 385 to 418).
+    AriaProperties,
+    /// UI Automation's number for the landmark an element is: none for one that
+    /// is none, its number then 0 (`nvda/source/NVDAObjects/UIA/web.py` 421 to
+    /// 423).
+    LandmarkType,
+    /// Whether UI Automation's table pattern is available, by which NVDA tells
+    /// a table from a grid used for layout
+    /// (`nvda/source/NVDAObjects/UIA/chromium.py` 55).
+    HasTablePattern,
+    /// The runtime id of the grid a cell is in, which tells which table it is:
+    /// NVDA's `tableID` (`nvda/source/NVDAObjects/UIA/__init__.py` 2322 to
+    /// 2334). None for what is no cell.
+    ContainingGrid,
+    /// The texts of a cell's row headers but itself, with spaces between, those
+    /// with none left out: NVDA's `rowHeaderText`
+    /// (`nvda/source/NVDAObjects/UIA/__init__.py` 2266 to 2281). None for what
+    /// is no cell of a table. Reading it calls the application for each header.
+    RowHeaderText,
+    /// The texts of a cell's column headers, as [`Self::RowHeaderText`] (2294 to
+    /// 2309).
+    ColumnHeaderText,
     /// The control id of the object's own window, or of its nearest
     /// ancestor's, 0 for a window with none: NVDA's `windowControlID`, read
     /// from Windows with no call into the application.
@@ -240,6 +272,14 @@ impl PropertyId {
             Self::ControlType => &CONTROL_TYPE,
             Self::RowSpan => &ROW_SPAN,
             Self::ColumnSpan => &COLUMN_SPAN,
+            Self::LocalizedControlType => &LOCALIZED_CONTROL_TYPE,
+            Self::AriaRole => &ARIA_ROLE,
+            Self::AriaProperties => &ARIA_PROPERTIES,
+            Self::LandmarkType => &LANDMARK_TYPE,
+            Self::HasTablePattern => &HAS_TABLE_PATTERN,
+            Self::ContainingGrid => &CONTAINING_GRID,
+            Self::RowHeaderText => &ROW_HEADER_TEXT,
+            Self::ColumnHeaderText => &COLUMN_HEADER_TEXT,
             Self::WindowControlId => &WINDOW_CONTROL_ID,
             Self::ParentWindowClass => &PARENT_WINDOW_CLASS,
             Self::Ia2Attributes => &IA2_ATTRIBUTES,

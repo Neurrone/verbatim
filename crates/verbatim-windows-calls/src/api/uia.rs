@@ -286,6 +286,13 @@ api! {
         /// `GetCurrentPropertyValueEx` of a property whose value names
         /// elements, each element read from its array by `GetElement`.
         CurrentElements => fn current_elements(element: El, property: P<UiaPropertyId>) -> Result<Named, P<i32>>, reads, counts Uia;
+        /// `GetCachedPropertyValueEx` of a property whose value names
+        /// elements, its default ignored, each element read from its array by
+        /// `GetElement`: a read of the cache that calls nothing in an
+        /// application, but not [`UiaCacheApi`]'s, since the elements it hands
+        /// out are released only on a thread that may block, and an event's
+        /// handler may not.
+        CachedElements => fn cached_elements(element: El, property: P<UiaPropertyId>) -> Result<Named, P<CachedFailure>>, reads, counts nothing;
         /// `GetRuntimeId`.
         RuntimeId => fn runtime_id(element: El) -> Result<P<Vec<i32>>, P<i32>>, reads, counts nothing;
         /// `CompareElements`.
@@ -315,6 +322,13 @@ api! {
         Selection => fn selection(pattern: Pt) -> Result<Vec<Rn>, P<i32>>, reads, counts Uia;
         /// `GetVisibleRanges`, its ranges read from their array.
         VisibleRanges => fn visible_ranges(pattern: Pt) -> Result<Vec<Rn>, P<i32>>, reads, counts Uia;
+        /// `RangeFromChild`, none when the provider names no range.
+        RangeFromChild => fn range_from_child(pattern: Pt, child: El) -> Result<Option<Rn>, P<i32>>, reads, counts Uia;
+        /// `GetChildrenBuildCache`, building `request`'s cache of each child.
+        ChildrenInRange => fn children_in_range(range: Rn, request: Rq) -> Result<Vec<El>, P<i32>>, reads, counts Uia;
+        /// `GetEnclosingElementBuildCache`, building `request`'s cache, none
+        /// when the provider names no element.
+        EnclosingElement => fn enclosing_element(range: Rn, request: Rq) -> Result<Option<El>, P<i32>>, reads, counts Uia;
         /// `GetText`, -1 for no limit.
         Text => fn text(range: Rn, most: P<i32>) -> Result<P<Utf16>, P<i32>>, reads, counts Uia;
         /// `CompareEndpoints`.
@@ -331,6 +345,9 @@ api! {
         MoveEndpointByRange => fn move_endpoint_by_range(range: Rn, end: P<Endpoint>, other: Rn, other_end: P<Endpoint>) -> Result<P<()>, P<i32>>, reads, counts Uia;
         /// `GetAttributeValue`.
         AttributeValue => fn attribute_value(range: Rn, attribute: P<UiaAttributeId>) -> Result<P<Raw>, P<i32>>, reads, counts Uia;
+        /// `GetAttributeValues`, one value for each attribute asked, in their
+        /// order.
+        AttributeValues => fn attribute_values(range: Rn, attributes: P<Vec<UiaAttributeId>>) -> Result<P<Vec<Raw>>, P<i32>>, reads, counts Uia;
         /// `Select`.
         Select => fn select(range: Rn) -> Result<P<()>, P<i32>>, acts, counts Uia;
         /// `SetFocus`.

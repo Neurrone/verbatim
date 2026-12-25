@@ -223,6 +223,51 @@ property_set! {
 }
 
 property_set! {
+    /// What a UI Automation text's step asks of each control in it: the common
+    /// set of `docs/design/rewrite/text-with-formatting.md`, "What is asked,
+    /// exactly", which is all that speech, braille and an extension's rule may
+    /// name, so that loading a rule changes no recorded call. Its window's
+    /// class, control id and parent's class are in it, since the control's
+    /// reference holds none of them. No feature asks the step yet.
+    pub struct TextControl, TextControlFields {
+        name: props::Name,
+        role: props::Role,
+        value: props::Value,
+        states: props::States,
+        description: props::Description,
+        keyboard_shortcut: props::KeyboardShortcut,
+        position_in_set: props::PositionInSet,
+        set_size: props::SetSize,
+        level: props::Level,
+        is_content: props::IsContent,
+        control_type: props::ControlType,
+        localized_control_type: props::LocalizedControlType,
+        aria_role: props::AriaRole,
+        aria_properties: props::AriaProperties,
+        landmark_type: props::LandmarkType,
+        cell: props::Cell,
+        row_span: props::RowSpan,
+        column_span: props::ColumnSpan,
+        containing_grid: props::ContainingGrid,
+        row_header_text: props::RowHeaderText,
+        column_header_text: props::ColumnHeaderText,
+        table_counts: props::TableCounts,
+        table_pattern: props::HasTablePattern,
+        text_pattern: props::HasTextPattern,
+        value_pattern: props::HasValuePattern,
+        automation_id: props::AutomationId,
+        class_name: props::ClassName,
+        framework_id: props::FrameworkId,
+        provider_description: props::ProviderDescription,
+        process: props::Process,
+        native_window: props::NativeWindow,
+        window_class: props::WindowClass,
+        control_id: props::WindowControlId,
+        parent_window_class: props::ParentWindowClass,
+    }
+}
+
+property_set! {
     /// What Core reads of the parent of an event's control outside the focus
     /// ancestry, whose kind is chosen by it.
     pub struct ParentRead, ParentReadFields {
@@ -585,6 +630,54 @@ mod tests {
             };
             assert_eq!(span::<ControlRead>(rows, columns), expected);
             assert_eq!(span::<EnteredRead>(rows, columns), expected);
+        }
+    }
+
+    /// A text's controls are asked this list and no other, each one that UI
+    /// Automation has, its window's three facts that rules match on among them:
+    /// one more or less changes the recorded request of every caret key.
+    #[test]
+    fn a_texts_controls_are_asked_the_designs_list() {
+        use verbatim_protocol::peer::PropertySet as _;
+        let listed = [
+            PropertyId::Name,
+            PropertyId::Role,
+            PropertyId::Value,
+            PropertyId::States,
+            PropertyId::Description,
+            PropertyId::KeyboardShortcut,
+            PropertyId::PositionInSet,
+            PropertyId::SetSize,
+            PropertyId::Level,
+            PropertyId::IsContent,
+            PropertyId::ControlType,
+            PropertyId::LocalizedControlType,
+            PropertyId::AriaRole,
+            PropertyId::AriaProperties,
+            PropertyId::LandmarkType,
+            PropertyId::Cell,
+            PropertyId::RowSpan,
+            PropertyId::ColumnSpan,
+            PropertyId::ContainingGrid,
+            PropertyId::RowHeaderText,
+            PropertyId::ColumnHeaderText,
+            PropertyId::TableCounts,
+            PropertyId::HasTablePattern,
+            PropertyId::HasTextPattern,
+            PropertyId::HasValuePattern,
+            PropertyId::AutomationId,
+            PropertyId::ClassName,
+            PropertyId::FrameworkId,
+            PropertyId::ProviderDescription,
+            PropertyId::Process,
+            PropertyId::NativeWindow,
+            PropertyId::WindowClass,
+            PropertyId::WindowControlId,
+            PropertyId::ParentWindowClass,
+        ];
+        assert_eq!(TextControl::PROPERTIES, listed);
+        for id in listed {
+            assert!(id.entry().apis.uia, "{id:?} is not UI Automation's");
         }
     }
 }

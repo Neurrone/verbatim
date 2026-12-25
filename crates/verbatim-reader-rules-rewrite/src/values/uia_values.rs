@@ -95,7 +95,7 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
     }
 
     /// Asks the element's cache for a property ([`cached`]).
-    fn ask(&mut self, property: UiaPropertyId) -> Asked {
+    pub(super) fn ask(&mut self, property: UiaPropertyId) -> Asked {
         cached(self.api, self.element, property)
     }
 
@@ -230,6 +230,11 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
             UiaConversion::ControlType => Some(PropertyValue::Integer(
                 number_of(&self.ask(first).or_fail()?).unwrap_or(uia::CUSTOM_TYPE),
             )),
+            // NVDA catches no failure of it, and a landmark that is none is 0
+            // (`NVDAObjects/UIA/web.py` 421 to 423).
+            UiaConversion::LandmarkType => number_of(&self.ask(first).or_fail()?)
+                .filter(|landmark| *landmark != 0)
+                .map(PropertyValue::Integer),
             UiaConversion::NearestWindowControlId => {
                 Some(PropertyValue::Integer(self.nearest_facts()?.control_id))
             }
@@ -414,6 +419,13 @@ impl<P: Apis> Uia<'_, P> {
             },
             UiaRead::Value => self.value(uia::VALUE)?.map(PropertyValue::Text),
             UiaRead::RuntimeId => self.runtime_id()?.map(PropertyValue::RuntimeId),
+            UiaRead::ContainingGrid => self.containing_grid()?.map(PropertyValue::RuntimeId),
+            UiaRead::RowHeaderText => self
+                .header_text(uia::ROW_HEADER_ITEMS)?
+                .map(PropertyValue::Text),
+            UiaRead::ColumnHeaderText => self
+                .header_text(uia::COLUMN_HEADER_ITEMS)?
+                .map(PropertyValue::Text),
             UiaRead::Suggestions => {
                 // One that failed is empty (1866 to 1871), and leaves whether
                 // it has a text to say, and that leaves the id.
@@ -432,7 +444,7 @@ impl<P: Apis> Uia<'_, P> {
     }
 
     /// The reader of its cache.
-    const fn cached(&mut self) -> Cached<'_, Gated<P, Tally>> {
+    pub(super) const fn cached(&mut self) -> Cached<'_, Gated<P, Tally>> {
         Cached {
             api: self.platform.api(),
             element: self.element,
@@ -561,7 +573,7 @@ fn answered<T>(call: Call<T>, taken: &'static str) -> Call<Option<T>> {
 }
 
 /// `value`, when it is a flag.
-const fn flag_of(value: &Value) -> Option<bool> {
+pub(super) const fn flag_of(value: &Value) -> Option<bool> {
     match value {
         Value::Bool(flag) => Some(*flag),
         Value::Absent

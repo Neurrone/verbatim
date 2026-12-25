@@ -36,6 +36,14 @@ pub enum UiaRead {
     /// is `SearchTextBox` or `TextBox`; then whether the controller-for
     /// relation names any element.
     Suggestions,
+    /// The runtime id, by `GetRuntimeId`, of the grid the cache names, with no
+    /// call into the application.
+    ContainingGrid,
+    /// The text of each header of its row the cache names but itself, by calls
+    /// on each header.
+    RowHeaderText,
+    /// The same of its column's headers.
+    ColumnHeaderText,
 }
 
 impl UiaRead {
@@ -48,6 +56,9 @@ impl UiaRead {
             Self::Value => &[uia::VALUE],
             Self::RuntimeId => &[],
             Self::Suggestions => &[uia::HAS_TEXT, uia::AUTOMATION_ID, uia::CONTROLLER_FOR],
+            Self::ContainingGrid => &[uia::CONTAINING_GRID],
+            Self::RowHeaderText => &[uia::ROW_HEADER_ITEMS],
+            Self::ColumnHeaderText => &[uia::COLUMN_HEADER_ITEMS],
         }
     }
 
@@ -56,8 +67,8 @@ impl UiaRead {
     pub const fn gives(self) -> ValueKind {
         match self {
             Self::Cached(id) => cached(id).conversion.gives(),
-            Self::Value => ValueKind::Text,
-            Self::RuntimeId => ValueKind::RuntimeId,
+            Self::Value | Self::RowHeaderText | Self::ColumnHeaderText => ValueKind::Text,
+            Self::RuntimeId | Self::ContainingGrid => ValueKind::RuntimeId,
             Self::Suggestions => ValueKind::Flag,
         }
     }
@@ -151,6 +162,8 @@ pub enum UiaConversion {
     /// provider gives none: UI Automation's default, which NVDA's
     /// `cachedControlType` answers.
     ControlType,
+    /// The landmark's own number, absent when zero.
+    LandmarkType,
     /// The control id of the native window handle's window, else of the
     /// nearest ancestor's window the reader knows, by `GetDlgCtrlID`.
     NearestWindowControlId,
@@ -170,7 +183,9 @@ impl UiaConversion {
             | Self::ListShortcut
             | Self::NearestWindowClass
             | Self::NearestWindowParentClass => ValueKind::Text,
-            Self::ControlType | Self::NearestWindowControlId => ValueKind::Integer,
+            Self::ControlType | Self::LandmarkType | Self::NearestWindowControlId => {
+                ValueKind::Integer
+            }
             Self::ControlTypeToRole => ValueKind::Role,
             Self::States => ValueKind::States,
             Self::Count => ValueKind::Count,
@@ -440,6 +455,11 @@ pub const fn cached(id: CachedId) -> CachedRead {
         CachedId::ControlType => (&[uia::CONTROL_TYPE], UiaConversion::ControlType),
         CachedId::RowSpan => (&[uia::GRID_ITEM_ROW_SPAN], UiaConversion::Count),
         CachedId::ColumnSpan => (&[uia::GRID_ITEM_COLUMN_SPAN], UiaConversion::Count),
+        CachedId::LocalizedControlType => (&[uia::LOCALIZED_CONTROL_TYPE], UiaConversion::Text),
+        CachedId::AriaRole => (&[uia::ARIA_ROLE], UiaConversion::Text),
+        CachedId::AriaProperties => (&[uia::ARIA_PROPERTIES], UiaConversion::Text),
+        CachedId::LandmarkType => (&[uia::LANDMARK_TYPE], UiaConversion::LandmarkType),
+        CachedId::HasTablePattern => (&[uia::IS_TABLE_PATTERN_AVAILABLE], UiaConversion::Flag),
         CachedId::WindowControlId => (&[uia::NATIVE_WINDOW], UiaConversion::NearestWindowControlId),
         CachedId::ParentWindowClass => (
             &[uia::NATIVE_WINDOW],
@@ -490,6 +510,14 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
         PropertyId::ControlType => UiaRead::Cached(CachedId::ControlType),
         PropertyId::RowSpan => UiaRead::Cached(CachedId::RowSpan),
         PropertyId::ColumnSpan => UiaRead::Cached(CachedId::ColumnSpan),
+        PropertyId::LocalizedControlType => UiaRead::Cached(CachedId::LocalizedControlType),
+        PropertyId::AriaRole => UiaRead::Cached(CachedId::AriaRole),
+        PropertyId::AriaProperties => UiaRead::Cached(CachedId::AriaProperties),
+        PropertyId::LandmarkType => UiaRead::Cached(CachedId::LandmarkType),
+        PropertyId::HasTablePattern => UiaRead::Cached(CachedId::HasTablePattern),
+        PropertyId::ContainingGrid => UiaRead::ContainingGrid,
+        PropertyId::RowHeaderText => UiaRead::RowHeaderText,
+        PropertyId::ColumnHeaderText => UiaRead::ColumnHeaderText,
         PropertyId::WindowControlId => UiaRead::Cached(CachedId::WindowControlId),
         PropertyId::ParentWindowClass => UiaRead::Cached(CachedId::ParentWindowClass),
         PropertyId::ChildCount
@@ -553,6 +581,14 @@ pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
         | PropertyId::ControlType
         | PropertyId::RowSpan
         | PropertyId::ColumnSpan
+        | PropertyId::LocalizedControlType
+        | PropertyId::AriaRole
+        | PropertyId::AriaProperties
+        | PropertyId::LandmarkType
+        | PropertyId::HasTablePattern
+        | PropertyId::ContainingGrid
+        | PropertyId::RowHeaderText
+        | PropertyId::ColumnHeaderText
         | PropertyId::Ia2Attributes
         | PropertyId::Ia2UniqueId => return None,
     })
@@ -609,6 +645,14 @@ pub const fn ia2(id: PropertyId) -> Option<Ia2Read> {
         | PropertyId::ControlType
         | PropertyId::RowSpan
         | PropertyId::ColumnSpan
+        | PropertyId::LocalizedControlType
+        | PropertyId::AriaRole
+        | PropertyId::AriaProperties
+        | PropertyId::LandmarkType
+        | PropertyId::HasTablePattern
+        | PropertyId::ContainingGrid
+        | PropertyId::RowHeaderText
+        | PropertyId::ColumnHeaderText
         | PropertyId::WindowControlId
         | PropertyId::ParentWindowClass => None,
     }

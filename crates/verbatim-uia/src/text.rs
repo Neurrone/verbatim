@@ -9,7 +9,6 @@
 //! is a cross-process call. Positions in the outpost are ranges, mostly
 //! degenerate ones, compared and moved through these.
 
-use verbatim_log::{self as log, Category};
 use windows::Win32::Globalization::LCIDToLocaleName;
 use windows::Win32::System::Variant::VT_I4;
 use windows::Win32::UI::Accessibility::{
@@ -25,7 +24,7 @@ use verbatim_model::CallKind;
 use crate::ElementExt;
 use crate::com::{Called as _, take_f64_safearray, take_variant_safearray, variant_i32};
 use verbatim_win32::calls::count;
-use verbatim_windows_calls::failure::{Call, CallError};
+use verbatim_windows_calls::failure::Call;
 
 pub use windows::Win32::System::Variant::VARIANT;
 
@@ -84,6 +83,17 @@ pub trait TextPatternExt {
     ///
     /// The call's error if the provider fails.
     fn visible_ranges(&self) -> Call<Vec<IUIAutomationTextRange>>;
+
+    /// The range of `child`'s text, `None` when the provider names none.
+    /// Cross-process.
+    ///
+    /// # Errors
+    ///
+    /// The call's error if the provider fails, or `child` is not in this text.
+    fn range_from_child(
+        &self,
+        child: &IUIAutomationElement,
+    ) -> Call<Option<IUIAutomationTextRange>>;
 }
 
 impl TextPatternExt for IUIAutomationTextPattern {
@@ -106,6 +116,15 @@ impl TextPatternExt for IUIAutomationTextPattern {
         // SAFETY: as in `selection`.
         let array = unsafe { self.GetVisibleRanges() }.called()?;
         ranges_of(&array)
+    }
+
+    fn range_from_child(
+        &self,
+        child: &IUIAutomationElement,
+    ) -> Call<Option<IUIAutomationTextRange>> {
+        count(CallKind::Uia);
+        // SAFETY: as in `selection`; `child` is a live element.
+        unsafe { self.RangeFromChild(child) }.found()
     }
 }
 
@@ -218,18 +237,13 @@ pub trait TextRangeExt {
     fn attribute(&self, attribute: UIA_TEXTATTRIBUTE_ID) -> Call<VARIANT>;
 
     /// Several text attributes' values over the range, in the order asked,
-    /// each as [`attribute`](Self::attribute) gives it: in one call,
-    /// `IUIAutomationTextRange3::GetAttributeValues`, as NVDA fetches a
-    /// range's formatting. Where the range has no `IUIAutomationTextRange3`,
-    /// or that call fails or answers with the wrong number of values, each
-    /// attribute is read on its own, one call each, and an attribute whose
-    /// read fails is "not supported" (an empty `VARIANT`, which the
-    /// `variant_*` readers read as `None`), as NVDA treats a failed
-    /// attribute read.
+    /// each as [`attribute`](Self::attribute) gives it, in one call
+    /// (`IUIAutomationTextRange3::GetAttributeValues`), as NVDA fetches a
+    /// range's formatting.
     ///
     /// # Errors
     ///
-    /// [`CallError::Gone`] when the range's provider is gone.
+    /// The call's error if the provider fails.
     fn attributes(&self, attributes: &[UIA_TEXTATTRIBUTE_ID]) -> Call<Vec<VARIANT>>;
 
     /// The sub-range of this range holding `text`, matched case
@@ -334,49 +348,14 @@ impl TextRangeExt for IUIAutomationTextRange {
 
     fn attributes(&self, attributes: &[UIA_TEXTATTRIBUTE_ID]) -> Call<Vec<VARIANT>> {
         // A local query of the client's range object.
-        if let Ok(range) = self.cast::<IUIAutomationTextRange3>() {
-            count(CallKind::Uia);
-            // SAFETY: `range` is a live range; the ids are plain values, and
-            // the returned SAFEARRAY is owned here.
-            match unsafe { range.GetAttributeValues(attributes) }.called() {
-                Ok(array) => {
-                    // SAFETY: the array was just returned to this caller,
-                    // which hands its ownership to the helper.
-                    let values = unsafe { take_variant_safearray(array) };
-                    if values.len() == attributes.len() {
-                        return Ok(values);
-                    }
-                }
-                Err(
-                    error @ (CallError::Gone(_)
-                    | CallError::Refused
-                    | CallError::Defect
-                    | CallError::Missed(_)),
-                ) => {
-                    return Err(error);
-                }
-                Err(error @ CallError::Failed(_)) => {
-                    log::handled!(
-                        Category::Uia,
-                        %error, "GetAttributeValues failed; reading attributes one by one"
-                    );
-                }
-            }
-        }
-        attributes
-            .iter()
-            .map(|&attribute| match self.attribute(attribute) {
-                Ok(value) => Ok(value),
-                Err(
-                    error @ (CallError::Gone(_)
-                    | CallError::Refused
-                    | CallError::Defect
-                    | CallError::Missed(_)),
-                ) => Err(error),
-                // An application's own `E_ABORT` among them.
-                Err(CallError::Failed(_)) => Ok(VARIANT::default()),
-            })
-            .collect()
+        let range = self.cast::<IUIAutomationTextRange3>().called()?;
+        count(CallKind::Uia);
+        // SAFETY: `range` is a live range; the ids are plain values, and the
+        // returned SAFEARRAY is owned here.
+        let array = unsafe { range.GetAttributeValues(attributes) }.called()?;
+        // SAFETY: the array was just returned to this caller, which hands its
+        // ownership to the helper.
+        Ok(unsafe { take_variant_safearray(array) })
     }
 
     fn find_text(&self, text: &str, backward: bool) -> Call<Option<IUIAutomationTextRange>> {

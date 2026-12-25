@@ -174,6 +174,11 @@ cached_ids!(
     ControlType,
     RowSpan,
     ColumnSpan,
+    LocalizedControlType,
+    AriaRole,
+    AriaProperties,
+    LandmarkType,
+    HasTablePattern,
     WindowControlId,
     ParentWindowClass,
 );

@@ -250,6 +250,54 @@ marker!(
     Count
 );
 marker!(
+    /// [`PropertyId::LocalizedControlType`].
+    LocalizedControlType,
+    String,
+    Text
+);
+marker!(
+    /// [`PropertyId::AriaRole`].
+    AriaRole,
+    String,
+    Text
+);
+marker!(
+    /// [`PropertyId::AriaProperties`].
+    AriaProperties,
+    String,
+    Text
+);
+marker!(
+    /// [`PropertyId::LandmarkType`].
+    LandmarkType,
+    i32,
+    Integer
+);
+marker!(
+    /// [`PropertyId::HasTablePattern`].
+    HasTablePattern,
+    bool,
+    Flag
+);
+marker!(
+    /// [`PropertyId::ContainingGrid`].
+    ContainingGrid,
+    crate::objects::RuntimeId,
+    RuntimeId
+);
+marker!(
+    /// [`PropertyId::RowHeaderText`].
+    RowHeaderText,
+    String,
+    Text
+);
+marker!(
+    /// [`PropertyId::ColumnHeaderText`].
+    ColumnHeaderText,
+    String,
+    Text
+);
+marker!(
     /// [`PropertyId::WindowControlId`].
     WindowControlId,
     i32,

@@ -440,7 +440,7 @@ fn a_plain_chunk_is_one_run_in_no_control() {
 }
 
 /// A UI Automation text's controls are asked UI Automation's properties alone:
-/// the MSAA and IAccessible2 lists are empty though the set and the identity
+/// the MSAA and `IAccessible2` lists are empty though the set and the identity
 /// name properties of both, so that another API's text joins with no change to
 /// a recorded request.
 #[test]

@@ -237,6 +237,9 @@ fn get_pattern_provider(
             node.cell,
         )
     };
+    if let Some(provider) = super::table::pattern_for(tree, hwnd, index, pattern_id) {
+        return Ok(provider);
+    }
     if let (true, Some(cell)) = (pattern_id == UIA_GridItemPatternId, cell) {
         let provider: IUnknown = GridItemProvider {
             tree: tree.clone(),

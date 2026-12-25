@@ -6,6 +6,7 @@ mod asked;
 mod ia2_attributes;
 mod msaa_values;
 mod roles;
+mod table_facts;
 mod uia_values;
 
 use verbatim_log::{self as log, Category};
@@ -99,6 +100,14 @@ pub mod uia {
     pub const LEVEL: UiaPropertyId = UiaPropertyId(30154);
     pub const FULL_DESCRIPTION: UiaPropertyId = UiaPropertyId(30159);
     pub const IS_DIALOG: UiaPropertyId = UiaPropertyId(30174);
+    pub const LOCALIZED_CONTROL_TYPE: UiaPropertyId = UiaPropertyId(30004);
+    pub const IS_TABLE_PATTERN_AVAILABLE: UiaPropertyId = UiaPropertyId(30038);
+    pub const CONTAINING_GRID: UiaPropertyId = UiaPropertyId(30068);
+    pub const ROW_HEADER_ITEMS: UiaPropertyId = UiaPropertyId(30084);
+    pub const COLUMN_HEADER_ITEMS: UiaPropertyId = UiaPropertyId(30085);
+    pub const ARIA_ROLE: UiaPropertyId = UiaPropertyId(30101);
+    pub const ARIA_PROPERTIES: UiaPropertyId = UiaPropertyId(30102);
+    pub const LANDMARK_TYPE: UiaPropertyId = UiaPropertyId(30157);
     /// The text attribute of a range's language.
     pub const CULTURE: UiaAttributeId = UiaAttributeId(40004);
     /// The text attribute of whether a range can be changed.
@@ -166,7 +175,11 @@ const fn rule_reads(read: UiaRead) -> &'static [UiaPropertyId] {
     let conversion = match read {
         UiaRead::Cached(id) => api_reads::cached(id).conversion,
         UiaRead::Value => return VALUE,
-        UiaRead::RuntimeId | UiaRead::Suggestions => return &[],
+        UiaRead::RuntimeId
+        | UiaRead::Suggestions
+        | UiaRead::ContainingGrid
+        | UiaRead::RowHeaderText
+        | UiaRead::ColumnHeaderText => return &[],
     };
     match conversion {
         UiaConversion::ControlTypeToRole
@@ -189,6 +202,7 @@ const fn rule_reads(read: UiaRead) -> &'static [UiaPropertyId] {
         | UiaConversion::NearestWindowShown
         | UiaConversion::ControlAndContent
         | UiaConversion::ControlType
+        | UiaConversion::LandmarkType
         | UiaConversion::NearestWindowControlId
         | UiaConversion::NearestWindowParentClass => &[],
     }
@@ -379,7 +393,15 @@ pub fn read_plain<P: Apis>(
             | PropertyId::ItemStatus
             | PropertyId::ControlType
             | PropertyId::RowSpan
-            | PropertyId::ColumnSpan => {
+            | PropertyId::ColumnSpan
+            | PropertyId::LocalizedControlType
+            | PropertyId::AriaRole
+            | PropertyId::AriaProperties
+            | PropertyId::LandmarkType
+            | PropertyId::HasTablePattern
+            | PropertyId::ContainingGrid
+            | PropertyId::RowHeaderText
+            | PropertyId::ColumnHeaderText => {
                 log::defect!(
                     Category::Uia,
                     ?id,

@@ -215,6 +215,46 @@ impl Script {
         self
     }
 
+    /// The elements `element`'s cached `property` names, `None` when it has no
+    /// such property.
+    #[track_caller]
+    pub(crate) fn cached_elements(
+        &mut self,
+        element: ObjectId,
+        property: UiaPropertyId,
+        answer: Answer<Option<Vec<ObjectId>>>,
+    ) -> &mut Self {
+        let fact = self.fact(format!(
+            "cached_elements({element:?}, {property}): {answer:?}"
+        ));
+        let answer = answer.map(|named| {
+            named.map_or_else(
+                || ElementsOr::Value(raw(&Value::Absent)),
+                ElementsOr::Elements,
+            )
+        });
+        let answer: Result<ElementsOr<ObjectId>, CachedFailure> =
+            answer.map_err(|error| CachedFailure::Failed(Self::code(By::Uia, error)));
+        let call = Call::Uia(UiaCall::CachedElements { element, property });
+        self.put(fact, &call, &answer);
+        self
+    }
+
+    /// Whether `one` and `other` are the same element.
+    #[track_caller]
+    pub(crate) fn same(
+        &mut self,
+        one: ObjectId,
+        other: ObjectId,
+        answer: Answer<bool>,
+    ) -> &mut Self {
+        let fact = self.fact(format!("same({one:?}, {other:?}): {answer:?}"));
+        let answer = Self::result(By::Uia, answer);
+        let call = Call::Uia(UiaCall::CompareElements { one, other });
+        self.put(fact, &call, &answer);
+        self
+    }
+
     /// `element`'s runtime id.
     #[track_caller]
     pub(crate) fn runtime_id(

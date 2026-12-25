@@ -21,19 +21,20 @@ use windows::Win32::UI::Accessibility::{
     NavigateDirection, NavigateDirection_FirstChild, NavigateDirection_LastChild,
     NavigateDirection_NextSibling, NavigateDirection_Parent, NavigateDirection_PreviousSibling,
     ToggleState, ToggleState_Indeterminate, ToggleState_On, UIA_AccessKeyPropertyId,
-    UIA_AnnotationTypesPropertyId, UIA_ClassNamePropertyId, UIA_ControlTypePropertyId,
-    UIA_ControllerForPropertyId, UIA_E_ELEMENTNOTAVAILABLE,
-    UIA_ExpandCollapseExpandCollapseStatePropertyId, UIA_FrameworkIdPropertyId,
-    UIA_FullDescriptionPropertyId, UIA_GridItemColumnPropertyId, UIA_GridItemColumnSpanPropertyId,
-    UIA_GridItemRowPropertyId, UIA_GridItemRowSpanPropertyId, UIA_HasKeyboardFocusPropertyId,
-    UIA_HelpTextPropertyId, UIA_IsContentElementPropertyId, UIA_IsControlElementPropertyId,
-    UIA_IsEnabledPropertyId, UIA_IsExpandCollapsePatternAvailablePropertyId,
-    UIA_IsGridItemPatternAvailablePropertyId, UIA_IsKeyboardFocusablePropertyId,
-    UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
+    UIA_AnnotationTypesPropertyId, UIA_AriaPropertiesPropertyId, UIA_AriaRolePropertyId,
+    UIA_ClassNamePropertyId, UIA_ControlTypePropertyId, UIA_ControllerForPropertyId,
+    UIA_E_ELEMENTNOTAVAILABLE, UIA_ExpandCollapseExpandCollapseStatePropertyId,
+    UIA_FrameworkIdPropertyId, UIA_FullDescriptionPropertyId, UIA_GridItemColumnPropertyId,
+    UIA_GridItemColumnSpanPropertyId, UIA_GridItemRowPropertyId, UIA_GridItemRowSpanPropertyId,
+    UIA_HasKeyboardFocusPropertyId, UIA_HelpTextPropertyId, UIA_IsContentElementPropertyId,
+    UIA_IsControlElementPropertyId, UIA_IsEnabledPropertyId,
+    UIA_IsExpandCollapsePatternAvailablePropertyId, UIA_IsGridItemPatternAvailablePropertyId,
+    UIA_IsKeyboardFocusablePropertyId, UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
     UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsTogglePatternAvailablePropertyId,
-    UIA_ItemStatusPropertyId, UIA_LevelPropertyId, UIA_NamePropertyId,
-    UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID, UIA_PositionInSetPropertyId,
-    UIA_ProcessIdPropertyId, UIA_SelectionItemIsSelectedPropertyId, UIA_SizeOfSetPropertyId,
+    UIA_ItemStatusPropertyId, UIA_LandmarkTypePropertyId, UIA_LevelPropertyId,
+    UIA_LocalizedControlTypePropertyId, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId,
+    UIA_PROPERTY_ID, UIA_PositionInSetPropertyId, UIA_ProcessIdPropertyId,
+    UIA_SelectionItemIsSelectedPropertyId, UIA_SizeOfSetPropertyId,
     UIA_ToggleToggleStatePropertyId, UIA_ValueValuePropertyId, UiaAppendRuntimeId,
     UiaHostProviderFromHwnd,
 };
@@ -309,6 +310,19 @@ pub(super) fn get_property_value(
         node.item_status
             .as_deref()
             .map_or_else(empty_variant, bstr_variant)
+    } else if id == UIA_LocalizedControlTypePropertyId.0 {
+        let named = node.web.localized_control_type.as_deref();
+        named.map_or_else(empty_variant, bstr_variant)
+    } else if id == UIA_AriaRolePropertyId.0 {
+        let role = node.web.aria_role.as_deref();
+        role.map_or_else(empty_variant, bstr_variant)
+    } else if id == UIA_AriaPropertiesPropertyId.0 {
+        let properties = node.web.aria_properties.as_deref();
+        properties.map_or_else(empty_variant, bstr_variant)
+    } else if id == UIA_LandmarkTypePropertyId.0 {
+        node.web
+            .landmark_type
+            .map_or_else(empty_variant, i32_variant)
     } else if id == UIA_ControlTypePropertyId.0 {
         // A node of no role gives no control type.
         if node.role == Role::Unknown {

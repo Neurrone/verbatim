@@ -149,6 +149,14 @@ impl Named {
             | PropertyId::ControlType
             | PropertyId::RowSpan
             | PropertyId::ColumnSpan
+            | PropertyId::LocalizedControlType
+            | PropertyId::AriaRole
+            | PropertyId::AriaProperties
+            | PropertyId::LandmarkType
+            | PropertyId::HasTablePattern
+            | PropertyId::ContainingGrid
+            | PropertyId::RowHeaderText
+            | PropertyId::ColumnHeaderText
             | PropertyId::WindowControlId
             | PropertyId::ParentWindowClass => Self::Unnamed,
         }

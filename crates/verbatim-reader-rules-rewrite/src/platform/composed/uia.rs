@@ -27,17 +27,24 @@ pub fn cached<A: UiaCacheApi + Witnessed>(
     let ignore = access == Access::IgnoreDefault;
     Asked::new(match api.cached(element, &property, &ignore) {
         Ok(Ok(read)) => answers::value(&read),
-        Ok(Err(CachedFailure::Failed(code))) => Err(answers::failure(Api::Uia, code)),
-        Ok(Err(CachedFailure::NotRequested)) => {
+        Ok(Err(why)) => Err(uncached(property, why)),
+        Err(miss) => Err(missed(miss)),
+    })
+}
+
+/// Why a cached read of `property` gave no value.
+fn uncached(property: UiaPropertyId, why: CachedFailure) -> CallError {
+    match why {
+        CachedFailure::Failed(code) => answers::failure(Api::Uia, code),
+        CachedFailure::NotRequested => {
             log::defect!(
                 Category::Uia,
                 property = property.0,
                 "a cached read of a property its request did not hold"
             );
-            Err(CallError::Defect)
+            CallError::Defect
         }
-        Err(miss) => Err(missed(miss)),
-    })
+    }
 }
 
 #[expect(
@@ -90,6 +97,31 @@ impl<A: Apis> Platform<A> {
         let ignore = access == Access::IgnoreDefault;
         let read = self.api.current(element, &property, &ignore);
         answers::value(&Self::uia(read)?)
+    }
+
+    /// The elements a cached property's value names, none for an element that
+    /// has no such property: a read of the cache, whose elements hold no cache
+    /// of their own.
+    pub fn cached_elements(
+        &mut self,
+        element: &A::Element,
+        property: UiaPropertyId,
+    ) -> Call<Option<Vec<A::Element>>> {
+        match self.api.cached_elements(element, &property) {
+            Ok(Ok(ElementsOr::Elements(named))) => Ok(Some(named)),
+            Ok(Ok(ElementsOr::Value(value))) => match answers::value(&value)? {
+                Value::Absent => Ok(None),
+                Value::Bool(_)
+                | Value::I4(_)
+                | Value::R8(_)
+                | Value::Text(_)
+                | Value::I4s(_)
+                | Value::R8s(_)
+                | Value::Mixed => Err(CallError::Failed(AppFailure::Unreadable)),
+            },
+            Ok(Err(why)) => Err(uncached(property, why)),
+            Err(miss) => Err(missed(miss)),
+        }
     }
 
     /// The elements a property's current value names, each read with its

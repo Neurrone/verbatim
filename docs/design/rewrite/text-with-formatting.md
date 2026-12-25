@@ -295,9 +295,9 @@ Core chooses the set by the kind of the object whose text it is. A control's kin
 
 Three more properties of the set are facts of the control's nearest window, which rules match on: its class, its control id and its parent window's class. They need only the native window from the cache request, and Windows answers them.
 
-The runtime id comes with the element. The keys come from `getControlFieldSpeech`, `getPresentationCategory`, `getTableInfoSpeech` and braille (`braille/regions/properties.py:244` to 405). Browse mode's own readers of a field use its role and states alone, and the long description's state (`browseMode.py:2004` and 2086). Verbatim's property table (`crates/verbatim-model/src/property.rs`) has rows for all but eight, which join it: localized control type, ARIA role, ARIA properties, landmark type, table pattern available, containing grid, row header items and column header items. A header's text is one more call for each header, made only for a cell, as NVDA does (`NVDAObjects/UIA/__init__.py:2266`).
+The runtime id comes with the element. The keys come from `getControlFieldSpeech`, `getPresentationCategory`, `getTableInfoSpeech` and braille (`braille/regions/properties.py:244` to 405). Browse mode's own readers of a field use its role and states alone, and the long description's state (`browseMode.py:2004` and 2086). Verbatim's property table (`crates/verbatim-model/src/property.rs`) has a row for each, and Core's `TextControl` (`crates/verbatim-core-rewrite/src/features.rs`) lists them. The containing grid is answered as its runtime id, which needs no call. The headers are answered as their texts, joined, without the cell's own: each header, of a cell alone, is compared with the cell and filled by one call, and one with a text pattern has its text read too, as NVDA does (`NVDAObjects/UIA/__init__.py:2257` to 2309).
 
-**A control is read as any object is.** `Found::<S, _>` holds each property as a value, as none, or as its own failure, and a text the provider gives empty is empty, not none. The outpost reads them out of the control's cache by the rules that read a focus (`values/uia_values.rs`), so a value the provider does not give is taken as NVDA takes it there too. Those rules make a call of their own in two cases, with a program as without: whether the text is read-only, of a control with a text of its own whose value pattern does not say, and the value of a combo box with no value pattern.
+**A control is read as any object is.** `Found::<S, _>` holds each property as a value, as none, or as its own failure, and a text the provider gives empty is empty, not none. The outpost reads them out of the control's cache by the rules that read a focus (`values/uia_values.rs`), so a value the provider does not give is taken as NVDA takes it there too. Those rules make calls of their own in three cases, with a program as without: the texts of a cell's headers, above; whether the text is read-only, of a control with a text of its own whose value pattern does not say, and the value of a combo box with no value pattern.
 
 **Left out, and why:**
 
@@ -363,7 +363,7 @@ A crossing is one trip into the application: one call, or one run of a remote pr
 | A line in a classic edit control | None | None: it is the plain read | None |
 | A line on a web page | None; one message each way between outpost and helper | None: the questions are function calls inside the browser. Asked lean, a line took under 3 ms but for the two cases ADR 0012 names | Not by UI Automation |
 
-These leave out the two properties that make a call of their own ("What is asked, exactly"). That Notepad reports no controls inside a line was not checked live; the measurement below shows it.
+These leave out the properties that make calls of their own ("What is asked, exactly"). That Notepad reports no controls inside a line was not checked live; the measurement below shows it.
 
 ### The remote program
 

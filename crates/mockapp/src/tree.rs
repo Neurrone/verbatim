@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 
 use verbatim_model::{Role, State, StateSet};
 
-use crate::fixture::{FixtureCell, FixtureNode};
+use crate::fixture::{FixtureCell, FixtureNode, Web};
 
 /// Where a node is in a grid.
 #[derive(Clone, Copy)]
@@ -43,6 +43,8 @@ pub(crate) struct NodeData {
     pub(crate) framework_id: Option<String>,
     /// The UIA item status (`ItemStatus`).
     pub(crate) item_status: Option<String>,
+    /// What it says of itself as an element of a web page.
+    pub(crate) web: Web,
     pub(crate) value: Option<String>,
     pub(crate) states: StateSet,
     /// Accessible description (UIA `FullDescription`, MSAA `accDescription`).
@@ -65,6 +67,13 @@ pub(crate) struct NodeData {
     pub(crate) controller_for: Option<usize>,
     /// Where it is in a grid (UIA `GridItem`).
     pub(crate) cell: Option<GridCell>,
+    /// The nodes that are its row headers, of a cell with headers (UIA
+    /// `TableItem`).
+    pub(crate) row_headers: Vec<usize>,
+    /// The nodes that are its column headers.
+    pub(crate) column_headers: Vec<usize>,
+    /// Whether it is the grid of a cell with headers (UIA `Table`).
+    pub(crate) table: bool,
     /// The fixture's `cell`, until every id has its index.
     fixture_cell: Option<FixtureCell>,
     /// The node's text as UTF-16, served through UIA's text pattern.
@@ -160,8 +169,18 @@ impl Tree {
         for (index, controlled) in controllers {
             nodes[index].controller_for = by_fixture_id.get(&controlled).copied();
         }
+        let mut tables: Vec<usize> = Vec::new();
         for node in &mut nodes {
             node.cell = node.fixture_cell.take().and_then(|cell| {
+                let indices = |ids: &[String]| -> Vec<usize> {
+                    let indices = ids.iter().filter_map(|id| by_fixture_id.get(id));
+                    indices.copied().collect()
+                };
+                node.row_headers = indices(&cell.row_headers);
+                node.column_headers = indices(&cell.column_headers);
+                if !(cell.row_headers.is_empty() && cell.column_headers.is_empty()) {
+                    tables.extend(by_fixture_id.get(&cell.grid));
+                }
                 Some(GridCell {
                     row: cell.row,
                     column: cell.column,
@@ -170,6 +189,9 @@ impl Tree {
                     grid: by_fixture_id.get(&cell.grid).copied()?,
                 })
             });
+        }
+        for table in tables {
+            nodes[table].table = true;
         }
         let focused = nodes
             .iter()
@@ -268,6 +290,10 @@ fn insert(
         class_name: node.class_name,
         framework_id: node.framework_id,
         item_status: node.item_status,
+        web: node.web,
+        row_headers: Vec::new(),
+        column_headers: Vec::new(),
+        table: false,
         value: node.value,
         states: node.states,
         description: node.description,
@@ -383,6 +409,7 @@ mod tests {
             class_name: None,
             framework_id: None,
             item_status: None,
+            web: Web::default(),
             columns: Vec::new(),
             state_images: false,
             edit: crate::fixture::EditKind::Classic,

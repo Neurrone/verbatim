@@ -346,6 +346,70 @@ pub(super) const COLUMN_SPAN: PropertyEntry = PropertyEntry {
     detail: Some(NodeDetail::Cell),
 };
 
+pub(super) const LOCALIZED_CONTROL_TYPE: PropertyEntry = PropertyEntry {
+    id: PropertyId::LocalizedControlType,
+    name: "localized control type",
+    kind: ValueKind::Text,
+    apis: PropertyApis::UIA,
+    detail: None,
+};
+
+pub(super) const ARIA_ROLE: PropertyEntry = PropertyEntry {
+    id: PropertyId::AriaRole,
+    name: "ARIA role",
+    kind: ValueKind::Text,
+    apis: PropertyApis::UIA,
+    detail: None,
+};
+
+pub(super) const ARIA_PROPERTIES: PropertyEntry = PropertyEntry {
+    id: PropertyId::AriaProperties,
+    name: "ARIA properties",
+    kind: ValueKind::Text,
+    apis: PropertyApis::UIA,
+    detail: None,
+};
+
+pub(super) const LANDMARK_TYPE: PropertyEntry = PropertyEntry {
+    id: PropertyId::LandmarkType,
+    name: "landmark type",
+    kind: ValueKind::Integer,
+    apis: PropertyApis::UIA,
+    detail: None,
+};
+
+pub(super) const HAS_TABLE_PATTERN: PropertyEntry = PropertyEntry {
+    id: PropertyId::HasTablePattern,
+    name: "has a table pattern",
+    kind: ValueKind::Flag,
+    apis: PropertyApis::UIA,
+    detail: None,
+};
+
+pub(super) const CONTAINING_GRID: PropertyEntry = PropertyEntry {
+    id: PropertyId::ContainingGrid,
+    name: "containing grid",
+    kind: ValueKind::RuntimeId,
+    apis: PropertyApis::UIA,
+    detail: None,
+};
+
+pub(super) const ROW_HEADER_TEXT: PropertyEntry = PropertyEntry {
+    id: PropertyId::RowHeaderText,
+    name: "row header text",
+    kind: ValueKind::Text,
+    apis: PropertyApis::UIA,
+    detail: None,
+};
+
+pub(super) const COLUMN_HEADER_TEXT: PropertyEntry = PropertyEntry {
+    id: PropertyId::ColumnHeaderText,
+    name: "column header text",
+    kind: ValueKind::Text,
+    apis: PropertyApis::UIA,
+    detail: None,
+};
+
 pub(super) const WINDOW_CONTROL_ID: PropertyEntry = PropertyEntry {
     id: PropertyId::WindowControlId,
     name: "window control id",
@@ -421,6 +485,14 @@ pub const PROPERTIES: &[PropertyEntry] = &[
     CONTROL_TYPE,
     ROW_SPAN,
     COLUMN_SPAN,
+    LOCALIZED_CONTROL_TYPE,
+    ARIA_ROLE,
+    ARIA_PROPERTIES,
+    LANDMARK_TYPE,
+    HAS_TABLE_PATTERN,
+    CONTAINING_GRID,
+    ROW_HEADER_TEXT,
+    COLUMN_HEADER_TEXT,
     WINDOW_CONTROL_ID,
     PARENT_WINDOW_CLASS,
     IA2_ATTRIBUTES,

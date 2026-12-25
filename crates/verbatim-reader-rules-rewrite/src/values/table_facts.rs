@@ -1,0 +1,87 @@
+//! What a cell of a table says of the table, by the elements its cache names.
+
+use verbatim_model::MAX_RANGE_BYTES;
+use verbatim_model::objects::RuntimeId;
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_protocol::peer::{CachedId, UiaProperty};
+use verbatim_windows_calls::api::uia::UiaPropertyId;
+
+use super::asked::alone;
+use super::uia_values::{Uia, flag_of};
+use super::{cache_for, uia};
+use crate::platform::{Apis, Call, TextLength};
+use crate::text::range_text;
+
+impl<P: Apis> Uia<'_, P> {
+    /// The runtime id of the grid the element is a cell of, none for one that
+    /// is no cell. NVDA catches no failure of it
+    /// (`NVDAObjects/UIA/__init__.py` 2322 to 2334), and fills the grid's cache
+    /// first, for an object it makes of it; the id needs none.
+    pub(super) fn containing_grid(&mut self) -> Call<Option<RuntimeId>> {
+        let named = self
+            .platform
+            .cached_elements(self.element, uia::CONTAINING_GRID);
+        let Some(grid) = alone(named)?.and_then(|named| named.into_iter().next()) else {
+            return Ok(None);
+        };
+        alone(self.platform.runtime_id(&grid)).map(|id| Some(id.into()))
+    }
+
+    /// The texts of the headers `items` names, but the element itself, with
+    /// spaces between, those with none left out; none when it has no such
+    /// property. NVDA catches no failure of a header
+    /// (`NVDAObjects/UIA/__init__.py` 2257 to 2309), so one that failed, or has
+    /// gone, fails the text and leaves the cell's other properties.
+    pub(super) fn header_text(&mut self, items: UiaPropertyId) -> Call<Option<String>> {
+        let Some(headers) = alone(self.platform.cached_elements(self.element, items))? else {
+            return Ok(None);
+        };
+        let mut texts = Vec::new();
+        for header in &headers {
+            if alone(self.platform.same(header, self.element))? {
+                continue;
+            }
+            let text = alone(self.text_of(header))?;
+            if !text.is_empty() {
+                texts.push(text);
+            }
+        }
+        Ok(Some(texts.join(" ")))
+    }
+
+    /// All the text of another element, as NVDA's text info of the whole
+    /// object is: its text pattern's, else its name, value and description
+    /// (`NVDAObjects/__init__.py` 1450 to 1463). One call fills what it reads.
+    fn text_of(&mut self, header: &P::Element) -> Call<String> {
+        let texts = [PropertyId::Name, PropertyId::Value, PropertyId::Description]
+            .into_iter()
+            .filter_map(UiaProperty::of);
+        let set: Vec<_> = texts
+            .clone()
+            .chain([CachedId::HasTextPattern.into()])
+            .collect();
+        let header = self.platform.refresh(header, &cache_for(&set))?;
+        let mut read = Uia {
+            platform: &mut *self.platform,
+            element: &header,
+            window: self.window,
+        };
+        let has_text = read.cached().ask(uia::HAS_TEXT).or_fail()?;
+        if flag_of(&has_text) == Some(true)
+            && let Some(document) = read.platform.document(&header)?
+        {
+            let length = TextLength::most(MAX_RANGE_BYTES + 1)?;
+            let units = read.platform.text(&document, length)?;
+            return Ok(range_text(&units).0);
+        }
+        let mut all = Vec::new();
+        for property in texts {
+            if let Some(PropertyValue::Text(text)) = read.read(property)?
+                && !text.trim().is_empty()
+            {
+                all.push(text);
+            }
+        }
+        Ok(all.join(" "))
+    }
+}

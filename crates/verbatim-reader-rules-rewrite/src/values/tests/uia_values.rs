@@ -310,6 +310,12 @@ fn a_text_an_element_does_not_give_is_empty() {
         (uia::FRAMEWORK_ID, PropertyId::FrameworkId),
         (uia::PROVIDER_DESCRIPTION, PropertyId::ProviderDescription),
         (uia::ITEM_STATUS, PropertyId::ItemStatus),
+        (
+            uia::LOCALIZED_CONTROL_TYPE,
+            PropertyId::LocalizedControlType,
+        ),
+        (uia::ARIA_ROLE, PropertyId::AriaRole),
+        (uia::ARIA_PROPERTIES, PropertyId::AriaProperties),
     ] {
         for (given, read) in [(text("a"), "a"), (text(""), ""), (Value::Absent, "")] {
             assert_eq!(one(&[(property, given)], id), Some(shown(read)), "{id:?}");
@@ -442,6 +448,28 @@ fn a_cells_spans_are_its_own_and_none_when_it_gives_none() {
             assert_eq!(one(&[(property, none)], id), None, "{id:?}");
         }
     }
+}
+
+/// A landmark is its own number, none when it is 0 or not given, and whether
+/// there is a table is what the element says.
+#[test]
+fn a_landmark_and_a_table_are_what_the_element_says() {
+    let landmark = |value| one(&[(uia::LANDMARK_TYPE, value)], PropertyId::LandmarkType);
+    let main = Some(PropertyValue::Integer(80_002));
+    assert_eq!(landmark(Value::I4(80_002)), main);
+    for none in [Value::I4(0), Value::Absent] {
+        assert_eq!(landmark(none), None);
+    }
+    let table = |value| {
+        one(
+            &[(uia::IS_TABLE_PATTERN_AVAILABLE, value)],
+            PropertyId::HasTablePattern,
+        )
+    };
+    for is in [true, false] {
+        assert_eq!(table(Value::Bool(is)), Some(PropertyValue::Flag(is)));
+    }
+    assert_eq!(table(Value::Absent), None);
 }
 
 /// The control type is UI Automation's number, whatever role it is read as,

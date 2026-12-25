@@ -73,6 +73,21 @@ pub(super) fn named(read: &VARIANT) -> Call<Option<Vec<IUIAutomationElement>>> {
         .map(|element| vec![element]))
 }
 
+impl Live {
+    /// The elements a property's value names, or the value raw.
+    fn elements_or(&self, read: &VARIANT) -> Call<ElementsOr<Element>> {
+        Ok(match named(read)? {
+            Some(named) => ElementsOr::Elements(
+                named
+                    .into_iter()
+                    .map(|element| self.element(ById::delivered(element, &[])))
+                    .collect(),
+            ),
+            None => ElementsOr::Value(verbatim_uia::raw_variant(read)),
+        })
+    }
+}
+
 /// `element`'s cached `property`, on a thread `mta` says is in the
 /// apartment.
 fn cached(
@@ -177,17 +192,21 @@ impl UiaApi for Live {
             .opened(element)
             .element()
             .current_value(property.0, false);
-        code(read.and_then(|read| {
-            Ok(match named(&read)? {
-                Some(named) => ElementsOr::Elements(
-                    named
-                        .into_iter()
-                        .map(|element| self.element(ById::delivered(element, &[])))
-                        .collect(),
-                ),
-                None => ElementsOr::Value(verbatim_uia::raw_variant(&read)),
-            })
-        }))
+        code(read.and_then(|read| self.elements_or(&read)))
+    }
+
+    fn cached_elements(
+        &mut self,
+        element: &Element,
+        property: &UiaPropertyId,
+    ) -> Result<Result<ElementsOr<Element>, CachedFailure>, Infallible> {
+        Ok(match self.opened(element).cached(property.0, true) {
+            Ok(read) => self
+                .elements_or(&read)
+                .map_err(|error| CachedFailure::Failed(failed(error))),
+            Err(CachedRead::Failed(error)) => Err(CachedFailure::Failed(failed(error))),
+            Err(CachedRead::NotRequested) => Err(CachedFailure::NotRequested),
+        })
     }
 
     fn runtime_id(&mut self, element: &Element) -> Result<Result<Vec<i32>, i32>, Infallible> {
@@ -280,6 +299,36 @@ impl UiaApi for Live {
         code(ranges.map(|ranges| ranges.into_iter().map(Range).collect()))
     }
 
+    fn range_from_child(
+        &mut self,
+        pattern: &Pattern,
+        child: &Element,
+    ) -> Result<Result<Option<Range>, i32>, Infallible> {
+        let found = pattern.0.range_from_child(self.opened(child).element());
+        code(found.map(|found| found.map(Range)))
+    }
+
+    fn children_in_range(
+        &mut self,
+        range: &Range,
+        request: &Request,
+    ) -> Result<Result<Vec<Element>, i32>, Infallible> {
+        let children = request.0.children(&range.0);
+        code(children.map(|children| {
+            let children = children.into_iter();
+            children.map(|child| self.element(child)).collect()
+        }))
+    }
+
+    fn enclosing_element(
+        &mut self,
+        range: &Range,
+        request: &Request,
+    ) -> Result<Result<Option<Element>, i32>, Infallible> {
+        let enclosing = request.0.enclosing_element(&range.0);
+        code(enclosing.map(|found| found.map(|found| self.element(found))))
+    }
+
     fn text(&mut self, range: &Range, most: &i32) -> Result<Result<Utf16, i32>, Infallible> {
         code(range.0.text(*most).map(Utf16::new))
     }
@@ -342,6 +391,19 @@ impl UiaApi for Live {
     ) -> Result<Result<Raw, i32>, Infallible> {
         let read = range.0.attribute(UIA_TEXTATTRIBUTE_ID(attribute.0));
         code(read.map(|read| verbatim_uia::raw_variant(&read)))
+    }
+
+    fn attribute_values(
+        &mut self,
+        range: &Range,
+        attributes: &Vec<UiaAttributeId>,
+    ) -> Result<Result<Vec<Raw>, i32>, Infallible> {
+        let ids: Vec<_> = attributes
+            .iter()
+            .map(|attribute| UIA_TEXTATTRIBUTE_ID(attribute.0))
+            .collect();
+        let read = range.0.attributes(&ids);
+        code(read.map(|read| read.iter().map(verbatim_uia::raw_variant).collect()))
     }
 
     fn select(&mut self, range: &Range) -> Result<Result<(), i32>, Infallible> {

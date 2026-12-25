@@ -1,30 +1,39 @@
 //! The cells of the `uia` column. `facts` pins how a registration and a
-//! read end when the application has closed or never answers.
+//! read end when the application has closed or never answers, and what the raw
+//! calls of a text's controls answer.
 
 mod ask_follow;
 mod event_uia_desktop;
 mod event_uia_focus;
 mod event_uia_text_selection_changed;
 mod facts;
+mod read_aria_properties;
+mod read_aria_role;
 mod read_automation_id;
 mod read_cell;
 mod read_class_name;
+mod read_column_header_text;
 mod read_column_span;
+mod read_containing_grid;
 mod read_control_type;
 mod read_description;
 mod read_framework_id;
+mod read_has_table_pattern;
 mod read_has_text_pattern;
 mod read_is_content;
 mod read_item_status;
 mod read_keyboard_shortcut;
+mod read_landmark_type;
 mod read_level;
 mod read_list_shortcut;
+mod read_localized_control_type;
 mod read_name;
 mod read_offscreen;
 mod read_parent_window_class;
 mod read_position_in_set;
 mod read_provider_description;
 mod read_role;
+mod read_row_header_text;
 mod read_row_span;
 mod read_set_size;
 mod read_states;
