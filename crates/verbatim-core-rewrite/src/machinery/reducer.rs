@@ -103,8 +103,7 @@ pub(crate) struct ReducerFacts {
     /// key is held for a window whose program's level is higher.
     pub(super) own_integrity: Integrity,
     /// The build of the Windows it runs on, which rules of extensions test:
-    /// none until its shell hands it over, before Core's first step, and for
-    /// one that could not be read.
+    /// none when its shell could not read it.
     windows: Option<u32>,
     /// The next check of what waits.
     pub(super) check: check::Next,
@@ -129,12 +128,16 @@ pub(crate) struct ReducerFacts {
 }
 
 impl ReducerFacts {
-    /// Core's at its start, its own integrity level `own_integrity`, the
+    /// Core's at its start, its own integrity level `own_integrity`, the build
+    /// of Windows `windows`, none for one that could not be read, the
     /// speech root told the stack `told_stack`.
-    pub(crate) fn new(own_integrity: Integrity, told_stack: Stack) -> Self {
+    pub(crate) fn new(
+        (own_integrity, windows): (Integrity, Option<u32>),
+        told_stack: Stack,
+    ) -> Self {
         Self {
             own_integrity,
-            windows: None,
+            windows,
             check: check::Next::None,
             told_stack,
             readiness: Readiness::Waiting {
@@ -286,7 +289,8 @@ impl Reducer {
     /// Core as it starts, with the settings file's reader and speech
     /// settings, its own process `own`, the Core its guardian ran
     /// as `generation`, its own integrity level as its shell read it at its
-    /// start `own_integrity`: it asks for its synthesizer, plays the start
+    /// start `own_integrity`, and the build of the Windows it runs on,
+    /// `windows`, none when it could not be read: it asks for its synthesizer, plays the start
     /// sound, before anything else it plays or says, launches the listener, and opens its own
     /// program's outpost, which is recorded as any other.
     #[must_use]
@@ -296,10 +300,17 @@ impl Reducer {
         own: ProcessRun,
         generation: NonZeroU32,
         own_integrity: Integrity,
+        windows: Option<u32>,
     ) -> Self {
         let (notice, notices) = channel();
         let timers = Timers::new(notice);
-        let core = Core::new(now, timers, settings, (own, generation), own_integrity);
+        let core = Core::new(
+            now,
+            timers,
+            settings,
+            (own, generation),
+            (own_integrity, windows),
+        );
         let mut shared = Shared {
             core,
             jobs: Jobs::default(),
@@ -332,13 +343,7 @@ impl Reducer {
         owed.push(SegmentContent::Message(said));
     }
 
-    /// Holds the build of the Windows it runs on, `build`, which Core's shell
-    /// reads once at its start and hands over before Core's first step.
-    pub fn runs_on(&mut self, build: Option<u32>) {
-        self.shared.borrow_mut().core.reducer.windows = build;
-    }
-
-    /// The build of the Windows it runs on, if it is known.
+    /// The build of the Windows it runs on, none when it could not be read.
     #[must_use]
     pub fn windows(&self) -> Option<u32> {
         self.core().reducer.windows

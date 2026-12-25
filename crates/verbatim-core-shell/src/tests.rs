@@ -100,6 +100,7 @@ impl Wiring {
                 own,
                 std::num::NonZeroU32::MIN,
                 verbatim_core_rewrite::Integrity::Level(0x2000),
+                None,
             ),
             last_key: KeySeq::NONE_YET,
         }
@@ -625,6 +626,7 @@ fn a_caret_key_in_an_edit_field_core_committed_is_held() {
         OWN,
         std::num::NonZeroU32::MIN,
         Integrity::Level(CORES_LEVEL),
+        None,
     );
     started(unrecorded(), |mut turn| {
         verbatim_core_shell_logic::serve::begin(&mut reducer, &mut world, &mut turn)

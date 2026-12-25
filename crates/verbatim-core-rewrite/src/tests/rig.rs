@@ -301,6 +301,7 @@ impl Rig {
                 OWN,
                 NonZeroU32::MIN,
                 own,
+                None,
             ),
             now: Time(0),
             peers: BTreeMap::new(),

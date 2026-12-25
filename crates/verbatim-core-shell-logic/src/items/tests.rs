@@ -158,6 +158,7 @@ pub(crate) fn reducer() -> verbatim_core_rewrite::Reducer {
         RUN,
         std::num::NonZeroU32::MIN,
         verbatim_core_rewrite::Integrity::Unreadable,
+        None,
     )
 }
 

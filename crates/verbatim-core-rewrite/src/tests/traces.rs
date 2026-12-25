@@ -304,6 +304,7 @@ fn started() -> Reducer {
         OWN,
         NonZeroU32::MIN,
         crate::Integrity::Level(super::INTEGRITY),
+        None,
     )
 }
 

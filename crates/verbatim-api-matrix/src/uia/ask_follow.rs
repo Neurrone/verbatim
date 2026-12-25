@@ -68,7 +68,7 @@ fn value() {
     let Said::Uia(UiaEvent::PropertyChanged(change)) = &heard.about.said else {
         panic!("{:?}", heard.about.said);
     };
-    assert_eq!(change.property().id(), PropertyId::Name);
+    assert_eq!(change.changed().id(), PropertyId::Name);
     assert_eq!(change.value(), &Ok(text("")));
     reader.unregister(request(FOLLOW));
     reader.release_all(&mut [&mut kept]);

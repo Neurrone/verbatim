@@ -1,5 +1,7 @@
 //! Making a told event's data.
 
+use std::convert::Infallible;
+
 use verbatim_model::property::{Number, Property, PropertyId, props};
 use verbatim_model::{State, StateSet};
 use verbatim_protocol::peer::window::TellWindow;
@@ -17,6 +19,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::event::{Event, Said};
 use crate::machinery::named::Named;
 use crate::objects::behaviours::{self, ClassRead, Judged, Rules, UiaFacts};
+use crate::objects::uia;
 
 /// What a tell's kind becomes.
 enum Becomes {
@@ -405,7 +408,15 @@ impl Carries {
                     announcement::Change::Keep
                 }
             },
-            carried @ announcement::Change::To(_) => carried,
+            announcement::Change::To(value) => {
+                let class = match carried::<props::ClassName>(told) {
+                    Carried::Read(class) => class,
+                    Carried::Failed | Carried::Nothing => None,
+                };
+                let Ok(value) =
+                    uia::value_of(NodeApi::Uia, class.as_deref(), Ok::<_, Infallible>(value));
+                announcement::Change::To(value)
+            }
         };
         Some(Self {
             name,
@@ -732,6 +743,25 @@ mod tests {
                     assert_eq!(after.value(), kept.value(), "{what}");
                 }
             }
+        }
+    }
+
+    /// A change of the value of an item in File Explorer's items view, its name
+    /// again, leaves it with none, as its focus had (NVDA's `UIItem`), so that
+    /// nothing is said; another control's is told.
+    #[test]
+    fn a_changed_value_of_an_items_view_item_is_none() {
+        let text = |text: &str| Ok(Some(PropertyValue::Text(text.to_owned())));
+        for (class, value) in [("UIItem", None), ("Edit", Some("Notes"))] {
+            let reads = [(PropertyId::Value, "Notes"), (PropertyId::ClassName, class)];
+            let reads = reads.map(|(id, value)| PropertyRead {
+                id,
+                value: text(value),
+            });
+            let told = Cached::new(PropertyReads(reads.into())).expect("of their kinds");
+            let carries = Carries::of(&told, Some(PropertyId::Value), Whose::Focus);
+            let after = carries.expect("not given up").update(&nothing_read());
+            assert_eq!(after.value().expect("read").map(String::as_str), value);
         }
     }
 

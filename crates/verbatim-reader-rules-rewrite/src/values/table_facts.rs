@@ -1,6 +1,7 @@
 //! What an element says by the other elements its cache names: a cell of its
 //! table, and any of what it controls.
 
+use verbatim_log::{self as log, Category};
 use verbatim_model::MAX_RANGE_BYTES;
 use verbatim_model::objects::RuntimeId;
 use verbatim_model::property::{PropertyId, PropertyValue};
@@ -12,6 +13,9 @@ use super::uia_values::{Uia, flag_of, text_of};
 use super::{cache_for, uia};
 use crate::platform::{Apis, Call, TextLength};
 use crate::text::range_text;
+
+/// The most elements that one element is told to control.
+const MOST_CONTROLLED: usize = 16;
 
 impl<P: Apis> Uia<'_, P> {
     /// The runtime id of the grid the element is a cell of, none for one that
@@ -30,13 +34,30 @@ impl<P: Apis> Uia<'_, P> {
 
     /// The runtime id of each element the element controls, none when it names
     /// none. One that failed, or has gone, fails the property.
+    ///
+    /// NVDA uses it to tell whether an item just selected is inside something the
+    /// focus controls, and tries each element named until one holds it
+    /// (`NVDAObjects/__init__.py` 1314 to 1326), so any of them may matter. A
+    /// field names the one or two parts of its suggestions, and each id is a
+    /// call at every focus: past [`MOST_CONTROLLED`] the rest are left out, with
+    /// a log line, so that no program's list holds up its focus (Claude,
+    /// 2026-12-25).
     pub(super) fn controller_for(&mut self) -> Call<Option<Vec<RuntimeId>>> {
         let named = self
             .platform
             .cached_elements(self.element, uia::CONTROLLER_FOR);
         let named = alone(named)?.unwrap_or_default();
+        if named.len() > MOST_CONTROLLED {
+            log::handled!(
+                Category::Events,
+                named = named.len(),
+                read = MOST_CONTROLLED,
+                "an element controls more elements than are read; the rest are left out"
+            );
+        }
         let ids = named
             .iter()
+            .take(MOST_CONTROLLED)
             .map(|element| alone(self.platform.runtime_id(element)).map(RuntimeId::from));
         let ids = ids.collect::<Call<Vec<_>>>()?;
         Ok((!ids.is_empty()).then_some(ids))

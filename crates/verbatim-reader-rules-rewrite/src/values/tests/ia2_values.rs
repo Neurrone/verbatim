@@ -94,6 +94,11 @@ fn the_role_is_ia2s_and_msaas_when_it_gives_none() {
 /// The states `bits` add to `accState`'s `state`, of an object of role `role`.
 fn added(role: i32, state: i32, bits: Call<i32>) -> PropertyValue {
     let mut script = document();
+    if role == 33 {
+        // A list's window says by its style whether it takes several items.
+        let window = facts("Chrome_RenderWidgetHostHWND", true);
+        script.world().window(WINDOW, Some(window));
+    }
     script
         .world()
         .field(el("o"), Field::State, Ok(Value::I4(state)))

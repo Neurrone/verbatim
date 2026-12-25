@@ -446,11 +446,16 @@ fn item_then(item: Read, under: bool, menu: Read) -> Did {
     // `event_focusEntered` does for a menu.
     let watched = (!item.1).then_some("ask 40 Follow");
     let menu_said = under.then_some(["stop all speech", "say c2"]);
+    let said = match item.0 {
+        Role::CheckMenuItem => "say c1 not Checked",
+        Role::RadioMenuItem => "say c1 RadioMenuItem",
+        _ => "say c1",
+    };
     let first: Vec<_> = watched
         .into_iter()
         .chain(["work FocusWindow(Foreground)", "stop all speech", "say c3"])
         .chain(menu_said.into_iter().flatten())
-        .chain(["say c1"])
+        .chain([said])
         .collect();
     // An element whose identity is an MSAA object's is not found: the
     // program's focus does not have it, and its window is its ancestors' too.
@@ -500,6 +505,20 @@ fn an_msaa_menu_items_speech_is_kept_only_when_its_popup_menu_is_focused() {
     let menu_dropped = [read, find, follow, "drop stale 3", "say c2 Menu"].map(str::to_owned);
     let cases = [
         ("kept", ITEM, true, MENU, unfound(&["say c2 Menu"])),
+        (
+            "a check item",
+            (Role::CheckMenuItem, true),
+            true,
+            MENU,
+            unfound(&["say c2 Menu"]),
+        ),
+        (
+            "a radio item",
+            (Role::RadioMenuItem, true),
+            true,
+            MENU,
+            unfound(&["say c2 Menu"]),
+        ),
         (
             "another role focused",
             ITEM,

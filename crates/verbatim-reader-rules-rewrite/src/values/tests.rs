@@ -217,7 +217,8 @@ fn a_window_gone_fails_a_read_of_its_facts() {
         let world = script.world();
         world.window(WindowHandle::of::<256>(), None::<WindowFacts>);
         if id == PropertyId::TopLevelWindowClass {
-            world.ancestor(WINDOW, Ancestor::Root, None);
+            // With no window above it, it is asked whether it is the desktop.
+            world.ancestor(WINDOW, Ancestor::Root, None).desktop(None);
         }
         assert_eq!(
             read::<Apis>(&mut script, WINDOW, Source::Window(&set)),

@@ -201,6 +201,9 @@ impl<P: Apis> Msaa<'_, P> {
         if self.multiline_edit()? {
             states.insert(State::Multiline);
         }
+        if self.list_takes_several()? {
+            states.insert(State::MultiSelectable);
+        }
         self.with_ia2_states(states)
     }
 
@@ -253,6 +256,26 @@ impl<P: Apis> Msaa<'_, P> {
         let facts = facts(self.platform, self.window)?;
         let class = verbatim_window_classes::normalize(&facts.class);
         Ok(EDITS.contains(&class) && facts.style.multiline())
+    }
+
+    /// Whether this is a list whose window's style lets several of its items be
+    /// selected, which `accState` does not say of a classic one: NVDA's
+    /// `sysListView32.List` (388 to 393) by the absence of `LVS_SINGLESEL`, and
+    /// its `List` for any other window (`NVDAObjects/IAccessible/__init__.py`
+    /// 2446 to 2454) by `LBS_EXTENDEDSEL`. NVDA asks a list view for that second
+    /// bit too, where it is `LVS_ALIGNLEFT` and says nothing of selection, so it
+    /// is not asked here. No call into the application.
+    fn list_takes_several(&mut self) -> Call<bool> {
+        const LIST: i32 = 33;
+        const GROUPING: i32 = 20;
+        let Some(role @ (LIST | GROUPING)) = beside(self.role_field())? else {
+            return Ok(false);
+        };
+        let facts = facts(self.platform, self.window)?;
+        Ok(match verbatim_window_classes::normalize(&facts.class) {
+            "SysListView32" => facts.style.list_view_takes_several(),
+            _ => role == LIST && facts.style.list_box_takes_several(),
+        })
     }
 
     /// Whether this is its window's client object at child 0 that is not

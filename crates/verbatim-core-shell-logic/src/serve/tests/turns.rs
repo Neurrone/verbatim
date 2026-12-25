@@ -97,6 +97,7 @@ fn a_reducer() -> Reducer {
         },
         NonZeroU32::MIN,
         Integrity::Level(0x2000),
+        None,
     )
 }
 

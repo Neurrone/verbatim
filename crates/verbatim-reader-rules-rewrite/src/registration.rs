@@ -378,7 +378,7 @@ pub fn desktop_parts() -> Vec<Part> {
 // terminal phase.
 #[must_use]
 pub fn follow_parts(group: FollowGroup) -> Vec<Part> {
-    let changed: Vec<PropertyId> = FOLLOWED.iter().map(|(_, property)| *property).collect();
+    let changed: Vec<PropertyId> = FOLLOWED.iter().map(|(_, followed)| followed.id()).collect();
     let properties = Part {
         kind: EventKind::UiaPropertyChanged,
         handled: Handled::Properties {

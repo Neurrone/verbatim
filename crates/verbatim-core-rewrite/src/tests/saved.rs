@@ -81,6 +81,7 @@ fn a_job_queued_refuses_quiet() {
         OWN,
         NonZeroU32::MIN,
         integrity,
+        None,
     );
     let refused = reducer.quiet().expect_err("its first job is queued");
     assert_eq!(refused.busy(), [Busy::Queued]);

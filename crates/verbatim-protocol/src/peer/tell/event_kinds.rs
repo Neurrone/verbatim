@@ -50,8 +50,9 @@ const UIA_PROGRESS_CACHED: &[CachedId] = &facts_and(CachedId::Offscreen);
 /// (`_getReadOnlyState`, `NVDAObjects/UIA/__init__.py` 2105 to 2119).
 const UIA_FOLLOWED_CACHED: &[CachedId] = &facts_and(CachedId::ValueIsReadOnly);
 
-/// What a live region's change carries: how urgent it is too, by which a rule
-/// tells a change that may interrupt.
+/// What a live region's change carries: how urgent it is too, by which NVDA
+/// speaks an assertive one before what waits
+/// (`NVDAHelper/__init__.py` 314).
 const UIA_LIVE_CACHED: &[CachedId] = &facts_and(CachedId::LiveSetting);
 
 /// [`UIA_CACHED`] and `more`.

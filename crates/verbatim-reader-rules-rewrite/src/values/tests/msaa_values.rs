@@ -580,6 +580,38 @@ fn a_multi_line_edit_window_gives_its_client_the_multi_line_state() {
     }
 }
 
+/// A classic list says by its window's style that several of its items can be
+/// selected: a list view unless it is `LVS_SINGLESEL`, any other list by
+/// `LBS_EXTENDEDSEL`; a grouping is a list only in a list view.
+#[test]
+fn a_classic_lists_style_says_whether_several_items_can_be_selected() {
+    for (class, role, style, several) in [
+        ("SysListView32", 33, 0, true),
+        ("SysListView32", 20, 0, true),
+        ("SysListView32", 33, 0x4, false),
+        ("SysListView32", 33, 0x804, false),
+        ("ListBox", 33, 0x800, true),
+        ("ListBox", 33, 0x4, false),
+        ("ListBox", 20, 0x800, false),
+    ] {
+        let mut facts = facts(class, false);
+        facts.style = crate::platform::Style(style);
+        let mut script = scripted();
+        script
+            .world()
+            .field(el("o"), Field::State, Ok::<_, CallError>(Value::I4(0)))
+            .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(role)))
+            .window(WindowHandle::of::<256>(), Some(facts));
+        let expected: &[State] = if several {
+            &[State::MultiSelectable]
+        } else {
+            &[]
+        };
+        let read = msaa(&mut script, &[PropertyId::States]);
+        assert_eq!(read, [Ok(Some(states(expected)))], "{class} {role} {style}");
+    }
+}
+
 /// NVDA's `TreeViewItem` (`NVDAObjects/IAccessible/sysTreeView32.py` 47,
 /// 48, 84 and 85), chosen for an outline item or menu item in a
 /// `SysTreeView32` window: a tree item with no value. An outline item

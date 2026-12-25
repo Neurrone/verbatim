@@ -170,6 +170,7 @@ fn a_root_part_restores_core_to_the_same_saved_form() {
         own,
         NonZeroU32::MIN,
         verbatim_core_rewrite::Integrity::Level(0x2000),
+        None,
     );
     let _effects = reducer.step(Input::Time, Time(1_000));
     let saved = reducer
@@ -284,6 +285,7 @@ fn a_failed_attempt_is_not_made_again_at_the_turn_its_error_sound_wakes() {
             own,
             NonZeroU32::MIN,
             verbatim_core_rewrite::Integrity::Level(0x2000),
+            None,
         ),
         attempts: std::cell::Cell::new(0),
         errors: 0,

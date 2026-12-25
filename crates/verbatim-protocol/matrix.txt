@@ -343,7 +343,7 @@ read AutomationId
   office: not applicable, not an object model property
 
 read NativeWindow
-  uia: planned events-objects
+  uia: supported uia::read_native_window
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: planned events-objects
   messages: not applicable, read by UI Automation or MSAA, never by a window message
@@ -433,7 +433,7 @@ read Suggestions
   office: not applicable, not an object model property
 
 read HasValuePattern
-  uia: planned events-objects
+  uia: supported uia::read_has_value_pattern
   uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
   msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
   messages: not applicable, read by UI Automation or MSAA, never by a window message

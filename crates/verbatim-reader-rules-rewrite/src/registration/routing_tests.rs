@@ -120,12 +120,40 @@ fn a_followed_propertys_change_is_heard_with_its_value() {
     let Said::Uia(UiaEvent::PropertyChanged(change)) = &heard.about.said else {
         panic!("{:?}", heard.about.said);
     };
-    assert_eq!(change.property().id(), PropertyId::Name);
+    assert_eq!(change.changed().id(), PropertyId::Name);
     assert_eq!(
         change.value(),
         &Ok(Some(PropertyValue::Text("Saved".to_owned())))
     );
     assert!(platform.world().done(), "{platform:?}");
+}
+
+/// A change of the states says which of the three followed properties it is of.
+#[test]
+fn a_changed_state_says_by_which_property() {
+    use crate::values::uia::{EXPAND_STATE, IS_ENABLED, TOGGLE_STATE};
+    use verbatim_protocol::peer::{Changed, StateBy};
+    for (property, by) in [
+        (TOGGLE_STATE, StateBy::ToggleState),
+        (IS_ENABLED, StateBy::IsEnabled),
+        (EXPAND_STATE, StateBy::ExpandState),
+    ] {
+        let kind = EventKind::UiaPropertyChanged;
+        let mut platform = sender(kind, Some(PropertyId::States));
+        let callback = UiaCallback::Property {
+            sender: el("sender"),
+            property,
+            value: Raw::Variant(Box::new(RawAnswer {
+                vt: 3,
+                v: Raw::Int(1),
+            })),
+        };
+        let heard = delivered(&mut platform, kind, callback).expect("heard");
+        let Said::Uia(UiaEvent::PropertyChanged(change)) = heard.about.said else {
+            panic!("{:?}", heard.about.said);
+        };
+        assert_eq!(change.changed(), Changed::States(by));
+    }
 }
 
 /// A changed help text tells the description as NVDA reads it again, the full

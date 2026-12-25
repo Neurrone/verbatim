@@ -150,6 +150,7 @@ pub(super) fn reducer() -> Reducer {
         own,
         std::num::NonZeroU32::MIN,
         verbatim_core_rewrite::Integrity::Level(0x2000),
+        None,
     )
 }
 

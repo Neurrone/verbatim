@@ -292,7 +292,7 @@ impl Focus {
     }
 
     /// The focus held, when the commit of `new` keeps its speech though it
-    /// leaves the ancestry: an MSAA menu item, with `new` among its ancestors
+    /// leaves the ancestry: an MSAA menu item, a check or radio one too, with `new` among its ancestors
     /// and an MSAA popup menu, as NVDA's `isMenuItemOfCurrentFocus`
     /// (`eventHandler.py` 244 to 293) keeps a submenu's item announced before
     /// its menu's focus.
@@ -301,8 +301,10 @@ impl Focus {
         let focus = ancestry.focus();
         let item = focus.identity.as_ref()?;
         let menu = new.identity.as_ref()?;
-        let is_item =
-            focus.read.role().or_empty() == Some(&Role::MenuItem) && item.event_ids().is_some();
+        let is_item = matches!(
+            focus.read.role().or_empty(),
+            Some(Role::MenuItem | Role::CheckMenuItem | Role::RadioMenuItem)
+        ) && item.event_ids().is_some();
         let is_menu = new.read.role().or_empty() == Some(&Role::Menu) && menu.event_ids().is_some();
         let mut ancestors = ancestry.entries().skip(1);
         let under = ancestors.any(|entry| entry.identity.as_ref().is_some_and(|it| it.is(menu)));

@@ -261,7 +261,7 @@ async fn said(cx: &mut Cx, about: &Thing, texts: Vec<Text<'_>>) -> Result<Vec<St
             let read = basic.as_ref();
             let value = read.and_then(|basic| {
                 let value = basic.value().map(<Option<&_>>::cloned);
-                text.value(value).ok().flatten()
+                text.value(value).or_empty()
             });
             let description = read.and_then(|basic| basic.description().or_empty().cloned());
             let own = match own {

@@ -217,6 +217,10 @@ impl Style {
     const SYSTEM_MENU: u32 = 0x0008_0000;
     /// `ES_MULTILINE`.
     const MULTILINE: u32 = 0x0004;
+    /// `LVS_SINGLESEL`.
+    const LIST_VIEW_SINGLE: u32 = 0x0004;
+    /// `LBS_EXTENDEDSEL`.
+    const LIST_BOX_EXTENDED: u32 = 0x0800;
     /// `BS_GROUPBOX`.
     const GROUP_BOX: u32 = 0x0007;
 
@@ -237,6 +241,18 @@ impl Style {
     #[must_use]
     pub const fn multiline(self) -> bool {
         self.0 & Self::MULTILINE != 0
+    }
+
+    /// Whether a list view of this style lets several items be selected.
+    #[must_use]
+    pub const fn list_view_takes_several(self) -> bool {
+        self.0 & Self::LIST_VIEW_SINGLE == 0
+    }
+
+    /// Whether a list box of this style lets several items be selected.
+    #[must_use]
+    pub const fn list_box_takes_several(self) -> bool {
+        self.0 & Self::LIST_BOX_EXTENDED != 0
     }
 
     /// Whether a button of this style may be a group box, as NVDA tests it:

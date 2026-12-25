@@ -783,7 +783,8 @@ fn facts<P: Windows>(platform: &mut P, window: WindowHandle) -> Call<WindowFacts
 }
 
 /// The class name of `window`'s `ancestor`, its parent or its top-level
-/// window, `None` when it has none, or that has gone.
+/// window, `None` when it has none, or that has gone. The desktop is its own
+/// top-level window, as [`top`] says for an event's window.
 ///
 /// # Errors
 ///
@@ -794,7 +795,11 @@ fn class_above<P: Windows>(
     ancestor: Ancestor,
 ) -> Call<Option<String>> {
     let miss = |miss: P::Miss| CallError::Missed(miss.into());
-    let Some(above) = platform.ancestor(window, ancestor).map_err(miss)? else {
+    let above = match ancestor {
+        Ancestor::Parent => platform.ancestor(window, ancestor),
+        Ancestor::Root | Ancestor::RootOwner => crate::node::top(platform, window, ancestor),
+    };
+    let Some(above) = above.map_err(miss)? else {
         // Windows answers a window gone so too, which fails the read.
         return facts(platform, window).map(|_| None);
     };

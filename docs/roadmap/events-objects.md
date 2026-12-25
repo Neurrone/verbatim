@@ -31,7 +31,7 @@ The rules:
   - `list-focus-every-second`, in uTorrent;
   - `drop-down-is-named-by-its-label`, in Office's Options;
   - `help-keyword-list-focus`, in HTML Help's index;
-  - `web-block-quote`, in Firefox and Chrome, and `chromium-figure`, in Chrome and Visual Studio Code.
+  - `web-block-quote`, in Firefox and Chrome, and `chromium-figure`, in Chrome and Visual Studio Code. In a dialog's text both read IAccessible2's attributes, which the walk does not ask of its controls: a request of their own, of its sections and groups, brings them.
 - [ ] The rest moved from `docs/porting/rules/` into their modules under `extensions/builtin/` (planned), each as it is tried in its program.
 
 Corrections in code today. The code goes in the change that ships its rule, or one fact has two owners; every recording replays unchanged.
@@ -42,7 +42,7 @@ Corrections in code today. The code goes in the change that ships its rule, or o
 - [ ] `provider_used` in `crates/verbatim-reader-rules-rewrite/src/node/choice.rs`: `list-views-by-msaa`. The code asks for the prefix `WindowsForms10.`, the rule for `WindowsForms`.
 - [ ] The listener's drops in `crates/verbatim-reader-rules-rewrite/src/win_event.rs`: `excel-cells-proxied-events`, `ime-candidate-menus`, `desktop-and-taskbar-foreground` and `messenger-hidden-window`.
 - [ ] `crates/verbatim-reader-rules-rewrite/src/values/uia_values.rs`: `dialogs-known-by-class`, `terminals-are-terminals` (not the console's half), `looping-selector-value`, and `search-fields-are-edit-fields` in part.
-- [ ] `value_of` in `crates/verbatim-core-rewrite/src/objects/uia.rs`: `items-view-value-uia`. The reader answers the value and Core leaves it out, of the focus, its ancestors and a dialog's texts. `text_of` in `crates/verbatim-reader-rules-rewrite/src/values/table_facts.rs` leaves it out of a cell's header text too, which the reader joins.
+- [ ] `value_of` in `crates/verbatim-core-rewrite/src/objects/uia.rs`: `items-view-value-uia`. The reader answers the value, which a dump of the tree shows, and Core leaves it out, of the focus, its ancestors, a dialog's texts and a change of the value. `text_of` in `crates/verbatim-reader-rules-rewrite/src/values/table_facts.rs` leaves it out of a cell's header text too, which the reader joins.
 - [ ] `read_place` in `crates/verbatim-reader-rules-rewrite/src/values/msaa_values.rs`: items of the window classes `ATL:SysListView32` and `TPTShellList` have a place in their list. No rule covers it.
 - [ ] `plain_field` in `crates/verbatim-reader-rules-rewrite/src/values.rs`: `AkelEditW`, `AkelEditA` and `TScintilla` are edit fields. `scintilla-class` covers the last; no rule covers AkelPad's.
 - [ ] `TOAST_PARENT` in `crates/verbatim-core-rewrite/src/machinery/acceptance.rs` and `SHOW_CLASSES` in `verbatim-window-classes`: `notices-are-heard-to-appear` and `toasts-are-heard`.

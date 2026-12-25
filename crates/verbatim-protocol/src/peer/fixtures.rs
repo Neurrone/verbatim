@@ -460,7 +460,8 @@ impl Example for super::PropertyChange {
     }
 }
 
-/// A UI Automation change of `property` to `value`.
+/// A UI Automation change of `property` to `value`, of the states by the
+/// toggle state.
 ///
 /// # Panics
 ///
@@ -474,8 +475,14 @@ pub fn changed(
     property: PropertyId,
     value: Result<Option<verbatim_model::property::PropertyValue>, super::AppFailure>,
 ) -> UiaEvent {
-    let property = super::UiaProperty::of(property).expect("UI Automation tells its change");
-    UiaEvent::PropertyChanged(super::PropertyChange::new(property, value).expect("of its kind"))
+    let changed = if property == PropertyId::States {
+        super::Changed::States(super::StateBy::ToggleState)
+    } else {
+        super::UiaProperty::of(property)
+            .expect("UI Automation tells its change")
+            .into()
+    };
+    UiaEvent::PropertyChanged(super::PropertyChange::new(changed, value).expect("of its kind"))
 }
 
 /// The listener's tell of an event of `kind`: a `WinEvent` on window 1's

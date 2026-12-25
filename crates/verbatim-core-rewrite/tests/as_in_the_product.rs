@@ -31,6 +31,7 @@ fn an_events_element_is_let_go_of_once_its_job_has_run() {
         own,
         NonZeroU32::MIN,
         level,
+        None,
     );
     let launched = core.step(Input::Time, Time(0));
     let ticket = launched.into_iter().find_map(|effect| {

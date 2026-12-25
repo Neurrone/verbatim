@@ -419,7 +419,7 @@ pub(super) fn change_named(item: &crate::probe::Watched) -> EventKind {
     let Said::Uia(UiaEvent::PropertyChanged(change)) = item.said() else {
         return item.kind();
     };
-    let id = change.property().id();
+    let id = change.changed().id();
     CHANGES
         .into_iter()
         .find(|(property, _)| *property == id)

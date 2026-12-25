@@ -21,7 +21,9 @@ property_set! {
     /// judged by, then what the rules of extensions tell a control apart by,
     /// asked from the first, since a property added later changes every recorded
     /// request (Claude, 2026-12-25). `IAccessible2`'s attributes are not among
-    /// them: they are a call for each control, a tenth of the walk's time.
+    /// them: they are a call for each control, a tenth of the walk's time. Two
+    /// rules read them there, `web-block-quote` and `chromium-figure`, which can
+    /// ask them later, of sections and groups alone, in a request of their own.
     pub struct ChildRead, ChildReadFields {
         role: props::Role,
         states: props::States,
@@ -29,6 +31,7 @@ property_set! {
         class_name: props::ClassName,
         window_class: props::WindowClass,
         parent_window_class: props::ParentWindowClass,
+        top_level_window_class: props::TopLevelWindowClass,
         control_id: props::WindowControlId,
         framework_id: props::FrameworkId,
         provider_description: props::ProviderDescription,

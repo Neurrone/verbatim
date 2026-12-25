@@ -64,7 +64,7 @@ impl Cached {
     /// It, with `change` in place of its property's read.
     #[must_use]
     pub fn with(&self, change: &PropertyChange) -> Self {
-        let id = change.property().id();
+        let id = change.changed().id();
         let others = self.0.0.iter().filter(|read| read.id != id).cloned();
         let changed = PropertyRead {
             id,

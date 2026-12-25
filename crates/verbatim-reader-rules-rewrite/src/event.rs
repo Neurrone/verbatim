@@ -21,8 +21,8 @@ use verbatim_model::{
 };
 use verbatim_protocol::peer::window::{Active, InFront, Topmost, WindowFacts};
 use verbatim_protocol::peer::{
-    AppFailure, Cached, CachedId, EventKind, HungTell, NodeWindow, ProcessKey, Program, ProgramOf,
-    PropertyChange, PropertyReads, ServedBy, Time, UiaEvent, UiaProperty,
+    AppFailure, Cached, CachedId, Changed, EventKind, HungTell, NodeWindow, ProcessKey, Program,
+    ProgramOf, PropertyChange, PropertyReads, ServedBy, StateBy, Time, UiaEvent, UiaProperty,
 };
 
 use crate::node::top;
@@ -151,7 +151,7 @@ pub enum Brought {
     Nothing,
     /// A followed property's change, with its new value, or why it could not
     /// be read.
-    Change(PropertyId, Result<Value, AppFailure>),
+    Change(Followed, Result<Value, AppFailure>),
     /// A notification's, as the event names them.
     Notification {
         /// What it says.
@@ -356,6 +356,14 @@ fn uia_property(id: PropertyId) -> Option<UiaProperty> {
         );
     }
     property
+}
+
+/// What a followed property's change is told as, none as [`uia_property`].
+fn changed(followed: Followed) -> Option<Changed> {
+    match followed {
+        Followed::States(by) => Some(Changed::States(by)),
+        Followed::Property(id) => uia_property(id).map(Changed::Property),
+    }
 }
 
 /// The cache request of an event of `kind` that tells a change of
@@ -678,11 +686,12 @@ const fn not_heard(unread: Unread) -> NotHeard {
 fn property_changed<P: CallbackApis + Witnessed>(
     api: &mut P,
     (sender, nearest): (&P::Element, Nearest),
-    (property, value): (PropertyId, Result<Value, AppFailure>),
+    (followed, value): (Followed, Result<Value, AppFailure>),
 ) -> Result<PropertyChange, NotHeard> {
-    let Some(changed) = uia_property(property) else {
+    let Some(changed) = changed(followed) else {
         return Err(NotHeard::Defect);
     };
+    let property = changed.id();
     let value = match value {
         // A failed property keeps its kind, logged as it was read.
         _ if matches!(property, PropertyId::States | PropertyId::Description) => {
@@ -858,17 +867,40 @@ fn facts<P: Windows>(
 /// delivery of a recorded property change reads it, and through
 /// `verbatim_uia::followed_properties` UI Automation's proxy is told not to
 /// raise these from `WinEvent`s and the event recorder records them.
-pub const FOLLOWED: [(UiaPropertyId, PropertyId); 9] = [
-    (crate::values::uia::NAME, PropertyId::Name),
-    (crate::values::uia::VALUE, PropertyId::Value),
-    (crate::values::uia::RANGE_VALUE, PropertyId::RangeValue),
-    (crate::values::uia::TOGGLE_STATE, PropertyId::States),
-    (crate::values::uia::IS_ENABLED, PropertyId::States),
-    (crate::values::uia::EXPAND_STATE, PropertyId::States),
-    (crate::values::uia::HELP_TEXT, PropertyId::Description),
-    (crate::values::uia::CONTROLLER_FOR, PropertyId::Suggestions),
-    (crate::values::uia::ITEM_STATUS, PropertyId::ItemStatus),
+pub const FOLLOWED: [(UiaPropertyId, Followed); 9] = [
+    (uia::NAME, Followed::Property(PropertyId::Name)),
+    (uia::VALUE, Followed::Property(PropertyId::Value)),
+    (uia::RANGE_VALUE, Followed::Property(PropertyId::RangeValue)),
+    (uia::TOGGLE_STATE, Followed::States(StateBy::ToggleState)),
+    (uia::IS_ENABLED, Followed::States(StateBy::IsEnabled)),
+    (uia::EXPAND_STATE, Followed::States(StateBy::ExpandState)),
+    (uia::HELP_TEXT, Followed::Property(PropertyId::Description)),
+    (
+        uia::CONTROLLER_FOR,
+        Followed::Property(PropertyId::Suggestions),
+    ),
+    (uia::ITEM_STATUS, Followed::Property(PropertyId::ItemStatus)),
 ];
+
+/// What Core is told of when a followed property changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Followed {
+    /// The states, which three followed properties make, and by which.
+    States(StateBy),
+    /// Any other property.
+    Property(PropertyId),
+}
+
+impl Followed {
+    /// The property Core is told of.
+    #[must_use]
+    pub const fn id(self) -> PropertyId {
+        match self {
+            Self::States(_) => PropertyId::States,
+            Self::Property(id) => id,
+        }
+    }
+}
 
 #[cfg(test)]
 #[path = "event_tests.rs"]

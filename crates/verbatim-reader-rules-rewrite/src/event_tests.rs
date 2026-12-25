@@ -1,9 +1,11 @@
 //! What a callback stamps on an event: a changed property's value and the
 //! programs a window names.
 
+use super::Followed;
 use verbatim_model::ThreadId;
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{Pid, WindowHandle};
+use verbatim_protocol::peer::StateBy;
 use verbatim_protocol::peer::{
     AppFailure, AppName, NodeWindow, ProcessKey, ProcessRun, Program, ProgramOf, Reading, ServedBy,
 };
@@ -23,11 +25,14 @@ fn notepad_program() -> Program {
     }
 }
 
+/// A followed toggle state.
+const TOGGLED: Followed = Followed::States(StateBy::ToggleState);
+
 /// A change as the property and the value it carries.
 fn changed_to(
     change: Result<verbatim_protocol::peer::PropertyChange, super::NotHeard>,
 ) -> Result<(PropertyId, Reading), super::NotHeard> {
-    change.map(|change| (change.property().id(), change.value().clone()))
+    change.map(|change| (change.changed().id(), change.value().clone()))
 }
 
 #[test]
@@ -37,7 +42,7 @@ fn a_changed_text_or_number_is_its_value_and_anything_else_none() {
         changed_to(property_changed(
             script.api(),
             (&el("e"), crate::values::Nearest::Unread),
-            (property, Ok(value)),
+            (Followed::Property(property), Ok(value)),
         ))
     };
     assert_eq!(
@@ -82,7 +87,10 @@ fn a_changed_text_or_number_is_its_value_and_anything_else_none() {
         changed_to(property_changed(
             script.api(),
             (&el("e"), crate::values::Nearest::Unread),
-            (PropertyId::Name, Err(AppFailure::Unreadable)),
+            (
+                Followed::Property(PropertyId::Name),
+                Err(AppFailure::Unreadable)
+            ),
         )),
         Ok((PropertyId::Name, Err(AppFailure::Unreadable)))
     );
@@ -145,7 +153,7 @@ fn a_states_change_with_the_role_unread_is_told_as_of_no_known_role() {
         let changed = property_changed(
             script.api(),
             (&el("e"), crate::values::Nearest::Unread),
-            (PropertyId::States, Ok(Value::Bool(true))),
+            (TOGGLED, Ok(Value::Bool(true))),
         );
         changed_to(changed).unwrap().1
     };
@@ -180,7 +188,7 @@ fn a_states_change_is_told_with_the_states_read_from_the_cache() {
     let changed = property_changed(
         script.api(),
         (&el("e"), crate::values::Nearest::Unread),
-        (PropertyId::States, Ok(Value::Bool(true))),
+        (TOGGLED, Ok(Value::Bool(true))),
     );
     let changed = changed_to(changed);
     let Ok((PropertyId::States, Ok(Some(PropertyValue::States(states))))) = changed else {
@@ -198,12 +206,13 @@ fn a_states_change_is_told_with_the_states_read_from_the_cache() {
 #[test]
 fn a_followed_property_is_one_ui_automation_reads() {
     let ((), lines) = verbatim_test_log::logged(|| {
-        for (_, property) in super::FOLLOWED.iter().copied() {
-            assert!(super::uia_property(property).is_some(), "{property:?}");
+        for (_, followed) in super::FOLLOWED.iter().copied() {
+            assert!(super::changed(followed).is_some(), "{followed:?}");
         }
     });
     assert_eq!(lines, []);
-    let (read, lines) = verbatim_test_log::logged(|| super::uia_property(PropertyId::ChildCount));
+    let (read, lines) =
+        verbatim_test_log::logged(|| super::changed(Followed::Property(PropertyId::ChildCount)));
     assert_eq!(read, None);
     assert_eq!(
         verbatim_test_log::kinds(&lines),

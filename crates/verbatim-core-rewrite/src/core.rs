@@ -88,7 +88,7 @@ impl Core {
         timers: Timers,
         (file, speech): (&ReaderSettings, SpeechSettings),
         (own, generation): (ProcessRun, NonZeroU32),
-        own_integrity: Integrity,
+        (own_integrity, windows): (Integrity, Option<u32>),
     ) -> Self {
         let settings = Settings::new(file, speech);
         let features = Features::default();
@@ -113,7 +113,7 @@ impl Core {
             verdicts: Verdicts::default(),
             now,
             own,
-            reducer: ReducerFacts::new(own_integrity, told_stack),
+            reducer: ReducerFacts::new((own_integrity, windows), told_stack),
             harness: Harness::default(),
             last_request: SPEECH_REQUEST.0,
         }

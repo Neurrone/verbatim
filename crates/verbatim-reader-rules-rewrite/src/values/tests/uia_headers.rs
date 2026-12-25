@@ -169,6 +169,31 @@ fn what_an_element_controls_is_its_runtime_ids() {
     }
 }
 
+/// An element that controls more than 16 is told to control the first 16, with
+/// one log line, and no call is made for the rest.
+#[test]
+fn an_element_that_controls_very_many_is_told_with_the_first() {
+    let key = |last| verbatim_protocol::peer::fixtures::element_key(&[42, last]);
+    let named = |count: usize| {
+        let mut script = element(&[]);
+        let world = script.world();
+        world.runtime_id(el("item"), Ok(key(4)));
+        world.cached_elements(
+            el("e"),
+            uia::CONTROLLER_FOR,
+            Ok(Some(vec![el("item"); count])),
+        );
+        let (read, lines) =
+            verbatim_test_log::logged(|| readings(&mut script, &[PropertyId::ControllerFor]));
+        let Some(Ok(Some(PropertyValue::RuntimeIds(ids)))) = read.into_iter().next() else {
+            panic!("the ids are read");
+        };
+        (ids.len(), lines.len())
+    };
+    assert_eq!(named(16), (16, 0));
+    assert_eq!(named(17), (16, 1));
+}
+
 /// A header, a grid or a list of them that has gone fails its property, never
 /// the cell's others: NVDA catches none of these failures, and the cell itself
 /// is still there.

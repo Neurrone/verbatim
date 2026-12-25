@@ -281,6 +281,7 @@ property_set! {
         window_class: props::WindowClass,
         control_id: props::WindowControlId,
         parent_window_class: props::ParentWindowClass,
+        top_level_window_class: props::TopLevelWindowClass,
     }
 }
 
@@ -814,6 +815,7 @@ mod tests {
             PropertyId::WindowClass,
             PropertyId::WindowControlId,
             PropertyId::ParentWindowClass,
+            PropertyId::TopLevelWindowClass,
         ];
         assert_eq!(TextControl::PROPERTIES, listed);
         for id in listed {

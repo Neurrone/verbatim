@@ -79,8 +79,14 @@ impl Reducing {
             recording: _,
         } = self;
         let now = Time(turn.next_time()?);
-        let mut reducer = Reducer::new(now, (&settings, speech), own, generation, own_integrity);
-        reducer.runs_on(windows);
+        let mut reducer = Reducer::new(
+            now,
+            (&settings, speech),
+            own,
+            generation,
+            own_integrity,
+            windows,
+        );
         if let Some(said) = announcement {
             reducer.announce_recording(said);
         }

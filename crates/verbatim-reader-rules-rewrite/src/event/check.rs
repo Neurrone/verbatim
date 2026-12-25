@@ -85,11 +85,11 @@ impl<E> EventCheck<E> {
     /// What a newer event replaces it by.
     pub(crate) fn merge_key(&self) -> Option<MergeKey> {
         let element = Merged::element(self.runtime_id.clone());
-        let property = match &self.about.said {
-            Said::Uia(event) => event.property(),
+        let changed = match &self.about.said {
+            Said::Uia(event) => event.changed(),
             Said::Focus | Said::Terminal => None,
         };
-        MergeKey::of(self.about.kind(), property, element)
+        MergeKey::of(self.about.kind(), changed, element)
     }
 }
 

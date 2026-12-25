@@ -357,6 +357,7 @@ fn listener_pipe(core: &Core) -> Open {
         own,
         NonZeroU32::MIN,
         Integrity::Unreadable,
+        None,
     );
     let effects = reducer.step(Input::Time, Time(0));
     let ticket = effects.into_iter().find_map(|effect| {

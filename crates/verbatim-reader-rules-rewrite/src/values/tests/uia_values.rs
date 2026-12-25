@@ -549,6 +549,23 @@ fn the_nearest_windows_top_level_window_gives_its_class() {
     }
 }
 
+/// The desktop has no window above it and is its own top-level window, as an
+/// event on it says.
+#[test]
+fn the_desktops_top_level_window_is_itself() {
+    let desktop = WindowHandle::of::<256>();
+    let mut script = element(&[]);
+    script
+        .world()
+        .ancestor(desktop, Ancestor::Root, None)
+        .desktop(Some(desktop))
+        .window(desktop, Some(facts("#32769", true)));
+    assert_eq!(
+        readings(&mut script, &[PropertyId::TopLevelWindowClass]),
+        [Ok(Some(shown("#32769")))]
+    );
+}
+
 /// A window's control id and its parent's class, read of the element's
 /// nearest window: a window with no parent has no parent's class, and one gone
 /// fails the read.

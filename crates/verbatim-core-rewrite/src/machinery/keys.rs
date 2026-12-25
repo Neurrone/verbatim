@@ -800,6 +800,7 @@ mod tests {
                     own,
                     NonZeroU32::MIN,
                     crate::Integrity::Level(0x2000),
+                    None,
                 ),
                 last: KeySeq::NONE_YET,
             }

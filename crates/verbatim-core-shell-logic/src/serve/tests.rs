@@ -260,6 +260,7 @@ fn the_listeners_launch_is_applied_before_the_first_wait() {
         },
         NonZeroU32::MIN,
         Integrity::Level(0x2000),
+        None,
     );
     let mut shell = Recording::default();
     assert!(matches!(
@@ -458,6 +459,7 @@ fn cores_end_at_a_failed_wait_strays_no_live_child() {
         },
         NonZeroU32::MIN,
         Integrity::Level(0x2000),
+        None,
     );
     let _held = started(|turn| serve_to_end(reducer, &mut shell, turn));
     assert_eq!(strays.load(Ordering::Relaxed), 0);
@@ -707,6 +709,7 @@ fn a_panic_with_controls_release_deferred_sends_it() {
         },
         NonZeroU32::MIN,
         Integrity::Level(0x2000),
+        None,
     );
     let (ended, reducer) = started(|turn| serve_to_end(reducer, &mut shell, turn));
     assert!(matches!(ended, Ended::Panicked(_)), "{ended:?}");
