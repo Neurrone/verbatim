@@ -23,7 +23,7 @@ Rules: NVDA's behaviour in [document formatting](../nvda/document-formatting.md)
 - [ ] **`toggleReportLineNumber`**: Toggles on and off the reporting of line numbers. `nvda/source/globalCommands.py:967`.
 - [ ] **`toggleReportLineIndentation`**: Cycles through line indentation settings. `nvda/source/globalCommands.py:983`.
 - [ ] **`toggleignoreBlankLinesForReportLineIndentation`**: Toggles on and off the ignoring of blank lines for line indentation reporting. `nvda/source/globalCommands.py:999`.
-- [ ] **`toggleReportParagraphIndentation`**: Toggles on and off the reporting of paragraph indentation. `nvda/source/globalCommands.py:1016`.
+- [ ] **`toggleReportParagraphIndentation`**: Toggles on and off the reporting of paragraph indentation. `nvda/source/globalCommands.py:1016`. LibreOffice Writer gives the first line's indent as a length in millimetres, through IAccessible2's `text-indent`, and NVDA says it in centimetres or inches; without this, it is not said, or in the wrong unit. NVDA's pattern passes over a minus sign, so a hanging indent is said as an ordinary one: do not copy that (`nvda/source/NVDAObjects/IAccessible/__init__.py:109` and 160, issue 13052).
 - [ ] **`toggleReportLineSpacing`**: Toggles on and off the reporting of line spacing. `nvda/source/globalCommands.py:1032`.
 - [ ] **`toggleReportTables`**: Toggles on and off the reporting of tables. `nvda/source/globalCommands.py:1048`.
 - [ ] **`toggleReportTableHeaders`**: Cycle through the possible modes to report table row and column headers. `nvda/source/globalCommands.py:1064`.

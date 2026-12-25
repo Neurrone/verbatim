@@ -24,13 +24,13 @@ Designs: which source echoes typed characters (`nvda/source/keyboardHandler.py:1
 - [ ] **`event_show` on `MSCandUIWindow`**: it was shown. `nvda/source/NVDAObjects/IAccessible/mscandui.py:232`.
 - [ ] **`event_stateChange` on `ModernCandidateUICandidateItem`**: a state changed. `nvda/source/NVDAObjects/IAccessible/mscandui.py:281`. While the focus is a candidate, a composition that starts is not read; without this, Microsoft Pinyin's composition is read in place of the candidate (`nvda/source/NVDAHelper/__init__.py:444`).
 - [ ] **`CandidateItem` in `behaviors`**: a kind of NVDAObject. `nvda/source/NVDAObjects/behaviors.py:636`. Traversal: typed-protocol site 19.
-- [ ] **`BaseCandidateItem` in `mscandui`**: a kind of CandidateItemBehavior, IAccessible. `nvda/source/NVDAObjects/IAccessible/mscandui.py:37`.
+- [ ] **`BaseCandidateItem` in `mscandui`**: a kind of CandidateItemBehavior, IAccessible. `nvda/source/NVDAObjects/IAccessible/mscandui.py:37`. When the window of a focused candidate is destroyed, the focus goes back to the candidate's container, which can be a composition, so the usual correction of a lost focus does not serve; without this, it stays on a dead candidate (`nvda/source/IAccessibleHandler/__init__.py:922`, issue 2695).
 - [ ] **`MSCandUI_candidateListItem` in `mscandui`**: a kind of BaseCandidateItem. `nvda/source/NVDAObjects/IAccessible/mscandui.py:72`.
 - [ ] **`MSCandUI21_candidateMenuItem` in `mscandui`**: a kind of BaseCandidateItem. `nvda/source/NVDAObjects/IAccessible/mscandui.py:83`.
 - [ ] **`MSCandUI21` in `mscandui`**: a kind of IAccessible. `nvda/source/NVDAObjects/IAccessible/mscandui.py:163`.
 - [ ] **`MSCandUIWindow_candidateListItem` in `mscandui`**: a kind of MSCandUI_candidateListItem. `nvda/source/NVDAObjects/IAccessible/mscandui.py:194`.
 - [ ] **`MSCandUIWindow` in `mscandui`**: a kind of IAccessible. `nvda/source/NVDAObjects/IAccessible/mscandui.py:222`.
-- [ ] **`ModernCandidateUICandidateItem` in `mscandui`**: a kind of BaseCandidateItem. `nvda/source/NVDAObjects/IAccessible/mscandui.py:240`.
+- [ ] **`ModernCandidateUICandidateItem` in `mscandui`**: a kind of BaseCandidateItem. `nvda/source/NVDAObjects/IAccessible/mscandui.py:240`. Its parent is found through its window, since Microsoft Quick's candidates give none through MSAA; without this, the candidate stands in no list (`nvda/source/NVDAObjects/IAccessible/mscandui.py:241`).
 - [ ] **`InputCompositionTextInfo` in `inputComposition`**: a kind of OffsetsTextInfo. `nvda/source/NVDAObjects/inputComposition.py:37`.
 - [ ] **`InputComposition` in `inputComposition`**: a kind of EditableTextWithAutoSelectDetection, Window. `nvda/source/NVDAObjects/inputComposition.py:55`.
 - [ ] **`CandidateList` in `inputComposition`**: a kind of Window. `nvda/source/NVDAObjects/inputComposition.py:129`. It is read only where the input method says it has one; without this, garbage is spoken on the desktop with ATOK or Google's Japanese input (`nvda/nvdaHelper/remote/ime.cpp:325`).

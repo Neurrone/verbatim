@@ -15,7 +15,7 @@ Waiting for Dickson: extension interface additions for layers and gesture declar
 - [ ] Layered commands.
 - [ ] Input help mode, and the gesture remapping GUI with the install dialog's rebinding of conflicting gestures.
 - [ ] Sticky Keys.
-- [ ] Key names Verbatim lacks: F13 to F24, media keys, numpad digits with Num Lock on, and punctuation other than period and plus.
+- [ ] Key names Verbatim lacks: F13 to F24, media keys, numpad digits with Num Lock on, and punctuation other than period and plus. A key unknown to Windows (code 0xFF) is named "unknown_" and its scan code, since Windows gives such a key another's name (`nvda/source/keyboardHandler.py:578`, issue 3468).
 - [ ] Localized UI shipped in at least two languages.
 
 ### Localization

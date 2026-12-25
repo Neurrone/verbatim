@@ -121,7 +121,9 @@ The inventory, because parity work will meet every one:
 - `Dialog` — dialog text harvesting: on focus entry, collects and
   speaks the dialog's static text children (the reason NVDA reads a
   message box's message, which is not the focused button's name).
-  `WebDialog` adapts the same for web content.
+  `WebDialog` gathers no text: it gives a dialog in a page browse mode
+  if its parent has it, so not inside an ARIA application
+  (`behaviors.py:1020`).
 - `LiveText` — the diff-and-speak engine: buffers text change
   notifications, diffs old against new (`diffHandler`;
   [Editable text and terminals](editable-text-and-terminals.md)),
@@ -131,8 +133,10 @@ The inventory, because parity work will meet every one:
 - `EditableText` variants — the caret-key machinery
   ([Editable text and terminals](editable-text-and-terminals.md))
   plus *auto-select detection* (`EditableTextWithAutoSelectDetection`):
-  detecting selection changes by comparison for controls that fire
-  no selection events.
+  for controls that tell of a change of selection by a caret event, at
+  which the old and new selections are compared. A control that does not
+  is read by the selection keys' scripts
+  (`EditableTextWithoutAutoSelectDetection`).
 - `InputFieldWithSuggestions` — the suggestion sounds: when a search
   box's suggestion list appears it shows "Suggestions" in braille and,
   with the auto-suggestion sound setting on, plays an earcon, and it
