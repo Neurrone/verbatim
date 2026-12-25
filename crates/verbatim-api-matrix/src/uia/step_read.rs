@@ -4,7 +4,7 @@
 use verbatim_model::property::PropertyId;
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::batch::{Missing, StepOutcome};
-use verbatim_reader_rules_rewrite::platform::{Access, CallError, GoneBy, Value};
+use verbatim_reader_rules_rewrite::platform::{Access, CallError, GoneBy, Value, cached};
 use verbatim_reader_rules_rewrite::values::uia;
 
 use crate::common::{
@@ -70,12 +70,24 @@ fn after_its_window_is_destroyed() {
                     &[uia::CLASS_NAME],
                 )
                 .expect("the child window's element");
-            let before = platform.cached(&element, uia::CLASS_NAME, Access::IgnoreDefault);
+            let before = cached(
+                platform.api(),
+                &element,
+                uia::CLASS_NAME,
+                Access::IgnoreDefault,
+            )
+            .or_fail();
             made.send(()).expect("the test waits");
             reads.recv().expect("the window is destroyed");
             let live = platform.current(&element, uia::CLASS_NAME, Access::IgnoreDefault);
-            let cached = platform.cached(&element, uia::CLASS_NAME, Access::IgnoreDefault);
-            (before, live, cached)
+            let after = cached(
+                platform.api(),
+                &element,
+                uia::CLASS_NAME,
+                Access::IgnoreDefault,
+            )
+            .or_fail();
+            (before, live, after)
         })
     });
     destroyed.recv().expect("the element is made");

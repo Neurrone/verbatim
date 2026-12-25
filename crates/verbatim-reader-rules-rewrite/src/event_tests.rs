@@ -11,6 +11,7 @@ use verbatim_protocol::peer::{
 use super::{Programs, named_programs, property_changed};
 use crate::platform::Value;
 use crate::scripted::{Scripted, el, scripted};
+use crate::values::uia::{self, UiaPropertyId};
 
 fn notepad_program() -> Program {
     Program {
@@ -119,6 +120,43 @@ fn a_window_names_the_process_serving_it_and_its_owner() {
         &window(ServedBy::Unreadable, ProgramOf::Unreadable),
     );
     assert!(programs.is_empty());
+}
+
+/// Where the control's type cannot be read, a toggle's states are told as of a
+/// control of no known role, whose role the event says is unread, since only
+/// Core has the focus's.
+#[test]
+fn a_states_change_with_the_role_unread_is_told_as_of_no_known_role() {
+    use verbatim_model::State::{Checkable, Checked, Pressed};
+    let told = |failing: Option<UiaPropertyId>| {
+        let mut script = scripted();
+        let states = verbatim_protocol::peer::UiaProperty::of(PropertyId::States).unwrap();
+        for id in crate::values::cache_for(&[states]) {
+            let value = match id {
+                uia::CONTROL_TYPE => Value::I4(50_000),
+                uia::TOGGLE_STATE => Value::I4(1),
+                _ => Value::Absent,
+            };
+            script.world().caches("e", id, &value);
+        }
+        if let Some(failing) = failing {
+            script.world().cached_gone("e", failing);
+        }
+        let changed = property_changed(
+            script.api(),
+            (&el("e"), crate::values::Nearest::Unread),
+            (PropertyId::States, Ok(Value::Bool(true))),
+        );
+        changed_to(changed).unwrap().1
+    };
+    let states = |states: &[verbatim_model::State]| {
+        let states = states.iter().copied().collect();
+        Ok(Some(PropertyValue::States(states)))
+    };
+    assert_eq!(told(None), states(&[Pressed]));
+    for failing in [uia::CONTROL_TYPE, uia::CLASS_NAME] {
+        assert_eq!(told(Some(failing)), states(&[Checkable, Checked]));
+    }
 }
 
 /// A change of a property among the states is told with the states read

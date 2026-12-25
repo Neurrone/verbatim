@@ -83,7 +83,7 @@ fn a_half_checked_msaa_progress_bar_is_a_busy_indicator() {
 /// NVDA reads a failed `accRole` or `accState` as 0 beside the other
 /// (`IAccessibleHandler.calculateNvdaRole`, `calculateNvdaStates`), and failed
 /// states as none, which leaves those the window and `IAccessible2` add
-/// (`NVDAObjects/IAccessible/__init__.py` 1066 to 1110).
+/// (`NVDAObjects/IAccessible/__init__.py` 1081 to 1110).
 #[test]
 fn a_failed_msaa_state_is_no_state_and_a_failed_role_fails_alone() {
     let mut script = scripted();
@@ -120,6 +120,34 @@ fn a_failed_msaa_state_is_no_state_and_a_failed_role_fails_alone() {
             Ok(Some(states(&[State::Checked])))
         ]
     );
+}
+
+/// An `accState` that finds the object gone is 0 too, the name read before it
+/// kept, as every `COMError` is to NVDA (`NVDAObjects/IAccessible/__init__.py`
+/// 1081 to 1086); a cancelled call is none (`comtypesMonkeyPatches.py` 37 to
+/// 40), and fails the states.
+#[test]
+fn an_object_gone_at_its_states_keeps_its_name() {
+    use verbatim_windows_calls::failure::{Api, failure};
+    let read = |code: u32| {
+        let error = failure(Api::Msaa, code.cast_signed());
+        let mut script = scripted();
+        script
+            .world()
+            .field(el("o"), Field::Name, Ok::<_, CallError>(text("OK")))
+            .field(el("o"), Field::Role, Ok::<_, CallError>(Value::I4(43)))
+            .field(el("o"), Field::State, Err::<Value, _>(error))
+            .object_ids(el("o"), WHOLE);
+        msaa(&mut script, &[PropertyId::Name, PropertyId::States])
+    };
+    // `RPC_E_DISCONNECTED`, `CO_E_OBJNOTCONNECTED`, `RPC_E_SERVER_DIED` and
+    // `RPC_E_SERVER_DIED_DNE`.
+    for gone in [0x8001_0108, 0x8004_01FD, 0x8001_0007, 0x8001_0012] {
+        let kept = [Ok(Some(shown("OK"))), Ok(Some(states(&[])))];
+        assert_eq!(read(gone), kept, "{gone:#x}");
+    }
+    let cancelled = AppFailure::of_code(0x8001_0002_u32.cast_signed());
+    assert_eq!(read(0x8001_0002), [Ok(Some(shown("OK"))), Err(cancelled)]);
 }
 
 #[test]

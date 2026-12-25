@@ -309,8 +309,8 @@ fn a_control_outside_the_ancestry_has_the_behaviours_its_tells_cached_values_cho
 
 /// An event whose cache failed at one property, the others answering, is given
 /// up where NVDA makes no object without that property, its own window, type,
-/// class name and framework (`NVDAObjects/UIA/__init__.py` 1589, 1205, 1206 and
-/// 1289), and heard at any other.
+/// class name and framework (`NVDAObjects/UIA/__init__.py` 1596, 1222, 1223
+/// and 1446), and heard at any other.
 #[test]
 fn a_failed_read_gives_up_the_event_where_nvda_makes_no_object() {
     let given_up = |id| {
@@ -318,6 +318,7 @@ fn a_failed_read_gives_up_the_event_where_nvda_makes_no_object() {
             id,
             PropertyId::NativeWindow
                 | PropertyId::Role
+                | PropertyId::ControlType
                 | PropertyId::ClassName
                 | PropertyId::FrameworkId
         )

@@ -5,6 +5,7 @@ use verbatim_model::property::{Attributes, PropertyValue};
 use verbatim_model::{Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::{Ia2Property, MsaaProperty};
 use verbatim_windows_calls::api::msaa::IntegerMessage;
+use verbatim_windows_calls::gone::RPC_E_CALL_CANCELED;
 
 use super::ia2_attributes::split;
 use super::roles::{
@@ -191,11 +192,10 @@ impl<P: Apis> Msaa<'_, P> {
         Ok(transform_role_states(role, states).0)
     }
 
-    /// The states. An `accState` that failed is 0 (1066 to 1071), so what the
-    /// window's style and `IAccessible2` add is read all the same; one that
-    /// found the object gone fails them.
+    /// The states. An `accState` that failed is 0 (1081 to 1086), so what the
+    /// window's style and `IAccessible2` add is read all the same.
     fn states(&mut self) -> Call<StateSet> {
-        let states = failed_as_0(self.state_field())?.map_or(StateSet::new(), states_of_msaa);
+        let states = beside(self.state_field())?.map_or(StateSet::new(), states_of_msaa);
         let role = beside(self.role_field())?.map_or(Role::Unknown, role_of_msaa);
         let mut states = transform_role_states(role, states).1;
         if self.multiline_edit()? {
@@ -430,7 +430,7 @@ impl<P: Apis> Msaa<'_, P> {
         const LIST_VIEW_ROLES: [i32; 3] = [LIST_ITEM, CHECK_BUTTON, ROLE_MENU_ITEM];
         // One that failed is 0 (1046 to 1061), no list's item, and leaves an
         // `IAccessible2` object its own place.
-        let role = failed_as_0(self.role_field())?;
+        let role = beside(self.role_field())?;
         let facts = facts(self.platform, self.window)?;
         let class = verbatim_window_classes::normalize(&facts.class);
         let list_item = match role {
@@ -605,27 +605,20 @@ fn msaa_parent<P: Apis>(
     Ok(Some((client, parent)))
 }
 
-/// A field a role or a state set is judged beside: NVDA reads a failed
-/// `accRole` or `accState` as 0 there
-/// (`IAccessibleHandler.calculateNvdaRole`, `calculateNvdaStates`), so only
-/// a refusal or a defect fails the property being read.
+/// A field a role or a state set is judged from: NVDA reads an `accRole` or
+/// `accState` whose call failed as 0 (`NVDAObjects/IAccessible/__init__.py`
+/// 1044 to 1061 and 1081 to 1086), one that finds the object gone among them.
+/// A call cancelled is no such failure (`comtypesMonkeyPatches.py` 37 to 40),
+/// and fails the property being read, as a refusal or a defect does.
 fn beside(read: Call<Option<i32>>) -> Call<Option<i32>> {
     match read {
         Ok(number) => Ok(number),
+        Err(error) if error.code() == Some(RPC_E_CALL_CANCELED) => Err(error),
         Err(error @ (CallError::Refused | CallError::Defect | CallError::Missed(_))) => Err(error),
         Err(error @ (CallError::Gone(_) | CallError::Failed(_))) => {
             error.log_taken("read as 0 beside another MSAA field");
             Ok(None)
         }
-    }
-}
-
-/// A field whose failed call is 0 to what is read of it, as [`beside`], but
-/// for an object found gone, whose read fails.
-fn failed_as_0(read: Call<Option<i32>>) -> Call<Option<i32>> {
-    match read {
-        Err(CallError::Failed(_)) => beside(read),
-        read => read,
     }
 }
 

@@ -6,6 +6,9 @@
 pub const UIA_E_ELEMENTNOTAVAILABLE: i32 = 0x8004_0201_u32.cast_signed();
 /// `RPC_E_DISCONNECTED`.
 pub const RPC_E_DISCONNECTED: i32 = 0x8001_0108_u32.cast_signed();
+/// `RPC_E_CALL_CANCELED`: the call was given up by whoever made it, which says
+/// nothing of its subject.
+pub const RPC_E_CALL_CANCELED: i32 = 0x8001_0002_u32.cast_signed();
 /// `CO_E_OBJNOTCONNECTED`.
 pub const CO_E_OBJNOTCONNECTED: i32 = 0x8004_01FD_u32.cast_signed();
 /// `RPC_E_SERVER_DIED`.

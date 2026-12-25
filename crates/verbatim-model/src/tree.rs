@@ -661,6 +661,35 @@ impl StateSet {
         self
     }
 
+    /// These states of a UI Automation element, read as of one of no known
+    /// role, as those of one of `role`: a toggle's are pressed ones on a button
+    /// and checked ones elsewhere, only a check box is not said to be
+    /// checkable, and a radio button is chosen by being checked
+    /// (`NVDAObjects/UIA/__init__.py` 2003 to 2022 and 2064 to 2086). A button
+    /// that has a toggle state is a toggle button (1904 to 1910).
+    #[must_use]
+    pub fn of_role(mut self, role: Role) -> Self {
+        let mut turn = |from, to: Option<State>| {
+            if self.contains(from) {
+                self.remove(from);
+                if let Some(to) = to {
+                    self.insert(to);
+                }
+            }
+        };
+        if matches!(role, Role::ToggleButton | Role::Button) {
+            turn(State::Checkable, None);
+            turn(State::Checked, Some(State::Pressed));
+            turn(State::Mixed, Some(State::HalfPressed));
+        } else if role == Role::CheckBox {
+            turn(State::Checkable, None);
+        } else if role == Role::RadioButton {
+            turn(State::Selectable, Some(State::Checkable));
+            turn(State::Selected, Some(State::Checked));
+        }
+        self
+    }
+
     /// Returns whether the set is empty.
     #[must_use]
     pub const fn is_empty(self) -> bool {

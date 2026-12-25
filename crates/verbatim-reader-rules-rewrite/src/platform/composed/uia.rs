@@ -13,21 +13,19 @@ use verbatim_windows_calls::utf16::Utf16;
 use super::{Apis, NATIVE_WINDOW, Platform, Runs, missed};
 use crate::answers::{self, Api};
 use crate::platform::{Access, Call, CallError, Condition, Read, TextLength, Value, element_key};
+use crate::values::Asked;
 
-/// A property's value from an element's cache, its failure decoded once.
-///
-/// # Errors
-///
-/// [`CallError::Defect`] for a property the element's request did not hold,
-/// logged here; else the read's failure.
+/// A property from an element's cache, its failure decoded once and opened by
+/// saying what it costs ([`Asked`]). One the element's request did not hold is
+/// a defect, logged here.
 pub fn cached<A: UiaCacheApi + Witnessed>(
     api: &mut A,
     element: &A::Element,
     property: UiaPropertyId,
     access: Access,
-) -> Call<Value> {
+) -> Asked {
     let ignore = access == Access::IgnoreDefault;
-    match api.cached(element, &property, &ignore) {
+    Asked::new(match api.cached(element, &property, &ignore) {
         Ok(Ok(read)) => answers::value(&read),
         Ok(Err(CachedFailure::Failed(code))) => Err(answers::failure(Api::Uia, code)),
         Ok(Err(CachedFailure::NotRequested)) => {
@@ -39,7 +37,7 @@ pub fn cached<A: UiaCacheApi + Witnessed>(
             Err(CallError::Defect)
         }
         Err(miss) => Err(missed(miss)),
-    }
+    })
 }
 
 #[expect(
@@ -80,16 +78,6 @@ impl<A: Apis> Platform<A> {
         let request = self.request(cache)?;
         let read = self.api.refill(element, &request);
         Self::uia(read)
-    }
-
-    /// A property's cached value.
-    pub fn cached(
-        &mut self,
-        element: &A::Element,
-        property: UiaPropertyId,
-        access: Access,
-    ) -> Call<Value> {
-        cached(&mut self.api, element, property, access)
     }
 
     /// A property's current value.

@@ -364,13 +364,27 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
                 .script()
                 .field(el("fruit"), first_field(msaa(entry.id)), gone);
             let outcomes = reader.ask(vec![read(Subject::from(&fruit), vec![entry.id])]);
+            asked += 1;
+            // The states, and a place by its role, take a failed call as 0, as
+            // NVDA does (`NVDAObjects/IAccessible/__init__.py` 1044 to 1061 and
+            // 1081 to 1086), so the object has none.
+            if matches!(msaa(entry.id), Some(MsaaRead::State | MsaaRead::Place(_))) {
+                let [StepOutcome::Done(Done::Read(read))] = outcomes.as_slice() else {
+                    panic!("{:?}: {outcomes:?}", entry.id);
+                };
+                let none = (entry.id == PropertyId::States).then(|| {
+                    verbatim_model::property::PropertyValue::States(verbatim_model::StateSet::new())
+                });
+                let values = read.values.0.iter().map(|read| &read.value);
+                assert_eq!(values.collect::<Vec<_>>(), [&Ok(none)], "{:?}", entry.id);
+                continue;
+            }
             assert_eq!(
                 format!("{outcomes:?}"),
                 "[NotThere(Object)]",
                 "{:?}",
                 entry.id
             );
-            asked += 1;
         }
     }
     assert!(asked > 0);

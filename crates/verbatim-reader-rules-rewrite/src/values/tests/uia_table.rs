@@ -139,7 +139,7 @@ fn texts() -> Vec<Row> {
             count(2),
             &[(uia::LEVEL, Failed)],
         ),
-        // 1589.
+        // 1596.
         row(
             PropertyId::NativeWindow,
             &[(uia::NATIVE_WINDOW, Value::I4(256))],
@@ -205,7 +205,7 @@ fn values() -> Vec<Row> {
     ];
     let half = Number::finite(0.5).expect("finite");
     vec![
-        // 2358 to 2375, and 1205 and 1206: the range is asked only without the
+        // 2358 to 2375, and 1222 and 1223: the range is asked only without the
         // value, and a failed one fails nothing beside a value.
         row(
             PropertyId::Value,

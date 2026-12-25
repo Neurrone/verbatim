@@ -404,7 +404,7 @@ pub fn uia_heard<P: CallbackApis + Witnessed>(
     let window = values::own_window(api, &sender).map_err(NotHeard::Missed)?;
     let nearest = Nearest::of(nearest, window);
     // A process that cannot be read is none: the event is not heard.
-    let process = match cached(api, &sender, uia::PROCESS_ID, Access::Plain) {
+    let process = match cached(api, &sender, uia::PROCESS_ID, Access::Plain).or_fail() {
         // A process id of 0, or below, names no process.
         Ok(Value::I4(pid)) => u32::try_from(pid).ok().and_then(Pid::known),
         Ok(
@@ -534,7 +534,7 @@ fn brought_value<P: CallbackApis + Witnessed>(
     sender: &P::Element,
     property: UiaPropertyId,
 ) -> Result<Result<Value, AppFailure>, NotHeard> {
-    match cached(api, sender, property, Access::Plain) {
+    match cached(api, sender, property, Access::Plain).or_fail() {
         Ok(value) => Ok(Ok(value)),
         Err(CallError::Failed(failure)) => Ok(Err(failure)),
         Err(CallError::Gone(_)) => Err(NotHeard::Gone),
@@ -686,12 +686,12 @@ fn property_changed<P: CallbackApis + Witnessed>(
     let value = match value {
         // A failed property keeps its kind, logged as it was read.
         _ if matches!(property, PropertyId::States | PropertyId::Description) => {
-            let id = if property == PropertyId::States {
-                CachedId::States
+            let read = if property == PropertyId::States {
+                values::read_changed_states(api, sender, nearest)
             } else {
-                CachedId::Description
+                values::read_element(api, sender, nearest, &[CachedId::Description])
             };
-            let mut read = values::read_element(api, sender, nearest, &[id]).map_err(not_heard)?;
+            let mut read = read.map_err(not_heard)?;
             read.0.pop().map_or(Ok(None), |read| read.value)
         }
         // A new value of a type no reader reads is told as unread.

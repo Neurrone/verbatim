@@ -35,7 +35,7 @@ impl Asked {
     /// filled leaves the failure of the property it went at there, whose other
     /// properties are read all the same, so that one property fails and never
     /// the whole read.
-    pub(super) fn new(read: Call<Value>) -> Self {
+    pub(crate) fn new(read: Call<Value>) -> Self {
         Self(read.map_err(|error| match error {
             CallError::Gone(GoneBy::Answer(code)) => CallError::Failed(AppFailure::Code(code)),
             CallError::Gone(GoneBy::Check) => CallError::Failed(AppFailure::Unreadable),

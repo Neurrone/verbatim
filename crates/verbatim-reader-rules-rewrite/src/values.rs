@@ -34,7 +34,7 @@ use msaa_values::Msaa;
 pub(crate) use msaa_values::is_client_object;
 pub(crate) use roles::states_of_msaa;
 pub(crate) use uia_values::text_of;
-use uia_values::{Cached, Uia};
+use uia_values::{Cached, Uia, UnreadRole};
 
 /// UI Automation's numbers for the properties the rules name.
 pub mod uia {
@@ -449,6 +449,33 @@ pub fn read_element<A: CallbackApis + Witnessed>(
     answers(set.iter().map(|&id| (id.id(), id)), |id| cached.read(id))
 }
 
+/// The states of an event's sender, as it tells of their change. Where its role
+/// could not be read, which the event's own [`CachedId::Role`] then says, they
+/// are as of a control of no known role: NVDA tells a change of the focus with
+/// the role it took as it made the focus's object (`UIAHandler/__init__.py`
+/// 1012, `NVDAObjects/UIA/__init__.py` 1898 to 1902), and only Core knows
+/// whether the sender is the focus and what role it has.
+///
+/// # Errors
+///
+/// [`Unread`], as [`read_element`]'s.
+pub fn read_changed_states<A: CallbackApis + Witnessed>(
+    api: &mut A,
+    element: &A::Element,
+    nearest: Nearest,
+) -> Result<PropertyReads, Unread> {
+    let mut cached = Cached {
+        api,
+        element,
+        nearest,
+        role: None,
+    };
+    answers([(PropertyId::States, ())], |()| {
+        let states = cached.states(UnreadRole::Unknown)?;
+        Ok(Some(PropertyValue::States(states)))
+    })
+}
+
 /// The runtime id of an event's sender, as its key, from the event's cache,
 /// whose request always holds it ([`crate::event::uia_cache`]): what
 /// `GetRuntimeId` answers, with no call, since UI Automation's own copy of an
@@ -685,8 +712,7 @@ fn cached<A: UiaCacheApi + Witnessed>(
     element: &A::Element,
     property: UiaPropertyId,
 ) -> Asked {
-    let read = crate::platform::cached(api, element, property, Access::IgnoreDefault);
-    Asked::new(read)
+    crate::platform::cached(api, element, property, Access::IgnoreDefault)
 }
 
 /// What Windows says of `window`.

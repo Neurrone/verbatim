@@ -56,7 +56,7 @@ impl What {
                 event.cached().clone()
             }
         };
-        let carries = Carries::of(&told, event.property())?;
+        let carries = Carries::of(&told, event.property(), Whose::of(on))?;
         let at = on.ancestry_entry();
         let rules = Rules::loaded();
         let kept = cx.with(true, |shared| {
@@ -117,8 +117,8 @@ pub(crate) enum Unclassed {
     Uncached,
     /// The read of one failed that NVDA makes no object without, giving the
     /// event up: the window an element is, as it makes the object
-    /// (`NVDAObjects/UIA/__init__.py` 1589), and the control type, the class
-    /// name and the framework, as it chooses its classes (1205, 1206 and 1289).
+    /// (`NVDAObjects/UIA/__init__.py` 1596), and the control type, the class
+    /// name and the framework, as it chooses its classes (1222, 1223 and 1446).
     Failed,
 }
 
@@ -132,7 +132,10 @@ pub(crate) fn class_cached(
     window_class: Option<String>,
     told: &Cached,
 ) -> Result<ClassRead, Unclassed> {
-    if matches!(carried::<props::NativeWindow>(told), Carried::Failed) {
+    // The role may be judged with no control type, as a dialog's is.
+    if matches!(carried::<props::NativeWindow>(told), Carried::Failed)
+        || matches!(carried::<props::ControlType>(told), Carried::Failed)
+    {
         return Err(Unclassed::Failed);
     }
     // Only UI Automation caches these, and its element has no MSAA ids.
@@ -322,6 +325,26 @@ const fn nothing_read_fields() -> FocusReadFields {
     }
 }
 
+/// Whose change a tell tells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Whose {
+    /// The focus's, whose object NVDA tells of it (`UIAHandler/__init__.py`
+    /// 1012), with what it holds of it.
+    Focus,
+    /// Another control's, an ancestor of the focus among them, of which NVDA
+    /// makes a new object.
+    Other,
+}
+
+impl Whose {
+    const fn of(on: &On) -> Self {
+        match on {
+            On::Focus(_) => Self::Focus,
+            On::Ancestor(_) | On::Element(_) => Self::Other,
+        }
+    }
+}
+
 /// The values a tell carries, each parsed once.
 struct Carries {
     name: announcement::Change<Option<String>>,
@@ -329,6 +352,9 @@ struct Carries {
     value: announcement::Change<Option<String>>,
     states: announcement::Change<Option<StateSet>>,
     description: announcement::Change<Option<String>>,
+    /// Whether its control's role could not be read: its states are then told
+    /// as of no known role, and are made those of the role kept.
+    role_unread: bool,
     /// Whether the control's states can leave out that its document is
     /// read-only: it has a text, or did not say, and its Value pattern does
     /// not say, a read of it that failed included. The
@@ -345,11 +371,16 @@ impl Carries {
     /// `None` when the change's own read failed and NVDA, which reads the
     /// property again, gives the event up: its getters answer an empty name and
     /// description for one that failed (`NVDAObjects/UIA/__init__.py` 1883 to
-    /// 1932), and catch neither the value's (2358 to 2375) nor, for the states,
-    /// the control type's (1898 to 1902).
-    fn of(told: &Cached, changed: Option<PropertyId>) -> Option<Self> {
+    /// 1932), and do not catch the value's (2358 to 2375). For the states, it
+    /// catches all but the control's type, by which it makes an object of any
+    /// control but the focus (1222 and 1223).
+    fn of(told: &Cached, changed: Option<PropertyId>, whose: Whose) -> Option<Self> {
         let failed = changed.is_some_and(|id| told.answer(id).is_some_and(|it| it.value.is_err()));
         if failed && !matches!(changed, Some(PropertyId::Name | PropertyId::Description)) {
+            return None;
+        }
+        let role_unread = matches!(carried::<props::Role>(told), Carried::Failed);
+        if role_unread && changed == Some(PropertyId::States) && whose == Whose::Other {
             return None;
         }
         let name = if changed == Some(PropertyId::Name) {
@@ -382,6 +413,7 @@ impl Carries {
             value: now,
             states: value::<props::States>(told, changed),
             description: value::<props::Description>(told, changed),
+            role_unread,
             document_unasked: matches!(
                 carried::<props::HasTextPattern>(told),
                 Carried::Failed | Carried::Read(Some(true))
@@ -415,6 +447,12 @@ impl Carries {
     /// The states of `read` as the tell leaves them.
     fn states(&self, read: &FocusRead) -> Result<Option<StateSet>, AppFailure> {
         let mut states = updated(&self.states, read.states());
+        if self.role_unread
+            && matches!(self.states, announcement::Change::To(_))
+            && let (Ok(Some(states)), Ok(Some(role))) = (&mut states, read.role())
+        {
+            *states = states.of_role(*role);
+        }
         if self.document_unasked
             && matches!(read.states(), Ok(Some(was)) if was.contains(State::ReadOnly))
             && let Ok(Some(states)) = &mut states
@@ -468,7 +506,7 @@ mod tests {
     use verbatim_protocol::peer::tell::EVENT_KINDS;
     use verbatim_protocol::peer::{AppFailure, Cached, PropertyRead, PropertyReads};
 
-    use super::{Becomes, Carries, MadeByCore, becomes, nothing_read, nothing_read_fields};
+    use super::{Becomes, Carries, MadeByCore, Whose, becomes, nothing_read, nothing_read_fields};
     use crate::features::announcement::Presented;
     use crate::features::{FocusRead, FocusReadFields, Placed};
     use crate::objects::behaviours::{Judged, Rules};
@@ -492,7 +530,7 @@ mod tests {
                 .chain(flags);
             let reads = reads.map(|(id, value)| PropertyRead { id, value });
             let cached = Cached::new(PropertyReads(reads.collect())).expect("of their kinds");
-            Carries::of(&cached, Some(PropertyId::States)).expect("not given up")
+            Carries::of(&cached, Some(PropertyId::States), Whose::Focus).expect("not given up")
         };
         let text = |has| (PropertyId::HasTextPattern, has);
         let value = |says| (PropertyId::ValueIsReadOnly, says);
@@ -547,7 +585,8 @@ mod tests {
                 value: Ok(Some(PropertyValue::Flag(false))),
             });
             let told = Cached::new(PropertyReads(reads)).expect("of their kinds");
-            let after = Carries::of(&told, Some(id)).map(|carries| carries.update(&kept()));
+            let after =
+                Carries::of(&told, Some(id), Whose::Focus).map(|carries| carries.update(&kept()));
             let after = after.as_ref().map(|read| {
                 assert_eq!(read.value(), kept().value(), "{id:?}");
                 assert_eq!(read.states(), kept().states(), "{id:?}");
@@ -557,6 +596,49 @@ mod tests {
             let owned = |text: Option<&str>| text.map(str::to_owned);
             let cost = cost.map(|(name, described)| (owned(name), owned(described)));
             assert_eq!(after, cost, "{id:?}");
+        }
+    }
+
+    /// A toggle button held not pressed, pressed and released while its control
+    /// type cannot be read: told as of no known role, its states are made those
+    /// of the button NVDA holds (`UIAHandler/__init__.py` 1012), and the change
+    /// of any other control is given up.
+    #[test]
+    fn a_change_of_the_focuss_states_with_its_role_unread_is_told_by_the_role_kept() {
+        let told = |states: &[State]| {
+            let states = states.iter().copied().collect();
+            let reads = vec![
+                PropertyRead {
+                    id: PropertyId::Role,
+                    value: Err(AppFailure::Unreadable),
+                },
+                PropertyRead {
+                    id: PropertyId::States,
+                    value: Ok(Some(PropertyValue::States(states))),
+                },
+            ];
+            Cached::new(PropertyReads(reads)).expect("of their kinds")
+        };
+        let toggle = |states: &[State]| {
+            FocusRead::new(FocusReadFields {
+                role: Ok(Some(verbatim_model::Role::ToggleButton)),
+                states: Ok(Some(states.iter().copied().collect())),
+                ..nothing_read_fields()
+            })
+        };
+        let changed = Some(PropertyId::States);
+        let pressed = told(&[State::Focused, State::Checkable, State::Checked]);
+        let released = told(&[State::Focused, State::Checkable]);
+        let mut held = toggle(&[State::Focused]);
+        for (told, now) in [
+            (&pressed, toggle(&[State::Focused, State::Pressed])),
+            (&released, toggle(&[State::Focused])),
+        ] {
+            let carries = Carries::of(told, changed, Whose::Focus).expect("not given up");
+            held = carries.update(&held);
+            assert_eq!(held.states(), now.states());
+            assert_eq!(held.role(), now.role());
+            assert!(Carries::of(told, changed, Whose::Other).is_none());
         }
     }
 
@@ -583,7 +665,8 @@ mod tests {
         };
         let text = |name: &str| Ok(Some(PropertyValue::Text(name.to_owned())));
         let after = |name, changed| {
-            let of = |told, changed| Carries::of(&told, changed).expect("not given up");
+            let of =
+                |told, changed| Carries::of(&told, changed, Whose::Focus).expect("not given up");
             let kept = of(named(text("Kept")), Some(PropertyId::Name));
             let read = of(named(name), changed).update(&kept.update(&nothing_read()));
             read.name().expect("read").cloned()
@@ -633,7 +716,7 @@ mod tests {
                 let reads = reads.into_iter();
                 let reads = reads.map(|(id, value)| PropertyRead { id, value });
                 let told = Cached::new(PropertyReads(reads.collect())).expect("of their kinds");
-                let after = Carries::of(&told, Some(*changed)).expect("not given up");
+                let after = Carries::of(&told, Some(*changed), Whose::Focus).expect("not given up");
                 let after = after.update(&kept());
                 let what = format!("{id:?} failing beside {changed:?}");
                 let kept = kept();
