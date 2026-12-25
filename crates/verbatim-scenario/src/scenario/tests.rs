@@ -9,6 +9,7 @@ fixture text-box text="a b"
 fixture explorer-folder files=folder
 fixture windows-terminal
 fixture folder-options
+fixture web-page page=page.html focus=Some lines
 
 body
 type " a"
@@ -38,11 +39,15 @@ fn a_scenario_holds_its_header_fixtures_and_steps() {
             Fixture::ExplorerFolder("folder".to_owned()),
             Fixture::WindowsTerminal,
             Fixture::FolderOptions,
+            Fixture::WebPage {
+                page: "page.html".to_owned(),
+                focus: "Some lines".to_owned(),
+            },
         ]
     );
     assert_eq!(
         scenario.files().collect::<Vec<_>>(),
-        ["words.txt", "folder"]
+        ["words.txt", "folder", "page.html"]
     );
     assert_eq!(
         scenario.headings(),
@@ -295,6 +300,10 @@ fn what_is_no_valid_scenario_is_refused() {
         (
             "fixture notepad",
             "line 1: \"notepad\" is no fixture with its argument",
+        ),
+        (
+            "fixture web-page page=a.html",
+            "line 1: \"web-page page=a.html\" is not web-page page=<file> focus=<name>, the name of what the page gives the focus",
         ),
         (
             "local-only a\nlocal-only b",

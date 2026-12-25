@@ -22,7 +22,7 @@ use crate::scenario::{
     Document, Opened, ScenarioRun, TextBox, WINDOW_TIMEOUT, harness_marker, run_token,
     workspace_root,
 };
-use crate::scenarios::{terminal, text_box};
+use crate::scenarios::{terminal, text_box, web_page};
 
 /// Windows' default keyboard auto-repeat: the first repeat 500 ms after the
 /// press, then about 30 a second.
@@ -86,7 +86,8 @@ pub(crate) fn opened(found: &'static Found) -> io::Result<Option<Opened>> {
                 Fixture::Notepad(_)
                 | Fixture::WindowsTerminal
                 | Fixture::FolderOptions
-                | Fixture::ExplorerFolder(_) => Err(io::Error::other(format!(
+                | Fixture::ExplorerFolder(_)
+                | Fixture::WebPage { .. } => Err(io::Error::other(format!(
                     "a start body scenario's fixture is a text box, which the parser holds it to, not {}",
                     fixture.name()
                 ))),
@@ -98,7 +99,8 @@ pub(crate) fn opened(found: &'static Found) -> io::Result<Option<Opened>> {
         Fixture::TextBox(_)
         | Fixture::WindowsTerminal
         | Fixture::ExplorerFolder(_)
-        | Fixture::FolderOptions => None,
+        | Fixture::FolderOptions
+        | Fixture::WebPage { .. } => None,
     });
     text.map(|text| {
         Ok(Opened::Document(Document {
@@ -115,7 +117,10 @@ pub(crate) fn opened(found: &'static Found) -> io::Result<Option<Opened>> {
 fn window_name(found: &Found, fixture: &Fixture) -> String {
     match fixture {
         Fixture::Notepad(_) => found.scenario.name.clone(),
-        Fixture::TextBox(_) | Fixture::WindowsTerminal | Fixture::ExplorerFolder(_) => {
+        Fixture::TextBox(_)
+        | Fixture::WindowsTerminal
+        | Fixture::ExplorerFolder(_)
+        | Fixture::WebPage { .. } => {
             format!("{}-{}", found.scenario.name, fixture.name())
         }
         Fixture::FolderOptions => crate::scenario::FOLDER_OPTIONS.to_owned(),
@@ -129,7 +134,8 @@ fn window_title(fixture: &Fixture, name: &str) -> String {
         Fixture::Notepad(_)
         | Fixture::TextBox(_)
         | Fixture::WindowsTerminal
-        | Fixture::ExplorerFolder(_) => harness_marker(name),
+        | Fixture::ExplorerFolder(_)
+        | Fixture::WebPage { .. } => harness_marker(name),
         Fixture::FolderOptions => name.to_owned(),
     }
 }
@@ -216,6 +222,13 @@ fn open_one(
             // (`NVDAObjects/UIA/__init__.py`, `UIItem`), after any
             // placeholder that had the focus before it.
             hear(scenario, first)
+        }
+        Fixture::WebPage { page, focus } => {
+            let page = fs::read_to_string(found.beside.join(page))?;
+            web_page::open(scenario, name, &page)?;
+            held(&Evidence::Focus(focus.clone()), scenario)?;
+            // A reader says the focused element's name with what it is.
+            hear(scenario, focus)
         }
     }
 }

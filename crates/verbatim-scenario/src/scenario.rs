@@ -124,6 +124,15 @@ pub enum Fixture {
     /// Windows' File Explorer Options, a dialog of classic controls, which no
     /// step may confirm, so that it changes no setting.
     FolderOptions,
+    /// Microsoft Edge on a page, with a profile of the run's own.
+    WebPage {
+        /// The page's file, beside the scenario, which refers to no other:
+        /// it alone is copied to where Edge reads it.
+        page: String,
+        /// The accessible name of the element the page gives the focus as it
+        /// loads.
+        focus: String,
+    },
 }
 
 impl Fixture {
@@ -136,6 +145,7 @@ impl Fixture {
             Self::WindowsTerminal => "windows-terminal",
             Self::ExplorerFolder(_) => "explorer-folder",
             Self::FolderOptions => "folder-options",
+            Self::WebPage { .. } => "web-page",
         }
     }
 
@@ -157,6 +167,15 @@ impl Fixture {
             ("explorer-folder", Some(("files", folder))) => {
                 Ok(Self::ExplorerFolder(folder.to_owned()))
             }
+            ("web-page", Some(("page", rest))) => match rest.split_once(" focus=") {
+                Some((page, focus)) if !page.is_empty() && !focus.is_empty() => Ok(Self::WebPage {
+                    page: page.to_owned(),
+                    focus: focus.to_owned(),
+                }),
+                _ => Err(format!(
+                    "{written:?} is not web-page page=<file> focus=<name>, the name of what the page gives the focus"
+                )),
+            },
             _ if written == "windows-terminal" => Ok(Self::WindowsTerminal),
             _ if written == "folder-options" => Ok(Self::FolderOptions),
             _ => Err(format!("{written:?} is no fixture with its argument")),
@@ -928,7 +947,8 @@ impl Scenario {
         self.fixtures.iter().filter_map(|fixture| match fixture {
             Fixture::Notepad(Text::File(file))
             | Fixture::TextBox(Text::File(file))
-            | Fixture::ExplorerFolder(file) => Some(file.as_str()),
+            | Fixture::ExplorerFolder(file)
+            | Fixture::WebPage { page: file, .. } => Some(file.as_str()),
             Fixture::Notepad(_)
             | Fixture::TextBox(_)
             | Fixture::WindowsTerminal
