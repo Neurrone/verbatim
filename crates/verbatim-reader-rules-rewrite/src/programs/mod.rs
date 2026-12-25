@@ -286,6 +286,7 @@ pub(crate) fn fusable(step: &Op) -> Option<(Fused<'_>, table::Row)> {
         | Op::Locate(_)
         | Op::MoveBySentence(_)
         | Op::FindText(_)
+        | Op::ReadTextWithFormatting(_)
         | Op::ReadColours(_) => return None,
     };
     Some((fused, row))

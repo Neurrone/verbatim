@@ -143,6 +143,7 @@ pub fn chunks(start: Id) -> ReaderChunks {
         text: "one two\r".to_owned(),
         start: reference(start),
         offset: 0,
+        fields: (),
         first: true,
         last: false,
         truncated: false,

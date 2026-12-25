@@ -7,6 +7,7 @@ pub mod batch;
 pub mod condition;
 pub mod end;
 mod failure;
+pub mod fields;
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
 mod identity;

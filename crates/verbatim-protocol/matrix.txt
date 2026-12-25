@@ -76,6 +76,15 @@ step ReadText
   java: planned java
   office: planned office-word-outlook
 
+step ReadTextWithFormatting
+  uia: planned text
+  uia-remote: planned text
+  msaa: not applicable, MSAA has no text interface, and a classic edit control's text is read plain by ReadText
+  messages: not applicable, an edit control's messages give no formatting
+  ia2: planned browse
+  java: planned java
+  office: planned office-word-outlook
+
 step ReadRange
   uia: supported uia::step_read_range
   uia-remote: supported contract

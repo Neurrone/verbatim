@@ -1,5 +1,6 @@
 //! Tests of the messages' encoding and parse.
 
+mod fields;
 mod identity;
 mod messages;
 mod plans;

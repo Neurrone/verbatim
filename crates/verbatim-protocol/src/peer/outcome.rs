@@ -90,6 +90,11 @@ impl Done {
             Self::UiaControllerFor(nodes) => {
                 nodes.iter().filter_map(ReaderNodeAnswer::probe).collect()
             }
+            Self::ReadTextWithFormatting(read) => {
+                let chunks = read.chunks.iter();
+                let controls = chunks.flat_map(|chunk| chunk.fields.controls());
+                controls.filter_map(ReaderNodeAnswer::probe).collect()
+            }
             Self::Ancestors(walked) => {
                 let read = walked.nodes.iter().filter_map(ReaderNodeAnswer::probe);
                 walked.probes.iter().copied().chain(read).collect()

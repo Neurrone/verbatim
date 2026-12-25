@@ -127,6 +127,7 @@ impl<P: Apis> Segment<'_, P> {
             | Op::Locate(_)
             | Op::MoveBySentence(_)
             | Op::FindText(_)
+            | Op::ReadTextWithFormatting(_)
             | Op::ReadColours(_) => return Err(UNSUPPORTED),
         })
     }

@@ -14,6 +14,9 @@ use verbatim_names_ids::NamesIds;
 pub use super::condition::{
     BatchStep, Condition, Conditioned, Guard, Holds, StepHolds, TextCondition, When,
 };
+pub use super::fields::{
+    ControlStart, EndEdge, Inner, Piece, ReaderFields, ReaderFormattedChunks, StartEdge, TextRun,
+};
 use super::ids::names_no_ids;
 pub use super::matcher::Matcher;
 use super::message::Time;
@@ -40,7 +43,7 @@ pub use verbatim_model::steps::{
     MAX_WHOLE_UNITS, RangeText, StepRefusal,
 };
 use verbatim_model::{
-    ActionName, Backend, SelectionDifference, TerminalColourRun, TextMovement, TextUnit,
+    ActionName, Backend, FormatSet, SelectionDifference, TerminalColourRun, TextMovement, TextUnit,
     WindowHandle,
 };
 
@@ -99,9 +102,11 @@ pub enum PointOf {
     SelectionStart,
     /// A [`Caret`]'s selection end, its caret when nothing is selected.
     SelectionEnd,
-    /// The start of a [`ReadText`]'s first chunk.
+    /// The start of the first chunk of a [`ReadText`] or a
+    /// [`ReadTextWithFormatting`].
     ChunkStart,
-    /// The end of a [`ReadText`]'s first chunk.
+    /// The end of the first chunk of a [`ReadText`] or a
+    /// [`ReadTextWithFormatting`].
     ChunkEnd,
     /// The start of a [`Visible`]'s range.
     VisibleStart,
@@ -112,13 +117,17 @@ pub enum PointOf {
 }
 
 impl PointOf {
-    /// The kind of step that answers it.
-    pub(super) const fn kind(self) -> OpKind {
+    /// Whether a step of kind `kind` answers it.
+    pub(super) const fn answered_by(self, kind: OpKind) -> bool {
         match self {
-            Self::Caret | Self::SelectionStart | Self::SelectionEnd => OpKind::Caret,
-            Self::ChunkStart | Self::ChunkEnd => OpKind::ReadText,
-            Self::VisibleStart | Self::VisibleEnd => OpKind::Visible,
-            Self::Moved => OpKind::Move,
+            Self::Caret | Self::SelectionStart | Self::SelectionEnd => {
+                matches!(kind, OpKind::Caret)
+            }
+            Self::ChunkStart | Self::ChunkEnd => {
+                matches!(kind, OpKind::ReadText | OpKind::ReadTextWithFormatting)
+            }
+            Self::VisibleStart | Self::VisibleEnd => matches!(kind, OpKind::Visible),
+            Self::Moved => matches!(kind, OpKind::Move),
         }
     }
 }
@@ -346,6 +355,25 @@ steps! {
         /// Whether the first chunk's character offset is answered.
         char_offset: bool,
     } => ReaderChunks,
+    /// Units of text with the controls they are in and their formatting:
+    /// NVDA's `getTextWithFields` (`textInfos/__init__.py` 449).
+    ReadTextWithFormatting [TextCondition] {
+        /// The text's element: UI Automation alone has formatting today
+        /// ([`TextNodeRef`] says what no other node can be written).
+        subject: Subject<CoreRef<UiaNode>>,
+        /// Where it starts.
+        at: Point,
+        /// The unit.
+        unit: TextUnit,
+        /// How many, 1 to [`MAX_UNITS`].
+        count: u16,
+        /// The formatting read, beside the language.
+        formats: FormatSet,
+        /// What is read of each control.
+        controls: ReadSet<CoreRef<UiaNode>>,
+        /// Whether the first chunk's character offset is answered.
+        char_offset: bool,
+    } => ReaderFormattedChunks,
     /// The text between two points.
     ReadRange [TextCondition] {
         /// The text subject.

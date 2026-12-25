@@ -277,6 +277,18 @@ impl<T> NonEmpty<T> {
         self.rest.pop().unwrap_or(self.first)
     }
 
+    /// Each item as `map` gives it, or the first failure.
+    ///
+    /// # Errors
+    ///
+    /// What `map` fails with.
+    pub fn try_map<U, E>(self, mut map: impl FnMut(T) -> Result<U, E>) -> Result<NonEmpty<U>, E> {
+        Ok(NonEmpty {
+            first: map(self.first)?,
+            rest: self.rest.into_iter().map(map).collect::<Result<_, _>>()?,
+        })
+    }
+
     /// Each item mapped by `map`, in order.
     pub fn map<U>(self, mut map: impl FnMut(T) -> U) -> NonEmpty<U> {
         NonEmpty {

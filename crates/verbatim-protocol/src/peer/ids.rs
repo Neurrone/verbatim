@@ -161,6 +161,7 @@ names_no_ids!(
     verbatim_model::ActionName,
     verbatim_model::Backend,
     verbatim_model::EditSelection,
+    verbatim_model::FormatSet,
     verbatim_model::Pid,
     verbatim_model::SelectionDifference,
     verbatim_model::TerminalColourRun,

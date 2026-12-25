@@ -582,6 +582,7 @@ impl<P: Apis> Segment<'_, P> {
             | Op::Visible(_)
             | Op::Move(_)
             | Op::FindText(_)
+            | Op::ReadTextWithFormatting(_)
             | Op::ReadColours(_)
             | Op::ComparePoints(_)) => return self.text_step(platform, op, found),
         })

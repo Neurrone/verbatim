@@ -220,6 +220,8 @@ fn done_as_read(done: &mut Done) {
         | Done::TakeFocus(())
         | Done::Caret(_)
         | Done::ReadText(_)
+        // A test that answers one gives each control the values it means.
+        | Done::ReadTextWithFormatting(_)
         | Done::ReadRange(_)
         | Done::CompareSelection(_)
         | Done::Select(_)

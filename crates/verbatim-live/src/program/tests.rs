@@ -138,6 +138,7 @@ fn shapes(kind: OpKind, count: u16) -> Vec<Shape> {
         | OpKind::Locate
         | OpKind::MoveBySentence
         | OpKind::FindText
+        | OpKind::ReadTextWithFormatting
         | OpKind::ReadColours) => panic!("{other:?} has no row"),
     }
     all

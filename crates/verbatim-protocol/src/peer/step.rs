@@ -17,11 +17,14 @@ use super::reference::{CoreRef, Holding, IntoCore as _, NodeRef, ReaderNodeRef, 
 use super::set::PropertySet;
 use super::subject::Slot;
 use super::walk_answers::{ReaderNodeAnswer, Tested};
-use verbatim_model::ActionName;
+use verbatim_model::{ActionName, FormatSet, TextUnit};
 
 pub use super::batch::{
     Activate, Caret, ComparePoints, CompareSelection, FindText, IsOneOf, Locate, Move,
     MoveBySentence, ReadColours, ReadRange, ReadText, Select, TakeFocus, Test, Visible,
+};
+pub use super::fields::{
+    ControlStart, EndEdge, Fields, FormattedChunks, Inner, Piece, StartEdge, TextRun,
 };
 pub use super::walk_steps::{
     Ancestors, Branch, CrossingWalkAnswer, Heard, NodePlace, PathAnswer, PathFrom, PathPlace,
@@ -268,6 +271,58 @@ impl<S: PropertySet> Step for ReadNode<S> {
             return Err(Malformed::Kind);
         };
         Found::parse(read, by)
+    }
+}
+
+/// Units of text with the controls they are in, each read as the set `S`, and
+/// their formatting: NVDA's `getTextWithFields` (`textInfos/__init__.py` 449).
+/// It asks UI Automation alone, so its subject is an element.
+#[derive(Debug)]
+pub struct ReadTextWithFormatting<S> {
+    /// The text's element.
+    pub subject: batch::Subject<CoreRef<UiaNode>>,
+    /// Where it starts.
+    pub at: batch::Point,
+    /// The unit.
+    pub unit: TextUnit,
+    /// How many, 1 to [`MAX_UNITS`](batch::MAX_UNITS).
+    pub count: u16,
+    /// The formatting read, beside the language.
+    pub formats: FormatSet,
+    /// Whether the first chunk's character offset is answered.
+    pub char_offset: bool,
+    /// What is read of each control.
+    pub set: PhantomData<fn() -> S>,
+}
+
+impl<S> sealed::Sealed for ReadTextWithFormatting<S> {}
+
+impl<S: PropertySet> Step for ReadTextWithFormatting<S> {
+    type Answer = FormattedChunks<S>;
+    type Condition = <batch::ReadTextWithFormatting as Conditioned>::Condition;
+
+    fn op(self, when: Option<Self::Condition>) -> Op {
+        let step = batch::ReadTextWithFormatting {
+            subject: self.subject,
+            at: self.at,
+            unit: self.unit,
+            count: self.count,
+            formats: self.formats,
+            controls: asked_of_uia::<S>(),
+            char_offset: self.char_offset,
+        };
+        BatchStep { step, when }.into()
+    }
+
+    fn parse(
+        done: Done,
+        _places: usize,
+        by: &mut Holding<'_>,
+    ) -> Result<FormattedChunks<S>, Malformed> {
+        let Done::ReadTextWithFormatting(read) = done else {
+            return Err(Malformed::Kind);
+        };
+        read.parse(by)
     }
 }
 

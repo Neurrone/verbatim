@@ -222,6 +222,7 @@ impl<P: Apis> Segment<'_, P> {
             | Op::Locate(_)
             | Op::MoveBySentence(_)
             | Op::FindText(_)
+            | Op::ReadTextWithFormatting(_)
             | Op::ReadColours(_) => return Err(UNSUPPORTED),
         };
         self.one(platform, subject)
@@ -319,6 +320,7 @@ impl<P: Apis> Segment<'_, P> {
             | Op::Locate(_)
             | Op::MoveBySentence(_)
             | Op::FindText(_)
+            | Op::ReadTextWithFormatting(_)
             | Op::ReadColours(_) => return Err(UNSUPPORTED),
         })
     }
@@ -520,13 +522,14 @@ impl<P: Apis> Segment<'_, P> {
         window: NodeWindow,
         unit: TextUnit,
         read: Unit<K::Point>,
-    ) -> ReaderChunk {
+    ) -> ReaderChunk<()> {
         let start = K::point(read.start, read.text.clone());
-        ReaderChunk {
+        ReaderChunk::<()> {
             unit,
             text: read.text,
             start: self.anchor(window, start).1,
             offset: read.offset,
+            fields: (),
             first: false,
             last: read.last,
             truncated: read.truncated,

@@ -800,6 +800,49 @@ reference_enums! {
     /// }
     /// ```
     ///
+    /// Nor is a text with its formatting asked of an MSAA object, whose API
+    /// reads none; the same step of an element compiles:
+    ///
+    /// ```compile_fail,E0308
+    /// use std::marker::PhantomData;
+    /// use verbatim_model::{FormatSet, TextUnit};
+    /// use verbatim_protocol::peer::batch::{Point, Subject};
+    /// use verbatim_protocol::peer::step::ReadTextWithFormatting;
+    /// use verbatim_protocol::peer::{CoreRef, PlainMsaaNode};
+    ///
+    /// fn formatted<S>(text: &CoreRef<PlainMsaaNode>) -> ReadTextWithFormatting<S> {
+    ///     ReadTextWithFormatting {
+    ///         subject: Subject::from(text),
+    ///         at: Point::Start,
+    ///         unit: TextUnit::Line,
+    ///         count: 1,
+    ///         formats: FormatSet::NONE,
+    ///         char_offset: false,
+    ///         set: PhantomData,
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// ```
+    /// use std::marker::PhantomData;
+    /// use verbatim_model::{FormatSet, TextUnit};
+    /// use verbatim_protocol::peer::batch::{Point, Subject};
+    /// use verbatim_protocol::peer::step::ReadTextWithFormatting;
+    /// use verbatim_protocol::peer::{CoreRef, UiaNode};
+    ///
+    /// fn formatted<S>(text: &CoreRef<UiaNode>) -> ReadTextWithFormatting<S> {
+    ///     ReadTextWithFormatting {
+    ///         subject: Subject::from(text),
+    ///         at: Point::Start,
+    ///         unit: TextUnit::Line,
+    ///         count: 1,
+    ///         formats: FormatSet::NONE,
+    ///         char_offset: false,
+    ///         set: PhantomData,
+    ///     }
+    /// }
+    /// ```
+    ///
     /// ```
     /// use verbatim_protocol::peer::batch::{Caret, ReadColours, StepPlace, Subject};
     /// use verbatim_protocol::peer::{CoreRef, PlainMsaaNode, UiaNode};

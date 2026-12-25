@@ -20,6 +20,7 @@ impl Op {
                 };
                 (1..=most).contains(&step.count)
             }
+            Self::ReadTextWithFormatting(step) => (1..=MAX_UNITS).contains(&step.count),
             Self::FindText(step) => {
                 step.read >= 1
                     && step.limit.get() <= MAX_FIND_MATCHES
@@ -74,6 +75,7 @@ impl Op {
             | Self::TakeFocus(_)
             | Self::Caret(_)
             | Self::ReadText(_)
+            | Self::ReadTextWithFormatting(_)
             | Self::ReadRange(_)
             | Self::CompareSelection(_)
             | Self::Select(_)
@@ -99,6 +101,7 @@ impl Op {
             Self::TakeFocus(step) => step.subject.named(),
             Self::Caret(step) => step.subject.named(),
             Self::ReadText(step) => step.subject.named(),
+            Self::ReadTextWithFormatting(step) => step.subject.named(),
             Self::ReadRange(step) => step.subject.named(),
             Self::CompareSelection(step) => step.subject.named(),
             Self::Select(step) => step.subject.named(),
@@ -130,6 +133,7 @@ impl Op {
         }
         match self {
             Self::ReadText(step) => vec![&step.at],
+            Self::ReadTextWithFormatting(step) => vec![&step.at],
             Self::Locate(step) => vec![&step.at],
             Self::Move(step) => vec![&step.at],
             Self::FindText(step) => vec![&step.at],
@@ -194,6 +198,7 @@ impl Op {
             | Op::TakeFocus(_)
             | Op::Caret(_)
             | Op::ReadText(_)
+            | Op::ReadTextWithFormatting(_)
             | Op::ReadRange(_)
             | Op::Select(_)
             | Op::Locate(_)
@@ -210,7 +215,7 @@ impl Op {
         }
         holds
             && points.into_iter().all(|point| match point {
-                Point::Of(place, of) => kind(*place) == Some(of.kind()),
+                Point::Of(place, of) => kind(*place).is_some_and(|kind| of.answered_by(kind)),
                 Point::Start | Point::End | Point::Held { .. } | Point::Baseline { .. } => true,
             })
     }
