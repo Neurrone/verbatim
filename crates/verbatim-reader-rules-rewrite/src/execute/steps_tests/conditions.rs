@@ -12,6 +12,7 @@ use verbatim_protocol::peer::batch::{
 use verbatim_protocol::peer::batch::{ComparePoints, SelectionEdge};
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_windows_calls::api::uia::Endpoint;
+use verbatim_windows_calls::failure::{AppFailure, FailureCode, GoneBy};
 
 /// Scripts the calls of the conditions test's steps: the focus read
 /// again for each step that runs on it, and the text ranges its caret
@@ -429,6 +430,30 @@ fn a_pass_compares_with_the_held_selections_ends() {
     )]);
     assert_eq!(format!("{outcomes:?}"), "[Done(ComparePoints(Same))]");
     assert!(reader.worker.platform.world().done());
+    // A provider's error says that the points are of two texts; any other
+    // failure keeps its name, since no fact about the text came of it.
+    let two_texts = FailureCode::try_from(0x8000_4005_u32.cast_signed());
+    let two_texts = CallError::Failed(AppFailure::Code(two_texts.expect("a failure code")));
+    let failures = [
+        (two_texts, "[Refused(OutsideText)]"),
+        (
+            CallError::Failed(AppFailure::TimedOut),
+            "[Failed(Call(TimedOut))]",
+        ),
+        (CallError::Gone(GoneBy::Check), "[NotThere(Object)]"),
+    ];
+    for (error, answer) in failures {
+        reader.script().compare(
+            el("rdocument_8_8"),
+            Endpoint::Start,
+            el("rdocument_8_8"),
+            Endpoint::Start,
+            Err(error),
+        );
+        let ends = (end(SelectionEdge::Start), end(SelectionEdge::End));
+        let outcomes = reader.ask(vec![compared(ends.0, ends.1)]);
+        assert_eq!(format!("{outcomes:?}"), answer);
+    }
     let gone = Point::Baseline {
         baseline: verbatim_protocol::peer::fixtures::sent(99, 1),
         end: SelectionEdge::Start,

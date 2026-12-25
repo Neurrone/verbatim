@@ -55,10 +55,10 @@ pub struct RangeText {
     pub text: String,
     /// Whether it was cut.
     pub truncated: bool,
-    /// How many code points the range's whole text holds, as Python's
-    /// `len` counts them, even when `text` was cut: the count NVDA says of
-    /// a selection of 512 characters or more.
-    pub code_points: u32,
+    /// How many characters (grapheme clusters) the range's whole text holds,
+    /// even when `text` was cut, as [`SelectedText`](crate::SelectedText)
+    /// counts them: the count said of a selection of 512 characters or more.
+    pub characters: u32,
     /// For a trimmed read, each line's padded length, as
     /// `Chunks::padded`.
     #[serde(default)]

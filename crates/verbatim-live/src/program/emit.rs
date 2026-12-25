@@ -308,7 +308,7 @@ fn emit(b: &mut Builder, cx: Cx, ranges: &[Range], done: &[Step], shape: &Shape)
         Shape::ReadRange(ends) => {
             let range = between_ends(b, cx, ranges, done, ends);
             // Whole, so that the reader counts every code point
-            // (`RangeText::code_points`) before it cuts the text.
+            // (`RangeText::characters`) before it cuts the text.
             let whole = b.int(-1);
             let text = b.text_range_get_text(range, whole);
             Gathered::ReadRange(b.add_to_results(text))

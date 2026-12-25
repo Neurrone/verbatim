@@ -23,13 +23,13 @@ use crate::machinery::failure::GaveUp;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum FocusText {
     /// The selected text: `makeTextInfo(POSITION_SELECTION)` not collapsed,
-    /// its text as the range step cut it, and how many code points the
+    /// its text as the range step cut it, and how many characters the
     /// whole selection holds, whose count is said from 512.
     Selected {
         /// The text, cut past [`verbatim_model::MAX_RANGE_BYTES`].
         text: String,
-        /// The whole selection's code points.
-        code_points: u32,
+        /// The whole selection's characters (grapheme clusters).
+        characters: u32,
     },
     /// The line at the caret, or the first line when the text has no
     /// caret: `POSITION_SELECTION`, else `POSITION_FIRST`, expanded to its
@@ -89,7 +89,7 @@ impl Cx {
         };
         Ok(Some(FocusText::Selected {
             text: selected.text,
-            code_points: selected.code_points,
+            characters: selected.characters,
         }))
     }
 

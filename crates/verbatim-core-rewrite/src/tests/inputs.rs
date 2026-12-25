@@ -313,7 +313,7 @@ pub(super) fn text_read(rig: &mut Rig, text: &str) -> Did {
     let range = verbatim_protocol::peer::batch::RangeText {
         text: String::new(),
         truncated: false,
-        code_points: 0,
+        characters: 0,
         padded: None,
     };
     let steps = [

@@ -19,7 +19,7 @@ use verbatim_windows_calls::api::uia::Endpoint;
 
 use crate::execute::order_of;
 use crate::platform::{Apis, Call, TextLength};
-use crate::text::{Text, small, utf8};
+use crate::text::{Text, characters, utf8};
 
 /// How a selection's ends compare with the held one's, once an end has
 /// moved.
@@ -116,7 +116,7 @@ pub(crate) fn difference<E>(
 fn selected(units: &[u16]) -> SelectedText {
     let whole = String::from_utf16_lossy(units);
     SelectedText {
-        characters: small(verbatim_text::graphemes(&whole).len()),
+        characters: characters(&whole),
         text: utf8(units, MAX_SELECTION_TEXT_BYTES).0,
     }
 }

@@ -130,30 +130,36 @@ pub fn range_text(units: &[u16]) -> (String, bool) {
 }
 
 /// A `ReadRange`'s answer from the range's whole text: the text cut as
-/// [`range_text`] cuts it, and how many code points the whole holds, as
-/// Python's `len` counts them, a lone surrogate one.
+/// [`range_text`] cuts it, and how many characters the whole holds
+/// ([`characters`]).
 #[derive(Debug)]
 pub struct RangeRead {
     /// The text, cut.
     pub text: String,
     /// Whether it was cut.
     pub truncated: bool,
-    /// The whole text's code points.
-    pub code_points: u32,
+    /// The whole text's characters.
+    pub characters: u32,
 }
 
 impl RangeRead {
     /// The answer of the range whose whole text is `units`.
     #[must_use]
     pub fn of(units: &[u16]) -> Self {
-        let code_points = small(char::decode_utf16(units.iter().copied()).count());
         let (text, truncated) = range_text(units);
         Self {
             text,
             truncated,
-            code_points,
+            characters: characters(&String::from_utf16_lossy(units)),
         }
     }
+}
+
+/// How many characters selected `text` has, each a grapheme cluster: the one
+/// count of a selection, whether a focus says it or a change of it is said
+/// (`docs/parity/text.md`, "Selecting with Shift").
+pub(crate) fn characters(text: &str) -> u32 {
+    small(verbatim_text::graphemes(text).len())
 }
 
 /// How many characters a text read before a point holds
@@ -464,22 +470,22 @@ mod tests {
     }
 
     /// A range read whole past `MAX_RANGE_BYTES` is cut, and its count of
-    /// code points is the whole text's, a surrogate pair one.
+    /// characters is the whole text's, a surrogate pair one.
     #[test]
     fn a_cut_ranges_count_is_of_its_whole_text() {
         let mut units = vec![u16::from(b'a'); 2 * MAX_RANGE_BYTES];
         units.extend("\u{1F600}".encode_utf16());
         let read = RangeRead::of(&units);
         assert_eq!(
-            (read.text.len(), read.truncated, read.code_points),
+            (read.text.len(), read.truncated, read.characters),
             (MAX_RANGE_BYTES, true, 2_097_153)
         );
     }
 
-    /// A lone surrogate is one code point, as Python's `len` counts it in
-    /// NVDA's string, and a pair one.
+    /// A lone surrogate is one character, and a pair one, and so is a line
+    /// break of two code points, as in a selection's change.
     #[test]
-    fn a_lone_surrogate_counts_as_one_code_point() {
+    fn a_lone_surrogate_and_a_line_break_count_as_one_character() {
         let units = [
             u16::from(b'a'),
             0xD83D,
@@ -488,7 +494,9 @@ mod tests {
             0xD83D,
             0xDE00,
         ];
-        assert_eq!(RangeRead::of(&units).code_points, 5);
+        assert_eq!(RangeRead::of(&units).characters, 5);
+        let line = "a\r\n".encode_utf16().collect::<Vec<_>>();
+        assert_eq!(RangeRead::of(&line).characters, 2);
     }
 
     /// UI Automation has no sentence or document unit, so a read by either

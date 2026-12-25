@@ -86,7 +86,7 @@ Verbatim, in a terminal, speaks such a key (bash's Control+A, Control+E, Alt+B, 
 
 NVDA counts a selection's characters as code points.
 
-Verbatim counts them as grapheme clusters, for the count and for naming a single character, so a carriage return and line feed are one character: Control+A over forty lines of "alpha beta gamma" says "680 characters selected" in the Windows Forms text box, where NVDA says 720 (`text_box_select_all_count`; Notepad, whose line break is one character, says 680 in both). A selected carriage return and line feed has no name of its own and is spoken as white space, which sounds as NVDA's "selected" with no text (`text_box_caret_keys`).
+Verbatim counts them as grapheme clusters, for the count, at a focus as at a change of the selection, and for naming a single character, so a carriage return and line feed are one character: Control+A over forty lines of "alpha beta gamma" says "680 characters selected" in the Windows Forms text box, where NVDA says 720 (`text_box_select_all_count`; Notepad, whose line break is one character, says 680 in both). A selected carriage return and line feed has no name of its own and is spoken as white space, which sounds as NVDA's "selected" with no text (`text_box_caret_keys`).
 
 **Approved**.
 

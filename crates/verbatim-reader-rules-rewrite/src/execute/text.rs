@@ -376,21 +376,21 @@ impl<P: Apis> Segment<'_, P> {
                 Raw::ReadRange(RangeRead {
                     text,
                     truncated,
-                    code_points,
+                    characters,
                 }),
             ) => Done::ReadRange(if step.trim {
                 let trimmed = TerminalText::unpadded(&text);
                 RangeText {
                     text: trimmed.text,
                     truncated,
-                    code_points,
+                    characters,
                     padded: Some(trimmed.lengths),
                 }
             } else {
                 RangeText {
                     text,
                     truncated,
-                    code_points,
+                    characters,
                     padded: None,
                 }
             }),
@@ -675,22 +675,13 @@ impl<P: Apis> Segment<'_, P> {
         (new, old): (&P::Range, &P::Range),
         whole: bool,
     ) -> Answered<SelectionDifference> {
-        // The provider will not compare ranges of two texts.
-        let refused = |error| match error {
-            CallError::Failed(AppFailure::Code(_)) => Unanswered::Refused(StepRefusal::OutsideText),
-            other @ (CallError::Gone(_)
-            | CallError::Failed(_)
-            | CallError::Refused
-            | CallError::Defect
-            | CallError::Missed(_)) => other.into(),
-        };
         let mut text = text_of(platform, node)?;
         let start = text
             .ends((new, Endpoint::Start), (old, Endpoint::Start))
-            .map_err(refused)?;
+            .map_err(uncompared)?;
         let end = text
             .ends((new, Endpoint::End), (old, Endpoint::End))
-            .map_err(refused)?;
+            .map_err(uncompared)?;
         Ok(text.difference((new, old), (start, end), whole)?)
     }
 
@@ -703,11 +694,23 @@ impl<P: Apis> Segment<'_, P> {
     ) -> Answered<Ordering> {
         let point = self.point(platform, node, point)?;
         let than = self.point(platform, node, than)?;
-        // The provider will not compare points of two texts.
-        let refused = |_| Unanswered::Refused(StepRefusal::OutsideText);
         text_of(platform, node)?
             .order(&point, &than)
-            .map_err(refused)
+            .map_err(uncompared)
+    }
+}
+
+/// Why two places in a text could not be compared: a provider answers an error
+/// for places of two texts, and any other failure keeps its name, so that a
+/// call never made, or one that timed out, is no fact about the text.
+fn uncompared(error: CallError) -> Unanswered {
+    match error {
+        CallError::Failed(AppFailure::Code(_)) => Unanswered::Refused(StepRefusal::OutsideText),
+        other @ (CallError::Gone(_)
+        | CallError::Failed(_)
+        | CallError::Refused
+        | CallError::Defect
+        | CallError::Missed(_)) => other.into(),
     }
 }
 

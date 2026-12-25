@@ -83,7 +83,7 @@ fn whole(text: &str) -> RangeText {
     RangeText {
         text: text.to_owned(),
         truncated: false,
-        code_points: u32::try_from(text.chars().count()).expect("a short text"),
+        characters: u32::try_from(text.chars().count()).expect("a short text"),
         padded: None,
     }
 }
@@ -128,7 +128,7 @@ fn a_selection_cut_says_the_count_of_its_whole_text() {
     let cut = RangeText {
         text: "a".repeat(600),
         truncated: true,
-        code_points: 2_000_000,
+        characters: 2_000_000,
         padded: None,
     };
     let did = said(text(true, cut, "alpha"));

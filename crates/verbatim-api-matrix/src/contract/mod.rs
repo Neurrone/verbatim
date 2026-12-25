@@ -202,7 +202,7 @@ fn same(
         (Raw::ReadRange(one), Raw::ReadRange(other)) => {
             same_values("the range's text", &one.text, &other.text)?;
             same_values("whether it was cut", &one.truncated, &other.truncated)?;
-            same_values("its code points", &one.code_points, &other.code_points)
+            same_values("its characters", &one.characters, &other.characters)
         }
         (Raw::Visible(one), Raw::Visible(other)) => {
             same_ranges(platform, "the shown start", &one.start, &other.start)?;

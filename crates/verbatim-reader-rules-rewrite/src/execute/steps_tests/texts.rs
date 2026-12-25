@@ -877,7 +877,7 @@ fn a_ui_automation_range_is_read_whole_and_cut() {
         panic!("{outcomes:?}");
     };
     assert_eq!(
-        (read.text.len(), read.truncated, read.code_points),
+        (read.text.len(), read.truncated, read.characters),
         (MAX_RANGE_BYTES, true, 2_097_152)
     );
 }
