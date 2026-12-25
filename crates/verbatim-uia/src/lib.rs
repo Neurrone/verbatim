@@ -72,6 +72,8 @@ mod cache;
 pub mod calls;
 mod client;
 mod com;
+mod defaults;
+pub use defaults::{LackTold, lack_told};
 mod element;
 mod focus;
 mod group;
@@ -84,9 +86,9 @@ pub mod text;
 pub use client::UIA_TRANSACTION_TIMEOUT;
 pub use client::{UIA_CONNECTION_TIMEOUT, Uia, release_mta_usage};
 pub use com::{
-    Variant, init_mta, is_mixed, is_not_supported, leave_mta, raw_variant, runtime_id,
-    variant_element, variant_f64, variant_i32, variant_i32_array, variant_optional_bool,
-    variant_string,
+    Variant, init_mta, is_mixed, is_not_supported, leave_mta, not_supported, raw_variant,
+    runtime_id, variant_element, variant_f64, variant_i32, variant_i32_array,
+    variant_optional_bool, variant_string,
 };
 pub use element::{ElementExt, WalkerExt, children_in_range, elements_of, elements_read};
 pub use focus::FocusCallback;

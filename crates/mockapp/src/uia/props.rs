@@ -347,6 +347,10 @@ pub(super) fn get_property_value(
             i32_variant(0)
         }
     } else if id == UIA_IsEnabledPropertyId.0 {
+        // Nor does a node of no role say whether it is enabled.
+        if node.role == Role::Unknown {
+            return empty_variant();
+        }
         bool_variant(!node.states.contains(State::Disabled))
     } else if id == UIA_HasKeyboardFocusPropertyId.0 {
         bool_variant(node.states.contains(State::Focused))

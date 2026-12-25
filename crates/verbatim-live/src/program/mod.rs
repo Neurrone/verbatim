@@ -4,6 +4,7 @@
 //! of its registers read raw. It decides nothing: which steps run as a
 //! program, and what the values mean, are the readers' logic's.
 
+pub mod elements;
 mod emit;
 pub mod fields;
 
@@ -21,6 +22,7 @@ use verbatim_windows_calls::api::program::{
     RangeGot, SelectionAnswer, Shape, Shapes, StepAnswer, StepRead, Text, TextAnswer, UnitAnswer,
     VisibleAnswer,
 };
+use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use self::emit::{
     CaretRegisters, Gathered, MoveRegisters, Registers, SelectionRegisters, TextRegisters,
@@ -75,12 +77,12 @@ pub(crate) fn run(
                 ran: step.ran.map(|ran| got(&outcome, ran)),
                 read: {
                     // What the program put in an element's cache.
-                    let mut ids: Vec<i32> = Vec::new();
-                    if let Shape::Fields(asked) = shape {
-                        ids.extend(asked.properties.iter().map(|id| id.0));
-                    }
-                    let held = |element| held(ById::delivered(element, &ids));
-                    read(&outcome, &step.read, held)
+                    let properties: &[UiaPropertyId] = if let Shape::Fields(asked) = shape {
+                        &asked.properties
+                    } else {
+                        &[]
+                    };
+                    read(&outcome, &step.read, (properties, held))
                 },
             })
             .collect(),
@@ -140,12 +142,11 @@ fn unit(outcome: &Outcome, registers: &UnitRegisters) -> UnitAnswer<Range> {
     }
 }
 
+/// The properties asked of a step's elements, and how one is held.
+type Held<'a> = (&'a [UiaPropertyId], &'a dyn Fn(ById) -> Element);
+
 /// Each register of one step's program, read raw.
-fn read(
-    outcome: &Outcome,
-    read: &Gathered,
-    held: impl Fn(IUIAutomationElement) -> Element,
-) -> StepRead<Range, Element> {
+fn read(outcome: &Outcome, read: &Gathered, held: Held<'_>) -> StepRead<Range, Element> {
     match read {
         Gathered::Caret(CaretRegisters {
             has,
@@ -245,7 +246,7 @@ fn read(
 fn fields_of(
     outcome: &Outcome,
     registers: &fields::Registers,
-    held: impl Fn(IUIAutomationElement) -> Element,
+    (properties, held): Held<'_>,
 ) -> FieldsAnswer<Range, Element> {
     FieldsAnswer {
         ended: got(outcome, registers.ended).and_then(|code| {
@@ -257,11 +258,15 @@ fn fields_of(
         pieces: list(outcome, registers.pieces, |value| {
             int(&value).and_then(fields::piece)
         }),
-        elements: list(outcome, registers.elements, |value| {
-            if let Value::Element(element) = value {
-                return Some(Some(held(element)));
-            }
-            matches!(value, Value::Null).then_some(None)
+        elements: got(outcome, registers.elements).and_then(|elements| {
+            let lacks = got(outcome, registers.lacks)?;
+            let all = elements::answered(elements, &lacks, properties);
+            let all = all.ok_or(ProgramFailure::ResultType {
+                operand: registers.elements.id().0,
+                code: E_NOINTERFACE.0,
+            })?;
+            let held = |element: Option<ById>| element.map(held);
+            Ok(all.into_iter().map(held).collect())
         }),
         texts: list(outcome, registers.texts, |value| {
             if let Value::String(units) = value {

@@ -1,0 +1,76 @@
+{
+ "id": "root",
+ "role": "window",
+ "name": "Matrix Window",
+ "children": [
+  {
+   "id": "page",
+   "automation_id": "page",
+   "role": "document",
+   "name": "Lacking page",
+   "text": "Mute sound link cell plain end",
+   "moves_to_the_end": true,
+   "children": [
+    {
+     "id": "mute",
+     "automation_id": "mute",
+     "role": "check_box",
+     "name": "Mute",
+     "states": [
+      "checked"
+     ],
+     "span": [
+      0,
+      4
+     ]
+    },
+    {
+     "id": "sound",
+     "automation_id": "sound",
+     "role": "slider",
+     "name": "Sound",
+     "value": "40",
+     "span": [
+      5,
+      10
+     ]
+    },
+    {
+     "id": "link",
+     "automation_id": "link",
+     "role": "link",
+     "name": "link",
+     "span": [
+      11,
+      15
+     ]
+    },
+    {
+     "id": "cell",
+     "automation_id": "cell",
+     "role": "tree_item",
+     "name": "cell",
+     "cell": {
+      "row": 2,
+      "column": 1,
+      "row_span": 2,
+      "column_span": 3,
+      "grid": "page"
+     },
+     "span": [
+      16,
+      20
+     ]
+    },
+    {
+     "id": "plain",
+     "role": "unknown",
+     "span": [
+      21,
+      26
+     ]
+    }
+   ]
+  }
+ ]
+}

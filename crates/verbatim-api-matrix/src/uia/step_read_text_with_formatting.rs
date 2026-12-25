@@ -27,13 +27,33 @@ const LINES: [&str; 8] = [
 /// `count` lines of `subject` from its start, with the name of each control
 /// and whether text is bold.
 pub fn lines(subject: Subject<FormattedTextNodeRef>, count: u16) -> Op {
+    lines_with(
+        subject,
+        count,
+        &[PropertyId::AutomationId, PropertyId::WindowClass],
+    )
+}
+
+/// Every property that UI Automation answers of a control.
+pub fn of_uia() -> Vec<PropertyId> {
+    let entries = verbatim_model::property::PROPERTIES.iter();
+    let of_uia = entries.filter(|entry| entry.apis.uia);
+    of_uia.map(|entry| entry.id).collect()
+}
+
+/// The same with `properties` read of each control.
+pub fn lines_with(
+    subject: Subject<FormattedTextNodeRef>,
+    count: u16,
+    properties: &[PropertyId],
+) -> Op {
     Op::ReadTextWithFormatting(BatchStep::boxed(ReadTextWithFormatting {
         subject,
         at: Point::Start,
         unit: TextUnit::Line,
         count,
         formats: FormatSet::of(&[FormatAttribute::FontAttributes]),
-        controls: ReadSet::of_an_element(&[PropertyId::AutomationId, PropertyId::WindowClass]),
+        controls: ReadSet::of_an_element(properties),
         char_offset: true,
     }))
 }

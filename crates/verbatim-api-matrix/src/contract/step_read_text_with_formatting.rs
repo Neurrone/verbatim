@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use verbatim_log::LineKind;
+use verbatim_protocol::peer::FormattedTextNodeRef;
 use verbatim_protocol::peer::batch::{
     Done, Op, Piece, ReaderFormattedChunks, StepOutcome, Subject,
 };
@@ -20,7 +21,7 @@ use verbatim_test_log::logged;
 use verbatim_win32::calls;
 
 use crate::common::{Driver, MockApp, Outcome, Reader, batch, element, path, window};
-use crate::uia::step_read_text_with_formatting::{lines, said};
+use crate::uia::step_read_text_with_formatting::{lines, lines_with, of_uia, said};
 
 /// What one way read: the answer in words that hold no id, whole, how many calls
 /// into the application it took, and how long.
@@ -51,6 +52,15 @@ fn whole(read: &ReaderFormattedChunks) -> Vec<String> {
 /// The first `count` lines of `app`'s page by programs and by calls, `then`
 /// changing the page once it is reached.
 fn both(app: &mut MockApp, count: u16, then: Option<&str>) -> [Way; 2] {
+    both_of(app, then, |page| lines(page, count))
+}
+
+/// The same of the step that `asked` makes of the page.
+fn both_of(
+    app: &mut MockApp,
+    then: Option<&str>,
+    asked: impl Fn(Subject<FormattedTextNodeRef>) -> Op,
+) -> [Way; 2] {
     let mut reader = Reader::new();
     let found = reader.keep(vec![path(window(app), &[StepMove::LastChild], &[])]);
     let page = || Subject::from(&element(found.last().expect("the page's outcome")));
@@ -64,7 +74,7 @@ fn both(app: &mut MockApp, count: u16, then: Option<&str>) -> [Way; 2] {
         // Once to warm up what a thread keeps, such as a program built.
         let mut last = None;
         for _ in 0..2 {
-            last = Some(timed(&reader, lines(page(), count), way()));
+            last = Some(timed(&reader, asked(page()), way()));
         }
         last.expect("a read")
     });
@@ -120,6 +130,18 @@ fn contract() {
         .count();
     assert_eq!((programs.calls, starts), (2, 23), "{words:?}");
     assert!(words[0].contains(&"*e".to_owned()), "{words:?}");
+}
+
+/// Every property that UI Automation answers of a control, of controls that
+/// lack most of them: what a program's cache holds in place of one is never
+/// taken for the application's answer.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn what_a_control_lacks_is_read_as_by_calls() {
+    let [programs, _] = both_of(&mut MockApp::start_lacking(), None, |page| {
+        lines_with(page, 1, &of_uia())
+    });
+    assert_eq!(programs.calls, 1);
 }
 
 /// What reads with one budget after another gave.

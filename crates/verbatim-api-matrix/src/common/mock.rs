@@ -106,6 +106,13 @@ impl MockApp {
         Self::start_over(Api::Uia, "joins.json")
     }
 
+    /// The same over a document of one line (`fixtures/lacking.json`), whose
+    /// controls lack what the others have: a checked box, a slider, a link, a
+    /// cell, and one of no control type that does not say whether it is enabled.
+    pub fn start_lacking() -> Self {
+        Self::start_over(Api::Uia, "lacking.json")
+    }
+
     /// The same over a text field alone, whose text is that of `fixture` and
     /// moves a point from its last unit to its end, answering that it moved.
     pub fn start_ending(fixture: &str) -> Self {

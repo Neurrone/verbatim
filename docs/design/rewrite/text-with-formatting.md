@@ -377,7 +377,9 @@ The step is two shapes in its program: `ReadText`, for the plain text of every u
 
 It counts each pass's declared worst cost, and stops before a pass that could take the whole program past 10,000.
 
-**Its last work, after the last step,** is to read one property of every element it answers again, each read caught, and to put null in the place of one that has gone. Without it, one such element fails the whole run, though its cache is filled, and every step of the program with it, the caret's among them. Each control added to the answer adds the cost of this read to the count at once, so there is always room for it.
+**Its last work, after the last step,** is to read every element it answers again, each read caught, and to put null in the place of one that has gone. Without it, one such element fails the whole run, though its cache is filled, and every step of the program with it, the caret's among them. Each control added to the answer adds the cost of this read to the count at once, so there is always room for it.
+
+**What a control lacks.** A cache that a program fills holds a property's default where a call's says "not supported", so every link would be a half-pressed toggle button that is read-only, in row 1. The one function that reads a cached property puts that right (`ById::cached`, `crates/verbatim-uia`, by `lack_told`), so a recording holds the right answer too. For a property of a pattern, the program caches beside it whether the pattern is there, which costs a control no instruction. For the control type, whether it is enabled and whether its data is valid, the last read asks each control, for 8 instructions more in all. A property that the lists do not name is asked as these are, so a new one is right before anyone lists it (Claude, 2026-12-25).
 
 **Where a run stops.** A run with no more room answers the state of its loop: each range whose children it was reading, outermost first, with the place of the next child and how many there are, and a range that ends where the text is read to. Everything it answered stands. A control's start says how the control will end, so those around the unit need no end of their own.
 

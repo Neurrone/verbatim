@@ -176,6 +176,18 @@ pub fn is_not_supported(value: &VARIANT) -> bool {
     IUnknown::try_from(value).is_ok_and(|unknown| unknown == sentinel)
 }
 
+/// UIA's "not supported" sentinel as a value. Local.
+///
+/// # Errors
+///
+/// The call's error when UI Automation gives none.
+pub fn not_supported() -> Call<VARIANT> {
+    // SAFETY: a local call that returns UIA's process-wide sentinel.
+    unsafe { UiaGetReservedNotSupportedValue() }
+        .called()
+        .map(VARIANT::from)
+}
+
 /// Whether `value` is UIA's "mixed" sentinel, which a text attribute read
 /// answers when the attribute's value varies across the range. Local: the
 /// sentinel is UIA's own object in this process.

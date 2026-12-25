@@ -8,6 +8,7 @@
 //! declares. `cargo xtask ci` fails for a kind of the table with no case
 //! here.
 
+mod defaults;
 mod element_properties;
 mod facts;
 mod fields;

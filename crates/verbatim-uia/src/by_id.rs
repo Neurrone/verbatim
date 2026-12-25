@@ -9,6 +9,10 @@
 //! read in the workspace (`cargo xtask ci`, `xtask/src/cached_reads.rs`).
 //! The reader's logic chooses the ids and judges what they answer.
 //!
+//! An element whose cache a remote program filled ([`ById::answered`]) reads
+//! like one that a call filled: a property it lacks is "not supported", though
+//! its cache holds the property's default ([`lack_told`]).
+//!
 //! Every method that reaches the application's process counts one call on
 //! this thread (`verbatim_win32::calls`), as [`crate::ElementExt`]'s do.
 
@@ -27,7 +31,8 @@ use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::failure::{Call, CallError};
 
 use crate::Uia;
-use crate::com::Called as _;
+use crate::com::{Called as _, not_supported, variant_optional_bool};
+use crate::defaults::{LackTold, lack_told};
 use crate::element::{ElementExt, WalkerExt};
 
 /// A cache request of property ids, for the element alone, in full mode.
@@ -37,11 +42,23 @@ pub struct IdRequest {
     ids: Arc<[i32]>,
 }
 
-/// An element whose cache an [`IdRequest`] filled, read by those ids alone.
+/// An element whose cache an [`IdRequest`] or a remote program filled, read by
+/// those ids alone.
 #[derive(Clone, Debug)]
 pub struct ById {
     element: IUIAutomationElement,
     ids: Arc<[i32]>,
+    filled: Filled,
+}
+
+/// What filled an element's cache.
+#[derive(Clone, Debug)]
+enum Filled {
+    /// A call, or UI Automation for an event: a property it lacks is cached so.
+    ByCall,
+    /// A remote program, which found that it lacks these of the properties
+    /// that the program alone tells ([`LackTold::ByProgram`]).
+    ByProgram(Arc<[i32]>),
 }
 
 impl Uia {
@@ -118,6 +135,7 @@ impl IdRequest {
         ById {
             element,
             ids: Arc::clone(&self.ids),
+            filled: Filled::ByCall,
         }
     }
 
@@ -181,6 +199,19 @@ impl ById {
         Self {
             element,
             ids: ids.into(),
+            filled: Filled::ByCall,
+        }
+    }
+
+    /// `element` as a remote program answers it, its cache filled with `ids`
+    /// and with the patterns that [`lack_told`] names for them, `lacks` those
+    /// that the program told it lacks.
+    #[must_use]
+    pub fn answered(element: IUIAutomationElement, ids: &Arc<[i32]>, lacks: Vec<i32>) -> Self {
+        Self {
+            element,
+            ids: Arc::clone(ids),
+            filled: Filled::ByProgram(lacks.into()),
         }
     }
 
@@ -202,6 +233,31 @@ impl ById {
         if !self.ids.contains(&id) {
             return Err(CachedRead::NotRequested);
         }
+        if ignore_default && self.lacks(id)? {
+            return not_supported().map_err(CachedRead::Failed);
+        }
+        self.held(id, ignore_default)
+    }
+
+    /// Whether its cache, which a program filled, holds a default for `id`.
+    fn lacks(&self, id: i32) -> Result<bool, CachedRead> {
+        let Filled::ByProgram(lacks) = &self.filled else {
+            return Ok(false);
+        };
+        let absent = |available| {
+            let there = self.held(available, false)?;
+            Ok(variant_optional_bool(&there) != Some(true))
+        };
+        match lack_told(id) {
+            LackTold::ByPattern(available) => absent(available),
+            LackTold::ByItself => absent(id),
+            LackTold::AsNone => Ok(false),
+            LackTold::ByProgram => Ok(lacks.contains(&id)),
+        }
+    }
+
+    /// What its cache holds of `id`.
+    fn held(&self, id: i32, ignore_default: bool) -> Result<VARIANT, CachedRead> {
         // SAFETY: a live element; the id is a plain value.
         unsafe {
             self.element

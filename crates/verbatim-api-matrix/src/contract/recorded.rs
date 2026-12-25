@@ -25,7 +25,7 @@ use verbatim_win32::threads::{MayBlock, Mta};
 use verbatim_windows_calls::api::Replayed;
 
 use crate::common::{MockApp, batch, element, path, window};
-use crate::uia::step_read_text_with_formatting::lines;
+use crate::uia::step_read_text_with_formatting::{lines_with, of_uia};
 
 const RUNS: Runs = Runs::Outpost(ReadsBy::Programs);
 const WORKER: WorkerId = WorkerId::mint(1);
@@ -48,11 +48,12 @@ where
     };
     let found = ran(vec![reached]);
     let page = Subject::from(&element(found.last().expect("the page's outcome")));
-    format!("{:#?}", ran(vec![lines(page, 9)]))
+    format!("{:#?}", ran(vec![lines_with(page, 9, &of_uia())]))
 }
 
 /// A page's lines read again from the recording of their read answer the same,
-/// with nothing the recording lacks.
+/// with nothing the recording lacks, and with what each control lacks: the
+/// recording has the value a program told, not the default its cache held.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn a_recorded_read_is_taken_back_with_its_elements() {

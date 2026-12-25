@@ -22,8 +22,10 @@ use verbatim_windows_calls::api::program::{
 };
 use windows::Win32::UI::Accessibility::{
     TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, TextUnit_Character,
-    TextUnit_Format, TextUnit_Word, UIA_ControlTypePropertyId, UIA_RuntimeIdPropertyId,
+    TextUnit_Format, TextUnit_Word, UIA_RuntimeIdPropertyId,
 };
+
+use super::elements::{self, Elements};
 
 type Range = Reg<kind::TextRange>;
 type Element = Reg<kind::Element>;
@@ -140,6 +142,8 @@ pub struct Registers {
     pub pieces: List,
     /// The controls' elements, null for one that has gone.
     pub elements: List,
+    /// What each lacks, as [`elements::answered`] takes it.
+    pub lacks: List,
     /// The runs' texts.
     pub texts: List,
     /// The runs' formatting: a list with each attribute's value, null for one
@@ -162,7 +166,7 @@ struct Walk<'a> {
     zero: Number,
     null: Reg<kind::Any>,
     pattern: Reg<kind::TextPattern>,
-    request: Reg<kind::CacheRequest>,
+    elements: Elements,
     /// The keys of the text's element and of the controls open.
     open: Reg<kind::StringMap>,
     stopped: Flag,
@@ -173,7 +177,7 @@ struct Walk<'a> {
 /// What a read is charged outside its loops.
 fn once(asked: &Fields) -> i32 {
     let count = |many: usize| i32::try_from(many).unwrap_or(i32::MAX);
-    let mut most = cost::ONCE.saturating_add(count(asked.properties.len()).saturating_mul(2));
+    let mut most = cost::ONCE.saturating_add(elements::once(&asked.properties));
     if let FieldsFrom::Stopped(place) = &asked.from {
         most = most.saturating_add(count(place.frames.len()).saturating_mul(cost::RESUMED));
         for id in &place.open {
@@ -187,7 +191,9 @@ fn once(asked: &Fields) -> i32 {
 /// The least a program is lent, with which it takes no more than that.
 #[must_use]
 pub fn least(asked: &Fields) -> i32 {
-    once(asked).saturating_add(cost::ABOVE + cost::ALONE)
+    once(asked)
+        .saturating_add(elements::each(&asked.properties))
+        .saturating_add(cost::ABOVE + cost::ALONE)
 }
 
 /// Emits the read of a range, or of what the run before left of it, in the text
@@ -206,7 +212,7 @@ pub fn walk(
     };
     let ended = b.new_int(WHOLE);
     let budget = b.new_int(lent);
-    let [pieces, elements, texts, formats, frames] = [(); 5].map(|()| b.new_array());
+    let [pieces, elements, lacks, texts, formats, frames] = [(); 6].map(|()| b.new_array());
     let start = b.int(TextPatternRangeEndpoint_Start.0);
     let end = b.int(TextPatternRangeEndpoint_End.0);
     let reached = b.text_range_clone(from);
@@ -218,15 +224,12 @@ pub fn walk(
         left: b.add_to_results(budget),
         pieces: b.add_to_results(pieces),
         elements: b.add_to_results(elements),
+        lacks: b.add_to_results(lacks),
         texts: b.add_to_results(texts),
         formats: b.add_to_results(formats),
         reached: b.add_to_results(reached),
         frames: b.add_to_results(frames),
     };
-    let request = b.new_cache_request();
-    for property in &asked.properties {
-        b.cache_request_add_property(request, property.0);
-    }
     let walk = Walk {
         asked,
         out,
@@ -235,7 +238,7 @@ pub fn walk(
         zero: b.int(0),
         null: b.new_null(),
         pattern,
-        request,
+        elements: Elements::new(b, &asked.properties),
         open: b.new_string_map(),
         stopped: b.new_bool(false),
         at: b.text_range_clone(reached),
@@ -258,7 +261,7 @@ pub fn walk(
         }
     };
     walk.read(b, frame, stack, going);
-    walk.finish(b);
+    walk.elements.read_again(b, elements, lacks);
     out
 }
 
@@ -300,6 +303,11 @@ impl Walk<'_> {
     fn charge(&self, b: &mut Builder, instructions: i32) {
         let cost = b.int(instructions);
         b.subtract_assign(self.out.left, cost);
+    }
+
+    /// What a control costs at most: `most`, with what is told of its element.
+    fn control(&self, most: i32) -> i32 {
+        most.saturating_add(elements::each(&self.asked.properties))
     }
 
     /// Emits `body` where there is room for `most` instructions, and `stop` where
@@ -513,7 +521,7 @@ impl Walk<'_> {
                         b.and(going, some)
                     },
                     |b| {
-                        self.charge(b, cost::ABOVE);
+                        self.charge(b, self.control(cost::ABOVE));
                         let key = self.key(b, next);
                         let is_root = b.equal(key, root);
                         b.if_else(
@@ -529,7 +537,7 @@ impl Walk<'_> {
                                 b.set(going, no);
                                 self.with_room(
                                     b,
-                                    cost::ABOVE + cost::ALONE,
+                                    self.control(cost::ABOVE + cost::ALONE),
                                     |b| b.set(going, yes),
                                     |b| self.stop(b, TOO_DEEP),
                                 );
@@ -556,7 +564,7 @@ impl Walk<'_> {
 
     /// Adds to `above` a control around `range`, with how it cuts it.
     fn around(&self, b: &mut Builder, range: Range, (next, key): (Element, Key), above: List) {
-        b.populate_cache(next, self.request);
+        self.elements.fill(b, next);
         let outer = b.text_pattern_range_from_child(self.pattern, next);
         let starts = b.text_range_compare_endpoints(range, self.start, outer, self.start);
         let ends = b.text_range_compare_endpoints(range, self.end, outer, self.end);
@@ -702,7 +710,8 @@ impl Walk<'_> {
                 self.formatted(b, between, &UNITS);
                 self.got_to(b, frame, between);
             });
-            let most = (cost::ENTER + cost::ALONE + cost::FRAME)
+            let most = self
+                .control(cost::ENTER + cost::ALONE + cost::FRAME)
                 .saturating_add(self.text_cost())
                 .max(self.piece_room());
             self.with_room(
@@ -776,13 +785,13 @@ impl Walk<'_> {
             let empty = b.int(EMPTY);
             b.add_assign(child.starts, empty);
         });
-        b.populate_cache(child.element, self.request);
+        self.elements.fill(b, child.element);
     }
 
     /// Emits a child placed: read as a leaf, or gone into as a new frame, as is a
     /// leaf whose split stopped.
     fn enter(&self, b: &mut Builder, frame: Frame, stack: List, child: Placed) {
-        self.charge(b, cost::ENTER);
+        self.charge(b, self.control(cost::ENTER));
         let range = child.range;
         b.set(frame.reached, range);
         let inside = self.inside(b, range, child.key);
@@ -973,37 +982,6 @@ impl Walk<'_> {
                     b.set(self.at, to);
                     self.stop(b, NO_ROOM);
                 });
-            },
-        );
-    }
-
-    /// The last work: each element answered read again, with null for one that
-    /// has gone.
-    fn finish(&self, b: &mut Builder) {
-        let out = self.out;
-        let one = b.uint(1);
-        let at = b.new_uint(0);
-        let count = b.array_size(out.elements);
-        b.while_(
-            |b| b.compare(at, count, Comparison::LessThan),
-            |b| {
-                // One caught read for all, taken up again after one that fails.
-                b.try_catch(
-                    |b| {
-                        b.while_(
-                            |b| b.compare(at, count, Comparison::LessThan),
-                            |b| {
-                                let element = b.array_get_at(out.elements, at).assume();
-                                let _ = b.property(element, UIA_ControlTypePropertyId.0);
-                                b.add_assign(at, one);
-                            },
-                        );
-                    },
-                    |b, _| {
-                        b.array_set_at(out.elements, at, self.null);
-                        b.add_assign(at, one);
-                    },
-                );
             },
         );
     }

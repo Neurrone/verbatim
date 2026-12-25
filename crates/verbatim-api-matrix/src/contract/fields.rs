@@ -4,6 +4,10 @@
 //! instructions than it charges itself.
 
 use verbatim_live::fields::{Registers, end, least, piece, walk};
+use verbatim_model::property::PropertyId;
+use verbatim_protocol::peer::FormattedTextNodeRef;
+use verbatim_protocol::peer::batch::ReadSet;
+use verbatim_reader_rules_rewrite::api_reads::uia_read;
 use verbatim_uia_rops::{Builder, Outcome, Value, counting, kind};
 use verbatim_windows_calls::api::program::{
     FieldPiece, Fields, FieldsEnd, FieldsFrame, FieldsFrom, FieldsPlace, Spot,
@@ -16,6 +20,7 @@ use windows::Win32::UI::Accessibility::{
 
 use super::facts::{Page, TEXT, range, runtime_id, span, text};
 use crate::common::MockApp;
+use crate::uia::step_read_text_with_formatting::of_uia;
 
 /// What runs read of one range, each after the first where the last stopped.
 #[derive(Default)]
@@ -402,6 +407,24 @@ const LENT: i32 = 9_800;
 /// language, annotations, the style and links.
 const SPOKEN: [i32; 4] = [40004, 40031, 40034, 40035];
 
+/// What the cache of a text's control holds for every property that UI Automation
+/// answers, but where it is and what it controls, which Core asks of no control
+/// of a text.
+fn of_a_control() -> Vec<i32> {
+    let asked = of_uia()
+        .into_iter()
+        .filter(|id| !matches!(id, PropertyId::Rect | PropertyId::Suggestions));
+    let set = ReadSet::<FormattedTextNodeRef>::of_an_element(&asked.collect::<Vec<_>>());
+    let mut ids: Vec<i32> = Vec::new();
+    for property in set.of_uia() {
+        let read = uia_read(property).expect("a read of UI Automation");
+        ids.extend(read.ids().iter().map(|id| id.0));
+    }
+    ids.sort_unstable();
+    ids.dedup();
+    ids
+}
+
 /// The runs that a line of 1, 30 and 130 links takes, with the instructions
 /// executed and charged, asked as Core asks and lent as much as a program may.
 #[test]
@@ -409,7 +432,8 @@ const SPOKEN: [i32; 4] = [40004, 40031, 40034, 40035];
 fn a_line_of_many_links_is_read_in_few_runs() {
     let app = MockApp::start_links();
     let page = Page::of(app.window());
-    let properties: Vec<i32> = (30_000..30_054).collect();
+    let properties = of_a_control();
+    println!("RESULT {} properties", properties.len());
     let mut at = 0;
     for links in [1_usize, 30, 130] {
         let words = (1..=links).map(|link| format!("link{link}"));
