@@ -628,6 +628,7 @@ async fn other(
                 None
             }
             Some((CaretTarget::IgnoresWordDocument, _)) => Some(Refusal::WordDocument),
+            Some((CaretTarget::RaisesItsOwn, _)) => Some(Refusal::OwnCaretEvent),
             None => Some(Refusal::NoQueuedFocus),
         }
     } else if event == WinEvent::NameChange && ids.object == objid::CURSOR {

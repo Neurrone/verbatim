@@ -12,7 +12,7 @@ use verbatim_protocol::peer::batch::{
 
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_protocol::peer::{AppFailure, Failure, Outcome, fixtures};
-use verbatim_protocol::peer::{ListenerTell, ReaderUiaFocusTell};
+use verbatim_protocol::peer::{ListenerTell, NodeApi, ReaderUiaFocusTell};
 
 use super::APP;
 use super::inputs::{says, unheld};
@@ -20,6 +20,8 @@ use super::rig::Rig;
 use super::settings::{caret, line, listed, spoken};
 use crate::commands::{Pressed, Resolved, SayAllAtPress};
 use crate::features::editable_text;
+use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
+use crate::objects::behaviours::{ClassRead, UiaFacts};
 use crate::{Input, SpeechProgress};
 
 /// A focused edit field, control 1 in window 1, committed by a focus the
@@ -45,7 +47,11 @@ pub(super) fn edit_field_in(rig: Rig) -> Rig {
 /// Down pressed in the focused edit field, held as the hook holds it,
 /// whose job has asked where the caret is.
 fn pressed() -> Rig {
-    let mut rig = edit_field();
+    pressed_in(edit_field())
+}
+
+/// The same in `rig`, whose edit field has the focus.
+fn pressed_in(mut rig: Rig) -> Rig {
     let job = rig.read(|core| {
         let on = core.focus().node().expect("a focus");
         let press = Pressed::stamped(&editable_text::COMMANDS[0], SayAllAtPress::NotRunning);
@@ -66,7 +72,12 @@ pub(super) const PASS: &str = "ask 40 Caret ComparePoints ComparePoints ReadText
 /// The caret and its line answered: the key goes, and the first pass's read
 /// is asked.
 fn waiting() -> Rig {
-    let mut rig = pressed();
+    waiting_in(edit_field())
+}
+
+/// The same in `rig`, whose edit field has the focus.
+fn waiting_in(rig: Rig) -> Rig {
+    let mut rig = pressed_in(rig);
     assert_eq!(
         rig.answer(APP, super::inputs::answered(vec![caret(), line("alpha")])),
         ["keys held 1", PASS]
@@ -481,6 +492,39 @@ fn an_ia2_caret_event_ends_the_wait() {
     let did = rig.answer(APP, unmoved());
     assert_eq!(did, [super::drain::reads(&[9])]);
     assert_eq!(super::drain::accepts(&mut rig, &[9]), ["ask 40 Caret"]);
+}
+
+/// In a Chromium text the MSAA caret moves before the text a reader is given
+/// has the new caret: its event does not end the wait, or the line the caret
+/// had left was said (Edge, 7 of 80 keys). The text's own selection change
+/// does, and the line said is the new one.
+#[test]
+fn a_chromium_texts_msaa_caret_event_leaves_the_wait_to_its_own() {
+    let mut rig = edit_field();
+    rig.change(|core| {
+        let uia = UiaFacts::new(Some(true), None, None, Some("Chrome".to_owned()), None);
+        let role = Some(Role::EditableText);
+        let class = ClassRead::new(NodeApi::Uia, role, None, uia, None, None, None);
+        let window = verbatim_model::WindowHandle::of::<1>();
+        let caret = CaretTarget::of_element(&class);
+        LastQueuedFocus::set_committed(core, QueuedObject::unnamed(window, role, caret));
+    })
+    .nothing();
+    let mut rig = waiting_in(rig);
+    let caret_drawn = super::drain::win(
+        EventKind::SystemCaret,
+        super::drain::ids(9, verbatim_model::objects::objid::CARET, 0),
+    );
+    rig.heard(caret_drawn).nothing();
+    assert_eq!(rig.answer(APP, unmoved()), [super::drain::reads(&[9])]);
+    assert_eq!(super::drain::accepts(&mut rig, &[9]), [PASS]);
+    assert_eq!(rig.decided(), ["refused OwnCaretEvent"]);
+    rig.tell(EventKind::UiaTextSelectionChanged, 1).nothing();
+    assert_eq!(rig.answer(APP, unmoved()), ["ask 40 Caret"]);
+    let read = super::inputs::answered(vec![caret()]);
+    assert_eq!(rig.answer(APP, read), ["ask 40 ReadTextWithFormatting"]);
+    let said = rig.answer(APP, super::inputs::answered(vec![spoken("beta")]));
+    assert_eq!(said, ["say beta"]);
 }
 
 /// Sequence A: a UI Automation focus that is not native, told while the

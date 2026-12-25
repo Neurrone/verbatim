@@ -84,7 +84,7 @@ pub(in crate::machinery) async fn candidate(
         return Candidate::Refused(Refusal::NotMenu);
     }
     let root = window.map_or(object.window.top_level, |facts| facts.root.handle);
-    let queued = QueuedObject::of(&object, root, CaretTarget::Takes);
+    let queued = QueuedObject::of(&object, root, CaretTarget::of_object(&object.node));
     Candidate::Valid(object.node, queued)
 }
 

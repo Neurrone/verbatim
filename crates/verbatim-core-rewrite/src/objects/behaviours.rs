@@ -380,6 +380,16 @@ impl ClassRead {
         self.uia.text_pattern == Some(true) && named && self.role == Some(Role::Document)
     }
 
+    /// Whether NVDA chooses a class of Chromium's for it
+    /// (`NVDAObjects/UIA/__init__.py` 1326 to 1349): its framework, or its
+    /// window's class, the browser's own window's with a text pattern only.
+    pub(crate) fn is_chromium(&self) -> bool {
+        let window = self.window_class.as_deref();
+        self.uia.framework.as_deref() == Some("Chrome")
+            || window == Some("Chrome_RenderWidgetHostHWND")
+            || (window == Some("Chrome_WidgetWin_1") && self.uia.text_pattern == Some(true))
+    }
+
     /// Whether NVDA's class for it takes the text's own change events: a
     /// document of that kind, a console or a terminal, whose words for a
     /// changed selection turn on them (`NVDAObjects/UIA/__init__.py` 1264 to

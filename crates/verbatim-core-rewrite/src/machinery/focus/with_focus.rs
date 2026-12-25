@@ -245,7 +245,7 @@ async fn object_in(cx: &mut Cx, window: Result<FocusWindowRead, WorkFailed>) -> 
         .map_err(NoObject::Unread)?;
     let caret = match api {
         Backend::Uia => CaretTarget::of_element(&object.read.of_element()),
-        Backend::Msaa => CaretTarget::Takes,
+        Backend::Msaa => CaretTarget::of_object(&object.node),
     };
     let queued = QueuedObject::of(&object, root, caret);
     Ok((object, queued, Served::Api(api)))

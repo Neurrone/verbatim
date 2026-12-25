@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use verbatim_model::objects::{MsaaIds, objid};
-use verbatim_model::{Role, WindowHandle};
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{EventKind, NodeApi, fixtures};
@@ -272,6 +273,50 @@ fn a_word_document_is_chosen_as_nvda_chooses_it() {
         (true, doc, [Some("Edit"), Some("Edit"), Some("Word")]),
     ] {
         assert_eq!(of(text, role, names), CaretTarget::Takes);
+    }
+}
+
+/// NVDA's choice of a Chromium class: the framework, or the window's class.
+#[test]
+fn a_chromium_element_is_chosen_as_nvda_chooses_it() {
+    let edit = Some(Role::EditableText);
+    let of = |text, window: Option<&str>, framework: Option<&str>| {
+        let framework = framework.map(str::to_owned);
+        let uia = UiaFacts::new(Some(text), None, None, framework, None);
+        let window = window.map(str::to_owned);
+        let class = ClassRead::new(NodeApi::Uia, edit, window, uia, None, None, None);
+        CaretTarget::of_element(&class)
+    };
+    let own = CaretTarget::RaisesItsOwn;
+    let (page, browser) = ("Chrome_RenderWidgetHostHWND", "Chrome_WidgetWin_1");
+    assert_eq!(of(false, None, Some("Chrome")), own);
+    assert_eq!(of(false, Some(page), None), own);
+    assert_eq!(of(true, Some(browser), None), own);
+    assert_eq!(of(false, Some(browser), None), CaretTarget::Takes);
+    assert_eq!(of(true, Some("Edit"), Some("Win32")), CaretTarget::Takes);
+}
+
+/// An `IAccessible2` object queued as the focus takes no MSAA caret event
+/// (655 to 660), and a plain MSAA one does.
+#[test]
+fn an_ia2_objects_msaa_caret_events_are_refused() {
+    let plain = super::candidate(20, client(0), true);
+    let focused = StateSet::new().with(State::Focused);
+    let states = inputs::has(PropertyId::States, PropertyValue::States(focused));
+    let answered = inputs::answers::<crate::features::CandidateRead>([states]);
+    let read = fixtures::node_read(20, 9, answered);
+    let ia2 = crate::tests::msaa::ia2(read, Some(client(0)), 5);
+    for (read, takes) in [
+        (plain, CaretTarget::Takes),
+        (ia2, CaretTarget::RaisesItsOwn),
+    ] {
+        let mut rig = Rig::listening_with(&[APP]);
+        let did = told(&mut rig, EventKind::MsaaFocus, client(0));
+        assert_eq!(did, [reads(&[9])]);
+        assert_eq!(accepts(&mut rig, &[9]), [CANDIDATE]);
+        assert_eq!(answers(&mut rig, vec![Done::Read(read)]), [READ]);
+        let target = rig.reducer.core().queue.last_focus().caret_target();
+        assert_eq!(target.map(|(caret, _)| caret), Some(takes));
     }
 }
 

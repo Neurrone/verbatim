@@ -14,7 +14,7 @@ use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::{
-    CoreRef, EventKind, Identity, NodeRef, PeerGeneration, Token, Told, UiaFocusTell,
+    CoreRef, EventKind, Identity, NodeApi, NodeRef, PeerGeneration, Token, Told, UiaFocusTell,
 };
 
 use crate::core::Core;
@@ -164,8 +164,6 @@ impl QueuedObject {
 /// Whether an MSAA caret event goes to the last queued focus, as NVDA's
 /// `processGenericWinEvent` judges it by the focus's class
 /// (`IAccessibleHandler/__init__.py` 634 to 667).
-// TODO(port): `Ignores` an IAccessible2 object (655 to 660), once a reader
-// reads whether an object answers for `IAccessible2`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum CaretTarget {
     /// It takes the caret event.
@@ -173,6 +171,15 @@ pub(crate) enum CaretTarget {
     /// A UI Automation Word document, on which an input method's MSAA
     /// caret events are dropped (#12855, #13098).
     IgnoresWordDocument,
+    /// A control that raises a caret event of its own, on which NVDA drops
+    /// the MSAA caret's (655 to 660): an `IAccessible2` object, or one of
+    /// Chromium's elements ([`ClassRead::is_chromium`]), which is such an
+    /// object too and which NVDA reads as one by default. Chromium moves the
+    /// MSAA caret as it draws it, up to 60 ms before the text a reader is
+    /// given has the new caret, so a caret key's wait that took the event
+    /// read the line the caret had left. The selection change it raises
+    /// follows the move.
+    RaisesItsOwn,
 }
 
 impl CaretTarget {
@@ -180,8 +187,18 @@ impl CaretTarget {
     pub(crate) fn of_element(class: &ClassRead) -> Self {
         if class.is_word_document() {
             Self::IgnoresWordDocument
+        } else if class.is_chromium() {
+            Self::RaisesItsOwn
         } else {
             Self::Takes
+        }
+    }
+
+    /// Whether the object `node`, which no element is, takes one.
+    pub(crate) const fn of_object(node: &NodeRef) -> Self {
+        match NodeApi::of_held(node) {
+            NodeApi::Ia2 => Self::RaisesItsOwn,
+            NodeApi::Uia | NodeApi::Msaa | NodeApi::Window => Self::Takes,
         }
     }
 }
