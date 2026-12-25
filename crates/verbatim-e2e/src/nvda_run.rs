@@ -13,7 +13,7 @@ use std::time::Duration;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_process::instance;
 use verbatim_scenario::files::{self, Found};
-use verbatim_scenario::scenario::{After, Reference, Scenario as File, Step};
+use verbatim_scenario::scenario::{After, Keys, Reference, Scenario as File, Step};
 use verbatim_scenario::speech::{self, Both, Steps};
 
 use crate::cut_short::RunLock;
@@ -281,18 +281,52 @@ fn ran(found: &'static Found, scenario: &mut ScenarioRun, dir: &Path) -> io::Res
     run.record(&found.scenario, dir, |run| {
         let windows = scenario_file::open(found, scenario, &mut |_, _, text| run.hear(text))?;
         Ok(move |step: &Step, nvda: &mut Nvda| {
-            let mut from = nvda.log.0.len();
-            windows.step(step, scenario, &mut |_, after| {
-                from = match after {
-                    // Shift pauses what NVDA has not begun to play too.
-                    After::Hang => from,
-                    After::Speech | After::Playing => nvda.speaking(from)?,
-                    After::Paused(paused) => nvda.paused(from, paused)?,
-                };
-                Ok(())
-            })
+            let from = nvda.log.0.len();
+            windows.step(step, scenario, &mut Stepped { nvda, from })
         })
     })
+}
+
+/// NVDA as one step is done with it.
+struct Stepped<'a> {
+    nvda: &'a mut Nvda,
+    /// Where in NVDA's log what it does next starts.
+    from: usize,
+}
+
+impl scenario_file::Reader for Stepped<'_> {
+    fn wait(&mut self, _: &mut ScenarioRun, after: After) -> io::Result<()> {
+        self.from = match after {
+            // Shift pauses what NVDA has not begun to play too.
+            After::Hang => self.from,
+            After::Speech | After::Playing => self.nvda.speaking(self.from)?,
+            After::Paused(paused) => self.nvda.paused(self.from, paused)?,
+        };
+        Ok(())
+    }
+
+    /// Holds a combination until NVDA has passed on its last key, as a
+    /// person's hand does. NVDA sends the key on itself for a command that
+    /// moves the caret: it takes a release that comes meanwhile for one it
+    /// sent, and one that comes before leaves it to press the modifier again
+    /// or, now and then, not at all (`keyboardHandler.py`,
+    /// `KeyboardInputGesture.send`). A gesture with NVDA's own key is passed
+    /// on to nobody.
+    fn press(&mut self, scenario: &mut ScenarioRun, keys: &[Keys]) -> io::Result<()> {
+        for combination in keys {
+            let pressed = combination.pressed();
+            if combination.count() == 1 || combination.is_gesture() {
+                scenario.send_keys(&[&pressed])?;
+                continue;
+            }
+            self.nvda.take_arrived()?;
+            let from = self.nvda.log.0.len();
+            scenario.hold_keys(&pressed)?;
+            self.nvda.passed_on(from)?;
+            scenario.release_keys(&pressed)?;
+        }
+        Ok(())
+    }
 }
 
 /// Takes both runs' speech into the scenario's folder.

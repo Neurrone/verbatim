@@ -59,6 +59,33 @@ impl ScenarioRun {
         Ok(())
     }
 
+    /// Presses the keys of `combination`, such as `shift+tab`, down in their
+    /// order, until [`Self::release_keys`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails; the agent then releases them as
+    /// the connection ends.
+    pub(crate) fn hold_keys(&mut self, combination: &str) -> io::Result<()> {
+        self.timeline.push_keys(&[combination]);
+        for key in combination.split('+') {
+            self.last_input = Some(self.agent.press_key(key)?);
+        }
+        Ok(())
+    }
+
+    /// Releases what [`Self::hold_keys`] pressed, the last pressed first.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails.
+    pub(crate) fn release_keys(&mut self, combination: &str) -> io::Result<()> {
+        for key in combination.rsplit('+') {
+            self.last_input = Some(self.agent.release_key(key)?);
+        }
+        Ok(())
+    }
+
     /// Types `text` as real key presses through the agent's `TypeText`,
     /// each character mapped to its key and shift state in the foreground
     /// window's keyboard layout, and numbered like a key stroke. Every

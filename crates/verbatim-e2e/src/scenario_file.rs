@@ -301,13 +301,13 @@ impl Windows {
     }
 
     /// Marks `step` in the run's recording, does it, and waits for its
-    /// evidence. `wait` waits for what the reader does of what the step did
-    /// last.
+    /// evidence. `reader` waits for what the reader does of what the step did
+    /// last, and presses its keys.
     pub(crate) fn step(
         &self,
         step: &Step,
         scenario: &mut ScenarioRun,
-        wait: &mut dyn FnMut(&mut ScenarioRun, After) -> io::Result<()>,
+        reader: &mut dyn Reader,
     ) -> io::Result<()> {
         scenario.mark_step(step)?;
         // The application shows it did the step before the listener is
@@ -315,7 +315,7 @@ impl Windows {
         if let Action::Unheard(unheard) = &step.action {
             self.in_front(scenario)?;
             scenario.suspend_listener()?;
-            self.act(unheard, scenario)?;
+            self.act(unheard, scenario, reader)?;
             held(&step.until, scenario)?;
             return scenario.crash_readers(verbatim_scenario::scenario::ReaderCrash::Listener);
         }
@@ -331,22 +331,27 @@ impl Windows {
             scenario.hold_still(window.pid, true)?;
             scenario.hold_still(listener, false)?;
             for (after, action) in step.then_after() {
-                wait(scenario, after)?;
-                self.act(action, scenario)?;
+                reader.wait(scenario, after)?;
+                self.act(action, scenario, reader)?;
             }
             return Ok(());
         }
-        self.act(&step.action, scenario)?;
+        self.act(&step.action, scenario, reader)?;
         for (after, action) in step.then_after() {
-            wait(scenario, after)?;
-            self.act(action, scenario)?;
+            reader.wait(scenario, after)?;
+            self.act(action, scenario, reader)?;
         }
         held(&step.until, scenario)
     }
 
     /// Does `action`. This alone sends a scenario's input, and only while one
     /// of these windows, or a dialog of one, is in front ([`Self::may_send`]).
-    fn act(&self, action: &Action, scenario: &mut ScenarioRun) -> io::Result<()> {
+    fn act(
+        &self,
+        action: &Action,
+        scenario: &mut ScenarioRun,
+        reader: &mut dyn Reader,
+    ) -> io::Result<()> {
         match action {
             // The run's start, just before the body
             // (`ScenarioRun::starts_and_quits_in_its_place`), started the
@@ -365,8 +370,7 @@ impl Windows {
             Action::Unheard(_) => Err(io::Error::other("unheard is a step's first action")),
             Action::Press(keys) => {
                 self.may_send(keys.iter().all(Keys::is_gesture), scenario)?;
-                let keys: Vec<String> = keys.iter().map(Keys::pressed).collect();
-                scenario.send_keys(&keys.iter().map(String::as_str).collect::<Vec<_>>())
+                reader.press(scenario, keys)
             }
             Action::Hold(key, times) => {
                 self.may_send(false, scenario)?;
@@ -431,6 +435,25 @@ impl Windows {
                     "another window is in front, so no input was sent: {front:?}"
                 ))
             })
+    }
+}
+
+/// What a step needs of the reader it is done with.
+pub(crate) trait Reader {
+    /// Waits for what the reader does of what the step did last.
+    fn wait(&mut self, scenario: &mut ScenarioRun, after: After) -> io::Result<()>;
+
+    /// Presses `keys` one after another, a combination's keys together.
+    fn press(&mut self, scenario: &mut ScenarioRun, keys: &[Keys]) -> io::Result<()> {
+        let keys: Vec<String> = keys.iter().map(Keys::pressed).collect();
+        scenario.send_keys(&keys.iter().map(String::as_str).collect::<Vec<_>>())
+    }
+}
+
+/// Verbatim's wait. Its hook takes a combination however fast it is.
+impl<Wait: FnMut(&mut ScenarioRun, After) -> io::Result<()>> Reader for Wait {
+    fn wait(&mut self, scenario: &mut ScenarioRun, after: After) -> io::Result<()> {
+        self(scenario, after)
     }
 }
 
@@ -529,7 +552,7 @@ impl Live {
         for step in &self.found.scenario.steps {
             let heading = step.heading();
             let mut heard = Vec::new();
-            let wait = &mut |scenario: &mut ScenarioRun, after| {
+            let wait = &mut |scenario: &mut ScenarioRun, after: After| {
                 heard.extend(scenario.speech().take_collected());
                 let speech = scenario.speech();
                 match after {
