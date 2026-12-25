@@ -786,7 +786,7 @@ mod tests {
     }
 
     /// Only what a stopped stream is given first begins with a silent frame. What
-    /// that changes in what is heard, `tests/heard.rs` shows on a sound device.
+    /// that changes in what is heard, `tests/heard/main.rs` shows on a sound device.
     #[test]
     fn only_the_first_write_after_a_stop_begins_with_silence() {
         assert_eq!(Playback::Stopped.lead(), 1);

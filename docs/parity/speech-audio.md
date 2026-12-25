@@ -22,7 +22,7 @@ Verbatim:
 - counts it as unable to start too when its host crashes or hangs on a saved setting, at a start and, once Verbatim can change synthesizer while it runs, at a switch, where the previous synthesizer stays; at a start the last one left is kept instead, speaking without that setting and those after it (Claude, 2026-12-23);
 - says once, when it starts with another synthesizer than the configured one, "Windows OneCore voices could not be started. Using eSpeak NG.", in the voice that did start, after the recording's announcement and before the first focus where that synthesizer has started by then, else behind what waits, the first focus among it, where NVDA says nothing and only logs it (`setSynth`, 539 and 551 to 559); a configured name that no synthesizer has is said as it is written. **Approved** (Dickson, 2026-12-23; that the words may come after the first focus, 2026-12-24);
 - does not write a corrected voice back: a value the synthesizer refused is logged, and the settings file keeps what the user wrote. Verbatim cannot change or save a speech setting, or change the synthesizer, while it runs, until [the speech reducer's phase](../roadmap/speech-reducer.md) builds that;
-- uses the synthesizer's own default voice.
+- uses the synthesizer's own default voice; where that OneCore voice cannot be read or is not installed, one of Windows' language and country, then of its language, then any, as NVDA's OneCore driver chooses every default (`_getDefaultVoice`, `synthDrivers/oneCore.py` 605 to 639), but without looking first for one of the reader's own language when that is set to another than Windows'. That last difference is **Pending** (Claude, 2026-12-25).
 
 **Approved** (Dickson, 2026-12-24).
 
