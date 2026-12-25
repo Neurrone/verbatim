@@ -313,13 +313,14 @@ pub enum Step {
 }
 
 /// What a step from an MSAA object reached, as NVDA's
-/// `IAccessibleHandler.accNavigate` and `accessibleChildren` give it: the
-/// same object at a child id, or an object of its own.
+/// `IAccessibleHandler.accNavigate` and `accessibleChildren` give it: a
+/// child id, or an object of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Stepped<O> {
-    /// Nothing, or an answer that names no `IAccessible`.
+    /// Nothing, an answer that names no `IAccessible`, or a call that failed.
     Nothing,
-    /// The object stepped from, at this child id.
+    /// A child id, never 0: of the object stepped from, or of its parent when
+    /// that object, at child 0, was asked for a sibling.
     Child(i32),
     /// An object of its own, at its own child 0.
     Object(O),

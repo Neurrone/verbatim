@@ -678,7 +678,10 @@ impl<A: Apis> Platform<A> {
         })
     }
 
-    /// A step from an MSAA object.
+    /// A step from an MSAA object. A call that failed in the application
+    /// names nothing, as NVDA's `accNavigate` and `accessibleChildren` take
+    /// it (`nvda/source/IAccessibleHandler/__init__.py` 380 to 387 and 493
+    /// to 499), and so does the number 0.
     pub fn object_step(
         &mut self,
         object: &MsaaObject<A>,
@@ -687,7 +690,7 @@ impl<A: Apis> Platform<A> {
         let reached = match step {
             Step::Navigate(direction) => {
                 let read = self.api.navigate(object.object(), &direction);
-                Self::msaa(read)?
+                Self::reached_or_nothing(read, "a failed accNavigate names nothing")?
             }
             // NVDA's `accessibleChildren(obj, 0, 1)`.
             Step::FirstOfChildren => self.only_child(object, 0)?,
@@ -702,7 +705,7 @@ impl<A: Apis> Platform<A> {
             }
         };
         Ok(match reached {
-            Reached::Nothing | Reached::Other => Stepped::Nothing,
+            Reached::Nothing | Reached::Other | Reached::Child(CHILDID_SELF) => Stepped::Nothing,
             Reached::Child(child) => Stepped::Child(child),
             Reached::Object(reached) => Stepped::Object(self.reached(reached, ChildId::Own)?),
         })
@@ -712,11 +715,28 @@ impl<A: Apis> Platform<A> {
     /// for none.
     fn only_child(&mut self, object: &MsaaObject<A>, start: i32) -> Call<Reached<A::Object>> {
         let read = self.api.children(object.object(), &start, &1);
-        Ok(match Self::msaa(read)?.into_iter().next() {
-            Some(child) => child,
-            // No child at that place, as NVDA's empty list.
-            None => Reached::Nothing,
-        })
+        // No child at that place, as NVDA's empty list, is nothing too.
+        let first = read.map(|read| {
+            read.map(|children| children.into_iter().next().unwrap_or(Reached::Nothing))
+        });
+        Self::reached_or_nothing(first, "a failed AccessibleChildren names nothing")
+    }
+
+    /// What a step's call named, nothing for one that failed in the
+    /// application, which is logged here as `taken`; one refused or missed is
+    /// no fact about it.
+    fn reached_or_nothing(
+        read: Result<Result<Reached<A::Object>, i32>, Unmade<A::Miss>>,
+        taken: &'static str,
+    ) -> Call<Reached<A::Object>> {
+        match read {
+            Ok(Ok(reached)) => Ok(reached),
+            Ok(Err(code)) => {
+                answers::failure(Api::Msaa, code).log_taken(taken);
+                Ok(Reached::Nothing)
+            }
+            Err(unmade) => Err(unmade_error(unmade)),
+        }
     }
 
     /// The MSAA object `object`'s `IAccessible` names at child id `child`,

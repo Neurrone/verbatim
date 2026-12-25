@@ -29,7 +29,7 @@ use windows::core::{BSTR, Interface, Result as WinResult};
 use windows_core::{Error, implement};
 
 use super::passed_on::passed_on;
-use super::{ROLE_ANSWER, role_to_msaa, states_to_msaa};
+use super::{NAVIGATE_ANSWER, ROLE_ANSWER, role_to_msaa, states_to_msaa};
 use crate::hits;
 use crate::tree::SharedTree;
 
@@ -424,6 +424,16 @@ impl IAccessible_Impl for NodeAccessible_Impl {
         };
         hits::hit(hits::Method::AccNavigate);
         alive(&self.tree, self.index)?;
+        match *NAVIGATE_ANSWER
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        {
+            crate::stdin::NavigateAnswer::Fail => {
+                return Err(windows::Win32::Foundation::E_FAIL.into());
+            }
+            crate::stdin::NavigateAnswer::Child(id) => return Ok(VARIANT::from(id)),
+            crate::stdin::NavigateAnswer::Usual => {}
+        }
         let Some(start) = resolve_child(&self.tree, self.index, varstart) else {
             return Err(Error::from_hresult(S_FALSE));
         };

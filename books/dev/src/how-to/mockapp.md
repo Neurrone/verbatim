@@ -23,6 +23,7 @@ target\debug\mockapp.exe --fixture crates\verbatim-api-matrix\fixtures\focus.jso
 - `loop <id> <to>` makes a node give another, or itself, as its last child too, so that the tree loops.
 - `client-identity` makes the root answer as Windows' own client object does: `IAccIdentity` with the window's `OBJID_CLIENT` address, and the window object as its parent (MSAA only).
 - `answer-property <property id> <fail|empty|usual>` makes every UIA `GetPropertyValue` for that property fail, answer empty, or answer as usual again; `answer-acc-role <fail|empty|usual>` does the same for MSAA's role.
+- `answer-acc-navigate <fail|usual|child id>` makes every MSAA object's `accNavigate` fail, answer as usual again, or answer that number.
 - `slow <ms>` answers every provider call that much later from now on; `slow 0` answers at once again.
 - `edit-text <JSON string>` replaces the MSAA edit control's text with the string exactly, by `WM_SETTEXT`, raising no event; a JSON string, so a line break is an escape and a bare line feed stays one.
 - `hang` has the window's thread handle no message until `release`, as a hung application's does; started with `--no-ghosting`, mockapp has asked Windows to put no ghost window in its window's place meanwhile.

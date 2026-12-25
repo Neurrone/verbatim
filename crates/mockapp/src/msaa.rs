@@ -92,6 +92,18 @@ fn give_client_identity(tree: &SharedTree, hwnd: HWND) {
 static ROLE_ANSWER: std::sync::Mutex<crate::stdin::PropertyAnswer> =
     std::sync::Mutex::new(crate::stdin::PropertyAnswer::Usual);
 
+/// How every object answers `accNavigate` (`answer-acc-navigate`).
+static NAVIGATE_ANSWER: std::sync::Mutex<crate::stdin::NavigateAnswer> =
+    std::sync::Mutex::new(crate::stdin::NavigateAnswer::Usual);
+
+/// Has every object answer `accNavigate` as `answer` says from now on
+/// (`answer-acc-navigate`).
+pub(crate) fn answer_acc_navigate(answer: crate::stdin::NavigateAnswer) {
+    *NAVIGATE_ANSWER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = answer;
+}
+
 /// Has every object answer `accRole` as `answer` says from now on
 /// (`answer-acc-role`).
 pub(crate) fn answer_acc_role(answer: crate::stdin::PropertyAnswer) {

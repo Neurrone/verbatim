@@ -49,7 +49,39 @@ fn value() {
         assert_eq!(path_name(&reached), name, "{child} {moves:?}");
     }
     drop(app);
+    navigation_by_number_and_by_failure();
     named_children();
+}
+
+/// An `accNavigate` that answers a number names, for an object's sibling, a
+/// child of the object's parent, and for its first child, a child of its own
+/// (NVDA's `IAccessibleHandler/__init__.py` 500 to 506). One that fails, or
+/// answers 0, leaves a first or last child to `AccessibleChildren`
+/// (`NVDAObjects/IAccessible/__init__.py` 1311 to 1347), and gives no sibling.
+fn navigation_by_number_and_by_failure() {
+    use StepMove::{FirstChild, LastChild, Next, Previous};
+    let mut app = MockApp::start_tree(Api::Msaa);
+    for (navigates, step, name) in [
+        ("1", Next, Ok(text("Fruit"))),
+        ("1", Previous, Ok(text("Fruit"))),
+        ("2", FirstChild, Ok(text("Box"))),
+        ("0", Next, Err(0)),
+        ("0", FirstChild, Ok(text("Apples"))),
+        ("fail", FirstChild, Ok(text("Apples"))),
+        ("fail", LastChild, Ok(text("Box"))),
+        ("fail", Next, Err(0)),
+    ] {
+        app.apply(&format!("answer-acc-navigate {navigates}"));
+        let moves: &'static [StepMove] = match step {
+            FirstChild => &[FirstChild],
+            LastChild => &[LastChild],
+            Next => &[Next],
+            Previous => &[Previous],
+            StepMove::Parent => &[StepMove::Parent],
+        };
+        let reached = answer(&app, Child::Notes, along(moves));
+        assert_eq!(path_name(&reached), name, "{navigates} {step:?}");
+    }
 }
 
 /// The child an object names as focused or selected: mockapp's list names an

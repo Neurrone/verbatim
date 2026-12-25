@@ -93,7 +93,10 @@ impl<P: Apis> Finder<'_, P> {
     /// (`NVDAObjects/IAccessible/__init__.py` 1263 to 1369), one
     /// `accNavigate` from its child id, then for a child at child 0 alone
     /// `AccessibleChildren`'s first or last, each child id checked as
-    /// NVDA's, and an object of another window in that window's API, as
+    /// NVDA's, a number for the sibling of an object at child 0 taken as a
+    /// child of its parent
+    /// (`IAccessibleHandler/__init__.py` 500 to 506), and an object of
+    /// another window in that window's API, as
     /// `correctAPIForRelation` gives it (`NVDAObjects/window/__init__.py`
     /// 319 to 330).
     // TODO(port): a window's own object steps by NVDA's usable windows
@@ -109,6 +112,7 @@ impl<P: Apis> Finder<'_, P> {
         cache: &[UiaPropertyId],
     ) -> Call<Option<Node<P>>> {
         let child = self.platform.object_ids(object)?.held_child;
+        let sibling = matches!(direction, NavDir::Next | NavDir::Previous);
         let mut stepped = self
             .platform
             .object_step(object, Step::Navigate(direction))?;
@@ -121,6 +125,12 @@ impl<P: Apis> Finder<'_, P> {
         }
         let reached = match stepped {
             Stepped::Nothing => return Ok(None),
+            Stepped::Child(to) if child == 0 && sibling => {
+                let Some(parent) = self.platform.object_parent(object)? else {
+                    return Ok(None);
+                };
+                self.platform.object_child(&parent, to)?
+            }
             Stepped::Child(to) => {
                 // NVDA's sanity check of the child id (1273 to 1283, 1295
                 // to 1305, 1320 to 1328, 1348 to 1356).

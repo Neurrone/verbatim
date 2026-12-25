@@ -366,6 +366,10 @@ fn apply(hwnd: HWND, context: &'static WindowContext, command: Command) -> bool 
             msaa::answer_acc_role(answer);
             Ok(())
         }
+        Command::AnswerAccNavigate(answer) => {
+            msaa::answer_acc_navigate(answer);
+            Ok(())
+        }
         Command::Hold => {
             hits::hold_next();
             Ok(())

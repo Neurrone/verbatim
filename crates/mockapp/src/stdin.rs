@@ -6,7 +6,8 @@
 //! `unlink <id>`,
 //! `client-identity`, `slow <ms>`,
 //! `answer-property <property id> <fail|empty|usual>`,
-//! `answer-acc-role <fail|empty|usual>`, `thread-window`,
+//! `answer-acc-role <fail|empty|usual>`,
+//! `answer-acc-navigate <fail|usual|child id>`, `thread-window`,
 //! `close-thread-window <hwnd>`, `edit-text <JSON string>`, `hold`, `release`, `hang`,
 //! and `quit`.
 //! Parsing runs on a dedicated thread (reading stdin blocks, and the window
@@ -30,6 +31,17 @@ pub(crate) enum PropertyAnswer {
     Fail,
     /// The call answers `VT_EMPTY`.
     Empty,
+    /// The call answers as usual.
+    Usual,
+}
+
+/// How every object answers `accNavigate` (`answer-acc-navigate`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NavigateAnswer {
+    /// The call fails with `E_FAIL`.
+    Fail,
+    /// The call answers this number (`VT_I4`).
+    Child(i32),
     /// The call answers as usual.
     Usual,
 }
@@ -67,6 +79,10 @@ pub(crate) enum Command {
     /// (`VT_EMPTY`), as an object with no role does, or answers as usual
     /// again: `answer-property`'s counterpart for MSAA's role. MSAA-only.
     AnswerAccRole(PropertyAnswer),
+    /// `answer-acc-navigate fail`, `... usual` or `... <child id>`: from now
+    /// on every object's `accNavigate` fails (`E_FAIL`), answers as usual
+    /// again, or answers that number (`VT_I4`). MSAA-only.
+    AnswerAccNavigate(NavigateAnswer),
     /// `thread-window`: makes a hidden top-level window on a UI thread of
     /// its own, which runs its message loop for as long as mockapp runs,
     /// and answers `thread-window <hwnd>`, the window's decimal handle: a
@@ -209,6 +225,15 @@ fn property_answer(word: &str) -> Option<PropertyAnswer> {
     }
 }
 
+/// How `accNavigate` is answered: `fail`, `usual` or a child id.
+fn navigate_answer(word: &str) -> Option<NavigateAnswer> {
+    Some(match word {
+        "fail" => NavigateAnswer::Fail,
+        "usual" => NavigateAnswer::Usual,
+        id => NavigateAnswer::Child(id.parse().ok()?),
+    })
+}
+
 /// What one stdin line is.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Parsed {
@@ -292,6 +317,7 @@ fn command(line: &str) -> Option<Line> {
                 "slow" => Command::Slow(rest.parse().ok()?),
                 "answer-property" => answer_property(rest)?,
                 "answer-acc-role" => Command::AnswerAccRole(property_answer(rest)?),
+                "answer-acc-navigate" => Command::AnswerAccNavigate(navigate_answer(rest)?),
                 "thread-window" if rest.is_empty() => Command::ThreadWindow,
                 "close-thread-window" => Command::CloseThreadWindow(rest.parse().ok()?),
                 "edit-text" => Command::EditText(serde_json::from_str(rest).ok()?),
@@ -478,6 +504,18 @@ mod tests {
         assert_eq!(
             window("answer-acc-role usual"),
             Some(Command::AnswerAccRole(PropertyAnswer::Usual))
+        );
+        assert_eq!(
+            window("answer-acc-navigate fail"),
+            Some(Command::AnswerAccNavigate(NavigateAnswer::Fail))
+        );
+        assert_eq!(
+            window("answer-acc-navigate 2"),
+            Some(Command::AnswerAccNavigate(NavigateAnswer::Child(2)))
+        );
+        assert_eq!(
+            window("answer-acc-navigate usual"),
+            Some(Command::AnswerAccNavigate(NavigateAnswer::Usual))
         );
         assert_eq!(window("thread-window"), Some(Command::ThreadWindow));
         assert_eq!(

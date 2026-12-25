@@ -300,6 +300,96 @@ fn an_msaa_relation_to_an_object_is_read_in_its_window() {
     assert_eq!(no_last, None);
 }
 
+/// A number `accNavigate` answers for the sibling of an object at child 0 is a
+/// child of the object's parent (`nvda/source/IAccessibleHandler/__init__.py`
+/// 500 to 506), read in the parent's window; with no parent, or a parent read
+/// that fails, there is none; and a number for a simple child is its own
+/// object's.
+#[test]
+fn a_number_for_an_objects_sibling_is_a_child_of_its_parent() {
+    const LIST: WindowHandle = WindowHandle::of::<52>();
+    let at = |child| HeldIds {
+        event: None,
+        held_child: child,
+    };
+    let sibling = |step, direction, parent: Result<Option<ObjectId>, CallError>| {
+        msaa_related(0, step, |script| {
+            script.object_ids(el("item"), at(0));
+            script.object_step(
+                el("item"),
+                Step::Navigate(direction),
+                Ok::<_, CallError>(Stepped::<ObjectId>::Child(4)),
+            );
+            let named = matches!(parent, Ok(Some(_)));
+            script.object_parent(el("item"), parent);
+            if named {
+                script.object_child(el("above"), 4, el("fourth"));
+                script.object_window(el("fourth"), Ok::<_, CallError>(LIST));
+                place(script, (LIST, "SysListView32", NOTEPAD), false);
+                script.object_ids(el("fourth"), at(4));
+            }
+        })
+    };
+    for (step, direction) in [
+        (StepMove::Next, NavDir::Next),
+        (StepMove::Previous, NavDir::Previous),
+    ] {
+        assert_eq!(sibling(step, direction, Ok(Some(el("above")))), Some(4));
+        assert_eq!(sibling(step, direction, Ok(None)), None);
+        let failed = CallError::Failed(AppFailure::Unreadable);
+        assert_eq!(sibling(step, direction, Err(failed)), None);
+    }
+}
+
+/// An `accNavigate` that fails, or answers the number 0, names nothing: a
+/// first or last child is then `AccessibleChildren`'s, whose failure is none,
+/// and a sibling is none
+/// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 1263 to 1347).
+#[test]
+fn a_failed_navigation_leaves_the_child_to_the_children() {
+    const LIST: WindowHandle = WindowHandle::of::<52>();
+    let at = |child| HeldIds {
+        event: None,
+        held_child: child,
+    };
+    let failed = || Err::<Stepped<ObjectId>, _>(CallError::Failed(AppFailure::Unreadable));
+    for navigated in [failed(), Ok(Stepped::Child(0))] {
+        for (step, direction, one) in [
+            (
+                StepMove::FirstChild,
+                NavDir::FirstChild,
+                Step::FirstOfChildren,
+            ),
+            (StepMove::LastChild, NavDir::LastChild, Step::LastOfChildren),
+        ] {
+            let reached = msaa_related(0, step, |script| {
+                script.object_ids(el("item"), at(0));
+                script.object_step(el("item"), Step::Navigate(direction), navigated.clone());
+                script.object_step(
+                    el("item"),
+                    one,
+                    Ok::<_, CallError>(Stepped::<ObjectId>::Child(1)),
+                );
+                script.object_child(el("item"), 1, el("only"));
+                place(script, (LIST, "SysListView32", NOTEPAD), false);
+                script.object_ids(el("only"), at(1));
+            });
+            assert_eq!(reached, Some(1), "{step:?} {navigated:?}");
+            let neither = msaa_related(0, step, |script| {
+                script.object_ids(el("item"), at(0));
+                script.object_step(el("item"), Step::Navigate(direction), navigated.clone());
+                script.object_step(el("item"), one, failed());
+            });
+            assert_eq!(neither, None, "{step:?} {navigated:?}");
+        }
+        let sibling = msaa_related(0, StepMove::Next, |script| {
+            script.object_ids(el("item"), at(0));
+            script.object_step(el("item"), Step::Navigate(NavDir::Next), navigated.clone());
+        });
+        assert_eq!(sibling, None, "{navigated:?}");
+    }
+}
+
 /// The child an object names as focused or as selected is reached as the object
 /// names it, by its child id or as an object of its own: itself or nothing is
 /// no child, a simple child is not asked, and a call that fails gives none, as
