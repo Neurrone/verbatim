@@ -67,8 +67,8 @@ Designs: [logging and latency](../../books/dev/src/reference/adr/0011-logging-an
 The rewrite's own tests, checks, test tooling and cleanup, which no feature depends on. They are done between phases, or when something needs one, and do not wait for this phase.
 
 - [ ] The live scenarios marked `local-only` tried on GitHub (Dickson, 2026-12-26). Each that passes there repeatedly runs there on every push, and the rest keep the mark with the reason that the trial found:
-  - *All of them on the Windows 11 ARM64 runner* (`windows-11-arm`), where the real-API matrix already runs and no live scenario has. To learn first: whether it has Windows 11's Notepad, and how long the synthesizer and a run take there. It would be the first live run on ARM64.
-  - *`web_page_lines` on the Windows Server runner too,* since Edge was marked without a try.
+  - *All of them on the Windows 11 ARM64 runner* (`windows-11-arm`), where the real-API matrix already runs and no live scenario has. It is Windows 11 Enterprise 25H2 with Edge, by [its software list](https://github.com/actions/runner-images/blob/main/images/windows/Windows11-Arm64-Readme.md). To learn first: whether it has Windows 11's Notepad, which the list does not say, and if not, whether the job can install it from the Microsoft Store by `winget`; and how long the synthesizer and a run take there. It would be the first live run on ARM64.
+  - *`web_page_lines` on the Windows Server runner too,* since Edge was marked without a try and that runner has it installed.
   - *`folder_options` on Windows Server:* its controls listed there and on Windows 11 and compared. If the General page's radio buttons, the check boxes and enough of the View page's tree are the same, the scenario uses only those and loses its mark. That they differ is so far a claim that nobody checked.
   - *The three that open a folder in File Explorer* fail on Windows Server for a cause not found ([flaky tests](../flaky-tests.md)).
 - [ ] The phase-end architecture review of what changed since the layout audit, which is held and decided ([architecture](../../books/dev/src/explanation/architecture.md)).
