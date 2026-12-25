@@ -731,6 +731,7 @@ fn contract() {}
             "ComparePoints",
             Status::Planned {
                 phase: "skeleton".to_owned(),
+                item: None,
             },
         )];
         assert_eq!(

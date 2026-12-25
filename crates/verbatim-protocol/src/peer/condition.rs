@@ -80,6 +80,9 @@ pub enum When<'a> {
 pub trait Guard:
     Clone + fmt::Debug + Serialize + DeserializeOwned + NamesIds + guard::Sealed
 {
+    /// Whether it is [`TextCondition`], the one a step over a text takes.
+    const OF_TEXT: bool;
+
     /// When a step under `when` runs.
     fn view(when: Option<&Self>) -> When<'_>;
 
@@ -96,6 +99,8 @@ impl guard::Sealed for Condition {}
 impl guard::Sealed for TextCondition {}
 
 impl Guard for Condition {
+    const OF_TEXT: bool = false;
+
     fn view(when: Option<&Self>) -> When<'_> {
         when.map_or(When::Always, When::Step)
     }
@@ -106,6 +111,8 @@ impl Guard for Condition {
 }
 
 impl Guard for TextCondition {
+    const OF_TEXT: bool = true;
+
     fn view(when: Option<&Self>) -> When<'_> {
         when.map_or(When::Always, When::Text)
     }

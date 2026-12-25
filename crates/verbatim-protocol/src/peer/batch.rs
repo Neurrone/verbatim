@@ -254,6 +254,16 @@ macro_rules! steps {
             /// declares them: the real-API matrix's step rows
             /// ([`crate::matrix`]).
             pub const ALL: &'static [OpKind] = &[$( OpKind::$step, )+ $( OpKind::$walk, )+];
+
+            /// Whether a step of the kind is over a text: those take a
+            /// [`TextCondition`].
+            #[must_use]
+            pub const fn is_text(self) -> bool {
+                match self {
+                    $( Self::$step => <$guard as Guard>::OF_TEXT, )+
+                    $( Self::$walk => false, )+
+                }
+            }
         }
 
         impl Op {

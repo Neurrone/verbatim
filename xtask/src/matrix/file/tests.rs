@@ -12,7 +12,7 @@ fn phases() -> Vec<String> {
     let mut phases: Vec<String> = index
         .split("](roadmap/")
         .skip(1)
-        .filter_map(|rest| rest.split_once(".md)").map(|(stem, _)| stem.to_owned()))
+        .filter_map(|rest| rest.split_once(".md").map(|(stem, _)| stem.to_owned()))
         .collect();
     phases.sort();
     phases.dedup();
@@ -21,7 +21,18 @@ fn phases() -> Vec<String> {
 
 fn check_with_phases(text: &str) -> Vec<String> {
     let phases = phases();
-    let phases: Vec<&str> = phases.iter().map(String::as_str).collect();
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/roadmap");
+    let phases: Vec<(String, String)> = phases
+        .into_iter()
+        .map(|stem| {
+            let text = std::fs::read_to_string(folder.join(format!("{stem}.md"))).unwrap();
+            (stem, text)
+        })
+        .collect();
+    let phases: Vec<(&str, &str)> = phases
+        .iter()
+        .map(|(stem, text)| (stem.as_str(), text.as_str()))
+        .collect();
     check(text, &phases)
 }
 
@@ -250,5 +261,50 @@ fn a_reads_outcomes_leave_out_what_cannot_miss_and_what_step_read_covers() {
     assert_eq!(
         outcomes(RowKind::Step, "Read", msaa),
         ["value", "gone", "hang"]
+    );
+}
+
+/// The `uia-remote` cell of `step FindText` made `cell`, and the problems.
+fn with_find_text_remote(cell: &str) -> Vec<String> {
+    let (before, row) = FILE.split_once("step FindText\n").unwrap();
+    let (uia, rest) = row.split_once("\n  uia-remote: ").unwrap();
+    let (_, rest) = rest.split_once('\n').unwrap();
+    check_with_phases(&format!(
+        "{before}step FindText\n{uia}\n  uia-remote: {cell}\n{rest}"
+    ))
+}
+
+#[test]
+fn a_planned_program_names_an_open_item_of_its_phase() {
+    let line = line_of(FILE, "step FindText");
+    // No such item, and one that is done.
+    for (phase, item) in [
+        ("terminals", "No such item"),
+        ("skeleton", "The matrix's file, its build check"),
+    ] {
+        assert_eq!(
+            with_find_text_remote(&format!("planned {phase}: {item}")),
+            [format!(
+                "matrix.txt:{line}: `step FindText`'s `uia-remote` cell: no open item of docs/roadmap/{phase}.md contains `{item}`"
+            )]
+        );
+    }
+    let unnamed = with_find_text_remote("planned terminals");
+    assert!(
+        unnamed
+            .iter()
+            .any(|problem| problem.contains("names its item")),
+        "{unnamed:?}"
+    );
+}
+
+#[test]
+fn a_text_step_of_ui_automations_is_never_said_impossible_for_a_program() {
+    let line = line_of(FILE, "step FindText");
+    assert_eq!(
+        with_find_text_remote("not applicable, run by calls"),
+        [format!(
+            "matrix.txt:{line}: `step FindText` is over a text and UI Automation does it, so a remote program can: its `uia-remote` cell is `supported contract` or `planned <phase>: <item>`"
+        )]
     );
 }

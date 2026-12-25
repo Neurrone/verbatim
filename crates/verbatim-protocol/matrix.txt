@@ -10,6 +10,10 @@
 #
 # A cell is "supported <test module>", "supported contract" (uia-remote only),
 # "planned <phase>", a file in docs/roadmap/, or "not applicable, <reason>".
+# In uia-remote a planned cell is "planned <phase>: <item>", words of an open
+# item of that file, and a step over a text is not applicable only where no
+# remote operation can do it. The other steps there, and the reads, run by
+# calls with no item yet that would make them programs.
 # The acts are Win32 calls with no accessibility API, so their cells are in
 # the messages column, the column of Windows' own window calls.
 
@@ -42,7 +46,7 @@ step IsOneOf
 
 step Activate
   uia: planned events-objects
-  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
+  uia-remote: not applicable, no instruction of a remote operation invokes a control
   msaa: planned events-objects
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
@@ -51,7 +55,7 @@ step Activate
 
 step TakeFocus
   uia: planned events-objects
-  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
+  uia-remote: not applicable, no instruction of a remote operation gives the focus
   msaa: planned events-objects
   messages: not applicable, a step on the accessibility tree, which no window message walks
   ia2: planned browse
@@ -78,7 +82,7 @@ step ReadText
 
 step ReadTextWithFormatting
   uia: supported uia::step_read_text_with_formatting
-  uia-remote: planned text
+  uia-remote: planned skeleton: Text read together with its controls and formatting
   msaa: not applicable, MSAA has no text interface, and a classic edit control's text is read plain by ReadText
   messages: not applicable, an edit control's messages give no formatting
   ia2: planned browse
@@ -114,7 +118,7 @@ step Select
 
 step Locate
   uia: planned events-objects
-  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
+  uia-remote: planned review: navigatorObject_currentDimensions
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned events-objects
   ia2: planned browse
@@ -122,8 +126,8 @@ step Locate
   office: planned office-word-outlook
 
 step MoveBySentence
-  uia: planned events-objects
-  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
+  uia: not applicable, UI Automation has no sentence unit
+  uia-remote: not applicable, UI Automation has no sentence unit
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned events-objects
   ia2: planned browse
@@ -150,7 +154,7 @@ step Move
 
 step FindText
   uia: planned events-objects
-  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
+  uia-remote: planned terminals: The terminal's own reading features
   msaa: not applicable, MSAA has no text interface: an MSAA object's text is read by window messages or IAccessible2
   messages: planned events-objects
   ia2: planned browse
@@ -159,7 +163,7 @@ step FindText
 
 step ReadColours
   uia: planned events-objects
-  uia-remote: not applicable, run by calls: the Windows Platform runs it as no program
+  uia-remote: planned terminals: The terminal's own reading features
   msaa: not applicable, a terminal's colours are read through UI Automation's text
   messages: not applicable, a terminal's colours are read through UI Automation's text
   ia2: not applicable, a terminal's screen, never an IAccessible2 document

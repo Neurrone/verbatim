@@ -99,6 +99,9 @@ pub enum Status {
     Planned {
         /// The phase, a file's stem in `docs/roadmap/`.
         phase: String,
+        /// In the [`CONTRACT_COLUMN`], words of the open item of the phase
+        /// that builds it; none in any other column.
+        item: Option<String>,
     },
     /// Never filled.
     NotApplicable {
@@ -340,6 +343,17 @@ fn parse_cell(column: &str, cell: &str) -> Result<Status, String> {
         });
     }
     if let Some(phase) = cell.strip_prefix("planned ") {
+        // A step no program runs yet needs the item that builds one, so that
+        // the program is planned and not found missing in use.
+        let (phase, item) = match phase.split_once(": ") {
+            Some((phase, item)) => (phase, Some(item.trim())),
+            None => (phase, None),
+        };
+        if (column == CONTRACT_COLUMN) != item.is_some_and(|item| !item.is_empty()) {
+            return Err(format!(
+                "a planned `{CONTRACT_COLUMN}` cell, and no other, names its item, `planned <phase>: <item>`, not `{cell}` in `{column}`"
+            ));
+        }
         if phase.is_empty() || !phase.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
             return Err(format!(
                 "`{phase}` in the `{column}` cell is not a phase's name"
@@ -347,6 +361,7 @@ fn parse_cell(column: &str, cell: &str) -> Result<Status, String> {
         }
         return Ok(Status::Planned {
             phase: phase.to_owned(),
+            item: item.map(str::to_owned),
         });
     }
     if cell == "supported contract" {
@@ -382,10 +397,13 @@ fn parse_cell(column: &str, cell: &str) -> Result<Status, String> {
 /// parse, a member of the four lists with no row, a row that is no member
 /// or is there twice, rows out of the lists' order, and a planned cell
 /// whose phase is not one of `phases`, the stems of the files in
-/// `docs/roadmap/`.
+/// `docs/roadmap/` with their text; an item that no open item of its phase
+/// contains; and a step over a text whose `uia-remote` cell says that no
+/// remote operation can do it, while its `uia` cell does not say the same
+/// of UI Automation.
 #[cfg(test)]
 #[must_use]
-pub fn check(text: &str, phases: &[&str]) -> Vec<String> {
+pub fn check(text: &str, phases: &[(&str, &str)]) -> Vec<String> {
     let (rows, mut problems) = parse(text);
     let members = members();
     for (kind, name) in &members {
@@ -419,16 +437,43 @@ pub fn check(text: &str, phases: &[&str]) -> Vec<String> {
             ));
         }
         for (column, cell) in COLUMNS.iter().zip(&row.cells) {
-            if let Status::Planned { phase } = cell
-                && !phases.contains(&phase.as_str())
-            {
+            let Status::Planned { phase, item } = cell else {
+                continue;
+            };
+            let Some((_, roadmap)) = phases.iter().find(|(stem, _)| stem == phase) else {
                 problems.push(format!(
                     "matrix.txt:{}: `{} {}`'s `{column}` cell plans phase `{phase}`, which has no file in docs/roadmap/",
                     row.line,
                     row.kind.word(),
                     row.name
                 ));
+                continue;
+            };
+            let open = |item: &String| {
+                roadmap
+                    .lines()
+                    .any(|line| line.trim_start().starts_with("- [ ] ") && line.contains(item))
+            };
+            if let Some(item) = item.as_ref().filter(|item| !open(item)) {
+                problems.push(format!(
+                    "matrix.txt:{}: `{} {}`'s `{column}` cell: no open item of docs/roadmap/{phase}.md contains `{item}`",
+                    row.line,
+                    row.kind.word(),
+                    row.name
+                ));
             }
+        }
+        if let [uia, Status::NotApplicable { .. }, ..] = &row.cells
+            && !matches!(uia, Status::NotApplicable { .. })
+            && row.kind == RowKind::Step
+            && verbatim_protocol::peer::batch::OpKind::ALL
+                .iter()
+                .any(|kind| kind.is_text() && format!("{kind:?}") == row.name)
+        {
+            problems.push(format!(
+                "matrix.txt:{}: `step {}` is over a text and UI Automation does it, so a remote program can: its `{CONTRACT_COLUMN}` cell is `supported contract` or `planned <phase>: <item>`",
+                row.line, row.name
+            ));
         }
     }
     // Once every member has one row and nothing else, a row whose place
