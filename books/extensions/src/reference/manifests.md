@@ -21,7 +21,7 @@ A module with code also has:
 
 - `component`: its compiled file.
 - `reads`: what a global module may read: applications, or `focus` and `foreground` for those two in any program.
-- `[[hooks]]`: `hook`, `kinds`, `backend`, `match` ([Matchers](matchers.md)) and `on-cancel`, `"pass"` or `"handled"`.
+- `[[hooks]]`: `hook`, `backend`, `match`, with the event's `kind` in it ([Matchers](matchers.md)), and `on-cancel`, `"pass"` or `"handled"`.
 - `[[commands]]`: `id`, `gestures`, `description` and `pass-through`.
 - `[[settings]]`: `id`, `label`, `kind` (`toggle`, `choice`, `number` or `text`), `default`, and `choices` for a choice.
 - `reads-settings`: the Verbatim settings it may see.

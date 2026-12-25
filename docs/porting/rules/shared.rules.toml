@@ -9,7 +9,7 @@ applications = "any"
 [[file.rules]]
 id = "windows-forms-class"
 [file.rules.match]
-raw-window-class = { prefix = "WindowsForms" }
+raw-window-class.prefix = "WindowsForms"
 [file.rules.action]
 read-class-as = { after = ".", before = ".app." }
 
@@ -17,7 +17,7 @@ read-class-as = { after = ".", before = ".app." }
 [[file.rules]]
 id = "atl-class"
 [file.rules.match]
-raw-window-class = { prefix = "ATL:" }
+raw-window-class.prefix = "ATL:"
 [file.rules.action]
 read-class-as = { after = ":" }
 

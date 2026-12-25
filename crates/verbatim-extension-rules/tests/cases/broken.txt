@@ -268,11 +268,11 @@ match.parent: holds no fact, so it would match everything
 
 # a plain list of states
 both | states = ["focused", "selected"]
-match.states: can hold several at once, so write { any-of = [...] } or { all-of = [...] }
+match.states: can hold several at once, so write `states.any-of = [...]` or `states.all-of = [...]`
 
 # a plain list of patterns
 uia | supports = ["value", "text"]
-match.supports: can hold several at once, so write { any-of = [...] } or { all-of = [...] }
+match.supports: can hold several at once, so write `supports.any-of = [...]` or `supports.all-of = [...]`
 
 # a group that is no list
 both | any-of = { role = "pane" }
@@ -290,9 +290,9 @@ match.role: is an empty list, which can never match
 both | name = { regex = "a.*" }
 match.name.regex: is not a test of a value; there are any-of, all-of, prefix, contains, has-word, at-least, below, blank and missing; a rule cannot compare two facts
 
-# not inside a value
+# not after a list of states
 both | states = { not = "focused" }
-match.states.not: is not a test of a value; there are any-of, all-of, prefix, contains, has-word, at-least, below, blank and missing; a rule cannot compare two facts
+match.states.not: stands before what it denies: write `not.states`
 
 # all-of on a fact with one value
 both | role = { all-of = ["pane", "list"] }
@@ -696,7 +696,7 @@ action.set.role: "edit" is not a role; did you mean "editable-text"?
 
 # set, an unknown presentation
 both | role = "pane" | set.presentation = "none"
-action.set.presentation: "none" is not a presentation
+action.set.presentation: "none" is not a presentation; there are layout, content
 
 # set, a number for a name
 both | role = "pane" | set.name = 1
@@ -704,11 +704,11 @@ action.set.name: must be a text or { from = "a fact" }; `clear` empties it
 
 # an unknown transform
 both | role = "pane" | transform.name = "upper-case"
-action.transform.name: "upper-case" is not a transform
+action.transform.name: "upper-case" is not a transform; there are strip-ampersand, trim
 
 # clear, an unknown property
 both | role = "pane" | clear = "role"
-action.clear: "role" is not a name it takes
+action.clear: "role" is not a name it takes; there are name, value, description, position
 
 # an unknown state to add
 both | role = "pane" | add-states = "ticked"
@@ -1029,3 +1029,55 @@ match.description.from: is not a test of a value; there are any-of, all-of, pref
 # silent in speech for a change
 both | kind = "name-change" | "silent-in-speech"
 match.kind: `silent-in-speech` is only for focus, foreground, menu-start, not "name-change"; to leave out any other event, write `action = "refuse"`
+
+# not over two facts of a parent
+both | role = "pane" ; not.parent.role = "pane" ; not.parent.name = "x"
+match.not.parent: holds several facts; write `not.parent.any-of = [{ ... }, { ... }]` if none of them may be true, or `not.parent.all-of = [{ ... }, { ... }]` if they may not all be true together
+
+# ... two steps away, in a list
+both | role = "pane" ; any-of = [{ not.parent.child.role = "pane", not.parent.child.states = "busy" }]
+match.any-of[1].not.parent.child: holds several facts; write `not.parent.child.any-of = [{ ... }, { ... }]` if none of them may be true, or `not.parent.child.all-of = [{ ... }, { ... }]` if they may not all be true together
+
+# ... of the control that has the focus
+msaa | kind = "focus" ; role = "pane" ; not.current-focus.role = "list" ; not.current-focus.states = "busy" | "refuse"
+match.not.current-focus: holds several facts; write `not.current-focus.any-of = [{ ... }, { ... }]` if none of them may be true, or `not.current-focus.all-of = [{ ... }, { ... }]` if they may not all be true together
+
+# not over two tests of one text
+both | role = "pane" ; not.name.prefix = "a" ; not.name.contains = "b"
+match.not: holds several facts; write `not.any-of = [{ ... }, { ... }]` if none of them may be true, or `not.all-of = [{ ... }, { ... }]` if they may not all be true together
+
+# ... of one attribute of a parent
+msaa | role = "pane" ; not.parent.attributes.tag.prefix = "a" ; not.parent.attributes.tag.contains = "b"
+match.not.parent: holds several facts; write `not.parent.any-of = [{ ... }, { ... }]` if none of them may be true, or `not.parent.all-of = [{ ... }, { ... }]` if they may not all be true together
+
+# not after a name
+both | name.not = "x"
+match.name.not: stands before what it denies: write `not.name`
+
+# ... of a parent, with blank after it
+both | role = "pane" ; parent.name.not.blank = true
+match.parent.name.not: stands before what it denies: write `not.name`
+
+# ... after an attribute
+msaa | attributes.tag.not = "ul"
+match.attributes.tag.not: stands before what it denies: write `not.attributes.tag`
+
+# ... after a count
+both | role = "pane" ; child-count.not = 1
+match.child-count.not: stands before what it denies: write `not.child-count`
+
+# ... after a kind, which no group may hold
+both | kind.not = "focus" | "refuse"
+match.kind.not: is not a test of a value; there are any-of, all-of, prefix, contains, has-word, at-least, below, blank and missing; a rule cannot compare two facts
+
+# a change above the match
+file | applications = ["notepad"] ; [[rules]] ; id = "a" ; set.name = "b" ; action = "refuse" ; [rules.match] ; kind = "focus"
+set: is not a key of a rule; it must stand below `[rules.action]`
+
+# an action on an event as a line of its own
+file | applications = ["notepad"] ; [[rules]] ; id = "a" ; refuse = true ; action = "refuse" ; [rules.match] ; kind = "focus"
+refuse: is not a key of a rule; write `action = "refuse"`
+
+# a shortcut to clear
+both | role = "pane" | clear = "shortcut"
+action.clear: "shortcut" is not a name it takes; there are name, value, description, position

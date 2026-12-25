@@ -166,8 +166,14 @@ msaa | name = { missing = false, prefix = "a" } ; value.blank = false ; attribut
 # a missing focus, version and parent window
 msaa | kind = "focus" ; current-focus.missing = true ; application-version.missing = true ; parent-window-class.missing = false | "refuse"
 
-# one fact with two tests denied
-msaa | not.name = { prefix = "a", contains = "b" }
+# two tests of one text that may not both hold
+msaa | not.all-of = [{ name.prefix = "a" }, { name.contains = "b" }]
+
+# several facts of an ancestor that may not all hold of one
+msaa | role = "pane" ; not.ancestor.all-of = [{ window-class = "a" }, { states = "focused" }]
+
+# a denial inside the denial of a path
+both | role = "pane" ; not.parent.not.role = "list"
 
 # a level from another control
 both | role = "row" | set.level = { from = "parent.value" }

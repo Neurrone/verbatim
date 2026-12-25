@@ -15,15 +15,15 @@ This tutorial is a draft written against the API designed for the extensions pha
 Make a folder `calculator` in the developer folder, with this `module.toml`:
 
 ```toml
-kind = "app"
-applications = ["calculatorapp.exe", "calculator.exe"]
+applications = ["calculatorapp", "calculator"]
 component = "calculator.wasm"
 
 [[hooks]]
 hook = "on-event"
-kinds = ["notification"]
 backend = "uia"
-match = { activity-id = "DisplayUpdated" }
+[hooks.match]
+kind = "notification"
+activity = "DisplayUpdated"
 ```
 
 `applications` lists both names Calculator's executable has had. The hook is registered only for Calculator's `DisplayUpdated` notification, so Verbatim calls your code for nothing else.

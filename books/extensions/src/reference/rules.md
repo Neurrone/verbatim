@@ -55,12 +55,13 @@ A fact can be tested in these ways:
 
 - Equal: `role = "pane"`.
 - Any of several: `role = ["cell", "row-header"]`.
-- Part of a text: `name = { prefix = "Search" }` for its start, `{ contains = "Search" }` for anywhere, `{ has-word = "Search" }` for a whole word.
-- A number: `{ at-least = 10 }`, `{ below = 20 }`. A program's version is written as text, `"16.0"`.
-- `states` and `supports` can hold several at once, so a list must say which it means: `states = { all-of = ["focused", "selected"] }`, or `any-of`.
+- Part of a text: `name.prefix = "Search"` for its start, `name.contains` for anywhere, `name.has-word` for a whole word. A `*` in a text is only a star.
+- A number: `control-id.at-least = 10`, `control-id.below = 20`. A program's version is written as text, `"16.0"`.
+- `states` and `supports` can hold several at once, so a list must say which it means: `states.all-of = ["focused", "selected"]`, or `states.any-of`. One state alone is `states = "focused"`.
 - Nothing to say: `name.blank = true`, for a name that is absent, empty or only spaces. `name.missing = true`, in MSAA, is for one absent, only spaces, or whose one reading failed; an empty name is not missing.
-- `not`, `any-of` and `all-of` also combine whole groups of facts. At most three of `not` and `any-of` may stand inside each other.
-- `parent`, `previous`, `next`, `first-child`, `last-child`, `ancestor` and `child` describe a nearby control, as in `parent.role = "list"`. The rule must also say directly which controls it is about, as by `role`; a window's class is not enough. A rule on a focus may name `parent` or `ancestor` without it ([nearby controls](matchers.md#nearby-controls)).
+- `not` stands before one fact: `not.role = "list"`, `not.parent.name = "Tools"`. For several, `not.any-of = [{ ... }, { ... }]` says that none may be true, and `not.all-of` that they may not all be. The same after a path: `not.parent.any-of`.
+- `any-of` and `all-of` combine whole groups of facts. At most three of `not` and `any-of` may stand inside each other.
+- `parent`, `previous`, `next`, `first-child`, `last-child`, `ancestor` and `child` describe a nearby control, as in `parent.role = "list"`. The rule must also say directly which controls it is about, as by `role`; a window's class is not enough. A rule on a focus may name `ancestor` without it ([nearby controls](matchers.md#nearby-controls)).
 - Five facts, such as `is-current-focus`, describe an MSAA focus before it is accepted.
 
 If a control no longer answers, no test of it matches, so a `not` does.
@@ -90,7 +91,7 @@ With `applications = "any"`, every rule must name a class, framework, automation
 - `set.role`, `set.level`.
 - `set.announced-as-container`: whether you hear it when the focus enters it.
 - `set.presentation`: `"layout"`, which is skipped, or `"content"`.
-- `clear`: empty its name, value, description or position ("2 of 5").
+- `clear`: empty its `name`, `value`, `description` or `position` ("2 of 5"), one or a list, and nothing else.
 - `transform`: tidy a text: remove every ampersand, or the spaces at both ends.
 - `add-states`, `remove-states`.
 - `add-behaviours`, `remove-behaviours`: something Verbatim does for a type of control, such as `dialog`: reading its text as you enter. A new role brings none.
@@ -162,7 +163,7 @@ uia-class-name = "WpfTextView"
 
 ## What to expect
 
-- **One mistake refuses the whole file,** by name; an earlier version keeps running. Misspelt program names cannot be caught.
+- **One mistake refuses the whole file,** by name; an earlier version keeps running. A misspelt name that only the program knows cannot be caught: its own, a window's class, an automation id, a UI Automation class name, an attribute. The focus report shows the right ones.
 - **One rule may make several changes to one control,** all or none. Changes by several rules add up; on the same property, installed beats built-in, an application's beats `"any"`, then the later wins. A `refuse` from anywhere stands.
 - **`kind` is always written,** so forgetting it cannot silence everything.
 - **Names may change until version 1.0,** and Verbatim's own files change with them. After it, working files keep working.

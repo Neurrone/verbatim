@@ -94,6 +94,14 @@ pub(crate) enum Action {
     Control(Box<Changes>),
 }
 
+/// Whether this is a line of a rule's action.
+pub(crate) fn is_change(key: &str) -> bool {
+    WindowWord::named(key).is_some() || ControlWord::named(key).is_some()
+}
+
+/// A list this short is shown whole when no name of it is near.
+const FEW_NAMES: usize = 5;
+
 /// Reads an action: what the rule is about, and the action itself.
 pub(crate) fn parse(
     report: &mut Report,
@@ -595,7 +603,12 @@ impl<'a> Changing<'a> {
         let word = value.as_str().unwrap_or_default();
         let named = T::named(word);
         if named.is_none() {
-            let reason = format!("{} is not {what}{}", shown(value), near(word, &T::names()));
+            let known = T::names();
+            let mut hint = near(word, &known);
+            if hint.is_empty() && known.len() <= FEW_NAMES {
+                hint = format!("; there are {}", known.join(", "));
+            }
+            let reason = format!("{} is not {what}{hint}", shown(value));
             self.unknown(path, &reason);
         }
         named

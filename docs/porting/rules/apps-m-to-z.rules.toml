@@ -132,7 +132,7 @@ applications = ["outlook"]
 id = "rich-edit-through-uia"
 [file.rules.match]
 raw-window-class = "RICHEDIT60W"
-application-version = { at-least = "16" }
+application-version.at-least = "16"
 [file.rules.action]
 read-with = "uia"
 
@@ -143,16 +143,6 @@ action = "accept"
 [file.rules.match]
 kind = "focus"
 window-class = "rctrl_renwnd32"
-
-# outlook.py 173 to 181. Outlook 2013 and older. Heard: each suggestion for an address.
-[[file.rules]]
-id = "old-autocomplete-through-msaa"
-[file.rules.match]
-raw-window-class = "NetUIHWND"
-top-level-window-class = "Net UI Tool Window"
-application-version = { below = "16" }
-[file.rules.action]
-read-with = "msaa"
 
 # outlook.py 182, 183. Heard: the calendar as the rules and hooks below expect it.
 [[file.rules]]
@@ -352,8 +342,10 @@ kind = "focus"
 window-class.prefix = "Chrome_"
 role = "document"
 ancestor.window-class = "Windows.UI.Core.CoreComponentInputSource"
-not.ancestor.window-class = "Windows.UI.Core.CoreComponentInputSource"
-not.ancestor.states = "focused"
+not.ancestor.all-of = [
+  { window-class = "Windows.UI.Core.CoreComponentInputSource" },
+  { states = "focused" },
+]
 
 # searchui.py 39. Heard: the results page when it really has the focus, whatever state it shows.
 [[file.rules]]
@@ -429,7 +421,7 @@ id = "output-volume-meter"
 backend = "uia"
 [file.rules.match]
 uia-class-name = "ProgressBar"
-next.automation-id = { prefix = "SystemSettings_Audio_Output_VolumeValue_" }
+next.automation-id.prefix = "SystemSettings_Audio_Output_VolumeValue_"
 [file.rules.action]
 remove-behaviours = "progress-bar"
 
@@ -618,7 +610,7 @@ backend = "uia"
 action = "refuse"
 [file.rules.match]
 kind = "name-change"
-windows-version = { at-least = 17135 }
+windows-version.at-least = 17135
 automation-id = "TEMPLATE_PART_ClipboardItemIndex"
 
 # The same file, 372 to 389. Heard: voice typing's messages. Suggested actions need a hook.

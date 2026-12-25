@@ -122,12 +122,12 @@ fn every_mistake_is_reported() {
     let mut found = refusals(&text, Origin::BuiltIn);
     found.sort();
     let wanted = [
-        "action.clear: \"role\" is not a name it takes",
+        "action.clear: \"role\" is not a name it takes; there are name, value, description, position",
         "action.set.role: \"edit\" is not a role; did you mean \"editable-text\"?",
         "backend: \"java\" is not \"uia\" or \"msaa\"",
         "match.roll: is not a fact; did you mean \"role\"?",
         "match.states: \"ticked\" is not one of the names for `states`; did you mean \"linked\"?",
-        "match.states: can hold several at once, so write { any-of = [...] } or { all-of = [...] }",
+        "match.states: can hold several at once, so write `states.any-of = [...]` or `states.all-of = [...]`",
     ];
     assert_eq!(found, wanted);
 }
@@ -322,6 +322,17 @@ fn dots_and_braces_are_one_rule() {
     assert_eq!(dots, braces);
     let another = matched("role = \"pane\"\nparent.role = \"list\"\nnext.name = \"a\"");
     assert_ne!(another, braces);
+}
+
+/// Lines on one path are said of one control, and an entry of a list looks
+/// for its own.
+#[test]
+fn one_child_or_perhaps_two() {
+    let lines = matched("role = \"list\"\nchild.role = \"list-item\"\nchild.states = \"focused\"");
+    let grouped = "child.all-of = [{ role = \"list-item\" }, { states = \"focused\" }]";
+    assert_eq!(matched(&format!("role = \"list\"\n{grouped}")), lines);
+    let entries = "all-of = [{ child.role = \"list-item\" }, { child.states = \"focused\" }]";
+    assert_ne!(matched(&format!("role = \"list\"\n{entries}")), lines);
 }
 
 /// A question that could not be answered counts as false, so its denial and

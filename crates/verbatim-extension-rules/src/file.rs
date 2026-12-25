@@ -7,7 +7,7 @@ use toml::{Table, Value};
 use verbatim_model::Backend;
 use verbatim_model::class::NonEmptyString;
 
-use crate::action::{self, Action, EventWord, Subject, backend};
+use crate::action::{self, Action, EventWord, Subject, backend, is_change};
 use crate::event::Event;
 use crate::matcher::{MatchParser, by_one_of_identifying, word};
 use crate::moment::Moment;
@@ -448,6 +448,10 @@ impl RuleParser<'_> {
             );
         let hint = if is_of_match {
             "; it must stand below `[rules.match]`".to_owned()
+        } else if EventWord::named(key).is_some() {
+            format!("; write `action = \"{key}\"`")
+        } else if is_change(key) {
+            "; it must stand below `[rules.action]`".to_owned()
         } else {
             near(
                 key,

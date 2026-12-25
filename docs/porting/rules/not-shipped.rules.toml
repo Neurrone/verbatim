@@ -92,7 +92,7 @@ applications = ["loudtalks"]
 id = "web-links"
 [file.rules.match]
 window-class = "UrlStaticWndClass"
-not = { role = "window" }
+not.role = "window"
 [file.rules.action]
 set.role = "link"
 clear = "value"
@@ -149,7 +149,7 @@ applications = ["miranda32", "miranda64"]
 id = "miranda-buttons"
 [file.rules.match]
 window-class = ["MButtonClass", "TSButtonClass", "CLCButtonClass"]
-not = { role = "window" }
+not.role = "window"
 [file.rules.action]
 set.role = "button"
 
@@ -158,7 +158,7 @@ set.role = "button"
 id = "miranda-hyperlinks"
 [file.rules.match]
 window-class = "Hyperlink"
-not = { role = "window" }
+not.role = "window"
 [file.rules.action]
 set.role = "link"
 
@@ -410,7 +410,7 @@ backend = "msaa"
 action = "refuse"
 [file.rules.match]
 kind = "menu-start"
-attributes = { xml-roles = "menu" }
+attributes.xml-roles = "menu"
 
 [[file]]
 # Left out (Dickson, 2026-12-24). From apps-m-to-z.
@@ -433,7 +433,7 @@ set.role = "property-page"
 id = "tab-control-is-not-announced-around"
 [file.rules.match]
 window-class = "SysTabControl32"
-not = { role = "window" }
+not.role = "window"
 [file.rules.action]
 set.announced-as-container = false
 
@@ -516,3 +516,46 @@ uia-class-name = "ToastContentHost"
 control-type = "ToolTip"
 [file.rules.action]
 add-behaviours = "spoken-when-shown"
+
+[[file]]
+# Office before 2016 is not supported. From apps-m-to-z.
+applications = ["outlook"]
+
+# outlook.py 173 to 181. Outlook 2013 and older. Heard: each suggestion for an address.
+[[file.rules]]
+id = "old-autocomplete-through-msaa"
+[file.rules.match]
+raw-window-class = "NetUIHWND"
+top-level-window-class = "Net UI Tool Window"
+application-version.below = "16"
+[file.rules.action]
+read-with = "msaa"
+
+[[file]]
+# Office before 2016 is not supported, and NVDA needs this for Word 2010 and older. From msaa.
+applications = "any"
+
+# winword.py 547 to 550. Hear: the field's name, which is in its description there.
+[[file.rules]]
+id = "spelling-error-old-name"
+backend = "msaa"
+[file.rules.match]
+window-class = ["_WwN", "_WwO"]
+control-id = 18
+is-window-content = true
+application-version.below = "13"
+[file.rules.action]
+set.name = { from = "description" }
+
+[[file]]
+# Windows 8 is out of scope (`docs/roadmap/events-objects.md`, class `Toast_win8`).
+applications = ["openwith"]
+
+# openwith.py 14 to 23. The list of programs in Windows 8's Open with. Heard: each program's name, which is its second child's.
+[[file.rules]]
+id = "open-with-tile-takes-its-name"
+backend = "uia"
+[file.rules.match]
+automation-id = "NonDefaultAppTile"
+[file.rules.action]
+set.name = { from = "first-child.next.name" }

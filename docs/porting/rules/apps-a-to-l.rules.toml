@@ -86,7 +86,7 @@ backend = "msaa"
 [file.rules.match]
 window-class = "LiteTreeView32"
 role = "tree-item"
-application-version = { at-least = "15.3" }
+application-version.at-least = "15.3"
 [file.rules.action]
 set.level = { from = "value" }
 
@@ -112,7 +112,7 @@ action = "refuse"
 kind = "focus"
 window-class = "SysTreeView32"
 role = ["tree-item", "check-box"]
-not = { states = "focused" }
+not.states = "focused"
 
 [[file]]
 applications = ["egui"]
@@ -150,7 +150,7 @@ read-with = "uia"
 id = "rich-edit-uses-uia"
 [file.rules.match]
 raw-window-class = "RICHEDIT60W"
-application-version = { at-least = "16" }
+application-version.at-least = "16"
 [file.rules.action]
 read-with = "uia"
 
@@ -263,12 +263,13 @@ raw-window-class = "ApplicationFrameWindow"
 [file.rules.action]
 read-with = "uia"
 
-# explorer.py 458 to 481. The taskbar, language switcher, Task View and hidden icons are read.
+# explorer.py 458 to 481. The taskbar, language switcher, Task View and hidden icons are read. NVDA also asks whether this
+# is Windows 11; Verbatim runs on nothing older.
 [[file.rules]]
 id = "shell-windows-use-uia"
 [file.rules.match]
 top-level-window-class = ["Shell_TrayWnd", "Shell_InputSwitchTopLevelWindow", "XamlExplorerHostIslandWindow", "TopLevelWindowForOverflowXamlIsland"]
-not = { raw-window-class = "Start" }
+not.raw-window-class = "Start"
 [file.rules.action]
 read-with = "uia"
 
@@ -322,7 +323,7 @@ id = "web-items-carry-their-position"
 backend = "msaa"
 [file.rules.match]
 window-class = "WebViewWindowClass"
-not = { role = "window" }
+not.role = "window"
 [file.rules.action]
 add-behaviours = "position-in-description"
 
@@ -332,7 +333,7 @@ id = "buttons-are-not-containers"
 backend = "msaa"
 [file.rules.match]
 role = "button"
-not = { window-class = "WebViewWindowClass" }
+not.window-class = "WebViewWindowClass"
 [file.rules.action]
 set.announced-as-container = false
 
@@ -355,7 +356,7 @@ action = "refuse"
 kind = "focus"
 window-class = ["iTunesList", "iTunesSources", "iTunesTrackList"]
 role = ["list-item", "tree-item"]
-not = { states = "focused" }
+not.states = "focused"
 
 # itunes.py 63. Items are said without a value.
 [[file.rules]]
@@ -404,7 +405,8 @@ backend = "msaa"
 action = "refuse"
 [file.rules.match]
 kind = "focus"
-current-focus = { attributes = { class = "KindleBookPageView" }, states = "focused" }
+current-focus.attributes.class = "KindleBookPageView"
+current-focus.states = "focused"
 
 # kindle.py 456 to 464. You hear "footnote", not "link".
 [[file.rules]]
@@ -412,7 +414,7 @@ id = "footnote-links-are-footnotes"
 backend = "msaa"
 [file.rules.match]
 role = "link"
-attributes = { xml-roles = { has-word = "kindle-footnoteref" } }
+attributes.xml-roles.has-word = "kindle-footnoteref"
 [file.rules.action]
 set.role = "footnote"
 

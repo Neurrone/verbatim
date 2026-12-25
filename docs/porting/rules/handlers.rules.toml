@@ -35,7 +35,7 @@ backend = "msaa"
 action = "use-inner-window"
 [file.rules.match]
 kind = "focus"
-window-class = { prefix = "bosa_sdm" }
+window-class.prefix = "bosa_sdm"
 object-id = [-4, 21]
 states = "focused"
 
@@ -50,8 +50,8 @@ action = "refuse"
 [file.rules.match]
 kind = "focus"
 child-id = 0
-parent-window-class = { prefix = "bosa_sdm" }
-not = { raw-window-class = { prefix = "bosa_sdm" } }
+parent-window-class.prefix = "bosa_sdm"
+not.raw-window-class.prefix = "bosa_sdm"
 
 # internalWinEventHandler.py 139 to 150. Some builds of Excel 2016 would freeze for seconds.
 [[file.rules]]
@@ -61,7 +61,7 @@ action = "refuse"
 [file.rules.match]
 kind = "any"
 raw-window-class = "EXCEL7"
-object-id = { at-least = 1 }
+object-id.at-least = 1
 
 # internalWinEventHandler.py 155 to 163. Input method candidates are not mixed with "menu".
 [[file.rules]]
@@ -115,6 +115,6 @@ read-with = "msaa"
 id = "list-views-by-msaa"
 [file.rules.match]
 window-class = "SysListView32"
-not = { raw-window-class = { prefix = "WindowsForms" } }
+not.raw-window-class.prefix = "WindowsForms"
 [file.rules.action]
 read-with = "msaa"

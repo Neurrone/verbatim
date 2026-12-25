@@ -29,14 +29,24 @@ pub(crate) fn is_only_absence(value: &Value) -> bool {
     table.is_some_and(|table| table.keys().all(|key| Absence::named(key).is_some()))
 }
 
-/// Takes `missing` and `blank` out of a fact's value.
-pub(crate) fn split(report: &mut Report, value: &Value, path: &str) -> Parsed<Tested> {
+/// Takes `missing` and `blank` out of a fact's value. `written` is how the
+/// fact is written, which a `not` after it is told to stand before.
+pub(crate) fn split(
+    report: &mut Report,
+    value: &Value,
+    path: &str,
+    written: &str,
+) -> Parsed<Tested> {
     let Some(table) = value.as_table() else {
         return Ok(Tested {
             absences: Vec::new(),
             rest: Some(value.clone()),
         });
     };
+    if table.contains_key("not") {
+        let reason = format!("stands before what it denies: write `not.{written}`");
+        return Err(report.refuse(&format!("{path}.not"), reason));
+    }
     let mut rest = Table::new();
     let mut absences = Vec::new();
     let mut wrong = Ok(());

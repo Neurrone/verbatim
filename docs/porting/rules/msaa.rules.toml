@@ -35,7 +35,7 @@ backend = "msaa"
 [file.rules.match]
 window-class = "TrayClockWClass"
 role = ["button", "clock"]
-not.value.missing = true
+value.missing = false
 [file.rules.action]
 set.role = "clock"
 clear = "name"
@@ -160,7 +160,7 @@ action = "refuse"
 kind = "state-change"
 window-class = "SysListView32"
 role = ["list-item", "menu-item", "check-box"]
-not = { states = "focused" }
+not.states = "focused"
 
 # sysTreeView32.py 47 to 85; map entry SysTreeView32 with a menu item role. Hear: "tree item" and its level.
 [[file.rules]]
@@ -232,7 +232,7 @@ action = "refuse"
 kind = "focus"
 window-class = "Internet Explorer_Server"
 role = "window"
-object-id = { at-least = 1 }
+object-id.at-least = 1
 
 # MSHTML.py 1226 to 1232 and 1270 to 1271. Hear: not the page's address and "MSAAHTML Registered Handler".
 [[file.rules]]
@@ -367,7 +367,7 @@ action = "refuse"
 kind = "state-change"
 raw-window-class = "TPTShellList"
 role = "list-item"
-not = { states = "focused" }
+not.states = "focused"
 
 [[file]]
 # qt: Qt's own accessibility, versions 4 and 5
@@ -507,7 +507,7 @@ backend = "msaa"
 action = "refuse"
 [file.rules.match]
 kind = "focus"
-window-class = { prefix = "bosa_sdm" }
+window-class.prefix = "bosa_sdm"
 object-id = [-4, 21]
 window-focused = false
 
@@ -516,8 +516,8 @@ window-focused = false
 id = "sdm-position-only-in-lists"
 backend = "msaa"
 [file.rules.match]
-window-class = { prefix = "bosa_sdm" }
-not = { role = "list-item" }
+window-class.prefix = "bosa_sdm"
+not.role = "list-item"
 [file.rules.action]
 clear = "position"
 
@@ -528,7 +528,7 @@ clear = "position"
 id = "symbol-table-keys"
 backend = "msaa"
 [file.rules.match]
-window-class = { prefix = "bosa_sdm" }
+window-class.prefix = "bosa_sdm"
 role = "graphic"
 states = "focused"
 [file.rules.action]
@@ -551,7 +551,7 @@ backend = "msaa"
 [file.rules.match]
 window-class = "MsoCommandBar"
 role = "tool-bar"
-name = { prefix = "MSO Generic Control Container" }
+name.prefix = "MSO Generic Control Container"
 [file.rules.action]
 clear = "name"
 
@@ -664,18 +664,6 @@ control-id = 18
 is-window-content = true
 [file.rules.action]
 clear = "description"
-
-# winword.py 547 to 550. Hear: the field's name, which is in its description there.
-[[file.rules]]
-id = "spelling-error-old-name"
-backend = "msaa"
-[file.rules.match]
-window-class = ["_WwN", "_WwO"]
-control-id = 18
-is-window-content = true
-application-version = { below = "13" }
-[file.rules.action]
-set.name = { from = "description" }
 
 # winword.py 561 to 564. Hear: each new error, though the focus never leaves the field.
 [[file.rules]]
@@ -806,7 +794,7 @@ window-class = ["AVL_AVView", "FoxitDocWnd"]
 role = "editable-text"
 states = "focusable"
 not.any-of = [
-  { states = { all-of = ["read-only", "linked"] } },
+  { states.all-of = ["read-only", "linked"] },
   { is-window-content = true },
 ]
 [file.rules.action]
@@ -823,7 +811,7 @@ window-class = ["AVL_AVView", "FoxitDocWnd"]
 role = "editable-text"
 states = "focusable"
 not.any-of = [
-  { states = { all-of = ["read-only", "linked"] } },
+  { states.all-of = ["read-only", "linked"] },
   { is-window-content = true },
 ]
 
@@ -834,8 +822,8 @@ backend = "msaa"
 [file.rules.match]
 window-class = ["AVL_AVView", "FoxitDocWnd"]
 role = "editable-text"
-states = { all-of = ["read-only", "focusable", "linked"] }
-not = { is-window-content = true }
+states.all-of = ["read-only", "focusable", "linked"]
+not.is-window-content = true
 [file.rules.action]
 remove-states = ["focusable", "focused"]
 
@@ -848,7 +836,7 @@ action = "refuse"
 kind = "focus"
 window-class = ["AVL_AVView", "FoxitDocWnd"]
 role = "editable-text"
-states = { all-of = ["read-only", "focusable", "linked"] }
+states.all-of = ["read-only", "focusable", "linked"]
 not.any-of = [
   { ancestor.states = "focused" },
   { is-window-content = true },
@@ -866,7 +854,7 @@ backend = "msaa"
 action = "refuse"
 [file.rules.match]
 kind = "focus"
-window-class = { prefix = "Mozilla" }
+window-class.prefix = "Mozilla"
 role = "embedded-object"
 window-focused = false
 
@@ -876,9 +864,9 @@ window-focused = false
 id = "gecko-layout-table"
 backend = "msaa"
 [file.rules.match]
-window-class = { prefix = "Mozilla" }
+window-class.prefix = "Mozilla"
 role = "table"
-attributes = { layout-guess = "true" }
+attributes.layout-guess = "true"
 [file.rules.action]
 set.presentation = "layout"
 
@@ -887,7 +875,7 @@ set.presentation = "layout"
 id = "gecko-rows"
 backend = "msaa"
 [file.rules.match]
-window-class = { prefix = "Mozilla" }
+window-class.prefix = "Mozilla"
 role = "row"
 [file.rules.action]
 add-behaviours = "row-navigation"
@@ -897,7 +885,7 @@ add-behaviours = "row-navigation"
 id = "chromium-toggle-button-not-checkable"
 backend = "msaa"
 [file.rules.match]
-window-class = { prefix = "Chrome_" }
+window-class.prefix = "Chrome_"
 role = "toggle-button"
 [file.rules.action]
 remove-states = "checkable"
@@ -907,7 +895,7 @@ remove-states = "checkable"
 id = "web-table-row-is-not-a-container"
 backend = "msaa"
 [file.rules.match]
-window-class = { prefix = ["Mozilla", "Chrome_"] }
+window-class.prefix = ["Mozilla", "Chrome_"]
 role = "row"
 [file.rules.action]
 set.announced-as-container = false
@@ -918,7 +906,7 @@ set.announced-as-container = false
 id = "web-document-has-no-address"
 backend = "msaa"
 [file.rules.match]
-window-class = { prefix = ["Mozilla", "Chrome_"] }
+window-class.prefix = ["Mozilla", "Chrome_"]
 role = ["document", "application", "dialog"]
 not.all-of = [
   { role = "document" },
@@ -932,8 +920,8 @@ clear = "value"
 id = "web-grid-cell-is-focusable"
 backend = "msaa"
 [file.rules.match]
-window-class = { prefix = ["Mozilla", "Chrome_"] }
-attributes = { xml-roles = { has-word = "gridcell" } }
+window-class.prefix = ["Mozilla", "Chrome_"]
+attributes.xml-roles.has-word = "gridcell"
 [file.rules.action]
 add-states = "focusable"
 
@@ -943,8 +931,8 @@ add-states = "focusable"
 id = "google-editable-off"
 backend = "msaa"
 [file.rules.match]
-window-class = { prefix = ["Mozilla", "Chrome_"] }
-attributes = { goog-editable = "false" }
+window-class.prefix = ["Mozilla", "Chrome_"]
+attributes.goog-editable = "false"
 [file.rules.action]
 remove-states = "editable"
 
@@ -953,9 +941,9 @@ remove-states = "editable"
 id = "aria-dialog-has-no-text"
 backend = "msaa"
 [file.rules.match]
-window-class = { prefix = ["Mozilla", "Chrome_"] }
+window-class.prefix = ["Mozilla", "Chrome_"]
 role = ["dialog", "property-page"]
-attributes = { xml-roles = { has-word = ["dialog", "tabpanel"] } }
+attributes.xml-roles.has-word = ["dialog", "tabpanel"]
 [file.rules.action]
 remove-behaviours = "dialog"
 
@@ -968,9 +956,9 @@ remove-behaviours = "dialog"
 id = "web-block-quote"
 backend = "msaa"
 [file.rules.match]
-window-class = { prefix = ["Mozilla", "Chrome_"] }
+window-class.prefix = ["Mozilla", "Chrome_"]
 role = "section"
-attributes = { tag = "blockquote" }
+attributes.tag = "blockquote"
 [file.rules.action]
 set.role = "block-quote"
 
@@ -979,9 +967,9 @@ set.role = "block-quote"
 id = "chromium-figure"
 backend = "msaa"
 [file.rules.match]
-window-class = { prefix = "Chrome_" }
+window-class.prefix = "Chrome_"
 role = "group"
-attributes = { tag = ["figure", "FIGURE"] }
+attributes.tag = ["figure", "FIGURE"]
 [file.rules.action]
 set.role = "figure"
 
@@ -991,9 +979,9 @@ set.role = "figure"
 id = "gecko-text-leaf"
 backend = "msaa"
 [file.rules.match]
-window-class = { prefix = "Mozilla" }
+window-class.prefix = "Mozilla"
 role = "editable-text"
-not = { states = { any-of = ["focusable", "disabled", "editable"] } }
+not.states.any-of = ["focusable", "disabled", "editable"]
 [file.rules.action]
 set.role = "static-text"
 
@@ -1003,8 +991,8 @@ set.role = "static-text"
 id = "chromium-page-list-is-read-only"
 backend = "msaa"
 [file.rules.match]
-window-class = { prefix = "Chrome_" }
+window-class.prefix = "Chrome_"
 role = "list"
-attributes = { tag = ["ul", "dl", "ol"] }
+attributes.tag = ["ul", "dl", "ol"]
 [file.rules.action]
 add-states = "read-only"

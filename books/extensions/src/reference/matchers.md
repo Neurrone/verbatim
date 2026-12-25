@@ -9,8 +9,8 @@ Any rule may use these; none costs a call to the application.
 - `window-class`, `parent-window-class`, `top-level-window-class`: after any `read-class-as` rule. `raw-window-class` is always the real name.
 - `unwrapped-window-class`: only for a rule that gives a class a fixed name.
 - `control-id`: a whole number, 0 for a window without one.
-- `windows-version`: the build, such as `{ at-least = 22000 }`.
-- `application-version`: text, such as `{ at-least = "16.0.15000" }`, compared part by part.
+- `windows-version`: the build, as in `windows-version.at-least = 22000`.
+- `application-version`: as in `application-version.at-least = "16.0.15000"`, compared part by part.
 
 ## Facts of a control
 
@@ -19,11 +19,11 @@ In both backends:
 - `role`, `states`, `name`, `value`, `description`.
 - `presentation`: `"layout"` or `"content"`.
 - `is-window-content = true`: the control that fills its window.
-- `child-count`: exactly how many children it has, one whole number from 0 to 4,095. A control with more matches none.
+- `child-count`: exactly how many children it has, one whole number from 0 to 999. A control with more matches none.
 
 With `backend = "uia"`: `automation-id`, `uia-class-name`, `framework`, `provider-description`, `control-type`, and `supports`, which takes `value`, `text`, `selection` or `table`.
 
-With `backend = "msaa"`: `attributes`, a table of IAccessible2's attributes, as in `attributes = { tag = "blockquote" }`. A misspelt attribute cannot be refused; the focus report lists those a control has.
+With `backend = "msaa"`: `attributes`, a table of IAccessible2's attributes, as in `attributes.tag = "blockquote"`. A misspelt attribute cannot be refused; the focus report lists those a control has.
 
 ## Facts of an event
 
@@ -43,9 +43,11 @@ An event does not carry every fact of its control. A rule that names one it lack
 ## Nearby controls
 
 - `parent`, `previous`, `next`, `first-child` and `last-child` each name one control. `ancestor` and `child` match if any one does; `active-child` is the child focused or selected. A rule looks at up to 1,000 other controls; one that would need more does nothing, and the log says so.
-- Write them with dots: `parent.role = "list"`, or `first-child.next.role = "list"` for two steps. For several conditions on one control, write a line for each. A section inside a match is refused, because it takes every line after it.
+- Write them with dots: `parent.role = "list"`, or `first-child.next.role = "list"` for two steps. For several conditions on one control, write a line for each: `child.role = "list-item"` and `child.states = "focused"` are said of one child, and `child.all-of` says the same.
+- In different entries they may be two children. `child.role = "list-item"` beside `any-of = [{ child.states = "focused" }, { child.states = "selected" }]` can find a list item, and a focused button beside it. For one child, write `child.states.any-of = ["focused", "selected"]` below the first line.
+- A section inside a match is refused, because it takes every line after it.
 - At most three steps, since each may cost a call to the program.
-- The rule must also say directly which controls it is about, by `role`, `states`, `name`, `value`, `presentation`, `control-type`, `automation-id`, `uia-class-name`, `is-window-content = true` or `attributes`. The same holds for `child-count`, for `focus-inside` and for `supports` with `selection` or `table`. A rule on a focus may name `parent` or `ancestor` without it.
+- The rule must also say directly which controls it is about, by `role`, `states`, `name`, `value`, `presentation`, `control-type`, `automation-id`, `uia-class-name`, `is-window-content = true` or `attributes`. The same holds for `child-count`, for `focus-inside` and for `supports` with `selection` or `table`. A rule on a focus may name `ancestor` without it, and `parent` with `silent`.
 
 ## Missing, empty and unreadable
 

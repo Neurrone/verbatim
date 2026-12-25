@@ -6,6 +6,7 @@ use verbatim_model::Backend;
 
 use crate::absence::{Absence, Tested, is_only_absence, split};
 use crate::action::Subject;
+use crate::denial::denies_one;
 use crate::file::Origin;
 use crate::moment::Moment;
 use crate::names::{Fact, FactOf, OneStep, Relative, SpokenText, Text, Vocabulary as _, near};
@@ -346,7 +347,7 @@ impl MatchParser<'_> {
             "not" => {
                 let around = self.nested(around, here)?;
                 let denied = self.group(value, here, around);
-                self.denies_one(value, here)?;
+                denies_one(self.report, value, here)?;
                 Ok(Matcher::Not(Box::new(denied?)))
             }
             "missing" => Err(self.absence_first(Absence::Missing, value, here)),
@@ -582,7 +583,7 @@ impl MatchParser<'_> {
         if fact == Fact::Attributes {
             return self.attributes(value, path);
         }
-        let Tested { absences, rest } = split(self.report, value, path)?;
+        let Tested { absences, rest } = split(self.report, value, path, fact.name())?;
         let mut found = Vec::new();
         for (absence, is) in absences {
             let is_missable = Text::named(fact.name()).is_some()
@@ -740,6 +741,7 @@ impl MatchParser<'_> {
         let mut wrong = Ok(());
         for (name, value) in table {
             let here = key_path(path, name);
+            let written = key_path("attributes", name);
             let mut add = |test, is| {
                 let name = name.clone();
                 found.push((
@@ -747,7 +749,7 @@ impl MatchParser<'_> {
                     is,
                 ));
             };
-            let Tested { absences, rest } = match split(self.report, value, &here) {
+            let Tested { absences, rest } = match split(self.report, value, &here, &written) {
                 Ok(tested) => tested,
                 Err(refused) => {
                     wrong = Err(refused);
@@ -902,19 +904,6 @@ impl MatchParser<'_> {
         }
         let reason = format!("stands after what it tests: `{}`", written.join("`, `"));
         self.report.refuse(here, reason)
-    }
-
-    /// Refuses a `not` over several facts, which reads as "none of these"
-    /// and would mean "not all of these".
-    fn denies_one(&mut self, value: &Value, here: &str) -> Parsed<()> {
-        let several = |value: &Value| value.as_table().is_some_and(|table| table.len() > 1);
-        if several(value) || value.get("attributes").is_some_and(several) {
-            let reason = "holds several facts; write `not.any-of = [{ ... }, { ... }]` if none of \
-                          them may be true, or `not.all-of = [{ ... }, { ... }]` if they may not \
-                          all be true together";
-            return Err(self.report.refuse(here, reason));
-        }
-        Ok(())
     }
 
     /// Refuses `missing` for a text UI Automation always gives, if the rule

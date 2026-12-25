@@ -271,7 +271,7 @@ pub(crate) fn tests<C: Condition>(
     }
     let holds_several = C::other(TestWord::AllOf).is_some();
     let plain = if holds_several && value.is_array() {
-        Err(plain_list(report, path))
+        Err(plain_list(report, fact, path))
     } else {
         Ok(())
     };
@@ -280,11 +280,12 @@ pub(crate) fn tests<C: Condition>(
     items.map(|items| OneOrMore::one(C::any_of(items)))
 }
 
-fn plain_list(report: &mut Report, path: &str) -> Refused {
-    report.refuse(
-        path,
-        "can hold several at once, so write { any-of = [...] } or { all-of = [...] }",
-    )
+fn plain_list(report: &mut Report, fact: Fact, path: &str) -> Refused {
+    let name = fact.name();
+    let reason = format!(
+        "can hold several at once, so write `{name}.any-of = [...]` or `{name}.all-of = [...]`"
+    );
+    report.refuse(path, &reason)
 }
 
 /// One test of a table of them.

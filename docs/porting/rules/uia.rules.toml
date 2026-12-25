@@ -58,7 +58,7 @@ id = "core-window-combo-box"
 backend = "uia"
 [file.rules.match]
 control-type = "ComboBox"
-window-class = { prefix = "Windows.UI.Core" }
+window-class.prefix = "Windows.UI.Core"
 supports = "value"
 [file.rules.action]
 add-behaviours = "value-after-list-selection"
@@ -95,7 +95,7 @@ backend = "uia"
 [file.rules.match]
 window-class = "Windows.UI.Core.CoreWindow"
 control-type = "Window"
-automation-id = { contains = "ToastView" }
+automation-id.contains = "ToastView"
 [file.rules.action]
 add-behaviours = "spoken-when-shown"
 

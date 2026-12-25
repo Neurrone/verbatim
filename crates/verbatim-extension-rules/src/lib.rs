@@ -43,6 +43,7 @@
 
 mod absence;
 mod action;
+mod denial;
 mod event;
 mod file;
 mod matcher;
