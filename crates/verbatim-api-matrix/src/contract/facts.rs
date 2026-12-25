@@ -1,9 +1,9 @@
 //! How UI Automation runs what a program that reads text with its controls
 //! and formatting is made of (`docs/design/rewrite/text-with-formatting.md`,
 //! "The remote program"): one part a test, each a small program run in
-//! mockapp over the page of `fixtures/page.json`, whose elements follow
-//! Microsoft Edge's (`crates/mockapp/src/uia/text.rs`); and that lines asked past a text's last end
-//! with it, by program and by calls.
+//! mockapp over the page of `fixtures/page.json`, whose elements follow Edge's
+//! (`crates/mockapp/src/uia/text.rs`); and that lines asked past a text's last
+//! end with it, both ways.
 
 use std::sync::mpsc;
 
@@ -19,8 +19,8 @@ use windows::Win32::UI::Accessibility::{
     IUIAutomationElement, IUIAutomationTextPattern, TextPatternRangeEndpoint_End,
     TextPatternRangeEndpoint_Start, TextUnit_Character, TreeScope_Descendants,
     UIA_AutomationIdPropertyId, UIA_E_ELEMENTNOTAVAILABLE, UIA_FontWeightAttributeId,
-    UIA_NamePropertyId, UIA_RuntimeIdPropertyId, UIA_StrikethroughStyleAttributeId,
-    UIA_TextPatternId,
+    UIA_NamePropertyId, UIA_PROPERTY_ID, UIA_RuntimeIdPropertyId,
+    UIA_StrikethroughStyleAttributeId, UIA_TextPatternId,
 };
 use windows::core::{BSTR, HRESULT};
 
@@ -32,22 +32,22 @@ const TEXT: &str =
     "Read the news and \n\u{fffc}\n today.\n• Fruit\n◦ Apple\n◦ Pear\n• Bread\nEnd bold link";
 
 /// `UIA_E_ELEMENTNOTAVAILABLE`, how a call on a gone element fails.
-const GONE: HRESULT = HRESULT(UIA_E_ELEMENTNOTAVAILABLE.cast_signed());
+pub(super) const GONE: HRESULT = HRESULT(UIA_E_ELEMENTNOTAVAILABLE.cast_signed());
 
 /// mockapp's page, looked up by a client of this thread's.
-struct Page {
+pub(super) struct Page {
     client: Uia,
     window: IUIAutomationElement,
-    document: IUIAutomationElement,
+    pub(super) document: IUIAutomationElement,
 }
 
 impl Page {
-    fn of(window: WindowHandle) -> Self {
+    pub(super) fn of(window: WindowHandle) -> Self {
         let client = Uia::new().expect("a client");
         let window = client
             .window_live(isize::from(window))
             .expect("mockapp's window");
-        let document = find(&client, &window, "page");
+        let document = find(&client, &window, (UIA_AutomationIdPropertyId, "page"));
         Self {
             client,
             window,
@@ -57,23 +57,26 @@ impl Page {
 
     /// The element in the text whose fixture id is `id`.
     fn element(&self, id: &str) -> IUIAutomationElement {
-        find(&self.client, &self.window, id)
+        find(&self.client, &self.window, (UIA_AutomationIdPropertyId, id))
     }
 }
 
-/// The element below `window` with the automation id `id`, out of the
-/// control view or not.
+/// The element below `window` whose text property `by` is `id`, in any view.
 #[expect(
     unsafe_code,
     clippy::multiple_unsafe_ops_per_block,
     reason = "raw COM calls on a live client"
 )]
-fn find(client: &Uia, window: &IUIAutomationElement, id: &str) -> IUIAutomationElement {
+pub(super) fn find(
+    client: &Uia,
+    window: &IUIAutomationElement,
+    (by, id): (UIA_PROPERTY_ID, &str),
+) -> IUIAutomationElement {
     let client = client.client();
     // SAFETY: live interfaces, and a condition and a request made here.
     unsafe {
         let named = client
-            .CreatePropertyCondition(UIA_AutomationIdPropertyId, &VARIANT::from(BSTR::from(id)))
+            .CreatePropertyCondition(by, &VARIANT::from(BSTR::from(id)))
             .expect("a condition");
         let raw = client.CreateCacheRequest().expect("a request");
         raw.SetTreeFilter(&client.RawViewCondition().expect("the raw view"))
@@ -110,14 +113,14 @@ fn runtime_id(element: &IUIAutomationElement) -> Vec<i32> {
 }
 
 /// What a program is built with: its text pattern and its whole text.
-struct Text {
+pub(super) struct Text {
     element: Reg<kind::Element>,
     pattern: Reg<kind::TextPattern>,
     whole: Reg<kind::TextRange>,
 }
 
 /// Begins a program with the page's text.
-fn text(b: &mut Builder, document: &IUIAutomationElement) -> Text {
+pub(super) fn text(b: &mut Builder, document: &IUIAutomationElement) -> Text {
     let element = b.import_element(document);
     let pattern = b.get_text_pattern(element, false);
     let whole = b.text_pattern_get_document_range(pattern);
@@ -129,7 +132,7 @@ fn text(b: &mut Builder, document: &IUIAutomationElement) -> Text {
 }
 
 /// Where `part` starts and ends in the page's text, in UTF-16 offsets.
-fn span(part: &str) -> (i32, i32) {
+pub(super) fn span(part: &str) -> (i32, i32) {
     let at = TEXT.find(part).expect("a part of the page's text");
     let start = TEXT[..at].encode_utf16().count();
     let end = start + part.encode_utf16().count();
@@ -140,7 +143,11 @@ fn span(part: &str) -> (i32, i32) {
 }
 
 /// The range of the page's text from `start` to `end`.
-fn range(b: &mut Builder, text: &Text, (start, end): (i32, i32)) -> Reg<kind::TextRange> {
+pub(super) fn range(
+    b: &mut Builder,
+    text: &Text,
+    (start, end): (i32, i32),
+) -> Reg<kind::TextRange> {
     let range = b.text_range_clone(text.whole);
     let first = b.int(TextPatternRangeEndpoint_Start.0);
     let last = b.int(TextPatternRangeEndpoint_End.0);
@@ -158,7 +165,7 @@ fn all_text(b: &mut Builder, range: Reg<kind::TextRange>) -> Reg<kind::Str> {
     b.text_range_get_text(range, all)
 }
 
-fn run(b: Builder) -> Outcome {
+pub(super) fn run(b: Builder) -> Outcome {
     b.finish()
         .execute()
         .unwrap_or_else(|error| panic!("the program failed: {error:?}"))
@@ -731,12 +738,12 @@ fn a_mixed_value_is_told_from_a_single_one() {
 }
 
 /// Emits the `GetText` that a `disconnect <id> RangeGetText` waits for.
-fn go(b: &mut Builder, text: &Text) {
+pub(super) fn go(b: &mut Builder, text: &Text) {
     let _ = all_text(b, text.whole);
 }
 
 /// Emits a read of the link "the news" as a child of its line.
-fn link(b: &mut Builder, text: &Text) -> Reg<kind::Element> {
+pub(super) fn link(b: &mut Builder, text: &Text) -> Reg<kind::Element> {
     let part = range(b, text, span("the news and"));
     let children = b.text_range_get_children(part);
     let first = b.uint(0);
