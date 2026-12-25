@@ -48,7 +48,7 @@ Verbatim: gives such an object no identity (`crates/verbatim-protocol/src/peer/i
 
 What users hear: the document's name and role, where NVDA says nothing. No browser has been seen to answer 0.
 
-**Pending** (Claude, 2026-12-25). Recommendation: keep, since the two are different objects.
+**Approved** (Dickson, 2026-12-25).
 
 ### While a focus is pending
 

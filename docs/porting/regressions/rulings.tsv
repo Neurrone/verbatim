@@ -953,7 +953,7 @@ old/verbatim-core/tests/hung_menu_end.rs	the_ghosts_report_13_5_ms_after_the_men
 old/verbatim-core/tests/hung_menu_end.rs	the_ghosts_report_after_the_check_still_asks_hungwin	The ghosts report after the check still asks hungwin.	scenario	later	
 old/verbatim-core/tests/hung_menu_end.rs	the_menu_closed_with_no_window_in_front_speaks_the_desktop	The menu closed with no window in front speaks the desktop.	scenario	later	
 old/verbatim-core/tests/hung_theme_dialog.rs	a_dialog_whose_events_arrive_while_its_window_is_hung_is_spoken_once_it_answers	A dialog whose events arrive while its window is hung is spoken once it answers.	scenario	later	re-expressed as NVDA's in the drain tests: a hung window's event is dropped at its object and the dialog said at a later event
-old/verbatim-core/tests/merge.rs	a_focus_merged_is_the_newer_focus	When two focus tells of one element wait together, the newer one is kept.	record-test	slice	
+old/verbatim-core/tests/merge.rs	a_focus_merged_is_the_newer_focus	When two focus tells of one element wait together, the newer one is kept.	obsolete	slice	UI Automation focus events are never merged, as NVDA handles each (Dickson, 2026-12-25)
 old/verbatim-core/tests/merge.rs	a_name_change_merged_is_the_newer_name	When two name changes of one element wait together, the newer name is spoken.	record-test	slice	
 old/verbatim-core/tests/merge.rs	a_value_property_change_merged_is_the_newer_value	When two value changes of one element wait together, the newer value is spoken.	record-test	slice	
 old/verbatim-core/tests/merge.rs	a_states_change_merged_is_the_newer_states	When two state changes of one element wait together, the newer states are spoken.	record-test	slice	
@@ -961,7 +961,7 @@ old/verbatim-core/tests/merge.rs	a_description_change_merged_is_the_newer_descri
 old/verbatim-core/tests/merge.rs	a_suggestions_change_merged_is_the_newer_one	When two suggestions changes of one element wait together, the newer is kept.	record-test	slice	
 old/verbatim-core/tests/merge.rs	an_alert_merged_is_the_newer_alert	When two alerts of one object wait together, the newer is spoken.	record-test	slice	
 old/verbatim-core/tests/merge.rs	a_value_change_merged_is_the_newer_value	When two MSAA value changes of one object wait together, the newer value is spoken.	record-test	slice	
-old/verbatim-core/tests/merge.rs	a_focus_merged_across_a_change_of_its_line_moves_behind_it	A focus merged across a change of its line moves behind it.	simulator	slice	
+old/verbatim-core/tests/merge.rs	a_focus_merged_across_a_change_of_its_line_moves_behind_it	A focus merged across a change of its line moves behind it.	obsolete	slice	UI Automation focus events are never merged, as NVDA handles each (Dickson, 2026-12-25)
 old/verbatim-core/tests/reduce.rs	an_ancestors_change_before_a_focus_in_another_window_is_cut_off	An ancestors change before a focus in another window is cut off.	scenario	later	
 old/verbatim-core/tests/reduce.rs	expanding_a_tree_view_item_says_how_many_items_it_holds	Expanding a tree view item says how many items it holds.	scenario	later	
 old/verbatim-core/tests/reduce.rs	replay_is_deterministic	Replay is deterministic.	simulator	slice	

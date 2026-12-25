@@ -71,7 +71,7 @@ Evaluated and discarded, because the application is not responding anyway and an
 - Abandoning the reader's thread as soon as its window is reported hung: once one call waits on a busy UI thread, every UI Automation call into that process waits too (`books/dev/src/explanation/windows/uia.md`), so a fresh thread gains almost nothing; Core gives the request up and the thread is left alone.
 - Saying a held application's window title, or answering a request for the focus from a hung window's text, before the application answers: NVDA says nothing for a focus event until it answers. A read of the focus that NVDA makes itself is apart: it calls Windows alone ([ADR 0003](0003-readers-tell-core-asks.md), "A frozen window").
 
-Focus events waiting behind a slow read wait in Core's event queue, merged and limited as NVDA's limiter does ([ADR 0003](0003-readers-tell-core-asks.md), "Flood limiters and the merge"), and each is read in its turn, as NVDA reads its queue, even though the last focus is then spoken late.
+Focus events waiting behind a slow read wait in Core. MSAA focus events are merged and limited as NVDA's limiter does ([ADR 0003](0003-readers-tell-core-asks.md), "Flood limiters and the merge"); UI Automation ones are not merged. Each is read in its turn, as NVDA reads its queue, even though the last focus is then spoken late.
 
 A shell items list whose walk could not read every button fails whole rather than answering the buttons read so far (Claude, 2026-11-08, accepted by Dickson), by the same rule.
 
@@ -103,7 +103,7 @@ Chosen: Core's event queue is NVDA's one ordered queue, widened to every applica
 
 - Only the front entry may have a request out, and an entry is judged when it reaches the front, every entry ahead of it decided, as NVDA handles a focus at its place in its queue.
 - A key or command joins the queue and runs in its turn, its action chosen at its press, as NVDA queues gestures with events; a held caret key is released to the application 150 ms after its press whatever waits ahead of it. The check after a menu's or the switcher's end is an entry Core makes itself.
-- Waiting entries for the same object and kind are merged, the newest keeping its place; a wait is bounded by Core's give-up: a hung report, the due time, or a half-second check that finds the user has left the request's window and the focus's.
+- Waiting entries for the same object and kind are merged where [ADR 0003](0003-readers-tell-core-asks.md), "Flood limiters and the merge", says so, the newest keeping its place; a wait is bounded by Core's give-up: a hung report, the due time, or a half-second check that finds the user has left the request's window and the focus's.
 - The duplicate tests, the whole-window refusal, a run's refusals and the system caret's target judge the readers' last focus; commands, the narrow rule and typed echo judge the committed focus.
 - After a reader is replaced, Core asks for the focus again and takes the committed focus silently; any other focus, or the first, is spoken.
 
