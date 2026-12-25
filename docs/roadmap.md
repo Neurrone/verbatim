@@ -24,6 +24,13 @@ A narrow slice that shows whether the rewrite meets its goals, and the foundatio
 - Exit: every item checked or ruled; three features built in the phase measured against the 2-times target; the scenarios recorded again after the last foundation, replayed on every push and run live on Dickson's machine.
 - [Skeleton](roadmap/skeleton.md).
 
+### Why a feature costs its lines
+
+A study, before any other piece, of why a feature's own code is several times NVDA's, and what would lower it (Dickson, 2026-12-26). The count that showed it is of three features the skeleton built: a change on a focused classic control, a selection's changes, and the table and headers of a focused cell. It looks at the type and accessors each kind of change has, at a property declared in five places, at the finding and updating of what Core keeps of a control, at a comparison written in several forms, and at the number of files a feature touches outside its folder.
+
+- Depends on: the skeleton.
+- Exit: each proposal names the lines it saves in those features, what every later feature saves, and the behaviour and checks it keeps; Dickson has decided which are built, and those are built before the next piece.
+
 ### Compile times
 
 Shorter builds after an edit, for a new worktree and on GitHub, before the phases that build the most.
