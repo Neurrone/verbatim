@@ -3,10 +3,12 @@
 //! or a call fails. The orders of children and the units of real providers are
 //! the API matrix's (`uia::step_read_text_with_formatting`).
 
+mod walks;
+
 use verbatim_model::{FormatAttribute, FormatSet, TextUnit};
 use verbatim_protocol::peer::batch::{
-    BatchStep, Done, EndEdge, Op, Piece, Point, ReadSet, ReadTextWithFormatting, StepOutcome,
-    Subject,
+    BatchStep, Done, EndEdge, Inner, Op, Piece, Point, ReadSet, ReadTextWithFormatting,
+    ReaderChunk, ReaderFields, StartEdge, StepOutcome, Subject,
 };
 use verbatim_protocol::peer::{AppFailure, ReaderNodeRef, Time};
 use verbatim_windows_calls::api::uia::{Endpoint, TextUnit as RangeUnit, UiaPropertyId};
@@ -21,6 +23,8 @@ use verbatim_model::MAX_CHUNK_BYTES;
 use verbatim_model::objects::ElementKey;
 
 const CACHE: &[UiaPropertyId] = &[CONTROL_TYPE, AUTOMATION_ID, NATIVE_WINDOW];
+/// The line every test but Word's reads.
+const LINE: &str = "go link on";
 const START: Endpoint = Endpoint::Start;
 const END: Endpoint = Endpoint::End;
 
@@ -54,6 +58,19 @@ fn weighs(script: &mut Script, range: &'static str, weight: i32) {
 /// asked past its plain text. Answers its pieces in words and how many calls
 /// it made into the application.
 fn read(due: Option<Time>, rest: impl FnOnce(&mut Script)) -> (Vec<String>, u32) {
+    let (mut read, calls) = lines((LINE, LINE), 1, due, rest);
+    assert_eq!(read.len(), 1, "{read:?}");
+    (read.remove(0), calls)
+}
+
+/// Reads `count` lines of a document whose first is `line` read plain and
+/// `answered` with its controls, each in words as [`said`] has it.
+fn lines(
+    (line, answered): (&str, &str),
+    count: u16,
+    due: Option<Time>,
+    rest: impl FnOnce(&mut Script),
+) -> (Vec<Vec<String>>, u32) {
     let mut reader = Reader::new();
     let script = reader.script();
     focuses_document(script, true, &[]);
@@ -73,11 +90,7 @@ fn read(due: Option<Time>, rest: impl FnOnce(&mut Script)) -> (Vec<String>, u32)
     script.set_end(el("line"), END, el("line"), START, Ok(el("start")));
     script.set_end(el("start"), END, el("top"), START, Ok(el("before")));
     script.text(el("before"), most(MAX_CHUNK_BYTES), Ok(Vec::new()));
-    script.text(
-        el("line"),
-        most(MAX_CHUNK_BYTES + 1),
-        Ok(units("go link on")),
-    );
+    script.text(el("line"), most(MAX_CHUNK_BYTES + 1), Ok(units(line)));
     script.set_end(el("line"), START, el("line"), END, Ok(el("end")));
     script.runtime_id(el("document"), key(1));
     rest(script);
@@ -86,7 +99,7 @@ fn read(due: Option<Time>, rest: impl FnOnce(&mut Script)) -> (Vec<String>, u32)
         subject,
         at: Point::Start,
         unit: TextUnit::Line,
-        count: 1,
+        count,
         formats: formats(),
         controls: ReadSet::new(),
         char_offset: false,
@@ -95,11 +108,28 @@ fn read(due: Option<Time>, rest: impl FnOnce(&mut Script)) -> (Vec<String>, u32)
     let [StepOutcome::Done(Done::ReadTextWithFormatting(read))] = outcomes.as_slice() else {
         panic!("{outcomes:?}");
     };
-    let chunk = read.chunks.first();
-    assert_eq!(chunk.text(), "go link on");
+    assert_eq!(read.chunks.first().text(), answered);
+    let said = read.chunks.iter().map(said).collect();
+    (said, reader.worker.platform.take_counts().uia)
+}
+
+/// A chunk in words: `<` where a control starts, `~<` where it had started,
+/// `=` for one that is a leaf, `>` where one ends and each run's text, bold
+/// after `*`, unsaid after `?`, after its failure when it has one.
+fn said(chunk: &ReaderChunk<ReaderFields>) -> Vec<String> {
     let mut at = 0;
     let said = |piece: &Piece<_>| match piece {
-        Piece::Start(_) => "<".to_owned(),
+        Piece::Start(start) => {
+            let earlier = match start.edge {
+                StartEdge::Here => "",
+                StartEdge::Earlier => "~",
+            };
+            let leaf = match start.inner {
+                Inner::Contents => "<",
+                Inner::LeafText => "=",
+            };
+            format!("{earlier}{leaf}")
+        }
         Piece::End(EndEdge::Here) => ">".to_owned(),
         Piece::End(edge) => format!(">{edge:?}"),
         Piece::StandIn { .. } => panic!("no element gives one"),
@@ -107,14 +137,17 @@ fn read(due: Option<Time>, rest: impl FnOnce(&mut Script)) -> (Vec<String>, u32)
             let end = usize::try_from(run.end).expect("an offset");
             let text = chunk.text().get(at..end).expect("whole characters");
             at = end;
-            match run.format {
-                Ok(_) => text.to_owned(),
+            match &run.format {
+                Ok(format) => match format.bold {
+                    Some(true) => format!("*{text}"),
+                    Some(false) => text.to_owned(),
+                    None => format!("?{text}"),
+                },
                 Err(why) => format!("{why:?} {text}"),
             }
         }
     };
-    let pieces = chunk.fields().pieces().iter().map(said).collect();
-    (pieces, reader.worker.platform.take_counts().uia)
+    chunk.fields().pieces().iter().map(said).collect()
 }
 
 /// The line lies in the document's own element.
@@ -194,7 +227,7 @@ fn the_rest_is_plain_once_half_the_time_is_gone() {
         weighs(script, "on", 400);
         script.text(el("on"), most(MAX_CHUNK_BYTES + 1), Ok(units(" on")));
     });
-    assert_eq!(whole, ["go ", "<", "link", ">", " on"]);
+    assert_eq!(whole, ["go ", "=", "link", ">", " on"]);
     let (short, _) = read(Some(Time(100)), |script| {
         before_link(script);
         // The step's start, then one read for each of the calls above.
