@@ -412,6 +412,7 @@ pub(super) fn tell_held(
 ) -> HeldView {
     let held = held(generation, linked, effects);
     linked.told = held.handled;
+    linked.asks_stale = false;
     held
 }
 

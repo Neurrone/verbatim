@@ -176,6 +176,29 @@ fn a_focus_that_is_not_accepted_is_dropped_unread() {
     }
 }
 
+/// Each focus told again on one control leaves an element that the listener asks
+/// for its keyboard focus at the next, until it is told that Core let go of it.
+/// It is told once it asked more than the one Core can hold: Alt in Notepad
+/// raises about 30 on "File", the last of which asked 29.
+#[test]
+fn a_focus_that_asked_elements_core_let_go_of_has_the_listener_told_what_is_held() {
+    let kept = |numbers: &[u64]| ReaderChecked {
+        kept: numbers
+            .iter()
+            .map(|number| (fixtures::sent(*number, 1), Ok(true)))
+            .collect(),
+        ..fixtures::checked()
+    };
+    let mut rig = Rig::listening_with(&[APP]);
+    first(&mut rig);
+    rig.heard(focus_tell(1, 1, Some(kept(&[1])))).nothing();
+    let told = rig.heard(focus_tell(1, 1, Some(kept(&[1, 7]))));
+    assert_eq!(told, ["held view Listener"]);
+    assert!(!rig.keeps(Peer::Listener).contains(&ids(&[7])[0]));
+    rig.heard(focus_tell(1, 1, Some(kept(&[1])))).nothing();
+    assert_eq!(rig.decided(), ["refused Repeat"; 3]);
+}
+
 /// A focus whose type could not be read is dropped, as NVDA makes no object of
 /// it (`UIAHandler/__init__.py` 931 to 945).
 #[test]

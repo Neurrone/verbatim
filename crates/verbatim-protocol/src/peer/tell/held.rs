@@ -272,6 +272,13 @@ impl Kept {
         let mut kept = self.0.iter();
         kept.find_map(|(each, focused)| each.is(element).then_some(*focused))
     }
+
+    /// Whether more than one was asked: Core's last queued focus is at most one
+    /// of them.
+    #[must_use]
+    pub const fn several(&self) -> bool {
+        self.0.len() > 1
+    }
 }
 
 impl IntoCore for ReaderKept {

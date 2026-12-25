@@ -308,6 +308,11 @@ impl Shared {
                 let Some(tell) = self.turned(from, (tell.process, tell.trace), tell) else {
                     return;
                 };
+                if tell.checked.kept.several()
+                    && let Some(linked) = self.core.links.linked(from)
+                {
+                    linked.asks_stale = true;
+                }
                 self.core.verdicts.write(tell.checked.probe, self.core.now);
                 let check = Check::Checked(tell.checked.worked);
                 let cause = self.told_cause(tell.trace, Began::Event { at: tell.at, check });

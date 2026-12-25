@@ -155,6 +155,11 @@ pub(crate) struct GenerationRecord {
     /// What Core holds of its objects.
     #[serde(with = "super::saved::held_objects")]
     pub(super) objects: HeldObjects,
+    /// Whether it is told at the end of the step what Core holds, whatever its
+    /// window: a focus it told had more elements of that control asked for the
+    /// keyboard focus than the one Core could hold, and each later one would ask
+    /// them again.
+    pub(super) asks_stale: bool,
     /// Whether it was logged that Core holds too many.
     pub(super) crowded: bool,
 }
@@ -643,14 +648,16 @@ impl Links {
             .collect()
     }
 
-    /// The generations whose whole window Core has stepped since it last
-    /// wrote to them.
+    /// The generations to be told what Core holds: those whose whole window
+    /// Core has stepped since it last wrote to them, and the listener once it
+    /// asked elements Core let go of.
     pub(super) fn unacknowledged(&mut self, window: u64) -> Vec<PeerGeneration> {
         let children = self.all_mut();
         let full = children.filter_map(|child| {
             let generation = child.generation;
             let link = child.linked()?;
-            (link.counted.beyond(link.told) >= window).then_some(generation)
+            let due = link.asks_stale || link.counted.beyond(link.told) >= window;
+            due.then_some(generation)
         });
         full.collect()
     }

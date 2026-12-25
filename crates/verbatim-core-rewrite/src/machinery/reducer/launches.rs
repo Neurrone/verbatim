@@ -274,6 +274,7 @@ impl Shared {
             withdrawn: Vec::new(),
             cancels: Vec::new(),
             objects: HeldObjects::of(generation),
+            asks_stale: false,
             crowded: false,
             life: Life::Probed(probe),
         };
