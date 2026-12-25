@@ -9,7 +9,7 @@ use verbatim_live::reader::events::{Hearing, Hooks, Registering};
 use verbatim_live::reader::platform::Element;
 use verbatim_live::reader::worker::InTurn;
 use verbatim_model::WindowHandle;
-use verbatim_protocol::peer::{EventKind, FromListener, WinEventTell};
+use verbatim_protocol::peer::{EventKind, EventThread, FromListener, WinEventTell};
 use verbatim_reader_rules_rewrite::event::{Heard, Listened};
 use verbatim_reader_rules_rewrite::registration::Asked;
 use verbatim_reader_rules_rewrite::role::ListenerAnswer;
@@ -95,6 +95,32 @@ impl Listener {
         self.next(count, |heard| match heard {
             Listened::WinEvent(tell)
                 if windows.contains(&tell.ids.window) && kinds.contains(&tell.event.kind()) =>
+            {
+                Some(tell)
+            }
+            Listened::WinEvent(_) | Listened::Uia(_) => None,
+        })
+    }
+
+    /// The next `count` `WinEvent`s of `kinds` that the thread of `window` raised,
+    /// whatever window each names, in the order the hook thread heard them: a
+    /// menu's window is made as it opens, and may be gone before its last event
+    /// is heard, which then names the desktop's.
+    ///
+    /// # Panics
+    ///
+    /// When `window` is gone, or fewer come within [`WAIT`].
+    pub fn thread_events(
+        &self,
+        window: WindowHandle,
+        kinds: &[EventKind],
+        count: usize,
+    ) -> Vec<WinEventTell> {
+        let thread = verbatim_win32::window::window_thread(isize::from(window));
+        let thread = EventThread::Known(thread.expect("the window has a thread"));
+        self.next(count, |heard| match heard {
+            Listened::WinEvent(tell)
+                if tell.thread == thread && kinds.contains(&tell.event.kind()) =>
             {
                 Some(tell)
             }

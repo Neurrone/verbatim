@@ -4,13 +4,20 @@
 
 mod event_description_change;
 mod event_foreground;
+mod event_hide;
+mod event_menu_end;
+mod event_menu_start;
 mod event_msaa_focus;
 mod event_name_change;
+mod event_popup_end;
+mod event_popup_start;
 mod event_selection;
 mod event_selection_add;
 mod event_selection_remove;
 mod event_selection_within;
+mod event_show;
 mod event_state_change;
+mod event_switch_end;
 mod event_system_caret;
 mod event_value_change;
 mod facts;

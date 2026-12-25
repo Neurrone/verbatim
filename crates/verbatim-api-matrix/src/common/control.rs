@@ -9,13 +9,15 @@ use verbatim_protocol::peer::EventKind;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Controls::{TVGN_CARET, TVM_MAPACCIDTOHTREEITEM, TVM_SELECTITEM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_SETTEXT,
+    PostMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_CHAR, WM_KEYDOWN, WM_KEYUP, WM_SETTEXT,
 };
 
 use super::{CLIENT, Listener, MockApp, WAIT, msaa_child, property_after};
 
 /// The virtual key code of Space.
 pub const SPACE: u16 = 0x20;
+/// The virtual key code of Escape.
+pub const ESCAPE: u16 = 0x1B;
 /// The virtual key code of Right Arrow.
 pub const RIGHT: u16 = 0x27;
 /// The virtual key code of Down Arrow.
@@ -182,6 +184,26 @@ pub fn set_text(control: WindowHandle, text: &str) {
     // Windows copies the text of this message to the control's process.
     let taken = send(control, WM_SETTEXT, 0, wide.as_ptr() as isize);
     assert_eq!(taken, 1, "the control did not take the text");
+}
+
+/// Posts the key `key` pressed to `window`, for its thread's open menu, whose
+/// loop takes its keys from the thread's queue, as a pressed key comes.
+///
+/// # Panics
+///
+/// When Windows refuses it.
+pub fn post_key(window: WindowHandle, key: u16) {
+    #[expect(unsafe_code, reason = "a message to a window of another process")]
+    // SAFETY: the message carries plain numbers alone.
+    let posted = unsafe {
+        PostMessageW(
+            Some(HWND(isize::from(window) as *mut _)),
+            WM_KEYDOWN,
+            WPARAM(key.into()),
+            LPARAM(1),
+        )
+    };
+    posted.expect("the key is posted");
 }
 
 /// The messages of the key `key` pressed and let go, with the character it

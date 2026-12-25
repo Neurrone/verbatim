@@ -10,7 +10,7 @@
 //! `answer-acc-role <fail|empty|usual>`,
 //! `answer-acc-navigate <fail|usual|child id>`, `thread-window`,
 //! `close-thread-window <hwnd>`, `host-caret <lines|hidden>`, `edit-text <JSON string>`, `hold`, `release`, `hang`,
-//! and `quit`.
+//! `popup-menu <JSON array of strings>`, and `quit`.
 //! Parsing runs on a dedicated thread (reading stdin blocks, and the window
 //! thread must keep pumping its message loop); the commands the window
 //! thread applies are handed to it over a channel, woken by a lightweight
@@ -129,6 +129,10 @@ pub(crate) enum Command {
     /// click does; with `all`, `None`, every row, as Select All does. A
     /// client cannot send either message itself, since its item is a pointer.
     SelectItem(Option<usize>, bool),
+    /// `popup-menu <JSON array of strings>`: acknowledged, and then a real
+    /// popup menu of those items is open over the window until a key posted to
+    /// it or the user closes it; later commands are applied meanwhile.
+    PopupMenu(Vec<String>),
     /// `hang`: acknowledged, and then the window thread handles no message
     /// until `release`, as a hung application's does.
     Hang,
@@ -373,6 +377,7 @@ fn command(line: &str) -> Option<Line> {
                 "focus-control" => Command::FocusControl(rest.parse().ok()?),
                 "focus-item" => Command::FocusItem(rest.parse().ok()?),
                 "select-item" => select_item(rest)?,
+                "popup-menu" => Command::PopupMenu(serde_json::from_str(rest).ok()?),
                 "hang" if rest.is_empty() => Command::Hang,
                 "slow" => Command::Slow(rest.parse().ok()?),
                 "answer-property" => answer_property(rest)?,
@@ -498,7 +503,12 @@ mod tests {
             window("select-item all off"),
             Some(Command::SelectItem(None, false))
         );
+        assert_eq!(
+            window(r#"popup-menu ["Open", "Copy path"]"#),
+            Some(Command::PopupMenu(vec!["Open".into(), "Copy path".into()]))
+        );
         for refused in [
+            "popup-menu Open",
             "focus-control",
             "focus-item all",
             "select-item 1",

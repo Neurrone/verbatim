@@ -5,6 +5,7 @@
 
 pub mod control;
 mod listener;
+pub mod menu;
 mod mock;
 mod own_window;
 mod reached;
@@ -72,6 +73,9 @@ pub const WAIT: Duration = Duration::from_secs(10);
 
 /// The class of mockapp's host window.
 const HOST_CLASS: &str = "VerbatimMockAppWindow";
+
+/// The system caret's object id, `OBJID_CARET`.
+pub const CARET: i32 = -8;
 
 /// The client area's object id, `OBJID_CLIENT`.
 pub const CLIENT: i32 = -4;

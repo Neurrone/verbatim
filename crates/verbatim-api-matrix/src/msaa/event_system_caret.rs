@@ -5,10 +5,7 @@
 use verbatim_model::objects::MsaaIds;
 use verbatim_protocol::peer::EventKind;
 
-use crate::common::{Api, Listener, MockApp, OwnWindow, bring_to_front};
-
-/// The caret's object id, `OBJID_CARET`.
-const CARET: i32 = -8;
+use crate::common::{Api, CARET, Listener, MockApp, OwnWindow, bring_to_front};
 
 /// The caret of an edit control that has the focus moves, and the event names
 /// that control's caret.

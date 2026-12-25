@@ -412,6 +412,10 @@ fn apply(hwnd: HWND, context: &'static WindowContext, command: Command) -> bool 
         Command::FocusEdit => crate::edit::find(hwnd)
             .ok_or_else(|| "the window hosts no edit control".to_owned())
             .and_then(crate::edit::focus),
+        Command::PopupMenu(items) => match crate::menu::popup(hwnd, &items) {
+            Ok(()) => return true,
+            Err(error) => Err(error),
+        },
         Command::FocusControl(control) => focus_control(hwnd, control),
         Command::FocusItem(row) => crate::list_view::focus_item(hwnd, row),
         Command::SelectItem(row, on) => crate::list_view::select_item(hwnd, row, on),

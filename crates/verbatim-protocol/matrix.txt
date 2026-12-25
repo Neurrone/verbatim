@@ -833,7 +833,7 @@ event Foreground
 event MenuStart
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned events-objects
+  msaa: supported msaa::event_menu_start
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -842,7 +842,7 @@ event MenuStart
 event MenuEnd
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned events-objects
+  msaa: supported msaa::event_menu_end
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -851,7 +851,7 @@ event MenuEnd
 event PopupStart
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned events-objects
+  msaa: supported msaa::event_popup_start
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -860,7 +860,7 @@ event PopupStart
 event PopupEnd
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned events-objects
+  msaa: supported msaa::event_popup_end
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -869,7 +869,7 @@ event PopupEnd
 event SwitchEnd
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned events-objects
+  msaa: supported msaa::event_switch_end
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -977,7 +977,7 @@ event SelectionWithin
 event Show
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned events-objects
+  msaa: supported msaa::event_show
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
@@ -986,7 +986,7 @@ event Show
 event Hide
   uia: not applicable, a WinEvent, heard by the WinEvent hook
   uia-remote: not applicable, remote operations raise no events
-  msaa: planned events-objects
+  msaa: supported msaa::event_hide
   messages: not applicable, an event, never a window message
   ia2: not applicable, a WinEvent, heard in the msaa column
   java: not applicable, the Java bridge reports through callbacks of its own
