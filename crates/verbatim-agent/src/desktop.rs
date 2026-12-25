@@ -29,11 +29,12 @@ use windows::Win32::System::Threading::{
     QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowW, GA_ROOTOWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW,
-    GetForegroundWindow, GetWindowLongPtrW, GetWindowTextW, GetWindowThreadProcessId,
-    IsHungAppWindow, IsIconic, IsWindowVisible, PostMessageW, SMTO_ABORTIFHUNG, SW_RESTORE,
-    SW_SHOWMINNOACTIVE, SendMessageTimeoutW, SetForegroundWindow, ShowWindowAsync, WM_CLOSE,
-    WM_COMMAND, WS_EX_NOACTIVATE, WS_MINIMIZEBOX,
+    CreateWindowExW, DestroyWindow, EnumWindows, FindWindowW, GA_ROOTOWNER, GWL_EXSTYLE, GWL_STYLE,
+    GetAncestor, GetClassNameW, GetForegroundWindow, GetWindowLongPtrW, GetWindowTextW,
+    GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindowVisible, PostMessageW,
+    SMTO_ABORTIFHUNG, SW_RESTORE, SW_SHOWMINNOACTIVE, SendMessageTimeoutW, SetForegroundWindow,
+    ShowWindow, ShowWindowAsync, WM_CLOSE, WM_COMMAND, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_MINIMIZEBOX, WS_POPUP,
 };
 use windows::core::{BOOL, PWSTR, w};
 
@@ -173,8 +174,8 @@ pub fn wait_for(condition: &WindowCondition, timeout: Duration) -> (bool, Foregr
 /// Minimizes every window as the taskbar's Show Desktop command does, and
 /// gives the desktop the foreground: the state every scenario starts from.
 /// Minimizing leaves the foreground on the window that had it, minimized,
-/// so the desktop's window, Program Manager, is then brought forward with
-/// `SetForegroundWindow`, injecting no input. Once (2026-10-08) a Notepad
+/// so the desktop's window, Program Manager, is then brought forward
+/// ([`give_foreground`]), injecting no input. Once (2026-10-08) a Notepad
 /// document a scenario had opened just before stayed restored after the
 /// taskbar's command and the run failed; the suspected cause, unconfirmed,
 /// is that the command skips a window the taskbar has not taken in yet.
@@ -250,8 +251,7 @@ pub fn minimize_all(timeout: Duration) -> (TaskbarCommand, MinimizeOutcome, Fore
     let Ok(desktop_window) = (unsafe { FindWindowW(w!("Progman"), None) }) else {
         return (taskbar, MinimizeOutcome::NoDesktopWindow, foreground_info());
     };
-    // SAFETY: a window just found; a stale one fails.
-    let accepted = unsafe { SetForegroundWindow(desktop_window) }.as_bool();
+    let accepted = give_foreground(desktop_window);
     let (in_front, desktop) = wait_for(
         &WindowCondition::Foreground {
             title_contains: window_text(desktop_window),
@@ -264,6 +264,59 @@ pub fn minimize_all(timeout: Duration) -> (TaskbarCommand, MinimizeOutcome, Fore
         (false, false) => MinimizeOutcome::Refused { limit_us },
     };
     (taskbar, outcome, desktop)
+}
+
+/// Asks for `window` to be brought forward, and whether that was accepted.
+///
+/// Windows refuses while another process had the last input, such as the
+/// person's typing in a terminal as a run starts: a scenario's own Notepad,
+/// minimized, then kept the foreground and the run failed (2026-12-25). But
+/// a window restored from minimized is activated whoever had the input, so
+/// a refused agent restores a window of its own, of no size and with no
+/// taskbar button, and asks again as the process in front.
+fn give_foreground(window: HWND) -> bool {
+    // SAFETY: tolerates any handle; a stale one fails.
+    let ask = || unsafe { SetForegroundWindow(window) }.as_bool();
+    if ask() {
+        return true;
+    }
+    // SAFETY: a system class and static strings; the window is this
+    // thread's, which destroys it below.
+    let own = unsafe {
+        CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            w!("Static"),
+            w!("Verbatim agent"),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            None,
+            None,
+        )
+    };
+    let own = match own {
+        Ok(own) => own,
+        Err(error) => {
+            tracing::info!(%error, "the agent may not set the foreground, and made no window");
+            return false;
+        }
+    };
+    // SAFETY: this thread's own window; each call is done as it returns.
+    let _ = unsafe { ShowWindow(own, SW_SHOWMINNOACTIVE) };
+    // SAFETY: as above.
+    let _ = unsafe { ShowWindow(own, SW_RESTORE) };
+    let accepted = ask();
+    tracing::info!(
+        accepted,
+        "another process had the last input; asked again from a window of the agent's in front"
+    );
+    // SAFETY: this thread's own window, used no more.
+    let _ = unsafe { DestroyWindow(own) };
+    accepted
 }
 
 /// Sends `window` the question UI Automation asks a window first,
