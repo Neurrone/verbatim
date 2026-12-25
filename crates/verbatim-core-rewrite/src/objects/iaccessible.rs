@@ -73,7 +73,7 @@ pub(super) fn choose(read: &ClassRead, window_class: Option<&str>, chosen: &mut 
 /// never taken for a generic one.
 // TODO(port): each of these classes, in its phase; and the caret's
 // `UnidentifiedEdit` and `DisplayModelEditableText` (`window/__init__.py`
-// 140 to 148), which a client with a blinking caret takes.
+// 140 to 148), which a client with a blinking caret takes (`window::choose_client`).
 fn is_generic_client(read: &ClassRead, window_class: Option<&str>) -> bool {
     /// The window classes the static map gives a client object a class.
     const MAPPED: [&str; 25] = [

@@ -21,9 +21,13 @@ pub(super) fn choose(window_class: Option<&str>, chosen: &mut Behaviours) {
 /// ([`iaccessible`](super::iaccessible)). `window_class` is normalized.
 /// `Edit`, `RichEdit`, `RichEdit20` and `RICHEDIT50W` are read only through
 /// MSAA (`class::BAD`).
-// TODO(port): `Scintilla`, `AkelEdit` and `EXCEL7`, the caret's `UnidentifiedEdit` and
-// `DisplayModelEditableText` (138 to 148), and a windowless rich edit's
-// `Edit` (`IAccessible/__init__.py` 736 to 750).
+// TODO(port): `Scintilla`, `AkelEdit` and `EXCEL7`; a windowless rich edit's
+// `Edit` (`IAccessible/__init__.py` 736 to 750); and for a window whose caret
+// blinks, `UnidentifiedEdit` or, with no lines, `DisplayModelEditableText` (138 to
+// 148), which the focus's `FocusAloneRead::window_line_count` tells apart and nothing
+// uses yet: the readers read by an edit control's messages only a window whose class
+// is `Edit`, so its text comes with the text phase, and drawn text with the
+// display model.
 pub(super) fn choose_client(window_class: Option<&str>, chosen: &mut Behaviours) {
     if matches!(
         window_class,

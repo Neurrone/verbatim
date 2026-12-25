@@ -114,6 +114,7 @@ impl<E> ControlReads<E> {
             window,
             told,
             headers: &self.headers,
+            selectable: None,
         };
         let windows = &mut self.windows;
         let properties = self.properties.iter().map(|asked| (asked.id(), *asked));

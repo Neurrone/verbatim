@@ -447,6 +447,8 @@ pub(super) struct Uia<'a, P: Apis> {
     pub(super) told: Told,
     /// The headers that programs read, of it where it is a cell.
     pub(super) headers: &'a Headers<P::Element>,
+    /// Whether its text can be selected, once asked.
+    pub(super) selectable: Option<Call<Option<bool>>>,
 }
 
 /// What a program that found an element told of it beside its cache.
@@ -485,6 +487,7 @@ impl<P: Apis> Uia<'_, P> {
             UiaRead::ContainingGrid => self.containing_grid()?.map(PropertyValue::RuntimeId),
             UiaRead::SelectedInContainer => self.selected_in_container()?.map(PropertyValue::Count),
             UiaRead::TextCanBeSelected => self.text_can_be_selected()?.map(PropertyValue::Flag),
+            UiaRead::WindowLineCount => self.window_line_count()?.map(PropertyValue::Count),
             UiaRead::ControllerFor => self.controller_for()?.map(PropertyValue::RuntimeIds),
             UiaRead::RowHeaderText => self
                 .header_text(uia::ROW_HEADER_ITEMS)?
@@ -519,7 +522,27 @@ impl<P: Apis> Uia<'_, P> {
         if !cached.set_or_unset(uia::HAS_TEXT)? || cached.role()?.has_navigable_text() {
             return Ok(None);
         }
-        self.platform.text_can_be_selected(self.element)
+        if let Some(read) = &self.selectable {
+            return read.clone();
+        }
+        let read = self.platform.text_can_be_selected(self.element);
+        self.selectable = Some(read.clone());
+        read
+    }
+
+    /// The lines at the caret of the window the element is (`Window`'s classes,
+    /// which NVDA gives such an element alone, 1493 to 1506), none for one that
+    /// its own text makes one that edits text (1481 to 1491).
+    fn window_line_count(&mut self) -> Call<Option<u32>> {
+        let mut cached = self.cached();
+        let Some(window) = cached.own_window()? else {
+            return Ok(None);
+        };
+        let navigable = cached.set_or_unset(uia::HAS_TEXT)? && cached.role()?.has_navigable_text();
+        if navigable || self.text_can_be_selected()? == Some(true) {
+            return Ok(None);
+        }
+        super::window_line_count(self.platform, window)
     }
 
     /// The reader of its cache.

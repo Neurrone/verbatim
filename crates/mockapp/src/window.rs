@@ -22,6 +22,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Accessibility::{
     IAccessible, LresultFromObject, UiaReturnRawElementProvider, UiaRootObjectId,
 };
+use windows::Win32::UI::Controls::EM_GETLINECOUNT;
 use windows::Win32::UI::WindowsAndMessaging::{
     CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GWLP_USERDATA,
     GetMessageW, GetWindowLongPtrW, HMENU, MSG, OBJID_CLIENT, PostMessageW, PostQuitMessage,
@@ -248,6 +249,10 @@ unsafe extern "system" fn wnd_proc(
             }
             return LRESULT(0);
         }
+        EM_GETLINECOUNT => {
+            let lines = HOST_LINES.load(std::sync::atomic::Ordering::Relaxed);
+            return LRESULT(isize::try_from(lines).unwrap_or(0));
+        }
         // The host window's destruction ends mockapp; a child window of
         // its class going ends nothing.
         WM_DESTROY => {
@@ -266,6 +271,24 @@ unsafe extern "system" fn wnd_proc(
     // SAFETY: standard default handling for every message mockapp does not
     // special-case.
     unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+}
+
+/// How many lines the host window says it has (`host-caret`).
+static HOST_LINES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Makes the host window's caret, which blinks, with `lines` lines, or hides it
+/// (`host-caret`).
+fn host_caret(hwnd: HWND, lines: Option<u32>) -> Result<(), String> {
+    use windows::Win32::UI::WindowsAndMessaging::{CreateCaret, HideCaret, ShowCaret};
+    HOST_LINES.store(lines.unwrap_or(0), std::sync::atomic::Ordering::Relaxed);
+    // SAFETY: `hwnd` is this thread's own window, and the caret is this thread's.
+    let done = unsafe {
+        match lines {
+            Some(_) => CreateCaret(hwnd, None, 2, 16).and_then(|()| ShowCaret(Some(hwnd))),
+            None => HideCaret(Some(hwnd)),
+        }
+    };
+    done.map_err(|error| error.to_string())
 }
 
 /// # Safety
@@ -378,6 +401,7 @@ fn apply(hwnd: HWND, context: &'static WindowContext, command: Command) -> bool 
             hits::hang();
             return true;
         }
+        Command::HostCaret(lines) => host_caret(hwnd, lines),
         Command::FocusEdit => crate::edit::find(hwnd)
             .ok_or_else(|| "the window hosts no edit control".to_owned())
             .and_then(crate::edit::focus),

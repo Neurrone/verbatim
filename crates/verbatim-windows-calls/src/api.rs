@@ -776,13 +776,17 @@ pub enum GuiThreadOf {
     Of(ThreadId),
 }
 
-/// A thread's active and focus windows, each none when it has none.
+/// A thread's active and focus windows and the window its caret is in, each none
+/// when it has none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThreadWindows {
     /// The active window.
     pub active: Option<WindowHandle>,
     /// The window with the keyboard focus.
     pub focus: Option<WindowHandle>,
+    /// The window the caret is in while it blinks (`hwndCaret`, with
+    /// `GUI_CARETBLINKING`): none for a caret that is hidden.
+    pub blinking_caret: Option<WindowHandle>,
 }
 
 /// The thread and process that own a window.
@@ -834,8 +838,8 @@ api! {
         Desktop => fn desktop() -> P<Option<WindowHandle>>, reads;
         /// `GetForegroundWindow`, none for none.
         Foreground => fn foreground() -> P<Option<WindowHandle>>, reads;
-        /// `GetGUIThreadInfo` of a thread: its active and focus windows, or
-        /// none when the call failed.
+        /// `GetGUIThreadInfo` of a thread: its windows, or none when the call
+        /// failed.
         GuiThread => fn gui_thread(thread: P<GuiThreadOf>) -> P<Option<ThreadWindows>>, reads;
         /// `GhostWindowFromHungWindow`, none for none.
         GhostOf => fn ghost_of(window: P<WindowHandle>) -> P<Option<WindowHandle>>, reads;

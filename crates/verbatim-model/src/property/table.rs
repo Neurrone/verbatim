@@ -410,6 +410,14 @@ pub(super) const TEXT_CAN_BE_SELECTED: PropertyEntry = PropertyEntry {
     detail: None,
 };
 
+pub(super) const WINDOW_LINE_COUNT: PropertyEntry = PropertyEntry {
+    id: PropertyId::WindowLineCount,
+    name: "window line count",
+    kind: ValueKind::Count,
+    apis: PropertyApis::UIA_AND_MSAA,
+    detail: None,
+};
+
 pub(super) const CONTAINING_GRID: PropertyEntry = PropertyEntry {
     id: PropertyId::ContainingGrid,
     name: "containing grid",

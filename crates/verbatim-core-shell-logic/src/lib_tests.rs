@@ -221,6 +221,7 @@ impl WindowsApi for Desk {
         Ok(on.map(|on| ThreadWindows {
             active: self.foreground,
             focus: self.focus.get(&on).copied(),
+            blinking_caret: None,
         }))
     }
 

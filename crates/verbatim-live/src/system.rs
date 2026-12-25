@@ -105,6 +105,7 @@ impl WindowsApi for System {
             verbatim_win32::window::gui_thread(of).map(|read| ThreadWindows {
                 active: read.active.and_then(WindowHandle::new),
                 focus: read.focus.and_then(WindowHandle::new),
+                blinking_caret: read.blinking_caret.and_then(WindowHandle::new),
             }),
         )
     }

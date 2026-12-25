@@ -370,6 +370,20 @@ pub fn thread_focus<A: WindowsApi + Witnessed>(
     Ok(api.gui_thread(&of)?.and_then(|windows| windows.focus))
 }
 
+/// The window that `thread`'s caret is in while it blinks, `None` when it is in
+/// none or hidden, or the thread cannot be read. A local call.
+///
+/// # Errors
+///
+/// A read's miss.
+pub fn blinking_caret<A: WindowsApi + Witnessed>(
+    api: &mut A,
+    thread: ThreadId,
+) -> Result<Option<WindowHandle>, A::Miss> {
+    let windows = api.gui_thread(&GuiThreadOf::Of(thread))?;
+    Ok(windows.and_then(|windows| windows.blinking_caret))
+}
+
 /// The hung window a ghost window stands for, `None` for a window that is
 /// no ghost.
 ///

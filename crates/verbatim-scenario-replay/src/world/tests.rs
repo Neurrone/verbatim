@@ -175,6 +175,7 @@ impl WindowsApi for Fake {
         Ok(Some(ThreadWindows {
             active: Some(FRONT),
             focus: Some(FRONT),
+            blinking_caret: None,
         }))
     }
 

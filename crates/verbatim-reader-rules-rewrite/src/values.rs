@@ -25,8 +25,8 @@ use verbatim_windows_calls::api::{UiaCacheApi, Witnessed};
 use crate::answers::windows::thread_focus;
 use crate::api_reads::{self, MsaaRead, UiaConversion, UiaRead, WindowRead, msaa_read, uia_read};
 use crate::platform::{
-    Access, Ancestor, Call, CallError, CallErrorExt as _, GoneBy, PlainFacts, Platform, Read,
-    Value, WindowFacts, Windows,
+    Access, Ancestor, Call, CallError, CallErrorExt as _, GoneBy, LineCount, PlainFacts, Platform,
+    Read, Value, WindowFacts, Windows,
 };
 use crate::platform::{Apis, CallbackApis, MsaaObject};
 use verbatim_windows_calls::api::Missed;
@@ -198,7 +198,7 @@ const fn rule_reads(read: UiaRead) -> &'static [UiaPropertyId] {
     let conversion = match read {
         UiaRead::Cached(id) => api_reads::cached(id).conversion,
         UiaRead::Value => return VALUE,
-        UiaRead::TextCanBeSelected => return ROLE,
+        UiaRead::TextCanBeSelected | UiaRead::WindowLineCount => return ROLE,
         UiaRead::RuntimeId
         | UiaRead::Suggestions
         | UiaRead::ContainingGrid
@@ -310,6 +310,7 @@ pub(crate) fn read_among<P: Apis>(
                 window,
                 told: Told::none(),
                 headers: &headers,
+                selectable: None,
             };
             answers(set.into_iter().map(|p| (p.id(), p)), |p| {
                 met.once(window, p.id(), || uia.read(p))
@@ -455,6 +456,7 @@ pub fn read_plain<P: Apis>(
             | PropertyId::HasInvokePattern
             | PropertyId::SelectedInContainer
             | PropertyId::TextCanBeSelected
+            | PropertyId::WindowLineCount
             | PropertyId::ContainingGrid
             | PropertyId::RowHeaderText
             | PropertyId::ColumnHeaderText
@@ -731,6 +733,7 @@ impl WindowSet {
                 | MsaaRead::KeyboardShortcut
                 | MsaaRead::ListShortcut
                 | MsaaRead::ClientChildCount
+                | MsaaRead::WindowLineCount
                 | MsaaRead::FocusInside
                 | MsaaRead::Location
                 | MsaaRead::TreeViewChildCount
@@ -807,6 +810,36 @@ fn facts<P: Windows>(platform: &mut P, window: WindowHandle) -> Call<WindowFacts
         .window(window)
         .map_err(|miss| CallError::Missed(miss.into()))?
         .ok_or(CallError::Gone(GoneBy::Check))
+}
+
+/// How many lines `window` says it has, when its caret is in it and blinks and
+/// its class does not edit text, else none: the reads NVDA makes to tell an edit
+/// field it does not know, and drawn text, whose window has no lines
+/// (`nvda/source/NVDAObjects/window/__init__.py` 138 to 148). The caret is
+/// Windows' to say; the lines are the application's, by a message bounded as
+/// every other is. NVDA takes a message that failed as no lines
+/// (`watchdog.py` 429 to 445), which here is a failure.
+///
+/// # Errors
+///
+/// The message's failure, and [`CallError::Gone`] for a window that is gone.
+fn window_line_count<P: Apis>(
+    platform: &mut Platform<P>,
+    window: WindowHandle,
+) -> Call<Option<u32>> {
+    let facts = facts(platform, window)?;
+    if verbatim_window_classes::edits_text(&facts.class) {
+        return Ok(None);
+    }
+    let caret = crate::answers::windows::blinking_caret(platform.api(), facts.thread)
+        .map_err(|miss| CallError::Missed(miss.into()))?;
+    if caret != Some(window) {
+        return Ok(None);
+    }
+    Ok(Some(match platform.edit_line_count(window)? {
+        LineCount::Lines(lines) => lines.get(),
+        LineCount::NoLines => 0,
+    }))
 }
 
 /// The class name of `window`'s `ancestor`, its parent or its top-level

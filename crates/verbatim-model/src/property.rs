@@ -36,7 +36,7 @@ use table::{
     RECT, ROLE, ROW_HEADER_TEXT, ROW_SPAN, RUNTIME_ID, SELECTED_IN_CONTAINER, SET_SIZE, STATES,
     SUGGESTIONS, SYSTEM_MENU, TABLE_COUNTS, TEXT_CAN_BE_SELECTED, TOP_LEVEL_WINDOW_CLASS,
     UIA_PROVIDER, VALUE, VALUE_FROM_SELECTION, VALUE_IS_READ_ONLY, WINDOW_CLASS, WINDOW_CONTROL_ID,
-    WINDOW_FOCUSED, WINDOW_SHOWN,
+    WINDOW_FOCUSED, WINDOW_LINE_COUNT, WINDOW_SHOWN,
 };
 pub use value::{
     Attribute, Attributes, Number, PropertyAnswer, PropertyValue, PropertyValues, SetMismatch,
@@ -206,6 +206,13 @@ pub enum PropertyId {
     ///
     /// [`Role::has_navigable_text`]: crate::Role::has_navigable_text
     TextCanBeSelected,
+    /// How many lines a control's window says it has (`EM_GETLINECOUNT`), read
+    /// only where NVDA reads it: the window's caret is in it and blinks, and
+    /// nothing else makes the control one that edits text. None anywhere else.
+    /// NVDA takes a window with lines as an edit field it does not know, and one
+    /// with none as drawn text (`nvda/source/NVDAObjects/window/__init__.py` 138
+    /// to 148).
+    WindowLineCount,
     /// The runtime id of the grid a cell is in, which tells which table it is:
     /// NVDA's `tableID` (`nvda/source/NVDAObjects/UIA/__init__.py` 2322 to
     /// 2334). None for what is no cell.
@@ -317,6 +324,7 @@ impl PropertyId {
             Self::HasInvokePattern => &HAS_INVOKE_PATTERN,
             Self::SelectedInContainer => &SELECTED_IN_CONTAINER,
             Self::TextCanBeSelected => &TEXT_CAN_BE_SELECTED,
+            Self::WindowLineCount => &WINDOW_LINE_COUNT,
             Self::ContainingGrid => &CONTAINING_GRID,
             Self::RowHeaderText => &ROW_HEADER_TEXT,
             Self::ColumnHeaderText => &COLUMN_HEADER_TEXT,

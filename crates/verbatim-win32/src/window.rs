@@ -15,9 +15,9 @@ use windows::Win32::Foundation::{GetLastError, HWND, LPARAM, RECT, SetLastError,
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GA_PARENT, GA_ROOT, GA_ROOTOWNER, GET_ANCESTOR_FLAGS, GET_WINDOW_CMD,
-    GUITHREADINFO, GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, GetAncestor, GetClassNameW,
-    GetDesktopWindow, GetDlgCtrlID, GetForegroundWindow, GetGUIThreadInfo, GetWindow,
-    GetWindowLongPtrW, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId,
+    GUI_CARETBLINKING, GUITHREADINFO, GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, GetAncestor,
+    GetClassNameW, GetDesktopWindow, GetDlgCtrlID, GetForegroundWindow, GetGUIThreadInfo,
+    GetWindow, GetWindowLongPtrW, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId,
     InternalGetWindowText, IsHungAppWindow, IsWindow, IsWindowVisible,
 };
 use windows::core::{BOOL, s, w};
@@ -452,14 +452,16 @@ pub fn focus_window() -> Option<isize> {
     }
 }
 
-/// A GUI thread's active window and the window with its keyboard focus,
-/// each `None` for none.
+/// A GUI thread's active window, the window with its keyboard focus and the one
+/// with its caret, each `None` for none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GuiThread {
     /// Its active window.
     pub active: Option<isize>,
     /// Its window with the keyboard focus.
     pub focus: Option<isize>,
+    /// The window its caret is in while it blinks.
+    pub blinking_caret: Option<isize>,
 }
 
 /// Whose windows a read of a thread's windows names: the foreground
@@ -496,6 +498,7 @@ pub fn gui_thread(of: GuiOf) -> Option<GuiThread> {
     Some(GuiThread {
         active: window(info.hwndActive),
         focus: window(info.hwndFocus),
+        blinking_caret: window(info.hwndCaret).filter(|_| info.flags.contains(GUI_CARETBLINKING)),
     })
 }
 

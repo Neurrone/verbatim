@@ -411,6 +411,7 @@ fn first_field(read: Option<MsaaRead>) -> Field {
         | Some(
             MsaaRead::OfWindow(_)
             | MsaaRead::TreeViewChildCount
+            | MsaaRead::WindowLineCount
             | MsaaRead::Address
             | MsaaRead::FocusInside,
         )) => {

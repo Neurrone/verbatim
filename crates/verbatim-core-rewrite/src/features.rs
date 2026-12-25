@@ -271,6 +271,7 @@ property_set! {
     /// event's object is.
     pub struct FocusAloneRead, FocusAloneReadFields {
         text_can_be_selected: props::TextCanBeSelected,
+        window_line_count: props::WindowLineCount,
     }
 }
 

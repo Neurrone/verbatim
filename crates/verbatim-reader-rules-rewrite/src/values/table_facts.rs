@@ -169,6 +169,7 @@ impl<P: Apis> Uia<'_, P> {
             window: self.window,
             told: Told::none(),
             headers: self.headers,
+            selectable: None,
         };
         let count = read.cached().ask(uia::SELECTED_COUNT).or_fail()?;
         Ok(if let Value::I4(count) = count {
@@ -247,6 +248,7 @@ impl<P: Apis> Uia<'_, P> {
             window: self.window,
             told: Told::none(),
             headers: self.headers,
+            selectable: None,
         };
         let has_text = read.cached().ask(uia::HAS_TEXT).or_fail()?;
         let has_text = flag_of(&has_text) == Some(true);

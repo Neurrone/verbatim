@@ -157,6 +157,7 @@ impl Named {
             | PropertyId::HasInvokePattern
             | PropertyId::SelectedInContainer
             | PropertyId::TextCanBeSelected
+            | PropertyId::WindowLineCount
             | PropertyId::ContainingGrid
             | PropertyId::RowHeaderText
             | PropertyId::ColumnHeaderText

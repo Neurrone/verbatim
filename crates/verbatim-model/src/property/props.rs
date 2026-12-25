@@ -298,6 +298,12 @@ marker!(
     Flag
 );
 marker!(
+    /// [`PropertyId::WindowLineCount`].
+    WindowLineCount,
+    u32,
+    Count
+);
+marker!(
     /// [`PropertyId::ContainingGrid`].
     ContainingGrid,
     crate::objects::RuntimeId,

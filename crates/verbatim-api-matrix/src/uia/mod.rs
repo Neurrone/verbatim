@@ -51,6 +51,7 @@ mod read_value;
 mod read_value_is_read_only;
 mod read_window_class;
 mod read_window_control_id;
+mod read_window_line_count;
 mod step_ancestors;
 mod step_caret;
 mod step_caret_pass;

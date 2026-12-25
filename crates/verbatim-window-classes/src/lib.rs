@@ -211,6 +211,31 @@ pub fn is_tree_view(class: &str) -> bool {
     normalize(class) == "SysTreeView32"
 }
 
+/// Whether NVDA gives a window of `class` a class that edits text by the
+/// window's class alone (`nvda/source/NVDAObjects/window/__init__.py` 128 to 137,
+/// and for Word's windows and a console's,
+/// `nvda/source/NVDAObjects/IAccessible/__init__.py` 622 to 646 and 731 to 734),
+/// so that it is not asked whether its thread's caret is in it (138 to 148).
+#[must_use]
+pub fn edits_text(class: &str) -> bool {
+    matches!(
+        normalize(class),
+        "Edit"
+            | "RichEdit"
+            | "RichEdit20"
+            | "REComboBox20W"
+            | "RICHEDIT50W"
+            | "Scintilla"
+            | "TScintilla"
+            | "AkelEditW"
+            | "AkelEditA"
+            | "_WwG"
+            | "_WwN"
+            | "_WwO"
+            | "ConsoleWindowClass"
+    )
+}
+
 /// [`by_classes`] for class names as Windows gives them, an empty name
 /// being none.
 #[must_use]

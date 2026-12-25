@@ -375,6 +375,27 @@ impl Script {
         let windows = Some(ThreadWindows {
             active: None,
             focus: answer,
+            blinking_caret: None,
+        });
+        self.put(fact, &call, &windows);
+        self
+    }
+
+    /// The window `thread`'s caret blinks in.
+    #[track_caller]
+    pub(crate) fn blinking_caret(
+        &mut self,
+        thread: ThreadId,
+        answer: Option<WindowHandle>,
+    ) -> &mut Self {
+        let fact = self.fact(format!("blinking_caret({thread:?}): {answer:?}"));
+        let call = Call::Windows(WindowsCall::GuiThread {
+            thread: GuiThreadOf::Of(thread),
+        });
+        let windows = Some(ThreadWindows {
+            active: None,
+            focus: None,
+            blinking_caret: answer,
         });
         self.put(fact, &call, &windows);
         self

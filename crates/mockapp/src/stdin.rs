@@ -8,7 +8,7 @@
 //! `answer-property <property id> <fail|empty|usual>`,
 //! `answer-acc-role <fail|empty|usual>`,
 //! `answer-acc-navigate <fail|usual|child id>`, `thread-window`,
-//! `close-thread-window <hwnd>`, `edit-text <JSON string>`, `hold`, `release`, `hang`,
+//! `close-thread-window <hwnd>`, `host-caret <lines|hidden>`, `edit-text <JSON string>`, `hold`, `release`, `hang`,
 //! and `quit`.
 //! Parsing runs on a dedicated thread (reading stdin blocks, and the window
 //! thread must keep pumping its message loop); the commands the window
@@ -92,6 +92,11 @@ pub(crate) enum Command {
     /// by its decimal handle, to close, as its close button does, which
     /// destroys it on its own thread, and acknowledges once it is gone.
     CloseThreadWindow(isize),
+    /// `host-caret <lines>`: makes a caret in the host window, which blinks, and
+    /// has the window answer `EM_GETLINECOUNT` with that many lines from now on,
+    /// as an edit field of a class of its own does, 0 as a window that draws its
+    /// own text does. `host-caret hidden`, `None`, hides it.
+    HostCaret(Option<u32>),
     /// `edit-text <JSON string>`: replaces the edit control's text with
     /// the string, exactly, by `WM_SETTEXT`, raising no event, so that a
     /// bare line feed stays one; written as a JSON string so its line
@@ -320,6 +325,8 @@ fn command(line: &str) -> Option<Line> {
                 "answer-acc-navigate" => Command::AnswerAccNavigate(navigate_answer(rest)?),
                 "thread-window" if rest.is_empty() => Command::ThreadWindow,
                 "close-thread-window" => Command::CloseThreadWindow(rest.parse().ok()?),
+                "host-caret" if rest == "hidden" => Command::HostCaret(None),
+                "host-caret" => Command::HostCaret(Some(rest.parse().ok()?)),
                 "edit-text" => Command::EditText(serde_json::from_str(rest).ok()?),
                 _ => return None,
             };
@@ -517,6 +524,8 @@ mod tests {
             window("answer-acc-navigate usual"),
             Some(Command::AnswerAccNavigate(NavigateAnswer::Usual))
         );
+        assert_eq!(window("host-caret 3"), Some(Command::HostCaret(Some(3))));
+        assert_eq!(window("host-caret hidden"), Some(Command::HostCaret(None)));
         assert_eq!(window("thread-window"), Some(Command::ThreadWindow));
         assert_eq!(
             window("close-thread-window 1234"),

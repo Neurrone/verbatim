@@ -45,6 +45,9 @@ pub enum UiaRead {
     /// Whether its text can be selected, by a call for its text pattern and one
     /// on it, of an element whose cache says it has one and no navigable role.
     TextCanBeSelected,
+    /// The lines its window says it has, of an element that is a window whose
+    /// caret blinks and that nothing else makes one that edits text.
+    WindowLineCount,
     /// The runtime id of each element the controller-for relation names in the cache,
     /// absent when it names none.
     ControllerFor,
@@ -67,7 +70,7 @@ impl UiaRead {
             Self::Suggestions => &[uia::HAS_TEXT, uia::AUTOMATION_ID, uia::CONTROLLER_FOR],
             Self::ContainingGrid => &[uia::CONTAINING_GRID],
             Self::SelectedInContainer => &[uia::SELECTION_CONTAINER],
-            Self::TextCanBeSelected => &[uia::HAS_TEXT],
+            Self::TextCanBeSelected | Self::WindowLineCount => &[uia::HAS_TEXT],
             Self::ControllerFor => &[uia::CONTROLLER_FOR],
             Self::RowHeaderText => &[uia::ROW_HEADER_ITEMS],
             Self::ColumnHeaderText => &[uia::COLUMN_HEADER_ITEMS],
@@ -82,7 +85,7 @@ impl UiaRead {
             Self::Value | Self::RowHeaderText | Self::ColumnHeaderText => ValueKind::Text,
             Self::RuntimeId | Self::ContainingGrid => ValueKind::RuntimeId,
             Self::ControllerFor => ValueKind::RuntimeIds,
-            Self::SelectedInContainer => ValueKind::Count,
+            Self::SelectedInContainer | Self::WindowLineCount => ValueKind::Count,
             Self::Suggestions | Self::TextCanBeSelected => ValueKind::Flag,
         }
     }
@@ -249,6 +252,9 @@ pub enum MsaaRead {
     /// `accKeyboardShortcut` of an object whose role is a list, its role
     /// read first; absent for any other.
     ListShortcut,
+    /// The lines its window says it has, of a window's client object whose
+    /// caret blinks in it and whose class does not edit text.
+    WindowLineCount,
     /// `accChildCount` of a generic client, its role read first; absent for
     /// any other object.
     ClientChildCount,
@@ -333,7 +339,10 @@ impl MsaaRead {
                 ValueKind::Flag
             }
             Self::OfWindow(WindowRead::Provider) => ValueKind::Probe,
-            Self::TreeViewChildCount | Self::ClientChildCount | Self::Place(_) => ValueKind::Count,
+            Self::TreeViewChildCount
+            | Self::ClientChildCount
+            | Self::WindowLineCount
+            | Self::Place(_) => ValueKind::Count,
             Self::Address => ValueKind::MsaaAddress,
         }
     }
@@ -559,6 +568,7 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
         PropertyId::ContainingGrid => UiaRead::ContainingGrid,
         PropertyId::SelectedInContainer => UiaRead::SelectedInContainer,
         PropertyId::TextCanBeSelected => UiaRead::TextCanBeSelected,
+        PropertyId::WindowLineCount => UiaRead::WindowLineCount,
         PropertyId::RowHeaderText => UiaRead::RowHeaderText,
         PropertyId::ColumnHeaderText => UiaRead::ColumnHeaderText,
         PropertyId::WindowControlId => UiaRead::Cached(CachedId::WindowControlId),
@@ -604,6 +614,7 @@ pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
         PropertyId::SystemMenu => MsaaRead::OfWindow(WindowRead::SystemMenu),
         PropertyId::UiaProvider => MsaaRead::OfWindow(WindowRead::Provider),
         PropertyId::ClientChildCount => MsaaRead::ClientChildCount,
+        PropertyId::WindowLineCount => MsaaRead::WindowLineCount,
         PropertyId::FocusInside => MsaaRead::FocusInside,
         PropertyId::WindowFocused => MsaaRead::OfWindow(WindowRead::Focused),
         PropertyId::ListShortcut => MsaaRead::ListShortcut,
@@ -692,6 +703,7 @@ pub const fn ia2(id: PropertyId) -> Option<Ia2Read> {
         | PropertyId::UiaProvider
         | PropertyId::ListShortcut
         | PropertyId::ClientChildCount
+        | PropertyId::WindowLineCount
         | PropertyId::FocusInside
         | PropertyId::WindowFocused
         | PropertyId::FrameworkId

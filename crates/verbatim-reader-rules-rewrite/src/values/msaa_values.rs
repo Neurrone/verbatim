@@ -370,6 +370,25 @@ impl<P: Apis> Msaa<'_, P> {
         Ok(Some(count.max(0).unsigned_abs()))
     }
 
+    /// The lines at the caret of the window whose client object this is, the one
+    /// object NVDA gives its window's classes
+    /// (`NVDAObjects/IAccessible/__init__.py` 760 to 768), none for one whose class
+    /// and role already make it drawn text (680 to 685).
+    // TODO(port): a windowless rich edit (736 to 750), which NVDA does not ask.
+    fn window_line_count(&mut self) -> Call<Option<u32>> {
+        /// `ROLE_SYSTEM_TEXT`.
+        const ROLE_TEXT: i32 = 42;
+        if !self.is_client()? {
+            return Ok(None);
+        }
+        if facts(self.platform, self.window)?.class == "DirectUIHWND"
+            && self.role_field()? == Some(ROLE_TEXT)
+        {
+            return Ok(None);
+        }
+        super::window_line_count(self.platform, self.window)
+    }
+
     pub(super) fn read(&mut self, property: MsaaProperty) -> Call<Option<PropertyValue>> {
         Ok(match msaa_read(property).ok_or(CallError::Defect)? {
             MsaaRead::OfWindow(fact) => read_window(self.platform, self.window, fact)?,
@@ -414,6 +433,7 @@ impl<P: Apis> Msaa<'_, P> {
             },
             MsaaRead::TreeViewChildCount => self.tree_children()?.map(PropertyValue::Count),
             MsaaRead::ClientChildCount => self.client_children()?.map(PropertyValue::Count),
+            MsaaRead::WindowLineCount => self.window_line_count()?.map(PropertyValue::Count),
             MsaaRead::FocusInside => {
                 let whole = self.platform.object_ids(self.object)?.held_child == 0;
                 let inside = whole && self.platform.object_focus_inside(self.object)?;

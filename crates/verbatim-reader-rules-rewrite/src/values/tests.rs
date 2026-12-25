@@ -3,6 +3,7 @@
 //! platform: each conversion as the table describes it
 //! (`crate::api_reads::UiaConversion`), each answer asserted whole.
 
+mod focus_alone;
 mod ia2_values;
 mod msaa_values;
 mod uia_failures;
@@ -117,6 +118,7 @@ fn of_cache(ids: &[PropertyId]) -> Option<Vec<CachedId>> {
         | UiaRead::ContainingGrid
         | UiaRead::SelectedInContainer
         | UiaRead::TextCanBeSelected
+        | UiaRead::WindowLineCount
         | UiaRead::ControllerFor
         | UiaRead::RowHeaderText
         | UiaRead::ColumnHeaderText => None,
