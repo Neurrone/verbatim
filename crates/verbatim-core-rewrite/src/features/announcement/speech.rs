@@ -159,8 +159,8 @@ impl Values {
 pub(super) fn properties_speech(
     reason: Reason,
     values: &Values,
-    level_first: Option<NonZeroU32>,
-) -> (Vec<Span>, Option<NonZeroU32>) {
+    level_first: Option<u32>,
+) -> (Vec<Span>, Option<u32>) {
     let mut spans = Vec::new();
     let name = values
         .name
@@ -237,10 +237,10 @@ pub(super) fn properties_speech(
             Some(Some(Role::TreeItem | Role::ListItem))
         );
         if tree && Some(level) != level_first {
-            spans.insert(0, Span::level(level.get()));
+            spans.insert(0, Span::level(level));
             first = Some(level);
         } else {
-            spans.push(Span::level(level.get()));
+            spans.push(Span::level(level));
         }
     }
     (spans, first)

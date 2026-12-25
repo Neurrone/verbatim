@@ -128,6 +128,20 @@ fn text(text: &str) -> PropertyValue {
 const FOCUS: MsaaIds = client(0);
 const NODE: (u64, MsaaIds) = (20, FOCUS);
 
+/// A Win32 tree view's own top items are at level 0, which is said as any
+/// level (`NVDAObjects/IAccessible/sysTreeView32.py` 193).
+#[test]
+fn a_tree_items_level_of_zero_is_said() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(msaa_focus(&mut rig, FOCUS, "Button"), [READ]);
+    drawn(&mut rig, NODE.0, FOCUS);
+    let level = vec![(PropertyId::Level, PropertyValue::Count(0))];
+    let read = control(NODE, (Role::TreeItem, "SysTreeView32"), &[], level);
+    let walked = walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted);
+    let said = answers(&mut rig, vec![committed_read(read), walked]).said();
+    assert!(said.concat().contains("level 0"), "{said:?}");
+}
+
 /// A check box ticked, told again, and unticked: its states alone are read, and
 /// only what changed is said (`NVDAObjects/__init__.py` 1341 to 1356).
 #[test]

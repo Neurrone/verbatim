@@ -1,8 +1,6 @@
 //! NVDA's object speech rules, each at its boundary, from
 //! `speech/speech.py` and `controlTypes/processAndLabelStates.py`.
 
-use std::num::NonZeroU32;
-
 use verbatim_model::{Landmark, Message, Role, State, StateSet};
 
 use super::{Allowed, Position, Values, allowed, label_states, properties_speech, shortcut_spans};
@@ -28,10 +26,6 @@ fn says(presented: &Presented, reason: Reason) -> Vec<Span> {
     let allowed = allowed(reason, TextContent::NotRead, presented.role);
     let values = Values::fetch(presented, allowed, reason);
     properties_speech(reason, &values, None).0
-}
-
-fn level(level: u32) -> NonZeroU32 {
-    NonZeroU32::new(level).expect("a level above 0")
 }
 
 #[test]
@@ -212,13 +206,13 @@ fn a_position_is_said_only_within_its_set() {
 #[test]
 fn a_tree_items_level_is_put_first_only_when_it_changes() {
     let mut item = named("leaf", Role::TreeItem, &[]);
-    item.level = Some(level(2));
+    item.level = Some(2);
     let allowed = allowed(Reason::Focus, TextContent::NotRead, item.role);
     let values = Values::fetch(&item, allowed, Reason::Focus);
     let (said, first) = properties_speech(Reason::Focus, &values, None);
     assert_eq!(said, [Span::level(2), Span::label("leaf")]);
-    assert_eq!(first, Some(level(2)));
-    let (said, first) = properties_speech(Reason::Focus, &values, Some(level(2)));
+    assert_eq!(first, Some(2));
+    let (said, first) = properties_speech(Reason::Focus, &values, Some(2));
     assert_eq!(said, [Span::label("leaf"), Span::level(2)]);
     assert_eq!(first, None);
 }
@@ -230,7 +224,7 @@ fn focus_entered_leaves_out_the_value_the_shortcut_and_the_level() {
     let mut group = named("Options", Role::Group, &[]);
     group.value = Some("v".to_owned());
     group.shortcut = Some("Alt+P".to_owned());
-    group.level = Some(level(1));
+    group.level = Some(1);
     let said = [Span::label("Options"), Span::role(Role::Group)];
     assert_eq!(says(&group, Reason::FocusEntered), said);
     let mut list = named("Items", Role::List, &[]);

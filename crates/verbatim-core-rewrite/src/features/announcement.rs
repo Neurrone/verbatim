@@ -9,8 +9,6 @@ pub(crate) mod focus_text;
 pub(crate) mod presentation;
 mod speech;
 
-use std::num::NonZeroU32;
-
 pub use presentation::Shape;
 pub use speech::Position;
 use verbatim_model::property::Attributes;
@@ -68,7 +66,7 @@ struct Values {
     description: Fetched<Option<String>>,
     shortcut: Fetched<Option<String>>,
     position: Fetched<Option<Position>>,
-    level: Fetched<Option<NonZeroU32>>,
+    level: Fetched<Option<u32>>,
     /// The role the speech judges by, `_role`.
     real_role: Option<Role>,
     /// The kind of landmark it is, said with its role.
@@ -176,7 +174,7 @@ pub struct Presented {
     description: Option<String>,
     shortcut: Option<String>,
     position: Option<Position>,
-    level: Option<NonZeroU32>,
+    level: Option<u32>,
     /// The kind of landmark it is, said before its role (`_get_landmark`,
     /// `NVDAObjects/IAccessible/ia2Web.py` 226 to 234, and `_get_roleText`,
     /// `NVDAObjects/__init__.py` 503 to 511).
@@ -226,7 +224,7 @@ impl Presented {
                 read.position_in_set().or_empty().copied(),
                 read.set_size().or_empty().copied(),
             ),
-            level: placed.level().and_then(NonZeroU32::new),
+            level: placed.level(),
             landmark: read
                 .ia2_attributes()
                 .or_empty()
@@ -565,13 +563,13 @@ fn object_speech(
 /// `_speechState.oldTreeLevel` (`speech/speech.py` 2191 to 2203).
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Announcement {
-    level_first: LastReported<NonZeroU32>,
+    level_first: LastReported<u32>,
     _not_send: NotSend,
 }
 
 impl Announcement {
     /// The level last put first, if one was.
-    fn level_first(&self) -> Option<NonZeroU32> {
+    fn level_first(&self) -> Option<u32> {
         match self.level_first {
             LastReported::Was(level) => Some(level),
             LastReported::Never => None,
@@ -579,7 +577,7 @@ impl Announcement {
     }
 
     /// `level` was put first.
-    const fn put_first(&mut self, level: NonZeroU32) {
+    const fn put_first(&mut self, level: u32) {
         self.level_first = LastReported::Was(level);
     }
 }
