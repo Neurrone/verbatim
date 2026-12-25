@@ -49,8 +49,8 @@ The module `powerpnt` (`nvda/source/appModules/powerpnt.py:1`, `nvda/source/appM
 
 The module `soffice` (`nvda/source/appModules/soffice.py:1`, `nvda/source/appModules/soffice.py:586`, `nvda/source/appModules/soffice.py:587`); built-in.
 
-- [ ] Text with formatting read from IAccessible2's attribute strings, and the helper methods (`nvda/source/appModules/soffice.py:33`, 54). Gap: the text provider hook.
-- [ ] Text fields: value changes spoken after a formatting command (`nvda/source/appModules/soffice.py:245`, 257).
+- [ ] Text with formatting read from IAccessible2's attribute strings, and the helper methods (`nvda/source/appModules/soffice.py:33`, 54). Gap: the text provider hook. An empty paragraph counts as one character long, so that the bullet or number of an empty list item is heard; NVDA notes that LibreOffice may no longer need it, so try one first (`nvda/source/appModules/soffice.py:231`).
+- [ ] Text fields: value changes spoken after a formatting command (`nvda/source/appModules/soffice.py:245`, 257). A heading's level is the attribute `heading-level` in Apache OpenOffice, where LibreOffice has `level`; without this, OpenOffice's headings have none (`nvda/source/appModules/soffice.py:248`).
 - [ ] Table cells without redundant states and row and column numbers; IAccessible2 table cells speaking selection added and removed (`nvda/source/appModules/soffice.py:269`, 302, 305, 314).
 - [ ] Tables speaking selection within them (`nvda/source/appModules/soffice.py:377`, 378). The cells that are selected are read from the table, so that "A1 5 through B3 7" and a merged cell's span are said; without this, Calc does not say which cells are selected (`nvda/source/appModules/soffice.py:328`).
 - [ ] Toolbar toggle buttons' new state spoken after a formatting command (`nvda/source/appModules/soffice.py:384`, 385). Traversal: typed-protocol site 37.

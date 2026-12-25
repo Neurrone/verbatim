@@ -94,7 +94,7 @@ With `applications = "any"`, every rule must name a class, framework, automation
 - `clear`: empty its `name`, `value`, `description` or `position` ("2 of 5"), one or a list, and nothing else.
 - `transform`: tidy a text: remove every ampersand, or the spaces at both ends.
 - `add-states`, `remove-states`.
-- `add-behaviours`, `remove-behaviours`: something Verbatim does for a type of control, such as `dialog`: reading its text as you enter. A new role brings none.
+- `add-behaviours`, `remove-behaviours`: something Verbatim does for a type of control, such as `dialog`: reading its text as you enter. A new role brings none and takes none away. So if you change a role that one of Verbatim's own rules had changed too, also remove the behaviours that came with it.
 - `redirect-focus`: to the control at a path, such as `"active-child"`, the child focused or selected, `"first-child"`, `"next"` or `"ancestor"`. An ancestor or child is the one your match found, so its conditions stand there: `ancestor.role = "menu"`.
 
 Roles and states have the names theme files use. [The design of the rules](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md) has the lists of names and behaviours, and says exactly when each rule is judged.

@@ -8,7 +8,7 @@ An event is something that happened in a program, such as a new focus. A rule on
 
 - `focus`: the keyboard focus moved to the control. Your hook runs after Verbatim has taken the focus. Only a rule can act before that.
 - `selection`: an item was selected, such as a tab.
-- `name-change`: the control's name changed.
+- `name-change`: the control's name changed. In UI Automation, a change of name, value, state, description or item status is heard only of the control that has the focus, or of a progress bar's value.
 - `notification`: the program sent a UI Automation notification. A `match` tells one from another by its `activity`. How your code reads the notification's text is not settled.
 
 Next come `window-open`, `show`, `item-status-change`, and three that only a hook has:

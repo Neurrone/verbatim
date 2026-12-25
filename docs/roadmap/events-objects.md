@@ -54,6 +54,7 @@ Corrections in code today. The code goes in the change that ships its rule, or o
 - [ ] `TOAST_PARENT` in `crates/verbatim-core-rewrite/src/machinery/acceptance.rs` and `SHOW_CLASSES` in `verbatim-window-classes`: `notices-are-heard-to-appear` and `toasts-are-heard`.
 - [ ] `focus_event`'s test of `bosa_sdm` in `crates/verbatim-core-rewrite/src/machinery/drain.rs`: `sdm-child-windows-are-not-focused`.
 - [ ] `crates/verbatim-core-rewrite/src/objects/iaccessible.rs`: `tree-menu-item-is-a-tree-item`, in part, and `msi-dialog`. `is_generic_client` there names about 40 window classes whose clients are no generic ones; once rules or Core claim those clients, that they are claimed is the test, not their names.
+- [ ] `ChromiumToggleButton` in `crates/verbatim-core-rewrite/src/objects/behaviours.rs`: `chromium-toggle-button-not-checkable`.
 - [ ] `is_word_document` in `crates/verbatim-core-rewrite/src/objects/behaviours.rs`: a Word document is known by the class `_WwG` or by its automation id, and an input method's caret events on it are dropped. No rule covers it.
 - [ ] `crates/verbatim-core-rewrite/src/features/own_program.rs`: `own-invisible-unknowns` and `own-invisible-unknowns-state`. Core tests its own process, the rule a program's name.
 
@@ -147,7 +148,7 @@ Decided, and not wired into the rewrite:
 - [ ] Class `UIA`: the UI Automation object: its properties, events and position. `nvda/source/NVDAObjects/UIA/__init__.py:1142`. Legacy: "Focus announcement".
 - [ ] Class `XamlEditableText`: XAML editable text. `nvda/source/NVDAObjects/UIA/__init__.py:2597`.
 - [ ] Class `TreeviewItem`: a UI Automation tree item, its level and expanded state. `nvda/source/NVDAObjects/UIA/__init__.py:2601`. Legacy: "State changes".
-- [ ] Class `MenuItem`: a UI Automation menu item. `nvda/source/NVDAObjects/UIA/__init__.py:2622`. Legacy: "Menus".
+- [ ] Class `MenuItem`: a UI Automation menu item. `nvda/source/NVDAObjects/UIA/__init__.py:2622`. Legacy: "Menus". Some Windows Forms menu items say that they are checked, and what they do, only by their older MSAA state and description. Core reads both (`legacy_state` and `legacy_description` in `crates/verbatim-core-rewrite/src/features.rs`) and does not speak them yet; without this, "checked" is never heard.
 - [ ] Class `UIColumnHeader`: a column header. `nvda/source/NVDAObjects/UIA/__init__.py:2665`.
 - [ ] Class `UIItem`: a UI Automation item in a list. `nvda/source/NVDAObjects/UIA/__init__.py:2675`.
 - [ ] Class `SensitiveSlider`: a slider whose value changes are spoken only while focused. `nvda/source/NVDAObjects/UIA/__init__.py:2708`. Legacy: "Value changes and sliders".
