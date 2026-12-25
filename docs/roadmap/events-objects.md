@@ -71,6 +71,7 @@ Decided, and not wired into the rewrite:
 
 ### Event intake
 
+- [ ] An event that carries its own new value read again where NVDA does. Core presents such an event from its value, with no read (`crates/verbatim-core-rewrite/src/machinery/object.rs`), so it does not name Verbatim's own menu again after a told change of its name, nor read a dialog's text again after its description is told empty (`Groupbox.description` and the dialog's, `nvda/source/NVDAObjects/IAccessible/__init__.py:2376`). NVDA does both. The read, where it is needed, asks no more of any other change.
 - [ ] Event `desktopSwitch` from WinEvents: EVENT_SYSTEM_DESKTOPSWITCH raises `event_desktopSwitch`. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:35`. Legacy: "The secure desktop and the lock state".
 - [ ] Event `alert` from WinEvents: EVENT_SYSTEM_ALERT raises `event_alert`. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:37`. Legacy: "Help balloons and progress bars".
 - [x] Event `menuStart` from WinEvents: EVENT_SYSTEM_MENUSTART raises `event_menuStart`; EVENT_SYSTEM_MENUPOPUPSTART raises `event_menuStart`. `nvda/source/IAccessibleHandler/internalWinEventHandler.py:38`, `nvda/source/IAccessibleHandler/internalWinEventHandler.py:40`. Legacy: "Menus".
