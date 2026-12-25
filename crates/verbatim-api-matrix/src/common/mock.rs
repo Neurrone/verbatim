@@ -83,6 +83,12 @@ impl MockApp {
         Self::start_over(Api::Uia, "page.json")
     }
 
+    /// The same over a document of three lines (`fixtures/links.json`): one link,
+    /// 30 links and 130 links, each a word with a space between.
+    pub fn start_links() -> Self {
+        Self::start_over(Api::Uia, "links.json")
+    }
+
     /// The same over a text field alone, whose text is that of `fixture` and
     /// moves a point from its last unit to its end, answering that it moved.
     pub fn start_ending(fixture: &str) -> Self {

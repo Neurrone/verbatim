@@ -4,12 +4,14 @@
 //! instructions than it charges itself.
 
 use verbatim_live::fields::{
-    Asked, EARLIER, EMPTY, END_HERE, END_LATER, LEAF, RUN, Registers, START, walk,
+    Asked, EARLIER, EMPTY, END_HERE, END_LATER, LEAF, RUN, Registers, START, least, walk,
 };
-use verbatim_uia_rops::{Builder, Value, counting, kind};
-use windows::Win32::UI::Accessibility::{UIA_AutomationIdPropertyId, UIA_FontWeightAttributeId};
+use verbatim_uia_rops::{Builder, Reg, Value, counting, kind};
+use windows::Win32::UI::Accessibility::{
+    IUIAutomationTextRange, UIA_AutomationIdPropertyId, UIA_FontWeightAttributeId,
+};
 
-use super::facts::{Page, TEXT, range, span, text};
+use super::facts::{Page, TEXT, Text, range, span, text};
 use crate::common::MockApp;
 
 /// What a run read of one line.
@@ -21,18 +23,32 @@ struct Read {
     whole: bool,
     clean: usize,
     rest: Option<String>,
+    /// The range `rest` is the text of.
+    left: Option<IUIAutomationTextRange>,
     charged: i32,
 }
 
 /// Runs the program over `at` of the page's text, lent `lent` instructions.
 fn read(page: &Page, at: (i32, i32), lent: i32) -> Read {
+    read_by(page, |b, within| range(b, within, at), PLAIN, lent)
+}
+
+/// The id of each control, and whether text is bold.
+const PLAIN: Asked<'_> = Asked {
+    properties: &[UIA_AutomationIdPropertyId.0],
+    attributes: &[UIA_FontWeightAttributeId.0],
+};
+
+/// The same over the range `at` makes, with what is `asked`.
+fn read_by(
+    page: &Page,
+    at: impl FnOnce(&mut Builder, &Text) -> Reg<kind::TextRange>,
+    asked: Asked<'_>,
+    lent: i32,
+) -> Read {
     let mut b = Builder::new();
     let within = text(&mut b, &page.document);
-    let part = range(&mut b, &within, at);
-    let asked = Asked {
-        properties: &[UIA_AutomationIdPropertyId.0],
-        attributes: &[UIA_FontWeightAttributeId.0],
-    };
+    let part = at(&mut b, &within);
     let out = walk(&mut b, (within.element, within.pattern), part, asked, lent);
     let ran = b
         .finish()
@@ -46,8 +62,8 @@ fn read(page: &Page, at: (i32, i32), lent: i32) -> Read {
         texts,
         formats,
         clean,
+        rest,
         rest_text,
-        ..
     } = out;
     let list = |of| ran.get::<kind::Array>(of).expect("a list").into_iter();
     let (mut elements, mut texts, mut formats) = (list(elements), list(texts), list(formats));
@@ -60,9 +76,9 @@ fn read(page: &Page, at: (i32, i32), lent: i32) -> Read {
             };
             match formats.next() {
                 Some(Value::Array(values)) => match values.as_slice() {
-                    [Value::Int(700)] => format!("*{text}"),
-                    [_] => text,
-                    other => panic!("{other:?} are not the values asked"),
+                    [Value::Int(700), ..] => format!("*{text}"),
+                    [_, ..] => text,
+                    other @ [] => panic!("{other:?} are not the values asked"),
                 },
                 Some(Value::Int(_)) => format!("?{text}"),
                 other => panic!("{other:?} is no format"),
@@ -90,6 +106,7 @@ fn read(page: &Page, at: (i32, i32), lent: i32) -> Read {
         whole: ran.get(whole).expect("whether it is whole"),
         clean: usize::try_from(ran.get(clean).expect("a count")).expect("a count"),
         rest: ran.get(rest_text).ok(),
+        left: ran.get(rest).expect("the range left"),
         charged: lent - ran.get(left).expect("what is left"),
     }
 }
@@ -170,8 +187,13 @@ fn a_run_with_no_more_room_leaves_the_rest_from_a_clean_place() {
     let mut places = std::collections::BTreeSet::new();
     for line in TEXT.split_inclusive('\n') {
         let all = read(&page, span(line), 10_000).said;
-        for lent in (900..2_000).step_by(50) {
+        for lent in (least(PLAIN)..650).step_by(25) {
+            counting::start();
             let read = read(&page, span(line), lent);
+            let executed = counting::stop().into_iter().flatten().next();
+            let charged = u32::try_from(read.charged).expect("a count");
+            assert!(read.charged <= lent, "{} of {lent}", read.charged);
+            assert!(executed.is_some_and(|executed| executed <= charged));
             if read.whole {
                 assert_eq!(read.said, all);
                 continue;
@@ -193,4 +215,82 @@ fn a_run_with_no_more_room_leaves_the_rest_from_a_clean_place() {
     }
     println!("RESULT stops at {places:?}");
     assert!(places.iter().any(|(_, clean)| *clean > 0), "{places:?}");
+}
+
+/// About what a program may execute.
+const LENT: i32 = 9_800;
+
+/// What Core asks of each run of text by NVDA's settings as they come: the
+/// language, annotations, the style and links.
+const SPOKEN: [i32; 4] = [40004, 40031, 40034, 40035];
+
+/// The runs that a line of 1, 30 and 130 links takes, with the instructions
+/// executed and charged, asked as Core asks and lent as much as a program may.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn a_line_of_many_links_is_read_in_few_runs() {
+    let app = MockApp::start_links();
+    let page = Page::of(app.window());
+    let properties: Vec<i32> = (30_000..30_054).collect();
+    let mut at = 0;
+    for links in [1_usize, 30, 130] {
+        let words = (1..=links).map(|link| format!("link{link}"));
+        let line = words.collect::<Vec<_>>().join(" ") + if links == 130 { "" } else { "\n" };
+        let place = (at, at + i32::try_from(line.len()).expect("a short line"));
+        at = place.1;
+        for lent in [LENT, 4_500] {
+            let mut said = String::new();
+            let (mut runs, mut starts) = (Vec::new(), 0);
+            let mut left = None;
+            loop {
+                if lent < LENT {
+                    counting::start();
+                }
+                let asked = Asked {
+                    properties: &properties,
+                    attributes: &SPOKEN,
+                };
+                let read = read_by(
+                    &page,
+                    |b, within| match &left {
+                        Some(left) => b.import_text_range(left),
+                        None => range(b, within, place),
+                    },
+                    asked,
+                    lent,
+                );
+                let executed = counting::stop().into_iter().flatten().next();
+                let kept = if read.whole {
+                    &read.said[..]
+                } else {
+                    &read.said[..read.clean]
+                };
+                runs.push((executed, read.charged));
+                starts += kept.iter().filter(|piece| piece.contains('<')).count();
+                said.extend(
+                    kept.iter()
+                        .filter(|piece| !piece.starts_with(['<', '~', '>']))
+                        .cloned(),
+                );
+                if read.whole {
+                    break;
+                }
+                assert!(read.clean > 0, "a run of {links} links went on by nothing");
+                left = read.left;
+            }
+            println!(
+                "RESULT {links} links lent {lent}: {} runs, {runs:?}",
+                runs.len()
+            );
+            assert_eq!(said, line);
+            assert_eq!(starts, links);
+            let within = |(executed, charged): &(Option<u32>, i32)| {
+                *charged <= lent && executed.is_none_or(|ran| i64::from(ran) <= i64::from(*charged))
+            };
+            assert!(runs.iter().all(within), "{runs:?}");
+            if lent == LENT {
+                assert_eq!(runs.len(), if links == 130 { 4 } else { 1 });
+            }
+        }
+    }
 }
