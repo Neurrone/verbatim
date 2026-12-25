@@ -166,10 +166,22 @@ pub trait AncestryRead: verbatim_protocol::peer::PropertySet {
 /// How many rows and columns a table's cell spans.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CellSpan {
+    rows: u32,
+    columns: u32,
+}
+
+impl CellSpan {
     /// How many rows.
-    pub rows: u32,
+    #[must_use]
+    pub const fn rows(self) -> u32 {
+        self.rows
+    }
+
     /// How many columns.
-    pub columns: u32,
+    #[must_use]
+    pub const fn columns(self) -> u32 {
+        self.columns
+    }
 }
 
 property_set! {

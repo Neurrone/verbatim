@@ -712,7 +712,7 @@ pub(super) fn caret_key<F: Future<Output = Result<(), GaveUp>> + 'static>(
 pub(super) fn unheld(rig: &mut Rig, job: Job) -> Did {
     let press = Press::new(
         KeySeq::new(9),
-        crate::Goes::NotNow,
+        crate::Goes::NOT_NOW,
         rig.now,
         KeySpeech::Untouched,
         false,

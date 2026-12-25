@@ -153,7 +153,7 @@ fn woken_near_a_due(past: i64, item: Option<Input>) -> (Timed<String>, Timed<&'s
     });
     let press = Press::new(
         KeySeq::new(1),
-        verbatim_core_rewrite::Goes::NotNow,
+        verbatim_core_rewrite::Goes::NOT_NOW,
         Time(1_000),
         KeySpeech::Untouched,
         false,

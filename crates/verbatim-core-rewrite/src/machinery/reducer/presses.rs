@@ -10,7 +10,7 @@ use super::inputs::Effect;
 use super::{PROBED_FOR, SILENT_FOR, Shared};
 use crate::machinery::commands::{self, Emulated, Refused, Resolved};
 use crate::machinery::failure::NeverSent;
-use crate::machinery::keys::{Goes, HeldKey, KeySpeech, KeyState, Press, RELEASE_AFTER};
+use crate::machinery::keys::{HeldKey, KeySpeech, KeyState, Press, RELEASE_AFTER, Went};
 use crate::machinery::kinds::Kind;
 use crate::machinery::links::Life;
 use crate::machinery::pump::Urgency;
@@ -31,18 +31,18 @@ impl Shared {
             let cut = commands::Job::Cut.into();
             self.arrive_asking(Urgency::Now, Kind::Other, cut, (None, None), cause);
         }
-        let held = match press.goes {
-            Goes::Held(stroke) => {
+        let held = match press.goes.0 {
+            Went::Held(stroke) => {
                 let at = after(press.at, RELEASE_AFTER);
                 let release = self.core.timers.at(at, Timed::Key(press.key));
                 self.core.keys.hold(press.key, stroke, release);
                 Some(HeldKey::new(press.key, self.core.timers.drops()))
             }
-            Goes::Now if !press.modifier => {
+            Went::Now if !press.modifier => {
                 self.core.keys.went(press.key);
                 None
             }
-            Goes::Now | Goes::NotNow => None,
+            Went::Now | Went::NotNow => None,
         };
         // A key no job takes, if held, goes now.
         self.comes_to(resolved, held, (&mut cause, began));

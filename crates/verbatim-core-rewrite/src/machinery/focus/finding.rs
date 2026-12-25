@@ -10,7 +10,7 @@ use verbatim_protocol::peer::{
     Asks as _, CoreRef, Identity, NodeRef, NotRead, StepFailed, UiaNode, Unanswered,
 };
 
-use super::record::{CaretFocus, FocusNode, SoughtFocus};
+use super::record::{CaretFocus, CaretNode, FocusNode, SoughtFocus};
 use crate::features::editable_text::selection;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
@@ -252,9 +252,9 @@ impl Cx {
         &mut self,
         focus: CaretFocus,
     ) -> Result<Option<FocusNode>, GaveUp> {
-        let sought = match focus {
-            CaretFocus::Found(node) => return Ok(Some(node)),
-            CaretFocus::Sought(sought) => sought,
+        let sought = match focus.into_node() {
+            CaretNode::Found(node) => return Ok(Some(node)),
+            CaretNode::Sought(sought) => sought,
         };
         if !self.still(&sought) {
             return Ok(None);

@@ -144,7 +144,7 @@ mod tests {
         });
         let press = Press::new(
             KeySeq::new(1),
-            verbatim_core_rewrite::Goes::Held(down.clone()),
+            verbatim_core_rewrite::Goes::held(down.clone()),
             Time(1_000),
             KeySpeech::Untouched,
             false,

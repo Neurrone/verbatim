@@ -103,7 +103,7 @@ fn value_run(rig: &mut Rig) {
 /// Key `key`, a `modifier` or not, pressed and passed on, no command of its
 /// own.
 fn presses(rig: &mut Rig, key: u64, modifier: bool) {
-    pressed(rig, key, Goes::Now, modifier);
+    pressed(rig, key, Goes::NOW, modifier);
 }
 
 /// Key `key`, a `modifier` or not, pressed, which `goes` so.
@@ -302,13 +302,13 @@ fn a_key_the_application_has_not_had_cuts_the_words() {
         let mut rig = element.0;
         if way == "command" {
             let speech = KeySpeech::Untouched;
-            let press = Press::new(KeySeq::new(9), Goes::NotNow, rig.now, speech, false);
+            let press = Press::new(KeySeq::new(9), Goes::NOT_NOW, rig.now, speech, false);
             let _ = rig.step(Input::Pressed(press, runs()));
         } else {
             let held = held_by_the_hook(&rig, 8);
             let _ = rig.step(Input::Pressed(held, runs()));
             if way != "held" {
-                pressed(&mut rig, 9, Goes::NotNow, false);
+                pressed(&mut rig, 9, Goes::NOT_NOW, false);
                 let _ = rig.step(deferred(9, true));
             }
             if way == "let go" {

@@ -68,14 +68,28 @@ impl Press {
 
 /// Whether a press has gone to the application as Core is told of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Goes {
-    /// The hook passed it on.
+pub struct Goes(pub(super) Went);
+
+/// What [`Goes`] says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Went {
     Now,
-    /// The hook held it back, for Core to send or drop.
     Held(HeldStroke),
+    NotNow,
+}
+
+impl Goes {
+    /// The hook passed it on.
+    pub const NOW: Self = Self(Went::Now);
     /// It has not gone: it is swallowed for good, or deferred behind a held
     /// key, whose [`Input::Deferred`] comes next.
-    NotNow,
+    pub const NOT_NOW: Self = Self(Went::NotNow);
+
+    /// The hook held it back, for Core to send or drop.
+    #[must_use]
+    pub const fn held(stroke: HeldStroke) -> Self {
+        Self(Went::Held(stroke))
+    }
 }
 
 /// What a key press does to speech, as the keyboard hook decides it and
@@ -520,12 +534,12 @@ pub fn hooked(
     if hooked.reaches_core() {
         let goes = match decision.verdict() {
             // Its modifiers are down already.
-            Verdict::Hold(place) => Goes::Held(HeldStroke {
+            Verdict::Hold(place) => Goes::held(HeldStroke {
                 stroke: stroke(place),
                 modifiers: Vec::new(),
             }),
-            Verdict::Pass => Goes::Now,
-            Verdict::Swallow | Verdict::Defer(_) => Goes::NotNow,
+            Verdict::Pass => Goes::NOW,
+            Verdict::Swallow | Verdict::Defer(_) => Goes::NOT_NOW,
         };
         let speech = match decision.speech {
             Some(KeySpeechEffect::Cancel) => KeySpeech::Cancels,

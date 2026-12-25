@@ -341,7 +341,7 @@ fn a_results_speech_has_the_newest_key_pressed_before_it_came() {
             let press = |rig: &mut Rig| {
                 let press = crate::Press::new(
                     KeySeq::new(9),
-                    crate::Goes::NotNow,
+                    crate::Goes::NOT_NOW,
                     rig.now,
                     crate::KeySpeech::Untouched,
                     false,

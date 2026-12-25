@@ -14,7 +14,7 @@ use verbatim_protocol::peer::{
 
 use super::ancestry::{AncestryEntry, HeldAncestry};
 use super::kept_facts::{
-    CaretFocus, FocusCommit, Handled, Held, Next, Place, Reattach, SoughtFocus, Walk,
+    CaretFocus, CaretNode, FocusCommit, Handled, Held, Next, Place, Reattach, SoughtFocus, Walk,
 };
 use super::{Ancestry, Focus, Kept, Live, Now, Reach, SEAL};
 use crate::features::FocusSlot;
@@ -394,8 +394,9 @@ impl Focus {
     /// The committed focus, when its node is still to be found and no search
     /// for it is out.
     pub(in crate::machinery::focus) fn to_search(&self) -> Option<SoughtFocus> {
-        match (&self.now, self.caret_focus()) {
-            (Now::Live(live), Some(CaretFocus::Sought(sought)))
+        let node = self.caret_focus().map(CaretFocus::into_node);
+        match (&self.now, node) {
+            (Now::Live(live), Some(CaretNode::Sought(sought)))
                 if matches!(live.reach, Reach::Unanswered(None)) =>
             {
                 Some(sought)

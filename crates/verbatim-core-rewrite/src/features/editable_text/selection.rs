@@ -49,8 +49,8 @@ pub async fn caret(cx: &mut Cx, on: &On, _caret: &Caret) -> Result<Verdict, Ende
     let Some(held) = cx.selection_held(&node) else {
         return Ok(Verdict::Pass);
     };
-    let classic = held.classic;
-    let Some((mut now, mut difference)) = read(cx, &node, held.before.clone(), false).await? else {
+    let classic = held.classic();
+    let Some((mut now, mut difference)) = read(cx, &node, held.before(), false).await? else {
         return Ok(Verdict::Pass);
     };
     let compared = match &difference {
@@ -79,9 +79,9 @@ pub async fn caret(cx: &mut Cx, on: &On, _caret: &Caret) -> Result<Verdict, Ende
         Compared::Changed { text_waits },
     ) = (&difference, compared)
         && classic
-        && (held.changed || text_waits)
+        && (held.changed() || text_waits)
     {
-        let Some(again) = read(cx, &node, held.before, true).await? else {
+        let Some(again) = read(cx, &node, held.before(), true).await? else {
             return Ok(Verdict::Pass);
         };
         (now, difference) = again;

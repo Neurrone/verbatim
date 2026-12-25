@@ -302,7 +302,7 @@ fn hold_keys(reducer: &mut Reducer, behind: [SentTransition; 2]) {
     });
     let press = Press::new(
         verbatim_model::KeySeq::new(1),
-        verbatim_core_rewrite::Goes::Held(held_down()),
+        verbatim_core_rewrite::Goes::held(held_down()),
         Time(0),
         KeySpeech::Untouched,
         false,

@@ -83,7 +83,7 @@ fn press(
 ) -> Did {
     let press = Press::new(
         KeySeq::new(key),
-        crate::Goes::NotNow,
+        crate::Goes::NOT_NOW,
         rig.now,
         speech,
         modifier,

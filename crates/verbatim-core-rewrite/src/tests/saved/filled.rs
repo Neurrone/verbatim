@@ -143,7 +143,7 @@ fn a_timed_job_and_a_direct_job_holding_presses() {
     let pressed = |rig: &mut Rig| {
         let press = Press::new(
             KeySeq::new(1),
-            crate::Goes::NotNow,
+            crate::Goes::NOT_NOW,
             rig.now,
             KeySpeech::Untouched,
             false,
@@ -168,7 +168,7 @@ fn the_newest_press_with_its_time() {
         let mut rig = Rig::with(&[APP]);
         let press = Press::new(
             KeySeq::new(3),
-            crate::Goes::NotNow,
+            crate::Goes::NOT_NOW,
             Time(7),
             KeySpeech::Untouched,
             false,
@@ -234,7 +234,7 @@ fn say_all_running_with_its_ticket_and_its_range_in_a_profile() {
     let pressed = |rig: &mut Rig| {
         let press = Press::new(
             KeySeq::new(1),
-            crate::Goes::NotNow,
+            crate::Goes::NOT_NOW,
             rig.now,
             KeySpeech::Cancels,
             false,

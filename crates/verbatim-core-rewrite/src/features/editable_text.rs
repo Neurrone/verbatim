@@ -125,7 +125,7 @@ impl Job {
     #[cfg(test)]
     pub(crate) const fn of(on: FocusNode, unit: TextUnit, press: Pressed) -> Self {
         Self {
-            on: CaretFocus::Found(on),
+            on: CaretFocus::found(on),
             does: Does::MovesBy(unit),
             press,
         }
@@ -173,13 +173,9 @@ fn caret_job(focus: &OnFocus<'_>, press: Pressed, unit: TextUnit) -> Option<supe
 /// The job of a key that selects, only while the focus's node is looked for:
 /// once it is held, the selection is told by its caret events.
 fn select_job(focus: &OnFocus<'_>, press: Pressed) -> Option<super::Job> {
-    match focus.focus().caret_focus()? {
-        on @ CaretFocus::Sought(_) => {
-            let does = Does::Selects;
-            Some(Job { on, does, press }.into())
-        }
-        CaretFocus::Found(_) => None,
-    }
+    let on = focus.focus().caret_focus()?;
+    let does = Does::Selects;
+    on.is_sought().then(|| Job { on, does, press }.into())
 }
 
 /// Finds the node of the focus `on`, whose program stopped answering, once it

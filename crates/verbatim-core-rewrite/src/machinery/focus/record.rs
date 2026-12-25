@@ -43,7 +43,7 @@ pub use kept_facts::{
     AncestorNode, CaretFocus, FocusCommit, FocusHandle, FocusNode, Handled, Held, Located, Place,
     SoughtFocus,
 };
-pub(super) use kept_facts::{MOST_ANCESTORS, Next, Walk};
+pub(super) use kept_facts::{CaretNode, MOST_ANCESTORS, Next, Walk};
 pub(super) use selection::LastSelection;
 pub(crate) use selection::{Compared, Words};
 

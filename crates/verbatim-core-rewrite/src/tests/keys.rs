@@ -39,7 +39,7 @@ pub(super) fn held(key: u16, at: Time) -> Press {
     };
     Press::new(
         KeySeq::new(u64::from(key)),
-        crate::Goes::Held(held),
+        crate::Goes::held(held),
         at,
         KeySpeech::Untouched,
         false,
@@ -158,7 +158,7 @@ fn speech_is_fenced_by_the_last_key_before_its_job_arrived() {
         Input::Pressed(
             Press::new(
                 KeySeq::new(key),
-                crate::Goes::NotNow,
+                crate::Goes::NOT_NOW,
                 Time(key),
                 KeySpeech::Untouched,
                 false,

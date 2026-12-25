@@ -165,7 +165,7 @@ fn the_verbatim_modifier_alone_reaches_core_as_a_press_that_cuts_speech_and_runs
     let inputs = wiring.key(0x2D, true, true);
     let expected = Press::new(
         KeySeq::new(1),
-        verbatim_core_rewrite::Goes::NotNow,
+        verbatim_core_rewrite::Goes::NOT_NOW,
         Time(KEY_AT_US),
         KeySpeech::Cancels,
         true,

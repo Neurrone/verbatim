@@ -44,7 +44,11 @@ pub struct Sought {
 
 /// The committed focus, as a caret key is bound to it.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub enum CaretFocus {
+pub struct CaretFocus(CaretNode);
+
+/// What a caret key reads of the focus it is bound to.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub(in crate::machinery::focus) enum CaretNode {
     /// Its node.
     Found(#[serde(with = "crate::machinery::saved::held")] FocusNode),
     /// Its node is asked for again as the key's job runs
@@ -238,11 +242,26 @@ impl SoughtFocus {
 }
 
 impl CaretFocus {
+    /// Of a focus whose node is found.
+    pub(crate) const fn found(node: FocusNode) -> Self {
+        Self(CaretNode::Found(node))
+    }
+
+    /// Whether its node is still looked for.
+    pub(crate) const fn is_sought(&self) -> bool {
+        matches!(self.0, CaretNode::Sought(_))
+    }
+
+    /// Its node, or what looks for it.
+    pub(in crate::machinery::focus) fn into_node(self) -> CaretNode {
+        self.0
+    }
+
     /// Its window, for the entry of a job bound to it.
     pub(crate) fn started_place(&self) -> StartedPlace {
-        match self {
-            Self::Found(node) => node.started_place(),
-            Self::Sought(sought) => StartedPlace::of_window(&sought.open(&SEAL).window),
+        match &self.0 {
+            CaretNode::Found(node) => node.started_place(),
+            CaretNode::Sought(sought) => StartedPlace::of_window(&sought.open(&SEAL).window),
         }
     }
 }
@@ -329,13 +348,14 @@ impl FocusHandle {
     pub fn caret_focus(&self) -> Option<CaretFocus> {
         let handled = self.open(&SEAL);
         match &handled.node {
-            HandledNode::Node(_) => self.node().map(CaretFocus::Found),
+            HandledNode::Node(_) => self.node().map(CaretFocus::found),
             HandledNode::NoNode => None,
             HandledNode::Sought(window) => {
                 let identity = handled.identity.clone()?;
                 let window = window.clone();
                 let sought = Sought { identity, window };
-                Some(CaretFocus::Sought(self.restamp(sought, &SEAL)))
+                let sought = CaretNode::Sought(self.restamp(sought, &SEAL));
+                Some(CaretFocus(sought))
             }
         }
     }

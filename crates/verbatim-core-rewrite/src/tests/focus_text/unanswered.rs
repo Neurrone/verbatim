@@ -111,7 +111,7 @@ fn selects(rig: &mut Rig, key: u64) -> Did {
     let gesture = GestureId::parse("kb:shift+rightarrow").expect("a gesture");
     let resolved = crate::commands::resolve(&rig.reducer.core(), &gesture);
     let speech = crate::KeySpeech::Untouched;
-    let press = crate::Press::new(KeySeq::new(key), Goes::Now, rig.now, speech, false);
+    let press = crate::Press::new(KeySeq::new(key), Goes::NOW, rig.now, speech, false);
     rig.step(Input::Pressed(press, resolved))
 }
 
@@ -195,7 +195,7 @@ fn space(rig: &mut Rig, key: u64) -> Did {
     let gesture = GestureId::parse("kb:space").expect("a gesture");
     let resolved = crate::commands::resolve(&rig.reducer.core(), &gesture);
     let speech = crate::KeySpeech::Untouched;
-    let press = crate::Press::new(KeySeq::new(key), Goes::Now, rig.now, speech, false);
+    let press = crate::Press::new(KeySeq::new(key), Goes::NOW, rig.now, speech, false);
     rig.step(Input::Pressed(press, resolved))
 }
 
@@ -278,7 +278,7 @@ fn keys_at_a_silent_program_make_one_search_that_nothing_waits_for() {
     assert_eq!(rig.decided(), ["refused Repeat"]);
 
     let speech = crate::KeySpeech::Untouched;
-    let press = crate::Press::new(KeySeq::new(11), Goes::Now, rig.now, speech, false);
+    let press = crate::Press::new(KeySeq::new(11), Goes::NOW, rig.now, speech, false);
     let title = Resolved::Runs(says("title").into());
     assert_eq!(rig.step(Input::Pressed(press, title)), ["say title"]);
 

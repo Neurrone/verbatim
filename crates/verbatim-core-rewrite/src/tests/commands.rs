@@ -378,7 +378,7 @@ pub(super) fn counted(rig: &mut Rig, command: &'static Command) -> Did {
     });
     let key = Press::new(
         KeySeq::new(1),
-        crate::Goes::NotNow,
+        crate::Goes::NOT_NOW,
         rig.now,
         KeySpeech::Untouched,
         false,
@@ -410,7 +410,7 @@ fn a_command_run_again_within_the_timeout_is_counted() {
     step(&mut rig, 0, &mut |rig| {
         let key = Press::new(
             KeySeq::new(2),
-            crate::Goes::NotNow,
+            crate::Goes::NOT_NOW,
             rig.now,
             KeySpeech::Untouched,
             false,
@@ -424,7 +424,7 @@ fn a_command_run_again_within_the_timeout_is_counted() {
         for (number, refused) in [(3, Refused::Passes), (4, Refused::Described)] {
             let key = Press::new(
                 KeySeq::new(number),
-                crate::Goes::NotNow,
+                crate::Goes::NOT_NOW,
                 rig.now,
                 KeySpeech::Untouched,
                 false,
@@ -464,7 +464,7 @@ fn an_emulated_chord_follows_the_held_key_and_is_never_repeated() {
 fn emulates(rig: &mut Rig, emulated: Emulated) -> Did {
     let key = Press::new(
         KeySeq::new(2),
-        crate::Goes::NotNow,
+        crate::Goes::NOT_NOW,
         rig.now,
         KeySpeech::Untouched,
         false,
@@ -617,7 +617,7 @@ fn verbatim_v_runs_show_gui_and_shows_the_menu() {
     // The hook swallows the gesture its table binds, so holds nothing.
     let press = Press::new(
         KeySeq::new(1),
-        crate::Goes::NotNow,
+        crate::Goes::NOT_NOW,
         rig.now,
         KeySpeech::Cancels,
         false,

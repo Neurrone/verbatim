@@ -51,15 +51,29 @@ impl LastSelection {
 /// What a caret event asks to be compared.
 #[derive(Debug)]
 pub(crate) struct SelectionHeld {
+    before: Option<Before>,
+    classic: bool,
+    changed: bool,
+}
+
+impl SelectionHeld {
     /// The selection last read, `None` until one was.
-    pub(crate) before: Option<Before>,
+    pub(crate) fn before(&self) -> Option<Before> {
+        self.before.clone()
+    }
+
     /// Whether the text is a classic edit control's, whose words may be
     /// general.
-    pub(crate) classic: bool,
+    pub(crate) const fn classic(&self) -> bool {
+        self.classic
+    }
+
     /// Whether the text is known to have changed since a change of the
     /// selection was last judged, so that a change of it now is told in
     /// general words.
-    pub(crate) changed: bool,
+    pub(crate) const fn changed(&self) -> bool {
+        self.changed
+    }
 }
 
 /// How a selection just read compares with the one held.

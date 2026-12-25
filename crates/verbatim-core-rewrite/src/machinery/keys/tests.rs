@@ -342,7 +342,7 @@ fn a_held_key_and_one_deferred_behind_it_reach_core_in_the_hooks_order() {
     };
     let press = Press::new(
         KeySeq::new(1),
-        Goes::Held(back),
+        Goes::held(back),
         Time(AT),
         KeySpeech::Cancels,
         false,
@@ -360,7 +360,7 @@ fn a_held_key_and_one_deferred_behind_it_reach_core_in_the_hooks_order() {
     let place = place.expect("the character is deferred behind the held key");
     let press = Press::new(
         KeySeq::new(2),
-        Goes::NotNow,
+        Goes::NOT_NOW,
         Time(AT),
         KeySpeech::Cancels,
         false,
@@ -399,7 +399,7 @@ fn a_masked_gesture_reaches_core_with_its_mask_behind_it() {
     let (inputs, _) = hook.key(masking(insert));
     let press = Press::new(
         KeySeq::new(1),
-        Goes::NotNow,
+        Goes::NOT_NOW,
         Time(AT),
         KeySpeech::Cancels,
         true,
@@ -413,7 +413,7 @@ fn a_masked_gesture_reaches_core_with_its_mask_behind_it() {
     assert_eq!(RESOLVED.with_borrow(Clone::clone), ["kb:alt+home+verbatim"]);
     let press = Press::new(
         KeySeq::new(3),
-        Goes::NotNow,
+        Goes::NOT_NOW,
         Time(AT),
         KeySpeech::Cancels,
         false,
