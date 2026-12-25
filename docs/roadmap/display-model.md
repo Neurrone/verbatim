@@ -26,12 +26,12 @@ Every row of the port list in this phase (27 rows), one item per behaviour, with
 - [ ] Event `gainFocus` handled by `Input` in `appModules`. `nvda/source/appModules/mirc.py:16`.
 - [ ] Event `loseFocus` handled by `Input` in `appModules`. `nvda/source/appModules/mirc.py:28`.
 - [ ] Event `nameChange` handled by `AppModule` in `appModules`. `nvda/source/appModules/ttermpro.py:24`.
-- [ ] `mirc` chooses `StaticText` (selected when: (obj.windowClassName == 'Static' and obj.windowControlID == 32918)). `nvda/source/appModules/mirc.py:34`.
+- [ ] `mirc` takes `StaticText` off its message window (window class `Static`, control id 32918), and puts the live drawn text of the next item in its place; as static text, no message is spoken. `nvda/source/appModules/mirc.py:38`.
 - [ ] `mirc` chooses `DisplayModelLiveText` (selected when: (obj.windowClassName == 'Static' and obj.windowControlID == 32918)). `nvda/source/appModules/mirc.py:34`.
 - [ ] `mirc` chooses `Input` (selected when: (obj.windowClassName == 'RichEdit20W' and obj.windowControlID == 32921)). `nvda/source/appModules/mirc.py:34`.
-- [ ] `putty` chooses `DisplayModelEditableText` (selected when: (obj.windowClassName == self.TERMINAL_WINDOW_CLASS and isinstance(obj, IAccessible) and (obj.IAccessibleRole == oleacc.ROLE_S). `nvda/source/appModules/putty.py:21`.
-- [ ] `securecrt` chooses `DisplayModelEditableText` (selected when: (RE_TERMINAL_WINCLASS.match(obj.windowClassName) and obj.IAccessibleRole == oleacc.ROLE_SYSTEM_CLIENT)). `nvda/source/appModules/securecrt.py:22`.
-- [ ] `ttermpro` chooses `DisplayModelEditableText` (selected when: (obj.windowClassName == 'VTWin32' and obj.IAccessibleRole == oleacc.ROLE_SYSTEM_CLIENT)). `nvda/source/appModules/ttermpro.py:16`.
+- [ ] `putty` takes `DisplayModelEditableText` off its terminal (window class `PuTTY`, client role), and puts `DisplayModelLiveText` with typed characters from the keyboard (`KeyboardHandlerBasedTypedCharSupport`) in its place; as an editable text, new output is not spoken. `nvda/source/appModules/putty.py:28`, `nvda/source/appModules/putty.py:32`.
+- [ ] `securecrt` takes `DisplayModelEditableText` off its terminal (a window class of `AfxFrameOrView`, two digits or more and `u`, client role), and puts `Terminal` with `DisplayModelLiveText` in its place; as an editable text, new output is not spoken. `nvda/source/appModules/securecrt.py:28`, `nvda/source/appModules/securecrt.py:31`.
+- [ ] `ttermpro` takes `DisplayModelEditableText` off its terminal (window class `VTWin32`, client role), and puts `Terminal` with `DisplayModelLiveText` in its place; as an editable text, new output is not spoken. `nvda/source/appModules/ttermpro.py:19`, `nvda/source/appModules/ttermpro.py:22`.
 - [ ] Class `mintty.AppModule` (bases: putty.AppModule). `nvda/source/appModules/mintty.py:6`.
 - [ ] Class `mirc.Input` (bases: Window; selected by: (obj.windowClassName == 'RichEdit20W' and obj.windowControlID == 32921) [appModules/mirc.py:34 chooseNVDAObjectO). `nvda/source/appModules/mirc.py:15`. While the focus is in the input line, new text of the message window beside it is spoken: it is live text of a control that a rule names, and needs no hook for losing the focus.
 - [ ] Class `mirc.AppModule` (bases: appModuleHandler.AppModule). `nvda/source/appModules/mirc.py:33`.
@@ -45,14 +45,14 @@ Every row of the port list in this phase (27 rows), one item per behaviour, with
 - [ ] App module `ttermpro` (executables: ttermpro). `nvda/source/appModules/ttermpro.py:1`.
 - [ ] Microsoft Management Console's unnamed tool tips (`toolTipWithEmptyName`, chosen for a `tooltips_class32` window with no name): named from their drawn text, and the same tool tip not repeated. `nvda/source/appModules/mmc.py:42`, `nvda/source/appModules/mmc.py:45`, `nvda/source/appModules/mmc.py:50`, `nvda/source/appModules/mmc.py:68`. Until then the tool tip is heard with no name.
 - [ ] uTorrent's Add Torrent dialog (`TorrentContentsListItem`): the file name column, which no API exposes, read from the drawn text in the column's rectangle. `nvda/source/appModules/utorrent.py:38`, `nvda/source/appModules/utorrent.py:43`, `nvda/source/appModules/utorrent.py:72`.
-- [ ] Fast Log Entry's edit fields (`TSynMemo`), read through the display model with no name, since their window text is garbage. `nvda/source/appModules/fastlogentry.py:1`, `nvda/source/appModules/fastlogentry.py:11`, `nvda/source/appModules/fastlogentry.py:15`, `nvda/source/appModules/fastlogentry.py:18`.
+- [ ] Fast Log Entry's edit fields (`TSynMemo`), read through the display model with no name, since their window text is garbage; the class that reads that text, `UnidentifiedEdit`, is taken off. `nvda/source/appModules/fastlogentry.py:1`, `nvda/source/appModules/fastlogentry.py:11`, `nvda/source/appModules/fastlogentry.py:15`, `nvda/source/appModules/fastlogentry.py:18`.
 - [ ] Lists in Office's old dialogs (`bosa_sdm`): an unnamed item is named by its drawn text, tried first in a current Office; without this, it has no name (`nvda/source/NVDAObjects/IAccessible/msOffice.py:27`).
 
 ### The display model
 
 - [x] Command `test_navigatorDisplayModelText`: the `test_navigatorDisplayModelText` command, which NVDA leaves undescribed:NVDA+control+f2`). `nvda/source/globalCommands.py:3247`. Not applicable: NVDA's unbound developer test command.
 - [ ] Event `valueChange` handled by `DisplayModelEditableText` in `NVDAObjects`. `nvda/source/NVDAObjects/window/__init__.py:420`.
-- [ ] Class `__init__.DisplayModelEditableText` (bases: EditableTextWithoutAutoSelectDetection, Window; selected by: (obj.windowClassName == 'VsTextEditPane' and self.DTE) [appModules/deven). `nvda/source/NVDAObjects/window/__init__.py:416`.
+- [ ] Class `__init__.DisplayModelEditableText` (bases: EditableTextWithoutAutoSelectDetection, Window): a window that no class knows as an edit field, which holds a blinking caret and gives no text. `nvda/source/NVDAObjects/window/__init__.py:416`, `nvda/source/NVDAObjects/window/__init__.py:157`. Edit fields of class `EDTBX` in Excel's old dialogs are read this way too, their class `UnidentifiedEdit` taken off; without this, such a field has no text (`nvda/source/appModules/excel.py:127`). Visual Studio's old editor (`VsTextEditPane`) is not, once Visual Studio's object model answers: the class is taken off it (`nvda/source/appModules/devenv.py:66`).
 - [ ] Class `__init__.DisplayModelLiveText` (bases: LiveText, Window; selected by: (obj.windowClassName == 'Static' and obj.windowControlID == 32918) [appModules/mirc.py:34 chooseNVDAOb). `nvda/source/NVDAObjects/window/__init__.py:425`.
 
 ### NVDA mechanisms behind the items

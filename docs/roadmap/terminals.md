@@ -15,7 +15,7 @@ Waiting for Dickson:
 
 ### NVDA's terminals
 
-- [ ] Class `EnhancedLegacyWinConsole`: a legacy console with enhanced typed character support. `nvda/source/NVDAObjects/IAccessible/winConsole.py:15`.
+- [ ] Class `EnhancedLegacyWinConsole`: a legacy console with enhanced typed character support. `nvda/source/NVDAObjects/IAccessible/winConsole.py:15`. Typed characters are said at once and not held for the text to change, since a legacy console tells of new text late; without this, typing is echoed late (`nvda/source/NVDAObjects/IAccessible/winConsole.py:23`).
 - [ ] Class `LegacyWinConsole`: a legacy console read without UI Automation. `nvda/source/NVDAObjects/IAccessible/winConsole.py:26`.
 - [ ] Class `ConsoleUIATextInfo`: the console host's text, with its range quirks. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:39`. Legacy: "Console windows".
 - [ ] Class `ConsoleUIATextInfoWorkaroundEndInclusive`: the older console host's end-inclusive ranges. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:130`. Legacy: "Console windows".
@@ -32,7 +32,7 @@ Waiting for Dickson:
 - [ ] `Terminal.event_textChange`: reads and speaks new text. `nvda/source/NVDAObjects/behaviors.py:532`. Legacy: "New output and floods".
 - [ ] `EnhancedTermTypedCharSupport.event_typedCharacter`: echoes a typed character and word. `nvda/source/NVDAObjects/behaviors.py:572`. Legacy: "Typed character echo".
 - [ ] `EnhancedTermTypedCharSupport.event_textChange`: reads and speaks new text. `nvda/source/NVDAObjects/behaviors.py:591`. Legacy: "New output and floods".
-- [ ] `EnhancedTermTypedCharSupport.flush_queuedChars`: Enter, Tab and the like in a terminal: speaks the typed characters held back. `nvda/source/NVDAObjects/behaviors.py:605`. Legacy: "Typing in terminals".
+- [ ] `EnhancedTermTypedCharSupport.flush_queuedChars`: Enter, Tab, Control+C, Control+D and Control+Pause in a terminal: the typed characters held back and the typed word are thrown away unspoken, then the key goes on. `nvda/source/NVDAObjects/behaviors.py:605`. Legacy: "Typing in terminals".
 - [ ] `WinConsoleUIA.event_UIA_notification`: speaks a UI Automation notification. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:431`. Legacy: "UIA notifications".
 - [ ] `_DiffBasedWinTerminalUIA.event_UIA_notification`: speaks a UI Automation notification. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:474`. Legacy: "UIA notifications".
 - [ ] `_NotificationsBasedWinTerminalUIA.event_UIA_notification`: speaks a UI Automation notification. `nvda/source/NVDAObjects/UIA/winConsoleUIA.py:494`. Legacy: "UIA notifications".
@@ -41,8 +41,8 @@ Waiting for Dickson:
 - [ ] `WinConsole.event_loseFocus`: ends what was kept for the focus that left. `nvda/source/NVDAObjects/window/winConsole.py:66`.
 - [ ] `WinConsole.event_nameChange`: speaks a changed name. `nvda/source/NVDAObjects/window/winConsole.py:71`. Legacy: "Focus announcement".
 - [ ] `WinConsole.caret_backspaceCharacter`: Backspace: speaks the character erased. `nvda/source/NVDAObjects/window/winConsole.py:77`. Legacy: "Backspace and Delete".
-- [ ] `WinConsole.close`: Alt+F4 in a console window: closes it. `nvda/source/NVDAObjects/window/winConsole.py:84`. Legacy: "Console windows".
-- [ ] `WinConsole.flush_queuedChars`: Enter, Tab and the like in a terminal: speaks the typed characters held back. `nvda/source/NVDAObjects/window/winConsole.py:107`. Legacy: "Typing in terminals".
+- [ ] `WinConsole.close`: Alt+F4 in a console window: closes it. The key ends every process attached to the console, so NVDA detaches from it, sends the key and attaches again 200 ms later if the focus is still there; without this, the key can end the reader too. `nvda/source/NVDAObjects/window/winConsole.py:84`. Legacy: "Console windows".
+- [ ] `WinConsole.flush_queuedChars`: Enter, Tab, Control+C, Control+D and Control+Pause in a terminal: the key goes on and the typed word is forgotten, so that it is not said later. Nothing is spoken. `nvda/source/NVDAObjects/window/winConsole.py:107`. Legacy: "Typing in terminals".
 - [ ] Setting `terminals.speakPasswords`, `boolean(default=false)`. `nvda/source/config/configSpec.py:316`. port: terminal setting. Legacy: "Terminal settings". Generated.
 - [ ] Setting `terminals.keyboardSupportInLegacy`, `boolean(default=True)`. `nvda/source/config/configSpec.py:317`. port: terminal setting. Generated.
 - [ ] Setting `terminals.diffAlgo`, `option("auto", "dmp", "difflib", default="auto")`. `nvda/source/config/configSpec.py:318`. covered: Verbatim's terminal model (parity/terminals.md). Legacy: "New output and floods". Generated.
