@@ -18,6 +18,7 @@ target\debug\mockapp.exe --fixture crates\verbatim-api-matrix\fixtures\focus.jso
 - `focus <id>` moves the focus to a node and raises the backend's focus change: UI Automation's, or `EVENT_OBJECT_FOCUS` naming the node.
 - `raise <id> <event or property id>` has a node raise UI Automation's event of that number, or its event of a change of the property of that number, with nothing else changed (UIA only). A notification (20035) says `Raised`, and an active text position's change (20036) has no range.
 - `focus-edit` gives the edit control the keyboard focus, so that it has a caret, on MSAA only.
+- `unlink <id>` takes a node from its parent, which no longer lists it, as a page that takes a link away and keeps its text; UIA only.
 - `disconnect <id>` makes a node gone where it stands: its parent still lists it, but every call on it fails, `UIA_E_ELEMENTNOTAVAILABLE` on UIA and `RPC_E_DISCONNECTED` on MSAA. `disconnect <id> <method>`, such as `disconnect news RangeGetText`, has it go in the next provider call to that method, before the call answers, and so in the middle of a remote program's run (UIA only).
 - `loop <id> <to>` makes a node give another, or itself, as its last child too, so that the tree loops.
 - `client-identity` makes the root answer as Windows' own client object does: `IAccIdentity` with the window's `OBJID_CLIENT` address, and the window object as its parent (MSAA only).

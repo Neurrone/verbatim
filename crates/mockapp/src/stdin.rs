@@ -3,6 +3,7 @@
 //! Commands are one per line: `set-name <id> <text>`, `set-text <id> <JSON string>`,
 //! `caret <id> <start> [<end> [end]]`, `select <id> <start> [<end> [end]]`,
 //! `focus <id>`, `raise <id> <event or property id>`, `focus-edit`, `disconnect <id> [<method>]`,
+//! `unlink <id>`,
 //! `client-identity`, `slow <ms>`,
 //! `answer-property <property id> <fail|empty|usual>`,
 //! `answer-acc-role <fail|empty|usual>`, `thread-window`,
@@ -152,6 +153,10 @@ pub(crate) enum TreeCommand {
     /// to that method ([`Method`]), before the call answers, and so in the
     /// middle of a remote program's run. UIA-only with a method.
     Disconnect(String, Option<Method>),
+    /// `unlink <id>`: node `id` leaves its parent, which no longer lists it, as
+    /// a link that a page takes away while its text stays. Raises no event.
+    /// UIA-only.
+    Unlink(String),
     /// `loop <id> <to>`: node `id` gives node `to` as its last child too,
     /// so that with a node above it, or itself, the tree loops, as a broken
     /// application's does. Raises no event.
@@ -268,6 +273,7 @@ fn command(line: &str) -> Option<Line> {
             };
             tree(TreeCommand::Disconnect(id.to_owned(), method))
         }
+        "unlink" if !rest.is_empty() => tree(TreeCommand::Unlink(rest.to_owned())),
         "loop" => {
             let (id, to) = rest.split_once(' ')?;
             let to = to.trim();
@@ -437,6 +443,11 @@ mod tests {
             ))
         );
         assert_eq!(tree("disconnect notes level"), None);
+        assert_eq!(
+            tree("unlink notes"),
+            Some(TreeCommand::Unlink("notes".into()))
+        );
+        assert_eq!(tree("unlink"), None);
         assert_eq!(tree("client-identity"), Some(TreeCommand::ClientIdentity));
         assert_eq!(tree("client-identity now"), None);
     }

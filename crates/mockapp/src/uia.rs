@@ -116,6 +116,15 @@ pub(crate) fn apply_command(
             let index = tree.index_of(&id).ok_or_else(|| unknown(&id))?;
             tree.nodes[index].text = Some(text.encode_utf16().collect());
         }
+        TreeCommand::Unlink(id) => {
+            let mut tree = tree
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let index = tree.index_of(&id).ok_or_else(|| unknown(&id))?;
+            for node in &mut tree.nodes {
+                node.children.retain(|child| *child != index);
+            }
+        }
         TreeCommand::Caret(id, start, end, at_end) => {
             set_selection(tree, &id, (start, end), at_end)?;
         }

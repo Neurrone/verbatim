@@ -14,7 +14,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_GridItemColumnSpanPropertyId, UIA_GridItemContainingGridPropertyId,
     UIA_GridItemRowPropertyId, UIA_GridItemRowSpanPropertyId, UIA_GridRowCountPropertyId,
     UIA_HasKeyboardFocusPropertyId, UIA_HelpTextPropertyId, UIA_IsContentElementPropertyId,
-    UIA_IsControlElementPropertyId, UIA_IsDragPatternAvailablePropertyId,
+    UIA_IsControlElementPropertyId, UIA_IsDialogPropertyId, UIA_IsDragPatternAvailablePropertyId,
     UIA_IsExpandCollapsePatternAvailablePropertyId, UIA_IsGridItemPatternAvailablePropertyId,
     UIA_IsGridPatternAvailablePropertyId, UIA_IsKeyboardFocusablePropertyId,
     UIA_IsLegacyIAccessiblePatternAvailablePropertyId, UIA_IsOffscreenPropertyId,
@@ -27,7 +27,8 @@ use windows::Win32::UI::Accessibility::{
     UIA_LegacyIAccessibleDescriptionPropertyId, UIA_LegacyIAccessibleStatePropertyId,
     UIA_LevelPropertyId, UIA_LocalizedControlTypePropertyId, UIA_NamePropertyId,
     UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID, UIA_PositionInSetPropertyId,
-    UIA_ProcessIdPropertyId, UIA_ProviderDescriptionPropertyId, UIA_RangeValueValuePropertyId,
+    UIA_ProcessIdPropertyId, UIA_ProviderDescriptionPropertyId, UIA_RangeValueMaximumPropertyId,
+    UIA_RangeValueMinimumPropertyId, UIA_RangeValueValuePropertyId,
     UIA_SelectionCanSelectMultiplePropertyId, UIA_SelectionItemIsSelectedPropertyId,
     UIA_SizeOfSetPropertyId, UIA_TableItemColumnHeaderItemsPropertyId,
     UIA_TableItemRowHeaderItemsPropertyId, UIA_ToggleToggleStatePropertyId,
@@ -76,7 +77,11 @@ const PATTERNS: [(UIA_PROPERTY_ID, &[UIA_PROPERTY_ID]); 13] = [
     ),
     (
         UIA_IsRangeValuePatternAvailablePropertyId,
-        &[UIA_RangeValueValuePropertyId],
+        &[
+            UIA_RangeValueValuePropertyId,
+            UIA_RangeValueMinimumPropertyId,
+            UIA_RangeValueMaximumPropertyId,
+        ],
     ),
     (
         UIA_IsGridPatternAvailablePropertyId,
@@ -116,7 +121,7 @@ const PATTERNS: [(UIA_PROPERTY_ID, &[UIA_PROPERTY_ID]); 13] = [
 ];
 
 /// The properties of [`LackTold::AsNone`].
-const AS_NONE: [UIA_PROPERTY_ID; 27] = [
+const AS_NONE: [UIA_PROPERTY_ID; 28] = [
     UIA_AcceleratorKeyPropertyId,
     UIA_AccessKeyPropertyId,
     UIA_AnnotationTypesPropertyId,
@@ -130,6 +135,7 @@ const AS_NONE: [UIA_PROPERTY_ID; 27] = [
     UIA_HelpTextPropertyId,
     UIA_IsContentElementPropertyId,
     UIA_IsControlElementPropertyId,
+    UIA_IsDialogPropertyId,
     UIA_IsKeyboardFocusablePropertyId,
     UIA_IsOffscreenPropertyId,
     UIA_IsPasswordPropertyId,

@@ -9,15 +9,15 @@ use verbatim_live::fields::{Registers, end, least, piece, walk};
 use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::FormattedTextNodeRef;
 use verbatim_protocol::peer::batch::ReadSet;
-use verbatim_reader_rules_rewrite::api_reads::uia_read;
+use verbatim_reader_rules_rewrite::values::cache_for;
 use verbatim_uia_rops::{Builder, Outcome, Value, counting, kind};
 use verbatim_windows_calls::api::program::{
     FieldPiece, Fields, FieldsEnd, FieldsFrame, FieldsFrom, FieldsPlace, Spot,
 };
 use verbatim_windows_calls::api::uia::{UiaAttributeId, UiaPropertyId};
 use windows::Win32::UI::Accessibility::{
-    IUIAutomationTextRange, UIA_AutomationIdPropertyId, UIA_FontWeightAttributeId,
-    UIA_RuntimeIdPropertyId,
+    AnnotationType_SpellingError, IUIAutomationTextRange, UIA_AnnotationTypesAttributeId,
+    UIA_AutomationIdPropertyId, UIA_FontWeightAttributeId, UIA_RuntimeIdPropertyId,
 };
 
 use super::{Page, TEXT, range, runtime_id, span, text};
@@ -29,7 +29,7 @@ use crate::uia::step_read_text_with_formatting::of_uia;
 struct Read {
     /// Its pieces in words: `<` where a control starts, `~<` where it had
     /// started, `=` for a leaf, `>` and `>~` where one ends or goes on, `*`
-    /// before bold text.
+    /// before bold or misspelled text.
     said: Vec<String>,
     /// Each run's instructions, executed where they are counted, and charged.
     runs: Vec<(Option<u32>, i32)>,
@@ -52,6 +52,12 @@ const PLAIN: (&[i32], &[i32]) = (
     &[UIA_FontWeightAttributeId.0],
 );
 
+/// The id of each control, and which text is misspelled.
+const SPELLED: (&[i32], &[i32]) = (
+    &[UIA_AutomationIdPropertyId.0],
+    &[UIA_AnnotationTypesAttributeId.0],
+);
+
 /// What a program is asked, from the start of a range it is given.
 fn asked((properties, attributes): (&[i32], &[i32]), lent: i32) -> Fields {
     Fields {
@@ -64,13 +70,24 @@ fn asked((properties, attributes): (&[i32], &[i32]), lent: i32) -> Fields {
 
 /// The same with what is `asked`, each run `counted` or not. It ends early where
 /// a run reads nothing.
-/// The first run is lent `first`, and each later one `after`.
 fn read_by(
+    page: &Page,
+    at: (i32, i32),
+    what: (&[i32], &[i32]),
+    lent: (i32, i32),
+    counted: bool,
+) -> Read {
+    read_changing(page, at, what, lent, counted, &mut || {})
+}
+
+/// The same, with what is `done` before each run after the first.
+fn read_changing(
     page: &Page,
     at: (i32, i32),
     what: (&[i32], &[i32]),
     (first, after): (i32, i32),
     counted: bool,
+    done: &mut dyn FnMut(),
 ) -> Read {
     let mut lent = first;
     let mut all = Read::default();
@@ -141,6 +158,7 @@ fn read_by(
         if all.runs.len() == 1 {
             all.stop.1 = frames.iter().map(|frame| frame.next).collect();
         }
+        done();
         lent = after;
         asked.lent = u32::try_from(lent).expect("a count");
         asked.from = FieldsFrom::Stopped(FieldsPlace {
@@ -173,6 +191,9 @@ fn say(ran: &Outcome, out: &Registers, open: &mut Vec<(bool, Vec<i32>)>, said: &
                 match formats.next() {
                     Some(Value::Array(values)) => match values.as_slice() {
                         [Value::Int(700), ..] => format!("*{text}"),
+                        [Value::Array(kinds)] if kinds.iter().any(misspelled) => {
+                            format!("*{text}")
+                        }
                         [_, ..] => text,
                         other @ [] => panic!("{other:?} are not the values asked"),
                     },
@@ -200,6 +221,10 @@ fn say(ran: &Outcome, out: &Registers, open: &mut Vec<(bool, Vec<i32>)>, said: &
             }
         });
     }
+}
+
+fn misspelled(kind: &Value) -> bool {
+    matches!(kind, Value::Int(kind) if *kind == AnnotationType_SpellingError.0)
 }
 
 fn kind_of(value: &Value) -> FieldPiece {
@@ -315,13 +340,13 @@ const NESTED: &str = "abc def ghi\nplain";
 /// place where a run can stop: the runs read what one does. A run lent more reads
 /// at least as far, since what it is lent only decides where it stops, so two
 /// budgets that stop at one place leave nothing to try between them.
-fn joined_anywhere(start: fn() -> MockApp, text: &str) {
+fn joined_anywhere(start: fn() -> MockApp, text: &str, what: (&[i32], &[i32])) {
     let app = start();
     let page = Page::of(app.window());
     let mut from = 0;
     for line in text.split_inclusive('\n') {
         let to = from + i32::try_from(line.encode_utf16().count()).expect("a short line");
-        let (stops, reads) = joined_in(&page, line, (from, to));
+        let (stops, reads) = joined_in(&page, line, (from, to), what);
         println!("RESULT {line:?}: {stops} places, by {reads} reads");
         from = to;
     }
@@ -329,8 +354,8 @@ fn joined_anywhere(start: fn() -> MockApp, text: &str) {
 
 /// How many places a run of `line` stops at, each joined, and how many reads
 /// found them.
-fn joined_in(page: &Page, line: &str, at: (i32, i32)) -> (usize, usize) {
-    let whole = read(page, at, 10_000);
+fn joined_in(page: &Page, line: &str, at: (i32, i32), what: (&[i32], &[i32])) -> (usize, usize) {
+    let whole = read_by(page, at, what, (10_000, 10_000), true);
     assert!(whole.whole && whole.runs.len() == 1, "{line:?}");
     let all = merged(&whole.said);
     let words = all
@@ -342,7 +367,7 @@ fn joined_in(page: &Page, line: &str, at: (i32, i32)) -> (usize, usize) {
     // One that stops before it reads anything has no other after it.
     let mut stopped = |lent, after| {
         reads += 1;
-        let read = read_by(page, at, PLAIN, (lent, after), false);
+        let read = read_by(page, at, what, (lent, after), false);
         if read.whole {
             assert_eq!(
                 merged(&read.said),
@@ -357,7 +382,7 @@ fn joined_in(page: &Page, line: &str, at: (i32, i32)) -> (usize, usize) {
         }
         read
     };
-    let least = least(&asked(PLAIN, 0));
+    let least = least(&asked(what, 0));
     // What the whole read is charged is enough for it, but for the room its last
     // pass asks for.
     let most = whole.runs[0].1 + 400;
@@ -393,9 +418,70 @@ fn joined_in(page: &Page, line: &str, at: (i32, i32)) -> (usize, usize) {
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn runs_joined_anywhere_lose_nothing() {
-    joined_anywhere(MockApp::start_joins, JOINS);
-    joined_anywhere(MockApp::start_page, TEXT);
-    joined_anywhere(MockApp::start_nested, NESTED);
+    joined_anywhere(MockApp::start_joins, JOINS, PLAIN);
+    joined_anywhere(MockApp::start_page, TEXT, PLAIN);
+    joined_anywhere(MockApp::start_nested, NESTED, PLAIN);
+}
+
+/// The same of a line that is split because its whole answers a word's
+/// misspelling, a run stopping inside the split.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn runs_joined_inside_an_annotations_split_lose_nothing() {
+    let app = MockApp::start_annotated();
+    let page = Page::of(app.window());
+    let line = "one wrongg two link\n";
+    let at = (0, i32::try_from(line.len()).expect("a short line"));
+    let said = read_by(&page, at, SPELLED, (10_000, 10_000), false).said;
+    // One mockapp at a time.
+    drop(app);
+    let said = merged(&said);
+    assert_eq!(
+        said,
+        ["one ", "*wrongg", " two ", "<link", "link", ">", "\n"]
+    );
+    joined_anywhere(
+        MockApp::start_annotated,
+        "one wrongg two link\nfine\n",
+        SPELLED,
+    );
+}
+
+/// A page that lists fewer controls than when the run before stopped: the next
+/// run reads nothing, since the place it was left at says nothing of the new
+/// list, and the calls then read the unit.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn a_page_changed_between_two_runs_is_read_no_further() {
+    let line = JOINS.split_inclusive('\n').nth(1).expect("the second line");
+    let from = JOINS.find(line).expect("its place");
+    let [from, to] = [from, from + line.len()].map(|at| i32::try_from(at).expect("a short text"));
+    let mut stopped = 0;
+    for lent in (0..).step_by(20) {
+        let mut app = MockApp::start_joins();
+        let page = Page::of(app.window());
+        let lent = least(&asked(PLAIN, 0)) + lent;
+        let same = read_by(&page, (from, to), PLAIN, (lent, 10_000), false);
+        if same.whole && same.runs.len() == 1 {
+            break;
+        }
+        // The first run stopped among the group's links, of which one goes.
+        if same.stop.1.len() < 2 {
+            continue;
+        }
+        let read = read_changing(&page, (from, to), PLAIN, (lent, 10_000), false, &mut || {
+            app.apply("unlink g0");
+        });
+        assert!(!read.whole, "lent {lent}: {:?}", read.said);
+        assert_eq!(
+            (read.runs.len(), &read.said),
+            (2, &same.stop.0),
+            "lent {lent}"
+        );
+        stopped += 1;
+    }
+    println!("RESULT {stopped} places");
+    assert!(stopped > 1, "{stopped}");
 }
 
 /// A runtime id as text is that of a list of its numbers, by which a run knows
@@ -427,22 +513,27 @@ const LENT: i32 = 9_800;
 /// language, annotations, the style and links.
 const SPOKEN: [i32; 4] = [40004, 40031, 40034, 40035];
 
+/// The properties that Core's `TextControl` leaves out.
+const OF_NO_CONTROL_OF_A_TEXT: [PropertyId; 6] = [
+    PropertyId::Rect,
+    PropertyId::Suggestions,
+    PropertyId::ItemStatus,
+    PropertyId::LiveSetting,
+    PropertyId::LegacyState,
+    PropertyId::LegacyDescription,
+];
+
 /// What the cache of a text's control holds for every property that UI Automation
-/// answers, but where it is and what it controls, which Core asks of no control
-/// of a text.
+/// answers, but those that Core asks of no control of a text.
 fn of_a_control() -> Vec<i32> {
     let asked = of_uia()
         .into_iter()
-        .filter(|id| !matches!(id, PropertyId::Rect | PropertyId::Suggestions));
+        .filter(|id| !OF_NO_CONTROL_OF_A_TEXT.contains(id));
     let set = ReadSet::<FormattedTextNodeRef>::of_an_element(&asked.collect::<Vec<_>>());
-    let mut ids: Vec<i32> = Vec::new();
-    for property in set.of_uia() {
-        let read = uia_read(property).expect("a read of UI Automation");
-        ids.extend(read.ids().iter().map(|id| id.0));
-    }
-    ids.sort_unstable();
-    ids.dedup();
-    ids
+    cache_for(&set.of_uia())
+        .into_iter()
+        .map(|id| id.0)
+        .collect()
 }
 
 /// The runs that a line of 1, 30 and 130 links takes, with the instructions

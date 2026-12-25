@@ -49,7 +49,9 @@ impl fmt::Display for Unread {
             Self::NoList => f.write_str("the controls and the text are not those of the pieces"),
             Self::NoRuntimeId => f.write_str("a control gives no runtime id"),
             Self::TooDeep => f.write_str("a text is in more controls than a run has room for"),
-            Self::NoProgress => f.write_str("a run left nothing to go on from"),
+            Self::NoProgress => f.write_str(
+                "a run left nothing to go on from, or the page changed since the run before",
+            ),
             Self::Missed(_) => f.write_str("the recording does not answer a read"),
         }
     }
