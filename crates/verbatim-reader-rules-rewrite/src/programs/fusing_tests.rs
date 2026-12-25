@@ -54,26 +54,23 @@ fn moved(unit: TextUnit, count: i32) -> Op {
 /// The units a `ReadText` of `step` reads, and how it moves first, when a
 /// program may run it.
 fn reads(step: &Op) -> Option<(Reading, Option<Movement>)> {
-    match fusable(step)? {
-        (
-            Fused::ReadText {
-                reading, movement, ..
-            },
-            row,
-        ) => {
-            assert_eq!(row.kind, OpKind::ReadText);
-            Some((reading, movement))
-        }
-        _ => panic!("a ReadText is fused as one"),
-    }
+    let fused = fusable(step)?;
+    assert_eq!(fused.row().kind, OpKind::ReadText);
+    let Fused::ReadText {
+        reading, movement, ..
+    } = fused
+    else {
+        panic!("a ReadText is fused as one");
+    };
+    Some((reading, movement))
 }
 
 #[test]
 fn a_caret_runs_in_a_program_unless_it_has_a_condition() {
     let plain = caret().into();
     let fused = fusable(&plain).expect("a plain caret");
-    assert!(matches!(fused.0, Fused::Caret(_)));
-    assert_eq!(fused.1.kind, OpKind::Caret);
+    assert!(matches!(fused, Fused::Caret(_)));
+    assert_eq!(fused.row().kind, OpKind::Caret);
     let when = Some(TextCondition {
         test: Holds::NotAfter {
             point: Point::Start,
@@ -127,10 +124,12 @@ fn a_text_read_runs_in_a_program_by_units_it_has() {
 
 #[test]
 fn a_move_runs_in_a_program_by_a_unit_it_has_or_the_document() {
-    let Some((Fused::Move { movement, .. }, row)) = fusable(&moved(TextUnit::Document, -1)) else {
-        panic!("a move to the start is fused");
+    let step = moved(TextUnit::Document, -1);
+    let fused = fusable(&step).expect("a move to the start is fused");
+    assert_eq!(fused.row().kind, OpKind::Move);
+    let Fused::Move { movement, .. } = fused else {
+        panic!("a move is fused as one");
     };
-    assert_eq!(row.kind, OpKind::Move);
     assert_eq!(
         movement,
         Movement {

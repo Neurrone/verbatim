@@ -134,8 +134,8 @@ fn first_line() -> Shapes {
         char_offset: false,
     };
     shapes.push(shape).expect("a step of the text's start");
-    let row = table::row(verbatim_protocol::peer::batch::OpKind::ReadText);
-    let lent = table::LIMIT - row.expect("its row").worst(1);
+    let row = table::row::<verbatim_protocol::peer::batch::ReadText>();
+    let lent = table::LIMIT - row.worst(1);
     shapes
         .push(asked(FieldsFrom::Start(Spot::Step(0, Of::Chunk)), lent))
         .expect("a chunk read before it");

@@ -3,7 +3,7 @@
 //! instructions at most once: its length bounds what it executes, and each
 //! step's share of it is measured for every shape that costs most.
 
-use verbatim_protocol::peer::batch::OpKind;
+use verbatim_protocol::peer::batch::{self, OpKind};
 use verbatim_reader_rules_rewrite::programs::table::{self, LIMIT, TABLE};
 use verbatim_uia_rops::{Builder, Instruction, kind};
 use verbatim_windows_calls::api::program::{Ends, Movement, Of, Reading, Shape, Shapes, Spot};
@@ -160,7 +160,7 @@ fn shapes(kind: OpKind, count: u16) -> Vec<Shape> {
 
 #[test]
 fn each_kind_executes_no_more_than_its_row_declares() {
-    for row in TABLE {
+    for row in TABLE.iter().copied() {
         for count in 0..=8 {
             for shape in shapes(row.kind, count) {
                 let (cost, declared) = (cost(&shape), row.worst(shape.units()));
@@ -177,7 +177,7 @@ fn each_kind_executes_no_more_than_its_row_declares() {
 /// program is not cut well before the limit.
 #[test]
 fn each_row_declares_near_its_costliest_shape() {
-    for row in TABLE {
+    for row in TABLE.iter().copied() {
         let shapes = shapes(row.kind, 8);
         let most = shapes.iter().map(cost).max().unwrap_or(0);
         let declared = shapes.iter().map(|shape| row.worst(shape.units())).max();
@@ -192,9 +192,9 @@ fn each_row_declares_near_its_costliest_shape() {
 
 #[test]
 fn a_program_of_the_most_units_a_row_allows_fits_the_limit() {
-    let row = table::row(OpKind::ReadText).expect("a row");
-    let most = (LIMIT - row.base) / row.per_unit;
-    let count = u16::try_from(most).expect("a count");
+    let row = table::row::<batch::ReadText>();
+    let fits = |units: &u16| row.worst(u32::from(*units)) <= LIMIT;
+    let count = (0..u16::MAX).take_while(fits).last().expect("a count");
     let shape = Shape::ReadText {
         at: Spot::Start,
         movement: None,

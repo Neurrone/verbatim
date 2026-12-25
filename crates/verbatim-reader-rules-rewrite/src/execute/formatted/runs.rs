@@ -26,7 +26,8 @@ use crate::arena::Node;
 use crate::execute::text::text_of;
 use crate::execute::{Answered, FormattedRead, Segment, Unanswered};
 use crate::platform::{Apis, CallError, Platform};
-use crate::programs::{Unread, table};
+use crate::programs::Unread;
+use crate::programs::table::{self, Reached};
 use crate::run::Found;
 use crate::text::Unit;
 use crate::values::{ControlReads, alone};
@@ -41,9 +42,6 @@ pub(crate) fn fields(step: &ReadTextWithFormatting, range: Spot) -> Fields {
         lent: 0,
     }
 }
-
-/// Where another run goes on, with the ranges it is given.
-type Rest<R> = (FieldsFrom, Vec<R>);
 
 /// Why a unit's runs ended before all of it was read.
 enum Unfinished {
@@ -154,10 +152,12 @@ impl<P: Apis> Walk<'_, P> {
         };
         // How each control open ends, outermost first.
         let mut ends = Vec::new();
-        while let Some((from, ranges)) = self.join(part, &mut ends)? {
-            part = self.run_from(from, &ranges)?;
+        loop {
+            match self.join(part, &mut ends)? {
+                Reached::Whole => return Ok(()),
+                Reached::GoesOn((from, ranges)) => part = self.run_from(from, &ranges)?,
+            }
         }
-        Ok(())
     }
 
     /// Runs a program that reads `from` alone, `ranges` those it is given.
@@ -192,13 +192,12 @@ impl<P: Apis> Walk<'_, P> {
         }
     }
 
-    /// Joins to the list what a run read, `ends` how each control open will end:
-    /// where another goes on, with the ranges it is given, none when all is read.
+    /// Joins to the list what a run read, `ends` how each control open will end.
     fn join(
         &mut self,
         part: FieldsAnswer<P::Range, P::Element>,
         ends: &mut Vec<EndEdge>,
-    ) -> Result<Option<Rest<P::Range>>, Unfinished> {
+    ) -> Result<Reached<ReadTextWithFormatting, P::Range>, Unfinished> {
         let (ended, pieces) = (part.ended?, part.pieces?);
         match ended {
             FieldsEnd::NoRoom if pieces.is_empty() => return Err(Unread::NoProgress.into()),
@@ -260,7 +259,7 @@ impl<P: Apis> Walk<'_, P> {
             while let Some(edge) = ends.pop() {
                 self.end(edge);
             }
-            return Ok(None);
+            return Ok(Reached::Whole);
         }
         let mut ranges = vec![part.reached?.ok_or(Unread::NullRange)?];
         let frame = |frame: FieldsFrame<P::Range>| {
@@ -285,7 +284,7 @@ impl<P: Apis> Walk<'_, P> {
             open: self.open.iter().map(id).collect(),
             frames,
         });
-        Ok(Some((from, ranges)))
+        Ok(Reached::GoesOn((from, ranges)))
     }
 
     /// The formatting a program read, or why its read failed.

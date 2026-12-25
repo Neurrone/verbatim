@@ -10,8 +10,10 @@
 //! the contract suite proves the two reads alike against the real UI
 //! Automation core (`crates/verbatim-api-matrix`, `contract`).
 //!
-//! A program ends after `Select`, and before a step whose worst case
-//! would take it past [`table::LIMIT`] instructions ([`table`]). A
+//! A program ends after `Select`, and before a step whose worst case beside
+//! the earlier ones' would take it past [`table::LIMIT`] instructions. Its first
+//! step always fits: each kind that joins a program declares that it does, or
+//! that its run can go on ([`table`], which also says which kinds do not). A
 //! `ReadTextWithFormatting` is two shapes, its text and then its first unit's
 //! controls, which are lent what the other steps leave of that limit and go on
 //! in runs of their own (`execute/formatted/runs.rs`). A step
@@ -112,7 +114,7 @@ pub fn next<A: Apis>(platform: &mut Platform<A>, segment: &mut Segment<'_, A>) -
     let batch = segment.batch();
     let steps = batch.steps().get(first..first.checked_add(count)?)?;
     let (step, _) = steps.split_first()?;
-    let Some(subject) = fusable(step).map(|(fused, _)| fused.subject()) else {
+    let Some(subject) = fusable(step).map(|fused| fused.subject()) else {
         return Some(Next::Calls(first));
     };
     let Ok(of) = segment.import(platform, subject.clone()) else {
@@ -132,7 +134,7 @@ pub fn next<A: Apis>(platform: &mut Platform<A>, segment: &mut Segment<'_, A>) -
     // The place of the last step the program takes.
     let mut last = None;
     for (place, step) in (first..).zip(steps) {
-        let Some((fused, row)) = fusable(step) else {
+        let Some(fused) = fusable(step) else {
             break;
         };
         if !(plan.shapes.is_empty() || same(&subject, &fused.subject())) {
@@ -141,7 +143,7 @@ pub fn next<A: Apis>(platform: &mut Platform<A>, segment: &mut Segment<'_, A>) -
         if classic == Some(Classic::Formatted) && matches!(fused, Fused::Formatted { .. }) {
             break;
         }
-        if !plan.takes(platform, segment, &of, row, &fused) {
+        if !plan.takes(platform, segment, &of, &fused) {
             break;
         }
         last = Some(place);
@@ -252,16 +254,32 @@ impl<'a> Fused<'a> {
             Self::Formatted { read, .. } => read.subject.named(),
         }
     }
+
+    /// Its kind's row of the table.
+    fn row(&self) -> table::Row {
+        const fn of<S: table::Joins>(_: &S) -> table::Row {
+            table::row::<S>()
+        }
+        match *self {
+            Self::Caret(step) => of(step),
+            Self::ReadText { read, .. } => of(read),
+            Self::ReadRange(step) => of(step),
+            Self::Select(step) => of(step),
+            Self::Visible(step) => of(step),
+            Self::Move { moved, .. } => of(moved),
+            Self::ComparePoints(step) => of(step),
+            Self::CompareSelection(step) => of(step),
+            Self::Formatted { read, .. } => of(read),
+        }
+    }
 }
 
-/// The step a program may run, with its row of the table, if `step` is
-/// one.
-pub(crate) fn fusable(step: &Op) -> Option<(Fused<'_>, table::Row)> {
+/// The step a program may run, if `step` is one.
+pub(crate) fn fusable(step: &Op) -> Option<Fused<'_>> {
     if !matches!(step.when(), When::Always) {
         return None;
     }
-    let row = table::row(step.kind())?;
-    let fused = match step {
+    Some(match step {
         Op::Caret(caret) => Fused::Caret(caret),
         Op::ReadText(read) => Fused::ReadText {
             read,
@@ -304,8 +322,7 @@ pub(crate) fn fusable(step: &Op) -> Option<(Fused<'_>, table::Row)> {
         | Op::MoveBySentence(_)
         | Op::FindText(_)
         | Op::ReadColours(_) => return None,
-    };
-    Some((fused, row))
+    })
 }
 
 /// The unit a program moves by for `unit`, if it can: one UI Automation
@@ -383,17 +400,17 @@ impl<A: Apis> Plan<A> {
     }
 
     /// Takes `step`, one of the program's text's, into the program, if its
-    /// points are found and it keeps the program within the limit.
+    /// points are found and, after the first, it keeps the program within the
+    /// limit.
     fn takes(
         &mut self,
         platform: &mut Platform<A>,
         segment: &mut Segment<'_, A>,
         of: &Imported<A>,
-        row: table::Row,
         fused: &Fused<'_>,
     ) -> bool {
         let ranges = self.ranges.len();
-        let taken = self.take(platform, segment, of, row, fused);
+        let taken = self.take(platform, segment, of, fused);
         if taken.is_none() {
             self.ranges.truncate(ranges);
         }
@@ -405,9 +422,9 @@ impl<A: Apis> Plan<A> {
         platform: &mut Platform<A>,
         segment: &mut Segment<'_, A>,
         of: &Imported<A>,
-        row: table::Row,
         fused: &Fused<'_>,
     ) -> Option<()> {
+        let row = fused.row();
         let shape = self.shape(platform, segment, of, fused)?;
         let place = self.shapes.len();
         let fields = match fused {
@@ -424,8 +441,11 @@ impl<A: Apis> Plan<A> {
             | Fused::CompareSelection(_) => None,
         };
         let cost = self.cost.saturating_add(row.worst(shape.units()));
-        let reads = self.fields.saturating_add(u32::from(fields.is_some()));
-        if cost.saturating_add(table::FIELDS.saturating_mul(reads)) > table::LIMIT {
+        let reads = self.fields.saturating_add(u32::from(row.goes_on()));
+        let worst = cost.saturating_add(table::FIELDS.saturating_mul(reads));
+        // The first fits by its kind's bound, so no step is left to the calls
+        // for its size.
+        if !self.places.is_empty() && worst > table::LIMIT {
             return None;
         }
         self.shapes.push(shape).ok()?;

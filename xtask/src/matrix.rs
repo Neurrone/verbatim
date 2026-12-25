@@ -25,7 +25,7 @@
 //! - Each `live:` line names a heading of
 //!   `books/dev/src/reference/uia-bugs.md`.
 //! - The contract suite's check: each kind of step the outposts' emitter
-//!   table runs as a program (`kind: OpKind::<Kind>,` in its rows) has its
+//!   table runs as a program (`<Kind> => Bound::` in its rows) has its
 //!   row's `uia-remote` cell `supported contract`, and each such cell's
 //!   kind is in the table; and each has the case `contract` in the
 //!   module `contract::step_<kind>` of the matrix crate.
@@ -165,14 +165,14 @@ fn headings(document: &str) -> Vec<String> {
         .collect()
 }
 
-/// The kinds of step the emitter table's rows name, each written
-/// `kind: OpKind::<Kind>,` on its own line.
+/// The kinds of step the emitter table declares, each written
+/// `<Kind> => Bound::` at the start of its line.
 fn table_kinds(source: &str) -> Vec<String> {
     source
         .lines()
-        .filter_map(|line| line.trim().strip_prefix("kind: OpKind::"))
-        .filter_map(|rest| rest.strip_suffix(','))
-        .map(str::to_owned)
+        .filter_map(|line| line.trim().split_once(" => Bound::"))
+        .filter(|(kind, _)| kind.chars().all(char::is_alphanumeric))
+        .map(|(kind, _)| kind.to_owned())
         .collect()
 }
 
@@ -753,12 +753,13 @@ fn contract() {}
         );
         assert_eq!(
             table_kinds(
-                "    Row {
-        kind: OpKind::Caret,
-        base: 1,
+                "table! {
+    Caret => Bound::always_fits(54, 0, 0),
+    // `<Kind> => Bound::` is no row.
+    ReadText => Bound::always_fits(70, 28, MAX_UNITS),
 "
             ),
-            ["Caret"]
+            ["Caret", "ReadText"]
         );
     }
 
