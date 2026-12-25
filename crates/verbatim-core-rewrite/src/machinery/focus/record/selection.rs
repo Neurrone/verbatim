@@ -94,7 +94,7 @@ impl Focus {
         };
         match &mut live.reach {
             Reach::Watched { selection, .. } => Some(selection),
-            Reach::Unfound | Reach::Unanswered => None,
+            Reach::Unfound | Reach::Unanswered(_) => None,
         }
     }
 

@@ -135,9 +135,10 @@ pub(super) enum Reach {
     },
     /// Its program reports another element focused.
     Unfound,
-    /// Its program stopped answering before it was found: a caret key asks
-    /// for it again.
-    Unanswered,
+    /// Its program stopped answering before it was found, so the next key asks
+    /// for it again; with the ticket of the search that is out, if one is, which
+    /// goes with this focus, and beside which none is begun.
+    Unanswered(Option<Ticket>),
 }
 
 /// The review position in the committed focus, which is the navigator
@@ -318,7 +319,7 @@ impl Focus {
         match &self.now {
             Now::Live(live) => match &live.reach {
                 Reach::Watched { watch, .. } => Some(watch.of()),
-                Reach::Unfound | Reach::Unanswered => None,
+                Reach::Unfound | Reach::Unanswered(_) => None,
             },
             Now::Starting | Now::Detached(_) => None,
         }
@@ -406,7 +407,7 @@ impl Focus {
         };
         match &live.reach {
             Reach::Watched { node, .. } => Some(node.clone()),
-            Reach::Unfound | Reach::Unanswered => None,
+            Reach::Unfound | Reach::Unanswered(_) => None,
         }
     }
 
@@ -629,7 +630,7 @@ impl Focus {
         let of = |node: &NodeRef| node.object().of() == run;
         let focus = match &live.reach {
             Reach::Watched { node, .. } => of(node),
-            Reach::Unfound | Reach::Unanswered => false,
+            Reach::Unfound | Reach::Unanswered(_) => false,
         };
         let mut ancestors = live.ancestry.ancestors.iter();
         focus
@@ -717,7 +718,7 @@ impl Focus {
         let node = self.node()?;
         match &live.reach {
             Reach::Watched { review, .. } => Some((node, review.clone())),
-            Reach::Unfound | Reach::Unanswered => None,
+            Reach::Unfound | Reach::Unanswered(_) => None,
         }
     }
 
@@ -738,7 +739,7 @@ impl Focus {
                     *held = review;
                     Ok(())
                 }
-                Reach::Unfound | Reach::Unanswered => Err(review),
+                Reach::Unfound | Reach::Unanswered(_) => Err(review),
             },
             Now::Live(_) | Now::Starting | Now::Detached(_) => Err(review),
         }
@@ -751,7 +752,7 @@ impl Reach {
         match self {
             Self::Watched { node, .. } => HandledNode::Node(node.clone()),
             Self::Unfound => HandledNode::NoNode,
-            Self::Unanswered => HandledNode::Sought(Box::new(window.clone())),
+            Self::Unanswered(_) => HandledNode::Sought(Box::new(window.clone())),
         }
     }
 }

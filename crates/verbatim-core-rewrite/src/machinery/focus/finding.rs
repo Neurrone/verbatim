@@ -1,35 +1,37 @@
 //! The search for the node of a focus the listener read: what each read of the
 //! outpost's found, and the search made again for a focus whose program
-//! stopped answering.
+//! stopped answering, which no job waits for.
 
-use verbatim_model::WindowHandle;
+use verbatim_model::{TraceId, WindowHandle};
 use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::plan::focus_of;
 use verbatim_protocol::peer::step::Read as ReadStep;
 use verbatim_protocol::peer::{
-    CoreRef, Identity, NodeRef, NotRead, StepFailed, UiaNode, Unanswered,
+    Asks as _, CoreRef, Identity, NodeRef, NotRead, StepFailed, UiaNode, Unanswered,
 };
 
 use super::record::{CaretFocus, FocusNode, SoughtFocus};
 use crate::features::editable_text::selection;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
+use crate::machinery::reducer::Shared;
 use crate::machinery::thing::Thing;
 use crate::machinery::what::kept_behaviours;
 use crate::machinery::what::{DescriptionChange, NameChange, On, StateChange, ValueChange};
 use crate::objects::behaviours::{Is, Judged};
 
 /// What the outpost's reads found of the focus a job commits.
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(super) enum NodeFound {
     /// Its node.
-    Node(NodeRef),
+    Node(#[serde(with = "crate::machinery::saved::held")] NodeRef),
     /// No node: its program reports another element focused and its window's
     /// element is another too, or the reads failed.
     Unfound,
     /// No node, since its program stopped answering before it was found: the
     /// focus is committed and said without its text, and any key pressed in it,
-    /// or its being told again, looks for it again ([`again`]).
+    /// or its being told again, looks for it again
+    /// ([`Shared::look_again`](crate::machinery::reducer::Shared::look_again)).
     Unanswered,
     /// No node, since the reader asked ended: the focus is committed
     /// detached, so that the program's new outpost attaches it again.
@@ -105,33 +107,136 @@ pub(super) async fn by_window(
     NodeFound::of(Some(own), found)
 }
 
-/// Looks again for the node of a committed focus whose program stopped
-/// answering, for a key pressed in it that is no command, or for the focus told
-/// again. The key has gone already, so once the focus is found and watched, what
-/// is said of it is compared with what it is now, by the events its program may
-/// have told before the watch: a check box ticked by this key says "checked"
-/// from whichever of the two comes first, and once.
-pub(super) async fn again(mut cx: Cx) -> Result<(), GaveUp> {
-    let Some(on @ CaretFocus::Sought(_)) = cx.read(|core| core.focus.caret_focus()) else {
-        return Ok(());
-    };
-    let Some(node) = cx.caret_node(on).await? else {
-        return Ok(());
-    };
+/// Which element a search asks for: the program's focused one first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+enum Asked {
+    /// The program's focus.
+    Focus,
+    /// The element of the focus's own window.
+    Window,
+}
+
+/// What a request of the search made again found.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub(super) struct Searched {
+    #[serde(with = "crate::machinery::saved::held")]
+    sought: SoughtFocus,
+    asked: Asked,
+    found: NodeFound,
+}
+
+impl Shared {
+    /// Looks again for the node of the committed focus, when its program stopped
+    /// answering before it was found and no search for it is out: for a key
+    /// pressed in it that is no command, or for the focus told again, on whose
+    /// trace `trace` it is asked. No job waits for the answer, as NVDA asks
+    /// nothing for such a key: however long the program is silent, a command and
+    /// a focus elsewhere run at once, and that focus's commit ends the search.
+    pub(in crate::machinery) fn look_again(&mut self, trace: TraceId) {
+        if let Some(sought) = self.core.focus.to_search() {
+            self.search(trace, sought, Asked::Focus);
+        }
+    }
+
+    /// Asks for the element `asked` says, as the search for `sought`.
+    fn search(&mut self, trace: TraceId, sought: SoughtFocus, asked: Asked) {
+        let about = sought.asked();
+        let window = sought.sought().1;
+        let answered = move |found: Result<_, NotRead>| {
+            // One the user left has no answer either.
+            let found = NodeFound::of(Some(sought.sought().0), found);
+            let found = found.unwrap_or(NodeFound::Unanswered);
+            let searched = Searched {
+                sought,
+                asked,
+                found,
+            };
+            super::Job(super::Kind::Searched(searched)).into()
+        };
+        let ticket = match asked {
+            Asked::Focus => self.call(trace, about, focus_of::<()>(), |found| {
+                answered(found.map(|found| (found.identity, found.node, found.read)))
+            }),
+            Asked::Window => {
+                let window = Subject::<CoreRef<UiaNode>>::window(window);
+                let read = ReadStep::<()>::of(window).with_node().prepare();
+                self.call(trace, about, read, |found| {
+                    answered(found.map(|found| (found.identity, found.node, found.read)))
+                })
+            }
+        };
+        self.core.focus.searched_by(Some(ticket));
+    }
+}
+
+impl Searched {
+    /// Holds what was found while the focus is still sought, or asks for the
+    /// next element. Its ticket goes with the next commit, so another's focus is
+    /// never reached.
+    pub(super) async fn run(self, mut cx: Cx) -> Result<(), GaveUp> {
+        let Self {
+            sought,
+            asked,
+            found,
+        } = self;
+        match found {
+            NodeFound::Node(node) => {
+                if let Some(node) = cx.found(&sought, Some(node))
+                    && says_changes(&mut cx) == Says::Text
+                {
+                    return selection::hold(&mut cx, &node).await;
+                }
+            }
+            NodeFound::Unfound => {
+                let window = sought.sought().1;
+                let above = cx.read(|core| core.focus.window_above());
+                if asked == Asked::Focus && above != Some(window) {
+                    cx.with_turn(true, |shared, turn| {
+                        let trace = turn.borrow().trace();
+                        shared.search(trace, sought, Asked::Window);
+                    });
+                } else {
+                    // It answered: neither is the focus.
+                    cx.found(&sought, None);
+                }
+            }
+            NodeFound::Unanswered | NodeFound::ReaderEnded => {
+                cx.with(true, |shared| shared.core.focus.searched_by(None));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// What a focus found late says of the keys pressed in it before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Says {
+    /// Its changes, each compared with what was said.
+    Changes,
+    /// Nothing until its text's next change, its selection being held.
+    Text,
+}
+
+/// Compares what was said of the focus, found late and watched now, with what it
+/// is, by the events its program may have told before the watch; an edit field
+/// is told by its caret instead, once its selection is held. A key pressed in it
+/// has gone already: a check box ticked by it says "checked" from whichever of
+/// the two comes first, and once.
+fn says_changes(cx: &mut Cx) -> Says {
     let Some(handle) = cx.read(|core| core.focus.handle()) else {
-        return Ok(());
+        return Says::Changes;
     };
     let on = || On::Focus(handle.clone());
-    let behaviours = kept_behaviours(&cx, on().ancestry_entry());
+    let behaviours = kept_behaviours(cx, on().ancestry_entry());
     let edit = behaviours.and_then(Judged::known);
     if edit.is_some_and(|behaviours| behaviours.has(Is::EditableText)) {
-        return selection::hold(&mut cx, &node).await;
+        return Says::Text;
     }
     cx.raise::<StateChange>(on());
     cx.raise::<NameChange>(on());
     cx.raise::<ValueChange>(on());
     cx.raise::<DescriptionChange>(on());
-    Ok(())
+    Says::Changes
 }
 
 impl Cx {
@@ -158,6 +263,8 @@ impl Cx {
         if let Some(node) = self.read(|core| core.focus.node()) {
             return Ok(Some(node));
         }
+        // This search takes the place of one that is out for a key before it.
+        self.with(true, |shared| shared.core.focus.searched_by(None));
         let (own, window) = sought.sought();
         let mut found = by_focus(self, sought.asked(), Some(own)).await?;
         if matches!(found, NodeFound::Unfound) {

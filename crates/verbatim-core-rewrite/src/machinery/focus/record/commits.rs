@@ -12,7 +12,9 @@ use verbatim_protocol::peer::{
 };
 
 use super::ancestry::{AncestryEntry, HeldAncestry};
-use super::kept_facts::{FocusCommit, Handled, Held, Next, Place, Reattach, SoughtFocus, Walk};
+use super::kept_facts::{
+    CaretFocus, FocusCommit, Handled, Held, Next, Place, Reattach, SoughtFocus, Walk,
+};
 use super::{Ancestry, Focus, Kept, Live, Now, Reach, SEAL};
 use crate::features::FocusSlot;
 use crate::machinery::as_of::AsOf;
@@ -43,7 +45,7 @@ impl Focus {
             Now::Live(live) => {
                 let node = match &live.reach {
                     Reach::Watched { node, .. } => Some(node),
-                    Reach::Unfound | Reach::Unanswered => None,
+                    Reach::Unfound | Reach::Unanswered(_) => None,
                 };
                 stop(0, &live.ancestry.focus, node);
                 for (place, (entry, kept)) in (1..).zip(&live.ancestry.ancestors) {
@@ -119,7 +121,7 @@ impl Focus {
                 // if the new ancestry keeps it.
                 let node = match reach {
                     Reach::Watched { node, .. } => Kept::Node(node),
-                    Reach::Unfound | Reach::Unanswered => Kept::Unkept,
+                    Reach::Unfound | Reach::Unanswered(_) => Kept::Unkept,
                 };
                 let limited = ancestry.limited;
                 let entries = iter::once((ancestry.focus, node)).chain(ancestry.ancestors);
@@ -376,8 +378,36 @@ impl Focus {
 
     /// Whether the committed focus's node is still to be found, its program
     /// having stopped answering.
-    pub(in crate::machinery) fn is_sought(&self) -> bool {
-        matches!(&self.now, Now::Live(live) if matches!(live.reach, Reach::Unanswered))
+    fn is_sought(&self) -> bool {
+        matches!(&self.now, Now::Live(live) if matches!(live.reach, Reach::Unanswered(_)))
+    }
+
+    /// The committed focus, when its node is still to be found and no search
+    /// for it is out.
+    pub(in crate::machinery::focus) fn to_search(&self) -> Option<SoughtFocus> {
+        match (&self.now, self.caret_focus()) {
+            (Now::Live(live), Some(CaretFocus::Sought(sought)))
+                if matches!(live.reach, Reach::Unanswered(None)) =>
+            {
+                Some(sought)
+            }
+            _ => None,
+        }
+    }
+
+    /// `search` is out for the focus's node, or none is any more; the ticket of
+    /// the one that was. A focus whose node is not sought drops `search`.
+    pub(in crate::machinery::focus) fn searched_by(
+        &mut self,
+        search: Option<Ticket>,
+    ) -> Option<Ticket> {
+        match &mut self.now {
+            Now::Live(live) => match &mut live.reach {
+                Reach::Unanswered(held) => std::mem::replace(held, search),
+                Reach::Watched { .. } | Reach::Unfound => None,
+            },
+            Now::Starting | Now::Detached(_) => None,
+        }
     }
 
     /// The search for the focus's node ended with `reach`, in the step that

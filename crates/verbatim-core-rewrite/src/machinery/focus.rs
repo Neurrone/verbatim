@@ -220,7 +220,7 @@ impl Shared {
                 self.reach(trace, handle, node, LastSelection::Off)
             }
             NodeFound::Unfound | NodeFound::ReaderEnded => Reach::Unfound,
-            NodeFound::Unanswered => Reach::Unanswered,
+            NodeFound::Unanswered => Reach::Unanswered(None),
         };
         let committed = self.core.commit(next, commit, reach);
         if ended {
@@ -458,9 +458,9 @@ enum Kind {
         #[serde(with = "crate::machinery::saved::held")] NodeRef,
         Option<EventKind>,
     ),
-    /// The search made again for the node of a focus whose program stopped
-    /// answering.
-    Find,
+    /// What the search made again for the node of a focus whose program stopped
+    /// answering found.
+    Searched(finding::Searched),
     Reattach(ProcessRun),
     Initial,
     Fake,
@@ -486,11 +486,6 @@ impl Job {
             instance,
             Box::new(Event::of_focus(tell, element)),
         ))
-    }
-
-    /// Looks again for the committed focus's node.
-    pub(in crate::machinery) const fn find() -> Self {
-        Self(Kind::Find)
     }
 
     /// Attaches a focus detached on `run` again, once `run`'s new outpost is
@@ -541,7 +536,7 @@ impl Entry for Job {
     fn name(&self) -> &'static str {
         match self.0 {
             Kind::Gain(..) | Kind::Drawn(..) => "focus",
-            Kind::Find => "focus search",
+            Kind::Searched(_) => "focus search",
             Kind::Reattach(_) => "reattach",
             Kind::Initial => "initial focus",
             Kind::Fake => "fake focus",
@@ -555,7 +550,9 @@ impl Entry for Job {
             Kind::Drawn(_, node, event) => (*event, StartedPlace::of_node(node)),
             Kind::Reattach(run) => (None, StartedPlace::Program(ProcessKey::Run(*run))),
             // Each finds the focus at its turn.
-            Kind::Find | Kind::Initial | Kind::Fake | Kind::Retake => (None, StartedPlace::Nowhere),
+            Kind::Searched(_) | Kind::Initial | Kind::Fake | Kind::Retake => {
+                (None, StartedPlace::Nowhere)
+            }
         }
     }
 
@@ -569,7 +566,7 @@ impl Entry for Job {
                 let gained = gain_drawn(&mut cx, instance, node).await;
                 or_gave_up(&mut cx, instance, gained)
             }),
-            Kind::Find => Box::pin(finding::again(cx)),
+            Kind::Searched(searched) => Box::pin(searched.run(cx)),
             Kind::Reattach(run) => Box::pin(reattach(cx, run)),
             Kind::Initial => Box::pin(with_focus::initial(cx)),
             Kind::Fake => Box::pin(with_focus::fake(cx)),

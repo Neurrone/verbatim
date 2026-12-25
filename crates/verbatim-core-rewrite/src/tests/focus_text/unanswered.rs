@@ -10,15 +10,17 @@ use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{Outcome, ReaderChecked, UiaEvent, fixtures};
 
 use super::{WITH_NO_TEXT, document, moved_on};
+use crate::commands::Resolved;
 use crate::features::StatesRead;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::reducer::CHECK;
 use crate::sim::found;
 use crate::tests::APP;
 use crate::tests::caret::{PASS, moved};
+use crate::tests::events::states_now;
 use crate::tests::inputs::{
     answered, answers as read_of, control, control_of, finds, focus_tell, focuses, has, identified,
-    walk,
+    says, walk,
 };
 use crate::tests::rig::{Did, Rig};
 use crate::tests::settings::{caret, line, spoken};
@@ -197,18 +199,19 @@ fn space(rig: &mut Rig, key: u64) -> Did {
     rig.step(Input::Pressed(press, resolved))
 }
 
-/// A program stops answering as its check box gets the focus. The first Space
-/// after it answers finds the check box, watches it, and says what changed since
-/// it was said, whichever of the change and the search came first; the key while
-/// it is still silent says nothing, and the key after asks for no node.
-#[test]
-fn any_key_finds_a_check_box_whose_program_hung() {
-    let on = |states: &[State]| PropertyValue::States(states.iter().copied().collect());
+/// The states `states`, as a read gives them.
+fn states(states: &[State]) -> PropertyValue {
+    PropertyValue::States(states.iter().copied().collect())
+}
+
+/// A check box said as its program stopped answering, its element not found.
+#[track_caller]
+fn check_box() -> Rig {
     let mut rig = Rig::listening_with(&[APP]);
     assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
     let given = [
         has(PropertyId::Role, PropertyValue::Role(Role::CheckBox)),
-        has(PropertyId::States, on(&[State::Checkable])),
+        has(PropertyId::States, states(&[State::Checkable])),
     ];
     let steps = [
         StepOutcome::Done(Done::Read(identified(1, 1, control_of(1, given)))),
@@ -217,20 +220,115 @@ fn any_key_finds_a_check_box_whose_program_hung() {
     assert_eq!(rig.answer(Peer::Listener, answered(steps)), ["ask 40 Read"]);
     let said = rig.answer(APP, Outcome::NotResponding);
     assert_eq!(said.said(), ["say c1 CheckBox not Checked"]);
+    rig
+}
 
+/// The check box's states are read, ticked.
+#[track_caller]
+fn ticked(rig: &mut Rig) -> Did {
+    let on = states(&[State::Checkable, State::Checked]);
+    let read = identified(1, 1, read_of::<StatesRead>([has(PropertyId::States, on)]));
+    rig.answer(APP, answered([StepOutcome::Done(Done::Read(read))]))
+}
+
+/// A program stops answering as its check box gets the focus. The first Space
+/// after it answers finds the check box, watches it, and says what changed since
+/// it was said, whichever of the change and the search came first, and once; the
+/// key while it is still silent says nothing, and the key after asks for no node.
+#[test]
+fn any_key_finds_a_check_box_whose_program_hung() {
+    let mut rig = check_box();
     assert_eq!(space(&mut rig, 1), ["ask 40 Read"]);
     rig.answer(APP, Outcome::NotResponding).nothing();
 
     assert_eq!(space(&mut rig, 2), ["ask 40 Read"]);
     assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow"]);
+    let watch = rig.last(APP);
     assert_eq!(rig.pass(PUMP_MAX_DELAY), ["ask 40 Read"]);
-    let ticked = [has(
-        PropertyId::States,
-        on(&[State::Checkable, State::Checked]),
-    )];
-    let read = identified(1, 1, read_of::<StatesRead>(ticked));
-    let did = rig.answer(APP, answered([StepOutcome::Done(Done::Read(read))]));
-    assert_eq!(did, ["say Checked", "ask 40 Read"]);
+    assert_eq!(ticked(&mut rig), ["say Checked", "ask 40 Read"]);
+    // The name, value and description, which did not change.
+    for asks in [["ask 40 Read"].as_slice(), &["ask 40 Read"], &[]] {
+        assert_eq!(rig.answer(APP, Outcome::NotThere), *asks);
+    }
+    // The program tells of the same tick, then of its end.
+    let both = [State::Focused, State::Checkable, State::Checked];
+    states_now(&mut rig, watch, &both).nothing();
+    let unticked = states_now(&mut rig, watch, &both[..2]);
+    assert_eq!(rig.decided(), Vec::<String>::new());
+    assert_eq!(unticked, ["say not Checked"]);
+    space(&mut rig, 3).nothing();
+}
+
+/// Ten keys typed at a silent program, and its focus told again, ask for the
+/// check box once. A command runs at once beside that search, and so does the
+/// focus of another control, whose commit ends it: they once waited for ten
+/// searches, one after another.
+#[test]
+fn keys_at_a_silent_program_make_one_search_that_nothing_waits_for() {
+    let mut rig = check_box();
+    assert_eq!(space(&mut rig, 1), ["ask 40 Read"]);
+    for key in 2..=10 {
+        space(&mut rig, key).nothing();
+    }
+    let still = ReaderChecked {
+        kept: [(fixtures::sent(1, 1), Ok(true))].into_iter().collect(),
+        ..fixtures::checked()
+    };
+    rig.heard(focus_tell(1, 1, Some(still))).nothing();
+    assert_eq!(rig.decided(), ["refused Repeat"]);
+
+    let speech = crate::KeySpeech::Untouched;
+    let press = crate::Press::new(KeySeq::new(11), Goes::Now, rig.now, speech, false);
+    let title = Resolved::Runs(says("title").into());
+    assert_eq!(rig.step(Input::Pressed(press, title)), ["say title"]);
+
+    assert_eq!(focuses(&mut rig, 2, 2), ["ask Listener Read Ancestors"]);
+    let steps = [
+        StepOutcome::Done(Done::Read(control(2, 2))),
+        StepOutcome::Done(walk(Vec::new(), ReaderCrossingWalkEnd::Exhausted)),
+    ];
+    let search = rig.last(APP);
+    assert_eq!(rig.answer(Peer::Listener, answered(steps)), ["ask 40 Read"]);
+    let read = rig.last(APP);
+    assert_ne!(read, search);
+    let found = answered([StepOutcome::Done(Done::Read(found(2, 2)))]);
+    let did = rig.answers(APP, read, found);
+    let said = [
+        "ask 40 Follow",
+        "work FocusWindow(Foreground)",
+        "cancel 40 Withdrawn",
+        "stop all speech",
+        "say c2",
+    ];
+    assert_eq!(did, said);
+}
+
+/// Three keys are pressed before the one search answers: it finds the check box,
+/// and what they did is said, once.
+#[test]
+fn a_search_that_answers_late_says_what_the_keys_did() {
+    let mut rig = check_box();
+    assert_eq!(space(&mut rig, 1), ["ask 40 Read"]);
+    space(&mut rig, 2).nothing();
+    space(&mut rig, 3).nothing();
+    rig.pass(CHECK).nothing();
+    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow"]);
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), ["ask 40 Read"]);
+    assert_eq!(ticked(&mut rig), ["say Checked", "ask 40 Read"]);
+}
+
+/// A caret key searches itself, in place of the search out for the key before
+/// it, so that one search is out at a time.
+#[test]
+fn a_caret_key_takes_over_the_search_of_the_key_before_it() {
+    for mut rig in stopped() {
+        assert_eq!(space(&mut rig, 1), ["ask 40 Read"]);
+        let did = down(&mut rig, 2);
+        assert_eq!(did, ["ask 40 Read", "cancel 40 Withdrawn"]);
+        let asked = ["ask 40 Follow", "ask 40 Caret ReadText"];
+        assert_eq!(finds(&mut rig, 1, 1), asked);
+        says_beta(&mut rig, "keys held 2");
+    }
 }
 
 /// The listener could not read a focus, so nothing was said of it. Told again

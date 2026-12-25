@@ -292,7 +292,7 @@ impl Shared {
         let job = LastQueuedFocus::join(&mut self.core, joining).inspect_err(|why| {
             // The committed focus may be told again as its program answers.
             if matches!(why, Decision::Refused(Refusal::Repeat)) {
-                self.look_again(cause);
+                self.look_again(cause.trace());
             }
         })?;
         self.arrive(Kind::Focus, job.into(), (None, None), cause);
