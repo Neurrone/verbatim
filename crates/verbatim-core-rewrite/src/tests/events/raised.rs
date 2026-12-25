@@ -17,7 +17,8 @@ use crate::probe::{self, Job};
 use crate::tests::APP;
 use crate::tests::drain::msaa_focus_committed;
 use crate::tests::inputs::{
-    NodeRead, control_of, finds, first, focuses, gains, has, hears, hears_element, identified, says,
+    NodeRead, control_of, finds, first, focuses, gains, has, hears, hears_element, identified,
+    says, with_only,
 };
 use crate::tests::msaa::{ancestor, answers, client, drawn, msaa_focus, object, object_committed};
 use crate::tests::rig::{Did, Rig};
@@ -47,7 +48,8 @@ fn read(number: u64, states: &[State]) -> NodeRead {
 /// The application answers the read of control `number` with `states`.
 #[track_caller]
 fn states(rig: &mut Rig, number: u64, states: &[State]) -> Did {
-    answers(rig, vec![Done::Read(read(number, states))])
+    let read = with_only(read(number, states), &[PropertyId::States]);
+    answers(rig, vec![Done::Read(read)])
 }
 
 /// A job that is at the front while a focus joins, and then queues an event of
@@ -217,6 +219,7 @@ fn an_event_raised_on_an_ancestor_with_no_identity_runs_only_in_its_commit() {
         PropertyValue::States([State::Expanded].into_iter().collect()),
     );
     let read = verbatim_protocol::peer::fixtures::msaa_read(5, 9, control_of(5, [expanded]));
+    let read = with_only(read, &[PropertyId::States]);
     assert_eq!(answers(&mut rig, vec![Done::Read(read)]), ["say Expanded"]);
 
     let ancestor_5 = entry(&mut rig, 1);

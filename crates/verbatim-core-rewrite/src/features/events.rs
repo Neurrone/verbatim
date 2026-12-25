@@ -12,14 +12,14 @@
 use super::probe;
 use crate::features::announcement::default;
 use crate::features::editable_text::{self, selection};
-use crate::features::own_program;
+use crate::features::{own_program, progress_bar};
 use crate::machinery::events::{Entry, entry};
 use crate::machinery::what::{
     Alert, Caret, DescriptionChange, ElementSelected, Entered, Gained, Hide, NameChange,
     Notification, Selection, SelectionAdd, SelectionRemove, SelectionWithin, Show, StateChange,
     TextChange, ValueChange, WindowOpened,
 };
-use crate::objects::iaccessible::sys_tree_view32;
+use crate::objects::iaccessible::{sys_list_view32, sys_tree_view32};
 
 /// A focus committed. The acceptance's rules judged it before the commit.
 pub const GAIN_FOCUS: &[Entry<Gained>] = &[
@@ -47,7 +47,8 @@ pub const STATE_CHANGE: &[Entry<StateChange>] = &[
     entry!(program: own_program::state_change), // appModules/nvda.py 209 to 210
     Entry::RULES,
     Entry::HOOKS,
-    entry!(default::state_change), // NVDAObjects/__init__.py 1341 to 1356
+    entry!(ListViewItem => sys_list_view32::state_change), // sysListView32.py 468 to 470
+    entry!(default::state_change),                         // NVDAObjects/__init__.py 1341 to 1356
     entry!(TreeViewItem => sys_tree_view32::say_item_count), // after it, sysTreeView32.py 216 to 226
     #[cfg(test)]
     entry!(probe::scripted),
@@ -67,6 +68,7 @@ pub const VALUE_CHANGE: &[Entry<ValueChange>] = &[
     Entry::RULES,
     Entry::HOOKS,
     entry!(EditableText => editable_text::value_change), // UIA/__init__.py 2511 to 2514
+    entry!(ProgressBar => progress_bar::value_change),   // behaviors.py 43 to 86
     entry!(default::value_change),                       // NVDAObjects/__init__.py 1403 to 1407
     #[cfg(test)]
     entry!(probe::scripted),
@@ -93,6 +95,7 @@ pub const ALERT: &[Entry<Alert>] = &[
 pub const SELECTION: &[Entry<Selection>] = &[
     Entry::RULES,
     Entry::HOOKS,
+    entry!(default::selection), // NVDAObjects/__init__.py 1308 to 1339
     #[cfg(test)]
     entry!(probe::scripted),
 ];
@@ -101,6 +104,7 @@ pub const SELECTION: &[Entry<Selection>] = &[
 pub const SELECTION_ADD: &[Entry<SelectionAdd>] = &[
     Entry::RULES,
     Entry::HOOKS,
+    entry!(default::selection_add), // IAccessible/__init__.py 2086
     #[cfg(test)]
     entry!(probe::scripted),
 ];
@@ -109,6 +113,7 @@ pub const SELECTION_ADD: &[Entry<SelectionAdd>] = &[
 pub const SELECTION_REMOVE: &[Entry<SelectionRemove>] = &[
     Entry::RULES,
     Entry::HOOKS,
+    entry!(default::selection_remove), // IAccessible/__init__.py 2089
     #[cfg(test)]
     entry!(probe::scripted),
 ];
@@ -117,6 +122,7 @@ pub const SELECTION_REMOVE: &[Entry<SelectionRemove>] = &[
 pub const SELECTION_WITHIN: &[Entry<SelectionWithin>] = &[
     Entry::RULES,
     Entry::HOOKS,
+    entry!(default::selection_within), // IAccessible/__init__.py 2092
     #[cfg(test)]
     entry!(probe::scripted),
 ];

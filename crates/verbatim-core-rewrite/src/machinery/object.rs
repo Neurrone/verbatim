@@ -17,20 +17,25 @@ pub(in crate::machinery) use dialogs::{Described, Undescribed, described};
 use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::step::{Found, Read};
 use verbatim_protocol::peer::{
-    Identity, MsaaNodeRef, NodeApi, NodeRef, NodeWindow, ProcessRun, Subject, Unanswered,
+    Identity, MsaaNodeRef, NodeApi, NodeRef, NodeWindow, ProcessRun, PropertySet, Subject,
+    Unanswered,
 };
 
 use super::as_of::AsOf;
 use super::cx::Cx;
 use super::event::EventObject;
 use super::failure::{GaveUp, OrEmpty as _};
-use super::focus::{Focus, Place};
+use super::focus::{Focus, FocusNode, Place};
 use super::thing::Thing;
 use super::what::On;
 use crate::core::Core;
 use crate::features::announcement::Presented;
-use crate::features::{AncestryRead, ControlRead, FocusRead, ParentRead, Placed, own_program};
+use crate::features::{
+    AncestryRead, ControlRead, DescriptionRead, FocusRead, NameRead, ParentRead, Placed,
+    StatesRead, ValueRead, own_program,
+};
 use crate::objects::behaviours::{self, Behaviours, ClassRead, Judged, Rules};
+use crate::objects::uia;
 
 /// A control as read, with its kind.
 pub(crate) struct Object {
@@ -137,10 +142,7 @@ async fn correct(cx: &mut Cx, object: &mut Object, node: Option<NodeRef>) -> Res
 /// now: `None` for a focus whose node was not found. A focus-ancestry entry's
 /// behaviours are those kept since its commit.
 ///
-/// A dialog with no description of its own has its whole text walked for one,
-/// for any event that reads it, though the event may say no description. NVDA
-/// reads a description only when it is asked for (`Dialog._get_description`,
-/// `NVDAObjects/behaviors.py` 189 to 194).
+/// A dialog with no description of its own has its whole text walked for one.
 pub(crate) async fn presented(cx: &mut Cx, on: &On) -> Result<Option<(Presented, Judged)>, GaveUp> {
     let Some((mut object, node)) = uncorrected(cx, on).await? else {
         return Ok(None);
@@ -156,6 +158,115 @@ pub(crate) async fn presented(cx: &mut Cx, on: &On) -> Result<Option<(Presented,
         object.presented(),
         Judged::chosen(object.behaviours()),
     )))
+}
+
+/// The property that a change tells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::machinery) enum Changed {
+    States,
+    Name,
+    Value,
+    Description,
+}
+
+/// What the control `on` names is presented as after a change of `changed`,
+/// with its behaviours: `None` for a focus whose node was not found. Of the
+/// focus or an ancestor that property alone is read now, as NVDA's handlers
+/// say it alone (`NVDAObjects/__init__.py` 1341 to 1419), and the rest is what
+/// its commit read; what is kept of it stays as it was, since a change is told
+/// against what was said. A dialog's text is walked only for a change of its
+/// description, as NVDA reads a description only when it is asked for
+/// (`Dialog._get_description`, `NVDAObjects/behaviors.py` 189 to 194).
+pub(in crate::machinery) async fn presented_after(
+    cx: &mut Cx,
+    on: &On,
+    changed: Changed,
+) -> Result<Option<(Presented, Judged)>, GaveUp> {
+    let Some(at) = on.ancestry_entry() else {
+        let Some((mut object, node)) = uncorrected(cx, on).await? else {
+            return Ok(None);
+        };
+        if changed == Changed::Description {
+            correct(cx, &mut object, node).await?;
+        }
+        let behaviours = Judged::chosen(object.behaviours());
+        return Ok(Some((object.presented(), behaviours)));
+    };
+    let kept = cx.with(false, |shared| shared.core.focus.kept_at(&at));
+    let mut kept = kept.ok_or(Unanswered::NotThere)?;
+    let node = match on {
+        On::Focus(focus) => {
+            let Some(node) = focus.node() else {
+                return Ok(None);
+            };
+            Asked::Focus(node)
+        }
+        On::Ancestor(_) | On::Element(_) => {
+            Asked::Ancestor(kept.node.clone().ok_or(Unanswered::NotThere)?)
+        }
+    };
+    let mut fields = kept.read.into_fields();
+    match changed {
+        Changed::States => {
+            let read = one::<StatesRead>(cx, &node).await?;
+            fields.states = read.states().map(<Option<&_>>::copied);
+        }
+        Changed::Name => {
+            let read = one::<NameRead>(cx, &node).await?;
+            fields.name = read.name().map(<Option<&_>>::cloned);
+        }
+        Changed::Value => {
+            let read = one::<ValueRead>(cx, &node).await?;
+            fields.value = uia::value_of(
+                kept.api,
+                read.class_name().or_empty().map(String::as_str),
+                read.value().map(<Option<&_>>::cloned),
+            );
+        }
+        Changed::Description => {
+            let read = one::<DescriptionRead>(cx, &node).await?;
+            fields.description = read.description().map(<Option<&_>>::cloned);
+        }
+    }
+    let read = FocusRead::new(fields);
+    kept.read = own_program::named(read, &kept.window, cx.read(own));
+    if changed == Changed::Description {
+        let dialog = Undescribed::of(
+            (&kept.read, kept.behaviours),
+            kept.node.take(),
+            (&kept.window, kept.identity.as_ref()),
+        );
+        if let Some(dialog) = dialog
+            && let Some(text) = dialogs::text(cx, &dialog).await?
+        {
+            kept.read = kept.read.described(text);
+        }
+    }
+    let behaviours = Judged::chosen(kept.behaviours);
+    let presented = Presented::of(&kept.read, &kept.placed, behaviours, &Rules::loaded());
+    Ok(Some((presented, behaviours)))
+}
+
+/// The control of the focus ancestry a change's read is asked of: the focus,
+/// whose ask ends with its commit, or an ancestor.
+enum Asked {
+    Focus(FocusNode),
+    Ancestor(NodeRef),
+}
+
+/// One read of `node`.
+async fn one<S: PropertySet>(cx: &mut Cx, node: &Asked) -> Result<S, GaveUp> {
+    Ok(match node {
+        Asked::Focus(focus) => {
+            let mut plan = focus.plan();
+            let read = plan.about(Read::<S>::of);
+            cx.ask_focus(plan).await?.get(read)?
+        }
+        Asked::Ancestor(node) => {
+            let read = Read::<S>::of(Subject::from(node));
+            cx.ask(Thing::from(node), read).await?
+        }
+    })
 }
 
 /// The behaviours the focus ancestry keeps of the entry `at` names, while its

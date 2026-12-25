@@ -1,0 +1,394 @@
+//! A change of a control of the focus ancestry read through MSAA, told by its
+//! `WinEvent` (`machinery/focus/record/named.rs`): which control it is about,
+//! what is read of it, and what is said. The rows and sequences are NVDA's
+//! `processGenericWinEvent` and its handlers' (`docs/parity/
+//! changes-and-selection.md`).
+
+use verbatim_model::objects::MsaaIds;
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{Role, State};
+use verbatim_protocol::peer::batch::{Done, StepOutcome};
+use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
+use verbatim_protocol::peer::{EventKind, fixtures};
+
+use super::APP;
+use super::drain::{accepts, reads, win};
+use super::inputs::{
+    NodeRead, addressed, answers as read_of, committed_read, control_of, has, walk,
+};
+use super::msaa::{WINDOW, answers, client, drawn, ia2, msaa_focus};
+use super::rig::{Did, Rig};
+use crate::features::{DescriptionRead, NameRead, StatesRead, ValueRead};
+use crate::machinery::pump::PUMP_MAX_DELAY;
+
+/// One read of the focus or of an ancestor.
+const READ: &str = "ask 40 Read";
+
+/// The object `ids`, node `number`, of `role` in a window of `class`, with
+/// `states` and `more`.
+fn control(
+    (number, ids): (u64, MsaaIds),
+    (role, class): (Role, &str),
+    states: &[State],
+    more: Vec<(PropertyId, PropertyValue)>,
+) -> NodeRead {
+    let states = states.iter().copied().collect();
+    let mut given = vec![
+        has(PropertyId::Role, PropertyValue::Role(role)),
+        has(
+            PropertyId::WindowClass,
+            PropertyValue::Text(class.to_owned()),
+        ),
+        has(PropertyId::States, PropertyValue::States(states)),
+    ];
+    given.extend(more.into_iter().map(|(id, value)| has(id, value)));
+    addressed(
+        fixtures::node_read(number, WINDOW, control_of(number, given)),
+        ids,
+    )
+}
+
+/// The focus on `read`, of the client's child `child` and node `number`, in
+/// `ancestors`, its walk ended as `end`, which says it.
+#[track_caller]
+fn commits(
+    rig: &mut Rig,
+    (read, child, number): (NodeRead, i32, u64),
+    ancestors: Vec<NodeRead>,
+    end: ReaderCrossingWalkEnd,
+) {
+    assert_eq!(msaa_focus(rig, client(child), "Button"), [READ]);
+    drawn(rig, number, client(child));
+    let did = answers(rig, vec![committed_read(read), walk(ancestors, end)]);
+    // A focus in dialogs is said once their texts are read.
+    let asks = did.lines.last().is_some_and(|last| last.starts_with("ask"));
+    assert_eq!(did.said().is_empty(), asks);
+}
+
+/// A focus on `read`, the client object, with no ancestor.
+#[track_caller]
+fn focused(read: NodeRead) -> Rig {
+    let mut rig = Rig::listening_with(&[APP]);
+    let end = ReaderCrossingWalkEnd::Exhausted;
+    commits(&mut rig, (read, 0, 20), Vec::new(), end);
+    rig
+}
+
+/// The event of `kind` on `ids`, heard, drained and run: what Core did.
+#[track_caller]
+fn told(rig: &mut Rig, kind: EventKind, ids: MsaaIds) -> Did {
+    rig.heard(win(kind, ids)).nothing();
+    let drained = rig.pass(PUMP_MAX_DELAY);
+    assert_eq!(drained, [reads(&[WINDOW])]);
+    accepts(rig, &[WINDOW])
+}
+
+/// The application answers the read with the property `id` alone, `value`.
+#[track_caller]
+fn now(rig: &mut Rig, (number, ids): (u64, MsaaIds), id: PropertyId, value: PropertyValue) -> Did {
+    let given = [has(id, value)];
+    let values = if id == PropertyId::States {
+        read_of::<StatesRead>(given)
+    } else if id == PropertyId::Name {
+        read_of::<NameRead>(given)
+    } else if id == PropertyId::Value {
+        read_of::<ValueRead>(given)
+    } else {
+        read_of::<DescriptionRead>(given)
+    };
+    let read = addressed(fixtures::node_read(number, WINDOW, values), ids);
+    answers(rig, vec![Done::Read(read)])
+}
+
+/// A focus on an item of `role` in a window of `class`.
+pub(super) fn item(class: &str, role: Role) -> Rig {
+    focused(control(NODE, (role, class), &[], Vec::new()))
+}
+
+/// A change of the focus's states, told: what Core did.
+#[track_caller]
+pub(super) fn changes(rig: &mut Rig) -> Did {
+    told(rig, EventKind::StateChange, FOCUS)
+}
+
+/// The application answers that the focus has the states `on`.
+#[track_caller]
+pub(super) fn now_with(rig: &mut Rig, on: &[State]) -> Did {
+    now(rig, NODE, PropertyId::States, states(on))
+}
+
+fn states(states: &[State]) -> PropertyValue {
+    PropertyValue::States(states.iter().copied().collect())
+}
+
+fn text(text: &str) -> PropertyValue {
+    PropertyValue::Text(text.to_owned())
+}
+
+const FOCUS: MsaaIds = client(0);
+const NODE: (u64, MsaaIds) = (20, FOCUS);
+
+/// A check box ticked, told again, and unticked: its states alone are read, and
+/// only what changed is said (`NVDAObjects/__init__.py` 1341 to 1356).
+#[test]
+fn a_ticked_check_box_says_so_once() {
+    let on = [State::Focused, State::Checkable];
+    let mut rig = focused(control(NODE, (Role::CheckBox, "Button"), &on, Vec::new()));
+    rig.read = None;
+    for (now_on, said) in [
+        (vec![State::Checked], vec!["say Checked"]),
+        (vec![State::Checked], vec![]),
+        (vec![], vec!["say not Checked"]),
+    ] {
+        assert_eq!(told(&mut rig, EventKind::StateChange, FOCUS), [READ]);
+        let asked = rig.read.take().expect("a read");
+        for other in ["Name", "Role", "Value", "PositionInSet", "Description"] {
+            assert!(!asked.contains(other), "{asked}");
+        }
+        let value = states(&[&on[..], &now_on].concat());
+        assert_eq!(now(&mut rig, NODE, PropertyId::States, value), said);
+        assert!(rig.idle());
+    }
+}
+
+/// Each selection kind is a change of states
+/// (`NVDAObjects/IAccessible/__init__.py` 2086 to 2093).
+#[test]
+fn a_change_of_selection_is_one_of_states() {
+    for kind in [
+        EventKind::Selection,
+        EventKind::SelectionAdd,
+        EventKind::SelectionRemove,
+        EventKind::SelectionWithin,
+    ] {
+        let on = [State::Focused, State::Selectable];
+        let mut rig = focused(control(NODE, (Role::ListItem, "ListBox"), &on, Vec::new()));
+        assert_eq!(told(&mut rig, kind, FOCUS), [READ], "{kind:?}");
+        let value = states(&[&on[..], &[State::Selected]].concat());
+        let did = now(&mut rig, NODE, PropertyId::States, value);
+        assert_eq!(did, ["say Selected"], "{kind:?}");
+    }
+}
+
+/// A slider moved says its value, and a button renamed or described again its
+/// name or description (1403 to 1419).
+#[test]
+fn a_value_a_name_and_a_description_are_said_of_the_focus() {
+    let cases = [
+        (Role::Slider, EventKind::ValueChange, PropertyId::Value),
+        (Role::Button, EventKind::NameChange, PropertyId::Name),
+        (
+            Role::Button,
+            EventKind::DescriptionChange,
+            PropertyId::Description,
+        ),
+    ];
+    for (role, kind, id) in cases {
+        let mut rig = focused(control(
+            NODE,
+            (role, "msctls_trackbar32"),
+            &[State::Focused],
+            Vec::new(),
+        ));
+        assert_eq!(told(&mut rig, kind, FOCUS), [READ]);
+        assert_eq!(now(&mut rig, NODE, id, text("60")), ["say 60"], "{kind:?}");
+        assert_eq!(told(&mut rig, kind, FOCUS), [READ]);
+        now(&mut rig, NODE, id, text("60")).nothing();
+    }
+}
+
+/// A value of a text is its content, so its change says nothing and asks
+/// nothing: a field of a web page, by its role or by its editable state, and an
+/// edit field of a class with no rule here
+/// (`NVDAObjects/IAccessible/__init__.py` 595 to 597, 2019 to 2023).
+#[test]
+fn typing_in_a_text_says_and_asks_nothing_of_its_value() {
+    let page = |role, states: &[State]| {
+        let read = control(NODE, (role, "Chrome_RenderWidgetHostHWND"), states, vec![]);
+        let mut plain = read;
+        plain
+            .values
+            .0
+            .retain(|value| value.id != PropertyId::MsaaAddress);
+        ia2(plain, Some(FOCUS), -5)
+    };
+    let typed = [
+        page(Role::EditableText, &[State::Focused]),
+        page(Role::ComboBox, &[State::Focused, State::Editable]),
+        control(
+            NODE,
+            (Role::EditableText, "CustomText"),
+            &[State::Focused],
+            Vec::new(),
+        ),
+    ];
+    for read in typed {
+        let mut rig = focused(read);
+        told(&mut rig, EventKind::ValueChange, FOCUS).nothing();
+        assert!(rig.idle());
+    }
+    // One that is no text says it.
+    let mut rig = focused(page(Role::ComboBox, &[State::Focused]));
+    assert_eq!(told(&mut rig, EventKind::ValueChange, FOCUS), [READ]);
+}
+
+/// A progress bar's percentage is not said, for which NVDA beeps; a value that
+/// is no number is (`NVDAObjects/behaviors.py` 43 to 57).
+#[test]
+fn a_focused_progress_bar_says_no_percentage() {
+    let bar = (Role::ProgressBar, "msctls_progress32");
+    let mut rig = focused(control(NODE, bar, &[State::Focused], Vec::new()));
+    for (value, said) in [("40%", vec![]), ("busy", vec!["say busy"])] {
+        assert_eq!(told(&mut rig, EventKind::ValueChange, FOCUS), [READ]);
+        assert_eq!(now(&mut rig, NODE, PropertyId::Value, text(value)), said);
+    }
+}
+
+/// A list view's item says a change of its states only while it is focused, so
+/// one an arrow leaves says no "selected"
+/// (`NVDAObjects/IAccessible/sysListView32.py` 468 to 470).
+#[test]
+fn a_list_view_item_says_its_states_only_while_focused() {
+    let all = [State::Focused, State::Selectable, State::Selected];
+    let item = |class| control(NODE, (Role::ListItem, class), &all[..2], Vec::new());
+    for (class, focus, said) in [
+        ("SysListView32", false, vec![]),
+        ("SysListView32", true, vec!["say Selected"]),
+        ("ListBox", false, vec!["say Selected"]),
+    ] {
+        let mut rig = focused(item(class));
+        assert_eq!(told(&mut rig, EventKind::StateChange, FOCUS), [READ]);
+        let now_on = if focus { &all[..] } else { &all[1..] };
+        let value = now(&mut rig, NODE, PropertyId::States, states(now_on));
+        assert_eq!(value, said, "{class} {focus}");
+    }
+}
+
+/// Node 3, a grouping around the focus, node 4 around it, and node 5, the window
+/// that is the foreground object, by their child ids.
+fn containers() -> Vec<NodeRead> {
+    let of = |number: u64, child, role| {
+        control((number, client(child)), (role, "#32770"), &[], Vec::new())
+    };
+    vec![
+        of(3, 3, Role::PropertyPage),
+        of(4, 4, Role::Dialog),
+        of(5, 5, Role::Pane),
+    ]
+}
+
+/// A focus on a button, child `child` of the client and node `number`.
+fn button(child: i32, number: u64) -> (NodeRead, i32, u64) {
+    let at = (number, client(child));
+    let read = control(at, (Role::Button, "Button"), &[State::Focused], Vec::new());
+    (read, child, number)
+}
+
+#[track_caller]
+fn in_containers() -> Rig {
+    let mut rig = Rig::listening_with(&[APP]);
+    let end = ReaderCrossingWalkEnd::Exhausted;
+    commits(&mut rig, button(1, 20), containers(), end);
+    // The dialogs' texts, asked as they are entered.
+    while !rig.idle() {
+        let failed = StepOutcome::Failed(super::inputs::TIMED_OUT);
+        rig.answer(APP, super::inputs::answered(vec![failed]))
+            .said();
+    }
+    rig.decided();
+    rig
+}
+
+/// Which of the containers says that it became unavailable, by child id.
+#[track_caller]
+fn unavailable(rig: &mut Rig) -> Vec<i32> {
+    let mut said = Vec::new();
+    for child in [3, 4, 5, 6] {
+        let did = told(rig, EventKind::StateChange, client(child));
+        if did.lines.is_empty() {
+            continue;
+        }
+        // Its states alone, and no text of the dialog.
+        assert_eq!(did, [READ]);
+        let at = (u64::try_from(child).expect("positive"), client(child));
+        let did = now(rig, at, PropertyId::States, states(&[State::Disabled]));
+        assert_eq!(did, ["say Disabled"]);
+        assert!(rig.idle());
+        said.push(child);
+    }
+    said
+}
+
+/// An ancestor's states are said (`NVDAObjects/__init__.py` 1341 to 1356), but
+/// not the foreground object's, which NVDA made after the ancestor of the same
+/// ids (`eventHandler.py` 403), and no other object's, which costs no call.
+/// Its name, value and description cost none either.
+#[test]
+fn an_ancestors_states_are_said_but_the_foreground_objects() {
+    let mut rig = in_containers();
+    for kind in [
+        EventKind::NameChange,
+        EventKind::ValueChange,
+        EventKind::DescriptionChange,
+    ] {
+        told(&mut rig, kind, client(3)).nothing();
+    }
+    assert_eq!(unavailable(&mut rig), [3, 4]);
+}
+
+/// The container that two focuses share says nothing from then on, as NVDA
+/// made a second object of it at the second (`api.py` 111 to 135); one above
+/// it still does. A focus that goes to a container itself makes none.
+#[test]
+fn a_container_two_focuses_share_is_silent() {
+    let mut rig = in_containers();
+    let end = ReaderCrossingWalkEnd::Before(1);
+    commits(&mut rig, button(2, 21), Vec::new(), end);
+    assert_eq!(unavailable(&mut rig), [4]);
+
+    let mut rig = in_containers();
+    let at = (30, client(3));
+    let page = (Role::PropertyPage, "#32770");
+    let read = control(
+        at,
+        page,
+        &[State::Focused],
+        vec![(PropertyId::Description, text("page"))],
+    );
+    let end = ReaderCrossingWalkEnd::Before(2);
+    commits(&mut rig, (read, 3, 30), Vec::new(), end);
+    let did = told(&mut rig, EventKind::StateChange, client(4));
+    assert_eq!(did, [READ]);
+}
+
+/// A change of a control the focus has left, and one queued before the focus
+/// came to it, say nothing and ask nothing.
+#[test]
+fn a_change_of_a_control_not_yet_or_no_longer_focused_is_silent() {
+    let mut rig = in_containers();
+    told(&mut rig, EventKind::StateChange, client(2)).nothing();
+    let end = ReaderCrossingWalkEnd::Before(1);
+    commits(&mut rig, button(2, 21), Vec::new(), end);
+    told(&mut rig, EventKind::StateChange, client(1)).nothing();
+    assert_eq!(told(&mut rig, EventKind::StateChange, client(2)), [READ]);
+}
+
+/// Changes during a read wait for it, and are one read more.
+#[test]
+fn changes_during_a_read_are_one_read_more() {
+    let on = [State::Focused, State::Checkable];
+    let mut rig = focused(control(NODE, (Role::CheckBox, "Button"), &on, Vec::new()));
+    assert_eq!(told(&mut rig, EventKind::StateChange, FOCUS), [READ]);
+    for _ in 0..3 {
+        rig.heard(win(EventKind::StateChange, FOCUS)).nothing();
+    }
+    let ticked = states(&[State::Focused, State::Checkable, State::Checked]);
+    let did = now(&mut rig, NODE, PropertyId::States, ticked.clone());
+    assert_eq!(did, ["say Checked"]);
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), [reads(&[WINDOW])]);
+    assert_eq!(accepts(&mut rig, &[WINDOW]), [READ]);
+    now(&mut rig, NODE, PropertyId::States, ticked).nothing();
+    assert!(rig.idle());
+    // The limiter keeps the newest of the three.
+    assert_eq!(rig.decided().len(), 2);
+}

@@ -5,6 +5,7 @@
 mod behaviours;
 mod caret;
 mod caret_selection;
+mod classic;
 mod commands;
 mod control;
 mod cx;

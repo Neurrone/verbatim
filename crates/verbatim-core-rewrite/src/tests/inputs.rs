@@ -732,3 +732,16 @@ pub(super) fn watched(runs: &NonEmpty<ProcessRun>) -> String {
     let runs = runs.map(|run| format!("{} created {}", run.pid.get(), run.created));
     runs.collect::<Vec<_>>().join(", ")
 }
+
+/// `read` with the properties `ids` alone, and those of its identity, which
+/// every read asks: what a change's read answers.
+pub(super) fn with_only(mut read: NodeRead, ids: &[PropertyId]) -> NodeRead {
+    let identity = [
+        PropertyId::RuntimeId,
+        PropertyId::MsaaAddress,
+        PropertyId::Ia2UniqueId,
+    ];
+    let asked = |id| ids.contains(&id) || identity.contains(&id);
+    read.values.0.retain(|value| asked(value.id));
+    read
+}

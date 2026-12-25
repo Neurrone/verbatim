@@ -348,7 +348,8 @@ fn a_dialog_read_for_an_event_is_described_by_its_text() {
         })
         .nothing();
         assert_eq!(rig.pass(PUMP_MAX_DELAY), ["ask 40 Read"]);
-        let read = done([Done::Read(dialog(1))]);
+        let read = inputs::with_only(dialog(1), &[PropertyId::Description]);
+        let read = done([Done::Read(read)]);
         assert_eq!(rig.answer(APP, read), ["ask 40 Subtree"]);
         one_text(&mut rig, text)
     };

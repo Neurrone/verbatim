@@ -7,6 +7,7 @@
 mod ancestry;
 mod commits;
 mod kept_facts;
+mod named;
 mod selection;
 
 use std::collections::BTreeMap;
@@ -395,6 +396,20 @@ impl Focus {
         }
     }
 
+    /// The node kept of the ancestry entry `at`, the focus or an ancestor.
+    fn node_at(&self, at: &AsOf<Self, Place>) -> Option<NodeRef> {
+        if self.place(at)? > 0 {
+            return self.ancestor_node(at);
+        }
+        let Now::Live(live) = &self.now else {
+            return None;
+        };
+        match &live.reach {
+            Reach::Watched { node, .. } => Some(node.clone()),
+            Reach::Unfound | Reach::Unanswered => None,
+        }
+    }
+
     /// The ancestry entry `at` as a dialog with no description of its own,
     /// while its commit is held; `None` for any other.
     pub(in crate::machinery) fn undescribed_at(
@@ -402,19 +417,9 @@ impl Focus {
         at: &AsOf<Self, Place>,
     ) -> Option<Undescribed> {
         let entry = self.entry(at)?;
-        let node = match self.place(at)? {
-            0 => match &self.now {
-                Now::Live(live) => match &live.reach {
-                    Reach::Watched { node, .. } => Some(node.clone()),
-                    Reach::Unfound | Reach::Unanswered => None,
-                },
-                Now::Starting | Now::Detached(_) => None,
-            },
-            _ => self.ancestor_node(at),
-        };
         Undescribed::of(
             (&entry.read, entry.composed.behaviours()),
-            node,
+            self.node_at(at),
             (&entry.window, entry.identity.as_ref()),
         )
     }

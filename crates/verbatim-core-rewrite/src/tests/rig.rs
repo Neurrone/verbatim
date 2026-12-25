@@ -617,6 +617,13 @@ impl Did {
         assert_eq!(self, [""; 0]);
     }
 
+    /// What the step said, all that its test asserts of it.
+    pub(super) fn said(self) -> Vec<String> {
+        self.asserted.set(true);
+        let said = self.lines.iter().filter(|line| line.starts_with("say "));
+        said.cloned().collect()
+    }
+
     /// This step's effects followed by `then`'s, to be asserted together.
     pub(super) fn and(self, then: Did) -> Did {
         self.asserted.set(true);

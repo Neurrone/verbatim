@@ -90,7 +90,9 @@ fn a_base_a_rule_removed_comes_back_with_a_behaviour_that_needs_it() {
         match is {
             Is::EditableText => &[Is::TreeViewItem],
             Is::TreeViewItem => &[Is::EditableText],
-            Is::Desktop
+            Is::ListViewItem
+            | Is::ProgressBar
+            | Is::Desktop
             | Is::Dialog
             | Is::GenericClient
             | Is::ChromiumToggleButton

@@ -36,6 +36,11 @@ pub(in crate::machinery::focus) struct AncestryEntry {
     pub(super) placed: Placed,
     pub(super) composed: Composed,
     pub(super) reported: Reported,
+    /// Whether the walk of a later focus met it, so that an MSAA event of it is
+    /// no longer the ancestor's: NVDA's walk made a second object of it, which
+    /// took its place in `liveNVDAObjectTable`, though the first stays the
+    /// focus ancestor (`api.py` 111 to 135).
+    pub(super) met_again: bool,
 }
 
 /// The focus and its ancestors, nearest first, as reported.
@@ -299,6 +304,7 @@ impl AncestryEntry {
             placed,
             composed: Composed::new(behaviours),
             reported: Reported::default(),
+            met_again: false,
         }
     }
 
@@ -307,6 +313,13 @@ impl AncestryEntry {
     /// (`Window._isEqual`, `NVDAObjects/window/__init__.py` 187 to 188).
     pub(super) fn is_plain_window(&self, api: NodeApi, window: &NodeWindow) -> bool {
         self.api == NodeApi::Window && api == NodeApi::Window && self.window.handle == window.handle
+    }
+
+    /// Whether NVDA finds it equal to `other`, by identity, or as plain windows.
+    pub(super) fn is_same_as(&self, other: &Self) -> bool {
+        let identities = self.identity.as_ref().zip(other.identity.as_ref());
+        identities.is_some_and(|(one, other)| one.is(other))
+            || self.is_plain_window(other.api, &other.window)
     }
 
     /// Whether it is the desktop window.

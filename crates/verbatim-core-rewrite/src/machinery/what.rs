@@ -21,9 +21,10 @@ use crate::features::announcement::{self, Heard, Presented, Reported, Shape};
 use crate::objects::behaviours::Judged;
 
 pub use run::RunKind;
-pub(crate) use run::reported;
+pub(crate) use run::kept_behaviours;
 #[cfg(test)]
-pub(crate) use run::{kept_behaviours, presented_at};
+pub(crate) use run::presented_at;
+pub(crate) use run::reported;
 #[cfg(test)]
 pub(crate) use told::chosen_told;
 pub(crate) use told::{Unclassed, class_cached};

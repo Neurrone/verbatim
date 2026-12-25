@@ -15,7 +15,7 @@ use crate::machinery::events::Ended;
 use crate::machinery::failure::GaveUp;
 use crate::machinery::focus::{Focus, Place};
 use crate::machinery::named::Named;
-use crate::machinery::object;
+use crate::machinery::object::{self, Changed};
 use crate::objects::behaviours::Judged;
 
 /// The behaviours the focus ancestry keeps of the entry `at` names, while its
@@ -66,14 +66,17 @@ fn kept(cx: &Cx, at: Option<AsOf<Focus, Place>>) -> Result<(Presented, Judged), 
     Ok((presented.ok_or(Unanswered::NotThere)?, behaviours))
 }
 
-/// Makes a kind with values from one read and the diff.
+/// Makes a change of `changed` from one read and the diff.
 fn with_values<'a, E: 'static>(
     cx: &'a mut Cx,
-    on: &'a On,
+    (on, changed): (&'a On, Changed),
     of: fn(Presented, Option<&Reported>) -> E,
 ) -> Made<'a, E> {
     Box::pin(async move {
-        let (presented, behaviours) = presented(cx, on).await?;
+        let (presented, behaviours) = match object::presented_after(cx, on, changed).await? {
+            Some(presented) => presented,
+            None => kept(cx, on.ancestry_entry())?,
+        };
         Ok((
             behaviours,
             reported(cx, on, |reported| of(presented, reported)),
@@ -115,12 +118,12 @@ impl Runnable for Entered {
 
 /// Makes each kind of a change with values [`Runnable`].
 macro_rules! with_values {
-    ($($kind:ident),*) => {$(
+    ($($kind:ident of $changed:ident),*) => {$(
         impl Runnable for $kind {
             const RUNS: RunKind = RunKind::$kind;
 
             fn make<'a>(cx: &'a mut Cx, on: &'a On) -> Made<'a, Self> {
-                with_values(cx, on, Self::of)
+                with_values(cx, (on, Changed::$changed), Self::of)
             }
         }
     )*};
@@ -174,7 +177,12 @@ macro_rules! run_kinds {
     };
 }
 
-with_values!(StateChange, NameChange, ValueChange, DescriptionChange);
+with_values!(
+    StateChange of States,
+    NameChange of Name,
+    ValueChange of Value,
+    DescriptionChange of Description
+);
 bare!(
     Alert,
     Selection,

@@ -9,10 +9,12 @@ mod raised;
 
 use std::pin::Pin;
 
+use verbatim_model::objects::EventIds;
 use verbatim_protocol::peer::{EventKind, NodeRef};
 
+use super::commands::AncestryNode;
 use super::cx::Cx;
-use super::event::{Event, EventObject};
+use super::event::{Event, EventObject, Said};
 use super::failure::GaveUp;
 use super::named::Named;
 use super::queue::last_focus::SentTo;
@@ -21,7 +23,7 @@ use super::reducer::{Decision, Defect, Dropped, PlanFault};
 use super::started::StartedPlace;
 use super::what::{
     self, Carried, DescriptionChange, NameChange, On, RunKind, Runnable, StateChange, ValueChange,
-    What,
+    What, kept_behaviours,
 };
 use crate::core::Core;
 use crate::features::announcement::Rewrite;
@@ -795,7 +797,7 @@ impl Queued for Job {
     fn run(self, cx: Cx) -> Running {
         match self.0 {
             About::On(event) => {
-                let event = on_classic_edit(&cx, *event);
+                let event = on_ancestry(&cx, *event);
                 Box::pin(told(cx, event))
             }
             About::Focus(event, to) => {
@@ -814,24 +816,67 @@ impl Queued for Job {
     }
 }
 
-/// `event`, about the focus when it is a change of the value of the classic
-/// edit control the focus is, whose ids alone an MSAA event carries: the
-/// drain made an object of it, as `winEventToNVDAEvent` does, and NVDA finds
-/// that it is the focus (`IAccessibleHandler/__init__.py` 583 to 594).
-// TODO(port): the other kinds and controls, with `valueChange` of
-// `docs/roadmap/events-objects.md`.
-fn on_classic_edit(cx: &Cx, event: Event<On>) -> Event<On> {
+/// `event`, about the focus or the ancestor of it that the ids of its MSAA
+/// object name ([`Focus::named_by`](super::focus::Focus::named_by)), if a
+/// handler acts on its kind there. The drain made an object of the ids, as
+/// `winEventToNVDAEvent` does, where NVDA finds the object it holds already
+/// (`IAccessibleHandler/__init__.py` 583 to 594, 681 to 691).
+fn on_ancestry(cx: &Cx, event: Event<On>) -> Event<On> {
     let On::Element(EventObject::Msaa(object)) = event.object() else {
         return event;
     };
-    if event.named() != Named::ValueChange {
+    let of_states = matches!(
+        event.named(),
+        Named::StateChange
+            | Named::Selection
+            | Named::SelectionAdd
+            | Named::SelectionRemove
+            | Named::SelectionWithin
+    );
+    // NVDA says these of the focus alone (1403 to 1419).
+    let focus_alone = matches!(
+        event.named(),
+        Named::NameChange | Named::ValueChange | Named::DescriptionChange
+    );
+    if !of_states && !focus_alone {
         return event;
     }
     let ids = object.ids().event_ids();
-    match cx.read_for(|core, ids| core.focus.classic_edit_of(*ids), ids) {
-        Some(focus) => event.map(|_| On::Focus(focus)),
+    let named = |core: &Core, ids: &EventIds| core.focus.named_by(*ids, &core.foreground);
+    match cx.read_for(named, ids) {
+        Some(AncestryNode::Ancestor(_)) if focus_alone => event,
+        // Its text changed, and nothing of it is said.
+        Some(_)
+            if event.named() == Named::ValueChange
+                && cx.read(|core| core.focus.is_unported_text()) =>
+        {
+            event
+        }
+        Some(node) => event.map(|_| On::from(node)),
         None => event,
     }
+}
+
+/// The change that `event` tells of a control of the focus ancestry with no
+/// value, as an MSAA event does, so that it is read now; `None` for any other,
+/// and for a change of the value of an edit field, whose handler says nothing
+/// of it (`editable_text::value_change`).
+fn read_now(cx: &Cx, event: &Event<On>) -> Option<RunKind> {
+    let Said::Win(_) = event.said() else {
+        return None;
+    };
+    let kept = kept_behaviours(cx, Some(event.object().ancestry_entry()?))?.known()?;
+    let changed = [
+        (Named::StateChange, RunKind::StateChange),
+        (Named::NameChange, RunKind::NameChange),
+        (Named::ValueChange, RunKind::ValueChange),
+        (Named::DescriptionChange, RunKind::DescriptionChange),
+    ];
+    let (named, kind) = changed
+        .into_iter()
+        .find(|(named, _)| *named == event.named())?;
+    let is_text = named == Named::ValueChange && kept.has(Is::EditableText);
+    (!is_text).then_some(kind)
 }
 
 /// A told event: its data made at its turn, then its list from the top. A
@@ -839,6 +884,9 @@ fn on_classic_edit(cx: &Cx, event: Event<On>) -> Event<On> {
 async fn told(mut cx: Cx, event: Event<On>) -> Result<(), GaveUp> {
     #[cfg(any(test, feature = "sim"))]
     features::probe::took(&mut cx, &event);
+    if let Some(change) = read_now(&cx, &event) {
+        return raised::run(&mut cx, change, event.object()).await;
+    }
     let Some((behaviours, what)) = What::told(&mut cx, &event) else {
         return Ok(());
     };

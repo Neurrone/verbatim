@@ -301,6 +301,16 @@ fn each_kind_that_carries_nothing_runs_its_own_list_by_its_name() {
         if kind != "caret" {
             expected.push(passed(event, "hooks"));
         }
+        // Each handled as a change of states, which reads nothing of a control
+        // that is neither the focus nor an ancestor.
+        let selection = match kind {
+            "selection" => Some("default::selection"),
+            "selectionAdd" => Some("default::selection_add"),
+            "selectionRemove" => Some("default::selection_remove"),
+            "selectionWithIn" => Some("default::selection_within"),
+            _ => None,
+        };
+        expected.extend(selection.map(|name| passed(event, name)));
         expected.push(probe_passed(event));
     }
     expected.push(probe_passed(1));

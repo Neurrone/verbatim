@@ -10,6 +10,7 @@ pub mod gui;
 pub mod own_program;
 #[cfg(any(test, feature = "sim"))]
 pub mod probe;
+pub mod progress_bar;
 pub mod say_all;
 
 use verbatim_model::FocusTextKind;
@@ -46,22 +47,30 @@ property_set! {
 }
 
 impl FocusRead {
-    /// The same read, described as `description`: a dialog's text, which
-    /// is its description (`features::announcement::dialog`).
-    #[must_use]
-    pub fn described(&self, description: String) -> Self {
-        Self::new(FocusReadFields {
+    /// A copy of what was read, to change.
+    pub(crate) fn copied(&self) -> FocusReadFields {
+        FocusReadFields {
             name: self.name().map(<Option<&_>>::cloned),
             role: self.role().map(<Option<&_>>::copied),
             value: self.value().map(<Option<&_>>::cloned),
             states: self.states().map(<Option<&_>>::copied),
-            description: Ok(Some(description)),
+            description: self.description().map(<Option<&_>>::cloned),
             position_in_set: self.position_in_set().map(<Option<&_>>::copied),
             set_size: self.set_size().map(<Option<&_>>::copied),
             is_content: self.is_content().map(<Option<&_>>::copied),
             system_menu: self.system_menu().map(<Option<&_>>::copied),
             automation_id: self.automation_id().map(<Option<&_>>::cloned),
             ia2_attributes: self.ia2_attributes().map(<Option<&_>>::cloned),
+        }
+    }
+
+    /// The same read, described as `description`: a dialog's text, which
+    /// is its description (`features::announcement::dialog`).
+    #[must_use]
+    pub fn described(&self, description: String) -> Self {
+        Self::new(FocusReadFields {
+            description: Ok(Some(description)),
+            ..self.copied()
         })
     }
 }
@@ -237,6 +246,31 @@ property_set! {
         controller_for: props::ControllerFor,
         ia2_attributes: props::Ia2Attributes,
     }
+}
+
+property_set! {
+    /// What a change of states reads of its control.
+    pub struct StatesRead, StatesReadFields { states: props::States }
+}
+
+property_set! {
+    /// What a change of name reads of its control.
+    pub struct NameRead, NameReadFields { name: props::Name }
+}
+
+property_set! {
+    /// What a change of value reads of its control: the value, and the class
+    /// name that an item of File Explorer is known by
+    /// ([`uia::value_of`]).
+    pub struct ValueRead, ValueReadFields {
+        value: props::Value,
+        class_name: props::ClassName,
+    }
+}
+
+property_set! {
+    /// What a change of description reads of its control.
+    pub struct DescriptionRead, DescriptionReadFields { description: props::Description }
 }
 
 property_set! {

@@ -35,6 +35,12 @@ pub enum Is {
     /// An item of a Win32 tree view (`NVDAObjects/IAccessible/sysTreeView32.py`
     /// 46 to 226).
     TreeViewItem,
+    /// An item of a Win32 list view
+    /// (`NVDAObjects/IAccessible/sysListView32.py` 389 to 612).
+    ListViewItem,
+    /// A progress bar, NVDA's `ProgressBar` (`NVDAObjects/behaviors.py` 40 to
+    /// 86).
+    ProgressBar,
     /// The desktop window, NVDA's `Desktop` (`NVDAObjects/window/__init__.py`
     /// 409 to 413).
     Desktop,
@@ -75,10 +81,12 @@ pub enum Is {
 
 impl Is {
     /// Every behaviour.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 13] = [
         Self::EditableText,
         Self::SelectionDetected,
         Self::TreeViewItem,
+        Self::ListViewItem,
+        Self::ProgressBar,
         Self::Desktop,
         Self::Dialog,
         Self::GenericClient,
@@ -95,6 +103,8 @@ impl Is {
         match self {
             Self::EditableText
             | Self::TreeViewItem
+            | Self::ListViewItem
+            | Self::ProgressBar
             | Self::Desktop
             | Self::Dialog
             | Self::GenericClient
@@ -119,6 +129,8 @@ impl Is {
             Self::Region => 1 << 8,
             Self::SuggestionItem => 1 << 9,
             Self::SelectionDetected => 1 << 10,
+            Self::ListViewItem => 1 << 11,
+            Self::ProgressBar => 1 << 12,
         }
     }
 }
@@ -197,6 +209,8 @@ impl Composed {
             Is::EditableText => self.edit.is_some(),
             Is::SelectionDetected
             | Is::TreeViewItem
+            | Is::ListViewItem
+            | Is::ProgressBar
             | Is::Desktop
             | Is::Dialog
             | Is::GenericClient
@@ -463,6 +477,11 @@ pub fn choose(read: &ClassRead) -> Behaviours {
         chosen.add(Is::Dialog);
     }
     // The desktop window, whatever reads it.
+    // By the role in both APIs (`IAccessible/__init__.py` 2856 and 2887,
+    // `UIA/__init__.py` 1363).
+    if read.role == Some(Role::ProgressBar) {
+        chosen.add(Is::ProgressBar);
+    }
     window::choose(window_class, &mut chosen);
     iaccessible::choose(read, window_class, &mut chosen);
     chosen

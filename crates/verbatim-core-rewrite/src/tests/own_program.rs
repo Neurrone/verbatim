@@ -122,6 +122,7 @@ fn a_popup_menu_read_for_an_event_is_named_verbatim() {
                 value.value = Ok(Some(PropertyValue::Text("new".to_owned())));
             }
         }
+        let read = super::inputs::with_only(read, &[PropertyId::Name]);
         let steps = vec![StepOutcome::Done(Done::Read(read))];
         rig.answer(APP, super::inputs::answered(steps))
     };

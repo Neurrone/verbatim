@@ -9,7 +9,10 @@ use verbatim_model::{GestureId, KeySeq, Role};
 
 use super::APP;
 use super::behaviours::{commits_ancestry, control};
+use super::classic;
+use super::inputs::addressed;
 use super::keys::press;
+use super::msaa::client;
 use super::rig::Did;
 use super::rig::Rig;
 use crate::commands::{
@@ -124,12 +127,17 @@ fn edit_field() -> Rig {
     .0
 }
 
-/// A plain control focused in two tree view items, then an edit field,
-/// then a plain control.
+/// A plain control focused in two tree view items, MSAA objects as every item
+/// of a `SysTreeView32` is, then an edit field, then a plain control.
 fn in_tree() -> Rig {
+    let item = |number| {
+        let item = control(number, Role::TreeItem, "SysTreeView32", None);
+        let child = i32::try_from(number).expect("small");
+        addressed(item, client(child))
+    };
     let ancestors = vec![
-        control(2, Role::TreeItem, "SysTreeView32", None),
-        control(3, Role::TreeItem, "SysTreeView32", None),
+        item(2),
+        item(3),
         control(4, Role::Document, "RichEditD2DPT", Some(true)),
         control(5, Role::Pane, "Pane", None),
     ];
@@ -178,12 +186,7 @@ fn each_layer_finds_its_own_commands_in_nvdas_order() {
     assert_eq!(found(&core, "kb:e", &none), "Unbound");
     assert_eq!(found(&core, "kb:y", &none), "edit on ancestor Probe(6)");
     drop(core);
-    let rig = commits_ancestry(
-        control(1, Role::TreeItem, "SysTreeView32", None),
-        Vec::new(),
-        "c1",
-    )
-    .0;
+    let rig = classic::item("SysTreeView32", Role::TreeItem);
     assert_eq!(
         found(&rig.reducer.core(), "kb:b", &none),
         "tree item focus Probe(3)"

@@ -12,7 +12,8 @@ use super::{Reason, Said, speak, speak_focus};
 use crate::machinery::cx::Cx;
 use crate::machinery::events::{Ended, Verdict};
 use crate::machinery::what::{
-    DescriptionChange, Entered, Gained, NameChange, On, StateChange, ValueChange,
+    DescriptionChange, Entered, Gained, NameChange, On, Selection, SelectionAdd, SelectionRemove,
+    SelectionWithin, StateChange, ValueChange,
 };
 
 /// `event_gainFocus` and `reportFocus`, 1365 to 1370 and 1204 to 1206.
@@ -58,6 +59,45 @@ pub async fn state_change(cx: &mut Cx, on: &On, change: &StateChange) -> Result<
         speak(cx, on, change.presented(), Reason::Change, Said::States);
     }
     Ok(Verdict::Pass)
+}
+
+/// A change of a selection, handled as a change of states: the direct call
+/// `self.event_stateChange()` of each selection kind's handler. One not of the
+/// focus or of an ancestor makes no read, since nothing of it is said.
+async fn as_state_change(cx: &mut Cx, on: &On) -> Result<Verdict, Ended> {
+    if in_focus(on) {
+        cx.run_control_handlers::<StateChange>(on).await?;
+    }
+    Ok(Verdict::Pass)
+}
+
+/// `event_selection`, 1308 to 1339.
+///
+/// # Errors
+///
+/// The change of states', as for each of the three below.
+// TODO(port): the item selected in a list the focus controls (1314 to 1338),
+// with `controllerFor`.
+pub async fn selection(cx: &mut Cx, on: &On, _: &Selection) -> Result<Verdict, Ended> {
+    as_state_change(cx, on).await
+}
+
+/// `event_selectionAdd` (`NVDAObjects/IAccessible/__init__.py` 2086 to 2087).
+#[expect(clippy::missing_errors_doc, reason = "as `selection`")]
+pub async fn selection_add(cx: &mut Cx, on: &On, _: &SelectionAdd) -> Result<Verdict, Ended> {
+    as_state_change(cx, on).await
+}
+
+/// `event_selectionRemove` (2089 to 2090).
+#[expect(clippy::missing_errors_doc, reason = "as `selection`")]
+pub async fn selection_remove(cx: &mut Cx, on: &On, _: &SelectionRemove) -> Result<Verdict, Ended> {
+    as_state_change(cx, on).await
+}
+
+/// `event_selectionWithIn` (2092 to 2093).
+#[expect(clippy::missing_errors_doc, reason = "as `selection`")]
+pub async fn selection_within(cx: &mut Cx, on: &On, _: &SelectionWithin) -> Result<Verdict, Ended> {
+    as_state_change(cx, on).await
 }
 
 /// `event_valueChange`, 1403 to 1407: the focus's new value.

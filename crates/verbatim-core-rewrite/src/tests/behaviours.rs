@@ -19,6 +19,7 @@ use verbatim_protocol::peer::{
 };
 
 use super::APP;
+use super::classic;
 use super::events::states_now;
 use super::inputs::{answers, control_of, has};
 use super::inputs::{finds, focuses, identified};
@@ -28,7 +29,7 @@ use crate::features::{AncestryRead, ControlRead, EnteredRead, focus_text};
 use crate::machinery::events::Because;
 use crate::machinery::events::Outcome as Ran;
 use crate::machinery::what::{chosen_told, class_cached};
-use crate::objects::behaviours::{self, Behaviours, ClassRead, Is, Judged, Rules};
+use crate::objects::behaviours::{self, ClassRead, Is, Judged, Rules};
 use crate::{Decision, Peer, Verdict};
 
 pub(super) use crate::sim::classed as control;
@@ -123,27 +124,30 @@ const WITH_COUNT: [&str; 6] = [
 
 /// NVDA's `TreeViewItem.event_stateChange` calls the default, which says
 /// "expanded", then says the count (`NVDAObjects/IAccessible/sysTreeView32.py`
-/// 216 to 226, `NVDAObjects/__init__.py` 1341 to 1356).
+/// 216 to 226, `NVDAObjects/__init__.py` 1341 to 1356). The item is an MSAA
+/// object, as every item of a `SysTreeView32` is, whose `WinEvent` tells the
+/// change.
 #[test]
 fn a_focused_tree_view_item_newly_expanded_says_how_many_items_it_holds_after_the_default() {
-    let (mut rig, watch) = commits(control(1, Role::TreeItem, "SysTreeView32", None), "c1");
-    assert_eq!(
-        states_now(&mut rig, watch, &[State::Expanded]),
-        ["say Expanded", "ask 40 Read"]
-    );
-    assert_eq!(counts(&mut rig, 3), ["say Items(3)"]);
-    assert_eq!(entries(&mut rig), WITH_COUNT);
+    let mut rig = classic::item("SysTreeView32", Role::TreeItem);
+    rig.ran.clear();
+    let mut changes = |to: &[State]| {
+        assert_eq!(classic::changes(&mut rig), ["ask 40 Read"]);
+        let mut said = classic::now_with(&mut rig, to);
+        if said.lines.last().is_some_and(|last| last == "ask 40 Read") {
+            said.push(counts(&mut rig, 3));
+        }
+        rig.ran.retain(|it| matches!(it, Decision::Entry { .. }));
+        assert_eq!(entries(&mut rig), WITH_COUNT);
+        said
+    };
+    let expanded = changes(&[State::Expanded]);
+    assert_eq!(expanded, ["say Expanded", "ask 40 Read", "say Items(3)"]);
     // Expanded was said, so a change that keeps it says no count, and
     // neither does collapsing.
-    assert_eq!(
-        states_now(&mut rig, watch, &[State::Expanded, State::Selected]),
-        ["say Selected"]
-    );
-    assert_eq!(
-        states_now(&mut rig, watch, &[State::Collapsed]),
-        ["say Collapsed"]
-    );
-    assert_eq!(entries(&mut rig), [WITH_COUNT, WITH_COUNT].concat());
+    let selected = changes(&[State::Expanded, State::Selected]);
+    assert_eq!(selected, ["say Selected"]);
+    assert_eq!(changes(&[State::Collapsed]), ["say Collapsed"]);
     assert_eq!(focus_text(&rig.reducer.core()), FocusTextKind::None);
 }
 
@@ -296,10 +300,10 @@ fn a_control_outside_the_ancestry_has_the_behaviours_its_tells_cached_values_cho
     );
     assert_eq!(chosen_told(&Ok(None), &field, &rules), Some(edit));
     let progress = cached(Role::ProgressBar, false);
-    let none = Judged::chosen(Behaviours::NONE);
+    let bar = Judged::chosen([Is::ProgressBar].into_iter().collect());
     assert_eq!(
         chosen_told(&Ok(Some(window("msctls_progress32"))), &progress, &rules),
-        Some(none)
+        Some(bar)
     );
     // An MSAA tell caches nothing, and a walk that failed names no window.
     let nothing = Cached::default();

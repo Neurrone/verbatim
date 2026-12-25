@@ -7,6 +7,7 @@
 //! no job keeps it.
 
 use verbatim_model::WindowHandle;
+use verbatim_model::objects::EventIds;
 use verbatim_protocol::peer::{Identity, NodeWindow, ServedBy};
 
 use crate::core::NotSend;
@@ -46,6 +47,17 @@ impl Foreground {
                 identity: Some(own),
                 ..
             } => own.is(identity),
+            ForegroundObject::Object { identity: None, .. } | ForegroundObject::Unset => false,
+        }
+    }
+
+    /// Whether an event of the ids `ids` names it, an MSAA object.
+    pub(crate) fn is_named_by(&self, ids: EventIds) -> bool {
+        match &self.object {
+            ForegroundObject::Object {
+                identity: Some(own),
+                ..
+            } => own.event_ids() == Some(ids),
             ForegroundObject::Object { identity: None, .. } | ForegroundObject::Unset => false,
         }
     }

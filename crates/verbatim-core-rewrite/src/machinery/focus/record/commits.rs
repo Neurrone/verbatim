@@ -159,7 +159,16 @@ impl Focus {
         );
         let mut ancestors = walked;
         let limited = if let (Some((held, limited)), Some(met)) = (held, met) {
-            ancestors.extend(held.into_iter().skip(met));
+            // A focus that was itself in the ancestry held is met first, and
+            // NVDA's walk goes no further.
+            let was_held = |(entry, _): &(AncestryEntry, Kept)| entry.is_same_as(&focus);
+            let met_again = !held.iter().any(was_held);
+            let mut kept = held.into_iter().skip(met);
+            ancestors.extend(kept.next().map(|(mut entry, node)| {
+                entry.met_again |= met_again;
+                (entry, node)
+            }));
+            ancestors.extend(kept);
             limited
         } else {
             end == CrossingWalkEnd::Most

@@ -187,7 +187,12 @@ pub(super) async fn raised(mut cx: Cx, kind: RunKind, on: RaisedOn) -> Result<()
         cx.note(Decision::Dropped(Dropped::LeftAncestry));
         return Ok(());
     };
-    match kind.run(&mut cx, &on).await {
+    run(&mut cx, kind, &on).await
+}
+
+/// Runs an event of `kind` about `on` from the top, its data read now.
+pub(super) async fn run(cx: &mut Cx, kind: RunKind, on: &On) -> Result<(), GaveUp> {
+    match kind.run(cx, on).await {
         Ok(()) | Err(Ended::GaveUp(_) | Ended::Refocused(_)) => Ok(()),
     }
 }

@@ -8,11 +8,10 @@
 //! told: `detectPossibleSelectionChange` and what it keeps
 //! (`editableText.py` 418 to 465).
 
-use verbatim_model::objects::EventIds;
 use verbatim_protocol::peer::batch::Before;
 use verbatim_protocol::peer::{Baseline, CoreRef, NodeApi};
 
-use super::kept_facts::{FocusHandle, FocusNode, Place};
+use super::kept_facts::{FocusNode, Place};
 use super::{Focus, Now, Reach, SEAL};
 use crate::machinery::as_of::AsOf;
 use crate::machinery::cx::Cx;
@@ -107,14 +106,6 @@ impl Focus {
             let focus = ancestry.focus();
             focus.api == NodeApi::Msaa && focus.composed.has(Is::SelectionDetected)
         })
-    }
-
-    /// The committed focus, when it is a classic edit control's text of the
-    /// ids `ids`, which its own events name it by.
-    pub(in crate::machinery) fn classic_edit_of(&self, ids: EventIds) -> Option<FocusHandle> {
-        let identity = self.ancestry()?.focus().identity.as_ref()?;
-        let same = self.is_classic_edit() && identity.event_ids() == Some(ids);
-        same.then(|| self.handle()).flatten()
     }
 
     /// The text of the focus `at` changed, as the entry `by` tells: the next

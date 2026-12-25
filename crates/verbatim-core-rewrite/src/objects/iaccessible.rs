@@ -5,6 +5,7 @@
 //! presented. Its classes of their own files are its modules, as NVDA's are
 //! files of `NVDAObjects/IAccessible/`.
 
+pub mod sys_list_view32;
 pub mod sys_tree_view32;
 pub(super) mod web;
 
@@ -33,6 +34,15 @@ pub(super) fn choose(read: &ClassRead, window_class: Option<&str>, chosen: &mut 
         && matches!(read.role(), Some(Role::TreeItem | Role::MenuItem))
     {
         chosen.add(Is::TreeViewItem);
+    }
+    // A Win32 list view's items (2862 to 2865 and 2870).
+    if window_class == Some("SysListView32")
+        && matches!(
+            read.role(),
+            Some(Role::ListItem | Role::MenuItem | Role::CheckBox)
+        )
+    {
+        chosen.add(Is::ListViewItem);
     }
     // An `MsiDialogCloseClass` window's client object, a dialog (2884).
     // TODO(port): `NUIDialog`'s client (2914), Office's, which is a dialog
