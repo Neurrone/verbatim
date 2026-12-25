@@ -9,7 +9,7 @@ fixture text-box text="a b"
 fixture explorer-folder files=folder
 fixture windows-terminal
 fixture folder-options
-fixture web-page page=page.html focus=Some lines
+fixture web-page browser=edge page=page.html focus=Some lines
 
 body
 type " a"
@@ -40,6 +40,7 @@ fn a_scenario_holds_its_header_fixtures_and_steps() {
             Fixture::WindowsTerminal,
             Fixture::FolderOptions,
             Fixture::WebPage {
+                browser: Browser::Edge,
                 page: "page.html".to_owned(),
                 focus: "Some lines".to_owned(),
             },
@@ -303,7 +304,19 @@ fn what_is_no_valid_scenario_is_refused() {
         ),
         (
             "fixture web-page page=a.html",
-            "line 1: \"web-page page=a.html\" is not web-page page=<file> focus=<name>, the name of what the page gives the focus",
+            "line 1: \"web-page page=a.html\" is not web-page browser=<browser> page=<file> focus=<name>, the name of what the page gives the focus",
+        ),
+        (
+            "fixture web-page page=a.html focus=a",
+            "line 1: \"web-page page=a.html focus=a\" is not web-page browser=<browser> page=<file> focus=<name>, the name of what the page gives the focus",
+        ),
+        (
+            "fixture web-page browser=chrome page=a.html focus=a",
+            "line 1: \"chrome\" is no browser a web-page opens in; today there is edge",
+        ),
+        (
+            "fixture web-page browser=firefox page=a.html focus=a",
+            "line 1: \"firefox\" is no browser a web-page opens in; today there is edge",
         ),
         (
             "local-only a\nlocal-only b",

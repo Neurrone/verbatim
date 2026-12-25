@@ -13,7 +13,7 @@ use verbatim_model::UtteranceEnding;
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::held::{Held, Run, Said, spoken};
 use verbatim_scenario::scenario::{
-    Action, After, Check, Evidence, Fault, Fixture, Keys, Start, Step, Text,
+    Action, After, Browser, Check, Evidence, Fault, Fixture, Keys, Start, Step, Text,
 };
 use verbatim_scenario::speech;
 
@@ -223,7 +223,11 @@ fn open_one(
             // placeholder that had the focus before it.
             hear(scenario, first)
         }
-        Fixture::WebPage { page, focus } => {
+        Fixture::WebPage {
+            browser: Browser::Edge,
+            page,
+            focus,
+        } => {
             let page = fs::read_to_string(found.beside.join(page))?;
             let focused = Evidence::Focus(focus.clone());
             web_page::open(scenario, name, &page)?;

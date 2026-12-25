@@ -124,8 +124,10 @@ pub enum Fixture {
     /// Windows' File Explorer Options, a dialog of classic controls, which no
     /// step may confirm, so that it changes no setting.
     FolderOptions,
-    /// Microsoft Edge on a page, with a profile of the run's own.
+    /// A browser on a page, with a profile of the run's own.
     WebPage {
+        /// The browser, which the scenario always names.
+        browser: Browser,
         /// The page's file, beside the scenario, which refers to no other:
         /// it alone is copied to where Edge reads it.
         page: String,
@@ -133,6 +135,24 @@ pub enum Fixture {
         /// loads.
         focus: String,
     },
+}
+
+/// A browser that a [`Fixture::WebPage`] opens its page in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Browser {
+    /// Microsoft Edge: `edge`.
+    Edge,
+}
+
+impl Browser {
+    fn parse(written: &str) -> Result<Self, String> {
+        match written {
+            "edge" => Ok(Self::Edge),
+            _ => Err(format!(
+                "{written:?} is no browser a web-page opens in; today there is edge"
+            )),
+        }
+    }
 }
 
 impl Fixture {
@@ -167,19 +187,29 @@ impl Fixture {
             ("explorer-folder", Some(("files", folder))) => {
                 Ok(Self::ExplorerFolder(folder.to_owned()))
             }
-            ("web-page", Some(("page", rest))) => match rest.split_once(" focus=") {
-                Some((page, focus)) if !page.is_empty() && !focus.is_empty() => Ok(Self::WebPage {
-                    page: page.to_owned(),
-                    focus: focus.to_owned(),
-                }),
-                _ => Err(format!(
-                    "{written:?} is not web-page page=<file> focus=<name>, the name of what the page gives the focus"
-                )),
-            },
+            ("web-page", _) => Self::web_page(written),
             _ if written == "windows-terminal" => Ok(Self::WindowsTerminal),
             _ if written == "folder-options" => Ok(Self::FolderOptions),
             _ => Err(format!("{written:?} is no fixture with its argument")),
         }
+    }
+
+    fn web_page(written: &str) -> Result<Self, String> {
+        let parts = written
+            .strip_prefix("web-page browser=")
+            .and_then(|rest| rest.split_once(" page="))
+            .and_then(|(browser, rest)| Some((browser, rest.split_once(" focus=")?)))
+            .filter(|(_, (page, focus))| !page.is_empty() && !focus.is_empty());
+        let Some((browser, (page, focus))) = parts else {
+            return Err(format!(
+                "{written:?} is not web-page browser=<browser> page=<file> focus=<name>, the name of what the page gives the focus"
+            ));
+        };
+        Ok(Self::WebPage {
+            browser: Browser::parse(browser)?,
+            page: page.to_owned(),
+            focus: focus.to_owned(),
+        })
     }
 }
 
