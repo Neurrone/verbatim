@@ -205,7 +205,11 @@ impl<P: Apis> Walk<'_, P> {
             FieldsEnd::NoRuntimeId => return Err(Unread::NoRuntimeId.into()),
             FieldsEnd::TooDeep => return Err(Unread::TooDeep.into()),
         }
-        let mut elements = part.elements?.into_iter();
+        let (elements, read_only) = (part.elements?, part.read_only?);
+        if elements.len() != read_only.len() {
+            return Err(Unread::NoList.into());
+        }
+        let mut elements = elements.into_iter().zip(read_only);
         let mut runs = part.texts?.into_iter().zip(part.formats?);
         for piece in pieces {
             match piece {
@@ -236,9 +240,10 @@ impl<P: Apis> Walk<'_, P> {
                     if !empty {
                         self.list.note_clean();
                     }
-                    if let Some(element) = elements.next().ok_or(Unread::NoList)? {
+                    let (element, read_only) = elements.next().ok_or(Unread::NoList)?;
+                    if let Some(element) = element {
                         let control = self.known(element)?;
-                        self.start(&control, edge, inner, empty)?;
+                        self.start(&control, edge, inner, (empty, read_only))?;
                     } else {
                         // It has gone. What is in it is read, and it holds its
                         // place among those open with no key.

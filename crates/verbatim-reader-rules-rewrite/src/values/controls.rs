@@ -5,6 +5,7 @@ use verbatim_model::WindowHandle;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::UiaProperty;
 use verbatim_protocol::peer::batch::ReadSet;
+use verbatim_windows_calls::api::program::ReadOnly;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use super::uia_values::Uia;
@@ -72,7 +73,7 @@ impl ControlReads {
     }
 
     /// The properties of `element`, a control in `window` with
-    /// [`Self::cache`] cached.
+    /// [`Self::cache`] cached, and what a program told of its text's document.
     ///
     /// # Errors
     ///
@@ -83,11 +84,13 @@ impl ControlReads {
         platform: &mut Platform<P>,
         element: &P::Element,
         window: WindowHandle,
+        read_only: ReadOnly,
     ) -> Call<PropertyReads> {
         let mut uia = Uia {
             platform,
             element,
             window,
+            read_only,
         };
         let windows = &mut self.windows;
         let properties = self.properties.iter().map(|asked| (asked.id(), *asked));

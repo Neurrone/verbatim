@@ -69,6 +69,7 @@ fn answer<R>(r: impl Fn(u32) -> R) -> ProgramAnswer<R> {
                 ended: Ok(FieldsEnd::NoRoom),
                 pieces: Ok(vec![FieldPiece::Run]),
                 elements: Ok(vec![Some(r(11)), None, Some(r(12))]),
+                read_only: Ok(vec![Some(Ok(true)), None, Some(Err(-7))]),
                 texts: Ok(Vec::new()),
                 formats: Ok(vec![Err(-7)]),
                 reached: Ok(Some(r(13))),

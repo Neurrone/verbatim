@@ -101,6 +101,7 @@ impl<P: Apis> Uia<'_, P> {
             platform: &mut *self.platform,
             element: &header,
             window: self.window,
+            read_only: None,
         };
         let has_text = read.cached().ask(uia::HAS_TEXT).or_fail()?;
         if flag_of(&has_text) == Some(true)

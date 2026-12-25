@@ -45,12 +45,12 @@ fn by_program(element: &IUIAutomationElement, ids: &[UiaPropertyId]) -> Option<B
     let imported = b.import_element(element);
     let elements = Elements::new(&mut b, ids);
     elements.fill(&mut b, imported);
-    let [found, lacks] = [(); 2].map(|()| {
+    let [found, lacks, read_only] = [(); 3].map(|()| {
         let list = b.new_array();
         b.add_to_results(list)
     });
     b.array_append(found, imported);
-    elements.read_again(&mut b, found, lacks);
+    elements.read_again(&mut b, found, lacks, read_only);
     let ran = match b.finish().execute() {
         Ok(ran) => ran,
         Err(Error::Import(_)) => return None,

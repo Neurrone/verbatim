@@ -218,6 +218,7 @@ fn a_read_with_formatting_is_in_the_program_of_the_steps_beside_it() {
         ended: Ok(FieldsEnd::Whole),
         pieces: Ok(vec![FieldPiece::Run]),
         elements: Ok(Vec::new()),
+        read_only: Ok(Vec::new()),
         texts: Ok(vec![Some(Utf16::from("one two\r"))]),
         formats: Ok(vec![Ok(vec![Raw::Variant(Box::new(RawAnswer {
             vt: 13,

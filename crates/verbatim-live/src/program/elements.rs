@@ -12,7 +12,10 @@ use std::sync::Arc;
 use verbatim_uia::{ById, LackTold, lack_told, told_by_program};
 use verbatim_uia_rops::{Builder, Comparison, Reg, TypeTest, Value, kind};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
-use windows::Win32::UI::Accessibility::UIA_ControlTypePropertyId;
+use windows::Win32::UI::Accessibility::{
+    UIA_ControlTypePropertyId, UIA_IsReadOnlyAttributeId, UIA_IsTextPatternAvailablePropertyId,
+    UIA_IsValuePatternAvailablePropertyId, UIA_PROPERTY_ID, UIA_ValueIsReadOnlyPropertyId,
+};
 
 type List = Reg<kind::Array>;
 
@@ -22,6 +25,19 @@ type List = Reg<kind::Array>;
 pub struct Elements {
     request: Reg<kind::CacheRequest>,
     asked: Vec<i32>,
+    /// Whether each is asked if its text's document is read-only.
+    read_only: bool,
+}
+
+/// What asking whether an element's document is read-only executes at most.
+const READ_ONLY: i32 = 24;
+
+/// Whether `properties` are read with whether a text is read-only: of one whose
+/// value does not say, its document's attribute does
+/// (`_getReadOnlyState`, `NVDAObjects/UIA/__init__.py` 2105 to 2119).
+fn reads_document(properties: &[UiaPropertyId]) -> bool {
+    let has = |property: UIA_PROPERTY_ID| properties.contains(&UiaPropertyId(property.0));
+    has(UIA_ValueIsReadOnlyPropertyId) && has(UIA_IsTextPatternAvailablePropertyId)
 }
 
 /// Of `properties`, those the program asks each element whether it has.
@@ -55,11 +71,12 @@ pub fn once(properties: &[UiaPropertyId]) -> i32 {
     times(2, cached).saturating_add(times(1, asked(properties).len()))
 }
 
-/// What telling what it lacks adds to an element's last read.
+/// What telling what it lacks, and whether it is read-only, adds to an element's last read.
 #[must_use]
 pub fn each(properties: &[UiaPropertyId]) -> i32 {
     // The first is the last read itself.
-    times(3, asked(properties).len()).saturating_sub(1).max(0)
+    let lacks = times(3, asked(properties).len()).saturating_sub(1).max(0);
+    lacks.saturating_add(times(READ_ONLY, usize::from(reads_document(properties))))
 }
 
 impl Elements {
@@ -73,6 +90,7 @@ impl Elements {
         Self {
             request,
             asked: asked(properties),
+            read_only: reads_document(properties),
         }
     }
 
@@ -83,7 +101,9 @@ impl Elements {
 
     /// Emits the last read of each of `elements`, null put in the place of one
     /// that has gone, and what each lacks added to `lacks`, for [`answered`].
-    pub fn read_again(&self, b: &mut Builder, elements: List, lacks: List) {
+    /// Whether the document of its text is read-only is added to `read_only`: null
+    /// where that is not asked, or the code its read failed with.
+    pub fn read_again(&self, b: &mut Builder, elements: List, lacks: List, read_only: List) {
         let (one, at) = (b.uint(1), b.new_uint(0));
         let count = b.array_size(elements);
         b.while_(
@@ -97,6 +117,7 @@ impl Elements {
                             |b| {
                                 let element = b.array_get_at(elements, at).assume();
                                 self.ask(b, element, lacks);
+                                self.document(b, element, read_only);
                                 b.add_assign(at, one);
                             },
                         );
@@ -104,6 +125,7 @@ impl Elements {
                     |b, _| {
                         let (none, no) = (b.new_null(), b.bool(false));
                         b.array_set_at(elements, at, none);
+                        b.array_append(read_only, none);
                         for _ in &self.asked {
                             b.array_append(lacks, no);
                         }
@@ -131,6 +153,39 @@ impl Elements {
             let lacking = b.is(TypeTest::NotSupported, value);
             b.array_append(lacks, lacking);
         }
+    }
+
+    /// Adds whether the document of the element's own text is read-only, which it
+    /// is when only a part of it is. It fails nothing but its own answer.
+    fn document(&self, b: &mut Builder, element: Reg<kind::Element>, read_only: List) {
+        let told = b.new_null();
+        if self.read_only {
+            b.try_catch(
+                |b| {
+                    let by_value = UIA_IsValuePatternAvailablePropertyId.0;
+                    let by_value = b.property_or_default(element, by_value).assume();
+                    let has_text = UIA_IsTextPatternAvailablePropertyId.0;
+                    let has_text = b.property_or_default(element, has_text).assume();
+                    let silent = b.not(by_value);
+                    let asks = b.and(silent, has_text);
+                    b.if_(asks, |b| {
+                        let text = b.get_text_pattern(element, false);
+                        let document = b.text_pattern_get_document_range(text);
+                        let attribute = b.int(UIA_IsReadOnlyAttributeId.0);
+                        let value = b.text_range_get_attribute_value(document, attribute);
+                        let says = b.is(TypeTest::Bool, value);
+                        b.set(told, value);
+                        let unsaid = b.not(says);
+                        b.if_(unsaid, |b| {
+                            let in_part = b.is(TypeTest::MixedAttribute, value);
+                            b.set(told.assume(), in_part);
+                        });
+                    });
+                },
+                |b, status| b.set(told.assume(), status),
+            );
+        }
+        b.array_append(read_only, told);
     }
 }
 

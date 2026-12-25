@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use verbatim_log::LineKind;
-use verbatim_model::FormatAttribute;
-use verbatim_model::property::PropertyId;
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{FormatAttribute, State};
 use verbatim_protocol::peer::FormattedTextNodeRef;
 use verbatim_protocol::peer::batch::{
     Done, Op, Piece, ReaderFormattedChunks, StepOutcome, Subject,
@@ -114,6 +114,7 @@ fn in_words(way: &Way) -> Vec<Vec<String>> {
 fn contract() {
     each_line_is_one_program();
     what_a_control_lacks_is_read_as_by_calls();
+    a_texts_document_says_whether_it_is_read_only();
     an_annotation_of_a_part_is_found();
     joins();
     many();
@@ -144,12 +145,35 @@ fn each_line_is_one_program() {
 
 /// Every property that UI Automation answers of a control, of controls that
 /// lack most of them: what a program's cache holds in place of one is never
-/// taken for the application's answer.
+/// taken for the application's answer. The last has a text of its own: its
+/// suggestions, which Core asks of no control of a text, are the one call after
+/// the program.
 fn what_a_control_lacks_is_read_as_by_calls() {
     let [programs, _] = both_of(&mut MockApp::start_lacking(), None, |page| {
         lines_with(page, 1, &of_uia())
     });
+    assert_eq!(programs.calls, 2);
+}
+
+/// A control with a text and no value is read-only as its document says, which
+/// the program asks: no call follows it.
+fn a_texts_document_says_whether_it_is_read_only() {
+    let [programs, _] = both_of(&mut MockApp::start_lacking(), None, |page| {
+        lines_with(page, 1, &[PropertyId::States])
+    });
     assert_eq!(programs.calls, 1);
+    let chunk = programs.read.chunks.first();
+    let states = chunk.fields().pieces().iter().filter_map(|piece| {
+        let read = piece.control()?.values.answer(PropertyId::States)?;
+        Some(
+            matches!(&read.value, Ok(Some(PropertyValue::States(states)))
+            if states.contains(State::ReadOnly)),
+        )
+    });
+    assert_eq!(
+        states.collect::<Vec<_>>(),
+        [false, false, false, false, true]
+    );
 }
 
 /// A line that answers one word's misspelling for the whole of it is split, by
@@ -249,7 +273,7 @@ fn joins() {
     assert!(most > 100, "{most}");
 }
 
-/// A line of 30 links is one program and one of 130 is four, joined where one
+/// A line of 30 links is one program and one of 130 is three, joined where one
 /// stopped; 60 in a group are two, joined inside it; with the answer of the calls.
 fn many() {
     let mut app = MockApp::start_links();
@@ -261,7 +285,7 @@ fn many() {
         );
         programs.calls
     });
-    assert_eq!(runs, [1, 2, 6, 8]);
+    assert_eq!(runs, [1, 2, 5, 7]);
 }
 
 /// A link that has gone, which its paragraph still lists, is read as by calls.

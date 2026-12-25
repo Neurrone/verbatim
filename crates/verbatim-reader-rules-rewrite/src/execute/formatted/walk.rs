@@ -6,6 +6,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::objects::ElementKey;
 use verbatim_protocol::peer::batch::{EndEdge, Inner, StartEdge};
 use verbatim_protocol::peer::{AppFailure, NodeWindow, PropertyReads, Time};
+use verbatim_windows_calls::api::program::ReadOnly;
 use verbatim_windows_calls::api::uia::{Endpoint, TreeStep, UiaAttributeId};
 
 use super::list::{Full, List, Start};
@@ -192,7 +193,7 @@ impl<P: Apis> Walk<'_, P> {
                 Inside::Itself | Inside::Children(_) | Inside::Unread(_) => Inner::Contents,
             };
             self.on()?;
-            self.start(&above.control, above.start, inner, false)?;
+            self.start(&above.control, above.start, inner, (false, None))?;
         }
         if let Some(frame) = self.enter(range, inside, Some(plain), None)? {
             self.frames(frame)?;
@@ -254,7 +255,7 @@ impl<P: Apis> Walk<'_, P> {
                 Inside::Children(_) | Inside::Unread(_) => Inner::Contents,
             };
             self.on()?;
-            self.start(&child, placed.start, inner, placed.empty)?;
+            self.start(&child, placed.start, inner, (placed.empty, None))?;
             match self.enter(&placed.range, inside, None, Some(placed.end))? {
                 Some(within) => frames.push(within),
                 None => self.end(placed.end),
@@ -446,11 +447,12 @@ impl<P: Apis> Walk<'_, P> {
         control: &Known<P::Element>,
         edge: StartEdge,
         inner: Inner,
-        empty: bool,
+        (empty, read_only): (bool, ReadOnly),
     ) -> Walked<()> {
         let element = &control.element;
         let window = self.window_of(element)?;
-        let read = self.controls.read(self.platform, element, window.handle);
+        let controls = &mut self.controls;
+        let read = controls.read(self.platform, element, window.handle, read_only);
         let values = unless_failed(read.map_err(Stop::from), "the control is left out")?;
         self.list.start(values.ok().map(|values| Start {
             control: Control {

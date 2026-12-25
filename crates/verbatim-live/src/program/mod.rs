@@ -4,6 +4,7 @@
 //! of its registers read raw. It decides nothing: which steps run as a
 //! program, and what the values mean, are the readers' logic's.
 
+mod cost;
 pub mod elements;
 mod emit;
 pub mod fields;
@@ -268,6 +269,15 @@ fn fields_of(
             })?;
             let held = |element: Option<ById>| element.map(held);
             Ok(all.into_iter().map(held).collect())
+        }),
+        read_only: list(outcome, registers.read_only, |value| {
+            if let Value::Bool(read_only) = value {
+                return Some(Some(Ok(read_only)));
+            }
+            if matches!(value, Value::Null) {
+                return Some(None);
+            }
+            int(&value).map(|code| Some(Err(code)))
         }),
         texts: list(outcome, registers.texts, |value| {
             if let Value::String(units) = value {

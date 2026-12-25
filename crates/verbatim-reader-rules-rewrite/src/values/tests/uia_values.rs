@@ -5,7 +5,9 @@ use verbatim_model::property::{Number, PropertyId, PropertyValue};
 use verbatim_model::{
     CellPosition, LiveSetting, Pid, Rect, Role, State, TableCounts, WindowHandle,
 };
-use verbatim_protocol::peer::{AppFailure, CachedId, PropertyRead, PropertyReads};
+use verbatim_protocol::peer::{
+    AppFailure, CachedId, NodeRef, PropertyRead, PropertyReads, ReadSet,
+};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::object::ObjectId;
 
@@ -18,7 +20,7 @@ use super::{
 };
 use crate::platform::{Access, Ancestor, CallError, GoneBy, Value, WindowFacts};
 use crate::scripted::el;
-use crate::values::{Nearest, Unread, own_window, read_element, uia};
+use crate::values::{ControlReads, Nearest, Unread, own_window, read_element, uia};
 
 #[test]
 fn a_control_type_is_read_by_nvdas_table() {
@@ -731,6 +733,27 @@ fn a_text_is_read_only_as_its_value_says_else_as_its_document_does() {
     assert_eq!(unsaid(Err(timed_out)), not());
     let gone = crate::scripted::uia_gone();
     assert_eq!(unsaid(Err(gone)), not());
+}
+
+/// What a program told of the document is taken with no call, a read of it that
+/// failed as not read-only, and only for a text whose value does not say.
+#[test]
+fn a_text_a_program_found_is_read_only_as_the_program_told() {
+    let read = |own: Value, told| {
+        let mut script = element(&[
+            (uia::VALUE_IS_READ_ONLY, own),
+            (uia::HAS_TEXT, Value::Bool(true)),
+        ]);
+        let mut reads = ControlReads::new(&ReadSet::<NodeRef>::of(&[PropertyId::States]));
+        let read = reads.read(&mut script, &el("e"), WINDOW, Some(told));
+        read.expect("a read").0.remove(0).value
+    };
+    let only = Ok(Some(states(&[State::ReadOnly])));
+    let not = Ok(Some(states(&[])));
+    assert_eq!(read(Value::Absent, Ok(true)), only);
+    assert_eq!(read(Value::Absent, Ok(false)), not);
+    assert_eq!(read(Value::Absent, Err(-2_147_467_259)), not);
+    assert_eq!(read(Value::Bool(false), Ok(true)), not);
 }
 
 /// An event's handler, which may make no call, takes the states from the

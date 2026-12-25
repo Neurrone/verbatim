@@ -99,6 +99,7 @@ fn answered(ran: Ran) -> FieldsAnswer<ObjectId> {
     FieldsAnswer {
         ended: Ok(ran.ended),
         pieces: Ok(pieces),
+        read_only: Ok(vec![None; elements.len()]),
         elements: Ok(elements),
         texts: Ok(texts),
         formats: Ok(runs),

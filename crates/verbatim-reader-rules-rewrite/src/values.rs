@@ -299,6 +299,7 @@ pub(crate) fn read_among<P: Apis>(
                 platform,
                 element,
                 window,
+                read_only: None,
             };
             let set = set.of_uia();
             answers(set.into_iter().map(|p| (p.id(), p)), |p| {

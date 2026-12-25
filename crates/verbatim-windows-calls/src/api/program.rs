@@ -525,6 +525,9 @@ pub struct FieldsAnswer<R, E = R> {
     /// The element of each piece that starts a control, with its cache; none
     /// for one that has gone.
     pub elements: Got<Vec<Option<E>>>,
+    /// Whether each of them is in a text whose document is read-only, as far as
+    /// the program asked it.
+    pub read_only: Got<Vec<ReadOnly>>,
     /// Each run of text.
     pub texts: Got<Vec<Text>>,
     /// Each run's formatting: the value of each attribute asked, or the code
@@ -536,6 +539,11 @@ pub struct FieldsAnswer<R, E = R> {
     /// first.
     pub frames: Got<Vec<FieldsFrame<R>>>,
 }
+
+/// Whether the document of an element's own text is read-only, or the code that
+/// its read failed with. None where nothing was asked: its value says whether it
+/// is, or it has no text.
+pub type ReadOnly = Option<Result<bool, i32>>;
 
 /// How a `Fields` ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -734,6 +742,7 @@ impl<'a, F, G> Through<'_, F, G> {
             ended: fields.ended,
             pieces: fields.pieces.clone(),
             elements,
+            read_only: fields.read_only.clone(),
             texts: fields.texts.clone(),
             formats: fields.formats.clone(),
             reached: self.range(&fields.reached)?,

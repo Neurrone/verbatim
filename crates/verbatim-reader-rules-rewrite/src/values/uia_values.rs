@@ -7,6 +7,7 @@ use verbatim_model::{
     CellPosition, LiveSetting, Pid, Role, State, StateSet, TableCounts, WindowHandle,
 };
 use verbatim_protocol::peer::{AppFailure, CachedId, UiaProperty};
+use verbatim_windows_calls::api::program::ReadOnly;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{Gated, Witnessed};
 
@@ -437,6 +438,9 @@ pub(super) struct Uia<'a, P: Apis> {
     pub(super) element: &'a P::Element,
     /// Its nearest window.
     pub(super) window: WindowHandle,
+    /// What the program that found it told of its text's document. Where it told
+    /// nothing, calls ask.
+    pub(super) read_only: ReadOnly,
 }
 
 impl<P: Apis> Uia<'_, P> {
@@ -502,16 +506,17 @@ impl<P: Apis> Uia<'_, P> {
         {
             return Ok(false);
         }
+        let taken = "a document's read-only attribute, taken as not read-only";
+        if let Some(told) = self.read_only {
+            let told = told.map_err(Platform::<P>::failed);
+            return Ok(answered(told, taken)?.unwrap_or(false));
+        }
         let attribute = match self.platform.document(self.element) {
             Ok(Some(document)) => self.platform.attribute(&document, uia::IS_READ_ONLY),
             Ok(None) => return Ok(false),
             Err(error) => Err(error),
         };
-        let attribute = answered(
-            attribute,
-            "a document's read-only attribute, taken as not read-only",
-        )?;
-        Ok(match attribute {
+        Ok(match answered(attribute, taken)? {
             Some(Value::Bool(read_only)) => read_only,
             Some(Value::Mixed) => true,
             None

@@ -15,7 +15,6 @@
 //! An element is known by its runtime id as text, which a map finds among the
 //! controls open in one instruction, however many there are.
 
-use verbatim_model::MAX_CHUNK_BYTES;
 use verbatim_uia_rops::{Builder, Comparison, NavigationDirection, Reg, TypeTest, kind};
 use verbatim_windows_calls::api::program::{Fields, FieldsFrom, FieldsPlace, Spot};
 use verbatim_windows_calls::api::uia::UiaAttributeId;
@@ -24,11 +23,14 @@ use windows::Win32::UI::Accessibility::{
     TextUnit_Format, TextUnit_Word, UIA_AnnotationTypesAttributeId, UIA_RuntimeIdPropertyId,
 };
 
+use super::cost;
 use super::elements::{self, Elements};
 use super::pieces::{
     EARLIER, EMPTY, END, LATER, LEAF, NO_ROOM, NO_RUNTIME_ID, RUN, START, TOO_DEEP, WHOLE,
 };
 pub use super::pieces::{end, piece};
+
+mod stretch;
 
 type Range = Reg<kind::TextRange>;
 type Element = Reg<kind::Element>;
@@ -45,41 +47,6 @@ const UNITS: [i32; 3] = [TextUnit_Format.0, TextUnit_Word.0, TextUnit_Character.
 /// The attribute whose value for a whole may be a part's alone.
 const ANNOTATION_TYPES: UiaAttributeId = UiaAttributeId(UIA_AnnotationTypesAttributeId.0);
 
-/// What the parts of the program execute at most, which it is charged: the
-/// matrix holds the sum charged to what a run is counted to execute.
-mod cost {
-    /// A control around the range, found and started.
-    pub(super) const ABOVE: i32 = 63;
-    /// The parts outside the loops, but for a property each in the request.
-    pub(super) const ONCE: i32 = 125;
-    /// A child met.
-    pub(super) const CHILD: i32 = 25;
-    /// One that is in none of those open.
-    pub(super) const NEW: i32 = 10;
-    /// One in the range, cut to it, with the text before it.
-    pub(super) const PLACED: i32 = 35;
-    /// A child gone into, left again, and read again at the end.
-    pub(super) const ENTER: i32 = 52;
-    /// The read of its one child's id.
-    pub(super) const ALONE: i32 = 13;
-    /// A child with children of its own, whose end comes later.
-    pub(super) const FRAME: i32 = 36;
-    /// The end of a range's children.
-    pub(super) const REST: i32 = 26;
-    /// A run of text, but for its attributes.
-    pub(super) const TEXT: i32 = 32;
-    /// One attribute of it.
-    pub(super) const ATTRIBUTE: i32 = 9;
-    /// What the annotation types tell of a stretch read whole.
-    pub(super) const ANNOTATED: i32 = 8;
-    /// A range taken up again from the run before.
-    pub(super) const RESUMED: i32 = 28;
-    /// A control open in it, but for each number of its runtime id.
-    pub(super) const OPEN: i32 = 6;
-    /// A step of a split to the next unit, with the end of the split.
-    pub(super) const PIECE: i32 = 40;
-}
-
 /// The registers the answer is read from.
 #[derive(Clone, Copy, Debug)]
 pub struct Registers {
@@ -93,6 +60,9 @@ pub struct Registers {
     pub elements: List,
     /// What each lacks, as [`elements::answered`] takes it.
     pub lacks: List,
+    /// Whether the document of each one's text is read-only, null where that is
+    /// not asked, or the code its read failed with.
+    pub read_only: List,
     /// The runs' texts.
     pub texts: List,
     /// The runs' formatting: a list with each attribute's value, null for one
@@ -119,16 +89,32 @@ struct Walk<'a> {
     /// The keys of the text's element and of the controls open.
     open: Reg<kind::StringMap>,
     stopped: Flag,
+    /// Whether the unit's text has one formatting, and it, as a run's.
+    alike: Flag,
+    whole: Reg<kind::Any>,
     /// Where a split that stopped had got to, as [`Registers::reached`].
     at: Range,
+}
+
+/// What a read of the attributes of a range costs at most, with its run of text.
+fn text_cost(asked: &Fields) -> i32 {
+    let attributes = i32::try_from(asked.attributes.len()).unwrap_or(i32::MAX);
+    let annotated = i32::from(asked.attributes.contains(&ANNOTATION_TYPES));
+    cost::TEXT
+        .saturating_add(attributes.saturating_mul(cost::ATTRIBUTE))
+        .saturating_add(annotated.saturating_mul(cost::ANNOTATED))
 }
 
 /// What a read is charged outside its loops.
 fn once(asked: &Fields) -> i32 {
     let count = |many: usize| i32::try_from(many).unwrap_or(i32::MAX);
-    let mut most = cost::ONCE.saturating_add(elements::once(&asked.properties));
+    let mut most = (cost::ONCE + cost::LAST)
+        .saturating_add(elements::once(&asked.properties))
+        // The unit's one formatting.
+        .saturating_add(text_cost(asked));
     if let FieldsFrom::Stopped(place) = &asked.from {
-        most = most.saturating_add(count(place.frames.len()).saturating_mul(cost::RESUMED));
+        most = most
+            .saturating_add(count(place.frames.len()).saturating_mul(cost::RESUMED + cost::LAST));
         for id in &place.open {
             most = most.saturating_add(cost::OPEN);
             most = most.saturating_add(count(id.len()).saturating_mul(2));
@@ -161,7 +147,8 @@ pub fn walk(
     };
     let ended = b.new_int(WHOLE);
     let budget = b.new_int(lent);
-    let [pieces, elements, lacks, texts, formats, frames] = [(); 6].map(|()| b.new_array());
+    let [pieces, elements, lacks, read_only, texts, formats, frames] =
+        [(); 7].map(|()| b.new_array());
     let start = b.int(TextPatternRangeEndpoint_Start.0);
     let end = b.int(TextPatternRangeEndpoint_End.0);
     let reached = b.text_range_clone(from);
@@ -174,6 +161,7 @@ pub fn walk(
         pieces: b.add_to_results(pieces),
         elements: b.add_to_results(elements),
         lacks: b.add_to_results(lacks),
+        read_only: b.add_to_results(read_only),
         texts: b.add_to_results(texts),
         formats: b.add_to_results(formats),
         reached: b.add_to_results(reached),
@@ -190,6 +178,8 @@ pub fn walk(
         elements: Elements::new(b, &asked.properties),
         open: b.new_string_map(),
         stopped: b.new_bool(false),
+        alike: b.new_bool(false),
+        whole: b.new_null(),
         at: b.text_range_clone(reached),
     };
     walk.charge(b, once(asked));
@@ -210,7 +200,7 @@ pub fn walk(
         }
     };
     walk.read(b, frame, stack, going);
-    walk.elements.read_again(b, elements, lacks);
+    walk.elements.read_again(b, elements, lacks, read_only);
     out
 }
 
@@ -230,6 +220,9 @@ struct Frame {
     range: Range,
     children: List,
     next: Count,
+    /// A range that starts at or before this one's end, by which most children
+    /// are found to end in it ([`Walk::place`]).
+    last: Range,
     /// Where the read has got to: this range's end.
     reached: Range,
     /// Its control's key, none for the outermost.
@@ -246,6 +239,8 @@ struct Placed {
     starts: Number,
     /// Above zero when text is before it.
     from: Number,
+    /// Above zero when it ends after the frame it is in.
+    over: Number,
 }
 
 impl Walk<'_> {
@@ -285,18 +280,14 @@ impl Walk<'_> {
 
     /// What a run of text costs at most, before a split of it.
     fn text_cost(&self) -> i32 {
-        let attributes = i32::try_from(self.asked.attributes.len()).unwrap_or(i32::MAX);
-        let annotated = i32::from(self.asked.attributes.contains(&ANNOTATION_TYPES));
-        cost::TEXT
-            .saturating_add(attributes.saturating_mul(cost::ATTRIBUTE))
-            .saturating_add(annotated.saturating_mul(cost::ANNOTATED))
+        text_cost(self.asked)
     }
 
     /// Room for a step of a split, which any room asked for after a split is
     /// at least: so none is left after a split that stopped.
     fn piece_room(&self) -> i32 {
         self.text_cost()
-            .saturating_add(cost::PIECE + cost::PIECE + cost::PIECE + cost::FRAME)
+            .saturating_add(cost::PIECE + cost::PIECE + cost::PIECE + cost::FRAME + cost::LAST)
     }
 
     /// An element's key. One with no runtime id has none, which stops the run:
@@ -354,9 +345,13 @@ impl Walk<'_> {
             range: b.new_null().assume(),
             children: b.new_array(),
             next: b.new_uint(0),
+            last: b.new_null().assume(),
             reached: b.text_range_clone(self.out.reached),
             key: b.new_string(""),
         };
+        if let Some(unit) = ranges.first() {
+            self.format_of_all(b, *unit);
+        }
         let kept = place.frames.iter().zip(ranges).zip(inner);
         for (depth, ((was, range), key)) in kept.enumerate() {
             if depth > 0 {
@@ -372,6 +367,7 @@ impl Walk<'_> {
             b.set(frame.range, *range);
             b.set(frame.children, children);
             b.set(frame.next, next);
+            self.set_last(b, frame);
             b.set(frame.key, key);
         }
         frame
@@ -392,7 +388,31 @@ impl Walk<'_> {
         let kept = b.new_array();
         b.array_append(kept, frame.children);
         b.array_append(kept, frame.key);
+        b.array_append(kept, frame.last);
         b.array_append(stack, kept);
+    }
+
+    /// Finds the last of `frame`: the range of its last child, unless that starts
+    /// past its end, and else its own.
+    fn set_last(&self, b: &mut Builder, frame: Frame) {
+        b.set(frame.last, frame.range);
+        let (one, few) = (b.uint(1), b.uint(2));
+        let size = b.array_size(frame.children);
+        let many = b.compare(size, few, Comparison::GreaterThan);
+        b.if_(many, |b| {
+            b.try_catch(
+                |b| {
+                    let place = b.subtract(size, one);
+                    let last = b.array_get_at(frame.children, place).assume();
+                    let last = b.text_pattern_range_from_child(self.pattern, last);
+                    let order =
+                        b.text_range_compare_endpoints(last, self.start, frame.range, self.end);
+                    let within = b.compare(order, self.zero, Comparison::LessThanOrEqual);
+                    b.if_(within, |b| b.set(frame.last, last));
+                },
+                |_, _| {},
+            );
+        });
     }
 
     fn inside(&self, b: &mut Builder, range: Range, key: Key) -> Inside {
@@ -574,20 +594,28 @@ impl Walk<'_> {
             range: b.text_range_clone(range),
             children: first.children,
             next: b.new_uint(0),
+            last: b.text_range_clone(range),
             reached: b.text_range_clone(self.out.reached),
             key: b.new_string(""),
         };
-        b.if_(first.leaf, |b| {
-            let no = b.bool(false);
-            b.set(going, no);
-            self.with_room(
-                b,
-                self.text_cost(),
-                |b| self.leaf(b, range, first.failed),
-                |b| self.stop(b, NO_ROOM),
-            );
-            b.set(frame.reached, self.at);
-        });
+        b.if_else(
+            first.leaf,
+            |b| {
+                let no = b.bool(false);
+                b.set(going, no);
+                self.with_room(
+                    b,
+                    self.text_cost(),
+                    |b| self.leaf(b, range, first.failed),
+                    |b| self.stop(b, NO_ROOM),
+                );
+                b.set(frame.reached, self.at);
+            },
+            |b| {
+                self.format_of_all(b, range);
+                self.set_last(b, frame);
+            },
+        );
         frame
     }
 
@@ -656,14 +684,14 @@ impl Walk<'_> {
         b.if_(within, |b| {
             let text = b.compare(child.from, self.zero, Comparison::GreaterThan);
             b.if_(text, |b| {
-                let between = b.text_range_clone(child.range);
+                let between = b.text_range_clone(frame.reached);
                 b.text_range_move_endpoint_by_range(between, self.start, frame.reached, self.end);
                 b.text_range_move_endpoint_by_range(between, self.end, child.range, self.start);
                 self.formatted(b, between, &UNITS);
                 self.got_to(b, frame, between);
             });
             let most = self
-                .control(cost::ENTER + cost::ALONE + cost::FRAME)
+                .control(cost::ENTER + cost::ALONE + cost::FRAME + cost::LAST)
                 .saturating_add(self.text_cost())
                 .max(self.piece_room());
             self.with_room(
@@ -690,7 +718,10 @@ impl Walk<'_> {
         );
     }
 
-    /// Emits the range of a child, and whether it is in `frame` at all.
+    /// Emits the range of a child, and whether it is in `frame` at all. One that
+    /// ends before a place that is not past the frame's end is not past it
+    /// either. That place is the start of the last child, since a browser takes
+    /// ten times as long to compare the end of a long line (Claude, 2026-12-25).
     fn place(
         &self,
         b: &mut Builder,
@@ -698,17 +729,32 @@ impl Walk<'_> {
         (element, key): (Element, Key),
     ) -> (Placed, Flag) {
         let range = b.text_pattern_range_from_child(self.pattern, element);
-        let before = b.text_range_compare_endpoints(range, self.end, frame.range, self.start);
-        let past = b.text_range_compare_endpoints(range, self.start, frame.range, self.end);
-        let after_start = b.compare(before, self.zero, Comparison::GreaterThan);
-        let before_end = b.compare(past, self.zero, Comparison::LessThan);
-        let within = b.and(after_start, before_end);
+        let from = b.text_range_compare_endpoints(range, self.start, frame.reached, self.end);
+        // One after what is read is after the frame's start.
+        let within = b.compare(from, self.zero, Comparison::GreaterThan);
+        let unsure = b.not(within);
+        b.if_(unsure, |b| {
+            let order = b.text_range_compare_endpoints(range, self.end, frame.range, self.start);
+            let after_start = b.compare(order, self.zero, Comparison::GreaterThan);
+            b.set(within, after_start);
+        });
+        let over = b.new_int(0);
+        let order = b.text_range_compare_endpoints(range, self.end, frame.last, self.start);
+        let far = b.compare(order, self.zero, Comparison::GreaterThanOrEqual);
+        b.if_(far, |b| {
+            let past = b.text_range_compare_endpoints(range, self.start, frame.range, self.end);
+            let before_end = b.compare(past, self.zero, Comparison::LessThan);
+            b.and_assign(within, before_end);
+            let order = b.text_range_compare_endpoints(range, self.end, frame.range, self.end);
+            b.set(over, order);
+        });
         let child = Placed {
             element,
             key,
             range,
             starts: b.new_int(START),
-            from: b.new_int(0),
+            from,
+            over,
         };
         (child, within)
     }
@@ -716,16 +762,13 @@ impl Walk<'_> {
     /// Cuts a child to what is left of `frame`, and fills its cache.
     fn cut(&self, b: &mut Builder, frame: Frame, child: Placed) {
         let (start, end, range) = (self.start, self.end, child.range);
-        let over = b.text_range_compare_endpoints(range, end, frame.range, end);
-        let is_over = b.compare(over, self.zero, Comparison::GreaterThan);
+        let is_over = b.compare(child.over, self.zero, Comparison::GreaterThan);
         b.if_(is_over, |b| {
             let later = b.int(LATER);
             b.add_assign(child.starts, later);
             b.text_range_move_endpoint_by_range(range, end, frame.range, end);
         });
-        let from = b.text_range_compare_endpoints(range, start, frame.reached, end);
-        b.set(child.from, from);
-        let is_early = b.compare(from, self.zero, Comparison::LessThan);
+        let is_early = b.compare(child.from, self.zero, Comparison::LessThan);
         b.if_(is_early, |b| {
             let earlier = b.int(EARLIER);
             b.add_assign(child.starts, earlier);
@@ -761,12 +804,13 @@ impl Walk<'_> {
             );
         });
         b.if_(goes_in, |b| {
-            self.charge(b, cost::FRAME);
+            self.charge(b, cost::FRAME + cost::LAST);
             self.push(b, frame, stack);
             b.set(frame.range, range);
             b.set(frame.children, inside.children);
             let first = b.new_uint(0);
             b.set(frame.next, first);
+            self.set_last(b, frame);
             let start = b.text_range_clone(range);
             b.text_range_move_endpoint_by_range(start, self.end, range, self.start);
             self.got_to(b, frame, start);
@@ -812,149 +856,11 @@ impl Walk<'_> {
                     b.set(frame.children, children);
                     let key = b.array_get_at(kept, one).assume();
                     b.set(frame.key, key);
+                    let two = b.uint(2);
+                    let last = b.array_get_at(kept, two).assume();
+                    b.set(frame.last, last);
                 },
             );
         });
-    }
-
-    /// Emits the text of a range with no child, whole, or split while its
-    /// formatting is mixed; one whose children failed to be read, `failed` not
-    /// zero, with that code for its formatting.
-    fn leaf(&self, b: &mut Builder, range: Range, failed: Number) {
-        let plain = b.not_equal(failed, self.zero);
-        b.if_else(
-            plain,
-            |b| {
-                self.charge(b, cost::TEXT);
-                self.run(b, range, failed);
-            },
-            |b| self.formatted(b, range, &UNITS),
-        );
-    }
-
-    /// One attempt at a run of text: its attributes, then the run or its split
-    /// by the first of `units`.
-    fn formatted(&self, b: &mut Builder, range: Range, units: &[i32]) {
-        self.charge(b, self.text_cost());
-        // The values, or the code their read failed with.
-        let format = b.new_null();
-        let mixed = b.new_bool(false);
-        b.try_catch(
-            |b| {
-                let values = b.new_array();
-                b.set(format.assume(), values);
-                for attribute in &self.asked.attributes {
-                    let is_annotated = *attribute == ANNOTATION_TYPES;
-                    let attribute = b.int(attribute.0);
-                    let value = b.text_range_get_attribute_value(range, attribute);
-                    let several = b.is(TypeTest::MixedAttribute, value);
-                    b.or_assign(mixed, several);
-                    if is_annotated && units.len() == UNITS.len() {
-                        self.annotated(b, value, mixed);
-                    }
-                    let lacks = b.is(TypeTest::NotSupported, value);
-                    // Mixed values are answered only where nothing is split.
-                    if units.is_empty() {
-                        b.or_assign(lacks, several);
-                    }
-                    b.if_(lacks, |b| b.set(value, self.null));
-                    b.array_append(values, value);
-                }
-            },
-            |b, status| {
-                b.set(format.assume(), status);
-                let no = b.bool(false);
-                b.set(mixed, no);
-            },
-        );
-        match units.split_first() {
-            Some((unit, further)) => b.if_else(
-                mixed,
-                |b| self.split(b, range, *unit, further),
-                |b| self.run(b, range, format),
-            ),
-            None => (self.run(b, range, format), ()),
-        };
-    }
-
-    /// Sets `mixed` where the annotation types of a stretch read whole name one,
-    /// which may be of a part of it, as the calls do (`stretch.rs`, `format`).
-    fn annotated(&self, b: &mut Builder, value: Reg<kind::Any>, mixed: Flag) {
-        let is_list = b.is(TypeTest::Array, value);
-        b.if_(is_list, |b| {
-            let (size, none) = (b.array_size(value.assume()), b.uint(0));
-            let some = b.not_equal(size, none);
-            b.or_assign(mixed, some);
-        });
-        let is_one = b.is(TypeTest::Int, value);
-        b.if_(is_one, |b| {
-            let some = b.not_equal(value.assume(), self.zero);
-            b.or_assign(mixed, some);
-        });
-    }
-
-    /// Emits a run of text and `format`, its formatting.
-    fn run<K>(&self, b: &mut Builder, range: Range, format: Reg<K>) {
-        let most = b.int(i32::try_from(MAX_CHUNK_BYTES.saturating_add(1)).unwrap_or(-1));
-        let text = b.text_range_get_text(range, most);
-        let run = b.int(RUN);
-        b.array_append(self.out.pieces, run);
-        b.array_append(self.out.texts, text);
-        b.array_append(self.out.formats, format);
-    }
-
-    /// Emits `range` by `unit`, each piece split by the `further` units when it
-    /// is mixed still, as the calls split it (`stretch.rs`, `split`).
-    fn split(&self, b: &mut Builder, range: Range, unit: i32, further: &[i32]) {
-        let (start, end) = (self.start, self.end);
-        let no = b.bool(false);
-        let (unit, one) = (b.int(unit), b.int(1));
-        let at = b.text_range_clone(range);
-        b.text_range_move_endpoint_by_range(at, end, range, start);
-        let left = b.text_range_clone(range);
-        let (going, stuck) = (b.new_bool(true), b.new_bool(false));
-        b.while_(
-            |b| {
-                let on = b.not(self.stopped);
-                b.and(going, on)
-            },
-            |b| {
-                let piece = |b: &mut Builder| {
-                    self.charge(b, cost::PIECE);
-                    let moved = b.text_range_move(at, unit, one);
-                    let last = b.compare(moved, self.zero, Comparison::LessThanOrEqual);
-                    let order = b.text_range_compare_endpoints(at, start, range, end);
-                    let past = b.compare(order, self.zero, Comparison::GreaterThanOrEqual);
-                    b.or_assign(last, past);
-                    let order = b.text_range_compare_endpoints(at, start, left, start);
-                    let same = b.compare(order, self.zero, Comparison::LessThanOrEqual);
-                    // A unit answered twice in turn: the rest is one piece.
-                    let twice = b.and(same, stuck);
-                    b.or_assign(last, twice);
-                    b.set(stuck, same);
-                    let piece = b.text_range_clone(left);
-                    let not_last = b.not(last);
-                    b.if_else(
-                        last,
-                        |b| b.set(going, no),
-                        |b| b.text_range_move_endpoint_by_range(piece, end, at, start),
-                    );
-                    let moves_on = b.not(same);
-                    let reads = b.or(last, moves_on);
-                    b.if_(reads, |b| {
-                        self.formatted(b, piece, further);
-                        b.if_(not_last, |b| {
-                            b.text_range_move_endpoint_by_range(left, start, at, start);
-                        });
-                    });
-                };
-                self.with_room(b, self.piece_room(), piece, |b| {
-                    let to = b.text_range_clone(left);
-                    b.text_range_move_endpoint_by_range(to, end, left, start);
-                    b.set(self.at, to);
-                    self.stop(b, NO_ROOM);
-                });
-            },
-        );
     }
 }
