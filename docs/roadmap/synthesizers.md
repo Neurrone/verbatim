@@ -12,8 +12,8 @@ Designs: the contract suite and host, restated against the speech reducer: what 
 
 - [ ] Generated tests for OneCore's WAV and mark parsing (any bytes: no panic, no read past the end) and eSpeak NG's mark splitting (every sample delivered once, marks in order).
 - [ ] Synthesizer escapes covering control and NUL characters (J1), tested with SSML, NULs and control characters spoken as text by both built-in drivers.
-- [ ] Verbatim's audio stream tells Windows, as it opens, not to lower it during calls; without this, the reader's own voice drops to a fraction of its volume in a call by Discord, Signal or Phone Link (`nvda/nvdaHelper/local/wasapi.cpp:309` and 694).
-- [ ] Whether the first sound of an utterance is cut once the silence before it is removed, by one test. NVDA plays one silent frame first (`nvda/nvdaHelper/local/wasapi.cpp:361`); Verbatim keeps one stream open.
+- [x] Verbatim's audio stream tells Windows, as it opens, not to lower it during calls; without this, the reader's own voice drops to a fraction of its volume in a call by Discord, Signal or Phone Link (`nvda/nvdaHelper/local/wasapi.cpp:309` and 694). Built in `crates/verbatim-audio-wasapi` ([the audio device](../../books/dev/src/explanation/design/audio-device.md)).
+- [x] The first sound after a pause is heard whole: one silent frame is played first after each stop, as in NVDA (`nvda/nvdaHelper/local/wasapi.cpp:361`), since Windows fades in a stream that starts on a frame that is not silent. Built in `crates/verbatim-audio-wasapi`, whose test `heard` captures what Windows plays.
 
 ### The synthesizers
 
