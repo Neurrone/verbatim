@@ -123,10 +123,10 @@ impl<T: Serialize> Untaken<T> {
 - **A registration item** (built). `registration::Serving::take` is what the registration thread does with an `Asked`: it makes, removes or releases, makes only releases after a panic, and gives the item to hand the root. Each side makes the handlers' sinks and says by `Catch` how a panic is caught. What a reader registers is `Registers`, sealed, with one implementation for each reader.
 - **The event sinks** (built). `callbacks::uia` and `callbacks::win_event` are what a callback does; each side says, by `Callbacks`, where it reads and where it hands what it heard. An event dropped because its reads are already in use is a logged defect. What builds an event is private to the reader rules.
 - **The listener's hooks** (built). `win_event::set_hooks` sets them and says what the root's part holds of them. A hook Windows refused ends the replayed listener before its root's start, with nothing listed.
-- **A key's decision** (built). `KeyDecider::decide` in `crates/verbatim-input/src/deciding.rs` is what the keyboard hook does to decide a key: the order of its reads, the gate that lets a key be held, the presses' numbers and the names its line gives. Each side says, by `KeyReads`, where the reads come from, and only it steps the decision machine, held by `compile_fail` tests (Claude, 2026-12-22). A key's line holds every read, the Alt keys down at a desktop switch and whether an input method composes among them, and the time it was decided by; the replay holds each against its own. Carrying the decision out, by the procedure, is live only.
+- **A key's decision** (built). `KeyDecider::decide` in `crates/verbatim-input/src/deciding.rs` is what the keyboard hook does to decide a key: the order of its reads, the gate that lets a key be held, the presses' numbers and the names its line gives. Each side says, by `KeyReads`, where the reads come from, and only it steps the decision machine, whose methods for that are private to its crate (Claude, 2026-12-22). A key's line holds every read, the Alt keys down at a desktop switch and whether an input method composes among them, and the time it was decided by; the replay holds each against its own. Carrying the decision out, by the procedure, is live only.
 - **A reader's start** (built). `shell::begin` makes its root's start's effects.
 - **A thread's name** (built). `verbatim_recording::threads` names each thread the replay runs: the live thread is spawned with it, and the replay reads its role from it (Claude, 2026-12-22).
-- **What a thread is sent is opaque** (Claude, 2026-12-22): only `Serving::take` opens a `ToWorker` or an `Asked`, held by `compile_fail` tests.
+- **What a thread is sent is opaque** (Claude, 2026-12-22): only `Serving::take` opens a `ToWorker` or an `Asked`.
 - **Saving takes `&self`,** as it does now. A save that empties a cache does not compile, except through a `RefCell`.
 
 ### Where a thread's log ends
@@ -226,7 +226,7 @@ The turn is more than one builder can finish in about 200,000 tokens, so it is t
   - `timer` with a clock that has not reached the due writes no line. This is scripted and replaces the 59 real waits.
   - A message to a child whose pipe is broken has its `send` line, at the next place.
   - `drop_items` keeps an exit that was held before the quit.
-- **`compile_fail`:** opening an `Untaken` outside the loop; making a `Turns`; stepping with a `Time`.
+- **Does not compile:** opening an `Untaken` outside the loop; making a `Turns`; stepping with a `Time`.
 
 ### A recording of a crash (built)
 
@@ -250,7 +250,7 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
 - **Built: workers and the registration thread.** Each holds its thread's own `Turns` and takes each item it is given through them, by `Turn::start`; a job's own clock reads stay `ClockApi` calls. A worker's are made as its thread starts and handed by value to its loop, which gives them back at a panic for the takes that follow. The registration thread's loop is `verbatim-uia`'s queue of works, so its `Turns` are made inside each item's work, over the recorder of the reader that asked (Claude, 2026-12-22): the thread is one for its process, and a test process has several readers, so turns kept between works would take one reader's item in another's log. An item that finds the thread's turns open is a defect, logged, and is kept. With recording off, each such item reads the clock once more than before, for a turn time nothing uses.
 - **Built: the closed list of carriers, and the recorder's raw writes private.** "What stops a new live-only write" says how. The ids are in `verbatim-windows-calls` (`ids.rs`), since a carrier's lines name a pipe's place (Claude, 2026-12-21). Format 15 has no `send` or `take` of a worker's end at its reader's clean end.
   - Tests write a line outside any turn by `verbatim_recording::recorder::testing`, behind the `test-support` feature.
-  - `compile_fail` doc tests: a `send` with neither a `Turn` nor a `Carrier`, a reader's message with neither, a carrier of a kind outside the list, a speech carrier's `send`, a hook's stamp writing a line, a carrier asked for its recorder, and a `Stamped` made outside.
+  - Does not compile: a `send` with neither a `Turn` nor a `Carrier`, a reader's message with neither, a carrier of a kind outside the list, a speech carrier's `send`, a hook's stamp writing a line, a carrier asked for its recorder, and a `Stamped` made outside.
 - **Crates:** `verbatim-windows-calls` (`Turns` and `Stamped`), `verbatim-reader-rules-rewrite`, `verbatim-listener-logic-rewrite`, `verbatim-outpost-logic-rewrite`, `verbatim-live`, `verbatim-process`, `verbatim-speech`, `verbatim-input-windows`, `verbatim-recording`, `verbatim-recording-line`, `verbatim-scenario-replay`, `verbatim-core-shell` (its callers).
 - **Built: `Turns` is sealed** by a private supertrait.
 - **Built: a line after a part is of no turn before it.** A thread writes its part between two turns, so what it writes after the part and before its next input is checked, from a start point there, as a replayed turn's lines are; a deed there that the replay does not make is a miss. Types cannot forbid such a line: a defect logged in Core's wait posts `ErrorLogged` from the log's own callback, and a recorded Windows call needs no `Turn`. An unused `send` there is listed once every line is ("Where a thread's log ends").
@@ -259,7 +259,7 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
 
 - **Crates:** `verbatim-core-shell-logic`, `verbatim-core-shell`, `verbatim-live` (the door), `verbatim-speech`, `verbatim-scenario-replay`. No format change.
 - **Deletes:** `Replaying::taken`, `item` and `apply`; `CoreShell::take` and `make`; `now_us` from the door.
-- **Tests:** existing shell tests move to the shared bodies. Before deleting, list what each copy does that the other does not. `compile_fail`: `now_us` from Core's shell.
+- **Tests:** existing shell tests move to the shared bodies. Before deleting, list what each copy does that the other does not. `now_us` from Core's shell does not compile.
 - **Built with the items, in no step's list before** (Claude, 2026-12-22): Core's reducer is made by `Reducing::reducer`; the ready event's name is parsed by `start::ready_name`; a child's message, its pipe's JSON and its log's name are in `child`; the replay counts a pipe's places with `Places`.
 - **Where each side is right** (Claude, 2026-12-22): a program's exit is always an input, and one not watched is also a logged defect; a refused wake is said and is no miss, since it is Windows' failure and steps nothing.
 - **A child's lifecycle is one type** (Claude, 2026-12-22): `table::Table` in the logic crate holds each launched child's pipe as open, closed or its exit taken, live and replayed. So an end of a child whose pipe the replayed Core never closed is a miss.
@@ -293,7 +293,7 @@ It needs none of the steps below and changes no line kind; a pipe's end as an it
 ### Routes and delivery (built)
 
 - **Crates:** `verbatim-windows-calls`, `verbatim-recording`, `verbatim-core-shell-logic`, `verbatim-core-shell`, `verbatim-reader-rules-rewrite`, `verbatim-live`, `verbatim-process`, `verbatim-speech`, `verbatim-scenario-replay`. Version 19: a hand-off's `send` line names its route.
-- **Tests:** the start-at-each-checkpoint check, failing with something taken before a start point delivered again; a hand-off a replayed thread does not make, listed by its own line, though its root takes the recorded one; a replayed reader's changed message taken in place of the recorded one; a message Core's thread or a reader's root passed over, a miss, and one still waiting, nothing; an extra last message each way is a miss, and so is a message more in one turn; a frame Core writes is recorded as its body; a hand-off on another route is a miss. `compile_fail`: a `send` of a type with no route.
+- **Tests:** the start-at-each-checkpoint check, failing with something taken before a start point delivered again; a hand-off a replayed thread does not make, listed by its own line, though its root takes the recorded one; a replayed reader's changed message taken in place of the recorded one; a message Core's thread or a reader's root passed over, a miss, and one still waiting, nothing; an extra last message each way is a miss, and so is a message more in one turn; a frame Core writes is recorded as its body; a hand-off on another route is a miss. A `send` of a type with no route does not compile.
 
 ### What must come before what
 

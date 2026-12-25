@@ -78,7 +78,7 @@ for crate in CRATES:
                 while not FN.match(lines[j]):
                     j += 1
                 tests.append(record(rel, j + 1, FN.match(lines[j]).group(2), 'test', lines, j))
-        # Doc code blocks that rustdoc runs: no tag, or rust, should_panic, compile_fail, no_run.
+        # Doc code blocks that rustdoc runs: no tag, or rust, should_panic, no_run.
         i = 0
         while i < len(lines):
             m = re.match(r'\s*//[/!]\s*```(.*)$', lines[i])

@@ -310,7 +310,7 @@ Every item is built. A later change to what a recording holds records the scenar
 
 A third change to the queue's or the protocol's design while building the prototype stops the build for Dickson.
 
-- [x] The checks and empty roots, with `compile_fail` doctests. Built: 8c14b1e2f.
+- [x] The checks and empty roots. Built: 8c14b1e2f.
 - [x] The model's messages and their parse. Built: 3788318b6.
 - [x] Core's reducer, queue and held views against scripted peers. Built: 8c14b1e2f.
 - [x] The rig's scripted peers, which replaced the simulator. Built: c538215ff.

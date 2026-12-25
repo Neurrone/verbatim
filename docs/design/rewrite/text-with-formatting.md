@@ -173,15 +173,7 @@ impl<'a, S> Iterator for Children<'a, S> { type Item = Node<'a, S>; /* next */ }
 
 **The subject is a `FormattedTextNodeRef`,** an enum declared and widened as `TextNodeRef` is, whose one variant today is a UI Automation element, so a plain MSAA object does not compile. Each control's reference is one too. It is an enum from the start because a message writes a reference inside an enum under its API's name: another API's text then joins with no change to the references a recording holds. The step's `controls` is another matter: a `ReadSet` writes a list for each API, so its lists are chosen by the subject's API, and a UI Automation subject's request has the MSAA and IAccessible2 lists empty, whatever properties the set names. A later API fills its own lists for its own subjects alone, or Notepad's recorded request would change (Claude, 2026-12-25).
 
-```rust
-/// ```compile_fail,E0308
-/// fn formatted(edit: &CoreRef<PlainMsaaNode>) -> batch::ReadTextWithFormatting {
-///     batch::ReadTextWithFormatting { subject: Subject::from(edit), /* the rest */ }
-/// }
-/// ```
-```
-
-The real doctest writes every field, beside one that compiles with a `CoreRef<UiaNode>`, so that it fails for the subject alone. Whether an element has a text is known only by asking it: one with none answers `StepRefusal::NoText`, as for every text step.
+Whether an element has a text is known only by asking it: one with none answers `StepRefusal::NoText`, as for every text step.
 
 **A classic edit control's text is read by `ReadText`.** One place in Core turns it into the form speech takes: `spoken_text::<S>(at, unit)` of a plan about a node, in `machinery/focus/kept.rs` beside `text_subject`, which already chooses a text step's subject from the node. For an element it adds a `ReadTextWithFormatting<S>`; for a plain MSAA object it adds a `ReadText`, whose chunk `Chunk::unformatted` turns into a `Chunk<Fields<S>>` of one run, every attribute `None`, in no control. An IAccessible2 object and a plain window are refused, as `text_subject` refuses them. Both give the feature the same type, and no feature matches on the API.
 
@@ -542,7 +534,7 @@ One quirk of NVDA is ported as it is: when the walk up ends early, NVDA still re
 
 ## Tests
 
-- **Unit, protocol:** decoding accepts each case under "How each case is represented", and refuses each value the table says it refuses, each broken once on purpose. Each of the two steps refuses the other's answer, and a control with a property missing. The `compile_fail` doctest holds the subject. With the tree view: the children and the parent of each node of a nested list, and 1,024 levels walked.
+- **Unit, protocol:** decoding accepts each case under "How each case is represented", and refuses each value the table says it refuses, each broken once on purpose. Each of the two steps refuses the other's answer, and a control with a property missing. With the tree view: the children and the parent of each node of a nested list, and 1,024 levels walked.
 - **Unit, readers, over the scripted world:** NVDA's walk with a child cut at each side, before, after and empty; the only child being the element itself; a parent with no range; mixed formatting split by format, word and character; the cut at 2,048 controls inside two open ones; text 2,100 controls deep, spoken with its innermost 1,024, and the same with a link starting the line, which still answers 1,024 opening controls; a leaf with the text "OK"; a child that ends where the range starts and one that starts where it ends, neither answered; a range whose children fail, at the top and inside a control, with its text whole and the rest of the unit read; a control answered as null, with text, as a stand-in, and open at the clean place, its text whole each time; a line with no children, pinned at one crossing by the program and at 3 more calls without it. Over several runs: two answers joined; a second run that fails to import, with the window still read by programs; a run that reads nothing; and time running short before a run and during the calls, with the whole text answered and no crossing more; crossings of 5.6 seconds, where the line is still spoken.
 - **Unit, Core:** each pass of a caret key's wait asks plain text, and the spoken read asks `ReadTextWithFormatting` of an element and `ReadText` of a classic edit control, both giving one type. With the text phase's memory: two texts deeper than 1,024 whose depths differ by one are aligned, and only the control that differs is spoken.
 - **Program and calls alike:** the contract suite (`crates/verbatim-api-matrix/src/contract/`) gains the step's case, which its table row requires. The fields of the two ways are compared whole: one format; mixed formats; nested controls cut at each edge; an empty child in the middle, and first. Each is joined at every place where a run can stop, which must give the same list, one inside the split of an annotated stretch among them; and a page changed between two runs is read no further. Its comparison of `languages` goes with the field.
