@@ -128,6 +128,8 @@ struct Child<N> {
     /// The API its node was read through.
     api: NodeApi,
     states: StateSet,
+    /// Whether it says that it has no text pattern.
+    textless: bool,
     /// Its node, kept for a text and a text's next sibling alone.
     node: Option<N>,
     /// The container it lies in, `None` in the dialog itself.
@@ -151,6 +153,8 @@ pub struct Text<'a, N = NodeRef> {
     api: NodeApi,
     /// Its class name.
     class_name: Option<&'a str>,
+    /// Whether it says that it has no text pattern.
+    textless: bool,
     /// The next sibling, when its role is one that a label is said with.
     next: Option<&'a N>,
 }
@@ -166,6 +170,13 @@ impl<'a, N> Text<'a, N> {
     #[must_use]
     pub const fn role(&self) -> Option<Role> {
         self.role
+    }
+
+    /// Whether its element says that it has no text pattern: its text would be
+    /// asked for nothing.
+    #[must_use]
+    pub const fn textless(&self) -> bool {
+        self.textless
     }
 
     /// Its value, of `read` ([`uia::value_of`]).
@@ -210,6 +221,7 @@ impl Descendants {
             api: NodeApi::of_held(&node.node),
             automation_id: node.read.automation_id().or_empty().cloned(),
             class_name: node.read.class_name().or_empty().cloned(),
+            textless: node.read.text_pattern().or_empty() == Some(&false),
         };
         self.push(facts, parent.map(NodePlace::get), node.node);
     }
@@ -222,6 +234,7 @@ struct Facts {
     api: NodeApi,
     automation_id: Option<String>,
     class_name: Option<String>,
+    textless: bool,
 }
 
 impl<N> Descendants<N> {
@@ -232,6 +245,7 @@ impl<N> Descendants<N> {
             api,
             automation_id,
             class_name,
+            textless,
         } = facts;
         let place = self.nodes.len();
         let above = parent.and_then(|parent| self.nodes.get(parent));
@@ -257,6 +271,7 @@ impl<N> Descendants<N> {
             entered,
             api,
             states,
+            textless,
             node,
             parent,
             before,
@@ -317,6 +332,7 @@ impl<N> Descendants<N> {
             role: child.role,
             api: child.api,
             class_name: child.class_name.as_deref(),
+            textless: child.textless,
             next: next.and_then(|next| next.node.as_ref()),
         })
     }

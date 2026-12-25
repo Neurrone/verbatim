@@ -242,7 +242,8 @@ async fn said(cx: &mut Cx, about: &Thing, texts: Vec<Text<'_>>) -> Result<Vec<St
             .take(MAX_STEPS / 2)
             .map(|(text, name)| {
                 let basic = plan.add(ReadStep::<BasicRead>::of(Subject::from(text.node())));
-                let own = has_text(text.node()).map(|subject| {
+                let asks = (!text.textless()).then(|| text.node());
+                let own = asks.and_then(has_text).map(|subject| {
                     plan.add(ReadRange {
                         subject,
                         start: Point::Start,

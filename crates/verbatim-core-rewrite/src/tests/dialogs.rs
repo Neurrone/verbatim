@@ -578,6 +578,31 @@ fn a_dialogs_texts_are_the_objects_own() {
     );
 }
 
+/// A text whose element says that it has no text pattern is asked for no text
+/// of its own; one that does not say so is.
+#[test]
+fn a_dialogs_text_without_a_text_pattern_is_asked_for_none() {
+    let mut rig = enters_a_dialog();
+    let texts = [(6, Some(false)), (7, Some(true)), (8, None)];
+    let nodes = texts.map(|(number, has_text)| {
+        let mut node = child(number, Role::StaticText, &[], None);
+        for read in &mut node.node.values.0 {
+            if let (PropertyId::HasTextPattern, Some(says)) = (read.id, has_text) {
+                read.value = Ok(Some(PropertyValue::Flag(says)));
+            }
+        }
+        node
+    });
+    let walked = from_window(4, part(nodes.into(), ReaderTreeEnd::Done));
+    assert_eq!(rig.answer(APP, walked), ["ask 40 Read Read Read"]);
+    let did = rig.answer(APP, names(&["Pick", "a", "file"]));
+    assert_eq!(did, ["ask 40 Read Read ReadRange Read ReadRange"]);
+    let basic = || StepOutcome::Done(Done::Read(read_of::<BasicRead>(Vec::new())));
+    let own = [basic(), basic(), own_text("one"), basic(), own_text("two")];
+    assert_eq!(rig.answer(APP, answered(own)), SAID);
+    assert_eq!(description(&mut rig).as_deref(), Some("Pick\\none\\ntwo"));
+}
+
 /// A dialog of more texts than one request's steps is read by several.
 #[test]
 fn a_dialogs_texts_past_one_request_are_read_by_several() {

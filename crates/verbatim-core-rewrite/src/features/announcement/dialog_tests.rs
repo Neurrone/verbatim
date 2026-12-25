@@ -28,6 +28,7 @@ fn tree_with(
             api: NodeApi::Uia,
             automation_id: id.map(|(_, id)| (*id).to_owned()),
             class_name: Some(if name == "readme.txt" { "UIItem" } else { "" }.to_owned()),
+            textless: false,
         };
         tree.push(facts, parent, name);
     }
