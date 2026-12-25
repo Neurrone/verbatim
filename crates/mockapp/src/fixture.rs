@@ -200,6 +200,8 @@ struct RawNode {
     #[serde(default)]
     spelling_errors: Vec<(usize, usize)>,
     #[serde(default)]
+    annotations_of_a_part: bool,
+    #[serde(default)]
     bold: Vec<(usize, usize)>,
     #[serde(default)]
     italic: Vec<(usize, usize)>,
@@ -363,6 +365,10 @@ pub(crate) struct FixtureNode {
     /// Stretches of the text that are spelling errors, as UTF-16 offsets
     /// from a start up to an end, served as UIA's annotation types.
     pub(crate) spelling_errors: Vec<(usize, usize)>,
+    /// Whether a range answers the annotations of a part of it as its own, and
+    /// not as mixed, as Word's does (NVDA's `NVDAObjects/UIA/wordDocument.py`,
+    /// 528).
+    pub(crate) annotations_of_a_part: bool,
     /// Stretches of the text in bold, served as UIA's font weight.
     pub(crate) bold: Vec<(usize, usize)>,
     /// Stretches of the text in italics, served as UIA's `IsItalic`; the
@@ -603,6 +609,7 @@ fn convert(
         text: raw.text,
         span: raw.span,
         spelling_errors: raw.spelling_errors,
+        annotations_of_a_part: raw.annotations_of_a_part,
         bold: raw.bold,
         italic: raw.italic,
         italic_fails: raw.italic_fails,

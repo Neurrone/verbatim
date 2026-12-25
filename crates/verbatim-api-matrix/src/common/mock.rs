@@ -113,6 +113,12 @@ impl MockApp {
         Self::start_over(Api::Uia, "lacking.json")
     }
 
+    /// The same over a document (`fixtures/annotated.json`) whose first line,
+    /// asked whole, answers the misspelling of one of its words as its own.
+    pub fn start_annotated() -> Self {
+        Self::start_over(Api::Uia, "annotated.json")
+    }
+
     /// The same over a text field alone, whose text is that of `fixture` and
     /// moves a point from its last unit to its end, answering that it moved.
     pub fn start_ending(fixture: &str) -> Self {

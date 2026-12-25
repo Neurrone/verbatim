@@ -31,14 +31,16 @@ impl<P: Apis> Walk<'_, P> {
     }
 
     /// Reads `range` as one run, or split by the first of `further` when its
-    /// formatting is mixed. With none left, what is mixed is not said.
+    /// formatting is mixed, or when it is whole and answers an annotation, which
+    /// may be of a part of it: pieces that are alike are joined again. With none
+    /// left, what is mixed is not said.
     fn whole(
         &mut self,
         range: &P::Range,
         plain: Option<&[u16]>,
         further: &[TextUnit],
     ) -> Result<(), Stop> {
-        match self.format(range, further.is_empty())? {
+        match self.format(range, further)? {
             Some(format) => self.run(range, plain, format),
             None => self.split(range, further),
         }
@@ -63,12 +65,12 @@ impl<P: Apis> Walk<'_, P> {
         Ok(())
     }
 
-    /// The formatting of `range`, `None` when it is mixed and may be split.
+    /// The formatting of `range`, `None` when it is to be split by `further`.
     /// One that cannot be read leaves the text.
     fn format(
         &mut self,
         range: &P::Range,
-        last: bool,
+        further: &[TextUnit],
     ) -> Result<Option<Result<Format, AppFailure>>, Stop> {
         let ids = self.attributes.clone();
         let values = match alone(self.on()?.attributes(range, &ids)) {
@@ -84,7 +86,8 @@ impl<P: Apis> Walk<'_, P> {
             ids: &ids,
             values: &values,
         };
-        if !last && attributes.mixed() {
+        let whole = further.len() == UNITS.len();
+        if !further.is_empty() && (attributes.mixed() || whole && attributes.annotated()) {
             return Ok(None);
         }
         Ok(Some(Ok(self.said_by(&attributes)?)))

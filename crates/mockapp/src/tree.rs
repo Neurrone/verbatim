@@ -124,6 +124,8 @@ pub(crate) struct NodeData {
 )]
 pub(crate) struct Formats {
     pub(crate) spelling_errors: Vec<(usize, usize)>,
+    /// See [`crate::fixture::NodeSpec::annotations_of_a_part`].
+    pub(crate) annotations_of_a_part: bool,
     pub(crate) bold: Vec<(usize, usize)>,
     pub(crate) italic: Vec<(usize, usize)>,
     pub(crate) italic_fails: bool,
@@ -315,6 +317,7 @@ fn insert(
         caret_at_end: false,
         formats: Formats {
             spelling_errors: node.spelling_errors,
+            annotations_of_a_part: node.annotations_of_a_part,
             bold: node.bold,
             italic: node.italic,
             italic_fails: node.italic_fails,
@@ -394,6 +397,7 @@ mod tests {
             text: None,
             span: None,
             spelling_errors: Vec::new(),
+            annotations_of_a_part: false,
             bold: Vec::new(),
             italic: Vec::new(),
             italic_fails: false,

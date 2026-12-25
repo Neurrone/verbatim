@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use verbatim_log::LineKind;
+use verbatim_model::FormatAttribute;
+use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::FormattedTextNodeRef;
 use verbatim_protocol::peer::batch::{
     Done, Op, Piece, ReaderFormattedChunks, StepOutcome, Subject,
@@ -18,7 +20,7 @@ use verbatim_test_log::logged;
 use verbatim_win32::calls;
 
 use crate::common::{Driver, MockApp, Outcome, Reader, batch, element, path, window};
-use crate::uia::step_read_text_with_formatting::{lines, lines_with, of_uia, said};
+use crate::uia::step_read_text_with_formatting::{lines, lines_asking, lines_with, of_uia, said};
 
 /// What one way read: the answer in words that hold no id, whole, how many calls
 /// into the application it took, and how long.
@@ -139,6 +141,41 @@ fn what_a_control_lacks_is_read_as_by_calls() {
         lines_with(page, 1, &of_uia())
     });
     assert_eq!(programs.calls, 1);
+}
+
+/// A line that answers one word's misspelling for the whole of it is split, by
+/// programs as by calls, and only the word is misspelled; a line with none is
+/// one run.
+#[test]
+#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
+fn an_annotation_of_a_part_is_found() {
+    let spelling = [FormatAttribute::SpellingErrors];
+    let [programs, _] = both_of(&mut MockApp::start_annotated(), None, |page| {
+        lines_asking(page, 2, &[PropertyId::AutomationId], &spelling)
+    });
+    let chunks = programs.read.chunks.iter();
+    let runs = chunks.map(|chunk| {
+        let pieces = chunk.fields().pieces();
+        let runs = pieces.iter().filter_map(|piece| {
+            let Piece::Run(run) = piece else {
+                return None;
+            };
+            let format = run.format.as_ref().expect("a format");
+            Some((run.end, format.spelling_error == Some(true)))
+        });
+        runs.collect::<Vec<_>>()
+    });
+    let expected = [
+        vec![
+            (4, false),
+            (10, true),
+            (15, false),
+            (19, false),
+            (20, false),
+        ],
+        vec![(5, false)],
+    ];
+    assert_eq!(runs.collect::<Vec<_>>(), expected);
 }
 
 /// The lines of `app`'s page by calls, and by programs lent at most the least

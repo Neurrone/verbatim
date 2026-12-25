@@ -1,0 +1,34 @@
+{
+ "id": "root",
+ "role": "window",
+ "name": "Matrix Window",
+ "children": [
+  {
+   "id": "page",
+   "automation_id": "page",
+   "role": "document",
+   "name": "Annotated page",
+   "text": "one wrongg two link\nfine\n",
+   "moves_to_the_end": true,
+   "spelling_errors": [
+    [
+     4,
+     10
+    ]
+   ],
+   "annotations_of_a_part": true,
+   "children": [
+    {
+     "id": "link",
+     "automation_id": "link",
+     "role": "link",
+     "name": "link",
+     "span": [
+      15,
+      19
+     ]
+    }
+   ]
+  }
+ ]
+}

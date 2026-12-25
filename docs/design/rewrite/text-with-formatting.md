@@ -373,7 +373,7 @@ The step is two shapes in its program: `ReadText`, for the plain text of every u
 
 - **The walk up:** take the enclosing element, or its parent, until the text's own element; add its start and edges.
 - **A control's contents:** take the next child. Skip it, or cut it to the range, read the text before it, add its start and go in. After the last, read the text left and add the end. The reads of a child are caught together: one that fails skips the child, whose text is then read with the text around it. A failed `GetChildren` is caught too, and gives the range's text and the failure.
-- **A stretch of text:** whole, then by format, word and character while a value is mixed.
+- **A stretch of text:** whole, then by format, word and character while a value is mixed. One that answers an annotation whole is split by format too, by programs and calls alike, because Word answers a part's annotation for the whole (`NVDAObjects/UIA/wordDocument.py:528`); pieces that prove alike are joined again (Claude, 2026-12-25).
 
 It counts each pass's declared worst cost, and stops before a pass that could take the whole program past 10,000.
 

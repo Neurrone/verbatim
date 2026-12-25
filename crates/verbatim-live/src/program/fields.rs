@@ -17,15 +17,18 @@
 
 use verbatim_model::MAX_CHUNK_BYTES;
 use verbatim_uia_rops::{Builder, Comparison, NavigationDirection, Reg, TypeTest, kind};
-use verbatim_windows_calls::api::program::{
-    FieldPiece, Fields, FieldsEnd, FieldsFrom, FieldsPlace, Spot,
-};
+use verbatim_windows_calls::api::program::{Fields, FieldsFrom, FieldsPlace, Spot};
+use verbatim_windows_calls::api::uia::UiaAttributeId;
 use windows::Win32::UI::Accessibility::{
     TextPatternRangeEndpoint_End, TextPatternRangeEndpoint_Start, TextUnit_Character,
-    TextUnit_Format, TextUnit_Word, UIA_RuntimeIdPropertyId,
+    TextUnit_Format, TextUnit_Word, UIA_AnnotationTypesAttributeId, UIA_RuntimeIdPropertyId,
 };
 
 use super::elements::{self, Elements};
+use super::pieces::{
+    EARLIER, EMPTY, END, LATER, LEAF, NO_ROOM, NO_RUNTIME_ID, RUN, START, TOO_DEEP, WHOLE,
+};
+pub use super::pieces::{end, piece};
 
 type Range = Reg<kind::TextRange>;
 type Element = Reg<kind::Element>;
@@ -36,67 +39,11 @@ type List = Reg<kind::Array>;
 /// An element's runtime id as text.
 type Key = Reg<kind::Str>;
 
-/// What a piece is: a run of text, whose text and format are the next of their
-/// lists.
-const RUN: i32 = 0;
-/// The innermost control ends. Those around the range are not ended.
-const END: i32 = 1;
-/// A control starts, its element the next of the elements; [`EARLIER`],
-/// [`LEAF`], [`EMPTY`] and [`LATER`] are added to it.
-const START: i32 = 16;
-/// It had started before the range.
-const EARLIER: i32 = 1;
-/// It has no child but itself.
-const LEAF: i32 = 2;
-/// Its range is empty.
-const EMPTY: i32 = 4;
-/// It goes on past the range.
-const LATER: i32 = 8;
-
-/// The range was read to its end.
-const WHOLE: i32 = 0;
-/// There was no room for more: another run can go on.
-const NO_ROOM: i32 = 1;
-/// A control gives no runtime id, by which the program knows one.
-const NO_RUNTIME_ID: i32 = 2;
-/// There was no room for the controls around the range.
-const TOO_DEEP: i32 = 3;
-
-/// What the code of an end says, none for one the program does not write.
-#[must_use]
-pub const fn end(code: i32) -> Option<FieldsEnd> {
-    Some(match code {
-        WHOLE => FieldsEnd::Whole,
-        NO_ROOM => FieldsEnd::NoRoom,
-        NO_RUNTIME_ID => FieldsEnd::NoRuntimeId,
-        TOO_DEEP => FieldsEnd::TooDeep,
-        _ => return None,
-    })
-}
-
-/// What the code of a piece says, none for one the program does not write.
-#[must_use]
-pub fn piece(code: i32) -> Option<FieldPiece> {
-    Some(match code {
-        RUN => FieldPiece::Run,
-        END => FieldPiece::End,
-        _ => {
-            let flags = code.checked_sub(START)?;
-            if !(0..=EARLIER | LEAF | EMPTY | LATER).contains(&flags) {
-                return None;
-            }
-            FieldPiece::Start {
-                earlier: flags & EARLIER != 0,
-                leaf: flags & LEAF != 0,
-                empty: flags & EMPTY != 0,
-                later: flags & LATER != 0,
-            }
-        }
-    })
-}
-
 /// The units a stretch of mixed formatting is split by, in turn.
 const UNITS: [i32; 3] = [TextUnit_Format.0, TextUnit_Word.0, TextUnit_Character.0];
+
+/// The attribute whose value for a whole may be a part's alone.
+const ANNOTATION_TYPES: UiaAttributeId = UiaAttributeId(UIA_AnnotationTypesAttributeId.0);
 
 /// What the parts of the program execute at most, which it is charged: the
 /// matrix holds the sum charged to what a run is counted to execute.
@@ -123,6 +70,8 @@ mod cost {
     pub(super) const TEXT: i32 = 32;
     /// One attribute of it.
     pub(super) const ATTRIBUTE: i32 = 9;
+    /// What the annotation types tell of a stretch read whole.
+    pub(super) const ANNOTATED: i32 = 8;
     /// A range taken up again from the run before.
     pub(super) const RESUMED: i32 = 28;
     /// A control open in it, but for each number of its runtime id.
@@ -337,7 +286,10 @@ impl Walk<'_> {
     /// What a run of text costs at most, before a split of it.
     fn text_cost(&self) -> i32 {
         let attributes = i32::try_from(self.asked.attributes.len()).unwrap_or(i32::MAX);
-        cost::TEXT.saturating_add(attributes.saturating_mul(cost::ATTRIBUTE))
+        let annotated = i32::from(self.asked.attributes.contains(&ANNOTATION_TYPES));
+        cost::TEXT
+            .saturating_add(attributes.saturating_mul(cost::ATTRIBUTE))
+            .saturating_add(annotated.saturating_mul(cost::ANNOTATED))
     }
 
     /// Room for a step of a split, which any room asked for after a split is
@@ -892,10 +844,14 @@ impl Walk<'_> {
                 let values = b.new_array();
                 b.set(format.assume(), values);
                 for attribute in &self.asked.attributes {
+                    let is_annotated = *attribute == ANNOTATION_TYPES;
                     let attribute = b.int(attribute.0);
                     let value = b.text_range_get_attribute_value(range, attribute);
                     let several = b.is(TypeTest::MixedAttribute, value);
                     b.or_assign(mixed, several);
+                    if is_annotated && units.len() == UNITS.len() {
+                        self.annotated(b, value, mixed);
+                    }
                     let lacks = b.is(TypeTest::NotSupported, value);
                     // Mixed values are answered only where nothing is split.
                     if units.is_empty() {
@@ -919,6 +875,22 @@ impl Walk<'_> {
             ),
             None => (self.run(b, range, format), ()),
         };
+    }
+
+    /// Sets `mixed` where the annotation types of a stretch read whole name one,
+    /// which may be of a part of it, as the calls do (`stretch.rs`, `format`).
+    fn annotated(&self, b: &mut Builder, value: Reg<kind::Any>, mixed: Flag) {
+        let is_list = b.is(TypeTest::Array, value);
+        b.if_(is_list, |b| {
+            let (size, none) = (b.array_size(value.assume()), b.uint(0));
+            let some = b.not_equal(size, none);
+            b.or_assign(mixed, some);
+        });
+        let is_one = b.is(TypeTest::Int, value);
+        b.if_(is_one, |b| {
+            let some = b.not_equal(value.assume(), self.zero);
+            b.or_assign(mixed, some);
+        });
     }
 
     /// Emits a run of text and `format`, its formatting.

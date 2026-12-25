@@ -7,6 +7,7 @@
 pub mod elements;
 mod emit;
 pub mod fields;
+mod pieces;
 
 use windows::Win32::Foundation::E_NOINTERFACE;
 use windows::Win32::System::Variant::{

@@ -167,6 +167,14 @@ impl Attributes<'_> {
         }
     }
 
+    /// Whether it names an annotation, which may be of a part of the range
+    /// alone: Word answers a part's for the whole ("an entire text chunk can give
+    /// valid annotation types", `NVDAObjects/UIA/wordDocument.py`, 526 to 534).
+    pub(super) fn annotated(&self) -> bool {
+        self.annotations()
+            .is_some_and(|types| types.iter().any(|kind| *kind != 0))
+    }
+
     /// Its place against the line: on it only where the provider says that it
     /// is neither above nor below.
     fn position(&self) -> Option<TextPosition> {
@@ -395,5 +403,28 @@ mod tests {
         assert_eq!(format.spelling_error, None);
         let past = [(STYLE_ID, Attribute::Value(Value::I4(70010)))];
         assert_eq!(read(&[FormatAttribute::Headings], &past).heading, None);
+    }
+
+    /// A list and one alone name an annotation; an empty list, none, zero and
+    /// what is mixed name none.
+    #[test]
+    fn an_annotation_is_named_by_a_list_or_alone() {
+        let named = |value| {
+            let values = [Attribute::Value(value)];
+            let attributes = Attributes {
+                asked: FormatSet::of(&[FormatAttribute::SpellingErrors]),
+                ids: &[ANNOTATION_TYPES],
+                values: &values,
+            };
+            attributes.annotated()
+        };
+        assert!(named(Value::I4s(vec![60001])) && named(Value::I4(60001)));
+        let none = [
+            Value::I4s(Vec::new()),
+            Value::I4(0),
+            Value::Absent,
+            Value::Mixed,
+        ];
+        assert!(!none.into_iter().any(named));
     }
 }

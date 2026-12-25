@@ -47,12 +47,27 @@ pub fn lines_with(
     count: u16,
     properties: &[PropertyId],
 ) -> Op {
+    lines_asking(
+        subject,
+        count,
+        properties,
+        &[FormatAttribute::FontAttributes],
+    )
+}
+
+/// The same with `formats` read of each run.
+pub fn lines_asking(
+    subject: Subject<FormattedTextNodeRef>,
+    count: u16,
+    properties: &[PropertyId],
+    formats: &[FormatAttribute],
+) -> Op {
     Op::ReadTextWithFormatting(BatchStep::boxed(ReadTextWithFormatting {
         subject,
         at: Point::Start,
         unit: TextUnit::Line,
         count,
-        formats: FormatSet::of(&[FormatAttribute::FontAttributes]),
+        formats: FormatSet::of(formats),
         controls: ReadSet::of_an_element(properties),
         char_offset: true,
     }))

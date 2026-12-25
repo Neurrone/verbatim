@@ -343,7 +343,10 @@ impl ITextRangeProvider_Impl for TextRange_Impl {
                 None => sentinel_variant(unsafe { UiaGetReservedMixedAttributeValue() }?),
             },
             UIA_AnnotationTypesAttributeId => {
-                if within(&formats.spelling_errors, start, end) {
+                if within(&formats.spelling_errors, start, end)
+                    || formats.annotations_of_a_part
+                        && touches(&formats.spelling_errors, start, end)
+                {
                     let spelling = ANNOTATION_SPELLING_ERROR;
                     // SAFETY: a one-element vector of plain integers, the
                     // pointer to a local the call copies.
