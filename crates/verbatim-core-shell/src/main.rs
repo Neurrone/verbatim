@@ -56,7 +56,7 @@ use verbatim_live::core_shell::door::launch::{DUMPS, GENERATION, OutpostOptions,
 use verbatim_live::core_shell::door::launch::{InheritedSection, Recording, set_once};
 use verbatim_live::core_shell::door::panics::{self, Panicked, Policy};
 use verbatim_live::core_shell::door::process::{ProcessRead, read_process, this_process};
-use verbatim_live::core_shell::door::process::{end_without_detach, own_integrity};
+use verbatim_live::core_shell::door::process::{end_without_detach, own_integrity, windows_build};
 use verbatim_live::core_shell::door::run::report_error;
 use verbatim_live::core_shell::door::run::{self as log, LogFolder};
 use verbatim_log::Category;
@@ -217,7 +217,10 @@ fn main() -> ExitCode {
         (settings.reader, spoken),
         launcher,
         ignored,
-        (own, own_integrity, announcement(&arguments.recording)),
+        (
+            (own, own_integrity, windows()),
+            announcement(&arguments.recording),
+        ),
         ((keys, keyboard), (speech, renderer), ready, menu),
         (link, pipe.clone(), fault, dumps),
     );
@@ -538,6 +541,20 @@ fn sound_file(generation: NonZeroU32, recording: &GenerationRecording) -> Option
         }
         GenerationRecording::Records { .. } | GenerationRecording::DoesNotRecord => None,
     }
+}
+
+/// The build of the Windows Core runs on, none for one that cannot be read,
+/// which is logged.
+fn windows() -> Option<u32> {
+    windows_build()
+        .inspect_err(|error| {
+            verbatim_log::warning!(
+                Category::Processes,
+                error,
+                "Windows' build cannot be read, so no rule's test of it holds"
+            );
+        })
+        .ok()
 }
 
 #[cfg(test)]

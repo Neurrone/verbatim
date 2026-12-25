@@ -77,8 +77,8 @@ pub mod recording {
     pub use verbatim_process::guardian::requests::CoreEnd;
 }
 
-/// A process's end and the waits on it, Core's own integrity level,
-/// read once at its start and carried in its recorded start facts, and the
+/// A process's end and the waits on it, Core's own integrity level and
+/// Windows' build, each read once at its start and carried in its recorded start facts, and the
 /// parse of a test's start fault.
 pub mod process {
     pub use verbatim_process::child::end_without_detach;
@@ -86,6 +86,7 @@ pub mod process {
     pub use verbatim_process::start_fault;
     pub use verbatim_reader_rules_rewrite::answers::windows::RunState;
     pub use verbatim_win32::integrity::own_integrity;
+    pub use verbatim_win32::machine::windows_build;
     pub use verbatim_win32::process::{ExitWait, Exiting};
 }
 

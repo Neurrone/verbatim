@@ -20,7 +20,7 @@ use verbatim_windows_calls::object::ObjectId;
 
 use super::super::calls_tests::{NOTEPAD, Reader, facts, notepad, place};
 use super::{FORM, WHOLE, always, holds_of_none, msaa_ids, place_in};
-use crate::platform::{CallError, Condition, GoneBy, Value};
+use crate::platform::{Ancestor, CallError, Condition, GoneBy, Value};
 use crate::scripted::{Script, el};
 use crate::values::cache_for;
 use crate::values::uia::NATIVE_WINDOW;
@@ -584,6 +584,56 @@ fn a_node_answers_its_always_set_and_the_sets_its_matchers_choose() {
         answered,
         [vec![NativeWindow, AutomationId], vec![NativeWindow]]
     );
+}
+
+/// A walk asks Windows for its nodes' windows' facts once for all in one window:
+/// each more of them costs a walk that reads the facts what it costs any other.
+#[test]
+fn a_walk_reads_a_windows_facts_once_for_its_nodes() {
+    let calls = |set: &[PropertyId], names: &[&'static str]| {
+        let cache = cache_for(&ReadSet::<NodeRef>::of(set).of_uia());
+        let mut reader = Reader::new();
+        let script = reader.script();
+        pane(script);
+        let (mut from, mut step) = (el("pane"), TreeStep::FirstChild);
+        for child in names {
+            let answer = Ok(Some(el(child)));
+            script.walk(from, step, &Condition::Control, &cache, answer);
+            script.caches(child, NATIVE_WINDOW, &Value::I4(34));
+            identify(script, child, own_id(child));
+            (from, step) = (el(child), TreeStep::Next);
+        }
+        script.walk(from, step, &Condition::Control, &cache, Ok(None));
+        script.ancestor(PANE, Ancestor::Root, Some(PANE));
+        if !set.is_empty() {
+            script.ancestor(PANE, Ancestor::Parent, None);
+        }
+        let outcomes = reader.ask(vec![Op::Subtree(BatchStep::boxed(Subtree::Raw {
+            start: Subject::<CoreRef<UiaNode>>::window(PANE).into(),
+            enter: Some(holds_of_none()),
+            levels: DepthAndPause::default(),
+            order: WalkOrder::Depth,
+            reads: NodeReads::always(ReadSet::of(set)),
+            budget: Budget::MAX,
+        }))]);
+        let said = format!("{outcomes:?}");
+        assert_eq!(
+            said.matches("id: WindowClass").count(),
+            if set.is_empty() { 0 } else { names.len() },
+            "{said}"
+        );
+        reader.script().answered()
+    };
+    let facts = [
+        PropertyId::WindowClass,
+        PropertyId::WindowControlId,
+        PropertyId::ParentWindowClass,
+        PropertyId::TopLevelWindowClass,
+    ];
+    let more = |set: &[PropertyId]| {
+        calls(set, &["group", "button", "check"]) - calls(set, &["group", "button"])
+    };
+    assert_eq!(more(&facts), more(&[]));
 }
 
 /// The form's client object, an MSAA one.

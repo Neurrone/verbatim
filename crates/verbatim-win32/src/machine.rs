@@ -27,18 +27,27 @@ pub struct WindowsFacts {
     pub uia_core: String,
 }
 
+/// The build number of the Windows this process runs on.
+///
+/// # Errors
+///
+/// A value the registry does not give, with what it was.
+pub fn windows_build() -> Result<u32, String> {
+    let build = registry_text(w!("CurrentBuildNumber"))?;
+    String::from_utf16(&build)
+        .ok()
+        .filter(|text| text.bytes().all(|byte| byte.is_ascii_digit()))
+        .and_then(|text| text.parse().ok())
+        .ok_or_else(|| format!("CurrentBuildNumber {build:?} is no number"))
+}
+
 /// Reads the Windows this process runs on.
 ///
 /// # Errors
 ///
 /// A value the registry or the file does not give, with what it was.
 pub fn windows_facts() -> Result<WindowsFacts, String> {
-    let build = registry_text(w!("CurrentBuildNumber"))?;
-    let build = String::from_utf16(&build)
-        .ok()
-        .filter(|text| text.bytes().all(|byte| byte.is_ascii_digit()))
-        .and_then(|text| text.parse().ok())
-        .ok_or_else(|| format!("CurrentBuildNumber {build:?} is no number"))?;
+    let build = windows_build()?;
     let mut revision = 0_u32;
     registry(w!("UBR"), RRF_RT_REG_DWORD, as_bytes(&mut revision))?;
     Ok(WindowsFacts {

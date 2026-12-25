@@ -310,6 +310,36 @@ marker!(
     Text
 );
 marker!(
+    /// [`PropertyId::TopLevelWindowClass`].
+    TopLevelWindowClass,
+    String,
+    Text
+);
+marker!(
+    /// [`PropertyId::ControllerFor`].
+    ControllerFor,
+    Vec<crate::objects::RuntimeId>,
+    RuntimeIds
+);
+marker!(
+    /// [`PropertyId::LiveSetting`].
+    LiveSetting,
+    crate::LiveSetting,
+    LiveSetting
+);
+marker!(
+    /// [`PropertyId::LegacyState`].
+    LegacyState,
+    i32,
+    Integer
+);
+marker!(
+    /// [`PropertyId::LegacyDescription`].
+    LegacyDescription,
+    String,
+    Text
+);
+marker!(
     /// [`PropertyId::Ia2Attributes`].
     Ia2Attributes,
     super::Attributes,

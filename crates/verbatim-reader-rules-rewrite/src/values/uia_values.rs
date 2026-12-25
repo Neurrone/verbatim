@@ -3,17 +3,19 @@
 use verbatim_log::{self as log, Category};
 use verbatim_model::objects::RuntimeId;
 use verbatim_model::property::{Number, PropertyValue};
-use verbatim_model::{CellPosition, Pid, Role, State, StateSet, TableCounts, WindowHandle};
+use verbatim_model::{
+    CellPosition, LiveSetting, Pid, Role, State, StateSet, TableCounts, WindowHandle,
+};
 use verbatim_protocol::peer::{AppFailure, CachedId, UiaProperty};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{Gated, Witnessed};
 
 use super::roles::role_of_type;
-use super::{Asked, Nearest, cached, facts, own_window_read, parent_class, rect, uia};
+use super::{Asked, Nearest, cached, class_above, facts, own_window_read, rect, uia};
 use crate::api_reads::{self, CachedRead, UiaConversion, UiaRead, uia_read};
 use crate::platform::{
-    Access, Apis, Call, CallError, CallErrorExt as _, CallbackApis, Platform, Tally, Value,
-    WindowFacts, WindowReads,
+    Access, Ancestor, Apis, Call, CallError, CallErrorExt as _, CallbackApis, Platform, Tally,
+    Value, WindowFacts, WindowReads,
 };
 
 /// `value` as a text that no element is without, empty for one that gives
@@ -37,6 +39,17 @@ pub(crate) fn text_of(value: Value) -> String {
 /// of a type no reader reads does.
 fn finite(number: f64) -> Call<Number> {
     Number::finite(number).ok_or(CallError::Failed(AppFailure::Unreadable))
+}
+
+/// UI Automation's `LiveSetting` of `number`: one it does not define fails the
+/// property's read, as a value of a type no reader reads does.
+const fn live_setting(number: i32) -> Call<LiveSetting> {
+    match number {
+        0 => Ok(LiveSetting::Off),
+        1 => Ok(LiveSetting::Polite),
+        2 => Ok(LiveSetting::Assertive),
+        _ => Err(CallError::Failed(AppFailure::Unreadable)),
+    }
 }
 
 /// The values of an element's properties read from its cache and Windows'
@@ -240,9 +253,29 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
             }
             UiaConversion::NearestWindowParentClass => {
                 let window = self.nearest_window()?;
-                parent_class(&mut WindowReads::new(&mut *self.api), window)?
-                    .map(PropertyValue::Text)
+                class_above(
+                    &mut WindowReads::new(&mut *self.api),
+                    window,
+                    Ancestor::Parent,
+                )?
+                .map(PropertyValue::Text)
             }
+            UiaConversion::NearestWindowTopLevelClass => {
+                let window = self.nearest_window()?;
+                class_above(
+                    &mut WindowReads::new(&mut *self.api),
+                    window,
+                    Ancestor::Root,
+                )?
+                .map(PropertyValue::Text)
+            }
+            UiaConversion::Integer => {
+                number_of(&self.ask(first).or_fail()?).map(PropertyValue::Integer)
+            }
+            UiaConversion::LiveSetting => number_of(&self.ask(first).or_fail()?)
+                .map(live_setting)
+                .transpose()?
+                .map(PropertyValue::LiveSetting),
             // TODO(port): the drop-down list of a Windows Forms combo box.
             UiaConversion::WinFormsComboBoxList => None,
         })
@@ -390,7 +423,8 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
         };
         set(State::HasComment, comment);
         set(State::Dragging, self.set_or_unset(uia::IS_GRABBED)?);
-        // TODO(port): a menu item's checked state in its legacy MSAA state.
+        // TODO(port): a menu item's checked state in its legacy MSAA state, which
+        // `PropertyId::LegacyState` answers and nothing uses yet.
         Ok(states.of_role(role))
     }
 }
@@ -420,6 +454,7 @@ impl<P: Apis> Uia<'_, P> {
             UiaRead::Value => self.value(uia::VALUE)?.map(PropertyValue::Text),
             UiaRead::RuntimeId => self.runtime_id()?.map(PropertyValue::RuntimeId),
             UiaRead::ContainingGrid => self.containing_grid()?.map(PropertyValue::RuntimeId),
+            UiaRead::ControllerFor => self.controller_for()?.map(PropertyValue::RuntimeIds),
             UiaRead::RowHeaderText => self
                 .header_text(uia::ROW_HEADER_ITEMS)?
                 .map(PropertyValue::Text),
@@ -502,8 +537,8 @@ impl<P: Apis> Uia<'_, P> {
     /// The `Value` pattern's value, else the `RangeValue` pattern's as a
     /// whole number, asked only without the first
     /// (`NVDAObjects/UIA/__init__.py` 2358 to 2375), an empty value being one;
-    /// none for File Explorer's items, whose value is their name again (NVDA's
-    /// `UIItem`). A combo box, or a looping selector's list, with no `Value`
+    /// a value of File Explorer's items, their name again, included, which Core
+    /// leaves out (`objects::uia` there). A combo box, or a looping selector's list, with no `Value`
     /// pattern has its first selected element's name
     /// (`ComboBoxWithoutValuePattern`, 1377 to 1386 and 2746 to 2766); a
     /// progress bar its range value as a percentage of its range
@@ -513,9 +548,6 @@ impl<P: Apis> Uia<'_, P> {
     fn value(&mut self, value: UiaPropertyId) -> Call<Option<String>> {
         let mut cached = self.cached();
         let class = text_of(cached.ask(uia::CLASS_NAME).or_fail()?);
-        if class == "UIItem" {
-            return Ok(None);
-        }
         let control_type = number_of(&cached.ask(uia::CONTROL_TYPE).or_fail()?);
         let looping = class.contains("LoopingSelector");
         let selector = control_type == Some(uia::COMBO_BOX_TYPE)

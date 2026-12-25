@@ -277,7 +277,7 @@ fn the_desktops_registrations_are_nvdas() {
         ),
         (EventKind::UiaSelectionAdded, event(20010), &[]),
         (EventKind::UiaSelectionRemoved, event(20011), &[]),
-        (EventKind::UiaLiveRegionChanged, event(20024), &[]),
+        (EventKind::UiaLiveRegionChanged, event(20024), &[30135]),
         (EventKind::UiaToolTipOpened, event(20000), &[]),
         (EventKind::UiaSystemAlert, event(20023), &[]),
         (EventKind::UiaLayoutInvalidated, event(20008), &[]),

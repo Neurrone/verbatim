@@ -248,9 +248,8 @@ fn each_property_is_of_the_apis_that_read_it() {
             "{id:?}"
         );
     }
-    // The table's split: eighteen common, eighteen UI Automation's alone,
-    // five MSAA's alone and two `IAccessible2`'s alone.
-    assert_eq!(common, 18);
+    // Those both read; the rest are one API's alone.
+    assert_eq!(common, 19);
 }
 
 /// A list a set's type cannot read that is not empty does not decode, and

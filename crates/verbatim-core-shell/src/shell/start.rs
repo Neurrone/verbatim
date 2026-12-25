@@ -69,7 +69,10 @@ impl Start {
         (settings, spoken): (ReaderSettings, SpeechSettings),
         launcher: Launcher,
         ignored: IgnoredProcesses,
-        (own, own_integrity, announcement): (ProcessRun, Integrity, Option<Message>),
+        ((own, own_integrity, windows), announcement): (
+            (ProcessRun, Integrity, Option<u32>),
+            Option<Message>,
+        ),
         ((keys, keyboard), (speech, renderer), ready, menu): (
             (KeysStart, Keyboard),
             (SpeechStart, Renderer),
@@ -84,6 +87,7 @@ impl Start {
             speech: spoken,
             own,
             own_integrity,
+            windows,
             announcement,
             recording: dumps.recording.folder().cloned(),
         });

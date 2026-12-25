@@ -272,6 +272,17 @@ impl FocusTextKind {
     }
 }
 
+/// How urgent a live region's changes are: UI Automation's `LiveSetting`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LiveSetting {
+    /// No live region's.
+    Off,
+    /// To be said when the user is idle.
+    Polite,
+    /// To be said at once.
+    Assertive,
+}
+
 /// What kind of change a UI Automation notification reports: UIA's
 /// `NotificationKind`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

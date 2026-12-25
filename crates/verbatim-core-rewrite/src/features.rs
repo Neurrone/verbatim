@@ -23,7 +23,7 @@ use crate::machinery::focus;
 use crate::machinery::queue::{Entry, Running};
 use crate::machinery::started::StartedPlace;
 use crate::machinery::{applications, desktop, drain, events as handling, message, peers};
-use crate::objects::behaviours;
+use crate::objects::{behaviours, uia};
 
 property_set! {
     /// What Core keeps of the focus and of each ancestor it enters, in the
@@ -160,7 +160,10 @@ pub struct CellSpan {
 property_set! {
     /// What Core reads of each ancestor a focus's ancestry walks: what an
     /// entered ancestor's speech, its presentation, its behaviours and the
-    /// control report read, with a list's shortcut alone of the shortcuts.
+    /// control report read, with a list's shortcut alone of the shortcuts, and
+    /// what the rules of extensions tell a control apart by, all asked from the
+    /// first, since a property added later changes every recorded request
+    /// (Claude, 2026-12-25).
     pub struct EnteredRead, EnteredReadFields {
         name: props::Name,
         role: props::Role,
@@ -184,6 +187,12 @@ property_set! {
         control_type: props::ControlType,
         control_id: props::WindowControlId,
         parent_window_class: props::ParentWindowClass,
+        value_pattern: props::HasValuePattern,
+        native_window: props::NativeWindow,
+        top_level_window_class: props::TopLevelWindowClass,
+        item_status: props::ItemStatus,
+        legacy_state: props::LegacyState,
+        legacy_description: props::LegacyDescription,
         ia2_attributes: props::Ia2Attributes,
     }
 }
@@ -192,7 +201,8 @@ property_set! {
     /// What Core reads of a control as it enters the focus ancestry, or as an
     /// event about it is made from a read: what is kept, [`FocusRead`], and
     /// what its behaviours are chosen from,
-    /// [`ClassRead`](behaviours::ClassRead), which is not kept.
+    /// [`ClassRead`](behaviours::ClassRead), which is not kept; with the facts
+    /// of rules that [`EnteredRead`] has, and what the control controls.
     pub struct ControlRead, ControlReadFields {
         name: props::Name,
         role: props::Role,
@@ -218,6 +228,13 @@ property_set! {
         control_type: props::ControlType,
         control_id: props::WindowControlId,
         parent_window_class: props::ParentWindowClass,
+        value_pattern: props::HasValuePattern,
+        native_window: props::NativeWindow,
+        top_level_window_class: props::TopLevelWindowClass,
+        item_status: props::ItemStatus,
+        legacy_state: props::LegacyState,
+        legacy_description: props::LegacyDescription,
+        controller_for: props::ControllerFor,
         ia2_attributes: props::Ia2Attributes,
     }
 }
@@ -327,7 +344,8 @@ impl CandidateRead {
     }
 }
 
-/// What is kept of an ancestry read `$read`, as it was read, a failure with it,
+/// What is kept of an ancestry read `$read`, as it was read but for the value
+/// of an item of File Explorer ([`uia::value_of`]), a failure with it,
 /// so that a later rule could tell it from none, then what its behaviours
 /// are chosen from, with the `identity` it was read with, the `api` its
 /// node was read through and its `client_children` read.
@@ -337,7 +355,11 @@ macro_rules! kept {
             FocusRead::new(FocusReadFields {
                 name: $read.name().map(<Option<&_>>::cloned),
                 role: $read.role().map(<Option<&_>>::copied),
-                value: $read.value().map(<Option<&_>>::cloned),
+                value: uia::value_of(
+                    $api,
+                    $read.class_name().or_empty().map(String::as_str),
+                    $read.value().map(<Option<&_>>::cloned),
+                ),
                 states: $read.states().map(<Option<&_>>::copied),
                 description: $read.description().map(<Option<&_>>::cloned),
                 position_in_set: $read.position_in_set().map(<Option<&_>>::copied),
@@ -631,6 +653,123 @@ mod tests {
             };
             assert_eq!(span::<ControlRead>(rows, columns), expected);
             assert_eq!(span::<EnteredRead>(rows, columns), expected);
+        }
+    }
+
+    /// The focus, its ancestors and what is inside a dialog are each asked the
+    /// facts the rules of extensions tell a control apart by, and Core is told
+    /// what each answered; the focus alone is asked what it controls.
+    #[test]
+    fn a_control_is_asked_what_rules_name_and_core_is_told_it() {
+        use announcement::dialog::ChildRead;
+        use verbatim_model::WindowHandle;
+        use verbatim_model::property::RuntimeId;
+        use verbatim_protocol::peer::PropertySet;
+        fn told<S: PropertySet>(given: &[(PropertyId, PropertyValue)]) -> S {
+            for (id, _) in given {
+                assert!(S::PROPERTIES.contains(id), "{id:?} is not asked");
+            }
+            let reads = S::PROPERTIES.iter().map(|id| PropertyRead {
+                id: *id,
+                value: Ok(given
+                    .iter()
+                    .find(|(of, _)| of == id)
+                    .map(|(_, it)| it.clone())),
+            });
+            S::parse(PropertyReads(reads.collect())).expect("every property is answered")
+        }
+        let text = |text: &str| PropertyValue::Text(text.to_owned());
+        let window = WindowHandle::of::<34>();
+        let ids = vec![RuntimeId(vec![42, 7])];
+        let of_all = [
+            (PropertyId::HasValuePattern, PropertyValue::Flag(true)),
+            (PropertyId::NativeWindow, PropertyValue::Window(window)),
+        ];
+        let of_ancestry = [
+            (PropertyId::TopLevelWindowClass, text("Notepad")),
+            (PropertyId::ItemStatus, text("sorted ascending")),
+            (PropertyId::LegacyState, PropertyValue::Integer(0x10)),
+            (PropertyId::LegacyDescription, text("Copies the text")),
+        ];
+        let both = [&of_all[..], &of_ancestry].concat();
+        macro_rules! ancestry_told {
+            ($read:expr) => {
+                let read = $read;
+                assert_eq!(read.value_pattern(), Ok(Some(&true)));
+                assert_eq!(read.native_window(), Ok(Some(&window)));
+                let class = read.top_level_window_class().expect("read");
+                assert_eq!(class.map(String::as_str), Some("Notepad"));
+                let status = read.item_status().expect("read");
+                assert_eq!(status.map(String::as_str), Some("sorted ascending"));
+                assert_eq!(read.legacy_state(), Ok(Some(&0x10)));
+                let described = read.legacy_description().expect("read");
+                assert_eq!(described.map(String::as_str), Some("Copies the text"));
+            };
+        }
+        ancestry_told!(told::<EnteredRead>(&both));
+        let controls = (
+            PropertyId::ControllerFor,
+            PropertyValue::RuntimeIds(ids.clone()),
+        );
+        let focus = told::<ControlRead>(&[&both[..], &[controls]].concat());
+        assert_eq!(focus.controller_for(), Ok(Some(&ids)));
+        ancestry_told!(focus);
+        assert!(!EnteredRead::PROPERTIES.contains(&PropertyId::ControllerFor));
+
+        let of_windows = [
+            (PropertyId::ClassName, text("Button")),
+            (PropertyId::WindowClass, text("Edit")),
+            (PropertyId::ParentWindowClass, text("#32770")),
+            (PropertyId::WindowControlId, PropertyValue::Integer(1148)),
+            (PropertyId::FrameworkId, text("Win32")),
+            (PropertyId::ProviderDescription, text("described")),
+            (PropertyId::ControlType, PropertyValue::Integer(50000)),
+            (PropertyId::HasTextPattern, PropertyValue::Flag(true)),
+        ];
+        let child = told::<ChildRead>(&[&of_all[..], &of_windows].concat());
+        assert_eq!(child.control_id(), Ok(Some(&1148)));
+        assert_eq!(child.control_type(), Ok(Some(&50000)));
+        assert_eq!(child.native_window(), Ok(Some(&window)));
+        assert_eq!(child.value_pattern(), Ok(Some(&true)));
+        assert_eq!(child.text_pattern(), Ok(Some(&true)));
+        let texts = [
+            (child.class_name(), "Button"),
+            (child.window_class(), "Edit"),
+            (child.parent_window_class(), "#32770"),
+            (child.framework_id(), "Win32"),
+            (child.provider_description(), "described"),
+        ];
+        for (read, given) in texts {
+            assert_eq!(read.expect("read").map(String::as_str), Some(given));
+        }
+    }
+
+    /// An item of File Explorer is kept with no value, which the reader answers
+    /// (`items-view-value-uia`); a window of that class read through MSAA, and
+    /// any other element, with its own.
+    #[test]
+    fn an_items_view_item_is_kept_with_no_value() {
+        fn kept<R: AncestryRead>(class: &str, api: NodeApi) -> Option<String> {
+            let reads = R::PROPERTIES.iter().map(|id| PropertyRead {
+                id: *id,
+                value: Ok(if *id == PropertyId::ClassName {
+                    Some(PropertyValue::Text(class.to_owned()))
+                } else {
+                    (*id == PropertyId::Value).then(|| PropertyValue::Text("readme.txt".to_owned()))
+                }),
+            });
+            let read = R::parse(PropertyReads(reads.collect())).expect("every property");
+            let (kept, _, _) = read.split(None, api);
+            kept.value().expect("read").cloned()
+        }
+        let value = Some("readme.txt".to_owned());
+        for (class, api, expected) in [
+            ("UIItem", NodeApi::Uia, None),
+            ("UIItem", NodeApi::Msaa, value.clone()),
+            ("Button", NodeApi::Uia, value),
+        ] {
+            assert_eq!(kept::<ControlRead>(class, api), expected, "{class} {api:?}");
+            assert_eq!(kept::<EnteredRead>(class, api), expected, "{class} {api:?}");
         }
     }
 

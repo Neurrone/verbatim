@@ -2,7 +2,8 @@
 //! focus's (`desktop_parts`), each raised by mockapp and heard by the
 //! listener's registration, with what it tells.
 
-use verbatim_model::{NotificationKind, NotificationProcessing};
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{LiveSetting, NotificationKind, NotificationProcessing};
 use verbatim_protocol::peer::{EventKind, UiaEvent};
 use verbatim_reader_rules_rewrite::event::Said;
 use verbatim_reader_rules_rewrite::registration::desktop_parts;
@@ -68,7 +69,8 @@ fn kinds() -> Vec<EventKind> {
     kinds
 }
 
-/// Each event is heard once, as its own kind and with what it tells.
+/// Each event is heard once, as its own kind and with what it tells and
+/// carries.
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn delivered() {
@@ -78,6 +80,11 @@ fn delivered() {
     for (node, number, expected) in raised() {
         app.apply(&format!("raise {node} {number}"));
         let heard = listener.uia_events(app.process(), &kinds, 1).remove(0);
+        // How urgent it is comes with a live region's change alone.
+        let live = heard.about.cached.answer(PropertyId::LiveSetting);
+        let urgent = (expected == UiaEvent::LiveRegionChanged)
+            .then_some(Ok(Some(PropertyValue::LiveSetting(LiveSetting::Polite))));
+        assert_eq!(live.map(|read| read.value.clone()), urgent);
         assert_eq!(heard.about.said, Said::Uia(expected));
     }
 }

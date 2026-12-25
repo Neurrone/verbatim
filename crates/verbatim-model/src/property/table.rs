@@ -426,6 +426,46 @@ pub(super) const PARENT_WINDOW_CLASS: PropertyEntry = PropertyEntry {
     detail: None,
 };
 
+pub(super) const TOP_LEVEL_WINDOW_CLASS: PropertyEntry = PropertyEntry {
+    id: PropertyId::TopLevelWindowClass,
+    name: "top-level window class",
+    kind: ValueKind::Text,
+    apis: PropertyApis::UIA_AND_MSAA,
+    detail: None,
+};
+
+pub(super) const CONTROLLER_FOR: PropertyEntry = PropertyEntry {
+    id: PropertyId::ControllerFor,
+    name: "controller for",
+    kind: ValueKind::RuntimeIds,
+    apis: PropertyApis::UIA,
+    detail: None,
+};
+
+pub(super) const LIVE_SETTING: PropertyEntry = PropertyEntry {
+    id: PropertyId::LiveSetting,
+    name: "live setting",
+    kind: ValueKind::LiveSetting,
+    apis: PropertyApis::UIA,
+    detail: None,
+};
+
+pub(super) const LEGACY_STATE: PropertyEntry = PropertyEntry {
+    id: PropertyId::LegacyState,
+    name: "legacy state",
+    kind: ValueKind::Integer,
+    apis: PropertyApis::UIA,
+    detail: None,
+};
+
+pub(super) const LEGACY_DESCRIPTION: PropertyEntry = PropertyEntry {
+    id: PropertyId::LegacyDescription,
+    name: "legacy description",
+    kind: ValueKind::Text,
+    apis: PropertyApis::UIA,
+    detail: Some(NodeDetail::Description),
+};
+
 pub(super) const IA2_ATTRIBUTES: PropertyEntry = PropertyEntry {
     id: PropertyId::Ia2Attributes,
     name: "IAccessible2 attributes",
@@ -495,6 +535,11 @@ pub const PROPERTIES: &[PropertyEntry] = &[
     COLUMN_HEADER_TEXT,
     WINDOW_CONTROL_ID,
     PARENT_WINDOW_CLASS,
+    TOP_LEVEL_WINDOW_CLASS,
+    CONTROLLER_FOR,
+    LIVE_SETTING,
+    LEGACY_STATE,
+    LEGACY_DESCRIPTION,
     IA2_ATTRIBUTES,
     IA2_UNIQUE_ID,
     FOCUS_INSIDE,

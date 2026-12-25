@@ -18,10 +18,12 @@ use verbatim_model::{Pid, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::{AppFailure, CachedId, NodeRef, PropertyReads, ReadSet, UiaProperty};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
-use super::{Nearest, Object, Source, WindowSet, cache_for, read, read_element, uia};
+use super::{
+    Nearest, Object, Source, WindowSet, WindowsMet, cache_for, read, read_among, read_element, uia,
+};
 use crate::api_reads::{UiaRead, uia as uia_of};
 use crate::platform::Field;
-use crate::platform::{CallError, GoneBy, Value, WindowFacts};
+use crate::platform::{Ancestor, CallError, GoneBy, Value, WindowFacts};
 use crate::scripted::{Apis, Scripted, el, scripted};
 
 use msaa_values::msaa;
@@ -106,6 +108,7 @@ fn of_cache(ids: &[PropertyId]) -> Option<Vec<CachedId>> {
         | UiaRead::RuntimeId
         | UiaRead::Suggestions
         | UiaRead::ContainingGrid
+        | UiaRead::ControllerFor
         | UiaRead::RowHeaderText
         | UiaRead::ColumnHeaderText => None,
     });
@@ -207,18 +210,50 @@ fn a_window_gone_fails_a_read_of_its_facts() {
         PropertyId::WindowShown,
         PropertyId::Process,
         PropertyId::WindowControlId,
+        PropertyId::TopLevelWindowClass,
     ] {
         let set = WindowSet::of(&ReadSet::<NodeRef>::of(&[id])).expect("the window's facts");
         let mut script = scripted();
-        script
-            .world()
-            .window(WindowHandle::of::<256>(), None::<WindowFacts>);
+        let world = script.world();
+        world.window(WindowHandle::of::<256>(), None::<WindowFacts>);
+        if id == PropertyId::TopLevelWindowClass {
+            world.ancestor(WINDOW, Ancestor::Root, None);
+        }
         assert_eq!(
             read::<Apis>(&mut script, WINDOW, Source::Window(&set)),
             Err(CallError::Gone(GoneBy::Check)),
             "{id:?}"
         );
     }
+}
+
+/// Two nodes in one window ask Windows once for its facts, and each its own
+/// properties; a node in another window asks for that one's.
+#[test]
+fn nodes_in_one_window_read_its_facts_once() {
+    let mut script = scripted();
+    let world = script.world();
+    let other = WindowHandle::of::<512>();
+    for (window, class) in [(WINDOW, "Edit"), (WINDOW, "asked again"), (other, "Static")] {
+        world.window(window, Some(facts(class, true)));
+    }
+    for name in ["e", "f"] {
+        world.caches(name, uia::NAME, &Value::Text(name.to_owned()));
+    }
+    let set = ReadSet::<NodeRef>::of(&[PropertyId::Name, PropertyId::WindowClass]);
+    let mut met = WindowsMet::default();
+    let mut of = |name, window| {
+        let object = Object::Uia(el(name));
+        let read = read_among(&mut script, window, Source::Object(&object, &set), &mut met);
+        let read = read.expect("a read").0.into_iter();
+        read.map(|read| read.value).collect::<Vec<_>>()
+    };
+    let both = |name: &str, class: &str| {
+        [name, class].map(|text| Ok(Some(PropertyValue::Text(text.to_owned()))))
+    };
+    assert_eq!(of("e", WINDOW), both("e", "Edit"));
+    assert_eq!(of("f", WINDOW), both("f", "Edit"));
+    assert_eq!(of("f", other), both("f", "Static"));
 }
 
 #[test]

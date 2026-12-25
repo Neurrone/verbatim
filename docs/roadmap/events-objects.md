@@ -19,7 +19,7 @@ What must exist before the rules are judged:
 The rules:
 
 - [x] The rule types and the parser of `module.toml` with its load checks (`crates/verbatim-extension-rules`), which say when each rule is judged and what it reads. Its tests hold the cases of `docs/porting/rules/check_rules.py` and load every rule under `docs/porting/rules/`.
-- [ ] The matcher, with the built-in files compiled into Verbatim and what the loader says of each rule logged ([the extension system](../design/extensions.md), "What is built when", which lists what this build settles). Loading installed files stays with [the extension host](extension-host.md). It must also have `application-version`, which seven rules use and nothing in Verbatim reads yet: which process reads it is still to be decided, and it must be in the recording.
+- [ ] The matcher, with the built-in files compiled into Verbatim and what the loader says of each rule logged ([the extension system](../design/extensions.md), "What is built when", which lists what this build settles). Loading installed files stays with [the extension host](extension-host.md). It must also have `application-version`, which seven rules use and nothing in Verbatim reads yet: which process reads it is still to be decided, and it must be in the recording. For `windows-version` Core holds the build of Windows from its start (`Reducer::windows`).
 - [ ] The facts by which a rule refuses a focus before the commit, carried by the candidate's one read ("Refusing a focus" in the rules of extensions). They cover NVDA's `shouldAllowIAccessibleFocusEvent` overrides in its application and toolkit code.
 - [ ] The ten rules to try first, each in its program, since each rests on a different part of the format:
   - `office-dialog-field` with `sdm-focus-elsewhere`, in Word's Font dialog;
@@ -41,10 +41,14 @@ Corrections in code today. The code goes in the change that ships its rule, or o
   - `GOOD`, `BAD` and `SHELL_ROOTS`: `windows-read-by-uia`, `windows-read-by-msaa` and `shell-windows-use-uia`. Core applies the last in every process, the rule in Explorer only.
 - [ ] `provider_used` in `crates/verbatim-reader-rules-rewrite/src/node/choice.rs`: `list-views-by-msaa`. The code asks for the prefix `WindowsForms10.`, the rule for `WindowsForms`.
 - [ ] The listener's drops in `crates/verbatim-reader-rules-rewrite/src/win_event.rs`: `excel-cells-proxied-events`, `ime-candidate-menus`, `desktop-and-taskbar-foreground` and `messenger-hidden-window`.
-- [ ] `crates/verbatim-reader-rules-rewrite/src/values/uia_values.rs`: `dialogs-known-by-class`, `terminals-are-terminals` (not the console's half), `items-view-value-uia`, `looping-selector-value`, and `search-fields-are-edit-fields` in part.
+- [ ] `crates/verbatim-reader-rules-rewrite/src/values/uia_values.rs`: `dialogs-known-by-class`, `terminals-are-terminals` (not the console's half), `looping-selector-value`, and `search-fields-are-edit-fields` in part.
+- [ ] `value_of` in `crates/verbatim-core-rewrite/src/objects/uia.rs`: `items-view-value-uia`. The reader answers the value and Core leaves it out, of the focus, its ancestors and a dialog's texts. `text_of` in `crates/verbatim-reader-rules-rewrite/src/values/table_facts.rs` leaves it out of a cell's header text too, which the reader joins.
+- [ ] `read_place` in `crates/verbatim-reader-rules-rewrite/src/values/msaa_values.rs`: items of the window classes `ATL:SysListView32` and `TPTShellList` have a place in their list. No rule covers it.
+- [ ] `plain_field` in `crates/verbatim-reader-rules-rewrite/src/values.rs`: `AkelEditW`, `AkelEditA` and `TScintilla` are edit fields. `scintilla-class` covers the last; no rule covers AkelPad's.
 - [ ] `TOAST_PARENT` in `crates/verbatim-core-rewrite/src/machinery/acceptance.rs` and `SHOW_CLASSES` in `verbatim-window-classes`: `notices-are-heard-to-appear` and `toasts-are-heard`.
 - [ ] `focus_event`'s test of `bosa_sdm` in `crates/verbatim-core-rewrite/src/machinery/drain.rs`: `sdm-child-windows-are-not-focused`.
-- [ ] `crates/verbatim-core-rewrite/src/objects/iaccessible.rs`: `tree-menu-item-is-a-tree-item`, in part, and `msi-dialog`.
+- [ ] `crates/verbatim-core-rewrite/src/objects/iaccessible.rs`: `tree-menu-item-is-a-tree-item`, in part, and `msi-dialog`. `is_generic_client` there names about 40 window classes whose clients are no generic ones; once rules or Core claim those clients, that they are claimed is the test, not their names.
+- [ ] `is_word_document` in `crates/verbatim-core-rewrite/src/objects/behaviours.rs`: a Word document is known by the class `_WwG` or by its automation id, and an input method's caret events on it are dropped. No rule covers it.
 - [ ] `crates/verbatim-core-rewrite/src/features/own_program.rs`: `own-invisible-unknowns` and `own-invisible-unknowns-state`. Core tests its own process, the rule a program's name.
 
 Decided, and not wired into the rewrite:

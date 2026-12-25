@@ -32,9 +32,9 @@ use windows::Win32::UI::Accessibility::{
     UIA_IsKeyboardFocusablePropertyId, UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
     UIA_IsSelectionItemPatternAvailablePropertyId, UIA_IsTogglePatternAvailablePropertyId,
     UIA_ItemStatusPropertyId, UIA_LandmarkTypePropertyId, UIA_LevelPropertyId,
-    UIA_LocalizedControlTypePropertyId, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId,
-    UIA_PROPERTY_ID, UIA_PositionInSetPropertyId, UIA_ProcessIdPropertyId,
-    UIA_SelectionItemIsSelectedPropertyId, UIA_SizeOfSetPropertyId,
+    UIA_LiveSettingPropertyId, UIA_LocalizedControlTypePropertyId, UIA_NamePropertyId,
+    UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID, UIA_PositionInSetPropertyId,
+    UIA_ProcessIdPropertyId, UIA_SelectionItemIsSelectedPropertyId, UIA_SizeOfSetPropertyId,
     UIA_ToggleToggleStatePropertyId, UIA_ValueValuePropertyId, UiaAppendRuntimeId,
     UiaHostProviderFromHwnd,
 };
@@ -322,6 +322,10 @@ pub(super) fn get_property_value(
     } else if id == UIA_LandmarkTypePropertyId.0 {
         node.web
             .landmark_type
+            .map_or_else(empty_variant, i32_variant)
+    } else if id == UIA_LiveSettingPropertyId.0 {
+        node.web
+            .live_setting
             .map_or_else(empty_variant, i32_variant)
     } else if id == UIA_ControlTypePropertyId.0 {
         // A node of no role gives no control type.

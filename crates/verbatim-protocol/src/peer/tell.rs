@@ -585,6 +585,8 @@ mod tests {
                 expected.push(CachedId::Offscreen);
             } else if *kind == EventKind::UiaPropertyChanged {
                 expected.push(CachedId::ValueIsReadOnly);
+            } else if *kind == EventKind::UiaLiveRegionChanged {
+                expected.push(CachedId::LiveSetting);
             }
             assert_eq!(entry.cached, expected, "{kind:?}");
         }

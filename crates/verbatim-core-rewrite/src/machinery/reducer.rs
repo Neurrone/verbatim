@@ -102,6 +102,10 @@ pub(crate) struct ReducerFacts {
     /// Core's own integrity level, read by its shell once at its start: no
     /// key is held for a window whose program's level is higher.
     pub(super) own_integrity: Integrity,
+    /// The build of the Windows it runs on, which rules of extensions test:
+    /// none until its shell hands it over, before Core's first step, and for
+    /// one that could not be read.
+    windows: Option<u32>,
     /// The next check of what waits.
     pub(super) check: check::Next,
     /// The profile stack the speech root was last told, which it starts
@@ -130,6 +134,7 @@ impl ReducerFacts {
     pub(crate) fn new(own_integrity: Integrity, told_stack: Stack) -> Self {
         Self {
             own_integrity,
+            windows: None,
             check: check::Next::None,
             told_stack,
             readiness: Readiness::Waiting {
@@ -325,6 +330,18 @@ impl Reducer {
     pub fn announce_recording(&mut self, said: verbatim_model::Message) {
         let owed = &mut self.shared.borrow_mut().core.reducer.owed;
         owed.push(SegmentContent::Message(said));
+    }
+
+    /// Holds the build of the Windows it runs on, `build`, which Core's shell
+    /// reads once at its start and hands over before Core's first step.
+    pub fn runs_on(&mut self, build: Option<u32>) {
+        self.shared.borrow_mut().core.reducer.windows = build;
+    }
+
+    /// The build of the Windows it runs on, if it is known.
+    #[must_use]
+    pub fn windows(&self) -> Option<u32> {
+        self.core().reducer.windows
     }
 
     /// The generation that serves `peer`, whose pipe carries its messages.

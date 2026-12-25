@@ -43,6 +43,7 @@ pub(crate) struct NodeData {
     pub(crate) framework_id: Option<String>,
     /// The UIA item status (`ItemStatus`).
     pub(crate) item_status: Option<String>,
+    pub(crate) legacy: Option<crate::fixture::Legacy>,
     /// What it says of itself as an element of a web page.
     pub(crate) web: Web,
     pub(crate) value: Option<String>,
@@ -291,6 +292,7 @@ fn insert(
         class_name: node.class_name,
         framework_id: node.framework_id,
         item_status: node.item_status,
+        legacy: node.legacy,
         web: node.web,
         row_headers: Vec::new(),
         column_headers: Vec::new(),
@@ -412,6 +414,7 @@ mod tests {
             class_name: None,
             framework_id: None,
             item_status: None,
+            legacy: None,
             web: Web::default(),
             columns: Vec::new(),
             state_images: false,

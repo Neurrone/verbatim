@@ -27,14 +27,15 @@ pub use crate::objects::RuntimeId;
 pub use table::PROPERTIES;
 use table::{
     ARIA_PROPERTIES, ARIA_ROLE, AUTOMATION_ID, CELL, CHILD_COUNT, CLASS_NAME, CLIENT_CHILD_COUNT,
-    COLUMN_HEADER_TEXT, COLUMN_SPAN, COMBO_BOX_LIST, CONTAINING_GRID, CONTROL_TYPE, DESCRIPTION,
-    FOCUS_INSIDE, FRAMEWORK_ID, HAS_KEYBOARD_FOCUS, HAS_TABLE_PATTERN, HAS_TEXT_PATTERN,
-    HAS_VALUE_PATTERN, IA2_ATTRIBUTES, IA2_UNIQUE_ID, IS_CONTENT, ITEM_STATUS, KEYBOARD_SHORTCUT,
-    LANDMARK_TYPE, LEVEL, LIST_SHORTCUT, LOCALIZED_CONTROL_TYPE, MSAA_ADDRESS, NAME, NATIVE_WINDOW,
-    OFFSCREEN, PARENT_WINDOW_CLASS, POSITION_IN_SET, PROCESS, PROVIDER_DESCRIPTION, RANGE_VALUE,
-    RECT, ROLE, ROW_HEADER_TEXT, ROW_SPAN, RUNTIME_ID, SET_SIZE, STATES, SUGGESTIONS, SYSTEM_MENU,
-    TABLE_COUNTS, UIA_PROVIDER, VALUE, VALUE_FROM_SELECTION, VALUE_IS_READ_ONLY, WINDOW_CLASS,
-    WINDOW_CONTROL_ID, WINDOW_FOCUSED, WINDOW_SHOWN,
+    COLUMN_HEADER_TEXT, COLUMN_SPAN, COMBO_BOX_LIST, CONTAINING_GRID, CONTROL_TYPE, CONTROLLER_FOR,
+    DESCRIPTION, FOCUS_INSIDE, FRAMEWORK_ID, HAS_KEYBOARD_FOCUS, HAS_TABLE_PATTERN,
+    HAS_TEXT_PATTERN, HAS_VALUE_PATTERN, IA2_ATTRIBUTES, IA2_UNIQUE_ID, IS_CONTENT, ITEM_STATUS,
+    KEYBOARD_SHORTCUT, LANDMARK_TYPE, LEGACY_DESCRIPTION, LEGACY_STATE, LEVEL, LIST_SHORTCUT,
+    LIVE_SETTING, LOCALIZED_CONTROL_TYPE, MSAA_ADDRESS, NAME, NATIVE_WINDOW, OFFSCREEN,
+    PARENT_WINDOW_CLASS, POSITION_IN_SET, PROCESS, PROVIDER_DESCRIPTION, RANGE_VALUE, RECT, ROLE,
+    ROW_HEADER_TEXT, ROW_SPAN, RUNTIME_ID, SET_SIZE, STATES, SUGGESTIONS, SYSTEM_MENU,
+    TABLE_COUNTS, TOP_LEVEL_WINDOW_CLASS, UIA_PROVIDER, VALUE, VALUE_FROM_SELECTION,
+    VALUE_IS_READ_ONLY, WINDOW_CLASS, WINDOW_CONTROL_ID, WINDOW_FOCUSED, WINDOW_SHOWN,
 };
 pub use value::{
     Attribute, Attributes, Number, PropertyAnswer, PropertyValue, PropertyValues, SetMismatch,
@@ -207,6 +208,24 @@ pub enum PropertyId {
     /// nearest ancestor's, none for a window with no parent: read from
     /// Windows with no call into the application.
     ParentWindowClass,
+    /// The class name of the top-level window of the object's own window, or of
+    /// its nearest ancestor's: read from Windows with no call into the
+    /// application.
+    TopLevelWindowClass,
+    /// The runtime ids of the elements it controls (`ControllerFor`), as a
+    /// search box controls its suggestions (`nvda/source/NVDAObjects/__init__.py`
+    /// 1314). None for one that names none.
+    ControllerFor,
+    /// How urgent the changes of a live region are, none for an element that
+    /// does not say.
+    LiveSetting,
+    /// The state its legacy MSAA pattern gives, as MSAA's own bits: what NVDA
+    /// reads the checked state of a Windows Forms menu item from
+    /// (`nvda/source/NVDAObjects/UIA/__init__.py` 2627 to 2643). UI Automation
+    /// makes one itself for an element with no such pattern.
+    LegacyState,
+    /// The description its legacy MSAA pattern gives (2645 to 2663).
+    LegacyDescription,
     /// The attributes an `IAccessible2` object gives of itself, NVDA's
     /// `IA2Attributes` (`NVDAObjects/IAccessible/__init__.py` 1447 to 1457).
     Ia2Attributes,
@@ -282,6 +301,11 @@ impl PropertyId {
             Self::ColumnHeaderText => &COLUMN_HEADER_TEXT,
             Self::WindowControlId => &WINDOW_CONTROL_ID,
             Self::ParentWindowClass => &PARENT_WINDOW_CLASS,
+            Self::TopLevelWindowClass => &TOP_LEVEL_WINDOW_CLASS,
+            Self::ControllerFor => &CONTROLLER_FOR,
+            Self::LiveSetting => &LIVE_SETTING,
+            Self::LegacyState => &LEGACY_STATE,
+            Self::LegacyDescription => &LEGACY_DESCRIPTION,
             Self::Ia2Attributes => &IA2_ATTRIBUTES,
             Self::Ia2UniqueId => &IA2_UNIQUE_ID,
             Self::FocusInside => &FOCUS_INSIDE,
@@ -324,6 +348,10 @@ pub enum ValueKind {
     Process,
     /// A [`RuntimeId`].
     RuntimeId,
+    /// Several of them.
+    RuntimeIds,
+    /// A [`LiveSetting`](crate::LiveSetting).
+    LiveSetting,
     /// A [`Number`].
     Number,
     /// A [`CellPosition`](crate::tree::CellPosition).

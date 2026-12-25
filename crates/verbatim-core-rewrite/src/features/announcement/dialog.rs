@@ -14,13 +14,28 @@ use verbatim_protocol::peer::{Matcher, NodeApi, NodeRef, NonEmpty, property_set,
 
 use crate::machinery::failure::OrEmpty as _;
 use crate::objects::behaviours::{self, ClassRead, Is, Rules};
+use crate::objects::uia;
 
 property_set! {
-    /// What the walk reads of each descendant.
+    /// What the walk reads of each descendant: what the walk and its texts are
+    /// judged by, then what the rules of extensions tell a control apart by,
+    /// asked from the first, since a property added later changes every recorded
+    /// request (Claude, 2026-12-25). `IAccessible2`'s attributes are not among
+    /// them: they are a call for each control, a tenth of the walk's time.
     pub struct ChildRead, ChildReadFields {
         role: props::Role,
         states: props::States,
         automation_id: props::AutomationId,
+        class_name: props::ClassName,
+        window_class: props::WindowClass,
+        parent_window_class: props::ParentWindowClass,
+        control_id: props::WindowControlId,
+        framework_id: props::FrameworkId,
+        provider_description: props::ProviderDescription,
+        control_type: props::ControlType,
+        native_window: props::NativeWindow,
+        text_pattern: props::HasTextPattern,
+        value_pattern: props::HasValuePattern,
     }
 }
 
@@ -102,6 +117,8 @@ struct Child<N> {
     role: Option<Role>,
     /// Its automation id, by which its children may be suggestions.
     automation_id: Option<String>,
+    /// Its class name, by which its value may be left out.
+    class_name: Option<String>,
     /// Whether NVDA descends into it, which it does not into a container the
     /// reader entered by its own role that is a suggestion.
     entered: bool,
@@ -127,6 +144,10 @@ pub struct Text<'a, N = NodeRef> {
     node: &'a N,
     /// Its role.
     role: Option<Role>,
+    /// The API it was read through.
+    api: NodeApi,
+    /// Its class name.
+    class_name: Option<&'a str>,
     /// The next sibling, when its role is one that a label is said with.
     next: Option<&'a N>,
 }
@@ -142,6 +163,15 @@ impl<'a, N> Text<'a, N> {
     #[must_use]
     pub const fn role(&self) -> Option<Role> {
         self.role
+    }
+
+    /// Its value, of `read` ([`uia::value_of`]).
+    ///
+    /// # Errors
+    ///
+    /// The failure `read` is, for a text whose value is not left out.
+    pub fn value<E>(&self, read: Result<Option<String>, E>) -> Result<Option<String>, E> {
+        uia::value_of(self.api, self.class_name, read)
     }
 
     /// The next sibling, whose label it is when that has its name, `name`,
@@ -176,6 +206,7 @@ impl Descendants {
             states: node.read.states().or_empty().copied().unwrap_or_default(),
             api: NodeApi::of_held(&node.node),
             automation_id: node.read.automation_id().or_empty().cloned(),
+            class_name: node.read.class_name().or_empty().cloned(),
         };
         self.push(facts, parent.map(NodePlace::get), node.node);
     }
@@ -187,6 +218,7 @@ struct Facts {
     states: StateSet,
     api: NodeApi,
     automation_id: Option<String>,
+    class_name: Option<String>,
 }
 
 impl<N> Descendants<N> {
@@ -196,6 +228,7 @@ impl<N> Descendants<N> {
             states,
             api,
             automation_id,
+            class_name,
         } = facts;
         let place = self.nodes.len();
         let above = parent.and_then(|parent| self.nodes.get(parent));
@@ -217,6 +250,7 @@ impl<N> Descendants<N> {
         self.nodes.push(Child {
             role,
             automation_id,
+            class_name,
             entered,
             api,
             states,
@@ -278,6 +312,8 @@ impl<N> Descendants<N> {
         Some(Text {
             node: child.node.as_ref()?,
             role: child.role,
+            api: child.api,
+            class_name: child.class_name.as_deref(),
             next: next.and_then(|next| next.node.as_ref()),
         })
     }
@@ -317,8 +353,8 @@ fn gives_text(role: Option<Role>, states: StateSet) -> bool {
 
 /// Whether NVDA makes a container of `role`, read through `api`, a
 /// `Dialog`, by the behaviours its role chooses.
-// TODO(port): an MSAA client of a dialog's window class inside a dialog,
-// whose class the walk does not read.
+// TODO(port): an MSAA client of a dialog's window class inside a dialog, whose
+// class the walk reads and nothing uses yet, as it would change what is said.
 fn is_dialog(role: Option<Role>, api: NodeApi) -> bool {
     let read = ClassRead::of_role(api, role);
     behaviours::of(&read, &Rules::loaded()).has(Is::Dialog)

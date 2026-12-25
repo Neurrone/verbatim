@@ -39,6 +39,9 @@ pub enum UiaRead {
     /// The runtime id, by `GetRuntimeId`, of the grid the cache names, with no
     /// call into the application.
     ContainingGrid,
+    /// The same of each element the controller-for relation names in the cache,
+    /// absent when it names none.
+    ControllerFor,
     /// The text of each header of its row the cache names but itself, by calls
     /// on each header.
     RowHeaderText,
@@ -57,6 +60,7 @@ impl UiaRead {
             Self::RuntimeId => &[],
             Self::Suggestions => &[uia::HAS_TEXT, uia::AUTOMATION_ID, uia::CONTROLLER_FOR],
             Self::ContainingGrid => &[uia::CONTAINING_GRID],
+            Self::ControllerFor => &[uia::CONTROLLER_FOR],
             Self::RowHeaderText => &[uia::ROW_HEADER_ITEMS],
             Self::ColumnHeaderText => &[uia::COLUMN_HEADER_ITEMS],
         }
@@ -69,6 +73,7 @@ impl UiaRead {
             Self::Cached(id) => cached(id).conversion.gives(),
             Self::Value | Self::RowHeaderText | Self::ColumnHeaderText => ValueKind::Text,
             Self::RuntimeId | Self::ContainingGrid => ValueKind::RuntimeId,
+            Self::ControllerFor => ValueKind::RuntimeIds,
             Self::Suggestions => ValueKind::Flag,
         }
     }
@@ -79,7 +84,8 @@ impl UiaRead {
     /// only when that window is gone, but for its parent's class; for whether
     /// it is content, which it is unless it says not; for whether it is off
     /// screen, which it is not unless it says so; and for the description of
-    /// its provider, which UI Automation makes for every element.
+    /// its provider and its legacy state, which UI Automation makes for every
+    /// element.
     #[must_use]
     pub const fn can_miss(self) -> bool {
         !matches!(
@@ -88,8 +94,10 @@ impl UiaRead {
                 CachedId::WindowClass
                     | CachedId::WindowShown
                     | CachedId::WindowControlId
+                    | CachedId::TopLevelWindowClass
                     | CachedId::IsContent
                     | CachedId::ProviderDescription
+                    | CachedId::LegacyState
                     | CachedId::Offscreen
             )
         )
@@ -170,6 +178,13 @@ pub enum UiaConversion {
     /// The class name of that window's parent, by `GetAncestor` and
     /// `GetClassName`, absent for a window with no parent.
     NearestWindowParentClass,
+    /// The class name of its top-level window, by `GetAncestor` and
+    /// `GetClassName`.
+    NearestWindowTopLevelClass,
+    /// The one integer, absent when the provider gives none.
+    Integer,
+    /// The live setting's number, absent when the provider gives none.
+    LiveSetting,
 }
 
 impl UiaConversion {
@@ -182,10 +197,13 @@ impl UiaConversion {
             | Self::Shortcut
             | Self::ListShortcut
             | Self::NearestWindowClass
-            | Self::NearestWindowParentClass => ValueKind::Text,
-            Self::ControlType | Self::LandmarkType | Self::NearestWindowControlId => {
-                ValueKind::Integer
-            }
+            | Self::NearestWindowParentClass
+            | Self::NearestWindowTopLevelClass => ValueKind::Text,
+            Self::ControlType
+            | Self::LandmarkType
+            | Self::NearestWindowControlId
+            | Self::Integer => ValueKind::Integer,
+            Self::LiveSetting => ValueKind::LiveSetting,
             Self::ControlTypeToRole => ValueKind::Role,
             Self::States => ValueKind::States,
             Self::Count => ValueKind::Count,
@@ -275,6 +293,8 @@ pub enum WindowRead {
     ControlId,
     /// The class name of the window's parent, absent for one with none.
     ParentClass,
+    /// The class name of the window's top-level window.
+    TopLevelClass,
     /// Whether the window has the keyboard focus of the thread that owns it, by
     /// `GetGUIThreadInfo`.
     Focused,
@@ -290,7 +310,9 @@ impl MsaaRead {
             | Self::Description
             | Self::KeyboardShortcut
             | Self::ListShortcut
-            | Self::OfWindow(WindowRead::Class | WindowRead::ParentClass) => ValueKind::Text,
+            | Self::OfWindow(
+                WindowRead::Class | WindowRead::ParentClass | WindowRead::TopLevelClass,
+            ) => ValueKind::Text,
             Self::OfWindow(WindowRead::ControlId) => ValueKind::Integer,
             Self::Role => ValueKind::Role,
             Self::State => ValueKind::States,
@@ -322,6 +344,7 @@ impl MsaaRead {
                     | WindowRead::Shown
                     | WindowRead::SystemMenu
                     | WindowRead::ControlId
+                    | WindowRead::TopLevelClass
                     | WindowRead::Focused
             ) | Self::Address
                 | Self::FocusInside
@@ -465,6 +488,13 @@ pub const fn cached(id: CachedId) -> CachedRead {
             &[uia::NATIVE_WINDOW],
             UiaConversion::NearestWindowParentClass,
         ),
+        CachedId::TopLevelWindowClass => (
+            &[uia::NATIVE_WINDOW],
+            UiaConversion::NearestWindowTopLevelClass,
+        ),
+        CachedId::LiveSetting => (&[uia::LIVE_SETTING], UiaConversion::LiveSetting),
+        CachedId::LegacyState => (&[uia::LEGACY_STATE], UiaConversion::Integer),
+        CachedId::LegacyDescription => (&[uia::LEGACY_DESCRIPTION], UiaConversion::Text),
     };
     CachedRead { ids, conversion }
 }
@@ -520,6 +550,11 @@ pub const fn uia(id: PropertyId) -> Option<UiaRead> {
         PropertyId::ColumnHeaderText => UiaRead::ColumnHeaderText,
         PropertyId::WindowControlId => UiaRead::Cached(CachedId::WindowControlId),
         PropertyId::ParentWindowClass => UiaRead::Cached(CachedId::ParentWindowClass),
+        PropertyId::TopLevelWindowClass => UiaRead::Cached(CachedId::TopLevelWindowClass),
+        PropertyId::ControllerFor => UiaRead::ControllerFor,
+        PropertyId::LiveSetting => UiaRead::Cached(CachedId::LiveSetting),
+        PropertyId::LegacyState => UiaRead::Cached(CachedId::LegacyState),
+        PropertyId::LegacyDescription => UiaRead::Cached(CachedId::LegacyDescription),
         PropertyId::ChildCount
         | PropertyId::MsaaAddress
         | PropertyId::SystemMenu
@@ -561,6 +596,7 @@ pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
         PropertyId::ListShortcut => MsaaRead::ListShortcut,
         PropertyId::WindowControlId => MsaaRead::OfWindow(WindowRead::ControlId),
         PropertyId::ParentWindowClass => MsaaRead::OfWindow(WindowRead::ParentClass),
+        PropertyId::TopLevelWindowClass => MsaaRead::OfWindow(WindowRead::TopLevelClass),
         PropertyId::AutomationId
         | PropertyId::RuntimeId
         | PropertyId::HasKeyboardFocus
@@ -589,6 +625,10 @@ pub const fn msaa(id: PropertyId) -> Option<MsaaRead> {
         | PropertyId::ContainingGrid
         | PropertyId::RowHeaderText
         | PropertyId::ColumnHeaderText
+        | PropertyId::ControllerFor
+        | PropertyId::LiveSetting
+        | PropertyId::LegacyState
+        | PropertyId::LegacyDescription
         | PropertyId::Ia2Attributes
         | PropertyId::Ia2UniqueId => return None,
     })
@@ -654,7 +694,12 @@ pub const fn ia2(id: PropertyId) -> Option<Ia2Read> {
         | PropertyId::RowHeaderText
         | PropertyId::ColumnHeaderText
         | PropertyId::WindowControlId
-        | PropertyId::ParentWindowClass => None,
+        | PropertyId::ParentWindowClass
+        | PropertyId::TopLevelWindowClass
+        | PropertyId::ControllerFor
+        | PropertyId::LiveSetting
+        | PropertyId::LegacyState
+        | PropertyId::LegacyDescription => None,
     }
 }
 

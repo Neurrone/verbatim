@@ -40,7 +40,7 @@ fn header(script: &mut Scripted, header: &'static str, values: &[(UiaPropertyId,
 
 /// A cell's headers are their texts but its own, those of none left out: a
 /// text pattern's whole text, else the name, value and description that are not
-/// blank.
+/// blank, and an item of File Explorer's without its value.
 #[test]
 fn a_cells_headers_are_their_texts_but_its_own() {
     for (items, id) in [
@@ -48,7 +48,7 @@ fn a_cells_headers_are_their_texts_but_its_own() {
         (uia::COLUMN_HEADER_ITEMS, PropertyId::ColumnHeaderText),
     ] {
         let mut script = element(&[]);
-        let named = ["e", "plain", "empty", "text"].map(el).to_vec();
+        let named = ["e", "plain", "empty", "item", "text"].map(el).to_vec();
         script
             .world()
             .cached_elements(el("e"), items, Ok(Some(named)));
@@ -63,6 +63,15 @@ fn a_cells_headers_are_their_texts_but_its_own() {
             ],
         );
         header(&mut script, "empty", &[]);
+        header(
+            &mut script,
+            "item",
+            &[
+                (uia::CLASS_NAME, text("UIItem")),
+                (uia::NAME, text("readme")),
+                (uia::VALUE, text("its value")),
+            ],
+        );
         header(
             &mut script,
             "text",
@@ -81,7 +90,7 @@ fn a_cells_headers_are_their_texts_but_its_own() {
             );
         assert_eq!(
             readings(&mut script, &[id]),
-            [Ok(Some(shown("Size in bytes on disk")))],
+            [Ok(Some(shown("Size in bytes readme on disk")))],
             "{id:?}"
         );
         assert!(script.world().done(), "{script:?}");
@@ -128,6 +137,36 @@ fn a_cells_grid_is_its_runtime_id() {
         readings(&mut script, &[PropertyId::ContainingGrid]),
         [Ok(Some(PropertyValue::RuntimeId(id)))]
     );
+}
+
+/// What an element controls is told by the runtime ids of the elements its cache
+/// names, in order: none for one that names none, and one gone among them fails
+/// the property alone.
+#[test]
+fn what_an_element_controls_is_its_runtime_ids() {
+    let key = |last| verbatim_protocol::peer::fixtures::element_key(&[42, last]);
+    let controls = |named: Option<Vec<_>>, second| {
+        let mut script = element(&[(uia::NAME, text("Search"))]);
+        let world = script.world();
+        if named.as_ref().is_some_and(|named| !named.is_empty()) {
+            world
+                .runtime_id(el("list"), Ok(key(4)))
+                .runtime_id(el("pane"), second);
+        }
+        world.cached_elements(el("e"), uia::CONTROLLER_FOR, Ok(named));
+        readings(&mut script, &[PropertyId::Name, PropertyId::ControllerFor])
+    };
+    let name = Ok(Some(shown("Search")));
+    let both = Some(vec![el("list"), el("pane")]);
+    let ids = vec![key(4).into(), key(5).into()];
+    assert_eq!(
+        controls(both.clone(), Ok(key(5))),
+        [name.clone(), Ok(Some(PropertyValue::RuntimeIds(ids)))]
+    );
+    assert_eq!(controls(both, Err(uia_gone())), [name.clone(), Err(gone())]);
+    for none in [None, Some(Vec::new())] {
+        assert_eq!(controls(none, Ok(key(5))), [name.clone(), Ok(None)]);
+    }
 }
 
 /// A header, a grid or a list of them that has gone fails its property, never

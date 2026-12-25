@@ -1,5 +1,5 @@
 //! The properties of a text's controls: one set read of each, a window's own
-//! facts once for all the controls in it.
+//! facts once for all the controls in it, and for all the nodes a walk reads.
 
 use verbatim_model::WindowHandle;
 use verbatim_model::property::{PropertyId, PropertyValue};
@@ -19,16 +19,45 @@ pub(crate) struct ControlReads {
     /// What each control's element holds in its cache: what `properties` are
     /// read from.
     pub(crate) cache: Vec<UiaPropertyId>,
-    /// The facts of the windows met.
-    windows: Vec<((WindowHandle, PropertyId), Option<PropertyValue>)>,
+    windows: WindowsMet,
 }
 
-/// Whether `property` is a fact of an element's nearest window, which each
-/// control in the window shares.
+/// The facts of the windows a step's nodes are in, each read once for all the
+/// nodes of one window. A read that failed is not kept.
+#[derive(Debug, Default)]
+pub(crate) struct WindowsMet(Vec<((WindowHandle, PropertyId), Option<PropertyValue>)>);
+
+impl WindowsMet {
+    /// `property` of a node in `window`, by `read` unless it is a fact of the
+    /// window that has been read.
+    pub(super) fn once(
+        &mut self,
+        window: WindowHandle,
+        property: PropertyId,
+        read: impl FnOnce() -> Call<Option<PropertyValue>>,
+    ) -> Call<Option<PropertyValue>> {
+        if !of_window(property) {
+            return read();
+        }
+        let key = (window, property);
+        if let Some((_, fact)) = self.0.iter().find(|(met, _)| *met == key) {
+            return Ok(fact.clone());
+        }
+        let fact = read()?;
+        self.0.push((key, fact.clone()));
+        Ok(fact)
+    }
+}
+
+/// Whether `property` is a fact of a node's nearest window, which each
+/// node in the window shares.
 const fn of_window(property: PropertyId) -> bool {
     matches!(
         property,
-        PropertyId::WindowClass | PropertyId::WindowControlId | PropertyId::ParentWindowClass
+        PropertyId::WindowClass
+            | PropertyId::WindowControlId
+            | PropertyId::ParentWindowClass
+            | PropertyId::TopLevelWindowClass
     )
 }
 
@@ -38,7 +67,7 @@ impl ControlReads {
         Self {
             cache: cache_for(&properties),
             properties,
-            windows: Vec::new(),
+            windows: WindowsMet::default(),
         }
     }
 
@@ -63,16 +92,7 @@ impl ControlReads {
         let windows = &mut self.windows;
         let properties = self.properties.iter().map(|asked| (asked.id(), *asked));
         let read = answers(properties, |asked| {
-            let key = (window, asked.id());
-            if !of_window(asked.id()) {
-                return alone(uia.read(asked));
-            }
-            if let Some((_, fact)) = windows.iter().find(|(read, _)| *read == key) {
-                return Ok(fact.clone());
-            }
-            let fact = alone(uia.read(asked))?;
-            windows.push((key, fact.clone()));
-            Ok(fact)
+            windows.once(window, asked.id(), || alone(uia.read(asked)))
         });
         read.map_err(CallError::from)
     }

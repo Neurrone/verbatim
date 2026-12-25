@@ -20,8 +20,8 @@ use crate::peer::{AppFailure, CachedId};
 ///
 /// One list for every kind, which no extension grows, since a registration
 /// is a recorded call and a changed one fails every recording (Claude,
-/// 2026-12-25). Two kinds add one property each, which no other needs:
-/// [`UIA_PROGRESS_CACHED`] and [`UIA_FOLLOWED_CACHED`].
+/// 2026-12-25). Three kinds add one property each, which no other needs:
+/// [`UIA_PROGRESS_CACHED`], [`UIA_FOLLOWED_CACHED`] and [`UIA_LIVE_CACHED`].
 pub(super) const UIA_CACHED: &[CachedId] = &[
     CachedId::Name,
     CachedId::Role,
@@ -49,6 +49,10 @@ const UIA_PROGRESS_CACHED: &[CachedId] = &facts_and(CachedId::Offscreen);
 /// a control that may be changed from one whose document must be asked
 /// (`_getReadOnlyState`, `NVDAObjects/UIA/__init__.py` 2105 to 2119).
 const UIA_FOLLOWED_CACHED: &[CachedId] = &facts_and(CachedId::ValueIsReadOnly);
+
+/// What a live region's change carries: how urgent it is too, by which a rule
+/// tells a change that may interrupt.
+const UIA_LIVE_CACHED: &[CachedId] = &facts_and(CachedId::LiveSetting);
 
 /// [`UIA_CACHED`] and `more`.
 const fn facts_and(more: CachedId) -> [CachedId; UIA_CACHED.len() + 1] {
@@ -395,7 +399,7 @@ event_kinds! {
         /// A UI Automation live region changed.
         LiveRegionChanged => UiaLiveRegionChanged ["UI Automation live region changed",
             ListenerGlobalGroup,
-            UIA_CACHED, AtTheReader],
+            UIA_LIVE_CACHED, AtTheReader],
         /// A UI Automation tooltip opened.
         ToolTipOpened => UiaToolTipOpened ["UI Automation tooltip opened", ListenerGlobalGroup, UIA_CACHED, AtTheReader],
         /// A UI Automation system alert.

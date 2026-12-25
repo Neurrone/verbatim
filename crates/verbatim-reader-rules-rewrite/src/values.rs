@@ -33,7 +33,7 @@ use verbatim_windows_calls::api::Missed;
 
 pub use asked::Asked;
 pub(crate) use asked::alone;
-pub(crate) use controls::ControlReads;
+pub(crate) use controls::{ControlReads, WindowsMet};
 use msaa_values::Msaa;
 pub(crate) use msaa_values::is_client_object;
 pub(crate) use roles::states_of_msaa;
@@ -106,6 +106,9 @@ pub mod uia {
     pub const LOCALIZED_CONTROL_TYPE: UiaPropertyId = UiaPropertyId(30004);
     pub const IS_TABLE_PATTERN_AVAILABLE: UiaPropertyId = UiaPropertyId(30038);
     pub const CONTAINING_GRID: UiaPropertyId = UiaPropertyId(30068);
+    pub const LEGACY_DESCRIPTION: UiaPropertyId = UiaPropertyId(30094);
+    pub const LEGACY_STATE: UiaPropertyId = UiaPropertyId(30096);
+    pub const LIVE_SETTING: UiaPropertyId = UiaPropertyId(30135);
     pub const ROW_HEADER_ITEMS: UiaPropertyId = UiaPropertyId(30084);
     pub const COLUMN_HEADER_ITEMS: UiaPropertyId = UiaPropertyId(30085);
     pub const ARIA_ROLE: UiaPropertyId = UiaPropertyId(30101);
@@ -181,6 +184,7 @@ const fn rule_reads(read: UiaRead) -> &'static [UiaPropertyId] {
         UiaRead::RuntimeId
         | UiaRead::Suggestions
         | UiaRead::ContainingGrid
+        | UiaRead::ControllerFor
         | UiaRead::RowHeaderText
         | UiaRead::ColumnHeaderText => return &[],
     };
@@ -207,7 +211,10 @@ const fn rule_reads(read: UiaRead) -> &'static [UiaPropertyId] {
         | UiaConversion::ControlType
         | UiaConversion::LandmarkType
         | UiaConversion::NearestWindowControlId
-        | UiaConversion::NearestWindowParentClass => &[],
+        | UiaConversion::NearestWindowParentClass
+        | UiaConversion::NearestWindowTopLevelClass
+        | UiaConversion::Integer
+        | UiaConversion::LiveSetting => &[],
     }
 }
 
@@ -258,6 +265,20 @@ pub fn read<P: Apis>(
     window: WindowHandle,
     source: Source<'_, P>,
 ) -> Call<PropertyReads> {
+    read_among(platform, window, source, &mut WindowsMet::default())
+}
+
+/// The same, of a node among others whose windows' facts are `met`.
+///
+/// # Errors
+///
+/// [`read`]'s.
+pub(crate) fn read_among<P: Apis>(
+    platform: &mut Platform<P>,
+    window: WindowHandle,
+    source: Source<'_, P>,
+    met: &mut WindowsMet,
+) -> Call<PropertyReads> {
     let read = match source {
         Source::Object(Object::Uia(element), set) => {
             // One reader for the whole set, so that its role is judged once.
@@ -267,7 +288,9 @@ pub fn read<P: Apis>(
                 window,
             };
             let set = set.of_uia();
-            answers(set.into_iter().map(|p| (p.id(), p)), |p| uia.read(p))
+            answers(set.into_iter().map(|p| (p.id(), p)), |p| {
+                met.once(window, p.id(), || uia.read(p))
+            })
         }
         // One reader for the whole set, so that a field two of its
         // properties judge is read once.
@@ -286,7 +309,7 @@ pub fn read<P: Apis>(
             let of_ia2 = ia2.iter().copied().map(MsaaPart::Ia2);
             let parts = of_msaa.chain(of_ia2).map(|part| (part.id(), part));
             answers(parts, |part| match part {
-                MsaaPart::Msaa(property) => msaa.read(property),
+                MsaaPart::Msaa(property) => met.once(window, property.id(), || msaa.read(property)),
                 MsaaPart::Ia2(property) => msaa.read_ia2(property),
             })
         }
@@ -359,6 +382,9 @@ pub fn read_plain<P: Apis>(
             PropertyId::ParentWindowClass => {
                 read_window(platform, window, WindowRead::ParentClass)?
             }
+            PropertyId::TopLevelWindowClass => {
+                read_window(platform, window, WindowRead::TopLevelClass)?
+            }
             PropertyId::Value
             | PropertyId::Description
             | PropertyId::KeyboardShortcut
@@ -404,7 +430,11 @@ pub fn read_plain<P: Apis>(
             | PropertyId::HasTablePattern
             | PropertyId::ContainingGrid
             | PropertyId::RowHeaderText
-            | PropertyId::ColumnHeaderText => {
+            | PropertyId::ColumnHeaderText
+            | PropertyId::ControllerFor
+            | PropertyId::LiveSetting
+            | PropertyId::LegacyState
+            | PropertyId::LegacyDescription => {
                 log::defect!(
                     Category::Uia,
                     ?id,
@@ -752,20 +782,24 @@ fn facts<P: Windows>(platform: &mut P, window: WindowHandle) -> Call<WindowFacts
         .ok_or(CallError::Gone(GoneBy::Check))
 }
 
-/// The class name of `window`'s parent, `None` when it has no parent, or its
-/// parent has gone.
+/// The class name of `window`'s `ancestor`, its parent or its top-level
+/// window, `None` when it has none, or that has gone.
 ///
 /// # Errors
 ///
 /// [`CallError::Gone`] when `window` does not exist.
-fn parent_class<P: Windows>(platform: &mut P, window: WindowHandle) -> Call<Option<String>> {
+fn class_above<P: Windows>(
+    platform: &mut P,
+    window: WindowHandle,
+    ancestor: Ancestor,
+) -> Call<Option<String>> {
     let miss = |miss: P::Miss| CallError::Missed(miss.into());
-    let Some(parent) = platform.ancestor(window, Ancestor::Parent).map_err(miss)? else {
+    let Some(above) = platform.ancestor(window, ancestor).map_err(miss)? else {
         // Windows answers a window gone so too, which fails the read.
         return facts(platform, window).map(|_| None);
     };
-    let parent = platform.window(parent).map_err(miss)?;
-    Ok(parent.map(|parent| parent.class))
+    let above = platform.window(above).map_err(miss)?;
+    Ok(above.map(|above| above.class))
 }
 
 /// `fact` of `window`, read from the window alone.
@@ -790,7 +824,12 @@ fn read_window<P: Apis>(
             facts(platform, window)?.style.system_menu(),
         )),
         WindowRead::ControlId => Some(PropertyValue::Integer(facts(platform, window)?.control_id)),
-        WindowRead::ParentClass => parent_class(platform, window)?.map(PropertyValue::Text),
+        WindowRead::ParentClass => {
+            class_above(platform, window, Ancestor::Parent)?.map(PropertyValue::Text)
+        }
+        WindowRead::TopLevelClass => {
+            class_above(platform, window, Ancestor::Root)?.map(PropertyValue::Text)
+        }
         // Asked of the window's own thread, where NVDA asks the one in front:
         // Core refuses a focus that is not in front anyway.
         WindowRead::Focused => {

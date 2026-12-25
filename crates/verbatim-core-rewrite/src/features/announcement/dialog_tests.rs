@@ -27,6 +27,7 @@ fn tree_with(
             states,
             api: NodeApi::Uia,
             automation_id: id.map(|(_, id)| (*id).to_owned()),
+            class_name: Some(if name == "readme.txt" { "UIItem" } else { "" }.to_owned()),
         };
         tree.push(facts, parent, name);
     }
@@ -259,4 +260,28 @@ fn an_objects_own_text_is_said_after_a_name_it_lacks_and_its_basic_text_without_
         ..Words::default()
     };
     assert_eq!(nameless.said(Some(Role::Link)), ["text"]);
+}
+
+/// The value of an item of File Explorer, its name again, is not read into a
+/// dialog's text, as NVDA's `UIItem` has none (`NVDAObjects/UIA/__init__.py`
+/// 2670 to 2695); any other text's is.
+#[test]
+fn an_items_view_items_value_is_left_out_of_a_dialogs_text() {
+    let rows = [
+        ("readme.txt", Role::StaticText, &[][..], None),
+        ("a label", Role::StaticText, &[], None),
+    ];
+    let tree = tree(&rows);
+    let texts = tree.texts();
+    let values = texts.iter().map(|text| {
+        let read = Ok::<_, ()>(Some("its value".to_owned()));
+        (*text.node, text.value(read).expect("read"))
+    });
+    assert_eq!(
+        values.collect::<Vec<_>>(),
+        [
+            ("readme.txt", None),
+            ("a label", Some("its value".to_owned()))
+        ]
+    );
 }

@@ -181,6 +181,10 @@ cached_ids!(
     HasTablePattern,
     WindowControlId,
     ParentWindowClass,
+    TopLevelWindowClass,
+    LiveSetting,
+    LegacyState,
+    LegacyDescription,
 );
 
 impl From<CachedId> for UiaProperty {

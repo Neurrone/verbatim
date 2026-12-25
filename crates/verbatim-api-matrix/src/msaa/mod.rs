@@ -21,6 +21,7 @@ mod read_role;
 mod read_set_size;
 mod read_states;
 mod read_system_menu;
+mod read_top_level_window_class;
 mod read_uia_provider;
 mod read_value;
 mod read_window_class;

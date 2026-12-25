@@ -28,6 +28,7 @@ use crate::node::{Crossing, Finder, Reached, WalkStep};
 use crate::platform::{Apis, Call, CallError, CallErrorExt as _, Condition, Platform};
 use crate::run::Found;
 use crate::values::Object;
+use crate::values::WindowsMet;
 
 /// What a relation's call gives: nothing when it fails or its object is
 /// gone, logged as `taken`. One that timed out fails the step, since the
@@ -93,8 +94,9 @@ impl<P: Apis> Segment<'_, P> {
                 None => return missed(at),
             }
         }
-        let record = Record::read(platform, &node, &reads)?;
-        let node = self.answer_record(platform, node, record, &reads, found)?;
+        let mut met = WindowsMet::default();
+        let record = Record::read(platform, &node, &reads, &mut met)?;
+        let node = self.answer_record(platform, node, record, &reads, &mut met, found)?;
         Ok(Done::PathFrom(ReaderPathAnswer::Node(node)))
     }
 
@@ -113,9 +115,10 @@ impl<P: Apis> Segment<'_, P> {
         let named = self.finder(platform).controller_for(element, &reads.cache);
         let named = given(named, "a controller-for relation names nothing")?;
         let mut nodes = Vec::new();
+        let mut met = WindowsMet::default();
         for node in named.into_iter().flatten() {
-            let record = Record::read(platform, &node, &reads)?;
-            let node = self.answer_record(platform, node, record, &reads, found)?;
+            let record = Record::read(platform, &node, &reads, &mut met)?;
+            let node = self.answer_record(platform, node, record, &reads, &mut met, found)?;
             nodes.push(of_uia(node)?);
         }
         Ok(Done::UiaControllerFor(nodes))
@@ -161,6 +164,7 @@ impl<P: Apis> Segment<'_, P> {
         let mut nodes = Vec::new();
         let mut last = start;
         let mut taken = 0;
+        let mut windows = WindowsMet::default();
         let end = loop {
             let node = if *include_start && taken == 0 {
                 last.clone()
@@ -176,13 +180,15 @@ impl<P: Apis> Segment<'_, P> {
                 found.holds = true;
                 break ReaderCrossingWalkEnd::Before(met);
             }
-            let mut record = Record::read(platform, &node, &reads)?;
+            let mut record = Record::read(platform, &node, &reads, &mut windows)?;
             let matched = match &stop.at {
-                Some(at) => record.holds(platform, &node, at)?,
+                Some(at) => record.holds(platform, &node, at, &mut windows)?,
                 None => false,
             };
             last = node.clone();
-            nodes.push(self.answer_record(platform, node, record, &reads, found)?);
+            let answered =
+                self.answer_record(platform, node, record, &reads, &mut windows, found)?;
+            nodes.push(answered);
             taken = nodes.len();
             if matched {
                 break ReaderCrossingWalkEnd::Matched;
@@ -289,6 +295,7 @@ impl<P: Apis> Segment<'_, P> {
     ) -> Answered<Part> {
         let mut nodes = Vec::new();
         let mut reached = 0_usize;
+        let mut met = WindowsMet::default();
         let end = loop {
             walk.close_read();
             if walk.open.is_empty() {
@@ -311,22 +318,22 @@ impl<P: Apis> Segment<'_, P> {
             if walk.open.len() > Depth::MAX.get() {
                 break PartEnd::Stopped(StopWhy::TooDeep);
             }
-            let record = Record::read(platform, &node, &walk.reads);
+            let record = Record::read(platform, &node, &walk.reads, &mut met);
             let Some(mut record) = given(record, "a walk's child gone as it was read")? else {
                 continue;
             };
             let enters = match &walk.enter {
-                Some(enter) => record.holds(platform, &node, enter)?,
+                Some(enter) => record.holds(platform, &node, enter, &mut met)?,
                 None => true,
             };
             let pauses = match walk.levels.pause() {
                 Some(pause) if walk.open.len() >= pause.from_depth.get() => {
-                    record.holds(platform, &node, &pause.at)?
+                    record.holds(platform, &node, &pause.at, &mut met)?
                 }
                 Some(_) | None => false,
             };
             let answered =
-                self.answer_record(platform, node.clone(), record, &walk.reads, found)?;
+                self.answer_record(platform, node.clone(), record, &walk.reads, &mut met, found)?;
             nodes.push(TreeNode {
                 node: answered,
                 parent,
@@ -385,9 +392,10 @@ impl<P: Apis> Segment<'_, P> {
         node: Node<P>,
         record: Record,
         reads: &WalkReads,
+        met: &mut WindowsMet,
         found: &mut Found,
     ) -> Answered<ReaderNodeAnswer<NodeRef>> {
-        let values = record.answer(platform, &node, reads)?;
+        let values = record.answer(platform, &node, reads, met)?;
         let window = node.window.clone();
         Ok(self.answer_node(HeldObject::Node(node), window, values, found))
     }

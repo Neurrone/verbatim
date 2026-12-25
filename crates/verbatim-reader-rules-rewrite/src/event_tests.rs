@@ -251,3 +251,15 @@ fn every_events_cache_holds_its_senders_runtime_id() {
         }
     }
 }
+
+/// How urgent a live region is comes with its change's cache, and with no
+/// other kind's.
+#[test]
+fn a_live_regions_change_alone_asks_how_urgent_it_is() {
+    use verbatim_protocol::peer::tell::{EVENT_KINDS, EventKind};
+    let asks = |kind: &&EventKind| {
+        super::uia_cache(**kind, None).contains(&crate::values::uia::LIVE_SETTING)
+    };
+    let asking: Vec<_> = EVENT_KINDS.iter().filter(asks).collect();
+    assert_eq!(asking, [&EventKind::UiaLiveRegionChanged]);
+}

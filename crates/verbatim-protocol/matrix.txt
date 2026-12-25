@@ -695,6 +695,51 @@ read ParentWindowClass
   java: not applicable, read from the object's window, not through the Java bridge
   office: not applicable, not an object model property
 
+read TopLevelWindowClass
+  uia: supported uia::read_top_level_window_class
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: supported msaa::read_top_level_window_class
+  messages: not applicable, read by UI Automation or MSAA, never by a window message
+  ia2: not applicable, read from the object's window, not through IAccessible2
+  java: not applicable, read from the object's window, not through the Java bridge
+  office: not applicable, not an object model property
+
+read ControllerFor
+  uia: supported uia::read_controller_for
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  messages: not applicable, read by UI Automation or MSAA, never by a window message
+  ia2: not applicable, a UI Automation property
+  java: not applicable, a UI Automation property
+  office: not applicable, not an object model property
+
+read LiveSetting
+  uia: supported uia::read_live_setting
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  messages: not applicable, read by UI Automation or MSAA, never by a window message
+  ia2: not applicable, a UI Automation property
+  java: not applicable, a UI Automation property
+  office: not applicable, not an object model property
+
+read LegacyState
+  uia: supported uia::read_legacy_state
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  messages: not applicable, read by UI Automation or MSAA, never by a window message
+  ia2: not applicable, a UI Automation property
+  java: not applicable, a UI Automation property
+  office: not applicable, not an object model property
+
+read LegacyDescription
+  uia: supported uia::read_legacy_description
+  uia-remote: not applicable, read by calls: no program reads a property, and the Read step runs by calls
+  msaa: not applicable, read through UI Automation alone: the property table has no MSAA read for it
+  messages: not applicable, read by UI Automation or MSAA, never by a window message
+  ia2: not applicable, a UI Automation property
+  java: not applicable, a UI Automation property
+  office: not applicable, not an object model property
+
 read Ia2Attributes
   uia: not applicable, IAccessible2's own
   uia-remote: not applicable, IAccessible2's own

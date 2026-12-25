@@ -338,7 +338,13 @@ fn an_msaa_objects_address_and_window_facts_need_no_field() {
             Ancestor::Parent,
             Some(WindowHandle::of::<512>()),
         )
-        .window(WindowHandle::of::<512>(), Some(facts("#32770", true)));
+        .window(WindowHandle::of::<512>(), Some(facts("#32770", true)))
+        .ancestor(
+            WindowHandle::of::<256>(),
+            Ancestor::Root,
+            Some(WindowHandle::of::<768>()),
+        )
+        .window(WindowHandle::of::<768>(), Some(facts("Notepad", true)));
     assert_eq!(
         msaa(
             &mut script,
@@ -349,6 +355,7 @@ fn an_msaa_objects_address_and_window_facts_need_no_field() {
                 PropertyId::ClassName,
                 PropertyId::WindowControlId,
                 PropertyId::ParentWindowClass,
+                PropertyId::TopLevelWindowClass,
             ]
         ),
         // The common properties first, then MSAA's own.
@@ -358,6 +365,7 @@ fn an_msaa_objects_address_and_window_facts_need_no_field() {
             Ok(Some(shown("Button"))),
             Ok(Some(PropertyValue::Integer(1001))),
             Ok(Some(shown("#32770"))),
+            Ok(Some(shown("Notepad"))),
             Ok(Some(PropertyValue::MsaaAddress(ids))),
         ]
     );

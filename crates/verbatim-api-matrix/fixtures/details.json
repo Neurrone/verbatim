@@ -16,7 +16,8 @@
         "localized_control_type": "file list",
         "aria_role": "main list",
         "aria_properties": "roledescription=files;current=true",
-        "landmark_type": 80002
+        "landmark_type": 80002,
+        "live_setting": 2
       }
     },
     {
@@ -28,6 +29,8 @@
       "set_size": 3,
       "level": 4,
       "text": "Disks",
+      "controller_for": "notes",
+      "legacy": { "state": 1048592, "description": "The disks of this computer" },
       "states": ["read_only"],
       "cell": { "row": 2, "column": 1, "row_span": 2, "column_span": 3, "grid": "notes", "row_headers": ["notes"], "column_headers": ["level", "bare", "notes"] }
     },

@@ -68,7 +68,7 @@ pub mod window;
 pub use calls::{CallCounts, CallKind};
 pub use core_thread::{CORE_ACTIVITY_LIMIT, CoreReading, CoreResponsiveness, CoreThread};
 pub use event::{
-    ActionName, Earcon, FocusTextKind, HookForeground, LockKey, NotificationKind,
+    ActionName, Earcon, FocusTextKind, HookForeground, LiveSetting, LockKey, NotificationKind,
     NotificationProcessing, Percent, Pid, Script, ThreadId, WindowHandle,
 };
 pub use format::{

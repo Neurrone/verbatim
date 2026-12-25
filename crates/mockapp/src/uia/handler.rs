@@ -224,7 +224,7 @@ fn get_pattern_provider(
     index: usize,
     pattern_id: UIA_PATTERN_ID,
 ) -> WinResult<IUnknown> {
-    let (role, states, has_value, invokable, cell) = {
+    let (role, states, has_value, invokable, cell, legacy) = {
         let guard = tree
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -235,6 +235,7 @@ fn get_pattern_provider(
             node.value.is_some(),
             node.default_action.is_some(),
             node.cell,
+            node.legacy.is_some(),
         )
     };
     if let Some(provider) = super::table::pattern_for(tree, hwnd, index, pattern_id) {
@@ -253,7 +254,9 @@ fn get_pattern_provider(
         let provider: IUnknown = InvokeProvider.into();
         return Ok(provider);
     }
-    if pattern_id == UIA_LegacyIAccessiblePatternId && role == verbatim_model::Role::MenuItem {
+    if pattern_id == UIA_LegacyIAccessiblePatternId
+        && (legacy || role == verbatim_model::Role::MenuItem)
+    {
         return Ok(LegacyIAccessibleProvider::of(tree, index));
     }
     if pattern_id == UIA_TogglePatternId && props::toggle_available(role) {
@@ -386,8 +389,9 @@ impl IInvokeProvider_Impl for InvokeProvider_Impl {
     }
 }
 
-/// The `LegacyIAccessiblePattern` provider for a menu item node, which
-/// answers only its state, with MSAA's checked bit when the node is
+/// The `LegacyIAccessiblePattern` provider for a menu item node, or one whose
+/// fixture gives it a `legacy`, whose state and description it answers. Without
+/// one it answers only its state, with MSAA's checked bit when the node is
 /// checked, as a Windows Forms menu item says it is checked only there.
 #[implement(ILegacyIAccessibleProvider, Agile = false)]
 struct LegacyIAccessibleProvider {
@@ -429,19 +433,28 @@ impl ILegacyIAccessibleProvider_Impl for LegacyIAccessibleProvider_Impl {
         Ok(windows::core::BSTR::new())
     }
     fn Description(&self) -> WinResult<windows::core::BSTR> {
-        Ok(windows::core::BSTR::new())
+        let guard = self
+            .tree
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let legacy = guard.nodes[self.index].legacy.as_ref();
+        Ok(legacy.map_or_else(windows::core::BSTR::new, |legacy| {
+            legacy.description.as_str().into()
+        }))
     }
     fn Role(&self) -> WinResult<u32> {
         Ok(0)
     }
     fn State(&self) -> WinResult<u32> {
-        let checked = self
+        let guard = self
             .tree
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .nodes[self.index]
-            .states
-            .contains(verbatim_model::State::Checked);
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let node = &guard.nodes[self.index];
+        if let Some(legacy) = &node.legacy {
+            return Ok(legacy.state);
+        }
+        let checked = node.states.contains(verbatim_model::State::Checked);
         // MSAA's `STATE_SYSTEM_CHECKED`.
         Ok(if checked { 0x10 } else { 0 })
     }

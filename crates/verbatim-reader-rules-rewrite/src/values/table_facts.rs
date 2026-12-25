@@ -1,4 +1,5 @@
-//! What a cell of a table says of the table, by the elements its cache names.
+//! What an element says by the other elements its cache names: a cell of its
+//! table, and any of what it controls.
 
 use verbatim_model::MAX_RANGE_BYTES;
 use verbatim_model::objects::RuntimeId;
@@ -7,7 +8,7 @@ use verbatim_protocol::peer::{CachedId, UiaProperty};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use super::asked::alone;
-use super::uia_values::{Uia, flag_of};
+use super::uia_values::{Uia, flag_of, text_of};
 use super::{cache_for, uia};
 use crate::platform::{Apis, Call, TextLength};
 use crate::text::range_text;
@@ -25,6 +26,20 @@ impl<P: Apis> Uia<'_, P> {
             return Ok(None);
         };
         alone(self.platform.runtime_id(&grid)).map(|id| Some(id.into()))
+    }
+
+    /// The runtime id of each element the element controls, none when it names
+    /// none. One that failed, or has gone, fails the property.
+    pub(super) fn controller_for(&mut self) -> Call<Option<Vec<RuntimeId>>> {
+        let named = self
+            .platform
+            .cached_elements(self.element, uia::CONTROLLER_FOR);
+        let named = alone(named)?.unwrap_or_default();
+        let ids = named
+            .iter()
+            .map(|element| alone(self.platform.runtime_id(element)).map(RuntimeId::from));
+        let ids = ids.collect::<Call<Vec<_>>>()?;
+        Ok((!ids.is_empty()).then_some(ids))
     }
 
     /// The texts of the headers `items` names, but the element itself, with
@@ -74,8 +89,14 @@ impl<P: Apis> Uia<'_, P> {
             let units = read.platform.text(&document, length)?;
             return Ok(range_text(&units).0);
         }
+        // File Explorer's items repeat their name as their value, which NVDA's
+        // `UIItem` leaves out of their text.
+        let item = text_of(read.cached().ask(uia::CLASS_NAME).or_fail()?) == "UIItem";
         let mut all = Vec::new();
         for property in texts {
+            if item && property.id() == PropertyId::Value {
+                continue;
+            }
             if let Some(PropertyValue::Text(text)) = read.read(property)?
                 && !text.trim().is_empty()
             {

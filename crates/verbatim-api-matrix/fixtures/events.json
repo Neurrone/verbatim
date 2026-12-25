@@ -3,7 +3,7 @@
   "role": "window",
   "name": "Matrix Window",
   "children": [
-    { "id": "notes", "role": "list_item", "name": "Notes", "states": ["dragging"] },
+    { "id": "notes", "role": "list_item", "name": "Notes", "states": ["dragging"], "web": { "live_setting": 1 } },
     { "id": "level", "role": "progress_bar", "name": "Level", "value": "43", "location": [100, 200, 50, 20] }
   ]
 }

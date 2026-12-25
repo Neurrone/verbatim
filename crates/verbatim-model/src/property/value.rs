@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{PropertyId, ValueKind};
 use crate::objects::{HeldIds, Probe, RuntimeId};
-use crate::{CellPosition, Pid, Rect, Role, StateSet, TableCounts, WindowHandle};
+use crate::{CellPosition, LiveSetting, Pid, Rect, Role, StateSet, TableCounts, WindowHandle};
 
 /// A number a property reads as a double, such as a range value: always
 /// finite, since a message holds no other (JSON writes one as `null`). Two
@@ -121,6 +121,10 @@ pub enum PropertyValue {
     Process(Pid),
     /// A runtime id.
     RuntimeId(RuntimeId),
+    /// Several runtime ids.
+    RuntimeIds(Vec<RuntimeId>),
+    /// How urgent a live region is.
+    LiveSetting(LiveSetting),
     /// A number.
     Number(Number),
     /// A grid cell's place.
@@ -151,6 +155,8 @@ impl PropertyValue {
             Self::Window(_) => ValueKind::Window,
             Self::Process(_) => ValueKind::Process,
             Self::RuntimeId(_) => ValueKind::RuntimeId,
+            Self::RuntimeIds(_) => ValueKind::RuntimeIds,
+            Self::LiveSetting(_) => ValueKind::LiveSetting,
             Self::Number(_) => ValueKind::Number,
             Self::Cell(_) => ValueKind::Cell,
             Self::TableCounts(_) => ValueKind::TableCounts,

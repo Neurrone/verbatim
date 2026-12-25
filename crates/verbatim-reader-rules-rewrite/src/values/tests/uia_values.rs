@@ -2,7 +2,9 @@
 
 use verbatim_model::objects::RuntimeId;
 use verbatim_model::property::{Number, PropertyId, PropertyValue};
-use verbatim_model::{CellPosition, Pid, Rect, Role, State, TableCounts, WindowHandle};
+use verbatim_model::{
+    CellPosition, LiveSetting, Pid, Rect, Role, State, TableCounts, WindowHandle,
+};
 use verbatim_protocol::peer::{AppFailure, CachedId, PropertyRead, PropertyReads};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::object::ObjectId;
@@ -270,7 +272,8 @@ fn a_value_is_the_value_patterns_else_the_range_rounded_and_none_for_explorers_i
             (uia::CLASS_NAME, text("UIItem")),
             (VALUE_VALUE, text("readme.txt"))
         ]),
-        None
+        Some(shown("readme.txt")),
+        "Core leaves out the value of an item of File Explorer"
     );
 }
 
@@ -486,6 +489,64 @@ fn a_control_type_is_its_own_number() {
     // tests for.
     let custom = Some(PropertyValue::Integer(50_025));
     assert_eq!(read(Value::Absent), custom);
+}
+
+/// How urgent a live region is, and a legacy MSAA pattern's state and
+/// description: none of an element that does not say, an empty description
+/// likewise, and a live setting UI Automation does not define fails alone.
+#[test]
+fn a_live_setting_and_a_legacy_patterns_answers_are_the_elements() {
+    let live = |value| {
+        let mut script = element(&[(uia::LIVE_SETTING, value)]);
+        readings(&mut script, &[PropertyId::LiveSetting]).remove(0)
+    };
+    for (number, setting) in [
+        (0, LiveSetting::Off),
+        (1, LiveSetting::Polite),
+        (2, LiveSetting::Assertive),
+    ] {
+        let setting = PropertyValue::LiveSetting(setting);
+        assert_eq!(live(Value::I4(number)), Ok(Some(setting)));
+    }
+    assert_eq!(live(Value::Absent), Ok(None));
+    assert_eq!(live(Value::I4(3)), Err(AppFailure::Unreadable));
+    let set = [PropertyId::LegacyState, PropertyId::LegacyDescription];
+    let legacy = |state, description| {
+        let answers = [
+            (uia::LEGACY_STATE, state),
+            (uia::LEGACY_DESCRIPTION, description),
+        ];
+        readings(&mut element(&answers), &set)
+    };
+    assert_eq!(
+        legacy(Value::I4(0x10), text("Copies the text")),
+        [
+            Ok(Some(PropertyValue::Integer(0x10))),
+            Ok(Some(shown("Copies the text")))
+        ]
+    );
+    assert_eq!(
+        legacy(Value::Absent, Value::Absent),
+        [Ok(None), Ok(Some(shown("")))]
+    );
+}
+
+/// The class of the nearest window's top-level window, which is that window
+/// itself for a top-level one.
+#[test]
+fn the_nearest_windows_top_level_window_gives_its_class() {
+    let window = WindowHandle::of::<256>();
+    for (root, class) in [(WindowHandle::of::<512>(), "#32770"), (window, "Notepad")] {
+        let mut script = element(&[]);
+        script
+            .world()
+            .ancestor(window, Ancestor::Root, Some(root))
+            .window(root, Some(facts(class, true)));
+        assert_eq!(
+            readings(&mut script, &[PropertyId::TopLevelWindowClass]),
+            [Ok(Some(shown(class)))]
+        );
+    }
 }
 
 /// A window's control id and its parent's class, read of the element's

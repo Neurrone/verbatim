@@ -4,6 +4,7 @@
 //! ancestor is presented.
 
 use verbatim_model::{Role, State};
+use verbatim_protocol::peer::NodeApi;
 
 use super::behaviours::{Behaviours, ClassRead, Is};
 use crate::features::announcement::Presented;
@@ -45,6 +46,21 @@ fn is_suggestion(read: &ClassRead) -> bool {
     let id = read.parent_automation_id().map(str::to_lowercase);
     matches!(id.as_deref(), Some("suggestionslist" | "contextmenu"))
         && read.role() != Some(Role::Dialog)
+}
+
+/// The value of a control read through `api`, whose class name is `class`: none
+/// for an item of File Explorer's items view, whose value is its name again
+/// (NVDA's `UIItem`, 2670 to 2695), until the rule `items-view-value-uia` does
+/// it.
+pub(crate) fn value_of<E>(
+    api: NodeApi,
+    class: Option<&str>,
+    value: Result<Option<String>, E>,
+) -> Result<Option<String>, E> {
+    if api == NodeApi::Uia && class == Some("UIItem") {
+        return value.map(|_| None);
+    }
+    value
 }
 
 /// `SuggestionListItem`'s role (2891), and the states NVDA's `_get_states`

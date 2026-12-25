@@ -259,7 +259,10 @@ async fn said(cx: &mut Cx, about: &Thing, texts: Vec<Text<'_>>) -> Result<Vec<St
             let (role, api) = (text.role(), NodeApi::of_held(text.node()));
             let basic = or_gone(got.get(basic))?;
             let read = basic.as_ref();
-            let value = read.and_then(|basic| basic.value().or_empty().cloned());
+            let value = read.and_then(|basic| {
+                let value = basic.value().map(<Option<&_>>::cloned);
+                text.value(value).ok().flatten()
+            });
             let description = read.and_then(|basic| basic.description().or_empty().cloned());
             let own = match own {
                 Some(own) => match got.get(own) {

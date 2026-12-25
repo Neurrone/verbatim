@@ -39,6 +39,9 @@ pub struct Reducing {
     /// Core's own integrity level, read once at its start, against which
     /// the hook's view holds keys.
     pub own_integrity: Integrity,
+    /// The build of the Windows Core runs on, read once at its start: none when
+    /// it could not be read.
+    pub windows: Option<u32>,
     /// The words the recording's level is announced with, owed to the
     /// first focus, or none when the generation records nothing.
     pub announcement: Option<Message>,
@@ -71,11 +74,13 @@ impl Reducing {
             speech,
             own,
             own_integrity,
+            windows,
             announcement,
             recording: _,
         } = self;
         let now = Time(turn.next_time()?);
         let mut reducer = Reducer::new(now, (&settings, speech), own, generation, own_integrity);
+        reducer.runs_on(windows);
         if let Some(said) = announcement {
             reducer.announce_recording(said);
         }
@@ -304,8 +309,8 @@ mod tests {
         speech_settings(&settings.speech)
     }
 
-    /// The reducer Core starts with asks for the synthesizers of the settings
-    /// it was handed.
+    /// The reducer Core starts with knows the Windows it runs on, and asks for
+    /// the synthesizers of the settings it was handed.
     #[test]
     fn cores_reducer_asks_by_the_settings_it_was_handed() {
         use verbatim_core_rewrite::{Effect, Input, Integrity};
@@ -322,12 +327,14 @@ mod tests {
                 created: 1,
             },
             own_integrity: Integrity::Unreadable,
+            windows: Some(26100),
             announcement: None,
             recording: None,
         };
         let generation = std::num::NonZeroU32::MIN;
         let Ok(mut reducer) =
             crate::serve::tests::started(|mut turn| reducing.reducer(&mut turn, generation));
+        assert_eq!(reducer.windows(), Some(26100));
         let now = Time(u64::MAX / 2);
         let effects = reducer.step(Input::Time, now);
         let Some(Effect::ApplySpeech { synthesizers, .. }) = effects.first() else {

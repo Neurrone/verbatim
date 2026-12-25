@@ -158,7 +158,12 @@ impl Named {
             | PropertyId::RowHeaderText
             | PropertyId::ColumnHeaderText
             | PropertyId::WindowControlId
-            | PropertyId::ParentWindowClass => Self::Unnamed,
+            | PropertyId::ParentWindowClass
+            | PropertyId::TopLevelWindowClass
+            | PropertyId::ControllerFor
+            | PropertyId::LiveSetting
+            | PropertyId::LegacyState
+            | PropertyId::LegacyDescription => Self::Unnamed,
         }
     }
 

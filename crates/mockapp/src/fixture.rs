@@ -116,6 +116,19 @@ pub(crate) struct Web {
     pub(crate) aria_properties: Option<String>,
     /// UIA's `LandmarkType`.
     pub(crate) landmark_type: Option<i32>,
+    /// UIA's `LiveSetting`.
+    pub(crate) live_setting: Option<i32>,
+}
+
+/// What a node's legacy MSAA pattern answers beside its checked state
+/// (`legacy` in a fixture), as a Windows Forms menu item's does.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Legacy {
+    /// MSAA's state bits.
+    pub(crate) state: u32,
+    /// `accDescription`.
+    pub(crate) description: String,
 }
 
 /// The span of a cell that spans nothing else.
@@ -228,6 +241,9 @@ struct RawNode {
     framework_id: Option<String>,
     #[serde(default)]
     item_status: Option<String>,
+    /// Its legacy MSAA pattern's answers.
+    #[serde(default)]
+    legacy: Option<Legacy>,
     #[serde(default)]
     web: Web,
     #[serde(default)]
@@ -408,6 +424,8 @@ pub(crate) struct FixtureNode {
     pub(crate) framework_id: Option<String>,
     /// The UIA item status the node reports.
     pub(crate) item_status: Option<String>,
+    /// What its legacy MSAA pattern answers.
+    pub(crate) legacy: Option<Legacy>,
     /// What it says of itself as an element of a web page.
     pub(crate) web: Web,
     /// A real list view's columns, each its header and width in pixels.
@@ -605,6 +623,7 @@ fn convert(
         class_name: raw.class_name,
         framework_id: raw.framework_id,
         item_status: raw.item_status,
+        legacy: raw.legacy,
         web: raw.web,
         columns: raw.columns,
         state_images: raw.state_images,
