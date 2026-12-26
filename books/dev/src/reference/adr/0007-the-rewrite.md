@@ -28,7 +28,7 @@ These goals are named in every later section:
 - Correctness against NVDA.
 - Development speed. This goal and correctness are both critical.
 - Readable feature code: feature code reads as plainly as NVDA's Python, so that a behaviour can be checked against NVDA's source line by line.
-- Size: a feature's own code is what only that feature uses, in every crate. It is about two times NVDA's own code for the same behaviour (Dickson, 2026-12-26). Infrastructure and code shared with other features are left out on both sides, because each is written once. Code that does something NVDA does not, such as a remote program written for speed, is left out of the ratio and reported beside it. There is no file-count target, because a fair count depends on the behaviour's scope. How quickly a behaviour's code is found and changed is measured as "How the source is organized" says. A new message type for a feature is acceptable when it is cheap, since it buys compiler checks.
+- Size: a feature is judged by what it adds, in every crate, to the code that exists: about two times NVDA's own code for the same behaviour (Dickson, 2026-12-26). What it adds for later features of its kind to use too, such as the first change of a property bringing the type and the lists of all such changes, is shared code: it is counted apart and reported beside the ratio, as is code that does something NVDA does not, such as a remote program written for speed. There is no file-count target, because a fair count depends on the behaviour's scope. How quickly a behaviour's code is found and changed is measured as "How the source is organized" says. A new message type for a feature is acceptable when it is cheap, since it buys compiler checks.
 - One way per pattern: where two mechanisms could express a pattern, one is removed, or a rule says which one applies.
 - Extensions: built-in and third-party extensions can be written against the same model. This is tested against real NVDA add-ons.
 - Least verification: a change is verified with as few test lines and as little time as possible, without losing coverage.
@@ -344,7 +344,7 @@ The goals pull against each other in three places:
 
 These goals rest on measurements not yet made:
 
-- Size: the two-times target, until the prototype's slice is built and counted.
+- Size: the two-times target, until a feature is counted by what it adds to the code that exists.
 - Performance: the cost of a full run recording in live runs, what a read by an extension costs in the program being read, and the build time of the feature-folder layout.
 - Least verification: whether recordings and their replay catch what the end-to-end suite catches today, and whether every scenario can run on every push within CI's time.
 

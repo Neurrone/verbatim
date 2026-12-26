@@ -24,4 +24,4 @@ When an item of a phase's port list is checked off, its line in the phase file u
 - Outside touches and spread, as [Where NVDA's code goes](map.md#measuring-a-change) defines them; the allowed touches are listed apart.
 - Review rounds: the reviews until one returned no must-fix finding.
 
-These feed the size goal of about two times NVDA's lines once the infrastructure exists, and the speed of the port. Progress is each phase file's checklist under `docs/roadmap/`. `cargo xtask parity` prints each phase's parity from its NVDA entries; which lines are NVDA entries, and which are done or out of scope, is [the port list's rule](port-list/readme.md#a-phase-files-nvda-entries).
+These feed the size goal, about two times NVDA's lines for what a feature adds to the code that exists ([ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md)), and the speed of the port. Progress is each phase file's checklist under `docs/roadmap/`. `cargo xtask parity` prints each phase's parity from its NVDA entries; which lines are NVDA entries, and which are done or out of scope, is [the port list's rule](port-list/readme.md#a-phase-files-nvda-entries).

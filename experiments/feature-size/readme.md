@@ -1,6 +1,6 @@
 # What a feature costs in lines
 
-How many times NVDA's source lines three features built in the skeleton phase cost, for [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md)'s target of two. Counted at commit 3d022c166 against NVDA at 732d1ce2f, by reading only (2026-12-26). Paths, names and line numbers here and in the lists are those of these two commits.
+How many times NVDA's source lines three features built in the skeleton phase cost, for [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md)'s target of two. Counted at commit 3d022c166 against NVDA at 732d1ce2f, by reading only (2026-12-26). Paths, names and line numbers here and in the lists are those of these two commits. The target is of what a feature adds to the code that exists; what is counted here is all the code that only the feature uses.
 
 The first feature is to be counted again before anything is built on its figures: UI Automation's told values, 662 lines with some tests, were deleted the same day (d6c3919fc), after which a UI Automation change is read as Core handles it.
 
