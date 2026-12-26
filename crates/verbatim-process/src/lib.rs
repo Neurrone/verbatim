@@ -114,7 +114,8 @@ use verbatim_win32::threads::MayBlock;
 
 pub use inherited::{InheritedLink, InheritedPipes, inherited_pipe_handles, take_inherited_pipes};
 pub use launch::{
-    ChildEnds, Kept, KillOnClose, ReaderGiven, command_line, launch_kept, launch_with_ends,
+    ChildEnds, EndRefused, Kept, KillOnClose, ReaderGiven, ReaderJob, command_line, launch_kept,
+    launch_with_ends,
 };
 pub use launch_logs::{launch_log_dir, make_launch_logs, write_errors_to};
 

@@ -6,6 +6,7 @@ use std::io;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, IntoRawHandle, OwnedHandle};
 use std::path::Path;
+use std::sync::Arc;
 
 use crate::crash::{CrashLink, CrashWatch, Snapshot};
 use crate::recording::trace::Traced;
@@ -34,6 +35,7 @@ use windows::core::PWSTR;
 use crate::inherited::{set_inheritable, to_io};
 use crate::launch_logs::child_log_handle;
 use crate::log::ProcessName;
+use crate::overlapped::win32_error;
 use crate::{ChildSpec, Contained, arguments, usize_from};
 
 /// The child's ends of two pipes the caller made, for
@@ -74,7 +76,7 @@ pub fn launch_with_ends(spec: &ChildSpec<'_>, ends: ChildEnds) -> io::Result<Con
 #[derive(Debug)]
 pub struct Kept {
     /// The child's job, by which it is ended.
-    pub job: OwnedHandle,
+    pub job: ReaderJob,
     /// The process handle, with every access its creator has.
     pub process: QueryHandle,
     /// The process's id.
@@ -92,7 +94,7 @@ pub struct Kept {
 
 /// What a reader is launched with beside its pipes, which its line names and
 /// it inherits.
-#[derive(Debug)]
+#[expect(missing_debug_implementations, reason = "it holds a function")]
 pub struct ReaderGiven {
     /// What reader it is.
     pub role: ReaderRole,
@@ -102,6 +104,54 @@ pub struct ReaderGiven {
     pub section: Option<Section>,
     /// Its crash link; none where one could not be made.
     pub crash: Option<CrashLink>,
+    /// Told where Windows will not end it.
+    pub refused: EndRefused,
+}
+
+/// Told that Windows would not end a reader, with its process and the error, on
+/// whichever thread asked for the end.
+pub type EndRefused = Arc<dyn Fn(Pid, &io::Error) + Send + Sync>;
+
+/// A reader's job, by which Core ends it. Every end of a reader is asked here, so
+/// that one refused is told whichever thread asked.
+pub struct ReaderJob {
+    job: OwnedHandle,
+    pid: Pid,
+    refused: EndRefused,
+}
+
+impl std::fmt::Debug for ReaderJob {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "ReaderJob({})", self.pid)
+    }
+}
+
+impl ReaderJob {
+    /// The job `job` of the reader whose process is `pid`, a refusal to end it told
+    /// to `refused`.
+    #[must_use]
+    pub const fn new(job: OwnedHandle, pid: Pid, refused: EndRefused) -> Self {
+        Self { job, pid, refused }
+    }
+
+    /// The same job, by a second handle.
+    ///
+    /// # Errors
+    ///
+    /// The error of a handle that could not be made.
+    pub fn try_clone(&self) -> io::Result<Self> {
+        let refused = Arc::clone(&self.refused);
+        Ok(Self::new(self.job.try_clone()?, self.pid, refused))
+    }
+
+    /// Ends every process in it with `code`, without waiting for them to end.
+    ///
+    /// # Errors
+    ///
+    /// Windows' refusal, which is told too.
+    pub(crate) fn end(&self, code: u32) -> io::Result<()> {
+        end_job(&self.job, code).inspect_err(|error| (self.refused)(self.pid, error))
+    }
 }
 
 impl Kept {
@@ -133,14 +183,14 @@ impl Kept {
     ///
     /// Returns the error if the job cannot be terminated.
     pub fn terminate(&self, code: u32) -> io::Result<()> {
-        end_job(&self.job, code)
+        self.job.end(code)
     }
 }
 
 /// Ends every process in `job` with `code`, without waiting for them to end.
 pub(crate) fn end_job(job: &OwnedHandle, code: u32) -> io::Result<()> {
     // SAFETY: the job's handle, borrowed and so open for the call.
-    unsafe { TerminateJobObject(HANDLE(job.as_raw_handle()), code) }.map_err(io::Error::other)
+    unsafe { TerminateJobObject(HANDLE(job.as_raw_handle()), code) }.map_err(win32_error)
 }
 
 /// Launches a child as [`launch_with_ends`] does, but in a job that does
@@ -162,6 +212,7 @@ pub fn launch_kept(spec: &ChildSpec<'_>, ends: ChildEnds, given: ReaderGiven) ->
         generation,
         section,
         crash,
+        refused,
     } = given;
     let inherited: Vec<HANDLE> = section
         .iter()
@@ -172,6 +223,7 @@ pub fn launch_kept(spec: &ChildSpec<'_>, ends: ChildEnds, given: ReaderGiven) ->
     let (job, process, pid) = launch_in_job(spec, ends, &inherited, JobEnd::Kept)?;
     let pid = Pid::known(pid)
         .ok_or_else(|| io::Error::other("Windows gave the launched process no id"))?;
+    let job = ReaderJob::new(job, pid, refused);
     let watch = crash.and_then(|link| {
         process
             .try_clone()

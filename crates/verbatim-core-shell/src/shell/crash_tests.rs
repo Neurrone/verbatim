@@ -327,6 +327,27 @@ fn a_child_that_exits_cleanly_during_its_snapshot_leaves_it() {
     );
 }
 
+/// A reader Windows will not end is told with its generation and Windows' code. A pipe
+/// stands for its job, which Windows refuses as no job.
+#[test]
+fn a_reader_windows_will_not_end_is_told() {
+    let core = LogId::Core {
+        pid: std::num::NonZeroU32::MIN,
+        generation: std::num::NonZeroU32::MIN,
+    };
+    let memory = verbatim_recording::memory::Memory::start(core).expect("a log");
+    let (commands, _messages, mut child) = pinging();
+    child.end(EndWhy::Unwanted).expect("its job ends it");
+    let refused = crate::launch::refused(std::num::NonZeroU64::MIN, memory.recorder);
+    child.job = verbatim_process::ReaderJob::new(commands, child.pid, refused);
+    child.end(EndWhy::Unwanted).expect_err("it is no job");
+    let told = format!(
+        r#"{{"hand":{{"route":"child_not_ended","item":{{"child":{{"reader":1}},"pid":{},"os_error":6}}}}}}"#,
+        child.pid.get()
+    );
+    assert_eq!(memory.written().expect("its lines"), [("send", told)]);
+}
+
 /// A child whose exit cannot be waited for is ended as its pipe closes, and
 /// dumped there, its trace not said to be over, since its process may still
 /// write; its end is then stepped as Core's. The child reads no pipe, so that

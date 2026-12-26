@@ -31,6 +31,9 @@ pub enum Route {
     /// Core's close of a child's pipe, or its end of the child's process, which
     /// no line takes: the child's exit is an item of Core's inbox.
     CoreEndsChild,
+    /// That Windows would not end a child of Core's, which no line takes and Core
+    /// decides nothing by: it is there for whoever reads the recording.
+    ChildNotEnded,
     /// The view Core gives the keyboard hook, or its stop, which no line takes:
     /// the hook reads the newest view at each key, and the key's line holds it.
     CoreToHook,
@@ -101,6 +104,7 @@ impl Route {
             | Self::SpeechInbox
             | Self::UnstartedWorker
             | Self::SaverDid
+            | Self::ChildNotEnded
             | Self::ReaderRecording
             | Self::CoreToGuardian => true,
             Self::SpeechToCore

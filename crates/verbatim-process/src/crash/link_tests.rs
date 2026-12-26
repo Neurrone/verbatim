@@ -195,6 +195,7 @@ fn launched(crash: CrashLink) -> Kept {
         generation: GENERATION,
         section: None,
         crash: Some(crash),
+        refused: std::sync::Arc::new(|_, _| {}),
     };
     launch_kept(&spec, ends, given).expect("launched")
 }

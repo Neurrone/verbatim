@@ -220,6 +220,7 @@ pub(super) fn pinging() -> (
         },
         section: None,
         crash: None,
+        refused: std::sync::Arc::new(|_, _| {}),
     };
     let child = launch_kept(&spec, ends, given).expect("ping starts");
     (commands, messages, child)

@@ -415,6 +415,7 @@ fn a_child_launched_kept_starts_its_recorder_in_its_ring() {
         generation,
         section: Some(section),
         crash: None,
+        refused: std::sync::Arc::new(|_, _| {}),
     };
     let kept = launch_kept(&spec, ends, given).expect("the child starts");
     let process = OwnedHandle::from(kept.process);

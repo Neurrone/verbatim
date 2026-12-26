@@ -14,15 +14,19 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::json;
+use verbatim_core_shell_logic::not_ended::{Child, NotEnded};
 use verbatim_live::core_shell::door::hosts::{ChildEnds, ChildSpec, Contained, ExitRead, launch};
 use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
 use verbatim_live::core_shell::door::link::Poster;
 use verbatim_live::core_shell::door::process::{ExitWait, Exiting};
 use verbatim_live::core_shell::door::run::ProcessName;
 use verbatim_log::{self as log, Category};
+use verbatim_model::Pid;
 use verbatim_model::synth::SynthId;
 use verbatim_recording::line::Recorded;
-use verbatim_recording::recorder::{Carrier, Observed, Recorder, SpeechLines as _, carrier};
+use verbatim_recording::recorder::{
+    Carrier, Hands as _, Observed, Recorder, SpeechLines as _, carrier,
+};
 use verbatim_speech::reducer::{HostNumber, ToHosts, ToSpeech};
 
 use super::links::HostEnds;
@@ -218,6 +222,13 @@ impl HostChildren {
         held.ended = Some(why);
         if let Err(error) = held.contained.terminate() {
             log::defect!(Category::Processes, ?host, %error, "a host could not be ended");
+            if let Some(pid) = Pid::known(held.contained.pid) {
+                let _ = self.by.send(NotEnded {
+                    child: Child::Host(host),
+                    pid,
+                    os_error: error.raw_os_error(),
+                });
+            }
         }
     }
 
@@ -324,7 +335,57 @@ fn start(exe: &Path, synthesizer: SynthId) -> io::Result<LaunchedHost> {
 
 #[cfg(test)]
 mod tests {
+    use verbatim_recording::memory::Memory;
+
     use super::*;
+
+    /// A host Windows will not end is told with its number and Windows' code, and one
+    /// it ends is not. A pipe stands for its job, which Windows refuses as no job.
+    #[test]
+    fn a_host_windows_will_not_end_is_told() {
+        let core = verbatim_recording::ids::LogId::Core {
+            pid: std::num::NonZeroU32::MIN,
+            generation: std::num::NonZeroU32::MIN,
+        };
+        let memory = Memory::start(core).unwrap();
+        let (speech, _queue) = crate::speech::reducing::port().unwrap();
+        let mut hosts =
+            HostChildren::new(PathBuf::new(), Arc::new(|_| {}), speech, memory.recorder);
+        let mut pids = Vec::new();
+        for (host, refuses) in [(1, false), (2, true)] {
+            let ping = |_: usize, _: usize| OsString::from("-n 60 127.0.0.1");
+            let (commands, theirs_in) = pipe(Flow::Outbound, 0, End::Overlapped).unwrap();
+            let (_messages, theirs_out) = pipe(Flow::Inbound, 0, End::Overlapped).unwrap();
+            let spec = ChildSpec {
+                exe: Path::new(r"C:\Windows\System32\ping.exe"),
+                arguments: &ping,
+                log_name: &ProcessName::synth("ping"),
+            };
+            let ends = ChildEnds {
+                commands: theirs_in,
+                messages: theirs_out,
+            };
+            let mut contained = launch(&spec, ends).unwrap();
+            pids.push(contained.pid);
+            if refuses {
+                // Its own job closes here, which ends it.
+                contained.job = commands;
+            }
+            let held = Held {
+                synthesizer: SynthId::new("ping"),
+                contained,
+                ended: None,
+                exit: None,
+            };
+            hosts.held.insert(HostNumber(host), held);
+            hosts.end(HostNumber(host), "on purpose");
+        }
+        let told = format!(
+            r#"{{"hand":{{"route":"child_not_ended","item":{{"child":{{"host":2}},"pid":{},"os_error":6}}}}}}"#,
+            pids[1]
+        );
+        assert_eq!(memory.written().unwrap(), [("send", told)]);
+    }
 
     /// A launch that fails, and a host that exits, once Core's exit has ended
     /// speech's thread log nothing, since a defect plays the error sound.

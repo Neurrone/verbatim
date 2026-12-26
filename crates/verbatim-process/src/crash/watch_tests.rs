@@ -2,6 +2,7 @@
 //! returns, one that outlasts its child, and children that ask in every order,
 //! take their ask back and write any page.
 
+use std::os::windows::io::OwnedHandle;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -16,7 +17,7 @@ use crate::launch::{JobEnd, create_job, spawn_listed};
 const BOUND: Duration = Duration::from_secs(10);
 
 /// A process in a job as a reader's is, with two more handles of it.
-fn target() -> ((ProcessHandle, OwnedHandle, Pid), ProcessHandle) {
+fn target() -> ((ProcessHandle, ReaderJob, Pid), ProcessHandle) {
     let job = create_job(JobEnd::Kept).expect("a job");
     let system = std::env::var("SystemRoot").expect("SystemRoot");
     let line = format!(r"{system}\System32\PING.EXE -n 120 127.0.0.1");
@@ -33,6 +34,7 @@ fn target() -> ((ProcessHandle, OwnedHandle, Pid), ProcessHandle) {
     };
     let process = verbatim_win32::process::QueryHandle::from(process);
     let watched = process.try_clone().expect("a second handle");
+    let job = ReaderJob::new(job, pid, Arc::new(|_, _| {}));
     ((process.into(), job, pid), watched.into())
 }
 
@@ -70,6 +72,26 @@ pub(in crate::crash) fn stuck() -> (Coming, Sender<()>) {
     watch.end_hung().expect("the end begins");
     reached.recv_timeout(BOUND).expect("the capture begins");
     (watch.close().expect("Core asked"), go)
+}
+
+/// A hung child that Windows will not end is told by its ender, with Windows' code. A
+/// pipe stands for its job, which Windows refuses as no job.
+#[test]
+fn a_hung_child_windows_will_not_end_is_told() {
+    use crate::overlapped::{End, Flow, pipe};
+    let ((process, job, pid), _watched) = target();
+    let (no_job, _other) = pipe(Flow::Outbound, 0, End::Synchronous).expect("a pipe");
+    let (tell, told) = channel();
+    let refused = Arc::new(move |pid: Pid, error: &io::Error| {
+        let _ = tell.send((pid, error.raw_os_error()));
+    });
+    let child = (process, ReaderJob::new(no_job, pid, refused), pid);
+    let capture = |_: &ProcessHandle, _: u32| Err(0);
+    let watch = CrashWatch::start(CrashLink::new().expect("a link"), child, capture);
+    let watch = watch.expect("a watch");
+    watch.end_hung().expect("the end begins");
+    assert_eq!(told.recv_timeout(BOUND), Ok((pid, Some(6))));
+    job.end(ENDED_BY_CORE).expect("its own job ends it");
 }
 
 /// What `act` gives on a thread of its own, which nothing the test holds

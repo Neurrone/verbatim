@@ -7,14 +7,15 @@
 //! unanswered, by a failed launch, a panic or a thread that never started.
 
 use std::ffi::OsString;
-use std::num::NonZeroU32;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::os::windows::io::OwnedHandle;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use verbatim_core_rewrite::{ChildKind, LaunchTicket};
 use verbatim_live::core_shell::door::launch::EVENT_PIPE_BUFFER;
 use verbatim_live::core_shell::door::launch::{
-    ChildEnds, ChildSpec, CrashLink, Kept, ReaderGiven, launch_kept,
+    ChildEnds, ChildSpec, CrashLink, EndRefused, Kept, ReaderGiven, launch_kept,
 };
 use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
 use verbatim_live::core_shell::door::launch::{
@@ -25,11 +26,14 @@ use verbatim_live::core_shell::door::launch::{OutpostOptions, Pipes};
 use verbatim_live::core_shell::door::run::ProcessName;
 use verbatim_log::{self as log, Category};
 use verbatim_model::{Message, Pid, ReaderGeneration};
+use verbatim_protocol::peer::{PeerGeneration, RequestNumber};
 use verbatim_recording::ids::ReaderRole;
+use verbatim_recording::recorder::{Carrier, Hands as _, Recorder, carrier};
 use verbatim_windows_calls::utf16::Utf16;
 
 use crate::shell::{Item, OutsideInbox};
 use verbatim_core_shell_logic::inbox::LaunchedChild;
+use verbatim_core_shell_logic::not_ended::{Child, NotEnded};
 
 /// A launched child's resources, handed to Core's thread by move.
 #[derive(Debug)]
@@ -148,6 +152,7 @@ impl Launcher {
         inbox: OutsideInbox,
     ) {
         let generation = ticket.generation();
+        let recorder = inbox.recorder();
         let reply = Reply {
             answer: Some((inbox, ticket)),
         };
@@ -189,7 +194,7 @@ impl Launcher {
             .name(format!("verbatim-launch-{}", generation.0.0))
             .spawn(move || {
                 let reader = (kind, role, readers);
-                match start(&exe, (&*line, recording), &log_name, reader) {
+                match start(&exe, (&*line, recording), &log_name, reader, recorder) {
                 Ok(resources) => reply.launched(resources),
                 Err(error) => {
                     log::warning!(Category::Processes, ?generation, exe = %exe.display(), %error,
@@ -237,6 +242,7 @@ fn start(
     (line, records): (&Line, Option<Utf16>),
     log_name: &ProcessName,
     (kind, role, generation): (ChildKind, ReaderRole, ReaderGeneration),
+    recorder: &'static Recorder,
 ) -> std::io::Result<Resources> {
     let (commands, theirs_in) = pipe(Flow::Outbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
     let (messages, theirs_out) = pipe(Flow::Inbound, EVENT_PIPE_BUFFER, End::Overlapped)?;
@@ -269,6 +275,7 @@ fn start(
         generation,
         section,
         crash,
+        refused: refused(generation.peer, recorder),
     };
     let child = launch_kept(&spec, ends, given)?;
     log::info!(
@@ -281,6 +288,19 @@ fn start(
         child: Box::new(child),
         kind,
         recording: records,
+    })
+}
+
+/// Writes that Windows would not end the reader of `generation`.
+pub fn refused(generation: NonZeroU64, recorder: &'static Recorder) -> EndRefused {
+    let by = Carrier::<carrier::Inbox>::of(recorder);
+    let child = Child::Reader(PeerGeneration(RequestNumber(generation)));
+    Arc::new(move |pid, error| {
+        let _ = by.send(NotEnded {
+            child,
+            pid,
+            os_error: error.raw_os_error(),
+        });
     })
 }
 

@@ -13,7 +13,6 @@
 
 use std::io;
 use std::mem::ManuallyDrop;
-use std::os::windows::io::OwnedHandle;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SendError, channel};
 
@@ -27,14 +26,14 @@ use super::link::{Answered, CrashLink};
 use super::record::{CrashRecord, UnwrittenRecord};
 use super::snapshot::Snapshot;
 use crate::guardian::job::ProcessHandle;
-use crate::launch::end_job;
+use crate::launch::ReaderJob;
 
 /// What a watch, its callback and an ender share of a child.
 #[derive(Debug)]
 struct Child {
     link: CrashLink,
     process: ProcessHandle,
-    job: OwnedHandle,
+    job: ReaderJob,
     pid: Pid,
 }
 
@@ -99,7 +98,7 @@ impl CrashWatch {
     /// The handle or the pool's wait that could not be made.
     pub fn start(
         link: CrashLink,
-        (process, job, pid): (ProcessHandle, OwnedHandle, Pid),
+        (process, job, pid): (ProcessHandle, ReaderJob, Pid),
         capture: impl FnOnce(&ProcessHandle, u32) -> Result<Snapshot, u32> + Send + 'static,
     ) -> io::Result<Self> {
         let asked = Exiting::event(link.asked().handle().try_clone()?);
@@ -273,7 +272,7 @@ impl Child {
 
     /// Ends every process of its job, as ended by Core.
     fn end(&self) {
-        if let Err(error) = end_job(&self.job, ENDED_BY_CORE) {
+        if let Err(error) = self.job.end(ENDED_BY_CORE) {
             log::defect!(
                 Category::Processes,
                 pid = self.pid.get(), %error, "a child could not be ended"
