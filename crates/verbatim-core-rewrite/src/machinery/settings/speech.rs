@@ -8,10 +8,10 @@
 
 use std::collections::BTreeMap;
 
-use verbatim_model::TraceId;
 use verbatim_model::synth::{
     RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId, Wanted,
 };
+use verbatim_model::TraceId;
 use verbatim_protocol::peer::{EventKind, RequestNumber};
 use verbatim_settings::ConfigValue;
 
@@ -46,14 +46,15 @@ pub(crate) struct Runs {
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 struct Asked {
     request: RequestNumber,
-    /// Every value asked and not answered, which each request names whole. It
-    /// is never empty.
+    /// Every value asked and not answered, by this request and those it
+    /// replaced, each of which named its own alone. The answer to this one
+    /// tells what became of them all. It is never empty.
     values: BTreeMap<SettingId, SettingValue>,
 }
 
 /// One setting of the running synthesizer with its value, which is always one
-/// it can take: only [`RingSetting::of`] makes one, and [`RingSetting::holding`]
-/// gives it another value.
+/// it can take: only [`RingSetting::of`] makes one, and what gives it another
+/// value, [`RingSetting::holding`] and the ring's steps, keeps to its bounds.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum RingSetting {
     /// A number.
@@ -144,10 +145,7 @@ impl RingSetting {
 
     /// Its value.
     #[must_use]
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "only `holding` gives a choice its place, which it finds in the list"
-    )]
+    #[expect(clippy::indexing_slicing, reason = "a place is always in its list")]
     pub fn value(&self) -> SettingValue {
         match self {
             Self::Number { value, .. } => SettingValue::Number(*value),
@@ -220,8 +218,12 @@ impl Settings {
 
 impl crate::Core {
     /// The running synthesizer's settings, in its own order, each at the value
-    /// last asked of it, or else the one it runs. There is none while no
-    /// synthesizer runs yet.
+    /// last asked of it, or else the one speech last answered. There is none
+    /// while no synthesizer runs yet.
+    ///
+    /// Core is not told of a value a restart drops, since only a request is
+    /// answered. Until the next one is, such a setting is read here at its
+    /// older value.
     #[must_use]
     pub fn ring_settings(&self) -> Vec<RingSetting> {
         match &self.reducer.speech_settings {
@@ -236,13 +238,16 @@ impl crate::Core {
 
 impl Cx {
     /// Asks speech to give the running synthesizer's setting `id` the value
-    /// `value`, unless that is what it has or was last asked. It is saved once
-    /// speech answers that it runs. Said after this, words are heard with the
-    /// new value.
+    /// `value`. It is saved once speech answers that it runs. Said after this,
+    /// words are heard with the new value.
+    ///
+    /// A value Core believes the setting has is asked too, since a restart may
+    /// have dropped it: speech answers at once if it holds it, and gives it to
+    /// the host if not.
     ///
     /// Its callers are the commands of the synthesizer settings ring
-    /// (`docs/roadmap/speech-reducer.md`), which are not built yet: nothing in
-    /// the product calls it. They take `id` and `value` from
+    /// (`docs/roadmap/speech-reducer.md`), which are not built yet. They
+    /// take `id` and `value` from
     /// [`Core::ring_settings`](crate::Core::ring_settings), so one it does not
     /// list is a defect, and is not asked.
     pub fn ask_speech_setting(&mut self, id: &SettingId, value: &SettingValue, _press: &Pressed) {
@@ -256,10 +261,6 @@ impl Shared {
     fn ask_speech_setting(&mut self, trace: TraceId, id: &SettingId, value: &SettingValue) {
         let found = self.core.ring_settings();
         let found = found.into_iter().find(|setting| setting.id() == id);
-        let had = found.as_ref().map(RingSetting::value);
-        if had.as_ref() == Some(value) {
-            return;
-        }
         if found.and_then(|setting| setting.holding(value)).is_none() {
             let unusable = Decision::UnusableSetting(id.clone(), Some(value.clone()));
             return self.log_of(trace, unusable);
@@ -271,9 +272,11 @@ impl Shared {
         };
         let mut values = runs.asked.take().map_or_else(BTreeMap::new, |it| it.values);
         values.insert(id.clone(), value.clone());
+        // This value alone: speech holds those asked before it, and one it
+        // dropped for crashing its hosts comes back only when asked anew.
         let wanted = Wanted {
             synthesizer: runs.synthesizer.clone(),
-            settings: values.clone().into_iter().collect(),
+            settings: vec![(id.clone(), value.clone())],
         };
         runs.asked = Some(Asked { request, values });
         self.effects.push(Effect::ApplySpeech {

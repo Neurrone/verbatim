@@ -26,14 +26,20 @@ fn value(text: &str) -> SettingValue {
     }
 }
 
+/// The voices, each id with its name: two, and as many as the ring's larger
+/// step passes.
+fn voices() -> Vec<(String, String)> {
+    let more = (3..=30).map(|number| format!("voice{number}"));
+    let all = ["anna", "ben"].map(str::to_owned).into_iter().chain(more);
+    all.map(|id| (id.clone(), id.to_uppercase())).collect()
+}
+
 /// `synthesizer` as it runs, with `values`.
 fn running(synthesizer: &str, values: &Pairs<'_>) -> RunningSynth {
     let voice = SettingDescriptor::Choice {
         id: SettingId::new("voice"),
         label_key: "setting-voice".to_owned(),
-        options: ["anna", "ben"]
-            .map(|id| (id.to_owned(), id.to_uppercase()))
-            .to_vec(),
+        options: voices(),
     };
     let boost = SettingDescriptor::Toggle {
         id: SettingId::new("rate-boost"),
@@ -65,14 +71,14 @@ pub(super) fn but<'a>(changed: &Pairs<'a>) -> Vec<(&'a str, &'a str)> {
     AT_START.map(now).to_vec()
 }
 
-fn section(values: &Pairs<'_>) -> BTreeMap<String, ConfigValue> {
+pub(super) fn section(values: &Pairs<'_>) -> BTreeMap<String, ConfigValue> {
     let pair = |(id, text): &(&str, &str)| ((*id).to_owned(), value(text).into());
     values.iter().map(pair).collect()
 }
 
 /// Core whose file has `chosen` as the synthesizer, and `saved` as eSpeak NG's
 /// settings, before speech answers.
-fn starting(chosen: Option<&str>, saved: &Pairs<'_>) -> Rig {
+pub(super) fn starting(chosen: Option<&str>, saved: &Pairs<'_>) -> Rig {
     let speech = SpeechConfig {
         synthesizer: chosen.map(str::to_owned),
         synth_settings: BTreeMap::from([("espeak".to_owned(), section(saved))]),
@@ -108,7 +114,7 @@ pub(super) fn answer(rig: &mut Rig, of: u64, values: &Pairs<'_>) -> Did {
 }
 
 /// The same to a later request, whose job runs in the queue's next round.
-fn answered(rig: &mut Rig, of: u64, values: &Pairs<'_>) -> Did {
+pub(super) fn answered(rig: &mut Rig, of: u64, values: &Pairs<'_>) -> Did {
     answer(rig, of, values).nothing();
     rig.pass(PUMP_MAX_DELAY)
 }
@@ -129,7 +135,7 @@ pub(super) fn asks(rig: &mut Rig, id: &str, to: &str) -> u64 {
 }
 
 /// The number of the last request, which an answer names.
-fn last(rig: &mut Rig) -> u64 {
+pub(super) fn last(rig: &mut Rig) -> u64 {
     number(rig.read(|core| core.last_minted()))
 }
 
@@ -147,7 +153,7 @@ fn rung(values: &Pairs<'_>) -> Vec<(String, SettingValue)> {
 
 /// eSpeak NG's section of the file as last saved, and the synthesizer it
 /// names.
-fn saved(rig: &mut Rig) -> (BTreeMap<String, ConfigValue>, Option<String>) {
+pub(super) fn saved(rig: &mut Rig) -> (BTreeMap<String, ConfigValue>, Option<String>) {
     let [file] = &std::mem::take(&mut rig.saved)[..] else {
         panic!("not saved once");
     };
@@ -193,18 +199,47 @@ fn a_value_asked_is_sent_before_its_words_and_saved_once_it_runs() {
     }
 }
 
-/// A value that runs, or was last asked, is not asked again.
+/// A value Core believes the setting has is asked all the same, since a
+/// restart may have dropped it with Core not told. It is answered at once
+/// where it runs.
 #[test]
-fn a_value_the_setting_has_asks_nothing() {
-    let mut rig = runs(None, &[], &AT_START);
-    assert_eq!(ask(&mut rig, "rate", "50"), ["say rate 50"]);
-    asks(&mut rig, "rate", "55");
-    assert_eq!(ask(&mut rig, "rate", "55"), ["say rate 55"]);
+fn a_value_the_setting_has_is_asked_again() {
+    let mut rig = runs(None, &[("rate", "50")], &AT_START);
+    for _ in 0..2 {
+        assert_eq!(
+            ask(&mut rig, "rate", "50"),
+            ["apply speech espeak rate Number(50)", "say rate 50"]
+        );
+    }
+    let of = last(&mut rig);
+    answered(&mut rig, of, &AT_START).nothing();
+    assert_eq!(ring(&mut rig), rung(&AT_START));
 }
 
-/// Several quick steps: each request names every value not yet answered. An
-/// answer that crossed a newer request changes and saves nothing, and the
-/// newest answer saves all, once.
+/// Speech dropped the rate with nothing left to say, so nothing answered. A
+/// step of the pitch does not name the rate, and its answer, which is the
+/// first to tell of it, is what the rate is judged by.
+#[test]
+fn a_value_dropped_with_no_answer_is_not_asked_by_a_later_step() {
+    let mut rig = runs(None, &[("rate", "50")], &AT_START);
+    asks(&mut rig, "rate", "55");
+    assert_eq!(
+        ask(&mut rig, "pitch", "45"),
+        ["apply speech espeak pitch Number(45)", "say pitch 45"]
+    );
+    let of = last(&mut rig);
+    let now = but(&[("pitch", "45")]);
+    assert_eq!(answered(&mut rig, of, &now), ["save"]);
+    let kept = [("rate", "50"), ("pitch", "45")];
+    assert_eq!(saved(&mut rig).0, section(&kept));
+    let not = "not taken espeak rate Number(55), runs Some(Number(50))";
+    assert_eq!(rig.decided(), [not]);
+    assert_eq!(ring(&mut rig), rung(&now));
+}
+
+/// Several quick steps: each request names its own value alone. An answer that
+/// crossed a newer request changes and saves nothing, and the newest answer
+/// saves all, once.
 #[test]
 fn quick_steps_are_saved_once_by_the_newest_answer() {
     let mut rig = runs(None, &[], &AT_START);
@@ -212,10 +247,7 @@ fn quick_steps_are_saved_once_by_the_newest_answer() {
     asks(&mut rig, "rate", "60");
     assert_eq!(
         ask(&mut rig, "pitch", "45"),
-        [
-            "apply speech espeak pitch Number(45) rate Number(60)",
-            "say pitch 45"
-        ]
+        ["apply speech espeak pitch Number(45)", "say pitch 45"]
     );
     answered(&mut rig, first, &but(&[("rate", "55")])).nothing();
     assert_eq!(rig.decided(), [format!("late {first}")]);
@@ -289,10 +321,7 @@ fn a_value_that_does_not_run_as_asked_is_logged_and_the_file_keeps_its_own() {
     // Asked again, it is sent again.
     assert_eq!(
         ask(&mut rig, "rate", "55"),
-        [
-            "apply speech espeak pitch Number(65) rate Number(55)",
-            "say rate 55"
-        ]
+        ["apply speech espeak rate Number(55)", "say rate 55"]
     );
 }
 
