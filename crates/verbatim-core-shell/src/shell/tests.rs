@@ -117,8 +117,16 @@ pub(super) fn detached_into(
     ready: crate::harness::ReadyEvent,
     recorder: &'static verbatim_recording::recorder::Recorder,
 ) -> CoreShell<NoWindows, Detached> {
+    detached_on(&super::test_pipe(), ready, recorder)
+}
+
+/// [`detached_into`], its control pipe named `pipe`.
+fn detached_on(
+    pipe: &str,
+    ready: crate::harness::ReadyEvent,
+    recorder: &'static verbatim_recording::recorder::Recorder,
+) -> CoreShell<NoWindows, Detached> {
     let launcher = launcher(&std::env::temp_dir());
-    let pipe = super::test_pipe();
     CoreShell::start(
         launcher,
         (
@@ -126,7 +134,7 @@ pub(super) fn detached_into(
             verbatim_speech::Renderer::builtin(),
         ),
         NoWindows,
-        (&pipe, ready, crate::harness::Keyboard::Unhooked),
+        (pipe, ready, crate::harness::Keyboard::Unhooked),
         (
             super::Watched::unwatched().0,
             crate::harness::Fault::None,
@@ -224,6 +232,42 @@ pub(super) fn pinging() -> (
     };
     let child = launch_kept(&spec, ends, given).expect("ping starts");
     (commands, messages, child)
+}
+
+/// A client's request to start a recording is in Core's log with its folder and
+/// whether it has a video, and one to stop with no more, so that the trace a dump
+/// holds says who began or ended it.
+#[test]
+fn a_request_for_a_recording_is_written() {
+    use verbatim_control::client::Client;
+    use verbatim_control::protocol::Request;
+    let core = verbatim_recording::ids::LogId::Core {
+        pid: std::num::NonZeroU32::MIN,
+        generation: std::num::NonZeroU32::MIN,
+    };
+    let memory = verbatim_recording::memory::Memory::start(core).expect("a log");
+    let pipe = super::test_pipe();
+    let mut shell = detached_on(&pipe, crate::harness::ReadyEvent::Unnamed, memory.recorder);
+    let start = Request::StartRecording {
+        folder: r"C:\r".into(),
+        video: true,
+    };
+    let mut client = Client::connect_pipe_named(&pipe).expect("the client connects");
+    let bound = verbatim_protocol::peer::Time(crate::tests::now().0 + 20_000_000);
+    for request in [start, Request::StopRecording] {
+        client.send(request).expect("sent");
+        let timer = verbatim_core_rewrite::Wake::Timer(bound);
+        drop(crate::Waits::wait(&mut shell, Some(timer)).expect("Core's wait"));
+    }
+    let asked = |line: &(&str, String)| line.1.contains("Recording");
+    let written = memory.written().expect("its lines");
+    let written: Vec<_> = written.into_iter().filter(asked).collect();
+    let start = r#"{"hand":{"route":"core_inbox","item":{"Control":{"StartRecording":{"folder":"C:\\r","video":true}}}}}"#;
+    let stop = r#"{"hand":{"route":"core_inbox","item":{"Control":"StopRecording"}}}"#;
+    assert_eq!(
+        written,
+        [("send", start.to_owned()), ("send", stop.to_owned())]
+    );
 }
 
 /// A launched child whose commands' end cannot join Core's port, here

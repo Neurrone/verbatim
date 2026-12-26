@@ -212,6 +212,28 @@ fn a_lost_threads_word_ends_core() {
     }
 }
 
+/// A client's requests to start and to stop a recording, which the trace a dump holds
+/// may have, list nothing: the replay asks no guardian and answers no client.
+#[test]
+fn a_request_for_a_recording_lists_nothing() {
+    let (mut core, judge) = running(|recorder| {
+        let start = serde_json::json!({ "StartRecording": { "folder": "C:\\r", "video": true } });
+        taken(recorder, serde_json::json!({ "Control": start }));
+        taken(recorder, serde_json::json!({ "Control": "StopRecording" }));
+    });
+    let takes: Vec<usize> = {
+        let world = core.world().borrow();
+        let lines = world.process().lines.iter().enumerate();
+        let takes = lines.filter(|(_, line)| matches!(line.kind, Kind::Take(_)));
+        takes.map(|(place, _)| place).take(2).collect()
+    };
+    for take in takes {
+        core.woken(take, &mut BTreeMap::new(), &mut BTreeMap::new());
+    }
+    assert_eq!(judge.borrow().misses, Vec::<String>::new());
+    assert_eq!(judge.borrow().departures, Vec::<String>::new());
+}
+
 /// The word that no synthesizer could be started ends Core as it ended the
 /// live one, with nothing listed.
 #[test]

@@ -325,10 +325,11 @@ pub enum Why {
     /// Not noticed: a client told something else, or nothing, and a dump not made.
     AnswersAClient,
     /// It asks for, writes or ends a recording, of which a replay makes no files.
-    /// What Core tells its readers of one is held as messages ([`Outside::write`]),
-    /// and what it says as utterances ([`Outside::say`]). A scenario's
-    /// recording, made from Core's launch to its end, holds no such asking; the trace a
-    /// dump holds may.
+    /// What a client asked, with its level and folder, and what the guardian answered
+    /// are items of Core's inbox, so their lines show both. What Core tells its
+    /// readers of one is held as messages ([`Outside::write`]), and what it says as
+    /// utterances ([`Outside::say`]). A scenario's recording, made from Core's launch
+    /// to its end, holds no such asking; the trace a dump holds may.
     ///
     /// Not noticed: the guardian asked for another level or folder, or never asked,
     /// and a log or a sound file that is not copied, not saved or not closed.

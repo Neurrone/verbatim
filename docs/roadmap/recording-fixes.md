@@ -54,7 +54,7 @@ Kept for debugging:
 - [x] A key the hook passes on because it is still handling another, or has no state.
 - [x] The answer the hook gives Windows after a panic of its own.
 - [x] A reader or a synthesizer's host that Windows would not end.
-- [ ] A request to start or stop a recording, with its level and folder, for the trace a dump holds.
+- [x] A request to start or stop a recording, with its level and folder, for the trace a dump holds.
 - [ ] `cargo xtask recording open` lists what already has a line and nobody is shown: sounds not played, the audio device running dry with sound waiting, keys Windows took only some of, hosts started and ended, and Core's exit code. None of them fails a replay.
 
 The documents and the code's own account:
