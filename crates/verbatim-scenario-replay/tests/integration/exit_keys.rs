@@ -11,9 +11,10 @@ use verbatim_windows_calls::api::route::Route;
 
 use crate::broken::{differs, instead, recording, reloaded};
 
-/// Puts `new` into `lines` at `at`, and moves on what the later lines name.
+/// Puts `new` into `lines` after the first `at`, and moves on what the later lines
+/// name.
 fn put(lines: &mut Vec<Line>, at: usize, new: Vec<Line>) {
-    let first = u64::try_from(at).expect("a place") + 1;
+    let before = u64::try_from(at).expect("a place");
     let by = u64::try_from(new.len()).expect("a count");
     for line in &mut *lines {
         let named = match &mut line.kind {
@@ -22,17 +23,18 @@ fn put(lines: &mut Vec<Line>, at: usize, new: Vec<Line>) {
             Kind::Ended(ended) => &mut ended.delivered,
             _ => continue,
         };
-        if named.get() >= first {
+        if named.get() > before {
             *named = named.checked_add(by).expect("a number");
         }
     }
     lines.splice(at..at, new);
 }
 
-/// The place of the first of `lines`, from `from` on, that is `is`.
-fn place(lines: &[Line], from: usize, is: impl Fn(&Line) -> bool) -> usize {
+/// The first of `lines`, from `from` on, that is `is`, with its place.
+fn place(lines: &[Line], from: usize, is: impl Fn(&Line) -> bool) -> (usize, Line) {
     let mut from = lines.iter().enumerate().skip(from);
-    from.find(|(_, line)| is(line)).expect("the line").0
+    let (at, line) = from.find(|(_, line)| is(line)).expect("the line");
+    (at, line.clone())
 }
 
 /// `line`, of the run's last key, 5, as the next key's, at `at`.
@@ -58,19 +60,19 @@ fn pressed_at_exit(taken: impl Fn(Vec<Line>) -> Vec<Line>) -> Folder {
         matches!(&line.kind, Kind::Send(Sent::Hand { route: Route::CoreToHook, item })
             if item.text() == r#""StopKeys""#)
     };
-    let stopped = place(&lines, 0, stops);
+    let (stopped, stop) = place(&lines, 0, stops);
     let over = |line: &Line| matches!(line.kind, Kind::Over(Over::Exit));
-    let left = place(&lines, stopped, over);
-    let first = |line: &Line| line.th == lines[left].th && matches!(line.kind, Kind::Take(_));
-    let first = place(&lines, left, first);
+    let (left, over) = place(&lines, stopped, over);
+    let first = |line: &Line| line.th == over.th && matches!(line.kind, Kind::Take(_));
+    let (first, take) = place(&lines, left, first);
 
     let fifth = |line: &&Line| {
         matches!(&line.kind, Kind::Key(key) if key.seq == Some(5))
             || matches!(line.kind, Kind::Take(Take::Key { seq: 5, .. }))
     };
-    let at = (lines[stopped].t, lines[first].t);
+    let at = (stop.t, take.t);
     let of_key: Vec<Line> = lines.iter().filter(fifth).cloned().collect();
-    let on_core = |line: &&Line| line.th == lines[stopped].th;
+    let on_core = |line: &&Line| line.th == stop.th;
     let (core, speech): (Vec<&Line>, Vec<&Line>) = of_key.iter().partition(on_core);
     let (records, takes): (Vec<&Line>, Vec<&Line>) = core
         .into_iter()
@@ -85,7 +87,7 @@ fn pressed_at_exit(taken: impl Fn(Vec<Line>) -> Vec<Line>) -> Folder {
     let written: Vec<Line> = at_time(records, at.0);
     put(
         &mut lines,
-        stopped + 1,
+        stopped.saturating_add(1),
         heard.into_iter().chain(written).collect(),
     );
     *log = reloaded(log, lines);
