@@ -31,7 +31,7 @@ Only a system out of memory refuses a post. One of Core's thread's, a launch's o
 
 `ToSpeech` and `Effect` in [`messages.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-speech/src/reducer/messages.rs) declare them all. What each side decides:
 
-- **Core** says utterances, stops all speech, names stale utterances, and once, as it starts, lists the synthesizers to try, each with its final settings. Core merges the profiles and chooses the fallbacks by what it lists. The reducer knows no profile and is never asked for one.
+- **Core** says utterances, stops all speech, names stale utterances, and as it starts lists the synthesizers to try, each with its final settings. Later it asks for changed settings of the one that runs. Core merges the profiles and chooses the fallbacks by what it lists. The reducer knows no profile and is never asked for one.
 - **The keyboard hook** posts a key that cuts speech, and Shift pressed alone, which pauses.
 - **The reducer** tells Core of each mark reached, the end of each utterance, and which synthesizer runs or that none started. It tells the control plane of speech started, ended and paused, and of each finished latency record, which the control plane keeps and answers for.
 
@@ -82,7 +82,14 @@ A synthesizer runs in a process of its own, so its crash or hang ends no more th
 - What the host had given whole plays on. The part it owed is said again from the last place reached, by the next host.
 - An utterance outlives one such end. At a second it ends as failed.
 - The next host is started only when there is something to say, with the values the last one ran. If that fails, the utterance it was started for ends as failed, and the next one tries again. No other synthesizer is tried.
-- A restart lost at a setting costs that setting alone. One too slow costs none, since a busy machine is no fault of a setting (Claude, 2026-12-23). So an engine that dies at every setting still ends up speaking.
+- A restart lost at a setting costs that value alone. One too slow costs none, since a busy machine is no fault of a setting (Claude, 2026-12-23). So an engine that dies at every setting still ends up speaking.
+
+**A changed setting** ([`changing.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-speech/src/reducer/hosts/changing.rs)) comes in a later request, which names the running synthesizer and the values to change.
+
+- A value that differs is held as the next host's and given to the one that runs, ahead of the words that follow. One a setting cannot have is logged and not given.
+- Only the newest request is answered, with all that runs, once a host that has started owes no setting. That is at once where nothing differs.
+- With no host up, none is started for a value alone. The next words start it, and the request is answered then.
+- A host lost at a new value is followed by one given it again, since the loss may not be the value's fault. A second loss drops it, and the answer says so.
 
 **A host exits** when its pipe is closed; Core's shell ends one that has not exited within a second. Its pipe's memory is kept until the read in flight has completed.
 
@@ -139,4 +146,4 @@ The hosts and the audio thread are not run again: what they told speech is taken
 - A cut inside a sentence, where 1,000 characters hold no better place, is heard as a sentence's end.
 - The reducer learns that a part ended a little after it did. A valid part that began in that time is said again from its start when something behind it is dropped.
 - A loop inside a step of the reducer is not judged a hang ([ADR 0010](../../reference/adr/0010-the-guardian.md)).
-- Verbatim cannot change or save a speech setting, or change the synthesizer, while it runs. [The speech reducer's phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/speech-reducer.md) builds that in its second part.
+- No command changes a speech setting yet, and the synthesizer cannot be changed while Verbatim runs. [The speech reducer's phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/speech-reducer.md) builds both in its second part.

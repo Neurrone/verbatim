@@ -1,8 +1,8 @@
 # Who owns and writes `settings.toml` in the rewrite: design
 
-Status: reviewed once; the saver thread and the speech messages approved.
+Status: reviewed; the saver thread and the speech messages approved.
 
-In halves. The saver half, part of [the commands' keys and saved settings](../roadmap/command-keys-settings.md), is the saver, with Core as the one owner saving the whole file. The speech half is the apply step: its first part, `ApplySpeech`, Core's side of it and [the speech reducer](../../books/dev/src/explanation/design/speech.md)'s, is built; `SetSpeechSetting`, saving what was applied, the theme's apply and the settings themselves come with the speech phase's second part ([its order](../roadmap/speech-reducer.md)). The saver half is built (`crates/verbatim-core-shell/src/saver.rs`, `crates/verbatim-config/src/store.rs`). Each section says which half it belongs to.
+In halves. The saver half, part of [the commands' keys and saved settings](../roadmap/command-keys-settings.md), is the saver, with Core as the one owner saving the whole file. The speech half is the apply step: its first part, `ApplySpeech`, Core's side of it and [the speech reducer](../../books/dev/src/explanation/design/speech.md)'s, is built, and so are changing a speech setting while the synthesizer runs and saving it; the commands that do so, changing the synthesizer, the theme's apply and the settings themselves come with the speech phase's second part ([its order](../roadmap/speech-reducer.md)). The saver half is built (`crates/verbatim-core-shell/src/saver.rs`, `crates/verbatim-config/src/store.rs`). Each section says which half it belongs to.
 
 Terms used here:
 
@@ -23,13 +23,13 @@ Rules applied:
 - **Core owns every setting.** `core.settings` holds the whole file as the base, and the profiles over it; no other thread holds a saved value. The speech reducer keeps only what its running host runs, a separate fact.
 - **One thread writes the file** ("Who decides", 3): the saver, since Core's thread must not block on a write and flush (milliseconds, or longer under a scan or a lock, against its 1-second limit), and one thread draining one port writes in the order posted. Its only poster is Core's thread, through `Effect::Save(Settings)`, the whole file; the per-section writers go.
 - **The start's file work** (the bad file's backup, the defaults written for a missing file, the `themes` folder) is the saver's first act, so it is the file's one writer from Core's start and the work stays off Core's way to `started`.
-- **Apply, then take and save.** A change to a setting an applier uses is sent to it as a request; the applier's answer, naming what it applied, is the input that makes those values in effect and saved. For speech, Core remembers which profile or base each request's answer is saved to. A setting no applier refuses (the reader settings, which Core applies itself) is in effect and saved in the step that changes it.
+- **Apply, then take and save.** A change to a setting an applier uses is sent to it as a request; the applier's answer, naming what it applied, is the input that makes those values in effect and saved. For speech, only a value asked that the answer gives as asked is saved. A setting no applier refuses (the reader settings, which Core applies itself) is in effect and saved in the step that changes it.
 
-`Effect::Save` is an effect of Core's driver to its own shell, not a message of Core's protocol with its children (Claude, 2026-12-07). `ApplySpeech`, `SetSpeechSetting` and their answer `SpeechApplied` are messages of Core's protocol ("Who decides", 4), approved.
+`Effect::Save` is an effect of Core's driver to its own shell, not a message of Core's protocol with its children (Claude, 2026-12-07). `ApplySpeech` and its answer `SpeechApplied` are messages of Core's protocol ("Who decides", 4), approved. A change of one setting has no message of its own (Dickson, 2026-12-27).
 
 ## Scope
 
-The saver half delivers the saver with `Finish` at a clean exit; the start's file work on it; `Loaded`; Core holding the whole file and emitting `Effect::Save` from `Cx::set_setting`; and the step's exit as a typestate (sequence 7). The speech section is passed through unchanged: Core holds it in the base and writes it back as loaded, nothing changes a speech, theme or keyboard setting at run time, and nothing speech applied is saved.
+The saver half delivers the saver with `Finish` at a clean exit; the start's file work on it; `Loaded`; Core holding the whole file and emitting `Effect::Save` from `Cx::set_setting`; and the step's exit as a typestate (sequence 7). The speech section is passed through unchanged: Core holds it in the base and writes it back as loaded, nothing changes a theme or keyboard setting at run time.
 
 The speech half is the apply step, built with its appliers: speech's in the two parts above, the theme's in the second, the keyboard's when a command or dialog first changes a keyboard setting; profiles in the file are the configurability phase's.
 
@@ -40,28 +40,28 @@ The speech half is the apply step, built with its appliers: speech's in the two 
 **Built in the first part:**
 
 - **What Core holds.** The file's `[speech]` section, `SpeechConfig`, in the base with the rest of the file (`core.settings`), and no second form of it. `Settings::synthesizers` (`crates/verbatim-core-rewrite/src/machinery/settings.rs`) makes each synthesizer's `Wanted` from it, leaving out a number out of range, of which Core's main thread warns at the start (`warn_of_numbers`, `crates/verbatim-core-shell-logic/src/start.rs`). `Wanted` and the types of the request and its answer are `verbatim-model`'s (`synth.rs`), since Core depends on neither `verbatim-speech` nor `verbatim-config`.
-- **What Core asks.** `Effect::ApplySpeech { request, synthesizers }` is the first effect of Core's first step, sent once. Its number is Core's first, so that the numbers minted later do not move (Claude, 2026-12-23). The synthesizers are the chosen one, eSpeak NG and OneCore, each once and with its own settings, so the reducer needs no other list. With none chosen, eSpeak NG is first. Speech is told of no change of the profile stack, since no profile holds a speech value.
-- **What Core keeps.** `speech_answer`, `Awaited(RequestNumber)` or `Taken`, which its `Ready` waits for.
+- **What Core asks.** `Effect::ApplySpeech { request, synthesizers }` is the first effect of Core's first step. Its number is Core's first, so that the numbers minted later do not move (Claude, 2026-12-23). The synthesizers are the chosen one, eSpeak NG and OneCore, each once and with its own settings, so the reducer needs no other list. With none chosen, eSpeak NG is first. Speech is told of no change of the profile stack, since no profile holds a speech value.
+- **What Core keeps.** `SpeechSettings`: `Starting(RequestNumber)` until the first answer, which its `Ready` waits for, then `Runs`, with the synthesizer, its settings as last answered, and what is asked and not answered.
 - **`Input::SpeechApplied { request, running }`**, in `FellBack`'s place. Where the running synthesizer is not the first listed, Core says "Windows OneCore voices could not be started. Using eSpeak NG.": owed to the first focus if none is committed, as today, else said by a job of its own, as `Input::Say` is. A synthesizer the settings name that Verbatim has not is said as written: its host answers `Unavailable`.
 - **`NoSpeech(tried)`** ends Core with `CoreEnd::NoSpeech`.
 - **`drop_stale_focus_speech`**, `true` by default, is NVDA's `cancelExpiredFocusSpeech` (`nvda/source/config/configSpec.py` 371). With `false`, a focus's announcement is said as speech about nothing (`Shared::say_of`, `machinery/reducer/calls.rs`), as NVDA then gives it no command to cancel it by (`nvda/source/eventHandler.py` 296 to 309), so `commit_and_run` finds nothing stale to drop, and one made after the focus left its control is still said (Claude, 2026-12-23). The reducer is never told of it.
-- **Nothing is saved.** A value a host refused is logged with the one it runs, and the file keeps what the user wrote, as today.
+- **The first answer saves nothing.** A value a host refused is logged with the one it runs, and the file keeps what the user wrote, as today.
 
-**Left to the second part, on Core's side:**
+**A change while the synthesizer runs**, built on both sides, with no command that makes one yet (`crates/verbatim-core-rewrite/src/machinery/settings/speech.rs`, `crates/verbatim-speech/src/reducer/hosts/changing.rs`):
 
-- **`tell_speech`**, with `told_speech`, the synthesizers and settings last asked. It sends `ApplySpeech` when the active profiles' speech values differ from those, at the end of every call that acts and before each `Say`. An answer to a replaced request is ignored.
-- **`SetSpeechSetting { request, setting, value }`**, for the ring and the dialog alike. Core computes the value from the last one it sent and the setting's bounds in `running`, sends it, then says it with an ordinary `Say`, as NVDA's ring speaks the value it computed (`nvda/source/synthSettingsRing.py` 38 to 41). The ring's position is Core's.
-- **The answer** is again `SpeechApplied`, with every value the host now runs, since a voice can move the others; NVDA's ring saves them all after a voice change (95 to 97).
-- **Saving.** Core keeps, for each request out, the layer it was made for, the profile on top or the base. At the answer it writes there what differs from what was asked, or for a `SetSpeechSetting` every value named, records them in `told_speech` in the same step so that the write asks nothing again, and saves. A synthesizer Core fell back to is never written. At a failure it writes nothing and logs it.
-- **A synthesizer the user picks** is a list of one; the running one stays if it fails.
-- **A profile's speech values** are merged over the base's for each synthesizer, as `Core::setting` reads the reader keys.
+- **The request** is `ApplySpeech` again, naming the running synthesizer alone and only the values asked and not yet answered. One form of request serves the start, the ring and later the profiles (Dickson, 2026-12-27). Naming only what is asked means that a saved value which crashed the host, once dropped, is not sent again by every later step.
+- **A command's part.** `Core::ring_settings` gives each setting with its bounds, at the value last asked of it or else the one it runs, and none while nothing runs. `Cx::ask_speech_setting` sends the request; the command then says the value it computed, as NVDA's ring does (`nvda/source/synthSettingsRing.py` 38 to 41), and the host sets the value before it speaks those words.
+- **The reducer** gives its host each value that differs from what it holds for the next one, and holds it. It answers the newest request alone, once a host that has started owes no setting, which is at once where nothing differs. With no host up it starts none: the words that follow do.
+- **The answer** is again `SpeechApplied`, with every value the host now runs. A job takes it. One to any but the newest request is late, and changes nothing.
+- **Saving.** Only a value asked that the answer gives as asked is written, into the base's section of the running synthesizer, and saved. One refused, clamped or dropped is logged with the value that runs, and the file keeps the user's.
+- **A value that differs and was not asked is never saved**, though NVDA's ring saves them all after a voice change (`synthSettingsRing.py` 92 to 98): it may be one a restart dropped, of which Core is not told, and saving it would replace the user's. No driver of Verbatim's changes another setting with the voice. The first that does needs the reducer to tell Core which values moved with the voice's own `SettingApplied`.
+- **The synthesizer's choice** is never written by a change of its settings, so a fallback never becomes the user's choice.
 
-**Left to the second part, on the reducer's side.** Not built now, since Core sends `ApplySpeech` once: `SetSpeechSetting`, a second `ApplySpeech`, and saving. Their rules:
+**Not built:**
 
-- **Another synthesizer while one runs** stops all speech, as NVDA's profile switch does (`nvda/source/synthDriverHandler.py` 592 to 599), and starts beside the old one, which is closed at the new one's last `SettingApplied`. If none in the list starts, the running one stays and `SpeechApplied` holds the failure. A synthesizer the user picks is a list of one.
-- **A second request** replaces one not yet applied, which is answered as replaced.
-- **The same synthesizer with other values** gets a `SetSetting` for each that differs, applied from the next `Speak`, as `loadSettings(onlyChanged=True)`; the answer goes after the last.
-- **Saving** must not save a value a start dropped, at the first start or a restart: `Running.values` then holds the synthesizer's own value for that setting, which is not the user's.
+- **The settings ring's commands**, which are to make these changes. The ring's position is Core's.
+- **Another synthesizer while one runs**, with the settings dialog. Until then a request for one is a defect, and changes nothing.
+- **A profile's speech values**, with [configuration profiles](../roadmap/profiles.md).
 
 ### Keyboard and theme
 
@@ -75,7 +75,7 @@ NVDA commits the switch first, then tells its handlers: `_handleProfileSwitch` r
 - For another synthesizer, cancels speech and calls `setSynth`; one that fails falls back to the previous synthesizer or the next default with `isFallback`, which leaves `config.conf["speech"]["synth"]` naming the profile's (504 to 579).
 - For the same one, `loadSettings(onlyChanged=True)`: a voice that cannot be set is logged and the configuration is corrected to the running voice, `c["voice"] = self.voice` (386 to 399); other values are set by `setattr` (400 to 408). At the next save, `pre_configSave` writes the synthesizer's running values into the configuration (`nvda/source/autoSettingsUtils/autoSettings.py` 48, 173 to 180), so what NVDA saves is what the synthesizer runs.
 
-Verbatim matches this with no new state: the stack stays switched, a fallback writes no synthesizer, and a refused or clamped value is written as the host runs it into the profile that was on top. NVDA's ring also writes its value into the top profile in memory as it sets it (`synthSettingsRing.py` 63 to 65), which a switch keeps, so within a session Verbatim's layers hold what NVDA's do. The one difference is when the file is written: Verbatim at every change, NVDA at exit or NVDA+Control+C, already ruled (the skeleton item: "saving every change as the guardian design relies on").
+Verbatim matches this with no new state: the stack stays switched, a fallback writes no synthesizer, and a refused or clamped value is logged, and the profile keeps the user's value ([the parity entry](../parity/speech-audio.md)). NVDA's ring also writes its value into the top profile in memory as it sets it (`synthSettingsRing.py` 63 to 65), which a switch keeps, so within a session Verbatim's layers hold what NVDA's do. The one difference is when the file is written: Verbatim at every change, NVDA at exit or NVDA+Control+C, already ruled (the skeleton item: "saving every change as the guardian design relies on").
 
 ## The code replaced, mapped
 
@@ -120,10 +120,10 @@ Rows naming speech, the hook or the theme are the speech half's, as "The apply s
 | Fact | Owner | Writers | Readers |
 |---|---|---|---|
 | Every setting in effect: the base (the whole file), the profiles, triggers, choice and hold | Core, `core.settings` | jobs in turn: `Cx::set_setting`, and the job of each `SpeechApplied` and theme `Worked` | `Core::setting`, `Core::stack`; `Settings::file` for `Effect::Save` |
-| Whether speech's request is answered | Core's reducer, `speech_answer` | the first step; the job of `SpeechApplied` | Core's `Ready` |
-| The synthesizers and settings last asked (second part) | Core's reducer, `told_speech` | `tell_speech`; the job of each `SpeechApplied` | `tell_speech`, to ask once per change; never judged against what runs |
-| What the running host runs, with its descriptors | the speech reducer, `Running` | the host's `SettingApplied` answers | a restarted host; Core, by `SpeechApplied` |
-| The layer each speech request is saved to; the ring's position (second part) | Core | the step that sends the request; the ring's commands | the answer's job; the ring's commands |
+| The running synthesizer and its settings, as speech last answered | Core's reducer, `Runs::answered` | the first `SpeechApplied`; the job of each later one | Core's `Ready`, whether one runs; `Core::ring_settings` |
+| The values asked and not answered, with the newest request's number | Core's reducer, `Runs::asked` | `Cx::ask_speech_setting`; the job of the newest answer, which ends them | `Core::ring_settings`; the next request; the answer's job |
+| What the running host runs, with its descriptors | the speech reducer, `Running` | a request; the host's `SettingApplied` answers | a restarted host; Core, by `SpeechApplied` |
+| The ring's position (with its commands) | Core | the ring's commands | the ring's commands |
 | The keyboard settings the hook decides with | the hook thread | at start; later Core's post | the hook |
 | `settings.toml`, its temporary file, its backup, `themes\` | the saver | the saver | Core's main thread once, before the saver starts; the harness; the user |
 | `Loaded` | Core's main thread, then the saver | the read, once | the consumers at start, then the first act |
@@ -141,7 +141,7 @@ No saved value is held outside Core: checked by grep, the copies are the old app
 
 ### Lifecycle states added and removed
 
-- Added: `Loaded`; `Wrote`; `Base { file, unfiled }`; `Stepped`; `speech_answer`.
+- Added: `Loaded`; `Wrote`; `Base { file, unfiled }`; `Stepped`; `SpeechSettings`.
 - Kept: the saver's `Finish`, a one-shot whose drop answers "not finished"; the exit's 2-second bound.
 - Removed: the per-section writers, `Changed`'s flags, `ensure_files_exist`, `Effect::Exit`, `FellBack`; with the second part `Commit` and `Revert` (the dialog's Cancel becomes a change back to the values it opened with, sent through Core).
 - Timers: none added.
@@ -155,16 +155,17 @@ No saved value is held outside Core: checked by grep, the copies are the old app
 | `Standing` | `Unread` once the file is gone or mended by hand; `Replaceable` once another program wrote the file | the disk is another's; the next write moves an unread file to the backup, or finds none and writes, and replaces one that came between those two or since the last write, as any change made by hand while Verbatim runs |
 | `Wrote` | none; ignoring it is refused by `#[must_use]` | |
 | `Stepped` | none: `Exit` is not an `Effect`, and only `exit_rule` makes one | |
-| `speech_answer` | an answer awaited that never comes | the reducer answers the one request, with `SpeechApplied` or `NoSpeech` ([Speech](../../books/dev/src/explanation/design/speech.md), "The synthesizer's hosts") |
-| A request's layer (second part) | a profile no longer in the stack | Core's profiles are never removed (`Profiles` has no remove), so the key names one; when the configurability phase removes profiles, an answer for a removed one is dropped and logged |
+| `SpeechSettings` | something asked whose answer never comes | a host may never start again; only the save waits for it, and the next request names the value again |
+| `Asked` | no values | only `Cx::ask_speech_setting` makes one, with its value |
+| `RingSetting` | a value outside its bounds or its list | one function gives it a value, and refuses any other |
 
 ### Order
 
 | Rule | What keeps it |
 |---|---|
-| A value is in effect and saved only after its applier applied it | Core writes speech values only in the job of `SpeechApplied`; a theme only in its `Worked` |
-| Two requests answered in the order sent | one inbox, first in, first out, and one host pipe; each answer writes only its own request's layer |
-| An answer's write never asks the host again | the job that writes an answer's values records them in `told_speech` in the same step, before `tell_speech` runs at the step's end |
+| A value is in effect and saved only after its applier applied it | Core writes speech values only in the job of the newest request's `SpeechApplied`; a theme only in its `Worked` |
+| An older answer never undoes a newer change | the request's number, checked in the answer's job |
+| A value is asked before the words that say it | the command asks, then says; one inbox, first in, first out, and one host pipe |
 | The load before the saver; the saver after tracing | the main thread's sequence; `Loaded` moved into `Saver::start` after the consumers' reads, so the borrow checker refuses a later read |
 | The first act before any post is read | `run` calls `first_act` for the value its loop starts from |
 | A step's `Save` handled before the exit | typestate: `Exit` is not an `Effect`; `steps` returns it only after applying the step's effects |
@@ -196,11 +197,12 @@ No saved value is held outside Core: checked by grep, the copies are the old app
 | The backup's rename fails, as when another program holds the file | a warning; nothing written; `Standing::Unread` stays, so each save tries the backup first and writes nothing while it fails. This goes beyond NVDA, whose next save writes over the file |
 | Creating, writing, flushing or renaming the temporary file fails | one warning; the next save writes the whole file again |
 | `themes` cannot be made | a warning; the built-in theme |
-| An `ApplySpeech` replaced by a newer one before it is applied (second part) | answered as replaced, and ignored |
-| The host refuses or clamps a value | logged with the value it runs; with the second part, that value is written into the request's layer and saved |
+| An `ApplySpeech` replaced by a newer one before it is answered | not answered; an answer that crossed the newer one is late, and ignored |
+| The host refuses or clamps a value | logged with the value it runs, and the file keeps the user's |
 | The synthesizer asked first does not start | the next in the list; Core says so and writes none |
 | None in the list starts | at the start `NoSpeech`, and Core's restart; with the second part, later, the running one stays |
-| The host ends with a setting owed | the next synthesizer; the last one is started again without that setting and those after it |
+| The host ends with a setting owed | at the start, the next synthesizer, and the last one is started again without that setting and those after it; later, a restart with every value, and one lost at a value goes on without it |
+| No host starts again after a change | no answer, so no save |
 | A theme fails to load | the last choice stays, logged, nothing saved |
 | The saver panics | containment's restart of Core; its unwritten posts lost |
 | `Finish` not answered in 2 seconds | a warning; Core exits |
@@ -215,13 +217,13 @@ No saved value is held outside Core: checked by grep, the copies are the old app
 
 ## Sequences
 
-Sequences 2 to 5 are the second part's; the rest the saver half's. The first part's are in [Speech](../../books/dev/src/explanation/design/speech.md).
+Sequences 2 and 3 are the speech half's; 4 and 5 come with the profiles; the rest are the saver half's. The first part's are in [Speech](../../books/dev/src/explanation/design/speech.md).
 
 1. **A reader setting** (a product port): Verbatim+5's job writes "report new output" off in the base, says "report new output off", and `Effect::Save(file)` goes with the step's effects; the saver writes, flushes, renames.
-2. **A ring step.** NVDA+Control+Up Arrow at rate 50 in Notepad, whose profile P is on top: Core computes 55, sends `SetSpeechSetting`, remembers P for the request, and says "rate 55". The answer names 55; Core writes it into P and saves. Two fast steps send 55 then 60, answered and saved in order.
-3. **A refused value at a switch.** Focus moves to Word, whose profile asks a voice the host no longer has: `ApplySpeech` goes before the next `Say`; the host keeps its voice and the answer names it; Core writes it into Word's profile and saves, as NVDA corrects its configuration's voice.
+2. **Two quick steps.** At rate 50, 55 then 60 are asked, and "rate 55" and "rate 60" said. If both reach speech before a host's answer, one answer names 60. If the first answer crosses the second request, it is late and ignored. Either way 60 is saved, once.
+3. **A refused value.** The user asks for a voice the host no longer has: the host keeps its voice and the answer names it. That is logged, and the file keeps the voice it had. So it is with a rate the host is lost at twice.
 4. **A synthesizer that does not start at a switch.** The profile names OneCore, which fails; the next in Core's list speaks with its own values; Core writes no synthesizer, as NVDA's `isFallback`.
-5. **A switch while a step is out** (rare). A ring step in P is out when focus moves to Q: the inbox keeps the step before Q's `ApplySpeech`, so the host runs Q's values after it, and the step's answer is written into P, the layer remembered for it.
+5. **A switch while a step is out** (rare). A ring step in P is out when focus moves to Q: the inbox keeps the step before Q's `ApplySpeech`, so the host runs Q's values after it, and the step's value is to be written into P. How is designed with the profiles.
 6. **The guardian restarts Core.** A change whose step panics is never posted; one posted at the end of step T is lost if Core dies before the saver's rename, the old file whole; a terminated Core's write already in the kernel can land after the new Core loaded the file (protocol, change 18). A restart can read a good file as `Unreadable(Io)` while a dead Core's I/O on it has not ended; the first act then backs it up and writes the defaults, or keeps it where it stands while it cannot, NVDA's behaviour but for the last (`config/__init__.py` 545 to 562).
 7. **A quit in the same step as a save.** `Stepped { effects: [.., Save(file), ..], end: Some(Exit) }`: `steps` posts the save and every other effect, then ends the loop; `CoreShell::leave` posts `Finish` after it and waits up to 2 seconds.
 8. **A bad file at start.** The defaults are used and the error logged; the first act renames the bad file over the older backup, and writes the defaults only if that succeeded; until it does, no save writes.
@@ -250,4 +252,5 @@ Core's save is in the recording and the replay compares it (`verbatim-core-shell
 - The saver (moved): its two tests, the bad file's backup (legacy:crates/verbatim-app/src/main.rs, run first on the old code), a post before the defaults' write landing after it, a refused rename then a whole write, `Finish` after a post.
 - `verbatim-core-shell`: a real `Reducer` stepped through `ControlInput::Quit` applies every effect and returns `Some(Exit)`.
 - Speech's first part, in `verbatim-core-rewrite`: the first step sends one `ApplySpeech`, listing the chosen synthesizer, then the defaults, each once; an answer naming another says so, before the first focus and after it; `Ready` waits for the answer; `NoSpeech` ends Core; with `drop_stale_focus_speech` off a commit sends no `DropStaleSpeech`. In `verbatim-config`: the key absent is `true`. In `verbatim-core-shell-logic`: the section parsed, a number out of range left out.
-- The second part's are chosen with it.
+- A change while the synthesizer runs: `tests/speech_settings.rs` in `verbatim-core-rewrite`, `reducer/tests/changing.rs` in `verbatim-speech`, and with real hosts, the same words shorter once the rate is raised, `crates/verbatim-synth-host/tests/speaking.rs`.
+- What comes later has its tests chosen with it.

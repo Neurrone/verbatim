@@ -12,6 +12,7 @@ Designs: the layering, the triggers, and a switch applied in order with speech, 
 
 - [x] Configuration profiles' stack in Core: the user's chosen profile, say-all's trigger and each program's on the focus ancestry, read through at each setting's read (`crates/verbatim-core-rewrite/src/machinery/settings.rs`, `stack` and `get`).
 - [ ] Profiles loaded from the settings file into Core's stack, and saved to it. The format is a public contract, decided when this work starts ([the settings owner](../design/settings-owner.md)).
+- [ ] Speech told of a profile's speech values: Core asks for them with `ApplySpeech` where a switch changes them, ahead of any later speech, and a changed value is saved to the profile that was on top ([the settings owner](../design/settings-owner.md), "Speech").
 - [ ] Configuration profiles' management: creating, renaming and deleting them, choosing their triggers, and suspending the triggers, with the dialogs and commands below. "Editing profile" and its name are said when the profile that the settings dialog edits changes; without this, the user is not told which one it is (`nvda/source/appModules/nvda.py:173`). Triggers stay suspended while that dialog is open (`nvda/source/appModules/nvda.py:212`).
 - [ ] Generated tests for loading and applying settings over arbitrary files and values: no panic, and every value used, clamped or refused with a warning.
 
