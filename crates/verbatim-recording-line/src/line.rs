@@ -40,10 +40,12 @@ pub use kinds::Kind;
 pub use spans::{CoreStop, Due, Ended, Halt, Over, Refusal};
 pub use text::{Untimed, assemble, header_text};
 
-/// The format's version, which the header carries. A change to any line
-/// kind, to what a hand-off, a message or a saved part in a line may hold,
-/// or to the sealed database's tables, changes it, since a replay reads
-/// each back; a recording of another version is not read.
+/// The format's version, which the header carries; a recording of another
+/// version is not read. A change to what an existing line, or a hand-off, a
+/// message or a saved part in one, holds raises it, as does one to the sealed
+/// database's tables, since a replay reads each back. A new kind, route or
+/// value does not where older recordings simply lack it, because they never
+/// held such an event (Claude, 2026-12-27).
 pub const VERSION: u32 = 3;
 
 /// The header: what made the recording, and the clock its times are on.

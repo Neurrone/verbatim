@@ -32,7 +32,7 @@ Kept for debugging:
 The guardian, whose lines are kept for debugging; its judging is not re-run in the replay (Dickson, 2026-12-27):
 
 - [x] Why it ended, restarted or gave up on a Core, and why it left, recorded with the facts it judged by: how the Core ended, whether a stop was asked, whether the session was ending, how many abnormal ends came close together, and each repeated read of a turn that did not end. An ordinary run gains one line.
-- [x] A Core that has said it is quitting is never restarted, also when its last turn runs past the limit for a hang. Found by reading: the path that ends a stuck Core does not look at whether it is quitting (`end_core`, `crates/verbatim-guardian/src/run/generations.rs`).
+- [x] A Core that has said it is quitting is never restarted, also when its last turn runs past the limit for a hang. Found by reading: the path that ends a stuck Core does not look at whether it is quitting (`end_core`, `crates/verbatim-guardian/src/run/generations.rs`). Its limit: if another launch asks to replace Verbatim in the same moment as Exit, and that launch then dies, Core is started again; the recording shows it.
 
 Then:
 
