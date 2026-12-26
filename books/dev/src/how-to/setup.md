@@ -62,7 +62,8 @@ command builds each dependency the same way. The `windows-rs` crates are
 left out of it (`.config/hakari.toml`), because the vocabulary crates
 depend on it too and must never pull in the Windows bindings; the root
 `Cargo.toml` asks for `windows-core` and `windows-future` exactly as
-`windows` does, so they cannot split either. The workspace's own crates are built
+`windows` does, so they cannot split either. One dependency in it is kept by
+hand, `strsim`, for the reason its `Cargo.toml` gives. The workspace's own crates are built
 with line tables only, not full debug info, so backtraces keep file and line,
 and third-party crates with none. In a backtrace, a function compiled in a
 third-party crate has no file and line, a private one may show the name of

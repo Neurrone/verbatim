@@ -2903,6 +2903,7 @@ dependencies = [
  "serde_core",
  "serde_json",
  "stable_deref_trait",
+ "strsim",
  "syn 2.0.118",
  "syn 3.0.6",
  "tinystr",
