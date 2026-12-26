@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use verbatim_model::FocusTextKind;
 
 use super::*;
-use crate::extra::{OWN_INPUT_TAG, passed_on_info};
+use crate::extra::{FAULT_TAG, OWN_INPUT_TAG, passed_on_info};
 use crate::state::Act;
 use crate::{GestureMap, KeyUse};
 
@@ -288,14 +288,41 @@ fn a_press_is_numbered_and_a_release_is_its_presss() {
     assert_eq!((own.key.get(), own.for_core()), (3, None));
 }
 
-/// Windows' fields are read into the transition, a key code no documented
-/// code is into none.
+/// Windows' fields are read into the transition: the message says whether it is
+/// a press, with Alt down or not, and one no documented message or key code is of
+/// is no key.
 #[test]
 fn a_transition_is_read_from_windows_fields() {
-    let read = KeyEvent::hooked(0x27, 0x4D, FLAG_EXTENDED | FLAG_INJECTED | FLAG_UP, false);
-    let right = KeyEvent::new(RIGHT, true, false).scanned(0x4D).injected();
-    assert_eq!(read, Some(right));
-    assert_eq!(KeyEvent::hooked(0x1_0027, 0, 0, true), None);
+    let flags = FLAG_EXTENDED | FLAG_INJECTED;
+    let documented = [
+        (KEY_DOWN, true),
+        (SYSTEM_KEY_DOWN, true),
+        (KEY_UP, false),
+        (SYSTEM_KEY_UP, false),
+    ];
+    for (message, pressed) in documented {
+        let right = KeyEvent::new(RIGHT, true, pressed).scanned(0x4D).injected();
+        assert_eq!(
+            Received::of(message as usize, (0x27, 0x4D, flags), 0, true),
+            Received::Key(right)
+        );
+        assert_eq!(
+            Received::of(message as usize, (0x1_0027, 0, 0), 0, true),
+            Received::Undocumented
+        );
+    }
+    for message in [0, 0x102, usize::MAX] {
+        let read = Received::of(message, (0x27, 0x4D, flags), 0, true);
+        assert_eq!(read, Received::Undocumented);
+    }
+}
+
+/// Only a debug build's hook reads the tag of the key it panics at.
+#[test]
+fn the_fault_tag_is_read_by_a_debug_build_alone() {
+    let read = |debug| Received::of(KEY_DOWN as usize, (0x07, 0, 0), FAULT_TAG, debug);
+    assert_eq!(read(true), Received::Fault);
+    assert_eq!(read(false), Received::Key(KeyEvent::new(0x07, false, true)));
 }
 
 /// A key is decided whole by the table in force as it came, whose generation

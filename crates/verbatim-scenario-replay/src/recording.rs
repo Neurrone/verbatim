@@ -8,7 +8,7 @@ use std::sync::Arc;
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{LogId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{
-    Checkpoint, Delivered, Kind, Line, Origin, Part, Sent, Take, Unwritten,
+    Checkpoint, Delivered, Kind, Line, Origin, Part, Profile, Sent, Take, Unwritten,
 };
 use verbatim_recording::load::Lacks;
 use verbatim_recording::threads;
@@ -84,6 +84,8 @@ pub struct Process {
     pub blobs: BTreeMap<Hash, Arc<[u8]>>,
     /// The performance counter's frequency, as its header gives it.
     pub frequency: NonZeroU64,
+    /// The profile of the build that wrote it, from the same.
+    pub profile: Profile,
     /// What the log lacks after its process's first lines.
     lacks: Option<Lacks>,
 }
@@ -105,7 +107,11 @@ impl Process {
     #[must_use]
     pub fn of(log: verbatim_recording::load::Log) -> Self {
         let mut process = index(
-            (log.id, log.header.frequency, log.lacks),
+            (
+                log.id,
+                (log.header.frequency, log.header.profile),
+                log.lacks,
+            ),
             log.lines.into_iter().map(|n| (n.n.get(), n.line)),
         );
         process.blobs = log.blobs;
@@ -274,7 +280,7 @@ impl Recording {
 
 /// Indexes one log's lines.
 fn index(
-    (id, frequency, lacks): (LogId, NonZeroU64, Option<Lacks>),
+    (id, (frequency, profile), lacks): (LogId, (NonZeroU64, Profile), Option<Lacks>),
     numbered: impl Iterator<Item = (u64, Line)>,
 ) -> Process {
     let held = numbered.size_hint().0;
@@ -303,6 +309,7 @@ fn index(
         dropped: HashMap::new(),
         blobs: BTreeMap::new(),
         frequency,
+        profile,
         lacks,
     };
     // Where the span each thread is in began.

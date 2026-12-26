@@ -116,7 +116,7 @@ impl Both {
             replayed: Keys::over(
                 keys(),
                 (table(), Uses::new()),
-                verbatim_process::clock::frequency(),
+                (verbatim_process::clock::frequency(), cfg!(debug_assertions)),
             ),
         }
     }

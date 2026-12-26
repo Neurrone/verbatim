@@ -25,15 +25,15 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT,
-    LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_UP, MSG, PostThreadMessageW, TranslateMessage,
-    WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    LLKHF_EXTENDED, LLKHF_INJECTED, MSG, PostThreadMessageW, TranslateMessage, WM_KEYDOWN,
+    WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
 use verbatim_input::HookTable;
 use verbatim_input::deciding::{
-    AltsDown, Decided, FLAG_EXTENDED, FLAG_INJECTED, FLAG_UP, KeyDecider, KeyReads, ToldSpeech,
+    AltsDown, Decided, FLAG_EXTENDED, FLAG_INJECTED, KEY_DOWN, KEY_UP, KeyDecider, KeyReads,
+    Received, SYSTEM_KEY_DOWN, SYSTEM_KEY_UP, ToldSpeech,
 };
-use verbatim_input::extra::FAULT_TAG;
 use verbatim_input::state::{Act, PressReport, VK_MASK, Verdict};
 use verbatim_input::{KeyDecision, KeyEvent};
 use verbatim_model::stroke::Stroke;
@@ -45,9 +45,13 @@ use crate::records::Filled;
 use crate::typed::Typed;
 use crate::{CoreRestart, Effects, ForegroundView, KeyPorts, KeyReport, TableInForce, typed};
 
-// `verbatim-input` names Windows' flags without Windows' crate.
+// `verbatim-input` names Windows' flags and messages without Windows' crate.
+const _: () = assert!(FLAG_EXTENDED == LLKHF_EXTENDED.0 && FLAG_INJECTED == LLKHF_INJECTED.0);
 const _: () = assert!(
-    FLAG_EXTENDED == LLKHF_EXTENDED.0 && FLAG_INJECTED == LLKHF_INJECTED.0 && FLAG_UP == LLKHF_UP.0
+    KEY_DOWN == WM_KEYDOWN
+        && KEY_UP == WM_KEYUP
+        && SYSTEM_KEY_DOWN == WM_SYSKEYDOWN
+        && SYSTEM_KEY_UP == WM_SYSKEYUP
 );
 
 /// Per-hook-thread state reached by the hook procedure.
@@ -273,19 +277,12 @@ fn decide_transition(
     kbd: &KBDLLHOOKSTRUCT,
     handed: &mut HandedToCore,
 ) -> KeyDecision {
-    // Windows documents four key messages; a transition with any other,
-    // or a virtual-key code beyond 16 bits, which no documented code
-    // is, is not decided, and passes on untouched.
-    let pressed = u32::try_from(wparam.0)
-        .ok()
-        .and_then(|message| match message {
-            WM_KEYDOWN | WM_SYSKEYDOWN => Some(true),
-            WM_KEYUP | WM_SYSKEYUP => Some(false),
-            _undocumented => None,
-        });
-    let event = pressed
-        .and_then(|pressed| KeyEvent::hooked(kbd.vkCode, kbd.scanCode, kbd.flags.0, pressed));
-
+    let received = Received::of(
+        wparam.0,
+        (kbd.vkCode, kbd.scanCode, kbd.flags.0),
+        kbd.dwExtraInfo,
+        cfg!(debug_assertions),
+    );
     let raw = || crate::records::Raw {
         message: wparam.0,
         vk: kbd.vkCode,
@@ -305,22 +302,18 @@ fn decide_transition(
             return KeyDecision::Pass;
         };
         let raw = state.records.is_some().then(raw);
-        // The control protocol's `InjectFault { fault: PanicHook }`: a
-        // debug build panics at the key's tag before deciding the key, so
-        // that it is not handed to Core and passes. Recorded first as a key
-        // not decided, its tag in its record. A release build reads no tag
-        // that any program could send.
-        let fault = cfg!(debug_assertions) && kbd.dwExtraInfo == FAULT_TAG;
-        if fault {
+        let Received::Key(event) = received else {
             record(state, raw, || crate::records::Decided::Undecided(unix_us()));
-        }
-        assert!(!fault, "the keyboard hook's fault: a panic on purpose");
-        if let Some(event) = event {
-            decide_reading(state, event, kbd.dwExtraInfo, raw, handed)
-        } else {
-            record(state, raw, || crate::records::Decided::Undecided(unix_us()));
-            KeyDecision::Pass
-        }
+            // The control protocol's `InjectFault { fault: PanicHook }`: a
+            // debug build panics at the key's tag before deciding the key, so
+            // that it is not handed to Core and passes, its record pushed.
+            assert!(
+                received != Received::Fault,
+                "the keyboard hook's fault: a panic on purpose"
+            );
+            return KeyDecision::Pass;
+        };
+        decide_reading(state, event, kbd.dwExtraInfo, raw, handed)
     })
 }
 

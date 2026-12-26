@@ -75,6 +75,7 @@ fn a_core_whose_ignored_processes_the_recording_lacks_never_starts() {
         ignored: vec![Pid::of::<7>()],
         ready: None,
         frequency: std::num::NonZeroU64::MIN,
+        profile: verbatim_recording::line::Profile::Debug,
     };
     let log = LogId::Core {
         pid: NonZeroU32::MIN,
@@ -147,6 +148,7 @@ fn messages_to_a_broken_pipe_replay_with_no_miss() {
         ignored: Vec::new(),
         ready: None,
         frequency: std::num::NonZeroU64::MIN,
+        profile: verbatim_recording::line::Profile::Debug,
     };
     let from = (super::From::Start, false);
     let mut core = Core::holding(
@@ -248,6 +250,7 @@ fn a_frame_that_did_not_decode_is_taken_as_recorded() {
             ignored: Vec::new(),
             ready: None,
             frequency: std::num::NonZeroU64::MIN,
+            profile: verbatim_recording::line::Profile::Debug,
         };
         let from = (super::From::Start, false);
         let mut core = Core::holding(
@@ -321,6 +324,7 @@ fn a_replayed_readers_message_is_taken_in_place_of_the_recorded_one() {
             ignored: Vec::new(),
             ready: None,
             frequency: std::num::NonZeroU64::MIN,
+            profile: verbatim_recording::line::Profile::Debug,
         };
         let from = (super::From::Start, false);
         let mut core = Core::holding(
@@ -392,6 +396,7 @@ fn a_pipe_dropped_by_a_step_whose_first_effect_misses_is_listed_alone() {
         ignored: Vec::new(),
         ready: None,
         frequency: std::num::NonZeroU64::MIN,
+        profile: verbatim_recording::line::Profile::Debug,
     };
     let from = (super::From::Start, false);
     let mut core = Core::holding(

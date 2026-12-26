@@ -24,6 +24,9 @@ pub struct Started {
     /// The performance counter's frequency its log's header gives, by
     /// which the hook's reads of Core's busy stamp are judged.
     pub frequency: std::num::NonZeroU64,
+    /// The profile of the build that recorded, from the same header, by which the
+    /// hook read a harness's fault tag or did not.
+    pub profile: verbatim_recording::line::Profile,
 }
 
 /// What Core started with ([`Started`]).
@@ -52,6 +55,7 @@ pub fn started(process: &Process) -> Result<Started, String> {
         ignored,
         ready,
         frequency: process.frequency,
+        profile: process.profile,
     })
 }
 

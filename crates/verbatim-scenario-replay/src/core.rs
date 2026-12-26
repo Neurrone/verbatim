@@ -18,7 +18,7 @@ use verbatim_core_shell_logic::{items, serve};
 use verbatim_input::{KeyDecider, TableGeneration};
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_recording::ids::{LogId, PipePlace, ThreadNo};
-use verbatim_recording::line::{CoreStop, Kind, Over, Take};
+use verbatim_recording::line::{CoreStop, Kind, Over, Profile, Take};
 use verbatim_recording::threads;
 use verbatim_speech::Renderer;
 use verbatim_speech::reducer::ToSpeech;
@@ -178,7 +178,8 @@ impl Core {
                 let recorded = tables::recorded(world.borrow().process(), first.generation);
                 let tables = (first, recorded.unwrap_or_default());
                 let decider = KeyDecider::new(config);
-                Hook::Decided(Box::new(Keys::over(decider, tables, started.frequency)))
+                let hook = (started.frequency, started.profile == Profile::Debug);
+                Hook::Decided(Box::new(Keys::over(decider, tables, hook)))
             }
             From::Checkpoint(_) => Hook::Taken,
         };

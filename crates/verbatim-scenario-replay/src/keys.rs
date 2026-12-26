@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZeroU64;
 
 use verbatim_input::deciding::{
-    AltsDown, Decided, DecidedAs, FLAG_UP, KeyDecider, KeyRead, KeyReads,
+    AltsDown, Decided, DecidedAs, KeyDecider, KeyRead, KeyReads, Received,
 };
-use verbatim_input::{HookTable, HookedKey, KeyEvent, KeySpeechEffect, KeyUse, TableGeneration};
+use verbatim_input::{HookTable, HookedKey, KeySpeechEffect, KeyUse, TableGeneration};
 use verbatim_model::{CoreReading, GestureId, HookForeground, WindowHandle};
 use verbatim_recording::line::KeyRecord;
 
@@ -100,6 +100,8 @@ pub struct Keys {
     tables: BTreeMap<TableGeneration, (HookTable, Uses)>,
     /// The performance counter's frequency, from Core's log's header.
     frequency: NonZeroU64,
+    /// Whether the recorded hook was a debug build's, from the same header.
+    debug_build: bool,
     /// What the keys gave Core and Core has yet to take, in the hook's order,
     /// which is Core's. A release carries its press's number, so one number
     /// may be here twice.
@@ -121,17 +123,18 @@ type Pressed = (Option<GestureId>, TableGeneration);
 impl Keys {
     /// The hook deciding with `decider`, installed with the table `first`,
     /// whose recorded gestures were `recorded`, its counter reads at
-    /// `frequency` counts a second.
+    /// `frequency` counts a second, in a debug build or a release one.
     #[must_use]
     pub fn over(
         decider: KeyDecider,
         (first, recorded): (HookTable, Uses),
-        frequency: NonZeroU64,
+        (frequency, debug_build): (NonZeroU64, bool),
     ) -> Self {
         Self {
             decider,
             tables: BTreeMap::from([(first.generation, (first, recorded))]),
             frequency,
+            debug_build,
             hooked: VecDeque::new(),
         }
     }
@@ -163,14 +166,18 @@ impl Keys {
     pub fn decide(&mut self, record: &KeyRecord) -> Result<(), String> {
         let recorded: DecidedAs =
             serde_json::from_str(record.decision.text()).map_err(|error| error.to_string())?;
-        // What made it so, its message, its code or a harness's fault tag, is in its
-        // line, but is not judged here yet (`docs/roadmap/recording-fixes.md`).
+        let received = Received::of(
+            record.message,
+            (record.vk, record.scan, record.flags),
+            record.extra,
+            self.debug_build,
+        );
+        let Received::Key(event) = received else {
+            return same("decided", &recorded, &DecidedAs::Undecided);
+        };
         if recorded == DecidedAs::Undecided {
-            return Ok(());
+            return Err(format!("decided as {event:?}, recorded {recorded:?}"));
         }
-        let pressed = record.flags & FLAG_UP == 0;
-        let event = KeyEvent::hooked(record.vk, record.scan, record.flags, pressed)
-            .ok_or_else(|| format!("virtual key {}, which no hook decides", record.vk))?;
         let reads = RecordedReads {
             tables: &self.tables,
             arrived: record.arrived,
@@ -289,7 +296,11 @@ pub(crate) mod tests {
             (gesture.as_str().to_owned(), key_use.to_string())
         };
         let recorded = first.gestures.iter().map(named).collect();
-        Keys::over(KeyDecider::new(config), (first, recorded), FREQUENCY)
+        Keys::over(
+            KeyDecider::new(config),
+            (first, recorded),
+            (FREQUENCY, true),
+        )
     }
 
     /// Caps Lock's press, numbered `seq`, as the hook recorded it: its
@@ -335,6 +346,42 @@ pub(crate) mod tests {
             keys.decide(&caps(3, CoreReading::Waiting, &passed))
                 .is_err()
         );
+    }
+
+    /// A key recorded as not decided is held to what its line says Windows gave the
+    /// hook: one pressed with Alt, whose message the hook knows, is a miss, and one
+    /// of an undocumented message or key code is not decided here either. A debug
+    /// build's fault key is not decided, and a release build's is.
+    #[test]
+    fn a_key_recorded_as_not_decided_is_judged_by_its_message() {
+        let undecided = serde_json::json!({"decision": "undecided"});
+        let swallowed = serde_json::json!({"decision": "swallow", "act": "swallowed"});
+        let given = |message: usize, extra: usize, decided: &serde_json::Value, debug| {
+            let mut record = caps(1, CoreReading::Waiting, decided);
+            (record.message, record.extra) = (message, extra);
+            let mut keys = keys_as(&Settings::default());
+            keys.debug_build = debug;
+            keys.decide(&record)
+        };
+        let tag = verbatim_input::extra::FAULT_TAG;
+        for message in [0x100, 0x101, 0x104, 0x105] {
+            let why = given(message, 0, &undecided, true).unwrap_err();
+            assert!(why.contains("recorded Undecided"), "{why}");
+        }
+        assert_eq!(given(0x102, 0, &undecided, true), Ok(()));
+        assert!(given(0x102, 0, &swallowed, true).is_err());
+        assert_eq!(given(0x100, tag, &undecided, true), Ok(()));
+        assert!(given(0x100, tag, &undecided, false).is_err());
+        assert_eq!(given(0x104, tag, &swallowed, false), Ok(()));
+    }
+
+    /// Whether a key was pressed is its message's to say, as it is live, and not
+    /// its flags'.
+    #[test]
+    fn a_press_is_told_by_its_message() {
+        let mut record: KeyRecord = serde_json::from_str(HELD_KEYS[0]).unwrap();
+        record.message = 0x101;
+        assert!(keys_as(&Settings::default()).decide(&record).is_err());
     }
 
     /// The hook decides by the settings Core read: with no Verbatim key set, the
@@ -441,7 +488,7 @@ pub(crate) mod tests {
         let config = verbatim_input::DecisionConfig::default();
         let first = HookTable::first(GestureMap::of(&[("kb:a", KeyUse::Observed)]));
         let table = (first, Uses::new());
-        let mut keys = Keys::over(KeyDecider::new(config), table, FREQUENCY);
+        let mut keys = Keys::over(KeyDecider::new(config), table, (FREQUENCY, true));
         let passed = serde_json::json!({"decision": "pass", "act": "reaches"});
         let mut record = caps(1, CoreReading::Waiting, &passed);
         (record.vk, record.scan) = (0x41, 0x1E);

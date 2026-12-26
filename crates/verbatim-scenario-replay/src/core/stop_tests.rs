@@ -104,6 +104,7 @@ pub(super) fn running_from(
         ignored: Vec::new(),
         ready: None,
         frequency: NonZeroU64::MIN,
+        profile: verbatim_recording::line::Profile::Debug,
     };
     let from = (From::Start, false);
     let mut core = Core::holding(

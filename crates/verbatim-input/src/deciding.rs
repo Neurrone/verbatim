@@ -13,7 +13,7 @@ use std::ops::Deref;
 
 use verbatim_model::{CoreReading, HookForeground, KeySeq, WindowHandle};
 
-use crate::extra::{passed_on_sequence, source_of};
+use crate::extra::{FAULT_TAG, passed_on_sequence, source_of};
 use crate::state::{
     ActName, Decision, DecisionConfig, DecisionMachine, HoldPermit, KeyInput, KeySource,
     KeySpeechEffect, Verdict,
@@ -24,8 +24,14 @@ use crate::{HookTable, HookedKey, KeyDecision, KeyEvent, TableGeneration};
 pub const FLAG_EXTENDED: u32 = 0x01;
 /// Its `LLKHF_INJECTED` flag.
 pub const FLAG_INJECTED: u32 = 0x10;
-/// Its `LLKHF_UP` flag.
-pub const FLAG_UP: u32 = 0x80;
+/// Windows' `WM_KEYDOWN` message, of a key pressed.
+pub const KEY_DOWN: u32 = 0x100;
+/// Its `WM_KEYUP`, of one released.
+pub const KEY_UP: u32 = 0x101;
+/// Its `WM_SYSKEYDOWN`, of one pressed with Alt.
+pub const SYSTEM_KEY_DOWN: u32 = 0x104;
+/// Its `WM_SYSKEYUP`, of one released with Alt.
+pub const SYSTEM_KEY_UP: u32 = 0x105;
 
 /// What the decision of a key reads, each asked once for a key at most, in
 /// the order [`KeyDecider::decide`] needs it. Live, each is a local read
@@ -244,14 +250,46 @@ impl DecidedKey {
     }
 }
 
-impl KeyEvent {
-    /// The transition Windows gives a low-level hook, by the fields of its
-    /// `KBDLLHOOKSTRUCT`, pressed or released; none for a virtual-key code
-    /// beyond 16 bits, which no documented code is.
+/// What the hook makes of a transition Windows gave it, before it decides
+/// anything, live and replayed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Received {
+    /// A key pressed or released, which is decided.
+    Key(KeyEvent),
+    /// A message or a virtual-key code Windows does not document, which passes
+    /// on undecided.
+    Undocumented,
+    /// The key a debug build's hook panics at before it decides it
+    /// ([`FAULT_TAG`]).
+    Fault,
+}
+
+impl Received {
+    /// The transition whose window message is `message` and whose
+    /// `KBDLLHOOKSTRUCT` holds the virtual key `vk`, the scan code, the
+    /// flags and the extra information `extra`, in the hook of a debug build or a
+    /// release one, which reads no [`FAULT_TAG`].
     #[must_use]
-    pub fn hooked(vk: u32, scan_code: u32, flags: u32, pressed: bool) -> Option<Self> {
-        Some(Self {
-            vk: u16::try_from(vk).ok()?,
+    pub fn of(
+        message: usize,
+        (vk, scan_code, flags): (u32, u32, u32),
+        extra: usize,
+        debug_build: bool,
+    ) -> Self {
+        if debug_build && extra == FAULT_TAG {
+            return Self::Fault;
+        }
+        let pressed = match u32::try_from(message).ok() {
+            Some(KEY_DOWN | SYSTEM_KEY_DOWN) => true,
+            Some(KEY_UP | SYSTEM_KEY_UP) => false,
+            Some(_) | None => return Self::Undocumented,
+        };
+        // No documented code is beyond 16 bits.
+        let Ok(vk) = u16::try_from(vk) else {
+            return Self::Undocumented;
+        };
+        Self::Key(KeyEvent {
+            vk,
             scan_code,
             extended: flags & FLAG_EXTENDED != 0,
             injected: flags & FLAG_INJECTED != 0,

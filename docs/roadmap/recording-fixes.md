@@ -42,7 +42,7 @@ Then:
 
 Compared:
 
-- [ ] A key the hook reports as not decided is judged from the message its line holds. Today the replay accepts each one unread.
+- [x] A key the hook reports as not decided is judged from the message its line holds.
 - [ ] A key the hook decided for Core, which the replayed Core never took, is listed, but for those still waiting as the recorded Core ended.
 - [ ] A defect a replayed reader reports of itself is a miss, as one of Core's shell's is.
 - [ ] A message that its receiver never took is listed.
