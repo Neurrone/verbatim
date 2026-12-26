@@ -19,6 +19,7 @@ use verbatim_model::{Message, Phrase};
 use verbatim_settings::nvda::{Against, Nvda};
 
 use super::CommandName;
+use crate::core::NotSend;
 use crate::machinery::commands::{self, Command, Flags, Pressed, Scope};
 use crate::machinery::cx::Cx;
 use crate::machinery::queue::Running;
@@ -153,11 +154,15 @@ pub const COMMANDS: &[Command] = &[
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct SynthSettingsRing {
     at: SettingId,
+    _not_send: NotSend,
 }
 
 impl Default for SynthSettingsRing {
     fn default() -> Self {
-        Self { at: rate() }
+        Self {
+            at: rate(),
+            _not_send: NotSend::default(),
+        }
     }
 }
 
