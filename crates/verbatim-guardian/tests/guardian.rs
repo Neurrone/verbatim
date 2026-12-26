@@ -69,6 +69,10 @@ mod readers;
 #[path = "guardian/recorded.rs"]
 mod recorded;
 
+/// The settings file over a run.
+#[path = "guardian/settings_file.rs"]
+mod settings_file;
+
 /// That each line of a real run is missed once it is gone.
 #[path = "guardian/removed.rs"]
 mod removed;

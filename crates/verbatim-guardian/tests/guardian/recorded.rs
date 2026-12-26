@@ -107,7 +107,7 @@ pub fn recorded(names: &Names, fault: Option<&str>, during: impl FnOnce(&mut Gua
 
 /// Goes on with a recorded run through `during` to Verbatim's quit, once each reader
 /// that runs then is in the recording: its folder, sealed.
-fn ends_recorded(
+pub fn ends_recorded(
     names: &Names,
     (mut guardian, recorder, folder): (Guardian, ProcessHandle, PathBuf),
     during: impl FnOnce(&mut Guardian),
@@ -128,7 +128,7 @@ fn recording(names: &Names, fault: Option<&str>) -> (Guardian, ProcessHandle, Pa
 }
 
 /// [`recording`], by the guardian at `exe`.
-fn recording_at(
+pub fn recording_at(
     exe: &Path,
     names: &Names,
     fault: Option<&str>,
@@ -257,7 +257,7 @@ pub fn cuts(whole: &Folder) -> Vec<String> {
 /// Every generation `whole` holds passes every check, and they are
 /// `generations`, in order, each with no departure, however its Core and its
 /// readers ended; the replay writes no dump.
-fn replays(names: &Names, whole: Folder, generations: &[u32]) {
+pub fn replays(names: &Names, whole: Folder, generations: &[u32]) {
     let dumps = names.dumps();
     let checked = check(whole, Of::Opened, Checks::Restores).expect("it splits by its Cores");
     let found: Vec<u32> = checked.iter().map(|part| part.generation.get()).collect();
