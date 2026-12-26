@@ -201,7 +201,10 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.devices.stop_keys();
     }
 
+    /// Core ends now with none of its exit's drains: the hook's records are written
+    /// first, a lost hook's last answer among them.
     fn lost(&mut self, named: Lost) -> Result<Lost, Exit> {
+        self.devices.drain_keys();
         Ok(named)
     }
 

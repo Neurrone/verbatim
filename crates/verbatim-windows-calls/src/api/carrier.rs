@@ -55,7 +55,9 @@ carriers! {
     /// pipe. So does whatever posts to speech but Core's turns and
     /// the hook ([`Route::SpeechInbox`](super::route::Route::SpeechInbox)), and the settings'
     /// saver, whose line of what a file act came to no thread takes
-    /// ([`Route::SaverDid`](super::route::Route::SaverDid)). It
+    /// ([`Route::SaverDid`](super::route::Route::SaverDid)); and what no thread takes
+    /// either, that Windows would not end a child and how many keys the hook could not
+    /// record. It
     /// writes the item's `send` line. The replay takes them from
     /// the line, and a reader's from the replayed callback that made it.
     Inbox,

@@ -146,9 +146,10 @@ fn the_fault_tag_panics_before_the_key_is_decided() {
     assert!(reports.lock().unwrap().is_empty(), "nothing reported");
     records.drain();
     let lines = memory.written().unwrap();
-    let [(kind, line)] = lines.as_slice() else {
-        panic!("one record: {lines:?}");
+    let [(kind, line), (_, counted)] = lines.as_slice() else {
+        panic!("one record, and the key's fallback: {lines:?}");
     };
+    assert!(counted.contains(r#""panicked_passed":1"#), "{counted}");
     let line: serde_json::Value = serde_json::from_str(line).unwrap();
     assert_eq!(*kind, "key");
     assert_eq!(line["decision"]["decision"], "undecided", "{line}");
@@ -158,6 +159,45 @@ fn the_fault_tag_panics_before_the_key_is_decided() {
         "forgotten"
     );
     assert!(restart_asked(), "the loop is asked to restart");
+}
+
+/// A key answered with the hook's state out of reach, and the answer after a panic,
+/// are counted, and told once by the next drain of the records; one decided is not.
+/// The counts are the process's, which each test has to itself.
+#[test]
+fn keys_the_hook_cannot_record_are_counted() {
+    let reports = Arc::new(Mutex::new(Vec::new()));
+    let memory = Box::leak(Box::new(
+        verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
+            pid: std::num::NonZeroU32::MIN,
+            generation: std::num::NonZeroU32::MIN,
+        })
+        .unwrap(),
+    ));
+    let (_ring, mut records) = crate::records::ends(memory.recorder).unwrap();
+    let (wparam, kbd) = right_arrow_struct(true);
+    let _publisher = install(&reports);
+    assert_eq!(transition(wparam, &kbd), KeyDecision::Swallow, "decided");
+    HOOK_STATE.with(|state| {
+        let _handling = state.borrow_mut();
+        assert_eq!(transition(wparam, &kbd), KeyDecision::Pass);
+    });
+    for stage in [
+        PanicStage::BeforePost,
+        PanicStage::AfterPost,
+        PanicStage::AfterPost,
+    ] {
+        let _publisher = install(&reports);
+        let _armed = panic_at(stage);
+        transition(wparam, &kbd);
+    }
+    for _ in 0..4 {
+        assert_eq!(transition(wparam, &kbd), KeyDecision::Pass, "no state");
+    }
+    records.drain();
+    records.drain();
+    let counted = r#"{"hand":{"route":"keys_unrecorded","item":{"during_another":1,"with_no_state":4,"panicked_passed":1,"panicked_swallowed":2}}}"#;
+    assert_eq!(memory.written().unwrap(), [("send", counted.to_owned())]);
 }
 
 thread_local! {

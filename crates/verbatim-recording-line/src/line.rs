@@ -28,7 +28,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use serde::de::{self, Deserializer, Visitor};
 use serde::{Deserialize, Serialize, Serializer};
 
-use verbatim_windows_calls::api::route::Route;
+use verbatim_windows_calls::api::route::{HandOff, Route};
 pub use verbatim_windows_calls::json::Json;
 use verbatim_windows_calls::object::{as_text, from_text};
 use verbatim_windows_calls::raw::Raw;
@@ -747,6 +747,29 @@ pub struct KeyRecord {
     pub speech: Json,
     /// The shared facts the decision read.
     pub read: Json,
+}
+
+/// How many keys the keyboard hook answered with no [`KeyRecord`], since the last
+/// such line: its state, which holds its end of the records' ring, could not be
+/// reached. Written by Core's shell as it drains that ring, and only where there is
+/// one. Which keys they were is not known.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeysUnrecorded {
+    /// Passed on, as the hook was still handling another key.
+    pub during_another: u64,
+    /// Passed on, as the hook had no state: before its first, or after a panic.
+    pub with_no_state: u64,
+    /// The hook panicked, and passed the key on, since Core was not to send it.
+    pub panicked_passed: u64,
+    /// The hook panicked, and swallowed the key, since Core was to send it.
+    pub panicked_swallowed: u64,
+}
+
+impl HandOff for KeysUnrecorded {
+    fn route(&self) -> Route {
+        Route::KeysUnrecorded
+    }
 }
 
 /// A record of the speech side, the audio device or the guardian, as its own

@@ -11,16 +11,18 @@
 //! they are to be written ([`RecordsHalfFull`](crate::RecordsHalfFull)). A record that finds the ring full all the same,
 //! Core not having run for half a ring of keys, is dropped, never a key, and
 //! reaches the recorder as lost, counted in a `gap` line, where a
-//! recording's log ends.
+//! recording's log ends. A key the procedure answers with its state out of reach has
+//! no record, and is only counted ([`Unrecorded`]).
 
 use std::num::NonZeroU64;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use rtrb::{Consumer, Producer, RingBuffer};
 use verbatim_input::deciding::{DecidedAs, KeyRead, ToldSpeech};
 use verbatim_log::{self as log, Category};
 use verbatim_model::KeySeq;
-use verbatim_recording::line::{Json, KeyRecord};
-use verbatim_recording::recorder::{Carrier, KeyLines as _, Recorder, carrier};
+use verbatim_recording::line::{Json, KeyRecord, KeysUnrecorded};
+use verbatim_recording::recorder::{Carrier, Hands as _, KeyLines as _, Recorder, carrier};
 
 /// How many records the ring holds: far more keys than a hand can press
 /// while Core's thread is busy.
@@ -68,6 +70,46 @@ pub(crate) enum Decided {
     },
 }
 
+/// A key answered with no record.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Unrecorded {
+    /// As [`KeysUnrecorded::during_another`].
+    DuringAnother,
+    /// As [`KeysUnrecorded::with_no_state`].
+    WithNoState,
+    /// As [`KeysUnrecorded::panicked_passed`].
+    PanickedPassed,
+    /// As [`KeysUnrecorded::panicked_swallowed`].
+    PanickedSwallowed,
+}
+
+/// How many keys the process's one hook answered in each of those ways since Core
+/// last wrote it. Outside the hook's state, which those cases cannot reach, and
+/// counts alone, so that the hook neither waits nor allocates for it.
+static UNRECORDED: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+
+impl Unrecorded {
+    const fn count(self) -> &'static AtomicU64 {
+        let [another, no_state, passed, swallowed] = &UNRECORDED;
+        match self {
+            Self::DuringAnother => another,
+            Self::WithNoState => no_state,
+            Self::PanickedPassed => passed,
+            Self::PanickedSwallowed => swallowed,
+        }
+    }
+
+    /// Counts one more, on the hook's thread.
+    pub(crate) fn note(self) {
+        self.count().fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// How many there were, which are counted no more.
+    fn taken(self) -> u64 {
+        self.count().swap(0, Ordering::Relaxed)
+    }
+}
+
 /// How many records the ring holds when the hook has Core write them.
 const HALF: usize = RECORDS / 2;
 
@@ -107,6 +149,7 @@ impl KeyRing {
 pub struct KeyRecords {
     ring: Consumer<(Raw, Decided, u64)>,
     lines: Carrier<carrier::Keys>,
+    by: Carrier<carrier::Inbox>,
 }
 
 impl std::fmt::Debug for KeyRecords {
@@ -116,13 +159,23 @@ impl std::fmt::Debug for KeyRecords {
 }
 
 impl KeyRecords {
-    /// Writes every record in the ring as a `key` line.
+    /// Writes every record in the ring as a `key` line, then how many keys were
+    /// answered with none, if any.
     pub fn drain(&mut self) {
         while let Ok((raw, decided, dropped)) = self.ring.pop() {
             if let Some(dropped) = NonZeroU64::new(dropped) {
                 self.lost(dropped);
             }
             self.lines.key(|| record(raw, decided));
+        }
+        let unrecorded = KeysUnrecorded {
+            during_another: Unrecorded::DuringAnother.taken(),
+            with_no_state: Unrecorded::WithNoState.taken(),
+            panicked_passed: Unrecorded::PanickedPassed.taken(),
+            panicked_swallowed: Unrecorded::PanickedSwallowed.taken(),
+        };
+        if unrecorded != KeysUnrecorded::default() {
+            let _ = self.by.send(unrecorded);
         }
     }
 
@@ -157,6 +210,7 @@ pub(crate) fn ends(recorder: &'static Recorder) -> Option<(KeyRing, KeyRecords)>
         KeyRecords {
             ring: taken,
             lines: Carrier::of(recorder),
+            by: Carrier::of(recorder),
         },
     ))
 }

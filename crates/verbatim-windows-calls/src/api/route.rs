@@ -31,6 +31,9 @@ pub enum Route {
     /// Core's close of a child's pipe, or its end of the child's process, which
     /// no line takes: the child's exit is an item of Core's inbox.
     CoreEndsChild,
+    /// How many keys the keyboard hook answered with no record of their own, which no
+    /// line takes: it is there for whoever reads the recording.
+    KeysUnrecorded,
     /// That Windows would not end a child of Core's, which no line takes and Core
     /// decides nothing by: it is there for whoever reads the recording.
     ChildNotEnded,
@@ -105,6 +108,7 @@ impl Route {
             | Self::UnstartedWorker
             | Self::SaverDid
             | Self::ChildNotEnded
+            | Self::KeysUnrecorded
             | Self::ReaderRecording
             | Self::CoreToGuardian => true,
             Self::SpeechToCore

@@ -41,7 +41,7 @@ use verbatim_model::{CoreReading, HookForeground, KeySeq, WindowHandle};
 use verbatim_process::guardian::page::StampReader;
 use verbatim_process::panics::{Panicked, catching};
 
-use crate::records::Filled;
+use crate::records::{Filled, Unrecorded};
 use crate::typed::Typed;
 use crate::{CoreRestart, Effects, ForegroundView, KeyPorts, KeyReport, TableInForce, typed};
 
@@ -266,7 +266,12 @@ pub(crate) fn transition(wparam: WPARAM, kbd: &KBDLLHOOKSTRUCT) -> KeyDecision {
                 let _ = PostThreadMessageW(thread, core_restart.number(), WPARAM(0), LPARAM(0));
             }
         }
-        handed.fallback()
+        let fallback = handed.fallback();
+        match fallback {
+            KeyDecision::Pass => Unrecorded::PanickedPassed.note(),
+            KeyDecision::Swallow => Unrecorded::PanickedSwallowed.note(),
+        }
+        fallback
     })
 }
 
@@ -296,9 +301,11 @@ fn decide_transition(
         // post ever dispatch sent messages, passes through untouched
         // rather than panicking on the borrow, which would abort.
         let Ok(mut state) = state.try_borrow_mut() else {
+            Unrecorded::DuringAnother.note();
             return KeyDecision::Pass;
         };
         let Some(state) = state.as_mut() else {
+            Unrecorded::WithNoState.note();
             return KeyDecision::Pass;
         };
         let raw = state.records.is_some().then(raw);

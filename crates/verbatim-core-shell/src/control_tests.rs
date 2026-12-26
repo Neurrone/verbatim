@@ -744,7 +744,7 @@ fn open_menu_after_the_gui_has_ended_is_answered_with_an_error() {
 /// as a panic's, on Core's restart path.
 #[test]
 fn a_lost_gui_loop_ends_core_with_its_own_reason() {
-    let (mut shell, _pipe) = shell();
+    let (mut shell, _pipe, noted) = noted_shell();
     let reducer = reducer();
     shell
         .inbox
@@ -757,6 +757,11 @@ fn a_lost_gui_loop_ends_core_with_its_own_reason() {
         panic!("the loop's loss is taken between turns");
     };
     assert_eq!(lost, crate::Lost::GuiLoopEnded);
+    // What the keyboard hook recorded is written while Core still can.
+    assert_eq!(
+        *noted.lock().expect("noted"),
+        ["drain keys; a dump answered first: None"]
+    );
     let ended = crate::Ended::Released(lost);
     let lines = crate::tests::defect_lines(|| {
         assert_eq!(
