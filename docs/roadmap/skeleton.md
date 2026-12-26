@@ -74,7 +74,7 @@ Every scenario with a recording is recorded again, once, after the last foundati
   - `windows_in_turn`: File Explorer to the front, the text box to the front, then Down and a close in the middle of a line.
   - `notepad_keys`, on a developer's machine alone: caret keys, the Alt menu and the Open dialog.
   - `readers_crash`, over File Explorer and a text box: the listener, moves nobody hears with Right after one, the listener again, then Right, the outposts, then Right, and Core with File Explorer in front, whose title its new run says again.
-  - `core_crashes`, over a text box: a crash and a panic in the keyboard hook, then Down.
+  - `core_crashes`, over a text box: the rate lowered and saved, a crash, the settings ring saying that rate, a panic in the keyboard hook, then Down.
   - `verbatim_menu_exit`: an exit through the Verbatim menu.
   - `quit_with_the_verbatim_menu_open`.
   - `theme_sounds`, over File Explorer, a text box whose first line is empty and Notepad's Open dialog.

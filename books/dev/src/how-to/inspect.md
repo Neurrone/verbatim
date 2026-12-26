@@ -163,7 +163,8 @@ milliseconds:
   which reads the host's pipe itself, takes it.
 - Synthesis: in place of those three, from asking to the first audio, when
   the host gave no times of its own.
-- Leading silence: the silence before the first sound, which is not played.
+- Leading silence: the silence before the first sound, which is not played; none
+  is counted with `trim_leading_silence` off, since it is then played as sound.
 - Mixer and device: until the audio engine took the first sample.
 - Device clock: from the engine taking the first sample until the
   device's own clock passed it, read from the audio device's clock; only
