@@ -2,6 +2,7 @@
 
 use std::mem::Discriminant;
 
+use verbatim_model::synth::{SettingId, SettingValue, SynthId};
 use verbatim_model::{Role, TraceId};
 use verbatim_protocol::peer::batch::Malformed;
 use verbatim_protocol::peer::end::ChildEnd;
@@ -137,6 +138,23 @@ pub enum Decision {
         /// Its window's program.
         program: ProgramOf,
     },
+    /// Speech answered a change of a setting with another value than the one
+    /// asked: it was refused, held within a range, or dropped as a host was
+    /// lost at it. The settings file keeps what it had.
+    SettingNotTaken {
+        /// The synthesizer.
+        synthesizer: SynthId,
+        /// The setting.
+        setting: SettingId,
+        /// The value asked.
+        asked: SettingValue,
+        /// The value that runs, if the answer told one.
+        runs: Option<SettingValue>,
+    },
+    /// Speech told this value of a setting, or none, where the setting cannot
+    /// have it, or a command asked for it: the setting is left out, or not
+    /// asked. A defect.
+    UnusableSetting(SettingId, Option<SettingValue>),
     /// A defect of Core's own.
     Defect(Defect),
 }
@@ -162,7 +180,7 @@ impl Decision {
     #[must_use]
     pub const fn severity(&self) -> Severity {
         match self {
-            Self::Defect(_) | Self::Malformed(..) => Severity::Defect,
+            Self::Defect(_) | Self::Malformed(..) | Self::UnusableSetting(..) => Severity::Defect,
             Self::ManyHeld(..) => Severity::Warning,
             Self::Ended(..) | Self::Exited(..) => Severity::Info,
             Self::NotOpened(..)
@@ -174,6 +192,7 @@ impl Decision {
             | Self::NoDialogText(_)
             | Self::NoCellTable(_)
             | Self::NoSelectedCount(_)
+            | Self::SettingNotTaken { .. }
             | Self::DialogTextCut(_)
             | Self::DialogTextTooLong
             | Self::WatchEnded(_, WatchEnd::Refused | WatchEnd::Unanswered(_))

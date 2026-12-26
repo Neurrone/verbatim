@@ -28,6 +28,10 @@ use super::cx::Cx;
 use super::reducer::Effect;
 use crate::core::NotSend;
 
+pub use speech::RingSetting;
+
+pub(crate) mod speech;
+
 /// A setting's key, declared once by `settings!`.
 pub trait Setting {
     /// Its value.

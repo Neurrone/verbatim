@@ -510,6 +510,46 @@ fn onecores_host_speaks_what_is_said_to_its_end() {
     assert_eq!(rig.count(&Heard::Started(UtteranceId(1))), 1);
 }
 
+fn espeak_ngs_rate_raised_as_it_runs_shortens_the_same_words() {
+    assert_a_raised_rate_shortens_words("espeak");
+}
+
+fn onecores_rate_raised_as_it_runs_shortens_the_same_words() {
+    assert_a_raised_rate_shortens_words("onecore");
+}
+
+/// The same words before and after the rate goes from its middle to its
+/// highest while `synth` runs, asked just ahead of the second, by one host.
+fn assert_a_raised_rate_shortens_words(synth: &str) {
+    const WORDS: &str = "one two three four five six seven eight";
+    let (sounds, sounded) = channel();
+    let mut mixer = MixerBuilder::silent();
+    mixer.tap(Box::new(Sounding(sounds)));
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_verbatim-synth-host"));
+    let mut rig = Rig::with(exe, mixer);
+    rig.apply(&[synth]);
+    rig.say(1, WORDS, 1);
+    rig.completed(1);
+    let before: u32 = sounded.try_iter().sum();
+    let rate = (SettingId::new("rate"), SettingValue::Number(100));
+    rig.post(ToSpeech::ApplySpeech {
+        request: RequestNumber(NonZeroU64::new(2).expect("a number")),
+        synthesizers: vec![Wanted {
+            settings: vec![rate],
+            ..wanted(synth)
+        }],
+    });
+    rig.say(2, WORDS, 1);
+    rig.until(&Heard::Applied(SynthId::new(synth)));
+    rig.completed(2);
+    let after: u32 = sounded.try_iter().sum();
+    assert!(
+        after > 0 && after < before / 4 * 3,
+        "{before} frames, then {after}"
+    );
+    assert_eq!(rig.count(&Heard::Launch), 1);
+}
+
 /// The first dies as it starts and the second hangs: the third speaks what
 /// waited.
 fn a_host_that_dies_or_hangs_as_it_starts_is_given_up_for_the_next() {
@@ -786,6 +826,8 @@ fn main() -> ExitCode {
     let trials = trials![
         espeak_ngs_host_speaks_what_is_said_to_its_end,
         onecores_host_speaks_what_is_said_to_its_end,
+        espeak_ngs_rate_raised_as_it_runs_shortens_the_same_words,
+        onecores_rate_raised_as_it_runs_shortens_the_same_words,
         a_host_that_dies_or_hangs_as_it_starts_is_given_up_for_the_next,
         no_host_launched_is_no_speech,
         a_host_that_crashes_as_it_speaks_is_started_again,

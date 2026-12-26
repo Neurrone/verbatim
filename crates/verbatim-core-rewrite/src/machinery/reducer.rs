@@ -26,7 +26,7 @@ use verbatim_model::{Earcon, HookForeground, Pid, SegmentContent, TraceId};
 use verbatim_protocol::cause::{Began, Cause};
 use verbatim_protocol::peer::Backwards;
 use verbatim_protocol::peer::{
-    NonEmpty, PeerGeneration, ProcessKey, ProcessRun, RequestNumber, ServedBy, Time, Unanswered,
+    NonEmpty, PeerGeneration, ProcessKey, ProcessRun, ServedBy, Time, Unanswered,
 };
 
 #[cfg(any(test, feature = "sim"))]
@@ -35,6 +35,7 @@ use super::links::{Integrity, Peer};
 #[cfg(any(test, feature = "sim"))]
 use super::pump::Urgency;
 use super::queue::Jobs;
+use super::settings::speech::SpeechSettings;
 use super::tickets::{Notice, Timers, Wake, after};
 use super::{applications, message};
 use crate::core::{Core, NotSend, SPEECH_REQUEST};
@@ -177,9 +178,9 @@ pub(crate) struct ReducerFacts {
     /// Whether Core has said it is ready, and the facts of its readiness
     /// that only an input gives.
     pub(super) readiness: Readiness,
-    /// The answer to [`Effect::ApplySpeech`], which Core's readiness waits
-    /// for.
-    pub(super) speech_answer: SpeechAnswer,
+    /// The synthesizer that runs, which Core's readiness waits for, with its
+    /// settings.
+    pub(super) speech_settings: SpeechSettings,
     /// Whether Core quits.
     pub(super) lifetime: Lifetime,
     /// What Core says of its start, in order: the recording's message of its
@@ -203,7 +204,7 @@ impl ReducerFacts {
                 hooked: false,
                 registered: false,
             },
-            speech_answer: SpeechAnswer::Awaited(SPEECH_REQUEST),
+            speech_settings: SpeechSettings::Starting(SPEECH_REQUEST),
             lifetime: Lifetime::Running,
             owed: Vec::new(),
             _not_send: NotSend::default(),
@@ -235,15 +236,6 @@ pub(crate) enum Readiness {
     Focusing,
     /// It has.
     Said,
-}
-
-/// What has become of Core's one [`Effect::ApplySpeech`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub(crate) enum SpeechAnswer {
-    /// Its answer, of this number, is to come.
-    Awaited(RequestNumber),
-    /// A synthesizer runs.
-    Taken,
 }
 
 /// How Core leaves when it quits.

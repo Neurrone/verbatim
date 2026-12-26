@@ -14,7 +14,7 @@ use super::decisions::{Decision, Defect, Refusal};
 use super::inputs::SpeechProgress;
 use super::launches::{EndedBy, ending};
 use super::requests::NotTaken;
-use super::{SILENT_FOR, Shared, SpeechAnswer};
+use super::{SILENT_FOR, Shared};
 use crate::features::Job;
 use crate::handlers::iaccessible_handler::ordered_win_event_limiter::Heard;
 use crate::machinery::acceptance::{Background, Requested};
@@ -30,6 +30,7 @@ use crate::machinery::pump::{PUMP_MAX_DELAY, Urgency};
 use crate::machinery::queue::Placed;
 use crate::machinery::queue::last_focus::Joining;
 use crate::machinery::settings::ReportBackgroundProgressBars;
+use crate::machinery::settings::speech::{self, SpeechSettings};
 use crate::machinery::tickets::{Awaited, Timed, after};
 use crate::machinery::what::On;
 
@@ -219,17 +220,22 @@ impl Shared {
         }
     }
 
-    /// Takes the answer to `request`, that `running` runs. One not awaited is
-    /// late, and changes nothing.
+    /// Takes the answer to `request`, that `running` runs: the first at once,
+    /// since Core's readiness waits for it and no job turns on it, and a later
+    /// one in its job's turn.
     pub(super) fn speech_applied(&mut self, request: RequestNumber, running: RunningSynth) {
-        if self.core.reducer.speech_answer != SpeechAnswer::Awaited(request) {
-            self.log_own(Decision::Late(request));
-            return;
+        match self.core.reducer.speech_settings {
+            SpeechSettings::Starting(first) if first == request => {}
+            SpeechSettings::Starting(_) => return self.log_own(Decision::Late(request)),
+            SpeechSettings::Runs(_) => {
+                return self.queue(speech::Job { request, running }.into());
+            }
         }
-        self.core.reducer.speech_answer = SpeechAnswer::Taken;
+        let used = running.synthesizer.clone();
+        self.speech_runs(running);
         let first = self.core.settings.first_synthesizer();
-        if running.synthesizer != first {
-            self.fell_back(first, running.synthesizer);
+        if used != first {
+            self.fell_back(first, used);
         }
     }
 

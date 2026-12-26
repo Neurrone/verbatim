@@ -516,6 +516,13 @@ pub(super) fn decision(decision: &Decision) -> String {
         Decision::NoCellTable(why) => format!("no cell table {why:?}"),
         Decision::NoSelectedCount(why) => format!("no selected count {why:?}"),
         Decision::DialogTextCut(why) => format!("dialog text cut {why:?}"),
+        Decision::UnusableSetting(setting, value) => format!("unusable {setting} {value:?}"),
+        Decision::SettingNotTaken {
+            synthesizer,
+            setting,
+            asked,
+            runs,
+        } => format!("not taken {synthesizer} {setting} {asked:?}, runs {runs:?}"),
         Decision::DialogTextTooLong => "dialog text too long".to_owned(),
         Decision::NeverEndingAncestry {
             role, window_class, ..

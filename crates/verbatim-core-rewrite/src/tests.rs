@@ -41,6 +41,7 @@ mod saved;
 mod say_all;
 mod settings;
 mod sleep;
+mod speech_settings;
 mod stale_speech;
 mod started;
 mod startup;

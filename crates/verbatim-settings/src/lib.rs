@@ -137,6 +137,16 @@ impl ConfigValue {
     }
 }
 
+impl From<SettingValue> for ConfigValue {
+    fn from(value: SettingValue) -> Self {
+        match value {
+            SettingValue::Number(number) => Self::Integer(number.into()),
+            SettingValue::Choice(option) => Self::Text(option),
+            SettingValue::Toggle(flag) => Self::Flag(flag),
+        }
+    }
+}
+
 /// Speech configuration within the base or a profile.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

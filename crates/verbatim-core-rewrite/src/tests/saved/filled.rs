@@ -28,6 +28,7 @@ use crate::tests::peers::{opening, starts};
 use crate::tests::pool::pooled;
 use crate::tests::rig::Rig;
 use crate::tests::settings::{layers, stack};
+use crate::tests::speech_settings;
 use crate::tests::{APP, rig};
 use crate::{
     Answered, Cx, HeldRange, Idleness, Input, KeySpeech, Peer, Press, Pressed, Restoring, Speech,
@@ -397,10 +398,28 @@ fn the_messages_owed_and_core_ready() {
         rig.change(commit).nothing();
         rig
     };
-    let (mut kept, mut restored) = twins(unanswered, &[r#""speech_answer":{"Awaited":1}"#]);
+    let (mut kept, mut restored) = twins(unanswered, &[r#""speech_settings":{"Starting":1}"#]);
     let answer = || crate::tests::effects::runs(fixtures::request(1), "espeak");
     let did = alike(kept.step(answer()), restored.step(answer()));
     assert_eq!(did, ["ready"]);
+    ends_alike(&mut kept, &mut restored);
+    // So are values asked: the answer to come saves them.
+    let asked = || {
+        let mut rig = speech_settings::runs(None, &[], &speech_settings::AT_START);
+        assert_eq!(speech_settings::asks(&mut rig, "rate", "55"), 9);
+        rig
+    };
+    let holds = [r#""values":{"rate":{"Number":55}}"#];
+    let (mut kept, mut restored) = twins(asked, &holds);
+    let values = speech_settings::but(&[("rate", "55")]);
+    let did = alike(
+        speech_settings::answer(&mut kept, 9, &values),
+        speech_settings::answer(&mut restored, 9, &values),
+    );
+    assert_eq!(did, [""; 0]);
+    let did = alike(kept.pass(PUMP_MAX_DELAY), restored.pass(PUMP_MAX_DELAY));
+    assert_eq!(did, ["save"]);
+    assert_eq!(kept.saved, restored.saved);
     ends_alike(&mut kept, &mut restored);
     let ready = || {
         let mut rig = Rig::pooled();

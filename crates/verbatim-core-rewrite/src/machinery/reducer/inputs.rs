@@ -84,8 +84,9 @@ pub enum Input {
     Time,
     /// What speech reached, posted by the speech root.
     SpeechProgress(SpeechProgress),
-    /// The answer of [`Effect::ApplySpeech`]: the synthesizer that runs. With
-    /// none, no input comes: Core's shell ends Core.
+    /// The answer to the newest [`Effect::ApplySpeech`]: the synthesizer that
+    /// runs, with its settings. Where none could start, no input comes: Core's
+    /// shell ends Core.
     SpeechApplied {
         /// The request it answers.
         request: RequestNumber,
@@ -186,13 +187,14 @@ pub enum Effect {
     /// applies this, Core's shell posts the control plane the utterance's
     /// speech frame, so one is posted ahead of whatever a later effect posts.
     Say(CallerUtteranceId, KeySeq, Speech, Unsaid, SeenKey),
-    /// Have speech run the first of these synthesizers that starts, with its
-    /// settings: Core's first effect, sent once, answered by one
-    /// [`Input::SpeechApplied`].
+    /// Core's first effect: have speech run the first of these synthesizers
+    /// that starts, with its settings. Sent again, it names the one that runs,
+    /// with each setting asked and not yet answered. The newest is answered by
+    /// one [`Input::SpeechApplied`].
     ApplySpeech {
         /// The number its answer repeats.
         request: RequestNumber,
-        /// The synthesizers to try, in order.
+        /// The synthesizers to try, in order, or the one that runs.
         synthesizers: Vec<Wanted>,
     },
     /// Stop all speech, as NVDA's `speech.cancelSpeech` does.

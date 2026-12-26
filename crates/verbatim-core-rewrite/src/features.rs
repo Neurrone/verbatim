@@ -28,6 +28,7 @@ use crate::machinery::queue::{Entry, Running};
 use crate::machinery::started::StartedPlace;
 use crate::machinery::{applications, desktop, drain, events as handling, message, peers};
 use crate::objects::{behaviours, uia};
+use crate::settings::speech;
 
 property_set! {
     /// What Core keeps of the focus and of each ancestor it enters, in the
@@ -677,6 +678,8 @@ pub enum Job {
     Desktop(desktop::Job),
     /// A message Core's shell has said.
     Message(message::Job),
+    /// Speech's answer to a changed setting.
+    SpeechAnswered(speech::Job),
 }
 
 impl Job {
@@ -692,7 +695,8 @@ impl Job {
             | Self::EditableText(_)
             | Self::Pump(_)
             | Self::Desktop(_)
-            | Self::Message(_) => false,
+            | Self::Message(_)
+            | Self::SpeechAnswered(_) => false,
         }
     }
 
@@ -713,7 +717,8 @@ impl Job {
             | Self::Event(_)
             | Self::Pump(_)
             | Self::Desktop(_)
-            | Self::Message(_) => None,
+            | Self::Message(_)
+            | Self::SpeechAnswered(_) => None,
         }
     }
 }
@@ -808,6 +813,7 @@ entries!(
     EditableText,
     Pump,
     Message,
+    SpeechAnswered,
     Desktop
 );
 

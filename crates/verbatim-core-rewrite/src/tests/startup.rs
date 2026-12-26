@@ -407,7 +407,9 @@ fn an_answer_about_speech_that_core_does_not_await_is_late() {
     assert_eq!(rig.decided(), ["late 9"]);
     assert!(rig.read(|core| core.reducer.owes_nothing()));
     rig.step(answer(1)).nothing();
+    // One that comes once a synthesizer runs is judged in its job's turn.
     rig.step(answer(1)).nothing();
+    rig.pass(Duration::from_millis(10)).nothing();
     assert_eq!(rig.decided(), ["late 1"]);
 }
 
