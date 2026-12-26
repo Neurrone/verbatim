@@ -510,6 +510,35 @@ fn the_outermost_ancestors_states_are_said_when_the_window_in_front_was_not_read
     assert_eq!(unavailable(&mut rig), [4, 5]);
 }
 
+/// A reattach finds the focus's node alone: what an ancestor's event says is
+/// not read, since no reader keeps a node of the ancestor, and the focus's own
+/// is read by its new node.
+#[test]
+fn a_reattach_leaves_the_ancestors_with_no_node() {
+    let mut rig = in_containers_with_no_front();
+    let ancestors = |rig: &mut Rig| {
+        let kept = rig.read(|core| core.focus().kept_ids());
+        kept.iter().map(Option::is_some).collect::<Vec<_>>()
+    };
+    assert_eq!(ancestors(&mut rig), [true; 3]);
+    let ended = rig.step(crate::Input::PipeEnded(rig.generation(APP)));
+    assert_eq!(ended, ["close gone"]);
+    let runs = rig.pass(std::time::Duration::ZERO);
+    assert_eq!(runs, ["open 40", "launch Outpost"]);
+    assert_eq!(rig.ready(APP), ["assign 40", READ]);
+    let found = fixtures::node_read(31, WINDOW, PropertyReads::default());
+    let found = Done::Read(addressed(found, client(1)));
+    answers(&mut rig, vec![found]).nothing();
+    assert_eq!(ancestors(&mut rig), [false; 3]);
+    assert_eq!(unavailable(&mut rig), [0; 0]);
+    assert_eq!(told(&mut rig, EventKind::StateChange, client(1)), [READ]);
+    let asked = rig.read.take().expect("a read was asked");
+    assert!(asked.contains("number: 31 }"), "{asked}");
+    let ends = ["ended 40 6", "exited 6 Deliberate(PipeClosed)"];
+    assert_eq!(rig.decided(), ends);
+    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
+}
+
 /// The container that two focuses share says nothing from then on, as NVDA
 /// made a second object of it at the second (`api.py` 111 to 135); one above
 /// it still does. A focus that goes to a container itself makes none.

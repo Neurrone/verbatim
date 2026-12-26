@@ -4,6 +4,10 @@
 
 use std::time::Duration;
 
+use verbatim_input::{
+    DecisionConfig, DecisionMachine, GestureMap, HoldPermit, HookedKey, KeyEvent, KeyInput,
+    KeySource,
+};
 use verbatim_model::stroke::Modifier;
 use verbatim_model::{GestureId, KeySeq, Role};
 
@@ -27,7 +31,7 @@ use crate::machinery::queue::Entry;
 use crate::objects::behaviours::Is;
 use crate::{
     Core, Cx, Input, KeySpeech, NeverSent, PointerMove, PointerMoved, Press, Pressed, ScreenPoint,
-    ScreenRect, Shell, WorkDone,
+    ScreenRect, Shell, WorkDone, hooked,
 };
 
 /// A probe command's job, named `name`.
@@ -367,15 +371,19 @@ pub(super) static COUNTED: &[Command] = &[
     ),
 ];
 
-/// A press of `command`, whose job says the press count.
-#[track_caller]
-pub(super) fn counted(rig: &mut Rig, command: &'static Command) -> Did {
-    let press = Pressed::stamped(command, SayAllAtPress::NotRunning);
-    let job = probe::Job::command("count", press, |mut cx: Cx, _| async move {
+/// The job of `press`, which says the press count.
+fn says_count(press: Pressed) -> probe::Job {
+    probe::Job::command("count", press, |mut cx: Cx, _| async move {
         let count = cx.read(Core::press_count);
         cx.say(count.to_string());
         Ok(())
-    });
+    })
+}
+
+/// A press of `command`, whose job says the press count.
+#[track_caller]
+pub(super) fn counted(rig: &mut Rig, command: &'static Command) -> Did {
+    let job = says_count(Pressed::stamped(command, SayAllAtPress::NotRunning));
     let key = Press::new(
         KeySeq::new(1),
         crate::Goes::NOT_NOW,
@@ -437,6 +445,112 @@ fn a_command_run_again_within_the_timeout_is_counted() {
     let counts = ["0", "1", "2", "0", "0", "1", "2", "0", "1"];
     assert_eq!(said, counts.map(|count| format!("say {count}")));
     assert!(rig.idle());
+}
+
+/// What the keyboard hook tells Core of `keys` pressed, or let go of, one every
+/// 50 milliseconds, with NVDA+T bound to a command whose job says the press count.
+#[track_caller]
+fn typed(keys: &[(u16, bool)]) -> Did {
+    let gesture = GestureId::parse("kb:t+verbatim").expect("a gesture");
+    let mut machine = DecisionMachine::new(DecisionConfig::default(), GestureMap::new([gesture]));
+    let mut rig = Rig::new();
+    let mut said = rig.done();
+    let mut key = KeySeq::NONE_YET;
+    for &(vk, pressed) in keys {
+        said.push(rig.pass(Duration::from_millis(50)));
+        let event = KeyEvent {
+            vk,
+            scan_code: 0,
+            extended: vk == INSERT,
+            injected: false,
+            pressed,
+        };
+        let decision = machine.on_test_key(KeyInput {
+            event,
+            now: rig.now.0,
+            num_lock: false,
+            source: KeySource::User,
+            permit: HoldPermit::None,
+            may_mask: false,
+            core: verbatim_model::CoreResponsiveness::Responsive,
+        });
+        if pressed {
+            key = KeySeq::after(key);
+        }
+        let told = HookedKey::for_core(key, rig.now.0, event, KeySource::User, decision);
+        let Some(told) = told else { continue };
+        let counts = |_: &Core, _: &GestureId| {
+            let press = Pressed::stamped(&COUNTED[0], SayAllAtPress::NotRunning);
+            Resolved::Runs(says_count(press).into())
+        };
+        let inputs = hooked(&rig.reducer.core(), &told, counts);
+        for input in inputs {
+            said.push(rig.step(input));
+        }
+    }
+    said
+}
+
+const INSERT: u16 = 0x2D;
+
+/// The presses NVDA counts (`executeScript` and `getLastScriptRepeatCount`,
+/// `scriptHandler.py` 284 to 292 and 302 to 311). A modifier between two presses
+/// leaves the count, as its gesture ends before the last script is forgotten
+/// (`inputCore.py` 629 to 630 and 651 to 654). Each auto-repeat of a held key
+/// counts, as `internal_keyDownEvent` executes its gesture too
+/// (`keyboardHandler.py` 312). Another key ends the count, and so does the modifier
+/// tapped twice, whose second tap goes to the application as a key of its own
+/// (`keyboardHandler.py` 249 to 263).
+#[test]
+fn a_press_is_counted_past_a_modifier_and_at_each_auto_repeat() {
+    const T: u16 = 0x54;
+    const SHIFT: u16 = 0xA0;
+    const A: u16 = 0x41;
+    let (down, up) = (|vk| (vk, true), |vk| (vk, false));
+    let insert_again = [
+        down(INSERT),
+        down(T),
+        up(T),
+        up(INSERT),
+        down(INSERT),
+        down(T),
+    ];
+    assert_eq!(typed(&insert_again), ["say 0", "say 1"]);
+    let shift_tapped = [
+        down(INSERT),
+        down(T),
+        up(T),
+        down(SHIFT),
+        up(SHIFT),
+        down(T),
+    ];
+    assert_eq!(typed(&shift_tapped), ["say 0", "say 1"]);
+    let held = [down(INSERT), down(T), down(T), down(T)];
+    assert_eq!(typed(&held), ["say 0", "say 1", "say 2"]);
+    let another = [
+        down(INSERT),
+        down(T),
+        up(T),
+        up(INSERT),
+        down(A),
+        up(A),
+        down(INSERT),
+        down(T),
+    ];
+    assert_eq!(typed(&another), ["say 0", "say 0"]);
+    let insert_tapped_twice = [
+        down(INSERT),
+        down(T),
+        up(T),
+        up(INSERT),
+        down(INSERT),
+        up(INSERT),
+        down(INSERT),
+        up(INSERT),
+        down(INSERT),
+        down(T),
+    ];
+    assert_eq!(typed(&insert_tapped_twice), ["say 0", "say 0"]);
 }
 
 #[test]

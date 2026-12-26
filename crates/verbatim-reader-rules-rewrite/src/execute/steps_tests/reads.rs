@@ -366,16 +366,16 @@ fn a_plain_window_answers_every_property_both_apis_read() {
     let mut reader = Reader::new();
     let script = reader.script();
     let found = PlainRead::Found(PlainFacts {
-        text: String::new(),
+        text: "Program Manager".to_owned(),
         visible: true,
-        disabled: false,
+        disabled: true,
         multiline: false,
     });
     script.plain(DESKTOP, found);
     script.window(DESKTOP, facts("#32769", NOTEPAD));
     script.ancestor(DESKTOP, Ancestor::Root, Some(DESKTOP));
     script.ancestor(DESKTOP, Ancestor::RootOwner, Some(DESKTOP));
-    script.ancestor(DESKTOP, Ancestor::Parent, None);
+    script.ancestor(DESKTOP, Ancestor::Parent, Some(DESKTOP));
     script.program(NOTEPAD, None);
     script.desktop(Some(DESKTOP));
     let plain = Subject::<CoreRef<PlainWindow>>::plain(DESKTOP);
@@ -385,11 +385,47 @@ fn a_plain_window_answers_every_property_both_apis_read() {
     };
     let answered: Vec<PropertyId> = read.values.0.iter().map(|read| read.id).collect();
     assert_eq!(answered, set);
-    assert!(
-        read.values.0.iter().all(|read| read.value.is_ok()),
-        "{:?}",
-        read.values
-    );
+    let said: Vec<_> = (read.values.0.iter())
+        .filter_map(|read| Some((read.id, read.value.clone().expect("no read failed")?)))
+        .collect();
+    let none: Vec<_> = (read.values.0.iter())
+        .filter(|read| read.value == Ok(None))
+        .map(|read| read.id)
+        .collect();
+    let desktop_class = || PropertyValue::Text("#32769".to_owned());
+    let has = [
+        (
+            PropertyId::Name,
+            PropertyValue::Text("Program Manager".to_owned()),
+        ),
+        (PropertyId::Role, PropertyValue::Role(Role::Window)),
+        (
+            PropertyId::States,
+            PropertyValue::States(StateSet::from_iter([State::Disabled])),
+        ),
+        (PropertyId::NativeWindow, PropertyValue::Window(DESKTOP)),
+        (PropertyId::Process, PropertyValue::Process(NOTEPAD)),
+        (PropertyId::WindowClass, desktop_class()),
+        (PropertyId::WindowShown, PropertyValue::Flag(true)),
+        (PropertyId::WindowControlId, PropertyValue::Integer(0)),
+        (PropertyId::ParentWindowClass, desktop_class()),
+        (PropertyId::TopLevelWindowClass, desktop_class()),
+    ];
+    assert_eq!(said, has);
+    // One added to the table is answered with none until `read_plain` answers it.
+    let has_none = [
+        PropertyId::Value,
+        PropertyId::Description,
+        PropertyId::KeyboardShortcut,
+        PropertyId::PositionInSet,
+        PropertyId::SetSize,
+        PropertyId::Level,
+        PropertyId::Rect,
+        PropertyId::ClassName,
+        PropertyId::ListShortcut,
+        PropertyId::WindowLineCount,
+    ];
+    assert_eq!(none, has_none);
 }
 
 /// A hung edit window read plain is an edit field by its class, as NVDA's

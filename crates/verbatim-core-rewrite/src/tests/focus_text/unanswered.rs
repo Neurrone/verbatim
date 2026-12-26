@@ -3,6 +3,8 @@
 //! said at once without its text, and read by its caret keys once the program
 //! answers.
 
+use std::time::Duration;
+
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{FocusTextKind, GestureId, KeySeq, Role, State, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
@@ -186,6 +188,42 @@ fn a_program_with_no_such_element_ends_the_search() {
             assert_eq!(answers(&mut rig), ["keys held 1"]);
             assert_eq!(text_kind(&mut rig), FocusTextKind::None);
         }
+    }
+}
+
+/// A document whose program answered that it has no such element, and one whose
+/// outpost ended, have no node: a caret key is held no more, and goes as soon as
+/// one held before reaches Core, and Shift and an arrow is no command. Neither
+/// asks anything nor says anything.
+#[test]
+fn a_key_on_a_focus_with_no_node_goes_and_asks_nothing() {
+    let unfound = || {
+        let mut rig = moved_on();
+        assert_eq!(rig.answer(APP, Outcome::NotThere), WITH_NO_TEXT);
+        rig
+    };
+    let detached = || {
+        let mut rig = told(ReaderCrossingWalkEnd::Exhausted, "ask 40 Read");
+        let ended = rig.step(Input::PipeEnded(rig.generation(APP)));
+        assert_eq!(ended, [&["close gone"], &WITH_NO_TEXT[..]].concat());
+        assert_eq!(rig.pass(Duration::ZERO), ["open 40", "launch Outpost"]);
+        assert!(rig.read(|core| core.focus().detached()));
+        let ends = ["ended 40 6", "exited 6 Deliberate(PipeClosed)"];
+        assert_eq!(rig.decided(), ends);
+        assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
+        rig
+    };
+    for (no_node, mut rig) in [("unfound", unfound()), ("detached", detached())] {
+        rig.goes_to(&[1]);
+        assert!(rig.read(|core| core.focus().node()).is_none(), "{no_node}");
+        assert_eq!(text_kind(&mut rig), FocusTextKind::None, "{no_node}");
+        let held = crate::tests::keys::held(1, rig.now);
+        let gesture = GestureId::parse("kb:downarrow").expect("a gesture");
+        let resolved = crate::commands::resolve(&rig.reducer.core(), &gesture);
+        let did = rig.step(Input::Pressed(held, resolved));
+        assert_eq!(did, ["keys held 1"], "{no_node}");
+        selects(&mut rig, 2).nothing();
+        assert!(rig.idle(), "{no_node}");
     }
 }
 

@@ -330,20 +330,40 @@ fn a_key_the_application_has_not_had_cuts_the_words() {
     }
 }
 
-/// A UI Automation text's value change never makes the words general.
+/// A UI Automation text's value change never makes the words general, neither one
+/// that ran before its caret event nor one that waits as that runs: not what was
+/// selected, nor what a selection typed over lost, the words that a counted change
+/// would alter with no text of the whole selection read.
 #[test]
 fn an_elements_value_change_leaves_the_words_as_they_are() {
+    let extended = extended(NewSelection::NotAsked);
+    for (answer, said) in [
+        (extended, "say Selected(Character(\"a\"))"),
+        (typed_over(), "say Unselected(Text(\"hello \"))"),
+    ] {
+        let mut element = element();
+        let value = || super::inputs::follow_change(EventKind::ValueChange, 1);
+        let (rig, watch) = &mut element;
+        rig.followed_pumped(APP, *watch, value()).nothing();
+        in_element(&mut element);
+        let (mut rig, watch) = element;
+        rig.followed(APP, watch, value()).nothing();
+        assert_eq!(answers(&mut rig, answer), [said]);
+    }
+}
+
+/// Nor is it counted: a selection typed over in a UI Automation text is told by
+/// its own text, where a classic edit's change of value makes it "selection
+/// removed".
+#[test]
+fn an_elements_value_change_is_not_counted_as_a_change_of_its_text() {
     let mut element = element();
-    let value = || super::inputs::follow_change(EventKind::ValueChange, 1);
-    let (rig, watch) = &mut element;
-    rig.followed_pumped(APP, *watch, value()).nothing();
+    let value = super::inputs::follow_change(EventKind::ValueChange, 1);
+    element.0.followed_pumped(APP, element.1, value).nothing();
     in_element(&mut element);
-    let (mut rig, watch) = element;
-    rig.followed(APP, watch, value()).nothing();
-    let now = NewSelection::NotAsked;
     assert_eq!(
-        answers(&mut rig, extended(now)),
-        ["say Selected(Character(\"a\"))"]
+        answers(&mut element.0, typed_over()),
+        ["say Unselected(Text(\"hello \"))"]
     );
 }
 
