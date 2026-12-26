@@ -71,6 +71,8 @@ Verbatim (the rewrite's Core): the read of the change, through MSAA or UI Automa
 
 What users hear: a program hangs as a check box is ticked, then answers. NVDA says "checked", and "not checked" when it is cleared; Verbatim says nothing of either, since the box then has the states last said.
 
+To be fixed by the item "Hung applications, floods and recovery as the old product had them" of [the resilience phase](../roadmap/resilience.md#the-old-products-features), which reads the control again when the program answers.
+
 **Pending** (Claude, 2026-12-25).
 
 ### Typing in a classic text field Verbatim cannot read yet
@@ -92,4 +94,4 @@ NVDA reads the focus's states by the role it already holds, so a control whose c
 
 Seen in no application; found by reading the code.
 
-**Pending** (Claude, 2026-12-26).
+**Approved** (Dickson, 2026-12-26).
