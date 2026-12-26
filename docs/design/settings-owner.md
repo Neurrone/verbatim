@@ -2,19 +2,19 @@
 
 Status: reviewed once; the saver thread and the speech messages approved.
 
-In halves. The saver half, to be built with [the commands' keys and saved settings](../roadmap/command-keys-settings.md), is the saver, with Core as the one owner saving the whole file. The speech half is the apply step: its first part, `ApplySpeech`, Core's side of it and [the speech reducer](../../books/dev/src/explanation/design/speech.md)'s, is built; `SetSpeechSetting`, saving what was applied, the theme's apply and the settings themselves come with the speech phase's second part ([its order](../roadmap/speech-reducer.md)). The saver half is not built: Core holds only the file's `ReaderSettings` and speech's section. Each section says which half it belongs to.
+In halves. The saver half, to be built with [the commands' keys and saved settings](../roadmap/command-keys-settings.md), is the saver, with Core as the one owner saving the whole file. The speech half is the apply step: its first part, `ApplySpeech`, Core's side of it and [the speech reducer](../../books/dev/src/explanation/design/speech.md)'s, is built; `SetSpeechSetting`, saving what was applied, the theme's apply and the settings themselves come with the speech phase's second part ([its order](../roadmap/speech-reducer.md)). The saver half is built (`crates/verbatim-core-shell/src/saver.rs`, `crates/verbatim-config/src/store.rs`). Each section says which half it belongs to.
 
 Terms used here:
 
-- Saver: the one thread in Core's process that writes `settings.toml`, `verbatim-settings-saver`, moved from legacy:old/verbatim-app/src/saver.rs into `verbatim-core-shell`.
+- Saver: the one thread in Core's process that writes `settings.toml`, `verbatim-settings-saver`, moved from legacy:crates/verbatim-app/src/saver.rs into `verbatim-core-shell`.
 - Applier: a part of Core's process that puts a setting to use and can refuse it: the speech reducer ([Speech](../../books/dev/src/explanation/design/speech.md)), the keyboard hook's thread, and the theme's load on a worker of Core's shell.
 - Layer: the base (the file's top-level values) or one profile, as Core's profile stack holds them.
-- In effect and persisted: two facts named apart. A setting in effect is Core's value, judged only by Core. A setting persisted is the value the saver last took for the file, judged by nothing: it is only written.
+- In effect and persisted: two facts named apart. A setting in effect is Core's value, judged only by Core. A setting persisted is what the file holds, judged by nothing: it is only written.
 
 Rules applied:
 
 - Core owns every setting, the speech, theme and keyboard settings included, because Core decides which profiles are active and its process holds the saver. When a setting an applier puts to use changes, on a user's change or a profile switch, Core asks the applier to apply it, and only once it has does Core take it as in effect and save it. Reason: one owner per setting, and a value that could not be applied is never saved. Rare overlaps (a synthesizer replaced while a request is out, the profile changing again before an answer) get no machinery: they are logged and can cost at most a stale value until the next change.
-- The guardian (`books/dev/src/reference/adr/0010-the-guardian.md`) relies on two things of this design only: loading and applying the file never panics, and the saver is a thread of Core's process whose panic restarts Core. Its sentence that "the built Core writes no settings ... so nothing is lost" (line 42) becomes false once the saver writes, and the build changes it to the loss sequence 6 accepts. Section 6 gives the 1-second Core activity limit and the 15-second exiting limit; line 174 what Core does before `started`.
+- The guardian (`books/dev/src/reference/adr/0010-the-guardian.md`) relies on two things of this design only: loading and applying the file never panics, and the saver is a thread of Core's process whose panic restarts Core. The loss sequence 6 accepts is one of its limits.
 - [Speech](../../books/dev/src/explanation/design/speech.md), "The messages", says what passes between Core's shell and speech.
 - The state plan (`docs/porting/state.md`, "Core: feature records") and the configurability phase (`docs/roadmap/profiles.md`: the format for profiles is decided when that phase starts); the file is a public contract (CLAUDE.md, "Who decides", 1).
 
@@ -91,21 +91,21 @@ Listed by grep of `ConfigStore`, `settings_of`, `read_settings`, `SpeechStart`, 
 | `SpeechStart`'s settings and `ReadOnly` | `crates/verbatim-core-shell/src/speech.rs` | `Reducing`'s `SpeechSettings` and Core's first `ApplySpeech`. Built |
 | `SpeechProgress::FellBack` | `reducer/inputs.rs`, `speech_progress` in `reducer/arrivals.rs` | `Input::SpeechApplied` |
 | `Effect::Profiles(Stack)`, logged by the shell; `told_stack` | `reducer/inputs.rs`, `Shared::tell_stack` in `reducer.rs`; `effects::apply` in `crates/verbatim-core-shell-logic` | with the second part, `Effect::ApplySpeech` and `told_speech` |
-| `Profile::base`, the base's file keys as `Option`s | `crates/verbatim-core-rewrite/src/machinery/settings.rs` 103 to 133 | `Base { file: verbatim_config::Settings, unfiled: Unfiled }`: every filed key held as a value, the unfiled ones (`MultiPressTimeout`, `AllowSkimReadingInSayAll`) optional |
+| `Profile::base`, the base's file keys as `Option`s | `crates/verbatim-core-rewrite/src/machinery/settings.rs` 103 to 133 | `Base { file: verbatim_config::Settings, unfiled: Unfiled }`: every key held as a value, the unfiled ones (`MultiPressTimeout`, `AllowSkimReadingInSayAll`, `ReportFormats`) starting at NVDA's default. Core reads speech's values from the file's section, and holds no second form of them |
 | `Core::set_setting` writing the stack's top unless the stack gives the value | `settings.rs` 528 to 536, `Cx::set_setting` 566 to 568 | Returns `#[must_use] Wrote { Base, Profile(ProfileName), Unchanged }`; `Cx::set_setting` pushes `Effect::Save(core.settings.file())` on `Wrote::Base`. A write into a profile saves nothing while the file holds no profiles (Limits) |
-| `Effect::Exit(Leaving)` returning `!` from the shell, dropping the effects `write` pushes after `exit_rule` | `Shared::exit_rule` in `reducer.rs`; `CoreShell::leave` in `shell/children.rs` and `effects::apply` | A step returns `Stepped { effects, end: Option<Exit> }`, `Exit` holding the `Leaving`, made only by `exit_rule`; `steps` applies every effect, then `serve` calls `Shell::exit(Exit) -> !`, which posts `Finish` and waits up to 2 seconds |
-| The old app's saver: drain the port, keep the newest of each section, write the whole file, `Finish` | legacy:old/verbatim-app/src/saver.rs 25, 102 to 192 | Moved; its `Message` is `Save(Settings)` or `Finish(Sender<()>)`, and it keeps the newest `Settings`, with no sections and no `Changed` flags |
-| The old app's `load_config`, `ensure_files_exist`, the `.corrupted.bak` backup, the exit save within `EXIT_SAVE_TIMEOUT` | legacy:old/verbatim-app/src/main.rs 602, 627; `verbatim-config` `ensure_files_exist` | The first act, and the 2-second `Finish` at Core's exit; the Configuration File Error box is the product phase's (`docs/roadmap/focus.md`) |
-| The old app's speech `Commit`, `persist(synth, chosen, values)`, the GUI's theme mutex and `ReaderView` | legacy:old/verbatim-app and its `verbatim-speech` | The speech reducer's answers to Core; Core's values, read by the GUI through Core with the second part |
+| `Effect::Exit(Leaving)` returning `!` from the shell, dropping the effects `write` pushes after `exit_rule` | `Shared::exit_rule` in `reducer.rs`; `CoreShell::leave` in `shell/children.rs` and `effects::apply` | A step returns `Stepped { effects, end: Option<Exit> }`, `Exit` holding the `Leaving`, made only by `exit_rule`; `steps` applies every effect, then ends the loop with it; `CoreShell::leave` posts `Finish` first, beside its other waits, and waits for it until their one 2-second bound |
+| The old app's saver: drain the port, keep the newest of each section, write the whole file, `Finish` | legacy:crates/verbatim-app/src/saver.rs 25, 102 to 192 | Moved, over a standard channel; its `Message` is `Save(Settings)` or `Finish(Sender<()>)`, and it writes the newest `Settings` of those waiting, with no sections, no `Changed` flags, and none held between two writes, since each post is the whole file |
+| The old app's `load_config`, `ensure_files_exist`, the `.corrupted.bak` backup, the exit save within `EXIT_SAVE_TIMEOUT` | legacy:crates/verbatim-app/src/main.rs 602, 627; `verbatim-config` `ensure_files_exist` | The first act, and the 2-second `Finish` at Core's exit; the Configuration File Error box is the product phase's (`docs/roadmap/focus.md`) |
+| The old app's speech `Commit`, `persist(synth, chosen, values)`, the GUI's theme mutex and `ReaderView` | legacy:crates/verbatim-app and its `verbatim-speech` | The speech reducer's answers to Core; Core's values, read by the GUI through Core with the second part |
 | The atomic write, `settings.toml.tmp` renamed with no flush | `crates/verbatim-config/src/lib.rs` `write_atomic` | Kept, the temporary file flushed before the rename, as NVDA's `FaultTolerantFile` (`nvda/source/fileUtils.py` 37 to 43) (Claude, 2026-12-07) |
 | The end-to-end harness's fresh file before every launch | `crates/verbatim-e2e/src/scenario.rs` | Unchanged: the first act writes only for `Missing` or `Unreadable` |
 | The replay and the real-API matrix matching `Effect::Exit` and `Effect::Profiles` | `crates/verbatim-scenario-replay/src/core.rs` 626; `crates/verbatim-core-rewrite/src/machinery/acts.rs` 28, 38 | The replay steps `Stepped`, ignores `Save`, hands `ApplySpeech` to the reducer it runs, and stops at `end: Some(Exit)`; `acts.rs` gives `Save` and `ApplySpeech` `None` rows |
 
 ### API changes
 
-- `verbatim-config`: `enum Loaded { File(Settings), Missing, Unreadable(LoadError) }`, `enum LoadError { Io(PathBuf, io::Error), Parse(PathBuf, toml::de::Error) }`, a not-found read giving `Missing` in one function; `ensure_files_exist` goes. The file seam `trait Disk` (create, write, flush, rename, remove, create_dir_all), `RealDisk`, and the two functions written over it: `write_atomic` (create, write, flush, drop, rename) and `first_act(disk, root, Loaded) -> Settings`. The test tool `ScriptedDisk`, behind a `fixtures` feature.
-- `verbatim-core-rewrite` takes `Settings` from a crate that does no file work, which one being settled when the settings owner is built: the determinism rule refuses `verbatim-config`, which reads and writes files and uses `toml`, `toml_edit` and `zip` (Claude, 2026-12-16). `Core::new` takes the whole `Settings`; `Settings::file()` returns the base's.
-- `Effect::Save(Settings)`, `Effect::Exit` going, `Stepped` and `Shell::exit(Exit) -> !` (the saver half); `Effect::ApplySpeech`, `Input::SpeechApplied` for `FellBack`, `SpeechSettings` in `Reducing` (speech's first part); `Effect::Profiles` going (its second).
+- `verbatim-config`: `enum Loaded { File(Settings), Missing, Unreadable(LoadError) }`, `enum LoadError { Io(PathBuf, io::Error), Parse(PathBuf, toml::de::Error) }`, a not-found read giving `Missing` in one function; `ensure_files_exist` goes, and `ConfigStore` keeps only the files' names. The file seam `trait Disk` (create, write, flush, rename, remove, create_dir_all), `RealDisk`, and the two functions written over it: `write_atomic` (create, write, flush, drop, rename) and `first_act(disk, root, &Loaded)`. The test tool `ScriptedDisk`, behind a `fixtures` feature.
+- `verbatim-core-rewrite` takes `Settings` from `verbatim-settings`, a vocabulary crate that does no file work and holds the file's types, which `verbatim-config` re-exports: the determinism rule refuses `verbatim-config`, which reads and writes files and uses `toml`, `toml_edit` and `zip`, and `verbatim-model` cannot hold them, since `log_level`'s type is `verbatim-log`'s, which depends on `verbatim-model` (Claude, 2026-12-27). `Core::new` takes the whole `Settings`; `Settings::file()` returns the base's.
+- `Effect::Save(Settings)`, `Effect::Exit` going, and `Stepped`, whose `Exit` ends the loop as the shell's `Exited`, carried out by `CoreShell::leave` once the turn has closed (the saver half). `Reducing` no longer holds settings: live and replay each parse the read in Core's `Start` with `Loaded::of` and give Core's reducer the whole file; `Effect::ApplySpeech`, `Input::SpeechApplied` for `FellBack`, `SpeechSettings` in `Reducing` (speech's first part); `Effect::Profiles` going (its second).
 - The state plan's `Unreadable(ParseError)` widens to `Unreadable(LoadError)`, `File(Config)` is `File(Settings)`.
 
 ## What users hear
@@ -126,7 +126,6 @@ Rows naming speech, the hook or the theme are the speech half's, as "The apply s
 | What the running host runs, with its descriptors | the speech reducer, `Running` | the host's `SettingApplied` answers | a restarted host; Core, by `SpeechApplied` |
 | The layer each speech request is saved to; the ring's position (second part) | Core | the step that sends the request; the ring's commands | the answer's job; the ring's commands |
 | The keyboard settings the hook decides with | the hook thread | at start; later Core's post | the hook |
-| The persisted value, the whole file | the saver | `first_act`, then each `Save` | the saver, to serialize |
 | `settings.toml`, its temporary file, its backup, `themes\` | the saver | the saver | Core's main thread once, before the saver starts; the harness; the user |
 | `Loaded` | Core's main thread, then the saver | the read, once | the consumers at start, then the first act |
 
@@ -185,7 +184,7 @@ No saved value is held outside Core: checked by grep, the copies are the old app
 
 | Resource | Owner | Until |
 |---|---|---|
-| The saver thread and its persisted `Settings` | Core's process | the process's end |
+| The saver thread | Core's process | the process's end |
 | `Loaded` | the main thread, then the saver | the end of the first act |
 | A post | the saver's port | the next write, or the process's end |
 
@@ -224,7 +223,7 @@ Sequences 2 to 5 are the second part's; the rest the saver half's. The first par
 4. **A synthesizer that does not start at a switch.** The profile names OneCore, which fails; the next in Core's list speaks with its own values; Core writes no synthesizer, as NVDA's `isFallback`.
 5. **A switch while a step is out** (rare). A ring step in P is out when focus moves to Q: the inbox keeps the step before Q's `ApplySpeech`, so the host runs Q's values after it, and the step's answer is written into P, the layer remembered for it.
 6. **The guardian restarts Core.** A change whose step panics is never posted; one posted at the end of step T is lost if Core dies before the saver's rename, the old file whole; a terminated Core's write already in the kernel can land after the new Core loaded the file (protocol, change 18). A restart can read a good file as `Unreadable(Io)` while a dead Core's I/O on it has not ended; the first act then backs it up and writes the defaults, NVDA's behaviour (`config/__init__.py` 545 to 562).
-7. **A quit in the same step as a save.** `Stepped { effects: [.., Save(file), ..], end: Some(Exit) }`: `steps` posts the save and every other effect, then `serve` calls `Shell::exit`, which posts `Finish` after it and waits up to 2 seconds.
+7. **A quit in the same step as a save.** `Stepped { effects: [.., Save(file), ..], end: Some(Exit) }`: `steps` posts the save and every other effect, then ends the loop; `CoreShell::leave` posts `Finish` after it and waits up to 2 seconds.
 8. **A bad file at start.** The defaults are used and the error logged; the first act removes the older backup, renames the bad file, and writes the defaults only if both succeeded.
 
 ## Cost and limits
@@ -240,7 +239,7 @@ Limits:
 - A hand edit while Verbatim runs is overwritten by the next write. Unknown keys are dropped at the next save: there is no schema version.
 - A write into a profile saves nothing while the file holds no profiles; profiles are loaded only in tests until the configurability phase.
 - A write that fails is not retried until the next change. With the saver half alone a bad file shows no box.
-- Until the old app is deleted, its saver and Core's can both write the file, since neither refuses the other's single-instance check; the harness runs one at a time. A secure-desktop copy would run a second saver; NVDA's secure copy writes nothing (`config/__init__.py` 721 to 723), and its placement waits for Dickson (`docs/roadmap/installed-copy.md`).
+- A secure-desktop copy would run a second saver; NVDA's secure copy writes nothing (`config/__init__.py` 721 to 723), and its placement waits for Dickson (`docs/roadmap/installed-copy.md`).
 
 ## Tests
 
@@ -248,12 +247,7 @@ No recording is involved for the saver half: unit tests and the harness's existi
 
 - `verbatim-core-rewrite`, through the test `Cx`: a base write emits `Effect::Save` with the new file; one the stack gives emits none; one into a profile emits none; a quitting step returns `end: Some(Exit)` after its effects. Each run first against today's code where it can fail.
 - `verbatim-config`: `Missing`, `Unreadable(Parse)`, `Unreadable(Io)` from a file opened with no sharing; `write_atomic`'s and `first_act`'s call orders and failures over `ScriptedDisk`.
-- The saver (moved): its two tests, the bad file's backup (legacy:old/verbatim-app/src/main.rs, run first on the old code), a post before the defaults' write landing after it, a refused rename then a whole write, `Finish` after a post.
+- The saver (moved): its two tests, the bad file's backup (legacy:crates/verbatim-app/src/main.rs, run first on the old code), a post before the defaults' write landing after it, a refused rename then a whole write, `Finish` after a post.
 - `verbatim-core-shell`: a real `Reducer` stepped through `ControlInput::Quit` applies every effect and returns `Some(Exit)`.
 - Speech's first part, in `verbatim-core-rewrite`: the first step sends one `ApplySpeech`, listing the chosen synthesizer, then the defaults, each once; an answer naming another says so, before the first focus and after it; `Ready` waits for the answer; `NoSpeech` ends Core; with `drop_stale_focus_speech` off a commit sends no `DropStaleSpeech`. In `verbatim-config`: the key absent is `true`. In `verbatim-core-shell-logic`: the section parsed, a number out of range left out.
 - The second part's are chosen with it.
-
-## Documents the build changes
-
-- `books/dev/src/reference/adr/0010-the-guardian.md` (the loss of sequence 6) and 174 (Core reads one file, starts tracing, then the saver's port and thread).
-- `crates/verbatim-core-shell/src/lib.rs`, `verbatim-config.md` and `verbatim-core-rewrite.md` ("Settings").

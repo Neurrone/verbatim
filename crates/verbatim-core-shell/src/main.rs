@@ -11,7 +11,7 @@
 //! the guardian made, starts the log's writer
 //! (ADR 0011, "Logging and latency"), holds the processes the
 //! end-to-end harness names in `VERBATIM_IGNORE_PIDS`, makes the GUI's
-//! channel, spawns Core's thread, waits once for Core's inbox, and then
+//! channel, starts the settings' saver, spawns Core's thread, waits once for Core's inbox, and then
 //! runs the GUI, Verbatim's tray icon and exit-only menu, on this thread
 //! for the process's life (ADR 0007, "The rewrite").
 
@@ -39,11 +39,13 @@ use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use verbatim_config::{Loaded, RealDisk};
 use verbatim_core_rewrite::Integrity;
 use verbatim_core_shell::first;
 use verbatim_core_shell::harness::{self, Audio, Fault, ReadyEvent};
 use verbatim_core_shell::keys::KeysStart;
 use verbatim_core_shell::launch::{Launcher, announcement};
+use verbatim_core_shell::saver::Saver;
 use verbatim_core_shell::shell::{Dumps, Item, Start, Unstarted, run_core};
 use verbatim_core_shell::speech::SpeechStart;
 use verbatim_core_shell::windows::{IgnoredProcesses, hold_ignored, system};
@@ -107,7 +109,8 @@ fn main() -> ExitCode {
     // Every read of Core's surroundings at its start, once, before its log's
     // writer: what its log's `process` line holds.
     let read = first::read_start(&arguments.line, &folder);
-    let (settings, unread) = first::settings(&read, &folder);
+    let loaded = first::loaded(&read, &folder);
+    let settings = loaded.settings();
     error_reporting::follow(settings.windows_crash_dumps);
     let chosen = log::Chosen::from_settings(&settings.log_level);
     #[expect(
@@ -138,7 +141,7 @@ fn main() -> ExitCode {
         dumps = %arguments.dumps.display(),
         "Verbatim's Core starting"
     );
-    if let Some(error) = unread {
+    if let Loaded::Unreadable(error) = &loaded {
         verbatim_log::warning!(
             Category::Processes,
             %error, "the settings file could not be read; the defaults are used"
@@ -206,16 +209,23 @@ fn main() -> ExitCode {
     };
     let record = sound_file(arguments.generation, &arguments.recording);
     let ready = ReadyEvent::parse(read.variable(harness::READY_EVENT));
-    let spoken = verbatim_core_shell_logic::start::speech_settings(&settings.speech);
+    verbatim_core_shell_logic::start::warn_of_untaken(&settings.speech);
     let speech = SpeechStart::new(&folder, (audio, record));
     let renderer = renderer(&settings, &folder, recorder);
+    let saver = match Saver::start(RealDisk, folder, loaded) {
+        Ok(saver) => saver,
+        Err(error) => {
+            report_error!("Verbatim's Core cannot start its settings' saver: {error}");
+            end_without_detach(CoreEnd::StartFailed.code());
+        }
+    };
     // Both ends of the GUI's channel are made before Core's thread, which
     // uses the handle, so a command it posts before the GUI runs is taken
     // as the GUI starts.
     let (menu, menu_loop) = verbatim_gui::menu();
     let start = Start::new(
         recorder,
-        (settings.reader, spoken),
+        (settings, saver),
         launcher,
         ignored,
         (

@@ -149,7 +149,7 @@ impl fmt::Display for ThemeError {
                     f,
                     "theme parse error in {}: {}",
                     path.display(),
-                    crate::place(error)
+                    crate::store::place(error)
                 )
             }
             Self::Serialize(error) => write!(f, "theme serialize error: {error}"),

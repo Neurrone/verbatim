@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
+use verbatim_core_rewrite::Exit;
 use verbatim_core_rewrite::{
     ChildKind, Decision, DumpAnswer, Idleness, LaunchTicket, Reply, ToChild,
 };
@@ -15,7 +16,7 @@ use verbatim_core_shell_logic::effects;
 use verbatim_core_shell_logic::inbox::{LaunchedChild, Read};
 use verbatim_core_shell_logic::outside::{Defect, Judged, NotOpen, Outside, Told, Why};
 use verbatim_core_shell_logic::recording::{Answered, Recording};
-use verbatim_core_shell_logic::serve::{ExitAsked, Lost, Steps};
+use verbatim_core_shell_logic::serve::{Lost, Steps};
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::table::{Closed, Settles, Table};
 use verbatim_core_shell_logic::{Composing, ExitRead};
@@ -128,7 +129,7 @@ impl ToChildPipe {
 impl Replaying {
     /// Asks the menu's end, reports Core's exit as `asked` and waits for the
     /// end, as the live shell does after Core's last step.
-    pub(super) fn end_menu(&mut self, asked: ExitAsked, by: &impl Hands) {
+    pub(super) fn end_menu(&mut self, asked: Exit, by: &impl Hands) {
         // A call the recording lacks is judged where it is made.
         let ending = self.menu.end(&verbatim_core_shell_logic::items::EXIT_LIMIT);
         effects::farewell(self, asked, by);
@@ -375,6 +376,11 @@ impl Outside for Replaying {
             }
             Err(error) => self.wrong(format_args!("an utterance: {error}")),
         }
+        Judged::Here
+    }
+
+    /// The settings' saver is not replayed: what it writes is no fact of Core's.
+    fn save(&mut self, _: verbatim_config::Settings) -> Judged {
         Judged::Here
     }
 

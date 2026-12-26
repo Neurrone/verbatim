@@ -1,6 +1,6 @@
 # Settings file format
 
-`settings.toml` sits next to `verbatim.exe` and is the base of Core's profile stack; profiles are not yet stored in it. The `themes` folder holds the user's themes, one directory each, and the `sounds` folder beside the program holds the shared sounds the built-in default theme plays. The keys below are read by `verbatim-config`'s `Settings`.
+`settings.toml` sits next to `verbatim.exe` and is the base of Core's profile stack; profiles are not yet stored in it. The `themes` folder holds the user's themes, one directory each, and the `sounds` folder beside the program holds the shared sounds the built-in default theme plays. The keys below are `verbatim-settings`' `Settings`, which `verbatim-config` reads and writes.
 
 ## Sections
 
@@ -157,13 +157,13 @@ sound is unavailable is spoken instead, so nothing is lost by accident.
 
 
 Implementation notes: the settings file and a theme's manifest are
-written through one atomic write (a temporary file renamed over the
-target; `std::fs::rename` replaces on Windows).
-`ensure_files_exist` materializes missing files with defaults at startup
-(`settings.toml`, and an empty `themes` folder) so
-they are discoverable and hand-editable, but never touches existing files.
-A file that fails to load is an error from `load`; the app keeps it as
-`settings.toml.corrupted.bak` and starts on the defaults, as NVDA does
-(verbatim-app). The corollary: fields added to the schema later do not
+written through one atomic write (a temporary file, flushed, then renamed
+over the target; `std::fs::rename` replaces on Windows).
+Core's saver thread does every write (`crates/verbatim-core-shell/src/saver.rs`).
+Its first act at start (`first_act`) writes a missing `settings.toml` with the
+defaults and makes an empty `themes` folder, so that
+they are discoverable and hand-editable, but never touches a file that loaded.
+A file that fails to load is `Loaded::Unreadable`; it is kept as
+`settings.toml.corrupted.bak`, and Core starts on the defaults, as NVDA does. The corollary: fields added to the schema later do not
 appear in an existing file; they read as defaults until the file is
 regenerated or saved.

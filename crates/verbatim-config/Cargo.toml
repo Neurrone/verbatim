@@ -6,12 +6,17 @@ edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
+[features]
+# `ScriptedDisk`, for other crates' tests.
+fixtures = []
+
 [dependencies]
 serde.workspace = true
 toml.workspace = true
 toml_edit.workspace = true
 verbatim-log.workspace = true
 verbatim-model.workspace = true
+verbatim-settings.workspace = true
 verbatim-windows-calls.workspace = true
 zip.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
@@ -19,6 +24,7 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 [dev-dependencies]
 serde_json.workspace = true
 verbatim-recording.workspace = true
+verbatim-test-log.workspace = true
 verbatim-test-temp.workspace = true
 
 [lints]

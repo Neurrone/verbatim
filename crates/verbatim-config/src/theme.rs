@@ -28,9 +28,10 @@ use serde::{Deserialize, Serialize};
 
 use verbatim_model::property::{NodeDetail, NodeDetailSet};
 use verbatim_model::{FormatAttribute, FormatSet};
+use verbatim_settings::ThemeConfig;
 
 pub use indication::{Indication, IndicationCategory};
-pub use options::{ReportedDetails, SoundVolume, ThemeOptions, sound_gain};
+pub use options::{ReportedDetails, sound_gain};
 use presentation::default_gain;
 pub use presentation::{
     DEFAULT_GAIN, IndicationSetting, MAX_GAIN, Presentation, SoundSource, Tone, VoiceStyle,
@@ -68,7 +69,7 @@ pub struct Theme {
 
 impl Theme {
     /// The id of the built-in default theme.
-    pub const DEFAULT_ID: &'static str = "default";
+    pub const DEFAULT_ID: &'static str = ThemeConfig::DEFAULT_ID;
 
     /// The built-in default theme, complete: every indication of the
     /// catalogue with its [`Indication::default_setting`]. It cannot be

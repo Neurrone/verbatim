@@ -43,8 +43,8 @@ const fn number(generation: PeerGeneration) -> u64 {
 /// Where Core's reducer is.
 #[derive(Debug)]
 enum State {
-    /// Before its start's `take`.
-    Unstarted,
+    /// Before its start's `take`, with the settings file its reducer starts over.
+    Unstarted(Box<verbatim_config::Settings>),
     /// Stepping.
     Running(Box<Reducer>),
     /// It asked its shell to exit, which holds its records until the process
@@ -65,7 +65,7 @@ enum State {
 #[derive(Debug)]
 enum Stopped {
     /// Core asked its shell to exit.
-    Exit(serve::ExitAsked),
+    Exit(verbatim_core_rewrite::Exit),
     /// A read of its shell's missed ([`State::Missed`]).
     Missed(Missed),
     /// What its thread took did not read back ([`State::Unread`]).
@@ -101,8 +101,8 @@ impl std::convert::From<Missed> for Stopped {
     }
 }
 
-impl std::convert::From<serve::ExitAsked> for Stopped {
-    fn from(asked: serve::ExitAsked) -> Self {
+impl std::convert::From<verbatim_core_rewrite::Exit> for Stopped {
+    fn from(asked: verbatim_core_rewrite::Exit) -> Self {
         Self::Exit(asked)
     }
 }
@@ -176,7 +176,7 @@ impl Core {
             From::Checkpoint(_) => Hook::Taken,
         };
         let (Held { ignored, renderer }, state) = match held {
-            Ok(held) => (held, State::Unstarted),
+            Ok(held) => (held, State::Unstarted(Box::new(started.settings))),
             Err(miss) => (Held::nothing(), State::Missed(miss)),
         };
         let mut core = Self {
@@ -230,7 +230,7 @@ impl Core {
     pub fn reducer(&self) -> Option<&Reducer> {
         match &self.state {
             State::Running(reducer) => Some(reducer),
-            State::Unstarted
+            State::Unstarted(_)
             | State::Leaving(_)
             | State::Exited
             | State::Unread
@@ -294,7 +294,9 @@ impl Core {
             return self.shell.finished.discard();
         }
         match line {
-            Some(Kind::Take(take)) if matches!(self.state, State::Unstarted) => self.start(&take),
+            Some(Kind::Take(take)) if matches!(self.state, State::Unstarted(_)) => {
+                self.start(&take);
+            }
             // A failed wait stopped its loop.
             Some(Kind::Halt(_)) => self.ended(&Err(Stopped::Ends(CoreStop::WaitFailed))),
             Some(Kind::Take(Take::Timer { .. })) => {
@@ -336,7 +338,7 @@ impl Core {
         match self.state {
             State::Running(_) => {}
             State::Leaving(_) | State::Exited => return self.at_exit(take, message),
-            State::Unstarted | State::Missed(_) | State::Unread => {
+            State::Unstarted(_) | State::Missed(_) | State::Unread => {
                 return self.turn(Untaken::items([]));
             }
         }
@@ -370,12 +372,16 @@ impl Core {
             self.shell.wrong("Core's log names no generation");
             return;
         };
+        let State::Unstarted(settings) = std::mem::replace(&mut self.state, State::Unread) else {
+            self.shell.wrong("Core started twice");
+            return;
+        };
         self.shell.recording = Recording::launched(reducing.recording.clone(), ());
         // The start's own line gives its first time.
         let given = self.turns.given(reducing);
         let started = Turn::start(&mut self.turns, given);
         let (mut turn, reducer) = match started.and_then(|(reducing, mut turn)| {
-            let reducer = reducing.reducer(&mut turn, generation)?;
+            let reducer = reducing.reducer(&mut turn, generation, *settings)?;
             Ok((turn, reducer))
         }) {
             Ok(started) => started,
@@ -403,7 +409,7 @@ impl Core {
             // Stopped at a miss its replay listed, which fails it, or
             // noted, and then this turn is its thread's last.
             State::Missed(_) | State::Unread => return,
-            State::Unstarted | State::Leaving(_) | State::Exited => {
+            State::Unstarted(_) | State::Leaving(_) | State::Exited => {
                 self.shell.world.borrow_mut().stops(format_args!(
                     "Core's thread woke at line {} after Core's run ended",
                     self.shell.at

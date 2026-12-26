@@ -1,0 +1,16 @@
+[package]
+name = "verbatim-settings"
+description = "The settings file's own types, with no file work: what settings.toml holds and its defaults"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+verbatim-log.workspace = true
+verbatim-model.workspace = true
+workspace-hack = { version = "0.1", path = "../workspace-hack" }
+
+[lints]
+workspace = true

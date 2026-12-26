@@ -120,6 +120,7 @@ impl Reducer {
             jobs: Jobs::default(),
             notices,
             effects: Vec::new(),
+            end: None,
             #[cfg(feature = "sim")]
             calls: 0,
         };

@@ -6,7 +6,6 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use crate::tests::inputs::NodeRead;
-use verbatim_model::synth::SpeechSettings;
 use verbatim_model::{Format, Pid, ReaderSettings, TextUnit, TypingEcho};
 use verbatim_protocol::peer::batch::{
     Done, FormattedText, ListedText, Piece, PlainText, ReaderCaretAt, ReaderChunk, ReaderChunks,
@@ -17,6 +16,7 @@ use verbatim_protocol::peer::{
     FormattedTextNodeRef, FromListener, NonEmpty, ProcessKey, Program, ProgramOf, ServedBy,
     fixtures,
 };
+use verbatim_settings::{ConfigValue, Settings as SettingsFile, SpeechConfig};
 
 use super::APP;
 use super::inputs::windowed;
@@ -26,8 +26,8 @@ use super::rig::Rig;
 use crate::commands::{Pressed, Resolved, SayAllAtPress, SayAllMode, SkimReading};
 use crate::features::editable_text;
 use crate::machinery::settings::{
-    AllowSkimReadingInSayAll, AppName, Executable, Hold, MultiPressTimeout, Profile, ProfileName,
-    Settings, SpeakTypedWords, Stack, Trigger,
+    AllowSkimReadingInSayAll, AppName, Executable, FollowCaret, Hold, MultiPressTimeout, Profile,
+    ProfileName, Setting as _, Settings, SpeakTypedWords, Stack, Trigger,
 };
 use crate::{Core, Input, Peer};
 
@@ -171,7 +171,10 @@ fn a_setting_is_read_newest_layer_first_then_the_base_then_its_default() {
         speak_typed_words: TypingEcho::EditControls,
         ..ReaderSettings::default()
     };
-    let mut settings = Settings::new(&file, SpeechSettings::default());
+    let mut settings = Settings::new(SettingsFile {
+        reader: file,
+        ..SettingsFile::default()
+    });
     let ancestry = [told("notepad"), told("explorer")];
     let read = |settings: &Settings, say_all| {
         let words = settings.get::<SpeakTypedWords>(say_all, ancestry.iter());
@@ -221,7 +224,7 @@ fn a_setting_is_read_newest_layer_first_then_the_base_then_its_default() {
 
 #[test]
 fn a_choice_replaces_the_one_before_and_a_trigger_moves_to_its_new_profile() {
-    let mut settings = Settings::new(&ReaderSettings::default(), SpeechSettings::default());
+    let mut settings = Settings::new(SettingsFile::default());
     let ancestry = [told("notepad")];
     let read = |settings: &Settings| settings.stack(false, ancestry.iter());
     settings.add(name("first"), words(TypingEcho::Off), vec![app("notepad")]);
@@ -278,10 +281,7 @@ fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
             (base.clone(), profiles, core.setting::<SpeakTypedWords>())
         })
     };
-    let base = Settings::new(&ReaderSettings::default(), SpeechSettings::default())
-        .values()
-        .0
-        .clone();
+    let base = Settings::new(SettingsFile::default()).values().0.clone();
     let mut profiles = BTreeMap::from([
         (name("mine"), Profile::default()),
         (name("notepad"), words(TypingEcho::Always)),
@@ -335,9 +335,50 @@ fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
             "say c3"
         ]
     );
-    write(&mut rig, TypingEcho::Always);
-    let base = base.with::<SpeakTypedWords>(TypingEcho::Always);
+    let written = rig.does(move |cx| {
+        cx.set_setting::<SpeakTypedWords>(TypingEcho::Always, &Pressed::fixture());
+    });
+    assert_eq!(written, ["save"]);
+    let mut base = base;
+    *SpeakTypedWords::slot_of_base(&mut base) = TypingEcho::Always;
     assert_eq!(values(&mut rig), (base, profiles, TypingEcho::Always));
+}
+
+/// A change of the base saves the whole file in the same step, every other
+/// value as it was loaded, a number no synthesizer takes and one of a
+/// synthesizer Verbatim lacks among them; a value the stack gives already
+/// saves nothing. A write into a profile saves nothing either, as the test
+/// above has it.
+#[test]
+fn a_change_of_the_base_saves_the_whole_file_as_loaded_but_for_it() {
+    let own = [
+        ("rate".to_owned(), ConfigValue::Integer(i64::MAX)),
+        ("variant".to_owned(), ConfigValue::Text("max".to_owned())),
+    ];
+    let loaded = SettingsFile {
+        locale: Some("de".to_owned()),
+        speech: SpeechConfig {
+            synthesizer: Some("absent".to_owned()),
+            synth_settings: [("absent".to_owned(), own.into())].into(),
+            ..SpeechConfig::default()
+        },
+        ..SettingsFile::default()
+    };
+    let mut rig = Rig::with(&[APP]);
+    rig.change({
+        let loaded = loaded.clone();
+        |core| core.settings = Settings::new(loaded)
+    })
+    .nothing();
+    let write = |rig: &mut Rig, follows| {
+        rig.does(move |cx| cx.set_setting::<FollowCaret>(follows, &Pressed::fixture()))
+    };
+    write(&mut rig, true).nothing();
+    assert_eq!(write(&mut rig, false), ["save"]);
+    write(&mut rig, false).nothing();
+    let mut expected = loaded;
+    expected.reader.follow_caret = false;
+    assert_eq!(rig.saved, [expected]);
 }
 
 #[test]
@@ -651,7 +692,7 @@ fn a_first_focus_in_verbatims_windows_holds_nothing_and_takes_the_ancestry() {
 
 #[test]
 fn say_alls_trigger_is_held_the_same_way() {
-    let mut settings = Settings::new(&ReaderSettings::default(), SpeechSettings::default());
+    let mut settings = Settings::new(SettingsFile::default());
     settings.add(
         name("reading"),
         words(TypingEcho::Always),
@@ -669,7 +710,7 @@ fn say_alls_trigger_is_held_the_same_way() {
     assert_eq!(settings.hold(), &held);
     assert_eq!(settings.stack(false, verbatim.iter()), stack(&["reading"]));
     // And it did not: it stays out though say-all has since begun.
-    let mut settings = Settings::new(&ReaderSettings::default(), SpeechSettings::default());
+    let mut settings = Settings::new(SettingsFile::default());
     settings.add(
         name("reading"),
         words(TypingEcho::Always),

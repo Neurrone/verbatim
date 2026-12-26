@@ -46,7 +46,7 @@ impl Steps for Noted {
         &mut self,
         input: Input,
         turn: &mut Turn<'_, T>,
-    ) -> Result<(Vec<Effect>, Time), T::Miss> {
+    ) -> Result<(verbatim_core_rewrite::Stepped, Time), T::Miss> {
         let shown = format!("{input:?}");
         let (effects, now) = Steps::step(&mut self.reducer, input, turn)?;
         self.steps.push((shown, now.0));
@@ -87,10 +87,7 @@ impl Steps for Noted {
 fn a_reducer() -> Reducer {
     Reducer::new(
         Time(1_000),
-        (
-            &ReaderSettings::default(),
-            verbatim_model::synth::SpeechSettings::default(),
-        ),
+        verbatim_config::Settings::default(),
         ProcessRun {
             pid: Pid::of::<4>(),
             created: 1,
@@ -254,7 +251,7 @@ fn a_failed_wait_is_cores_last_input() {
     let Ended::WaitFailed(error) = ended else {
         panic!("{ended:?}");
     };
-    let ended: Ended<super::super::ExitAsked> = Ended::WaitFailed(error);
+    let ended: Ended<verbatim_core_rewrite::Exit> = Ended::WaitFailed(error);
     let ended = ended.leaving(turns, |_, _| panic!("no exit was asked"));
     assert!(matches!(ended, Ended::WaitFailed(_)), "{ended:?}");
     let log = memory.log().unwrap();

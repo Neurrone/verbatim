@@ -5,21 +5,24 @@
 //!
 //! The stack is, newest first: the profile the user chose, say-all's
 //! trigger's, then each application profile named by the committed focus
-//! ancestry, the focus's program first, then the base. A key no layer sets has
-//! NVDA's default.
+//! ancestry, the focus's program first, then the base, which is the whole
+//! settings file and has a value for every key. A change to the base is saved
+//! in the step that makes it ([`Effect::Save`]).
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
 use verbatim_model::FormatSet;
-use verbatim_model::synth::{SpeechSettings, SynthId, Wanted, ids};
+use verbatim_model::synth::{SettingId, SynthId, Wanted, ids};
 use verbatim_model::{ReaderSettings, SayAllUnit, TerminalLines, TypingEcho};
 pub(crate) use verbatim_protocol::peer::{AppName, Executable};
+use verbatim_settings::Settings as SettingsFile;
 
 use super::commands::{Pressed, SayAllAtPress, SkimReading};
 use super::cx::Cx;
 use super::focus::Focus;
+use super::reducer::Effect;
 use crate::core::NotSend;
 use crate::features::Features;
 
@@ -27,120 +30,135 @@ use crate::features::Features;
 pub trait Setting {
     /// Its value.
     type Value: Copy + PartialEq + fmt::Debug + Send + 'static;
-    /// NVDA's default, which a key no layer sets has.
-    fn default() -> Self::Value;
     /// Its value in `profile`, if that sets it.
     fn of(profile: &Profile) -> Option<Self::Value>;
     /// Its place in `profile`, to write.
     fn slot(profile: &mut Profile) -> &mut Option<Self::Value>;
+    /// Its value in the base, which has one for every key.
+    fn of_base(base: &Base) -> Self::Value;
+    /// Its place in the base, to write.
+    fn slot_of_base(base: &mut Base) -> &mut Self::Value;
 }
 
-/// Declares each key as a type with its value and default, and
-/// [`Profile`], which holds one optional value for each.
+/// Declares each key as a type with its value, [`Profile`], which holds one
+/// optional value for each, and [`Unfiled`]. The keys of `file` are the
+/// settings file's `[reader]` fields, all of them, by the same names; those of
+/// `unfiled` are the ones it has no field for yet, each with NVDA's default.
 macro_rules! settings {
-    ($( $(#[$doc:meta])* $key:ident, $field:ident: $ty:ty = $default:expr; )*) => {
-        $(
-            $(#[$doc])*
-            #[derive(Debug)]
-            pub enum $key {}
-
-            impl Setting for $key {
-                type Value = $ty;
-                fn default() -> $ty {
-                    $default
-                }
-                fn of(profile: &Profile) -> Option<$ty> {
-                    profile.$field
-                }
-                fn slot(profile: &mut Profile) -> &mut Option<$ty> {
-                    &mut profile.$field
-                }
-            }
-        )*
+    (
+        file { $( $(#[$doc:meta])* $key:ident, $field:ident: $ty:ty; )* }
+        unfiled { $( $(#[$udoc:meta])* $ukey:ident, $ufield:ident: $uty:ty = $default:expr; )* }
+    ) => {
+        $( settings!(@key [$(#[$doc])*] $key, $field: $ty, file.reader); )*
+        $( settings!(@key [$(#[$udoc])*] $ukey, $ufield: $uty, unfiled); )*
 
         /// One profile's values: each key it sets, and `None` for each it
         /// leaves to the layers under it.
         #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
         pub struct Profile {
             $( $field: Option<$ty>, )*
+            $( $ufield: Option<$uty>, )*
+        }
+
+        /// The base's values of the keys the settings file has no field for,
+        /// which no save writes.
+        #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+        struct Unfiled {
+            $( $ufield: $uty, )*
+        }
+
+        impl Default for Unfiled {
+            fn default() -> Self {
+                Self { $( $ufield: $default, )* }
+            }
+        }
+
+        // The file's section named whole, so that a field it gains has a key.
+        const _: fn(ReaderSettings) = |ReaderSettings { $( $field: _, )* }| ();
+    };
+    (@key [$(#[$doc:meta])*] $key:ident, $field:ident: $ty:ty, $($place:ident).+) => {
+        $(#[$doc])*
+        #[derive(Debug)]
+        pub enum $key {}
+
+        impl Setting for $key {
+            type Value = $ty;
+            fn of(profile: &Profile) -> Option<$ty> {
+                profile.$field
+            }
+            fn slot(profile: &mut Profile) -> &mut Option<$ty> {
+                &mut profile.$field
+            }
+            fn of_base(base: &Base) -> $ty {
+                base.$($place).+.$field
+            }
+            fn slot_of_base(base: &mut Base) -> &mut $ty {
+                &mut base.$($place).+.$field
+            }
         }
     };
 }
 
 settings! {
-    /// Speak typed characters (`keyboard.speakTypedCharacters`).
-    SpeakTypedCharacters, speak_typed_characters: TypingEcho =
-        ReaderSettings::default().speak_typed_characters;
-    /// Speak typed words (`keyboard.speakTypedWords`).
-    SpeakTypedWords, speak_typed_words: TypingEcho = ReaderSettings::default().speak_typed_words;
-    /// The review cursor follows the caret (`reviewCursor.followCaret`).
-    FollowCaret, follow_caret: bool = ReaderSettings::default().follow_caret;
-    /// The unit say-all reads by.
-    SayAllBy, say_all_unit: SayAllUnit = ReaderSettings::default().say_all_unit;
-    /// Keep the display on while say-all reads.
-    KeepDisplayOn, keep_display_on: bool = ReaderSettings::default().keep_display_on;
-    /// Speak passwords in terminals (`terminals.speakPasswords`).
-    SpeakTerminalPasswords, speak_terminal_passwords: bool =
-        ReaderSettings::default().speak_terminal_passwords;
-    /// Speak new output in terminals.
-    ReportTerminalOutput, report_terminal_output: bool =
-        ReaderSettings::default().report_terminal_output;
-    /// Lines of terminal output spoken in full.
-    TerminalFullLines, terminal_full_lines: TerminalLines =
-        ReaderSettings::default().terminal_full_lines;
-    /// The last lines of terminal output spoken.
-    TerminalLastLines, terminal_last_lines: TerminalLines =
-        ReaderSettings::default().terminal_last_lines;
-    /// Report progress bars in background windows
-    /// (`presentation.progressBarUpdates.reportBackgroundProgressBars`).
-    ReportBackgroundProgressBars, report_background_progress_bars: bool =
-        ReaderSettings::default().report_background_progress_bars;
-    /// How long after a command its next press counts as pressed again
-    /// (`keyboard.multiPressTimeout`, `config/configSpec.py` 214: 500 ms).
-    MultiPressTimeout, multi_press_timeout: Duration = Duration::from_millis(500);
-    /// Whether say-all goes on after a command that moves the caret
-    /// (`keyboard.allowSkimReadingInSayAll`, `config/configSpec.py` 211: off).
-    AllowSkimReadingInSayAll, allow_skim_reading: SkimReading = SkimReading::Off;
-    /// The formatting read of a text that is spoken (`documentFormatting`).
-    // TODO(port): the theme's own choice (`Theme::reported`), with the text
-    // phase's settings of formatting.
-    ReportFormats, report_formats: FormatSet = FormatSet::BY_DEFAULT;
+    file {
+        /// Speak typed characters (`keyboard.speakTypedCharacters`).
+        SpeakTypedCharacters, speak_typed_characters: TypingEcho;
+        /// Speak typed words (`keyboard.speakTypedWords`).
+        SpeakTypedWords, speak_typed_words: TypingEcho;
+        /// The review cursor follows the caret (`reviewCursor.followCaret`).
+        FollowCaret, follow_caret: bool;
+        /// The unit say-all reads by.
+        SayAllBy, say_all_unit: SayAllUnit;
+        /// Keep the display on while say-all reads.
+        KeepDisplayOn, keep_display_on: bool;
+        /// Speak passwords in terminals (`terminals.speakPasswords`).
+        SpeakTerminalPasswords, speak_terminal_passwords: bool;
+        /// Speak new output in terminals.
+        ReportTerminalOutput, report_terminal_output: bool;
+        /// Lines of terminal output spoken in full.
+        TerminalFullLines, terminal_full_lines: TerminalLines;
+        /// The last lines of terminal output spoken.
+        TerminalLastLines, terminal_last_lines: TerminalLines;
+        /// Report progress bars in background windows
+        /// (`presentation.progressBarUpdates.reportBackgroundProgressBars`).
+        ReportBackgroundProgressBars, report_background_progress_bars: bool;
+    }
+    unfiled {
+        /// How long after a command its next press counts as pressed again
+        /// (`keyboard.multiPressTimeout`, `config/configSpec.py` 214: 500 ms).
+        MultiPressTimeout, multi_press_timeout: Duration = Duration::from_millis(500);
+        /// Whether say-all goes on after a command that moves the caret
+        /// (`keyboard.allowSkimReadingInSayAll`, `config/configSpec.py` 211: off).
+        AllowSkimReadingInSayAll, allow_skim_reading: SkimReading = SkimReading::Off;
+        /// The formatting read of a text that is spoken (`documentFormatting`).
+        // TODO(port): the theme's own choice (`Theme::reported`), with the text
+        // phase's settings of formatting.
+        ReportFormats, report_formats: FormatSet = FormatSet::BY_DEFAULT;
+    }
+}
+
+/// The base of the stack: the whole settings file, the sections no key names
+/// among it, kept as they were loaded so that a save writes them back.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Base {
+    file: SettingsFile,
+    unfiled: Unfiled,
+}
+
+/// What a write of a setting changed.
+#[must_use = "a change to the base is saved"]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Wrote {
+    /// The base, which is to be saved.
+    Base,
+    /// This profile, which the file holds none of yet, so nothing is saved.
+    // TODO(port): saved with the profiles in the file (docs/roadmap/profiles.md).
+    Profile(ProfileName),
+    /// Nothing: the stack gives the value already.
+    Unchanged,
 }
 
 impl Profile {
-    /// The base: the settings file's fields. A key the file has no field
-    /// for is left to its default.
-    fn base(file: &ReaderSettings) -> Self {
-        // Named whole, so a field the file gains is not forgotten here.
-        let ReaderSettings {
-            speak_typed_characters,
-            speak_typed_words,
-            follow_caret,
-            say_all_unit,
-            keep_display_on,
-            speak_terminal_passwords,
-            report_terminal_output,
-            terminal_full_lines,
-            terminal_last_lines,
-            report_background_progress_bars,
-        } = *file;
-        Self {
-            speak_typed_characters: Some(speak_typed_characters),
-            speak_typed_words: Some(speak_typed_words),
-            follow_caret: Some(follow_caret),
-            say_all_unit: Some(say_all_unit),
-            keep_display_on: Some(keep_display_on),
-            speak_terminal_passwords: Some(speak_terminal_passwords),
-            report_terminal_output: Some(report_terminal_output),
-            terminal_full_lines: Some(terminal_full_lines),
-            terminal_last_lines: Some(terminal_last_lines),
-            report_background_progress_bars: Some(report_background_progress_bars),
-            multi_press_timeout: None,
-            allow_skim_reading: None,
-            report_formats: None,
-        }
-    }
-
     /// The same profile, setting `S` to `value`.
     #[must_use]
     pub fn with<S: Setting>(mut self, value: S::Value) -> Self {
@@ -214,12 +232,11 @@ pub(crate) enum Hold {
 }
 
 /// The settings: the base, the profiles with their triggers, the user's
-/// choice and the hold, which only `Core::setting` reads; and speech's, which
-/// no profile changes yet.
+/// choice and the hold, which only `Core::setting` reads.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct Settings {
-    /// The settings file's values, under every profile.
-    base: Profile,
+    /// The settings file, under every profile.
+    base: Base,
     /// Every profile, with its name.
     profiles: Profiles,
     /// Each program name's profile, one per name, as NVDA's one profile
@@ -231,8 +248,6 @@ pub struct Settings {
     chosen: Option<Key>,
     /// Whether the application names are held.
     hold: Hold,
-    /// The settings file's speech section.
-    speech: SpeechSettings,
     _not_send: NotSend,
 }
 
@@ -330,28 +345,36 @@ pub(crate) enum Trigger {
 pub(crate) struct NoProfile(pub(crate) ProfileName);
 
 impl Settings {
-    /// The settings file's values, with no profile.
-    pub(crate) fn new(file: &ReaderSettings, speech: SpeechSettings) -> Self {
+    /// The settings of `file`, with no profile.
+    pub(crate) fn new(file: SettingsFile) -> Self {
         Self {
-            base: Profile::base(file),
+            base: Base {
+                file,
+                unfiled: Unfiled::default(),
+            },
             profiles: Profiles::default(),
             apps: BTreeMap::new(),
             say_all: None,
             chosen: None,
             hold: Hold::FromAncestry,
-            speech,
             _not_send: NotSend::default(),
         }
     }
 
+    /// The whole settings file as it is now, the base: what a save writes.
+    pub(crate) const fn file(&self) -> &SettingsFile {
+        &self.base.file
+    }
+
     /// The synthesizer the user chose, or eSpeak NG.
     pub(crate) fn first_synthesizer(&self) -> SynthId {
-        let chosen = self.speech.chosen.clone();
-        chosen.unwrap_or_else(|| SynthId::new(ids::ESPEAK))
+        let chosen = self.file().speech.synthesizer.as_ref();
+        SynthId::new(chosen.map_or(ids::ESPEAK, String::as_str))
     }
 
     /// The synthesizers to try, in order: the first, eSpeak NG and Windows
-    /// `OneCore`, each once with its own settings.
+    /// `OneCore`, each once with its own settings, but a number beyond what a
+    /// setting can take, so that the synthesizer keeps its own value.
     pub(crate) fn synthesizers(&self) -> Vec<Wanted> {
         let first = self.first_synthesizer();
         let others = [ids::ESPEAK, ids::ONECORE].map(SynthId::new);
@@ -359,9 +382,12 @@ impl Settings {
         let mut tried: Vec<SynthId> = others.collect();
         tried.insert(0, first);
         let wanted = tried.into_iter().map(|synthesizer| {
-            let own = self.speech.synths.get(&synthesizer).into_iter().flatten();
+            let own = self.file().speech.synth_settings.get(&synthesizer.0);
+            let taken = own.into_iter().flatten();
             Wanted {
-                settings: own.map(|(id, value)| (id.clone(), value.clone())).collect(),
+                settings: taken
+                    .filter_map(|(id, value)| Some((SettingId::new(id), value.taken()?)))
+                    .collect(),
                 synthesizer,
             }
         });
@@ -370,7 +396,7 @@ impl Settings {
 
     /// Whether a focus's announcement is dropped once the focus has left it.
     pub(crate) const fn drops_stale_speech(&self) -> bool {
-        self.speech.drop_stale_focus_speech
+        self.base.file.speech.drop_stale_focus_speech
     }
 
     /// Adds the profile `name` with `values`, entered by each of
@@ -472,8 +498,7 @@ impl Settings {
         Stack(stack)
     }
 
-    /// `S` as the stack gives it, newest first, then the base, then its
-    /// default.
+    /// `S` as the stack gives it, newest first, then the base.
     pub(crate) fn get<'a, S: Setting>(
         &'a self,
         say_all: bool,
@@ -481,7 +506,7 @@ impl Settings {
     ) -> S::Value {
         let mut layers = self.layers(say_all, ancestry);
         let set = layers.find_map(|(_, profile)| S::of(profile));
-        set.or_else(|| S::of(&self.base)).unwrap_or_else(S::default)
+        set.unwrap_or_else(|| S::of_base(&self.base))
     }
 
     /// Writes `value` into the stack's newest layer, or the base when there
@@ -491,16 +516,17 @@ impl Settings {
         say_all: bool,
         ancestry: impl Iterator<Item = &'a AppName>,
         value: S::Value,
-    ) {
+    ) -> Wrote {
         // The names as borrowed for this read only, not for `'a`, so that the
         // profiles can be written after it.
         #[expect(clippy::map_identity, reason = "the map shortens the borrow")]
         let top = self.keys(say_all, ancestry.map(|name| name)).next();
-        let profile = match top {
-            Some(key) => self.profiles.get_mut(key),
-            None => &mut self.base,
+        let Some(key) = top else {
+            *S::slot_of_base(&mut self.base) = value;
+            return Wrote::Base;
         };
-        *S::slot(profile) = Some(value);
+        *S::slot(self.profiles.get_mut(key)) = Some(value);
+        Wrote::Profile(self.profiles.get(key).0.clone())
     }
 
     /// The focus commit moved the focus from an ancestry whose names were
@@ -535,7 +561,7 @@ impl Settings {
 
     /// The base and every profile, for a test.
     #[cfg(test)]
-    pub(crate) fn values(&self) -> (&Profile, BTreeMap<ProfileName, Profile>) {
+    pub(crate) fn values(&self) -> (&Base, BTreeMap<ProfileName, Profile>) {
         let profiles = self.profiles.iter();
         let profiles = profiles.map(|(name, values)| (name.clone(), values.clone()));
         (&self.base, profiles.collect())
@@ -578,13 +604,13 @@ impl crate::Core {
     /// already gives it, as NVDA's `__setitem__` leaves a value it already
     /// reads, so no profile takes a copy of a lower layer's
     /// (`config/__init__.py` 1355 to 1366 and 1442 to 1446).
-    pub(crate) fn set_setting<S: Setting>(&mut self, value: S::Value) {
+    pub(crate) fn set_setting<S: Setting>(&mut self, value: S::Value) -> Wrote {
         if self.setting::<S>() == value {
-            return;
+            return Wrote::Unchanged;
         }
         let say_all = self.say_all_reads();
         self.settings
-            .write::<S>(say_all, self.focus.app_names(), value);
+            .write::<S>(say_all, self.focus.app_names(), value)
     }
 
     /// Adds a profile, for a test: no profile is loaded
@@ -614,9 +640,15 @@ impl crate::Core {
 
 impl Cx {
     /// Writes `value` of `S` into the top of the profile stack, unless the
-    /// stack already gives it. Only a command writes, so it takes the
-    /// command's press.
+    /// stack already gives it, and has the settings file saved when it changed
+    /// the base. Only a command writes, so it takes the command's press.
     pub fn set_setting<S: Setting>(&mut self, value: S::Value, _press: &Pressed) {
-        self.change(move |core| core.set_setting::<S>(value));
+        self.with(true, |shared| match shared.core.set_setting::<S>(value) {
+            Wrote::Base => {
+                let file = shared.core.settings.file().clone();
+                shared.effects.push(Effect::Save(Box::new(file)));
+            }
+            Wrote::Profile(_) | Wrote::Unchanged => {}
+        });
     }
 }

@@ -131,6 +131,7 @@ pub(super) fn detached_into(
             super::Watched::unwatched().0,
             crate::harness::Fault::None,
             super::Dumps::untraced(),
+            crate::saver::tests::in_memory(),
         ),
         recorder,
         Detached::attach,
@@ -347,7 +348,7 @@ impl crate::Steps for NoSteps {
         _: &mut verbatim_windows_calls::api::Turn<'_, T>,
     ) -> Result<
         (
-            Vec<verbatim_core_rewrite::Effect>,
+            verbatim_core_rewrite::Stepped,
             verbatim_protocol::peer::Time,
         ),
         T::Miss,
@@ -437,6 +438,7 @@ fn opened(ignored: IgnoredProcesses) -> verbatim_core_rewrite::Input {
         super::Watched::unwatched().0,
         crate::harness::Fault::None,
         super::Dumps::untraced(),
+        crate::saver::tests::in_memory(),
     );
     let mut shell = CoreShell::start(
         launcher,
@@ -766,10 +768,7 @@ fn an_exit_is_taken_though_the_exit_sound_outlasts_the_bound() {
     let quit = verbatim_core_rewrite::Leaving::Quit;
     let trace = verbatim_protocol::peer::fixtures::TRACE;
     let after = crate::tests::after_turns(shell.recorder);
-    let asked = verbatim_core_shell_logic::serve::ExitAsked {
-        leaving: quit,
-        trace,
-    };
+    let asked = verbatim_core_rewrite::Exit::asked(quit, trace);
     shell.wind_down(asked, bound, &after);
     assert!(!shell.table.awaiting(), "the exit settled its child");
 }

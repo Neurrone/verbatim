@@ -34,6 +34,7 @@ Core decides everything that is spoken. If it panics, crashes or hangs, the user
 
 ## Limits
 
+- A settings change is saved by a thread of Core's process, posted at the end of the step that makes it. One whose step panics is never posted, and one posted is lost if Core's process ends, other than by a clean exit, before the write's rename; the file is then the old one, whole.
 - However Core ends, by a death, a hang, a caught panic or a clean quit, the keys it had not taken are lost: those still on its port, and those the hook kept after the port refused one. Sending them on would need a second way to judge keys, and after a quit's last step a `SendInput` too (Claude, 2026-12-25). A release among them leaves its key down for the application until it is pressed again. Of the keys Core had taken, a death or a hang loses the unsent ones too, with a release deferred behind a held key; a caught panic sends them first, unless they are torn or Core's thread is stuck.
 - A legitimate turn over the Core activity limit, such as a terminal flood's diff not yet measured, restarts Core once four reads have seen it, about 3 to 4 seconds in.
 - A deterministic panic shuts Verbatim down: an application whose focus always panics Core ends Verbatim while it is in front, and a gesture that always panics ends it after three presses within 120 seconds.

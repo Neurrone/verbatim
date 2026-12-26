@@ -191,7 +191,7 @@ mod sim {
         }
         let answer = fixtures::outpost(fixtures::ended(rig.last(APP), activated()));
         let answer = Input::Outpost(rig.generation(APP), answer);
-        logged(rig.reducer.step(answer, rig.now))
+        logged(rig.reducer.step(answer, rig.now).effects)
     }
 
     /// The defects `effects` log.
@@ -220,7 +220,7 @@ mod sim {
             | Effect::Started(_)
             | Effect::Answer(_)
             | Effect::ShowMenu
-            | Effect::Exit(..)
+            | Effect::Save(_)
             | Effect::Reminded
             | Effect::Play(..)
             | Effect::Gesture(..)
@@ -275,7 +275,7 @@ mod sim {
         let answer = crate::tests::inputs::answered(steps);
         let answer = fixtures::outpost(fixtures::ended(rig.last(APP), answer));
         let answer = Input::Outpost(rig.generation(APP), answer);
-        logged(rig.reducer.step(answer, rig.now))
+        logged(rig.reducer.step(answer, rig.now).effects)
     }
 
     /// A kept focus's `Debug` names no commit, so keeping it across one is

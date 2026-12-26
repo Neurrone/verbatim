@@ -7,12 +7,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use verbatim_model::objects::MsaaIds;
-use verbatim_model::synth::SpeechSettings;
 use verbatim_model::{KeySeq, SpeechMark, UtteranceId};
 use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::step::Caret;
 use verbatim_protocol::peer::{EventKind, Executable, Time, fixtures};
+use verbatim_settings::SpeechConfig;
 
 use super::{alike, ends_alike, restore_into, restoring};
 use crate::commands::{Refused, Resolved, SayAllAtPress, SayAllMode};
@@ -362,7 +362,7 @@ fn a_listeners_registration_out() {
 #[test]
 fn the_messages_owed_and_core_ready() {
     let owed = || {
-        let mut rig = Rig::starting_pooled(SpeechSettings::default());
+        let mut rig = Rig::starting_pooled(SpeechConfig::default());
         rig.synthesizer = crate::tests::rig::Synthesizer::Awaited;
         let mut rig = rig.pool_up("apply speech espeak, onecore");
         rig.reducer
@@ -382,7 +382,7 @@ fn the_messages_owed_and_core_ready() {
     ends_alike(&mut kept, &mut restored);
     // The answer to come is kept too: Core is ready once it comes.
     let unanswered = || {
-        let mut rig = Rig::starting_pooled(SpeechSettings::default());
+        let mut rig = Rig::starting_pooled(SpeechConfig::default());
         rig.synthesizer = crate::tests::rig::Synthesizer::Awaited;
         let mut rig = rig.pool_up("apply speech espeak, onecore");
         rig.listening();

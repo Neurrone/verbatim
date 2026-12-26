@@ -719,27 +719,6 @@ fn the_ignored_pids_are_read_from_the_harnesss_variable() {
     assert!(ignored_pids(&start(Some("twelve"))).is_err());
 }
 
-/// The settings are the file's; a file not there is the defaults, and one
-/// that does not parse is the defaults with its error.
-#[test]
-fn the_settings_are_the_files_or_the_defaults_with_why() {
-    use crate::start::settings_of;
-    use std::path::Path;
-    use verbatim_config::Settings;
-    let root = Path::new("C:\\Verbatim");
-    let (read, error) = settings_of(
-        root,
-        Ok(b"[keyboard]\nspeech_interrupt_for_enter = false\n".to_vec()),
-    );
-    assert!(error.is_none(), "{error:?}");
-    assert!(!read.keyboard.speech_interrupt_for_enter);
-    let (missing, error) = settings_of(root, Err(std::io::ErrorKind::NotFound.into()));
-    assert_eq!((missing, error.is_none()), (Settings::default(), true));
-    let (broken, error) = settings_of(root, Ok(b"[keyboard".to_vec()));
-    assert_eq!(broken, Settings::default());
-    assert!(error.is_some());
-}
-
 /// The keyboard hook starts with the settings' Verbatim keys and NVDA's
 /// two speech interrupt settings.
 #[test]

@@ -12,10 +12,10 @@ use std::cell::RefCell;
 use crate::tests::inputs::NodeRead;
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::synth::SpeechSettings;
 use verbatim_model::{Role, UtteranceId, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
+use verbatim_settings::SpeechConfig;
 
 use super::APP;
 use super::inputs::{JOINED, control, finds, focuses, gains, identified};
@@ -300,9 +300,9 @@ fn empty_speech_and_speech_about_a_control_the_focus_left_are_not_said() {
 /// `cancelExpiredFocusSpeech` is.
 #[test]
 fn with_the_setting_off_a_focus_left_keeps_its_speech() {
-    let speech = SpeechSettings {
+    let speech = SpeechConfig {
         drop_stale_focus_speech: false,
-        ..SpeechSettings::default()
+        ..SpeechConfig::default()
     };
     let mut rig = announcing(Rig::speaking_with(speech, &[APP]));
     opens(&mut rig);

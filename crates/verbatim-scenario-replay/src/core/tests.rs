@@ -12,7 +12,7 @@ use verbatim_core_rewrite::{Effect, Input, Integrity, Open, Reducer, ToChild};
 use verbatim_core_shell_logic::child::{Carried, FromChild};
 use verbatim_core_shell_logic::outside::Outside as _;
 use verbatim_core_shell_logic::serve::Shell;
-use verbatim_model::{Pid, ReaderSettings};
+use verbatim_model::Pid;
 use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
 use verbatim_protocol::peer::{
     FromListener, PeerGeneration, ProcessKey, ProcessRun, RequestNumber, Time, UndecodedFrame,
@@ -350,16 +350,13 @@ fn listener_pipe(core: &Core) -> Open {
     };
     let mut reducer = Reducer::new(
         Time(0),
-        (
-            &ReaderSettings::default(),
-            verbatim_model::synth::SpeechSettings::default(),
-        ),
+        verbatim_config::Settings::default(),
         own,
         NonZeroU32::MIN,
         Integrity::Unreadable,
         None,
     );
-    let effects = reducer.step(Input::Time, Time(0));
+    let effects = reducer.step(Input::Time, Time(0)).effects;
     let ticket = effects.into_iter().find_map(|effect| {
         if let Effect::Launch(ticket, _) = effect {
             Some(ticket)

@@ -69,6 +69,8 @@ pub const TIERS: &[(Tier, &[&str])] = &[
             "verbatim-protocol",
             "verbatim-windows-calls",
             "verbatim-recording-line",
+            // The settings file's own types, which Core holds.
+            "verbatim-settings",
             "verbatim-config",
             "verbatim-i18n",
             "verbatim-audio",

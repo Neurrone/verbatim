@@ -8,8 +8,6 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 
-use verbatim_model::ReaderSettings;
-use verbatim_model::synth::SpeechSettings;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{Time, fixtures};
 
@@ -74,10 +72,9 @@ fn core_restored_at_a_quiet_turn_saves_the_same_and_goes_on_as_the_core_it_was_s
 #[test]
 fn a_job_queued_refuses_quiet() {
     let integrity = Integrity::Level(INTEGRITY);
-    let settings = ReaderSettings::default();
     let reducer = Reducer::new(
         Time(0),
-        (&settings, SpeechSettings::default()),
+        verbatim_settings::Settings::default(),
         OWN,
         NonZeroU32::MIN,
         integrity,

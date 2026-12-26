@@ -13,7 +13,7 @@
 use std::num::NonZeroU32;
 
 use verbatim_core_rewrite::{ChildKind, Effect, Input, Integrity, Reducer};
-use verbatim_model::{Pid, ReaderSettings};
+use verbatim_model::Pid;
 use verbatim_protocol::peer::{EventKind, FromListener, ProcessRun, Time, fixtures};
 
 /// Core keeps no element of an event once the event's job has run, so it
@@ -29,17 +29,14 @@ fn an_events_element_is_let_go_of_once_its_job_has_run() {
     let level = Integrity::Level(0x2000);
     let mut core = Reducer::new(
         Time(0),
-        (
-            &ReaderSettings::default(),
-            verbatim_model::synth::SpeechSettings::default(),
-        ),
+        verbatim_settings::Settings::default(),
         own,
         NonZeroU32::MIN,
         level,
         None,
     );
     let launched = core.step(Input::Time, Time(0));
-    let ticket = launched.into_iter().find_map(|effect| {
+    let ticket = launched.effects.into_iter().find_map(|effect| {
         if let Effect::Launch(ticket, ChildKind::Listener) = effect {
             Some(ticket)
         } else {

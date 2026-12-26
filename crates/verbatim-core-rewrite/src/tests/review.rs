@@ -155,8 +155,12 @@ fn the_end_of_the_focuss_reader_drops_the_review_position() {
 /// review position: what that is once the key's job has ended.
 fn after_a_caret_key(follows: bool) -> &'static str {
     let mut rig = super::caret::edit_field();
-    rig.does(move |cx| cx.set_setting::<FollowCaret>(follows, &Pressed::fixture()))
-        .nothing();
+    // On is what the file has already, so only off is saved.
+    let saved: &[&str] = if follows { &[] } else { &["save"] };
+    assert_eq!(
+        rig.does(move |cx| cx.set_setting::<FollowCaret>(follows, &Pressed::fixture())),
+        *saved
+    );
     let focus = focus_node(&mut rig);
     stores_a_range(&mut rig, focus.clone()).nothing();
     let press = Pressed::stamped(&editable_text::COMMANDS[0], SayAllAtPress::NotRunning);

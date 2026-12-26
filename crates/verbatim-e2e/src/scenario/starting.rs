@@ -310,7 +310,7 @@ impl ScenarioRun {
                 .parent()
                 .ok_or_else(|| io::Error::other("verbatim.exe path has no parent directory"))?;
             let stage_dir = stage_binaries(source_dir, images)?;
-            write_settings(&stage_dir, run_settings(theme))?;
+            write_settings(&stage_dir, &run_settings(theme))?;
             stage_theme(&stage_dir, theme)?;
             (stage_dir.join(images.launched), stage_dir)
         };

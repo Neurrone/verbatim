@@ -29,9 +29,10 @@ use crate::act::Acted;
 use crate::inbox::{Control, Item, LaunchedChild, Parts, Read, Stop, Waking};
 use crate::outside::{Defect, NotOpen, Outside, Told};
 use crate::recording::{Answered, Recording};
-use crate::serve::{ExitAsked, Lost, Steps, Taken};
+use crate::serve::{Lost, Steps, Taken};
 use crate::start::Ignored;
 use crate::{ExitRead, RunOpened, Windows};
+use verbatim_core_rewrite::Exit;
 
 #[derive(Debug)]
 pub(crate) enum Noted {}
@@ -151,10 +152,7 @@ impl Noting {
 pub(crate) fn reducer() -> verbatim_core_rewrite::Reducer {
     verbatim_core_rewrite::Reducer::new(
         verbatim_protocol::peer::Time(0),
-        (
-            &verbatim_model::ReaderSettings::default(),
-            verbatim_model::synth::SpeechSettings::default(),
-        ),
+        verbatim_config::Settings::default(),
         RUN,
         std::num::NonZeroU32::MIN,
         verbatim_core_rewrite::Integrity::Unreadable,
@@ -216,7 +214,7 @@ impl Outside for Noting {
     type Acts = Recorded<Acts>;
     type Copying = ();
     type Judged = ();
-    type Exited = ExitAsked;
+    type Exited = Exit;
 
     fn stepped(&mut self) {
         panic!("no item or effect is a step")
@@ -233,8 +231,8 @@ impl Outside for Noting {
     fn applying(
         &mut self,
         trace: Option<TraceId>,
-        apply: impl FnOnce(&mut Self) -> Result<(), ExitAsked>,
-    ) -> Result<(), ExitAsked> {
+        apply: impl FnOnce(&mut Self) -> Result<(), Exit>,
+    ) -> Result<(), Exit> {
         self.see(format_args!("effect of {trace:?}"));
         apply(self)
     }
@@ -257,7 +255,7 @@ impl Outside for Noting {
         Ok(MenuPosted::Taken)
     }
 
-    fn ticket(&mut self, named: LaunchTicket) -> Result<LaunchTicket, ExitAsked> {
+    fn ticket(&mut self, named: LaunchTicket) -> Result<LaunchTicket, Exit> {
         Ok(named)
     }
 
@@ -324,6 +322,10 @@ impl Outside for Noting {
         self.see(said.handed.id());
     }
 
+    fn save(&mut self, settings: verbatim_config::Settings) {
+        self.see(format_args!("save {settings:?}"));
+    }
+
     fn stop_speech(&mut self, _: &impl Hands) {
         self.see(format_args!("stop speech"));
     }
@@ -348,7 +350,7 @@ impl Outside for Noting {
         self.see(format_args!("stop keys"));
     }
 
-    fn lost(&mut self, _: Lost) -> Result<Lost, ExitAsked> {
+    fn lost(&mut self, _: Lost) -> Result<Lost, Exit> {
         Ok(Lost::GuiLoopEnded)
     }
 
@@ -400,7 +402,7 @@ impl Outside for Noting {
         }
     }
 
-    fn fault(&mut self, fault: &TestFault) -> Result<(), ExitAsked> {
+    fn fault(&mut self, fault: &TestFault) -> Result<(), Exit> {
         self.see(fault);
         Ok(())
     }

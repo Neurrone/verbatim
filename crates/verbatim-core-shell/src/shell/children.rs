@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 use verbatim_control::plane::Finished;
 use verbatim_core_shell_logic::effects;
 use verbatim_core_shell_logic::outside::NotOpen;
-use verbatim_core_shell_logic::serve::ExitAsked;
 use verbatim_core_shell_logic::{ExitRead, items};
 use verbatim_live::core_shell::door::guardian::{ExitingSignal, StampReader, StampWriter};
 use verbatim_live::core_shell::door::link::{PipeWriter, ReadControl, Woke};
@@ -128,20 +127,25 @@ pub(super) enum ProgramWatch {
 
 impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// Carries out Core's exit, in order: the guardian is told Core is
-    /// exiting, so that it judges only its exiting limit; what
-    /// [`Self::wind_down`] does; the control plane writes what
+    /// exiting, so that it judges only its exiting limit; the saver finishes
+    /// writing the settings beside what [`Self::wind_down`] does, waited for
+    /// until the same bound; the control plane writes what
     /// was posted to it, the `sound: exit` frame among it, up to its bound;
     /// the log's writer drains; and the process ends with Core's code for a
     /// quit. It writes by `after`, what the thread's turns left once over, so
     /// nothing is stepped after it. Its lines show the farewell's trace.
-    pub(super) fn leave(&mut self, asked: ExitAsked, after: &AfterTurns) -> Infallible {
-        log::under(log::SpanKind::Effect, Some(asked.trace), || {
+    pub(super) fn leave(
+        &mut self,
+        asked: verbatim_core_rewrite::Exit,
+        after: &AfterTurns,
+    ) -> Infallible {
+        log::under(log::SpanKind::Effect, Some(asked.trace()), || {
             self.left(asked, after)
         })
     }
 
     /// [`Self::leave`], in its trace, what it hands on and takes by `after`.
-    fn left(&mut self, asked: ExitAsked, after: &AfterTurns) -> ! {
+    fn left(&mut self, asked: verbatim_core_rewrite::Exit, after: &AfterTurns) -> ! {
         if let ExitTold::Guardian(exiting) = &self.watched.exiting
             && let Err(error) = exiting.set()
         {
@@ -150,6 +154,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                 %error, "Core could not tell its guardian it is exiting"
             );
         }
+        // Asked first, so that the file is written beside the waits below.
+        let saving = self.saver.finish();
         self.fault.at_exit(&mut self.acts);
         self.dumps.exiting();
         #[expect(
@@ -162,6 +168,17 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         // No step follows, so none is asked of what stays here.
         let dumps = std::mem::replace(&mut self.dumps, Dumping::new(DumpsTo::Untraced));
         let dumped = dumps.finish(deadline);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "what is left of the exit's bound, after Core's last step"
+        )]
+        let left = deadline.saturating_duration_since(Instant::now());
+        if !saving.within(left) {
+            log::warning!(
+                Category::Processes,
+                bound = ?EXIT_LIMIT, "the settings were not saved by the exit's bound"
+            );
+        }
         match self.plane.finish(PLANE_FINISH) {
             Finished::Done => {}
             Finished::TimedOut => {
@@ -187,7 +204,12 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// are written to Core's log: the sound's end brings those before it
     /// there, but a Core that is replaced plays none, and one not heard by
     /// the deadline has not ended.
-    pub(super) fn wind_down(&mut self, asked: ExitAsked, deadline: Instant, after: &AfterTurns) {
+    pub(super) fn wind_down(
+        &mut self,
+        asked: verbatim_core_rewrite::Exit,
+        deadline: Instant,
+        after: &AfterTurns,
+    ) {
         let ending = self.devices.end_menu(EXIT_LIMIT);
         self.devices.await_events();
         effects::farewell(self, asked, after);

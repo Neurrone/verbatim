@@ -8,9 +8,7 @@ use std::time::Duration;
 
 use verbatim_input::RaisedGesture;
 use verbatim_model::objects::FollowGroup;
-use verbatim_model::{
-    Earcon, GestureId, KeySeq, Origin, ReaderSettings, SpeechMark, TraceId, UtteranceId,
-};
+use verbatim_model::{Earcon, GestureId, KeySeq, Origin, SpeechMark, TraceId, UtteranceId};
 use verbatim_protocol::peer::{EventKind, Time, fixtures};
 
 use super::drain::{accepts, ids, reads, win};
@@ -133,7 +131,10 @@ fn a_gestures_line_carries_its_keys_trace() {
     let mut rig = Rig::new();
     let press = named(&rig, KeySpeech::Untouched);
     let runs = Resolved::Runs(says("command").into());
-    let effects = rig.reducer.step(Input::Pressed(press, runs), rig.now);
+    let effects = rig
+        .reducer
+        .step(Input::Pressed(press, runs), rig.now)
+        .effects;
     let place = |wanted: fn(&Effect) -> bool| effects.iter().position(wanted);
     let line = place(|effect| matches!(effect, Effect::Gesture(..)));
     let speech = place(|effect| matches!(effect, Effect::Say(..)));
@@ -296,10 +297,7 @@ fn a_marks_job_names_the_trace_its_utterance_was_said_on() {
 fn started() -> Reducer {
     Reducer::new(
         Time(0),
-        (
-            &ReaderSettings::default(),
-            verbatim_model::synth::SpeechSettings::default(),
-        ),
+        verbatim_settings::Settings::default(),
         OWN,
         NonZeroU32::MIN,
         crate::Integrity::Level(super::INTEGRITY),
@@ -311,7 +309,7 @@ fn started() -> Reducer {
 /// sound before anything else it plays or says.
 #[test]
 fn the_synthesizer_is_asked_for_first_and_then_the_start_sound() {
-    let effects = started().step(Input::Time, Time(0));
+    let effects = started().step(Input::Time, Time(0)).effects;
     let [Effect::ApplySpeech { .. }, first, ..] = &effects[..] else {
         panic!("{effects:?}");
     };
@@ -326,12 +324,15 @@ fn the_synthesizer_is_asked_for_first_and_then_the_start_sound() {
 fn an_error_line_plays_one_sound_and_nothing_else() {
     let mut rig = Rig::new();
     let line = fixtures::TRACE;
-    let effects = rig.reducer.step(Input::ErrorLogged(Some(line)), rig.now);
+    let effects = rig
+        .reducer
+        .step(Input::ErrorLogged(Some(line)), rig.now)
+        .effects;
     let [Effect::Play(Earcon::Error, played)] = effects[..] else {
         panic!("one sound: {effects:?}");
     };
     assert_eq!(played, line);
-    let effects = rig.reducer.step(Input::ErrorLogged(None), rig.now);
+    let effects = rig.reducer.step(Input::ErrorLogged(None), rig.now).effects;
     let [Effect::Play(Earcon::Error, played)] = effects[..] else {
         panic!("one sound: {effects:?}");
     };

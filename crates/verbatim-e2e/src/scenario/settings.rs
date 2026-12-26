@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
-use verbatim_config::{ConfigStore, Settings};
+use verbatim_config::{ConfigStore, RealDisk, Settings};
 
 use crate::agent_client::AgentClient;
 
@@ -59,7 +59,7 @@ pub(super) fn write_remote_settings(
     theme: Option<&Path>,
 ) -> io::Result<()> {
     let local = verbatim_test_temp::TempFolder::create("e2e-settings")?;
-    write_settings(&local, run_settings(theme))?;
+    write_settings(&local, &run_settings(theme))?;
     let contents = fs::read(local.join(ConfigStore::SETTINGS_FILE))?;
     local.remove()?;
     agent.write_file(
@@ -75,9 +75,8 @@ pub(super) fn write_remote_settings(
 
 /// Writes `settings.toml` in `dir` as `settings`, normally
 /// [`run_settings`]'s fixed shape. Never a load-modify-save
-/// of whatever settings already sit in `dir`: builds the store from
-/// [`Settings::for_e2e`] directly ([`ConfigStore::from_settings`]) and
-/// writes it fresh, so a run's configuration can never accumulate state
+/// of whatever settings already sit in `dir`: it writes
+/// [`Settings::for_e2e`] fresh, so a run's configuration can never accumulate state
 /// left over from a previous run.
 ///
 /// Every run selects eSpeak NG ([`ESPEAK_ID`]), the default synthesizer:
@@ -89,13 +88,9 @@ pub(super) fn write_remote_settings(
 /// staging directory (this suite and the staged copy share a filesystem, so
 /// writing directly there is correct); a remote run sends the same file
 /// through the agent ([`write_remote_settings`]).
-pub(super) fn write_settings(dir: &Path, settings: Settings) -> io::Result<()> {
-    let store = ConfigStore::from_settings(dir, settings);
-    store.save_settings().map_err(|error| config_error(&error))
-}
-
-fn config_error(error: &verbatim_config::ConfigError) -> io::Error {
-    io::Error::other(error.to_string())
+pub(super) fn write_settings(dir: &Path, settings: &Settings) -> io::Result<()> {
+    verbatim_config::save(&mut RealDisk, dir, settings)
+        .map_err(|error| io::Error::other(error.to_string()))
 }
 
 /// The synthesizer every run selects.
@@ -103,6 +98,7 @@ const ESPEAK_ID: &str = "espeak";
 
 #[cfg(test)]
 mod tests {
+    use verbatim_config::Loaded;
     use verbatim_config::themes::find_theme;
     use verbatim_recording::files::Disk;
 
@@ -122,13 +118,15 @@ mod tests {
         )
         .expect("seed a pre-existing settings.toml");
 
-        write_settings(&dir, Settings::for_e2e("capture")).expect("writes fixed settings");
+        write_settings(&dir, &Settings::for_e2e("capture")).expect("writes fixed settings");
 
-        let store = ConfigStore::load(&mut Disk, &dir).expect("reloads what write_settings wrote");
-        assert_eq!(store.settings(), &Settings::for_e2e("capture"));
+        let read = Loaded::of(&dir, fs::read(dir.join(ConfigStore::SETTINGS_FILE)));
+        let Loaded::File(settings) = read else {
+            panic!("reloads what write_settings wrote: {read:?}");
+        };
+        assert_eq!(settings, Settings::for_e2e("capture"));
         assert_eq!(
-            store.settings().locale,
-            None,
+            settings.locale, None,
             "the pre-existing locale must not survive: write_settings never loads existing state"
         );
     }

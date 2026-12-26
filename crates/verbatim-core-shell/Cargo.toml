@@ -40,6 +40,8 @@ verbatim-recording = { workspace = true, features = ["test-support"] }
 # Tests read and make processes, pipes and events to check the shell against.
 verbatim-process = { workspace = true, features = ["test-support"] }
 verbatim-win32.workspace = true
+# The disk the saver's tests script.
+verbatim-config = { workspace = true, features = ["fixtures"] }
 # The replay of speech's thread over the recording of a test's run of it.
 verbatim-scenario-replay.workspace = true
 hound.workspace = true

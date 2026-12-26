@@ -5,12 +5,12 @@
 use std::convert::Infallible;
 
 use verbatim_control::plane::{Broadcast, Responder};
+use verbatim_core_rewrite::Exit;
 use verbatim_core_rewrite::{ChildKind, DumpAnswer, Idleness, LaunchTicket, Reply, ToChild};
 use verbatim_core_shell_logic::act::Acted;
 use verbatim_core_shell_logic::inbox::{Read, Stop};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
 use verbatim_core_shell_logic::recording::Answered;
-use verbatim_core_shell_logic::serve::ExitAsked;
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::{ExitRead, RunOpened};
 use verbatim_live::core_shell::door::launch::Kept;
@@ -44,7 +44,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     type Acts = Acts;
     type Copying = Option<OwnCopying>;
     type Judged = ();
-    type Exited = ExitAsked;
+    type Exited = Exit;
 
     fn stepped(&mut self) {}
 
@@ -61,8 +61,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     fn applying(
         &mut self,
         trace: Option<TraceId>,
-        apply: impl FnOnce(&mut Self) -> Result<(), ExitAsked>,
-    ) -> Result<(), ExitAsked> {
+        apply: impl FnOnce(&mut Self) -> Result<(), Exit>,
+    ) -> Result<(), Exit> {
         self.watched.traced(trace);
         verbatim_log::under(SpanKind::Effect, trace, || apply(self))
     }
@@ -83,7 +83,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         Ok(self.devices.show_menu(at))
     }
 
-    fn ticket(&mut self, named: LaunchTicket) -> Result<LaunchTicket, ExitAsked> {
+    fn ticket(&mut self, named: LaunchTicket) -> Result<LaunchTicket, Exit> {
         Ok(named)
     }
 
@@ -155,6 +155,10 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.devices.speak(ToSpeech::Say(Box::new(said)), by);
     }
 
+    fn save(&mut self, settings: verbatim_config::Settings) {
+        self.saver.save(settings);
+    }
+
     fn stop_speech(&mut self, by: &impl Hands) {
         self.devices.speak(ToSpeech::StopAllSpeech, by);
     }
@@ -183,7 +187,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.devices.stop_keys();
     }
 
-    fn lost(&mut self, named: Lost) -> Result<Lost, ExitAsked> {
+    fn lost(&mut self, named: Lost) -> Result<Lost, Exit> {
         Ok(named)
     }
 
@@ -237,7 +241,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         super::recording::answer(reply, answer);
     }
 
-    fn fault(&mut self, fault: &TestFault) -> Result<(), ExitAsked> {
+    fn fault(&mut self, fault: &TestFault) -> Result<(), Exit> {
         Ok(self.acts.fault(fault)?)
     }
 

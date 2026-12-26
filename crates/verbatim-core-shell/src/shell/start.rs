@@ -1,11 +1,11 @@
 //! What Core's shell starts with, and why a start fails.
 
+use verbatim_config::Settings;
 use verbatim_core_rewrite::Integrity;
 use verbatim_core_shell_logic::start::Reducing;
 use verbatim_gui::MenuHandle;
 use verbatim_live::core_shell::door::guardian::GuardianLink;
-use verbatim_model::synth::SpeechSettings;
-use verbatim_model::{Message, ReaderSettings};
+use verbatim_model::Message;
 use verbatim_protocol::peer::ProcessRun;
 use verbatim_recording::recorder::{Carrier, Hands as _, Recorder, Stamped, carrier};
 use verbatim_speech::Renderer;
@@ -13,6 +13,7 @@ use verbatim_speech::Renderer;
 use crate::harness::{Fault, Keyboard, ReadyEvent};
 use crate::keys::KeysStart;
 use crate::launch::Launcher;
+use crate::saver::Saver;
 use crate::speech::SpeechStart;
 use crate::windows::IgnoredProcesses;
 
@@ -21,6 +22,9 @@ use crate::windows::IgnoredProcesses;
 pub struct Start {
     /// What the reducer starts from, stamped by its `send` line.
     pub(super) reducing: Stamped<Reducing>,
+    /// The settings file's values, the base of Core's.
+    pub(super) settings: Settings,
+    pub(super) saver: Saver,
     /// What each launch is given.
     pub(super) launcher: Launcher,
     /// The processes Verbatim ignores, held open.
@@ -53,7 +57,7 @@ pub struct Start {
 }
 
 impl Start {
-    /// What Core's run takes: the `[reader]` settings, what each launch is
+    /// What Core's run takes: the settings file's values and its saver, what each launch is
     /// given, the processes Verbatim ignores, Core's own process and its
     /// integrity level, what it says of its recording at its start, what the
     /// keyboard hook starts with and whether it is installed, what speech
@@ -66,7 +70,7 @@ impl Start {
     #[must_use]
     pub fn new(
         recorder: &'static Recorder,
-        (settings, spoken): (ReaderSettings, SpeechSettings),
+        (settings, saver): (Settings, Saver),
         launcher: Launcher,
         ignored: IgnoredProcesses,
         ((own, own_integrity, windows), announcement): (
@@ -83,8 +87,6 @@ impl Start {
     ) -> Self {
         let before = Carrier::of(recorder);
         let reducing = before.send(Reducing {
-            settings,
-            speech: spoken,
             own,
             own_integrity,
             windows,
@@ -93,6 +95,8 @@ impl Start {
         });
         Self {
             reducing,
+            settings,
+            saver,
             launcher,
             ignored,
             keys,

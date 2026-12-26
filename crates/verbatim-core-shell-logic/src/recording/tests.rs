@@ -423,6 +423,7 @@ fn an_answer_as_the_wait_ends_is_still_said() {
     let mut reminded = |input, at| {
         let effects = reducer.step(input, Time(at));
         effects
+            .effects
             .iter()
             .any(|effect| matches!(effect, Effect::Reminded))
     };

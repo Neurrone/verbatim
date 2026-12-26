@@ -8,7 +8,7 @@ mod told;
 use std::time::Duration;
 
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::synth::{SettingId, SettingValue, SpeechSettings, SynthId, ids};
+use verbatim_model::synth::ids;
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{Done, Missing, Results, StepOutcome};
@@ -16,6 +16,7 @@ use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
     ListenerTell, Outcome, ProcessKey, PropertyRead, PropertySet, WinEvent, fixtures,
 };
+use verbatim_settings::{ConfigValue, SpeechConfig};
 
 use super::APP;
 use super::drain::{SWITCHED, answers_object, under_top};
@@ -305,15 +306,15 @@ fn a_synthesizer_not_started_is_said_once_after_the_recordings_announcement() {
 }
 
 /// Speech's settings with `chosen`, each named synthesizer with a rate.
-fn choosing(chosen: Option<&str>, rates: &[(&str, i32)]) -> SpeechSettings {
-    let rate = |rate| (SettingId::new("rate"), SettingValue::Number(rate));
+fn choosing(chosen: Option<&str>, rates: &[(&str, i32)]) -> SpeechConfig {
+    let rate = |rate| ("rate".to_owned(), ConfigValue::Integer(rate));
     let synths = rates
         .iter()
-        .map(|(id, set)| (SynthId::new(*id), [rate(*set)].into()));
-    SpeechSettings {
-        chosen: chosen.map(SynthId::new),
-        synths: synths.collect(),
-        ..SpeechSettings::default()
+        .map(|(id, set)| ((*id).to_owned(), [rate(i64::from(*set))].into()));
+    SpeechConfig {
+        synthesizer: chosen.map(str::to_owned),
+        synth_settings: synths.collect(),
+        ..SpeechConfig::default()
     }
 }
 

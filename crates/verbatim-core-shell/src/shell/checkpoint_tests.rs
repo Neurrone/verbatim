@@ -6,7 +6,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 
 use verbatim_core_rewrite::{Input, Reducer, Restoring, Saved, Unsaved};
-use verbatim_model::{Pid, ReaderSettings};
+use verbatim_model::Pid;
 use verbatim_protocol::peer::{ProcessRun, Time};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Checkpoint, Kind, Part};
@@ -66,7 +66,7 @@ impl Steps for Quietly {
         &mut self,
         input: Input,
         _: &mut Turn<'_, T>,
-    ) -> Result<(Vec<verbatim_core_rewrite::Effect>, Time), T::Miss> {
+    ) -> Result<(verbatim_core_rewrite::Stepped, Time), T::Miss> {
         panic!("this test steps no reducer: {input:?}")
     }
 
@@ -163,10 +163,7 @@ fn a_root_part_restores_core_to_the_same_saved_form() {
     };
     let mut reducer = Reducer::new(
         Time(1_000),
-        (
-            &ReaderSettings::default(),
-            verbatim_model::synth::SpeechSettings::default(),
-        ),
+        verbatim_config::Settings::default(),
         own,
         NonZeroU32::MIN,
         verbatim_core_rewrite::Integrity::Level(0x2000),
@@ -218,16 +215,16 @@ impl Steps for Failing {
         &mut self,
         input: Input,
         turn: &mut Turn<'_, T>,
-    ) -> Result<(Vec<verbatim_core_rewrite::Effect>, Time), T::Miss> {
-        let (effects, now) = Steps::step(&mut self.reducer, input, turn)?;
+    ) -> Result<(verbatim_core_rewrite::Stepped, Time), T::Miss> {
+        let (stepped, now) = Steps::step(&mut self.reducer, input, turn)?;
         let error = |effect: &&verbatim_core_rewrite::Effect| {
             matches!(
                 effect,
                 verbatim_core_rewrite::Effect::Play(verbatim_model::Earcon::Error, _)
             )
         };
-        self.errors += effects.iter().filter(error).count();
-        Ok((effects, now))
+        self.errors += stepped.effects.iter().filter(error).count();
+        Ok((stepped, now))
     }
 
     fn next_due(&self) -> Option<verbatim_core_rewrite::Wake> {
@@ -278,10 +275,7 @@ fn a_failed_attempt_is_not_made_again_at_the_turn_its_error_sound_wakes() {
     let mut failing = Failing {
         reducer: Reducer::new(
             Time(1_000),
-            (
-                &ReaderSettings::default(),
-                verbatim_model::synth::SpeechSettings::default(),
-            ),
+            verbatim_config::Settings::default(),
             own,
             NonZeroU32::MIN,
             verbatim_core_rewrite::Integrity::Level(0x2000),
@@ -312,7 +306,7 @@ fn a_failed_attempt_is_not_made_again_at_the_turn_its_error_sound_wakes() {
         };
         crate::tests::started(memory.recorder, |mut turn| {
             for input in inputs {
-                let Ok(_effects) = failing.step(input, &mut turn);
+                let Ok(_stepped) = failing.step(input, &mut turn);
             }
         });
     }

@@ -11,8 +11,7 @@ use std::time::Duration;
 
 use verbatim_input::RaisedGesture;
 use verbatim_model::objects::FollowGroup;
-use verbatim_model::synth::SpeechSettings;
-use verbatim_model::{KeySeq, Pid, ReaderSettings, TraceId, TraceIds, WindowHandle};
+use verbatim_model::{KeySeq, Pid, TraceId, TraceIds, WindowHandle};
 use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::fixtures::{self, Of, Side, focus_subject};
@@ -21,6 +20,7 @@ use verbatim_protocol::peer::{
     FromListener, FromOutpost, Id, ListenerTell, PeerGeneration, ProcessKey, ProcessRun,
     ReaderOutpostTell, RequestNumber, Time,
 };
+use verbatim_settings::SpeechConfig;
 
 use super::effects::{Said, at, decision, outpost_ended};
 use super::inputs::{node_found, vitals};
@@ -28,7 +28,9 @@ use super::{APP, OWN, WATCHES_OWN};
 use crate::machinery::reducer::SILENT_FOR;
 use crate::machinery::tickets::{Wake, after};
 use crate::probe::{self, Nothing};
-use crate::{AppOutpost, Decision, Defect, InUse, Input, LaunchTicket, Peer, Reducer};
+use crate::{
+    AppOutpost, Decision, Defect, InUse, Input, LaunchTicket, Leaving, Peer, Reducer, Stepped,
+};
 
 /// The run of process `pid`, created first: every run a test names but
 /// where two runs of one process are told apart.
@@ -151,6 +153,8 @@ pub(super) struct Rig {
     pub(super) logged: Vec<(Option<TraceId>, Decision)>,
     /// The trace of each sound played, in order.
     pub(super) played: Vec<TraceId>,
+    /// Each settings file Core had saved, in order.
+    pub(super) saved: Vec<verbatim_settings::Settings>,
     /// Each entry Core said started, in order.
     pub(super) started: Vec<crate::Started>,
     /// Each gesture's line with its trace, in order.
@@ -189,11 +193,11 @@ impl Rig {
     /// The same, Core's shell having read Core's own integrity level as
     /// `own` at its start.
     pub(super) fn at_level(own: crate::Integrity) -> Self {
-        Self::speaking_at(own, SpeechSettings::default())
+        Self::speaking_at(own, SpeechConfig::default())
     }
 
     /// The same, with speech's settings `speech`.
-    fn speaking_at(own: crate::Integrity, speech: SpeechSettings) -> Self {
+    fn speaking_at(own: crate::Integrity, speech: SpeechConfig) -> Self {
         let mut rig = Self::starting(own, speech);
         rig.unopenable.insert(OWN.pid.get());
         let did = [
@@ -226,12 +230,12 @@ impl Rig {
     /// The same, with the listener up before the outposts.
     #[track_caller]
     pub(super) fn listening_with(apps: &[AppOutpost]) -> Self {
-        Self::speaking_with(SpeechSettings::default(), apps)
+        Self::speaking_with(SpeechConfig::default(), apps)
     }
 
     /// The same, with speech's settings `speech`.
     #[track_caller]
-    pub(super) fn speaking_with(speech: SpeechSettings, apps: &[AppOutpost]) -> Self {
+    pub(super) fn speaking_with(speech: SpeechConfig, apps: &[AppOutpost]) -> Self {
         let mut rig = Self::speaking_at(crate::Integrity::Level(super::INTEGRITY), speech);
         rig.listening();
         for app in apps {
@@ -274,11 +278,11 @@ impl Rig {
     /// Core as it starts, its own outpost and its two outposts with no
     /// program up, each ready as it is launched.
     pub(super) fn pooled() -> Self {
-        Self::starting_pooled(SpeechSettings::default()).pool_up(ASKS_SPEECH)
+        Self::starting_pooled(SpeechConfig::default()).pool_up(ASKS_SPEECH)
     }
 
     /// Core before its first step, with speech's settings `speech`.
-    pub(super) fn starting_pooled(speech: SpeechSettings) -> Self {
+    pub(super) fn starting_pooled(speech: SpeechConfig) -> Self {
         Self::starting(crate::Integrity::Level(super::INTEGRITY), speech)
     }
 
@@ -303,11 +307,14 @@ impl Rig {
         rig
     }
 
-    fn starting(own: crate::Integrity, speech: SpeechSettings) -> Self {
+    fn starting(own: crate::Integrity, speech: SpeechConfig) -> Self {
         Self {
             reducer: Reducer::new(
                 Time(0),
-                (&ReaderSettings::default(), speech),
+                verbatim_settings::Settings {
+                    speech,
+                    ..verbatim_settings::Settings::default()
+                },
                 OWN,
                 NonZeroU32::MIN,
                 own,
@@ -356,6 +363,7 @@ impl Rig {
             unsaid: Vec::new(),
             logged: Vec::new(),
             played: Vec::new(),
+            saved: Vec::new(),
             started: Vec::new(),
             gestures: Vec::new(),
             sent_on: Vec::new(),
@@ -397,11 +405,17 @@ impl Rig {
         assert!(self.now >= self.stepped, "a step earlier than the last");
         self.stepped = self.now;
         let strayed = STRAYED.get();
-        for effect in self.reducer.step(input, self.now) {
+        let Stepped { effects, end } = self.reducer.step(input, self.now);
+        for effect in effects {
             if let Some(line) = self.effect(effect) {
                 self.did.push(line);
             }
         }
+        let exits = end.map(|exit| match exit.leaving() {
+            Leaving::Quit => "exit with the exit sound",
+            Leaving::Replaced => "exit silently",
+        });
+        self.did.extend(exits.map(str::to_owned));
         // The count is modular by intent: only its change is read.
         let dropped = STRAYED.get().wrapping_sub(strayed);
         assert_eq!(

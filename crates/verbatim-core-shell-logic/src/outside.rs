@@ -3,9 +3,10 @@
 //! rules over it are [`crate::items`]' and [`crate::effects`]' alone, so none
 //! is written twice.
 
+use verbatim_config::Settings;
 use verbatim_core_rewrite::settings::Stack;
 use verbatim_core_rewrite::{
-    ChildKind, Decision, DumpAnswer, Idleness, LaunchTicket, Reply, Started, ToChild,
+    ChildKind, Decision, DumpAnswer, Exit, Idleness, LaunchTicket, Reply, Started, ToChild,
 };
 use verbatim_input::RaisedGesture;
 use verbatim_model::synth::Wanted;
@@ -26,7 +27,6 @@ use crate::act::Acted;
 use crate::inbox::Item;
 use crate::inbox::{Parts, Read, Stop};
 use crate::recording::{Answered, Recording};
-use crate::serve::ExitAsked;
 use crate::serve::{Lost, Steps};
 use crate::start::Ignored;
 use crate::{ExitRead, RunOpened, Windows};
@@ -63,7 +63,7 @@ pub trait Outside {
 
     /// How Core's loop ends here ([`crate::serve::Shell::Exited`]). A miss
     /// is one such end, so no body goes on past one, and Core's exit another.
-    type Exited: From<Self::Miss> + From<ExitAsked>;
+    type Exited: From<Self::Miss> + From<Exit>;
 
     /// A step finished, and its effects are not yet applied.
     fn stepped(&mut self) -> Self::Judged;
@@ -177,6 +177,9 @@ pub trait Outside {
 
     /// Ends the process of the child of `generation`, for `why`.
     fn end_child(&mut self, generation: PeerGeneration, why: EndWhy, line: Acted) -> Self::Judged;
+
+    /// Hands `settings`, the whole settings file, to the thread that writes it.
+    fn save(&mut self, settings: Settings) -> Self::Judged;
 
     /// What renders all that Core says and plays.
     fn renderer(&mut self) -> &mut Renderer;

@@ -47,6 +47,7 @@ use verbatim_protocol::peer::end::CoreEnd;
 use verbatim_control::plane::{ControlPlane, CoreSink, PlaneInbox};
 use verbatim_core_rewrite::{Reducer, Wake};
 
+use crate::saver::Saver;
 use crate::windows::IgnoredProcesses;
 use verbatim_core_shell_logic::child::FromChild;
 use verbatim_live::core_shell::door::launch::Kept;
@@ -130,6 +131,8 @@ pub struct CoreShell<W, D> {
     recording: recording::Records,
     /// The pipe it asks its guardian for a recording on.
     guardian: recording::Guardian,
+    /// The settings file's one writer.
+    saver: Saver,
 }
 
 impl<W, D> std::fmt::Debug for CoreShell<W, D> {
@@ -160,6 +163,8 @@ pub fn run_core(
     prioritize_role(verbatim_recording::threads::CORE, PRIORITY);
     let Start {
         reducing,
+        settings,
+        saver,
         launcher,
         ignored,
         keys,
@@ -185,7 +190,7 @@ pub fn run_core(
         (ignored, renderer),
         windows,
         control,
-        (watched, fault, dumps),
+        (watched, fault, dumps, saver),
         recorder,
         |core| {
             let devices = ((keys, keyboard, core_thread), speech, menu);
@@ -203,7 +208,7 @@ pub fn run_core(
     let mut turns = LiveTurns::of_thread(verbatim_live::System, before)
         .map_err(|_before| std::io::Error::other("this thread's turns are open already"))?;
     let Ok((reducing, mut turn)) = Turn::start(&mut turns, reducing);
-    let Ok(reducer) = reducing.reducer(&mut turn, shell.launcher.generation());
+    let Ok(reducer) = reducing.reducer(&mut turn, shell.launcher.generation(), settings);
     if let Err(error) = shell.mark_started(started) {
         verbatim_log::defect!(
             Category::Processes,
@@ -312,7 +317,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         (ignored, renderer): (IgnoredProcesses, Renderer),
         windows: W,
         (pipe, ready, keyboard): (&str, ReadyEvent, Keyboard),
-        (mut watched, fault, dumps): (Watched, Fault, Dumps),
+        (mut watched, fault, dumps, saver): (Watched, Fault, Dumps, Saver),
         recorder: &'static Recorder,
         attach: impl FnOnce((&CoreInbox, &PlaneInbox)) -> std::io::Result<D>,
     ) -> Result<Self, Unstarted> {
@@ -347,6 +352,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             dumps: dumping::Dumping::new(to).holding(fault),
             recording,
             guardian,
+            saver,
         })
     }
 

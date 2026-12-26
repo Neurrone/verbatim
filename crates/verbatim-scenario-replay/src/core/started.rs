@@ -1,6 +1,6 @@
 //! What Core started with, read from its log's `Start` as Core parsed it.
 
-use verbatim_config::Settings;
+use verbatim_config::{Loaded, Settings};
 use verbatim_core_shell_logic::start;
 use verbatim_model::Pid;
 use verbatim_recording::start::{CoreStart, Start};
@@ -42,7 +42,7 @@ pub fn started(process: &Process) -> Result<Started, String> {
             format!("Core's settings name the blob {hash}, which the recording does not hold")
         })
     })?;
-    let settings = start::settings_of(&folder, read.read()).0;
+    let settings = Loaded::of(&folder, read.read()).settings();
     let ignored = start::ignored_pids(start).map_err(|bad| bad.to_string())?;
     let named = start::ready_name(start.variable(start::READY_EVENT));
     let ready = named.ok().flatten().map(|name| name.as_str().into());

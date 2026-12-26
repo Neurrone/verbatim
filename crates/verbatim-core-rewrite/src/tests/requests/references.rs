@@ -455,7 +455,7 @@ fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
     );
     let answer = fixtures::outpost(fixtures::ended(rig.last(APP), found(1)));
     let answer = Input::Outpost(rig.generation(APP), answer);
-    let effects = rig.reducer.step(answer, rig.now).into_iter();
+    let effects = rig.reducer.step(answer, rig.now).effects.into_iter();
     let held = effects.filter_map(|effect| match effect {
         Effect::Send(sending) => match sending.message() {
             ToChild::Assigned(ToAssignedOutpost::Ask(ask)) => Some(ask.held.ids.len()),
@@ -485,7 +485,7 @@ fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
         | Effect::Started(_)
         | Effect::Answer(_)
         | Effect::ShowMenu
-        | Effect::Exit(..)
+        | Effect::Save(_)
         | Effect::Reminded
         | Effect::Play(..)
         | Effect::Gesture(..)

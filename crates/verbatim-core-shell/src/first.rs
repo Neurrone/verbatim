@@ -9,8 +9,7 @@ use std::ffi::OsString;
 use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
 use std::path::{Path, PathBuf};
 
-use verbatim_config::{ConfigError, ConfigStore, Settings};
-use verbatim_core_shell_logic::start;
+use verbatim_config::{ConfigStore, Loaded};
 use verbatim_model::pids::IGNORE_PIDS_ENV;
 use verbatim_recording::start::{CoreStart, FileRead, Variable};
 use verbatim_recording::utf16::Utf16;
@@ -45,8 +44,7 @@ fn wide(value: &std::ffi::OsStr) -> Utf16 {
 }
 
 /// What Core reads at its start, given its `arguments` after its
-/// executable and its own `folder`: the settings file there, read once and
-/// never written, and each of [`VARIABLES`].
+/// executable and its own `folder`: the settings file there, read once, and each of [`VARIABLES`].
 #[must_use]
 pub fn read_start(arguments: &[OsString], folder: &Path) -> CoreStart<Vec<u8>> {
     let read = std::fs::read(folder.join(ConfigStore::SETTINGS_FILE));
@@ -62,11 +60,10 @@ pub fn read_start(arguments: &[OsString], folder: &Path) -> CoreStart<Vec<u8>> {
     }
 }
 
-/// The settings `start` read: the defaults with the error for a file that
-/// could not be read or parsed.
+/// What `start`'s read of the settings file in `folder` gave.
 #[must_use]
-pub fn settings(start: &CoreStart<Vec<u8>>, folder: &Path) -> (Settings, Option<ConfigError>) {
-    start::settings_of(folder, start.settings.read())
+pub fn loaded(start: &CoreStart<Vec<u8>>, folder: &Path) -> Loaded {
+    Loaded::of(folder, start.settings.read())
 }
 
 /// The variable `name` as `start` read it, as `std` gives it.

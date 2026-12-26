@@ -22,8 +22,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use verbatim_model::stroke::SentTransition;
-use verbatim_model::synth::SpeechSettings;
-use verbatim_model::{Earcon, HookForeground, Pid, ReaderSettings, SegmentContent, TraceId};
+use verbatim_model::{Earcon, HookForeground, Pid, SegmentContent, TraceId};
 use verbatim_protocol::cause::{Began, Cause};
 use verbatim_protocol::peer::Backwards;
 use verbatim_protocol::peer::{
@@ -75,6 +74,54 @@ pub struct Spent {
     _records: Reducer,
 }
 
+/// What a step comes to: its effects, in order, and Core's exit when it asks
+/// it, which its shell carries out only once every effect was applied.
+#[derive(Debug)]
+#[must_use = "a step's effects are applied, then its exit carried out"]
+pub struct Stepped {
+    /// Its effects.
+    pub effects: Vec<Effect>,
+    /// Core's exit.
+    pub end: Option<Exit>,
+}
+
+/// Core's exit, as the exit rule asked it: no effect, so none of its step comes
+/// after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Exit {
+    leaving: Leaving,
+    trace: TraceId,
+}
+
+impl Exit {
+    /// How Core leaves: after the exit sound for `Leaving::Quit`, with none for
+    /// `Leaving::Replaced`.
+    #[must_use]
+    pub const fn leaving(self) -> Leaving {
+        self.leaving
+    }
+
+    /// The trace of its farewell.
+    #[must_use]
+    pub const fn trace(self) -> TraceId {
+        self.trace
+    }
+
+    /// One a test asks.
+    #[cfg(any(test, feature = "sim"))]
+    #[must_use]
+    pub const fn asked(leaving: Leaving, trace: TraceId) -> Self {
+        Self { leaving, trace }
+    }
+}
+
+/// No live read misses.
+impl From<std::convert::Infallible> for Exit {
+    fn from(never: std::convert::Infallible) -> Self {
+        match never {}
+    }
+}
+
 /// Core's reducer.
 pub struct Reducer {
     /// What it and its running job take turns to use.
@@ -91,6 +138,8 @@ pub(super) struct Shared {
     pub(super) jobs: Jobs,
     notices: Receiver<Notice>,
     pub(super) effects: Vec<Effect>,
+    /// Core's exit, once the step asks it.
+    end: Option<Exit>,
     /// How many calls jobs have made in this step.
     #[cfg(feature = "sim")]
     calls: u32,
@@ -253,7 +302,7 @@ impl Shared {
         }
         // The farewell begins a trace of its own.
         let trace = self.own_cause().trace();
-        self.effects.push(Effect::Exit(leaving, trace));
+        self.end = Some(Exit { leaving, trace });
     }
 }
 
@@ -286,8 +335,8 @@ impl std::fmt::Debug for Reducer {
 }
 
 impl Reducer {
-    /// Core as it starts, with the settings file's reader and speech
-    /// settings, its own process `own`, the Core its guardian ran
+    /// Core as it starts, with the settings file `settings`,
+    /// its own process `own`, the Core its guardian ran
     /// as `generation`, its own integrity level as its shell read it at its
     /// start `own_integrity`, and the build of the Windows it runs on,
     /// `windows`, none when it could not be read: it asks for its synthesizer, plays the start
@@ -296,7 +345,7 @@ impl Reducer {
     #[must_use]
     pub fn new(
         now: Time,
-        settings: (&ReaderSettings, SpeechSettings),
+        settings: verbatim_settings::Settings,
         own: ProcessRun,
         generation: NonZeroU32,
         own_integrity: Integrity,
@@ -316,6 +365,7 @@ impl Reducer {
             jobs: Jobs::default(),
             notices,
             effects: Vec::new(),
+            end: None,
             #[cfg(feature = "sim")]
             calls: 0,
         };
@@ -464,12 +514,15 @@ impl Reducer {
     }
 
     /// Takes `input` at `now`, and runs what it lets run.
-    pub fn step(&mut self, input: Input, now: Time) -> Vec<Effect> {
+    pub fn step(&mut self, input: Input, now: Time) -> Stepped {
         self.shared.borrow_mut().begin(input, now);
         self.run();
         let mut shared = self.shared.borrow_mut();
         shared.write();
-        std::mem::take(&mut shared.effects)
+        Stepped {
+            effects: std::mem::take(&mut shared.effects),
+            end: shared.end.take(),
+        }
     }
 }
 

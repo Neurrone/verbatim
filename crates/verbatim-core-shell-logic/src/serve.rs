@@ -12,11 +12,12 @@ use std::panic::AssertUnwindSafe;
 
 use verbatim_core_rewrite::commands;
 use verbatim_core_rewrite::{
-    Committed, Effect, Input, Leaving, QueueReport, Reducer, Saved, Spent, Status, Unsaved, Wake,
+    Committed, Effect, Exit, Input, QueueReport, Reducer, Saved, Spent, Status, Stepped, Unsaved,
+    Wake,
 };
 use verbatim_input::HookedKey;
+use verbatim_model::HookForeground;
 use verbatim_model::synth::Unstarted;
-use verbatim_model::{HookForeground, TraceId};
 use verbatim_protocol::peer::Time;
 use verbatim_windows_calls::api::carrier::AfterTurns;
 use verbatim_windows_calls::api::{
@@ -42,7 +43,7 @@ pub trait Steps {
         &mut self,
         input: Input,
         turn: &mut Turn<'_, T>,
-    ) -> Result<(Vec<Effect>, Time), T::Miss>;
+    ) -> Result<(Stepped, Time), T::Miss>;
 
     /// When it is next to step `Input::Time`, and whether that ends a
     /// job's sleep: the one record of its wake, read after each step, never
@@ -81,7 +82,7 @@ impl Steps for Reducer {
         &mut self,
         input: Input,
         turn: &mut Turn<'_, T>,
-    ) -> Result<(Vec<Effect>, Time), T::Miss> {
+    ) -> Result<(Stepped, Time), T::Miss> {
         let now = Time(turn.next_time()?);
         Ok((Self::step(self, input, now), now))
     }
@@ -125,9 +126,9 @@ pub trait Shell: sealed::Sealed {
     type Woken: serde::Serialize;
 
     /// What ends the loop inside a turn: Core's exit as asked
-    /// ([`ExitAsked`]), which a live shell carries out once the turn has
+    /// ([`Exit`]), which a live shell carries out once the turn has
     /// closed, and in the replay also a read that missed.
-    type Exited;
+    type Exited: From<Exit>;
 
     /// Publishes the keyboard hook's view after a step, before that
     /// step's effects are applied, if the hook does not have it: written by
@@ -142,8 +143,7 @@ pub trait Shell: sealed::Sealed {
     ///
     /// # Errors
     ///
-    /// The effect is Core's exit, or a replayed call missed: each ends the
-    /// loop.
+    /// A replayed call missed, which ends the loop.
     fn apply(
         &mut self,
         effect: Effect,
@@ -289,23 +289,6 @@ pub enum Lost {
     GuiLoopEnded,
 }
 
-/// Core's exit, as its last step asked it. It ends the loop, and is carried
-/// out once the turn that asked it has closed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ExitAsked {
-    /// How Core leaves.
-    pub leaving: Leaving,
-    /// The trace of its farewell.
-    pub trace: TraceId,
-}
-
-/// No live read misses.
-impl From<Infallible> for ExitAsked {
-    fn from(never: Infallible) -> Self {
-        match never {}
-    }
-}
-
 /// Why Core's loop stopped (ADR 0010, "The guardian"), handed
 /// with the reducer to Core's end.
 #[derive(Debug)]
@@ -337,7 +320,7 @@ impl<X> Ended<X> {
     }
 }
 
-impl Ended<ExitAsked> {
+impl Ended<Exit> {
     /// Ends the thread's `turns`, whose `over` line says why, and has `leave`
     /// carry out Core's exit, where the loop ended by one, which ends the
     /// process; gives any other end, that of a panic in `leave` among them,
@@ -345,7 +328,7 @@ impl Ended<ExitAsked> {
     pub fn leaving<A>(
         self,
         turns: LiveTurns<A>,
-        leave: impl FnOnce(ExitAsked, AfterTurns) -> Infallible,
+        leave: impl FnOnce(Exit, AfterTurns) -> Infallible,
     ) -> Ended<Infallible> {
         let after = turns.over(&self.over());
         match self {
@@ -525,7 +508,8 @@ where
 /// that made them, in the order made, each one's own effects applied the
 /// same way, so that no job's effects come between two of an earlier
 /// step's.
-/// An exit ends the steps: no effect after it is applied.
+/// An exit ends the steps, once every effect of its own step was applied; what
+/// those gave at once is not stepped.
 ///
 /// # Errors
 ///
@@ -541,11 +525,14 @@ where
 {
     let mut queue = VecDeque::from(inputs);
     while let Some(input) = queue.pop_front() {
-        let (effects, now) = reducer.step(input, turn)?;
+        let (Stepped { effects, end }, now) = reducer.step(input, turn)?;
         shell.publish(reducer.hook_view(), &*turn);
         let mut inline = Vec::new();
         for effect in effects {
             shell.apply(effect, now, &*turn, &mut inline)?;
+        }
+        if let Some(exit) = end {
+            return Err(exit.into());
         }
         queue.extend(inline);
     }

@@ -1,0 +1,272 @@
+//! The settings file's own types: the whole of `settings.toml` as
+//! [`Settings`], each section, its defaults and its keys' names.
+//!
+//! Tier: vocabulary. It has no thread and does no file work, so that Core,
+//! whose profile stack's base is the whole file, can hold it: reading,
+//! writing and TOML are `verbatim-config`'s, which re-exports these types.
+//! Start reading at [`Settings`].
+//!
+//! - The file's format is a public contract: a key's name, its values and its
+//!   default change only by Dickson's decision, and `verbatim-config`'s test of
+//!   the defaults' text pins them.
+//! - A key a file lacks reads as its default; a key no field names is ignored.
+//! - The reader settings' and the Verbatim keys' types are `verbatim-model`'s,
+//!   and the log level's is `verbatim-log`'s, since other processes use them.
+
+#![forbid(unsafe_code)]
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use verbatim_log::LevelSetting;
+use verbatim_model::synth::SettingValue;
+use verbatim_model::{KeyboardLayout, ReaderSettings, VerbatimKeys};
+
+/// Keyboard configuration within `settings.toml`. Exposed only in the file;
+/// a GUI choice arrives with M8.1's gesture-remapping work.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KeyboardConfig {
+    /// The active gesture-binding layout.
+    pub layout: KeyboardLayout,
+    /// NVDA's "Speech interrupt for typed characters", on by default: a
+    /// typed character cuts speech off and Shift pauses it. Off, typing
+    /// leaves speech alone and Shift no longer pauses it
+    /// (`nvda/source/keyboardHandler.py` 719 to 738,
+    /// `_get_speechEffectWhenExecuted`).
+    pub speech_interrupt_for_characters: bool,
+    /// NVDA's "Speech interrupt for Enter key", on by default: Enter cuts
+    /// speech off. Off, Enter leaves speech alone.
+    pub speech_interrupt_for_enter: bool,
+}
+
+impl Default for KeyboardConfig {
+    fn default() -> Self {
+        Self {
+            layout: KeyboardLayout::Desktop,
+            speech_interrupt_for_characters: true,
+            speech_interrupt_for_enter: true,
+        }
+    }
+}
+
+/// UIA configuration within `settings.toml`, for developers: the defaults
+/// are what Verbatim should do, and a setting here is for diagnosing a
+/// provider or measuring. Read at startup
+/// and handed to each outpost as it is spawned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UiaConfig {
+    /// Whether outposts read a UIA focus's ancestors with a remote
+    /// operation, one round trip run inside the application's provider,
+    /// where the provider supports one (`verbatim-uia-rops`). On by
+    /// default; off forces the classic walk, one round trip per ancestor,
+    /// for diagnosing a provider and for before-and-after measurements.
+    pub remote_operations: bool,
+}
+
+impl Default for UiaConfig {
+    fn default() -> Self {
+        Self {
+            remote_operations: true,
+        }
+    }
+}
+
+/// The speech rate the E2E suite runs at, on every synthesizer's shared
+/// `0..=100` numeric scale: the fastest, so a run takes as little time as
+/// possible, and NVDA's in its reference runs (`verbatim-e2e`'s
+/// `nvda/nvda.ini`), since whether a held key cuts off what is being said
+/// depends on the rate. Applied by [`Settings::for_e2e`] to every run.
+pub const E2E_RATE: i64 = 100;
+
+impl Settings {
+    /// The fixed configuration the E2E suite launches Verbatim with
+    /// (`verbatim-e2e`'s `Scenario::launch`): [`Settings::default`] with the
+    /// speech synthesizer overridden to `synth_id` and that synthesizer's
+    /// `rate` set to [`E2E_RATE`]. A run's configuration is always these
+    /// fixed values, never whatever a previous run or a developer's own
+    /// `settings.toml` happened to leave behind, so no run loads an existing
+    /// file and changes it: each builds this and writes it fresh.
+    /// `windows_crash_dumps` keeps its default, off, so that a fast fail in a
+    /// run ends as a user's does; a scenario may turn it on (Claude,
+    /// 2026-12-21).
+    #[must_use]
+    pub fn for_e2e(synth_id: &str) -> Self {
+        let mut settings = Self::default();
+        settings.speech.synthesizer = Some(synth_id.to_owned());
+        settings.speech.synth_settings.insert(
+            synth_id.to_owned(),
+            BTreeMap::from([("rate".to_owned(), ConfigValue::Integer(E2E_RATE))]),
+        );
+        settings
+    }
+}
+
+/// One persisted setting value; the TOML-facing analog of the speech
+/// crate's setting values (an integer for sliders, a string for choices, a
+/// boolean for toggles).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ConfigValue {
+    /// A toggle value.
+    Flag(bool),
+    /// A slider value.
+    Integer(i64),
+    /// A choice's selected option id.
+    Text(String),
+}
+
+impl ConfigValue {
+    /// It as a synthesizer's setting takes it: none for a number beyond what
+    /// one can take.
+    #[must_use]
+    pub fn taken(&self) -> Option<SettingValue> {
+        match self {
+            Self::Integer(number) => i32::try_from(*number).ok().map(SettingValue::Number),
+            Self::Text(option) => Some(SettingValue::Choice(option.clone())),
+            Self::Flag(flag) => Some(SettingValue::Toggle(*flag)),
+        }
+    }
+}
+
+/// Speech configuration within the base or a profile.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SpeechConfig {
+    /// Active synthesizer id, such as `onecore`.
+    pub synthesizer: Option<String>,
+    /// NVDA's "Attempt to cancel speech for expired focus events", on by
+    /// default: a focus's announcement is dropped once the focus has left it.
+    /// Off, only what stops all speech cuts it, a key or a change of window
+    /// (`nvda/source/speech/manager.py` 34 to 36,
+    /// `_shouldCancelExpiredFocusEvents`).
+    pub drop_stale_focus_speech: bool,
+    /// Per-synthesizer setting values, keyed by synthesizer id and then by
+    /// setting id, so switching synths never loses the other synth's values.
+    pub synth_settings: BTreeMap<String, BTreeMap<String, ConfigValue>>,
+}
+
+impl Default for SpeechConfig {
+    fn default() -> Self {
+        Self {
+            synthesizer: None,
+            drop_stale_focus_speech: true,
+            synth_settings: BTreeMap::new(),
+        }
+    }
+}
+
+/// The theme in use and the settings that go with it, the `[theme]`
+/// section of `settings.toml`:
+/// the id of a theme in the `themes` folder, or
+/// `default` for the built-in default theme, plus the sound volume and the
+/// say-all and learning checkboxes, which are ordinary settings.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ThemeConfig {
+    /// The theme's id.
+    pub id: String,
+    /// Sound volume, say-all sounds, and speaking sounded indications.
+    #[serde(flatten)]
+    pub options: ThemeOptions,
+}
+
+impl ThemeConfig {
+    /// The built-in default theme's id.
+    pub const DEFAULT_ID: &'static str = "default";
+}
+
+impl Default for ThemeConfig {
+    fn default() -> Self {
+        Self {
+            id: Self::DEFAULT_ID.to_owned(),
+            options: ThemeOptions::default(),
+        }
+    }
+}
+
+/// The contents of `settings.toml`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Requested UI and speech language, a BCP 47 tag such as `de`; `None`
+    /// is embedded English.
+    pub locale: Option<String>,
+    /// How much is logged, a [`Level`](verbatim_log::Level)'s name.
+    pub log_level: LevelSetting,
+    /// Whether Windows keeps its own crash dumps of Core and its readers
+    /// (`LocalDumps`, where the machine is set to keep any), off by default:
+    /// with it, Windows Error Reporting holds each that fails fast for
+    /// seconds before Verbatim can replace it. Read by Core alone, as
+    /// Verbatim starts, and handed to each reader on its command line.
+    pub windows_crash_dumps: bool,
+    /// The Verbatim modifier keys.
+    pub verbatim_keys: VerbatimKeys,
+    /// The active keyboard layout.
+    pub keyboard: KeyboardConfig,
+    /// Developer settings for the UIA client.
+    pub uia: UiaConfig,
+    /// The speech configuration.
+    pub speech: SpeechConfig,
+    /// The reader settings the reducer reads, the `[reader]` section:
+    /// typing echo, whether the review cursor follows the caret, say-all's
+    /// reading unit, keeping the display on during say-all, and the
+    /// Terminal settings (speaking passwords, reporting new output, and the
+    /// flood policy's two limits), each with NVDA's default where NVDA has
+    /// the setting ([`ReaderSettings`]).
+    pub reader: ReaderSettings,
+    /// The theme and the settings that go with it.
+    pub theme: ThemeConfig,
+}
+
+/// Settings that go with the theme but are not part of it: ordinary
+/// settings that a configuration profile may change, like the theme's
+/// choice itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ThemeOptions {
+    /// The volume of sounds relative to speech.
+    pub sound_volume: SoundVolume,
+    /// Whether sounds play during say-all.
+    pub sounds_during_say_all: bool,
+    /// Whether indications reported by sound alone are spoken as well, to
+    /// learn a theme's sounds.
+    pub speak_sounded_indications: bool,
+}
+
+impl Default for ThemeOptions {
+    fn default() -> Self {
+        Self {
+            sound_volume: SoundVolume(100),
+            sounds_during_say_all: true,
+            speak_sounded_indications: false,
+        }
+    }
+}
+
+/// The volume of sounds relative to speech, from 0 to 100 however it was
+/// written: one past 100 is 100 as it is made or read from a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct SoundVolume(u8);
+
+impl SoundVolume {
+    /// `percent`, 100 when past it.
+    #[must_use]
+    pub fn new(percent: u8) -> Self {
+        Self(percent.min(100))
+    }
+
+    /// The volume in percent.
+    #[must_use]
+    pub fn get(self) -> u8 {
+        self.0
+    }
+}
+
+impl<'de> Deserialize<'de> for SoundVolume {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        u8::deserialize(deserializer).map(Self::new)
+    }
+}

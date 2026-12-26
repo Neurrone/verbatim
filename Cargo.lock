@@ -1959,6 +1959,8 @@ dependencies = [
  "verbatim-log",
  "verbatim-model",
  "verbatim-recording",
+ "verbatim-settings",
+ "verbatim-test-log",
  "verbatim-test-temp",
  "verbatim-windows-calls",
  "workspace-hack",
@@ -1990,6 +1992,7 @@ dependencies = [
  "verbatim-input",
  "verbatim-model",
  "verbatim-protocol",
+ "verbatim-settings",
  "verbatim-text",
  "verbatim-window-classes",
  "workspace-hack",
@@ -2044,6 +2047,7 @@ dependencies = [
  "verbatim-recording",
  "verbatim-recording-line",
  "verbatim-speech",
+ "verbatim-test-log",
  "verbatim-windows-calls",
  "workspace-hack",
 ]
@@ -2479,6 +2483,16 @@ dependencies = [
  "verbatim-speech",
  "verbatim-test-temp",
  "verbatim-windows-calls",
+ "workspace-hack",
+]
+
+[[package]]
+name = "verbatim-settings"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "verbatim-log",
+ "verbatim-model",
  "workspace-hack",
 ]
 

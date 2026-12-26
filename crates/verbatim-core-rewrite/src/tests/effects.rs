@@ -26,8 +26,7 @@ use super::{APP, CHILD, INTEGRITY, OTHER, OWN};
 use crate::machinery::settings::{ProfileName, Stack};
 use crate::probe::{self, Job};
 use crate::{
-    AppOutpost, Core, Cx, Decision, Defect, Effect, GaveUp, Input, Integrity, Leaving, Peer,
-    Speech, ToChild,
+    AppOutpost, Core, Cx, Decision, Defect, Effect, GaveUp, Input, Integrity, Peer, Speech, ToChild,
 };
 
 impl Rig {
@@ -59,8 +58,10 @@ impl Rig {
                 self.gestures.push((trace, gesture));
                 return None;
             }
-            Effect::Exit(Leaving::Quit, _) => "exit with the exit sound".to_owned(),
-            Effect::Exit(Leaving::Replaced, _) => "exit silently".to_owned(),
+            Effect::Save(file) => {
+                self.saved.push(*file);
+                "save".to_owned()
+            }
             Effect::OutpostEnded(run, end) => {
                 self.outposts_ended.push((run, end));
                 return None;
@@ -406,7 +407,7 @@ impl Rig {
             | Effect::Started(_)
             | Effect::Answer(_)
             | Effect::ShowMenu
-            | Effect::Exit(..)
+            | Effect::Save(_)
             | Effect::Reminded
             | Effect::Play(..)
             | Effect::Gesture(..)

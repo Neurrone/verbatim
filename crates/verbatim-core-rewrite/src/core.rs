@@ -5,8 +5,7 @@
 use std::marker::PhantomData;
 use std::num::{NonZeroU32, NonZeroU64};
 
-use verbatim_model::synth::SpeechSettings;
-use verbatim_model::{Backend, Origin, ReaderSettings, WindowHandle};
+use verbatim_model::{Backend, Origin, WindowHandle};
 use verbatim_protocol::peer::batch::Verdict;
 use verbatim_protocol::peer::{ProcessRun, RequestNumber, Time};
 
@@ -86,11 +85,11 @@ impl Core {
     pub(crate) fn new(
         now: Time,
         timers: Timers,
-        (file, speech): (&ReaderSettings, SpeechSettings),
+        file: verbatim_settings::Settings,
         (own, generation): (ProcessRun, NonZeroU32),
         (own_integrity, windows): (Integrity, Option<u32>),
     ) -> Self {
-        let settings = Settings::new(file, speech);
+        let settings = Settings::new(file);
         let features = Features::default();
         let focus = Focus::default();
         // The speech root starts with the stack Core starts with.

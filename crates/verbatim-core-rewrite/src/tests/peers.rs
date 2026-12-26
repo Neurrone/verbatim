@@ -577,7 +577,7 @@ fn a_time_that_has_come_is_asked_for_again() {
     rig.now = due;
     let outpost = rig.generation(APP);
     let step = |rig: &mut Rig, input| -> Vec<String> {
-        let effects = rig.reducer.step(input, due);
+        let effects = rig.reducer.step(input, due).effects;
         effects
             .into_iter()
             .filter_map(|effect| rig.effect(effect))

@@ -152,6 +152,7 @@ fn an_unbuilt_kind_of_work_is_a_defect() {
     });
     let effects = Reducer::step(&mut reducer(), Input::Probe(reads), Time(0));
     let work = effects
+        .effects
         .into_iter()
         .find(|effect| matches!(effect, Effect::Work(_)))
         .expect("the job asks for its work");

@@ -236,10 +236,8 @@ pub enum Effect {
     /// Open Verbatim's menu at the desktop's centre, as NVDA's `showGui`
     /// does (`gui/__init__.py` 202 to 207).
     ShowMenu,
-    /// Core quits: its process ends, after the exit sound for
-    /// `Leaving::Quit`, on this trace, and with none for
-    /// `Leaving::Replaced`. The last effect Core gives.
-    Exit(Leaving, TraceId),
+    /// Save the settings file as this, whole.
+    Save(Box<verbatim_settings::Settings>),
     /// What the shell asked to be reminded of by [`Input::Remind`] is due.
     Reminded,
     /// Play this sound, on this trace.

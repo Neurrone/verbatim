@@ -167,7 +167,7 @@ captures and troubleshooting.
     the batch steps object navigation needs, the full tree and simple review,
     and the captures made before its build.
   - [settings-owner.md](design/settings-owner.md) — the phase of commands' keys and saved settings: who
-    writes `settings.toml`, reviewed once, its saver thread approved; and
+    writes `settings.toml`, its saver built; and
     the speech reducer's phase: how a speech setting is changed and saved.
   - [lints-and-unsafe.md](design/lints-and-unsafe.md) — the skeleton and
     resilience phases: the panic-free lints, fallbacks removed by construction, unsafe code in

@@ -7,8 +7,6 @@
 //! synthesizers: Core's settings of them, those it asks for, the one that
 //! runs, and one that did not start.
 
-use std::collections::BTreeMap;
-
 use serde::{Deserialize, Serialize};
 
 /// The ids of the synthesizers Verbatim has: a synthesizer host runs each.
@@ -155,31 +153,6 @@ impl SettingDescriptor {
 
 /// Settings with their values.
 pub type Values = Vec<(SettingId, SettingValue)>;
-
-/// The settings file's speech section as Core holds it: what the user wrote,
-/// whatever runs.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SpeechSettings {
-    /// The synthesizer the user chose, which Verbatim may not have; none
-    /// for the default.
-    pub chosen: Option<SynthId>,
-    /// Each synthesizer's own settings.
-    pub synths: BTreeMap<SynthId, BTreeMap<SettingId, SettingValue>>,
-    /// Whether a focus's announcement still waiting or playing is dropped
-    /// once the focus has left it: NVDA's `cancelExpiredFocusSpeech`
-    /// (`nvda/source/config/configSpec.py` 371), on by default.
-    pub drop_stale_focus_speech: bool,
-}
-
-impl Default for SpeechSettings {
-    fn default() -> Self {
-        Self {
-            chosen: None,
-            synths: BTreeMap::new(),
-            drop_stale_focus_speech: true,
-        }
-    }
-}
 
 /// A synthesizer to try, with the settings to give it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -208,7 +208,6 @@ use verbatim_input::{
     DecisionConfig, DecisionMachine, GestureMap, HoldPermit, KeyEvent, KeyInput, KeySource,
     KeyboardLayout, Tables,
 };
-use verbatim_model::ReaderSettings;
 use verbatim_protocol::peer::ProcessRun;
 
 use crate::Reducer;
@@ -252,10 +251,7 @@ impl Hook {
             machine: DecisionMachine::new(DecisionConfig::default(), map),
             reducer: Reducer::new(
                 Time(1_000),
-                (
-                    &ReaderSettings::default(),
-                    verbatim_model::synth::SpeechSettings::default(),
-                ),
+                verbatim_settings::Settings::default(),
                 own,
                 NonZeroU32::MIN,
                 crate::Integrity::Level(0x2000),

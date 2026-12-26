@@ -64,7 +64,7 @@ mod tests {
     use verbatim_core_rewrite::commands::Resolved;
     use verbatim_core_rewrite::{Input, KeySpeech, Press, Reducer, probe};
     use verbatim_model::stroke::{HeldStroke, SentTransition, Stroke};
-    use verbatim_model::{KeySeq, Pid, ReaderSettings};
+    use verbatim_model::{KeySeq, Pid};
     use verbatim_protocol::peer::{ProcessRun, Time};
     use verbatim_recording::recorder::unrecorded;
     use verbatim_recording::utf16::Utf16;
@@ -118,10 +118,7 @@ mod tests {
         };
         Reducer::new(
             Time(1_000),
-            (
-                &ReaderSettings::default(),
-                verbatim_model::synth::SpeechSettings::default(),
-            ),
+            verbatim_config::Settings::default(),
             own,
             NonZeroU32::MIN,
             verbatim_core_rewrite::Integrity::Level(0x2000),

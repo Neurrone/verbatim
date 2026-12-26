@@ -146,7 +146,18 @@ fn shell(launcher: Launcher, ignored: IgnoredProcesses, hung: bool) -> CoreShell
         std::thread::current().id()
     );
     let control = (pipe.as_str(), ReadyEvent::Unnamed, Keyboard::Unhooked);
-    let watched = (Watched::unwatched().0, Fault::None, Dumps::untraced());
+    let saver = verbatim_core_shell::saver::Saver::start(
+        verbatim_config::ScriptedDisk::default(),
+        std::path::PathBuf::new(),
+        verbatim_config::Loaded::File(verbatim_config::Settings::default()),
+    )
+    .unwrap();
+    let watched = (
+        Watched::unwatched().0,
+        Fault::None,
+        Dumps::untraced(),
+        saver,
+    );
     CoreShell::start(
         launcher,
         (ignored, verbatim_speech::Renderer::builtin()),
@@ -191,7 +202,7 @@ impl verbatim_core_shell::Steps for NoKeys {
         &mut self,
         input: Input,
         _: &mut Turn<'_, T>,
-    ) -> Result<(Vec<Effect>, Time), T::Miss> {
+    ) -> Result<(verbatim_core_rewrite::Stepped, Time), T::Miss> {
         panic!("these tests step no reducer: {input:?}")
     }
 

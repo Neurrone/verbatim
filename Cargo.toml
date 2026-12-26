@@ -116,6 +116,7 @@ verbatim-recording = { path = "crates/verbatim-recording" }
 verbatim-recording-db = { path = "crates/verbatim-recording-db" }
 verbatim-scenario = { path = "crates/verbatim-scenario" }
 verbatim-scenario-replay = { path = "crates/verbatim-scenario-replay" }
+verbatim-settings = { path = "crates/verbatim-settings" }
 verbatim-speech = { path = "crates/verbatim-speech" }
 verbatim-synth-espeak = { path = "crates/verbatim-synth-espeak" }
 verbatim-synth-onecore = { path = "crates/verbatim-synth-onecore" }

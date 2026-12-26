@@ -11,12 +11,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use verbatim_core_rewrite::{
-    ChildKind, Committed, Decision, Effect, Input, Integrity, LaunchTicket, QueueReport, Reducer,
-    Status, ToChild, Wake,
+    ChildKind, Committed, Decision, Effect, Exit, Input, Integrity, LaunchTicket, Leaving,
+    QueueReport, Reducer, Status, Stepped, ToChild, Wake,
 };
 use verbatim_input::HookedKey;
 use verbatim_model::Pid;
-use verbatim_model::{FocusTextKind, HookForeground, ReaderSettings, WindowHandle};
+use verbatim_model::{FocusTextKind, HookForeground, WindowHandle};
 use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
@@ -87,7 +87,7 @@ impl super::sealed::Sealed for Recording {}
 
 impl Shell for Recording {
     type Woken = Woke;
-    type Exited = Infallible;
+    type Exited = Exit;
 
     fn publish(&mut self, view: Option<HookForeground>, _: &impl Hands) {
         let published = Seen::Published(view.map(|view| view.desktop_switches));
@@ -102,7 +102,7 @@ impl Shell for Recording {
         _: Time,
         _: &impl Sends,
         inline: &mut Vec<Input>,
-    ) -> Result<(), Infallible> {
+    ) -> Result<(), Exit> {
         let name = match &effect {
             Effect::Send(sending)
                 if sending.window().is_some() && sending.message().asks().is_some() =>
@@ -136,7 +136,7 @@ impl Shell for Recording {
             | Effect::Started(_)
             | Effect::Answer(_)
             | Effect::ShowMenu
-            | Effect::Exit(..)
+            | Effect::Save(_)
             | Effect::Play(..)
             | Effect::Gesture(..)) => format!("{other:?}")
                 .chars()
@@ -178,16 +178,36 @@ struct Scripted<F> {
     due: Option<Wake>,
 }
 
-impl<F: FnMut(&Input) -> Vec<Effect>> Steps for Scripted<F> {
+/// What a script gives for an input: its effects, or a whole step.
+trait Comes {
+    fn stepped(self) -> Stepped;
+}
+
+impl Comes for Vec<Effect> {
+    fn stepped(self) -> Stepped {
+        Stepped {
+            effects: self,
+            end: None,
+        }
+    }
+}
+
+impl Comes for Stepped {
+    fn stepped(self) -> Stepped {
+        self
+    }
+}
+
+impl<R: Comes, F: FnMut(&Input) -> R> Steps for Scripted<F> {
     fn step<T: Turns>(
         &mut self,
         input: Input,
         turn: &mut Turn<'_, T>,
-    ) -> Result<(Vec<Effect>, Time), T::Miss> {
+    ) -> Result<(Stepped, Time), T::Miss> {
         let now = Time(turn.next_time()?);
-        let effects = (self.script)(&input);
+        let stepped = (self.script)(&input).stepped();
         self.taken.push(format!("{input:?}"));
-        Ok((effects, now))
+        Ok((stepped, now))
     }
 
     fn next_due(&self) -> Option<Wake> {
@@ -250,10 +270,7 @@ fn ping(number: RequestNumber) -> ToChild {
 fn the_listeners_launch_is_applied_before_the_first_wait() {
     let mut reducer = Reducer::new(
         Time(1_000),
-        (
-            &ReaderSettings::default(),
-            verbatim_model::synth::SpeechSettings::default(),
-        ),
+        verbatim_config::Settings::default(),
         ProcessRun {
             pid: Pid::of::<4>(),
             created: 1,
@@ -334,7 +351,7 @@ fn an_inline_result_is_stepped_after_its_list() {
         due: None,
     };
     let mut shell = Recording::default();
-    let Ok(()) = started(|mut turn| steps(&mut reducer, &mut shell, &mut turn, vec![Input::Time]));
+    started(|mut turn| steps(&mut reducer, &mut shell, &mut turn, vec![Input::Time])).unwrap();
     let applied = ["Send", "StopAllSpeech", "Log(Late(RequestNumber(5)))"];
     let applied: Vec<Seen> = applied.map(|name| Seen::Applied(name.to_owned())).into();
     assert_eq!(shell.seen, applied);
@@ -355,7 +372,7 @@ fn each_steps_view_is_published_before_its_effects() {
         publishes: true,
         ..Recording::default()
     };
-    let Ok(()) = started(|mut turn| steps(&mut reducer, &mut shell, &mut turn, vec![Input::Time]));
+    started(|mut turn| steps(&mut reducer, &mut shell, &mut turn, vec![Input::Time])).unwrap();
     let applied = |name: &str| Seen::Applied(name.to_owned());
     let seen = [
         Seen::Published(Some(1)),
@@ -399,7 +416,7 @@ impl super::sealed::Sealed for Launching {}
 
 impl Shell for Launching {
     type Woken = Woke;
-    type Exited = Infallible;
+    type Exited = Exit;
 
     fn publish(&mut self, _: Option<HookForeground>, _: &impl Hands) {}
 
@@ -409,7 +426,7 @@ impl Shell for Launching {
         _: Time,
         _: &impl Sends,
         inline: &mut Vec<Input>,
-    ) -> Result<(), Infallible> {
+    ) -> Result<(), Exit> {
         if let Effect::Launch(ticket, _) = effect {
             let strays = Arc::clone(&self.strays);
             let open = ticket.launched(move |_| {
@@ -449,10 +466,7 @@ fn cores_end_at_a_failed_wait_strays_no_live_child() {
     };
     let reducer = Reducer::new(
         Time(1_000),
-        (
-            &ReaderSettings::default(),
-            verbatim_model::synth::SpeechSettings::default(),
-        ),
+        verbatim_config::Settings::default(),
         ProcessRun {
             pid: Pid::of::<4>(),
             created: 1,
@@ -469,6 +483,12 @@ fn cores_end_at_a_failed_wait_strays_no_live_child() {
 #[derive(Debug, PartialEq, Eq)]
 struct Exits;
 
+impl From<Exit> for Exits {
+    fn from(_: Exit) -> Self {
+        Self
+    }
+}
+
 impl From<Infallible> for Exits {
     fn from(never: Infallible) -> Self {
         match never {}
@@ -479,6 +499,8 @@ impl From<Infallible> for Exits {
 /// for the thread it names, and that exits when Core does.
 struct Releasing {
     lost: Option<Taken>,
+    /// Each effect applied, as shown.
+    applied: Vec<String>,
 }
 
 impl super::sealed::Sealed for Releasing {}
@@ -496,9 +518,7 @@ impl Shell for Releasing {
         _: &impl Sends,
         _: &mut Vec<Input>,
     ) -> Result<(), Exits> {
-        if let Effect::Exit(..) = effect {
-            return Err(Exits);
-        }
+        self.applied.push(format!("{effect:?}"));
         Ok(())
     }
 
@@ -537,6 +557,7 @@ fn a_lost_threads_release_stops_the_loop() {
     };
     let mut shell = Releasing {
         lost: Some(Taken::Release(lost.clone())),
+        applied: Vec::new(),
     };
     let ended = started(|turn| serve(&mut reducer, &mut shell, turn));
     assert!(
@@ -562,6 +583,7 @@ fn no_synthesizer_stops_the_loop_with_what_was_tried() {
     };
     let mut shell = Releasing {
         lost: Some(Taken::NoSpeech(tried.clone())),
+        applied: Vec::new(),
     };
     let ended = started(|turn| serve(&mut reducer, &mut shell, turn));
     assert!(
@@ -577,18 +599,26 @@ fn cores_exit_stops_the_loop() {
     let mut reducer = Scripted {
         script: |input: &Input| {
             if let Input::Hooked = input {
-                vec![Effect::Exit(verbatim_core_rewrite::Leaving::Quit, TRACE)]
+                Stepped {
+                    effects: vec![Effect::Save(Box::default()), Effect::StopAllSpeech],
+                    end: Some(Exit::asked(Leaving::Quit, TRACE)),
+                }
             } else {
-                Vec::new()
+                Vec::new().stepped()
             }
         },
         taken: Vec::new(),
         due: None,
     };
-    let mut shell = Releasing { lost: None };
+    let mut shell = Releasing {
+        lost: None,
+        applied: Vec::new(),
+    };
     let ended = started(|turn| serve(&mut reducer, &mut shell, turn));
     assert!(matches!(ended, Ended::Exited(Exits)), "{ended:?}");
     assert_eq!(reducer.taken, ["Time", "Hooked"]);
+    let save = format!("{:?}", Effect::Save(Box::default()));
+    assert_eq!(shell.applied, [save.as_str(), "StopAllSpeech"]);
 }
 
 /// A thread is shown by its name, or as unnamed with its id, as a
@@ -611,7 +641,7 @@ impl super::sealed::Sealed for PanicsAtTheErrorSound {}
 
 impl Shell for PanicsAtTheErrorSound {
     type Woken = Woke;
-    type Exited = Infallible;
+    type Exited = Exit;
 
     fn publish(&mut self, _: Option<HookForeground>, _: &impl Hands) {}
 
@@ -625,7 +655,7 @@ impl Shell for PanicsAtTheErrorSound {
         _: Time,
         _: &impl Sends,
         _: &mut Vec<Input>,
-    ) -> Result<(), Infallible> {
+    ) -> Result<(), Exit> {
         if let Effect::Play(verbatim_model::Earcon::Error, _) = effect {
             panic!("the test's panic in an effect's apply");
         }
@@ -700,10 +730,7 @@ fn a_panic_with_controls_release_deferred_sends_it() {
     };
     let reducer = Reducer::new(
         Time(1_000),
-        (
-            &ReaderSettings::default(),
-            verbatim_model::synth::SpeechSettings::default(),
-        ),
+        verbatim_config::Settings::default(),
         ProcessRun {
             pid: Pid::of::<4>(),
             created: 1,

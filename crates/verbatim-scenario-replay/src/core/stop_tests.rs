@@ -11,8 +11,8 @@ use verbatim_windows_calls::api::route::Route;
 use verbatim_config::Settings;
 use verbatim_core_rewrite::{Integrity, Reducer};
 use verbatim_core_shell_logic::outside::Outside as _;
+use verbatim_model::Pid;
 use verbatim_model::stroke::{HeldStroke, SentTransition, Stroke};
-use verbatim_model::{Pid, ReaderSettings};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::Kind;
@@ -92,10 +92,7 @@ pub(super) fn running_to(
     core.world().borrow_mut().from_start(thread);
     core.state = State::Running(Box::new(Reducer::new(
         Time(0),
-        (
-            &ReaderSettings::default(),
-            verbatim_model::synth::SpeechSettings::default(),
-        ),
+        verbatim_config::Settings::default(),
         ProcessRun {
             pid: Pid::of::<7>(),
             created: 1,

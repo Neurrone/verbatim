@@ -20,7 +20,7 @@ use verbatim_core_rewrite::{
 };
 use verbatim_input::RaisedGesture;
 use verbatim_live::core_shell::door::launch::OutpostOptions;
-use verbatim_model::{Earcon, GestureId, Pid, ReaderSettings, TraceId, WindowHandle};
+use verbatim_model::{Earcon, GestureId, Pid, TraceId, WindowHandle};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
@@ -122,7 +122,12 @@ fn start_with<D: Devices>(
         (IgnoredProcesses::none(), super::tests::sounding()),
         NoWindows,
         control,
-        (Watched::unwatched().0, Fault::None, dumps),
+        (
+            Watched::unwatched().0,
+            Fault::None,
+            dumps,
+            crate::saver::tests::in_memory(),
+        ),
         verbatim_recording::recorder::unrecorded(),
         attach,
     )
@@ -143,10 +148,7 @@ pub(super) fn reducer() -> Reducer {
     };
     Reducer::new(
         crate::tests::now(),
-        (
-            &ReaderSettings::default(),
-            verbatim_model::synth::SpeechSettings::default(),
-        ),
+        verbatim_config::Settings::default(),
         own,
         std::num::NonZeroU32::MIN,
         verbatim_core_rewrite::Integrity::Level(0x2000),
@@ -620,7 +622,7 @@ fn an_error_logged_plays_the_error_sound_on_cores_thread() {
     shell.inbox.outside().send(Item::ErrorLogged { line });
     let mut inputs = taken(&mut shell, &reducer);
     let now = crate::tests::now();
-    let effects = reducer.step(inputs.remove(0), now);
+    let effects = reducer.step(inputs.remove(0), now).effects;
     assert!(inputs.is_empty(), "{inputs:?}");
     let plays = |effect: &Effect| matches!(effect, Effect::Play(Earcon::Error, _));
     for effect in effects.into_iter().filter(plays) {

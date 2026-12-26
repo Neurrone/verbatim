@@ -5,6 +5,7 @@
 use std::collections::VecDeque;
 use std::convert::Infallible;
 
+use verbatim_core_rewrite::Exit;
 use verbatim_core_rewrite::commands::{Refused, Resolved};
 use verbatim_core_rewrite::{
     ChildKind, DumpAnswer, Effect, FocusWindowRead, Idleness, InUse, Input, Integrity, KeySpeech,
@@ -15,7 +16,6 @@ use verbatim_core_shell_logic::child::FromChild;
 use verbatim_core_shell_logic::inbox::{Item, LaunchedChild, Parts, Read, Waking};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
 use verbatim_core_shell_logic::recording::{Answered, Recording};
-use verbatim_core_shell_logic::serve::ExitAsked;
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::{ExitRead, RunOpened};
 use verbatim_input::{
@@ -26,8 +26,7 @@ use verbatim_input_windows::{ForegroundView, ViewPublisher};
 use verbatim_log::LineKind;
 use verbatim_model::synth::Wanted;
 use verbatim_model::{
-    GestureId, HookForeground, KeySeq, Pid, ReaderSettings, Role, TraceId, UtteranceId,
-    WindowHandle,
+    GestureId, HookForeground, KeySeq, Pid, Role, TraceId, UtteranceId, WindowHandle,
 };
 use verbatim_protocol::peer::batch::{Done, StepOutcome, Vitals};
 use verbatim_protocol::peer::end::EndWhy;
@@ -93,10 +92,7 @@ impl Wiring {
             machine: DecisionMachine::new(DecisionConfig::default(), tables.gesture_map()),
             reducer: Reducer::new(
                 Time(1_000),
-                (
-                    &ReaderSettings::default(),
-                    verbatim_model::synth::SpeechSettings::default(),
-                ),
+                verbatim_config::Settings::default(),
                 own,
                 std::num::NonZeroU32::MIN,
                 verbatim_core_rewrite::Integrity::Level(0x2000),
@@ -189,7 +185,7 @@ fn a_gesture_is_logged_as_input_and_a_key_that_is_none_is_not() {
     let mut written = |vk, extended, pressed| {
         let inputs = wiring.key(vk, extended, pressed);
         let steps = inputs.into_iter();
-        let effects = steps.flat_map(|input| wiring.reducer.step(input, Time(KEY_AT_US)));
+        let effects = steps.flat_map(|input| wiring.reducer.step(input, Time(KEY_AT_US)).effects);
         let raised: Vec<RaisedGesture> = effects
             .filter_map(|effect| {
                 if let Effect::Gesture(_, raised) = effect {
@@ -377,7 +373,7 @@ impl Outside for Commits {
     type Acts = Acts;
     type Copying = ();
     type Judged = ();
-    type Exited = ExitAsked;
+    type Exited = Exit;
 
     fn stepped(&mut self) {}
 
@@ -392,8 +388,8 @@ impl Outside for Commits {
     fn applying(
         &mut self,
         _: Option<TraceId>,
-        apply: impl FnOnce(&mut Self) -> Result<(), ExitAsked>,
-    ) -> Result<(), ExitAsked> {
+        apply: impl FnOnce(&mut Self) -> Result<(), Exit>,
+    ) -> Result<(), Exit> {
         apply(self)
     }
 
@@ -413,7 +409,7 @@ impl Outside for Commits {
         panic!("no menu is asked for: {at:?}")
     }
 
-    fn ticket(&mut self, named: LaunchTicket) -> Result<LaunchTicket, ExitAsked> {
+    fn ticket(&mut self, named: LaunchTicket) -> Result<LaunchTicket, Exit> {
         Ok(named)
     }
 
@@ -479,6 +475,8 @@ impl Outside for Commits {
 
     fn say(&mut self, _: Say, _: &impl Hands) {}
 
+    fn save(&mut self, _: verbatim_config::Settings) {}
+
     fn stop_speech(&mut self, _: &impl Hands) {}
 
     fn drop_speech(&mut self, _: Vec<UtteranceId>, _: &impl Hands) {}
@@ -489,7 +487,7 @@ impl Outside for Commits {
 
     fn stop_keys(&mut self, _: Acted) {}
 
-    fn lost(&mut self, _: Lost) -> Result<Lost, ExitAsked> {
+    fn lost(&mut self, _: Lost) -> Result<Lost, Exit> {
         panic!("no thread is lost")
     }
 
@@ -529,7 +527,7 @@ impl Outside for Commits {
 
     fn recording_told(&mut self, _: Option<()>, _: Answered) {}
 
-    fn fault(&mut self, fault: &TestFault) -> Result<(), ExitAsked> {
+    fn fault(&mut self, fault: &TestFault) -> Result<(), Exit> {
         panic!("no fault is asked for: {fault:?}")
     }
 
@@ -619,10 +617,7 @@ fn a_caret_key_in_an_edit_field_core_committed_is_held() {
     };
     let mut reducer = Reducer::new(
         Time(1_000),
-        (
-            &ReaderSettings::default(),
-            verbatim_model::synth::SpeechSettings::default(),
-        ),
+        verbatim_config::Settings::default(),
         OWN,
         std::num::NonZeroU32::MIN,
         Integrity::Level(CORES_LEVEL),

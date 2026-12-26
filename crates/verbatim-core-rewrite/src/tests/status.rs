@@ -37,7 +37,7 @@ fn the_status_lists_a_programs_outpost_in_each_state() {
         cx.serve(APP.peer());
         Ok(())
     });
-    let opening = rig.reducer.step(Input::Probe(serve), rig.now);
+    let opening = rig.reducer.step(Input::Probe(serve), rig.now).effects;
     assert_eq!(outposts(&rig), [(APP.run(), Starting(None))]);
     let opening = opening.into_iter();
     let shown: Vec<_> = opening.filter_map(|effect| rig.effect(effect)).collect();

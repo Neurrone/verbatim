@@ -5,7 +5,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::{Theme, files, is_plain_file_name};
+use crate::{RealDisk, Theme, files, is_plain_file_name};
 use verbatim_windows_calls::api::FilesApi;
 
 use super::package::sound_files;
@@ -32,7 +32,7 @@ pub fn save_theme(themes_dir: &Path, theme: &Theme) -> Result<PathBuf, ThemeErro
     let dir = themes_dir.join(&theme.id);
     fs::create_dir_all(&dir).map_err(|error| ThemeError::Io(dir.clone(), error))?;
     let text = theme_to_toml(theme).map_err(ThemeError::Serialize)?;
-    crate::write_atomic(&dir.join(MANIFEST), text.as_bytes())
+    crate::store::write_atomic(&mut RealDisk, &dir.join(MANIFEST), text.as_bytes())
         .map_err(|(path, error)| ThemeError::Io(path, error))?;
     Ok(dir)
 }

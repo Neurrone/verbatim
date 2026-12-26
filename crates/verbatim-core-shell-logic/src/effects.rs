@@ -1,7 +1,7 @@
 //! What each effect Core's reducer gives does: the one body, which the live
 //! shell and the replay both run over their [`Outside`].
 
-use verbatim_core_rewrite::{Effect, Input, Leaving, ToChild};
+use verbatim_core_rewrite::{Effect, Exit, Input, Leaving, ToChild};
 use verbatim_model::{Earcon, TraceId};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, Time};
@@ -15,15 +15,13 @@ use crate::act::Act;
 use crate::child::Carried;
 use crate::outside::{Defect, NotOpen, Outside, Told};
 use crate::recording;
-use crate::serve::ExitAsked;
 
 /// Applies one effect of the step made at `now`, as
 /// [`crate::serve::Shell::apply`] says.
 ///
 /// # Errors
 ///
-/// Core's exit, or a call a replay's recording does not hold, past which
-/// nothing is known.
+/// A call a replay's recording does not hold, past which nothing is known.
 pub fn apply<O: Outside>(
     outside: &mut O,
     effect: Effect,
@@ -70,9 +68,9 @@ pub fn report<O: Outside>(outside: &mut O, earcon: Earcon, trace: TraceId, by: &
 
 /// What Core reports as it leaves, as `asked`, once its loop is over: that it
 /// exits, unless another Core takes its place.
-pub fn farewell<O: Outside>(outside: &mut O, asked: ExitAsked, by: &impl Hands) {
-    match asked.leaving {
-        Leaving::Quit => report(outside, Earcon::Exit, asked.trace, by),
+pub fn farewell<O: Outside>(outside: &mut O, asked: Exit, by: &impl Hands) {
+    match asked.leaving() {
+        Leaving::Quit => report(outside, Earcon::Exit, asked.trace(), by),
         Leaving::Replaced => verbatim_log::info!(
             verbatim_log::Category::Processes,
             "Core is replaced, and plays no exit sound"
@@ -178,7 +176,9 @@ fn applied<O: Outside>(
         Effect::Press(_) => {
             outside.defect(Defect::PressedChord);
         }
-        Effect::Exit(leaving, trace) => return Err(ExitAsked { leaving, trace }.into()),
+        Effect::Save(settings) => {
+            outside.save(*settings);
+        }
         Effect::Log(_, decision) => tell(outside, Told::Decided(decision)),
         Effect::Gesture(_, raised) => tell(outside, Told::Gesture(raised)),
         Effect::OutpostEnded(program, end) => tell(outside, Told::OutpostEnded(program, end)),
@@ -226,7 +226,7 @@ pub const fn trace_of(effect: &Effect) -> Option<TraceId> {
         Effect::Say(_, _, _, unsaid, _) => Some(unsaid.trace()),
         Effect::Work(work) => Some(work.trace()),
         Effect::Started(started) => Some(started.trace()),
-        Effect::Play(_, trace) | Effect::Exit(_, trace) => Some(*trace),
+        Effect::Play(_, trace) => Some(*trace),
         Effect::Send(sending) => sending.message().trace(),
         Effect::Watch(_)
         | Effect::ClosePipe(_)
@@ -245,6 +245,7 @@ pub const fn trace_of(effect: &Effect) -> Option<TraceId> {
         | Effect::SendKeys(_)
         | Effect::ReleaseAtExit(_)
         | Effect::Reminded
+        | Effect::Save(_)
         | Effect::Press(_)
         | Effect::AbandonWork(_) => None,
     }

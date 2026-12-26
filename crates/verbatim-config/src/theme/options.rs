@@ -7,6 +7,7 @@ use super::Theme;
 use super::presentation::{IndicationSetting, MAX_GAIN};
 use verbatim_model::FormatSet;
 use verbatim_model::property::NodeDetailSet;
+use verbatim_settings::ThemeOptions;
 
 /// The details the active theme reports ([`Theme::reported`]): Core's
 /// settings for what its reads fetch beyond what each always takes. The
@@ -33,57 +34,6 @@ impl Default for ReportedDetails {
     /// Everything, until the shell gives Core the theme's.
     fn default() -> Self {
         Self::ALL
-    }
-}
-
-/// Settings that go with the theme but are not part of it: ordinary
-/// settings that a configuration profile may change, like the theme's
-/// choice itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ThemeOptions {
-    /// The volume of sounds relative to speech.
-    pub sound_volume: SoundVolume,
-    /// Whether sounds play during say-all.
-    pub sounds_during_say_all: bool,
-    /// Whether indications reported by sound alone are spoken as well, to
-    /// learn a theme's sounds.
-    pub speak_sounded_indications: bool,
-}
-
-impl Default for ThemeOptions {
-    fn default() -> Self {
-        Self {
-            sound_volume: SoundVolume(100),
-            sounds_during_say_all: true,
-            speak_sounded_indications: false,
-        }
-    }
-}
-
-/// The volume of sounds relative to speech, from 0 to 100 however it was
-/// written: one past 100 is 100 as it is made or read from a file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(transparent)]
-pub struct SoundVolume(u8);
-
-impl SoundVolume {
-    /// `percent`, 100 when past it.
-    #[must_use]
-    pub fn new(percent: u8) -> Self {
-        Self(percent.min(100))
-    }
-
-    /// The volume in percent.
-    #[must_use]
-    pub fn get(self) -> u8 {
-        self.0
-    }
-}
-
-impl<'de> Deserialize<'de> for SoundVolume {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        u8::deserialize(deserializer).map(Self::new)
     }
 }
 

@@ -40,8 +40,11 @@ fn cores_first_lines_are_its_reads_then_the_reducers_start() {
         .map(|variable| variable.name.as_str())
         .collect();
     assert_eq!(names, first::VARIABLES);
-    let (settings, unread) = first::settings(&read, folder.path());
-    assert!(unread.is_none(), "{unread:?}");
+    let loaded = first::loaded(&read, folder.path());
+    assert!(
+        matches!(loaded, verbatim_config::Loaded::File(_)),
+        "{loaded:?}"
+    );
     let pids = verbatim_core_shell_logic::start::ignored_pids(&read).expect("no ignored processes");
     let _ignored = verbatim_core_shell::windows::hold_ignored(&pids, memory.recorder);
     let ProcessRead::Running { created, .. } = read_process(this_process()) else {
@@ -55,8 +58,6 @@ fn cores_first_lines_are_its_reads_then_the_reducers_start() {
     let sent = recorder.send(
         Route::CoreStart,
         Reducing {
-            settings: settings.reader,
-            speech: verbatim_model::synth::SpeechSettings::default(),
             own,
             own_integrity: verbatim_core_rewrite::Integrity::Level(0x2000),
             windows: Some(26100),
