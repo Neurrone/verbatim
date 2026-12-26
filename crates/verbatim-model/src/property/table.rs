@@ -41,6 +41,17 @@ macro_rules! detail {
     };
 }
 
+/// Marks a property whose reader the table says is UI Automation's cache.
+macro_rules! cached {
+    (UIA, $id:ident) => {
+        impl crate::property::CachedProperty for $id {}
+    };
+    (UIA_AND_MSAA, $id:ident) => {
+        impl crate::property::CachedProperty for $id {}
+    };
+    ($apis:ident, $id:ident) => {};
+}
+
 /// Declares the properties. A line is a property's docs, its id, its name as
 /// an extension names it, its [`ValueKind`], which of [`PropertyApis`]'
 /// constants says what reads it, and the [`NodeDetail`] whose setting switches
@@ -102,6 +113,8 @@ macro_rules! properties {
                         PropertyValue::$kind(value)
                     }
                 }
+
+                cached!($apis, $id);
             )+
         }
     };
@@ -114,7 +127,7 @@ properties! {
     Role, "role", Role, UIA_AND_MSAA;
     /// The value: a field's text, a slider's position, a combo box's
     /// selection.
-    Value, "value", Text, UIA_AND_MSAA;
+    Value, "value", Text, UIA_RULE_AND_MSAA;
     /// The normalized states.
     States, "states", States, UIA_AND_MSAA;
     /// The description, when it adds to the name.
@@ -138,7 +151,7 @@ properties! {
     /// The process that serves the object.
     Process, "process", Process, UIA_AND_MSAA;
     /// UI Automation's runtime id.
-    RuntimeId, "runtime id", RuntimeId, UIA;
+    RuntimeId, "runtime id", RuntimeId, UIA_RULE;
     /// Whether the object has the keyboard focus.
     HasKeyboardFocus, "has keyboard focus", Flag, UIA;
     /// Whether the object has a text pattern.
@@ -158,7 +171,7 @@ properties! {
     /// search field); else whether its controller-for relation names any
     /// element, read live, as NVDA's `EditableTextWithSuggestions` reads
     /// `controllerFor` when it handles the change.
-    Suggestions, "suggestions", Flag, UIA;
+    Suggestions, "suggestions", Flag, UIA_RULE;
     /// Whether the object has UI Automation's `Value` pattern.
     HasValuePattern, "has value pattern", Flag, UIA;
     /// Whether the object's `Value` pattern says that its value cannot be
@@ -259,7 +272,7 @@ properties! {
     /// Automation's second selection pattern counts them: none for one that names no
     /// such container, or whose container has no such pattern. NVDA leaves "selected"
     /// out of a focus that is the only one (`nvda/source/speech/speech.py` 797 to 816).
-    SelectedInContainer, "selected in its container", Count, UIA;
+    SelectedInContainer, "selected in its container", Count, UIA_RULE;
     /// Whether the text of a control can be selected, as its UI Automation text
     /// pattern says (`SupportedTextSelection`): none for one whose role alone
     /// makes its text navigable ([`Role::has_navigable_text`]) or that has no
@@ -267,7 +280,7 @@ properties! {
     /// text can be (`nvda/source/NVDAObjects/UIA/__init__.py` 1481 to 1491).
     ///
     /// [`Role::has_navigable_text`]: crate::Role::has_navigable_text
-    TextCanBeSelected, "text can be selected", Flag, UIA;
+    TextCanBeSelected, "text can be selected", Flag, UIA_RULE;
     /// How many lines a control's window says it has (`EM_GETLINECOUNT`), read
     /// only where NVDA reads it: the window's caret is in it and blinks, and
     /// nothing else makes the control one that edits text. None anywhere else, and
@@ -275,19 +288,19 @@ properties! {
     /// NVDA takes a window with lines as an edit field it does not know, and one
     /// with none as drawn text (`nvda/source/NVDAObjects/window/__init__.py` 138
     /// to 148).
-    WindowLineCount, "window line count", Count, UIA_AND_MSAA;
+    WindowLineCount, "window line count", Count, UIA_RULE_AND_MSAA;
     /// The runtime id of the grid a cell is in, which tells which table it is:
     /// NVDA's `tableID` (`nvda/source/NVDAObjects/UIA/__init__.py` 2322 to
     /// 2334). None for what is no cell.
-    ContainingGrid, "containing grid", RuntimeId, UIA;
+    ContainingGrid, "containing grid", RuntimeId, UIA_RULE;
     /// The texts of a cell's row headers but itself, with spaces between, those
     /// with none left out: NVDA's `rowHeaderText`
     /// (`nvda/source/NVDAObjects/UIA/__init__.py` 2266 to 2281). None for what
     /// is no cell of a table. Reading it calls the application for each header.
-    RowHeaderText, "row header text", Text, UIA;
+    RowHeaderText, "row header text", Text, UIA_RULE;
     /// The texts of a cell's column headers, as [`Self::RowHeaderText`] (2294 to
     /// 2309).
-    ColumnHeaderText, "column header text", Text, UIA;
+    ColumnHeaderText, "column header text", Text, UIA_RULE;
     /// The control id of the object's own window, or of its nearest
     /// ancestor's, 0 for a window with none: NVDA's `windowControlID`, read
     /// from Windows with no call into the application.
@@ -303,7 +316,7 @@ properties! {
     /// The runtime ids of the elements it controls (`ControllerFor`), as a
     /// search box controls its suggestions (`nvda/source/NVDAObjects/__init__.py`
     /// 1314). None for one that names none.
-    ControllerFor, "controller for", RuntimeIds, UIA;
+    ControllerFor, "controller for", RuntimeIds, UIA_RULE;
     /// How urgent the changes of a live region are, none for an element that
     /// does not say.
     LiveSetting, "live setting", LiveSetting, UIA;

@@ -6,7 +6,7 @@ use verbatim_model::property::{Number, PropertyValue};
 use verbatim_model::{
     CellPosition, LiveSetting, Pid, Role, State, StateSet, TableCounts, WindowHandle,
 };
-use verbatim_protocol::peer::{AppFailure, CachedId, UiaProperty};
+use verbatim_protocol::peer::{AppFailure, UiaProperty};
 use verbatim_windows_calls::api::program::{ReadOnly, Shape, StepRead};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{Gated, Witnessed};
@@ -17,7 +17,7 @@ use super::roles::role_of_type;
 use super::table_facts::Headers;
 use super::{Asked, Nearest, cached, class_above, facts, own_window_read, rect, uia};
 use crate::answers::{self, Attribute};
-use crate::api_reads::{self, CachedRead, UiaConversion, UiaRead, uia_read};
+use crate::api_reads::{CachedRead, UiaConversion, UiaRead, uia_read};
 use crate::platform::{
     Access, Ancestor, Apis, Call, CallError, CallErrorExt as _, CallbackApis, Platform, Tally,
     Value, WindowFacts, WindowReads,
@@ -173,8 +173,8 @@ impl<A: CallbackApis + Witnessed> Cached<'_, A> {
         Ok((first, second))
     }
 
-    pub(super) fn read(&mut self, id: CachedId) -> Call<Option<PropertyValue>> {
-        let CachedRead { ids, conversion } = api_reads::cached(id);
+    pub(super) fn read(&mut self, read: CachedRead) -> Call<Option<PropertyValue>> {
+        let CachedRead { ids, conversion } = read;
         let [first, rest @ ..] = ids else {
             return Ok(None);
         };
@@ -483,7 +483,7 @@ impl Told {
 impl<P: Apis> Uia<'_, P> {
     pub(super) fn read(&mut self, property: UiaProperty) -> Call<Option<PropertyValue>> {
         Ok(match uia_read(property).ok_or(CallError::Defect)? {
-            UiaRead::Cached(id) => match self.cached().read(id)? {
+            UiaRead::Cached(_, read) => match self.cached().read(read)? {
                 Some(PropertyValue::States(mut states)) => {
                     if self.document_is_read_only()? {
                         states.insert(State::ReadOnly);

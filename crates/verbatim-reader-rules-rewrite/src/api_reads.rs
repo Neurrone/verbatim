@@ -11,7 +11,7 @@
 //! each API.
 
 use verbatim_log::{self as log, Category};
-use verbatim_model::property::{PROPERTIES, PropertyId, ValueKind};
+use verbatim_model::property::{PROPERTIES, PropertyId, UiaBy, ValueKind};
 use verbatim_protocol::peer::{CachedId, Ia2Property, MsaaProperty, UiaProperty};
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
@@ -23,7 +23,7 @@ use crate::values::uia;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UiaRead {
     /// From the cache, as [`cached`] says.
-    Cached(CachedId),
+    Cached(CachedId, CachedRead),
     /// The `Value` pattern's value, else the range value as text: from the
     /// cache, but for a combo box or a looping selector's list with no
     /// `Value` pattern, whose value is the live name of its first selected
@@ -63,7 +63,7 @@ impl UiaRead {
     #[must_use]
     pub const fn ids(self) -> &'static [UiaPropertyId] {
         match self {
-            Self::Cached(id) => cached(id).ids,
+            Self::Cached(_, read) => read.ids,
             Self::Value => &[uia::VALUE],
             Self::RuntimeId => &[],
             Self::Suggestions => &[uia::HAS_TEXT, uia::AUTOMATION_ID, uia::CONTROLLER_FOR],
@@ -80,7 +80,7 @@ impl UiaRead {
     #[must_use]
     pub const fn gives(self) -> ValueKind {
         match self {
-            Self::Cached(id) => cached(id).conversion.gives(),
+            Self::Cached(_, read) => read.conversion.gives(),
             Self::Value | Self::RowHeaderText | Self::ColumnHeaderText => ValueKind::Text,
             Self::RuntimeId | Self::ContainingGrid => ValueKind::RuntimeId,
             Self::ControllerFor => ValueKind::RuntimeIds,
@@ -101,16 +101,17 @@ impl UiaRead {
     pub const fn can_miss(self) -> bool {
         !matches!(
             self,
-            Self::Cached(
-                CachedId::WindowClass
-                    | CachedId::WindowShown
-                    | CachedId::WindowControlId
-                    | CachedId::TopLevelWindowClass
-                    | CachedId::IsContent
-                    | CachedId::ProviderDescription
-                    | CachedId::Process
-                    | CachedId::LegacyState
-                    | CachedId::Offscreen
+            Self::Cached(id, _) if matches!(
+                id.id(),
+                PropertyId::WindowClass
+                    | PropertyId::WindowShown
+                    | PropertyId::WindowControlId
+                    | PropertyId::TopLevelWindowClass
+                    | PropertyId::IsContent
+                    | PropertyId::ProviderDescription
+                    | PropertyId::Process
+                    | PropertyId::LegacyState
+                    | PropertyId::Offscreen
             )
         )
     }
@@ -405,14 +406,17 @@ impl Ia2Read {
     }
 }
 
-/// How the cached property `id` is read: exhaustive, so a new one names its
-/// read here.
+/// How the property `id` is read from the cache, `None` when it is not.
 #[must_use]
-pub const fn cached(id: CachedId) -> CachedRead {
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "the check below holds what is read here to the table's `apis`"
+)]
+pub const fn cached(id: PropertyId) -> Option<CachedRead> {
     let (ids, conversion): (&'static [UiaPropertyId], UiaConversion) = match id {
-        CachedId::Name => (&[uia::NAME], UiaConversion::Text),
-        CachedId::Role => (&[uia::CONTROL_TYPE], UiaConversion::ControlTypeToRole),
-        CachedId::States => (
+        PropertyId::Name => (&[uia::NAME], UiaConversion::Text),
+        PropertyId::Role => (&[uia::CONTROL_TYPE], UiaConversion::ControlTypeToRole),
+        PropertyId::States => (
             &[
                 uia::HAS_KEYBOARD_FOCUS,
                 uia::IS_KEYBOARD_FOCUSABLE,
@@ -431,34 +435,34 @@ pub const fn cached(id: CachedId) -> CachedRead {
             ],
             UiaConversion::States,
         ),
-        CachedId::Description => (
+        PropertyId::Description => (
             &[uia::FULL_DESCRIPTION, uia::HELP_TEXT],
             UiaConversion::FirstText,
         ),
-        CachedId::KeyboardShortcut => (
+        PropertyId::KeyboardShortcut => (
             &[uia::ACCESS_KEY, uia::ACCELERATOR_KEY],
             UiaConversion::Shortcut,
         ),
-        CachedId::PositionInSet => (&[uia::POSITION_IN_SET], UiaConversion::Count),
-        CachedId::SetSize => (&[uia::SIZE_OF_SET], UiaConversion::Count),
-        CachedId::Level => (&[uia::LEVEL], UiaConversion::Count),
-        CachedId::Rect => (&[uia::BOUNDING_RECTANGLE], UiaConversion::Rect),
-        CachedId::ClassName => (&[uia::CLASS_NAME], UiaConversion::Text),
-        CachedId::AutomationId => (&[uia::AUTOMATION_ID], UiaConversion::Text),
-        CachedId::NativeWindow => (&[uia::NATIVE_WINDOW], UiaConversion::Window),
-        CachedId::Process => (&[uia::PROCESS_ID], UiaConversion::Process),
-        CachedId::HasKeyboardFocus => (&[uia::HAS_KEYBOARD_FOCUS], UiaConversion::Flag),
-        CachedId::HasTextPattern => (&[uia::HAS_TEXT], UiaConversion::Flag),
-        CachedId::RangeValue => (&[uia::RANGE_VALUE], UiaConversion::Number),
-        CachedId::Cell => (
+        PropertyId::PositionInSet => (&[uia::POSITION_IN_SET], UiaConversion::Count),
+        PropertyId::SetSize => (&[uia::SIZE_OF_SET], UiaConversion::Count),
+        PropertyId::Level => (&[uia::LEVEL], UiaConversion::Count),
+        PropertyId::Rect => (&[uia::BOUNDING_RECTANGLE], UiaConversion::Rect),
+        PropertyId::ClassName => (&[uia::CLASS_NAME], UiaConversion::Text),
+        PropertyId::AutomationId => (&[uia::AUTOMATION_ID], UiaConversion::Text),
+        PropertyId::NativeWindow => (&[uia::NATIVE_WINDOW], UiaConversion::Window),
+        PropertyId::Process => (&[uia::PROCESS_ID], UiaConversion::Process),
+        PropertyId::HasKeyboardFocus => (&[uia::HAS_KEYBOARD_FOCUS], UiaConversion::Flag),
+        PropertyId::HasTextPattern => (&[uia::HAS_TEXT], UiaConversion::Flag),
+        PropertyId::RangeValue => (&[uia::RANGE_VALUE], UiaConversion::Number),
+        PropertyId::Cell => (
             &[uia::GRID_ITEM_ROW, uia::GRID_ITEM_COLUMN],
             UiaConversion::Cell,
         ),
-        CachedId::TableCounts => (
+        PropertyId::TableCounts => (
             &[uia::GRID_ROW_COUNT, uia::GRID_COLUMN_COUNT],
             UiaConversion::TableCounts,
         ),
-        CachedId::ValueFromSelection => (
+        PropertyId::ValueFromSelection => (
             &[
                 uia::CONTROL_TYPE,
                 uia::CLASS_NAME,
@@ -466,10 +470,10 @@ pub const fn cached(id: CachedId) -> CachedRead {
             ],
             UiaConversion::ValueFromSelection,
         ),
-        CachedId::HasValuePattern => (&[uia::IS_VALUE_PATTERN_AVAILABLE], UiaConversion::Flag),
-        CachedId::ValueIsReadOnly => (&[uia::VALUE_IS_READ_ONLY], UiaConversion::Flag),
-        CachedId::WindowClass => (&[uia::NATIVE_WINDOW], UiaConversion::NearestWindowClass),
-        CachedId::ComboBoxList => (
+        PropertyId::HasValuePattern => (&[uia::IS_VALUE_PATTERN_AVAILABLE], UiaConversion::Flag),
+        PropertyId::ValueIsReadOnly => (&[uia::VALUE_IS_READ_ONLY], UiaConversion::Flag),
+        PropertyId::WindowClass => (&[uia::NATIVE_WINDOW], UiaConversion::NearestWindowClass),
+        PropertyId::ComboBoxList => (
             &[
                 uia::CONTROL_TYPE,
                 uia::FRAMEWORK_ID,
@@ -480,42 +484,45 @@ pub const fn cached(id: CachedId) -> CachedRead {
             ],
             UiaConversion::WinFormsComboBoxList,
         ),
-        CachedId::WindowShown => (&[uia::NATIVE_WINDOW], UiaConversion::NearestWindowShown),
-        CachedId::IsContent => (
+        PropertyId::WindowShown => (&[uia::NATIVE_WINDOW], UiaConversion::NearestWindowShown),
+        PropertyId::IsContent => (
             &[uia::IS_CONTROL_ELEMENT, uia::IS_CONTENT_ELEMENT],
             UiaConversion::ControlAndContent,
         ),
-        CachedId::ListShortcut => (
+        PropertyId::ListShortcut => (
             &[uia::ACCESS_KEY, uia::ACCELERATOR_KEY, uia::CONTROL_TYPE],
             UiaConversion::ListShortcut,
         ),
-        CachedId::FrameworkId => (&[uia::FRAMEWORK_ID], UiaConversion::Text),
-        CachedId::ProviderDescription => (&[uia::PROVIDER_DESCRIPTION], UiaConversion::Text),
-        CachedId::Offscreen => (&[uia::IS_OFFSCREEN], UiaConversion::Flag),
-        CachedId::ItemStatus => (&[uia::ITEM_STATUS], UiaConversion::Text),
-        CachedId::ControlType => (&[uia::CONTROL_TYPE], UiaConversion::ControlType),
-        CachedId::RowSpan => (&[uia::GRID_ITEM_ROW_SPAN], UiaConversion::Count),
-        CachedId::ColumnSpan => (&[uia::GRID_ITEM_COLUMN_SPAN], UiaConversion::Count),
-        CachedId::LocalizedControlType => (&[uia::LOCALIZED_CONTROL_TYPE], UiaConversion::Text),
-        CachedId::AriaRole => (&[uia::ARIA_ROLE], UiaConversion::Text),
-        CachedId::AriaProperties => (&[uia::ARIA_PROPERTIES], UiaConversion::Text),
-        CachedId::LandmarkType => (&[uia::LANDMARK_TYPE], UiaConversion::LandmarkType),
-        CachedId::HasTablePattern => (&[uia::IS_TABLE_PATTERN_AVAILABLE], UiaConversion::Flag),
-        CachedId::HasInvokePattern => (&[uia::IS_INVOKE_PATTERN_AVAILABLE], UiaConversion::Flag),
-        CachedId::WindowControlId => (&[uia::NATIVE_WINDOW], UiaConversion::NearestWindowControlId),
-        CachedId::ParentWindowClass => (
+        PropertyId::FrameworkId => (&[uia::FRAMEWORK_ID], UiaConversion::Text),
+        PropertyId::ProviderDescription => (&[uia::PROVIDER_DESCRIPTION], UiaConversion::Text),
+        PropertyId::Offscreen => (&[uia::IS_OFFSCREEN], UiaConversion::Flag),
+        PropertyId::ItemStatus => (&[uia::ITEM_STATUS], UiaConversion::Text),
+        PropertyId::ControlType => (&[uia::CONTROL_TYPE], UiaConversion::ControlType),
+        PropertyId::RowSpan => (&[uia::GRID_ITEM_ROW_SPAN], UiaConversion::Count),
+        PropertyId::ColumnSpan => (&[uia::GRID_ITEM_COLUMN_SPAN], UiaConversion::Count),
+        PropertyId::LocalizedControlType => (&[uia::LOCALIZED_CONTROL_TYPE], UiaConversion::Text),
+        PropertyId::AriaRole => (&[uia::ARIA_ROLE], UiaConversion::Text),
+        PropertyId::AriaProperties => (&[uia::ARIA_PROPERTIES], UiaConversion::Text),
+        PropertyId::LandmarkType => (&[uia::LANDMARK_TYPE], UiaConversion::LandmarkType),
+        PropertyId::HasTablePattern => (&[uia::IS_TABLE_PATTERN_AVAILABLE], UiaConversion::Flag),
+        PropertyId::HasInvokePattern => (&[uia::IS_INVOKE_PATTERN_AVAILABLE], UiaConversion::Flag),
+        PropertyId::WindowControlId => {
+            (&[uia::NATIVE_WINDOW], UiaConversion::NearestWindowControlId)
+        }
+        PropertyId::ParentWindowClass => (
             &[uia::NATIVE_WINDOW],
             UiaConversion::NearestWindowParentClass,
         ),
-        CachedId::TopLevelWindowClass => (
+        PropertyId::TopLevelWindowClass => (
             &[uia::NATIVE_WINDOW],
             UiaConversion::NearestWindowTopLevelClass,
         ),
-        CachedId::LiveSetting => (&[uia::LIVE_SETTING], UiaConversion::LiveSetting),
-        CachedId::LegacyState => (&[uia::LEGACY_STATE], UiaConversion::Integer),
-        CachedId::LegacyDescription => (&[uia::LEGACY_DESCRIPTION], UiaConversion::Text),
+        PropertyId::LiveSetting => (&[uia::LIVE_SETTING], UiaConversion::LiveSetting),
+        PropertyId::LegacyState => (&[uia::LEGACY_STATE], UiaConversion::Integer),
+        PropertyId::LegacyDescription => (&[uia::LEGACY_DESCRIPTION], UiaConversion::Text),
+        _ => return None,
     };
-    CachedRead { ids, conversion }
+    Some(CachedRead { ids, conversion })
 }
 
 /// How UI Automation reads `id`, `None` when it does not.
@@ -526,62 +533,20 @@ pub const fn cached(id: CachedId) -> CachedRead {
 )]
 pub const fn uia(id: PropertyId) -> Option<UiaRead> {
     Some(match id {
-        PropertyId::Name => UiaRead::Cached(CachedId::Name),
-        PropertyId::Role => UiaRead::Cached(CachedId::Role),
-        PropertyId::States => UiaRead::Cached(CachedId::States),
-        PropertyId::Description => UiaRead::Cached(CachedId::Description),
-        PropertyId::KeyboardShortcut => UiaRead::Cached(CachedId::KeyboardShortcut),
-        PropertyId::PositionInSet => UiaRead::Cached(CachedId::PositionInSet),
-        PropertyId::SetSize => UiaRead::Cached(CachedId::SetSize),
-        PropertyId::Level => UiaRead::Cached(CachedId::Level),
-        PropertyId::Rect => UiaRead::Cached(CachedId::Rect),
-        PropertyId::ClassName => UiaRead::Cached(CachedId::ClassName),
-        PropertyId::AutomationId => UiaRead::Cached(CachedId::AutomationId),
-        PropertyId::NativeWindow => UiaRead::Cached(CachedId::NativeWindow),
-        PropertyId::Process => UiaRead::Cached(CachedId::Process),
-        PropertyId::HasKeyboardFocus => UiaRead::Cached(CachedId::HasKeyboardFocus),
-        PropertyId::HasTextPattern => UiaRead::Cached(CachedId::HasTextPattern),
-        PropertyId::RangeValue => UiaRead::Cached(CachedId::RangeValue),
-        PropertyId::Cell => UiaRead::Cached(CachedId::Cell),
-        PropertyId::TableCounts => UiaRead::Cached(CachedId::TableCounts),
-        PropertyId::ValueFromSelection => UiaRead::Cached(CachedId::ValueFromSelection),
-        PropertyId::HasValuePattern => UiaRead::Cached(CachedId::HasValuePattern),
-        PropertyId::ValueIsReadOnly => UiaRead::Cached(CachedId::ValueIsReadOnly),
-        PropertyId::WindowClass => UiaRead::Cached(CachedId::WindowClass),
-        PropertyId::ComboBoxList => UiaRead::Cached(CachedId::ComboBoxList),
-        PropertyId::WindowShown => UiaRead::Cached(CachedId::WindowShown),
-        PropertyId::IsContent => UiaRead::Cached(CachedId::IsContent),
-        PropertyId::ListShortcut => UiaRead::Cached(CachedId::ListShortcut),
         PropertyId::Value => UiaRead::Value,
         PropertyId::RuntimeId => UiaRead::RuntimeId,
         PropertyId::Suggestions => UiaRead::Suggestions,
-        PropertyId::FrameworkId => UiaRead::Cached(CachedId::FrameworkId),
-        PropertyId::ProviderDescription => UiaRead::Cached(CachedId::ProviderDescription),
-        PropertyId::Offscreen => UiaRead::Cached(CachedId::Offscreen),
-        PropertyId::ItemStatus => UiaRead::Cached(CachedId::ItemStatus),
-        PropertyId::ControlType => UiaRead::Cached(CachedId::ControlType),
-        PropertyId::RowSpan => UiaRead::Cached(CachedId::RowSpan),
-        PropertyId::ColumnSpan => UiaRead::Cached(CachedId::ColumnSpan),
-        PropertyId::LocalizedControlType => UiaRead::Cached(CachedId::LocalizedControlType),
-        PropertyId::AriaRole => UiaRead::Cached(CachedId::AriaRole),
-        PropertyId::AriaProperties => UiaRead::Cached(CachedId::AriaProperties),
-        PropertyId::LandmarkType => UiaRead::Cached(CachedId::LandmarkType),
-        PropertyId::HasTablePattern => UiaRead::Cached(CachedId::HasTablePattern),
-        PropertyId::HasInvokePattern => UiaRead::Cached(CachedId::HasInvokePattern),
         PropertyId::ContainingGrid => UiaRead::ContainingGrid,
         PropertyId::SelectedInContainer => UiaRead::SelectedInContainer,
         PropertyId::TextCanBeSelected => UiaRead::TextCanBeSelected,
         PropertyId::WindowLineCount => UiaRead::WindowLineCount,
         PropertyId::RowHeaderText => UiaRead::RowHeaderText,
         PropertyId::ColumnHeaderText => UiaRead::ColumnHeaderText,
-        PropertyId::WindowControlId => UiaRead::Cached(CachedId::WindowControlId),
-        PropertyId::ParentWindowClass => UiaRead::Cached(CachedId::ParentWindowClass),
-        PropertyId::TopLevelWindowClass => UiaRead::Cached(CachedId::TopLevelWindowClass),
         PropertyId::ControllerFor => UiaRead::ControllerFor,
-        PropertyId::LiveSetting => UiaRead::Cached(CachedId::LiveSetting),
-        PropertyId::LegacyState => UiaRead::Cached(CachedId::LegacyState),
-        PropertyId::LegacyDescription => UiaRead::Cached(CachedId::LegacyDescription),
-        _ => return None,
+        _ => match (CachedId::of(id), cached(id)) {
+            (Some(id), Some(read)) => UiaRead::Cached(id, read),
+            _ => return None,
+        },
     })
 }
 
@@ -644,7 +609,10 @@ pub const fn ia2(id: PropertyId) -> Option<Ia2Read> {
 const _: () = {
     let mut rest = PROPERTIES;
     while let [entry, after @ ..] = rest {
-        assert!(uia(entry.id).is_some() == entry.apis.uia);
+        assert!(uia(entry.id).is_some() == entry.apis.uia.is_some());
+        let of_cache = matches!(entry.apis.uia, Some(UiaBy::Cache));
+        assert!(cached(entry.id).is_some() == of_cache);
+        assert!(matches!(uia(entry.id), Some(UiaRead::Cached(..))) == of_cache);
         assert!(msaa(entry.id).is_some() == entry.apis.msaa);
         assert!(ia2(entry.id).is_some() == entry.apis.ia2);
         rest = after;
@@ -663,6 +631,16 @@ pub fn uia_read(property: UiaProperty) -> Option<UiaRead> {
             "a UI Automation property has no UI Automation read");
     }
     read
+}
+
+/// How `property` is read from the cache. Its `None` is a defect arm, as
+/// [`uia_read`]'s is.
+#[must_use]
+pub fn cached_read(property: CachedId) -> Option<CachedRead> {
+    let UiaRead::Cached(_, read) = uia_read(property.into())? else {
+        return None;
+    };
+    Some(read)
 }
 
 /// How MSAA reads `property`. Its `None` is a defect arm, as
@@ -714,7 +692,7 @@ mod tests {
     #[test]
     fn a_cached_property_is_read_as_itself() {
         for entry in PROPERTIES {
-            if let Some(UiaRead::Cached(id)) = uia(entry.id) {
+            if let Some(UiaRead::Cached(id, _)) = uia(entry.id) {
                 assert_eq!(id.id(), entry.id);
             }
         }

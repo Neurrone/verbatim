@@ -29,7 +29,7 @@ pub(in crate::machinery) fn judge_event(
         Err(NoAnswer::Defect) => return Err(Decision::Dropped(Dropped::ReaderBroke)),
         Ok(None) | Err(NoAnswer::Gone | NoAnswer::Failed(_)) => None,
     };
-    let named = Named::tested(tell.event.kind(), tell.event.property());
+    let named = Named::tested(tell.event.kind(), tell.event.changed());
     match should_accept(named, facts, background, requested) {
         Acceptance::Accepted(_) => Ok(()),
         Acceptance::Refused(why) => Err(Decision::Refused(Refusal::Acceptance(why))),

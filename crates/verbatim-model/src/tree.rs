@@ -466,54 +466,55 @@ impl Role {
     ];
 }
 
-/// One state a node can carry; combined in a [`StateSet`].
+/// One state a node can carry; combined in a [`StateSet`], whose number holds
+/// each at its own, so a state's number never changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum State {
     /// Has keyboard focus right now.
-    Focused,
+    Focused = 0,
     /// Can accept keyboard focus.
-    Focusable,
+    Focusable = 1,
     /// Selected within its container.
-    Selected,
+    Selected = 2,
     /// Can be selected within its container.
-    Selectable,
+    Selectable = 3,
     /// Checked (check box, menu item, toggle).
-    Checked,
+    Checked = 4,
     /// In the indeterminate, half-checked state.
-    Mixed,
+    Mixed = 5,
     /// Disabled or unavailable.
-    Disabled,
+    Disabled = 6,
     /// Read-only.
-    ReadOnly,
+    ReadOnly = 7,
     /// Expanded (combo box, tree item, expander).
-    Expanded,
+    Expanded = 8,
     /// Collapsed.
-    Collapsed,
+    Collapsed = 9,
     /// Pressed (toggle button).
-    Pressed,
+    Pressed = 10,
     /// Opens a submenu or popup.
-    HasPopup,
+    HasPopup = 11,
     /// Scrolled or positioned out of view.
-    Offscreen,
+    Offscreen = 12,
     /// Busy loading or updating.
-    Busy,
+    Busy = 13,
     /// Its contents are hidden, as a password field's are.
-    Protected,
+    Protected = 14,
     /// Must be filled in before a form is submitted.
-    Required,
+    Required = 15,
     /// Its contents are not valid.
-    InvalidEntry,
+    InvalidEntry = 16,
     /// Can be checked, though its role does not say so (a list item or
     /// menu item with a check box).
-    Checkable,
+    Checkable = 17,
     /// Edits more than one line: a standard edit control made multi-line,
     /// spoken "multi line" as NVDA speaks it.
-    Multiline,
+    Multiline = 18,
     /// A link that has been visited (MSAA `STATE_SYSTEM_TRAVERSED`).
-    Visited,
+    Visited = 19,
     /// Linked to other objects (MSAA `STATE_SYSTEM_LINKED`).
-    Linked,
+    Linked = 20,
     /// Not visible: MSAA `STATE_SYSTEM_INVISIBLE` on an object read
     /// through MSAA, and the plain window of a ghost destroyed while it
     /// was the focus; a window that exists, read from Windows' own state,
@@ -523,31 +524,31 @@ pub enum State {
     /// 910 to 913, `_get_presentationType`, and 1164 to 1170,
     /// `_get_isPresentableFocusAncestor`). UI Automation's `IsOffscreen` is [`State::Offscreen`],
     /// not this.
-    Invisible,
+    Invisible = 21,
     /// A toggle button in its indeterminate state, spoken "half pressed"
     /// as NVDA speaks it.
-    HalfPressed,
+    HalfPressed = 22,
     /// More than one of its items can be selected at once.
-    MultiSelectable,
+    MultiSelectable = 23,
     /// Has a comment attached.
-    HasComment,
+    HasComment = 24,
     /// Is being dragged.
-    Dragging,
+    Dragging = 25,
     /// Its text can be edited, by `IAccessible2`'s word.
-    Editable,
+    Editable = 26,
     /// Takes all input until it is closed.
-    Modal,
+    Modal = 27,
     /// Offers completions of what is typed.
-    Autocomplete,
+    Autocomplete = 28,
     /// Minimised.
-    Iconified,
+    Iconified = 29,
     /// Pinned in its place, as a browser's tab.
-    Pinned,
+    Pinned = 30,
     /// No longer stands for anything on the screen, by `IAccessible2`'s word
     /// or because its states could not be asked.
-    Defunct,
+    Defunct = 31,
     /// On, of a switch.
-    On,
+    On = 32,
 }
 
 impl State {
@@ -588,49 +589,13 @@ impl State {
         State::On,
     ];
 
-    /// The state's position in declaration order, which is its bit in a
-    /// [`StateSet`]'s serialized mask; spelled out, since a discriminant
-    /// has no `From` conversion.
-    const fn index(self) -> u32 {
-        match self {
-            Self::Focused => 0,
-            Self::Focusable => 1,
-            Self::Selected => 2,
-            Self::Selectable => 3,
-            Self::Checked => 4,
-            Self::Mixed => 5,
-            Self::Disabled => 6,
-            Self::ReadOnly => 7,
-            Self::Expanded => 8,
-            Self::Collapsed => 9,
-            Self::Pressed => 10,
-            Self::HasPopup => 11,
-            Self::Offscreen => 12,
-            Self::Busy => 13,
-            Self::Protected => 14,
-            Self::Required => 15,
-            Self::InvalidEntry => 16,
-            Self::Checkable => 17,
-            Self::Multiline => 18,
-            Self::Visited => 19,
-            Self::Linked => 20,
-            Self::Invisible => 21,
-            Self::HalfPressed => 22,
-            Self::MultiSelectable => 23,
-            Self::HasComment => 24,
-            Self::Dragging => 25,
-            Self::Editable => 26,
-            Self::Modal => 27,
-            Self::Autocomplete => 28,
-            Self::Iconified => 29,
-            Self::Pinned => 30,
-            Self::Defunct => 31,
-            Self::On => 32,
-        }
-    }
-
+    /// The state's bit in a [`StateSet`]: its number where it is declared.
+    #[expect(
+        clippy::as_conversions,
+        reason = "a variant's number has no other conversion"
+    )]
     const fn bit(self) -> u64 {
-        1 << self.index()
+        1 << self as u64
     }
 }
 
@@ -916,27 +881,13 @@ use crate::NodeId;
 mod tests {
     use super::*;
 
-    /// A state's bit in the serialized mask is its declaration order, so a
-    /// reordered or inserted variant cannot change the wire mask unseen.
+    /// The states' numbers, each at its declaration, are the first ones, in
+    /// the order the states are listed.
     #[test]
-    fn each_states_index_is_its_declaration_order() {
-        let indexes: Vec<(State, u32)> = State::ALL
-            .iter()
-            .map(|&state| (state, state.index()))
-            .collect();
-        let declared: Vec<(State, u32)> = State::ALL
-            .iter()
-            .map(|&state| (state, u32::from(state as u8)))
-            .collect();
-        assert_eq!(indexes, declared);
-        let positions: Vec<u32> = (0..33).collect();
-        assert_eq!(
-            indexes
-                .iter()
-                .map(|&(_, index)| index)
-                .collect::<Vec<u32>>(),
-            positions
-        );
+    fn each_states_number_is_its_place_in_the_list() {
+        let bits: Vec<u64> = State::ALL.iter().map(|state| state.bit()).collect();
+        let places: Vec<u64> = (0..State::ALL.len()).map(|place| 1 << place).collect();
+        assert_eq!(bits, places);
     }
 
     /// A set is a number in a recording: one written before the set was

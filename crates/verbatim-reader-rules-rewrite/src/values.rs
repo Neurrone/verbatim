@@ -23,7 +23,9 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_windows_calls::api::{UiaCacheApi, Witnessed};
 
 use crate::answers::windows::thread_focus;
-use crate::api_reads::{self, MsaaRead, UiaConversion, UiaRead, WindowRead, msaa_read, uia_read};
+use crate::api_reads::{
+    MsaaRead, UiaConversion, UiaRead, WindowRead, cached_read, msaa_read, uia_read,
+};
 use crate::platform::{
     Access, Ancestor, Call, CallError, CallErrorExt as _, GoneBy, LineCount, PlainFacts, Platform,
     Read, Value, WindowFacts, Windows,
@@ -196,7 +198,7 @@ const VALUE: &[UiaPropertyId] = &[
 /// can miss what its rule asks.
 const fn rule_reads(read: UiaRead) -> &'static [UiaPropertyId] {
     let conversion = match read {
-        UiaRead::Cached(id) => api_reads::cached(id).conversion,
+        UiaRead::Cached(_, read) => read.conversion,
         UiaRead::Value => return VALUE,
         UiaRead::TextCanBeSelected | UiaRead::WindowLineCount => return ROLE,
         UiaRead::RuntimeId
@@ -358,6 +360,10 @@ pub(crate) fn read_among<P: Apis>(
 /// # Errors
 ///
 /// [`CallError`] when a read of its window's facts was refused.
+#[expect(
+    clippy::wildcard_enum_match_arm,
+    reason = "a test holds what is answered here, for every property"
+)]
 pub fn read_plain<P: Apis>(
     platform: &mut Platform<P>,
     window: WindowHandle,
@@ -370,8 +376,8 @@ pub fn read_plain<P: Apis>(
         Some(field) => Ok(field),
         None => plain_field(platform, window).map(|read| *field.insert(read)),
     };
-    let read = answers(set.into_iter().map(|p| (p.id(), p.id())), |id| {
-        Ok(match id {
+    let read = answers(set.into_iter().map(|p| (p.id(), p)), |property| {
+        Ok(match property.id() {
             PropertyId::Name => {
                 (!facts.text.is_empty()).then(|| PropertyValue::Text(facts.text.clone()))
             }
@@ -399,78 +405,12 @@ pub fn read_plain<P: Apis>(
                 }
                 Some(PropertyValue::States(states))
             }
-            PropertyId::NativeWindow => read_window(platform, window, WindowRead::Handle)?,
-            PropertyId::Process => read_window(platform, window, WindowRead::Process)?,
-            PropertyId::WindowClass => read_window(platform, window, WindowRead::Class)?,
-            PropertyId::WindowShown => read_window(platform, window, WindowRead::Shown)?,
-            PropertyId::WindowControlId => read_window(platform, window, WindowRead::ControlId)?,
-            PropertyId::ParentWindowClass => {
-                read_window(platform, window, WindowRead::ParentClass)?
-            }
-            PropertyId::TopLevelWindowClass => {
-                read_window(platform, window, WindowRead::TopLevelClass)?
-            }
-            PropertyId::Value
-            | PropertyId::Description
-            | PropertyId::KeyboardShortcut
-            | PropertyId::PositionInSet
-            | PropertyId::SetSize
-            | PropertyId::Level
-            | PropertyId::Rect
-            | PropertyId::ClassName
-            | PropertyId::ListShortcut
-            | PropertyId::WindowLineCount => None,
-            PropertyId::AutomationId
-            | PropertyId::RuntimeId
-            | PropertyId::HasKeyboardFocus
-            | PropertyId::HasTextPattern
-            | PropertyId::RangeValue
-            | PropertyId::Cell
-            | PropertyId::TableCounts
-            | PropertyId::ValueFromSelection
-            | PropertyId::Suggestions
-            | PropertyId::HasValuePattern
-            | PropertyId::ValueIsReadOnly
-            | PropertyId::ComboBoxList
-            | PropertyId::ChildCount
-            | PropertyId::MsaaAddress
-            | PropertyId::IsContent
-            | PropertyId::SystemMenu
-            | PropertyId::UiaProvider
-            | PropertyId::ClientChildCount
-            | PropertyId::FocusInside
-            | PropertyId::WindowFocused
-            | PropertyId::FrameworkId
-            | PropertyId::Ia2Attributes
-            | PropertyId::Ia2UniqueId
-            | PropertyId::ProviderDescription
-            | PropertyId::Offscreen
-            | PropertyId::ItemStatus
-            | PropertyId::ControlType
-            | PropertyId::RowSpan
-            | PropertyId::ColumnSpan
-            | PropertyId::LocalizedControlType
-            | PropertyId::AriaRole
-            | PropertyId::AriaProperties
-            | PropertyId::LandmarkType
-            | PropertyId::HasTablePattern
-            | PropertyId::HasInvokePattern
-            | PropertyId::SelectedInContainer
-            | PropertyId::TextCanBeSelected
-            | PropertyId::ContainingGrid
-            | PropertyId::RowHeaderText
-            | PropertyId::ColumnHeaderText
-            | PropertyId::ControllerFor
-            | PropertyId::LiveSetting
-            | PropertyId::LegacyState
-            | PropertyId::LegacyDescription => {
-                log::defect!(
-                    Category::Uia,
-                    ?id,
-                    "a common property's id is one only one API reads"
-                );
-                return Err(CallError::Defect);
-            }
+            // Its class is its window's alone, though MSAA answers both by it.
+            PropertyId::ClassName => None,
+            _ => match msaa_read(property.into()) {
+                Some(MsaaRead::OfWindow(fact)) => read_window(platform, window, fact)?,
+                _ => None,
+            },
         })
     });
     read.map_err(CallError::from)
@@ -530,7 +470,9 @@ pub fn read_element<A: CallbackApis + Witnessed>(
         nearest,
         role: None,
     };
-    answers(set.iter().map(|&id| (id.id(), id)), |id| cached.read(id))
+    answers(set.iter().map(|&id| (id.id(), id)), |id| {
+        cached.read(cached_read(id).ok_or(CallError::Defect)?)
+    })
 }
 
 /// The runtime id of an event's sender, as its key, from the event's cache,

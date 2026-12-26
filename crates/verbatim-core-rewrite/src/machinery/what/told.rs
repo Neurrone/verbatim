@@ -1,8 +1,8 @@
 //! Making a told event's data.
 
-use verbatim_model::property::{Property, PropertyId, props};
+use verbatim_model::property::{Property, props};
 use verbatim_protocol::peer::window::TellWindow;
-use verbatim_protocol::peer::{AppFailure, Cached, EventKind, NoAnswer, NodeApi, UiaEvent};
+use verbatim_protocol::peer::{AppFailure, Cached, EventKind, NoAnswer, NodeApi, UiaEvent, tell};
 
 use super::run::{kept, kept_behaviours, reported};
 use super::{Bare, DescriptionChange, NameChange, Notification, On, StateChange, ValueChange};
@@ -32,7 +32,7 @@ enum Becomes {
 /// (`events::read_now`) does not come here.
 pub(crate) async fn told(cx: &mut Cx, event: &Event<On>) -> Result<(), Ended> {
     let on = event.object();
-    match becomes(event.kind(), event.property()) {
+    match becomes(event.kind(), event.changed()) {
         Becomes::Change(changed) => {
             let Some((presented, behaviours)) = told_presented(cx, event) else {
                 return Ok(());
@@ -218,9 +218,9 @@ fn carried<P: Property>(told: &Cached) -> Carried<P::Value> {
     }
 }
 
-/// What an event of `kind`, telling a change of `property` when it is a
+/// What an event of `kind`, telling the change `told` when it is a
 /// property's change, becomes, by NVDA's name for it.
-fn becomes(kind: EventKind, property: Option<PropertyId>) -> Becomes {
+fn becomes(kind: EventKind, told: Option<tell::Changed>) -> Becomes {
     // TODO(port): IAccessible2's caret, with browse mode; the console's
     // intake; an addition to and a removal from a selection, and a drag's
     // start and end, which NVDA names `stateChange` and whose states a read
@@ -240,7 +240,7 @@ fn becomes(kind: EventKind, property: Option<PropertyId>) -> Becomes {
     ) {
         return Becomes::Nothing;
     }
-    match Named::of(kind, property) {
+    match Named::of(kind, told) {
         Named::Change(changed) => Becomes::Change(changed),
         Named::Bare(kind) => Becomes::Bare(kind),
         Named::Notification => Becomes::Notification,
@@ -320,15 +320,14 @@ fn role_told(told: &Cached) -> FocusRead {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_model::property::PropertyId;
     use verbatim_protocol::peer::EventKind as K;
-    use verbatim_protocol::peer::tell::EVENT_KINDS;
+    use verbatim_protocol::peer::tell::{Changed, EVENT_KINDS, StateBy};
 
     use super::{Becomes, becomes};
 
     /// What an event becomes, `None` for nothing.
-    fn data(kind: K, property: Option<PropertyId>) -> Option<String> {
-        match becomes(kind, property) {
+    fn data(kind: K, told: Option<Changed>) -> Option<String> {
+        match becomes(kind, told) {
             Becomes::Nothing => None,
             what => Some(format!("{what:?}")),
         }
@@ -364,12 +363,12 @@ mod tests {
         let expected = expected.map(|(kind, what)| (kind, what.to_owned()));
         assert_eq!(told, expected);
         for (property, what) in [
-            (PropertyId::Name, Some("Change(Name)")),
-            (PropertyId::Description, Some("Change(Description)")),
-            (PropertyId::Value, Some("Change(Value)")),
-            (PropertyId::States, Some("Change(States)")),
-            (PropertyId::ItemStatus, None),
-            (PropertyId::Rect, None),
+            (Changed::Name, Some("Change(Name)")),
+            (Changed::Description, Some("Change(Description)")),
+            (Changed::Value, Some("Change(Value)")),
+            (Changed::States(StateBy::IsEnabled), Some("Change(States)")),
+            (Changed::ItemStatus, None),
+            (Changed::Suggestions, None),
         ] {
             let told = data(K::UiaPropertyChanged, Some(property));
             assert_eq!(told.as_deref(), what, "{property:?}");

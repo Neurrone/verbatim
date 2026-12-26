@@ -2,8 +2,7 @@
 //! acceptance rules, a told event's data, a run event's log and the check for
 //! one that waits all go by it.
 
-use verbatim_model::property::PropertyId;
-use verbatim_protocol::peer::EventKind;
+use verbatim_protocol::peer::{EventKind, tell};
 
 use super::kinds::{Facts, NameFrom};
 use super::what::Bare;
@@ -74,89 +73,31 @@ pub enum Named {
 }
 
 impl Named {
-    /// The name an event of `kind`, telling a change of `property` when it
-    /// is a property's change, goes by.
-    pub(crate) fn of(kind: EventKind, property: Option<PropertyId>) -> Self {
+    /// The name an event of `kind`, telling the change `told` when it is a
+    /// property's change, goes by.
+    pub(crate) fn of(kind: EventKind, told: Option<tell::Changed>) -> Self {
         match Facts::of(kind).name {
             NameFrom::Name(named) => named,
-            NameFrom::Property => property.map_or(Self::Unnamed, Self::of_property),
+            NameFrom::Property => told.map_or(Self::Unnamed, Self::of_change),
         }
     }
 
     /// The name an event goes by in `shouldAcceptEvent`, `None` for a kind
     /// NVDA tests at no point.
-    pub(crate) fn tested(kind: EventKind, property: Option<PropertyId>) -> Option<Self> {
-        Facts::of(kind).tested.then(|| Self::of(kind, property))
+    pub(crate) fn tested(kind: EventKind, told: Option<tell::Changed>) -> Option<Self> {
+        Facts::of(kind).tested.then(|| Self::of(kind, told))
     }
 
     /// The name of a UI Automation property's change, by NVDA's
     /// `UIAPropertyIdsToNVDAEventNames` (`UIAHandler/__init__.py` 227 to 239).
-    const fn of_property(property: PropertyId) -> Self {
-        match property {
-            PropertyId::Name => Self::Change(ChangedProperty::Name),
-            PropertyId::Description => Self::Change(ChangedProperty::Description),
-            PropertyId::Value => Self::Change(ChangedProperty::Value),
-            PropertyId::States => Self::Change(ChangedProperty::States),
-            PropertyId::ItemStatus => Self::ItemStatus,
-            PropertyId::Role
-            | PropertyId::KeyboardShortcut
-            | PropertyId::PositionInSet
-            | PropertyId::SetSize
-            | PropertyId::Level
-            | PropertyId::Rect
-            | PropertyId::ClassName
-            | PropertyId::AutomationId
-            | PropertyId::NativeWindow
-            | PropertyId::Process
-            | PropertyId::RuntimeId
-            | PropertyId::HasKeyboardFocus
-            | PropertyId::HasTextPattern
-            | PropertyId::Cell
-            | PropertyId::TableCounts
-            | PropertyId::ValueFromSelection
-            | PropertyId::Suggestions
-            | PropertyId::RangeValue
-            | PropertyId::HasValuePattern
-            | PropertyId::ValueIsReadOnly
-            | PropertyId::WindowClass
-            | PropertyId::ComboBoxList
-            | PropertyId::ChildCount
-            | PropertyId::MsaaAddress
-            | PropertyId::WindowShown
-            | PropertyId::UiaProvider
-            | PropertyId::ListShortcut
-            | PropertyId::ClientChildCount
-            | PropertyId::IsContent
-            | PropertyId::SystemMenu
-            | PropertyId::FrameworkId
-            | PropertyId::Ia2Attributes
-            | PropertyId::Ia2UniqueId
-            | PropertyId::FocusInside
-            | PropertyId::WindowFocused
-            | PropertyId::ProviderDescription
-            | PropertyId::Offscreen
-            | PropertyId::ControlType
-            | PropertyId::RowSpan
-            | PropertyId::ColumnSpan
-            | PropertyId::LocalizedControlType
-            | PropertyId::AriaRole
-            | PropertyId::AriaProperties
-            | PropertyId::LandmarkType
-            | PropertyId::HasTablePattern
-            | PropertyId::HasInvokePattern
-            | PropertyId::SelectedInContainer
-            | PropertyId::TextCanBeSelected
-            | PropertyId::WindowLineCount
-            | PropertyId::ContainingGrid
-            | PropertyId::RowHeaderText
-            | PropertyId::ColumnHeaderText
-            | PropertyId::WindowControlId
-            | PropertyId::ParentWindowClass
-            | PropertyId::TopLevelWindowClass
-            | PropertyId::ControllerFor
-            | PropertyId::LiveSetting
-            | PropertyId::LegacyState
-            | PropertyId::LegacyDescription => Self::Unnamed,
+    const fn of_change(told: tell::Changed) -> Self {
+        match told {
+            tell::Changed::Name => Self::Change(ChangedProperty::Name),
+            tell::Changed::Description => Self::Change(ChangedProperty::Description),
+            tell::Changed::Value => Self::Change(ChangedProperty::Value),
+            tell::Changed::States(_) => Self::Change(ChangedProperty::States),
+            tell::Changed::ItemStatus => Self::ItemStatus,
+            tell::Changed::Suggestions => Self::Unnamed,
         }
     }
 
@@ -205,8 +146,8 @@ impl Named {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_model::property::PropertyId;
     use verbatim_protocol::peer::EventKind;
+    use verbatim_protocol::peer::tell::{self, StateBy};
 
     use super::{Bare, ChangedProperty, Named};
 
@@ -223,27 +164,27 @@ mod tests {
             ),
             (
                 EventKind::UiaPropertyChanged,
-                changed(PropertyId::Value),
+                changed(tell::Changed::Value),
                 Named::Change(ChangedProperty::Value),
             ),
             (
                 EventKind::UiaPropertyChanged,
-                changed(PropertyId::Name),
+                changed(tell::Changed::Name),
                 Named::Change(ChangedProperty::Name),
             ),
             (
                 EventKind::UiaPropertyChanged,
-                changed(PropertyId::States),
+                changed(tell::Changed::States(StateBy::ToggleState)),
                 Named::Change(ChangedProperty::States),
             ),
             (
                 EventKind::UiaPropertyChanged,
-                changed(PropertyId::ItemStatus),
+                changed(tell::Changed::ItemStatus),
                 Named::ItemStatus,
             ),
             (
                 EventKind::UiaPropertyChanged,
-                changed(PropertyId::Rect),
+                changed(tell::Changed::Suggestions),
                 Named::Unnamed,
             ),
             (
@@ -254,8 +195,8 @@ mod tests {
             (EventKind::SystemCaret, None, Named::Bare(Bare::Caret)),
             (EventKind::LiveRegionChange, None, Named::LiveRegionChange),
         ];
-        for (kind, property, named) in cases {
-            assert_eq!(Named::of(kind, property), named, "{kind:?} {property:?}");
+        for (kind, told, named) in cases {
+            assert_eq!(Named::of(kind, told), named, "{kind:?} {told:?}");
         }
     }
 }

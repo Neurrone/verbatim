@@ -37,7 +37,7 @@ pub fn lines(subject: Subject<FormattedTextNodeRef>, count: u16) -> Op {
 /// Every property that UI Automation answers of a control.
 pub fn of_uia() -> Vec<PropertyId> {
     let entries = verbatim_model::property::PROPERTIES.iter();
-    let of_uia = entries.filter(|entry| entry.apis.uia);
+    let of_uia = entries.filter(|entry| entry.apis.uia.is_some());
     of_uia.map(|entry| entry.id).collect()
 }
 

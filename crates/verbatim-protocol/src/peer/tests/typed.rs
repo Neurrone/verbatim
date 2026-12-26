@@ -239,12 +239,16 @@ fn each_property_is_of_the_apis_that_read_it() {
     for entry in verbatim_model::property::PROPERTIES {
         let id = entry.id;
         common += usize::from(CommonProperty::of(id).is_some());
-        let both = entry.apis.uia && entry.apis.msaa;
+        let both = entry.apis.uia.is_some() && entry.apis.msaa;
         assert_eq!(CommonProperty::of(id).is_some(), both, "{id:?}");
-        assert_eq!(UiaProperty::of(id).is_some(), entry.apis.uia, "{id:?}");
+        assert_eq!(
+            UiaProperty::of(id).is_some(),
+            entry.apis.uia.is_some(),
+            "{id:?}"
+        );
         assert_eq!(Ia2Property::of(id).is_some(), entry.apis.ia2, "{id:?}");
         assert!(
-            entry.apis.uia || entry.apis.msaa || entry.apis.ia2,
+            entry.apis.uia.is_some() || entry.apis.msaa || entry.apis.ia2,
             "{id:?}"
         );
     }

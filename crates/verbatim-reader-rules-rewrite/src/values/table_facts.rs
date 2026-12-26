@@ -3,7 +3,7 @@
 
 use verbatim_log::{self as log, Category};
 use verbatim_model::objects::{ElementKey, RuntimeId};
-use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::property::{PropertyId, PropertyValue, props};
 use verbatim_model::{MAX_RANGE_BYTES, WindowHandle};
 use verbatim_protocol::peer::{CachedId, UiaProperty};
 use verbatim_windows_calls::api::program::Text;
@@ -28,7 +28,7 @@ fn basic_text() -> impl Iterator<Item = UiaProperty> {
 
 /// What is cached of a header to tell its text.
 pub(super) fn header_cache() -> Vec<UiaPropertyId> {
-    let has_text = CachedId::HasTextPattern.into();
+    let has_text = CachedId::of_type::<props::HasTextPattern>().into();
     cache_for(&basic_text().chain([has_text]).collect::<Vec<_>>())
 }
 

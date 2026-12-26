@@ -1,7 +1,7 @@
 //! The values read from a UI Automation element.
 
 use verbatim_model::objects::RuntimeId;
-use verbatim_model::property::{Number, PropertyId, PropertyValue};
+use verbatim_model::property::{Number, PropertyId, PropertyValue, props};
 use verbatim_model::{
     CellPosition, LiveSetting, Pid, Rect, Role, State, TableCounts, WindowHandle,
 };
@@ -616,7 +616,7 @@ fn the_nearest_windows_control_id_and_its_parents_class_are_windows_own() {
             script.api(),
             &el("e"),
             Nearest::Known(WINDOW),
-            &[CachedId::ParentWindowClass]
+            &[CachedId::of_type::<props::ParentWindowClass>()]
         ),
         Err(Unread::Gone(GoneBy::Check))
     );
@@ -825,7 +825,7 @@ fn the_nearest_windows_class_and_visibility_are_its_facts_and_fail_without_it() 
             script.api(),
             &el("e"),
             Nearest::Known(WINDOW),
-            &[CachedId::WindowClass]
+            &[CachedId::of_type::<props::WindowClass>()]
         ),
         Err(Unread::Gone(GoneBy::Check))
     );
@@ -836,7 +836,10 @@ fn the_nearest_windows_class_and_visibility_are_its_facts_and_fail_without_it() 
             script.api(),
             &el("e"),
             Nearest::Unread,
-            &[CachedId::WindowClass, CachedId::WindowShown],
+            &[
+                CachedId::of_type::<props::WindowClass>(),
+                CachedId::of_type::<props::WindowShown>()
+            ],
         ),
         Err(Unread::Defect)
     );

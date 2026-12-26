@@ -28,7 +28,7 @@ fn every_property_has_a_name_of_its_own() {
 fn every_property_is_read_by_some_interface() {
     for entry in PROPERTIES {
         assert!(
-            entry.apis.uia || entry.apis.msaa || entry.apis.ia2,
+            entry.apis.uia.is_some() || entry.apis.msaa || entry.apis.ia2,
             "{} is read by no interface",
             entry.name
         );

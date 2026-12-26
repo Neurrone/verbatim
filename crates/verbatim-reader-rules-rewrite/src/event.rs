@@ -14,7 +14,7 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 use verbatim_model::class::Class;
 use verbatim_model::objects::ElementKey;
 use verbatim_model::objects::WindowRelation;
-use verbatim_model::property::PropertyValue;
+use verbatim_model::property::{PropertyValue, props};
 use verbatim_model::window::ServingProcess;
 use verbatim_model::{
     NotificationKind, NotificationProcessing, Origin, Percent, Pid, Role, TraceId, WindowHandle,
@@ -447,8 +447,13 @@ fn unwanted<P: CallbackApis + Witnessed>(
     if !matches!(kind, EventKind::UiaNotification | EventKind::UiaProgress) {
         return Ok(false);
     }
-    let mut read =
-        values::read_element(api, sender, Nearest::Unread, &[CachedId::Role]).map_err(not_heard)?;
+    let mut read = values::read_element(
+        api,
+        sender,
+        Nearest::Unread,
+        &[CachedId::of_type::<props::Role>()],
+    )
+    .map_err(not_heard)?;
     // A role that could not be read drops nothing: Core judges the event.
     Ok(match read.0.pop().map(|role| role.value) {
         Some(Ok(Some(PropertyValue::Role(role)))) if kind == EventKind::UiaNotification => {
@@ -562,7 +567,8 @@ fn progress<P: CallbackApis + Witnessed>(
     let (low, high) = (bound(uia::RANGE_MINIMUM)?, bound(uia::RANGE_MAXIMUM)?);
     let percent = Percent::of_range(value, low, high).ok_or(NotHeard::NoValue)?;
     let mut read =
-        values::read_element(api, sender, nearest, &[CachedId::Rect]).map_err(not_heard)?;
+        values::read_element(api, sender, nearest, &[CachedId::of_type::<props::Rect>()])
+            .map_err(not_heard)?;
     let place = match read.0.pop().map(|rect| rect.value) {
         Some(Ok(Some(PropertyValue::Rect(rect)))) => Some(rect.centre()),
         _ => None,

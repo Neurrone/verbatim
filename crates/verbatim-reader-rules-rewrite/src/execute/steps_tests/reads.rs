@@ -360,7 +360,7 @@ fn a_plain_window_answers_every_property_both_apis_read() {
     use verbatim_model::property::PROPERTIES;
     let set: Vec<PropertyId> = PROPERTIES
         .iter()
-        .filter(|property| property.apis.uia && property.apis.msaa)
+        .filter(|property| property.apis.uia.is_some() && property.apis.msaa)
         .map(|property| property.id)
         .collect();
     let mut reader = Reader::new();

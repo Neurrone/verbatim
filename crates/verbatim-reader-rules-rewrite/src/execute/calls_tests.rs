@@ -336,7 +336,7 @@ fn a_read_of_any_one_property_of_a_node_gone_is_not_there() {
     let (document, fruit) = (node(document), node(fruit));
     let mut asked = 0;
     for entry in PROPERTIES {
-        if entry.apis.uia {
+        if entry.apis.uia.is_some() {
             let property = UiaProperty::of(entry.id).expect("read by UI Automation");
             let cache = cache_for(&[property]);
             let gone = Err::<ObjectId, _>(CallError::Gone(GoneBy::Check));

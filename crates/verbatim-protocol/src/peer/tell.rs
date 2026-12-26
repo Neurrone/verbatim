@@ -75,12 +75,6 @@ impl Changed {
 }
 
 impl UiaEvent {
-    /// The property whose change it tells, `None` for any other kind.
-    #[must_use]
-    pub fn property(&self) -> Option<PropertyId> {
-        self.changed().map(Changed::id)
-    }
-
     /// What changed, for a property's change, `None` for any other kind.
     #[must_use]
     pub fn changed(&self) -> Option<Changed> {
@@ -485,6 +479,8 @@ names_no_ids!(Time, Worked, ElementKey, WinEventTell, UiaEvent);
 #[cfg(test)]
 mod tests {
     use super::super::read::{PropertyRead, PropertyReads};
+    use verbatim_model::property::props;
+
     use super::event_kinds::UIA_CACHED;
     use super::*;
     use crate::peer::CachedId;
@@ -545,9 +541,9 @@ mod tests {
                 UIA_CACHED.to_vec()
             };
             if *kind == EventKind::UiaProgress {
-                expected.push(CachedId::Offscreen);
+                expected.push(CachedId::of_type::<props::Offscreen>());
             } else if *kind == EventKind::UiaLiveRegionChanged {
-                expected.push(CachedId::LiveSetting);
+                expected.push(CachedId::of_type::<props::LiveSetting>());
             }
             assert_eq!(entry.cached, expected, "{kind:?}");
         }

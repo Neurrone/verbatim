@@ -84,8 +84,8 @@ pub enum ValueKind {
 /// typed by the API of the node it asks ([`PropertyEntry::apis`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PropertyApis {
-    /// UI Automation reads it.
-    pub uia: bool,
+    /// How UI Automation reads it, `None` when it does not.
+    pub uia: Option<UiaBy>,
     /// MSAA reads it.
     pub msaa: bool,
     /// `IAccessible2` reads it. None does until `IAccessible2` is read
@@ -93,28 +93,48 @@ pub struct PropertyApis {
     pub ia2: bool,
 }
 
+/// How UI Automation reads a property.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum UiaBy {
+    /// From an element's cache and the windows' own facts alone, with no call
+    /// into the application, so that an event's tell can carry it.
+    Cache,
+    /// By a rule of its own, which may call into the application.
+    Rule,
+}
+
 impl PropertyApis {
-    /// UI Automation and MSAA.
+    /// UI Automation, by a rule of its own, and MSAA.
+    pub const UIA_RULE_AND_MSAA: Self = Self {
+        uia: Some(UiaBy::Rule),
+        ..Self::UIA_AND_MSAA
+    };
+    /// UI Automation alone, by a rule of its own.
+    pub const UIA_RULE: Self = Self {
+        uia: Some(UiaBy::Rule),
+        ..Self::UIA
+    };
+    /// UI Automation, from the cache, and MSAA.
     pub const UIA_AND_MSAA: Self = Self {
-        uia: true,
+        uia: Some(UiaBy::Cache),
         msaa: true,
         ia2: false,
     };
-    /// UI Automation alone.
+    /// UI Automation alone, from the cache.
     pub const UIA: Self = Self {
-        uia: true,
+        uia: Some(UiaBy::Cache),
         msaa: false,
         ia2: false,
     };
     /// `IAccessible2` alone.
     pub const IA2: Self = Self {
-        uia: false,
+        uia: None,
         msaa: false,
         ia2: true,
     };
     /// MSAA alone.
     pub const MSAA: Self = Self {
-        uia: false,
+        uia: None,
         msaa: true,
         ia2: false,
     };
@@ -244,6 +264,10 @@ pub trait Property {
     /// This property's value as it travels.
     fn give(value: Self::Value) -> PropertyValue;
 }
+
+/// A property UI Automation reads from its cache, as [`PropertyApis`] says of
+/// its line of the table, which alone implements this.
+pub trait CachedProperty: Property {}
 
 /// A set of properties fixed at compile time, declared with
 /// [`property_set!`](crate::property_set): a struct with one field per

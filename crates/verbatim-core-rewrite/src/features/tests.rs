@@ -218,6 +218,9 @@ fn a_texts_controls_are_asked_the_designs_list() {
     ];
     assert_eq!(TextControl::PROPERTIES, listed);
     for id in listed {
-        assert!(id.entry().apis.uia, "{id:?} is not UI Automation's");
+        assert!(
+            id.entry().apis.uia.is_some(),
+            "{id:?} is not UI Automation's"
+        );
     }
 }

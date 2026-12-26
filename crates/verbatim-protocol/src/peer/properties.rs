@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use super::ids::{NamesIds, SeenRef};
 use super::reference::{MsaaNodeRef, NodeRef, ReaderMsaaNodeRef, ReaderNodeRef};
 use super::subject::{Ability as _, Can, Slot};
-use verbatim_model::property::{PropertyApis, PropertyId};
+use verbatim_model::property::{CachedProperty, PropertyApis, PropertyId, UiaBy};
 
 /// Declares a property newtype, made only from an id whose table entry
 /// `$reads`, which on the wire is the id itself and whose decoding is that
@@ -69,12 +69,19 @@ api_property!(
     /// asked of a node of any API: a plain window answers the ones Windows
     /// gives it, and none for the rest, as NVDA's plain `Window` has none.
     CommonProperty "both UI Automation and MSAA",
-    |apis| apis.uia && apis.msaa
+    |apis| apis.uia.is_some() && apis.msaa
 );
 api_property!(
     /// A property UI Automation reads.
     UiaProperty "UI Automation",
-    |apis| apis.uia
+    |apis| apis.uia.is_some()
+);
+api_property!(
+    /// A property UI Automation's reader answers from an element's cache and
+    /// the windows' own facts alone, with no call into the application: all an
+    /// event kind's tell can carry from its callback.
+    CachedId "UI Automation's cache",
+    |apis| matches!(apis.uia, Some(UiaBy::Cache))
 );
 api_property!(
     /// A property MSAA reads, of an MSAA object or an `IAccessible2` one.
@@ -107,90 +114,18 @@ impl From<CommonProperty> for MsaaProperty {
     }
 }
 
-/// Declares [`CachedId`], each variant the [`PropertyId`] of its name,
-/// which must be one UI Automation reads.
-macro_rules! cached_ids {
-    ($($name:ident),* $(,)?) => {
-        /// A property UI Automation's reader answers from an element's
-        /// cache and the windows' own facts alone, with no call into the
-        /// application: all an event kind's tell can carry from its
-        /// callback. A property whose read makes a call, as the parent's
-        /// automation id does, has no variant, so no kind can name it.
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum CachedId {
-            $(
-                #[doc = ::core::concat!("[`PropertyId::", ::core::stringify!($name), "`].")]
-                $name,
-            )*
-        }
-
-        impl CachedId {
-            /// The property.
-            #[must_use]
-            pub const fn id(self) -> PropertyId {
-                match self {
-                    $( Self::$name => PropertyId::$name, )*
-                }
-            }
-        }
-
-        const _: () = {
-            $( assert!(PropertyId::$name.entry().apis.uia); )*
-        };
-    };
+impl CachedId {
+    /// The property `P`; one the cache does not hold does not compile.
+    #[must_use]
+    pub const fn of_type<P: CachedProperty>() -> Self {
+        const { assert!(Self::of(P::ID).is_some()) };
+        Self { id: P::ID }
+    }
 }
-
-cached_ids!(
-    Name,
-    Role,
-    States,
-    Description,
-    KeyboardShortcut,
-    PositionInSet,
-    SetSize,
-    Level,
-    Rect,
-    ClassName,
-    AutomationId,
-    NativeWindow,
-    Process,
-    HasKeyboardFocus,
-    HasTextPattern,
-    RangeValue,
-    Cell,
-    TableCounts,
-    ValueFromSelection,
-    HasValuePattern,
-    ValueIsReadOnly,
-    WindowClass,
-    ComboBoxList,
-    WindowShown,
-    IsContent,
-    ListShortcut,
-    FrameworkId,
-    ProviderDescription,
-    Offscreen,
-    ItemStatus,
-    ControlType,
-    RowSpan,
-    ColumnSpan,
-    LocalizedControlType,
-    AriaRole,
-    AriaProperties,
-    LandmarkType,
-    HasTablePattern,
-    HasInvokePattern,
-    WindowControlId,
-    ParentWindowClass,
-    TopLevelWindowClass,
-    LiveSetting,
-    LegacyState,
-    LegacyDescription,
-);
 
 impl From<CachedId> for UiaProperty {
     fn from(cached: CachedId) -> Self {
-        Self { id: cached.id() }
+        Self { id: cached.id }
     }
 }
 

@@ -20,35 +20,35 @@ use super::iaccessible::web;
 use super::{iaccessible, uia, window};
 use crate::features::announcement::{Presented, Rewrite};
 
-/// A behaviour. A new one is placed in [`Is::ALL`], in its own bit, in
-/// [`Is::needs`], in [`Composed::has`] and in [`choose`].
+/// A behaviour, by its number in Core's saved form. A new one is placed in
+/// [`Is::ALL`], in [`Is::needs`], in [`Composed::has`] and in [`choose`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Is {
     /// Editable text with a caret: `EditableTextWithAutoSelectDetection`
     /// and its bases (`NVDAObjects/behaviors.py` 239 to 360,
     /// `editableText.py`).
-    EditableText,
+    EditableText = 0,
     /// Editable text whose caret events tell a change of its selection:
     /// `EditableTextWithAutoSelectDetection` (`NVDAObjects/behaviors.py` 325
     /// to 360).
-    SelectionDetected,
+    SelectionDetected = 10,
     /// An item of a Win32 tree view (`NVDAObjects/IAccessible/sysTreeView32.py`
     /// 46 to 226).
-    TreeViewItem,
+    TreeViewItem = 1,
     /// An item of a Win32 list view
     /// (`NVDAObjects/IAccessible/sysListView32.py` 389 to 612).
-    ListViewItem,
+    ListViewItem = 11,
     /// A progress bar, NVDA's `ProgressBar` (`NVDAObjects/behaviors.py` 40 to
     /// 86).
-    ProgressBar,
+    ProgressBar = 12,
     /// The desktop window, NVDA's `Desktop` (`NVDAObjects/window/__init__.py`
     /// 409 to 413).
-    Desktop,
+    Desktop = 2,
     /// A dialog, NVDA's `Dialog` (`NVDAObjects/behaviors.py` 89 to 202):
     /// its description is its text when it has none of its own, read as the
     /// commit enters it (`features::announcement::dialog`), and it has no
     /// value.
-    Dialog,
+    Dialog = 3,
     /// A generic client with no children, NVDA's `ContentGenericClient`
     /// (`NVDAObjects/IAccessible/__init__.py` 760 to 777, 2288 to 2291):
     /// its role is unknown. Its content presentation is not ported, since an
@@ -56,27 +56,27 @@ pub enum Is {
     /// Verbatim judges a presentation.
     // TODO(port): its display-model text (2289), once Verbatim has a
     // display model.
-    GenericClient,
+    GenericClient = 4,
     /// A toggle button of a Chromium page, NVDA's `ToggleButton`
     /// (`NVDAObjects/IAccessible/chromium.py` 134 to 139): it is not
     /// checkable, as Chromium says it is.
-    ChromiumToggleButton,
+    ChromiumToggleButton = 5,
     /// An object of a web page, NVDA's `Ia2Web`
     /// (`NVDAObjects/IAccessible/ia2Web.py` 103 to 255), of which its row's
     /// presentation is ported (`features::announcement::presentation`).
-    PageObject,
+    PageObject = 7,
     /// A named region of a web page, NVDA's `Region`
     /// (`NVDAObjects/IAccessible/ia2Web.py` 280 and 281), which browsers say is
     /// a landmark.
-    Region,
+    Region = 8,
     /// A switch of a web page, NVDA's `Switch`
     /// (`NVDAObjects/IAccessible/ia2Web.py` 458 to 471): on or off, where
     /// browsers say a toggle button that is checked or not.
-    Switch,
+    Switch = 6,
     /// An item of a list of suggestions or a context menu, NVDA's
     /// `SuggestionListItem` (`NVDAObjects/UIA/__init__.py` 2885 to 2891):
     /// a list item, whatever its control type.
-    SuggestionItem,
+    SuggestionItem = 9,
 }
 
 impl Is {
@@ -115,23 +115,13 @@ impl Is {
         }
     }
 
-    /// Its place in a [`Behaviours`].
+    /// Its bit in a [`Behaviours`]: its number where it is declared.
+    #[expect(
+        clippy::as_conversions,
+        reason = "a variant's number has no other conversion"
+    )]
     const fn bit(self) -> u64 {
-        match self {
-            Self::EditableText => 1,
-            Self::TreeViewItem => 1 << 1,
-            Self::Desktop => 1 << 2,
-            Self::Dialog => 1 << 3,
-            Self::GenericClient => 1 << 4,
-            Self::ChromiumToggleButton => 1 << 5,
-            Self::Switch => 1 << 6,
-            Self::PageObject => 1 << 7,
-            Self::Region => 1 << 8,
-            Self::SuggestionItem => 1 << 9,
-            Self::SelectionDetected => 1 << 10,
-            Self::ListViewItem => 1 << 11,
-            Self::ProgressBar => 1 << 12,
-        }
+        1 << self as u64
     }
 }
 

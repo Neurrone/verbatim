@@ -175,7 +175,7 @@ impl Row {
             return false;
         };
         match COLUMNS.get(column) {
-            Some(&"uia") => entry.apis.uia,
+            Some(&"uia") => entry.apis.uia.is_some(),
             Some(&"msaa") => api_reads::msaa(entry.id).is_some_and(MsaaRead::calls_the_object),
             Some(&"ia2") => true,
             _ => false,
@@ -304,7 +304,7 @@ fn parse_row(block: &Block<'_>) -> Result<Row, Vec<String>> {
         .map(|entry| entry.apis);
     let reads_by = |column| {
         apis.is_some_and(|apis| match column {
-            "uia" => apis.uia,
+            "uia" => apis.uia.is_some(),
             "msaa" => apis.msaa,
             "ia2" => apis.ia2,
             _ => false,

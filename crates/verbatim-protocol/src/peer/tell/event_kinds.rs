@@ -2,6 +2,7 @@
 //! tell carries and how it merges, with the events and the kinds it generates.
 
 use serde::{Deserialize, Serialize};
+use verbatim_model::property::props;
 use verbatim_model::{NotificationKind, NotificationProcessing, Percent};
 
 use super::Changed;
@@ -21,16 +22,16 @@ use crate::peer::{AppFailure, CachedId};
 /// 2026-12-25). Two kinds add one property each, which no other needs:
 /// [`UIA_PROGRESS_CACHED`] and [`UIA_LIVE_CACHED`].
 pub(super) const UIA_CACHED: &[CachedId] = &[
-    CachedId::Name,
-    CachedId::Role,
-    CachedId::ClassName,
-    CachedId::AutomationId,
-    CachedId::NativeWindow,
-    CachedId::Process,
-    CachedId::HasTextPattern,
-    CachedId::FrameworkId,
-    CachedId::ProviderDescription,
-    CachedId::ControlType,
+    CachedId::of_type::<props::Name>(),
+    CachedId::of_type::<props::Role>(),
+    CachedId::of_type::<props::ClassName>(),
+    CachedId::of_type::<props::AutomationId>(),
+    CachedId::of_type::<props::NativeWindow>(),
+    CachedId::of_type::<props::Process>(),
+    CachedId::of_type::<props::HasTextPattern>(),
+    CachedId::of_type::<props::FrameworkId>(),
+    CachedId::of_type::<props::ProviderDescription>(),
+    CachedId::of_type::<props::ControlType>(),
 ];
 
 /// What a range value heard anywhere on the desktop carries: whether the
@@ -38,12 +39,12 @@ pub(super) const UIA_CACHED: &[CachedId] = &[
 /// (`NVDAObjects/behaviors.py` 44 to 52). No other kind heard desktop-wide
 /// asks it, since it can cost seconds under load
 /// (`books/dev/src/explanation/architecture.md`).
-const UIA_PROGRESS_CACHED: &[CachedId] = &facts_and(CachedId::Offscreen);
+const UIA_PROGRESS_CACHED: &[CachedId] = &facts_and(CachedId::of_type::<props::Offscreen>());
 
 /// What a live region's change carries: how urgent it is too, by which NVDA
 /// speaks an assertive one before what waits
 /// (`NVDAHelper/__init__.py` 314).
-const UIA_LIVE_CACHED: &[CachedId] = &facts_and(CachedId::LiveSetting);
+const UIA_LIVE_CACHED: &[CachedId] = &facts_and(CachedId::of_type::<props::LiveSetting>());
 
 /// [`UIA_CACHED`] and `more`.
 const fn facts_and(more: CachedId) -> [CachedId; UIA_CACHED.len() + 1] {

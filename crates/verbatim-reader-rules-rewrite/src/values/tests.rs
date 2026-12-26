@@ -111,7 +111,7 @@ fn element_reading(reads: ReadsBy, values: &[(UiaPropertyId, Value)]) -> Scripte
 /// the application.
 fn of_cache(ids: &[PropertyId]) -> Option<Vec<CachedId>> {
     let each = ids.iter().map(|&id| match uia_of(id)? {
-        UiaRead::Cached(id) => Some(id),
+        UiaRead::Cached(id, _) => Some(id),
         UiaRead::Value
         | UiaRead::RuntimeId
         | UiaRead::Suggestions
