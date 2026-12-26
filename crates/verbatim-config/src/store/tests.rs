@@ -67,7 +67,10 @@ fn the_first_act_writes_only_a_missing_file() {
     let mut disk = ScriptedDisk::default();
     disk.fail("make themes");
     let (standing, did) = first_act(&mut disk, root(), &Loaded::Missing);
-    assert_eq!(disk.calls(), [&WRITE[..], &["make themes"]].concat());
+    assert_eq!(
+        disk.calls(),
+        [&[KEEP][..], &WRITE, &["make themes"]].concat()
+    );
     assert_eq!(standing, Standing::Replaceable);
     let written = matches!(
         did.defaults.as_ref().map(|it| &it.came_to),
@@ -128,7 +131,7 @@ fn nothing_is_written_over_a_bad_file_that_is_not_kept() {
         let (refused, log) =
             verbatim_test_log::logged(|| standing.write(&mut disk, root(), Settings::default()));
         assert!(matches!(refused.came_to, Written::Unkept(_)), "{refused:?}");
-        assert_eq!(standing, Standing::Unreadable);
+        assert_eq!(standing, Standing::Unread);
         assert_eq!(log.len(), 1, "{log:?}");
         assert_eq!(disk.calls(), [KEEP, "make themes", KEEP]);
         assert_eq!(disk.text(&file()).as_deref(), Some("bad"));
@@ -148,6 +151,43 @@ fn nothing_is_written_over_a_bad_file_that_is_not_kept() {
         let before = disk.calls().len();
         let _ = standing.write(&mut disk, root(), Settings::default());
         assert_eq!(disk.calls()[before..], WRITE);
+    }
+}
+
+/// A file that was gone when a write looked for it, and comes back after that
+/// write failed, is one Verbatim never read, so the next write keeps it: one
+/// gone at the start, and one held then and moved away since.
+#[test]
+fn a_file_that_comes_back_after_a_failed_write_is_kept() {
+    for held in [true, false] {
+        let mut disk = ScriptedDisk::default();
+        let loaded = if held {
+            disk.put(&file(), "held");
+            disk.fail(KEEP);
+            bad()
+        } else {
+            disk.fail(WRITE[3]);
+            Loaded::Missing
+        };
+        let (mut standing, _) = first_act(&mut disk, root(), &loaded);
+        if held {
+            disk.mend();
+            disk.rename(&file(), Path::new("elsewhere")).unwrap();
+            disk.fail(WRITE[3]);
+            let failed = standing.write(&mut disk, root(), Settings::default());
+            assert!(
+                matches!(failed.came_to, Written::Failed { backup: None, .. }),
+                "{failed:?}"
+            );
+        }
+        disk.put(&file(), "back");
+        disk.mend();
+        let written = standing.write(&mut disk, root(), Settings::default());
+        assert!(
+            matches!(written.came_to, Written::Whole { .. }),
+            "{written:?}"
+        );
+        assert_eq!(disk.text(&backup()).as_deref(), Some("back"), "held {held}");
     }
 }
 

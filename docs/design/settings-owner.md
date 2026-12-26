@@ -103,7 +103,7 @@ Listed by grep of `ConfigStore`, `settings_of`, `read_settings`, `SpeechStart`, 
 
 ### API changes
 
-- `verbatim-config`: `enum Loaded { File(Settings), Missing, Unreadable(LoadError) }`, `enum LoadError { Io(PathBuf, io::Error), Parse(PathBuf, toml::de::Error) }`, a not-found read giving `Missing` in one function; `ensure_files_exist` goes, and `ConfigStore` keeps only the files' names. The file seam `trait Disk` (create, write, flush, rename, create_dir_all), `RealDisk`, and the two functions written over it: `write_atomic` (create, write, flush, drop, rename) and `first_act(disk, root, &Loaded)`, which gives `Standing`: whether an unreadable file still stands there, by whose `write` alone the saver writes. The test tool `ScriptedDisk`, behind a `fixtures` feature.
+- `verbatim-config`: `enum Loaded { File(Settings), Missing, Unreadable(LoadError) }`, `enum LoadError { Io(PathBuf, io::Error), Parse(PathBuf, toml::de::Error) }`, a not-found read giving `Missing` in one function; `ensure_files_exist` goes, and `ConfigStore` keeps only the files' names. The file seam `trait Disk` (create, write, flush, rename, create_dir_all), `RealDisk`, and the two functions written over it: `write_atomic` (create, write, flush, drop, rename) and `first_act(disk, root, &Loaded)`, which gives `Standing`: whether a file Verbatim never read may stand there, by whose `write` alone the saver writes. The test tool `ScriptedDisk`, behind a `fixtures` feature.
 - `verbatim-core-rewrite` takes `Settings` from `verbatim-settings`, a vocabulary crate that does no file work and holds the file's types, which `verbatim-config` re-exports: the determinism rule refuses `verbatim-config`, which reads and writes files and uses `toml`, `toml_edit` and `zip`, and `verbatim-model` cannot hold them, since `log_level`'s type is `verbatim-log`'s, which depends on `verbatim-model` (Claude, 2026-12-27). `Core::new` takes the whole `Settings`; `Settings::file()` returns the base's.
 - `Effect::Save(Settings)`, `Effect::Exit` going, and `Stepped`, whose `Exit` ends the loop as the shell's `Exited`, carried out by `CoreShell::leave` once the turn has closed (the saver half). `Reducing` no longer holds settings: live and replay each parse the read in Core's `Start` with `Loaded::of` and give Core's reducer the whole file; `Effect::ApplySpeech`, `Input::SpeechApplied` for `FellBack` (speech's first part); `Effect::Profiles` going (its second).
 - The state plan's `Unreadable(ParseError)` widens to `Unreadable(LoadError)`, `File(Config)` is `File(Settings)`.
@@ -153,7 +153,7 @@ No saved value is held outside Core: checked by grep, the copies are the old app
 |---|---|---|
 | `LoadError` | `Io` with `NotFound`, which must be `Missing` | an `io::Error`'s kind is not a type; one function makes it, unit-tested |
 | `Base` | none: a filed key always has a value | |
-| `Standing` | `Unreadable` once the file is gone or mended by hand | the disk is another's; the next write moves what is there to the backup, or finds none and writes |
+| `Standing` | `Unread` once the file is gone or mended by hand; `Replaceable` once another program wrote the file | the disk is another's; the next write moves an unread file to the backup, or finds none and writes, and replaces one that came between those two or since the last write, as any change made by hand while Verbatim runs |
 | `Wrote` | none; ignoring it is refused by `#[must_use]` | |
 | `Stepped` | none: `Exit` is not an `Effect`, and only `exit_rule` makes one | |
 | `speech_answer` | an answer awaited that never comes | the reducer answers the one request, with `SpeechApplied` or `NoSpeech` ([Speech](../../books/dev/src/explanation/design/speech.md), "The synthesizer's hosts") |
@@ -193,8 +193,8 @@ No saved value is held outside Core: checked by grep, the copies are the old app
 
 | Failure | Becomes |
 |---|---|
-| The file cannot be read, or does not parse | `Unreadable`: the defaults, a warning; the first act backs it up |
-| The backup's rename fails, as when another program holds the file | a warning; nothing written; `Standing::Unreadable` stays, so each save tries the backup first and writes nothing while it fails. This goes beyond NVDA, whose next save writes over the file |
+| The file cannot be read, or does not parse | `Unreadable`: the defaults, a warning; the first act backs it up, as it does a file that came since a read that found none |
+| The backup's rename fails, as when another program holds the file | a warning; nothing written; `Standing::Unread` stays, so each save tries the backup first and writes nothing while it fails. This goes beyond NVDA, whose next save writes over the file |
 | Creating, writing, flushing or renaming the temporary file fails | one warning; the next save writes the whole file again |
 | `themes` cannot be made | a warning; the built-in theme |
 | An `ApplySpeech` replaced by a newer one before it is applied (second part) | answered as replaced, and ignored |

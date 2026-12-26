@@ -244,10 +244,12 @@ pub(crate) fn write_atomic<D: Disk>(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[must_use = "it says what the next write must keep"]
 pub enum Standing {
-    /// A file that could not be read, and perhaps a good one, which another
-    /// program held: a write keeps it first, as the backup.
-    Unreadable,
-    /// No file, or one that Verbatim read or wrote: a write replaces it.
+    /// Perhaps a file Verbatim never read: one it could not, which may be a good
+    /// one another program held, or, where there was none, one that came since. A
+    /// write moves what is there to the backup first.
+    Unread,
+    /// A file that Verbatim read or wrote, or none since it moved one to the
+    /// backup: a write replaces what is there.
     Replaceable,
 }
 
@@ -256,21 +258,21 @@ pub enum Standing {
 pub enum Written {
     /// The settings are written.
     Whole {
-        /// The name of the backup, where an unreadable file was moved to it
+        /// The name of the backup, where a file never read was moved to it
         /// first.
         backup: Option<&'static str>,
     },
     /// They are not: the write failed.
     Failed {
-        /// The name of the backup, where an unreadable file was moved to it
+        /// The name of the backup, where a file never read was moved to it
         /// first.
         backup: Option<&'static str>,
         /// Why.
         #[serde(serialize_with = "as_said")]
         error: SaveError,
     },
-    /// Nothing is written: an unreadable file stands, and could not be moved
-    /// to the backup, for this error.
+    /// Nothing is written: a file never read stands, and could not be moved to
+    /// the backup, for this error.
     Unkept(#[serde(serialize_with = "as_said")] io::Error),
 }
 
@@ -294,10 +296,11 @@ fn result_as_said<S: Serializer>(result: &io::Result<()>, to: S) -> Result<S::Ok
 }
 
 impl Standing {
-    /// Writes `settings` whole as the settings file in `root`, once an
-    /// unreadable file there is moved to the backup, in place of an older one.
+    /// Writes `settings` whole as the settings file in `root`, once a file there
+    /// that Verbatim never read is moved to the backup, in place of an older one.
     /// Where that fails, nothing is written, and the next write tries it again.
-    /// What fails is logged.
+    /// What fails is logged. A file that comes in the moment between that move and
+    /// the write is replaced, as is a change made by hand while Verbatim runs.
     pub fn write<D: Disk>(&mut self, disk: &mut D, root: &Path, settings: Settings) -> Write {
         let came_to = self.wrote(disk, root, &settings);
         Write { settings, came_to }
@@ -307,16 +310,21 @@ impl Standing {
     fn wrote<D: Disk>(&mut self, disk: &mut D, root: &Path, settings: &Settings) -> Written {
         let backup = match self {
             Self::Replaceable => None,
-            Self::Unreadable => match back_up(disk, root) {
-                Ok(moved) => {
+            Self::Unread => match back_up(disk, root) {
+                Ok(true) => {
                     *self = Self::Replaceable;
-                    moved.then_some(ConfigStore::BACKUP_FILE)
+                    Some(ConfigStore::BACKUP_FILE)
                 }
+                // One may still come before this writes.
+                Ok(false) => None,
                 Err(error) => return Written::Unkept(error),
             },
         };
         match save(disk, root, settings) {
-            Ok(()) => Written::Whole { backup },
+            Ok(()) => {
+                *self = Self::Replaceable;
+                Written::Whole { backup }
+            }
             Err(error) => {
                 verbatim_log::warning!(
                     Category::Processes,
@@ -340,14 +348,13 @@ pub struct FirstAct {
 
 /// The start's file work in `root`, where Core's read of the settings file
 /// gave `loaded`: a missing file is written with the defaults, so that a user
-/// can find and edit it, and so is one that could not be used, once it is kept
-/// ([`Standing::write`]); and the themes folder is made. What fails is logged.
-/// It gives what stands after it, for the writes to come.
+/// can find and edit it, and so is one that could not be used, any file there
+/// kept first ([`Standing::write`]); and the themes folder is made. What fails
+/// is logged. It gives what stands after it, for the writes to come.
 pub fn first_act<D: Disk>(disk: &mut D, root: &Path, loaded: &Loaded) -> (Standing, FirstAct) {
     let (mut standing, writes) = match loaded {
         Loaded::File(_) => (Standing::Replaceable, false),
-        Loaded::Missing => (Standing::Replaceable, true),
-        Loaded::Unreadable(_) => (Standing::Unreadable, true),
+        Loaded::Missing | Loaded::Unreadable(_) => (Standing::Unread, true),
     };
     let defaults = writes.then(|| standing.write(disk, root, Settings::default()));
     let themes = disk.create_dir_all(&root.join(ConfigStore::THEMES_DIR));
@@ -361,7 +368,7 @@ pub fn first_act<D: Disk>(disk: &mut D, root: &Path, loaded: &Loaded) -> (Standi
 }
 
 /// Moves the settings file of `root` to its backup, in place of an older one,
-/// and says whether there was one to move: it may be gone since the read.
+/// and says whether there was one to move.
 fn back_up<D: Disk>(disk: &mut D, root: &Path) -> io::Result<bool> {
     let backup = root.join(ConfigStore::BACKUP_FILE);
     match disk.rename(&root.join(ConfigStore::SETTINGS_FILE), &backup) {
@@ -369,7 +376,7 @@ fn back_up<D: Disk>(disk: &mut D, root: &Path) -> io::Result<bool> {
             verbatim_log::warning!(
                 Category::Processes,
                 backup = %backup.display(),
-                "the settings file that could not be read is kept as its backup"
+                "the settings file, which was not read, is kept as its backup"
             );
             Ok(true)
         }
@@ -378,7 +385,7 @@ fn back_up<D: Disk>(disk: &mut D, root: &Path) -> io::Result<bool> {
             verbatim_log::warning!(
                 Category::Processes,
                 backup = %backup.display(),
-                %error, "the settings file that could not be read could not be kept as its backup, so the settings are not saved over it"
+                %error, "the settings file, which was not read, could not be kept as its backup, so the settings are not saved over it"
             );
             Err(error)
         }

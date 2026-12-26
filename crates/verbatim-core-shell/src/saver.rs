@@ -2,8 +2,9 @@
 //! Core changes it, after NVDA's save (`docs/design/settings-owner.md`).
 //!
 //! Its first act is the start's file work ([`first_act`]), before it takes any
-//! post, and all it keeps of it is what stands as the file ([`Standing`]): a bad
-//! file that could not be moved to the backup is never written over. Then it takes everything waiting, writes the newest settings once, and
+//! post, and all it keeps of it is what stands as the file ([`Standing`](verbatim_config::Standing)): one
+//! Verbatim never read is moved to the backup before anything is written there.
+//! Then it takes everything waiting, writes the newest settings once, and
 //! answers each `Finish` it took. What each act on the disk came to is written
 //! in the recording as the thread learns it ([`FileAct`]), before that answer, so
 //! that Core's clean exit, which waits for the answer, has every line in its log. Core's thread alone posts to it and never waits
@@ -33,8 +34,8 @@ enum Message {
 }
 
 /// What a file act came to, as its line holds it. Core decides nothing by it and
-/// the replay, which touches no file, compares none: it is there for whoever
-/// reads the recording, which otherwise says that Core had a file written, and
+/// the replay, which does not run the saver, judges none: it is there for whoever
+/// debugs by the recording, which otherwise says that Core had a file written, and
 /// not whether it was.
 #[derive(Debug, serde::Serialize)]
 enum FileAct {
@@ -368,13 +369,13 @@ pub(crate) mod tests {
         let save = json!({"Save": whole(&one, None)});
         assert_eq!(lines, [first(json!(null), made()), save]);
 
-        disk.fail("make themes");
-        let lines = recorded(&disk, Loaded::Missing, Vec::new());
+        let empty = ScriptedDisk::default();
+        empty.fail("make themes");
+        let lines = recorded(&empty, Loaded::Missing, Vec::new());
         assert_eq!(
             lines,
             [first(whole(&defaults, None), json!({"Err": denied}))]
         );
-        disk.mend();
 
         let bad = || Loaded::of(&root(), Ok(b"not = [valid".to_vec()));
         let lines = recorded(&disk, bad(), Vec::new());
