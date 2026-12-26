@@ -45,7 +45,10 @@ pub use text::{Untimed, assemble, header_text};
 /// message or a saved part in one, holds raises it, as does one to the sealed
 /// database's tables, since a replay reads each back. A new kind, route or
 /// value does not where older recordings simply lack it, because they never
-/// held such an event (Claude, 2026-12-27).
+/// held such an event (Claude, 2026-12-27). The change of 2026-12-27 to what a
+/// checkpoint holds, the sounds' volume in and the profile stack out, did not
+/// raise it: no kept recording holds a checkpoint, and an older dump is not kept
+/// readable (Claude, 2026-12-27).
 pub const VERSION: u32 = 3;
 
 /// The header: what made the recording, and the clock its times are on.
