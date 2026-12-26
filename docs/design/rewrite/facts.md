@@ -72,6 +72,7 @@ Every decision is made on facts its decider sees, in order, except where its row
 | Fact | Owner | Writers | Readers | Where stated |
 |---|---|---|---|---|
 | Whether the hook may hold keys back, and what text the focus has (`HookForeground`) | Core's published view | Core's thread after every input | the hook, one lock-free load (the listed exception) | "Core"; key holding, "The hook" |
+| What the hook does with each command's keys, and which of Core's tables of them is in force (`HookTable`) | Core's commands (`features::COMMANDS`); its published table | Core's thread: the first before the hook is installed, a later one as a step's effect | the hook, one lock-free load a key | [`verbatim-input-windows`](../../../crates/verbatim-input-windows/src/lib.rs), "The table of keys" |
 | Keys down, modifiers, sticky and pass-through state, and the places it held or deferred and has not seen come back | the hook's decision machine | the hook thread, a place cleared as its sent stroke comes back through the hook | the hook; reported to Core per transition | "Core"; key holding, "Keys behind a held key" |
 | The busy stamp | the Core page | Core's thread | the guardian; the hook's bypass, by the one Core activity limit | the guardian, sections 2.1, 4 and 6; containment, section 3 |
 | The GUI's open dialogs, menus and boxes, and the shell list dialog's window and chosen row | `Gui` | the GUI thread | the GUI thread; the chosen row told to Core | the state plan |

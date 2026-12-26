@@ -318,8 +318,9 @@ pub enum Act {
         /// Its place among the unsent keys when deferred behind a held key;
         /// `None` when it passes now.
         place: Option<u32>,
-        /// An observed gesture this key-down completed
-        /// ([`GestureMap::observes`](crate::map::GestureMap::observes)), reported so the reducer can speak
+        /// A gesture this key-down completed that the table has observed, or
+        /// held where the key was not held
+        /// ([`KeyUse`](crate::map::KeyUse)), reported so the reducer can speak
         /// what the application did with it; never for Verbatim's own key.
         observed: Option<RaisedGesture>,
         /// What the press reports of what it did.

@@ -318,9 +318,8 @@ impl CoreRestart {
 /// speech. Every report of a press carries its key number.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum KeyReport {
-    /// The key completed an observed gesture (`Decision::observed`): a
-    /// caret key whose result the reducer speaks, a clearing key, or an
-    /// editing chord.
+    /// The key completed an observed gesture (`Decision::observed`), whose
+    /// result the reducer speaks.
     Observed {
         /// The gesture.
         gesture: RaisedGesture,
