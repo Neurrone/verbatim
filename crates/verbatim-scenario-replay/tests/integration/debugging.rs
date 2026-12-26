@@ -166,12 +166,14 @@ Core 1 ended with exit code 0: it stopped as it was asked to.";
 }
 
 /// Each Core's exit is told once, with why it ended, though its code is read twice.
+/// The panic of the hook that ended the second is told too.
 #[test]
 fn each_cores_exit_is_told_once() {
     let lines = lines_of(&recording("focus/scenarios/core_crashes"));
     let expected = "Core 1 started synthesizer host 1, for espeak.
 Core 1 ended with exit code 0xC0000005: it crashed.
 Core 2 started synthesizer host 1, for espeak.
+The keyboard hook panicked, and passed the key on.
 Core 2 ended with exit code 4: one of its threads panicked.
 Core 3 started synthesizer host 1, for espeak.
 Core 3 ended with exit code 0: it stopped as it was asked to.";

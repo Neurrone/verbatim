@@ -1,4 +1,5 @@
-//! A speech setting changed while Core runs: asked, answered and saved.
+//! What Core asks of speech by its settings: leading silence at the start, and a
+//! setting changed while Core runs, asked, answered and saved.
 
 use std::collections::BTreeMap;
 
@@ -418,4 +419,15 @@ fn a_setting_without_a_value_it_can_have_is_left_out() {
     let mut rig = starting(None, &[]);
     assert_eq!(ask(&mut rig, "rate", "55"), ["say rate 55"]);
     assert_eq!(rig.decided(), ["unusable rate Some(Number(55))"]);
+}
+
+/// The first request says whether the silence speech starts with is left out,
+/// as the settings file does.
+#[test]
+fn core_asks_for_speech_that_keeps_its_leading_silence_where_the_file_says() {
+    let speech = SpeechConfig {
+        trim_leading_silence: false,
+        ..SpeechConfig::default()
+    };
+    Rig::starting_pooled(speech).pool_up("apply speech espeak, onecore, not trimmed");
 }
