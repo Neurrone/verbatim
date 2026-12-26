@@ -25,7 +25,6 @@ i18n-embed = { version = "0.16", features = ["filesystem-assets", "fluent-system
 log = { version = "0.4", default-features = false, features = ["std"] }
 memchr = { version = "2" }
 num-traits = { version = "0.2", features = ["i128"] }
-once_cell = { version = "1" }
 regex-syntax = { version = "0.8" }
 rust-embed = { version = "8", default-features = false, features = ["debug-embed"] }
 rust-embed-utils = { version = "8", default-features = false, features = ["debug-embed"] }
@@ -54,7 +53,6 @@ i18n-embed = { version = "0.16", features = ["filesystem-assets", "fluent-system
 log = { version = "0.4", default-features = false, features = ["std"] }
 memchr = { version = "2" }
 num-traits = { version = "0.2", features = ["i128"] }
-once_cell = { version = "1" }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = { version = "1" }
 regex-syntax = { version = "0.8" }
@@ -95,3 +93,6 @@ getrandom = { version = "0.4", default-features = false, features = ["std", "sys
 windows-sys = { version = "0.61", features = ["Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_SystemInformation"] }
 
 ### END HAKARI SECTION
+
+[lints]
+workspace = true

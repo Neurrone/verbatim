@@ -366,8 +366,6 @@ pub fn random_config() -> Config {
         failure_persistence: None,
         source_file: None,
         test_name: None,
-        fork: false,
-        timeout: 0,
         max_shrink_time: 0,
         max_shrink_iters: u32::MAX,
         max_default_size_range: 100,

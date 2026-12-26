@@ -60,8 +60,10 @@ toml = "1"
 toml_edit = "0.25"
 # The VT parser under the simulated terminal of the tests (verbatim-term-sim).
 vte = "0.15"
-# Random streams for the terminal oracle's tests (verbatim-term-sim).
-proptest = "1"
+# Random streams for the terminal oracle's tests (verbatim-term-sim), without
+# the default features that run a case in a process of its own or limit its time,
+# which nothing here asks for.
+proptest = { version = "1", default-features = false, features = ["std"] }
 # libtest's command line for the test binaries that run themselves as
 # stand-in processes (`harness = false`), so cargo-nextest can list and run
 # their tests one at a time.
@@ -147,7 +149,6 @@ windows-future = { version = "0.3", default-features = false, features = ["std"]
 version = "0.62"
 features = [
     "Foundation",
-    "Foundation_Collections",
     "Media_Core",
     "Media_SpeechSynthesis",
     "Storage_Streams",
@@ -185,7 +186,6 @@ features = [
     "Win32_System_Ole",
     "Win32_System_Performance",
     "Win32_System_Pipes",
-    "Win32_System_Power",
     "Win32_System_Registry",
     "Win32_System_RemoteDesktop",
     "Win32_System_Services",
@@ -197,8 +197,6 @@ features = [
     "Win32_System_WindowsProgramming",
     "Win32_UI_Accessibility",
     "Win32_UI_Controls",
-    "Win32_UI_Controls_RichEdit",
-    "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_TextServices",
     "Win32_UI_WindowsAndMessaging",
@@ -215,6 +213,13 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(coverage)", "cfg(loom)"] }
 # its own root with the interface it wraps named
 # (`docs/design/lints-and-unsafe.md`, section 5).
 unsafe_code = "deny"
+
+# Every package depends on workspace-hack, which none names, so Cargo's lint
+# printed some 200 lines of warnings in every build. It is run by hand in a
+# dependency audit, by taking this out, beside a search for each dependency's
+# name, since it missed four of six unused ones (Claude, 2026-12-26).
+[workspace.lints.cargo]
+unused_dependencies = "allow"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }

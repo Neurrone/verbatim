@@ -42,7 +42,6 @@ verbatim-process = { workspace = true, features = ["test-support"] }
 verbatim-win32.workspace = true
 # The replay of speech's thread over the recording of a test's run of it.
 verbatim-scenario-replay.workspace = true
-verbatim-faults.workspace = true
 hound.workspace = true
 verbatim-test-console.workspace = true
 verbatim-test-log.workspace = true

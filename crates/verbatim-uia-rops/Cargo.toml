@@ -13,7 +13,6 @@ workspace = true
 verbatim-model.workspace = true
 verbatim-uia.workspace = true
 verbatim-win32.workspace = true
-verbatim-windows-calls.workspace = true
 windows.workspace = true
 windows-collections.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
