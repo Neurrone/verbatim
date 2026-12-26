@@ -695,10 +695,10 @@ fn a_message_after_its_pipes_close_has_no_send_line() {
     let by = Carrier::<carrier::Start>::of(memory.recorder);
     let body = Body::of(&()).expect("a body");
     assert_eq!(shell.write(GENERATION, ping(), &body, &by), Ok(()));
-    assert_eq!(shell.close(GENERATION, &by), Ok(()));
+    assert_eq!(shell.close_pipe(GENERATION, &by), Ok(()));
     let refused = shell.write(GENERATION, ping(), &body, &by);
     assert_eq!(refused, Err(NotOpen));
-    assert_eq!(shell.close(GENERATION, &by), Err(NotOpen));
+    assert_eq!(shell.close_pipe(GENERATION, &by), Err(NotOpen));
     let lines = memory.log().expect("the log loads").lines;
     let sent = lines
         .iter()

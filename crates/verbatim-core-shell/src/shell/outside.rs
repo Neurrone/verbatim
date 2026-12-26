@@ -129,11 +129,16 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.watch_run(run, by);
     }
 
-    fn unwatch(&mut self, run: ProcessRun) {
+    fn unwatch(&mut self, run: ProcessRun, _: Acted) {
         self.end_watch(run);
     }
 
-    fn close(&mut self, generation: PeerGeneration, by: &impl Hands) -> Result<(), NotOpen> {
+    fn close(
+        &mut self,
+        generation: PeerGeneration,
+        _: Acted,
+        by: &impl Hands,
+    ) -> Result<(), NotOpen> {
         self.close_pipe(generation, by)
     }
 

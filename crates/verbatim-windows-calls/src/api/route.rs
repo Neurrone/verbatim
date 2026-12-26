@@ -28,13 +28,14 @@ pub enum Route {
     /// A launch Core asks its launcher for, which no line takes: its answer is
     /// an item of Core's inbox.
     CoreToLauncher,
-    /// Core's end of a child's process, which no thread takes.
+    /// Core's close of a child's pipe, or its end of the child's process, which
+    /// no line takes: the child's exit is an item of Core's inbox.
     CoreEndsChild,
     /// The view Core gives the keyboard hook, or its stop, which no line takes:
     /// the hook reads the newest view at each key, and the key's line holds it.
     CoreToHook,
-    /// A program whose exit Core has watched for, which no line takes: the exit is
-    /// an item of Core's inbox.
+    /// A program whose exit Core has watched for, or watches for no more, which no
+    /// line takes: the exit is an item of Core's inbox.
     CoreWatches,
     /// The settings file Core has its saver write, which no line takes.
     CoreToSaver,

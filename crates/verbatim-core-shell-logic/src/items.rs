@@ -73,7 +73,8 @@ fn item_taken<O: Outside, D: Steps>(
         Item::Exited(exit) => exited(outside, exit)?,
         // Always an input: the run exited, whether or not its watch is held.
         Item::ProgramExited(run) => {
-            outside.unwatch(run);
+            let line = Act::Unwatch(run).told(by);
+            outside.unwatch(run, line);
             vec![Input::ProgramExited(run)]
         }
         // Core's shell ended it as its pipe closed.

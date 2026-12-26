@@ -440,9 +440,9 @@ impl Outside for Commits {
 
     fn watch(&mut self, _: ProcessRun, _: Acted, _: &impl Hands) {}
 
-    fn unwatch(&mut self, _: ProcessRun) {}
+    fn unwatch(&mut self, _: ProcessRun, _: Acted) {}
 
-    fn close(&mut self, _: PeerGeneration, _: &impl Hands) -> Result<(), NotOpen> {
+    fn close(&mut self, _: PeerGeneration, _: Acted, _: &impl Hands) -> Result<(), NotOpen> {
         Ok(())
     }
 

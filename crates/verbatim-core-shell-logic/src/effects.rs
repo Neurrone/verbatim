@@ -212,7 +212,8 @@ fn tell(outside: &mut impl Outside, told: Told) {
 /// Closes the pipe of the child of `generation`; a close of none open is a
 /// defect.
 pub(crate) fn close(outside: &mut impl Outside, generation: PeerGeneration, by: &impl Hands) {
-    if let Err(NotOpen) = outside.close(generation, by) {
+    let line = Act::ClosePipe(generation).told(by);
+    if let Err(NotOpen) = outside.close(generation, line, by) {
         outside.defect(Defect::NoOpenPipe(generation));
     }
 }

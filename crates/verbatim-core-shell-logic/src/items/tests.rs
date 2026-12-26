@@ -290,7 +290,7 @@ impl Outside for Noting {
         self.see(format_args!("ended {}", pid.get()));
     }
 
-    fn unwatch(&mut self, run: ProcessRun) {
+    fn unwatch(&mut self, run: ProcessRun, _: Acted) {
         self.see(format_args!("unwatch {}", run.pid.get()));
     }
 
@@ -298,7 +298,7 @@ impl Outside for Noting {
         self.see(format_args!("watch {}", run.pid.get()));
     }
 
-    fn close(&mut self, _: PeerGeneration, _: &impl Hands) -> Result<(), NotOpen> {
+    fn close(&mut self, _: PeerGeneration, _: Acted, _: &impl Hands) -> Result<(), NotOpen> {
         self.see(format_args!("close"));
         if self.open { Ok(()) } else { Err(NotOpen) }
     }

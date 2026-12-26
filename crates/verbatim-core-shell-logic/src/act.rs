@@ -1,10 +1,11 @@
 //! What Core's thread has done outside its own thread that no other line of
-//! its log holds: a launch asked, a child's process ended, a program watched, the
-//! view and the table the keyboard hook has and its stop, and the settings file saved. Each is written as a hand-off, in a `send` line of the
-//! turn that does it, just before it is done, so that the replay holds the one
-//! its own Core makes against it: one that differs, is extra or is missing is
-//! listed. No thread takes one, so no `take` names its line. An event reported
-//! is written alike, by the renderer that decides its sound
+//! its log holds: a launch asked, a child's pipe closed, its process ended, a
+//! program watched and no longer watched, the view and the table the keyboard hook
+//! has and its stop, and the settings file saved. Each is written as a hand-off, in a
+//! `send` line of the turn that does it, just before it is done, so that the replay
+//! holds the one its own Core makes against it: one that differs, is extra or is
+//! missing is listed. No thread takes one, so no `take` names its line. An event
+//! reported is written alike, by the renderer that decides its sound
 //! (`verbatim_speech::Renderer::event`).
 
 use verbatim_config::Settings;
@@ -35,6 +36,10 @@ pub enum Act {
         /// Why it is ended.
         why: EndWhy,
     },
+    /// The pipe of the child of this generation is to be closed, which ends an
+    /// application's reader: written of one with no open pipe too, whose close is
+    /// a defect.
+    ClosePipe(PeerGeneration),
     /// The keyboard hook is given this view, another than it had.
     HookView(Option<HookForeground>),
     /// The keyboard hook is to decide keys with this table, whole: the one it
@@ -45,6 +50,8 @@ pub enum Act {
     StopKeys,
     /// The exit of this program is to be watched for.
     Watch(ProcessRun),
+    /// The exit of this program is watched for no more, since Core takes it.
+    Unwatch(ProcessRun),
 }
 
 /// That an act's line is written: only [`Act::told`] and [`saving`] make one, and each method
@@ -56,9 +63,9 @@ impl HandOff for Act {
     fn route(&self) -> Route {
         match self {
             Self::Launch { .. } => Route::CoreToLauncher,
-            Self::EndChild { .. } => Route::CoreEndsChild,
+            Self::ClosePipe(_) | Self::EndChild { .. } => Route::CoreEndsChild,
             Self::HookView(_) | Self::HookTable(_) | Self::StopKeys => Route::CoreToHook,
-            Self::Watch(_) => Route::CoreWatches,
+            Self::Watch(_) | Self::Unwatch(_) => Route::CoreWatches,
         }
     }
 }

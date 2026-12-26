@@ -18,7 +18,7 @@ use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::Kind;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::Recorder;
-use verbatim_recording::recorder::testing::{TestLines as _, by};
+use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::threads;
 use verbatim_windows_calls::api::{Call, Injected, ShellCall, Signalled, TestFault};
 use verbatim_windows_calls::utf16::Utf16;
@@ -49,6 +49,11 @@ pub(super) const CHILD: LogId = LogId::Reader {
 /// to another turn, with one launched child, and its judge.
 pub(super) fn running(write: impl FnOnce(&'static Recorder) + Send) -> (Core, Rc<RefCell<Judge>>) {
     running_to(true, write)
+}
+
+/// Has `core`'s child's pipe closed, as an earlier turn left it.
+fn closed(core: &mut Core) {
+    let _ = core.shell.children.close(GENERATION, |_| Some(()));
 }
 
 /// [`running`], its thread going on to another turn only where it `went_on`.
@@ -151,7 +156,7 @@ fn a_read_past_cores_last_line_is_a_note() {
                 ));
             }
         });
-        core.shell.close(GENERATION, &by()).unwrap();
+        closed(&mut core);
         wake(&mut core);
         let judge = judge.borrow();
         let listed = usize::from(went_on || ahead);
@@ -270,7 +275,7 @@ fn the_keys_cores_end_sends_after_a_panic_are_checked() {
         if let State::Running(reducer) = &mut core.state {
             hold_keys(reducer, [control(true), control(false)]);
         }
-        core.shell.close(GENERATION, &by()).unwrap();
+        closed(&mut core);
         wake(&mut core);
         core.world().borrow_mut().every_line_used();
         let mut judge = judge.borrow_mut();
@@ -350,7 +355,7 @@ fn an_exit_whose_code_the_recording_lacks_stops_core() {
     let (mut core, judge) = running(|recorder| {
         taken(recorder, serde_json::json!({ "Exited": 1 }));
     });
-    core.shell.close(GENERATION, &by()).unwrap();
+    closed(&mut core);
     wake(&mut core);
     assert!(matches!(core.state, State::Missed(_)), "{:?}", core.state);
     assert_eq!(
@@ -396,7 +401,7 @@ fn an_end_of_a_child_the_replayed_core_never_closed_is_a_miss() {
             }
         });
         if closes {
-            core.shell.close(GENERATION, &by()).unwrap();
+            closed(&mut core);
         }
         wake(&mut core);
         let misses = judge.borrow().misses.len();
@@ -593,7 +598,7 @@ fn core_goes_on_from_the_recorded_key_past_a_listed_miss() {
             recorder.take(exited);
             windows.exit_code(Pid::of::<1>()).unwrap();
         });
-        core.shell.close(GENERATION, &by()).unwrap();
+        closed(&mut core);
         let turns: Vec<usize> = {
             let world = core.world().borrow();
             let lines = world.process().lines.iter().enumerate();

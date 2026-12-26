@@ -150,7 +150,7 @@ pub trait Outside {
     fn watch(&mut self, run: ProcessRun, line: Acted, by: &impl Hands) -> Self::Judged;
 
     /// The exit of a program's run is taken: its watch ends.
-    fn unwatch(&mut self, run: ProcessRun) -> Self::Judged;
+    fn unwatch(&mut self, run: ProcessRun, line: Acted) -> Self::Judged;
 
     /// Closes the pipe of the child of `generation` and has its exit
     /// awaited. Whatever that posts to Core's inbox, `by` writes.
@@ -161,6 +161,7 @@ pub trait Outside {
     fn close(
         &mut self,
         generation: PeerGeneration,
+        line: Acted,
         by: &impl Hands,
     ) -> Result<Self::Judged, NotOpen>;
 
@@ -303,26 +304,28 @@ pub enum Judged {
     /// The method itself: against its line, by a miss, or by what it keeps for
     /// the end.
     Here,
-    /// Nothing: what a user would notice of it is held elsewhere, or there is
-    /// nothing.
+    /// Nothing: a replay that does otherwise passes, whether or not a user would
+    /// notice.
     Not(Why),
 }
 
 /// Why nothing holds what a method of [`Outside`] did against the recording.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
-    /// It lets go of what the recorded item just taken says has ended, which
-    /// nobody sees.
+    /// It lets go of a child whose recorded exit was just taken. The read of its
+    /// code is held as a call; the dump the live shell may make of the exit is not.
     LetsGo,
-    /// It answers a client of the control plane, as the tests are: no user hears
-    /// it, and the replay has no client.
+    /// It answers a client of the control plane, as the tests are: the replay has
+    /// no client, so a wrong answer passes. No user hears one.
     AnswersAClient,
-    /// It asks for, writes or ends a recording: the asking comes before a
-    /// recording's first line and after its last, so none can hold it, and a
-    /// replay makes no files.
+    /// It asks for, writes or ends a recording, of which a replay makes no files.
+    /// No scenario's recording holds the asking, which comes before its first line
+    /// and after its last. The trace a dump holds may span it, and what was asked
+    /// has no line there: another level or folder passes.
     MakesTheRecording,
-    /// It writes the log or tells the control plane's subscribers: what was
-    /// done is held where it is done.
+    /// It writes the log or tells the control plane's subscribers. A call or an act
+    /// it tells of is held where it is made; a decision of the reducer's and a
+    /// change of the profile stack are held nowhere, but for what Core then does.
     Logs,
 }
 

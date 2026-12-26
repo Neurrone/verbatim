@@ -338,15 +338,20 @@ impl Outside for Replaying {
         Judged::ByItsLine(line)
     }
 
-    fn unwatch(&mut self, _: ProcessRun) -> Judged {
-        Judged::Not(Why::LetsGo)
+    fn unwatch(&mut self, _: ProcessRun, line: Acted) -> Judged {
+        Judged::ByItsLine(line)
     }
 
     /// The child's exit comes as recorded, one that could not be waited for
     /// told by Core's own thread: a miss where the pipe was not closed first.
-    fn close(&mut self, generation: PeerGeneration, _: &impl Hands) -> Result<Judged, NotOpen> {
+    fn close(
+        &mut self,
+        generation: PeerGeneration,
+        line: Acted,
+        _: &impl Hands,
+    ) -> Result<Judged, NotOpen> {
         match self.children.close(generation, |_| Some(())) {
-            Closed::Waiting | Closed::Ended => Ok(Judged::Here),
+            Closed::Waiting | Closed::Ended => Ok(Judged::ByItsLine(line)),
             Closed::NotOpen => Err(NotOpen),
         }
     }
@@ -513,7 +518,8 @@ impl Outside for Replaying {
         Ok(self.ready.1.fault(fault)?)
     }
 
-    /// The decisions are kept; the rest is nothing the replay compares.
+    /// The decisions are kept, for a reader of the replayed Core; nothing told is
+    /// compared.
     fn tell(&mut self, told: Told) -> Judged {
         match told {
             Told::Decided(decision) => self.decisions.push(decision),

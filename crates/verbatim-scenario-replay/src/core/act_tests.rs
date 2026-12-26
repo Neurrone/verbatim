@@ -1,6 +1,6 @@
 //! What Core does outside its thread, held against its own lines: a launch, an
-//! end of a child, a program watched, the keyboard hook's view and stop, and the
-//! settings file saved.
+//! end of a child, a close of its pipe, a program watched and no longer watched,
+//! the keyboard hook's view and stop, and the settings file saved.
 
 use std::num::NonZeroU64;
 use std::rc::Rc;
@@ -20,7 +20,8 @@ use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_windows_calls::api::HandOff as _;
 use verbatim_windows_calls::api::route::Route;
 
-use super::stop_tests::{GENERATION, running_to};
+use super::read_back::Line;
+use super::stop_tests::{CHILD, GENERATION, running_to};
 use super::{Core, State};
 
 const OTHER: PeerGeneration = PeerGeneration(RequestNumber(NonZeroU64::MAX));
@@ -36,9 +37,17 @@ fn end(generation: PeerGeneration, why: EndWhy) -> Act {
     Act::EndChild { generation, why }
 }
 
-fn watch(created: u64) -> Act {
+fn run(created: u64) -> ProcessRun {
     let pid = Pid::of::<4>();
-    Act::Watch(ProcessRun { pid, created })
+    ProcessRun { pid, created }
+}
+
+fn watch(created: u64) -> Act {
+    Act::Watch(run(created))
+}
+
+fn unwatch(created: u64) -> Act {
+    Act::Unwatch(run(created))
 }
 
 fn view(focus_text: FocusTextKind) -> Act {
@@ -67,20 +76,27 @@ fn does(core: &mut Core, act: Act) {
         Act::Watch(run) => Effect::Watch(NonEmpty::of(run, [])),
         Act::HookTable(table) => Effect::KeyTable(table.gestures),
         Act::HookView(view) => return Shell::publish(&mut core.shell, view, &core.turns),
-        Act::StopKeys => {
-            let State::Running(reducer) = &core.state else {
-                panic!("it runs: {:?}", core.state);
-            };
-            let quit = Waking::Item(Item::Quit);
-            let taken = core.shell.take(quit, &**reducer, &core.turns);
-            assert!(matches!(taken, Ok(Taken::Inputs(_))));
-            return;
+        Act::ClosePipe(generation) => {
+            // Its own child, so that the close is of an open pipe.
+            core.shell.launched(generation, CHILD);
+            Effect::ClosePipe(LaunchTicket::fixture(generation).launched(|_| ()))
         }
+        Act::Unwatch(run) => return takes(core, Item::ProgramExited(run)),
+        Act::StopKeys => return takes(core, Item::Quit),
     };
     let applied = core
         .shell
         .apply(effect, Time(0), &core.turns, &mut Vec::new());
     assert!(applied.is_ok(), "{applied:?}");
+}
+
+/// Has `core`'s shell take `item`.
+fn takes(core: &mut Core, item: Item<Line>) {
+    let State::Running(reducer) = &core.state else {
+        panic!("it runs: {:?}", core.state);
+    };
+    let taken = (core.shell).take(Waking::Item(item), &**reducer, &core.turns);
+    assert!(matches!(taken, Ok(Taken::Inputs(_))));
 }
 
 /// What the replay lists of a turn whose log holds `recorded`, after a send
@@ -149,6 +165,8 @@ fn acts_done_as_recorded_list_nothing() {
         view(FocusTextKind::None),
         end(OTHER, EndWhy::Unwanted),
         watch(1),
+        unwatch(1),
+        Act::ClosePipe(OTHER),
         table(&[("kb:a", KeyUse::Held)]),
         Act::StopKeys,
     ];
@@ -164,8 +182,9 @@ fn acts_done_as_recorded_list_nothing() {
 }
 
 /// An act that differs from its line is a departure: another child ended, or
-/// for another reason, another kind launched, another program watched, and another
-/// view or a stop.
+/// for another reason, another child's pipe closed, or a pipe closed where the
+/// process was ended, another kind launched, another program watched or no longer
+/// watched, and another view or a stop.
 #[test]
 fn an_act_that_differs_departs() {
     for (recorded, done) in [
@@ -178,6 +197,13 @@ fn an_act_that_differs_departs() {
         (view(FocusTextKind::Field), view(FocusTextKind::None)),
         (view(FocusTextKind::Field), Act::StopKeys),
         (watch(1), watch(2)),
+        (unwatch(1), unwatch(2)),
+        (watch(1), unwatch(1)),
+        (Act::ClosePipe(GENERATION), Act::ClosePipe(OTHER)),
+        (
+            end(GENERATION, EndWhy::Unwanted),
+            Act::ClosePipe(GENERATION),
+        ),
     ] {
         let listed = listed(&[recorded], std::slice::from_ref(&done));
         assert_eq!(listed, (0, 1, false), "{done:?}");
@@ -193,6 +219,8 @@ fn an_extra_or_a_missing_act_is_listed() {
         end(GENERATION, EndWhy::Hung),
         view(FocusTextKind::Field),
         watch(1),
+        unwatch(1),
+        Act::ClosePipe(GENERATION),
         table(&[]),
         Act::StopKeys,
     ] {
@@ -272,4 +300,15 @@ fn an_extra_or_a_missing_save_is_listed() {
     assert_eq!(saves(vec![line()], 0), (0, 0, true));
     let (misses, departures, _) = saves(vec![line()], 2);
     assert_eq!(misses + departures, 1);
+}
+
+/// Two acts done in the other order, one earlier than it was recorded, are
+/// listed: a pipe closed before the launch made to replace its child, with no
+/// later message to it.
+#[test]
+fn a_close_earlier_in_its_turn_is_listed() {
+    let recorded = [launch(ChildKind::Outpost), Act::ClosePipe(OTHER)];
+    let done = [Act::ClosePipe(OTHER), launch(ChildKind::Outpost)];
+    let (misses, departures, _) = listed(&recorded, &done);
+    assert!(misses + departures > 0);
 }
