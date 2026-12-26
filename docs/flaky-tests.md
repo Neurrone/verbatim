@@ -58,7 +58,7 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - Test: `verbatim-guardian`'s `logs::the_end_of_the_session_writes_the_guardian_s_last_lines`, once, on GitHub's ARM64 runner (run 51924481993, 2026-12-26, at acadee1e6). Not brought back locally in runs made for it that day, four and eight at once, nor in the runs of the other tests that remove copies of programs.
 - How: its assertions passed, then the removal of its folder failed with "The process cannot access the file because it is being used by another process. (os error 32)". The guardian, Core and the synthesizer's host had by then been seen to exit.
 - Cause: not known. The message then named neither the file nor its holder. It was not a program still running from the folder, whose removal fails with os error 5; something had a file or a folder in it open and did not share its removal.
-- Fix: none yet. The failure now names each path kept and the processes that have it open (`crates/verbatim-test-temp/src/held.rs`), so a recurrence, of this or any test that uses `TempFolder`, is read for them. One that says nothing was kept any more means the holder let go within the time that look took.
+- Fix: none yet. The failure now names each path kept and the processes that have it open (`crates/verbatim-test-temp/src/held.rs`), so a recurrence, of this or any test that uses `TempFolder`, is read for them. It also names a read-only file, and one whose holder refuses only writing, neither of which stops a removal. One that says nothing was kept any more means the holder let go within the time that look took.
 
 ## A killed child's exit code missing from the agent's job
 

@@ -33,8 +33,10 @@ use windows::core::PWSTR;
 const ROOM: usize = 1024;
 
 /// Each path left in `folder`, itself included, that Windows does not let be
-/// removed at this moment, with why and the processes that have it open, in
-/// words that follow the removal's own error. It removes nothing.
+/// opened at this moment for both removing and writing, with why and the
+/// processes that have it open, in words that follow the removal's own error.
+/// It removes nothing. So it also names what a removal would take: a read-only
+/// file, and one whose holder shares its removal but not its writing.
 pub fn kept_by(folder: &Path) -> String {
     let mut said = String::new();
     for path in left(folder) {
