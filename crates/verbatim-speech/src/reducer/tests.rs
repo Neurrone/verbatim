@@ -7,6 +7,7 @@
 //! host at a time, each stretch asked back once, and the order of a step's
 //! effects ([`Bench::in_order`]).
 
+mod changing;
 mod device;
 mod hosts;
 mod latency;

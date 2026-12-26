@@ -15,8 +15,10 @@ use super::messages::{
 use super::non_empty::NonEmpty;
 use super::{OutputGeneration, State, Step, after};
 use verbatim_model::synth::{
-    RunningSynth, SettingId, SettingValue, SynthId, Unstarted, Values, Wanted,
+    SettingDescriptor, SettingId, SettingValue, SynthId, Unstarted, Values, Wanted,
 };
+
+mod changing;
 
 /// How long a host may owe a message, with a read of it in flight, before it
 /// is judged hung. A synthesizer produces audio many times faster than real
@@ -52,12 +54,18 @@ pub(super) struct Attempt {
     link: StartingLink,
 }
 
-/// The synthesizer that runs, with the values its next host is given: those
-/// its host last told, less each that a host was lost at as it started again.
+/// The synthesizer that runs.
 #[derive(Debug, Serialize, Deserialize)]
 pub(super) struct Running {
     synthesizer: SynthId,
+    /// Its settings, as the host that last started told them.
+    settings: Vec<SettingDescriptor>,
+    /// The values its next host is given: those its host last told, with each
+    /// asked of it since, less each that a host was lost at as it started
+    /// again.
     values: Values,
+    /// Core's newest request, until it is answered. One it replaces is not.
+    asked: Option<RequestNumber>,
     pub(super) host: Host,
 }
 
@@ -116,7 +124,8 @@ enum Owes {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 enum Owed {
     Ready,
-    Setting(SettingId),
+    /// The answer to a setting given this value.
+    Setting(SettingId, SettingValue),
     /// A part, to its end.
     Speak {
         generation: OutputGeneration,
@@ -162,7 +171,7 @@ impl Up {
     pub(super) fn speaking(&self) -> Option<OutputGeneration> {
         self.owed().find_map(|owed| match owed {
             Owed::Speak { generation, .. } => Some(*generation),
-            Owed::Ready | Owed::Setting(_) | Owed::Drain(_) => None,
+            Owed::Ready | Owed::Setting(..) | Owed::Drain(_) => None,
         })
     }
 
@@ -224,13 +233,13 @@ impl StartingLink {
         }
     }
 
-    /// The settings it was given and has not answered.
-    fn unanswered(&self) -> Vec<SettingId> {
+    /// The settings it was given and has not answered, each with its value.
+    fn unanswered(&self) -> Values {
         let Self::Applying(applying) = self else {
             return Vec::new();
         };
         let owed = applying.up.owed().filter_map(|owed| match owed {
-            Owed::Setting(id) => Some(id.clone()),
+            Owed::Setting(id, value) => Some((id.clone(), value.clone())),
             Owed::Ready | Owed::Speak { .. } | Owed::Drain(_) => None,
         });
         owed.collect()
@@ -308,7 +317,7 @@ impl Synth {
                 *owed = Owed::Drain(generation);
                 Some((up.host, generation))
             }
-            Owed::Ready | Owed::Setting(_) | Owed::Drain(_) => None,
+            Owed::Ready | Owed::Setting(..) | Owed::Drain(_) => None,
         })
     }
 }
@@ -338,16 +347,18 @@ impl State {
     }
 }
 
-/// Takes `dropped` out of the `values` that the next start of `synthesizer`
-/// gives, and logs which they are.
-fn leave_out(synthesizer: &SynthId, values: &mut Values, dropped: &[SettingId]) {
+/// Takes `lost`, each a value a host was lost at, out of the `values` that the
+/// next start of `synthesizer` gives, and logs which they are. A setting given
+/// another value since stays.
+fn leave_out(synthesizer: &SynthId, values: &mut Values, lost: &[(SettingId, SettingValue)]) {
+    let dropped: Vec<_> = lost.iter().map(|(id, _)| id).collect();
     log::warning!(
         Category::Synthesizers,
         synth = %synthesizer,
         ?dropped,
         "the synthesizer's next start goes without these settings"
     );
-    values.retain(|(id, _)| !dropped.contains(id));
+    values.retain(|held| !lost.contains(held));
 }
 
 /// The value of `id` among `values`.
@@ -357,17 +368,25 @@ fn value_of(id: &SettingId, values: &Values) -> Option<SettingValue> {
 }
 
 impl Step<'_> {
-    /// Starts the first of `synthesizers` that can. Core asks once.
+    /// Starts the first of `synthesizers` that can, the first time Core asks.
+    /// Later, once one runs, Core names that one alone, with the settings to
+    /// change.
+    // TODO(port): another synthesizer than the one that runs, with the
+    // settings dialog (docs/design/settings-owner.md).
     pub(super) fn apply(&mut self, request: RequestNumber, synthesizers: Vec<Wanted>) {
-        if !matches!(self.state.synth, Synth::Unasked) {
-            log::defect!(
+        match (&self.state.synth, &synthesizers[..]) {
+            (Synth::Unasked, _) => {
+                let shared = after(self.now, SYNTHS_START_LIMIT);
+                self.try_next(request, synthesizers.into(), Vec::new(), shared);
+            }
+            (Synth::Running(running), [only]) if only.synthesizer == running.synthesizer => {
+                self.change(request, &only.settings);
+            }
+            (Synth::Starting(_) | Synth::Running(_) | Synth::Failed, _) => log::defect!(
                 Category::Synthesizers,
-                "speech was given its synthesizers twice"
-            );
-            return;
+                "speech was asked for synthesizers it cannot change to"
+            ),
         }
-        let shared = after(self.now, SYNTHS_START_LIMIT);
-        self.try_next(request, synthesizers.into(), Vec::new(), shared);
     }
 
     /// Tries the next of `left`. All but the last share the time until
@@ -545,7 +564,7 @@ impl Step<'_> {
                     // next goes without that. One too slow is no setting's
                     // fault: the next is given them all again.
                     if let (LetGo::Lost, Some(at)) = (how, link.unanswered().first()) {
-                        self.unstarted(&running.synthesizer, Some(at), why);
+                        self.unstarted(&running.synthesizer, Some(&at.0), why);
                         leave_out(
                             &running.synthesizer,
                             &mut running.values,
@@ -603,7 +622,8 @@ impl Step<'_> {
             link,
         } = attempt;
         let unanswered = link.unanswered();
-        tried.push(self.unstarted(&trying.synthesizer, unanswered.first(), why));
+        let at = unanswered.first().map(|(id, _)| id);
+        tried.push(self.unstarted(&trying.synthesizer, at, why));
         self.let_go(&link, how);
         if !left.is_empty() || unanswered.is_empty() {
             return self.try_next(request, left, tried, due);
@@ -644,7 +664,7 @@ impl Step<'_> {
         match (owed, frame) {
             (Owed::Ready, FromHost::Ready(description)) => self.ready(description),
             (Owed::Ready, FromHost::Unavailable(why)) => return Err(why),
-            (Owed::Setting(id), FromHost::SettingApplied { refused, values }) => {
+            (Owed::Setting(id, _), FromHost::SettingApplied { refused, values }) => {
                 self.applied(id, refused, values);
             }
             (Owed::Drain(drained), frame) if frame.part() == Some(drained) => {
@@ -785,8 +805,8 @@ impl Step<'_> {
         else {
             return;
         };
-        for (id, _) in &given {
-            up.owe(Owed::Setting(id.clone()), now);
+        for (id, value) in &given {
+            up.owe(Owed::Setting(id.clone(), value.clone()), now);
         }
         *link = StartingLink::Applying(Applying { up, description });
         for (id, value) in given {
@@ -808,7 +828,7 @@ impl Step<'_> {
             %setting,
             why,
             ?runs,
-            "saved setting refused; keeping the synthesizer's own value"
+            "setting refused; keeping the synthesizer's own value"
         );
         self.give(Effect::Plane(ToPlane::SettingRefused {
             synthesizer,
@@ -826,12 +846,19 @@ impl Step<'_> {
         }
         if let Some(StartingLink::Applying(applying)) = self.state.synth.link_mut() {
             applying.description.values = values;
+            return self.run_if_applied();
         }
-        self.run_if_applied();
+        if let Synth::Running(running) = &mut self.state.synth
+            && !running.owes_a_setting()
+        {
+            running.values = values;
+        }
+        self.answer();
     }
 
-    /// The host runs once it has answered every setting. A start answers
-    /// Core; a host started again answers no one.
+    /// The host runs once it has answered every setting. It answers Core's
+    /// request, that of the start or of a change since; a host started again
+    /// with none to answer tells no one.
     fn run_if_applied(&mut self) {
         let applied = matches!(
             self.state.synth.link_mut(),
@@ -846,18 +873,20 @@ impl Step<'_> {
         if !applied {
             return;
         }
-        let (synthesizer, request, link) =
+        let (synthesizer, asked, link, first) =
             match std::mem::replace(&mut self.state.synth, Synth::Failed) {
                 Synth::Starting(attempt) => (
                     attempt.trying.synthesizer,
                     Some(attempt.request),
                     attempt.link,
+                    true,
                 ),
                 Synth::Running(Running {
                     synthesizer,
+                    asked,
                     host: Host::Restarting { link, .. },
                     ..
-                }) => (synthesizer, None, link),
+                }) => (synthesizer, asked, link, false),
                 other @ (Synth::Running(_) | Synth::Unasked | Synth::Failed) => {
                     self.state.synth = other;
                     return;
@@ -868,23 +897,18 @@ impl Step<'_> {
         };
         let HostDescription { settings, values } = description;
         log::info!(Category::Synthesizers, synth = %synthesizer, "synthesizer started");
-        if let Some(request) = request {
-            // The plane first: a client may ask it once Core is ready.
+        if first {
+            // Before Core: a client may ask the plane once Core is ready.
             self.give(Effect::Plane(ToPlane::Synthesizer(synthesizer.clone())));
-            self.give(Effect::Core(ToCore::SpeechApplied {
-                request,
-                running: RunningSynth {
-                    synthesizer: synthesizer.clone(),
-                    settings,
-                    values: values.clone(),
-                },
-            }));
         }
         self.state.synth = Synth::Running(Running {
             synthesizer,
+            settings,
             values,
+            asked,
             host: Host::Up(up),
         });
+        self.answer();
     }
 
     /// Acts on each host that is late.

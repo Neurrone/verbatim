@@ -43,11 +43,14 @@ pub enum Input {
 pub enum ToSpeech {
     /// Core's shell says something.
     Say(Box<Say>),
-    /// Core has these synthesizers tried in order, once.
+    /// The first time, Core has these synthesizers tried in order. Later, it
+    /// names the one that runs, with the settings to change: one not named
+    /// keeps its value.
     ApplySpeech {
-        /// The number its answer names.
+        /// The number its answer names. A newer request takes the place of
+        /// one not yet answered, which gets no answer.
         request: RequestNumber,
-        /// Each with its final settings.
+        /// Each with its settings.
         synthesizers: Vec<Wanted>,
     },
     /// Everything said ends.
