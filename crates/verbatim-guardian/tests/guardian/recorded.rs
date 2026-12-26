@@ -5,7 +5,7 @@
 
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use verbatim_control::client::Client;
 use verbatim_process::guardian::job::{Access, Child, ProcessHandle, children};
@@ -23,7 +23,7 @@ use verbatim_windows_calls::api::{Call, MenuCall, ProcessCall};
 use super::dumps::ask;
 use super::low::launched_after;
 use super::traces::dumps_all;
-use super::{GUARDIAN, Guardian, InjectedFault, Names, bound, inject, pid_of, quit};
+use super::{BOUND, GUARDIAN, Guardian, InjectedFault, Names, bound, inject, pid_of, quit};
 
 /// The executable of a listener.
 pub const LISTENER: &str = "verbatim-listener-rewrite.exe";
@@ -124,7 +124,7 @@ pub fn ends_recorded(
 
 /// A run recorded as Verbatim runs, its harness given `fault`: its guardian,
 /// its recording process and its folder.
-fn recording(names: &Names, fault: Option<&str>) -> (Guardian, ProcessHandle, PathBuf) {
+pub fn recording(names: &Names, fault: Option<&str>) -> (Guardian, ProcessHandle, PathBuf) {
     recording_at(GUARDIAN.as_ref(), names, fault)
 }
 
@@ -435,7 +435,8 @@ fn a_dump_asked_of_a_core_that_records_is_an_ordinary_one() {
 
 /// A reader killed while its Core hangs, which its guardian then ends: no
 /// process that held its ring lives to save its rest, so its log is cut and
-/// says so, and no other log is.
+/// says so, and no other log is. The guardian's log says why it ended that Core:
+/// three reads that found one turn, and its end, in it, that nobody asked for.
 #[test]
 fn a_reader_killed_just_before_its_core_ends_has_its_log_cut() {
     on_own_desktop!();
@@ -453,7 +454,24 @@ fn a_reader_killed_just_before_its_core_ends_has_its_log_cut() {
         // Core's own line, in no fixed order with the guardian's of its start.
         guardian.expect_once(" core-2 info processes [-] Core is ready");
     });
-    let cuts = cuts(&loaded(&folder));
+    let whole = loaded(&folder);
+    let guardian = whole.logs.iter().find(|log| log.id == LogId::Guardian);
+    let guardian = guardian.expect("the guardian's log");
+    let judged = super::judged::of(guardian);
+    let began = super::judged::turn_of(&judged, 1);
+    let second = verbatim_model::CORE_ACTIVITY_LIMIT;
+    let read = guardian
+        .lines
+        .iter()
+        .find(|line| matches!(line.line.kind, Kind::Guardian(_)));
+    let read = read.expect("the turn's second read").line.t;
+    let lasted = Duration::from_micros(read.checked_sub(began).expect("it began before"));
+    assert!(lasted >= second && lasted < BOUND, "{lasted:?}");
+    let hung = r#"end 1 {"ended":{"hung":"in_a_turn"},"asked":"unasked","session":"going","counted":1,"then":"restart"}"#;
+    let leaves = r#"leaves "core_ended""#;
+    let quit = super::judged::quit_line(2);
+    assert_eq!(judged[3..], [hung, &quit, leaves, "stopped"]);
+    let cuts = cuts(&whole);
     let [cut] = cuts.as_slice() else {
         panic!("one log is cut: {cuts:?}");
     };
@@ -621,6 +639,11 @@ fn core_leaves_in_order_and_records_each_readers_exit() {
         guardian.core_started();
         guardian.expect_once("Core is ready");
     });
+    // The one `guardian` line of an ordinary run, so that no change fills
+    // recordings with them unseen.
+    let judged = super::judged::in_folder(&folder);
+    let leaves = r#"leaves "core_ended""#;
+    assert_eq!(judged, [&super::judged::quit_line(1), leaves, "stopped"]);
     let whole = loaded(&folder);
     assert_eq!(ended(&whole, is_core), (1, 0));
     let (readers, cut) = ended(&whole, is_reader);

@@ -124,6 +124,10 @@ kinds! {
     Pass(Pass) = "pass", "ps";
     /// The guardian's: a Core generation's start or end.
     Generation(GenerationLine) = "generation", "gn";
+    /// The guardian's: a turn of Core's that goes on too long, what Windows
+    /// told it, what became of another launch, or why it leaves. For
+    /// debugging: its judging is not run in a replay.
+    Guardian(Recorded) = "guardian", "gd";
     /// The guardian's: the exit code of a process it learnt of.
     Exit(ExitLine) = "exit", "ex";
     /// A call of a typed API, written before it is made.

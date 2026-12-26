@@ -35,6 +35,8 @@ use verbatim_recording::recorder::{Carrier, GuardianLines as _, Recorder, carrie
 use verbatim_recording::ring::RingReader;
 use verbatim_win32::threads::MayBlock;
 
+use crate::lines::Observed;
+
 /// The recording process's executable, beside the guardian's.
 const RECORDER: &str = "verbatim-recorder.exe";
 
@@ -411,6 +413,12 @@ impl GuardianRecording {
     /// What writes the guardian's own lines.
     pub fn lines(&self) -> Carrier<carrier::Guardian> {
         Carrier::of(self.log)
+    }
+
+    /// Writes a `guardian` line, built only while the guardian records. It gives
+    /// nothing back, since nothing is decided from it.
+    pub fn observe(&self, line: impl FnOnce() -> Observed) {
+        self.lines().observed(|| line().recorded());
     }
 
     /// The recording made or being made.

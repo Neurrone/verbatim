@@ -741,13 +741,13 @@ pub struct KeyRecord {
     pub read: Json,
 }
 
-/// A record of the speech side or the audio device, as its own type
-/// writes it.
+/// A record of the speech side, the audio device or the guardian, as its own
+/// type writes it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Recorded {
     /// What happened, such as `start`, `mark`, `end`, `cut`, `open` or
-    /// `invalidated`.
+    /// `invalidated`, or the guardian's `turn`, `told`, `launch` or `leaves`.
     pub what: String,
     /// Its content.
     pub item: Json,
@@ -788,7 +788,7 @@ pub struct Pass {
 }
 
 /// A Core generation's start or end, in the guardian's log.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GenerationLine {
     /// A generation started.
@@ -800,12 +800,13 @@ pub enum GenerationLine {
         /// Core's creation time, raw.
         created: u64,
     },
-    /// A generation ended, and why.
+    /// A generation ended, and what the guardian judged of its end.
     End {
         /// Its number.
         n: NonZeroU32,
-        /// Why: a quit, a crash, a hang or a restart.
-        why: String,
+        /// The facts it judged by and what follows, as the guardian's own
+        /// type writes them.
+        judged: Json,
     },
 }
 

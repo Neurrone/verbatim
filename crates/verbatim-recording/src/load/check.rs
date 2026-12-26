@@ -319,7 +319,7 @@ pub(super) fn check(
             }
             // The guardian writes the exits it learns; Core's shell reads
             // its readers' through its recorded process calls instead.
-            Kind::Generation(_) | Kind::Exit(_) => {
+            Kind::Generation(_) | Kind::Guardian(_) | Kind::Exit(_) => {
                 if id != LogId::Guardian {
                     return Err(rule(only_the_guardian(&line.kind)));
                 }
@@ -385,6 +385,7 @@ fn finalizer_line(kind: &Kind) -> Result<Option<Exit>, String> {
         | Kind::Device(_)
         | Kind::Pass(_)
         | Kind::Generation(_)
+        | Kind::Guardian(_)
         | Kind::Exit(_)
         | Kind::Typed(_)
         | Kind::Returned(_)

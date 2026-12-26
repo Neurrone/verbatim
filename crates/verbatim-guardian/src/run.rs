@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
+use serde::Serialize;
 use verbatim_log::{self as log, Category};
 use verbatim_process::child::end_without_detach;
 use verbatim_process::crash::{DumpWriter, Minidump};
@@ -27,6 +28,7 @@ use verbatim_recording::extra::DumpReason;
 use verbatim_recording::line::Apartment;
 use verbatim_win32::threads::MayBlock;
 
+use crate::lines::{FromWindows, Leaves, Observed, OtherLaunch, Turn};
 use crate::recording::GuardianRecording;
 
 use crate::logic::{
@@ -64,11 +66,37 @@ fn session_ended() -> ! {
 /// Why the guardian ends a Core.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum End {
-    /// It is judged hung, for this reason: it is snapshotted unless it
-    /// was, and its end logged as a defect.
-    Hung(DumpReason),
+    /// It is judged hung: it is snapshotted unless it was, and its end logged
+    /// as a defect.
+    Hung(Hung),
     /// It had not started when a launch replaced it: no dump, no defect.
     Replaced,
+}
+
+/// Where a Core the guardian judged hung was stuck.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Hung {
+    /// It did not start within its limit.
+    AtStart,
+    /// Its thread did not leave a turn.
+    InATurn,
+    /// It did not exit within its limit, once it was quitting or told to stop.
+    AtExit,
+    /// It did not exit after its crash snapshot.
+    AfterItsCrash,
+}
+
+impl Hung {
+    /// The reason its dump's name gives.
+    const fn dumped(self) -> DumpReason {
+        match self {
+            Self::AtStart => DumpReason::Start,
+            Self::InATurn => DumpReason::Hang,
+            Self::AtExit => DumpReason::Exit,
+            Self::AfterItsCrash => DumpReason::Crash,
+        }
+    }
 }
 
 /// Whether Core asked for a crash snapshot.
@@ -166,8 +194,8 @@ enum Instance {
 enum Next {
     /// Go on, in this phase.
     Go(Phase),
-    /// Exit, the old generation gone.
-    Exit(GenerationGone),
+    /// Exit for this reason, the old generation gone.
+    Exit(GenerationGone, Leaves),
 }
 
 /// What one of the wait's handles is.
@@ -226,7 +254,11 @@ pub fn run(pipe: InstancePipe, options: Options) -> io::Result<()> {
             dumping: None,
             generations: 0,
         };
-        let ended = guardian.serve();
+        let (why, ended) = match guardian.serve() {
+            Ok(why) => (why, Ok(())),
+            Err(error) => (Leaves::Failed(error.to_string()), Err(error)),
+        };
+        guardian.options.recording.observe(|| Observed::Leaves(why));
         guardian.options.recording.read_exit();
         guardian.finish_dumps();
         ended
@@ -237,8 +269,8 @@ pub fn run(pipe: InstancePipe, options: Options) -> io::Result<()> {
 }
 
 impl Guardian<'_> {
-    /// The guardian's loop, until it exits.
-    fn serve(&mut self) -> io::Result<()> {
+    /// The guardian's loop, until it exits: why it does.
+    fn serve(&mut self) -> io::Result<Leaves> {
         let now = unbiased_now()?;
         let gone = GenerationGone::at_start();
         let (mut instance, mut phase) = self.listen(Phase::AwaitingRecorder { gone }, now)?;
@@ -248,7 +280,7 @@ impl Guardian<'_> {
             instance = passed;
             phase = match checked {
                 Next::Go(phase) => phase,
-                Next::Exit(_gone) => return Ok(()),
+                Next::Exit(_gone, why) => return Ok(why),
             };
             let (wakes, woken) = {
                 let (wakes, waitables, timeout) = self.wait_set(&instance, &phase, now);
@@ -274,7 +306,7 @@ impl Guardian<'_> {
                             Next::Go(phase) => {
                                 self.session_message(message, phase, &instance, now)?
                             }
-                            exit @ Next::Exit(_) => exit,
+                            exit @ Next::Exit(..) => exit,
                         };
                     }
                     next
@@ -282,7 +314,7 @@ impl Guardian<'_> {
             };
             phase = match next {
                 Next::Go(phase) => phase,
-                Next::Exit(_gone) => return Ok(()),
+                Next::Exit(_gone, why) => return Ok(why),
             };
         }
     }
@@ -371,7 +403,7 @@ impl Guardian<'_> {
                     Category::Processes,
                     "a launch replaces Verbatim before its first Core; the guardian exits"
                 );
-                return Ok((instance, Next::Exit(gone)));
+                return Ok((instance, Next::Exit(gone, Leaves::LaunchTakesOver)));
             }
             Phase::AwaitingRecorder { gone } if prepared => self.start_core(gone, now),
             Phase::Starting { core, deadline } if now >= deadline => {
@@ -385,7 +417,7 @@ impl Guardian<'_> {
                         Category::Processes,
                         "Core did not start within its limit; it is ended"
                     );
-                    Next::Go(self.end_core(core, Asked::Unasked, End::Hung(DumpReason::Start), now))
+                    Next::Go(self.end_core(core, Asked::Unasked, End::Hung(Hung::AtStart), now))
                 }
             }
             Phase::Stopping {
@@ -404,31 +436,33 @@ impl Guardian<'_> {
                         Category::Processes,
                         "Core did not stop within its limit; it is ended"
                     );
-                    Next::Go(self.end_core(
-                        core,
-                        Asked::Stop(then),
-                        End::Hung(DumpReason::Exit),
-                        now,
-                    ))
+                    Next::Go(self.end_core(core, Asked::Stop(then), End::Hung(Hung::AtExit), now))
                 }
             }
             Phase::Running { mut core } => {
                 let link = &core.link;
-                match core.judging.read_if_due(now, || link.stamp()) {
-                    Verdict::Stuck if !debugged(&core) => {
+                let verdict = core.judging.read_if_due(now, || link.stamp());
+                if let Some(turn) = Turn::seen_again(core.generation, verdict) {
+                    log::info!(
+                        Category::Processes,
+                        pid = core.pid,
+                        ?turn,
+                        "Core's thread is still in the turn the last read found"
+                    );
+                    self.options.recording.observe(|| Observed::Turn(turn));
+                }
+                match verdict {
+                    Verdict::Stuck { .. } if !debugged(&core) => {
                         log::defect!(
                             Category::Processes,
                             pid = core.pid,
                             "Core's thread is stuck in a turn; it is ended"
                         );
-                        Next::Go(self.end_core(
-                            core,
-                            Asked::Unasked,
-                            End::Hung(DumpReason::Hang),
-                            now,
-                        ))
+                        Next::Go(self.end_core(core, Asked::Unasked, End::Hung(Hung::InATurn), now))
                     }
-                    Verdict::Stuck | Verdict::Fine => Next::Go(Phase::Running { core }),
+                    Verdict::Stuck { .. } | Verdict::Again { .. } | Verdict::Fine => {
+                        Next::Go(Phase::Running { core })
+                    }
                 }
             }
             Phase::Ending { generation, then } if now >= generation.wait.due() => {
@@ -442,7 +476,7 @@ impl Guardian<'_> {
         };
         let phase = match next {
             Next::Go(phase) => self.check_crash_bound(phase, now),
-            exit @ Next::Exit(_) => return Ok((instance, exit)),
+            exit @ Next::Exit(..) => return Ok((instance, exit)),
         };
         let Next::Go(phase) = phase else {
             return Ok((instance, phase));
@@ -480,11 +514,14 @@ impl Guardian<'_> {
             "Core did not exit after its crash snapshot; it is ended"
         );
         match phase {
-            Phase::Stopping { core, then, .. } => {
-                Next::Go(self.end_core(core, Asked::Stop(then), End::Hung(DumpReason::Crash), now))
-            }
+            Phase::Stopping { core, then, .. } => Next::Go(self.end_core(
+                core,
+                Asked::Stop(then),
+                End::Hung(Hung::AfterItsCrash),
+                now,
+            )),
             Phase::Starting { core, .. } | Phase::Running { core } => {
-                Next::Go(self.end_core(core, Asked::Unasked, End::Hung(DumpReason::Crash), now))
+                Next::Go(self.end_core(core, Asked::Unasked, End::Hung(Hung::AfterItsCrash), now))
             }
             phase @ (Phase::Ending { .. }
             | Phase::AwaitingSession { .. }
@@ -518,6 +555,8 @@ impl Guardian<'_> {
                     Category::Processes,
                     "the launch that was replacing Verbatim exited; the instance listens again"
                 );
+                let gone = || Observed::Launch(OtherLaunch::Gone);
+                self.options.recording.observe(gone);
                 drop(instance);
                 let (instance, phase) = self.relisten(phase, now)?;
                 (instance, Next::Go(phase))
@@ -613,6 +652,13 @@ impl Guardian<'_> {
         instance: &Instance,
         now: Duration,
     ) -> io::Result<Next> {
+        let told = match message {
+            SessionMessage::QueryEnd => FromWindows::SessionMayEnd,
+            SessionMessage::Cancelled => FromWindows::SessionGoesOn,
+            SessionMessage::CloseApp => FromWindows::RestartManager,
+            SessionMessage::Resumed => FromWindows::Resumed,
+        };
+        self.options.recording.observe(|| Observed::Windows(told));
         Ok(match message {
             SessionMessage::QueryEnd => {
                 log::info!(Category::Processes, "the session may be ending");
@@ -657,7 +703,7 @@ impl Guardian<'_> {
                         then: Then::Exit,
                     }),
                     Phase::AwaitingSession { gone } | Phase::AwaitingRecorder { gone } => {
-                        Next::Exit(gone)
+                        Next::Exit(gone, Leaves::RestartManager)
                     }
                 }
             }

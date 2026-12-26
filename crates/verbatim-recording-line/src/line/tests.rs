@@ -213,7 +213,11 @@ fn every_kind_reads_back_as_written() {
         }),
         Kind::Generation(GenerationLine::End {
             n: NonZeroU32::new(1).unwrap(),
-            why: "quit".to_owned(),
+            judged: json(&serde_json::json!({"asked": {"stop": "exit"}, "then": "exit"})),
+        }),
+        Kind::Guardian(Recorded {
+            what: "leaves".to_owned(),
+            item: json(&serde_json::json!("core_ended")),
         }),
         Kind::Exit(ExitLine {
             pid: NonZeroU32::new(812).unwrap(),

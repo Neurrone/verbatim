@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 use std::time::Duration;
 
+use serde::Serialize;
 use verbatim_model::{CORE_ACTIVITY_LIMIT, CoreThread};
 pub use verbatim_protocol::peer::end::CRASH_EXIT_BOUND;
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit, TERMINATED_BOUND};
@@ -34,7 +35,8 @@ pub const MOST_WATCHED: usize = 56;
 
 /// What the guardian does at a generation's end if no launch is taking
 /// over.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Then {
     /// Start a new Core.
     Restart,
@@ -43,7 +45,8 @@ pub enum Then {
 }
 
 /// The session mark: whether the session may be ending.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Session {
     /// It is not ending.
     Going,
@@ -142,8 +145,38 @@ pub enum StampWatch {
 pub enum Verdict {
     /// Nothing to act on.
     Fine,
+    /// The read saw the turn the last one did, and is not the fourth to.
+    Again {
+        /// The turn's stamp.
+        value: NonZeroU64,
+        /// The read it was.
+        read: Confirm,
+    },
     /// Four reads saw one turn: Core's thread is stuck.
-    Stuck,
+    Stuck {
+        /// The turn's stamp.
+        value: NonZeroU64,
+    },
+}
+
+impl Verdict {
+    /// The stamp of a turn seen again, and how many reads have now seen it:
+    /// 2, 3 or 4.
+    #[must_use]
+    pub const fn seen_again(self) -> Option<(NonZeroU64, u8)> {
+        match self {
+            Self::Fine => None,
+            Self::Again {
+                value,
+                read: Confirm::First,
+            } => Some((value, 2)),
+            Self::Again {
+                value,
+                read: Confirm::Second,
+            } => Some((value, 3)),
+            Self::Stuck { value } => Some((value, 4)),
+        }
+    }
 }
 
 impl StampWatch {
@@ -154,25 +187,24 @@ impl StampWatch {
             CoreThread::Waiting => return (Self::Idle, Verdict::Fine),
             CoreThread::Busy { since } => since,
         };
-        let next = match self {
-            Self::Busy { value: seen } if seen == value => Self::Confirming {
-                value,
-                read: Confirm::First,
-            },
+        let read = match self {
+            Self::Busy { value: seen } if seen == value => Confirm::First,
             Self::Confirming {
                 value: seen,
                 read: Confirm::First,
-            } if seen == value => Self::Confirming {
-                value,
-                read: Confirm::Second,
-            },
+            } if seen == value => Confirm::Second,
             Self::Confirming {
                 value: seen,
                 read: Confirm::Second,
-            } if seen == value => return (Self::Idle, Verdict::Stuck),
-            Self::Idle | Self::Busy { .. } | Self::Confirming { .. } => Self::Busy { value },
+            } if seen == value => return (Self::Idle, Verdict::Stuck { value }),
+            Self::Idle | Self::Busy { .. } | Self::Confirming { .. } => {
+                return (Self::Busy { value }, Verdict::Fine);
+            }
         };
-        (next, Verdict::Fine)
+        (
+            Self::Confirming { value, read },
+            Verdict::Again { value, read },
+        )
     }
 }
 
@@ -233,12 +265,23 @@ impl Judging {
 }
 
 /// Whether Core was asked to stop when it exited.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Asked {
     /// No: it exited of itself, or was ended for a hang.
     Unasked,
     /// The guardian set a stop event, with what to do after.
     Stop(Then),
+}
+
+/// What Core's end leads to, and what the breaker held as it was judged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Judgement {
+    /// What the guardian does once the generation is gone.
+    pub then: Then,
+    /// How many abnormal ends the breaker holds, this one among them; none
+    /// where the breaker was not asked.
+    pub counted: Option<usize>,
 }
 
 /// What Core's exit leads to: a stop's `then` whatever the
@@ -251,13 +294,22 @@ pub fn judge_exit(
     session: Session,
     breaker: &mut Breaker,
     now: Duration,
-) -> Then {
+) -> Judgement {
+    let uncounted = |then| Judgement {
+        then,
+        counted: None,
+    };
     match (asked, exit) {
-        (Asked::Stop(then), _) => then,
-        (Asked::Unasked, CoreExit::Ended(CoreEnd::Stopped | CoreEnd::StartFailed)) => Then::Exit,
+        (Asked::Stop(then), _) => uncounted(then),
+        (Asked::Unasked, CoreExit::Ended(CoreEnd::Stopped | CoreEnd::StartFailed)) => {
+            uncounted(Then::Exit)
+        }
         (Asked::Unasked, _) => match session {
-            Session::MayEnd => Then::Restart,
-            Session::Going => breaker.count(now),
+            Session::MayEnd => uncounted(Then::Restart),
+            Session::Going => Judgement {
+                then: breaker.count(now),
+                counted: Some(breaker.history().len()),
+            },
         },
     }
 }

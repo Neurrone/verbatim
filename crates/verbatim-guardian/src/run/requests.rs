@@ -9,6 +9,7 @@ use verbatim_process::guardian::pipe::{Begun, Finished};
 
 use super::{End, Guardian, Instance, Phase, stop};
 use crate::launch::{DECLINED, REPLACE, REPLACING};
+use crate::lines::{Answer, Observed, OtherLaunch};
 use crate::logic::{Asked, CONNECTION_DEADLINE, Then};
 
 impl Guardian<'_> {
@@ -156,10 +157,10 @@ impl Guardian<'_> {
             Err(miss) => {
                 log::warning!(
                     Category::Processes,
-                    miss,
+                    %miss,
                     "the replacing launch could not be checked; declined"
                 );
-                return self.decline(phase, deadline, now);
+                return self.decline(miss, phase, deadline, now);
             }
         };
         if let Err(error) = self.pipe.answer(REPLACING, CONNECTION_DEADLINE) {
@@ -167,8 +168,10 @@ impl Guardian<'_> {
                 Category::Processes,
                 %error, "the replacing launch could not be answered; the instance listens again"
             );
+            self.not_answered(Answer::Replacing, &error);
             return self.relisten(phase, now);
         }
+        self.answered(Answer::Replacing);
         // The connection is kept: a disconnect discards an answer the
         // launch has not read yet, and the guardian listens no more while
         // it hands over, so only its exit, or the launch's, closes it.
@@ -213,17 +216,34 @@ impl Guardian<'_> {
         Ok((Instance::HandingOver { launch }, phase))
     }
 
-    /// Answers `Declined` and waits for the launch's close.
+    /// Records that a launch was given `answer`.
+    fn answered(&self, answer: Answer) {
+        let told = || Observed::Launch(OtherLaunch::Answered(answer));
+        self.options.recording.observe(told);
+    }
+
+    /// Records that a launch could not be given `answer`.
+    fn not_answered(&self, answer: Answer, error: &io::Error) {
+        self.options.recording.observe(|| {
+            let error = error.to_string();
+            Observed::Launch(OtherLaunch::NotAnswered { answer, error })
+        });
+    }
+
+    /// Answers `Declined`, for `why`, and waits for the launch's close.
     fn decline(
         &mut self,
+        why: String,
         phase: Phase,
         deadline: Duration,
         now: Duration,
     ) -> io::Result<(Instance, Phase)> {
         if let Err(error) = self.pipe.answer(DECLINED, CONNECTION_DEADLINE) {
             log::warning!(Category::Processes, %error, "a declined launch could not be answered");
+            self.not_answered(Answer::Declined(why), &error);
             return self.relisten(phase, now);
         }
+        self.answered(Answer::Declined(why));
         match self.pipe.read() {
             Begun::Waiting(read) => Ok((Instance::Declined { read, deadline }, phase)),
             Begun::Done(_) => self.relisten(phase, now),

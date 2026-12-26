@@ -62,7 +62,7 @@ Where the line is drawn:
 
 - **What posts from outside a turn holds `Inbox`, even on Core's own thread** (Claude, 2026-12-21): `ErrorLogged` is posted by the log's callback, `ReleaseHeldKeys` by a lost thread's notice and `Strayed` by a dropped open pipe, and none can be lent a turn.
 - **`Start` is for what a thread hands on before its first turn** (Claude, 2026-12-21). `LiveTurns::of_thread` takes it by value, so nothing is written through it once its thread's turns are made.
-- **`Guardian` is for the guardian's own lines** (Claude, 2026-12-21), which no replay reads as an input.
+- **`Guardian` is for the guardian's own lines** (Claude, 2026-12-21), which no replay reads as an input. What they say of its judging is for debugging ([Recording and replay](../../books/dev/src/explanation/design/recording.md), "What the guardian says of its judging").
 - **The hook's thread holds no carrier** (Claude, 2026-12-22). It holds a `HookStamp`, which stamps its posts and holds no recorder, so the hook cannot write a line or wait for the recorder's lock. Core's thread writes the hook's records by `Keys`.
 - **A carrier gives nobody its recorder** (Claude, 2026-12-22) but `verbatim-recording`, which writes the lines whose content only it names, by a key that only it can make (`carrier::Owned`).
 - **A worker's end at its reader's clean end has no line** (Claude, 2026-12-21). The clean end is after the last turn, so the shell drops the worker's channel: the worker still takes what was queued before, then drops its arena and ends. An end the root decides is its `Effect::End`, made in a turn, and keeps its line.

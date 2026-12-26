@@ -16,8 +16,9 @@ use verbatim_recording::load::{FramesLog, load_recorded};
 
 use super::copies::{copied_alone, copied_without_readers, synthesizer_host};
 use super::held::Held;
+use super::recorded::recording;
 use super::{
-    GUARDIAN, Guardian, Names, bound, core, find_window, given_to, pid_of, quit, window_of,
+    GUARDIAN, Guardian, Names, bound, core, find_window, given_to, judged, pid_of, quit, window_of,
 };
 
 /// The launch's folder holds the guardian's and Core's lines in one file,
@@ -164,13 +165,14 @@ impl Drop for Boxed {
 /// its message box, writes the same to the standard error and exits with a
 /// failure, and the running Verbatim goes on. Here the launch's process lets
 /// no other open it, which it is told while the running guardian is held
-/// still, so before that guardian reads its request.
+/// still, so before that guardian reads its request. The running guardian's
+/// recording says that it declined the launch, and why.
 #[test]
 fn a_launch_the_running_verbatim_declines_shows_why() {
     on_own_desktop!();
     let names = Names::new("declined");
     give_up_debugging();
-    let mut old = Guardian::start(&names, &[], None);
+    let (mut old, recorder, folder) = recording(&names, None);
     let core = old.core_started();
     let guardian = Held::hold(old.child.id());
     let mut launch = Boxed::launch(&names.instance);
@@ -185,8 +187,11 @@ fn a_launch_the_running_verbatim_declines_shows_why() {
     assert_eq!(given.trim_end(), format!("{plain} {detail}"));
     assert!(matches!(launch.1.exit(), ExitRead::Exited(1)));
     old.expect("the replacing launch could not be checked; declined");
-    quit(&names);
-    assert_eq!(old.exited(), 0);
+    let lines = judged::quits(&names, &mut old, (&recorder, &folder));
+    let declined = r#"launch {"answered":{"declined":"it cannot be opened: "#;
+    assert!(lines[0].starts_with(declined), "{lines:#?}");
+    let leaves = r#"leaves "core_ended""#;
+    assert_eq!(lines[1..], [&judged::quit_line(1), leaves, "stopped"]);
     let starts = old.whole_log().iter();
     let starts: Vec<u32> = (starts.filter(|line| line.contains("Core started")))
         .map(|line| pid_of(line))
@@ -334,7 +339,8 @@ fn a_panic_of_the_guardian_is_a_line_the_harness_judges() {
 /// tells it, ends the guardian with its last lines and its closing line. It is
 /// a copy with no recording process beside it, so its recording stays as it
 /// wrote it: what its copier copied, since nobody saves its rest as the session
-/// ends, and it says so.
+/// ends, and it says so. It holds that the session may end and no reason for
+/// leaving, by which such an end is known.
 ///
 /// Left out of a coverage build, whose jobs do not kill on close: nothing
 /// would end Core after the guardian's own exit
@@ -395,6 +401,10 @@ fn the_end_of_the_session_writes_the_guardian_s_last_lines() {
     let FramesLog::Loaded { log, short } = recorded else {
         panic!("its log: {recorded:?}");
     };
+    // Every other way out says why it leaves, before that line.
+    let judged = judged::of(&log);
+    let left = judged.iter().any(|line| line.starts_with("leaves"));
+    assert!(!left, "{judged:#?}");
     // The process may stay long enough for its copier to copy its last line.
     let last = log.lines.last().expect("a line");
     let quit = matches!(last.line.kind, Kind::Stopped(_));
@@ -404,7 +414,7 @@ fn the_end_of_the_session_writes_the_guardian_s_last_lines() {
 /// A guardian that cannot make its launch's folder, here as a file has the
 /// name of the folder it goes in, warns on the standard error it was given
 /// and writes its whole log there. It is a copy with no Core beside it, so
-/// it ends once it fails to start one.
+/// it ends once it fails to start one, which its recording says, with why.
 #[test]
 fn a_launch_with_no_folder_logs_to_its_own_standard_error() {
     on_own_desktop!();
@@ -412,7 +422,10 @@ fn a_launch_with_no_folder_logs_to_its_own_standard_error() {
     let copies = names.copies();
     let exe = copied_alone(&names);
     std::fs::write(copies.join("logs"), "a file").expect("a file named logs");
+    let recording = copies.join("recording");
     let output = Command::new(&exe)
+        .args(["--record", "detailed", "--record-folder"])
+        .arg(&recording)
         .env("VERBATIM_GUARDIAN_LEAVE_FLAG", "1")
         .env("VERBATIM_GUARDIAN_TEST_INSTANCE", &names.instance)
         .env("RUST_LOG", "info")
@@ -426,6 +439,21 @@ fn a_launch_with_no_folder_logs_to_its_own_standard_error() {
     ] {
         assert!(given.contains(wanted), "{wanted}: {given}");
     }
+    let logs = recording.join(verbatim_recording::copying::LOGS);
+    let (recorded, _) = load_recorded(&logs, LogId::Guardian).expect("its recording loads");
+    let FramesLog::Loaded { log, .. } = recorded else {
+        panic!("its log: {recorded:?}");
+    };
+    let judged = judged::of(&log);
+    let [leaves, stopped] = judged.as_slice() else {
+        panic!("why it leaves alone: {judged:#?}");
+    };
+    let why = r#"leaves {"core_not_started":""#;
+    assert!(
+        leaves.starts_with(why) && leaves.contains("0x80070002"),
+        "{leaves}"
+    );
+    assert_eq!(stopped, "stopped");
 }
 
 /// A malformed `RUST_LOG` is passed over and warned of once, in the

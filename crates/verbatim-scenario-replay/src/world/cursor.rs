@@ -172,10 +172,12 @@ impl Cursor {
             | Kind::Stopped(_)
             | Kind::Cut(_)
             | Kind::End(_)
-            // Audio's and the guardian's.
+            // Audio's, and the guardian's, whose judging no replay runs: its lines
+            // are for debugging.
             | Kind::Device(_)
             | Kind::Pass(_)
             | Kind::Generation(_)
+            | Kind::Guardian(_)
             | Kind::Exit(_) => true,
             // Another thread's than speech's own are its shell's: a host's process, a sound played.
             Kind::Speech(line) => self.role != Role::Speech || line.what == UNPLAYED,

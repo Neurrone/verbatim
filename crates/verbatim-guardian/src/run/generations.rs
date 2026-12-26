@@ -16,15 +16,17 @@ use verbatim_process::recording::trace::{self, RingOf, Traced};
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit, ENDED_BY_GUARDIAN, SHUTDOWN_LIMIT};
 use verbatim_recording::extra::DumpReason;
 use verbatim_recording::ids::LogId;
-use verbatim_recording::line::GenerationLine;
+use verbatim_recording::line::{GenerationLine, Json};
 use verbatim_recording::recorder::{Carrier, GuardianLines as _, carrier};
 use verbatim_win32::section::Section;
 
 use super::dumps::{Saves, exit_reason, minidump};
 use super::{Crash, End, Guardian, Instance, Next, Phase, Process};
+use crate::lines::{Ended, Judged, Leaves};
 use crate::logic::{
     After, Asked, CRASH_EXIT_BOUND, Extensions, Generation, GenerationEvent, GenerationGone,
-    GenerationWait, Judging, Opened, Progress, STARTUP_LIMIT, Then, after_generation, judge_exit,
+    GenerationWait, Judgement, Judging, Opened, Progress, STARTUP_LIMIT, Then, after_generation,
+    judge_exit,
 };
 use crate::recording::write_exit;
 
@@ -35,7 +37,7 @@ pub(super) struct CoreRun {
     pub(super) process: ProcessHandle,
     pub(super) pid: NonZeroU32,
     /// Its generation, the guardian's count of the Cores it started.
-    generation: NonZeroU32,
+    pub(super) generation: NonZeroU32,
     pub(super) link: CoreLink,
     job: GenerationJob,
     pub(super) judging: Judging,
@@ -46,10 +48,12 @@ impl CoreRun {
     /// Writes that this Core runs to the guardian's log.
     pub(super) fn write_start(&self, lines: Carrier<carrier::Guardian>) {
         match self.process.created() {
-            Ok(created) => lines.generation(|| GenerationLine::Start {
-                n: self.generation,
-                pid: self.pid,
-                created,
+            Ok(created) => lines.generation(|| {
+                Ok(GenerationLine::Start {
+                    n: self.generation,
+                    pid: self.pid,
+                    created,
+                })
             }),
             Err(error) => log::warning!(
                 Category::Processes,
@@ -209,8 +213,8 @@ impl Guardian<'_> {
                 CoreExit::Unread
             }
         };
-        let counted = self.breaker.history().len();
-        let then = judge_exit(asked, exit, self.session, &mut self.breaker, now);
+        let judged = self.judged(core.generation, asked, Ended::Exited(exit), now);
+        let then = judged.then;
         if exit == CoreExit::Ended(CoreEnd::Stopped) {
             log::info!(Category::Processes, pid = core.pid, ?then, "Core exited");
             verbatim_process::log::ended(&ProcessName::core(core.generation));
@@ -223,15 +227,7 @@ impl Guardian<'_> {
                 "Core exited abnormally"
             );
         }
-        self.tripped(counted, then);
-        let why = format!("{exit:?}, then {then:?}");
-        self.options
-            .recording
-            .lines()
-            .generation(|| GenerationLine::End {
-                n: core.generation,
-                why,
-            });
+        self.tripped(judged);
         let CoreRun {
             job,
             crash,
@@ -268,9 +264,35 @@ impl Guardian<'_> {
         }
     }
 
+    /// Judges the end of the Core of `generation`, which `ended`, and records
+    /// the judgement with its facts.
+    fn judged(
+        &mut self,
+        generation: NonZeroU32,
+        asked: Asked,
+        ended: Ended,
+        now: Duration,
+    ) -> Judgement {
+        let session = self.session;
+        let judged = judge_exit(asked, ended.exit(), session, &mut self.breaker, now);
+        self.options.recording.lines().generation(|| {
+            Ok(GenerationLine::End {
+                n: generation,
+                judged: Json::of(&Judged {
+                    ended,
+                    asked,
+                    session,
+                    counted: judged.counted,
+                    then: judged.then,
+                })?,
+            })
+        });
+        judged
+    }
+
     /// Logs the breaker's third, if this judgement counted it.
-    fn tripped(&self, counted: usize, then: Then) {
-        if then == Then::Exit && self.breaker.history().len() > counted {
+    fn tripped(&self, judged: Judgement) {
+        if judged.then == Then::Exit && judged.counted.is_some() {
             log::defect!(Category::Processes, exits = ?self.breaker.history(),
                 "Core ended abnormally three times within 120 seconds; Verbatim stops");
         }
@@ -337,7 +359,7 @@ impl Guardian<'_> {
             (Crash::Snapshotted { dump, .. }, End::Hung(_) | End::Replaced) => dump,
             (Crash::Clear, End::Hung(reason)) => {
                 let snapshot = Snapshot::capture(&process, pid.get());
-                minidump(snapshot, None, (pid, generation), reason)
+                minidump(snapshot, None, (pid, generation), reason.dumped())
             }
             (Crash::Clear, End::Replaced) => None,
         };
@@ -347,28 +369,21 @@ impl Guardian<'_> {
         // Never at a replacement.
         let traced = matches!(why, End::Hung(_));
         let ring = core_ring(ring, pid, generation);
-        let ended = match why {
-            End::Hung(reason) => reason.word(),
-            End::Replaced => "replaced",
+        let (ended, word) = match why {
+            End::Hung(hung) => (Ended::Hung(hung), hung.dumped().word()),
+            End::Replaced => (Ended::Replaced, "replaced"),
         };
-        let saves = self.saves_of((minidump, ring), traced, pid, ended);
+        let saves = self.saves_of((minidump, ring), traced, pid, word);
         if let Err(error) = process.terminate(ENDED_BY_GUARDIAN) {
             log::defect!(Category::Processes, %error, "Core could not be ended");
         }
-        let counted = self.breaker.history().len();
-        let then = judge_exit(
-            asked,
-            CoreExit::EndedByGuardian,
-            self.session,
-            &mut self.breaker,
-            now,
-        );
+        let judged = self.judged(generation, asked, ended, now);
+        let then = judged.then;
         match why {
-            End::Hung(reason) => {
-                let reason = reason.word();
+            End::Hung(_) => {
                 log::defect!(
                     Category::Processes,
-                    pid, reason, exit = ?CoreExit::EndedByGuardian, ?then,
+                    pid, reason = word, exit = ?CoreExit::EndedByGuardian, ?then,
                     "Core exited abnormally"
                 );
             }
@@ -381,18 +396,7 @@ impl Guardian<'_> {
                 );
             }
         }
-        self.tripped(counted, then);
-        let ended = match why {
-            End::Hung(reason) => format!("hung at {}, then {then:?}", reason.word()),
-            End::Replaced => format!("replaced as it started, then {then:?}"),
-        };
-        self.options
-            .recording
-            .lines()
-            .generation(|| GenerationLine::End {
-                n: generation,
-                why: ended,
-            });
+        self.tripped(judged);
         let wait = GenerationWait::after_ending(Process { handle: process }, pid.get(), now);
         Phase::Ending {
             generation: DeadGeneration { job, wait, saves },
@@ -467,7 +471,12 @@ impl Guardian<'_> {
                     handing_over,
                     "the old generation is gone; the guardian exits"
                 );
-                Next::Exit(gone)
+                let why = if handing_over {
+                    Leaves::LaunchTakesOver
+                } else {
+                    Leaves::CoreEnded
+                };
+                Next::Exit(gone, why)
             }
             After::Start => self.start_core(gone, now),
             After::AwaitSession => {
@@ -488,7 +497,7 @@ impl Guardian<'_> {
                 Category::Processes,
                 "the guardian's count of generations ran out; Verbatim exits"
             );
-            return Next::Exit(gone);
+            return Next::Exit(gone, Leaves::CoresRanOut);
         };
         self.generations = generation.get();
         // Its ring's section, which its link owns (`docs/design/trace.md`,
@@ -544,7 +553,7 @@ impl Guardian<'_> {
                     Category::Processes,
                     %error, core = %self.options.core.display(), "Core could not be started; Verbatim exits"
                 );
-                Next::Exit(gone)
+                Next::Exit(gone, Leaves::CoreNotStarted(error.to_string()))
             }
         }
     }

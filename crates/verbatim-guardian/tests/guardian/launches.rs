@@ -8,10 +8,14 @@ use verbatim_process::guardian::window::{GuardianWindow, Waitable, Woken};
 use verbatim_protocol::peer::end::ENDED_BY_GUARDIAN;
 
 use super::copies::{copied_without_readers, synthesizer_host};
+use super::recorded::recording;
 use super::{
-    Guardian, Names, bound, given_to, held, never_ends, next_sound, quit, sounds,
+    Guardian, Names, bound, given_to, held, judged, never_ends, next_sound, quit, sounds,
     sounds_to_the_end, traces,
 };
+
+/// The guardian's line of a launch it told that it replaces Verbatim.
+const ANSWERED: &str = r#"launch {"answered":"replacing"}"#;
 
 /// The highest base priority a thread of a normal process has without the
 /// Multimedia Class Scheduler Service, `THREAD_PRIORITY_TIME_CRITICAL`'s.
@@ -39,12 +43,13 @@ fn cores_audio_thread_runs_ahead_of_ordinary_work_whichever_device_plays() {
 /// A launch while Verbatim runs replaces it: the old guardian stops its
 /// Core and exits, and the launch starts a new Core. The old Core plays no
 /// exit sound: its sounds end with its start sound, and the new Core plays its
-/// own.
+/// own. The old guardian's recording says that the launch was answered, and that
+/// it left for it.
 #[test]
 fn a_launch_replaces_a_running_verbatim_with_no_exit_sound() {
     on_own_desktop!();
     let names = Names::new("replace");
-    let mut old = Guardian::start(&names, &[], None);
+    let (mut old, recorder, folder) = recording(&names, None);
     let first = old.core_started();
     let old_sounds = sounds(&names);
     assert_eq!(next_sound(&old_sounds), "sound: start");
@@ -52,6 +57,12 @@ fn a_launch_replaces_a_running_verbatim_with_no_exit_sound() {
     old.expect("a launch replaces Verbatim");
     assert_eq!(sounds_to_the_end(&old_sounds), Vec::<String>::new());
     assert_eq!(old.exited(), 0);
+    let replaced = judged::quit_line(1)
+        .replace(r#"{"stop":"exit"}"#, r#"{"stop":"restart"}"#)
+        .replace(r#""then":"exit""#, r#""then":"restart""#);
+    let leaves = r#"leaves "launch_takes_over""#;
+    let lines = judged::sealed(&recorder, &folder);
+    assert_eq!(lines, [ANSWERED, &replaced, leaves, "stopped"]);
     let second = new.core_started();
     assert_ne!(first, second);
     let new_sounds = sounds(&names);
@@ -153,12 +164,13 @@ fn a_launch_that_never_asks_does_not_hold_the_instance() {
 /// guardian listening again, with no defect, and its Core restarted, as
 /// no launch took over. The old Core is held still until the launch is
 /// seen to have exited: one that quit first would let the old guardian exit
-/// too, its handover done, which is the other order and right as well.
+/// too, its handover done, which is the other order and right as well. The
+/// recording says that the launch was answered, and that it went away.
 #[test]
 fn a_replacing_launch_that_dies_leaves_verbatim_running() {
     on_own_desktop!();
     let names = Names::new("launch-dies");
-    let mut old = Guardian::start(&names, &[], None);
+    let (mut old, recorder, folder) = recording(&names, None);
     let first = old.core_started();
     let core = held::Held::hold(first);
     let new = Guardian::start(&names, &[], None);
@@ -173,8 +185,11 @@ fn a_replacing_launch_that_dies_leaves_verbatim_running() {
         "a defect was logged:\n{}",
         old.log.join("\n")
     );
-    quit(&names);
-    assert_eq!(old.exited(), 0);
+    let lines = judged::quits(&names, &mut old, (&recorder, &folder));
+    assert_eq!(lines[..2], [ANSWERED, r#"launch "gone""#]);
+    assert!(lines[2].ends_with(r#""then":"restart"}"#), "{lines:#?}");
+    let leaves = r#"leaves "core_ended""#;
+    assert_eq!(lines[3..], [&judged::quit_line(2), leaves, "stopped"]);
 }
 
 /// A process that is not Verbatim holding the instance pipe is ended, and

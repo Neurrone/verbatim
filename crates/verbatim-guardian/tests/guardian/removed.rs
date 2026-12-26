@@ -152,7 +152,11 @@ const MAY_GO: [(&str, Is); 12] = [
         |of| {
             let others = matches!(
                 of.kind(),
-                Kind::Generation(_) | Kind::Exit(_) | Kind::Device(_) | Kind::Pass(_)
+                Kind::Generation(_)
+                    | Kind::Guardian(_)
+                    | Kind::Exit(_)
+                    | Kind::Device(_)
+                    | Kind::Pass(_)
             );
             others || of.is_not_the_reducers()
         },

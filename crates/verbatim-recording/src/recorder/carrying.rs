@@ -91,17 +91,27 @@ impl SpeechLines for Carrier<carrier::Speech> {
 
 /// The guardian's lines, each built only when it records.
 pub trait GuardianLines {
-    /// Writes a Core generation's start or end.
-    fn generation(&self, line: impl FnOnce() -> GenerationLine);
+    /// Writes a Core generation's start or end; content that cannot be written
+    /// stops recording.
+    fn generation(&self, line: impl FnOnce() -> Result<GenerationLine, serde_json::Error>);
+
+    /// Writes a line for debugging of what the guardian saw or did; content
+    /// that cannot be written stops recording.
+    fn observed(&self, line: impl FnOnce() -> Result<Recorded, serde_json::Error>);
 
     /// Writes a process's exit code.
     fn exit(&self, line: impl FnOnce() -> ExitLine);
 }
 
 impl GuardianLines for Carrier<carrier::Guardian> {
-    fn generation(&self, line: impl FnOnce() -> GenerationLine) {
+    fn generation(&self, line: impl FnOnce() -> Result<GenerationLine, serde_json::Error>) {
         self.recorder(&Own(()))
-            .observed(|| Ok(Kind::Generation(line())));
+            .observed(|| line().map(Kind::Generation));
+    }
+
+    fn observed(&self, line: impl FnOnce() -> Result<Recorded, serde_json::Error>) {
+        self.recorder(&Own(()))
+            .observed(|| line().map(Kind::Guardian));
     }
 
     fn exit(&self, line: impl FnOnce() -> ExitLine) {

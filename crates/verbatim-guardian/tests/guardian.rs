@@ -73,6 +73,10 @@ mod recorded;
 #[path = "guardian/settings_file.rs"]
 mod settings_file;
 
+/// What the guardian records of its judging.
+#[path = "guardian/judged.rs"]
+mod judged;
+
 /// That each line of a real run is missed once it is gone.
 #[path = "guardian/removed.rs"]
 mod removed;

@@ -13,9 +13,9 @@ use verbatim_protocol::peer::end::{
 };
 
 use super::{
-    After, Asked, Breaker, Confirm, Extensions, Generation, GenerationEvent, GenerationWait,
-    Judging, MOST_WATCHED, Opened, Progress, Session, StampWatch, Then, Verdict, after_generation,
-    judge_exit,
+    After, Asked, BREAKER_WINDOW, Breaker, Confirm, Extensions, Generation, GenerationEvent,
+    GenerationWait, Judgement, Judging, MOST_WATCHED, Opened, Progress, Session, StampWatch, Then,
+    Verdict, after_generation, judge_exit,
 };
 
 const fn at(seconds: u64) -> Duration {
@@ -46,7 +46,10 @@ fn a_value_is_stuck_only_at_its_fourth_read() {
                 value: nz(7),
                 read: Confirm::First
             },
-            Verdict::Fine
+            Verdict::Again {
+                value: nz(7),
+                read: Confirm::First
+            }
         )
     );
     let (watch, verdict) = watch.read(stamp(7));
@@ -57,11 +60,46 @@ fn a_value_is_stuck_only_at_its_fourth_read() {
                 value: nz(7),
                 read: Confirm::Second
             },
-            Verdict::Fine
+            Verdict::Again {
+                value: nz(7),
+                read: Confirm::Second
+            }
         )
     );
     let (watch, verdict) = watch.read(stamp(7));
-    assert_eq!((watch, verdict), (StampWatch::Idle, Verdict::Stuck));
+    assert_eq!(
+        (watch, verdict),
+        (StampWatch::Idle, Verdict::Stuck { value: nz(7) })
+    );
+}
+
+/// A turn a read saw again is told with its stamp and the reads that have seen
+/// it, and starts from the first after an idle read, another turn or a resume.
+#[test]
+fn a_turn_seen_again_is_counted_from_its_first_read() {
+    let mut judging = Judging::starting(at(0));
+    let mut second = 0;
+    let mut read = |judging: &mut Judging, value| {
+        second += 1;
+        judging
+            .read_if_due(at(second), || stamp(value))
+            .seen_again()
+    };
+    assert_eq!(read(&mut judging, 7), None);
+    assert_eq!(read(&mut judging, 7), Some((nz(7), 2)));
+    assert_eq!(read(&mut judging, 7), Some((nz(7), 3)));
+    assert_eq!(read(&mut judging, 7), Some((nz(7), 4)));
+    // One not ended, under a debugger, is counted anew.
+    assert_eq!(read(&mut judging, 7), None);
+    assert_eq!(read(&mut judging, 7), Some((nz(7), 2)));
+    assert_eq!(read(&mut judging, 8), None);
+    assert_eq!(read(&mut judging, 8), Some((nz(8), 2)));
+    assert_eq!(read(&mut judging, 0), None);
+    assert_eq!(read(&mut judging, 8), None);
+    assert_eq!(read(&mut judging, 8), Some((nz(8), 2)));
+    judging.resume();
+    assert_eq!(read(&mut judging, 8), None);
+    assert_eq!(read(&mut judging, 8), Some((nz(8), 2)));
 }
 
 #[test]
@@ -87,8 +125,9 @@ fn a_changed_value_or_a_zero_starts_again() {
 #[test]
 fn a_resume_discards_the_reads_under_way() {
     let mut judging = Judging::starting(at(0));
+    let stuck = Verdict::Stuck { value: nz(5) };
     for second in 1..=3 {
-        assert_eq!(judging.read_if_due(at(second), || stamp(5)), Verdict::Fine);
+        assert_ne!(judging.read_if_due(at(second), || stamp(5)), stuck);
     }
     judging.resume();
     assert_eq!(
@@ -99,9 +138,9 @@ fn a_resume_discards_the_reads_under_way() {
         }
     );
     for second in 4..=6 {
-        assert_eq!(judging.read_if_due(at(second), || stamp(5)), Verdict::Fine);
+        assert_ne!(judging.read_if_due(at(second), || stamp(5)), stuck);
     }
-    assert_eq!(judging.read_if_due(at(7), || stamp(5)), Verdict::Stuck);
+    assert_eq!(judging.read_if_due(at(7), || stamp(5)), stuck);
 }
 
 #[test]
@@ -164,24 +203,28 @@ fn an_exit_is_judged_by_what_was_asked_and_its_code() {
     let panicked = CoreExit::Ended(CoreEnd::Panicked);
     let crashed = CoreExit::Crashed(0xC000_0005);
     let going = Session::Going;
+    let uncounted = |then| Judgement {
+        then,
+        counted: None,
+    };
     assert_eq!(
         judge_exit(Asked::Unasked, stopped, going, &mut breaker, at(0)),
-        Then::Exit
+        uncounted(Then::Exit)
     );
     assert_eq!(
         judge_exit(Asked::Unasked, failed, going, &mut breaker, at(0)),
-        Then::Exit
+        uncounted(Then::Exit)
     );
     assert_eq!(breaker.history().len(), 0);
     // A stop's `then` holds whatever the code, and counts nothing.
     for exit in [stopped, panicked, crashed, CoreExit::Unread] {
         assert_eq!(
             judge_exit(Asked::Stop(Then::Restart), exit, going, &mut breaker, at(0)),
-            Then::Restart
+            uncounted(Then::Restart)
         );
         assert_eq!(
             judge_exit(Asked::Stop(Then::Exit), exit, going, &mut breaker, at(0)),
-            Then::Exit
+            uncounted(Then::Exit)
         );
     }
     assert_eq!(breaker.history().len(), 0);
@@ -194,20 +237,27 @@ fn an_exit_is_judged_by_what_was_asked_and_its_code() {
             &mut breaker,
             at(0)
         ),
-        Then::Restart
+        uncounted(Then::Restart)
     );
     assert_eq!(breaker.history().len(), 0);
     // An unread code, a guardian's end, a panic's and a fast fail are counted.
     let fast_failed = CoreExit::Crashed(FAST_FAIL);
-    for exit in [
+    for (counted, exit) in [
         CoreExit::Unread,
         CoreExit::EndedByGuardian,
         panicked,
         fast_failed,
-    ] {
-        let _ = judge_exit(Asked::Unasked, exit, going, &mut breaker, at(1));
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let judged = judge_exit(Asked::Unasked, exit, going, &mut breaker, at(1));
+        assert_eq!(judged.counted, Some(counted + 1));
     }
-    assert_eq!(breaker.history().len(), 4);
+    // One past the window is not among them.
+    let later = at(1) + BREAKER_WINDOW;
+    let judged = judge_exit(Asked::Unasked, crashed, going, &mut breaker, later);
+    assert_eq!(judged.counted, Some(1));
 }
 
 #[test]
@@ -242,7 +292,8 @@ fn a_crash_before_a_sign_out_awaits_the_session() {
         Session::Going,
         &mut breaker,
         at(0),
-    );
+    )
+    .then;
     assert_eq!(then, Then::Restart);
     assert_eq!(
         after_generation(false, then, Session::MayEnd),

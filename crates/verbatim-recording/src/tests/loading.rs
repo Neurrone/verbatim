@@ -4,8 +4,8 @@ use crate::recorder::route::Route;
 use std::num::{NonZeroU32, NonZeroU64};
 
 use super::{
-    Recorded, clock_line, core_id, empty, finalizer, header, line, load, log_text, log_text_with,
-    opened_with, opening, outpost_id, process_start, recorder, refused, thread_line,
+    Recorded, clock_line, core_id, empty, finalizer, header, json, line, load, log_text,
+    log_text_with, opened_with, opening, outpost_id, process_start, recorder, refused, thread_line,
 };
 use crate::ids::{LogId, ReaderRole};
 use crate::line::{
@@ -238,7 +238,7 @@ fn the_loader_refuses_lines_out_of_their_place() {
             1,
             Kind::Generation(GenerationLine::End {
                 n: NonZeroU32::MIN,
-                why: "quit".to_owned(),
+                judged: json(&serde_json::json!("quit")),
             }),
         )],
     );

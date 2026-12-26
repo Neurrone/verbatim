@@ -7,7 +7,8 @@
 //! (`verbatim_model::CORE_ACTIVITY_LIMIT`) from Core's start, and takes
 //! `--record <detailed|video> --record-folder <folder>`, which records the
 //! run. It also starts and stops a recording as Core asks on their private pipe
-//! (`recording.rs`).
+//! (`recording.rs`), and a recording holds the facts of its judging, for
+//! debugging (`lines.rs`).
 //!
 //! It is `verbatim-guardian.exe` while `verbatim-app` builds
 //! `verbatim.exe` (Claude, 2026-12-09); its image check compares the
@@ -21,6 +22,7 @@
 #![deny(unsafe_code)]
 
 mod launch;
+mod lines;
 mod logic;
 mod recording;
 mod run;

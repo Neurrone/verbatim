@@ -263,6 +263,7 @@ fn role_of(kind: &Kind) -> Role {
         | Kind::Device(_)
         | Kind::Pass(_)
         | Kind::Generation(_)
+        | Kind::Guardian(_)
         | Kind::Exit(_)
         | Kind::Typed(_)
         | Kind::Returned(_)

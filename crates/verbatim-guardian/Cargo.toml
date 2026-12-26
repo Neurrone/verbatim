@@ -16,6 +16,7 @@ name = "verbatim-guardian"
 path = "src/main.rs"
 
 [dependencies]
+serde.workspace = true
 serde_json.workspace = true
 verbatim-log.workspace = true
 verbatim-i18n.workspace = true

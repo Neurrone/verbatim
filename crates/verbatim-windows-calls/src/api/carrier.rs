@@ -74,9 +74,10 @@ carriers! {
     /// it could not start. The replay makes a reader's start's effects as
     /// the live one does, and reads Core's from their lines.
     Start,
-    /// The guardian's, which takes no input: it writes its `generation` and
-    /// `exit` lines. No replay reads one as an input; the replay splits a
-    /// recording by its Cores with them.
+    /// The guardian's, which takes no input: it writes its `generation`,
+    /// `guardian` and `exit` lines. No replay reads one as an input; the replay
+    /// splits a recording by its Cores with them, and passes over the rest,
+    /// which are for debugging.
     Guardian,
 }
 
