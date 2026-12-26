@@ -111,8 +111,10 @@ fn clean(
         freed += bytes;
         succeeded &= deleted;
     }
-    for path in &choice.unsure {
-        println!("kept {}: it may be used", path.display());
+    if dry_run {
+        for path in &choice.unsure {
+            println!("would keep {}: it may be used", path.display());
+        }
     }
     println!(
         "kept {} folders that may be used, and {} new or written to since this command started",

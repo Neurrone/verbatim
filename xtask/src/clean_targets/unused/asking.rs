@@ -108,8 +108,10 @@ fn asked(command: &[String]) -> Result<Option<Vec<String>>, String> {
     let end = words.iter().position(|word| *word == "--");
     let (options, after) = words.split_at(end.unwrap_or(words.len()));
     let mut asked: Vec<&str> = match options {
-        // The doctests need only libraries the parts' other steps build.
-        ["hakari" | "fmt", ..] | ["test", "--workspace", "--doc"] => return Ok(None),
+        ["hakari" | "fmt", ..] => return Ok(None),
+        // Cargo cannot build doctests without running them; what it builds
+        // before it runs them is the libraries.
+        ["test", rest @ .., "--doc"] => [&["build"], rest, &["--lib"]].concat(),
         ["clippy" | "build", ..] => options.to_vec(),
         ["run", rest @ ..] => [&["build"], rest].concat(),
         // What cargo-nextest itself runs to build the tests.

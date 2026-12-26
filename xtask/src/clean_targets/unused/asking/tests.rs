@@ -37,6 +37,7 @@ fn the_usual_commands_are_asked_about() {
         format!("build -p app -p verbatim-test-features --bin program {json}"),
         format!("test --no-run -p tests -p verbatim-test-features {json}"),
         format!("build --quiet --bin {REPLAY} {json}"),
+        format!("build --workspace --lib {json}"),
         format!("build --quiet --package {REPLAY} {json}"),
         format!("{product} {json}"),
         format!("build --package xtask {json}"),
