@@ -8,7 +8,7 @@
 //!
 //! Writes are atomic: a temporary file, flushed, then renamed over the target.
 //!
-//! Tier: vocabulary. It has no thread: Core's main thread reads the file once and gives what the read gave to [`Loaded::of`], as the replay does with the recorded read, and Core's saver thread does every write (`verbatim-core-shell`'s `saver`). Start reading at `store.rs`, then `theme.rs` and `themes.rs`.
+//! Tier: vocabulary. It has no thread: Core's main thread reads the file once and gives what the read gave to [`Loaded::of`], as the replay does with the recorded read, and Core's saver thread does every write of it while Core runs (`verbatim-core-shell`'s `saver`); a theme is written on the GUI's thread, by its theme page. Start reading at `store.rs`, then `theme.rs` and `themes.rs`.
 //!
 //! - What a read of the file gives is [`Loaded`]: its settings, no file, or an error, never defaults that look valid. [`first_act`] keeps a file that could not be used as `settings.toml.corrupted.bak` and writes the defaults only once it is kept, as NVDA does; it writes them for a missing file, and never touches one that loaded.
 //! - A field added to the schema later reads as its default until the file is saved.

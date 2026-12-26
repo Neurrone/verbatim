@@ -159,7 +159,9 @@ sound is unavailable is spoken instead, so nothing is lost by accident.
 Implementation notes: the settings file and a theme's manifest are
 written through one atomic write (a temporary file, flushed, then renamed
 over the target; `std::fs::rename` replaces on Windows).
-Core's saver thread does every write (`crates/verbatim-core-shell/src/saver.rs`).
+Core's saver thread does every write of `settings.toml`
+(`crates/verbatim-core-shell/src/saver.rs`); a theme's manifest is written by
+the GUI thread, as its theme page saves it.
 Its first act at start (`first_act`) writes a missing `settings.toml` with the
 defaults and makes an empty `themes` folder, so that
 they are discoverable and hand-editable, but never touches a file that loaded.
