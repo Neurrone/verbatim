@@ -27,7 +27,7 @@ use super::{
     MixerBuilder, OUTBOUND, OutputGeneration, Played, RING, RoomNumber, recover, source_capacity,
 };
 use crate::silent::BUFFER_FRAMES as BUFFER;
-use crate::{AudioDevice, AudioError, DeviceEvents, MIX, SilentWake};
+use crate::{AudioDevice, AudioError, AudioSettings, DeviceEvents, MIX, SilentWake, Until};
 
 /// What a pass must fit: one device period of 10 ms, the period the
 /// store's margin is sized for (`store::RESERVE_MS`).
@@ -43,6 +43,11 @@ enum Sound {
     Off,
     On,
 }
+
+/// As Verbatim's own by default, so that a cut has the device kept awake.
+const SETTINGS: AudioSettings = AudioSettings {
+    awake: Duration::from_secs(30),
+};
 
 /// A device that has played everything written by each pass's start.
 struct Drained;
@@ -66,7 +71,7 @@ impl AudioDevice for Drained {
 
     fn stop(&mut self) {}
 
-    fn wait(&mut self, _timeout: Duration) -> Result<(), AudioError> {
+    fn wait(&mut self, _until: Until, _timeout: Duration) -> Result<(), AudioError> {
         Ok(())
     }
 }
@@ -92,7 +97,9 @@ fn a_late_pass_fills_the_devices_queue_again() {
 /// The time of each pass that mixes and writes a whole device queue.
 fn whole_queues(sound: Sound) -> Vec<Duration> {
     let events = SilentWake::default();
-    let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, move || Box::new(Drained));
+    let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, SETTINGS, move || {
+        Box::new(Drained)
+    });
     let (mut lane, _control) = builder.parts(Box::new(|_| {}));
     let folder = verbatim_test_temp::TempFolder::new("audio-measure");
     let recorder = (sound != Sound::NoTap).then(|| builder.record_sound(|_| 7).expect("a tap"));
@@ -104,7 +111,7 @@ fn whole_queues(sound: Sound) -> Vec<Duration> {
         tap,
         ..
     } = builder;
-    let (mut audio, _listeners) = audio_loop(&shared, sources, out, &delivery, tap);
+    let (mut audio, _listeners) = audio_loop(&shared, SETTINGS, sources, out, &delivery, tap);
     let memory = Memory::start(LogId::Core {
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
@@ -138,7 +145,7 @@ fn whole_queues(sound: Sound) -> Vec<Duration> {
         let at = Instant::now();
         let pass = audio.pass(&mut device);
         let took = at.elapsed();
-        assert!(matches!(pass, Pass::Wait(_)), "the pass ends in a wait");
+        assert!(matches!(pass, Pass::Wait(..)), "the pass ends in a wait");
         if number > 0 {
             times.push(took);
         }
@@ -156,7 +163,9 @@ fn whole_queues(sound: Sound) -> Vec<Duration> {
 fn a_cut_fits() {
     const PARTS: u32 = 32;
     let events = SilentWake::default();
-    let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, move || Box::new(Drained));
+    let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, SETTINGS, move || {
+        Box::new(Drained)
+    });
     let (mut lane, control) = builder.parts(Box::new(|_| {}));
     let (out, mut ring) = RingBuffer::new(OUTBOUND);
     let delivery = events.signal().expect("an event");
@@ -166,7 +175,7 @@ fn a_cut_fits() {
         tap,
         ..
     } = builder;
-    let (mut audio, _listeners) = audio_loop(&shared, sources, out, &delivery, tap);
+    let (mut audio, _listeners) = audio_loop(&shared, SETTINGS, sources, out, &delivery, tap);
     let (reports, _reported) = RingBuffer::new(REPORTS);
     let mut device = Timed::new(Box::new(Drained), reports, delivery);
     recover::open(&mut audio, &mut device);
@@ -187,12 +196,12 @@ fn a_cut_fits() {
             next = next.next();
         }
         // The source takes what it can; the rest stands in the ring.
-        assert!(matches!(audio.pass(&mut device), Pass::Wait(_)));
+        assert!(matches!(audio.pass(&mut device), Pass::Wait(..)));
         control.lowest(next);
         let at = Instant::now();
         let pass = audio.pass(&mut device);
         times.push(at.elapsed());
-        assert!(matches!(pass, Pass::Wait(_)), "the pass ends in a wait");
+        assert!(matches!(pass, Pass::Wait(..)), "the pass ends in a wait");
         let mut back = 0;
         while let Ok(sent) = ring.pop() {
             back += u32::from(matches!(

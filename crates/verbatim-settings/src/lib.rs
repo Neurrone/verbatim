@@ -174,26 +174,36 @@ impl Default for SpeechConfig {
     }
 }
 
-/// The `[audio]` section of `settings.toml`: the sounds Verbatim plays. The
-/// volume of speech is each synthesizer's own setting, and there is no volume
-/// over both (Dickson, 2026-12-27).
+/// The `[audio]` section of `settings.toml`: the sounds Verbatim plays, and the
+/// audio device. The volume of speech is each synthesizer's own setting, and
+/// there is no volume over both (Dickson, 2026-12-27).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AudioConfig {
     /// The volume of sounds relative to speech.
     pub sound_volume: SoundVolume,
+    /// NVDA's "Time to keep audio device awake after speech"
+    /// (`nvda/source/config/configSpec.py`, `audioAwakeTime`): how long after
+    /// the last sound the audio device is kept awake, in seconds, so that one
+    /// that sleeps does not lose the start of what is said next. 0 never keeps
+    /// it awake.
+    pub awake_seconds: AwakeSeconds,
 }
 
 impl Default for AudioConfig {
     fn default() -> Self {
         Self {
             sound_volume: SoundVolume::new(100),
+            awake_seconds: AwakeSeconds::new(30),
         }
     }
 }
 
 /// The volume of sounds relative to speech, in percent.
 pub type SoundVolume = Bounded<0, 100>;
+
+/// How long the audio device is kept awake after the last sound, in seconds.
+pub type AwakeSeconds = Bounded<0, 3600>;
 
 /// The theme in use and the settings that go with it, the `[theme]`
 /// section of `settings.toml`:
@@ -247,7 +257,7 @@ pub struct Settings {
     pub uia: UiaConfig,
     /// The speech configuration.
     pub speech: SpeechConfig,
-    /// The sounds' configuration.
+    /// The configuration of sounds and of the audio device.
     pub audio: AudioConfig,
     /// The reader settings the reducer reads, the `[reader]` section:
     /// typing echo, whether the review cursor follows the caret, say-all's
@@ -311,6 +321,7 @@ impl Settings {
         let (reader, audio) = (&self.reader, &self.audio);
         [
             judged("audio.sound_volume", audio.sound_volume),
+            judged("audio.awake_seconds", audio.awake_seconds),
             judged("reader.terminal_full_lines", reader.terminal_full_lines),
             judged("reader.terminal_last_lines", reader.terminal_last_lines),
         ]

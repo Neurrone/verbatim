@@ -56,8 +56,8 @@ use verbatim_log::{self as log, Category};
 use verbatim_recording::recorder::{Carrier, Observed, Recorder, SpeechLines as _, carrier};
 
 use verbatim_audio::{
-    AudioDevice, AudioError, ClockReading, DEVICE_QUEUE_MS, DeviceEvents, MIX, MixerBuilder,
-    Signal, Waker,
+    AudioDevice, AudioError, AudioSettings, ClockReading, DEVICE_QUEUE_MS, DeviceEvents, MIX,
+    MixerBuilder, Signal, Until, Waker,
 };
 use windows::Win32::Foundation::{HANDLE, RPC_E_CHANGED_MODE, WAIT_EVENT, WAIT_FAILED};
 use windows::Win32::Media::Audio::{
@@ -248,10 +248,13 @@ impl Defaults {
 /// stream whenever it has nothing to play, so that took the first consonant of
 /// what is said after a pause. One silent frame before it prevents the fade, as
 /// in NVDA (`nvda/nvdaHelper/local/wasapi.cpp` 360 to 365, NVDA discussion 17697). A
-/// stream that runs dry and is not stopped does not fade.
+/// stream that runs dry and is not stopped does not fade, and is not stopped by
+/// Windows: the engine goes on, giving the device silence for it, and the stream's
+/// clock stands at what was written until more is (Claude, 2026-12-27).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Playback {
-    /// Stopped, with nothing queued: the next write puts the silent frame first.
+    /// Stopped, with nothing queued: the next write, or a start with nothing
+    /// written, puts the silent frame first.
     Stopped,
     /// Stopped, with the silent frame and what followed it queued.
     Queued,
@@ -328,7 +331,7 @@ struct Stream {
     playback: Playback,
 }
 
-/// A mixer playing through the WASAPI device: its events made here, the
+/// A mixer of `settings` playing through the WASAPI device: its events made here, the
 /// device made by the mixer on its audio thread ([`MixerBuilder::new`]). That
 /// thread runs at normal priority unless the caller raises it
 /// ([`MixerBuilder::on_audio_thread`]).
@@ -336,12 +339,14 @@ struct Stream {
 /// # Errors
 ///
 /// Returns [`AudioError::Device`] when the wake event cannot be created.
-pub fn mixer(recorder: &'static Recorder) -> Result<MixerBuilder, AudioError> {
+pub fn mixer(
+    recorder: &'static Recorder,
+    settings: AudioSettings,
+) -> Result<MixerBuilder, AudioError> {
     let events = WasapiEvents::new()?;
     let device = events.clone();
-    Ok(MixerBuilder::new(Box::new(events), MIX, move || {
-        Box::new(WasapiDevice::new(&device, recorder))
-    }))
+    let make = move || -> Box<dyn AudioDevice> { Box::new(WasapiDevice::new(&device, recorder)) };
+    Ok(MixerBuilder::new(Box::new(events), MIX, settings, make))
 }
 
 /// What the mixer's other threads need of the WASAPI device before it
@@ -566,6 +571,56 @@ fn waker(wake: &Arc<Event>) -> Waker {
     })
 }
 
+impl Stream {
+    /// Queues `samples`, whole frames, after the silent frame a stopped stream
+    /// begins with.
+    fn put(&mut self, samples: &[f32]) -> Result<(), AudioError> {
+        let channels = std::num::NonZeroUsize::from(MIX.channels);
+        let frames = samples.len() / channels;
+        let lead = self.playback.lead();
+        let frame_count = u32::try_from(frames)
+            .map_err(|error| AudioError::Stream(format!("write larger than the buffer: {error}")))?
+            .saturating_add(lead);
+        if frame_count == 0 {
+            // Less than a frame is nothing to play, and GetBuffer(0) need
+            // not return a pointer to copy into.
+            return Ok(());
+        }
+        // At most `samples.len()` floats, which already fit in memory.
+        let bytes = frames
+            .saturating_mul(channels.get())
+            .saturating_mul(std::mem::size_of::<f32>());
+        let lead_bytes = usize::from(lead > 0)
+            .saturating_mul(channels.get())
+            .saturating_mul(std::mem::size_of::<f32>());
+        // SAFETY: GetBuffer returns room for `frames` frames of the stream's
+        // float format, `bytes` bytes, after the silent one's `lead_bytes`,
+        // which is exactly what is zeroed and copied, byte
+        // by byte, so the buffer's alignment, which WASAPI does not
+        // document, does not matter; `frame_count` is not zero, so the pointer is
+        // valid. The buffer is released with the same frame count.
+        let buffer = unsafe { self.render.GetBuffer(frame_count) }
+            .map_err(|error| device_error("get the render buffer", &error))?;
+        // SAFETY: as above: `buffer` has room for `lead_bytes` and `bytes`
+        // bytes, and `samples` holds at least the latter. Zero bytes are
+        // silence in a float format.
+        unsafe { std::ptr::write_bytes(buffer, 0, lead_bytes) };
+        // SAFETY: as above, and `lead_bytes` is within the buffer.
+        let after_lead = unsafe { buffer.add(lead_bytes) };
+        // SAFETY: as above.
+        unsafe {
+            std::ptr::copy_nonoverlapping(samples.as_ptr().cast::<u8>(), after_lead, bytes);
+        }
+        // SAFETY: as above.
+        unsafe { self.render.ReleaseBuffer(frame_count, 0) }
+            .map_err(|error| device_error("release the render buffer", &error))?;
+        if self.playback == Playback::Stopped {
+            self.playback = Playback::Queued;
+        }
+        Ok(())
+    }
+}
+
 impl WasapiDevice {
     /// The open stream, or the error for a device that is not open.
     fn stream(&mut self) -> Result<&mut Stream, AudioError> {
@@ -596,55 +651,21 @@ impl AudioDevice for WasapiDevice {
     }
 
     fn write(&mut self, samples: &[f32]) -> Result<(), AudioError> {
-        let stream = self.stream()?;
-        let channels = std::num::NonZeroUsize::from(MIX.channels);
-        let frames = samples.len() / channels;
-        if frames == 0 {
-            // Less than a frame is nothing to play, and GetBuffer(0) need
-            // not return a pointer to copy into.
+        if samples.len() < usize::from(MIX.channels.get()) {
+            // No whole frame, which needs no silent one before it.
             return Ok(());
         }
-        let frame_count = u32::try_from(frames).map_err(|error| {
-            AudioError::Stream(format!("write larger than the buffer: {error}"))
-        })?;
-        // At most `samples.len()` floats, which already fit in memory.
-        let bytes = frames
-            .saturating_mul(channels.get())
-            .saturating_mul(std::mem::size_of::<f32>());
-        let lead = stream.playback.lead();
-        let frame_count = frame_count.saturating_add(lead);
-        let lead_bytes = usize::from(lead > 0)
-            .saturating_mul(channels.get())
-            .saturating_mul(std::mem::size_of::<f32>());
-        // SAFETY: GetBuffer returns room for `frames` frames of the stream's
-        // float format, `bytes` bytes, after the silent one's `lead_bytes`,
-        // which is exactly what is zeroed and copied, byte
-        // by byte, so the buffer's alignment, which WASAPI does not
-        // document, does not matter; `frames` is not zero, so the pointer is
-        // valid. The buffer is released with the same frame count.
-        let buffer = unsafe { stream.render.GetBuffer(frame_count) }
-            .map_err(|error| device_error("get the render buffer", &error))?;
-        // SAFETY: as above: `buffer` has room for `lead_bytes` and `bytes`
-        // bytes, and `samples` holds at least the latter. Zero bytes are
-        // silence in a float format.
-        unsafe { std::ptr::write_bytes(buffer, 0, lead_bytes) };
-        // SAFETY: as above, and `lead_bytes` is within the buffer.
-        let after_lead = unsafe { buffer.add(lead_bytes) };
-        // SAFETY: as above.
-        unsafe {
-            std::ptr::copy_nonoverlapping(samples.as_ptr().cast::<u8>(), after_lead, bytes);
-        }
-        // SAFETY: as above.
-        unsafe { stream.render.ReleaseBuffer(frame_count, 0) }
-            .map_err(|error| device_error("release the render buffer", &error))?;
-        if stream.playback == Playback::Stopped {
-            stream.playback = Playback::Queued;
-        }
-        Ok(())
+        self.stream()?.put(samples)
     }
 
     fn start(&mut self) -> Result<(), AudioError> {
         let stream = self.stream()?;
+        if stream.playback == Playback::Stopped {
+            // Nothing is written yet. The silent frame is, so that every start
+            // begins with it, which `clock_position` takes off. What comes later
+            // was not faded in without it either (15 of 15, 2026-12-27).
+            stream.put(&[])?;
+        }
         if stream.playback != Playback::Running {
             // SAFETY: a plain COM call on the stream this device owns.
             unsafe { stream.client.Start() }
@@ -699,8 +720,7 @@ impl AudioDevice for WasapiDevice {
         let frames = u128::from(position)
             .checked_mul(u128::from(MIX.sample_rate.get()))?
             .checked_div(u128::from(stream.clock_frequency))?;
-        // The mixer starts a stream only once it has written to it, so what the
-        // clock has counted since the start begins with the silent frame.
+        // What the clock has counted since the start begins with the silent frame.
         let frames = frames.saturating_sub(u128::from(LEAD_FRAMES));
         Some(ClockReading {
             frames: u64::try_from(frames).ok()?,
@@ -708,12 +728,12 @@ impl AudioDevice for WasapiDevice {
         })
     }
 
-    fn wait(&mut self, timeout: Duration) -> Result<(), AudioError> {
+    fn wait(&mut self, until: Until, timeout: Duration) -> Result<(), AudioError> {
         // Rounded up, so that a wait for a time does not end just before it.
         let timeout_ms = u32::try_from(timeout.as_micros().div_ceil(1_000)).unwrap_or(INFINITE);
         // Each wait is on event handles this device owns.
-        let result = match &self.stream {
-            Some(stream) if stream.playback == Playback::Running => {
+        let result = match (until, &self.stream) {
+            (Until::Played, Some(stream)) => {
                 // SAFETY: as above.
                 unsafe {
                     WaitForMultipleObjects(
@@ -723,7 +743,7 @@ impl AudioDevice for WasapiDevice {
                     )
                 }
             }
-            Some(_) | None => {
+            (Until::Woken, _) | (Until::Played, None) => {
                 // SAFETY: as above.
                 unsafe { WaitForSingleObject(self.events.wake.raw(), timeout_ms) }
             }

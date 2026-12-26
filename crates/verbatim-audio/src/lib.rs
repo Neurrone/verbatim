@@ -129,6 +129,24 @@ pub const MIX: PcmFormat = PcmFormat {
 /// 2026-12-24).
 pub const DEVICE_QUEUE_MS: u32 = 80;
 
+/// What the audio thread is made with and never asks again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AudioSettings {
+    /// How long the device is kept awake once nothing is left to play: its
+    /// stream stays started and is given nothing. Zero stops it at once.
+    pub awake: Duration,
+}
+
+/// What ends a device's [`wait`](AudioDevice::wait) before its timeout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Until {
+    /// The device has played some frames, or its waker is called.
+    Played,
+    /// Its waker is called: a started stream with nothing queued goes on
+    /// telling of each period, for which there is nothing to do.
+    Woken,
+}
+
 /// Error from audio output.
 #[derive(Debug)]
 pub enum AudioError {
@@ -270,7 +288,8 @@ pub trait AudioDevice {
     /// Returns [`AudioError::Device`] when the device has failed.
     fn write(&mut self, samples: &[f32]) -> Result<(), AudioError>;
 
-    /// Starts playing what is queued, if stopped.
+    /// Starts playing what is queued, if stopped. With nothing queued the device
+    /// is awake and plays silence, which its clock does not count.
     ///
     /// # Errors
     ///
@@ -280,15 +299,15 @@ pub trait AudioDevice {
     /// Stops playback and discards everything queued.
     fn stop(&mut self);
 
-    /// Blocks until the device has played some frames, its
-    /// [`DeviceEvents::waker`] is called, or `timeout` passes.
+    /// Blocks until what `until` names, of which its [`DeviceEvents::waker`] is
+    /// always one, or until `timeout` passes.
     ///
     /// # Errors
     ///
     /// [`AudioError::Device`] when the wait itself fails, which only a
     /// handle that is not a live event's does: a defect, on which the audio
     /// thread panics, so that Core is started again.
-    fn wait(&mut self, timeout: Duration) -> Result<(), AudioError>;
+    fn wait(&mut self, until: Until, timeout: Duration) -> Result<(), AudioError>;
 
     /// Whether the system's default output device has changed since the last
     /// [`open`](Self::open) began, so that another should be opened for what

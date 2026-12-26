@@ -10,7 +10,7 @@ use super::records::SoundEnd;
 use super::run::AudioLoop;
 use super::state::{Change, DeviceReport, Stream};
 use super::timed::Timed;
-use crate::{AudioDevice, AudioError};
+use crate::{AudioDevice, AudioError, Until};
 
 /// How long after a stream failed while it played another is opened, unless the
 /// default device changes first: NVDA's longest look, half its 400 ms buffer
@@ -41,10 +41,11 @@ pub(crate) fn open(audio: &mut AudioLoop, device: &mut Timed) {
 
 /// The open stream failed with `error`. One that had not played was the one try.
 /// After one that was playing, another is opened once its wait is over
-/// ([`Stream::Reopening`]); after one that was not, which may have failed long
-/// before, as soon as something wants to play.
+/// ([`Stream::Reopening`]); after one that was not, though it may have been kept
+/// awake, and which may have failed long before, as soon as something wants to play.
 pub(crate) fn failed(audio: &mut AudioLoop, device: &mut Timed, error: &AudioError) {
     let was = audio.stream;
+    // Awake, all it was given has played.
     let playing = audio.queue.device.running();
     close(audio, device);
     let why = error.to_string();
@@ -127,15 +128,15 @@ fn changed(audio: &mut AudioLoop, device: &mut Timed, change: Change) {
     device.report(DeviceReport::Changed(change));
 }
 
-/// Waits on the device, for at most `timeout`. A failed wait, which only an
+/// Waits on the device, for what `until` names and at most `timeout`. A failed wait, which only an
 /// event handle that is not live causes, is a defect that would leave Verbatim
 /// silent, so it panics: Core ends, and is started again.
 #[expect(
     clippy::panic,
     reason = "a panic on the audio thread is what has Core started again"
 )]
-pub(crate) fn wait(device: &mut Timed, timeout: Duration) {
-    if let Err(error) = device.wait(timeout) {
+pub(crate) fn wait(device: &mut Timed, until: Until, timeout: Duration) {
+    if let Err(error) = device.wait(until, timeout) {
         panic!("the audio thread's wait failed: {error}");
     }
 }
@@ -161,7 +162,7 @@ pub(crate) fn shut_down(audio: &mut AudioLoop, device: &mut Timed) {
             break;
         }
         // The delivery thread wakes it once it has taken half the ring.
-        wait(device, Duration::MAX);
+        wait(device, Until::Woken, Duration::MAX);
     }
     audio.delivery.set();
 }
@@ -180,7 +181,7 @@ mod tests {
         MixerBuilder, OUTBOUND, OutputGeneration, PartControl, PartLane, Played, RoomNumber,
     };
     use super::*;
-    use crate::{DeviceEvents, MIX, SilentDevice, SilentWake};
+    use crate::{AudioSettings, DeviceEvents, MIX, SilentDevice, SilentWake};
     use rtrb::{Consumer, RingBuffer};
 
     /// What a test sees and says of its device.
@@ -217,8 +218,8 @@ mod tests {
         fn stop(&mut self) {
             self.0.stop();
         }
-        fn wait(&mut self, timeout: Duration) -> Result<(), AudioError> {
-            self.0.wait(timeout)
+        fn wait(&mut self, until: Until, timeout: Duration) -> Result<(), AudioError> {
+            self.0.wait(until, timeout)
         }
         fn needs_reopen(&self) -> bool {
             self.1.changed.load(Ordering::SeqCst)
@@ -237,13 +238,17 @@ mod tests {
 
     const SPOKEN: OutputGeneration = OutputGeneration(1);
 
+    /// The device stops once it has nothing to play.
+    const SETTINGS: AudioSettings = AudioSettings {
+        awake: Duration::ZERO,
+    };
+
     impl Bench {
         /// One whose stream has been used.
         fn new() -> Self {
             let events = SilentWake::default();
-            let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, || {
-                Box::new(SilentDevice::new())
-            });
+            let make = || -> Box<dyn AudioDevice> { Box::new(SilentDevice::new()) };
+            let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, SETTINGS, make);
             let (mut lane, control) = builder.parts(Box::new(|_| {}));
             let (out, ring) = RingBuffer::new(OUTBOUND);
             let (reports, _) = RingBuffer::new(REPORTS);
@@ -251,7 +256,7 @@ mod tests {
             let MixerBuilder {
                 shared, sources, ..
             } = builder;
-            let (audio, _listeners) = audio_loop(&shared, sources, out, &delivery, None);
+            let (audio, _listeners) = audio_loop(&shared, SETTINGS, sources, out, &delivery, None);
             let told = Arc::new(Told::default());
             let counted = Box::new(Counted(SilentDevice::new(), Arc::clone(&told)));
             lane.register(SPOKEN).unwrap();
@@ -277,7 +282,7 @@ mod tests {
                     open(&mut self.audio, &mut self.device);
                     true
                 }
-                Pass::Wait(_) => false,
+                Pass::Wait(..) => false,
                 Pass::Failed(_) | Pass::Shutdown => panic!("nothing fails here"),
             }
         }
@@ -306,7 +311,7 @@ mod tests {
         bench.fail_as_it_plays(FAR);
         bench.lane.frames(SPOKEN, MIX, &[1_000; 96]).unwrap();
         for _ in 0..3 {
-            let Pass::Wait(limit) = bench.audio.pass(&mut bench.device) else {
+            let Pass::Wait(Until::Woken, limit) = bench.audio.pass(&mut bench.device) else {
                 panic!("a wake that is neither opened a stream");
             };
             assert!(

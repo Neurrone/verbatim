@@ -82,6 +82,14 @@ Verbatim:
 
 **Approved** (Dickson, 2026-12-24): these differences, of which the first words after a loss heard with no key first, the first after a device arrives, and a pause that a loss does not end, are faults of NVDA's not ported. [The audio device](../../books/dev/src/explanation/design/audio-device.md), "Where it differs from NVDA", gives each with NVDA's lines.
 
+### The audio device kept awake
+
+NVDA keeps the device awake after speech with a second player of silence (`SilencePlayer`, `nvdaHelper/local/wasapi.cpp` 723 to 836). When the default device changes in that time, the player goes on in the new one (`feed`, 375 to 402), which is then awake before anything is said on it.
+
+Verbatim keeps its one stream started for the same time. A new default device is opened only for the next thing said, so one that sleeps may lose the start of that.
+
+**Pending** (Claude, 2026-12-27).
+
 ### A sound that starts while speech plays
 
 NVDA gives a sound a player of its own (`playWaveFile`, `nvwave.py` 80 to 157), so it is mixed over speech as it starts, however much speech is queued.

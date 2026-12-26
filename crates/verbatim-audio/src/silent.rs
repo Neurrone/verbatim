@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use crate::numbers::{count_u64, float_to_u32, u64_to_f64};
 use std::num::NonZeroU32;
 
-use crate::{AudioDevice, AudioError, DEVICE_QUEUE_MS, DeviceEvents, MIX, Waker};
+use crate::{AudioDevice, AudioError, DEVICE_QUEUE_MS, DeviceEvents, MIX, Until, Waker};
 
 /// Its queue, as long as the WASAPI device's: [`DEVICE_QUEUE_MS`] of [`MIX`].
 pub(crate) const BUFFER_FRAMES: NonZeroU32 =
@@ -84,14 +84,6 @@ impl SilentDevice {
     }
 }
 
-impl SilentDevice {
-    /// Whether the device is playing (started, not stopped).
-    #[must_use]
-    pub fn is_playing(&self) -> bool {
-        matches!(self.state, Silent::Playing { .. })
-    }
-}
-
 impl Default for SilentDevice {
     fn default() -> Self {
         Self::new()
@@ -136,11 +128,10 @@ impl AudioDevice for SilentDevice {
     }
 
     /// Never fails.
-    fn wait(&mut self, timeout: Duration) -> Result<(), AudioError> {
-        let timeout = if self.is_playing() {
-            timeout.min(PERIOD)
-        } else {
-            timeout
+    fn wait(&mut self, until: Until, timeout: Duration) -> Result<(), AudioError> {
+        let timeout = match until {
+            Until::Played => timeout.min(PERIOD),
+            Until::Woken => timeout,
         };
         let (flag, condvar) = &*self.wake.0;
         let guard = flag.lock().unwrap_or_else(PoisonError::into_inner);

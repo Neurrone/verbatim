@@ -40,8 +40,8 @@
 pub use verbatim_log::{Level, LevelSetting};
 pub use verbatim_model::{KeyboardLayout, ReaderSettings, SayAllUnit, TypingEcho, VerbatimKeys};
 pub use verbatim_settings::{
-    AudioConfig, ConfigValue, E2E_RATE, KeyboardConfig, Settings, SoundVolume, SpeechConfig,
-    ThemeConfig, ThemeOptions, UiaConfig,
+    AudioConfig, AwakeSeconds, ConfigValue, E2E_RATE, KeyboardConfig, Settings, SoundVolume,
+    SpeechConfig, ThemeConfig, ThemeOptions, UiaConfig,
 };
 
 mod files;
@@ -144,6 +144,7 @@ mod tests {
         settings.reader.say_all_unit = SayAllUnit::Line;
         settings.reader.follow_caret = false;
         settings.audio.sound_volume = SoundVolume::new(40);
+        settings.audio.awake_seconds = AwakeSeconds::new(0);
         settings.theme.id = "calm".to_owned();
         settings.theme.options.sounds_during_say_all = false;
         save(&mut RealDisk, &root, &settings).expect("saves settings");
@@ -313,7 +314,7 @@ mod tests {
             assert_eq!(saved, file);
             found += 1;
         }
-        assert_eq!(found, 3 * 4);
+        assert_eq!(found, 4 * 4);
     }
 
     /// The end-to-end suite's settings are the defaults with the named

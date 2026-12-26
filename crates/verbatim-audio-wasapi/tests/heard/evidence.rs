@@ -6,7 +6,7 @@ use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use verbatim_audio::{AudioDevice, AudioError, ClockReading};
+use verbatim_audio::{AudioDevice, AudioError, ClockReading, Until};
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows::Win32::System::Threading::GetSystemTimes;
@@ -209,9 +209,9 @@ impl<D: AudioDevice> AudioDevice for Logged<D> {
         self.logged(D::stop, |()| "stop".to_owned());
     }
 
-    fn wait(&mut self, timeout: Duration) -> Result<(), AudioError> {
+    fn wait(&mut self, until: Until, timeout: Duration) -> Result<(), AudioError> {
         self.logged(
-            |device| device.wait(timeout),
+            |device| device.wait(until, timeout),
             |done| format!("wait: {done:?}"),
         )
     }

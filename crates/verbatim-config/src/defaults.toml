@@ -22,6 +22,7 @@ drop_stale_focus_speech = true
 
 [audio]
 sound_volume = 100
+awake_seconds = 30
 
 [reader]
 speak_typed_characters = "edit_controls"

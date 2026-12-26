@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use rtrb::Producer;
 
 use super::state::DeviceReport;
-use crate::{AudioDevice, AudioError, ClockReading, Signal};
+use crate::{AudioDevice, AudioError, ClockReading, Signal, Until};
 
 /// How long a call into the device may take before it is told: less than the
 /// device's queue lasts ([`DEVICE_QUEUE_MS`](crate::DEVICE_QUEUE_MS)), so a call
@@ -96,8 +96,8 @@ impl AudioDevice for Timed {
     }
 
     /// Not timed: it is where the audio thread rests.
-    fn wait(&mut self, timeout: Duration) -> Result<(), AudioError> {
-        self.device.wait(timeout)
+    fn wait(&mut self, until: Until, timeout: Duration) -> Result<(), AudioError> {
+        self.device.wait(until, timeout)
     }
 
     fn needs_reopen(&self) -> bool {
@@ -155,7 +155,7 @@ mod tests {
         fn stop(&mut self) {
             hold();
         }
-        fn wait(&mut self, _: Duration) -> Result<(), AudioError> {
+        fn wait(&mut self, _: Until, _: Duration) -> Result<(), AudioError> {
             hold();
             Ok(())
         }
@@ -206,7 +206,7 @@ mod tests {
             device.start().unwrap();
             assert_eq!(device.clock_position(), None);
             device.stop();
-            device.wait(Duration::ZERO).unwrap();
+            device.wait(Until::Woken, Duration::ZERO).unwrap();
             let mut calls = Vec::new();
             while let Ok(report) = told.pop() {
                 let DeviceReport::Stalled { call, .. } = report else {

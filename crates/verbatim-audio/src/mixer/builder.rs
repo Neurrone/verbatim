@@ -18,14 +18,15 @@ use super::{
     delivery, passes, records, recover,
 };
 use crate::{
-    AudioDevice, AudioError, DeviceEvents, MIX, PcmFormat, Signal, SilentDevice, SilentWake,
-    SoundRecorder, wav,
+    AudioDevice, AudioError, AudioSettings, DeviceEvents, MIX, PcmFormat, Signal, SilentDevice,
+    SilentWake, SoundRecorder, wav,
 };
 
 /// Builds the mixer: its sources, each thread's lane and the controls of the
 /// parts, all made before the audio thread starts.
 pub struct MixerBuilder {
     events: Box<dyn DeviceEvents>,
+    settings: AudioSettings,
     make: MakeDevice,
     pub(super) shared: Arc<Shared>,
     pub(super) sources: Vec<BuiltSource>,
@@ -59,7 +60,7 @@ impl MixerBuilder {
     /// there, and opens a stream when something wants to play. `format` is what the
     /// mixer renders for its whole run, [`MIX`] but in a test. `events` are what
     /// its other threads need of the device before it exists: its waker and its
-    /// kind of event.
+    /// kind of event. The audio thread is made with `settings`.
     ///
     /// A device made on another thread and moved in does not compile for a
     /// device bound to the audio thread, such as the WASAPI one, which is
@@ -68,6 +69,7 @@ impl MixerBuilder {
     pub fn new(
         events: Box<dyn DeviceEvents>,
         format: PcmFormat,
+        settings: AudioSettings,
         make: impl FnOnce() -> Box<dyn AudioDevice> + Send + 'static,
     ) -> Self {
         let shared = Arc::new(Shared {
@@ -78,6 +80,7 @@ impl MixerBuilder {
         });
         Self {
             events,
+            settings,
             make: Box::new(make),
             shared,
             sources: Vec::new(),
@@ -112,9 +115,9 @@ impl MixerBuilder {
     /// A mixer that plays real-time silence ([`SilentDevice`]), for a test that
     /// chooses it: no other mixer ever plays it.
     #[must_use]
-    pub fn silent() -> Self {
+    pub fn silent(settings: AudioSettings) -> Self {
         let wake = SilentWake::default();
-        Self::new(Box::new(wake.clone()), MIX, move || {
+        Self::new(Box::new(wake.clone()), MIX, settings, move || {
             Box::new(SilentDevice::waking(wake))
         })
     }
@@ -219,6 +222,7 @@ impl MixerBuilder {
     pub fn start(self) -> Result<Mixer, AudioError> {
         let Self {
             events,
+            settings,
             make,
             shared,
             sources,
@@ -233,7 +237,8 @@ impl MixerBuilder {
         };
         let (out, ring) = RingBuffer::new(OUTBOUND);
         let (reports, reported) = RingBuffer::new(REPORTS);
-        let (mut audio, mut listeners) = audio_loop(&shared, sources, out, &delivery, tap);
+        let (mut audio, mut listeners) =
+            audio_loop(&shared, settings, sources, out, &delivery, tap);
         audio.passes = passes;
         let delivery_thread = {
             let waker = shared.waker.clone();
@@ -283,12 +288,13 @@ impl MixerBuilder {
     }
 }
 
-/// The audio thread's state, before any stream opens: built from the
-/// builder's sources, each with its lanes, with the outbound ring's
+/// The audio thread's state, before any stream opens: built from its settings
+/// and the builder's sources, each with its lanes, with the outbound ring's
 /// producer and the delivery thread's event; and each source's listener, in
 /// order, for the delivery thread.
 pub(super) fn audio_loop(
     shared: &Arc<Shared>,
+    settings: AudioSettings,
     sources: Vec<BuiltSource>,
     out: Producer<records::Outbound>,
     delivery: &Arc<dyn Signal>,
@@ -307,6 +313,7 @@ pub(super) fn audio_loop(
         .unzip();
     let audio = AudioLoop {
         shared: Arc::clone(shared),
+        settings,
         sources,
         out,
         delivery: Arc::clone(delivery),
@@ -333,7 +340,7 @@ pub(super) fn audio_loop(
 fn audio_thread(mut audio: AudioLoop, device: &mut Timed) {
     loop {
         match audio.pass(device) {
-            Pass::Wait(timeout) => recover::wait(device, timeout),
+            Pass::Wait(until, timeout) => recover::wait(device, until, timeout),
             Pass::Failed(error) => recover::failed(&mut audio, device, &error),
             Pass::Open => recover::open(&mut audio, device),
             Pass::Shutdown => {
@@ -347,9 +354,13 @@ fn audio_thread(mut audio: AudioLoop, device: &mut Timed) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ClockReading, SilentDevice, SilentWake};
+    use crate::{ClockReading, SilentDevice, SilentWake, Until};
     use std::num::NonZeroU32;
     use std::time::Duration;
+
+    const SETTINGS: AudioSettings = AudioSettings {
+        awake: Duration::ZERO,
+    };
 
     /// A silent device whose wait fails.
     struct Dead(SilentDevice);
@@ -370,7 +381,7 @@ mod tests {
         fn stop(&mut self) {
             self.0.stop();
         }
-        fn wait(&mut self, _: Duration) -> Result<(), AudioError> {
+        fn wait(&mut self, _: Until, _: Duration) -> Result<(), AudioError> {
             Err(AudioError::Device("no live event".to_owned()))
         }
         fn clock_position(&mut self) -> Option<ClockReading> {
@@ -384,9 +395,8 @@ mod tests {
     #[should_panic(expected = "the audio thread's wait failed")]
     fn a_failed_audio_wait_panics() {
         let events = SilentWake::default();
-        let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, || {
-            Box::new(Dead(SilentDevice::new()))
-        });
+        let make = || -> Box<dyn AudioDevice> { Box::new(Dead(SilentDevice::new())) };
+        let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, SETTINGS, make);
         builder.source(Box::new(|_| {}));
         let (out, _ring) = RingBuffer::new(OUTBOUND);
         let (reports, _reported) = RingBuffer::new(REPORTS);
@@ -397,7 +407,7 @@ mod tests {
             tap,
             ..
         } = builder;
-        let (audio, _) = audio_loop(&shared, sources, out, &delivery, tap);
+        let (audio, _) = audio_loop(&shared, SETTINGS, sources, out, &delivery, tap);
         let dead = Box::new(Dead(SilentDevice::new()));
         audio_thread(audio, &mut Timed::new(dead, reports, delivery));
     }

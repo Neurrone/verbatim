@@ -25,9 +25,11 @@
 //! lanes with it, so that nothing seems heard that was not and nothing is heard
 //! late; the next thing said tries again. A stream that fails while it plays is
 //! followed by one more, opened when the default device changes or 200 ms after,
-//! and what had not been heard goes on there (`recover.rs`). That is the one
-//! timer. What is paused wants nothing, so it is kept through all of this. Silence
-//! never stands for the device. The rules are NVDA's, as
+//! and what had not been heard goes on there (`recover.rs`). What is paused wants nothing, so it is kept through all of this. Silence
+//! never stands for the device. With nothing left to play the stream stays
+//! started for [`AudioSettings::awake`](crate::AudioSettings::awake), given
+//! nothing, so that a device that sleeps does not (`run.rs`, `Device`); that time's
+//! end is the other timer. The rules are NVDA's, as
 //! `books/dev/src/explanation/design/audio-device.md` tells.
 //!
 //! Wakes are plain events. A producer sets the audio thread's wake event

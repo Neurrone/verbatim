@@ -362,17 +362,19 @@ mod tests {
     /// the file's other settings are read.
     #[test]
     fn a_number_out_of_range_is_warned_of_by_its_setting() {
-        let text = "[audio]\nsound_volume = 300\n[reader]\n\
+        let text = "[audio]\nsound_volume = 300\nawake_seconds = 3601\n[reader]\n\
                     terminal_full_lines = 0\nfollow_caret = false\n";
         let settings = file(text);
         assert!(!settings.reader.follow_caret);
         let ((), log) = verbatim_test_log::logged(|| warn_of_numbers(&settings));
         let fields = log.iter().map(|line| format!("{line:?}"));
         let fields: Vec<_> = fields.collect();
-        assert_eq!(fields.len(), 2, "{fields:?}");
+        assert_eq!(fields.len(), 3, "{fields:?}");
+        assert_eq!(settings.audio.awake_seconds.get(), 3_600);
         assert!(fields[0].contains("audio.sound_volume"), "{fields:?}");
+        assert!(fields[1].contains("audio.awake_seconds"), "{fields:?}");
         assert!(
-            fields[1].contains("reader.terminal_full_lines"),
+            fields[2].contains("reader.terminal_full_lines"),
             "{fields:?}"
         );
     }

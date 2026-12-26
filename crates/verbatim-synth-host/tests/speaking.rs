@@ -25,8 +25,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{
-    AudioDevice, AudioError, AudioTap, MIX, Mixer, MixerBuilder, PcmFormat, SilentDevice,
-    SilentWake, SoundEnded, SoundListener,
+    AudioDevice, AudioError, AudioSettings, AudioTap, MIX, Mixer, MixerBuilder, PcmFormat,
+    SilentDevice, SilentWake, SoundEnded, SoundListener, Until,
 };
 use verbatim_control::plane::Broadcast;
 use verbatim_control::protocol::LatencyRecord;
@@ -59,6 +59,11 @@ const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::M
 /// The longest a test waits for what it expects: longer than a host is given
 /// before it is judged hung.
 const BOUND: Duration = Duration::from_secs(20);
+
+/// The audio device is kept awake as by default.
+const SETTINGS: AudioSettings = AudioSettings {
+    awake: Duration::from_secs(30),
+};
 
 /// A named manual-reset event, which the stand-in and its test share.
 struct Signal(HANDLE);
@@ -214,8 +219,8 @@ impl AudioDevice for Unplugged {
         self.device.stop();
     }
 
-    fn wait(&mut self, timeout: Duration) -> Result<(), AudioError> {
-        self.device.wait(timeout)
+    fn wait(&mut self, until: Until, timeout: Duration) -> Result<(), AudioError> {
+        self.device.wait(until, timeout)
     }
 }
 
@@ -223,7 +228,7 @@ impl AudioDevice for Unplugged {
 fn unplugged(is_there: bool) -> (MixerBuilder, Arc<AtomicBool>) {
     let there = Arc::new(AtomicBool::new(is_there));
     let (wake, at) = (SilentWake::default(), Arc::clone(&there));
-    let mixer = MixerBuilder::new(Box::new(wake.clone()), MIX, move || {
+    let mixer = MixerBuilder::new(Box::new(wake.clone()), MIX, SETTINGS, move || {
         Box::new(Unplugged {
             device: SilentDevice::waking(wake),
             there: at,
@@ -343,7 +348,7 @@ struct Rig {
 impl Rig {
     fn new() -> Self {
         let test = std::env::current_exe().expect("the test's own path");
-        Self::with(test, MixerBuilder::silent())
+        Self::with(test, MixerBuilder::silent(SETTINGS))
     }
 
     fn with(exe: PathBuf, mixer: MixerBuilder) -> Self {
@@ -494,7 +499,7 @@ fn synth(what: &str) -> String {
 
 fn espeak_ngs_host_speaks_what_is_said_to_its_end() {
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_verbatim-synth-host"));
-    let mut rig = Rig::with(exe, MixerBuilder::silent());
+    let mut rig = Rig::with(exe, MixerBuilder::silent(SETTINGS));
     rig.apply(&["espeak"]);
     rig.say(1, "one two", 1);
     rig.completed(1);
@@ -503,7 +508,7 @@ fn espeak_ngs_host_speaks_what_is_said_to_its_end() {
 
 fn onecores_host_speaks_what_is_said_to_its_end() {
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_verbatim-synth-host"));
-    let mut rig = Rig::with(exe, MixerBuilder::silent());
+    let mut rig = Rig::with(exe, MixerBuilder::silent(SETTINGS));
     rig.apply(&["onecore"]);
     rig.say(1, "one two", 1);
     rig.completed(1);
@@ -523,7 +528,7 @@ fn onecores_rate_raised_as_it_runs_shortens_the_same_words() {
 fn assert_a_raised_rate_shortens_words(synth: &str) {
     const WORDS: &str = "one two three four five six seven eight";
     let (sounds, sounded) = channel();
-    let mut mixer = MixerBuilder::silent();
+    let mut mixer = MixerBuilder::silent(SETTINGS);
     mixer.tap(Box::new(Sounding(sounds)));
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_verbatim-synth-host"));
     let mut rig = Rig::with(exe, mixer);
@@ -563,7 +568,7 @@ fn a_host_that_dies_or_hangs_as_it_starts_is_given_up_for_the_next() {
 
 fn no_host_launched_is_no_speech() {
     let exe = PathBuf::from("no-such-host.exe");
-    let mut rig = Rig::with(exe, MixerBuilder::silent());
+    let mut rig = Rig::with(exe, MixerBuilder::silent(SETTINGS));
     rig.post(ToSpeech::ApplySpeech {
         request: RequestNumber(NonZeroU64::MIN),
         synthesizers: vec![wanted("one"), wanted("two")],
@@ -620,7 +625,7 @@ fn a_host_that_crashes_while_idle_is_started_again_for_what_is_said_next() {
 /// the product's ten.
 fn a_host_hung_as_its_speech_is_cut_is_ended_and_the_next_words_are_heard() {
     let test = std::env::current_exe().expect("the test's own path");
-    let mut rig = Rig::of(test, MixerBuilder::silent(), || {
+    let mut rig = Rig::of(test, MixerBuilder::silent(SETTINGS), || {
         SpeechReducer::judging_hung_after(Duration::from_secs(1))
     });
     let good = synth("good");
@@ -730,7 +735,7 @@ fn a_chunk_longer_than_a_read_is_heard() {
 /// is said for it is heard next.
 fn a_keys_cut_silences_what_plays() {
     let (sounds, sounded) = channel();
-    let mut mixer = MixerBuilder::silent();
+    let mut mixer = MixerBuilder::silent(SETTINGS);
     mixer.tap(Box::new(Sounding(sounds)));
     let test = std::env::current_exe().expect("the test's own path");
     let mut rig = Rig::with(test, mixer);

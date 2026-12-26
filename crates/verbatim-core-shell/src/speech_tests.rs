@@ -89,7 +89,11 @@ impl Rig {
         };
         let unhooked = crate::harness::Keyboard::Unhooked;
         let plane = ControlPlane::start_on(&pipe, unhooked, Box::new(status)).expect("the plane");
-        let start = SpeechStart::new(built, (Audio::Silent, record));
+        let start = SpeechStart::new(
+            built,
+            audio_settings(&Settings::default()),
+            (Audio::Silent, record),
+        );
         let speech = Speech::start(start, (&core, &plane.inbox())).expect("speech");
         Self {
             speech,
@@ -347,6 +351,17 @@ fn an_exit_waits_for_its_sounds_end_which_plays_at_its_lines_volume() {
     assert_eq!(sounds, [("sound", Some("exit")); 2]);
 }
 
+/// The audio thread is made with the settings file's own time to keep the device
+/// awake, NVDA's by default, and with none for 0.
+#[test]
+fn the_device_is_kept_awake_for_the_settings_seconds() {
+    let mut settings = Settings::default();
+    let awake = |settings: &Settings| audio_settings(settings).awake;
+    assert_eq!(awake(&settings), Duration::from_secs(30));
+    settings.audio.awake_seconds = verbatim_config::AwakeSeconds::new(0);
+    assert_eq!(awake(&settings), Duration::ZERO);
+}
+
 /// An event's sound that the mixer refuses is told as a fault, by the number its
 /// line has, and not as played, and is not waited for.
 #[test]
@@ -357,7 +372,9 @@ fn an_exit_waits_for_its_sounds_end_which_plays_at_its_lines_volume() {
 fn an_events_sound_the_mixer_refuses_is_told_and_not_waited_for() {
     let memory = memory();
     let mut rig = Rig::start(memory.recorder, None);
-    let stopped = MixerBuilder::silent().start().expect("a mixer");
+    let stopped = MixerBuilder::silent(audio_settings(&Settings::default()))
+        .start()
+        .expect("a mixer");
     drop(std::mem::replace(&mut rig.speech._mixer, stopped));
     let sound = exits_by_sound(480).event(Earcon::Exit, TRACE, &by()).sound;
     let sound = sound.expect("a sound");

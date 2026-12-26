@@ -11,9 +11,9 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{
-    AudioDevice, AudioError, AudioTap, ClockReading, DeviceEvents, Lane, Mixer, MixerBuilder,
-    OutputGeneration, PartControl, PartLane, PassRecorder, PcmFormat, Played, RoomNumber,
-    SoundEnded, SoundRecorder, Waker,
+    AudioDevice, AudioError, AudioSettings, AudioTap, ClockReading, DeviceEvents, Lane, Mixer,
+    MixerBuilder, OutputGeneration, PartControl, PartLane, PassRecorder, PcmFormat, Played,
+    RoomNumber, SoundEnded, SoundRecorder, Until, Waker,
 };
 use verbatim_model::{SpeechMark, UtteranceEnding, UtteranceId};
 
@@ -86,12 +86,21 @@ enum Opening {
     Held,
 }
 
+/// Whether the device's stream is started.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Stream {
+    #[default]
+    Stopped,
+    Started,
+}
+
 #[derive(Default)]
 pub(super) struct DeviceState {
     pub(super) queued: u32,
     /// Every frame the mixer has written, in order.
     pub(super) written: Vec<f32>,
     pub(super) stops: u32,
+    pub(super) stream: Stream,
     woken: bool,
     /// The mixer's wait ignores wakes until released.
     held: bool,
@@ -101,8 +110,9 @@ pub(super) struct DeviceState {
     /// Whether the mixer is in a wait now, between beginning it and
     /// returning from it.
     in_wait: bool,
-    /// The time limit of every wait the mixer has begun, in order.
-    pub(super) wait_limits: Vec<Duration>,
+    /// What every wait the mixer has begun is ended by, and its time limit, in
+    /// order.
+    pub(super) wait_limits: Vec<(Until, Duration)>,
     /// How many times the mixer has opened the device.
     pub(super) opens: u32,
     /// Whether an open that has begun returns.
@@ -114,10 +124,11 @@ impl DeviceState {
     /// written samples themselves, which are counted.
     fn describe(&self) -> String {
         format!(
-            "queued {}, written {} frames, stops {}, waits {}, in a wait {}, woken {}, held {}, opens {}",
+            "queued {}, written {} frames, stops {}, stream {:?}, waits {}, in a wait {}, woken {}, held {}, opens {}",
             self.queued,
             self.written.len(),
             self.stops,
+            self.stream,
             self.waits,
             self.in_wait,
             self.woken,
@@ -137,6 +148,8 @@ pub(super) struct ManualDevice {
     pub(super) fail: Arc<AtomicBool>,
     /// The next write fails, as a device invalidated under it does.
     pub(super) fail_write: Arc<AtomicBool>,
+    /// The next start fails.
+    pub(super) fail_start: Arc<AtomicBool>,
     /// Every wait fails at once, as one on a handle that is no live event
     /// does.
     pub(super) fail_wait: Arc<AtomicBool>,
@@ -286,6 +299,16 @@ impl ManualDevice {
         assert!(!wait.timed_out(), "{what} within {WAIT:?}");
     }
 
+    /// Returns once `reached` says so of the device, asked at each change of it.
+    /// Fails at [`WAIT`], saying `what` did not happen.
+    pub(super) fn wait_until(&self, what: &str, reached: impl Fn(&DeviceState) -> bool) {
+        let (state, condvar) = &*self.state;
+        let (state, wait) = condvar
+            .wait_timeout_while(state.lock().unwrap(), WAIT, |state| !reached(state))
+            .unwrap();
+        assert!(!wait.timed_out(), "{what}: {}", state.describe());
+    }
+
     /// Returns once the mixer has opened the device `opens` times in all.
     /// Fails at [`WAIT`], saying `what` did not happen.
     pub(super) fn wait_opened(&self, opens: u32, what: &str) {
@@ -346,6 +369,7 @@ impl AudioDevice for ManualDevice {
             let (state, condvar) = &*self.state;
             let mut state = state.lock().unwrap();
             state.queued = 0;
+            state.stream = Stream::Stopped;
             state.opens += 1;
             // For `wait_opened`, which waits on the same condition variable.
             condvar.notify_all();
@@ -382,16 +406,24 @@ impl AudioDevice for ManualDevice {
     }
 
     fn start(&mut self) -> Result<(), AudioError> {
+        if self.fail_start.swap(false, Ordering::SeqCst) {
+            return Err(AudioError::Device("the device was invalidated".to_owned()));
+        }
+        self.state.0.lock().unwrap().stream = Stream::Started;
         Ok(())
     }
 
     fn stop(&mut self) {
-        let mut state = self.state.0.lock().unwrap();
+        let (state, condvar) = &*self.state;
+        let mut state = state.lock().unwrap();
         state.queued = 0;
+        state.stream = Stream::Stopped;
         state.stops += 1;
+        // For `wait_until`, which waits on the same condition variable.
+        condvar.notify_all();
     }
 
-    fn wait(&mut self, timeout: Duration) -> Result<(), AudioError> {
+    fn wait(&mut self, until: Until, timeout: Duration) -> Result<(), AudioError> {
         self.count_allocations();
         let (state, condvar) = &*self.state;
         let mut state = state.lock().unwrap();
@@ -402,7 +434,7 @@ impl AudioDevice for ManualDevice {
             return Err(AudioError::Device("the wait failed".to_owned()));
         }
         state.in_wait = true;
-        state.wait_limits.push(timeout);
+        state.wait_limits.push((until, timeout));
         // For `settle`, which waits on the same condition variable.
         condvar.notify_all();
         let (mut state, _) = condvar
@@ -549,14 +581,36 @@ pub(super) fn harness_on(device: ManualDevice, tap: Option<Box<dyn AudioTap>>) -
     harness_recorded(device, tap, None)
 }
 
+/// A harness whose device is kept awake for `awake`.
+pub(super) fn harness_awake(device: ManualDevice, awake: Duration) -> Harness {
+    harness_of(device, None, None, AudioSettings { awake })
+}
+
+/// The device stops once it has nothing to play.
+pub(super) const NEVER_AWAKE: AudioSettings = AudioSettings {
+    awake: Duration::ZERO,
+};
+
 /// A harness whose mixer records through `recorder`, when given.
 pub(super) fn harness_recorded(
     device: ManualDevice,
     tap: Option<Box<dyn AudioTap>>,
     recorder: Option<&'static verbatim_recording::recorder::Recorder>,
 ) -> Harness {
+    harness_of(device, tap, recorder, NEVER_AWAKE)
+}
+
+/// A harness whose mixer has `settings`.
+pub(super) fn harness_of(
+    device: ManualDevice,
+    tap: Option<Box<dyn AudioTap>>,
+    recorder: Option<&'static verbatim_recording::recorder::Recorder>,
+    settings: AudioSettings,
+) -> Harness {
     let made = device.clone();
-    let mut builder = MixerBuilder::new(Box::new(device.clone()), PCM, move || Box::new(made));
+    let mut builder = MixerBuilder::new(Box::new(device.clone()), PCM, settings, move || {
+        Box::new(made)
+    });
     let passes = recorder.and_then(|recorder| {
         builder
             .record(recorder, |_| 7)

@@ -23,9 +23,10 @@ use super::part_lane::Controls;
 use super::records::{Outbound, Record};
 use super::state::Stream;
 use super::store::SourceState;
-use crate::{AudioDevice, AudioError, AudioTap, Signal};
+use crate::{AudioDevice, AudioError, AudioSettings, AudioTap, Signal, Until};
 
-/// How much audio must be ready before a stopped device is started, unless
+/// How much audio must be ready before a device that plays nothing, stopped or
+/// awake, is given it, unless
 /// the part whose audio plays next is already complete: 10 ms. A
 /// complete one starts it at once, though what follows it is still being
 /// written, so a short part is never held back by the next one's
@@ -38,15 +39,16 @@ const START_MS: u32 = 10;
 /// The audio thread's longest wait between checks while playing.
 const PLAYING_WAIT: Duration = Duration::from_millis(100);
 
-/// The audio thread's wait while idle: until a producer, a cut, a pause
-/// or the default device's change wakes it, so idle the thread does not wake to
-/// look.
+/// The audio thread's wait while the device is stopped: until a producer, a cut,
+/// a pause or the default device's change wakes it, so idle the thread does not
+/// wake to look. Awake, it waits as well for the awake time's end, and for nothing
+/// else.
 const IDLE_WAIT: Duration = Duration::MAX;
 
 /// What the audio thread does after a pass.
 pub(crate) enum Pass {
-    /// Waits on the device, for at most this long.
-    Wait(Duration),
+    /// Waits on the device for what the first names, for at most this long.
+    Wait(Until, Duration),
     /// Recovers the open stream, which failed with the error.
     Failed(AudioError),
     /// Opens a stream, since something wants to play and none is open on the
@@ -71,16 +73,22 @@ pub(crate) struct SourceRun {
     pub(crate) lanes: Vec<LaneIn>,
 }
 
-/// Whether the device runs, and whether it ran dry while a part was
+/// What the device does, and whether it ran dry while a part was
 /// part-way through, with nothing written to it since. Running dry is an
 /// audible gap if more of that part then plays; a part whose
 /// trailing silence was trimmed also runs the device dry, harmlessly. The
-/// mark outlives the device stopping, since a device that ran dry is then
-/// stopped, and the gap is judged when more is written.
+/// mark outlives the device's running, since a device that ran dry is then
+/// awake or stopped, and the gap is judged when more is written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Device {
+    /// Its stream is stopped, or there is none: a device that sleeps may.
     Stopped { ran_dry: bool },
+    /// It plays frames given to it, some of which had not played at the last
+    /// pass.
     Running { ran_dry: bool },
+    /// Its stream is started and has nothing to play, which Windows makes up with
+    /// silence, so that the device does not sleep before `until`.
+    Awake { ran_dry: bool, until: Instant },
 }
 
 impl Device {
@@ -90,8 +98,16 @@ impl Device {
 
     /// The device stopped, keeping whether it had run dry.
     pub(crate) fn stopped(self) -> Self {
-        match self {
-            Self::Stopped { ran_dry } | Self::Running { ran_dry } => Self::Stopped { ran_dry },
+        Self::Stopped {
+            ran_dry: self.ran_dry(),
+        }
+    }
+
+    /// The device started with nothing to play, keeping whether it had run dry.
+    fn awake(self, until: Instant) -> Self {
+        Self::Awake {
+            ran_dry: self.ran_dry(),
+            until,
         }
     }
 
@@ -100,18 +116,24 @@ impl Device {
         match self {
             Self::Stopped { .. } => Self::Stopped { ran_dry: false },
             Self::Running { .. } => Self::Running { ran_dry: false },
+            Self::Awake { until, .. } => Self::Awake {
+                ran_dry: false,
+                until,
+            },
         }
     }
 
     fn ran_dry(self) -> bool {
         match self {
-            Self::Stopped { ran_dry } | Self::Running { ran_dry } => ran_dry,
+            Self::Stopped { ran_dry } | Self::Running { ran_dry } | Self::Awake { ran_dry, .. } => {
+                ran_dry
+            }
         }
     }
 }
 
-/// The device's queue as the audio thread keeps it: whether the device
-/// runs, the mix positions written and played, and, for the tap, the
+/// The device's queue as the audio thread keeps it: what the device
+/// does, the mix positions written and played, and, for the tap, the
 /// mixed frames written and not yet played.
 pub(crate) struct Queue {
     pub(crate) device: Device,
@@ -125,7 +147,8 @@ pub(crate) struct Queue {
 }
 
 impl Queue {
-    /// Stops the device if it runs and takes back what it had queued.
+    /// Stops the device if it runs and takes back what it had queued. One that
+    /// is awake holds nothing and stays so.
     /// Returns whether it ran, in which case the sources forget its clock.
     fn discard(&mut self, device: &mut dyn AudioDevice, queued: &mut u64) -> bool {
         let ran = self.device.running();
@@ -150,6 +173,7 @@ impl Queue {
 /// The audio thread's state, which nothing else reads or writes.
 pub(crate) struct AudioLoop {
     pub(crate) shared: Arc<Shared>,
+    pub(crate) settings: AudioSettings,
     pub(crate) sources: Vec<SourceRun>,
     pub(crate) out: Producer<Outbound>,
     /// The delivery thread's event.
@@ -193,9 +217,8 @@ impl AudioLoop {
         }
         self.feed_tap();
         let padding = queued;
-        let underrun = self.queue.device.running()
-            && queued == 0
-            && self.sources.iter().any(|run| run.store.mid_part());
+        let ran = self.queue.device.running();
+        let underrun = ran && queued == 0 && self.sources.iter().any(|run| run.store.mid_part());
         if underrun {
             self.queue.device = Device::Running { ran_dry: true };
         }
@@ -215,14 +238,14 @@ impl AudioLoop {
         if frames > 0 {
             self.note_underrun();
             self.mix_sources(frames);
-            let running = self.queue.device.running();
-            if !running {
-                // The device's clock starts again from zero at this frame.
-                self.clock_base = self.queue.written;
-            }
-            let result = device
-                .write(&self.mix)
-                .and_then(|()| if running { Ok(()) } else { device.start() });
+            let result = match self.queue.device {
+                Device::Stopped { .. } => {
+                    // The device's clock starts again from zero at this frame.
+                    self.clock_base = self.queue.written;
+                    device.write(&self.mix).and_then(|()| device.start())
+                }
+                Device::Running { .. } | Device::Awake { .. } => device.write(&self.mix),
+            };
             if let Err(error) = result {
                 self.end_pass();
                 return Pass::Failed(error);
@@ -235,24 +258,72 @@ impl AudioLoop {
             }
             self.queue.device = Device::Running { ran_dry: false };
             self.record_pass(at, padding, frames, underrun);
-        } else if self.queue.device.running() && queued == 0 {
-            device.stop();
-            self.queue.device = self.queue.device.stopped();
-            self.forget_clock();
+        } else if queued == 0
+            && let Err(error) = self.rest(device, ran, at)
+        {
+            self.end_pass();
+            return Pass::Failed(error);
         }
         if frames == 0 && underrun {
             self.record_pass(at, padding, 0, underrun);
         }
         self.end_pass();
-        Pass::Wait(if self.queue.device.running() {
-            PLAYING_WAIT
-        } else if self.more_to_take() {
+        if self.queue.device.running() {
+            return Pass::Wait(Until::Played, PLAYING_WAIT);
+        }
+        let timeout = if self.more_to_take() {
             Duration::ZERO
         } else if let Stream::Reopening { due } = self.stream {
             due.saturating_duration_since(at)
+        } else if let Device::Awake { until, .. } = self.queue.device {
+            until.saturating_duration_since(at)
         } else {
             IDLE_WAIT
-        })
+        };
+        Pass::Wait(Until::Woken, timeout)
+    }
+
+    /// Nothing is queued, and a pass at `at` has nothing to write. A device that
+    /// `ran` until this pass, which found it dry or cut or paused what it held, is
+    /// kept awake for the settings' time, or stopped if that is none; one that is
+    /// awake is stopped once its time is over.
+    fn rest(
+        &mut self,
+        device: &mut dyn AudioDevice,
+        ran: bool,
+        at: Instant,
+    ) -> Result<(), AudioError> {
+        let awake = self.settings.awake;
+        match self.queue.device {
+            Device::Awake { until, .. } if at >= until => {
+                device.stop();
+                self.queue.device = self.queue.device.stopped();
+                if let Some(passes) = self.passes.as_mut() {
+                    passes.asleep(at);
+                }
+            }
+            Device::Running { .. } | Device::Stopped { .. } if ran => {
+                match at.checked_add(awake).filter(|_| !awake.is_zero()) {
+                    Some(until) => {
+                        if !self.queue.device.running() {
+                            // Its clock starts again from zero, and does not count
+                            // the time it has nothing to play.
+                            self.clock_base = self.queue.written;
+                            device.start()?;
+                        }
+                        self.queue.device = self.queue.device.awake(until);
+                    }
+                    None if self.queue.device.running() => {
+                        device.stop();
+                        self.queue.device = self.queue.device.stopped();
+                    }
+                    None => {}
+                }
+                self.forget_clock();
+            }
+            Device::Awake { .. } | Device::Running { .. } | Device::Stopped { .. } => {}
+        }
+        Ok(())
     }
 
     /// Whether another stream is to be opened now, `at`, where `changed` says
@@ -450,7 +521,7 @@ impl AudioLoop {
     }
 
     /// How many frames to mix now: as many as the device has room for and
-    /// some source has, except that a stopped device waits for
+    /// some source has, except that a device that plays nothing waits for
     /// [`START_MS`] of audio unless the part whose audio plays next is
     /// complete (zero then
     /// means wait; each record wakes the audio thread).

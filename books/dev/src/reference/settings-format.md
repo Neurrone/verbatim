@@ -90,12 +90,17 @@
   only what stops all speech cuts it, as with NVDA's "Attempt to cancel
   speech for expired focus events" off. Verbatim saves none of this
   section: a value a synthesizer refuses is logged, and the file keeps it.
-- `AudioConfig`: the `[audio]` section, for the sounds Verbatim plays.
+- `AudioConfig`: the `[audio]` section, for the sounds Verbatim plays and the
+  audio device.
   `sound_volume`, a `SoundVolume`, is their volume relative to speech, from
   0 to 100, 100 by default. Speech has no volume here: each synthesizer has
   its own, among its settings, and no volume is over both. A `sound_volume`
   in `[theme]` is ignored without a warning, like any key no field names, and
   the next save leaves it out.
+  `awake_seconds`, an `AwakeSeconds`, is how long the audio device is kept
+  awake after the last sound, from 0 to 3600 seconds, 30 by default, as NVDA's
+  "Time to keep audio device awake after speech"; with 0 it never is. It is
+  read as Verbatim starts.
 - `ThemeConfig` — the `[theme]` section (the theme's `id`, `default` for
   the built-in default theme, and the `ThemeOptions` flattened beside it).
 

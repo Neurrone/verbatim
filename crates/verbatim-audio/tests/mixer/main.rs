@@ -20,6 +20,7 @@
 )]
 
 mod absent;
+mod awake;
 mod devices;
 mod parts;
 mod rig;
@@ -27,12 +28,13 @@ mod sounds;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 use verbatim_audio::AudioTap;
 
 use rig::{
-    Harness, ManualDevice, WAIT, clockless, finished, harness_on, harness_recorded, marked, part,
-    started,
+    Harness, ManualDevice, WAIT, clockless, finished, harness_awake, harness_on, harness_recorded,
+    marked, part, started,
 };
 use sounds::{assert_frames, level, sound};
 
@@ -169,12 +171,20 @@ fn exercise(harness: &mut Harness, first: u32) {
 /// add no allocation and no free on it.
 #[test]
 fn the_audio_thread_allocates_and_frees_nothing_while_it_plays() {
+    for awake in [Duration::ZERO, Duration::from_hours(1)] {
+        plays_with_no_allocation(awake);
+    }
+}
+
+/// A device kept awake for `awake` is played with no allocation or free on the
+/// audio thread.
+fn plays_with_no_allocation(awake: Duration) {
     let scratch = verbatim_test_temp::TempFolder::new("audio-mixer-allocates-nothing");
     let device = ManualDevice {
         clockless: true,
         ..ManualDevice::reserved(1 << 16)
     };
-    let mut harness = harness_on(device, None);
+    let mut harness = harness_awake(device, awake);
 
     exercise(&mut harness, 1);
     while harness.device.waits() < 20 {

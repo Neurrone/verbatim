@@ -1,0 +1,363 @@
+//! A device kept awake once nothing is left to play: its stream stays started,
+//! with nothing given to it. What ends or changes what plays is tried on a device
+//! in each of its states: running, awake, and stopped once the awake time is over.
+
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use verbatim_audio::{ClockReading, Played, Until};
+use verbatim_recording::ids::LogId;
+use verbatim_recording::memory::Memory;
+
+use crate::rig::{
+    Harness, ManualDevice, SPOKEN, Stream, clockless, finished, harness_awake, harness_of, marked,
+    part, started,
+};
+
+/// Longer than any test runs.
+const LONG: Duration = Duration::from_hours(1);
+
+/// Over before a test has done anything else.
+const SHORT: Duration = Duration::from_millis(1);
+
+/// A device whose part 1 was heard whole, and which has nothing to play since.
+fn quiet(awake: Duration) -> Harness {
+    let mut harness = harness_awake(clockless(), awake);
+    harness.say(1, 10);
+    harness.play(10);
+    assert_eq!([harness.next(), harness.next()], [started(1), finished(1)]);
+    harness.device.settle();
+    harness
+}
+
+/// A device kept awake.
+fn awake() -> Harness {
+    let harness = quiet(LONG);
+    assert_eq!((harness.playing(), harness.stops()), (true, 0));
+    harness
+}
+
+/// A device that has fallen asleep.
+fn asleep() -> Harness {
+    let harness = quiet(SHORT);
+    harness
+        .device
+        .wait_until("it stops once its time is over", |state| {
+            state.stops == 1 && state.stream == Stream::Stopped
+        });
+    harness.device.settle();
+    harness
+}
+
+/// Four frames of part 1's twenty have played, a mark at their end, on a device
+/// that is kept awake once they all have.
+fn running() -> Harness {
+    let mut harness = harness_awake(clockless(), LONG);
+    harness.register(1);
+    harness.audio(1, 20, 1_000);
+    harness.mark(1, 1);
+    harness.finish(1);
+    harness.play(4);
+    assert_eq!(harness.next(), started(1));
+    harness.device.settle();
+    harness
+}
+
+/// The rest of [`running`]'s part is heard, and the device is awake after it.
+fn the_rest_is_heard(harness: &mut Harness) {
+    harness.play(16);
+    assert_eq!(
+        [harness.next(), harness.next()],
+        [marked(1, 1), finished(1)]
+    );
+    harness.nothing_more();
+    assert!(harness.playing(), "awake");
+}
+
+impl Harness {
+    fn playing(&self) -> bool {
+        self.device.state.0.lock().unwrap().stream == Stream::Started
+    }
+
+    /// The last wait begun: what ends it, and its limit.
+    fn last_wait(&self) -> (Until, Duration) {
+        *self
+            .device
+            .state
+            .0
+            .lock()
+            .unwrap()
+            .wait_limits
+            .last()
+            .unwrap()
+    }
+}
+
+/// Awake, the audio thread is woken by its waker and by the time's end alone, and
+/// writes nothing. No wake but for something to play puts the end off.
+#[test]
+fn an_awake_device_is_given_nothing_and_waits_for_a_wake_alone() {
+    let harness = awake();
+    let written = harness.device.written();
+    let (until, first) = harness.last_wait();
+    assert_eq!(until, Until::Woken);
+    assert!(first <= LONG && first > LONG / 2, "{first:?}");
+    harness.control.lowest(part(2));
+    harness.device.settle();
+    harness.control.pause(true);
+    harness.device.settle();
+    harness.control.pause(false);
+    harness.device.change_default();
+    harness.device.settle();
+    let (until, last) = harness.last_wait();
+    assert_eq!(until, Until::Woken);
+    assert!(last < first && last > LONG / 2, "{last:?} after {first:?}");
+    assert_eq!(harness.device.written(), written);
+    assert_eq!((harness.playing(), harness.stops()), (true, 0));
+}
+
+/// Its time over, the device is stopped, once, which the recording says, and the
+/// audio thread then waits with no limit. What is said next is heard whole. One
+/// that is never kept awake is stopped with no such line.
+#[test]
+fn a_device_falls_asleep_once_when_its_time_is_over() {
+    for (awake, slept) in [(SHORT, 1), (Duration::ZERO, 0)] {
+        let memory = Memory::start(LogId::Core {
+            pid: std::num::NonZeroU32::MIN,
+            generation: std::num::NonZeroU32::MIN,
+        })
+        .unwrap();
+        let settings = verbatim_audio::AudioSettings { awake };
+        let mut harness = harness_of(clockless(), None, Some(memory.recorder), settings);
+        harness.say(1, 10);
+        harness.play(10);
+        assert_eq!([harness.next(), harness.next()], [started(1), finished(1)]);
+        harness
+            .device
+            .wait_until("it is stopped", |state| state.stops == 1);
+        harness.nothing_more();
+        assert_eq!((harness.playing(), harness.stops()), (false, 1));
+        assert_eq!(harness.last_wait(), (Until::Woken, Duration::MAX));
+        assert!(harness.passes.as_ref().unwrap().written(crate::rig::WAIT));
+        let asleep = r#"{"what":"asleep","item":{"at":7}}"#;
+        let lines = memory.written().unwrap();
+        let lines = lines.iter().filter(|(_, content)| content == asleep);
+        assert_eq!(lines.count(), slept, "{awake:?}");
+        harness.is_heard(2);
+        assert_eq!(harness.device.opens(), 1);
+    }
+}
+
+/// What is said to an awake device is played by the stream as it is, neither
+/// stopped nor started again.
+#[test]
+fn what_is_said_to_an_awake_device_is_heard_whole() {
+    let mut harness = awake();
+    harness.is_heard(2);
+    harness.is_heard(3);
+    assert_eq!((harness.playing(), harness.stops()), (true, 0));
+    assert_eq!(harness.device.opens(), 1);
+}
+
+/// An awake device waits as a stopped one does for 10 ms of a part still being
+/// written, so that it does not run dry within a word.
+#[test]
+fn an_awake_device_is_given_no_few_first_frames() {
+    let mut harness = awake();
+    harness.register(2);
+    harness.audio(2, 9, 1_000);
+    harness.device.settle();
+    assert_eq!(harness.device.written().len(), 10, "only part 1's");
+    harness.audio(2, 1, 1_000);
+    harness.device.wait_written(20, "ten frames are enough");
+}
+
+/// The device running dry within a part is an underrun once more of it plays,
+/// though the stream was not stopped.
+#[test]
+fn an_awake_device_that_ran_dry_within_a_part_counts_an_underrun() {
+    let mut harness = harness_awake(clockless(), LONG);
+    harness.register(1);
+    harness.audio(1, 10, 1_000);
+    harness.play(10);
+    harness.device.settle();
+    assert_eq!((harness.playing(), harness.stops()), (true, 0));
+    assert_eq!(harness.mixer.underruns(), 0);
+    harness.audio(1, 20, 1_000);
+    harness.device.wait_written(20, "the rest is written");
+    harness.device.settle();
+    assert_eq!(harness.mixer.underruns(), 1);
+}
+
+/// The stream's clock counts what was written since it was started, not the time
+/// it had nothing to play: a part is heard once the clock has passed its first
+/// frame, after a pause on an awake device and after a cut that started it again.
+#[test]
+fn an_awake_devices_clock_does_not_count_its_silence() {
+    let clock_at = |device: &ManualDevice, frames| {
+        *device.clock.lock().unwrap() = Some(ClockReading {
+            frames,
+            age: Duration::ZERO,
+        });
+    };
+    let clocked = |number| Played::Started {
+        generation: part(number),
+        at: (),
+        clocked: true,
+    };
+    let heard = |number| Played::Heard {
+        generation: part(number),
+        at: Some(()),
+    };
+    let device = ManualDevice::default();
+    clock_at(&device, 1);
+    let mut harness = harness_awake(device, LONG);
+    harness.say(1, 10);
+    harness.play(5);
+    assert_eq!([harness.next(), harness.next()], [clocked(1), heard(1)]);
+    harness.play(5);
+    assert_eq!(harness.next(), finished(1));
+    harness.device.settle();
+
+    clock_at(&harness.device, 10);
+    harness.say(2, 20);
+    harness.play(1);
+    assert_eq!(harness.next(), clocked(2));
+    harness.nothing_more();
+    clock_at(&harness.device, 11);
+    harness.play(1);
+    assert_eq!(harness.next(), heard(2));
+
+    // Cut, the device starts again from zero with nothing to play.
+    clock_at(&harness.device, 0);
+    harness.control.lowest(part(3));
+    harness.device.settle();
+    assert_eq!((harness.playing(), harness.stops()), (true, 1));
+    harness.say(3, 10);
+    harness.play(1);
+    assert_eq!(harness.next(), clocked(3));
+    harness.nothing_more();
+    clock_at(&harness.device, 1);
+    harness.play(1);
+    assert_eq!(harness.next(), heard(3));
+}
+
+/// A cut takes back what a running device holds, which is then awake; one that is
+/// awake stays so and one that sleeps is not woken. What is said next is heard.
+#[test]
+fn a_cut_in_each_state() {
+    for (mut harness, playing, stops) in [
+        (running(), true, 1),
+        (awake(), true, 0),
+        (asleep(), false, 1),
+    ] {
+        let state = (harness.device.written().len(), playing);
+        harness.control.lowest(part(2));
+        harness.device.settle();
+        assert_eq!((harness.playing(), harness.stops()), (playing, stops));
+        let queued = harness.device.state.0.lock().unwrap().queued;
+        assert_eq!(queued, 0, "{state:?}");
+        harness.is_heard(2);
+        assert_eq!(harness.device.opens(), 1, "{state:?}");
+    }
+}
+
+/// A pause takes back what a running device holds, which is then awake; one that
+/// is awake stays so and one that sleeps is not woken. The resume goes on from
+/// what was heard.
+#[test]
+fn a_pause_and_its_resume_in_each_state() {
+    let mut harness = running();
+    let written = harness.device.written().len();
+    harness.control.pause(true);
+    harness.nothing_more();
+    assert_eq!((harness.playing(), harness.stops()), (true, 1));
+    harness.control.pause(false);
+    the_rest_is_heard(&mut harness);
+    assert_eq!(harness.device.written().len(), written + 16);
+
+    for (mut harness, playing, stops) in [(awake(), true, 0), (asleep(), false, 1)] {
+        let written = harness.device.written();
+        harness.control.pause(true);
+        harness.say(2, 10);
+        harness.nothing_more();
+        assert_eq!((harness.playing(), harness.stops()), (playing, stops));
+        assert_eq!(harness.device.written(), written);
+        harness.control.pause(false);
+        harness.play(10);
+        assert_eq!([harness.next(), harness.next()], [started(2), finished(2)]);
+        assert_eq!(harness.device.written()[10..], [SPOKEN; 10]);
+        assert_eq!(harness.device.opens(), 1);
+    }
+}
+
+/// A device lost as it plays is opened again once its wait is over, and goes on.
+/// Lost while it is only kept awake, or asleep, it is found lost as something is
+/// said, which waits for nothing: another is opened at once.
+#[test]
+fn a_loss_in_each_state() {
+    let mut harness = running();
+    harness.device.unplug();
+    harness.device.wait_opened(2, "it is opened once it is due");
+    the_rest_is_heard(&mut harness);
+    assert_eq!(harness.device.opens(), 2);
+
+    for mut harness in [awake(), asleep()] {
+        let waits = usize::try_from(harness.device.waits()).unwrap();
+        harness.device.fail.store(true, Ordering::SeqCst);
+        harness.is_heard(2);
+        assert_eq!(harness.device.opens(), 2);
+        let state = harness.device.state.0.lock().unwrap();
+        let reopening = |(until, limit): &&(Until, Duration)| {
+            *until == Until::Woken && !limit.is_zero() && *limit <= Duration::from_millis(200)
+        };
+        // One that sleeps again at once has waits as short as its time.
+        let waited = state.wait_limits[waits..].iter().filter(reopening);
+        let waited: Vec<_> = waited.filter(|(_, limit)| *limit > SHORT).collect();
+        assert_eq!(waited, Vec::<&(Until, Duration)>::new());
+    }
+}
+
+/// A new default takes over from a device that plays; one that is awake goes on
+/// as it is, and one asleep too, until something is said, which opens the new one.
+#[test]
+fn a_new_default_in_each_state() {
+    let mut harness = running();
+    harness.device.change_default();
+    harness.device.wait_opened(2, "it is opened on the change");
+    the_rest_is_heard(&mut harness);
+    assert_eq!(harness.device.opens(), 2);
+
+    for (mut harness, playing) in [(awake(), true), (asleep(), false)] {
+        harness.device.change_default();
+        harness.nothing_more();
+        assert_eq!((harness.playing(), harness.device.opens()), (playing, 1));
+        harness.is_heard(2);
+        assert_eq!(harness.device.opens(), 2);
+    }
+}
+
+/// The mixer's end stops the device, whatever it does, and waits for no time of
+/// its own: the harness bounds it.
+#[test]
+fn the_mixers_end_in_each_state() {
+    for harness in [running(), awake(), asleep()] {
+        let device = harness.device.clone();
+        drop(harness);
+        let state = device.state.0.lock().unwrap();
+        assert_eq!((state.stream, state.queued), (Stream::Stopped, 0));
+    }
+}
+
+/// A device lost as a cut starts it again is closed, and what is said next opens
+/// another at once.
+#[test]
+fn a_device_that_does_not_start_again_after_a_cut_is_opened_for_what_is_said_next() {
+    let mut harness = running();
+    harness.device.fail_start.store(true, Ordering::SeqCst);
+    harness.control.lowest(part(2));
+    harness.nothing_more();
+    assert_eq!((harness.playing(), harness.device.opens()), (false, 1));
+    harness.is_heard(2);
+    assert_eq!(harness.device.opens(), 2);
+}

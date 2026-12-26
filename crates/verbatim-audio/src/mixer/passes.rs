@@ -40,6 +40,8 @@ pub(crate) enum AudioRecord {
     Pass(PassRecord),
     /// What became of a stream, at a time.
     Device(Instant, Change),
+    /// The stream kept awake was stopped, its awake time over, at a time.
+    Asleep(Instant),
 }
 
 /// One pass, as the audio thread read and decided it.
@@ -131,6 +133,11 @@ impl Passes {
     /// Pushes what became of a stream, at `at`.
     pub(crate) fn device(&mut self, at: Instant, change: Change) {
         self.push(self.next, AudioRecord::Device(at, change));
+    }
+
+    /// Pushes that the stream kept awake was stopped, at `at`.
+    pub(crate) fn asleep(&mut self, at: Instant) {
+        self.push(self.next, AudioRecord::Asleep(at));
     }
 
     fn push(&mut self, n: u64, record: AudioRecord) {
@@ -227,6 +234,10 @@ impl PassWriter {
                 let (what, state) = change.recorded();
                 let at = (self.clock)(at);
                 Recorded::of(what, &json!({"at": at, "state": state})).map(Observed::Device)
+            }),
+            AudioRecord::Asleep(at) => self.lines.observe(|| {
+                let at = (self.clock)(at);
+                Recorded::of("asleep", &json!({ "at": at })).map(Observed::Device)
             }),
         }
     }

@@ -32,7 +32,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use evidence::{Calls, Logged, busy, difference, now};
-use verbatim_audio::{MIX, MixerBuilder, Sound};
+use verbatim_audio::{AudioSettings, MIX, MixerBuilder, OutputGeneration, Sound};
 use verbatim_audio_wasapi::{WasapiDevice, WasapiEvents};
 use verbatim_model::UtteranceId;
 use windows::Win32::Foundation::HANDLE;
@@ -332,13 +332,29 @@ fn told(name: &str, capture: &mut Capture, given: &[f32], start: u64) -> String 
 #[test]
 #[ignore = "needs a sound device (Claude, 2026-12-25): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
 fn a_sound_after_a_pause_is_heard_from_its_first_frame() {
+    sounds_after_pauses_are_heard_whole(Duration::ZERO);
+}
+
+/// The same with the device kept awake through each pause, before which speech was
+/// paused as it played: the stream, stopped for that and started again with nothing
+/// to play, plays what comes next whole.
+#[test]
+#[ignore = "needs a sound device (Claude, 2026-12-27): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
+fn a_sound_on_a_device_kept_awake_is_heard_from_its_first_frame() {
+    sounds_after_pauses_are_heard_whole(Duration::from_secs(30));
+}
+
+/// Four sounds with a pause before each, on a device kept awake for `awake`.
+fn sounds_after_pauses_are_heard_whole(awake: Duration) {
+    let settings = AudioSettings { awake };
     let calls = Calls::default();
     let events = WasapiEvents::new().unwrap();
     let (made_with, log) = (events.clone(), calls.clone());
-    let mut builder = MixerBuilder::new(Box::new(events), MIX, move || {
+    let mut builder = MixerBuilder::new(Box::new(events), MIX, settings, move || {
         let device = WasapiDevice::new(&made_with, verbatim_recording::recorder::unrecorded());
         Box::new(Logged::new(device, log))
     });
+    let (mut speech, control) = builder.parts(Box::new(|_played| {}));
     let source = builder.source(Box::new(|_ended| {}));
     let mut lane = builder.lane(source);
     let _mixer = builder.start().unwrap();
@@ -348,6 +364,15 @@ fn a_sound_after_a_pause_is_heard_from_its_first_frame() {
         // Nothing is captured before the first stream is open.
         if number > 0 {
             capture.clear();
+            if !awake.is_zero() {
+                let part = OutputGeneration(number);
+                control.lowest(part);
+                control.pause(false);
+                speech.register(part).unwrap();
+                speech.frames(part, MIX, &vec![800; PAUSE * 2]).unwrap();
+                heard(&mut capture);
+                control.pause(true);
+            }
             capture.until("a pause", |left| {
                 let silent = left
                     .iter()

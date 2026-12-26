@@ -169,6 +169,7 @@ pub const SETTINGS: &[(&str, Against)] = &[
     // this file's, so the check does not reach them.
     ("speech.synth_settings", Against::Own),
     ("audio.sound_volume", same("audio.soundVolume")),
+    ("audio.awake_seconds", same("audio.audioAwakeTime")),
     (
         "reader.speak_typed_characters",
         Against::Nvda(Nvda::matched("keyboard.speakTypedCharacters", TYPING_ECHO)),
