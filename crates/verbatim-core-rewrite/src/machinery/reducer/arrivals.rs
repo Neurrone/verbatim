@@ -238,7 +238,7 @@ impl Shared {
     /// once one is committed in the queue's turn.
     fn fell_back(&mut self, chosen: SynthId, used: SynthId) {
         let said = SegmentContent::Phrase(Phrase::SynthesizerNotStarted { chosen, used });
-        if self.core.focus.committed() {
+        if self.core.focus.focused().is_some() {
             self.queue(message::Job(said).into());
         } else {
             self.core.reducer.owed.push(said);

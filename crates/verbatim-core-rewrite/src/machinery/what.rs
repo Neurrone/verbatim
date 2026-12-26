@@ -31,8 +31,6 @@ pub use bare::{
 };
 pub use run::RunKind;
 pub(crate) use run::kept_behaviours;
-#[cfg(test)]
-pub(crate) use run::presented_at;
 pub(crate) use run::reported;
 #[cfg(test)]
 pub(crate) use told::chosen_told;

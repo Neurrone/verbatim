@@ -11,9 +11,9 @@
 use verbatim_protocol::peer::batch::Before;
 use verbatim_protocol::peer::{Baseline, CoreRef, NodeApi};
 
+use super::Focus;
 #[cfg(test)]
 use super::kept_facts::FocusNode;
-use super::{Focus, Now, Reach, SEAL};
 use crate::machinery::as_of::AsOf;
 use crate::machinery::cx::Cx;
 use crate::machinery::queue::EntryId;
@@ -90,39 +90,12 @@ impl LastSelection {
     }
 }
 
-impl Focus {
-    /// What is kept of the selection of the focus `of`, while it is held.
-    pub(in crate::machinery::focus) fn selection<T>(
-        &mut self,
-        of: &AsOf<Self, T>,
-    ) -> Option<&mut Option<LastSelection>> {
-        if !self.generation.still(of, &SEAL) {
-            return None;
-        }
-        let Now::Live(live) = &mut self.now else {
-            return None;
-        };
-        match &mut live.reach {
-            Reach::Watched { selection, .. } => Some(selection),
-            Reach::Unfound | Reach::Unanswered(_) => None,
-        }
-    }
-
-    /// Whether the committed focus is a classic edit control's text.
-    fn is_classic_edit(&self) -> bool {
-        self.ancestry().is_some_and(|ancestry| {
-            let focus = ancestry.focus();
-            focus.api == NodeApi::Msaa && focus.composed.has(Is::SelectionDetected)
-        })
-    }
-}
-
 #[cfg(test)]
 impl Focus {
     /// The selection of the focus `of` as a commit leaves it, and as it stays
     /// when a rule stops its announcement.
     pub(crate) fn unannounced(&mut self, of: &FocusNode) {
-        *self.selection(of).expect("the focus") = None;
+        self.watched(of).expect("the focus").selection = None;
     }
 }
 
@@ -138,11 +111,13 @@ impl Cx {
         self.with_turn(true, |shared, turn| {
             let core = &mut shared.core;
             let beside = Beside {
-                classic: core.focus.is_classic_edit(),
+                classic: core.focus.focused().is_some_and(|focus| {
+                    focus.api() == NodeApi::Msaa && focus.composed.has(Is::SelectionDetected)
+                }),
                 running: turn.borrow().id,
                 last: core.queue.last(),
             };
-            let last = core.focus.selection(of)?.as_mut()?;
+            let last = core.focus.watched(of)?.selection.as_mut()?;
             Some(with(last, beside))
         })
     }

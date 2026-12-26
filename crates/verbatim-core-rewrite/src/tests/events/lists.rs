@@ -7,7 +7,7 @@ use verbatim_model::{State, StateSet};
 use verbatim_protocol::peer::{EventKind, NoPlace, step};
 
 use super::{element, entry, gone, passed, probe_passed, ran, rig, runs, scripted, top};
-use crate::machinery::events::{Control, Entry, HookAnswer, Hooked, Then, run_list};
+use crate::machinery::events::{Entry, EventControl, HookAnswer, Hooked, Then, run_list};
 use crate::probe::{self, EntryScript};
 use crate::tests::effects::plan;
 use crate::tests::inputs::hears_element;
@@ -182,7 +182,7 @@ pub(super) async fn runs_list<E: Runnable>(
     run_list(
         cx,
         list,
-        &Control::new(on, behaviours),
+        &EventControl::new(on, behaviours),
         data,
         Start::Top,
         10,

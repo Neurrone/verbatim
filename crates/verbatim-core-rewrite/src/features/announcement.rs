@@ -20,7 +20,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::named::ChangedProperty;
 use crate::machinery::speech::{Span, Speech};
-use crate::machinery::what::{Gained, On};
+use crate::machinery::what::{Gained, On, kept_behaviours, reported};
 use crate::objects::behaviours::{self, Behaviours, Is, Judged, PRESENT, Rules};
 
 // The records an announcement fetches with, defined here so that their
@@ -475,16 +475,8 @@ pub async fn speak_focus(cx: &mut Cx, on: &On, focus: &Gained) -> Result<(), Gav
 
 /// Whether the text of the control `on` is read in place of its value.
 fn text_content(cx: &mut Cx, on: &On) -> TextContent {
-    on.ancestry_entry().map_or(TextContent::NotRead, |entry| {
-        cx.read_for(
-            |core, entry| {
-                core.focus
-                    .behaviours_at(entry)
-                    .map_or(TextContent::NotRead, TextContent::of)
-            },
-            entry,
-        )
-    })
+    let kept = kept_behaviours(cx, on.ancestry_entry()).and_then(Judged::known);
+    kept.map_or(TextContent::NotRead, TextContent::of)
 }
 
 /// Says `speech` of `on`: speech about the focus, or an ancestor it
@@ -527,10 +519,7 @@ fn object_speech(
     said: Said,
 ) -> Vec<Span> {
     let entry = on.ancestry_entry();
-    let old = match &entry {
-        Some(entry) => cx.read_for(|core, entry| core.focus.reported(entry), entry.clone()),
-        None => None,
-    };
+    let old = reported(cx, on);
     let allowed = match said {
         Said::Object | Said::ObjectSelectedAlone => speech::allowed(reason, text, presented.role),
         Said::Only(changed) => Allowed::only(changed),

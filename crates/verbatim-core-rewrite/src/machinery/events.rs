@@ -533,7 +533,7 @@ pub(in crate::machinery) fn run<'a, E: Carried>(
     start: Start,
     event: u32,
 ) -> Pin<Box<dyn Future<Output = Result<(), Ended>> + 'a>> {
-    let on = Control::new(on, behaviours);
+    let on = EventControl::new(on, behaviours);
     Box::pin(async move { run_list(cx, E::LIST, &on, data, start, event).await })
 }
 
@@ -541,12 +541,12 @@ pub(in crate::machinery) fn run<'a, E: Carried>(
 /// a focus-ancestry entry's, kept since its commit, or any other's, chosen from
 /// the values the event was made from.
 #[derive(Clone, Copy)]
-pub(crate) struct Control<'a> {
+pub(crate) struct EventControl<'a> {
     on: &'a On,
     behaviours: Judged,
 }
 
-impl<'a> Control<'a> {
+impl<'a> EventControl<'a> {
     /// The control `on` names, with `behaviours`.
     pub(crate) const fn new(on: &'a On, behaviours: Judged) -> Self {
         Self { on, behaviours }
@@ -558,12 +558,12 @@ impl<'a> Control<'a> {
 pub(crate) async fn run_list<E: Carried>(
     cx: &mut Cx,
     list: &[Entry<E>],
-    control: &Control<'_>,
+    control: &EventControl<'_>,
     mut data: E,
     start: Start,
     event: u32,
 ) -> Result<(), Ended> {
-    let Control { on, behaviours } = *control;
+    let EventControl { on, behaviours } = *control;
     let outer = cx.nesting.running;
     let ran = async {
         for entry in list {
@@ -792,7 +792,11 @@ fn on_ancestry(cx: &Cx, event: Event<On>) -> Event<On> {
         // Its text changed, and nothing of it is said.
         Some(_)
             if event.named() == Named::Change(ChangedProperty::Value)
-                && cx.read(|core| core.focus.is_unported_text()) =>
+                && cx.read(|core| {
+                    core.focus
+                        .focused()
+                        .is_some_and(|focus| focus.unported_text)
+                }) =>
         {
             event
         }

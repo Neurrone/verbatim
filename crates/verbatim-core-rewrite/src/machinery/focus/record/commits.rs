@@ -1,8 +1,5 @@
 //! A focus held, then committed, detached and attached again.
 
-use std::collections::BTreeMap;
-use std::iter;
-
 use verbatim_model::Backend;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::Known;
@@ -12,14 +9,16 @@ use verbatim_protocol::peer::{
     Cached, Identity, NodeApi, NodeRef, PeerGeneration, ProcessKey, ProcessRun,
 };
 
-use super::ancestry::{AncestryEntry, HeldAncestry};
+use super::ancestry::{Ancestry, AncestryEntry, Kept, Nodes, Reach};
 use super::kept_facts::{FocusCommit, FocusHandle, Held, Next, Place, Reattach, SoughtFocus, Walk};
-use super::{Ancestry, Focus, Kept, Live, Now, Reach, SEAL};
+use super::{Focus, SEAL};
 use crate::features::FocusSlot;
 use crate::machinery::control::Reached;
 use crate::machinery::focus::{Commit, Instance, Lent, Level};
+use crate::machinery::object::Control;
 use crate::machinery::tickets::Ticket;
 use crate::machinery::what::{Entered, Gained};
+use crate::objects::behaviours::Is;
 
 impl Focus {
     /// What the focus job walks a new focus's ancestry by: the stopping points
@@ -30,36 +29,13 @@ impl Focus {
     /// otherwise by the node kept for it, which a walk meets by NVDA's
     /// equality; an entry with neither stops no walk.
     pub(in crate::machinery::focus) fn held(&self) -> Walk {
-        let mut before = Vec::new();
-        let mut places = Vec::new();
-        let mut stop = |place: usize, entry: &AncestryEntry, node: Option<&NodeRef>| {
-            let by_id = entry.identity.as_ref().and_then(Identity::known);
-            if let Some(stop) = by_id.or_else(|| node.map(|node| Known::Node(node.into()))) {
+        let (mut before, mut places) = (Vec::new(), Vec::new());
+        for (place, entry) in self.entries().enumerate() {
+            let by_id = entry.control.identity.as_ref().and_then(Identity::known);
+            let node = || Some(Known::Node(self.now.as_ref()?.node(place)?.into()));
+            if let Some(stop) = by_id.or_else(node) {
                 before.push(stop);
                 places.push(place);
-            }
-        };
-        match &self.now {
-            Now::Starting => {}
-            Now::Live(live) => {
-                let node = match &live.reach {
-                    Reach::Watched { node, .. } => Some(node),
-                    Reach::Unfound | Reach::Unanswered(_) => None,
-                };
-                stop(0, &live.ancestry.focus, node);
-                for (place, (entry, kept)) in (1..).zip(&live.ancestry.ancestors) {
-                    let node = match kept {
-                        Kept::Node(node) => Some(node),
-                        Kept::Unkept => None,
-                    };
-                    stop(place, entry, node);
-                }
-            }
-            Now::Detached(ancestry) => {
-                stop(0, &ancestry.focus, None);
-                for (place, (entry, ())) in (1..).zip(&ancestry.ancestors) {
-                    stop(place, entry, None);
-                }
             }
         }
         Walk {
@@ -102,88 +78,30 @@ impl Focus {
         } = commit;
         let Next(_bumped) = next;
         let level = self.level(&focus, &walked, met, end);
-        let held = std::mem::replace(&mut self.now, Now::Starting);
-        let (held, late) = match held {
-            Now::Starting => (None, BTreeMap::new()),
-            Now::Live(live) => {
-                let Live {
-                    ancestry,
-                    late,
-                    reach,
-                    ..
-                } = *live;
-                let same = match (&ancestry.focus.identity, &focus.identity) {
-                    (Some(held), Some(new)) => held.is(new),
-                    _ => false,
-                };
-                // The old focus's node, its watch dropped, stays its entry's
-                // if the new ancestry keeps it.
-                let node = match reach {
-                    Reach::Watched { node, .. } => Kept::Node(node),
-                    Reach::Unfound | Reach::Unanswered(_) => Kept::Unkept,
-                };
-                let limited = ancestry.limited;
-                let entries = iter::once((ancestry.focus, node)).chain(ancestry.ancestors);
-                let mut late = if same { late } else { BTreeMap::new() };
-                late.retain(|slot, _| slot.outlives_a_repeat());
-                (Some((entries.collect::<Vec<_>>(), limited)), late)
-            }
-            Now::Detached(ancestry) => {
-                let limited = ancestry.limited;
-                let ancestors = ancestry.ancestors.into_iter();
-                let entries = iter::once(ancestry.focus).chain(ancestors.map(|(entry, ())| entry));
-                let entries = entries.map(|entry| (entry, Kept::Unkept));
-                (Some((entries.collect(), limited)), BTreeMap::new())
-            }
-        };
         let entered = walked
             .iter()
             .enumerate()
             .rev()
-            .map(|(nearest, (entry, _))| {
-                let at = self.stamp(Place(nearest.saturating_add(1)));
-                let behaviours = entry.composed.behaviours();
+            .map(|(nearest, (control, _))| {
                 (
-                    at,
-                    Entered::new(entry.presented(), entry.shape()),
-                    behaviours,
+                    self.stamp(Place(nearest.saturating_add(1))),
+                    Entered::new(control.presented(), control.shape()),
+                    control.behaviours(),
                 )
             });
         let entered = entered.collect();
-        let handle = self.stamp(focus.control(reach.found()));
-        let gained = (
-            handle,
-            Gained::new(focus.presented()),
-            focus.composed.behaviours(),
+        let handle = self.stamp(focus.held(reach.found()));
+        let gained = (handle, Gained::new(focus.presented()), focus.behaviours());
+        let new = |(control, node)| (AncestryEntry::from(control), node);
+        let now = Ancestry::join(
+            (instance, focus.into(), reach),
+            walked.into_iter().map(new).collect(),
+            end == CrossingWalkEnd::Most,
+            self.now.take().map(|held| *held),
+            met,
         );
-        let mut ancestors = walked;
-        let limited = if let (Some((held, limited)), Some(met)) = (held, met) {
-            // A focus that was itself in the ancestry held is met first, and
-            // NVDA's walk goes no further.
-            let was_held = |(entry, _): &(AncestryEntry, Kept)| entry.is_same_as(&focus);
-            let met_again = !held.iter().any(was_held);
-            let mut kept = held.into_iter().skip(met);
-            ancestors.extend(kept.next().map(|(mut entry, node)| {
-                entry.met_again |= met_again;
-                (entry, node)
-            }));
-            ancestors.extend(kept);
-            limited
-        } else {
-            end == CrossingWalkEnd::Most
-        };
-        let outermost = ancestors.last().map_or(&focus, |(entry, _)| entry);
-        let outermost = outermost.control(());
-        self.now = Now::Live(Box::new(Live {
-            ancestry: Ancestry {
-                instance,
-                focus,
-                ancestors,
-                limited,
-            },
-            reach,
-            late,
-        }));
+        let outermost = now.entries().last().unwrap_or(&now.focus).control.held(());
+        self.now = Some(Box::new(now));
         Lent {
             gained,
             entered,
@@ -199,8 +117,8 @@ impl Focus {
     /// or the top-level window changed.
     fn level(
         &self,
-        focus: &AncestryEntry,
-        walked: &[(AncestryEntry, Kept)],
+        focus: &Control,
+        walked: &[(Control, Kept)],
         met: Option<usize>,
         end: CrossingWalkEnd,
     ) -> Level {
@@ -209,7 +127,7 @@ impl Focus {
         }
         let last = walked
             .last()
-            .map_or(&focus.window, |(entry, _)| &entry.window);
+            .map_or(&focus.window, |(control, _)| &control.window);
         let to_desktop = match end {
             // Past the most, NVDA takes the desktop as the topmost ancestor
             // (`api.py` 111 to 118).
@@ -224,25 +142,26 @@ impl Focus {
             | CrossingWalkEnd::Msaa(_)
             | CrossingWalkEnd::Before(_) => false,
         };
-        let Some(old) = self.ancestry() else {
+        let Some(old) = &self.now else {
             return Level::One;
         };
         // NVDA compares the focus itself with the ancestry held before its
         // ancestors (`api.py` 111 to 142): one held is met at its own level,
         // 1 for the desktop alone. The walk compares only the ancestors.
         // TODO(port): so for a focus with an identity, too.
-        let is_focus = |held: &AncestryEntry| held.is_plain_window(focus.api, &focus.window);
-        if !focus.is_desktop() && old.entries().any(is_focus) {
+        let is_focus =
+            |held: &AncestryEntry| held.control.is_plain_window(focus.api(), &focus.window);
+        if !focus.composed.has(Is::Desktop) && old.entries().any(is_focus) {
             return Level::Deeper;
         }
-        if old.focus().window.top_level != focus.window.top_level {
+        if old.focus.control.window.top_level != focus.window.top_level {
             return Level::One;
         }
         // Whether NVDA's two chains, which each go on to the desktop, meet at
         // the top-level window both are in.
-        let outermost = old.entries().last().unwrap_or(old.focus());
-        let below = outermost.window.handle != outermost.window.top_level;
-        let meets = match (below, old.limited()) {
+        let outermost = old.entries().last().unwrap_or(&old.focus);
+        let below = outermost.control.window.handle != outermost.control.window.top_level;
+        let meets = match (below, old.limited) {
             // It took the most ancestors below that window, so NVDA's had the
             // desktop next and never held the window.
             (true, true) => false,
@@ -263,7 +182,7 @@ impl Focus {
 
     /// Which focus the committed one is, `None` before the first.
     pub(in crate::machinery) fn instance(&self) -> Option<Instance> {
-        self.ancestry().map(HeldAncestry::instance)
+        self.now.as_ref().map(|ancestry| ancestry.instance)
     }
 
     /// Whether the committed focus is the control queued as `instance` and
@@ -279,10 +198,7 @@ impl Focus {
 
     /// The commit held live, `None` before the first and while detached.
     pub(in crate::machinery) fn live_commit(&self) -> Option<FocusCommit> {
-        match &self.now {
-            Now::Live(_) => Some(self.stamp(())),
-            Now::Starting | Now::Detached(_) => None,
-        }
+        self.now.as_ref()?.nodes.as_ref().map(|_| self.stamp(()))
     }
 
     /// Keeps `ticket` in `slot` of the committed focus, if `of` is still
@@ -293,14 +209,12 @@ impl Focus {
         slot: FocusSlot,
         ticket: Ticket,
     ) -> Result<(), Ticket> {
-        let still = self.generation.still(of, &SEAL);
-        match &mut self.now {
-            Now::Live(live) if still => {
-                live.late.insert(slot, ticket);
-                Ok(())
-            }
-            Now::Live(_) | Now::Starting | Now::Detached(_) => Err(ticket),
-        }
+        let nodes = self.of_mut(of).and_then(|held| held.nodes.as_mut());
+        let Some(nodes) = nodes else {
+            return Err(ticket);
+        };
+        nodes.late.insert(slot, ticket);
+        Ok(())
     }
 
     /// The commit held detached, by its focus's window, when that window is
@@ -310,18 +224,12 @@ impl Focus {
         &self,
         run: ProcessRun,
     ) -> Option<(FocusHandle, Backend)> {
-        let Now::Detached(ancestry) = &self.now else {
-            return None;
-        };
-        let window = &ancestry.focus.window;
-        let ids = ancestry
-            .focus
-            .identity
-            .as_ref()
-            .and_then(Identity::event_ids);
+        let detached = (self.now.as_ref()).filter(|ancestry| ancestry.nodes.is_none());
+        let focus = &detached?.focus.control;
+        let ids = focus.identity.as_ref().and_then(Identity::event_ids);
         let api = ids.map_or(Backend::Uia, |_| Backend::Msaa);
-        (window.process.key() == Some(ProcessKey::Run(run)))
-            .then(|| (self.stamp(ancestry.focus.control(Reached::NoNode)), api))
+        (focus.window.process.key() == Some(ProcessKey::Run(run)))
+            .then(|| (self.stamp(focus.held(Reached::NoNode)), api))
     }
 
     /// The reattach of the commit `detached`, allowed while it is still the
@@ -335,64 +243,43 @@ impl Focus {
         identity: Option<&Identity>,
     ) -> Option<Reattach> {
         let still = self.generation.still(detached, &SEAL);
-        match std::mem::replace(&mut self.now, Now::Starting) {
-            Now::Detached(ancestry)
-                if still
-                    && ancestry
-                        .focus
-                        .identity
-                        .as_ref()
-                        .is_some_and(|held| identity.is_some_and(|read| held.is(read))) =>
-            {
-                self.generation.bump(&SEAL);
-                Some(Reattach {
-                    at: self.stamp(()),
-                    ancestry,
-                })
-            }
-            now @ (Now::Starting | Now::Live(_) | Now::Detached(_)) => {
-                self.now = now;
-                None
-            }
-        }
+        let ancestry = self.now.take_if(|ancestry| {
+            let held = ancestry.focus.control.identity.as_ref();
+            let same = held.is_some_and(|held| identity.is_some_and(|read| held.is(read)));
+            still && ancestry.nodes.is_none() && same
+        })?;
+        self.generation.bump(&SEAL);
+        Some(Reattach {
+            at: self.stamp(()),
+            ancestry,
+        })
     }
 
     /// The detached focus becomes live as `reattach` allowed, reached by
     /// `reach`; its ancestors keep no node, its review position starts
     /// unset and it has no late results, as after a detach.
     pub(in crate::machinery::focus) fn reattach(&mut self, reattach: Reattach, reach: Reach) {
-        let Reattach { at: _, ancestry } = reattach;
-        let ancestry = *ancestry;
-        let ancestors = ancestry.ancestors.into_iter();
-        self.now = Now::Live(Box::new(Live {
-            ancestry: Ancestry {
-                instance: ancestry.instance,
-                focus: ancestry.focus,
-                ancestors: ancestors.map(|(entry, ())| (entry, Kept::Unkept)).collect(),
-                limited: ancestry.limited,
-            },
-            reach,
-            late: BTreeMap::new(),
-        }));
+        let Reattach {
+            at: _,
+            mut ancestry,
+        } = reattach;
+        ancestry.nodes = Some(Nodes::reattached(reach));
+        self.now = Some(ancestry);
     }
 
     /// Whether `sought` is still the focus held, its node not found.
     pub(in crate::machinery::focus) fn still_sought(&self, sought: &SoughtFocus) -> bool {
-        self.generation.still(sought, &SEAL) && self.is_sought()
-    }
-
-    /// Whether the committed focus's node is still to be found, its program
-    /// having stopped answering.
-    fn is_sought(&self) -> bool {
-        matches!(&self.now, Now::Live(live) if matches!(live.reach, Reach::Unanswered(_)))
+        let reach = self.of(sought).and_then(Ancestry::reach);
+        matches!(reach, Some(Reach::Unanswered(_)))
     }
 
     /// The committed focus, when its node is still to be found and no search
     /// for it is out.
     pub(in crate::machinery::focus) fn to_search(&self) -> Option<SoughtFocus> {
-        let unasked =
-            matches!(&self.now, Now::Live(live) if matches!(live.reach, Reach::Unanswered(None)));
-        self.handle().filter(|_| unasked)?.sought()
+        match self.now.as_ref()?.reach()? {
+            Reach::Unanswered(None) => self.handle()?.sought(),
+            Reach::Unanswered(Some(_)) | Reach::Watched(_) | Reach::Unfound => None,
+        }
     }
 
     /// `search` is out for the focus's node, or none is any more; the ticket of
@@ -401,21 +288,24 @@ impl Focus {
         &mut self,
         search: Option<Ticket>,
     ) -> Option<Ticket> {
-        match &mut self.now {
-            Now::Live(live) => match &mut live.reach {
-                Reach::Unanswered(held) => std::mem::replace(held, search),
-                Reach::Watched { .. } | Reach::Unfound => None,
-            },
-            Now::Starting | Now::Detached(_) => None,
+        match self.reach_mut()? {
+            Reach::Unanswered(held) => std::mem::replace(held, search),
+            Reach::Watched(_) | Reach::Unfound => None,
         }
+    }
+
+    /// Whether the committed focus's node was found, to change, `None` while it
+    /// is detached.
+    fn reach_mut(&mut self) -> Option<&mut Reach> {
+        Some(&mut self.now.as_mut()?.nodes.as_mut()?.reach)
     }
 
     /// The search for the focus's node ended with `reach`, in the step that
     /// [`Self::still_sought`] allowed it. It is the same commit, so nothing
     /// held about it goes stale.
     pub(in crate::machinery::focus) fn sought_ends(&mut self, reach: Reach) {
-        if let Now::Live(live) = &mut self.now {
-            live.reach = reach;
+        if let Some(held) = self.reach_mut() {
+            *held = reach;
         }
     }
 
@@ -425,7 +315,10 @@ impl Focus {
     /// of one run of one outpost: a walk never crosses a process, and a
     /// run's end runs in turn before any later run is served.
     pub(in crate::machinery) fn ended(&mut self, ended: PeerGeneration) {
-        if self.holds_of(ended) {
+        let nodes = (self.now.as_ref()).and_then(|ancestry| ancestry.nodes.as_ref());
+        let of = |node: &NodeRef| node.object().of() == ended;
+        let holds = nodes.is_some_and(|nodes| nodes.each().flatten().any(of));
+        if holds {
             self.detach();
         }
     }
@@ -433,29 +326,17 @@ impl Focus {
     /// The live focus keeps its ancestry and drops every node, its watch and
     /// its late results. It writes no new focus, so its generation stays.
     pub(in crate::machinery) fn detach(&mut self) {
-        self.now = match std::mem::replace(&mut self.now, Now::Starting) {
-            Now::Live(live) => {
-                let Live { ancestry, .. } = *live;
-                let ancestors = ancestry.ancestors.into_iter();
-                Now::Detached(Box::new(Ancestry {
-                    instance: ancestry.instance,
-                    focus: ancestry.focus,
-                    ancestors: ancestors.map(|(entry, _kept)| (entry, ())).collect(),
-                    limited: ancestry.limited,
-                }))
-            }
-            // A focus with no node to drop stays as it is.
-            now @ (Now::Starting | Now::Detached(_)) => now,
-        };
+        if let Some(ancestry) = &mut self.now {
+            ancestry.nodes = None;
+        }
     }
 
     /// Whether `object`, just read, is the committed focus: by NVDA's `==`,
     /// or, for a plain window, which has no identity, by its handle.
     pub(in crate::machinery) fn is_object<S>(&self, object: &Found<S>) -> bool {
         let api = NodeApi::of_held(&object.node);
-        let held = self.ancestry().map(HeldAncestry::focus);
         self.is_focus(object.identity.as_ref())
-            || held.is_some_and(|held| held.is_plain_window(api, &object.window))
+            || (self.focused()).is_some_and(|held| held.is_plain_window(api, &object.window))
     }
 
     /// Whether the element `identity`, told with the values `cached`, is the
@@ -464,10 +345,9 @@ impl Focus {
     /// alone does not tell (`books/dev/src/reference/uia-bugs.md`, "File Explorer reuses a
     /// destroyed element's runtime ID").
     pub(in crate::machinery) fn reads_as(&self, identity: &Identity, cached: &Cached) -> bool {
-        let Some(ancestry) = self.ancestry() else {
+        let Some(read) = self.focused().map(|focus| &focus.read) else {
             return false;
         };
-        let read = &ancestry.focus().read;
         let role = read
             .role()
             .map(|role| role.copied().map(PropertyValue::Role));
@@ -485,9 +365,7 @@ impl Focus {
 
     /// Whether `identity` is the committed focus's, by NVDA's `==`.
     pub(in crate::machinery) fn is_focus(&self, identity: Option<&Identity>) -> bool {
-        let held = self
-            .ancestry()
-            .and_then(|ancestry| ancestry.focus().identity.as_ref());
+        let held = self.focused().and_then(|focus| focus.identity.as_ref());
         matches!((held, identity), (Some(held), Some(kept)) if held.is(kept))
     }
 }

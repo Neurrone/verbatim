@@ -115,7 +115,7 @@ impl Shared {
             let why = Unanswered::NotResponding.into();
             self.withdraw(number, CancelReason::Withdrawn, why);
         }
-        let focus = self.core.focus.window().cloned();
+        let focus = self.core.focus.focused().map(|focus| focus.window.clone());
         self.give_up(in_use, focus.clone());
         let Some(in_use) = in_use else {
             return;

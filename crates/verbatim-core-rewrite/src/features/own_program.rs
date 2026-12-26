@@ -72,8 +72,8 @@ fn silenced(cx: &Cx, on: &On, role: Option<Role>, invisible: bool) -> Verdict {
         cx.read_for(
             |core, at| {
                 core.focus
-                    .served_at(at)
-                    .is_some_and(|served| served.is(ProcessKey::Run(core.own)))
+                    .entry(at)
+                    .is_some_and(|entry| entry.control().is_served_by(core.own))
             },
             at,
         )

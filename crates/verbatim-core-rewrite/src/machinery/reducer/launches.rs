@@ -106,7 +106,7 @@ impl Shared {
         if self.core.reducer.readiness == Readiness::Focusing
             && self.core.reducer.speech_answer == SpeechAnswer::Taken
             && self.up()
-            && self.core.focus.committed()
+            && self.core.focus.focused().is_some()
         {
             self.core.reducer.readiness = Readiness::Said;
             self.effects.push(Effect::Ready);

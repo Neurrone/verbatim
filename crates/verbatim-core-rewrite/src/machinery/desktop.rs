@@ -98,8 +98,8 @@ const fn returned_job() -> Job {
 /// read 200 ms later, a second return within them replacing the first's
 /// due; on another, speech is cut and "Secure Desktop" said, as
 /// `_handleSecureDesktopChange` does.
-// TODO(port): the secure desktop's sleeping focus, `Now::Sleeping`, with
-// the secure desktop and lock item; and NVDA's priority `NOW` for the
+// TODO(port): the secure desktop's sleeping focus, a case beside the
+// committed one, with the secure desktop and lock item; and NVDA's priority `NOW` for the
 // message, once speech has priorities.
 fn switched(mut cx: Cx, user: bool) {
     if user {

@@ -236,12 +236,12 @@ impl Composed {
 }
 
 /// What NVDA's predicates read of a control to choose its behaviours: the one
-/// input of [`of`], made where they are chosen, from a read or the values
-/// cached with a tell, and never kept. Each field but the API is `None` when
+/// input of [`of`], made from a read, with which the focus ancestry keeps it, or
+/// from the values cached with a tell. Each field but the API is `None` when
 /// the control has none. A new fact is a field here and an argument of
 /// [`ClassRead::new`], so each place that makes one says where it reads the
 /// fact.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ClassRead {
     /// The API its node was read through: an `IAccessible2` object takes no
     /// class of its window's (`NVDAObjects/IAccessible/__init__.py` 760 to
@@ -267,7 +267,7 @@ pub struct ClassRead {
 
 /// What only UI Automation answers of a control, each `None` when it was not
 /// read, or failed; a text a control does not give is empty.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UiaFacts {
     /// Whether it has a text pattern.
     text_pattern: Option<bool>,

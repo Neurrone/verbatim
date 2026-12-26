@@ -30,12 +30,12 @@ use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::plan::{completion, focus_of, of_msaa_event};
 use verbatim_protocol::peer::walk::Steps;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
-use verbatim_protocol::peer::{CoreRef, EventKind, ProcessKey, ProcessRun, ProgramOf, Token};
+use verbatim_protocol::peer::{CoreRef, EventKind, ProcessKey, ProcessRun, Token};
 use verbatim_protocol::peer::{Identity, NodeRef, NotRead, Unanswered};
 #[cfg(any(test, feature = "sim"))]
 use verbatim_protocol::peer::{NodeApi, NodeWindow, step::Found};
 #[cfg(any(test, feature = "sim"))]
-use verbatim_protocol::peer::{PropertyRead, PropertyReads, PropertySet};
+use verbatim_protocol::peer::{ProgramOf, PropertyRead, PropertyReads, PropertySet};
 
 #[cfg(test)]
 pub(crate) use record::EntryFields;
@@ -43,7 +43,7 @@ pub(crate) use record::EntryFields;
 pub(crate) use record::LastSelection;
 pub(crate) use record::Place;
 pub use record::{AncestorNode, Committed, Focus, FocusCommit, FocusHandle, FocusNode, Review};
-use record::{AncestryEntry, Held, Kept, MOST_ANCESTORS, Next, Reach};
+use record::{Held, Kept, MOST_ANCESTORS, Next, Reach, Watched};
 pub use record::{ReportedAncestry, ReportedEntry, ReportedFocus};
 
 use super::as_of::AsOf;
@@ -54,9 +54,10 @@ use super::event::{Event, EventElement};
 use super::events::{self, Ended, Refocused, Start};
 use super::failure::{GaveUp, OrEmpty as _};
 use super::links::Watcher;
-use super::object::{self, Described, Object};
+use super::object::{self, Control, Described};
 use super::queue::{Entry, Running};
 use super::reducer::{Decision, NotKept, Shared};
+#[cfg(any(test, feature = "sim"))]
 use super::settings::AppName;
 use super::started::StartedPlace;
 use super::thing::{KeptElement, Thing};
@@ -79,14 +80,13 @@ pub(in crate::machinery) use judge::judge_event;
 use reading::{NarrowRule, read_and_commit, read_no_ancestry};
 pub(crate) use text::FocusText;
 
-/// What a commit writes, besides its node: its entries [`Object`]s as read,
-/// then `AncestryEntry`s once they are committed.
-struct Commit<E = AncestryEntry> {
+/// What a commit writes, besides its node.
+struct Commit {
     /// Which focus it commits.
     instance: Instance,
-    focus: E,
+    focus: Control,
     /// The ancestors walked, nearest first, each with its node.
-    walked: Vec<(E, Kept)>,
+    walked: Vec<(Control, Kept)>,
     /// The place in the held ancestry of the entry the walk met.
     met: Option<usize>,
     /// Where the walk ended.
@@ -96,22 +96,25 @@ struct Commit<E = AncestryEntry> {
     held: AsOf<Focus, Held>,
 }
 
-impl Commit<Object> {
+impl Commit {
     /// The commit, each control's kind chosen again by its parent's automation id:
     /// the next control's up, and the last's that of the entry the walk met,
     /// `met`. A walk that ended short of a control's parent leaves its parent
     /// unknown.
     fn under_parents(self, met: Option<&str>) -> Self {
-        let above = self.walked.iter().map(|(object, _)| object.automation_id());
+        let above = self
+            .walked
+            .iter()
+            .map(|(control, _)| control.automation_id());
         let above: Vec<_> = above.chain([met]).map(|id| id.map(str::to_owned)).collect();
         let mut above = above.iter().map(Option::as_deref);
-        let mut under = |object: Object| object.under(above.next().flatten());
+        let mut under = |control: Control| control.under(above.next().flatten());
         Self {
             focus: under(self.focus),
             walked: self
                 .walked
                 .into_iter()
-                .map(|(object, kept)| (under(object), kept))
+                .map(|(control, kept)| (under(control), kept))
                 .collect(),
             ..self
         }
@@ -132,36 +135,6 @@ impl Commit<Object> {
             window_class: last.class.window_class().map(str::to_owned),
             program: last.window.program.clone(),
         })
-    }
-
-    /// Its entries, each program named as its answer read it.
-    fn entries(self) -> Commit {
-        let Self {
-            instance,
-            focus,
-            walked,
-            met,
-            end,
-            held,
-        } = self;
-        let entry = |object: Object| {
-            // The window's program, a console window's client, as NVDA
-            // names it, not its serving process, which routes requests.
-            let app = match &object.window.program {
-                ProgramOf::Owner(program) => program.name.clone(),
-                ProgramOf::Unreadable | ProgramOf::NotRead => AppName::NotRead,
-            };
-            AncestryEntry::new(object, app)
-        };
-        let walked = walked.into_iter();
-        Commit {
-            instance,
-            focus: entry(focus),
-            walked: walked.map(|(each, kept)| (entry(each), kept)).collect(),
-            met,
-            end,
-            held,
-        }
     }
 }
 
@@ -191,7 +164,7 @@ pub(super) enum Level {
 
 impl Shared {
     /// Commits the focus, `found` as a node or not, with its watch and no
-    /// review position, naming each entry's program as its answer read it;
+    /// review position;
     /// detached once committed when the reader asked for its node ended.
     /// `None`, with nothing written, when the ancestry its walk was given is no
     /// longer the one held.
@@ -199,10 +172,9 @@ impl Shared {
         &mut self,
         trace: TraceId,
         found: NodeFound,
-        commit: Commit<Object>,
+        commit: Commit,
     ) -> Option<(Lent, Vec<UtteranceId>)> {
         let never_ending = commit.never_ending();
-        let commit = commit.entries();
         let Some(next) = self.core.focus.next(&commit) else {
             self.log_of(trace, Decision::NotFocused(NotKept::Walk));
             return None;
@@ -233,12 +205,12 @@ impl Shared {
         let node = focus.control().node().clone();
         let watcher = Watcher::Focus(focus.handle());
         let watch = self.watch(trace, &node, FollowGroup::Base, watcher);
-        Reach::Watched {
+        Reach::Watched(Watched {
             node,
             watch,
             review: Review::Unset,
             selection,
-        }
+        })
     }
 
     /// The focus of the commit `detached`, held detached, is attached again
@@ -314,7 +286,7 @@ impl crate::Core {
     /// after, then the judge of the focus speech not yet ended. The
     /// utterances it finds expired.
     fn commit(&mut self, next: Next, commit: Commit, reach: Reach) -> (Lent, Vec<UtteranceId>) {
-        let before = (self.focus.committed()).then(|| self.focus.app_names().cloned().collect());
+        let before = (self.focus.focused()).map(|_| self.focus.app_names().cloned().collect());
         let kept = self.focus.menu_item_under(&commit.focus);
         let lent = self.focus.commit(next, commit, reach);
         let say_all = matches!(commands::say_all_reads(self), SayAllAtPress::Running(_));
@@ -351,12 +323,12 @@ impl crate::Core {
             Vec::new(),
         );
         let reach = match reach {
-            Some((node, watch)) => Reach::Watched {
+            Some((node, watch)) => Reach::Watched(Watched {
                 node,
                 watch,
                 review: Review::Unset,
                 selection: None,
-            },
+            }),
             None => Reach::Unfound,
         };
         let next = self.focus.next(&commit);
@@ -389,7 +361,8 @@ impl crate::Core {
 
 /// A commit no reader read, in Core's process `own`, of the ancestry `focus`
 /// holds now: the focus `focused` and its ancestors `ancestors`, nearest first,
-/// each of its API in its window, with no identity and nothing read.
+/// each of its API in its window, with nothing read and no identity but a plain
+/// window's.
 #[cfg(any(test, feature = "sim"))]
 #[expect(clippy::expect_used, reason = "every property is answered")]
 fn fixture_commit(
@@ -397,23 +370,24 @@ fn fixture_commit(
     focused: (NodeApi, NodeWindow),
     ancestors: Vec<(NodeApi, NodeWindow)>,
 ) -> Commit {
-    let entry = |(api, window): (NodeApi, NodeWindow)| {
+    let entry = |(api, mut window): (NodeApi, NodeWindow)| {
+        // No listener told this window's program: it names none.
+        if let ProgramOf::Owner(program) = &mut window.program {
+            program.name = AppName::NotRead;
+        }
         let nothing = FocusedRead::PROPERTIES.iter().map(|id| PropertyRead {
             id: *id,
             value: Ok(None),
         });
         let read = FocusedRead::parse(PropertyReads(nothing.collect()));
         let read = read.expect("every property answered");
-        // Core holds no program's name, and no listener told this window's:
-        // it names none.
-        let app = AppName::NotRead;
         let found = Found {
             node: api,
             window,
             identity: None,
             read,
         };
-        AncestryEntry::new(Object::of(found, own), app)
+        Control::of(found, own)
     };
     let walked = ancestors
         .into_iter()
@@ -635,7 +609,7 @@ async fn gain_element(
         let mut walked: Vec<_> = ancestry
             .nodes
             .into_iter()
-            .map(|found| (Object::of(found, own), Kept::Unkept))
+            .map(|found| (Control::of(found, own), Kept::Unkept))
             .collect();
         let mut end = ancestry.end;
         // The program's focus, with the walk on through MSAA when the
@@ -654,7 +628,7 @@ async fn gain_element(
                         let ancestors = ancestry.nodes.into_iter();
                         walked.extend(ancestors.map(|found| {
                             let node = Kept::Node(found.node.clone());
-                            (Object::of(found, own), node)
+                            (Control::of(found, own), node)
                         }));
                         end = ancestry.end;
                     }
@@ -702,10 +676,11 @@ async fn gain_element(
             && let Some(own_identity) = own_identity
         {
             let window = heard.element.window.handle;
-            let above = walked.first().map(|(object, _)| object.window.handle);
+            let above = walked.first().map(|(control, _)| control.window.handle);
             let above = above.or_else(|| {
                 cx.with(false, |shared| {
-                    shared.core.focus.window_met(&held.held, met)
+                    let entry = shared.core.focus.entry_met(&held.held, met)?;
+                    Some(entry.control().window.handle)
                 })
             });
             let about = Thing::from(&event);
@@ -715,7 +690,7 @@ async fn gain_element(
         // "Extensions").
         let commit = Commit {
             instance,
-            focus: Object::of(heard.element, own),
+            focus: Control::of(heard.element, own),
             walked,
             met,
             end,
@@ -732,10 +707,10 @@ async fn gain_element(
 }
 
 /// `commit`, each control's kind chosen by its parent.
-fn corrected(cx: &Cx, commit: Commit<Object>) -> Commit<Object> {
+fn corrected(cx: &Cx, commit: Commit) -> Commit {
     let met = cx.with(false, |shared| {
-        let focus = &shared.core.focus;
-        focus.automation_id_met(&commit.held, commit.met)
+        let entry = shared.core.focus.entry_met(&commit.held, commit.met)?;
+        entry.control().automation_id().map(str::to_owned)
     });
     commit.under_parents(met.as_deref())
 }
@@ -785,7 +760,7 @@ enum Ran {
 /// A dialog's text is read just before its own list runs, as NVDA reads it
 /// inside the event, once its focus is set (`eventHandler.py` 386 to 419): so
 /// while it is read a key is judged by the new focus.
-async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Object>) -> Ran {
+async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit) -> Ran {
     let cells = Cells::of(&commit);
     let committed = cx.with_turn(true, |shared, turn| {
         let trace = turn.borrow().trace();

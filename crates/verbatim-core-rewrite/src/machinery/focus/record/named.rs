@@ -1,15 +1,13 @@
 //! Which control of the focus ancestry an MSAA event is about, by the ids it
-//! names, and what a change's read reaches it by.
+//! names.
 
 use verbatim_model::objects::EventIds;
-use verbatim_protocol::peer::{Identity, NodeApi};
+use verbatim_protocol::peer::Identity;
 
+use super::Focus;
 use super::ancestry::AncestryEntry;
 use super::kept_facts::Place;
-use super::{Focus, Kept, Now, Reach};
-use crate::machinery::as_of::AsOf;
 use crate::machinery::commands::AncestryNode;
-use crate::machinery::control::{ControlRef, Reached};
 use crate::machinery::foreground::Foreground;
 
 impl Focus {
@@ -28,45 +26,20 @@ impl Focus {
         ids: EventIds,
         foreground: &Foreground,
     ) -> Option<AncestryNode> {
-        let Now::Live(live) = &self.now else {
-            return None;
-        };
+        let ancestry = self.now.as_ref()?;
         let named = |entry: &AncestryEntry| {
-            let own = entry.identity.as_ref();
+            let own = entry.control.identity.as_ref();
             own.and_then(Identity::event_ids) == Some(ids)
         };
-        if named(&live.ancestry.focus) {
-            return matches!(live.reach, Reach::Watched { .. })
-                .then(|| self.handle())
-                .flatten()
-                .map(AncestryNode::Focus);
+        if named(&ancestry.focus) {
+            return self.node().map(|node| AncestryNode::Focus(node.handle()));
         }
         if foreground.hides_ancestor(ids) {
             return None;
         }
-        let mut ancestors = (1..).zip(&live.ancestry.ancestors);
-        match ancestors.find(|(_, (entry, _))| named(entry))? {
-            (place, (entry, Kept::Node(_))) if !entry.met_again => {
-                Some(AncestryNode::Ancestor(self.stamp(Place(place))))
-            }
-            (_, (_, Kept::Node(_) | Kept::Unkept)) => None,
-        }
-    }
-
-    /// Whether the committed focus is a text that is not yet an edit field here
-    /// ([`AncestryEntry::unported_text`]), so that a change of its value is one
-    /// of its text, and says nothing.
-    pub(in crate::machinery) fn is_unported_text(&self) -> bool {
-        self.ancestry()
-            .is_some_and(|ancestry| ancestry.focus().unported_text)
-    }
-
-    /// The API that the ancestry entry `at` was read through, and its control,
-    /// while its commit is held.
-    pub(in crate::machinery) fn reached_at(
-        &self,
-        at: &AsOf<Self, Place>,
-    ) -> Option<(NodeApi, ControlRef<Reached>)> {
-        Some((self.entry(at)?.api, self.control_at(at)?))
+        let mut above = (1..).zip(ancestry.entries().skip(1));
+        let (place, entry) = above.find(|(_, entry)| named(entry))?;
+        let found = ancestry.node(place).is_some() && !entry.met_again;
+        found.then(|| AncestryNode::Ancestor(self.stamp(Place(place))))
     }
 }

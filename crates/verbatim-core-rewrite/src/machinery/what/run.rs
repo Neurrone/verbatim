@@ -6,7 +6,6 @@ use super::{
     Bare, ChangeOf, Changing, DescriptionChange, Entered, Made, NameChange, On, Runnable,
     StateChange, ValueChange,
 };
-use crate::core::Core;
 use crate::features::announcement::{Presented, Reported, Shape};
 use crate::machinery::as_of::AsOf;
 use crate::machinery::cx::Cx;
@@ -28,18 +27,7 @@ pub(crate) fn kept_behaviours(cx: &Cx, at: Option<AsOf<Focus, Place>>) -> Option
 /// What was said of `on`, as Core judges a change by it, as a recorded read.
 #[track_caller]
 pub(crate) fn reported(cx: &Cx, on: &On) -> Option<Reported> {
-    cx.read_for(reported_at, on.ancestry_entry()?)
-}
-
-/// What was said of the ancestry entry `at` names.
-fn reported_at(core: &Core, at: &AsOf<Focus, Place>) -> Option<Reported> {
-    core.focus.reported(at)
-}
-
-/// What the ancestry entry `at` names is presented as, from what the ancestry
-/// kept.
-pub(crate) fn presented_at(core: &Core, at: &AsOf<Focus, Place>) -> Option<Presented> {
-    core.focus.presented_at(at)
+    cx.read_for(object::reported_at, on.ancestry_entry()?)
 }
 
 /// What the control `on` names is presented as, with its behaviours, read
@@ -57,7 +45,7 @@ pub(super) async fn presented(cx: &mut Cx, on: &On) -> Result<(Presented, Judged
 #[track_caller]
 pub(super) fn kept(cx: &Cx, at: Option<AsOf<Focus, Place>>) -> Option<(Presented, Judged)> {
     let behaviours = kept_behaviours(cx, at.clone())?;
-    Some((cx.read_for(presented_at, at?)?, behaviours))
+    Some((cx.read_for(object::presented_at, at?)?, behaviours))
 }
 
 impl Runnable for Entered {
@@ -74,7 +62,8 @@ impl Runnable for Entered {
             // tell its API by.
             let shape = match on.ancestry_entry() {
                 Some(at) => {
-                    let shape = cx.read_for(|core, at| core.focus.shape_at(at), at);
+                    let shape =
+                        cx.read_for(|core, at| Some(core.focus.entry(at)?.control().shape()), at);
                     shape.ok_or(Unanswered::NotThere)?
                 }
                 None => Shape::Unknown,

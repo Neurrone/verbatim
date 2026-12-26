@@ -1,6 +1,6 @@
 //! An object as it is presented: the one way Core reads a control, whether a
 //! focus enters it or an event is about it. What was read of it becomes an
-//! [`Object`], its kind chosen once, and [`correct`] then makes the reads its
+//! [`Control`], its kind chosen once, and [`correct`] then makes the reads its
 //! kind's corrections need, as a property of NVDA's overlay classes reads
 //! another object (`Dialog._get_description`, `NVDAObjects/behaviors.py` 184
 //! to 189). So a control costs one request, and more only when its kind has a
@@ -14,11 +14,12 @@ mod dialogs;
 
 pub(in crate::machinery) use dialogs::{Described, Undescribed, described};
 
+use verbatim_model::{Role, State, StateSet};
 use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::step::{Found, Read};
 use verbatim_protocol::peer::{
-    AppFailure, Failure, Identity, MsaaNodeRef, NodeApi, NodeRef, NodeWindow, ProcessRun,
-    StepFailed, Subject, Unanswered,
+    AppFailure, Failure, Identity, MsaaNodeRef, NodeApi, NodeRef, NodeWindow, ProcessKey,
+    ProcessRun, ProgramOf, StepFailed, Subject, Unanswered,
 };
 
 use super::as_of::AsOf;
@@ -28,29 +29,42 @@ use super::event::EventObject;
 use super::failure::{GaveUp, OrEmpty as _};
 use super::focus::{Focus, Place};
 use super::named::ChangedProperty;
+use super::settings::AppName;
 use super::what::On;
 use crate::core::Core;
-use crate::features::announcement::Presented;
+use crate::features::announcement::{Presented, Reported, Shape};
 use crate::features::{
     AncestryRead, ControlRead, DescriptionRead, FocusRead, FocusReadFields, NameRead, ParentRead,
     Placed, StatesRead, ValueRead, own_program,
 };
-use crate::objects::behaviours::{self, Behaviours, ClassRead, Judged, Rules};
+use crate::objects::behaviours::{self, Behaviours, ClassRead, Composed, Is, Judged, Rules};
 use crate::objects::uia;
 
-/// A control as read, with its kind.
-pub(crate) struct Object {
+/// A control as it was read: which it is, what was read of it, raw, and its
+/// behaviours with what they were chosen from. The focus ancestry keeps one for
+/// each of its entries, and a job has one of an event's object. What it is presented as
+/// is made from it ([`Control::presented`]) and is no part of it. It holds no
+/// reader's id, so it outlives the reader that read it.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Control {
     pub(in crate::machinery) identity: Option<Identity>,
     pub(in crate::machinery) window: NodeWindow,
+    /// What it reads as, as last read: one of the focus ancestry by its commit,
+    /// and each property since by the last change that told it whose read did
+    /// not fail ([`Focus::read_again`]).
     pub(in crate::machinery) read: FocusRead,
+    /// What its place alone reads.
     pub(in crate::machinery) placed: Placed,
     /// Whether it is a table's cell.
     pub(in crate::machinery) cell: bool,
-    /// What its kind was chosen from.
+    /// What its behaviours were chosen from.
     pub(in crate::machinery) class: ClassRead,
-    /// Its kind: chosen from `class`, or kept by the focus ancestry since its
-    /// commit.
-    pub(in crate::machinery) behaviours: Behaviours,
+    /// Its behaviours: chosen from `class`, or, of an event's object in the focus
+    /// ancestry, those kept there since its commit.
+    pub(in crate::machinery) composed: Composed,
+    /// Whether it is a text that is not yet an edit field here
+    /// ([`is_unported_text`]), chosen once, as `composed` is.
+    pub(in crate::machinery) unported_text: bool,
 }
 
 /// A node as a step answered it, or its API alone, as the listener's
@@ -71,9 +85,9 @@ impl OfApi for NodeApi {
     }
 }
 
-impl Object {
+impl Control {
     /// What was `found`, with its kind chosen as far as it does not depend on
-    /// its parent ([`Object::under`]), and named as the module of
+    /// its parent ([`Control::under`]), and named as the module of
     /// Core's own program, whose process is `own`, names it.
     pub(in crate::machinery) fn of<S: AncestryRead, N: OfApi>(
         found: Found<S, N>,
@@ -81,13 +95,16 @@ impl Object {
     ) -> Self {
         let api = found.node.api();
         let (read, placed, class) = found.read.split(found.identity.as_ref(), api);
+        let read = own_program::named(read, &found.window, own);
+        let behaviours = behaviours::of(&class, &Rules::loaded());
         Self {
             cell: found.read.is_cell(),
-            read: own_program::named(read, &found.window, own),
             identity: found.identity,
             window: found.window,
+            unported_text: is_unported_text(api, &read, behaviours),
+            read,
             placed,
-            behaviours: behaviours::of(&class, &Rules::loaded()),
+            composed: Composed::new(behaviours),
             class,
         }
     }
@@ -97,9 +114,23 @@ impl Object {
     pub(in crate::machinery) fn under(self, parent: Option<&str>) -> Self {
         let class = self.class.under(parent);
         Self {
-            behaviours: behaviours::of(&class, &Rules::loaded()),
+            composed: Composed::new(behaviours::of(&class, &Rules::loaded())),
             class,
             ..self
+        }
+    }
+
+    /// The API it was read through.
+    pub(in crate::machinery) const fn api(&self) -> NodeApi {
+        self.class.api()
+    }
+
+    /// The name of the program serving its window, a console window's client, as
+    /// NVDA names it, not its serving process, which routes requests.
+    pub(in crate::machinery) const fn app(&self) -> &AppName {
+        match &self.window.program {
+            ProgramOf::Owner(program) => &program.name,
+            ProgramOf::Unreadable | ProgramOf::NotRead => &AppName::NotRead,
         }
     }
 
@@ -109,33 +140,106 @@ impl Object {
     }
 
     /// Its kind.
-    pub(crate) const fn behaviours(&self) -> Behaviours {
-        self.behaviours
+    pub(crate) fn behaviours(&self) -> Behaviours {
+        self.composed.behaviours()
+    }
+
+    /// Whether it is an edit field, by its behaviours.
+    pub(crate) fn is_edit_field(&self) -> bool {
+        self.composed.edit().is_some()
+    }
+
+    /// Whether the process `run` serves its window.
+    pub(crate) fn is_served_by(&self, run: ProcessRun) -> bool {
+        self.window.process.is(ProcessKey::Run(run))
+    }
+
+    /// Whether NVDA finds it equal to `other`, by identity, or as plain windows,
+    /// which have none: two of one handle (`Window._isEqual`,
+    /// `NVDAObjects/window/__init__.py` 187 to 188).
+    pub(in crate::machinery) fn is_same_as(&self, other: &Self) -> bool {
+        let identities = self.identity.as_ref().zip(other.identity.as_ref());
+        identities.is_some_and(|(one, other)| one.is(other))
+            || self.is_plain_window(other.api(), &other.window)
+    }
+
+    /// Whether it and the node read through `api` in `window` are one plain
+    /// window.
+    pub(in crate::machinery) fn is_plain_window(&self, api: NodeApi, window: &NodeWindow) -> bool {
+        (self.api(), api) == (NodeApi::Window, NodeApi::Window)
+            && self.window.handle == window.handle
+    }
+
+    /// It with `node`, to hold across a wait.
+    pub(in crate::machinery) fn held<N>(&self, node: N) -> ControlRef<N> {
+        ControlRef::new(self.identity.clone(), self.window.clone(), node)
+    }
+
+    /// What the presentability rules read of it: by the API that read it, with UI
+    /// Automation's content flag or MSAA's address and its window's system menu, a
+    /// failed read of either taken as absent.
+    pub(crate) fn shape(&self) -> Shape {
+        let flag = |read: Result<Option<&bool>, _>| read.or_empty() == Some(&true);
+        let identity = self.identity.as_ref();
+        match self.api() {
+            NodeApi::Msaa | NodeApi::Ia2 => Shape::Object {
+                at: identity.and_then(Identity::event_ids),
+                system_menu: flag(self.read.system_menu()),
+                page: self.composed.has(Is::PageObject),
+            },
+            NodeApi::Uia if identity.is_some() => Shape::Element {
+                content: flag(self.read.is_content()),
+            },
+            NodeApi::Uia | NodeApi::Window => Shape::Unknown,
+        }
     }
 
     /// What it is presented as.
-    fn presented(&self) -> Presented {
+    pub(in crate::machinery) fn presented(&self) -> Presented {
+        self.presented_as(&self.read)
+    }
+
+    /// What it is presented as when it reads as `read`.
+    pub(in crate::machinery) fn presented_as(&self, read: &FocusRead) -> Presented {
         let behaviours = Judged::chosen(self.behaviours());
-        Presented::of(&self.read, &self.placed, behaviours, &Rules::loaded())
+        Presented::of(read, &self.placed, behaviours, &Rules::loaded())
     }
 }
 
-/// Core's own process, for [`Object::of`].
+/// Whether a control that `read` as this through `api`, with `behaviours`, is a
+/// text read through MSAA that is not yet an edit field here: `IAccessible2`'s,
+/// by its role or its editable state, as NVDA chooses
+/// `EditableTextWithAutoSelectDetection` as it makes the object
+/// (`NVDAObjects/IAccessible/__init__.py` 595 to 597), whose
+/// `event_valueChange` says nothing (2019 to 2023); and any other of the edit
+/// field's role.
+// TODO(port): both as edit fields; and an MSAA edit field with neither
+// `IAccessible2` nor a caret of its own (`UnidentifiedEdit`), whose value
+// NVDA says.
+fn is_unported_text(api: NodeApi, read: &FocusRead, behaviours: Behaviours) -> bool {
+    let ia2 = api == NodeApi::Ia2;
+    let editable = |states: &StateSet| states.contains(State::Editable);
+    !behaviours.has(Is::EditableText)
+        && (ia2 || api == NodeApi::Msaa)
+        && (read.role().or_empty() == Some(&Role::EditableText)
+            || (ia2 && read.states().or_empty().is_some_and(editable)))
+}
+
+/// Core's own process, for [`Control::of`].
 pub(in crate::machinery) const fn own(core: &Core) -> ProcessRun {
     core.own
 }
 
-/// Makes the reads that the corrections of `object` need, whose node is `node`
+/// Makes the reads that the corrections of `control` need, whose node is `node`
 /// when a job holds it, and writes what they answer into it. A correction
-/// whose reads fail leaves the object as it was read.
-async fn correct(cx: &mut Cx, object: &mut Object, node: Option<NodeRef>) -> Result<(), GaveUp> {
-    let (identity, window) = (object.identity.clone(), object.window.clone());
-    let control = ControlRef::new(identity, window, node.into());
-    let dialog = Undescribed::of((&object.read, object.behaviours()), control);
+/// whose reads fail leaves the control as it was read.
+async fn correct(cx: &mut Cx, control: &mut Control, node: Option<NodeRef>) -> Result<(), GaveUp> {
+    let held = control.held(node.into());
+    let dialog = Undescribed::of((&control.read, control.behaviours()), held);
     if let Some(dialog) = dialog
         && let Some(text) = dialogs::text(cx, &dialog).await?
     {
-        object.read = object.read.described(text);
+        control.read = control.read.described(text);
     }
     Ok(())
 }
@@ -146,19 +250,19 @@ async fn correct(cx: &mut Cx, object: &mut Object, node: Option<NodeRef>) -> Res
 ///
 /// A dialog with no description of its own has its whole text walked for one.
 pub(crate) async fn presented(cx: &mut Cx, on: &On) -> Result<Option<(Presented, Judged)>, GaveUp> {
-    let Some((mut object, node)) = uncorrected(cx, on).await? else {
+    let Some((mut control, node)) = uncorrected(cx, on).await? else {
         return Ok(None);
     };
     let kept = on
         .ancestry_entry()
         .and_then(|at| cx.read_for(behaviours_at, at));
     if let Some(kept) = kept {
-        object.behaviours = kept;
+        control.composed = Composed::new(kept);
     }
-    correct(cx, &mut object, node).await?;
+    correct(cx, &mut control, node).await?;
     Ok(Some((
-        object.presented(),
-        Judged::chosen(object.behaviours()),
+        control.presented(),
+        Judged::chosen(control.behaviours()),
     )))
 }
 
@@ -181,16 +285,19 @@ pub(in crate::machinery) async fn presented_after(
     changed: ChangedProperty,
 ) -> Result<Option<(Presented, Judged)>, GaveUp> {
     let Some(at) = on.ancestry_entry() else {
-        let Some((mut object, node)) = uncorrected(cx, on).await? else {
+        let Some((mut control, node)) = uncorrected(cx, on).await? else {
             return Ok(None);
         };
         if changed == ChangedProperty::Description {
-            correct(cx, &mut object, node).await?;
+            correct(cx, &mut control, node).await?;
         }
-        let behaviours = Judged::chosen(object.behaviours());
-        return Ok(Some((object.presented(), behaviours)));
+        let behaviours = Judged::chosen(control.behaviours());
+        return Ok(Some((control.presented(), behaviours)));
     };
-    let kept = cx.with(false, |shared| shared.core.focus.reached_at(&at));
+    let kept = cx.with(false, |shared| {
+        let focus = &shared.core.focus;
+        Some((focus.entry(&at)?.control().api(), focus.node_at(&at)?))
+    });
     let (api, kept) = kept.ok_or(Unanswered::NotThere)?;
     let node = match on {
         On::Focus(focus) => match focus.control().if_found() {
@@ -236,7 +343,9 @@ pub(in crate::machinery) async fn presented_after(
         }
     };
     if changed == ChangedProperty::Description {
-        let dialog = cx.with(false, |shared| shared.core.focus.undescribed_as(&at, &told));
+        let dialog = cx.with(false, |shared| {
+            Undescribed::at(&shared.core.focus, &at, Some(&told))
+        });
         if let Some(dialog) = dialog
             && let Some(text) = dialogs::text(cx, &dialog).await?
         {
@@ -244,8 +353,8 @@ pub(in crate::machinery) async fn presented_after(
         }
     }
     let presented = cx.with(false, |shared| {
-        let focus = &shared.core.focus;
-        focus.presented_as(&at, &told).zip(focus.behaviours_at(&at))
+        let control = shared.core.focus.entry(&at)?.control();
+        Some((control.presented_as(&told), control.behaviours()))
     });
     let (presented, behaviours) = presented.ok_or(Unanswered::NotThere)?;
     Ok(Some((presented, Judged::chosen(behaviours))))
@@ -289,13 +398,24 @@ fn caught<T>(
     }
 }
 
+/// What was said of the ancestry entry `at` names.
+pub(in crate::machinery) fn reported_at(core: &Core, at: &AsOf<Focus, Place>) -> Option<Reported> {
+    Some(core.focus.entry(at)?.reported().clone())
+}
+
+/// What the ancestry entry `at` names is presented as, from what the ancestry
+/// kept.
+pub(crate) fn presented_at(core: &Core, at: &AsOf<Focus, Place>) -> Option<Presented> {
+    Some(core.focus.entry(at)?.control().presented())
+}
+
 /// The behaviours the focus ancestry keeps of the entry `at` names, while its
 /// commit is held.
 pub(in crate::machinery) fn behaviours_at(
     core: &Core,
     at: &AsOf<Focus, Place>,
 ) -> Option<Behaviours> {
-    core.focus.behaviours_at(at)
+    Some(core.focus.entry(at)?.control().behaviours())
 }
 
 /// One read of the control `on` names, with its node when a job holds it, and
@@ -305,7 +425,7 @@ pub(in crate::machinery) fn behaviours_at(
 pub(crate) async fn uncorrected(
     cx: &mut Cx,
     on: &On,
-) -> Result<Option<(Object, Option<NodeRef>)>, GaveUp> {
+) -> Result<Option<(Control, Option<NodeRef>)>, GaveUp> {
     let own = cx.read(own);
     let read = |subject| Read::<ControlRead>::of(subject).with_node();
     let found = match on {
@@ -316,7 +436,7 @@ pub(crate) async fn uncorrected(
             cx.one(&node, read).await?
         }
         On::Ancestor(at) => {
-            let kept = cx.read_for(|core, at| core.focus.control_at(at), at.clone());
+            let kept = cx.read_for(|core, at| core.focus.node_at(at), at.clone());
             let kept = kept.and_then(|kept| kept.if_found());
             cx.one_of(&kept.ok_or(Unanswered::NotThere)?, read).await?
         }
@@ -324,8 +444,8 @@ pub(crate) async fn uncorrected(
             // The listener keeps the element, not a job.
             let (found, parent) = cx.read_event::<ControlRead, ParentRead>(element).await?;
             let parent = parent.as_ref().and_then(|it| it.automation_id().or_empty());
-            let object = Object::of(found, own).under(parent.map(String::as_str));
-            return Ok(Some((object, None)));
+            let control = Control::of(found, own).under(parent.map(String::as_str));
+            return Ok(Some((control, None)));
         }
         On::Element(EventObject::Msaa(object)) => {
             let named = Subject::<MsaaNodeRef>::event(object.ids(), Redirect::No);
@@ -338,5 +458,5 @@ pub(crate) async fn uncorrected(
         }
     };
     let node = found.node.clone();
-    Ok(Some((Object::of(found, own), Some(node))))
+    Ok(Some((Control::of(found, own), Some(node))))
 }

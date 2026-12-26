@@ -289,7 +289,7 @@ mod sim {
             let _ = cx.is(kept);
         };
         let presented: fn(&Cx, &FocusHandle) = |cx, kept| {
-            let _ = cx.read_for(what::presented_at, kept.at());
+            let _ = cx.read_for(crate::machinery::object::presented_at, kept.at());
         };
         let behaviours: fn(&Cx, &FocusHandle) = |cx, kept| {
             let _ = what::kept_behaviours(cx, Some(kept.at()));

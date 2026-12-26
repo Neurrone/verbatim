@@ -15,7 +15,7 @@ use super::{Commit, Instance, NodeFound, Ran, commit_and_run, corrected, left_of
 use crate::features::{EnteredRead, FocusedRead};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
-use crate::machinery::object::{self, Object};
+use crate::machinery::object::{self, Control};
 use crate::machinery::thing::Thing;
 
 property_set! {
@@ -95,7 +95,7 @@ pub(super) async fn read_and_commit(
         let mut end = ancestry.end;
         let walked = ancestry.nodes.into_iter().map(|found| {
             let node = Kept::Node(found.node.clone());
-            (Object::of(found, own), node)
+            (Control::of(found, own), node)
         });
         let mut walked: Vec<_> = walked.collect();
         // A plain focus below another window is only a hung window's, read by
@@ -121,7 +121,7 @@ pub(super) async fn read_and_commit(
         }
         let commit = Commit {
             instance,
-            focus: Object::of(found, own),
+            focus: Control::of(found, own),
             walked,
             met,
             end,
@@ -148,7 +148,7 @@ pub(super) async fn read_and_commit(
 async fn plain_above(
     cx: &mut Cx,
     held: &Walk,
-    walked: &mut Vec<(Object, Kept)>,
+    walked: &mut Vec<(Control, Kept)>,
     mut end: CrossingWalkEnd,
 ) -> Result<Option<CrossingWalkEnd>, GaveUp> {
     let own = cx.read(object::own);
@@ -174,7 +174,7 @@ async fn plain_above(
         end = match both {
             Ok((found, above)) => {
                 let node = Kept::Node(found.node.clone());
-                walked.push((Object::of(found, own), node));
+                walked.push((Control::of(found, own), node));
                 above
             }
             // A window gone since ends the chain, as a parent not read does.

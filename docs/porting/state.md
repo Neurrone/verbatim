@@ -36,7 +36,7 @@ A node's states keep only independent facts: one optional check state and one op
 
 Built as `core.focus` ([`machinery/focus/record.rs`](../../crates/verbatim-core-rewrite/src/machinery/focus/record.rs)): the committed focus with its ancestry, each entry's behaviours (`Composed`), what was last said of it (`Reported`), the review position, and the last focus accepted. Focus speech's subjects are each utterance's record in `core.utterances` (`machinery/speech.rs`). Planned:
 
-- The sleeping focus of the secure desktop, `Now::Sleeping { restore }`, taking `Live` or `Detached` only.
+- The sleeping focus of the secure desktop, which keeps the ancestry held, with its nodes or detached, to restore.
 - The last queued focus, the queue's arrival bookkeeping ("Core: the queue"), written by the reducer as each focus tell arrives, as NVDA writes its `lastQueuedFocusObject`; the committed focus keeps no copy of it ([the focus idioms](idioms-focus.md)).
 - `Column`, `ReviewMode` and `Rebuild` beside the review position, with the line keys, the review modes and the miss build; the navigator apart from the focus and the had-focus mark, shaped by [the product phase](../roadmap/focus.md), "Focus and announcements".
 

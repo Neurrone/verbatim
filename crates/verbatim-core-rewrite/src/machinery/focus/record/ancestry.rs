@@ -1,47 +1,88 @@
-//! The focus ancestry's entries, and what a report tells of them.
+//! The focus ancestry, what it holds of its reader, and what a report tells of
+//! it.
 
+use std::collections::BTreeMap;
 use std::iter;
 
-use verbatim_model::{Role, State, StateSet};
-use verbatim_protocol::peer::{AppFailure, Identity, NodeApi, NodeWindow};
+use verbatim_model::Role;
+use verbatim_protocol::peer::{AppFailure, NodeApi, NodeRef, NodeWindow};
 
-use super::{Ancestry, Instance, Kept};
-use crate::features::announcement::{Presented, Reported, Shape};
-use crate::features::{FocusRead, Placed};
-use crate::machinery::control::ControlRef;
-use crate::machinery::failure::OrEmpty as _;
-use crate::machinery::object::Object;
+use super::{Instance, LastSelection, Review};
+use crate::features::FocusSlot;
+use crate::features::announcement::Reported;
+use crate::machinery::control::Reached;
+use crate::machinery::object::Control;
 use crate::machinery::settings::AppName;
-use crate::objects::behaviours::{Behaviours, Composed, Is, Judged, Rules};
+use crate::machinery::tickets::Ticket;
 
-/// An ancestry as held, live or detached.
-#[derive(Clone, Copy, Debug)]
-pub(super) enum HeldAncestry<'a> {
-    Live(&'a Ancestry<Kept>),
-    Detached(&'a Ancestry<()>),
+/// The focus and its ancestors, nearest first. An ancestry cannot lack its
+/// focus. What was read of them stands apart from their nodes, so that it is
+/// kept when their reader ends.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub(super) struct Ancestry {
+    /// Which focus it is. A reattach keeps it, being no focus of its own.
+    pub(super) instance: Instance,
+    pub(super) focus: AncestryEntry,
+    /// Its ancestors.
+    above: Vec<AncestryEntry>,
+    /// Whether its walk ended at [`MOST_ANCESTORS`](super::MOST_ANCESTORS), so
+    /// that the desktop is above its outermost entry, whatever that one's window.
+    pub(super) limited: bool,
+    /// `None` once the reader that kept one of them ended: it is detached.
+    pub(super) nodes: Option<Nodes>,
 }
 
-/// What was read of one control of the ancestry, its behaviours, and what was
-/// said of it. It holds no reader's id, so it outlives the reader that read
-/// it.
+/// What a live ancestry holds of its reader, and what goes with that.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub(in crate::machinery::focus) struct AncestryEntry {
-    /// The API it was read through.
-    pub(super) api: NodeApi,
-    pub(super) identity: Option<Identity>,
-    pub(super) window: NodeWindow,
-    /// The name of the program serving its window, as of the commit.
-    pub(super) app: AppName,
-    /// What it reads as, as last read: by its commit, and each property since
-    /// by the last change that told it whose read did not fail
-    /// ([`Focus::read_again`](super::Focus::read_again)).
-    pub(super) read: FocusRead,
-    /// What its place alone reads.
-    pub(super) placed: Placed,
-    pub(super) composed: Composed,
-    /// Whether it is a text that is not yet an edit field here
-    /// ([`is_unported_text`]), chosen once, by its commit, as `composed` is.
-    pub(super) unported_text: bool,
+pub(super) struct Nodes {
+    /// The focus's.
+    pub(super) reach: Reach,
+    /// The ancestors', nearest first. One past its end is not kept.
+    above: Vec<Kept>,
+    /// The late results begun for this focus, one place each.
+    pub(super) late: BTreeMap<FocusSlot, Ticket>,
+}
+
+/// An ancestor's node, by which a later walk meets an MSAA ancestor, which
+/// has no runtime id, by NVDA's equality (`api.py` 98 to 147).
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub(in crate::machinery::focus) enum Kept {
+    /// The program's outpost keeps it as this node.
+    Node(#[serde(with = "crate::machinery::saved::held")] NodeRef),
+    /// It was read by the listener, which keeps nothing for Core.
+    Unkept,
+}
+
+/// Whether the program's node of the focus was found.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub(in crate::machinery::focus) enum Reach {
+    /// It was, and is watched.
+    Watched(Watched),
+    /// Its program reports another element focused.
+    Unfound,
+    /// Its program stopped answering before it was found, so the next key asks
+    /// for it again; with the ticket of the search that is out, if one is, which
+    /// goes with this focus, and beside which none is begun.
+    Unanswered(Option<Ticket>),
+}
+
+/// The focus's node, with what is kept of it while it is watched.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub(in crate::machinery::focus) struct Watched {
+    #[serde(with = "crate::machinery::saved::held")]
+    pub(in crate::machinery::focus) node: NodeRef,
+    pub(in crate::machinery::focus) watch: Ticket,
+    /// The review position in it.
+    pub(in crate::machinery::focus) review: Review,
+    /// The selection last read of its text, from its announcement on.
+    pub(in crate::machinery::focus) selection: Option<LastSelection>,
+}
+
+/// One control of the ancestry, and what was said of it.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct AncestryEntry {
+    /// It as it was read.
+    pub(super) control: Control,
     pub(super) reported: Reported,
     /// Whether the walk of a later focus met it, so that an MSAA event of it is
     /// no longer the ancestor's: NVDA's walk made a second object of it, which
@@ -180,7 +221,7 @@ impl ReportedFocus {
         &self.value
     }
 
-    pub(super) fn of(focus: &AncestryEntry) -> Self {
+    pub(super) fn of(focus: &Control) -> Self {
         Self {
             entry: ReportedEntry::of(focus),
             value: focus.read.value().map(Option::<&_>::cloned),
@@ -225,170 +266,160 @@ impl ReportedEntry {
         &self.app
     }
 
-    pub(super) fn of(entry: &AncestryEntry) -> Self {
+    pub(super) fn of(entry: &Control) -> Self {
         Self {
-            api: entry.api,
+            api: entry.api(),
             role: entry.read.role().map(Option::<&_>::copied),
             name: entry.read.name().map(Option::<&_>::cloned),
             states: entry.read.states().map(Option::<&_>::copied),
             window: entry.window.clone(),
-            app: entry.app.clone(),
+            app: entry.app().clone(),
         }
     }
 }
 
-impl<'a> HeldAncestry<'a> {
-    /// Its focus.
-    pub(super) const fn focus(self) -> &'a AncestryEntry {
-        match self {
-            Self::Live(ancestry) => &ancestry.focus,
-            Self::Detached(ancestry) => &ancestry.focus,
+impl Ancestry {
+    /// The ancestry of the focus `instance`, `focus`, reached by `reach`: above it
+    /// what its walk took, `walked`, nearest first, then what `held` has from the
+    /// place `met` on, where the walk met it. `most` is whether the walk took the most ancestors.
+    /// This alone joins the two lists, so that a node stays at its entry's place.
+    /// The late results stay with a focus that is the same control.
+    pub(super) fn join(
+        (instance, focus, reach): (Instance, AncestryEntry, Reach),
+        walked: Vec<(AncestryEntry, Kept)>,
+        most: bool,
+        held: Option<Self>,
+        met: Option<usize>,
+    ) -> Self {
+        let (mut above, mut kept): (Vec<_>, Vec<_>) = walked.into_iter().unzip();
+        let mut limited = most;
+        let mut late = BTreeMap::new();
+        if let Some(held) = held {
+            // A focus that was itself in the ancestry held is met first, and
+            // NVDA's walk goes no further.
+            let is_focus = |held: &AncestryEntry| held.control.is_same_as(&focus.control);
+            let met_again = !held.entries().any(is_focus);
+            let same = match (&held.focus.control.identity, &focus.control.identity) {
+                (Some(held), Some(new)) => held.is(new),
+                _ => false,
+            };
+            if let Some(met) = met {
+                limited = held.limited;
+                let mut entries = iter::once(held.focus).chain(held.above).skip(met);
+                above.extend(entries.next().map(|mut entry| {
+                    entry.met_again |= met_again;
+                    entry
+                }));
+                above.extend(entries);
+            }
+            if let Some(nodes) = held.nodes {
+                // The old focus's node, its watch dropped, stays its entry's
+                // if the new ancestry keeps it.
+                let node = match nodes.reach {
+                    Reach::Watched(watched) => Kept::Node(watched.node),
+                    Reach::Unfound | Reach::Unanswered(_) => Kept::Unkept,
+                };
+                if let Some(met) = met {
+                    kept.extend(iter::once(node).chain(nodes.above).skip(met));
+                }
+                if same {
+                    late = nodes.late;
+                    late.retain(|slot, _| slot.outlives_a_repeat());
+                }
+            }
         }
-    }
-
-    /// Which focus it is.
-    pub(super) const fn instance(self) -> Instance {
-        match self {
-            Self::Live(ancestry) => ancestry.instance,
-            Self::Detached(ancestry) => ancestry.instance,
-        }
-    }
-
-    /// Whether the desktop is above its outermost entry since its walk took
-    /// the most ancestors it may.
-    pub(super) const fn limited(self) -> bool {
-        match self {
-            Self::Live(ancestry) => ancestry.limited,
-            Self::Detached(ancestry) => ancestry.limited,
+        let nodes = Some(Nodes {
+            reach,
+            above: kept,
+            late,
+        });
+        Self {
+            instance,
+            focus,
+            above,
+            limited,
+            nodes,
         }
     }
 
     /// Its entries, the focus first, then each ancestor, nearest first.
-    pub(super) fn entries(self) -> Box<dyn Iterator<Item = &'a AncestryEntry> + 'a> {
-        match self {
-            Self::Live(ancestry) => {
-                let ancestors = ancestry.ancestors.iter().map(|(entry, _)| entry);
-                Box::new(iter::once(&ancestry.focus).chain(ancestors))
-            }
-            Self::Detached(ancestry) => {
-                let ancestors = ancestry.ancestors.iter().map(|(entry, ())| entry);
-                Box::new(iter::once(&ancestry.focus).chain(ancestors))
-            }
+    pub(super) fn entries(&self) -> impl DoubleEndedIterator<Item = &AncestryEntry> {
+        iter::once(&self.focus).chain(&self.above)
+    }
+
+    /// The same, to change.
+    pub(super) fn entries_mut(&mut self) -> impl Iterator<Item = &mut AncestryEntry> {
+        iter::once(&mut self.focus).chain(&mut self.above)
+    }
+
+    /// Whether its focus's node was found, `None` while it is detached.
+    pub(super) fn reach(&self) -> Option<&Reach> {
+        self.nodes.as_ref().map(|nodes| &nodes.reach)
+    }
+
+    /// The node of the entry at `place`, while one is kept.
+    pub(super) fn node(&self, place: usize) -> Option<&NodeRef> {
+        self.nodes.as_ref()?.each().nth(place)?
+    }
+}
+
+impl Nodes {
+    /// Those of a focus attached again, reached by `reach`: its ancestors keep
+    /// none.
+    pub(super) const fn reattached(reach: Reach) -> Self {
+        Self {
+            reach,
+            above: Vec::new(),
+            late: BTreeMap::new(),
         }
     }
 
-    /// Each entry's program's name, the focus's first, then each
-    /// ancestor's, nearest first.
-    pub(super) fn names(self) -> impl Iterator<Item = &'a AppName> {
-        self.entries().map(|entry| &entry.app)
+    /// Each node kept, by the places of the ancestry's entries.
+    pub(super) fn each(&self) -> impl Iterator<Item = Option<&NodeRef>> {
+        let focus = match &self.reach {
+            Reach::Watched(watched) => Some(&watched.node),
+            Reach::Unfound | Reach::Unanswered(_) => None,
+        };
+        let above = self.above.iter().map(|kept| match kept {
+            Kept::Node(node) => Some(node),
+            Kept::Unkept => None,
+        });
+        iter::once(focus).chain(above)
     }
+}
 
-    /// Whether `control` is its focus or one of its ancestors.
-    pub(super) fn holds(self, control: &Identity) -> bool {
-        let mut entries = self.entries();
-        entries.any(|entry| entry.identity.as_ref().is_some_and(|it| it.is(control)))
+impl Reach {
+    /// The focus's node, as a handle to it has it.
+    pub(super) fn found(&self) -> Reached {
+        match self {
+            Self::Watched(watched) => Some(watched.node.clone()).into(),
+            Self::Unfound => Reached::NoNode,
+            Self::Unanswered(_) => Reached::Unanswered,
+        }
     }
 }
 
 impl AncestryEntry {
-    /// A control read, of the program `app`, with its behaviours chosen, of
-    /// which nothing was said yet.
-    pub(in crate::machinery::focus) fn new(object: Object, app: AppName) -> Self {
-        let Object {
-            identity,
-            window,
-            read,
-            placed,
-            cell: _,
-            class,
-            behaviours,
-        } = object;
+    /// It as it was read.
+    pub(crate) const fn control(&self) -> &Control {
+        &self.control
+    }
+
+    /// What was last said of it.
+    pub(crate) const fn reported(&self) -> &Reported {
+        &self.reported
+    }
+}
+
+impl From<Control> for AncestryEntry {
+    /// One of which nothing was said yet.
+    fn from(control: Control) -> Self {
         Self {
-            api: class.api(),
-            identity,
-            window,
-            app,
-            unported_text: is_unported_text(class.api(), &read, behaviours),
-            read,
-            placed,
-            composed: Composed::new(behaviours),
+            control,
             reported: Reported::default(),
             met_again: false,
         }
     }
-
-    /// Whether NVDA finds it equal to the node read through `api` in
-    /// `window` as plain windows, which have no identity: two of one handle
-    /// (`Window._isEqual`, `NVDAObjects/window/__init__.py` 187 to 188).
-    pub(super) fn is_plain_window(&self, api: NodeApi, window: &NodeWindow) -> bool {
-        self.api == NodeApi::Window && api == NodeApi::Window && self.window.handle == window.handle
-    }
-
-    /// Whether NVDA finds it equal to `other`, by identity, or as plain windows.
-    pub(super) fn is_same_as(&self, other: &Self) -> bool {
-        let identities = self.identity.as_ref().zip(other.identity.as_ref());
-        identities.is_some_and(|(one, other)| one.is(other))
-            || self.is_plain_window(other.api, &other.window)
-    }
-
-    /// Whether it is the desktop window.
-    pub(super) fn is_desktop(&self) -> bool {
-        self.composed.behaviours().has(Is::Desktop)
-    }
-
-    /// The control it is, with `node`.
-    pub(super) fn control<N>(&self, node: N) -> ControlRef<N> {
-        ControlRef::new(self.identity.clone(), self.window.clone(), node)
-    }
-
-    /// What the presentability rules read of it: by the API that read it, with UI Automation's content flag or MSAA's address and
-    /// its window's system menu, a failed read of either taken as absent.
-    pub(super) fn shape(&self) -> Shape {
-        let flag = |read: Result<Option<&bool>, _>| read.or_empty() == Some(&true);
-        let identity = self.identity.as_ref();
-        match self.api {
-            NodeApi::Msaa | NodeApi::Ia2 => Shape::Object {
-                at: identity.and_then(Identity::event_ids),
-                system_menu: flag(self.read.system_menu()),
-                page: self.composed.has(Is::PageObject),
-            },
-            NodeApi::Uia if identity.is_some() => Shape::Element {
-                content: flag(self.read.is_content()),
-            },
-            NodeApi::Uia | NodeApi::Window => Shape::Unknown,
-        }
-    }
-
-    /// What it is presented as.
-    pub(super) fn presented(&self) -> Presented {
-        self.presented_as(&self.read)
-    }
-
-    /// What it is presented as when it reads as `read`.
-    pub(super) fn presented_as(&self, read: &FocusRead) -> Presented {
-        let behaviours = self.composed.behaviours();
-        let behaviours = Judged::chosen(behaviours);
-        Presented::of(read, &self.placed, behaviours, &Rules::loaded())
-    }
-}
-
-/// Whether a control that `read` as this through `api`, with `behaviours`, is a
-/// text read through MSAA that is not yet an edit field here: `IAccessible2`'s,
-/// by its role or its editable state, as NVDA chooses
-/// `EditableTextWithAutoSelectDetection` as it makes the object
-/// (`NVDAObjects/IAccessible/__init__.py` 595 to 597), whose
-/// `event_valueChange` says nothing (2019 to 2023); and any other of the edit
-/// field's role.
-// TODO(port): both as edit fields; and an MSAA edit field with neither
-// `IAccessible2` nor a caret of its own (`UnidentifiedEdit`), whose value
-// NVDA says.
-fn is_unported_text(api: NodeApi, read: &FocusRead, behaviours: Behaviours) -> bool {
-    let ia2 = api == NodeApi::Ia2;
-    let editable = |states: &StateSet| states.contains(State::Editable);
-    !behaviours.has(Is::EditableText)
-        && (ia2 || api == NodeApi::Msaa)
-        && (read.role().or_empty() == Some(&Role::EditableText)
-            || (ia2 && read.states().or_empty().is_some_and(editable)))
 }
 
 /// An ancestry entry's fields, as

@@ -6,11 +6,12 @@ use verbatim_protocol::peer::walk::{Steps, WalkStop};
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{Identity, NodeRef, Unanswered};
 
-use super::{Ancestry, AncestryEntry, Focus, SEAL};
+use super::{Ancestry, Focus, SEAL};
 use crate::machinery::as_of::{AsOf, JudgesIs, JudgesStill};
 use crate::machinery::control::{ControlRef, NodePlan, Reached};
 use crate::machinery::cx::Judging;
 use crate::machinery::focus::WatchPump;
+use crate::machinery::object::Control;
 use crate::machinery::started::StartedPlace;
 
 /// An entry's place in one commit's ancestry: 0 for the focus, 1 for the
@@ -65,7 +66,7 @@ pub(in crate::machinery::focus) struct Next(pub(super) AsOf<Focus, ()>);
 #[derive(Debug)]
 pub(in crate::machinery::focus) struct Reattach {
     pub(super) at: AsOf<Focus, ()>,
-    pub(super) ancestry: Box<Ancestry<()>>,
+    pub(super) ancestry: Box<Ancestry>,
 }
 
 /// What the focus job walks a focus's ancestry by, read once: the ancestry's
@@ -175,19 +176,15 @@ impl SoughtFocus {
 impl Next {
     /// The new focus `focus`, found as `node`: what its watch's events are
     /// about.
-    pub(in crate::machinery::focus) fn found(
-        &self,
-        focus: &AncestryEntry,
-        node: NodeRef,
-    ) -> FocusNode {
-        self.0.restamp(focus.control(()).found(node), &SEAL)
+    pub(in crate::machinery::focus) fn found(&self, focus: &Control, node: NodeRef) -> FocusNode {
+        self.0.restamp(focus.held(()).found(node), &SEAL)
     }
 }
 
 impl Reattach {
     /// As [`Next::found`], of the focus attached again.
     pub(in crate::machinery::focus) fn found(&self, node: NodeRef) -> FocusNode {
-        let focus = self.ancestry.focus.control(());
+        let focus = self.ancestry.focus.control.held(());
         self.at.restamp(focus.found(node), &SEAL)
     }
 }

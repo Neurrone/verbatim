@@ -763,8 +763,8 @@ pub fn focus_text(core: &Core) -> FocusTextKind {
     if core.focus().caret_focus().is_none() {
         return FocusTextKind::None;
     }
-    match core.focus().composed() {
-        Some(composed) if composed.edit().is_some() => FocusTextKind::Field,
+    match core.focus().focused() {
+        Some(focus) if focus.is_edit_field() => FocusTextKind::Field,
         Some(_) | None => FocusTextKind::None,
     }
 }

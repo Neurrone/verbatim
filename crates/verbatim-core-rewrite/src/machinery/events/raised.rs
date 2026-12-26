@@ -38,7 +38,8 @@ impl RaisedOn {
         match on {
             On::Focus(handle) => Self::Ancestry(handle.at(), handle.control().identity().cloned()),
             On::Ancestor(at) => {
-                let identity = focus.identity_at(&at).cloned();
+                let entry = focus.entry(&at);
+                let identity = entry.and_then(|entry| entry.control().identity.clone());
                 Self::Ancestry(at, identity)
             }
             On::Element(object) => Self::Element(object),
@@ -101,7 +102,12 @@ impl<'a> Object<'a> {
     fn of_on(on: &'a On, focus: &'a Focus) -> Self {
         match on {
             On::Focus(handle) => Self::of(focus.place(&handle.at()), handle.control().identity()),
-            On::Ancestor(at) => Self::of(focus.place(at), focus.identity_at(at)),
+            On::Ancestor(at) => Self::of(
+                focus.place(at),
+                focus
+                    .entry(at)
+                    .and_then(|entry| entry.control().identity.as_ref()),
+            ),
             On::Element(object) => Self::of_element(object),
         }
     }

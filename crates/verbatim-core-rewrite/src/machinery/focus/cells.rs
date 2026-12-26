@@ -17,7 +17,6 @@ use super::{Commit, DialogTexts};
 use crate::features::{CellRead, SelectionRead};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::OrEmpty as _;
-use crate::machinery::object::Object;
 use crate::machinery::reducer::Decision;
 
 /// The controls of a commit that are cells.
@@ -31,8 +30,8 @@ pub(super) struct Cells {
 
 impl Cells {
     /// Those of `commit`.
-    pub(super) fn of(commit: &Commit<Object>) -> Self {
-        let place = commit.walked.iter().rposition(|(object, _)| object.cell);
+    pub(super) fn of(commit: &Commit) -> Self {
+        let place = commit.walked.iter().rposition(|(control, _)| control.cell);
         let place = place.and_then(|place| u8::try_from(place.saturating_add(1)).ok());
         Self {
             focus: commit.focus.cell,

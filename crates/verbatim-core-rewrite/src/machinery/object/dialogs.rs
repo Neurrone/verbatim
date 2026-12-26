@@ -14,9 +14,11 @@ use verbatim_protocol::peer::{
 use crate::features::FocusRead;
 use crate::features::announcement::Presented;
 use crate::features::announcement::dialog::{self, BasicRead, Descendants, NameRead, Text, Words};
+use crate::machinery::as_of::AsOf;
 use crate::machinery::control::{ControlRef, Reached};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
+use crate::machinery::focus::{Focus, Place};
 use crate::machinery::reducer::{Decision, Defect, NoDialogText, PlanFault};
 use crate::machinery::thing::Thing;
 use crate::machinery::what::On;
@@ -45,6 +47,20 @@ impl Undescribed {
             control,
             automation_id: read.automation_id().or_empty().cloned(),
         })
+    }
+}
+
+impl Undescribed {
+    /// The ancestry entry `at` as one, while its commit is held, when it reads as
+    /// `read`, or as it was last read.
+    pub(super) fn at(
+        focus: &Focus,
+        at: &AsOf<Focus, Place>,
+        read: Option<&FocusRead>,
+    ) -> Option<Self> {
+        let control = focus.entry(at)?.control();
+        let read = read.unwrap_or(&control.read);
+        Self::of((read, control.behaviours()), focus.node_at(at)?)
     }
 }
 
@@ -128,7 +144,9 @@ pub(in crate::machinery) async fn described(cx: &mut Cx, on: &On) -> Described {
     let Some(at) = on.ancestry_entry() else {
         return Described::NothingToRead;
     };
-    let dialog = cx.with(false, |shared| shared.core.focus.undescribed_at(&at));
+    let dialog = cx.with(false, |shared| {
+        Undescribed::at(&shared.core.focus, &at, None)
+    });
     let Some(dialog) = dialog else {
         return Described::NothingToRead;
     };
@@ -139,7 +157,7 @@ pub(in crate::machinery) async fn described(cx: &mut Cx, on: &On) -> Described {
             return Described::Read(cx.with(true, |shared| {
                 let focus = &mut shared.core.focus;
                 focus.read_again(&at, |read, _| read.described(text))?;
-                focus.presented_at(&at)
+                Some(focus.entry(&at)?.control().presented())
             }));
         }
         Err(NoText::Late(why)) => {

@@ -452,7 +452,7 @@ impl Shared {
     /// Asks the committed focus's program for the tree of its top-level
     /// window, read with each node's location when `locations`.
     pub(super) fn dump_tree(&mut self, locations: bool, reply: Reply<DumpAnswer>) {
-        let Some(window) = self.core.focus.committed_window() else {
+        let Some(window) = self.core.focus.focused().map(|focus| focus.window.clone()) else {
             self.answer_dump(reply, Err(DumpFailed::NoFocus));
             return;
         };
