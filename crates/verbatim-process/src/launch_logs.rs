@@ -107,7 +107,7 @@ pub fn write_errors_to(folder: &Path) -> std::io::Result<()> {
 /// now on goes nowhere at once: Rust's standard output asks for its handle
 /// at each print, and takes the error of a missing one as written
 /// (`library/std/src/io/stdio.rs`, `handle_ebadf`, and
-/// `library/std/src/sys/stdio/windows.rs`, `get_handle`, at 1.100.1). The
+/// `library/std/src/sys/stdio/windows.rs`, `get_handle`, at 1.101.0). The
 /// handle itself stays open.
 ///
 /// # Errors
