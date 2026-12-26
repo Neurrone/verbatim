@@ -14,14 +14,15 @@ use crate::{Input, Leaving};
 
 pub(super) type Pairs<'a> = [(&'a str, &'a str)];
 
-/// A rate and a pitch, a voice and a rate boost, each as its text is: a
-/// number, a switch or a voice.
+/// A setting's value as `text` writes it: a switch, a number, or else a voice.
 fn value(text: &str) -> SettingValue {
-    match (text.parse(), text) {
-        (Ok(number), _) => SettingValue::Number(number),
-        (Err(_), "on") => SettingValue::Toggle(true),
-        (Err(_), "off") => SettingValue::Toggle(false),
-        (Err(_), voice) => SettingValue::Choice(voice.to_owned()),
+    match text {
+        "on" => SettingValue::Toggle(true),
+        "off" => SettingValue::Toggle(false),
+        text => text.parse().map_or_else(
+            |_not_a_number| SettingValue::Choice(text.to_owned()),
+            SettingValue::Number,
+        ),
     }
 }
 
