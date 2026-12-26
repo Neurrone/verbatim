@@ -34,18 +34,18 @@ Shorter builds after an edit, for a new worktree and on GitHub, before the phase
 
 ### Commands' keys and saved settings
 
-The keyboard hook's table built from Core's commands, the thread that saves the settings file, and a check of Verbatim's settings and keys against NVDA's. Each setting and command lands with the feature that reads it.
+The keyboard hook's table built from Core's commands, the thread that saves the settings file, and a check of Verbatim's settings and keys against NVDA's. Each setting and command lands with the feature that reads it. It is closed: the hook swallows only gestures Core has a command for, and every settings change is saved.
 
 - Depends on: the skeleton.
-- Exit: the hook swallows only gestures Core has a command for; every settings change is saved; the check runs in `cargo xtask ci`.
+- Exit, met: the hook swallows only gestures Core has a command for; every settings change is saved; the check runs in `cargo xtask ci`.
 - [Commands' keys and saved settings](roadmap/command-keys-settings.md).
 
 ### Recording fixes
 
-What an audit of the recording and its replay found missing: decisions the replay re-runs and does not compare, and lines for finding the cause of a rare bug. What changes the recordings comes first, so the scenarios are recorded again once.
+What an audit of the recording and its replay found missing: decisions the replay re-runs and does not compare, and lines for finding the cause of a rare bug. What changes the recordings comes first, so the scenarios are recorded again once. It is closed: what the replay decides again is compared, and `cargo xtask recording open` tells the rest.
 
 - Depends on: the commands' keys and saved settings, whose table of keys lands with its first part.
-- Exit: every item checked or ruled, and every committed scenario replays from a recording in the new format.
+- Exit, met: every item checked or ruled, and every committed scenario replays from a recording in the new format.
 - [Recording fixes](roadmap/recording-fixes.md).
 
 ### Speech reducer
