@@ -21,8 +21,9 @@ use verbatim_model::{CoreThread, Pid, TraceId};
 use verbatim_protocol::peer::end::{CoreEnd, ENDED_BY_CORE, EndWhy};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_recording::recorder::{Hands, Sends};
-use verbatim_windows_calls::api::MenuEnded;
 use verbatim_windows_calls::api::carrier::AfterTurns;
+use verbatim_windows_calls::api::route::Route;
+use verbatim_windows_calls::api::{HandOff, MenuEnded, Signalled};
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -55,6 +56,34 @@ enum ExitTold {
     Guardian(ExitingSignal),
     /// No one: a shell tested with no guardian.
     Unwatched,
+}
+
+/// What Core told its guardian as it quit, and whether that failed: its line in
+/// Core's log is for debugging, since the replay steps nothing of Core's exit.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ToGuardian {
+    /// That it is quitting, by the set of its event, which ended so.
+    Quitting(Signalled),
+}
+
+impl HandOff for ToGuardian {
+    fn route(&self) -> Route {
+        Route::CoreToGuardian
+    }
+}
+
+impl ToGuardian {
+    /// That Core is quitting, its event's set having `ended`.
+    fn quitting(ended: &std::io::Result<()>) -> Self {
+        Self::Quitting(match ended {
+            Ok(()) => Signalled::Set,
+            Err(error) => match error.raw_os_error() {
+                Some(code) => Signalled::Code(code),
+                None => Signalled::Text(Utf16::from(error.to_string().as_str())),
+            },
+        })
+    }
 }
 
 impl Watched {
@@ -127,7 +156,7 @@ pub(super) enum ProgramWatch {
 
 impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// Carries out Core's exit, in order: the guardian is told Core is
-    /// exiting, so that it judges only its exiting limit; what [`Self::wind_down`] does; the control plane writes what
+    /// exiting, so that it judges only its exiting limit, and Core's log says so and whether that failed; what [`Self::wind_down`] does; the control plane writes what
     /// was posted to it, the `sound: exit` frame among it, up to its bound;
     /// the log's writer drains; and the process ends with Core's code for a
     /// quit. It writes by `after`, what the thread's turns left once over, so
@@ -144,13 +173,16 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
 
     /// [`Self::leave`], in its trace, what it hands on and takes by `after`.
     fn left(&mut self, asked: verbatim_core_rewrite::Exit, after: &AfterTurns) -> ! {
-        if let ExitTold::Guardian(exiting) = &self.watched.exiting
-            && let Err(error) = exiting.set()
-        {
-            log::defect!(
-                Category::Processes,
-                %error, "Core could not tell its guardian it is exiting"
-            );
+        if let ExitTold::Guardian(exiting) = &self.watched.exiting {
+            let ended = exiting.set();
+            // Its line is all that is made of it: no channel carries it.
+            let _ = after.send(ToGuardian::quitting(&ended));
+            if let Err(error) = ended {
+                log::defect!(
+                    Category::Processes,
+                    %error, "Core could not tell its guardian it is exiting"
+                );
+            }
         }
         self.fault.at_exit(&mut self.acts);
         self.dumps.exiting();
@@ -569,4 +601,19 @@ fn end_at_quit(_dumped: DumpsFinished) -> ! {
     log::info!(Category::Processes, "Core has quit; the process ends");
     verbatim_live::core_shell::door::run::finish(verbatim_recording::recorder::quit());
     end_without_detach(CoreEnd::Stopped.code())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ToGuardian;
+
+    /// What Core told its guardian as it quit says whether that failed, with
+    /// Windows' code where it gave one.
+    #[test]
+    fn what_the_guardian_was_told_says_whether_it_failed() {
+        let written = |ended| serde_json::to_string(&ToGuardian::quitting(&ended)).unwrap();
+        assert_eq!(written(Ok(())), r#"{"quitting":"set"}"#);
+        let refused = written(Err(std::io::Error::from_raw_os_error(6)));
+        assert_eq!(refused, r#"{"quitting":{"code":6}}"#);
+    }
 }

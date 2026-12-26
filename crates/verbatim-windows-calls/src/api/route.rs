@@ -42,6 +42,11 @@ pub enum Route {
     /// What a file act of the settings' saver came to, which no line takes and
     /// Core decides nothing by: it is there for whoever reads the recording.
     SaverDid,
+    /// Core's word to its guardian that it is quitting, which no line takes. It
+    /// is given after Core's last turn, which no replay steps, so its line is for
+    /// debugging: without it, a Verbatim that starts again after Exit cannot be
+    /// explained.
+    CoreToGuardian,
     /// What Core's turns give speech.
     ToSpeech,
     /// What anything else gives speech: the keyboard hook, whose posts write
@@ -84,7 +89,8 @@ impl Route {
     /// Whether an item on it is posted from outside its thread's turns, by
     /// something only the live run meets: Windows, another thread or the log's
     /// callback. The replay makes none of these, whichever thread
-    /// posts one, and takes each from its line. Any other is a turn's or a
+    /// posts one, and takes each from its line; nor what Core tells its guardian
+    /// once its turns are over. Any other is a turn's or a
     /// callback's own, which the replay makes and holds against its line.
     #[must_use]
     pub const fn outside(self) -> bool {
@@ -95,7 +101,8 @@ impl Route {
             | Self::SpeechInbox
             | Self::UnstartedWorker
             | Self::SaverDid
-            | Self::ReaderRecording => true,
+            | Self::ReaderRecording
+            | Self::CoreToGuardian => true,
             Self::SpeechToCore
             | Self::CoreToReader
             | Self::ReaderToCore
