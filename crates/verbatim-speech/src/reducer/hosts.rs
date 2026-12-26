@@ -20,6 +20,8 @@ use verbatim_model::synth::{
 
 mod changing;
 
+use changing::Held;
+
 /// How long a host may owe a message, with a read of it in flight, before it
 /// is judged hung. A synthesizer produces audio many times faster than real
 /// time, so this long without a message is never normal.
@@ -60,10 +62,7 @@ pub(super) struct Running {
     synthesizer: SynthId,
     /// Its settings, as the host that last started told them.
     settings: Vec<SettingDescriptor>,
-    /// The values its next host is given: those its host last told, with each
-    /// asked of it since, less each that a host was lost at as it started
-    /// again.
-    values: Values,
+    values: Held,
     /// Core's newest request, until it is answered. One it replaces is not.
     asked: Option<RequestNumber>,
     pub(super) host: Host,
@@ -156,7 +155,7 @@ pub(super) enum Ending {
 }
 
 /// How a host that was starting is let go of.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum LetGo {
     /// It was never launched.
     Unlaunched,
@@ -193,6 +192,14 @@ impl Up {
                 }
             }
             Owes::Since { owed, .. } => owed.push(item),
+        }
+    }
+
+    /// The setting it owes first, with the value it was given.
+    fn first_setting(&self) -> Option<(SettingId, SettingValue)> {
+        match self.owed().next()? {
+            Owed::Setting(id, value) => Some((id.clone(), value.clone())),
+            Owed::Ready | Owed::Speak { .. } | Owed::Drain(_) => None,
         }
     }
 
@@ -347,10 +354,8 @@ impl State {
     }
 }
 
-/// Takes `lost`, each a value a host was lost at, out of the `values` that the
-/// next start of `synthesizer` gives, and logs which they are. A setting given
-/// another value since stays.
-fn leave_out(synthesizer: &SynthId, values: &mut Values, lost: &[(SettingId, SettingValue)]) {
+/// Logs which settings the next start of `synthesizer` goes without.
+fn left_out(synthesizer: &SynthId, lost: &[(SettingId, SettingValue)]) {
     let dropped: Vec<_> = lost.iter().map(|(id, _)| id).collect();
     log::warning!(
         Category::Synthesizers,
@@ -358,7 +363,6 @@ fn leave_out(synthesizer: &SynthId, values: &mut Values, lost: &[(SettingId, Set
         ?dropped,
         "the synthesizer's next start goes without these settings"
     );
-    values.retain(|held| !lost.contains(held));
 }
 
 /// The value of `id` among `values`.
@@ -434,7 +438,8 @@ impl Step<'_> {
         host
     }
 
-    /// Starts the running synthesizer's host again, with the values it ran.
+    /// Starts the running synthesizer's host again, for something to say. It is
+    /// given the values held once it is ready.
     pub(super) fn start_again(&mut self) {
         let Synth::Running(running) = &self.state.synth else {
             return;
@@ -523,6 +528,7 @@ impl Step<'_> {
             return;
         };
         self.close_pipe(host);
+        self.failed_at(up.first_setting(), None, why);
         if let Some(generation) = up.speaking() {
             self.hand_back(generation, &format!("the synthesizer host ended: {why}"));
         }
@@ -559,21 +565,12 @@ impl Step<'_> {
                     "the synthesizer's host did not start again"
                 );
                 let host = std::mem::replace(&mut running.host, Host::Gone);
-                if let Host::Restarting { link, .. } = host {
-                    // One lost was at the first it had not answered, and the
-                    // next goes without that. One too slow is no setting's
-                    // fault: the next is given them all again.
-                    if let (LetGo::Lost, Some(at)) = (how, link.unanswered().first()) {
-                        self.unstarted(&running.synthesizer, Some(&at.0), why);
-                        leave_out(
-                            &running.synthesizer,
-                            &mut running.values,
-                            std::slice::from_ref(at),
-                        );
-                    }
+                self.state.synth = Synth::Running(running);
+                if let Host::Restarting { mut link, .. } = host {
+                    let at = link.up_mut().and_then(|up| up.first_setting());
+                    self.failed_at(at, Some(how), why);
                     self.let_go(&link, how);
                 }
-                self.state.synth = Synth::Running(running);
                 // What it was started for ends, and the next utterance tries
                 // again.
                 let why = format!("the synthesizer host did not start again: {why}");
@@ -592,7 +589,7 @@ impl Step<'_> {
     /// before any, and tells the plane.
     fn unstarted(&mut self, synthesizer: &SynthId, at: Option<&SettingId>, why: &str) -> Unstarted {
         let step = match at {
-            Some(setting) => format!("applying the saved setting {setting}"),
+            Some(setting) => format!("applying the setting {setting}"),
             None => "starting".to_owned(),
         };
         let unstarted = Unstarted {
@@ -628,7 +625,8 @@ impl Step<'_> {
         if !left.is_empty() || unanswered.is_empty() {
             return self.try_next(request, left, tried, due);
         }
-        leave_out(&trying.synthesizer, &mut trying.settings, &unanswered);
+        trying.settings.retain(|held| !unanswered.contains(held));
+        left_out(&trying.synthesizer, &unanswered);
         self.try_next(request, VecDeque::from([trying]), tried, due);
     }
 
@@ -664,8 +662,8 @@ impl Step<'_> {
         match (owed, frame) {
             (Owed::Ready, FromHost::Ready(description)) => self.ready(description),
             (Owed::Ready, FromHost::Unavailable(why)) => return Err(why),
-            (Owed::Setting(id, _), FromHost::SettingApplied { refused, values }) => {
-                self.applied(id, refused, values);
+            (Owed::Setting(id, value), FromHost::SettingApplied { refused, values }) => {
+                self.applied(id, &value, refused, values);
             }
             (Owed::Drain(drained), frame) if frame.part() == Some(drained) => {
                 if matches!(frame, FromHost::Done(_) | FromHost::Failed(..)) {
@@ -779,7 +777,7 @@ impl Step<'_> {
         self.answered();
         let wanted = match &self.state.synth {
             Synth::Starting(attempt) => attempt.trying.settings.clone(),
-            Synth::Running(running) => running.values.clone(),
+            Synth::Running(running) => running.values.values(),
             Synth::Unasked | Synth::Failed => return,
         };
         let mut given = Vec::new();
@@ -837,9 +835,18 @@ impl Step<'_> {
         }));
     }
 
-    /// The host answered the setting `id`, and runs `values`.
-    fn applied(&mut self, id: SettingId, refused: Option<String>, values: Values) {
+    /// The host answered the setting `id` given `value`, and runs `values`.
+    fn applied(
+        &mut self,
+        id: SettingId,
+        value: &SettingValue,
+        refused: Option<String>,
+        values: Values,
+    ) {
         self.answered();
+        if let Synth::Running(running) = &mut self.state.synth {
+            running.values.answered(&id, value);
+        }
         if let Some(why) = refused {
             let runs = value_of(&id, &values);
             self.refused(id, why, runs.as_ref());
@@ -851,7 +858,7 @@ impl Step<'_> {
         if let Synth::Running(running) = &mut self.state.synth
             && !running.owes_a_setting()
         {
-            running.values = values;
+            running.values = Held::told(values);
         }
         self.answer();
     }
@@ -904,7 +911,7 @@ impl Step<'_> {
         self.state.synth = Synth::Running(Running {
             synthesizer,
             settings,
-            values,
+            values: Held::told(values),
             asked,
             host: Host::Up(up),
         });

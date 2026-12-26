@@ -48,6 +48,20 @@ fn begins(bench: &mut Bench, host: u64) -> Vec<Effect> {
     bench.read(host, vec![ready()])
 }
 
+/// The start of `host` runs out of time, after the exits of hosts before it,
+/// which ends the utterance it was for as failed.
+fn too_slow(bench: &mut Bench, host: u64) {
+    for _ in 0..3 {
+        bench.timer();
+        if let [(_, spoken)] = bench.ends()[..] {
+            assert!(!spoken);
+            bench.reading.remove(&HostNumber(host));
+            return;
+        }
+    }
+    panic!("the start of host {host} is never late");
+}
+
 /// The value goes to the host before the words that follow it, and is answered
 /// with everything that runs and can be set. A setting not named keeps its
 /// value.
@@ -96,16 +110,12 @@ fn of_several_requests_the_newest_is_answered_once_nothing_is_owed() {
         given(&ask(&mut bench, 3, &[("rate", 60)])),
         [set(1, "rate", 60)]
     );
-    // The rate is held already: the pitch alone is sent.
-    let effects = ask(&mut bench, 4, &[("rate", 60), ("pitch", 45)]);
+    let effects = ask(&mut bench, 4, &[("pitch", 45)]);
     assert_eq!(given(&effects), [set(1, "pitch", 45)]);
     let first = bench.read(1, vec![applied(&[("rate", 55), ("pitch", 50)])]);
     assert_eq!(answers(&first), []);
     // An answer with others owed does not stand for what was asked since.
-    assert_eq!(
-        given(&ask(&mut bench, 5, &[("rate", 60), ("pitch", 45)])),
-        []
-    );
+    assert_eq!(given(&ask(&mut bench, 5, &[("pitch", 45)])), []);
     let second = bench.read(1, vec![applied(&[("rate", 60), ("pitch", 50)])]);
     assert_eq!(answers(&second), []);
     let runs = [("rate", 60), ("pitch", 45)];
@@ -277,6 +287,107 @@ fn a_host_hung_at_a_new_value_is_replaced() {
     assert_eq!(to_hosts(&bench.say(1, "Rate 55")), [launch(2, "espeak")]);
     let effects = begins(&mut bench, 2);
     assert_eq!(given(&effects)[0], set(2, "rate", 55));
+}
+
+/// The same again: no host has answered for the value, so it is left out as one
+/// a host died at is, and what is said next is heard.
+#[test]
+fn a_new_value_hosts_hang_at_twice_is_left_out() {
+    let mut bench = Bench::speaking();
+    ask(&mut bench, 2, &[("rate", 55)]);
+    bench.timer();
+    bench.reading.remove(&HostNumber(1));
+    bench.say(1, "Rate 55");
+    begins(&mut bench, 2);
+    too_slow(&mut bench, 2);
+    assert_eq!(to_hosts(&bench.say(2, "two")), [launch(3, "espeak")]);
+    let effects = begins(&mut bench, 3);
+    assert_eq!(given(&effects), [set(3, "pitch", 50)]);
+    let runs = [("rate", 50), ("pitch", 50)];
+    let effects = bench.read(3, vec![applied(&runs)]);
+    assert_eq!(answers(&effects), answer(2, &runs));
+    assert_eq!(words(&effects), said(0, "two"));
+}
+
+/// A value first given to a host that is starting has failed once when that is
+/// lost, so the next is given it too, and the one after goes without.
+#[test]
+fn a_new_value_first_given_to_a_starting_host_has_two_tries() {
+    let mut bench = Bench::speaking();
+    bench.lost(1);
+    ask(&mut bench, 2, &[("rate", 55)]);
+    for host in [2, 3] {
+        bench.say(host, "words");
+        let effects = begins(&mut bench, host);
+        assert_eq!(given(&effects)[0], set(host, "rate", 55));
+        bench.lost(host);
+    }
+    bench.say(4, "words");
+    assert_eq!(given(&begins(&mut bench, 4)), [set(4, "pitch", 50)]);
+}
+
+/// A new value the host has answered is one that has run, though another is
+/// still owed: a host too slow at it later costs it nothing.
+#[test]
+fn a_value_answered_with_another_owed_has_run() {
+    let mut bench = Bench::speaking();
+    ask(&mut bench, 2, &[("rate", 55)]);
+    ask(&mut bench, 3, &[("pitch", 45)]);
+    bench.read(1, vec![applied(&[("rate", 55), ("pitch", 50)])]);
+    bench.lost(1);
+    for host in [2, 3, 4] {
+        bench.say(host, "words");
+        let effects = begins(&mut bench, host);
+        assert_eq!(given(&effects)[0], set(host, "rate", 55));
+        too_slow(&mut bench, host);
+    }
+}
+
+/// The rate was dropped with nothing left to say, so no request was answered.
+/// A step of the pitch, which names the pitch alone, does not bring it back.
+#[test]
+fn a_value_dropped_with_no_answer_is_not_given_for_another_settings_change() {
+    let mut bench = Bench::speaking();
+    ask(&mut bench, 2, &[("rate", 55)]);
+    bench.say(1, "Rate 55");
+    bench.lost(1);
+    begins(&mut bench, 2);
+    assert_eq!(answers(&bench.lost(2)), []);
+    ask(&mut bench, 3, &[("pitch", 45)]);
+    bench.say(2, "Pitch 45");
+    assert_eq!(given(&begins(&mut bench, 3)), [set(3, "pitch", 45)]);
+    let runs = [("rate", 50), ("pitch", 45)];
+    let effects = bench.read(3, vec![applied(&runs)]);
+    assert_eq!(answers(&effects), answer(3, &runs));
+}
+
+/// A restart drops a value that ran, of which Core is not told. Asked for as
+/// the value it had, it is given to the host.
+#[test]
+fn a_value_a_restart_dropped_is_given_when_asked_again() {
+    let mut bench = Bench::speaking();
+    bench.lost(1);
+    bench.say(1, "one");
+    begins(&mut bench, 2);
+    bench.lost(2);
+    bench.say(2, "two");
+    assert_eq!(given(&begins(&mut bench, 3)), [set(3, "pitch", 50)]);
+    bench.read(3, vec![applied(&[("rate", 30), ("pitch", 50)])]);
+    let effects = ask(&mut bench, 2, &[("rate", 50)]);
+    assert_eq!(given(&effects), [set(3, "rate", 50)]);
+}
+
+/// Words that wait behind a part when a change comes are heard with the new
+/// value, given to the host ahead of them.
+#[test]
+fn words_not_yet_given_to_the_host_are_said_with_the_new_value() {
+    let mut bench = Bench::speaking();
+    assert_eq!(words(&bench.say(1, "one")), said(0, "one"));
+    assert_eq!(words(&bench.say(2, "two")), []);
+    let effects = ask(&mut bench, 2, &[("rate", 55)]);
+    assert_eq!(given(&effects), [set(1, "rate", 55)]);
+    assert_eq!(words(&effects), []);
+    assert_eq!(words(&bench.synthesized(1, 0)), said(1, "two"));
 }
 
 /// Another synthesizer, several, or any while none runs yet or none could

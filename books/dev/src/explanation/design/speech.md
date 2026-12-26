@@ -82,14 +82,14 @@ A synthesizer runs in a process of its own, so its crash or hang ends no more th
 - What the host had given whole plays on. The part it owed is said again from the last place reached, by the next host.
 - An utterance outlives one such end. At a second it ends as failed.
 - The next host is started only when there is something to say, with the values the last one ran. If that fails, the utterance it was started for ends as failed, and the next one tries again. No other synthesizer is tried.
-- A restart lost at a setting costs that value alone. One too slow costs none, since a busy machine is no fault of a setting (Claude, 2026-12-23). So an engine that dies at every setting still ends up speaking.
+- A restart lost at a setting that has run costs that value alone. One too slow costs it nothing, since a busy machine is no fault of a setting (Claude, 2026-12-23). So an engine that dies at every setting still ends up speaking. A value just asked for has a rule of its own, below.
 
 **A changed setting** ([`changing.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-speech/src/reducer/hosts/changing.rs)) comes in a later request, which names the running synthesizer and the values to change.
 
-- A value that differs is held as the next host's and given to the one that runs, ahead of the words that follow. One a setting cannot have is logged and not given.
-- Only the newest request is answered, with all that runs, once a host that has started owes no setting. That is at once where nothing differs.
+- A value that differs is held as the next host's and given to the one that runs, ahead of all words not yet given to it: those already waiting are said with the new value too. One a setting cannot have is logged and not given.
+- Only the newest request is answered, with all that runs, those of the requests it replaced included. That is once a host that has started owes no setting: at once where nothing differs, and after the part it is speaking, if any, where something does.
 - With no host up, none is started for a value alone. The next words start it, and the request is answered then.
-- A host lost at a new value is followed by one given it again, since the loss may not be the value's fault. A second loss drops it, and the answer says so.
+- A new value, one that no host has answered for, is dropped at its second failure: a host that dies, hangs or is too slow at it. The next host is given it again after the first, since that may not be the value's fault. So it is too where the first host given it was one starting again (Claude, 2026-12-27). The next answer says what runs in its place. A dropped value comes back only when it is asked for again.
 
 **A host exits** when its pipe is closed; Core's shell ends one that has not exited within a second. Its pipe's memory is kept until the read in flight has completed.
 

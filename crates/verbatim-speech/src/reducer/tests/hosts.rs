@@ -328,7 +328,7 @@ fn a_host_that_dies_at_every_setting_runs_once_none_is_left() {
         assert_eq!(given(&bench.read(host, vec![ready()])), values(left));
         let (effects, lines) = verbatim_test_log::logged(|| bench.lost(host));
         assert_eq!(bench.ends(), [(host - 1, false)]);
-        let step = format!("applying the saved setting {setting}");
+        let step = format!("applying the setting {setting}");
         assert_eq!(unstarted(&effects), [("espeak".to_owned(), step)]);
         let left_out = lines.iter().find(|line| {
             line.kind == verbatim_log::LineKind::Warning && line.message.contains("goes without")
