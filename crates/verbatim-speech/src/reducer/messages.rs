@@ -20,7 +20,7 @@ use crate::driver::SoundCue;
 use crate::hosting::{self, Samples};
 pub use crate::hosting::{HostDescription, ToHost};
 use crate::render::Handed;
-use verbatim_model::synth::{RunningSynth, SettingId, SynthId, Unstarted, Wanted};
+use verbatim_model::synth::{RunningSynth, SettingId, SynthId, SynthRequest, Unstarted};
 
 /// The number of a host the reducer asked for, never reused. Its process is
 /// Core's shell's, its pipe the reducer's shell's.
@@ -43,15 +43,14 @@ pub enum Input {
 pub enum ToSpeech {
     /// Core's shell says something.
     Say(Box<Say>),
-    /// The first time, Core has these synthesizers tried in order. Later, it
-    /// names the one that runs, with the settings to change: one not named
-    /// keeps its value.
+    /// Core has a synthesizer started, once and first, and later the one that
+    /// runs changed.
     ApplySpeech {
         /// The number its answer names. A newer request takes the place of
         /// one not yet answered, which gets no answer.
         request: RequestNumber,
-        /// Each with its settings.
-        synthesizers: Vec<Wanted>,
+        /// Which of the two, with what it takes.
+        asked: SynthRequest,
     },
     /// Everything said ends.
     StopAllSpeech,

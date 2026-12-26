@@ -159,6 +159,11 @@ pub struct SpeechConfig {
     /// (`nvda/source/speech/manager.py` 34 to 36,
     /// `_shouldCancelExpiredFocusEvents`).
     pub drop_stale_focus_speech: bool,
+    /// NVDA's "Trim leading silence in speech audio", on by default: the
+    /// silence a synthesizer starts each part of its speech with is not
+    /// played. It holds for a synthesizer as it is started
+    /// (`nvda/source/nvwave.py` 259 to 264).
+    pub trim_leading_silence: bool,
     /// Per-synthesizer setting values, keyed by synthesizer id and then by
     /// setting id, so switching synths never loses the other synth's values.
     pub synth_settings: BTreeMap<String, BTreeMap<String, ConfigValue>>,
@@ -169,6 +174,7 @@ impl Default for SpeechConfig {
         Self {
             synthesizer: None,
             drop_stale_focus_speech: true,
+            trim_leading_silence: true,
             synth_settings: BTreeMap::new(),
         }
     }

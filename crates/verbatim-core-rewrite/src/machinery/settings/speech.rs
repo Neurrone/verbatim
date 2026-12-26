@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 
 use verbatim_model::synth::{
-    RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId, Wanted,
+    RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId, SynthRequest, Wanted,
 };
 use verbatim_model::{ShownValue, TraceId};
 use verbatim_protocol::peer::{EventKind, RequestNumber};
@@ -292,7 +292,7 @@ impl Shared {
         runs.asked = Some(Asked { request, values });
         self.effects.push(Effect::ApplySpeech {
             request,
-            synthesizers: vec![wanted],
+            asked: SynthRequest::Change(wanted),
         });
     }
 

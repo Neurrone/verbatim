@@ -219,10 +219,7 @@ impl Step<'_> {
     fn take_item(&mut self, item: ToSpeech) {
         match item {
             ToSpeech::Say(say) => self.say(*say),
-            ToSpeech::ApplySpeech {
-                request,
-                synthesizers,
-            } => self.apply(request, synthesizers),
+            ToSpeech::ApplySpeech { request, asked } => self.apply(request, asked),
             ToSpeech::StopAllSpeech => self.stop(&UtteranceEnding::Cancelled),
             ToSpeech::DropStaleSpeech(stale) => self.drop_stale(&stale),
             ToSpeech::Launched(host) => self.launched(host),

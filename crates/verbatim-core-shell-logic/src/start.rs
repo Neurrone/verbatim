@@ -279,7 +279,7 @@ mod tests {
     use super::{BadReadyName, ready_name, warn_of_numbers};
     use verbatim_config::{Loaded, Settings};
     use verbatim_core_rewrite::{Effect, Input, Integrity};
-    use verbatim_model::synth::{SettingId, SettingValue, SynthId, Wanted};
+    use verbatim_model::synth::{SettingId, SettingValue, SynthId, SynthRequest, Wanted};
     use verbatim_protocol::peer::{ProcessRun, Time};
 
     /// The settings of the file `text`.
@@ -311,10 +311,20 @@ mod tests {
         });
         assert_eq!(reducer.windows(), Some(26100));
         let mut effects = reducer.step(Input::Time, Time(u64::MAX / 2)).into_effects();
-        let Effect::ApplySpeech { synthesizers, .. } = effects.remove(0) else {
+        let Effect::ApplySpeech {
+            asked:
+                SynthRequest::Start {
+                    first,
+                    mut fallbacks,
+                    ..
+                },
+            ..
+        } = effects.remove(0)
+        else {
             panic!("{effects:?}");
         };
-        synthesizers
+        fallbacks.insert(0, first);
+        fallbacks
     }
 
     /// The reducer Core starts with knows the Windows it runs on, and asks for

@@ -35,7 +35,7 @@ use verbatim_core_shell::shell::Item;
 use verbatim_core_shell::speech::children::{HostChildren, HostInbox, HostItem};
 use verbatim_core_shell::speech::reducing::{self, ForSpeech};
 use verbatim_core_shell::speech::telling::Told;
-use verbatim_model::synth::Wanted;
+use verbatim_model::synth::{SynthRequest, Wanted};
 use verbatim_model::{
     KeySeq, Origin, OutputDevice, TraceId, UtteranceEnding, UtteranceId, UtteranceSegment,
 };
@@ -406,7 +406,7 @@ impl Rig {
     fn apply(&mut self, synths: &[&str]) {
         self.post(ToSpeech::ApplySpeech {
             request: RequestNumber(NonZeroU64::MIN),
-            synthesizers: synths.iter().map(|synth| wanted(synth)).collect(),
+            asked: starting(synths),
         });
         let last = SynthId::new(*synths.last().expect("a synthesizer"));
         self.until(&Heard::Applied(last));
@@ -486,6 +486,16 @@ fn memory() -> Memory {
     Memory::clocked(core, clock).expect("a recorder")
 }
 
+/// A start of the first of `synths` that can.
+fn starting(synths: &[&str]) -> SynthRequest {
+    let mut synths = synths.iter().map(|synth| wanted(synth));
+    SynthRequest::Start {
+        first: synths.next().expect("a synthesizer"),
+        fallbacks: synths.collect(),
+        trim_leading_silence: true,
+    }
+}
+
 fn wanted(synth: &str) -> Wanted {
     Wanted {
         synthesizer: SynthId::new(synth),
@@ -542,10 +552,10 @@ fn assert_a_raised_rate_shortens_words(synth: &str) {
     let rate = (SettingId::new("rate"), SettingValue::Number(100));
     rig.post(ToSpeech::ApplySpeech {
         request: RequestNumber(NonZeroU64::new(2).expect("a number")),
-        synthesizers: vec![Wanted {
+        asked: SynthRequest::Change(Wanted {
             settings: vec![rate],
             ..wanted(synth)
-        }],
+        }),
     });
     rig.say(2, WORDS, 1);
     rig.until(&Heard::Applied(SynthId::new(synth)));
@@ -574,7 +584,7 @@ fn no_host_launched_is_no_speech() {
     let mut rig = Rig::with(exe, MixerBuilder::silent(SETTINGS));
     rig.post(ToSpeech::ApplySpeech {
         request: RequestNumber(NonZeroU64::MIN),
-        synthesizers: vec![wanted("one"), wanted("two")],
+        asked: starting(&["one", "two"]),
     });
     rig.until(&Heard::NoSpeech(2, true));
     assert!(rig.wrote("LaunchFailed"));

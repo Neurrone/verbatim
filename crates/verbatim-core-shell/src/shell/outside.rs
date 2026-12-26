@@ -16,7 +16,7 @@ use verbatim_core_shell_logic::{ExitRead, RunOpened};
 use verbatim_input::{HookTable, TableGeneration};
 use verbatim_live::core_shell::door::launch::Kept;
 use verbatim_log::{Category, SpanKind};
-use verbatim_model::synth::Wanted;
+use verbatim_model::synth::SynthRequest;
 use verbatim_model::{HookForeground, Pid, TraceId, UtteranceId};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::recording::ToGuardian;
@@ -181,11 +181,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.devices.speak(ToSpeech::DropStaleSpeech(ids), by);
     }
 
-    fn apply_speech(&mut self, request: RequestNumber, synthesizers: Vec<Wanted>, by: &impl Hands) {
-        let applied = ToSpeech::ApplySpeech {
-            request,
-            synthesizers,
-        };
+    fn apply_speech(&mut self, request: RequestNumber, asked: SynthRequest, by: &impl Hands) {
+        let applied = ToSpeech::ApplySpeech { request, asked };
         self.devices.speak(applied, by);
     }
 

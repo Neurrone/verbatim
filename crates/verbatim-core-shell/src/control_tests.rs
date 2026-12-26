@@ -20,6 +20,7 @@ use verbatim_core_rewrite::{
 };
 use verbatim_input::RaisedGesture;
 use verbatim_live::core_shell::door::launch::OutpostOptions;
+use verbatim_model::synth::SynthRequest;
 use verbatim_model::{Earcon, GestureId, Pid, TraceId, WindowHandle};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::fixtures::request;
@@ -426,8 +427,11 @@ impl Devices for Noting {
         if let (Some(plane), ToSpeech::Say(said)) = (&self.3, &item) {
             let _ = plane.post(Broadcast::speech_started(said.handed.id(), Time(0)));
         }
-        if let ToSpeech::ApplySpeech { synthesizers, .. } = &item {
-            self.note(format!("apply speech of {}", synthesizers.len()));
+        if let ToSpeech::ApplySpeech { asked, .. } = &item {
+            let SynthRequest::Start { fallbacks, .. } = asked else {
+                panic!("nothing asks for a change: {asked:?}");
+            };
+            self.note(format!("apply speech of 1 and {}", fallbacks.len()));
         }
     }
 
@@ -661,7 +665,7 @@ fn each_steps_view_is_published_to_the_devices_before_its_effects() {
     let noted = noted.lock().expect("noted");
     let noted_steps = [
         "publish None",
-        "apply speech of 2",
+        "apply speech of 1 and 1",
         "play Start core-1:1",
         "play Error listener-1.1:7",
         "publish None",
@@ -895,7 +899,7 @@ fn a_panic_as_core_leaves_ends_it_as_one_in_its_loop_does() {
     assert_eq!(
         asked,
         [
-            "apply speech of 2",
+            "apply speech of 1 and 1",
             "play Start core-1:1",
             "stop keys",
             "end menu",

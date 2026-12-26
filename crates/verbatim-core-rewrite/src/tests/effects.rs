@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::stroke::SentTransition;
-use verbatim_model::synth::{RunningSynth, SynthId, Wanted};
+use verbatim_model::synth::{RunningSynth, SynthId, SynthRequest, Wanted};
 use verbatim_model::{SegmentContent, UtteranceId, WindowHandle};
 use verbatim_protocol::peer::batch::{Activate, Batch, Done, Op, Results, StepOutcome, Vitals};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
@@ -71,13 +71,11 @@ impl Rig {
                 return None;
             }
             Effect::DropStaleSpeech(utterances) => dropped_stale(&utterances),
-            Effect::ApplySpeech {
-                request,
-                synthesizers,
-            } => {
-                let applied = applied(&synthesizers);
+            Effect::ApplySpeech { request, asked } => {
+                let starts = matches!(asked, SynthRequest::Start { .. });
+                assert_eq!(starts, request == crate::core::SPEECH_REQUEST);
+                let (applied, first) = applied(asked);
                 if self.synthesizer == Synthesizer::RunsAtOnce {
-                    let first = synthesizers.into_iter().next().expect("one is asked for");
                     self.shell.push_back(runs(request, &first.synthesizer.0));
                 }
                 applied
@@ -458,8 +456,16 @@ pub(super) fn runs(request: RequestNumber, synthesizer: &str) -> Input {
     }
 }
 
-/// The synthesizers asked for, in order, each with its settings.
-fn applied(synthesizers: &[Wanted]) -> String {
+/// The synthesizers asked for, in order, each with its settings, and the first.
+fn applied(asked: SynthRequest) -> (String, Wanted) {
+    let (first, fallbacks, trims) = match asked {
+        SynthRequest::Start {
+            first,
+            fallbacks,
+            trim_leading_silence,
+        } => (first, fallbacks, trim_leading_silence),
+        SynthRequest::Change(wanted) => (wanted, Vec::new(), true),
+    };
     let one = |wanted: &Wanted| {
         let settings = wanted.settings.iter();
         let settings = settings.map(|(id, value)| format!("{id} {value:?}"));
@@ -469,8 +475,12 @@ fn applied(synthesizers: &[Wanted]) -> String {
             .collect::<Vec<_>>()
             .join(" ")
     };
-    let asked: Vec<_> = synthesizers.iter().map(one).collect();
-    format!("apply speech {}", asked.join(", "))
+    let asked: Vec<_> = std::iter::once(&first).chain(&fallbacks).map(one).collect();
+    let untrimmed = if trims { "" } else { ", not trimmed" };
+    (
+        format!("apply speech {}{untrimmed}", asked.join(", ")),
+        first,
+    )
 }
 
 /// A decision Core logged, as a line: a peer by its name, a job that gave

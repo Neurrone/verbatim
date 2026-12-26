@@ -49,7 +49,7 @@ pub use text::{Untimed, assemble, header_text};
 /// checkpoint holds, the sounds' volume in and the profile stack out, did not
 /// raise it: no kept recording holds a checkpoint, and an older dump is not kept
 /// readable (Claude, 2026-12-27).
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

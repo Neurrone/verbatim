@@ -1,6 +1,8 @@
 //! What a load refuses: each fact of the tables broken in turn, and a file of another
 //! kind or version.
 
+use verbatim_recording::line::VERSION;
+
 use super::*;
 
 /// Seals a recording of the Core `pid`, and gives a way to break it: the refusal of a
@@ -160,16 +162,18 @@ fn a_broken_row_fails_the_load() {
 fn a_file_of_another_kind_or_version_is_refused() {
     let (folder, broken) = breaks("recording-db-version", 17);
     let foreign = "not a Verbatim recording, or one made before version 1";
-    let other = "a recording of version 4; this build reads version 3";
-    let old = "a recording of version 0; this build reads version 3";
+    let next = VERSION + 1;
+    let other = format!("a recording of version {next}; this build reads version {VERSION}");
+    let another = format!("PRAGMA user_version = {next}");
+    let old = format!("a recording of version 0; this build reads version {VERSION}");
     for (sql, why) in [
         ("PRAGMA application_id = 0", foreign),
         (
             "PRAGMA application_id = 0; PRAGMA user_version = 29",
             foreign,
         ),
-        ("PRAGMA user_version = 4", other),
-        ("PRAGMA user_version = 0; DROP TABLE line", old),
+        (&another, &other),
+        ("PRAGMA user_version = 0; DROP TABLE line", &old),
     ] {
         assert_eq!(broken(sql), why, "{sql}");
         let path = folder.path().join(DATABASE);

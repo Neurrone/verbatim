@@ -13,7 +13,7 @@ use verbatim_control::protocol::{Frame, LatencyRecord, ReplyPayload, Request};
 use verbatim_core_rewrite::SpeechProgress;
 use verbatim_core_shell_logic::speech;
 use verbatim_live::core_shell::door::link::{RootPort, Woke};
-use verbatim_model::synth::{RunningSynth, SettingId, SynthId, Unstarted, Wanted};
+use verbatim_model::synth::{RunningSynth, SettingId, SynthId, SynthRequest, Unstarted, Wanted};
 use verbatim_model::{
     CallerUtteranceId, Earcon, KeySeq, OutputDevice, SpeechMark, TraceId, UtteranceSegment,
 };
@@ -142,13 +142,17 @@ impl Rig {
 }
 
 fn asking(request: RequestNumber, synths: &[&str]) -> ToSpeech {
-    let wanted = synths.iter().map(|synth| Wanted {
+    let mut wanted = synths.iter().map(|synth| Wanted {
         synthesizer: SynthId::new(*synth),
         settings: Vec::new(),
     });
     ToSpeech::ApplySpeech {
         request,
-        synthesizers: wanted.collect(),
+        asked: SynthRequest::Start {
+            first: wanted.next().expect("a synthesizer"),
+            fallbacks: wanted.collect(),
+            trim_leading_silence: true,
+        },
     }
 }
 

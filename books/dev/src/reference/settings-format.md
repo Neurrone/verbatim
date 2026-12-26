@@ -88,8 +88,12 @@
   never loses the other synth's values. `drop_stale_focus_speech`, on by
   default, drops a focus's announcement once the focus has left it; off,
   only what stops all speech cuts it, as with NVDA's "Attempt to cancel
-  speech for expired focus events" off. Verbatim saves none of this
-  section: a value a synthesizer refuses is logged, and the file keeps it.
+  speech for expired focus events" off. `trim_leading_silence`, on by
+  default, leaves out the silence a synthesizer starts each part of its
+  speech with, as NVDA's "Trim leading silence in speech audio" does; it
+  holds for a synthesizer as it is started. Of this section Verbatim saves
+  only a synthesizer's value changed by the settings ring, once it runs: one
+  a synthesizer refuses is logged, and the file keeps its own.
 - `AudioConfig`: the `[audio]` section, for the sounds Verbatim plays and the
   audio device.
   `output_device`, an `OutputDevice`, is the device that speech and sounds are

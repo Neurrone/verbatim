@@ -30,7 +30,7 @@ use super::*;
 use crate::driver::{IndexMark, SoundCue, SpeechItem, SpeechSequence};
 use crate::render::Handed;
 use crate::{SettingDescriptor, SettingId, SettingValue, SynthId};
-use verbatim_model::synth::{Values, Wanted};
+use verbatim_model::synth::{SynthRequest, Values, Wanted};
 
 const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
 const SECOND: u64 = 1_000_000;
@@ -192,10 +192,20 @@ impl Bench {
     }
 
     fn apply(&mut self, synthesizers: Vec<Wanted>) -> Vec<Effect> {
+        self.apply_trimming(synthesizers, true)
+    }
+
+    fn apply_trimming(&mut self, synthesizers: Vec<Wanted>, trims: bool) -> Vec<Effect> {
+        let mut synthesizers = synthesizers.into_iter();
+        let first = synthesizers.next().expect("a synthesizer");
         let request = RequestNumber(NonZeroU64::MIN);
         self.item(ToSpeech::ApplySpeech {
             request,
-            synthesizers,
+            asked: SynthRequest::Start {
+                first,
+                fallbacks: synthesizers.collect(),
+                trim_leading_silence: trims,
+            },
         })
     }
 

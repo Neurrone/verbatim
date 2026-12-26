@@ -165,6 +165,10 @@ pub const SETTINGS: &[(&str, Against)] = &[
             Values::Words(&[("true", "0"), ("true", "1"), ("false", "2")]),
         )),
     ),
+    (
+        "speech.trim_leading_silence",
+        same("speech.trimLeadingSilence"),
+    ),
     // What a synthesizer's own settings are is the synthesizer's to say, not
     // this file's, so the check does not reach them.
     ("speech.synth_settings", Against::Own),

@@ -533,7 +533,7 @@ mod tests {
     use verbatim_control::plane::Broadcast;
     use verbatim_control::protocol::LatencyRecord;
     use verbatim_live::core_shell::door::hosts::put_frame;
-    use verbatim_model::synth::{SynthId, Values, Wanted};
+    use verbatim_model::synth::{SynthId, SynthRequest, Values, Wanted};
     use verbatim_model::{KeySeq, UtteranceSegment};
     use verbatim_process::overlapped::{End, Flow, pipe};
     use verbatim_protocol::peer::RequestNumber;
@@ -655,10 +655,14 @@ mod tests {
         let synthesizer = SynthId::new("scripted");
         let apply = ToSpeech::ApplySpeech {
             request: RequestNumber(NonZeroU64::MIN),
-            synthesizers: vec![Wanted {
-                synthesizer,
-                settings: Vec::new(),
-            }],
+            asked: SynthRequest::Start {
+                first: Wanted {
+                    synthesizer,
+                    settings: Vec::new(),
+                },
+                fallbacks: Vec::new(),
+                trim_leading_silence: true,
+            },
         };
         step(&mut shell, &mut reducer, given(apply));
 

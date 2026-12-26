@@ -134,6 +134,7 @@ mod tests {
         settings.keyboard.speech_interrupt_for_enter = false;
         settings.speech.synthesizer = Some("onecore".into());
         settings.speech.drop_stale_focus_speech = false;
+        settings.speech.trim_leading_silence = false;
         settings.speech.synth_settings.insert(
             "onecore".into(),
             BTreeMap::from([
@@ -247,6 +248,7 @@ mod tests {
             toml::from_str("[keyboard]\nlayout = \"laptop\"\n[speech]\nsynthesizer = \"espeak\"\n")
                 .expect("parses an older file");
         assert!(old.speech.drop_stale_focus_speech);
+        assert!(old.speech.trim_leading_silence);
         assert!(old.keyboard.speech_interrupt_for_enter);
         assert_eq!(old.reader.speak_typed_characters, TypingEcho::EditControls);
     }

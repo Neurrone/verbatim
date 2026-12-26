@@ -16,7 +16,7 @@ use std::time::Duration;
 #[cfg(test)]
 use verbatim_model::FormatAttribute;
 use verbatim_model::FormatSet;
-use verbatim_model::synth::{SettingId, SynthId, Wanted, ids};
+use verbatim_model::synth::{SettingId, SynthId, SynthRequest, Wanted, ids};
 use verbatim_model::{ReaderSettings, SayAllUnit, TerminalLines, TypingEcho};
 pub(crate) use verbatim_protocol::peer::{AppName, Executable};
 use verbatim_settings::Settings as SettingsFile;
@@ -444,16 +444,14 @@ impl Settings {
         SynthId::new(chosen.map_or(ids::ESPEAK, String::as_str))
     }
 
-    /// The synthesizers to try, in order: the first, eSpeak NG and Windows
-    /// `OneCore`, each once with its own settings, but a number beyond what a
-    /// setting can take, so that the synthesizer keeps its own value.
-    pub(crate) fn synthesizers(&self) -> Vec<Wanted> {
+    /// The start Core asks of speech: the first synthesizer, then eSpeak NG and
+    /// Windows `OneCore`, each once with its own settings, but a number beyond
+    /// what a setting can take, so that the synthesizer keeps its own value.
+    pub(crate) fn speech_start(&self) -> SynthRequest {
         let first = self.first_synthesizer();
         let others = [ids::ESPEAK, ids::ONECORE].map(SynthId::new);
         let others = others.into_iter().filter(|id| *id != first);
-        let mut tried: Vec<SynthId> = others.collect();
-        tried.insert(0, first);
-        let wanted = tried.into_iter().map(|synthesizer| {
+        let wanted = |synthesizer: SynthId| {
             let own = self.file().speech.synth_settings.get(&synthesizer.0);
             let taken = own.into_iter().flatten();
             Wanted {
@@ -462,8 +460,12 @@ impl Settings {
                     .collect(),
                 synthesizer,
             }
-        });
-        wanted.collect()
+        };
+        SynthRequest::Start {
+            fallbacks: others.map(wanted).collect(),
+            first: wanted(first),
+            trim_leading_silence: self.base.file.speech.trim_leading_silence,
+        }
     }
 
     /// Whether a focus's announcement is dropped once the focus has left it.

@@ -193,11 +193,8 @@ fn applied<O: Outside>(
         Effect::Gesture(_, raised) => tell(outside, Told::Gesture(raised)),
         Effect::OutpostEnded(program, end) => tell(outside, Told::OutpostEnded(program, end)),
         Effect::Started(started) => tell(outside, Told::Started(started)),
-        Effect::ApplySpeech {
-            request,
-            synthesizers,
-        } => {
-            outside.apply_speech(request, synthesizers, by);
+        Effect::ApplySpeech { request, asked } => {
+            outside.apply_speech(request, asked, by);
         }
     }
     Ok(())

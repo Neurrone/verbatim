@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use verbatim_input::RaisedGesture;
 use verbatim_model::stroke::{SentTransition, Stroke};
-use verbatim_model::synth::{RunningSynth, Wanted};
+use verbatim_model::synth::{RunningSynth, SynthRequest};
 use verbatim_model::{
     CallerUtteranceId, Earcon, KeySeq, Pid, SpeechMark, TraceId, UtteranceId, WindowHandle,
 };
@@ -187,15 +187,15 @@ pub enum Effect {
     /// applies this, Core's shell posts the control plane the utterance's
     /// speech frame, so one is posted ahead of whatever a later effect posts.
     Say(CallerUtteranceId, KeySeq, Speech, Unsaid, SeenKey),
-    /// Core's first effect: have speech run the first of these synthesizers
+    /// Core's first effect: have speech run the first of some synthesizers
     /// that starts, with its settings. Sent again, it names the one that runs,
     /// with the setting just asked. The newest is answered by one
     /// [`Input::SpeechApplied`].
     ApplySpeech {
         /// The number its answer repeats.
         request: RequestNumber,
-        /// The synthesizers to try, in order, or the one that runs.
-        synthesizers: Vec<Wanted>,
+        /// The start, or a change of the one that runs.
+        asked: SynthRequest,
     },
     /// Stop all speech, as NVDA's `speech.cancelSpeech` does.
     StopAllSpeech,

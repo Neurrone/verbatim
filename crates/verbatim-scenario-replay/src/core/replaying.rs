@@ -21,7 +21,7 @@ use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::table::{Closed, Settles, Table};
 use verbatim_core_shell_logic::{Composing, ExitRead};
 use verbatim_input::{HookTable, TableGeneration};
-use verbatim_model::synth::Wanted;
+use verbatim_model::synth::SynthRequest;
 use verbatim_model::{HookForeground, Pid, TraceId, UtteranceId};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::recording::ToGuardian;
@@ -418,13 +418,10 @@ impl Outside for Replaying {
     fn apply_speech(
         &mut self,
         request: RequestNumber,
-        synthesizers: Vec<Wanted>,
+        asked: SynthRequest,
         _: &impl Hands,
     ) -> Judged {
-        self.handed(ToSpeech::ApplySpeech {
-            request,
-            synthesizers,
-        });
+        self.handed(ToSpeech::ApplySpeech { request, asked });
         Judged::Here
     }
 

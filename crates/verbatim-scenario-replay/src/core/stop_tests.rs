@@ -464,7 +464,12 @@ fn starts(recorder: &'static Recorder) {
     use verbatim_recording::recorder::{Carrier, carrier};
     let synths =
         ["espeak", "onecore"].map(|id| serde_json::json!({"synthesizer": id, "settings": []}));
-    let asked = serde_json::json!({"ApplySpeech": {"request": 1, "synthesizers": synths}});
+    let [first, fallback] = synths;
+    let asked = serde_json::json!({"ApplySpeech": {
+        "request": 1, "asked": {"Start": {
+            "first": first, "fallbacks": [fallback], "trim_leading_silence": true
+        }}
+    }});
     let _ = recorder.send(Route::ToSpeech, asked);
     let mut renderer = verbatim_speech::Renderer::builtin();
     let trace = "core-1:1".parse().unwrap();

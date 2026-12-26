@@ -9,7 +9,7 @@ use verbatim_core_rewrite::{
 };
 use verbatim_input::RaisedGesture;
 use verbatim_input::{HookTable, TableGeneration};
-use verbatim_model::synth::Wanted;
+use verbatim_model::synth::SynthRequest;
 use verbatim_model::{HookForeground, Pid, TraceId, UtteranceId};
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_protocol::peer::recording::{FromGuardian, ToGuardian};
@@ -202,12 +202,12 @@ pub trait Outside {
     /// Has speech drop each of these utterances it still holds.
     fn drop_speech(&mut self, ids: Vec<UtteranceId>, by: &impl Hands) -> Self::Judged;
 
-    /// Has speech run the first of `synthesizers` that starts, its answer
-    /// naming `request`.
+    /// Has speech start or change a synthesizer as `asked`, its answer naming
+    /// `request`.
     fn apply_speech(
         &mut self,
         request: RequestNumber,
-        synthesizers: Vec<Wanted>,
+        asked: SynthRequest,
         by: &impl Hands,
     ) -> Self::Judged;
 

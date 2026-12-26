@@ -6,7 +6,7 @@ use super::*;
 fn ask(bench: &mut Bench, number: u64, settings: &[(&str, i32)]) -> Vec<Effect> {
     bench.item(ToSpeech::ApplySpeech {
         request: request(number),
-        synthesizers: vec![wanted("espeak", settings)],
+        asked: SynthRequest::Change(wanted("espeak", settings)),
     })
 }
 
@@ -390,12 +390,16 @@ fn words_not_yet_given_to_the_host_are_said_with_the_new_value() {
     assert_eq!(words(&bench.synthesized(1, 0)), said(1, "two"));
 }
 
-/// Another synthesizer, several, or any while none runs yet or none could
-/// start: nothing changes, and the defect is logged.
+/// A second start, whatever came of the first, and a change of another
+/// synthesizer or while none runs: nothing changes, and the defect is logged.
 #[test]
-fn any_other_request_after_the_first_is_a_defect() {
-    let refused = |bench: &mut Bench, synthesizers: Vec<Wanted>| {
-        let (effects, lines) = verbatim_test_log::logged(|| bench.apply(synthesizers));
+fn a_second_start_or_a_change_of_what_does_not_run_is_a_defect() {
+    let refused = |bench: &mut Bench, asked: SynthRequest| {
+        let item = ToSpeech::ApplySpeech {
+            request: request(2),
+            asked,
+        };
+        let (effects, lines) = verbatim_test_log::logged(|| bench.item(item));
         assert_eq!(to_core(&effects), []);
         assert_eq!(to_hosts(&effects), []);
         assert_eq!(given(&effects), []);
@@ -404,16 +408,25 @@ fn any_other_request_after_the_first_is_a_defect() {
             .filter(|line| line.message.contains("cannot change to"));
         assert_eq!(told.count(), 1, "{lines:?}");
     };
-    let espeak = || wanted("espeak", &[("rate", 55)]);
-    let onecore = || wanted("onecore", &[("rate", 55)]);
-    let mut running = Bench::speaking();
-    for synthesizers in [vec![], vec![onecore()], vec![espeak(), onecore()]] {
-        refused(&mut running, synthesizers);
-    }
+    let change = |synth| SynthRequest::Change(wanted(synth, &[("rate", 55)]));
+    let start = || SynthRequest::Start {
+        first: wanted("espeak", &[("rate", 55)]),
+        fallbacks: Vec::new(),
+        trim_leading_silence: true,
+    };
+    refused(&mut Bench::new(), change("espeak"));
+    refused(&mut Bench::speaking(), change("onecore"));
     let mut starting = Bench::new();
-    starting.apply(vec![espeak()]);
-    refused(&mut starting, vec![espeak()]);
+    starting.apply(vec![wanted("espeak", &[])]);
     let mut failed = Bench::new();
-    failed.apply(vec![]);
-    refused(&mut failed, vec![espeak()]);
+    failed.apply(vec![wanted("espeak", &[])]);
+    let why = "none".to_owned();
+    let host = HostNumber(1);
+    let effects = failed.item(ToSpeech::LaunchFailed { host, why });
+    assert!(matches!(to_core(&effects)[..], [ToCore::NoSpeech(_)]));
+    for bench in [&mut starting, &mut failed] {
+        refused(bench, change("espeak"));
+        refused(bench, start());
+    }
+    refused(&mut Bench::speaking(), start());
 }

@@ -25,7 +25,7 @@ use verbatim_input::{
 };
 use verbatim_input_windows::{ForegroundView, ViewPublisher};
 use verbatim_log::LineKind;
-use verbatim_model::synth::Wanted;
+use verbatim_model::synth::SynthRequest;
 use verbatim_model::{HookForeground, KeySeq, Pid, Role, TraceId, UtteranceId, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome, Vitals};
 use verbatim_protocol::peer::end::EndWhy;
@@ -490,7 +490,7 @@ impl Outside for Commits {
 
     fn drop_speech(&mut self, _: Vec<UtteranceId>, _: &impl Hands) {}
 
-    fn apply_speech(&mut self, _: RequestNumber, _: Vec<Wanted>, _: &impl Hands) {}
+    fn apply_speech(&mut self, _: RequestNumber, _: SynthRequest, _: &impl Hands) {}
 
     fn play(&mut self, _: EventSound) {}
 

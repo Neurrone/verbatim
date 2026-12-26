@@ -10,7 +10,7 @@ use verbatim_core_rewrite::{
 use verbatim_input::FromHook;
 use verbatim_input::{HookTable, TableGeneration};
 use verbatim_model::stroke::{SentTransition, Stroke};
-use verbatim_model::synth::Wanted;
+use verbatim_model::synth::SynthRequest;
 use verbatim_model::{HookForeground, Pid, TraceId, UtteranceId, WindowHandle};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::recording::ToGuardian;
@@ -343,8 +343,8 @@ impl Outside for Noting {
         self.see(ids);
     }
 
-    fn apply_speech(&mut self, request: RequestNumber, synths: Vec<Wanted>, _: &impl Hands) {
-        self.see((request, synths));
+    fn apply_speech(&mut self, request: RequestNumber, asked: SynthRequest, _: &impl Hands) {
+        self.see((request, asked));
     }
 
     fn play(&mut self, sound: EventSound) {

@@ -15,7 +15,7 @@ use super::messages::{
 use super::non_empty::NonEmpty;
 use super::{OutputGeneration, State, Step, after};
 use verbatim_model::synth::{
-    SettingDescriptor, SettingId, SettingValue, SynthId, Unstarted, Values, Wanted,
+    SettingDescriptor, SettingId, SettingValue, SynthId, SynthRequest, Unstarted, Values, Wanted,
 };
 
 mod changing;
@@ -51,6 +51,7 @@ pub(super) struct Attempt {
     trying: Wanted,
     left: VecDeque<Wanted>,
     tried: Vec<Unstarted>,
+    trims: bool,
     /// When the one tried is given up.
     due: Time,
     link: StartingLink,
@@ -63,6 +64,9 @@ pub(super) struct Running {
     /// Its settings, as the host that last started told them.
     settings: Vec<SettingDescriptor>,
     values: Held,
+    /// Whether the silence its parts start with is left out, as Core asked when
+    /// it was started. Its later hosts keep that.
+    trims: bool,
     /// Core's newest request, until it is answered. One it replaces is not.
     asked: Option<RequestNumber>,
     pub(super) host: Host,
@@ -140,6 +144,7 @@ enum Owed {
 enum Leading {
     /// Nothing audible has come.
     Silence,
+    /// Something has, or silence is not left out.
     Passed,
 }
 
@@ -372,24 +377,36 @@ fn value_of(id: &SettingId, values: &Values) -> Option<SettingValue> {
 }
 
 impl Step<'_> {
-    /// Starts the first of `synthesizers` that can, the first time Core asks.
-    /// Later, once one runs, Core names that one alone, with the settings to
-    /// change.
+    /// Does what Core asks: a start once, before all else, and then changes of
+    /// the synthesizer that runs.
     // TODO(port): another synthesizer than the one that runs, with the
     // settings dialog (docs/design/settings-owner.md).
-    pub(super) fn apply(&mut self, request: RequestNumber, synthesizers: Vec<Wanted>) {
-        match (&self.state.synth, &synthesizers[..]) {
-            (Synth::Unasked, _) => {
+    pub(super) fn apply(&mut self, request: RequestNumber, asked: SynthRequest) {
+        match (&self.state.synth, asked) {
+            (
+                Synth::Unasked,
+                SynthRequest::Start {
+                    first,
+                    fallbacks,
+                    trim_leading_silence,
+                },
+            ) => {
                 let shared = after(self.now, SYNTHS_START_LIMIT);
-                self.try_next(request, synthesizers.into(), Vec::new(), shared);
+                let left = std::iter::once(first).chain(fallbacks).collect();
+                self.try_next(request, left, Vec::new(), trim_leading_silence, shared);
             }
-            (Synth::Running(running), [only]) if only.synthesizer == running.synthesizer => {
+            (Synth::Running(running), SynthRequest::Change(only))
+                if only.synthesizer == running.synthesizer =>
+            {
                 self.change(request, &only.settings);
             }
-            (Synth::Starting(_) | Synth::Running(_) | Synth::Failed, _) => log::defect!(
-                Category::Synthesizers,
-                "speech was asked for synthesizers it cannot change to"
-            ),
+            (Synth::Unasked | Synth::Starting(_) | Synth::Running(_) | Synth::Failed, asked) => {
+                log::defect!(
+                    Category::Synthesizers,
+                    ?asked,
+                    "speech was asked for a synthesizer it cannot change to"
+                );
+            }
         }
     }
 
@@ -401,6 +418,7 @@ impl Step<'_> {
         request: RequestNumber,
         mut left: VecDeque<Wanted>,
         mut tried: Vec<Unstarted>,
+        trims: bool,
         shared: Time,
     ) {
         while let Some(trying) = left.pop_front() {
@@ -416,6 +434,7 @@ impl Step<'_> {
                     trying,
                     left,
                     tried,
+                    trims,
                     due,
                     link,
                 });
@@ -615,6 +634,7 @@ impl Step<'_> {
             mut trying,
             left,
             mut tried,
+            trims,
             due,
             link,
         } = attempt;
@@ -623,11 +643,11 @@ impl Step<'_> {
         tried.push(self.unstarted(&trying.synthesizer, at, why));
         self.let_go(&link, how);
         if !left.is_empty() || unanswered.is_empty() {
-            return self.try_next(request, left, tried, due);
+            return self.try_next(request, left, tried, trims, due);
         }
         trying.settings.retain(|held| !unanswered.contains(held));
         left_out(&trying.synthesizer, &unanswered);
-        self.try_next(request, VecDeque::from([trying]), tried, due);
+        self.try_next(request, VecDeque::from([trying]), tried, trims, due);
     }
 
     /// Takes a completed read of `host`, whose next is not issued yet.
@@ -752,8 +772,14 @@ impl Step<'_> {
         sequence: crate::driver::SpeechSequence,
     ) {
         let now = self.now;
-        if let Some(up) = self.state.synth.up_mut() {
-            let leading = Leading::Silence;
+        if let Synth::Running(running) = &mut self.state.synth
+            && let Host::Up(up) = &mut running.host
+        {
+            let leading = if running.trims {
+                Leading::Silence
+            } else {
+                Leading::Passed
+            };
             up.owe(
                 Owed::Speak {
                     generation,
@@ -880,20 +906,22 @@ impl Step<'_> {
         if !applied {
             return;
         }
-        let (synthesizer, asked, link, first) =
+        let (synthesizer, asked, trims, link, first) =
             match std::mem::replace(&mut self.state.synth, Synth::Failed) {
                 Synth::Starting(attempt) => (
                     attempt.trying.synthesizer,
                     Some(attempt.request),
+                    attempt.trims,
                     attempt.link,
                     true,
                 ),
                 Synth::Running(Running {
                     synthesizer,
                     asked,
+                    trims,
                     host: Host::Restarting { link, .. },
                     ..
-                }) => (synthesizer, asked, link, false),
+                }) => (synthesizer, asked, trims, link, false),
                 other @ (Synth::Running(_) | Synth::Unasked | Synth::Failed) => {
                     self.state.synth = other;
                     return;
@@ -912,6 +940,7 @@ impl Step<'_> {
             synthesizer,
             settings,
             values: Held::told(values),
+            trims,
             asked,
             host: Host::Up(up),
         });

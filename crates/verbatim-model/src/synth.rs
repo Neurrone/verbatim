@@ -163,6 +163,25 @@ pub struct Wanted {
     pub settings: Values,
 }
 
+/// What Core asks speech to run: the one form of request for the start, a change
+/// of the settings ring's, and later the profiles (Dickson, 2026-12-27).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SynthRequest {
+    /// The first synthesizer of these that starts.
+    Start {
+        /// The one to try first.
+        first: Wanted,
+        /// Those to try after it, in order.
+        fallbacks: Vec<Wanted>,
+        /// Whether the silence a part's audio starts with is left out, for as
+        /// long as the one that starts runs.
+        trim_leading_silence: bool,
+    },
+    /// The synthesizer that runs, with the settings just asked of it: one not
+    /// named keeps its value.
+    Change(Wanted),
+}
+
 /// A synthesizer as it runs.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunningSynth {

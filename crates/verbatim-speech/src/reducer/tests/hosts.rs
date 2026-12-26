@@ -179,7 +179,6 @@ fn with_no_synthesizer_left_core_is_told_what_was_tried() {
         Some(Time(bench.now.0 + SECOND)),
         "its exit's"
     );
-    assert_eq!(tried(&Bench::new().apply(vec![])), Some(vec![]));
 }
 
 /// The last synthesizer left, lost at a setting, is started again without

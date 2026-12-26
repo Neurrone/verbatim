@@ -17,6 +17,7 @@ remote_operations = true
 
 [speech]
 drop_stale_focus_speech = true
+trim_leading_silence = true
 
 [speech.synth_settings]
 

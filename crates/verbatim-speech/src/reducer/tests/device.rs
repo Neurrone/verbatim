@@ -58,13 +58,36 @@ fn a_loss_of_what_was_let_go_of_ends_nothing() {
 fn a_parts_leading_silence_is_not_pushed() {
     let mut bench = Bench::speaking();
     bench.say(1, "one");
-    let messages = vec![pcm(0, 60, 60), pcm(0, 60, 20), pcm(0, 60, 60), done(0)];
-    let effects = bench.read(1, messages);
+    assert_eq!(pushed(&mut bench, 1, 0), [(1, 440), (2, 0)]);
+}
+
+/// With trimming off, all of a part's audio is pushed, by the host that was
+/// started and by the one started after it was lost.
+#[test]
+fn a_synthesizer_started_without_trimming_keeps_its_silence_in_every_host() {
+    let mut bench = Bench::new();
+    bench.apply_trimming(vec![wanted("espeak", &[])], false);
+    bench.up(1);
+    bench.say(1, "one");
+    let all = [(0, 0), (1, 0), (2, 0)];
+    assert_eq!(pushed(&mut bench, 1, 0), all);
+    let _ = bench.lost(1);
+    bench.say(2, "two");
+    bench.up(2);
+    assert_eq!(pushed(&mut bench, 2, 1), all);
+}
+
+/// The messages of the part `of` that are pushed, each with the frames left out
+/// of it, where `host` sends two that start with silence and one of silence
+/// alone.
+fn pushed(bench: &mut Bench, host: u64, of: u32) -> Vec<(usize, u32)> {
+    let messages = vec![pcm(of, 60, 60), pcm(of, 60, 20), pcm(of, 60, 60), done(of)];
+    let effects = bench.read(host, messages);
     let frames = effects.iter().filter_map(|effect| match effect {
         Effect::Lane(Record::Frames { message, skip, .. }) => Some((*message, *skip)),
         _ => None,
     });
-    assert_eq!(frames.collect::<Vec<_>>(), [(1, 440), (2, 0)]);
+    frames.collect()
 }
 
 /// A read of marks alone, of the smallest a host can send, brings fewer records
