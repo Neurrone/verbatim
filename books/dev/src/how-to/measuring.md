@@ -73,7 +73,8 @@ everything a run stages: `verbatim-guardian.exe`,
 to start while `VERBATIM_E2E_VERBATIM_EXE` is set in its environment,
 since it sets that variable itself.
 
-Stacks and samples name Verbatim's own functions from the build's PDBs
+Stacks and samples name Verbatim's own functions, for certain only when the
+build has debug information (below), from the build's PDBs
 (`target\debug`, `target\release` with `--release`, or the named build's
 folder with `--verbatim-exe`), and system and
 kernel code by its exported functions. `--symbol-server` passes
@@ -86,7 +87,10 @@ A frame reads `module!function` when debug information says that function
 holds the address, and `module near symbol` when only the nearest public symbol
 or export before it is known, so the code may be another function's. System
 and kernel code reads so, and so does third-party code in a development
-build ([setup](setup.md), "The workspace-hack crate").
+build ([setup](setup.md), "The workspace-hack crate"). A release build has no
+debug information, so our own functions read so there too; build it with
+`CARGO_PROFILE_RELEASE_DEBUG=line-tables-only` in the environment for sure
+names.
 
 A thread is named as the reader takes it: a name (`verbatim-core-io`), or
 `<process.exe>:<name>` for that process's threads of that name, an empty
@@ -148,7 +152,9 @@ symbol server, which name far more functions than the exports do.
 The PDBs are kept in `target\symbols` (`--symbol-cache <folder>` for
 another folder) and reused by later runs; the reader prints what it
 fetched, found in the cache, or could not get, and an image without a PDB
-falls back to its exports. Windows' own `tracerpt` does not
+falls back to its exports. Read a kept trace before the next build: the
+reader takes each program and PDB as it is now, so after a build even a
+`module!function` can be wrong. Windows' own `tracerpt` does not
 decode context switches, and the Windows Performance Analyzer is not
 installed.
 

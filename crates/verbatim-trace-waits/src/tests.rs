@@ -1,8 +1,14 @@
 //! The selectors, the windows and the reports, over made events.
 
 use super::*;
-use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW, GetProcAddress};
-use windows::core::{PCSTR, PCWSTR, s, w};
+use std::os::windows::ffi::OsStrExt as _;
+use std::path::Path;
+
+use verbatim_test_temp::TempFolder;
+use windows::Win32::System::LibraryLoader::{
+    DONT_RESOLVE_DLL_REFERENCES, GetModuleHandleW, GetProcAddress, LoadLibraryExW,
+};
+use windows::core::{PCSTR, PCWSTR, s};
 
 use crate::collect::{CSWITCH, READY_THREAD, THREAD_END, THREAD_START};
 use crate::report::{adjust_reason, thread_state, wait_reason, woken_by};
@@ -247,59 +253,70 @@ fn a_reused_thread_id_starts_a_new_thread() {
     );
 }
 
-/// The address of an exported function of `library`, a little past its
-/// start as a return address is, with the library's base and path.
-fn inside_export(library: PCWSTR, export: PCSTR) -> (u64, u64, String) {
-    // SAFETY: a NUL-terminated name of a library loaded in every process.
-    let module = unsafe { GetModuleHandleW(library) }.expect("the library is loaded");
-    // SAFETY: a loaded module and a NUL-terminated name.
+/// The address of a function `program` exports, a little past its start as
+/// a return address is, with the base it is mapped at, unrun, for the test's
+/// life.
+fn inside_export(program: &Path, export: PCSTR) -> (u64, u64) {
+    let wide: Vec<u16> = program
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: a NUL-terminated path alive across the call, which maps the
+    // program without running any of it.
+    let module =
+        unsafe { LoadLibraryExW(PCWSTR(wide.as_ptr()), None, DONT_RESOLVE_DLL_REFERENCES) }
+            .expect("the program is mapped");
+    // SAFETY: a mapped module and a NUL-terminated name.
     let function = unsafe { GetProcAddress(module, export) }.expect("it is exported");
-    let mut path = [0u16; 512];
-    // SAFETY: a buffer the call fills, returning how many units it wrote.
-    let length = unsafe { GetModuleFileNameW(Some(module), &mut path) } as usize;
-    (
-        function as usize as u64 + 8,
-        module.0 as usize as u64,
-        String::from_utf16_lossy(&path[..length]),
-    )
+    (function as usize as u64 + 8, module.0 as usize as u64)
 }
 
-/// The frame `address` reads as in a report, in an image loaded at `base`
-/// in `process`, a different one each time: a `DbgHelp` session lasts as
-/// long as the test's process.
-fn frame(process: u32, address: u64, base: u64, path: &str) -> String {
+/// The frame `address` reads as in a report, in an image loaded at `base`.
+fn frame(address: u64, base: u64, path: &str) -> String {
+    const PROCESS: u32 = 10;
     let mut waits = Waits::default();
     waits
         .modules
-        .insert(process, vec![(base, 0x1000_0000, "image".to_owned())]);
-    waits.paths.insert((process, base), format!(r"\??\{path}"));
+        .insert(PROCESS, vec![(base, 0x1000_0000, "image".to_owned())]);
+    waits.paths.insert((PROCESS, base), format!(r"\??\{path}"));
     waits.function(
         &mut symbols::Symbols::new(Vec::new(), None),
-        process,
+        PROCESS,
         address,
     )
 }
 
 /// A frame reads as `module!function` when debug information says the
 /// function holds the address, and as `module near symbol` when only an
-/// export is known, which may be another function's name.
+/// export is known, which may be another function's name. The export is of a
+/// program of ours copied without its PDB, because a system DLL on Windows
+/// on Arm is an ARM64X image, which `DbgHelp` does not load without its PDB.
+/// Run `cargo build -p verbatim-synth-host` first.
 #[test]
 fn a_frame_named_only_from_an_export_says_so() {
     let _dbghelp = symbols::DBGHELP
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let (address, base, path) = inside_export(w!("kernel32.dll"), s!("BaseThreadInitThunk"));
+    let program = std::env::current_exe().expect("this program's path");
+    let built = program
+        .ancestors()
+        .map(|folder| folder.join("verbatim-synth-host.exe"))
+        .find(|host| host.exists())
+        .expect("the synthesizer host is built");
+    let folder = TempFolder::new("export-without-a-pdb");
+    let copy = folder.join("host.exe");
+    std::fs::copy(&built, &copy).expect("the host is copied");
+    let (address, base) = inside_export(&built, s!("espeak_Initialize"));
     assert_eq!(
-        frame(1, address, base, &path),
-        "image near BaseThreadInitThunk"
+        frame(address, base, &copy.display().to_string()),
+        "image near espeak_Initialize"
     );
 
     // SAFETY: no name is this program's own module.
     let own = unsafe { GetModuleHandleW(PCWSTR::null()) }.expect("this program's module");
-    let program = std::env::current_exe().expect("this program's path");
-    let here: fn(u32, u64, u64, &str) -> String = frame;
+    let here: fn(u64, u64, &str) -> String = frame;
     let named = frame(
-        2,
         here as usize as u64 + 8,
         own.0 as usize as u64,
         &program.display().to_string(),
@@ -324,7 +341,6 @@ fn a_third_party_frame_reads_as_a_rust_path() {
     let there: fn(&'static str) -> rustc_demangle::Demangle<'static> = rustc_demangle::demangle;
     assert_eq!(
         frame(
-            3,
             there as usize as u64 + 8,
             own.0 as usize as u64,
             &program.display().to_string(),

@@ -12,7 +12,9 @@
 //! function without one of its own takes the name of the one before it: a
 //! private function of a third-party crate, which the development build
 //! gives no debug information, or one of a system library's. [`Name`] keeps
-//! the two apart.
+//! the two apart. Both are read from the program that is at the traced path
+//! now, so a trace is read before the next build replaces it: after one,
+//! even a sure name can be wrong.
 //!
 //! The trace names each image by its path on a device
 //! (`\Device\HarddiskVolume3\...`), turned into a drive path through the
@@ -30,7 +32,7 @@ use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Storage::FileSystem::QueryDosDeviceW;
 use windows::Win32::System::Diagnostics::Debug::{
     SYMBOL_INFOW, SYMOPT_DEFERRED_LOADS, SYMOPT_FAIL_CRITICAL_ERRORS, SYMOPT_NO_PROMPTS,
-    SYMOPT_UNDNAME, SymFromAddrW, SymInitializeW, SymLoadModuleExW, SymSetOptions,
+    SYMOPT_UNDNAME, SymCleanup, SymFromAddrW, SymInitializeW, SymLoadModuleExW, SymSetOptions,
     SymSetSearchPathW,
 };
 use windows::core::PCWSTR;
@@ -254,6 +256,16 @@ impl Symbols {
             let rest = path.strip_prefix(device.as_str())?;
             rest.starts_with('\\').then(|| format!("{drive}{rest}"))
         })
+    }
+}
+
+impl Drop for Symbols {
+    /// Ends the sessions, which `DbgHelp` keeps for the process otherwise.
+    fn drop(&mut self) {
+        for &process in &self.sessions {
+            // SAFETY: a session this value initialized, ended once.
+            let _ = unsafe { SymCleanup(session(process)) };
+        }
     }
 }
 

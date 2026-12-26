@@ -2632,6 +2632,7 @@ name = "verbatim-trace-waits"
 version = "0.1.0"
 dependencies = [
  "rustc-demangle",
+ "verbatim-test-temp",
  "windows",
  "workspace-hack",
 ]

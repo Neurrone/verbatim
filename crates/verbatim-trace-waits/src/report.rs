@@ -468,8 +468,8 @@ pub(super) fn report_schedule(waits: &Waits) {
     }
 }
 
-/// The readying stacks collected, each frame named as the function holding
-/// it, the most frequent first, the top ten.
+/// The readying stacks collected, each frame named by
+/// [`Waits::function`], the most frequent first, the top ten.
 pub(super) fn report_stacks(waits: &Waits, mut symbols: symbols::Symbols) {
     let mut named: HashMap<Vec<String>, usize> = HashMap::new();
     for ((process, addresses), count) in &waits.stacks {
