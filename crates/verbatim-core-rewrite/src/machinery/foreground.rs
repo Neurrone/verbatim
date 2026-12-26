@@ -25,40 +25,54 @@ enum ForegroundObject {
     /// Before the first commit at a difference level of 1 or less.
     #[default]
     Unset,
-    /// This object: `identity` `None` when nothing tells it from another,
+    /// The window in front's own object, read live, and so made after the
+    /// focus ancestors: `identity` `None` when nothing tells it from another,
     /// as for an ancestry entry.
-    Object {
+    Read {
+        identity: Option<Identity>,
+        window: NodeWindow,
+    },
+    /// The outermost entry of the focus's ancestry, since the window in front
+    /// could not be read: an object the ancestry holds, and no other.
+    Outermost {
         identity: Option<Identity>,
         window: NodeWindow,
     },
 }
 
 impl Foreground {
-    /// Writes the object the foreground steps found.
-    pub(crate) fn set(&mut self, identity: Option<Identity>, window: NodeWindow) {
-        self.object = ForegroundObject::Object { identity, window };
+    /// Writes the window in front's object, which the foreground steps read.
+    pub(crate) fn set_read(&mut self, identity: Option<Identity>, window: NodeWindow) {
+        self.object = ForegroundObject::Read { identity, window };
+    }
+
+    /// Writes the outermost entry of the focus's ancestry, NVDA's fallback for
+    /// a window in front that cannot be read.
+    pub(crate) fn set_outermost(&mut self, identity: Option<Identity>, window: NodeWindow) {
+        self.object = ForegroundObject::Outermost { identity, window };
     }
 
     /// NVDA's `isForegroundObject` (`eventHandler.py` 240 to 242): whether
     /// `identity` is the foreground object's, by NVDA's `==`.
     pub(crate) fn is(&self, identity: &Identity) -> bool {
         match &self.object {
-            ForegroundObject::Object {
-                identity: Some(own),
-                ..
-            } => own.is(identity),
-            ForegroundObject::Object { identity: None, .. } | ForegroundObject::Unset => false,
+            ForegroundObject::Read { identity: own, .. }
+            | ForegroundObject::Outermost { identity: own, .. } => {
+                own.as_ref().is_some_and(|own| own.is(identity))
+            }
+            ForegroundObject::Unset => false,
         }
     }
 
-    /// Whether an event of the ids `ids` names it, an MSAA object.
-    pub(crate) fn is_named_by(&self, ids: EventIds) -> bool {
+    /// Whether an event of the ids `ids` names it, an MSAA object, in the place
+    /// of the focus ancestor of the same ids: only one read, since the
+    /// outermost entry is that ancestor itself.
+    pub(crate) fn hides_ancestor(&self, ids: EventIds) -> bool {
         match &self.object {
-            ForegroundObject::Object {
-                identity: Some(own),
-                ..
-            } => own.event_ids() == Some(ids),
-            ForegroundObject::Object { identity: None, .. } | ForegroundObject::Unset => false,
+            ForegroundObject::Read { identity: own, .. } => {
+                own.as_ref().and_then(Identity::event_ids) == Some(ids)
+            }
+            ForegroundObject::Outermost { .. } | ForegroundObject::Unset => false,
         }
     }
 
@@ -68,7 +82,9 @@ impl Foreground {
     /// is a child; `None` before the first foreground steps wrote one.
     pub(crate) const fn in_front(&self) -> Option<(WindowHandle, ServedBy)> {
         match &self.object {
-            ForegroundObject::Object { window, .. } => Some((window.top_level, window.process)),
+            ForegroundObject::Read { window, .. } | ForegroundObject::Outermost { window, .. } => {
+                Some((window.top_level, window.process))
+            }
             ForegroundObject::Unset => None,
         }
     }
@@ -76,6 +92,6 @@ impl Foreground {
     /// Whether one is set, for a test.
     #[cfg(test)]
     pub(crate) const fn is_set(&self) -> bool {
-        matches!(self.object, ForegroundObject::Object { .. })
+        !matches!(self.object, ForegroundObject::Unset)
     }
 }

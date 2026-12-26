@@ -9,17 +9,21 @@ use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, State};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
-use verbatim_protocol::peer::{AppFailure, EventKind, PropertyRead, Reading, fixtures};
+use verbatim_protocol::peer::{
+    AppFailure, EventKind, ProcessKey, PropertyRead, PropertyReads, Reading, fixtures,
+};
 
 use super::APP;
 use super::drain::{accepts, reads, win};
 use super::inputs::{
     NodeRead, addressed, answers as read_of, committed_read, control_of, has, role_held, walk,
 };
-use super::msaa::{WINDOW, answers, client, drawn, ia2, msaa_focus};
+use super::msaa::{WINDOW, answers, client, drawn, ia2, msaa_focus, provider};
 use super::rig::{Did, Rig};
 use crate::features::{DescriptionRead, NameRead, StatesRead, ValueRead};
 use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::reducer::NoObject;
+use crate::machinery::work::FocusWindowRead;
 
 /// One read of the focus or of an ancestor.
 const READ: &str = "ask 40 Read";
@@ -393,7 +397,7 @@ fn a_selected_msaa_focus_asks_for_no_container() {
 }
 
 /// Node 3, a grouping around the focus, node 4 around it, and node 5, the window
-/// that is the foreground object, by their child ids.
+/// in front, by their child ids.
 fn containers() -> Vec<NodeRead> {
     let of = |number: u64, child, role| {
         control((number, client(child)), (role, "#32770"), &[], Vec::new())
@@ -412,11 +416,38 @@ fn button(child: i32, number: u64) -> (NodeRead, i32, u64) {
     (read, child, number)
 }
 
+/// A focus in the containers, the window in front read as the foreground
+/// object.
 #[track_caller]
 fn in_containers() -> Rig {
     let mut rig = Rig::listening_with(&[APP]);
+    rig.in_front = Some(FocusWindowRead::Program {
+        facts: fixtures::window_of_class(WINDOW, "#32770"),
+        program: ProcessKey::Run(fixtures::RUN),
+    });
     let end = ReaderCrossingWalkEnd::Exhausted;
     commits(&mut rig, button(1, 20), containers(), end);
+    assert_eq!(provider(&mut rig, false, 0), [READ]);
+    let front = fixtures::node_read(50, WINDOW, PropertyReads::default());
+    let did = answers(&mut rig, vec![Done::Read(addressed(front, client(5)))]);
+    assert_eq!(did, ["stop all speech", "ask 40 Subtree"]);
+    assert!(rig.no_foreground.is_empty(), "{:?}", rig.no_foreground);
+    texts_fail(rig)
+}
+
+/// The same, the window in front gone as it is read.
+#[track_caller]
+fn in_containers_with_no_front() -> Rig {
+    let mut rig = Rig::listening_with(&[APP]);
+    let end = ReaderCrossingWalkEnd::Exhausted;
+    commits(&mut rig, button(1, 20), containers(), end);
+    assert_eq!(std::mem::take(&mut rig.no_foreground), [NoObject::Gone]);
+    texts_fail(rig)
+}
+
+/// `rig` once the texts of the dialogs entered could not be read.
+#[track_caller]
+fn texts_fail(mut rig: Rig) -> Rig {
     // The dialogs' texts, asked as they are entered.
     while !rig.idle() {
         let failed = StepOutcome::Failed(super::inputs::TIMED_OUT);
@@ -462,6 +493,21 @@ fn an_ancestors_states_are_said_but_the_foreground_objects() {
         told(&mut rig, kind, client(3)).nothing();
     }
     assert_eq!(unavailable(&mut rig), [3, 4]);
+}
+
+/// When the window in front could not be read, the foreground object is the
+/// outermost ancestor itself, so its states are said as another ancestor's are
+/// (`eventHandler.py` 404 to 408, `NVDAObjects/__init__.py` 1341 to 1356), also
+/// after a focus elsewhere in the same window.
+#[test]
+fn the_outermost_ancestors_states_are_said_when_the_window_in_front_was_not_read() {
+    let mut rig = in_containers_with_no_front();
+    assert_eq!(unavailable(&mut rig), [3, 4, 5]);
+
+    let mut rig = in_containers_with_no_front();
+    let end = ReaderCrossingWalkEnd::Before(1);
+    commits(&mut rig, button(2, 21), Vec::new(), end);
+    assert_eq!(unavailable(&mut rig), [4, 5]);
 }
 
 /// The container that two focuses share says nothing from then on, as NVDA

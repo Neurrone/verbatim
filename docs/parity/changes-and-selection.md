@@ -94,16 +94,6 @@ What users hear: typing "hel" in such a field, NVDA says "h", "he", "hel"; Verba
 
 **Pending** (Claude, 2026-12-25).
 
-### A state change of the window in front, when NVDA could not read it
-
-NVDA takes the outermost focus ancestor as the foreground object when it cannot read the window in front (`eventHandler.py` 402 to 413). That object is a focus ancestor, so a change of its states is said.
-
-Verbatim (the rewrite's Core): says no change of the foreground object's states, as NVDA says none when the window was read.
-
-What users hear: the window becomes unavailable after such a failed read. NVDA says "unavailable"; Verbatim says nothing.
-
-**Pending** (Claude, 2026-12-25).
-
 ### A state change of a focused UI Automation control whose type cannot be read
 
 NVDA reads the focus's states by the role it already holds, so a control whose control type fails to be read as its state changes still has the new state said.

@@ -16,9 +16,10 @@ impl Focus {
     /// about, by the object NVDA's `liveNVDAObjectTable` finds: the focus,
     /// which an event is sent to whenever it equals it
     /// (`IAccessibleHandler/__init__.py` 681 to 691); then none for the
-    /// foreground object, made after the ancestors, in whose place it is
-    /// found (`eventHandler.py` 403, `NVDAObjects/IAccessible/__init__.py`
-    /// 861); then the nearest ancestor of the ids, unless a later focus's walk
+    /// foreground object when it was read, made after the ancestors, in whose
+    /// place it is found (`eventHandler.py` 403,
+    /// `NVDAObjects/IAccessible/__init__.py` 861), while the ancestor NVDA falls
+    /// back to (406 to 408) is itself found; then the nearest ancestor of the ids, unless a later focus's walk
     /// met it ([`AncestryEntry::met_again`]). None for one with no node to read.
     pub(in crate::machinery) fn named_by(
         &self,
@@ -38,7 +39,7 @@ impl Focus {
                 .flatten()
                 .map(AncestryNode::Focus);
         }
-        if foreground.is_named_by(ids) {
+        if foreground.hides_ancestor(ids) {
             return None;
         }
         let mut ancestors = (1..).zip(&live.ancestry.ancestors);

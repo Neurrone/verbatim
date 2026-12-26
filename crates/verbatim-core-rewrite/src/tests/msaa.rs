@@ -205,7 +205,7 @@ pub(super) fn uia_tell(
 /// The application answers the provider read of [`WINDOW`] with its probe,
 /// begun at `began_us`.
 #[track_caller]
-fn provider(rig: &mut Rig, provider: bool, began_us: u64) -> Did {
+pub(super) fn provider(rig: &mut Rig, provider: bool, began_us: u64) -> Did {
     let answer = if provider {
         ProviderAnswer::Provider
     } else {
