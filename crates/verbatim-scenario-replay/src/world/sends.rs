@@ -8,7 +8,7 @@ use verbatim_recording::line::Recorded;
 use verbatim_windows_calls::api::route::Route;
 
 use super::World;
-use crate::judge::{Lack, same};
+use crate::judge::{Lack, same, same_settings};
 
 /// Where a hand-off to speech holds the number of the utterance it says.
 pub const SPOKEN: &str = "/Say/sequence/utterance";
@@ -16,9 +16,15 @@ pub const SPOKEN: &str = "/Say/sequence/utterance";
 impl World {
     /// Matches the hand-off `content`, its JSON text, on `route`, made now, to its
     /// thread's next line, and says that line's number: a hand-off on the same
-    /// route, whose other content is a departure.
+    /// route, whose other content is a departure. A save's is compared as the
+    /// settings it holds ([`same_settings`]).
     pub fn match_send(&mut self, route: Route, content: &str) -> Option<NonZeroU64> {
         let lack = || Lack::HandOff(serde_json::from_str(content).unwrap_or_default());
+        let same = if route == Route::CoreToSaver {
+            same_settings
+        } else {
+            same
+        };
         let other = |recorded: &str| (!same(content, recorded)).then(|| recorded.to_owned());
         let (number, other) = self.asks(|cursor| cursor.hand(route, lack, other))?;
         if let Some(recorded) = other {

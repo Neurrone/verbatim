@@ -379,9 +379,10 @@ impl Outside for Replaying {
         Judged::Here
     }
 
-    /// The settings' saver is not replayed: what it writes is no fact of Core's.
-    fn save(&mut self, _: verbatim_config::Settings) -> Judged {
-        Judged::Here
+    /// Held whole against its line; the saver, which touches the disk, is not
+    /// replayed.
+    fn save(&mut self, _: verbatim_config::Settings, line: Acted) -> Judged {
+        Judged::ByItsLine(line)
     }
 
     fn stop_speech(&mut self, _: &impl Hands) -> Judged {

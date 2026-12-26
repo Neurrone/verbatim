@@ -1,9 +1,11 @@
 //! What Core does outside its thread, held against its own lines: a launch, an
-//! end of a child, a program watched, and the keyboard hook's view and stop.
+//! end of a child, a program watched, the keyboard hook's view and stop, and the
+//! settings file saved.
 
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
+use verbatim_config::Settings;
 use verbatim_core_rewrite::{ChildKind, Effect, LaunchTicket};
 use verbatim_core_shell_logic::act::Act;
 use verbatim_core_shell_logic::inbox::{Item, Waking};
@@ -12,6 +14,7 @@ use verbatim_model::{FocusTextKind, HookForeground, Pid, WindowHandle};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{NonEmpty, PeerGeneration, ProcessRun, RequestNumber, Time};
 use verbatim_recording::line::Kind;
+use verbatim_recording::recorder::Recorder;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_windows_calls::api::HandOff as _;
 use verbatim_windows_calls::api::route::Route;
@@ -76,13 +79,29 @@ fn does(core: &mut Core, act: Act) {
 /// turn left.
 fn listed(recorded: &[Act], done: &[Act]) -> (usize, usize, bool) {
     let recorded = recorded.to_vec();
+    let records = move |recorder: &Recorder| {
+        for act in recorded {
+            let _ = recorder.send(act.route(), act);
+        }
+    };
+    listed_of(records, |core| {
+        for act in done {
+            does(core, *act);
+        }
+    })
+}
+
+/// [`listed`], of a turn whose own lines `records` writes and whose Core does
+/// what `does` has it do.
+fn listed_of(
+    records: impl FnOnce(&Recorder) + Send + 'static,
+    does: impl FnOnce(&mut Core),
+) -> (usize, usize, bool) {
     let (mut core, judge) = running_to(false, move |recorder| {
         recorder.input();
         let posted = serde_json::json!({ "ReleaseHeldKeys": "GuiLoopEnded" });
         let _ = recorder.send(Route::CoreInbox, posted);
-        for act in recorded {
-            let _ = recorder.send(act.route(), act);
-        }
+        records(recorder);
         // The thread goes on to another turn.
         recorder.input();
     });
@@ -95,9 +114,7 @@ fn listed(recorded: &[Act], done: &[Act]) -> (usize, usize, bool) {
     .unwrap();
     let thread = world.borrow().process().thread_of(take).unwrap();
     world.borrow_mut().enter(thread, take);
-    for act in done {
-        does(&mut core, *act);
-    }
+    does(&mut core);
     let next = {
         let world = world.borrow();
         let mut lines = world.process().lines.iter();
@@ -165,4 +182,72 @@ fn an_extra_or_a_missing_act_is_listed() {
         assert_eq!((misses + departures, unused), (1, false), "{act:?}");
         assert_eq!(listed(&[act], &[]), (0, 0, true), "{act:?}");
     }
+}
+
+/// The settings a test's Core saves.
+fn german() -> Settings {
+    let mut settings = Settings {
+        locale: Some("de".to_owned()),
+        ..Settings::default()
+    };
+    settings.reader.follow_caret = !settings.reader.follow_caret;
+    settings
+}
+
+/// What the replay lists of a Core that saves [`german`] as often as `saves`
+/// says, in a turn that recorded each save of `recorded`.
+fn saves(recorded: Vec<serde_json::Value>, saves: usize) -> (usize, usize, bool) {
+    let records = move |recorder: &Recorder| {
+        for saved in recorded {
+            let _ = recorder.send(Route::CoreToSaver, saved);
+        }
+    };
+    listed_of(records, |core| {
+        for _ in 0..saves {
+            let save = Effect::Save(Box::new(german()));
+            let applied = core
+                .shell
+                .apply(save, Time(0), &core.turns, &mut Vec::new());
+            assert!(applied.is_ok(), "{applied:?}");
+        }
+    })
+}
+
+/// A save is held whole against its line: the same settings list nothing,
+/// though the line lacks a setting Verbatim has since, where Core saves that
+/// one's default; and another value, a setting only the line has, and one the
+/// line lacks whose saved value is not the default each depart.
+#[test]
+fn a_save_is_held_against_its_line_as_settings() {
+    let line = |change: &dyn Fn(&mut serde_json::Value)| {
+        let mut line = serde_json::to_value(german()).unwrap();
+        change(&mut line);
+        saves(vec![line], 1)
+    };
+    let drop = |section: &str, key: &str| {
+        line(&|line| {
+            let section = line.pointer_mut(section).unwrap().as_object_mut();
+            assert!(section.unwrap().remove(key).is_some());
+        })
+    };
+    let (same, departs) = ((0, 0, false), (0, 1, false));
+    assert_eq!(line(&|_| {}), same);
+    assert_eq!(drop("", "windows_crash_dumps"), same);
+    assert_eq!(drop("/reader", "keep_display_on"), same);
+    assert_eq!(drop("/reader", "follow_caret"), departs);
+    assert_eq!(line(&|line| line["locale"] = "fr".into()), departs);
+    assert_eq!(line(&|line| line["locale"] = 1.into()), departs);
+    assert_eq!(line(&|line| line["reader"]["gone"] = true.into()), departs);
+}
+
+/// A save the log lacks is listed, and one that only the log has is left
+/// unused.
+#[test]
+fn an_extra_or_a_missing_save_is_listed() {
+    let line = || serde_json::to_value(german()).unwrap();
+    let (misses, departures, unused) = saves(Vec::new(), 1);
+    assert_eq!((misses + departures, unused), (1, false));
+    assert_eq!(saves(vec![line()], 0), (0, 0, true));
+    let (misses, departures, _) = saves(vec![line()], 2);
+    assert_eq!(misses + departures, 1);
 }

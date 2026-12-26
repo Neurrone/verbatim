@@ -11,7 +11,7 @@ use verbatim_windows_calls::api::{Hands, MenuAt, Sends, ShellApi as _};
 use verbatim_windows_calls::json::Body;
 
 use crate::Windows as _;
-use crate::act::Act;
+use crate::act::{self, Act};
 use crate::child::Carried;
 use crate::outside::{Defect, NotOpen, Outside, Told};
 use crate::recording;
@@ -177,7 +177,8 @@ fn applied<O: Outside>(
             outside.defect(Defect::PressedChord);
         }
         Effect::Save(settings) => {
-            outside.save(*settings);
+            let line = act::saving(&settings, by);
+            outside.save(*settings, line);
         }
         Effect::Log(_, decision) => tell(outside, Told::Decided(decision)),
         Effect::Gesture(_, raised) => tell(outside, Told::Gesture(raised)),

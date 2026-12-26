@@ -99,7 +99,7 @@ Listed by grep of `ConfigStore`, `settings_of`, `read_settings`, `SpeechStart`, 
 | The old app's speech `Commit`, `persist(synth, chosen, values)`, the GUI's theme mutex and `ReaderView` | legacy:crates/verbatim-app and its `verbatim-speech` | The speech reducer's answers to Core; Core's values, read by the GUI through Core with the second part |
 | The atomic write, `settings.toml.tmp` renamed with no flush | `crates/verbatim-config/src/lib.rs` `write_atomic` | Kept, the temporary file flushed before the rename, as NVDA's `FaultTolerantFile` (`nvda/source/fileUtils.py` 37 to 43) (Claude, 2026-12-07) |
 | The end-to-end harness's fresh file before every launch | `crates/verbatim-e2e/src/scenario.rs` | Unchanged: the first act writes only for `Missing` or `Unreadable` |
-| The replay and the real-API matrix matching `Effect::Exit` and `Effect::Profiles` | `crates/verbatim-scenario-replay/src/core.rs` 626; `crates/verbatim-core-rewrite/src/machinery/acts.rs` 28, 38 | The replay steps `Stepped`, ignores `Save`, hands `ApplySpeech` to the reducer it runs, and stops at `end: Some(Exit)`; `acts.rs` gives `Save` and `ApplySpeech` `None` rows |
+| The replay and the real-API matrix matching `Effect::Exit` and `Effect::Profiles` | `crates/verbatim-scenario-replay/src/core.rs` 626; `crates/verbatim-core-rewrite/src/machinery/acts.rs` 28, 38 | The replay steps `Stepped`, holds `Save` against its recorded line, hands `ApplySpeech` to the reducer it runs, and stops at `end: Some(Exit)`; `acts.rs` gives `Save` and `ApplySpeech` `None` rows |
 
 ### API changes
 
@@ -244,7 +244,7 @@ Limits:
 
 ## Tests
 
-No recording is involved for the saver half: unit tests and the harness's existing use of the file.
+Core's save is in the recording and the replay compares it (`verbatim-core-shell-logic`'s `act`): the whole file, written as a hand-off just before the save is done, and compared as settings, so that one added later counts as its default. The rest of the saver half has unit tests and the harness's existing use of the file.
 
 - `verbatim-core-rewrite`, through the test `Cx`: a base write emits `Effect::Save` with the new file; one the stack gives emits none; one into a profile emits none; a quitting step returns `end: Some(Exit)` after its effects. Each run first against today's code where it can fail.
 - `verbatim-config`: `Missing`, `Unreadable(Parse)`, `Unreadable(Io)` from a file opened with no sharing; `write_atomic`'s and `first_act`'s call orders and failures over `ScriptedDisk`.

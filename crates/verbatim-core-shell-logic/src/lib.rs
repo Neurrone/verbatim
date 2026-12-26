@@ -13,7 +13,7 @@
 //!
 //! Tier: logic: it depends on no Windows crate, so the replay (`verbatim-scenario-replay`) runs the same rules over a recording's answers that Core's shell runs over Windows'. It runs on Core's thread. Start reading at `serve`.
 //!
-//! - `act` is what Core does outside its thread that only its own `send` line holds: a launch, an end of a child, a program watched, and the keyboard hook's stop and view, the last only as it changes. A sound's line is `verbatim_speech::Renderer`'s, by `effects::report`, the one way an event is reported, Core's exit among them. The shared bodies write each before it is done, and the replay holds its own against them.
+//! - `act` is what Core does outside its thread that only its own `send` line holds: a launch, an end of a child, a program watched, the settings file saved, whole, and the keyboard hook's stop and view, the last only as it changes. A sound's line is `verbatim_speech::Renderer`'s, by `effects::report`, the one way an event is reported, Core's exit among them. The shared bodies write each before it is done, and the replay holds its own against them.
 //! - `checkpoint` is Core's root part's state, Core's saved form and the shell's facts, which the live shell writes at a quiet turn and the replay reads back; `serve` asks the reducer for its saved form only through the live shell's `Waits::between`, so the replay decides no checkpoint.
 //! - `inbox` items are one type for the form Core writes and the form the replay reads, generic over `Parts`: the shell fills them with live parts, the replay with what a line holds of them.
 //! - `child` names what crosses a child's pipe and the child's log, once for both sides.

@@ -475,7 +475,7 @@ impl Outside for Commits {
 
     fn say(&mut self, _: Say, _: &impl Hands) {}
 
-    fn save(&mut self, _: verbatim_config::Settings) {}
+    fn save(&mut self, _: verbatim_config::Settings, _: Acted) {}
 
     fn stop_speech(&mut self, _: &impl Hands) {}
 

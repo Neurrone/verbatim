@@ -1,12 +1,13 @@
 //! What Core's thread has done outside its own thread that no other line of
 //! its log holds: a launch asked, a child's process ended, a program watched, the
-//! view the keyboard hook has and its stop. Each is written as a hand-off, in a `send` line of the
+//! view the keyboard hook has and its stop, and the settings file saved. Each is written as a hand-off, in a `send` line of the
 //! turn that does it, just before it is done, so that the replay holds the one
 //! its own Core makes against it: one that differs, is extra or is missing is
 //! listed. No thread takes one, so no `take` names its line. An event reported
 //! is written alike, by the renderer that decides its sound
 //! (`verbatim_speech::Renderer::event`).
 
+use verbatim_config::Settings;
 use verbatim_core_rewrite::ChildKind;
 use verbatim_model::HookForeground;
 use verbatim_protocol::peer::end::EndWhy;
@@ -42,7 +43,7 @@ pub enum Act {
     Watch(ProcessRun),
 }
 
-/// That an act's line is written: only [`Act::told`] makes one, and each method
+/// That an act's line is written: only [`Act::told`] and [`saving`] make one, and each method
 /// of [`Outside`](crate::outside::Outside) that does an act takes it.
 #[derive(Debug)]
 pub struct Acted(());
@@ -65,4 +66,22 @@ impl Act {
         let _ = by.send(self);
         Acted(())
     }
+}
+
+/// The settings file Core saves, whole: an act of its own, since it borrows
+/// what [`Act`] would copy.
+#[derive(Debug, serde::Serialize)]
+#[serde(transparent)]
+struct Saving<'a>(&'a Settings);
+
+impl HandOff for Saving<'_> {
+    fn route(&self) -> Route {
+        Route::CoreToSaver
+    }
+}
+
+/// Writes by `by`, the turn that is to do it, that `settings` are to be saved.
+pub(crate) fn saving(settings: &Settings, by: &impl Hands) -> Acted {
+    let _ = by.send(Saving(settings));
+    Acted(())
 }

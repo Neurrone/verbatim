@@ -36,6 +36,8 @@ pub enum Route {
     /// A program whose exit Core has watched for, which no line takes: the exit is
     /// an item of Core's inbox.
     CoreWatches,
+    /// The settings file Core has its saver write, which no line takes.
+    CoreToSaver,
     /// What Core's turns give speech.
     ToSpeech,
     /// What anything else gives speech: the keyboard hook, whose posts write
@@ -93,6 +95,7 @@ impl Route {
             | Self::CoreEndsChild
             | Self::CoreToHook
             | Self::CoreWatches
+            | Self::CoreToSaver
             | Self::ToSpeech
             | Self::SpeechToHost
             | Self::SpeechToAudio

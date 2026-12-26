@@ -11,6 +11,9 @@
 
 use std::fmt::{self, Display};
 
+use serde::Deserialize as _;
+use serde_json::Value;
+use verbatim_config::Settings;
 use verbatim_recording::ids::{LogId, PipePlace};
 use verbatim_recording::line::Over;
 use verbatim_windows_calls::api::{Asked, Call};
@@ -23,6 +26,34 @@ use verbatim_windows_calls::api::{Asked, Call};
 pub(crate) fn same(made: &str, recorded: &str) -> bool {
     let read = |text| serde_json::from_str::<serde_json::Value>(text).ok();
     made == recorded || read(made).is_some_and(|made| read(recorded) == Some(made))
+}
+
+/// Whether `made` and `recorded`, both a whole settings file as a save's line
+/// holds it, are the same settings: a setting the recording was made without
+/// counts as its default, and one that only the recording has is another file.
+#[must_use]
+pub(crate) fn same_settings(made: &str, recorded: &str) -> bool {
+    let read = |text| {
+        let value = serde_json::from_str::<Value>(text).ok()?;
+        let settings = Settings::deserialize(&value).ok()?;
+        Some((value, settings))
+    };
+    let parsed = || {
+        let (made, settings) = read(made)?;
+        let (recorded, then) = read(recorded)?;
+        Some(settings == then && holds(&made, &recorded))
+    };
+    made == recorded || parsed() == Some(true)
+}
+
+/// Whether `made` has every key of `recorded`, each with its value.
+fn holds(made: &Value, recorded: &Value) -> bool {
+    match (made, recorded) {
+        (Value::Object(made), Value::Object(recorded)) => recorded
+            .iter()
+            .all(|(key, recorded)| made.get(key).is_some_and(|made| holds(made, recorded))),
+        _ => made == recorded,
+    }
 }
 
 /// What the replay found so far, each one greppable line.

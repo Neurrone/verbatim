@@ -322,7 +322,7 @@ impl Outside for Noting {
         self.see(said.handed.id());
     }
 
-    fn save(&mut self, settings: verbatim_config::Settings) {
+    fn save(&mut self, settings: verbatim_config::Settings, _: Acted) {
         self.see(format_args!("save {settings:?}"));
     }
 

@@ -155,7 +155,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.devices.speak(ToSpeech::Say(Box::new(said)), by);
     }
 
-    fn save(&mut self, settings: verbatim_config::Settings) {
+    fn save(&mut self, settings: verbatim_config::Settings, _: Acted) {
         self.saver.save(settings);
     }
 

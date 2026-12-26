@@ -179,7 +179,7 @@ pub trait Outside {
     fn end_child(&mut self, generation: PeerGeneration, why: EndWhy, line: Acted) -> Self::Judged;
 
     /// Hands `settings`, the whole settings file, to the thread that writes it.
-    fn save(&mut self, settings: Settings) -> Self::Judged;
+    fn save(&mut self, settings: Settings, line: Acted) -> Self::Judged;
 
     /// What renders all that Core says and plays.
     fn renderer(&mut self) -> &mut Renderer;
