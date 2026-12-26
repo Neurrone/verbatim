@@ -1,0 +1,32 @@
+# The cache of the third-party crates' build, for every job of ci.yml that
+# builds with cargo. Swatinem/rust-cache keys it by the lock file, the members'
+# manifests, .cargo/config.toml and the toolchain, but not by the workspace's
+# own Cargo.toml, whose profiles decide how those crates are built (the list
+# "Lockfiles considered" in its log). A changed profile would restore the old
+# build, find the key taken, and so never save the new one: every run would
+# build the crates again. The profiles are therefore part of the name here.
+#
+# Our own crates are not cached: a checkout gives every file a new time, so
+# cargo would build them again. Jobs that build the same crates share a name,
+# and one of them saves it.
+name: Cargo's cache
+description: Restores the build of the third-party crates, and saves it when it changed.
+inputs:
+  name:
+    description: The cache's name, shared by the jobs that build the same crates
+    required: true
+  save:
+    description: Whether this job saves the cache
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - id: profiles
+      shell: bash
+      run: |
+        hash=$(awk '/^\[/ { on = /^\[profile/ } on && !/^#/' Cargo.toml | sha256sum | cut -c1-8)
+        echo "hash=$hash" >> "$GITHUB_OUTPUT"
+    - uses: Swatinem/rust-cache@v2
+      with:
+        shared-key: ${{ inputs.name }}-${{ steps.profiles.outputs.hash }}
+        save-if: ${{ inputs.save }}
