@@ -40,7 +40,7 @@ cargo install cargo-hakari --locked
 cargo install cargo-nextest --version 0.9.151 --locked
 ```
 
-GitHub Actions installs both in the `ci` and `ci-arm64` jobs, and cargo-nextest
+GitHub Actions installs each in the jobs of `ci` and `ci-arm64` that use it, and cargo-nextest
 in `api-matrix` too, at the version `.config/nextest.toml` requires (`nextest-version`), so a
 new nextest release changes nothing until the pin is moved there and in each job.
 
@@ -195,15 +195,34 @@ xtask and takes a few seconds.
 ### What cargo xtask ci runs
 
 `cargo xtask ci` is exactly what GitHub Actions
-runs, in its `ci`, `ci-arm64` and `ci-linux` jobs. On Windows its steps are
-the crate tier check, the scans below, the documentation
-check, the workspace-hack check above, rustfmt, and pedantic Clippy with
-warnings denied, the build of every program a package declares under `runs` in
-its manifest, and unit tests for the whole workspace (below), the replay of every
-scenario's recording (`cargo xtask scenario replay`, which the Linux job runs with
-`--checks`), all for the host's
+runs, in its `ci`, `ci-arm64` and `ci-linux` jobs. On Windows it has three
+parts (`xtask/src/parts.rs`), which a plain `cargo xtask ci` runs one after
+another and `cargo xtask ci <part>` alone:
+
+- `lints`: the crate tier check, the scans below, the documentation
+  check, the workspace-hack check above, rustfmt, and pedantic Clippy with
+  warnings denied.
+- `units`: the unit tests (below) of every package that declares no programs
+  under `runs` in its manifest.
+- `programs`: the build of every program a package declares there, the unit
+  tests of the packages that declare any, the guardian's of whole Verbatims
+  among them, the replay of every scenario's recording
+  (`cargo xtask scenario replay`, which the Linux job runs with `--checks`),
+  and every package's doctests.
+
+`ci` and `ci-arm64` run each part in a job of its own, at once, so that a push
+waits for the longest part. A unit test holds the workflow to every part on
+both architectures, and each package's tests are in one part by construction.
+The `units` jobs build `verbatim-audio` and the recording crates unoptimized,
+by a setting written to the runner's own cargo home: `Cargo.toml` raises them
+so that a development build finishes a recording quickly, which no test of that
+part needs and the guardian's tests do. Everything is built for the host's
 own architecture into `target/debug`; no build names a target, so an ARM64
-machine checks ARM64. On Linux, where the `ci-linux` job runs it on
+machine checks ARM64.
+
+The third-party crates' build is cached
+(`.github/actions/cargo-cache/action.yml`); our own crates are built by every
+job. On Linux, where the `ci-linux` job runs it on
 `ubuntu-latest`, it runs the tier check, the scans and the
 documentation check, then Clippy and unit tests only for the crates of
 `linux_crates` (`xtask/src/ci.rs`), those of the vocabulary and logic tiers and three tools, the tests instrumented as the
@@ -233,7 +252,7 @@ and reports a failed test once, with no retry, and ends one that hangs
 (`.config/nextest.toml`).
 After each of these runs `ci` and `check` print its five slowest tests with
 their seconds, since a test that passed near its limit is not seen otherwise.
-One set is left out of that run and run before it, one at a time
+One set is left out of that run and run before it in its part, one at a time
 (`.config/nextest.toml` names each test and why): the synthesizer host's
 `protocol`, which uses the real Windows speech platform,
 `verbatim-audio`'s `mixer`, which failed under load, the unit tests of
@@ -244,7 +263,7 @@ on the desktop the run was started from, and those of
 shown (`SERIAL_TESTS` in `xtask/src/ci.rs`). The rest of `guardian`'s tests run
 among the others, each counted as two tests, so half as many at once as the
 machine has processors, and at most eight. The doctests,
-which nextest does not run, come last, as `cargo test --workspace --doc`.
+which nextest does not run, end the `programs` part, as `cargo test --workspace --doc`.
 The test binaries that run themselves as stand-in processes
 (`harness = false`) answer libtest's command line, which nextest uses to
 list their tests and run each one, through `libtest-mimic`, which runs
@@ -338,7 +357,7 @@ thread of its own:
 - Documents' links and paths (`xtask/src/docs.rs`): the documentation
   check below.
 
-`cargo xtask warm-speech` activates the Windows speech platform once and synthesizes one short utterance to its end, prints how long each took and the default voice's name, and fails if either fails; CI's two unit-test jobs run it before `cargo xtask ci`, so that the platform's cold start is paid once, before the tests start several OneCore hosts at once, and is shown in the job's log. In the runs read on 2026-12-23 the activation usually took 0.7 to 1.4 seconds on x64 and 1.2 to 2.3 on ARM64, and in a few runs up to 5 on either.
+`cargo xtask warm-speech` activates the Windows speech platform once and synthesizes one short utterance to its end, prints how long each took and the default voice's name, and fails if either fails; GitHub's `units` and `programs` jobs run it before their part, so that the platform's cold start is paid once, before the tests start several OneCore hosts at once, and is shown in the job's log. In the runs read on 2026-12-23 the activation usually took 0.7 to 1.4 seconds on x64 and 1.2 to 2.3 on ARM64, and in a few runs up to 5 on either.
 
 ### The documentation check
 

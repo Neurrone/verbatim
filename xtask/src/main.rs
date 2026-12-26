@@ -18,7 +18,9 @@
 //! (`xtask/src/markers.rs`), then the check of the scenario files and the
 //! documentation check. On Windows it
 //! then runs the workspace-hack checks, rustfmt, and clippy (warnings
-//! denied) and unit tests for the whole workspace; on any other host,
+//! denied), and unit tests, the scenarios' replay and doctests for the
+//! whole workspace, in parts that GitHub Actions runs in a job each and
+//! that `ci <part>` runs alone (`xtask/src/parts.rs`); on any other host,
 //! clippy for [`linux_crates`](crate::ci::linux_crates) alone, then their unit tests instrumented
 //! as the coverage gate (`coverage gate`), which GitHub Actions runs as
 //! the `ci-linux` job. On both, clippy of the rewrite's Core's library
@@ -146,6 +148,7 @@ mod markers;
 mod matrix;
 mod ownership;
 mod parity;
+mod parts;
 mod plan;
 mod port_list;
 // Every host checks the `runs` declarations; only `check`, on Windows,
@@ -229,7 +232,7 @@ fn main() -> ExitCode {
         }
     }
     match args.first().map(String::as_str) {
-        Some("ci") => ci(),
+        Some("ci") => ci(&args[1..]),
         Some("docs") => docs::run(),
         Some("map") => map::run(&args[1..]),
         Some("parity") => parity::run(&args[1..]),
@@ -292,7 +295,7 @@ fn usage() {
     eprintln!("commands:");
     #[cfg(windows)]
     eprintln!(
-        "  ci    crate tier check, source scans, documentation check, workspace-hack checks, rustfmt, and clippy and unit tests for the workspace, for the host's architecture"
+        "  ci    crate tier check, source scans, documentation check, workspace-hack checks, rustfmt, and clippy and unit tests for the workspace, for the host's architecture; with a part's name, that part alone (cargo xtask ci [lints|units|programs]; xtask/src/parts.rs)"
     );
     #[cfg(not(windows))]
     eprintln!(

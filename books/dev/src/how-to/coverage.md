@@ -7,8 +7,8 @@ the CI workflow, which adds the end-to-end suite.
 Coverage is line coverage from LLVM's source-based instrumentation, read
 with cargo-llvm-cov, per test level:
 
-- unit: every test of the workspace, run by `cargo xtask ci`'s own steps,
-  the build of the programs the tests run first
+- unit: every test of the workspace, run as `cargo xtask ci`'s two parts
+  with tests run them between them, after the build of the programs the tests run
   (`books/dev/src/how-to/setup.md`, "What cargo xtask ci runs").
 - e2e: the end-to-end suite as CI runs it, in groups, against an
   instrumented build; GitHub only.
@@ -137,7 +137,8 @@ gh workflow run ci.yml -f coverage=true
 The run's jobs are the ordinary ones, run differently (the comments in
 `.github/workflows/ci.yml` give the details):
 
-- The `ci` job runs `cargo xtask coverage` instead of `cargo xtask ci`
+- One `ci` job runs `cargo xtask coverage` in place of the three that run
+  the parts of `cargo xtask ci`,
   and uploads `target/coverage` as the `coverage-unit` artifact, when a
   test failed too. The ARM64 and Linux jobs do not run. Its build cache
   and the `e2e` groups' have a key of their own in a coverage run, so the

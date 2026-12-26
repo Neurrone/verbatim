@@ -47,9 +47,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 use crate::ci::linux_crates;
-#[cfg(windows)]
-use crate::ci::unit_test_steps;
 use crate::ci::{Step, args};
+#[cfg(windows)]
+use crate::ci::{programs_step, unit_test_steps};
 use crate::reach::Workspace;
 use crate::tiers::{self, TIERS, Tier, WORKSPACE_HACK};
 use instrumented::{Variables, instrumented};
@@ -105,12 +105,19 @@ fn output_dir() -> PathBuf {
     workspace().join("target").join("coverage")
 }
 
-/// The unit level's steps on Windows: `cargo xtask ci`'s, the build of
+/// The unit level's steps on Windows: the unit tests that `cargo xtask ci`'s
+/// parts run between them, of the whole workspace at once, with the build of
 /// `programs`, those the tests run, first.
 #[cfg(windows)]
 fn unit_steps(programs: &BTreeSet<String>) -> Vec<Step> {
     // The instrumented build's own limits (`.config/nextest.toml`).
-    unit_test_steps(programs, &["nextest", "run", "--profile", "coverage"])
+    let workspace = args(&["--workspace"]);
+    let build = programs_step(&args(&["--workspace", "--tests"]), programs);
+    unit_test_steps(
+        &workspace,
+        build,
+        &["nextest", "run", "--profile", "coverage"],
+    )
 }
 
 /// The unit level's steps on another host: the unit tests of
@@ -737,28 +744,35 @@ mod tests {
             .collect()
     }
 
-    /// Coverage's unit level is `ci`'s build of the programs the tests run
-    /// and its unit test runs, in `ci`'s order.
+    /// Coverage's unit level is `ci`'s unit test runs in `ci`'s order, of the
+    /// whole workspace, under coverage's own profile, after the build of the
+    /// programs the tests run.
     #[cfg(windows)]
     #[test]
     fn the_unit_level_is_cis_steps_with_the_programs_the_tests_run_built_first() {
         let programs = BTreeSet::from(["verbatim-recorder".to_owned()]);
-        let unit = unit_steps(&programs);
-        let build = unit.first().expect("the build");
-        assert_eq!(build.0, "programs the tests run");
-        assert!(build.1.ends_with(&args(&["--bin", "verbatim-recorder"])));
-        let ci = crate::ci::windows_steps(&programs);
-        let from = ci.iter().position(|step| step == build);
-        let from = from.expect("the build in ci");
-        assert_eq!(unit.len(), 3);
+        let mut unit = unit_steps(&programs);
+        assert_eq!(
+            unit.remove(0),
+            (
+                "programs the tests run",
+                args(&[
+                    "build",
+                    "--workspace",
+                    "--tests",
+                    "--bin",
+                    "verbatim-recorder"
+                ])
+            )
+        );
+        let ci = unit_test_steps(&args(&["--workspace"]), None, &["nextest", "run"]);
         // The same steps, each nextest run under coverage's own profile.
         let own = args(&["--profile", "coverage"]);
-        for ((name, run), (ci_name, ci_run)) in unit.iter().zip(&ci[from..]) {
+        assert_eq!(unit.len(), ci.len());
+        for ((name, run), (ci_name, ci_run)) in unit.iter().zip(&ci) {
             assert_eq!(name, ci_name);
             let mut expected = ci_run.clone();
-            if expected[0] == "nextest" {
-                expected.splice(2..2, own.clone());
-            }
+            expected.splice(2..2, own.clone());
             assert_eq!(run, &expected, "{name}");
         }
     }

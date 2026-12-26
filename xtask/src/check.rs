@@ -47,11 +47,11 @@ use std::time::Instant;
 
 use crate::ci::{
     SERIAL_TESTS, Step, args, cargo, ci_after_metadata, has_serial_tests, logs_folder,
-    nextest_step, programs_step, repository_checks, run_steps, unit_test_filter,
+    nextest_step, programs_step, repository_checks, run_steps, selection, unit_test_filter,
     without_the_sim_feature,
 };
+use crate::parts::Part;
 use crate::reach::{self, Plan, Reach, Whole, Workspace};
-use crate::test_features;
 use crate::tiers;
 
 /// The commit a change is measured from, unless `--base` names another.
@@ -148,7 +148,7 @@ pub fn run(rest: &[String]) -> ExitCode {
             if only_plan {
                 return ExitCode::SUCCESS;
             }
-            return ci_after_metadata(root, Ok(&metadata));
+            return ci_after_metadata(root, Ok(&metadata), &Part::ALL);
         }
         Err(error) => {
             eprintln!("xtask check: {error}");
@@ -337,17 +337,6 @@ pub(crate) fn git(root: &Path, git_args: &[&str]) -> Result<String, String> {
         .map_err(|error| format!("git {} printed no UTF-8: {error}", git_args.join(" ")))
 }
 
-/// Cargo's arguments selecting `packages` and, beside them, the crate that
-/// has them built as the whole workspace's build does.
-fn selection(packages: &BTreeSet<String>) -> Vec<String> {
-    packages
-        .iter()
-        .map(String::as_str)
-        .chain([test_features::PACKAGE])
-        .flat_map(|package| ["-p".to_owned(), package.to_owned()])
-        .collect()
-}
-
 /// The cargo steps for `reach` in `workspace`, as the module's docs list
 /// them: none when no package is tested, no lint or doctest when neither a
 /// package nor Rust that one reads changed, and the programs the tested
@@ -405,9 +394,7 @@ fn steps(reach: &Reach, workspace: &Workspace) -> Vec<Step> {
         false,
     ));
     if reach.replays {
-        // By its program alone and no package, which has cargo turn on the
-        // whole workspace's features: `--package`, as `ci` runs it, would
-        // build Core and all above it again without some of them.
+        // As `ci` runs it (`Part::steps` in `xtask/src/parts.rs`).
         steps.push((
             "scenario replay",
             args(&["run", "--quiet", "--bin", reach::REPLAY, "--"]),
@@ -425,7 +412,7 @@ fn steps(reach: &Reach, workspace: &Workspace) -> Vec<Step> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ci::windows_steps;
+    use crate::ci::lint_steps;
     use std::collections::BTreeMap;
 
     /// The steps for a change to `tested`, in a workspace of a library
@@ -490,7 +477,7 @@ mod tests {
     /// them, over the workspace.
     #[test]
     fn the_lints_are_cis() {
-        let ci = windows_steps(&BTreeSet::new());
+        let ci = lint_steps();
         let core = steps_for(&["verbatim-core-rewrite"], true);
         for same in ["rustfmt", "clippy", "clippy without the sim feature"] {
             assert_eq!(named(&core, same).len(), 1, "{same}");

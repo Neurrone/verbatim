@@ -10,6 +10,7 @@ use std::{env, str};
 
 use serde_json::Value;
 
+use crate::parts::{self, Part};
 use crate::{
     cached_reads, copies, coverage, docs, failures, file_length, markers, matrix, ownership, reach,
     replay, sealing,
@@ -32,31 +33,52 @@ pub(super) fn linux_crates() -> Vec<&'static str> {
     crates
 }
 
-/// `cargo xtask ci`: every step runs, whichever fails, so one run reports
-/// every failure; the run fails at the end, naming each failed step.
-pub(super) fn ci() -> ExitCode {
+/// `cargo xtask ci [<part>]`, with every part ([`Part`]) for none: every step
+/// runs, whichever fails, so one run reports every failure; the run fails at
+/// the end, naming each failed step.
+pub(super) fn ci(arguments: &[String]) -> ExitCode {
+    let parts = match parts::named(arguments) {
+        Ok(parts) => parts,
+        Err(error) => {
+            eprintln!("xtask ci: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
     let root = workspace_root();
     let metadata = tiers::metadata(root);
-    ci_after_metadata(root, metadata.as_ref())
+    ci_after_metadata(root, metadata.as_ref(), &parts)
 }
 
-/// `ci` on the workspace at `root` with its `cargo metadata` already read,
-/// which `check` hands it when a change reaches everything.
+/// `ci`'s `parts` on the workspace at `root` with its `cargo metadata` already
+/// read, which `check` hands it, with every part, when a change reaches
+/// everything.
 pub(super) fn ci_after_metadata(
     root: &std::path::Path,
     metadata: Result<&Value, &String>,
+    parts: &[Part],
 ) -> ExitCode {
-    let mut failed = repository_checks("ci", root, metadata);
+    let mut failed = if parts.contains(&Part::Lints) {
+        repository_checks("ci", root, metadata)
+    } else {
+        Vec::new()
+    };
 
     // No step names a target: everything builds for the host's own
     // architecture, x64 on an x64 machine and ARM64 on an ARM64 one, into
     // `target/debug`, the same output the end-to-end suite and plain
     // `cargo test` use.
-    let steps = if cfg!(windows) {
-        // Metadata that does not read has failed the repository checks.
+    let steps: Vec<Step> = if cfg!(windows) {
         let workspace = metadata.map_err(Clone::clone);
         let workspace = workspace.and_then(reach::Workspace::from_metadata);
-        windows_steps(&workspace.unwrap_or_default().programs_run_by(None))
+        if let Err(error) = &workspace {
+            eprintln!("xtask ci: the workspace's metadata does not read: {error}");
+            failed.push("the workspace's metadata");
+        }
+        let workspace = workspace.unwrap_or_default();
+        parts
+            .iter()
+            .flat_map(|part| part.steps(&workspace))
+            .collect()
     } else {
         other_host_steps()
     };
@@ -503,14 +525,12 @@ pub(super) fn nextest_step(
     (name, cargo_args)
 }
 
-/// `ci`'s cargo steps on Windows: the workspace-hack checks, rustfmt, and
-/// clippy, the whole workspace's unit tests ([`unit_test_steps`]), the
-/// scenarios' plain replay ([`scenario_replay`]), then the doctests, which nextest does not run. The workspace-hack crate must
-/// match what cargo-hakari would generate, and every package must depend on
-/// it, or commands that select different packages build dependencies apart
-/// again.
-pub(super) fn windows_steps(programs: &BTreeSet<String>) -> Vec<Step> {
-    let mut steps = vec![
+/// `ci`'s cargo steps on Windows that check the sources: the workspace-hack
+/// checks, rustfmt, and clippy. The workspace-hack crate must match what
+/// cargo-hakari would generate, and every package must depend on it, or
+/// commands that select different packages build dependencies apart again.
+pub(super) fn lint_steps() -> Vec<Step> {
+    vec![
         ("workspace-hack", args(&["hakari", "generate", "--diff"])),
         (
             "workspace-hack dependencies",
@@ -529,15 +549,23 @@ pub(super) fn windows_steps(programs: &BTreeSet<String>) -> Vec<Step> {
             ]),
         ),
         without_the_sim_feature(),
-    ];
-    steps.extend(unit_test_steps(programs, &["nextest", "run"]));
-    steps.push(scenario_replay(&[]));
-    steps.push(("doctests", args(&["test", "--workspace", "--doc"])));
-    steps
+    ]
 }
 
-/// The whole workspace's unit tests on Windows, for `ci` and a coverage
-/// run: the build of `programs`, those the tests run ([`programs_step`]),
+/// Cargo's arguments selecting `packages` and, beside them, the crate that
+/// has them built as the whole workspace's build does.
+pub(super) fn selection(packages: &BTreeSet<String>) -> Vec<String> {
+    packages
+        .iter()
+        .map(String::as_str)
+        .chain([test_features::PACKAGE])
+        .flat_map(|package| ["-p".to_owned(), package.to_owned()])
+        .collect()
+}
+
+/// The unit tests of the packages `selection` names on Windows, for a part of
+/// `ci` and a coverage run: `programs`, the build of those the tests run
+/// ([`programs_step`]),
 /// then the tests under cargo-nextest: [`SERIAL_TESTS`] one at a time, and
 /// after them the rest, many at once. In this order because each Verbatim the
 /// rest start gives Windows' compositor (`dwm.exe`) about 0.3 seconds of work,
@@ -546,24 +574,21 @@ pub(super) fn windows_steps(programs: &BTreeSet<String>) -> Vec<Step> {
 /// window in front answers no message, and a listener's focus registration
 /// waits for that window (Claude, 2026-12-24). `command` is `nextest run`
 /// with its options.
-pub(super) fn unit_test_steps(programs: &BTreeSet<String>, command: &[&str]) -> Vec<Step> {
-    let workspace = args(&["--workspace"]);
-    let mut steps = Vec::from_iter(programs_step(&args(&["--workspace", "--tests"]), programs));
+pub(super) fn unit_test_steps(
+    selection: &[String],
+    programs: Option<Step>,
+    command: &[&str],
+) -> Vec<Step> {
+    let mut steps = Vec::from_iter(programs);
     steps.extend([
         nextest_step(
             "unit tests that run one at a time",
             command,
-            &workspace,
+            selection,
             SERIAL_TESTS,
             true,
         ),
-        nextest_step(
-            "unit tests",
-            command,
-            &workspace,
-            &unit_test_filter(),
-            false,
-        ),
+        nextest_step("unit tests", command, selection, &unit_test_filter(), false),
     ]);
     steps
 }
@@ -585,18 +610,11 @@ fn other_host_steps() -> Vec<Step> {
     vec![
         ("clippy", clippy),
         without_the_sim_feature(),
-        scenario_replay(&["--checks"]),
+        (
+            "scenario replay",
+            replay::command("verbatim-scenario-replay", &args(&["--checks"])),
+        ),
     ]
-}
-
-/// The replay of every scenario's recording, as `cargo xtask scenario replay`
-/// with no name and with `options` runs it (`replay::command`), which fails too where a scenario
-/// has neither a recording nor a line in `awaiting-recording.txt`.
-fn scenario_replay(options: &[&str]) -> Step {
-    (
-        "scenario replay",
-        replay::command("verbatim-scenario-replay", &args(options)),
-    )
 }
 
 /// Clippy of the rewrite's Core alone, its library only: the workspace's
@@ -686,7 +704,7 @@ mod tests {
     /// step builds.
     #[test]
     fn both_hosts_lint_the_core_without_the_sim_feature() {
-        for steps in [windows_steps(&BTreeSet::new()), other_host_steps()] {
+        for steps in [lint_steps(), other_host_steps()] {
             let names: Vec<&str> = steps.iter().map(|(name, _)| *name).collect();
             assert!(
                 names.contains(&"clippy without the sim feature"),
@@ -695,26 +713,16 @@ mod tests {
         }
     }
 
-    /// Both hosts replay every scenario's recording, with no name given: Windows
-    /// plainly, and the other, GitHub's Linux job, with the checks of the saved
-    /// states.
+    /// GitHub's Linux job replays every scenario's recording, with no name
+    /// given, with the checks of the saved states; Windows replays them
+    /// plainly (`xtask/src/parts.rs`).
     #[test]
-    fn both_hosts_replay_every_recording() {
-        for (steps, options) in [
-            (windows_steps(&BTreeSet::new()), ""),
-            (other_host_steps(), " --checks"),
-        ] {
-            let replays: Vec<_> = steps
-                .iter()
-                .filter(|(name, _)| *name == "scenario replay")
-                .map(|(_, cargo_args)| cargo_args.join(" "))
-                .collect();
-            assert_eq!(
-                replays,
-                [format!(
-                    "run --quiet --package verbatim-scenario-replay --{options}"
-                )]
-            );
-        }
+    fn the_other_host_replays_every_recording_with_the_checks() {
+        let steps = other_host_steps();
+        let replay = steps.iter().find(|(name, _)| *name == "scenario replay");
+        assert_eq!(
+            replay.map(|(_, command)| command.join(" ")).as_deref(),
+            Some("run --quiet --package verbatim-scenario-replay -- --checks")
+        );
     }
 }

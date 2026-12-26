@@ -110,57 +110,92 @@ jobs:
       - name: Check the documents' links and paths
         run: cargo xtask docs
 
-  # In a coverage run, this job measures the unit tests'
-  # coverage rather than running the checks.
+  # `cargo xtask ci` on Windows, each of its parts (xtask/src/parts.rs) in a
+  # job of its own, at once; a unit test in that file fails when a part is
+  # missing here or in ci-arm64. In a coverage run, one job measures the unit
+  # tests' coverage rather than running the parts.
   ci:
     needs: changes
     if: needs.changes.outputs.code == 'true' && (github.event_name != 'workflow_dispatch' || inputs.coverage)
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(inputs.coverage && '["units"]' || '["lints", "units", "programs"]') }}
     steps:
       - uses: actions/checkout@v7
       # First, so that the logon it lets go on ends beside the build. The
       # guardian's tests of a video put a window in front.
       - uses: ./.github/actions/clear-desktop
+        if: matrix.part != 'lints'
       - name: Fetch eSpeak NG's source
         run: git submodule update --init --depth 1 third_party/espeak-ng
       # rust-toolchain.toml pins the toolchain, installed on the first cargo
       # invocation; everything builds for the runner's own architecture.
-      # A coverage run's build cache has a key of its own, so its
-      # instrumented build (target/llvm-cov-target) is never saved under
-      # the key the push runs restore.
+      # Clippy's check of the third-party crates and the tests' build of them
+      # share nothing, so the lints have a cache of their own; the two parts
+      # with tests share the other, which the units' job saves. A coverage
+      # run's instrumented build (target/llvm-cov-target) has its own too.
       - uses: ./.github/actions/cargo-cache
         with:
-          name: ${{ inputs.coverage && 'ci-coverage' || 'ci' }}
+          name: ${{ inputs.coverage && 'ci-coverage' || matrix.part == 'lints' && 'ci-lints' || 'ci' }}
+          save: ${{ matrix.part != 'programs' }}
       # wxWidgets' and eSpeak NG's builds, each cached in a directory of
       # its own (.github/actions/build-caches/action.yml).
       - uses: ./.github/actions/build-caches
-      # `cargo xtask ci` checks the workspace-hack crate with cargo-hakari
-      # and runs the unit tests with cargo-nextest.
+      # The lints check the workspace-hack crate with cargo-hakari; the other
+      # parts run the unit tests with cargo-nextest.
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-hakari,cargo-nextest@0.9.151
+          tool: ${{ matrix.part == 'lints' && 'cargo-hakari' || 'cargo-nextest@0.9.151' }}
       # `cargo xtask coverage` runs this release alone (LLVM_COV_VERSION
       # in xtask/src/coverage.rs).
       - uses: taiki-e/install-action@v2
         if: inputs.coverage
         with:
           tool: cargo-llvm-cov@0.9.1
-      # The guardian's tests of a recording with a video run it.
+      # The guardian's and the recorder's tests of a video run it.
       - uses: ./.github/actions/ffmpeg
+        if: matrix.part != 'lints'
       - uses: ./.github/actions/quiet-runner
+        if: matrix.part != 'lints'
+      # The crates that Cargo.toml builds at opt-level 3 so that a development
+      # build finishes a recording quickly: that takes a quarter of the test
+      # build's processor time, most of it for their own test programs. The
+      # units' tests finish no recording of a whole Verbatim, so they build
+      # these crates unoptimized. The programs' tests do, and two of them
+      # passed their limits with a lower level (run 51939755560). Written to
+      # this runner's own cargo settings, which come before Cargo.toml's
+      # profiles, so no other job, cache or machine is touched.
+      - name: Build the recording and audio crates unoptimized
+        if: matrix.part == 'units' && !inputs.coverage
+        shell: pwsh
+        run: |
+          foreach ($crate in 'verbatim-audio', 'verbatim-recording', 'verbatim-recording-line', 'verbatim-recording-db') {
+            Add-Content -Path "$env:USERPROFILE\.cargo\config.toml" -Value "[profile.dev.package.$crate]`nopt-level = 0"
+          }
+      # The parts with tests need every library, and xtask half of them, so
+      # they are built together: xtask alone would leave processors idle.
+      # Naming no package, here and where xtask is run, turns on the whole
+      # workspace's features, so the tests' own build uses these libraries
+      # again; `cargo xtask` would build half of them without those features.
+      - name: Build the libraries and xtask
+        if: matrix.part != 'lints'
+        run: cargo build --workspace --lib --bin xtask
       # Environment preparation: a fresh runner's first activation of the
       # Windows speech platform can take seconds (figures in
       # books/dev/src/how-to/setup.md), and the unit tests start several
       # OneCore hosts at once that would all wait on it. Activating it once
       # here pays that cost before the tests and shows it in the job log.
       - name: Warm the Windows speech platform
-        run: cargo xtask warm-speech
+        if: matrix.part != 'lints'
+        run: cargo run --bin xtask -- warm-speech
       - name: Run CI checks
         if: ${{ !inputs.coverage }}
-        run: cargo xtask ci
+        run: cargo run --bin xtask -- ci ${{ matrix.part }}
       - name: Measure the unit tests' coverage
         if: inputs.coverage
-        run: cargo xtask coverage
+        run: cargo run --bin xtask -- coverage
       # Uploaded when a test failed too: `cargo xtask coverage` runs every
       # step and writes its report before it fails.
       - name: Upload the unit coverage reports
@@ -179,23 +214,28 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: verbatim-ci-logs-${{ runner.arch }}
+          name: verbatim-ci-logs-${{ runner.arch }}-${{ matrix.part }}
           path: |
             target/debug/logs/
             target/debug/guardian-test-logs/
           if-no-files-found: ignore
 
-  # The same checks on an ARM64 runner: nothing names a target, so this
-  # job builds and tests ARM64, as `ci` does x64.
+  # The same parts on an ARM64 runner: nothing names a target, so this job
+  # builds and tests ARM64, as `ci` does x64.
   ci-arm64:
     needs: changes
     if: github.event_name != 'workflow_dispatch' && needs.changes.outputs.code == 'true'
     runs-on: windows-11-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["lints", "units", "programs"]
     steps:
       - uses: actions/checkout@v7
       # First, so that the logon it lets go on ends beside the build. The
       # guardian's tests of a video put a window in front.
       - uses: ./.github/actions/clear-desktop
+        if: matrix.part != 'lints'
       - name: Fetch eSpeak NG's source
         run: git submodule update --init --depth 1 third_party/espeak-ng
       - name: Install rustup if the image lacks it
@@ -206,29 +246,44 @@ jobs:
             .\rustup-init.exe -y --default-toolchain none --profile minimal
             Add-Content -Path $env:GITHUB_PATH -Value "$env:USERPROFILE\.cargo\bin"
           }
+      # Clippy's check of the third-party crates and the tests' build of them
+      # share nothing, so the lints have a cache of their own; the two parts
+      # with tests share the other, which the units' job saves.
       - uses: ./.github/actions/cargo-cache
         with:
-          name: ci-arm64
+          name: ${{ matrix.part == 'lints' && 'ci-arm64-lints' || 'ci-arm64' }}
+          save: ${{ matrix.part != 'programs' }}
       # wxWidgets' and eSpeak NG's builds, each cached in a directory of
       # its own (.github/actions/build-caches/action.yml).
       - uses: ./.github/actions/build-caches
-      # `cargo xtask ci` checks the workspace-hack crate with cargo-hakari
-      # and runs the unit tests with cargo-nextest.
+      # The lints check the workspace-hack crate with cargo-hakari; the other
+      # parts run the unit tests with cargo-nextest.
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-hakari,cargo-nextest@0.9.151
-      # The guardian's tests of a recording with a video run it.
+          tool: ${{ matrix.part == 'lints' && 'cargo-hakari' || 'cargo-nextest@0.9.151' }}
+      # The guardian's and the recorder's tests of a video run it.
       - uses: ./.github/actions/ffmpeg
+        if: matrix.part != 'lints'
       - uses: ./.github/actions/quiet-runner
-      # Environment preparation: a fresh runner's first activation of the
-      # Windows speech platform can take seconds (figures in
-      # books/dev/src/how-to/setup.md), and the unit tests start several
-      # OneCore hosts at once that would all wait on it. Activating it once
-      # here pays that cost before the tests and shows it in the job log.
+        if: matrix.part != 'lints'
+      # As in `ci`.
+      - name: Build the recording and audio crates unoptimized
+        if: matrix.part == 'units'
+        shell: pwsh
+        run: |
+          foreach ($crate in 'verbatim-audio', 'verbatim-recording', 'verbatim-recording-line', 'verbatim-recording-db') {
+            Add-Content -Path "$env:USERPROFILE\.cargo\config.toml" -Value "[profile.dev.package.$crate]`nopt-level = 0"
+          }
+      # As in `ci`.
+      - name: Build the libraries and xtask
+        if: matrix.part != 'lints'
+        run: cargo build --workspace --lib --bin xtask
+      # As in `ci`.
       - name: Warm the Windows speech platform
-        run: cargo xtask warm-speech
+        if: matrix.part != 'lints'
+        run: cargo run --bin xtask -- warm-speech
       - name: Run CI checks
-        run: cargo xtask ci
+        run: cargo run --bin xtask -- ci ${{ matrix.part }}
       # The unit tests launch the synthesizer host as Verbatim does, and
       # its step-by-step start log goes to target/debug/logs/<pid>/
       # (crates/verbatim-process/src/launch_logs.rs, launch_log_dir), never to the
@@ -239,7 +294,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: verbatim-ci-logs-${{ runner.arch }}
+          name: verbatim-ci-logs-${{ runner.arch }}-${{ matrix.part }}
           path: |
             target/debug/logs/
             target/debug/guardian-test-logs/
