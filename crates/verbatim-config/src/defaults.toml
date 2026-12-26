@@ -1,0 +1,39 @@
+log_level = "info"
+windows_crash_dumps = false
+
+[verbatim_keys]
+caps_lock = true
+insert = true
+numpad_insert = true
+share_modifier = false
+
+[keyboard]
+layout = "desktop"
+speech_interrupt_for_characters = true
+speech_interrupt_for_enter = true
+
+[uia]
+remote_operations = true
+
+[speech]
+drop_stale_focus_speech = true
+
+[speech.synth_settings]
+
+[reader]
+speak_typed_characters = "edit_controls"
+speak_typed_words = "off"
+follow_caret = true
+say_all_unit = "sentence"
+keep_display_on = true
+speak_terminal_passwords = false
+report_terminal_output = true
+terminal_full_lines = 30
+terminal_last_lines = 30
+report_background_progress_bars = false
+
+[theme]
+id = "default"
+sound_volume = 100
+sounds_during_say_all = true
+speak_sounded_indications = false

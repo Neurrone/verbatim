@@ -645,6 +645,18 @@ mod tests {
         assert_eq!(store.sounds_dir(), root.join(ConfigStore::SOUNDS_DIR));
     }
 
+    /// The defaults are written as this text, a public contract: each key by
+    /// its name, in this order.
+    #[test]
+    fn the_defaults_are_written_as_this_text() {
+        let root = temp_root("defaults-text");
+        ConfigStore::from_settings(&root, Settings::default())
+            .save_settings()
+            .expect("saves");
+        let text = fs::read_to_string(root.join(ConfigStore::SETTINGS_FILE)).expect("reads");
+        assert_eq!(text, include_str!("defaults.toml"));
+    }
+
     /// A settings file that is not UTF-8 is an unreadable file, not the
     /// defaults, naming the file; a read that failed is too, and one of a
     /// file not there is the defaults. Each error gives its cause.
