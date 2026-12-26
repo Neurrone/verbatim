@@ -13,7 +13,7 @@
   setting's key, and a save keeps the number as it was written until the user
   sets another. Any other value a key does not take, such as text or a fraction
   for a number, and a number TOML itself cannot hold (beyond 64 bits), makes the
-  whole file one that fails to load, `log_level` excepted.
+  whole file one that fails to load, but for a `log_level` that is other text.
 - `Level`, `LevelSetting` — re-exported from
   `verbatim-log`: `log_level` is `"disabled"`, `"info"`, the
   default, `"debug_warning"`, `"input_output"` or `"debug"`. Any other text is
