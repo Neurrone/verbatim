@@ -21,6 +21,7 @@
 use std::any::Any;
 use std::panic::Location;
 
+#[cfg(debug_assertions)]
 use verbatim_log::{self as log, Category};
 
 /// How many locks one thread may hold at once; a ninth fails the check.

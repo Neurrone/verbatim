@@ -21,6 +21,7 @@
 
 use std::mem::ManuallyDrop;
 
+#[cfg(debug_assertions)]
 use verbatim_log::{self as log, Category};
 use verbatim_win32::threads::Mta;
 
