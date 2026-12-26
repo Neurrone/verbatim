@@ -13,7 +13,7 @@
 //!
 //! Tier: tool. A dev-dependency of tests, and a dependency of the test tools `verbatim-e2e` and `xtask`. It runs in the test's own process and threads.
 //!
-//! The folder is removed when the value is dropped, and a failure to remove it fails the test unless the test is already failing, when the folder stays and its path is printed. A test whose processes write in the folder declares it before them, so that they have ended when it is removed. Code that returns its errors rather than failing a test uses `TempFolder::create` and `TempFolder::remove`, which return theirs.
+//! The folder is removed when the value is dropped, and a failure to remove it fails the test unless the test is already failing, when the folder stays and its path is printed. A test whose processes write in the folder declares it before them, so that they have ended when it is removed. Code that returns its errors rather than failing a test uses `TempFolder::create` and `TempFolder::remove`, which return theirs. On Windows either failure names each path that is kept and the processes that have it open (`held.rs`).
 
 #![cfg_attr(test, allow(clippy::wildcard_enum_match_arm))]
 // A test-only crate, which may panic as test code does.
@@ -39,6 +39,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 #[cfg(windows)]
 use std::time::{Duration, SystemTime};
+
+// It asks Windows who has a file open.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod held;
 
 /// The number the process's next folder is tried with.
 static NEXT: AtomicU32 = AtomicU32::new(0);
@@ -94,6 +99,18 @@ pub fn clean(parent: &Path, now: SystemTime, dry_run: bool) -> io::Result<usize>
     old.retain(|entry| fs::rename(entry.path(), going.join(entry.file_name())).is_ok());
     going.remove()?;
     Ok(old.len())
+}
+
+/// Removes `folder` with what it holds; the error says what keeps it.
+fn remove_whole(folder: &Path) -> io::Result<()> {
+    fs::remove_dir_all(folder).map_err(|error| {
+        #[cfg(windows)]
+        let kept = held::kept_by(folder);
+        #[cfg(not(windows))]
+        let kept = "";
+        let said = format!("remove {}: {error}{kept}", folder.display());
+        io::Error::new(error.kind(), said)
+    })
 }
 
 /// A folder of one test's own, created empty and removed when it is dropped.
@@ -153,9 +170,7 @@ impl TempFolder {
         let path = std::mem::take(&mut self.0);
         // Dropping it would remove the folder again.
         std::mem::forget(self);
-        fs::remove_dir_all(&path).map_err(|error| {
-            io::Error::new(error.kind(), format!("remove {}: {error}", path.display()))
-        })
+        remove_whole(&path)
     }
 
     /// `name`'s folder under `parent`, at the first number `next` gives that
@@ -198,8 +213,7 @@ impl Drop for TempFolder {
         if std::thread::panicking() {
             eprintln!("the failed test's folder is kept: {}", self.0.display());
         } else {
-            fs::remove_dir_all(&self.0)
-                .unwrap_or_else(|error| panic!("remove {}: {error}", self.0.display()));
+            remove_whole(&self.0).unwrap_or_else(|error| panic!("{error}"));
         }
     }
 }
@@ -318,6 +332,57 @@ mod tests {
             folder.remove().expect_err("nothing to remove").kind(),
             io::ErrorKind::NotFound
         );
+    }
+
+    /// A folder that cannot be removed says which file in it is kept and by
+    /// whom: a log that this process has open and lets no one remove, and then a
+    /// program that runs.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_kept_says_which_file_and_by_which_process() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let own = std::env::current_exe().expect("this test's program");
+        let own = own.file_name().expect("its name").to_string_lossy();
+        let refused = |folder: TempFolder| {
+            let error = folder.remove().expect_err("it is kept").to_string();
+            println!("{error}");
+            error
+        };
+        let folder = TempFolder::create("test-temp-held").expect("creates");
+        fs::create_dir(folder.join("logs")).expect("creates a folder in it");
+        fs::write(folder.join("free"), b"x").expect("writes in it");
+        let log = folder.join("logs").join("verbatim.log");
+        let mut options = fs::OpenOptions::new();
+        // Read and written by others, and not removed, as Verbatim's logs are.
+        let options = options.append(true).create(true).share_mode(1 | 2);
+        let open = options.open(&log).expect("opens the log");
+        let path = folder.to_path_buf();
+        let error = refused(folder);
+        let who = format!("{own} (process {})", std::process::id());
+        let kept: Vec<_> = error.lines().skip(1).collect();
+        assert_eq!(kept.len(), 1, "{error}");
+        assert!(kept[0].starts_with(&log.display().to_string()), "{error}");
+        assert!(kept[0].ends_with(&format!("open in {who}")), "{error}");
+        drop(open);
+        fs::remove_dir_all(&path).expect("removes it once the log is closed");
+
+        let folder = TempFolder::create("test-temp-run").expect("creates");
+        let path = folder.to_path_buf();
+        let system = std::env::var_os("SystemRoot").expect("Windows' folder");
+        let program = path.join("held-sort.exe");
+        fs::copy(Path::new(&system).join("System32/sort.exe"), &program).expect("copies");
+        // It reads its standard input to the end, so it runs until killed.
+        let mut child = std::process::Command::new(&program)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .expect("the copy runs");
+        let error = refused(folder);
+        child.kill().expect("ends it");
+        child.wait().expect("its end");
+        let who = format!("held-sort.exe (process {})", child.id());
+        assert!(error.contains(&program.display().to_string()), "{error}");
+        assert!(error.contains(&who), "{error}");
+        fs::remove_dir_all(&path).expect("removes it once the program has ended");
     }
 
     #[test]

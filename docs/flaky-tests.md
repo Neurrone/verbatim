@@ -53,6 +53,13 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - Cause: outside Verbatim. Windows had set the guardian's exit time within 3 ms of its last line, which it does once a process's last thread begins to exit, so none of its code was left to run; a debugger could no longer attach. That thread stayed in one wait in the kernel, without one switch to it. In a shorter case, 0.45 s, caught with more facts, a request to a file was pending on it, its log file was still open, and 13 threads of Windows Defender, at priority 4, stood ready without a processor. So Windows most likely waited to close the log until Defender had looked at it; that is inferred, since seeing the wait itself needs administrator rights. It was not F: itself: no operation there took 10 s in that hour (event 170 of the ReFS operational log).
 - Fix: none in Verbatim. A recurrence is matched to this entry by the failure's words "its own code ended ... ago, and Windows has yet to finish ending it". The words "its own code still runs" mean another fault, Verbatim's own.
 
+## A guardian test's folder kept by an unnamed process
+
+- Test: `verbatim-guardian`'s `logs::the_end_of_the_session_writes_the_guardian_s_last_lines`, once, on GitHub's ARM64 runner (run 51924481993, 2026-12-26, at acadee1e6). Not brought back locally in runs made for it that day, four and eight at once, nor in the runs of the other tests that remove copies of programs.
+- How: its assertions passed, then the removal of its folder failed with "The process cannot access the file because it is being used by another process. (os error 32)". The guardian, Core and the synthesizer's host had by then been seen to exit.
+- Cause: not known. The message then named neither the file nor its holder. It was not a program still running from the folder, whose removal fails with os error 5; something had a file or a folder in it open and did not share its removal.
+- Fix: none yet. The failure now names each path kept and the processes that have it open (`crates/verbatim-test-temp/src/held.rs`), so a recurrence, of this or any test that uses `TempFolder`, is read for them. One that says nothing was kept any more means the holder let go within the time that look took.
+
 ## A killed child's exit code missing from the agent's job
 
 - Test: `verbatim-agent`'s `process::tests::killing_a_launched_child_ends_what_it_started_and_the_job_records_both_exits`, locally, once on 2026-12-09 during a guardian build's `cargo xtask check`; it passed on the rerun and in the check after.
