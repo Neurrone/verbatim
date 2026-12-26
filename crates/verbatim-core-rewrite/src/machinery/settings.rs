@@ -517,7 +517,7 @@ impl Settings {
 
     /// Writes `value` into the stack's newest layer, or the base when there
     /// is none.
-    pub(crate) fn write<'a, S: Setting>(
+    fn write<'a, S: Filed>(
         &mut self,
         say_all: bool,
         ancestry: impl Iterator<Item = &'a AppName>,
@@ -610,7 +610,7 @@ impl crate::Core {
     /// already gives it, as NVDA's `__setitem__` leaves a value it already
     /// reads, so no profile takes a copy of a lower layer's
     /// (`config/__init__.py` 1355 to 1366 and 1442 to 1446).
-    pub(crate) fn set_setting<S: Filed>(&mut self, value: S::Value) -> Wrote {
+    fn set_setting<S: Filed>(&mut self, value: S::Value) -> Wrote {
         if self.setting::<S>() == value {
             return Wrote::Unchanged;
         }
