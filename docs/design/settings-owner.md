@@ -244,7 +244,7 @@ Limits:
 
 ## Tests
 
-Core's save is in the recording and the replay compares it (`verbatim-core-shell-logic`'s `act`): the whole file, written as a hand-off just before the save is done, and compared as settings, so that one added later counts as its default. What each file act came to, the first act's among them, is written where the saver's thread learns it, before it answers a `Finish`; Core decides nothing by it and the replay, which touches no file, does not compare it. The rest of the saver half has unit tests and the harness's existing use of the file.
+Core's save is in the recording and the replay compares it (`verbatim-core-shell-logic`'s `act`): the whole file, written as a hand-off just before the save is done, and compared as settings, so that one added later counts as its default. What each file act came to, the first act's among them, is written where the saver's thread learns it, before it answers a `Finish`; Core decides nothing by it and the replay, which touches no file, does not compare it. All that is not compared, pending Dickson's approval, is one entry of [the recording's limits](../../books/dev/src/explanation/design/recording.md#limits). The rest of the saver half has unit tests and the harness's existing use of the file.
 
 - `verbatim-core-rewrite`, through the test `Cx`: a base write emits `Effect::Save` with the new file; one the stack gives emits none; one into a profile emits none; a quitting step returns `end: Some(Exit)` after its effects. Each run first against today's code where it can fail.
 - `verbatim-config`: `Missing`, `Unreadable(Parse)`, `Unreadable(Io)` from a file opened with no sharing; `write_atomic`'s and `first_act`'s call orders and failures over `ScriptedDisk`.
