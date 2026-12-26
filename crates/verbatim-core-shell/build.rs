@@ -7,7 +7,7 @@
 //! per-monitor DPI awareness and the unelevated execution level, as the old
 //! app's does.
 //!
-//! Done through the MSVC linker, as the old app's build script does, so the
+//! Done through the linker, as the old app's build script does, so the
 //! workspace gains no build dependency and the ARM64 build works the same
 //! way.
 //!

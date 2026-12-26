@@ -7,9 +7,12 @@ verbatim-build = "build -p verbatim-guardian -p verbatim-core-shell -p verbatim-
 # The linker Rust ships, instead of Visual Studio's: after an edit, most of
 # the wait is linking test programs, and it took a sixth off a build after an
 # edit to `verbatim-model` and a quarter off one after an edit to Core
-# (Claude, 2026-12-26). It writes the same PDBs, so backtraces, minidumps and
-# debuggers work as before, and doctests are linked with it too. Visual
-# Studio's Build Tools are still needed, for the libraries it links.
+# (Claude, 2026-12-26). It links release builds too, so that what is shipped
+# is linked as what is tested, and doctests. From its PDBs a backtrace, and a
+# minidump of Core opened in cdb on x64, name our functions with their files
+# and lines. Visual Studio's Build Tools are still needed: for the libraries
+# it links, and for the Windows SDK's `mt.exe`, which it runs to embed a
+# program's manifest.
 [target.x86_64-pc-windows-msvc]
 linker = "rust-lld"
 

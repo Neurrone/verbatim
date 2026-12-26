@@ -1,5 +1,5 @@
 //! Embeds mockapp's manifest, which declares Common Controls v6 for its
-//! real tree view (`src/tree_view.rs`), through the MSVC linker.
+//! real tree view (`src/tree_view.rs`), through the linker.
 
 // A build script reports a failure by panicking, which fails the build.
 #![allow(clippy::panic)]

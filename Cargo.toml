@@ -311,7 +311,9 @@ opt-level = 3
 # file and line, but not full debug info, which also describes types and
 # local variables for a debugger. Full debug info made PDBs over half of
 # every build, since each of dozens of test binaries links it again. To step
-# through code with a debugger, build with `CARGO_PROFILE_DEV_DEBUG=full` set.
+# through our code with a debugger, build with `CARGO_PROFILE_DEV_DEBUG=full`
+# set; `books/dev/src/how-to/setup.md`, "The workspace-hack crate", says
+# how to include a third-party crate.
 #
 # With no `lto` setting, cargo optimizes each crate of an opt-level above 0
 # across its own parts a second time: 18 of a clean build's 247 seconds, for a
@@ -321,9 +323,12 @@ debug = "line-tables-only"
 lto = "off"
 
 # Third-party crates keep no debug info: a sixth less of PDBs, and quicker
-# links (Claude, 2026-12-26). A backtrace still names their functions, but
-# gives no file and line for one compiled in its own crate; a generic one
-# compiled into our crates keeps both.
+# links (Claude, 2026-12-26). A backtrace then gives no file and line for a
+# function compiled in its own crate. It names a public one, but a private one
+# may show the name of another function, the nearest public symbol before it,
+# and one inlined within its crate is not shown at all. A generic or inlined
+# function compiled into our crates keeps its name, file and line, as the
+# standard library's functions do.
 [profile.dev.package."*"]
 debug = 0
 

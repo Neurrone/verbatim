@@ -64,9 +64,17 @@ depend on it too and must never pull in the Windows bindings; the root
 `Cargo.toml` asks for `windows-core` and `windows-future` exactly as
 `windows` does, so they cannot split either. The workspace's own crates are built
 with line tables only, not full debug info, so backtraces keep file and line,
-and third-party crates with none, so a backtrace names their functions alone.
-Set `CARGO_PROFILE_DEV_DEBUG=full` for a build to step through in a
-debugger.
+and third-party crates with none. In a backtrace, a function compiled in a
+third-party crate has no file and line, a private one may show the name of
+another function of that crate, and one inlined within the crate is missing.
+Where that matters, or to step through the code in a debugger, build with more:
+
+- `CARGO_PROFILE_DEV_DEBUG=full` in the environment gives our own crates full
+  debug info, and third-party crates still none.
+- `--config profile.dev.package.<crate>.debug=2` on the cargo command gives it
+  to one third-party crate, with or without the variable.
+- `--config 'profile.dev.package."*".debug=2'` gives it to all of them. In
+  Windows PowerShell, write `\"*\"` for `"*"`.
 
 After adding a package or changing a third-party dependency or its
 features, run:
@@ -399,10 +407,12 @@ file, so a new scenario is a scenario file, never a test file of its own
 under `tests/`.
 
 On x64, a clean build of everything the tests run (`cargo build --workspace
---tests` with the programs they start) is about 9.3 GB, 4.1 GB of it
-incremental state and 2.9 GB PDBs. Without incremental state it would be half
-that, but a build after an edit took two and a half times as long, so local
-builds keep it; GitHub's, always clean, have none (`CARGO_INCREMENTAL=0`).
+--tests` with the programs they start), after a few edits, is about 9.3 GB,
+4.1 GB of it incremental state and 2.9 GB PDBs. Without incremental state it
+would be half that, but a build after an edit took two and a half times as long, so local
+builds keep it. GitHub's have none: they restore third-party crates from a
+cache and compile the workspace's own afresh, and the action that restores
+them, `rust-cache`, sets `CARGO_INCREMENTAL=0`.
 
 ### Worktrees
 
