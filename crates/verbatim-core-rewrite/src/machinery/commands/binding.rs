@@ -168,22 +168,16 @@ pub fn resolve(core: &Core, gesture: &GestureId) -> Resolved {
     )
 }
 
-/// What becomes of a press of the key `vk` that the hook names no gesture
-/// for, a key with no command anywhere: a modifier passes, as NVDA's
+/// What becomes of a press that the hook names no gesture for, of a key with no
+/// command anywhere: a `modifier`, by the hook's word, passes, as NVDA's
 /// `isModifier` (`keyboardHandler.py` 477 to 489, 553 to 554;
 /// `inputCore.py` 629 to 630), after input help has had it.
 #[must_use]
-pub const fn unmapped(vk: u16) -> Refused {
+pub const fn unmapped(modifier: bool) -> Refused {
     match unbound(Gate::NOW) {
-        Refused::Unbound if is_modifier_key(vk) => Refused::Passes,
+        Refused::Unbound if modifier => Refused::Passes,
         refused @ (Refused::Unbound | Refused::Passes | Refused::Described) => refused,
     }
-}
-
-/// Whether the key `vk` is a modifier: Shift, Control, Alt or Windows,
-/// either side (`keyboardHandler.py` 477 to 489).
-const fn is_modifier_key(vk: u16) -> bool {
-    matches!(vk, 0x10..=0x12 | 0x5B | 0x5C | 0xA0..=0xA5)
 }
 
 /// What a press of `gesture` runs among `commands`, by `map` and `gate`.

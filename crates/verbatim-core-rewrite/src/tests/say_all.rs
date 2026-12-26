@@ -4,6 +4,10 @@
 
 use std::time::Duration;
 
+use verbatim_input::{
+    DecisionConfig, DecisionMachine, GestureMap, HoldPermit, HookedKey, KeyEvent, KeyInput,
+    KeySource,
+};
 use verbatim_model::{KeySeq, UtteranceId};
 use verbatim_protocol::peer::step::Caret;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
@@ -14,13 +18,13 @@ use super::inputs::{first, gains, joined};
 use super::rig::Did;
 use super::rig::Rig;
 use crate::commands::{
-    Command, Flags, Gate, Help, Refused, Resolved, SayAllAtPress, SayAllMode, Scope, Session,
+    self, Command, Flags, Gate, Help, Refused, Resolved, SayAllAtPress, SayAllMode, Scope, Session,
     SkimReading, Sleep, UserMap, resolve_in,
 };
 use crate::features::{self, CommandName, probe};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::settings::{Profile, ProfileName, Trigger};
-use crate::{Cx, HeldRange, Input, KeptNode, KeySpeech, Press, Pressed, TextPos};
+use crate::{Cx, HeldRange, Input, KeptNode, KeySpeech, Press, Pressed, TextPos, hooked};
 
 /// How long the ticket say-all keeps waits for its job.
 const MINUTE: Duration = Duration::from_secs(60);
@@ -331,19 +335,50 @@ fn a_key_pressed_with_a_modifier_pressed_in_say_all_is_stamped_in_it() {
     assert_eq!(press(&mut rig, 4, CUTS, down), ["say in say-all false"]);
 }
 
+/// What a press of Insert comes to in share mode, as the hook decides it.
+fn shared_modifier(rig: &Rig) -> Resolved {
+    let mut config = DecisionConfig::default();
+    config.keys.share_modifier = true;
+    let event = KeyEvent {
+        vk: 0x2D,
+        scan_code: 0,
+        extended: true,
+        injected: false,
+        pressed: true,
+    };
+    let decision = DecisionMachine::new(config, GestureMap::default()).on_test_key(KeyInput {
+        event,
+        now: rig.now.0,
+        num_lock: false,
+        source: KeySource::User,
+        permit: HoldPermit::None,
+        may_mask: false,
+        core: verbatim_model::CoreResponsiveness::Responsive,
+    });
+    let told = HookedKey::for_core(KeySeq::new(2), rig.now.0, event, KeySource::User, decision);
+    let mut inputs = hooked(
+        &rig.reducer.core(),
+        &told.expect("the key passes"),
+        commands::resolve,
+    );
+    match (inputs.pop(), inputs.pop()) {
+        (Some(Input::Pressed(_, resolved)), None) => resolved,
+        other => panic!("one press: {other:?}"),
+    }
+}
+
 #[test]
 fn in_share_mode_the_verbatim_modifier_is_a_modifier_that_keeps_the_carry() {
     let mut rig = read_in_focus();
     let control = resolves(&rig, "kb:control");
     press(&mut rig, 1, MODIFIER_CUTS, control).nothing();
-    // Insert passes in share mode, and the shell finds it no gesture.
-    press(
-        &mut rig,
-        2,
-        MODIFIER_CUTS,
-        Resolved::Refused(Refused::Unbound),
-    )
-    .nothing();
+    // Insert passes in share mode, named no gesture, and is a modifier.
+    let insert = shared_modifier(&rig);
+    assert!(
+        matches!(insert, Resolved::Refused(Refused::Passes)),
+        "{insert:?}"
+    );
+    press(&mut rig, 2, MODIFIER_CUTS, insert).nothing();
     let down = resolves(&rig, "kb:downarrow+verbatim");
     assert_eq!(press(&mut rig, 3, CUTS, down), ["say in say-all true"]);
 }

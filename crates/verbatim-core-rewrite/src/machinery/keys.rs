@@ -552,7 +552,7 @@ pub fn hooked(
         let resolved = match named {
             Some(raised) => command(core, &raised.gesture),
             None if decision.verdict() == Verdict::Swallow => Resolved::Refused(Refused::Passes),
-            None => Resolved::Refused(commands::unmapped(event.vk)),
+            None => Resolved::Refused(commands::unmapped(decision.modifier)),
         };
         let press = match named {
             Some(raised) => press.named(raised.clone()),
