@@ -155,7 +155,8 @@ impl Keys {
     pub fn decide(&mut self, record: &KeyRecord) -> Result<(), String> {
         let recorded: DecidedAs =
             serde_json::from_str(record.decision.text()).map_err(|error| error.to_string())?;
-        // Only the message Windows gave it says so, which no line holds.
+        // What made it so, its message, its code or a harness's fault tag, is in its
+        // line, but is not judged here yet (`docs/roadmap/recording-fixes.md`).
         if recorded == DecidedAs::Undecided {
             return Ok(());
         }
