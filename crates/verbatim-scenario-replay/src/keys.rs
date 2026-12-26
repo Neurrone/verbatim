@@ -114,6 +114,9 @@ struct Given {
     key: HookedKey,
     /// What it completes, and the table it was decided with.
     pressed: Pressed,
+    /// When the hook received its next key, before which it had posted this one;
+    /// none while there is none.
+    next: Option<u64>,
 }
 
 /// The gesture a key completes, none for a key with no name, and the table it was
@@ -164,6 +167,12 @@ impl Keys {
     ///
     /// The decision, or its key's number, is not the recorded one.
     pub fn decide(&mut self, record: &KeyRecord) -> Result<(), String> {
+        for given in self.hooked.iter_mut().rev() {
+            if given.next.is_some() {
+                break;
+            }
+            given.next = Some(record.arrived);
+        }
         let recorded: DecidedAs =
             serde_json::from_str(record.decision.text()).map_err(|error| error.to_string())?;
         let received = Received::of(
@@ -195,6 +204,7 @@ impl Keys {
         let given = decided.for_core().map(|key| Given {
             key,
             pressed: pressed.clone(),
+            next: None,
         });
         self.hooked.extend(given);
         same("numbered", &record.seq, &Some(key))?;
@@ -208,6 +218,19 @@ impl Keys {
             .map_err(|why| self.otherwise(&why, &pressed))
     }
 
+    /// What the hook gave Core and Core has not taken, each named, with when the
+    /// hook received the key after it, if it did.
+    pub(crate) fn left(&self) -> impl Iterator<Item = (String, Option<u64>)> {
+        self.hooked.iter().map(|given| {
+            let seq = given.key.key().get();
+            let named = match &given.pressed.0 {
+                Some(gesture) => format!("key {seq}, {gesture}"),
+                None => format!("key {seq}"),
+            };
+            (named, given.next)
+        })
+    }
+
     /// What the hook gave Core next, taken once.
     pub fn take(&mut self) -> Option<HookedKey> {
         self.hooked.pop_front().map(|given| given.key)
@@ -217,7 +240,7 @@ impl Keys {
     /// recorded.
     fn reached(&mut self, told: &HookedKey) -> Result<HookedKey, String> {
         let seq = told.key().get();
-        let Some(Given { key, pressed }) = self.hooked.pop_front() else {
+        let Some(Given { key, pressed, .. }) = self.hooked.pop_front() else {
             return Err(format!(
                 "key {seq}, which the replay's hook gave Core no input of"
             ));

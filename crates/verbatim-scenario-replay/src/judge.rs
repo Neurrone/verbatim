@@ -1,6 +1,7 @@
 //! What a replay finds that differs from its recording: misses, which fail
 //! the scenario; departures from the recorded order or content, which are
-//! listed; and notes, each a table of keys other than the recorded one, or where
+//! listed; and notes, each a table of keys other than the recorded one, a key or a
+//! message that its receiver had not taken as its log ended, or where
 //! the replay of a thread stopped at its last recorded line (`docs/design/replay-by-types.md`, "Where a thread's log
 //! ends").
 //!
@@ -67,8 +68,8 @@ pub struct Judge {
     /// Each hand-off or message made otherwise than recorded.
     pub departures: Vec<String>,
     /// Each thing a thread's replay asked for or made past its last recorded
-    /// line, where it stopped, and each table of keys that differs from the
-    /// recorded one.
+    /// line, where it stopped, each table of keys that differs from the recorded
+    /// one, and each key and message that waited as its receiver's log ended.
     pub notes: Vec<Note>,
 }
 
@@ -82,6 +83,9 @@ pub enum Note {
     /// then: what differs, by gesture. A key decided otherwise for it is a
     /// miss.
     Table(LogId, TableDiffers),
+    /// This, a key or a message named, was given to the process of this log,
+    /// which had not taken it as its log ended.
+    Waited(LogId, String),
 }
 
 impl Display for Note {
@@ -89,6 +93,9 @@ impl Display for Note {
         match self {
             Self::Stopped(stopped) => stopped.fmt(f),
             Self::Table(log, differs) => write!(f, "note {log}: {differs}"),
+            Self::Waited(log, what) => {
+                write!(f, "note {log}: {what}, still waited as its log ended")
+            }
         }
     }
 }
@@ -174,6 +181,12 @@ impl Judge {
     /// did, before `lack`.
     pub fn ends(&mut self, of: &LogId, lack: Lack) {
         self.notes.push(Note::Stopped(StoppedAt { log: *of, lack }));
+    }
+
+    /// Notes that `what` had been given to process `of`, which had not taken it as
+    /// its log ended.
+    pub fn waited(&mut self, of: &LogId, what: String) {
+        self.notes.push(Note::Waited(*of, what));
     }
 
     /// Lists `what`, which the replay of process `of` made otherwise than its

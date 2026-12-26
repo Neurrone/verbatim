@@ -561,6 +561,7 @@ mod breaking;
 #[cfg(test)]
 mod effect_tests;
 mod finished;
+mod keys_left;
 mod read_back;
 mod replaying;
 mod restored;

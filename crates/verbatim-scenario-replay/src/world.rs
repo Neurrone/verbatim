@@ -203,6 +203,18 @@ impl World {
         cursors.any(|(thread, cursor)| cursor.stopped() && is(thread))
     }
 
+    /// Whether the replay of `thread` is over with lines of its own left, at a
+    /// miss.
+    pub fn cut_short(&mut self, thread: ThreadNo) -> bool {
+        self.cursor(thread).is_some_and(Cursor::cut_short)
+    }
+
+    /// Notes that `what` still waited for this process as its log ended
+    /// ([`Judge::waited`]).
+    pub fn waited(&self, what: String) {
+        self.judge.borrow_mut().waited(&self.process.id, what);
+    }
+
     /// Ends the current turn's thread's replay at `what`, a miss, listed unless
     /// it is over already.
     pub fn stops(&mut self, what: impl std::fmt::Display) {

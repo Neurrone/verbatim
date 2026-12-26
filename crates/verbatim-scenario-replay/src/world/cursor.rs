@@ -95,6 +95,11 @@ impl Cursor {
         self.stopped
     }
 
+    /// Whether its thread's replay is over before its last line.
+    pub(super) fn cut_short(&mut self) -> bool {
+        self.stopped && self.ahead().is_some()
+    }
+
     /// Ends its thread's replay at `what`, listed as a miss, if it goes on.
     pub(super) fn stop(&mut self, what: impl std::fmt::Display) {
         if !self.stopped {
