@@ -1,6 +1,6 @@
 //! The shell's tests: its ends, its pipes' failures, and the programs it opens.
 
-use verbatim_core_rewrite::{InUse, Input};
+use verbatim_core_rewrite::{InUse, Input, commands::hook_gestures};
 use verbatim_live::core_shell::door::launch::OutpostOptions;
 use verbatim_live::core_shell::door::link::{PipeWriter, RootPort};
 use verbatim_model::{Pid, WindowHandle};
@@ -829,8 +829,7 @@ fn a_steps_table_of_keys_is_put_in_force() {
     for _ in 0..2 {
         assert_eq!(shell.devices.table_generation(), expected);
         expected = expected.next();
-        let gestures =
-            verbatim_core_rewrite::commands::hook_gestures(&verbatim_config::Settings::default());
+        let gestures = hook_gestures(&verbatim_config::Settings::default());
         let table = verbatim_core_rewrite::Effect::KeyTable(gestures);
         let now = verbatim_protocol::peer::Time(0);
         let applied = crate::tests::started(shell.recorder, |turn| {

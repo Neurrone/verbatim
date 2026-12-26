@@ -137,7 +137,7 @@ impl RingSetting {
 
     /// Which setting it is.
     #[must_use]
-    pub const fn id(&self) -> &SettingId {
+    pub const fn which(&self) -> &SettingId {
         match self {
             Self::Number { id, .. } | Self::Choice { id, .. } | Self::Switch { id, .. } => id,
         }
@@ -192,13 +192,13 @@ impl SpeechSettings {
 
 impl Runs {
     fn answered(&self, id: &SettingId) -> Option<&RingSetting> {
-        self.answered.iter().find(|setting| setting.id() == id)
+        self.answered.iter().find(|setting| setting.which() == id)
     }
 
     /// `setting` at the value asked of it, if one is.
     fn as_wanted(&self, setting: &RingSetting) -> RingSetting {
         let asked = self.asked.as_ref();
-        let asked = asked.and_then(|asked| asked.values.get(setting.id()));
+        let asked = asked.and_then(|asked| asked.values.get(setting.which()));
         let wanted = asked.and_then(|value| setting.clone().holding(value));
         wanted.unwrap_or_else(|| setting.clone())
     }
@@ -271,7 +271,7 @@ impl Cx {
 impl Shared {
     fn ask_speech_setting(&mut self, trace: TraceId, id: &SettingId, value: &SettingValue) {
         let found = self.core.ring_settings();
-        let found = found.into_iter().find(|setting| setting.id() == id);
+        let found = found.into_iter().find(|setting| setting.which() == id);
         if found.and_then(|setting| setting.holding(value)).is_none() {
             let unusable = Decision::UnusableSetting(id.clone(), Some(value.clone()));
             return self.log_of(trace, unusable);

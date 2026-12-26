@@ -174,7 +174,7 @@ impl SynthSettingsRing {
     // start, and says so where a ring command made the change; nothing changes
     // the synthesizer yet.
     fn place(&self, settings: &[RingSetting]) -> Option<usize> {
-        let place = |id: &SettingId| settings.iter().position(|setting| setting.id() == id);
+        let place = |id: &SettingId| settings.iter().position(|setting| setting.which() == id);
         let start = || (!settings.is_empty()).then_some(0);
         place(&self.at).or_else(|| place(&rate())).or_else(start)
     }
@@ -260,7 +260,7 @@ fn change(mut cx: Cx, press: Pressed, to: To) -> Running {
     Box::pin(async move {
         let changed = at(&cx).map(|setting| to.takes(setting));
         if let Some(setting) = &changed {
-            cx.ask_speech_setting(setting.id(), &setting.value(), &press);
+            cx.ask_speech_setting(setting.which(), &setting.value(), &press);
         }
         say(&mut cx, changed.as_ref());
         Ok(())
@@ -276,7 +276,7 @@ fn turn(mut cx: Cx, to: fn(usize, usize) -> usize) -> Running {
             let ring = &mut core.features.synth_settings_ring;
             let to = |at| to(at, settings.len());
             if let Some(setting) = ring.place(&settings).and_then(|at| settings.get(to(at))) {
-                ring.at = setting.id().clone();
+                ring.at = setting.which().clone();
             }
         });
         let setting = at(&cx);
@@ -291,7 +291,7 @@ fn say(cx: &mut Cx, setting: Option<&RingSetting>) {
         || Span::message(Message::NoSettings),
         |setting| {
             Span::phrase(Phrase::SynthSetting {
-                id: setting.id().clone(),
+                id: setting.which().clone(),
                 value: setting.shown(),
             })
         },

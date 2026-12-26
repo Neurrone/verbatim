@@ -142,7 +142,7 @@ pub(super) fn last(rig: &mut Rig) -> u64 {
 /// The settings as a command reads them.
 fn ring(rig: &mut Rig) -> Vec<(String, SettingValue)> {
     let settings = rig.read(|core| core.ring_settings());
-    let pair = |setting: &RingSetting| (setting.id().0.clone(), setting.value());
+    let pair = |setting: &RingSetting| (setting.which().0.clone(), setting.value());
     settings.iter().map(pair).collect()
 }
 
