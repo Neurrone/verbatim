@@ -26,6 +26,7 @@ use verbatim_recording::recorder::{Carrier, Observed, Recorder, SpeechLines as _
 
 use super::state::Change;
 use crate::Signal;
+use crate::numbers::float_to_u32;
 
 /// How many records the ring holds. While one utterance with no mark plays,
 /// nothing wakes the delivery thread, so they are all the ring takes: the
@@ -52,6 +53,8 @@ pub(crate) struct PassRecord {
     pub(crate) frames: u64,
     /// A hash of the frames, FNV-1a over each sample's bits.
     pub(crate) hash: u64,
+    /// The loudest of its samples ([`hash_and_loudest`]).
+    pub(crate) loudest: f32,
     /// The device ran dry with an utterance under way.
     pub(crate) underrun: bool,
     /// Each source's lowest live part and pause, as the pass decided on
@@ -213,6 +216,8 @@ impl PassWriter {
                         padding: pass.padding,
                         frames: pass.frames,
                         hash: pass.hash,
+                        // Rounded up, so that only silence is 0.
+                        loudest: float_to_u32((f64::from(pass.loudest) * 32_768.0).ceil()),
                         underrun: pass.underrun,
                         inputs,
                     }))
@@ -283,13 +288,17 @@ pub(crate) fn ends(
     ))
 }
 
-/// FNV-1a over each sample's bits.
-pub(crate) fn hash(samples: &[f32]) -> u64 {
-    verbatim_recording::hash::fnv1a(
-        samples
-            .iter()
-            .flat_map(|sample| sample.to_bits().to_le_bytes()),
-    )
+/// FNV-1a over each sample's bits, and the loudest of `samples`, its sign left
+/// out, 0 for none. The loudest is found as the hash reads each: the hash waits on
+/// its own multiplications, so it costs the audio thread no measured time there,
+/// where a walk of its own did.
+pub(crate) fn hash_and_loudest(samples: &[f32]) -> (u64, f32) {
+    let mut loudest = 0.0_f32;
+    let hash = verbatim_recording::hash::fnv1a(samples.iter().flat_map(|sample| {
+        loudest = loudest.max(sample.abs());
+        sample.to_bits().to_le_bytes()
+    }));
+    (hash, loudest)
 }
 
 #[cfg(test)]
@@ -333,10 +342,41 @@ mod tests {
             padding: 0,
             frames: 1,
             hash: 0,
+            loudest: 0.0,
             underrun: false,
             sources: Sources::default(),
             room: true,
         }
+    }
+
+    /// A pass's line says how loud it was: 0 for silence alone, however quiet the
+    /// rest, and the most for full scale, on either side of zero.
+    #[test]
+    fn a_pass_says_how_loud_it_was() {
+        let memory = Memory::start(core()).unwrap();
+        let (mut passes, mut writer) = unwoken(memory.recorder);
+        let heard: [(&[f32], u64); 6] = [
+            (&[], 0),
+            (&[0.0, -0.0], 0),
+            (&[0.0, 1.0e-9], 1),
+            (&[0.25, -0.5, 0.125], 16_384),
+            (&[0.5, -1.0], 32_768),
+            (&[1.0, 0.0], 32_768),
+        ];
+        for (samples, _) in heard {
+            passes.pass(PassRecord {
+                loudest: hash_and_loudest(samples).1,
+                ..record()
+            });
+        }
+        writer.drain();
+        let said: Vec<_> = (memory.written().unwrap().iter())
+            .map(|(_, line)| {
+                let line: serde_json::Value = serde_json::from_str(line).unwrap();
+                line["loudest"].as_u64().unwrap()
+            })
+            .collect();
+        assert_eq!(said, heard.map(|(_, loud)| loud));
     }
 
     /// A pass that finds the ring full leaves a `gap`, the log goes on, and a

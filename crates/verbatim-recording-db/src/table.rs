@@ -34,7 +34,7 @@ macro_rules! columns {
     };
 }
 columns! {
-    " INTEGER": bool, i64, u64, NonZeroU32, NonZeroU64;
+    " INTEGER": bool, i64, u32, u64, NonZeroU32, NonZeroU64;
     " TEXT": String;
     " BLOB": Vec<u8>;
 }

@@ -246,6 +246,7 @@ impl Contents {
                     padding: pass.padding,
                     frames: pass.frames,
                     hash: pass.hash.cast_unsigned(),
+                    loudest: pass.loudest,
                     underrun: pass.underrun,
                     inputs: Json::parse(text.as_bytes()).map_err(unread)?,
                 }))

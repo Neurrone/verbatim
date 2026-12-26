@@ -7,7 +7,8 @@
 //! all it may: every pass drains a lane holding as many frames as it plays, copies
 //! them into the store, and mixes and writes a whole device queue, since
 //! the device here plays everything between passes. It is measured with no
-//! tap, and with the sound file's off and on. A pass that a cut has empty the
+//! tap, and with the sound file's off and on, each pass recorded as in every run
+//! of Verbatim's. A pass that a cut has empty the
 //! reducer's full ring is measured beside it.
 
 use std::num::NonZeroU32;
@@ -15,6 +16,8 @@ use std::time::{Duration, Instant};
 
 use rtrb::RingBuffer;
 use verbatim_model::Tenths;
+use verbatim_recording::ids::LogId;
+use verbatim_recording::memory::Memory;
 
 use super::builder::audio_loop;
 use super::records::Outbound;
@@ -102,6 +105,14 @@ fn whole_queues(sound: Sound) -> Vec<Duration> {
         ..
     } = builder;
     let (mut audio, _listeners) = audio_loop(&shared, sources, out, &delivery, tap);
+    let memory = Memory::start(LogId::Core {
+        pid: NonZeroU32::MIN,
+        generation: NonZeroU32::MIN,
+    })
+    .expect("a recorder's memory");
+    let (passes, mut writer, _) =
+        super::passes::ends(memory.recorder, |_| 7, delivery.clone()).expect("it records");
+    audio.passes = Some(passes);
     let (reports, _reported) = RingBuffer::new(REPORTS);
     let mut device = Timed::new(Box::new(Drained), reports, delivery);
     recover::open(&mut audio, &mut device);
@@ -132,6 +143,7 @@ fn whole_queues(sound: Sound) -> Vec<Duration> {
             times.push(took);
         }
         while ring.pop().is_ok() {}
+        writer.drain();
     }
     // Every pass mixed and wrote a whole device queue.
     assert_eq!(audio.queue.written, (PASSES + 1) * u64::from(BUFFER.get()));

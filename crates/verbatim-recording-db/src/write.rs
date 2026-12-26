@@ -342,6 +342,7 @@ impl Sealing {
                 padding: pass.padding,
                 frames: pass.frames,
                 hash: pass.hash.cast_signed(),
+                loudest: pass.loudest,
                 underrun: pass.underrun,
             };
             PassRow::insert(&self.db, &[row])?;

@@ -204,6 +204,7 @@ fn every_kind_reads_back_as_written() {
             padding: 0,
             frames: 480,
             hash: 0xABCD,
+            loudest: 12_000,
             underrun: true,
             inputs: json(&serde_json::json!([])),
         }),

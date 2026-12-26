@@ -239,6 +239,7 @@ fn the_devices_opening_and_each_pass_that_wrote_are_recorded() {
         assert_eq!(pass["n"], number + 1, "{content}");
         assert_eq!(pass["at"], 7, "{content}");
         assert_ne!(pass["frames"], 0, "{content}");
+        assert_eq!(pass["loudest"], 1_000, "as the part's samples: {content}");
         frames += pass["frames"].as_u64().unwrap();
     }
     assert_eq!(frames, u64::try_from(written).unwrap());

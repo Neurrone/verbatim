@@ -111,6 +111,7 @@ fn recorded_folder(folder: &Path, pid: u32) -> Folder {
             frames: 960,
             // Its highest bit is set, which SQLite's integers have no room for.
             hash: 0xFEDC_BA98_7654_3210,
+            loudest: 12_000,
             underrun: false,
             inputs: Json::of(&serde_json::json!([{"say": 1}])).unwrap(),
         }))
@@ -599,7 +600,9 @@ fn the_lines_view_prints_a_json_object_a_line() {
     assert!(times.is_sorted(), "{printed:?}");
     // Each names what it holds, and a pass its numbers besides.
     let every = ["content", "kind", "n", "process", "t"];
-    let pass = ["at", "frames", "hash", "padding", "pass", "underrun"];
+    let pass = [
+        "at", "frames", "hash", "loudest", "padding", "pass", "underrun",
+    ];
     for line in &printed {
         let line = line.as_object().unwrap();
         let may = ["thread", "call", "answers"];

@@ -68,9 +68,12 @@ fn the_views_show_calls_with_their_answers_and_those_without() {
     assert_eq!(alone, [format!("core-18-1, files read, {}", paths[0])]);
     let pass = rows(
         &db,
-        "SELECT pass, padding, frames, printf('%x', hash), underrun, content FROM lines WHERE kind = 'pass'",
+        "SELECT pass, padding, frames, printf('%x', hash), loudest, underrun, content FROM lines WHERE kind = 'pass'",
     );
-    assert_eq!(pass, [r#"3, 480, 960, fedcba9876543210, 0, [{"say":1}]"#]);
+    assert_eq!(
+        pass,
+        [r#"3, 480, 960, fedcba9876543210, 12000, 0, [{"say":1}]"#]
+    );
     let answers = rows(
         &db,
         "SELECT call FROM lines WHERE kind = 'returned' AND answers IS NOT NULL",

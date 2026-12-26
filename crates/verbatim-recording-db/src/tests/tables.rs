@@ -113,7 +113,7 @@ fn a_broken_row_fails_the_load() {
             "it has no row in the table pass",
         ),
         (
-            "INSERT INTO pass SELECT log, 1, pass, at, padding, frames, hash, underrun FROM pass"
+            "INSERT INTO pass SELECT log, 1, pass, at, padding, frames, hash, loudest, underrun FROM pass"
                 .to_owned(),
             "pass, row log 1: there is no line",
         ),

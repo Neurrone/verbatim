@@ -784,6 +784,9 @@ pub struct Pass {
     pub frames: u64,
     /// A hash of the frames.
     pub hash: u64,
+    /// The loudest sample of the frames, its sign left out, in steps of 16-bit
+    /// audio: 0 is silence alone, and 32,768 the loudest there is.
+    pub loudest: u32,
     /// Whether the padding read was 0 with sound waiting.
     pub underrun: bool,
     /// The inputs it decided on.

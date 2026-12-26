@@ -300,11 +300,13 @@ impl AudioLoop {
             sources.push((u64::from(run.store.lowest().0), run.store.paused));
         }
         let mixed: &[f32] = if frames == 0 { &[] } else { &self.mix };
+        let (hash, loudest) = super::passes::hash_and_loudest(mixed);
         passes.pass(super::passes::PassRecord {
             at,
             padding,
             frames,
-            hash: super::passes::hash(mixed),
+            hash,
+            loudest,
             underrun,
             sources,
             room: !self.out.is_full(),

@@ -100,6 +100,8 @@ table! {
         frames: u64,
         /// The hash of the frames, its 64 bits as SQLite's signed integer.
         hash: i64,
+        /// The loudest sample of the frames, in steps of 16-bit audio.
+        loudest: u32,
         /// Whether the device had run out with sound waiting.
         underrun: bool,
     }
@@ -207,6 +209,7 @@ SELECT
     pass.padding AS padding,
     pass.frames AS frames,
     pass.hash AS hash,
+    pass.loudest AS loudest,
     pass.underrun AS underrun
 FROM line
 JOIN log ON log.id = line.log
