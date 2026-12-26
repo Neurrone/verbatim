@@ -102,23 +102,24 @@ fn core_of(guardian: &Guardian) -> u32 {
 /// The folder of a run recorded as Verbatim runs, its harness given `fault`,
 /// from Core's start through `during` to Verbatim's quit, and sealed.
 pub fn recorded(names: &Names, fault: Option<&str>, during: impl FnOnce(&mut Guardian)) -> PathBuf {
-    ends_recorded(names, recording(names, fault), during)
+    ends_recorded(names, recording(names, fault), during).0
 }
 
 /// Goes on with a recorded run through `during` to Verbatim's quit, once each reader
-/// that runs then is in the recording: its folder, sealed.
+/// that runs then is in the recording: its folder, sealed, and the launch's whole
+/// log.
 pub fn ends_recorded(
     names: &Names,
     (mut guardian, recorder, folder): (Guardian, ProcessHandle, PathBuf),
     during: impl FnOnce(&mut Guardian),
-) -> PathBuf {
+) -> (PathBuf, Vec<String>) {
     during(&mut guardian);
     readers_copied(&folder, core_of(&guardian));
     quit(names);
     assert_eq!(guardian.exited(), 0);
     // It seals the folder once the guardian has ended.
     assert!(recorder.wait_exit(bound()).expect("the wait"), "it stays");
-    folder
+    (folder, guardian.whole_log().to_vec())
 }
 
 /// A run recorded as Verbatim runs, its harness given `fault`: its guardian,
@@ -355,7 +356,7 @@ fn a_start_with_another_synthesizer_is_said_once_and_replays_as_a_whole() {
     on_own_desktop!();
     let names = Names::new("recorded-synth");
     let exe = super::copies::copied(&names, "[speech]\nsynthesizer = \"absent\"\n");
-    let folder = ends_recorded(&names, recording_at(&exe, &names, None), |guardian| {
+    let (folder, _) = ends_recorded(&names, recording_at(&exe, &names, None), |guardian| {
         guardian.core_started();
         guardian.expect_once("Core is ready");
     });

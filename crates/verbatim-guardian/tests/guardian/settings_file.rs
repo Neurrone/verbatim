@@ -28,15 +28,13 @@ struct Ran {
 
 /// Runs a copy of Verbatim beside the settings file at the path `prepares` is
 /// given, holding what that gives until the quit is done. The recording must
-/// replay whole, though the replay makes none of the saver's lines.
+/// replay whole, though it runs no saver and judges none of its lines.
 fn ran<H>(names: &Names, prepares: impl FnOnce(&Path) -> H) -> Ran {
     let exe = copied(names, "");
     let file = exe.with_file_name(SETTINGS);
     let held = prepares(&file);
-    let mut warned = Vec::new();
-    let folder = ends_recorded(names, recording_at(&exe, names, None), |guardian| {
+    let (folder, mut warned) = ends_recorded(names, recording_at(&exe, names, None), |guardian| {
         guardian.gui_up(1);
-        warned.clone_from(&guardian.log);
     });
     drop(held);
     warned.retain(|line| line.contains("settings file"));
