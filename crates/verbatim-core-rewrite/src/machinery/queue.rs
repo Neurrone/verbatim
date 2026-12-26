@@ -15,7 +15,7 @@ use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::{Backwards, PeerGeneration, Time};
 
 use super::keys::HeldKey;
-use super::kinds::Kind;
+use super::kinds::{Kind, Stands};
 use super::pump::{By, Order, Pump, Unsorted, Urgency};
 use super::reducer::Busy;
 use super::tickets::{Awaited, Due, TimerNumber};
@@ -476,8 +476,13 @@ impl Queue {
 }
 
 impl Jobs {
-    /// Queues `job` behind every entry at the step of `now`, with its
-    /// press's key, what it is a result of, and what began its trace.
+    /// Queues `job` at the step of `now`, with its press's key, what it is a
+    /// result of, and what began its trace, and drops the waiting jobs that it
+    /// replaces, none of them of `queue`'s current round; the traces of those
+    /// it dropped. It stands behind every entry, or where the first it
+    /// replaced stood ([`Kind::stands`]); either way it is the newer job, with
+    /// the newest key, so a key pressed between the two does not cut what it
+    /// says.
     pub(super) fn join(
         &mut self,
         queue: &mut Queue,
@@ -485,9 +490,20 @@ impl Jobs {
         (key, of): (Option<HeldKey>, Option<Awaited>),
         (cause, placed): (Cause, Placed),
         now: Time,
-    ) {
+    ) -> Vec<TraceId> {
+        let round = queue.round;
+        let replaced = |entry: &Waiting| round.past(entry) && kind.replaces(&entry.kind);
+        let mut entries = self.waiting.iter().enumerate();
+        let first = entries.find(|(_, entry)| replaced(entry));
+        let kept = match kind.stands() {
+            Stands::InItsPlace => first.map(|(at, entry)| (at, entry.id)),
+            Stands::Behind => None,
+        };
+        let dropped = self.waiting.iter().filter(|entry| replaced(entry));
+        let traces = dropped.map(|entry| entry.cause.trace()).collect();
+        self.waiting.retain(|entry| !replaced(entry));
         let waiting = Waiting {
-            id: queue.next_id(),
+            id: kept.map_or_else(|| queue.next_id(), |(_, id)| id),
             kind,
             latest_key: queue.newest_key(),
             key,
@@ -497,9 +513,11 @@ impl Jobs {
             joined: now,
             placed,
         };
-        match placed {
-            Placed::Front => self.waiting.push_front(waiting),
-            Placed::Back => {
+        match (kept, placed) {
+            // Every entry before it stayed, so its place is the same.
+            (Some((at, _)), _) => self.waiting.insert(at, waiting),
+            (None, Placed::Front) => self.waiting.push_front(waiting),
+            (None, Placed::Back) => {
                 // One that joins while nothing runs is claimed for the
                 // coming round, as an idle queue began its round at once,
                 // so the pump's delay adds no merging.
@@ -509,6 +527,7 @@ impl Jobs {
                 self.waiting.push_back(waiting);
             }
         }
+        traces
     }
 
     /// Whether a round of `queue` runs: a job at the front or paused, the
@@ -533,17 +552,6 @@ impl Jobs {
     /// Drops the waiting results of `of`, whose ticket was dropped.
     pub(super) fn forget(&mut self, of: Awaited) {
         self.waiting.retain(|entry| entry.of != Some(of));
-    }
-
-    /// Drops the waiting jobs that one of kind `newer` replaces, none of them
-    /// of `queue`'s current round; the traces of those it dropped.
-    pub(super) fn replace(&mut self, queue: &Queue, newer: &Kind) -> Vec<TraceId> {
-        let round = queue.round;
-        let replaced = |entry: &Waiting| round.past(entry) && newer.replaces(&entry.kind);
-        let dropped = self.waiting.iter().filter(|entry| replaced(entry));
-        let traces = dropped.map(|entry| entry.cause.trace()).collect();
-        self.waiting.retain(|entry| !replaced(entry));
-        traces
     }
 
     /// Whether the job of an event that `asked` accepts waits, for

@@ -177,6 +177,15 @@ pub(crate) enum Kind {
     Other,
 }
 
+/// Where a job stands that replaces a waiting one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stands {
+    /// In the place of the one it replaces.
+    InItsPlace,
+    /// Behind every entry, as one that replaces none.
+    Behind,
+}
+
 impl Kind {
     /// The kind of the job of an event of `kind` that `teller` told, whose
     /// key is `merge`, merged by it where Core's queue merges the kind.
@@ -192,6 +201,24 @@ impl Kind {
         match self {
             Self::Event(_, _, Some(_)) => self == waiting,
             Self::Event(_, _, None) | Self::Command | Self::Focus | Self::Other => false,
+        }
+    }
+
+    /// Where a job of this kind stands when it replaces a waiting one. The
+    /// change of a property told on a follow keeps the older one's place, as
+    /// NVDA's UI Automation limiter does
+    /// (`nvdaHelper/local/UIAEventLimiter/rateLimitedEventHandler.cpp` 46 to
+    /// 51), so it is handled before a focus queued between the two, while its
+    /// control still has the focus. Every other event takes the newer place:
+    /// MSAA's as NVDA's limiter does
+    /// (`IAccessibleHandler/orderedWinEventLimiter.py` 79), and the listener's
+    /// UI Automation events as the listener merges them
+    /// (`docs/parity/backends.md`, "Two UIA events of one element in one
+    /// flush").
+    pub(crate) const fn stands(&self) -> Stands {
+        match self {
+            Self::Event(Teller::Follow(_), EventKind::UiaPropertyChanged, _) => Stands::InItsPlace,
+            Self::Event(..) | Self::Command | Self::Focus | Self::Other => Stands::Behind,
         }
     }
 }

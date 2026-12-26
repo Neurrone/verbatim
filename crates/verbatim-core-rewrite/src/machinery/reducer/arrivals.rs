@@ -449,20 +449,21 @@ impl Shared {
         cause: Cause,
     ) {
         self.ask_pump(asks);
-        let replaced = self.jobs.replace(&self.core.queue, &kind);
-        match kind {
-            Kind::Event(teller, ..) => {
-                for trace in replaced {
-                    self.log_of(trace, Decision::Replaced(teller));
-                }
-            }
+        let teller = match kind {
+            Kind::Event(teller, ..) => Some(teller),
             // It replaces none.
-            Kind::Command | Kind::Focus | Kind::Other => {}
-        }
+            Kind::Command | Kind::Focus | Kind::Other => None,
+        };
         let now = self.core.now;
         let joined = ((kind, job), (key, of), (cause, Placed::Back));
-        self.jobs
+        let replaced = self
+            .jobs
             .join(&mut self.core.queue, joined.0, joined.1, joined.2, now);
+        if let Some(teller) = teller {
+            for trace in replaced {
+                self.log_of(trace, Decision::Replaced(teller));
+            }
+        }
     }
 
     /// Queues `job`, a desktop switch the drain chose, ahead of every
@@ -471,7 +472,9 @@ impl Shared {
     pub(in crate::machinery) fn arrive_front(&mut self, job: Job, cause: Cause) {
         let now = self.core.now;
         let joined = ((Kind::Focus, job), (None, None), (cause, Placed::Front));
-        self.jobs
+        // A focus replaces none.
+        let _ = self
+            .jobs
             .join(&mut self.core.queue, joined.0, joined.1, joined.2, now);
     }
 

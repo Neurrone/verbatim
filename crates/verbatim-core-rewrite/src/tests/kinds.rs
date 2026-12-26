@@ -13,7 +13,7 @@ use super::inputs::{
 };
 use super::rig::Did;
 use super::rig::Rig;
-use crate::machinery::kinds::{Kind, Teller};
+use crate::machinery::kinds::{Kind, Stands, Teller};
 use crate::probe::Job;
 use crate::{Clipboard, Cx, Decision, GaveUp, Input, Peer, Wake};
 
@@ -227,6 +227,23 @@ fn an_event_replaces_only_one_of_its_watch_and_key() {
     let foreground = fixtures::foreground(1).merge_key();
     let foreground = Kind::of_event(watch, EventKind::Foreground, foreground);
     assert!(!foreground.replaces(&foreground.clone()));
+}
+
+/// Only the change of a property told on a follow keeps the place of the one it
+/// replaces: an MSAA event and each event the listener tells take the newer.
+#[test]
+fn only_a_followed_property_change_keeps_the_older_ones_place() {
+    let listener = Teller::Listener(PeerGeneration(fixtures::request(1)));
+    let follow = Teller::Follow(fixtures::request(1));
+    let mut kept = Vec::new();
+    for teller in [listener, follow] {
+        for kind in EVENT_KINDS.iter().copied() {
+            if Kind::of_event(teller, kind, None).stands() == Stands::InItsPlace {
+                kept.push((teller, kind));
+            }
+        }
+    }
+    assert_eq!(kept, [(follow, EventKind::UiaPropertyChanged)]);
 }
 
 /// Two of one element that wait together both run, for each kind whose every

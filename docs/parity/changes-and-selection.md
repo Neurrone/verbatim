@@ -73,17 +73,6 @@ What users hear: a program hangs as a check box is ticked, then answers. NVDA sa
 
 **Pending** (Claude, 2026-12-25).
 
-### A change told again after the focus left its control
-
-A property of the focus changes, the focus moves, and the same property of the control it left changes again, all before the first change is handled.
-
-- NVDA: its UI Automation rate limiter merges the two changes into the first one's place ([two UIA events of one element in one flush](backends.md)), or passes both on. Either way the first is handled while its control is still the focus, and is said, then the new focus. Its MSAA limiter keeps the later place (`IAccessibleHandler/orderedWinEventLimiter.py` 52 to 90), and says the new focus alone.
-- Verbatim (the rewrite's Core): merges into the later place for both, so the change is handled after the focus has moved, and only the new focus is said.
-
-What users hear: through UI Automation, with Verbatim busy as all three arrive, a button renamed as it is left is not said by its new name. Seen in no application; found by reading the code.
-
-**Pending** (Claude, 2026-12-26).
-
 ### Typing in a classic text field Verbatim cannot read yet
 
 NVDA says the new value of a field with the edit role, in a window class it does not know, that has neither IAccessible2 text nor a system caret (`IAccessible.event_valueChange`, `NVDAObjects/IAccessible/__init__.py` 2019 to 2023).

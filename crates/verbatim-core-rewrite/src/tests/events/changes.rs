@@ -4,18 +4,21 @@
 //! and not what it was as the event was raised.
 
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::{Role, State};
+use verbatim_model::{KeySeq, Role, State};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{AppFailure, Outcome, PropertyRead, RequestNumber, fixtures};
 
 use super::values::{changes, property_now, reads};
-use crate::Committed;
+use crate::commands::{Refused, Resolved};
 use crate::features::StatesRead;
+use crate::machinery::kinds::Teller;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::tests::APP;
+use crate::tests::effects::lines;
 use crate::tests::inputs::{answered, answers, finds, first, focuses, hears, identified};
 use crate::tests::rig::{Did, Rig};
+use crate::{Committed, Decision, Goes, Input, KeySpeech, Press};
 
 const READ: [&str; 1] = ["ask 40 Read"];
 
@@ -220,26 +223,54 @@ fn a_change_is_said_before_the_focus_told_after_it_and_not_after_that_focus() {
 }
 
 /// A change told again after a focus elsewhere, while both and the focus wait,
-/// takes the later one's place, and so is of a control no longer the focus:
-/// nothing is said of it, where NVDA's limiter keeps the earlier place
-/// (`docs/parity/changes-and-selection.md`, "A change told again after the focus
-/// left its control").
+/// keeps the earlier one's place, as NVDA's limiter does
+/// (`nvdaHelper/local/UIAEventLimiter/rateLimitedEventHandler.cpp` 46 to 51), so
+/// it is of a control that is still the focus: it is read once, after both, and
+/// said, then the focus is.
 #[test]
-fn a_change_told_again_after_a_focus_elsewhere_is_not_said() {
+fn a_change_told_again_after_a_focus_elsewhere_is_said_before_that_focus() {
     let (mut rig, watch) = focused();
     changes(&mut rig, watch, PropertyId::Name);
     assert_eq!(rig.pass(PUMP_MAX_DELAY), READ);
     changes(&mut rig, watch, PropertyId::Description);
     focuses(&mut rig, 4, 1).nothing();
     changes(&mut rig, watch, PropertyId::Description);
+    let replaced = Decision::Replaced(Teller::Follow(watch));
+    assert_eq!(rig.decided(), lines(&[replaced]));
     let did = reads(&mut rig, PropertyId::Name, Ok(Some(text("new"))));
-    assert_eq!(did, ["say new", "ask Listener Read Ancestors"]);
+    assert_eq!(did, ["say new", READ[0]]);
+    let did = reads(&mut rig, PropertyId::Description, Ok(Some(text("newest"))));
+    assert_eq!(did, ["say newest", "ask Listener Read Ancestors"]);
     let end = ReaderCrossingWalkEnd::Exhausted;
     assert_eq!(hears(&mut rig, 4, 1, &[], end), READ);
     assert_eq!(finds(&mut rig, 4, 1).said(), ["say c4"]);
     rig.pass(PUMP_MAX_DELAY).nothing();
     assert!(rig.idle());
-    assert_eq!(rig.decided().len(), 1);
+    assert_eq!(rig.decided(), [""; 0]);
+}
+
+/// A key pressed between a change and the same change told again does not cut
+/// what is said of them: the newer change has the older one's place alone, and
+/// its own key.
+#[test]
+fn a_change_told_again_after_a_key_is_said_for_that_key() {
+    let (mut rig, watch) = focused();
+    changes(&mut rig, watch, PropertyId::Name);
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), READ);
+    changes(&mut rig, watch, PropertyId::Description);
+    let key = KeySeq::new(9);
+    let press = Press::new(key, Goes::NOT_NOW, rig.now, KeySpeech::Untouched, false);
+    rig.step(Input::Pressed(press, Resolved::Refused(Refused::Unbound)))
+        .nothing();
+    changes(&mut rig, watch, PropertyId::Description);
+    let did = reads(&mut rig, PropertyId::Name, Ok(Some(text("new"))));
+    assert_eq!(did, ["say new", READ[0]]);
+    assert_eq!(rig.latest_key, KeySeq::NONE_YET);
+    let did = reads(&mut rig, PropertyId::Description, Ok(Some(text("newest"))));
+    assert_eq!(did, ["say newest"]);
+    assert_eq!(rig.latest_key, key);
+    let replaced = Decision::Replaced(Teller::Follow(watch));
+    assert_eq!(rig.decided(), lines(&[replaced]));
 }
 
 /// A change NVDA has no handler of reads nothing.
