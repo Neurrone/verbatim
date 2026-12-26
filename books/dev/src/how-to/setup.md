@@ -392,11 +392,11 @@ each one linked the whole harness; it makes one test of each scenario
 file, so a new scenario is a scenario file, never a test file of its own
 under `tests/`.
 
-On x64, a clean build of everything `cargo xtask ci` and the suite
-build (`cargo build --workspace --all-targets` and
-`cargo test -p verbatim-e2e --no-run`) is about 4.1 GB, 1.4 GB of it PDBs
-and 1.2 GB incremental state; full debug info and a test binary per
-scenario made it 9.6 GB.
+On x64, a clean build of everything the tests run (`cargo build --workspace
+--tests` with the programs they start) is about 9.8 GB, 4.2 GB of it
+incremental state and 3.3 GB PDBs. Without incremental state it would be half
+that, but a build after an edit took two and a half times as long, so local
+builds keep it; GitHub's, always clean, have none (`CARGO_INCREMENTAL=0`).
 
 ### Worktrees
 
@@ -461,6 +461,8 @@ every worktree uses them.
   open, and prints how many. One to keep longer is moved elsewhere.
 - Git removes a worktree that has a submodule only with
   `git worktree remove --force`, which also deletes its `target`.
-- On a 16 GB machine, build with `-j 4`, and never build while end-to-end
-  scenarios run: a build alongside a run once ran memory out and the run
-  was killed.
+- Never build while end-to-end scenarios run: a build alongside a run once
+  ran memory out and the run was killed. On a 16 GB machine cargo's default of
+  one job per processor fits when nothing else large runs (12 jobs took up to
+  10 GB); beside anything large build with `-j 6`, which takes about 6 GB and, in a clean
+  build, a fifth longer.
