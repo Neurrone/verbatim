@@ -3,13 +3,14 @@
 # and some take over the desktop, so they are run by hand on Dickson's
 # machine, before and after a Windows update.
 #
-# The build cache is the main CI's, read-only: the job ids equal ci.yml's,
-# the top-level env equals ci.yml's (check-copies compares them), no step
-# before rust-cache sets a CARGO*, RUST*, CC*, CFLAGS, CXX* or CMAKE*
-# variable, and rust-cache has no key and the default workspaces, so the
-# key computed here is the one ci.yml's job saves for the same lock, and
-# its restore keys fall back to main's newest entry. save-if: false keeps
-# this workflow from saving a second entry.
+# The build cache is the main CI's, read-only: .github/actions/cargo-cache is
+# given the name of ci.yml's `lints` jobs, the top-level env equals ci.yml's
+# (check-copies compares them), and no step before it sets a CARGO*, RUST*, CC*,
+# CFLAGS, CXX* or CMAKE* variable. So the key computed here is the one those
+# jobs save for the same lock and settings, or, for another lock, the newest
+# entry with the same settings. save: false keeps this workflow from saving a
+# second entry. With the cache of the jobs with tests instead, Clippy takes 41
+# to 42 seconds longer here and the build 3 to 6 seconds less (run 51957186535).
 
 name: UIA facts
 
@@ -41,6 +42,7 @@ on:
       - ".config/hakari.toml"
       - "rust-toolchain.toml"
       - ".cargo/config.toml"
+      - ".github/actions/cargo-cache/action.yml"
       - ".github/workflows/ci.yml"
       - ".github/workflows/uia-facts.yml"
 
@@ -52,9 +54,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/cargo-cache
         with:
-          save-if: false
+          name: ci-lints
+          save: false
       - name: Build
         shell: pwsh
         run: ./uia-facts/build.ps1
@@ -77,9 +80,10 @@ jobs:
             .\rustup-init.exe -y --default-toolchain none --profile minimal
             Add-Content -Path $env:GITHUB_PATH -Value "$env:USERPROFILE\.cargo\bin"
           }
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/cargo-cache
         with:
-          save-if: false
+          name: ci-arm64-lints
+          save: false
       - name: Build
         shell: pwsh
         run: ./uia-facts/build.ps1

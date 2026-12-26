@@ -13,7 +13,9 @@
 //!   version and source, when the main lock names it or it is a
 //!   third-party package;
 //! - the top-level `env` blocks of `.github/workflows/ci.yml` and
-//!   `.github/workflows/uia-facts.yml`, which rust-cache's key hashes.
+//!   `.github/workflows/uia-facts.yml`, whose `CARGO*`, `RUST*`, `CC*`,
+//!   `CFLAGS`, `CXX*` and `CMAKE*` variables are part of the build cache's
+//!   key (`.github/actions/cargo-cache/action.yml`).
 //!
 //! Run from `uia-facts/` by `build.ps1`, after it derives the lock; the
 //! comparison is `copies.rs`, whose table and workflow part `cargo xtask
