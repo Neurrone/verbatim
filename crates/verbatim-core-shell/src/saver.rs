@@ -189,17 +189,28 @@ pub(crate) mod tests {
         assert_eq!(written(&disk), named("de"));
     }
 
-    /// A finish that a held write keeps from its answer is given up at its
-    /// bound, so a slow disk never holds Core's exit past it.
+    /// A finish taken with a save is answered only once that is written: one a
+    /// held write keeps is given up at its bound, so a slow disk never holds
+    /// Core's exit past it.
     #[test]
-    fn a_finish_behind_a_held_write_is_given_up_at_its_bound() {
+    fn a_finish_taken_with_a_held_save_is_given_up_at_its_bound() {
         let disk = ScriptedDisk::default();
-        let saver = started(&disk, file());
         disk.hold(RENAME);
+        let (posts, posted) = channel();
+        let saver = Saver(posts);
+        // Both wait before the thread starts, so it takes them together.
         saver.save(named("de"));
+        let finishing = saver.finish();
+        let thread = {
+            let disk = disk.clone();
+            std::thread::spawn(move || run(disk, &root(), &file(), &posted))
+        };
         assert!(disk.came(RENAME, 1));
-        assert!(!saver.finish().within(Duration::from_millis(1)));
+        assert!(!finishing.within(Duration::from_millis(1)));
         disk.release();
+        drop(saver);
+        thread.join().unwrap();
+        assert_eq!(written(&disk), named("de"));
     }
 
     /// The thread ends once its port's other end is gone, all that was posted

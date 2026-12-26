@@ -93,7 +93,7 @@ Start points, abandoned workers, a line after a part, a callback that panicked i
 - A due's value: the shell's loop, in `due` or the timer's `take`.
 - Whether a `send` is from outside a turn: the item's route.
 - A thread's role: its name, on its `thread` line, or its opener.
-- Why Core leaves: its reducer's `Effect::Exit`, handed out of the loop as a value.
+- Why Core leaves: its reducer's `Exit`, handed out of the loop as a value.
 
 **Decisions outside Core's running job.** The live side decides nothing new. The replay decides offline, over a loaded log, whether something missing is a miss or the recording's end, from the span's close alone.
 

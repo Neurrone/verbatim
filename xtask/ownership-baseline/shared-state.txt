@@ -24,6 +24,9 @@ crates/verbatim-audio/src/sound.rs: Sound.converted
 # or send neither as a message without a queue of its own. Each is one fact,
 # counted at the handle of both its threads.
 crates/verbatim-audio/src/wav.rs: SoundRecorder.lost, SoundRecorder.on, SoundTap.lost, SoundTap.on
+# reason: a test's disk, which the test scripts while the saver's thread
+# writes to it.
+crates/verbatim-config/src/store/scripted.rs: ScriptedDisk.0
 # reason: the driver and its running job take turns on one thread, and a job's
 # calls that act at once need Core's records.
 crates/verbatim-core-rewrite/src/machinery/cx.rs: Cx.shared

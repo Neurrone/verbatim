@@ -773,6 +773,35 @@ fn an_exit_is_taken_though_the_exit_sound_outlasts_the_bound() {
     assert!(!shell.table.awaiting(), "the exit settled its child");
 }
 
+/// A save is written by the saver, which Core's exit waits for no longer than
+/// its bound, saying so when a slow disk keeps it.
+#[test]
+fn an_exit_waits_for_the_settings_until_its_bound() {
+    const RENAME: &str = "rename settings.toml.tmp settings.toml";
+    let mut shell = super::control_tests::unheard_shell();
+    let disk = verbatim_config::ScriptedDisk::default();
+    let loaded = verbatim_config::Loaded::File(verbatim_config::Settings::default());
+    let started = crate::saver::Saver::start(disk.clone(), "root".into(), loaded);
+    shell.saver = started.unwrap();
+    disk.hold(RENAME);
+    let save = verbatim_core_rewrite::Effect::Save(Box::default());
+    let now = verbatim_protocol::peer::Time(0);
+    let applied = crate::tests::started(shell.recorder, |turn| {
+        verbatim_core_shell_logic::effects::apply(&mut shell, save, now, &turn, &mut Vec::new())
+    });
+    assert!(applied.is_ok(), "a save ends nothing");
+    assert!(disk.came(RENAME, 1), "the save reaches the disk");
+    let after = crate::tests::after_turns(shell.recorder);
+    let quit = verbatim_core_rewrite::Leaving::Quit;
+    let trace = verbatim_protocol::peer::fixtures::TRACE;
+    let asked = verbatim_core_rewrite::Exit::asked(quit, trace);
+    let bound = crate::tests::instant() + std::time::Duration::from_millis(100);
+    let ((), log) = verbatim_test_log::logged(|| shell.wind_down(asked, bound, &after));
+    disk.release();
+    let late = "the settings were not saved by the exit's bound";
+    assert_eq!(log.iter().filter(|line| line.message == late).count(), 1);
+}
+
 /// A reader's exit that Core's inbox holds is taken though Core comes to look
 /// only once its bound has passed.
 #[test]

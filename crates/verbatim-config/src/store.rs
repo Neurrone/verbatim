@@ -280,8 +280,9 @@ pub fn first_act<D: Disk>(disk: &mut D, root: &Path, loaded: &Loaded) {
 fn back_up<D: Disk>(disk: &mut D, root: &Path) -> bool {
     let backup = root.join(ConfigStore::BACKUP_FILE);
     let removed = match disk.remove(&backup) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        Ok(()) | Err(_) => Ok(()),
+        // No older one.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        removed => removed,
     };
     let kept = removed.and_then(|()| disk.rename(&root.join(ConfigStore::SETTINGS_FILE), &backup));
     match kept {
