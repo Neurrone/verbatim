@@ -7,6 +7,13 @@
 - `Settings` — the `settings.toml` schema: `locale`, `log_level`, `windows_crash_dumps`,
   `verbatim_keys`, `keyboard`, `uia`, `speech`, `reader`,
   and `theme` (see "Themes" below).
+
+  A number beyond its setting's range, however far, costs only that setting: it
+  is used as the nearer end of the range, Core warns in the log with the
+  setting's key, and a save keeps the number as it was written until the user
+  sets another. Any other value a key does not take, such as text or a fraction
+  for a number, and a number TOML itself cannot hold (beyond 64 bits), makes the
+  whole file one that fails to load, `log_level` excepted.
 - `Level`, `LevelSetting` — re-exported from
   `verbatim-log`: `log_level` is `"disabled"`, `"info"`, the
   default, `"debug_warning"`, `"input_output"` or `"debug"`. Any other text is
@@ -49,9 +56,8 @@
     spoken.
   - `terminal_last_lines`: "Last lines to speak", 30 by default: when more
     are waiting, the older ones become "skipped N lines" and this many of
-    the newest are kept. Both limits are `TerminalLines`, kept between 1
-    and `MAX_TERMINAL_LINES` as they are made or read from the file
-    (`verbatim-model`).
+    the newest are kept. Both limits are `TerminalLines`, used within 1
+    and `MAX_TERMINAL_LINES` (`verbatim-model`).
 
   `report_terminal_output`, the two limits and `speak_terminal_passwords` are the Terminal settings
   (`docs/parity/system.md`, "The terminal settings"), set on the settings dialog's Terminal page and, for "Report new
@@ -113,7 +119,7 @@ The `[theme]` section of `settings.toml`, each key optional:
 - `id`: the theme in use, `default` for the built-in default theme or
   the id of a theme in the themes folder.
 - `sound_volume`: the volume of sounds relative to speech, from 0 to 100,
-  100 by default; a `SoundVolume`, so a value past 100 reads as 100.
+  100 by default; a `SoundVolume`.
 - `sounds_during_say_all`: whether sounds play while say-all reads,
   `true` by default.
 - `speak_sounded_indications`: whether indications reported by a sound

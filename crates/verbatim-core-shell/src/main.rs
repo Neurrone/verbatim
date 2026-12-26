@@ -209,7 +209,7 @@ fn main() -> ExitCode {
     };
     let record = sound_file(arguments.generation, &arguments.recording);
     let ready = ReadyEvent::parse(read.variable(harness::READY_EVENT));
-    verbatim_core_shell_logic::start::warn_of_untaken(&settings.speech);
+    verbatim_core_shell_logic::start::warn_of_numbers(&settings);
     let speech = SpeechStart::new(&folder, (audio, record));
     let renderer = renderer(&settings, &folder, recorder);
     let saver = match Saver::start(RealDisk, folder, loaded, recorder) {

@@ -65,7 +65,7 @@ impl Given {
 struct By {
     sound: bool,
     tone: u32,
-    gain: u16,
+    gain: u64,
 }
 
 const PLAYED: By = By {

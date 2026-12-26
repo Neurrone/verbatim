@@ -56,7 +56,7 @@ Verbatim:
 
 - Takes input while the box is open, following the rule NVDA's source gives any modal message box: the menu opens, its Settings and Exit are refused, every box up is raised and the newest focused, and Verbatim says "Action unavailable while a dialog requires a response" (`gui/blockAction.py` 25 to 31, 55 to 59 and 100 to 104; `gui/message.py` 771 and 819 to 827). **Approved**.
 - A bad file that cannot be moved to its backup, as while a backup program holds a good one open, is never written over: each save tries the backup first, and writes nothing and logs a warning while it fails. NVDA removes the older backup, fails to rename, and writes over the file at its next save (`config/__init__.py` 545 to 562 and 717 to 737). **Pending** (Claude, 2026-12-27).
-- One bad value fails the whole file, where NVDA keeps the other values. **Pending**: until the configurability phase.
+- One bad value fails the whole file, where NVDA keeps the other values; a number out of range costs only its own setting, used as the nearer end of the range. **Pending**: until the configurability phase.
 
 ### The settings dialog's speech controls
 

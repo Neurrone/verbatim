@@ -246,6 +246,43 @@ mod tests {
         assert_eq!(old.reader.speak_typed_characters, TypingEcho::EditControls);
     }
 
+    /// Each number of the settings file, found in the defaults' text: one beyond
+    /// its range costs that setting alone, is told of by its key, and is saved
+    /// as it was written.
+    #[test]
+    fn a_number_out_of_range_costs_only_its_setting() {
+        let root = temp_root("numbers");
+        let defaults: toml::Table = include_str!("defaults.toml").parse().expect("TOML");
+        let numbers = defaults.iter().flat_map(|(section, keys)| {
+            let keys = keys.as_table().into_iter().flatten();
+            keys.filter(|(_, value)| value.is_integer())
+                .map(move |(key, _)| (section, key))
+        });
+        assert!(!defaults.values().any(toml::Value::is_integer));
+        let mut found = 0;
+        for ((section, key), written) in
+            numbers.flat_map(|number| [i64::MIN, -1, 65_536, i64::MAX].map(|n| (number, n)))
+        {
+            let mut file = defaults.clone();
+            file["keyboard"]["layout"] = "laptop".into();
+            file[section][key] = written.into();
+            fs::write(root.join(ConfigStore::SETTINGS_FILE), file.to_string()).expect("writes");
+            let settings = read(&root);
+            assert_eq!(settings.keyboard.layout, KeyboardLayout::Laptop);
+            let [told] = settings.out_of_range()[..] else {
+                panic!("{key}: {:?}", settings.out_of_range());
+            };
+            assert_eq!(told.setting, format!("{section}.{key}"));
+            assert_eq!(told.written, written);
+            save(&mut RealDisk, &root, &settings).expect("saves");
+            let saved = fs::read_to_string(root.join(ConfigStore::SETTINGS_FILE)).expect("reads");
+            let saved: toml::Table = saved.parse().expect("TOML");
+            assert_eq!(saved, file);
+            found += 1;
+        }
+        assert_eq!(found, 3 * 4);
+    }
+
     /// The end-to-end suite's settings are the defaults with the named
     /// synthesizer chosen at the suite's rate, and a save of them replaces
     /// whatever file is already there.

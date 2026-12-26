@@ -9,6 +9,9 @@
 //! - The file's format is a public contract: a key's name, its values and its
 //!   default change only by Dickson's decision, and `verbatim-config`'s test of
 //!   the defaults' text pins them.
+//! - A number beyond its setting's range costs only that setting, which
+//!   reads as the nearer end of the range; a save keeps the number written
+//!   ([`Bounded`]).
 //! - A key a file lacks reads as its default; a key no field names is ignored.
 //! - The reader settings' and the Verbatim keys' types are `verbatim-model`'s,
 //!   and the log level's is `verbatim-log`'s, since other processes use them.
@@ -20,7 +23,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use verbatim_log::LevelSetting;
 use verbatim_model::synth::SettingValue;
-use verbatim_model::{KeyboardLayout, ReaderSettings, VerbatimKeys};
+use verbatim_model::{Bounded, KeyboardLayout, ReaderSettings, VerbatimKeys};
 
 /// Keyboard configuration within `settings.toml`. Exposed only in the file;
 /// a GUI choice arrives with M8.1's gesture-remapping work.
@@ -238,35 +241,50 @@ pub struct ThemeOptions {
 impl Default for ThemeOptions {
     fn default() -> Self {
         Self {
-            sound_volume: SoundVolume(100),
+            sound_volume: SoundVolume::new(100),
             sounds_during_say_all: true,
             speak_sounded_indications: false,
         }
     }
 }
 
-/// The volume of sounds relative to speech, from 0 to 100 however it was
-/// written: one past 100 is 100 as it is made or read from a file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(transparent)]
-pub struct SoundVolume(u8);
+/// The volume of sounds relative to speech, in percent.
+pub type SoundVolume = Bounded<0, 100>;
 
-impl SoundVolume {
-    /// `percent`, 100 when past it.
-    #[must_use]
-    pub fn new(percent: u8) -> Self {
-        Self(percent.min(100))
-    }
-
-    /// The volume in percent.
-    #[must_use]
-    pub fn get(self) -> u8 {
-        self.0
-    }
+/// A number the settings file holds beyond its setting's range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OutOfRange {
+    /// The setting's key, with its section's.
+    pub setting: &'static str,
+    /// The number written, which a save keeps.
+    pub written: i64,
+    /// The number used, the nearer end of the range.
+    pub used: u16,
 }
 
-impl<'de> Deserialize<'de> for SoundVolume {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        u8::deserialize(deserializer).map(Self::new)
+impl Settings {
+    /// Each number beyond its setting's range, for a warning. A synthesizer's
+    /// own numbers are judged by [`ConfigValue::taken`] and the synthesizer.
+    #[must_use]
+    pub fn out_of_range(&self) -> Vec<OutOfRange> {
+        fn judged<const LEAST: u16, const MOST: u16>(
+            setting: &'static str,
+            number: Bounded<LEAST, MOST>,
+        ) -> Option<OutOfRange> {
+            number.beyond().map(|written| OutOfRange {
+                setting,
+                written,
+                used: number.get(),
+            })
+        }
+        let (reader, theme) = (&self.reader, &self.theme.options);
+        [
+            judged("reader.terminal_full_lines", reader.terminal_full_lines),
+            judged("reader.terminal_last_lines", reader.terminal_last_lines),
+            judged("theme.sound_volume", theme.sound_volume),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
 }

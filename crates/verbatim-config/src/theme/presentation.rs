@@ -62,7 +62,7 @@ pub struct Tone {
 }
 
 /// The gain every sound has unless a theme says otherwise: 100 percent.
-pub const DEFAULT_GAIN: u16 = 100;
+pub const DEFAULT_GAIN: u64 = 100;
 
 /// The highest gain a theme may give, in percent.
 pub const MAX_GAIN: u16 = 400;
@@ -75,10 +75,10 @@ pub struct IndicationSetting {
     /// The sound, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sound: Option<SoundSource>,
-    /// The sound's gain in percent, 100 for as recorded, up to
-    /// [`MAX_GAIN`].
+    /// The sound's gain in percent, 100 for as recorded, as it was written:
+    /// one above [`MAX_GAIN`] is a problem, and used as that.
     #[serde(default = "default_gain", skip_serializing_if = "is_default_gain")]
-    pub gain: u16,
+    pub gain: u64,
     /// Words spoken in place of the indication's own: they replace a role's
     /// or state's name, and come before what carries content of its own
     /// (a description, a position, a font). `None` for the usual words.
@@ -102,7 +102,7 @@ impl Default for IndicationSetting {
     }
 }
 
-pub(super) const fn default_gain() -> u16 {
+pub(super) const fn default_gain() -> u64 {
     DEFAULT_GAIN
 }
 
@@ -110,7 +110,7 @@ pub(super) const fn default_gain() -> u16 {
     clippy::trivially_copy_pass_by_ref,
     reason = "serde's skip_serializing_if passes a reference"
 )]
-const fn is_default_gain(gain: &u16) -> bool {
+const fn is_default_gain(gain: &u64) -> bool {
     *gain == DEFAULT_GAIN
 }
 

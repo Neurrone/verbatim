@@ -19,7 +19,7 @@ Designs: [the settings owner](../design/settings-owner.md), its saver half.
 
 Each kept crate is checked for unwritable invalid states, no value standing for a miss, and no hand-written concurrency:
 
-- [ ] `verbatim-config`, whose settings format is a public contract.
+- [x] `verbatim-config`, whose settings format is a public contract.
 
 ## Verification
 

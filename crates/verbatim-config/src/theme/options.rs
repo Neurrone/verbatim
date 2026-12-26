@@ -41,7 +41,9 @@ impl Default for ReportedDetails {
 /// the indication's and the sound volume together, 1.0 for as recorded.
 #[must_use]
 pub fn sound_gain(theme: &Theme, setting: &IndicationSetting, options: ThemeOptions) -> f32 {
-    let percent = |gain: u16| f32::from(gain.min(MAX_GAIN)) / 100.0;
+    // One too large for a `u16` is above the most allowed.
+    let used = |gain: u64| u16::try_from(gain).map_or(MAX_GAIN, |gain| gain.min(MAX_GAIN));
+    let percent = |gain: u64| f32::from(used(gain)) / 100.0;
     percent(theme.gain) * percent(setting.gain) * f32::from(options.sound_volume.get()) / 100.0
 }
 
@@ -51,7 +53,10 @@ mod tests {
 
     #[test]
     fn a_sound_volume_past_100_is_read_as_100() {
-        let options: ThemeOptions = serde_json::from_str(r#"{"sound_volume": 250}"#).unwrap();
-        assert_eq!(options.sound_volume.get(), 100);
+        for written in [250, 300, i64::MAX] {
+            let options: ThemeOptions =
+                serde_json::from_str(&format!(r#"{{"sound_volume": {written}}}"#)).unwrap();
+            assert_eq!(options.sound_volume.get(), 100);
+        }
     }
 }

@@ -10,7 +10,7 @@
 //! which the hook reads, are here too, so the configuration and the hook
 //! share one declaration of each.
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 
 /// Which keys act as the Verbatim modifier, as NVDA's setting of its
 /// modifier keys does. The
@@ -162,30 +162,37 @@ pub const MAX_TERMINAL_LINES: u16 = 10_000;
 /// and still bounds a flood.
 pub const DEFAULT_TERMINAL_LINES: u16 = 30;
 
-/// A terminal line limit, within 1 and [`MAX_TERMINAL_LINES`] however it
-/// was written: one outside is brought within as it is made or read from
-/// a file.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(transparent)]
-pub struct TerminalLines(u16);
+/// A terminal line limit.
+pub type TerminalLines = Bounded<1, MAX_TERMINAL_LINES>;
 
-impl TerminalLines {
-    /// `lines`, brought within 1 and [`MAX_TERMINAL_LINES`].
+/// A number setting read within `LEAST` and `MOST` however it was written. It
+/// holds the number as written, so that saving the settings file for another
+/// setting's change keeps what the user wrote.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Bounded<const LEAST: u16, const MOST: u16>(i64);
+
+impl<const LEAST: u16, const MOST: u16> Bounded<LEAST, MOST> {
+    /// The setting written as `number`.
     #[must_use]
-    pub fn new(lines: u16) -> Self {
-        Self(lines.clamp(1, MAX_TERMINAL_LINES))
+    pub const fn new(number: i64) -> Self {
+        Self(number)
     }
 
-    /// The number of lines.
+    /// Its value: the number written, or the nearer bound when it is beyond.
     #[must_use]
     pub fn get(self) -> u16 {
-        self.0
+        if self.0 < LEAST.into() {
+            return LEAST;
+        }
+        // One too large for a `u16` is beyond the most.
+        u16::try_from(self.0).map_or(MOST, |number| number.min(MOST))
     }
-}
 
-impl<'de> Deserialize<'de> for TerminalLines {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        u16::deserialize(deserializer).map(Self::new)
+    /// The number written, where it is beyond the bounds.
+    #[must_use]
+    pub fn beyond(self) -> Option<i64> {
+        (i64::from(self.get()) != self.0).then_some(self.0)
     }
 }
 
@@ -213,8 +220,8 @@ impl Default for ReaderSettings {
             keep_display_on: true,
             speak_terminal_passwords: false,
             report_terminal_output: true,
-            terminal_full_lines: TerminalLines(DEFAULT_TERMINAL_LINES),
-            terminal_last_lines: TerminalLines(DEFAULT_TERMINAL_LINES),
+            terminal_full_lines: TerminalLines::new(DEFAULT_TERMINAL_LINES.into()),
+            terminal_last_lines: TerminalLines::new(DEFAULT_TERMINAL_LINES.into()),
             report_background_progress_bars: false,
         }
     }
@@ -238,9 +245,24 @@ mod tests {
         assert_eq!(settings.last_lines(), 30);
     }
 
-    /// Limits out of range in a file are read within it.
+    /// Limits out of range in a file are read within it, and written back as
+    /// they were.
     #[test]
     fn bounded_settings_are_read_within_their_bounds() {
+        for (written, read) in [
+            (i64::MIN, 1),
+            (0, 1),
+            (1, 1),
+            (10_000, 10_000),
+            (10_001, 10_000),
+            (i64::MAX, 10_000),
+        ] {
+            let lines: TerminalLines = serde_json::from_str(&written.to_string()).unwrap();
+            assert_eq!(lines.get(), read);
+            let beyond = i64::from(read) != written;
+            assert_eq!(lines.beyond(), beyond.then_some(written));
+            assert_eq!(serde_json::to_string(&lines).unwrap(), written.to_string());
+        }
         let settings: ReaderSettings =
             serde_json::from_str(r#"{"terminal_full_lines": 0, "terminal_last_lines": 20000}"#)
                 .unwrap();

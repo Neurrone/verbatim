@@ -5,9 +5,9 @@
 
 use std::num::NonZeroU32;
 
+use verbatim_config::Settings;
 #[cfg(doc)]
 use verbatim_config::{ConfigValue, Loaded};
-use verbatim_config::{Settings, SpeechConfig};
 use verbatim_core_rewrite::features::gui::SHOW_GUI;
 use verbatim_core_rewrite::{Integrity, Reducer};
 use verbatim_input::{DecisionConfig, Tables};
@@ -82,11 +82,21 @@ impl Reducing {
     }
 }
 
-/// Warns of each number of the speech `section` beyond what a synthesizer's
-/// setting can take, which Core leaves out ([`ConfigValue::taken`]), so that the
-/// synthesizer keeps its own value.
-pub fn warn_of_untaken(section: &SpeechConfig) {
-    for (synth, settings) in &section.synth_settings {
+/// Warns of each number of the settings file beyond its setting's range, which
+/// is read as the nearer end of it ([`Settings::out_of_range`]), and of each
+/// beyond what a synthesizer's setting can take, which Core leaves out
+/// ([`ConfigValue::taken`]), so that the synthesizer keeps its own value.
+pub fn warn_of_numbers(settings: &Settings) {
+    for number in settings.out_of_range() {
+        verbatim_log::warning!(
+            Category::Processes,
+            setting = number.setting,
+            written = number.written,
+            used = number.used,
+            "a number in the settings file is out of range"
+        );
+    }
+    for (synth, settings) in &settings.speech.synth_settings {
         for (id, value) in settings {
             if value.taken().is_none() {
                 verbatim_log::warning!(
@@ -266,7 +276,7 @@ pub fn ignored_pids<C>(start: &CoreStart<C>) -> Result<Vec<Pid>, BadPids> {
 mod tests {
     use verbatim_windows_calls::utf16::Utf16;
 
-    use super::{BadReadyName, ready_name, warn_of_untaken};
+    use super::{BadReadyName, ready_name, warn_of_numbers};
     use verbatim_config::{Loaded, Settings};
     use verbatim_core_rewrite::{Effect, Input, Integrity};
     use verbatim_model::synth::{SettingId, SettingValue, SynthId, Wanted};
@@ -344,8 +354,28 @@ mod tests {
         let own = [(SettingId::new("rate"), SettingValue::Number(i32::MIN))];
         let espeak = taken.first().map(|one| one.settings.clone());
         assert_eq!(espeak, Some(own.into_iter().collect()));
-        let ((), log) = verbatim_test_log::logged(|| warn_of_untaken(&file(text).speech));
+        let ((), log) = verbatim_test_log::logged(|| warn_of_numbers(&file(text)));
         assert_eq!(log.len(), 1, "{log:?}");
+    }
+
+    /// Each number of a section beyond its range is warned of by its key, and
+    /// the file's other settings are read.
+    #[test]
+    fn a_number_out_of_range_is_warned_of_by_its_setting() {
+        let text = "[reader]\nterminal_full_lines = 0\nfollow_caret = false\n\
+                    [theme]\nsound_volume = 300\nid = \"calm\"\n";
+        let settings = file(text);
+        assert!(!settings.reader.follow_caret);
+        assert_eq!(settings.theme.id, "calm");
+        let ((), log) = verbatim_test_log::logged(|| warn_of_numbers(&settings));
+        let fields = log.iter().map(|line| format!("{line:?}"));
+        let fields: Vec<_> = fields.collect();
+        assert_eq!(fields.len(), 2, "{fields:?}");
+        assert!(
+            fields[0].contains("reader.terminal_full_lines"),
+            "{fields:?}"
+        );
+        assert!(fields[1].contains("theme.sound_volume"), "{fields:?}");
     }
 
     /// A ready event is named by text alone: an empty value, and one that is

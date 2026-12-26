@@ -195,14 +195,14 @@ struct Manifest {
     #[serde(default)]
     version: String,
     #[serde(default = "default_gain")]
-    gain: u16,
+    gain: u64,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     voice_styles: BTreeMap<String, VoiceStyle>,
     #[serde(default)]
     indications: BTreeMap<String, IndicationSetting>,
 }
 
-const fn default_gain() -> u16 {
+const fn default_gain() -> u64 {
     DEFAULT_GAIN
 }
 
@@ -506,6 +506,23 @@ mod tests {
                 duration_ms: 40
             }))
         );
+    }
+
+    /// However large a gain is, it is a problem, used as the most allowed and
+    /// kept as written.
+    #[test]
+    fn a_gain_of_any_size_is_a_problem_not_an_error() {
+        let text = "id = \"loud\"\ngain = 70000\n[indications.role-link]\n\
+                    report = \"speech\"\ngain = 9223372036854775807\n";
+        let (theme, problems) = parse_theme(text).expect("a theme");
+        let link = Indication::Role(Role::Link);
+        let too_high = |indication| ThemeProblem::GainTooHigh { indication };
+        assert_eq!(problems, [too_high(None), too_high(Some(link))]);
+        let full = crate::ThemeOptions::default();
+        let gain = crate::sound_gain(&theme, &theme.setting(link), full);
+        assert!((gain - 16.0).abs() < 1e-6, "{gain}");
+        let written = theme_to_toml(&theme).expect("TOML");
+        assert_eq!(parse_theme(&written).expect("a theme").0, theme);
     }
 
     #[test]

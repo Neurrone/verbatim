@@ -67,7 +67,7 @@ impl TerminalChange {
 
 /// A slider's value as a line limit.
 fn line_limit(value: i32) -> TerminalLines {
-    TerminalLines::new(u16::try_from(value.max(1)).unwrap_or(MAX_TERMINAL_LINES))
+    TerminalLines::new(value.clamp(1, MAX_TERMINAL_LINES.into()).into())
 }
 
 /// The Terminal page's state.

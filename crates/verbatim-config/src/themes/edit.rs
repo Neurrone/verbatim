@@ -79,7 +79,8 @@ pub fn theme_id_for_name<F: FilesApi>(files: &mut F, themes_dir: &Path, name: &s
 /// # Errors
 ///
 /// Returns [`ThemeError::Io`] or [`ThemeError::Serialize`] when writing
-/// fails.
+/// fails, and [`ThemeError::AlreadyExists`] when a folder has the new theme's
+/// id after all, as where the themes folder could not be listed.
 pub fn new_theme<F: FilesApi<Blob: AsRef<[u8]>>>(
     files: &mut F,
     themes_dir: &Path,
@@ -87,6 +88,16 @@ pub fn new_theme<F: FilesApi<Blob: AsRef<[u8]>>>(
     name: &str,
 ) -> Result<LoadedTheme, ThemeError> {
     let id = theme_id_for_name(files, themes_dir, name);
+    let made = themes_dir.join(&id);
+    fs::create_dir_all(themes_dir)
+        .map_err(|error| ThemeError::Io(themes_dir.to_path_buf(), error))?;
+    fs::create_dir(&made).map_err(|error| {
+        if error.kind() == io::ErrorKind::AlreadyExists {
+            ThemeError::AlreadyExists(id.clone())
+        } else {
+            ThemeError::Io(made, error)
+        }
+    })?;
     let mut theme = Theme::new(id, name);
     theme.description.clone_from(&base.theme.description);
     theme.gain = base.theme.gain;
@@ -206,15 +217,18 @@ pub fn add_sound<F: FilesApi<Blob: AsRef<[u8]>>>(
     let contents = files::read(files, file)
         .and_then(|read| read.ok_or_else(|| io::ErrorKind::NotFound.into()))
         .map_err(|error| ThemeError::Io(file.to_path_buf(), error))?;
-    // A name the theme does not have, or has for this same sound.
+    // A name the theme does not have, or has for this same sound. One that
+    // cannot be read is some other sound's, and is not written over.
     let mut free = |candidate: &str| {
-        files::read(files, &dir.join(candidate)).map_or(true, |existing| {
-            existing.is_none_or(|existing| existing == contents)
-        })
+        let path = dir.join(candidate);
+        match files::read(files, &path) {
+            Ok(existing) => Ok(existing.is_none_or(|existing| existing == contents)),
+            Err(error) => Err(ThemeError::Io(path, error)),
+        }
     };
     let mut chosen = name.to_owned();
     let mut number = 2_u32;
-    while !free(&chosen) {
+    while !free(&chosen)? {
         chosen = format!("{stem}-{number}.{extension}");
         number = number.saturating_add(1);
     }
@@ -229,6 +243,9 @@ mod tests {
     use crate::themes::package::export_theme;
     use crate::themes::tests::{proofreading, temp_root};
     use verbatim_recording::files::Disk;
+    use verbatim_windows_calls::api::{FilesObjects, FolderRead, Misses};
+    use verbatim_windows_calls::start::FileRead;
+    use verbatim_windows_calls::utf16::Utf16;
 
     #[test]
     fn the_default_theme_is_never_written() {
@@ -296,6 +313,60 @@ mod tests {
         );
         remove_theme(&mut Disk, &themes, "proofreading-2").expect("removed");
         assert!(!themes.join("proofreading-2").exists());
+    }
+
+    /// Files whose folders cannot be listed, nor one file read.
+    struct Refusing;
+
+    impl Misses for Refusing {
+        type Miss = <Disk as Misses>::Miss;
+    }
+
+    impl FilesObjects for Refusing {
+        type Blob = <Disk as FilesObjects>::Blob;
+    }
+
+    impl FilesApi for Refusing {
+        fn read(&mut self, path: &Utf16) -> Result<FileRead<Self::Blob>, Self::Miss> {
+            if String::from_utf16_lossy(path.units()).ends_with("held.wav")
+                && String::from_utf16_lossy(path.units()).contains("themes")
+            {
+                return Ok(FileRead::of(Err(io::ErrorKind::PermissionDenied.into())));
+            }
+            Disk.read(path)
+        }
+
+        fn list(&mut self, _folder: &Utf16) -> Result<FolderRead, Self::Miss> {
+            Ok(FolderRead::Text(Utf16::from("refused")))
+        }
+    }
+
+    /// A theme and a sound that are there are never written over because
+    /// looking for them failed.
+    #[test]
+    fn what_could_not_be_looked_for_is_not_written_over() {
+        let root = temp_root("refused");
+        let themes = root.join("themes");
+        let dir = save_theme(&themes, &proofreading()).expect("saves");
+        let manifest = fs::read(dir.join(MANIFEST)).expect("reads");
+        let made = new_theme(
+            &mut Refusing,
+            &themes,
+            &LoadedTheme::builtin(),
+            "Proofreading",
+        );
+        assert!(
+            matches!(&made, Err(ThemeError::AlreadyExists(id)) if id == "proofreading"),
+            "{made:?}"
+        );
+        assert_eq!(fs::read(dir.join(MANIFEST)).expect("reads"), manifest);
+
+        fs::write(dir.join("held.wav"), b"its own").expect("a sound");
+        let other = root.join("held.wav");
+        fs::write(&other, b"another").expect("a sound");
+        let added = add_sound(&mut Refusing, &themes, "proofreading", &other);
+        assert!(matches!(added, Err(ThemeError::Io(..))), "{added:?}");
+        assert_eq!(fs::read(dir.join("held.wav")).expect("reads"), b"its own");
     }
 
     #[test]

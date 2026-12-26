@@ -159,8 +159,7 @@ impl ThemePanel {
     /// The sound volume slider moved: the new volume applies at once, and
     /// a short sample plays at it.
     pub(crate) fn set_volume(&mut self, volume: i32) {
-        self.options.sound_volume =
-            verbatim_config::SoundVolume::new(u8::try_from(volume.clamp(0, 100)).unwrap_or(100));
+        self.options.sound_volume = verbatim_config::SoundVolume::new(volume.clamp(0, 100).into());
         self.host.set_options(self.options);
         let theme = self.current().theme;
         match Sound::tone(SAMPLE_TONE.frequency_hz, SAMPLE_TONE.duration_ms) {

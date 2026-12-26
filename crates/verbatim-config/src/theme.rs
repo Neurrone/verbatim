@@ -55,9 +55,10 @@ pub struct Theme {
     /// Its version, as its author numbers it.
     #[serde(default)]
     pub version: String,
-    /// Gain applied to all its sounds, in percent.
+    /// Gain applied to all its sounds, in percent, as it was written: one
+    /// above [`MAX_GAIN`] is a problem, and used as that.
     #[serde(default = "default_gain")]
-    pub gain: u16,
+    pub gain: u64,
     /// Its voice styles, by name.
     #[serde(default)]
     pub voice_styles: BTreeMap<String, VoiceStyle>,
@@ -201,7 +202,7 @@ impl Theme {
     #[must_use]
     pub fn problems(&self) -> Vec<ThemeProblem> {
         let mut problems = Vec::new();
-        if self.gain > MAX_GAIN {
+        if self.gain > MAX_GAIN.into() {
             problems.push(ThemeProblem::GainTooHigh { indication: None });
         }
         for (indication, setting) in &self.indications {
@@ -209,7 +210,7 @@ impl Theme {
             if setting.report == Presentation::Sound && setting.sound.is_none() {
                 problems.push(ThemeProblem::SoundOnlyWithoutSound { indication });
             }
-            if setting.gain > MAX_GAIN {
+            if setting.gain > MAX_GAIN.into() {
                 problems.push(ThemeProblem::GainTooHigh {
                     indication: Some(indication),
                 });

@@ -36,13 +36,15 @@ pub fn import_theme<F: FilesApi<Blob: AsRef<[u8]>>>(
                 .is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("wav"))
     })
     .map_err(|error| ThemeError::Package(package.to_path_buf(), error))?;
+    let unusable = |why| ThemeError::Package(package.to_path_buf(), why);
     let manifest = packed
         .iter()
         .find(|(name, _)| name == MANIFEST)
-        .map(|(_, contents)| String::from_utf8_lossy(contents).into_owned())
-        .ok_or_else(|| ThemeError::Package(package.to_path_buf(), format!("no {MANIFEST}")))?;
+        .map(|(_, contents)| str::from_utf8(contents))
+        .ok_or_else(|| unusable(format!("no {MANIFEST}")))?
+        .map_err(|error| unusable(format!("{MANIFEST}: {error}")))?;
     let (theme, _) =
-        parse_theme(&manifest).map_err(|error| ThemeError::Parse(package.join(MANIFEST), error))?;
+        parse_theme(manifest).map_err(|error| ThemeError::Parse(package.join(MANIFEST), error))?;
     if !is_valid_theme_id(&theme.id) {
         return Err(ThemeError::InvalidId(theme.id));
     }
@@ -218,6 +220,23 @@ mod tests {
             b"ding"
         );
         assert!(!elsewhere.join("proofreading").exists());
+    }
+
+    /// A manifest that is not UTF-8, which no installed theme's is read from,
+    /// installs nothing.
+    #[test]
+    fn a_package_whose_manifest_is_not_text_installs_nothing() {
+        let root = temp_root("import-not-text");
+        let themes = root.join("themes");
+        let package = root.join("odd.zip");
+        let manifest = b"id = \"odd\"\nname = \"\xFF\"\n".to_vec();
+        package::write(&package, &[(MANIFEST.to_owned(), manifest)]).expect("writes");
+        let imported = import_theme(&mut Disk, &package, &themes);
+        assert!(
+            matches!(&imported, Err(ThemeError::Package(_, why)) if why.contains("utf-8")),
+            "{imported:?}"
+        );
+        assert!(!themes.join("odd").exists());
     }
 
     #[test]
