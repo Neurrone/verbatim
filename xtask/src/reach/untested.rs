@@ -92,10 +92,16 @@ fn is_test(line: &str) -> bool {
     line.contains("#[test]") || line.contains("proptest!")
 }
 
-/// Whether `line` declares a module held in a file of its own.
+/// Whether `line` declares a module held in a file of its own: `mod name;`,
+/// whatever else is on the line.
 fn is_module_file(line: &str) -> bool {
-    let line = line.trim();
-    line.ends_with(';') && line.split_whitespace().take(2).any(|word| word == "mod")
+    let code = strip_strings(&strip_comments(line));
+    let mut statements: Vec<&str> = code.split(';').collect();
+    // What follows the last `;` is no whole statement.
+    statements.pop();
+    statements
+        .iter()
+        .any(|statement| statement.split_whitespace().rev().nth(1) == Some("mod"))
 }
 
 #[cfg(test)]
@@ -238,5 +244,32 @@ mod tests {
         assert!(is_test("    proptest! {"));
         assert!(!is_test("// #[test]"));
         assert!(!is_test(r##"let text = "#[test]";"##));
+    }
+
+    /// A module file is seen beside an attribute and before a comment, and a
+    /// module with its body on the line is none.
+    #[test]
+    fn a_module_file_is_seen_beside_other_text() {
+        let missed: Vec<&str> = [
+            "mod tool;",
+            "pub(crate) mod a;",
+            "mod tool; // the parser",
+            "#[cfg(windows)] pub mod a;",
+            "mod a; mod b;",
+            "#[rustfmt::skip] mod a; use a::B;",
+        ]
+        .into_iter()
+        .filter(|line| !is_module_file(line))
+        .collect();
+        assert_eq!(missed, Vec::<&str>::new());
+        for line in [
+            "// mod tool;",
+            "mod tests { use super::*; }",
+            r#"let text = "mod a;";"#,
+            "model;",
+            "use a::mod_b;",
+        ] {
+            assert!(!is_module_file(line), "{line}");
+        }
     }
 }
