@@ -214,10 +214,12 @@ another and `cargo xtask ci <part>` alone:
 `ci` and `ci-arm64` run each part in a job of its own, at once, so that a push
 waits for the longest part. A unit test holds the workflow to every part on
 both architectures, and each package's tests are in one part by construction.
-The `units` jobs build `verbatim-audio` and the recording crates unoptimized,
-by a setting written to the runner's own cargo home: `Cargo.toml` raises them
-so that a development build finishes a recording quickly, which no test of that
-part needs and the guardian's tests do. Everything is built for the host's
+The `units` jobs build the recording crates unoptimized, by a setting written to
+the runner's own cargo home: `Cargo.toml` raises them so that a development
+build finishes a recording quickly, which no test of that part needs and the
+guardian's tests do. `verbatim-audio` stays optimized there, because its
+tests across threads would show, on ARM64, a wrong memory ordering that only
+optimized code brings out. Everything is built for the host's
 own architecture into `target/debug`; no build names a target, so an ARM64
 machine checks ARM64.
 

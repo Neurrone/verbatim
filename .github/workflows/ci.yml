@@ -161,17 +161,20 @@ jobs:
         if: matrix.part != 'lints'
       # The crates that Cargo.toml builds at opt-level 3 so that a development
       # build finishes a recording quickly: optimizing them, most of it for
-      # their own test programs, takes 19 to 40 seconds of this job. The
-      # units' tests finish no recording of a whole Verbatim, so they build
-      # these crates unoptimized. The programs' tests do, and two of them
-      # passed their limits with a lower level (run 51939755560). Written to
-      # this runner's own cargo settings, which come before Cargo.toml's
-      # profiles, so no other job, cache or machine is touched.
-      - name: Build the recording and audio crates unoptimized
+      # their own test programs, takes 19 to 41 seconds of this job (run
+      # 51957186535). The units' tests finish no recording of a whole
+      # Verbatim, so they build these crates unoptimized. The programs' tests
+      # do, and two of them passed their limits with a lower level (run
+      # 51939755560). verbatim-audio stays optimized, because its tests across
+      # threads would show, on ARM64, a wrong memory ordering that only
+      # optimized code brings out (Claude, 2026-12-26). Written to this
+      # runner's own cargo settings, which come before Cargo.toml's profiles,
+      # so no other job, cache or machine is touched.
+      - name: Build the recording crates unoptimized
         if: matrix.part == 'units' && !inputs.coverage
         shell: pwsh
         run: |
-          foreach ($crate in 'verbatim-audio', 'verbatim-recording', 'verbatim-recording-line', 'verbatim-recording-db') {
+          foreach ($crate in 'verbatim-recording', 'verbatim-recording-line', 'verbatim-recording-db') {
             Add-Content -Path "$env:USERPROFILE\.cargo\config.toml" -Value "[profile.dev.package.$crate]`nopt-level = 0"
           }
       # The parts with tests need every library, and xtask half of them, so
@@ -267,11 +270,11 @@ jobs:
       - uses: ./.github/actions/quiet-runner
         if: matrix.part != 'lints'
       # As in `ci`.
-      - name: Build the recording and audio crates unoptimized
+      - name: Build the recording crates unoptimized
         if: matrix.part == 'units'
         shell: pwsh
         run: |
-          foreach ($crate in 'verbatim-audio', 'verbatim-recording', 'verbatim-recording-line', 'verbatim-recording-db') {
+          foreach ($crate in 'verbatim-recording', 'verbatim-recording-line', 'verbatim-recording-db') {
             Add-Content -Path "$env:USERPROFILE\.cargo\config.toml" -Value "[profile.dev.package.$crate]`nopt-level = 0"
           }
       # As in `ci`.

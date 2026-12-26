@@ -13,7 +13,7 @@ On 2026-12-26, on the development machine unless GitHub is named, with wxWidgets
 
 ## The work
 
-- [x] The recording crates and `verbatim-audio` unoptimized where only tests use them: in GitHub's `units` part, 30 to 40 s of that job on x64 and 19 to 32 on ARM64, each against the same job with them optimized. Not in the `programs` part, where two of `verbatim-guardian`'s tests of whole recordings passed their limits at opt-levels 0 and 1.
+- [x] The recording crates unoptimized where only tests use them: in GitHub's `units` part, 39 to 41 s of that job on x64 and 19 to 34 on ARM64, each against the same job with them optimized. `verbatim-audio` stays optimized, because its tests across threads would show, on ARM64, a wrong memory ordering that only optimized code brings out. Not in the `programs` part, where two of `verbatim-guardian`'s tests of whole recordings passed their limits at opt-levels 0 and 1.
 - [x] GitHub's `xtask` built with the test features, so that its libraries are used again by the tests' build: 60 s on both architectures.
 - [x] `rust-lld` as the linker, on x64 and ARM64: 7 to 14 s of a `verbatim-model` edit and 6 to 11 s of a Core edit here, and 11 to 14 s of building the tests on GitHub.
 - [x] No debug information for third-party crates (0.7 GB less in `target`, and 4 to 9 s of a `verbatim-model` edit), and `lto = "off"` for development builds (18 s of a clean build). With it, cargo builds a crate a second time when only a procedural macro reaches it in some commands and a library too in others: `strsim`, which `crates/workspace-hack/Cargo.toml` keeps to one build.
