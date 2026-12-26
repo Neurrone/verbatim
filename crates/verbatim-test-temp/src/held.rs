@@ -138,6 +138,11 @@ fn program(pid: u32) -> io::Result<String> {
     }?;
     let length = usize::try_from(length).expect("a length");
     let image = PathBuf::from(OsString::from_wide(&image[..length]));
-    let name = image.file_name().expect("a program's file name");
+    let Some(name) = image.file_name() else {
+        return Err(io::Error::other(format!(
+            "Windows names it '{}'",
+            image.display()
+        )));
+    };
     Ok(name.to_string_lossy().into_owned())
 }
