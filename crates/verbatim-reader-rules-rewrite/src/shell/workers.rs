@@ -8,7 +8,8 @@
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 
-use verbatim_windows_calls::api::Sends;
+use verbatim_windows_calls::api::route::Route;
+use verbatim_windows_calls::api::{HandOff, Sends};
 
 use super::{Defect, Link};
 use crate::crew::WorkerId;
@@ -30,8 +31,22 @@ pub trait Works<E: Debug, S: Hears<E>> {
     /// way to the root, ends the reader.
     fn post(&mut self, message: ToWorker<E, S>, by: &impl Sends) -> Result<(), Self::Unsent>;
 
-    /// Abandons it to the call it is in.
+    /// Abandons it to the call it is in, which [`Abandonment`]'s line says.
     fn abandon(&mut self);
+}
+
+/// The root's abandonment of a worker stuck in a hung application, whose line is
+/// written just before it is done, so that a replay which abandons none, or
+/// another, is listed.
+#[derive(Debug, serde::Serialize)]
+struct Abandonment {
+    worker: WorkerId,
+}
+
+impl HandOff for Abandonment {
+    fn route(&self) -> Route {
+        Route::WorkerAbandoned
+    }
 }
 
 /// The workers started and not yet sent their end, abandoned ones among
@@ -104,12 +119,15 @@ pub(super) fn end<E: Debug, S: Hears<E>, L: Link<E, S>>(
 pub(super) fn abandon<E: Debug, S: Hears<E>, L: Link<E, S>>(
     link: &mut L,
     id: WorkerId,
+    by: &impl Sends,
 ) -> Result<(), Defect> {
     let Some(worker) = link.workers().0.get_mut(&id) else {
         return Err(Defect(
             "the abandonment of a worker the shell has no channel for",
         ));
     };
+    // Its line is all that is made of it: no channel carries it.
+    let _ = by.send(&Abandonment { worker: id });
     worker.abandon();
     Ok(())
 }

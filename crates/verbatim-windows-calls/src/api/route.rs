@@ -61,6 +61,9 @@ pub enum Route {
     CoreSound,
     /// A reader's root's message to its worker of this number.
     RootToWorker(u64),
+    /// A reader's root's abandonment of a worker to the call it is in, which no line
+    /// takes: the worker learns of it at its next call, which is refused.
+    WorkerAbandoned,
     /// A worker's item for its root.
     WorkerToRoot,
     /// A worker's word that Windows refused its start, which only a live thread
@@ -107,6 +110,7 @@ impl Route {
             | Self::SpeechToShell
             | Self::CoreSound
             | Self::RootToWorker(_)
+            | Self::WorkerAbandoned
             | Self::WorkerToRoot
             | Self::RootToRegistration
             | Self::RegistrationToRoot

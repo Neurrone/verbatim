@@ -248,3 +248,49 @@ fn a_job_sent_after_a_panic_is_a_miss() {
         "{after:?}"
     );
 }
+
+/// A worker's abandonment is held against its line: the one recorded lists
+/// nothing, another worker's is a departure, and one that is lost or
+/// added is a miss.
+#[test]
+fn a_worker_is_abandoned_as_recorded() {
+    let of = |worker: u64| serde_json::json!({ "worker": worker });
+    for (recorded, abandoned, listed) in [
+        (&[1][..], &[1][..], (0, 0)),
+        (&[1, 2], &[1, 2], (0, 0)),
+        (&[1], &[2], (0, 1)),
+        (&[1], &[], (1, 0)),
+        (&[], &[1], (1, 0)),
+        (&[], &[], (0, 0)),
+    ] {
+        let Logged {
+            world,
+            judge,
+            thread,
+            lines,
+        } = world_started(|memory| {
+            for worker in recorded {
+                let _ = memory.recorder.send(Route::WorkerAbandoned, of(*worker));
+            }
+            // The thread goes on to another turn.
+            memory.recorder.input();
+        });
+        let next = *lines.last().unwrap();
+        let mut bench = bench(&world);
+        let by = bench.before();
+        let started = [1, 2].map(|id| Effect::Start(WorkerId::mint(id)));
+        let abandons = abandoned
+            .iter()
+            .map(|id| Effect::Abandon(WorkerId::mint(*id)));
+        let effects = started.into_iter().chain(abandons).collect();
+        shell::make(&mut bench, effects, &by, &mut Left::default()).unwrap();
+        // That turn finds a line of the one before left.
+        world.borrow_mut().enter(thread, next);
+        let judge = judge.borrow();
+        assert_eq!(
+            (judge.misses.len(), judge.departures.len()),
+            listed,
+            "{recorded:?}, {abandoned:?}: {judge:?}"
+        );
+    }
+}

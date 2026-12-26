@@ -830,7 +830,7 @@ fn effect<E: Debug, S: Hears<E>, L: Link<E, S>>(
         Effect::End(worker, outcome) => {
             workers::end(link, ToWorker::end(worker, outcome), by).map_err(defect)?;
         }
-        Effect::Abandon(worker) => workers::abandon(link, worker).map_err(defect)?,
+        Effect::Abandon(worker) => workers::abandon(link, worker, by).map_err(defect)?,
         Effect::Own(asks) => link.ask(asks, by),
         Effect::ReleaseOnRegistration(elements) => link.release(elements, by),
         Effect::Recording(message) => link.record(message, by),
