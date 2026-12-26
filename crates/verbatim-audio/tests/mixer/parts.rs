@@ -233,7 +233,11 @@ fn a_stream_that_fails_before_it_has_played_is_opened_once_for_each_part() {
     let mut parts = harness();
     for id in 1..=3 {
         parts.device.fail_write.store(true, Ordering::SeqCst);
+        // Held, since a stream that failed before the room was asked back
+        // would have the loss told first.
+        parts.device.hold_open();
         parts.speak(id, 10, 1_000);
+        parts.device.let_open();
         assert_eq!([parts.next(), parts.next()], [room(id), lost(id)]);
         parts.nothing_more();
         assert_eq!(parts.device.opens(), id);
