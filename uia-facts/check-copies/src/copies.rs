@@ -49,10 +49,15 @@ pub fn tables(here: &Path, main_root: &Path, failures: &mut Vec<String>) -> Resu
     }
 
     let mut their_profile = table_at(&theirs, &["profile", "dev"])?.clone();
-    their_profile.remove("package");
+    if let Some(packages) = their_profile
+        .get_mut("package")
+        .and_then(Value::as_table_mut)
+    {
+        packages.retain(|name, _| name == "*");
+    }
     if *table_at(&ours, &["profile", "dev"])? != their_profile {
         failures.push(
-            "[profile.dev] differs from the main root's, its per-package overrides left out"
+            "[profile.dev] differs from the main root's, its overrides for single packages left out"
                 .to_owned(),
         );
     }

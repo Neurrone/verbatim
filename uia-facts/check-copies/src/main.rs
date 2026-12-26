@@ -8,7 +8,7 @@
 //! - the windows-family entries of `[workspace.dependencies]` (version,
 //!   `default-features` and features);
 //! - `[workspace.lints]`;
-//! - `[profile.dev]`, less the main root's per-package overrides;
+//! - `[profile.dev]`, less the main root's overrides for single packages;
 //! - a package of uia-facts' lock that the main lock holds at no such
 //!   version and source, when the main lock names it or it is a
 //!   third-party package;

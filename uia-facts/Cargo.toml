@@ -170,10 +170,15 @@ map_err_ignore = "deny"
 # (Dickson, 2026-12-26).
 wildcard_enum_match_arm = "deny"
 
-# Copied from the main root's [profile.dev] and its build-override; its
-# per-package overrides name crates outside this workspace's graph.
+# Copied from the main root's [profile.dev], its build-override and its
+# override for every third-party crate; its overrides for single packages name
+# crates outside this workspace's graph.
 [profile.dev]
 debug = "line-tables-only"
+lto = "off"
+
+[profile.dev.package."*"]
+debug = 0
 
 [profile.dev.build-override]
 debug = "line-tables-only"
