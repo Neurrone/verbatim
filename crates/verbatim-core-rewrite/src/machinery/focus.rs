@@ -586,8 +586,8 @@ async fn gain_element(
 ) -> Result<(), GaveUp> {
     let element = event.object();
     let own = cx.read(object::own);
-    // Whether this job ran the committed focus's waiting watch items: once
-    // at most, so a pumped item that moves the focus starts it again once.
+    // Whether this commit tried ran the committed focus's waiting watch
+    // items: once per commit tried, as in `reading::read_and_commit`.
     let mut pumped = false;
     loop {
         let held = cx.read(|core| core.focus.held());
