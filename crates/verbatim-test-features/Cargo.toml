@@ -11,6 +11,7 @@ test = false
 doctest = false
 
 [dependencies]
+verbatim-config = { workspace = true, features = ["fixtures"] }
 verbatim-core-rewrite = { workspace = true, features = ["sim"] }
 verbatim-input = { workspace = true, features = ["fixtures"] }
 verbatim-process = { workspace = true, features = ["test-support"] }

@@ -2592,6 +2592,7 @@ dependencies = [
 name = "verbatim-test-features"
 version = "0.1.0"
 dependencies = [
+ "verbatim-config",
  "verbatim-core-rewrite",
  "verbatim-input",
  "verbatim-process",
