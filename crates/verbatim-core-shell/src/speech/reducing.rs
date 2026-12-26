@@ -29,7 +29,7 @@ use std::sync::mpsc::Sender;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use verbatim_audio::{NotPushed, PartControl, PartLane, Played, PlayedListener};
+use verbatim_audio::{NotPushed, PartControl, PartLane, PcmFormat, Played, PlayedListener};
 use verbatim_audio::{SoundEnded, SoundListener};
 use verbatim_core_shell_logic::speech;
 use verbatim_live::System;
@@ -47,6 +47,7 @@ use verbatim_speech::reducer::{
 };
 use verbatim_windows_calls::api::{LiveTurns, Over, Untaken};
 
+use super::dropping::Dropping;
 use super::links::{Found, HostEnds, Links};
 use super::telling::{Lines, Told, plane};
 use crate::shell::{self, Item};
@@ -255,6 +256,7 @@ pub fn start(
                 sounding: BTreeMap::new(),
                 found: VecDeque::new(),
                 audio: Vec::new(),
+                dropping: Dropping::default(),
             };
             // A new thread's turns are opened once, here.
             let Ok(turns) = LiveTurns::of_thread(System, Carrier::of(recorder)) else {
@@ -284,6 +286,18 @@ struct SpeechShell {
     found: VecDeque<Found>,
     /// The audio of the read being taken, by the index of its message.
     audio: Vec<Option<Samples>>,
+    /// What of it could not be played.
+    dropping: Dropping,
+}
+
+/// Why audio that a read's message was to hold is dropped.
+const UNFOUND: &str = "no message of the read holds audio there";
+
+/// How long `samples` samples in `format` play, in microseconds.
+fn plays_us(format: PcmFormat, samples: usize) -> u64 {
+    let samples = u64::try_from(samples).unwrap_or(u64::MAX);
+    let frames = samples / u64::from(format.channels.get());
+    frames.saturating_mul(1_000_000) / u64::from(format.sample_rate.get())
 }
 
 fn now() -> Time {
@@ -295,6 +309,7 @@ impl SpeechShell {
         while let Some(woken) = self.wait(&reducer, now) {
             let Ok(()) = speech::turn(&mut reducer, &mut self, &mut turns, woken);
         }
+        self.lines.dropped(self.dropping.over());
         let _after = turns.over(&Over::Ended);
         drop(self.over);
     }
@@ -372,6 +387,23 @@ impl SpeechShell {
         }
     }
 
+    /// Audio of `utterance` that plays for `plays_us` microseconds was `pushed`, or
+    /// was not: what is dropped is told, a run at a time.
+    fn given(
+        &mut self,
+        utterance: Option<UtteranceId>,
+        plays_us: u64,
+        pushed: &Result<(), NotPushed>,
+    ) {
+        let over = match pushed {
+            Err(NotPushed::Unconvertible(why)) => {
+                self.dropping.piece(utterance, why, Some(plays_us))
+            }
+            Ok(()) | Err(NotPushed::Full | NotPushed::Stopped) => self.dropping.over(),
+        };
+        self.lines.dropped(over);
+    }
+
     #[expect(
         clippy::panic,
         reason = "a full ring means that what is out was miscounted: Core is started again"
@@ -383,19 +415,21 @@ impl SpeechShell {
                 generation,
                 message,
                 skip,
+                utterance,
             } => {
                 let Some(Some(Samples { format, samples })) = self.audio.get(message) else {
-                    log::defect!(
-                        Category::Speech,
-                        message,
-                        "no message of the read holds audio there"
-                    );
+                    log::defect!(Category::Speech, message, "{UNFOUND}");
+                    self.lines
+                        .dropped(self.dropping.piece(utterance, UNFOUND, None));
                     return;
                 };
                 let skip = usize::try_from(skip).unwrap_or(usize::MAX);
                 let skip = skip.saturating_mul(usize::from(format.channels.get()));
                 let samples = samples.get(skip..).unwrap_or_default();
-                self.lane.frames(generation, *format, samples)
+                let plays_us = plays_us(*format, samples.len());
+                let pushed = self.lane.frames(generation, *format, samples);
+                self.given(utterance, plays_us, &pushed);
+                pushed
             }
             Record::Mark { generation, mark } => self.lane.mark(generation, mark),
             Record::Sound {
@@ -410,7 +444,10 @@ impl SpeechShell {
                 }
                 pushed
             }
-            Record::Finish { generation } => self.lane.finish(generation),
+            Record::Finish { generation } => {
+                self.lines.dropped(self.dropping.over());
+                self.lane.finish(generation)
+            }
             Record::Room(room) => self.lane.room(room),
         };
         match pushed {
@@ -464,6 +501,9 @@ impl speech::Outside for SpeechShell {
     }
 
     fn control(&mut self, control: Control) {
+        if !matches!(control, Control::Pause(_)) {
+            self.lines.dropped(self.dropping.over());
+        }
         match control {
             Control::Lowest(lowest) => self.control.lowest(lowest),
             Control::Dropped(range) => self.control.dropped(&range),
@@ -535,10 +575,17 @@ mod tests {
         queue: PortQueue<ForSpeech>,
         played: PlayedListener,
     ) -> (SpeechShell, MixerBuilder, std::sync::mpsc::Receiver<String>) {
+        shell_of(queue, played, verbatim_recording::recorder::unrecorded())
+    }
+
+    fn shell_of(
+        queue: PortQueue<ForSpeech>,
+        played: PlayedListener,
+        recorder: &'static Recorder,
+    ) -> (SpeechShell, MixerBuilder, std::sync::mpsc::Receiver<String>) {
         let mut mixer = MixerBuilder::silent();
         let (lane, control) = mixer.parts(played);
         let (told, noted) = std::sync::mpsc::channel();
-        let recorder = verbatim_recording::recorder::unrecorded();
         let shell = SpeechShell {
             links: Links::new(recorder),
             lines: Lines(Carrier::of(recorder)),
@@ -552,6 +599,7 @@ mod tests {
             sounding: BTreeMap::new(),
             found: VecDeque::new(),
             audio: Vec::new(),
+            dropping: Dropping::default(),
         };
         (shell, mixer, noted)
     }
@@ -695,6 +743,64 @@ mod tests {
             assert_eq!(waits.try_recv(), Ok(id(number)));
         }
         assert!(shell.sounding.is_empty());
+    }
+
+    /// Audio the shell cannot find or convert is told in the recording, a line for
+    /// each run of it: another reason, audio that plays, the part's end and a cut
+    /// each end one, and a mark within one does not.
+    #[test]
+    fn dropped_audio_is_told_a_run_at_a_time() {
+        let core = verbatim_recording::ids::LogId::Core {
+            pid: std::num::NonZeroU32::MIN,
+            generation: std::num::NonZeroU32::MIN,
+        };
+        let memory = verbatim_recording::memory::Memory::start(core).unwrap();
+        let (_, queue) = port().unwrap();
+        let (mut shell, _mixer, _noted) = shell_of(queue, Box::new(|_| {}), memory.recorder);
+        let generation = OutputGeneration(1);
+        let of = Some(UtteranceId(7));
+        let unfound = || Record::Frames {
+            generation,
+            message: 3,
+            skip: 0,
+            utterance: of,
+        };
+        let refused = || Err(NotPushed::Unconvertible("no such rate".to_owned()));
+        shell.push(Record::Register { generation });
+        shell.push(unfound());
+        shell.push(Record::Mark {
+            generation,
+            mark: verbatim_model::SpeechMark(0),
+        });
+        shell.push(unfound());
+        shell.given(of, 60_000, &refused());
+        shell.given(of, 40_000, &refused());
+        shell.given(of, 60_000, &Ok(()));
+        shell.push(unfound());
+        shell.push(Record::Finish { generation });
+        shell.given(None, 60_000, &refused());
+        shell.control(Control::Lowest(OutputGeneration(2)));
+        shell.control(Control::Pause(true));
+        let line = |run: &str| {
+            (
+                "speech",
+                format!(r#"{{"what":"audio_dropped","item":{run}}}"#),
+            )
+        };
+        let unfound = |pieces| {
+            line(&format!(
+                r#"{{"utterance":7,"why":"{UNFOUND}","pieces":{pieces},"audio_us":null}}"#
+            ))
+        };
+        assert_eq!(
+            memory.written().unwrap(),
+            [
+                unfound(2),
+                line(r#"{"utterance":7,"why":"no such rate","pieces":2,"audio_us":100000}"#),
+                unfound(1),
+                line(r#"{"utterance":null,"why":"no such rate","pieces":1,"audio_us":60000}"#),
+            ]
+        );
     }
 
     /// The mixer stopped, which is the process ending, stops nothing here.

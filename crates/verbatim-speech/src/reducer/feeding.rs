@@ -8,7 +8,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use verbatim_audio::{MIX, OutputGeneration, RING, RoomNumber, records_of};
 use verbatim_log::{self as log, Category, SpanKind};
-use verbatim_model::UtteranceEnding;
+use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::Time;
 
 use super::messages::{Chunk, Effect, Played, Record, ToCore, ToPlane};
@@ -162,7 +162,7 @@ impl Step<'_> {
     /// frames, and asks it back once a stretch is full.
     pub(super) fn push_audio(
         &mut self,
-        generation: OutputGeneration,
+        (generation, utterance): (OutputGeneration, Option<UtteranceId>),
         message: usize,
         chunk: Chunk,
         skip: u32,
@@ -174,6 +174,7 @@ impl Step<'_> {
             generation,
             message,
             skip,
+            utterance,
         }));
         let open = self.state.unreturned.open.as_ref();
         if open.is_some_and(|open| open.audio >= STRETCH) {

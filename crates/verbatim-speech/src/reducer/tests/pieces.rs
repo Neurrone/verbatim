@@ -45,6 +45,7 @@ fn a_part_holds_its_marks_pitch_changes_and_the_places_of_its_sounds() {
         generation,
         message,
         skip: 0,
+        utterance: Some(UtteranceId(1)),
     };
     let cue = sound();
     assert_eq!(

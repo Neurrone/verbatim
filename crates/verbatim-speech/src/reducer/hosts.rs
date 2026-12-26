@@ -700,7 +700,7 @@ impl Step<'_> {
                 }
                 if audible {
                     self.heard_first();
-                    self.push_audio(generation, message, chunk, skip);
+                    self.push_audio((generation, utterance), message, chunk, skip);
                 }
             }
             FromHost::Mark(_, mark) => self.place(generation, mark),

@@ -4,7 +4,7 @@
 use serde_json::json;
 use verbatim_control::plane::{Broadcast, PlaneInbox};
 use verbatim_control::protocol::LatencyRecord;
-use verbatim_core_shell_logic::speech;
+use verbatim_core_shell_logic::speech::{self, DroppedAudio};
 use verbatim_live::core_shell::door::run::ToldAt;
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::UtteranceId;
@@ -94,6 +94,13 @@ impl Lines {
             let line = json!({"utterance": utterance, "indication": indication, "why": why});
             Recorded::of(speech::UNPLAYED, &line)
         });
+    }
+
+    /// Writes the line of a run of dropped audio that is over.
+    pub(super) fn dropped(&self, run: Option<DroppedAudio>) {
+        if let Some(run) = run {
+            self.observe(|| Recorded::of(speech::AUDIO_DROPPED, &run));
+        }
     }
 
     /// Tells that the mixer took an event's sound, of `indication`, at `at`.

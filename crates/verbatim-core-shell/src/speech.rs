@@ -9,6 +9,7 @@
 //! (`verbatim_speech::Renderer`).
 
 pub mod children;
+mod dropping;
 mod links;
 pub mod reducing;
 pub mod telling;

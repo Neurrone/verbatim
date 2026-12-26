@@ -9,6 +9,7 @@
 //! implements it over the hosts' pipes, the mixer and the plane, and the replay
 //! over a recording.
 
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use verbatim_core_rewrite::SpeechProgress;
 use verbatim_log::{self as log, Category};
@@ -188,5 +189,31 @@ fn line(told: &ToPlane) -> Result<Recorded, serde_json::Error> {
 pub const OVERDUE: &str = "overdue";
 
 /// What the `speech` line says that tells that a sound was not played, which only
-/// the mixer says: the one line of speech's thread that no step gives.
+/// the mixer says.
 pub const UNPLAYED: &str = "unplayed";
+
+/// What the `speech` line says that tells of a [`DroppedAudio`].
+pub const AUDIO_DROPPED: &str = "audio_dropped";
+
+/// Whether a `speech` line that says `what` tells what speech's shell could not do,
+/// which no step gives: a replay plays nothing, so it makes none.
+#[must_use]
+pub fn is_shells(what: &str) -> bool {
+    [UNPLAYED, AUDIO_DROPPED].contains(&what)
+}
+
+/// Audio of a synthesizer's that speech's shell could not give the audio thread:
+/// a run of pieces of one utterance, dropped for one reason. Its line is written
+/// once the run is over.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DroppedAudio {
+    /// The utterance, where speech still held it.
+    pub utterance: Option<UtteranceId>,
+    /// Why.
+    pub why: String,
+    /// How many pieces.
+    pub pieces: u64,
+    /// How long they would have played, in microseconds; none where they were not
+    /// found, so that their length is not known.
+    pub audio_us: Option<u64>,
+}

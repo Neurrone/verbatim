@@ -17,7 +17,7 @@ use std::io;
 use std::num::NonZeroU64;
 use std::rc::Rc;
 
-use verbatim_core_shell_logic::speech::UNPLAYED;
+use verbatim_core_shell_logic::speech::is_shells;
 use verbatim_recording::ids::{PipePlace, ThreadNo};
 use verbatim_recording::line::{Json, Kind, Over, Recorded, Sent, Typed, Unwritten};
 use verbatim_windows_calls::api::route::Route;
@@ -160,7 +160,7 @@ impl Cursor {
 
     /// Whether the cursor passes over a line of this kind, which no replayed code
     /// makes: the one `match` over every kind that says so. Speech's own thread's
-    /// `speech` lines are made, but for its shell's ([`UNPLAYED`]).
+    /// `speech` lines are made, but for its shell's ([`is_shells`]).
     fn passed(&self, kind: &Kind) -> bool {
         match kind {
             // An object's, which the recorder writes of itself, and a key's record,
@@ -185,7 +185,7 @@ impl Cursor {
             | Kind::Guardian(_)
             | Kind::Exit(_) => true,
             // Another thread's than speech's own are its shell's: a host's process, a sound played.
-            Kind::Speech(line) => self.role != Role::Speech || line.what == UNPLAYED,
+            Kind::Speech(line) => self.role != Role::Speech || is_shells(&line.what),
             Kind::Send(Sent::Hand { route, .. }) => route.outside(),
             Kind::Take(_)
             | Kind::Receive(_)

@@ -50,7 +50,7 @@ Compared:
 
 Kept for debugging:
 
-- [ ] A synthesizer's audio that speech's thread drops because it cannot find or convert it.
+- [x] A synthesizer's audio that speech's thread drops because it cannot find or convert it.
 - [ ] A key the hook passes on because it is still handling another, or has no state.
 - [ ] The answer the hook gives Windows after a panic of its own.
 - [ ] A reader or a synthesizer's host that Windows would not end.

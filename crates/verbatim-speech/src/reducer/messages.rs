@@ -294,6 +294,11 @@ pub enum Record {
         message: usize,
         /// How many of its frames are left out from its start.
         skip: u32,
+        /// Its utterance, by which audio dropped is told of; none where the part's
+        /// is held no longer. Not in its line, which holds what the audio thread is
+        /// given.
+        #[serde(skip)]
+        utterance: Option<UtteranceId>,
     },
     /// A mark at the end of the part's audio so far.
     Mark {

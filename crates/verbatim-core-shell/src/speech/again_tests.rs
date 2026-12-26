@@ -185,10 +185,37 @@ fn take_late(lines: &mut Vec<Numbered>, at: usize) {
 
 /// Puts an `overdue` line that says `due` after the line at `at`.
 fn say_overdue(lines: &mut Vec<Numbered>, at: usize, due: u64) {
+    say_after(
+        lines,
+        at,
+        Recorded::of(speech::OVERDUE, &json!({"due": due})),
+    );
+}
+
+/// Puts the `speech` line `said` after the line at `at`.
+fn say_after(lines: &mut Vec<Numbered>, at: usize, said: serde_json::Result<Recorded>) {
     let mut line = lines[at].clone();
-    let said = Recorded::of(speech::OVERDUE, &json!({"due": due}));
     line.line.kind = Kind::Speech(said.expect("a line"));
     lines.insert(at + 1, line);
+}
+
+/// Audio the shell dropped is told for debugging: the replay, which plays none,
+/// passes over the line.
+fn dropped_audio_is_passed_over(mut log: Log) {
+    let read: Is = |line| sends(line, Route::SpeechToAudio, "Frames");
+    let at = log.lines.iter().position(read).expect("audio");
+    let run = speech::DroppedAudio {
+        utterance: None,
+        why: "no such rate".to_owned(),
+        pieces: 2,
+        audio_us: Some(5),
+    };
+    say_after(
+        &mut log.lines,
+        at,
+        Recorded::of(speech::AUDIO_DROPPED, &run),
+    );
+    assert_eq!(told(&again(log, false).judge), Vec::<&String>::new());
 }
 
 /// Which line a break is of.
@@ -232,6 +259,8 @@ fn a_run_of_speech_replays_and_each_way_to_break_it_is_told() {
         });
         assert!(sent.next().is_some(), "the run has no {kind}");
     }
+
+    dropped_audio_is_passed_over(log.clone());
 
     let removed: Breaks = |lines, at| drop(lines.remove(at));
     let twice: Breaks = |lines, at| lines.insert(at, lines[at].clone());
