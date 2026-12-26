@@ -35,6 +35,13 @@ A study, before any other piece, of why a feature's own code is several times NV
 - `ValueKind`, with `PropertyValue` and its `kind()` (`crates/verbatim-model/src/property.rs` and `property/value.rs`).
 - The matrix's rows (`crates/verbatim-protocol/matrix.txt`).
 
+Then a study of how facts are represented and kept, for the whole rewrite (Dickson, 2026-12-26), because each feature describes, remembers and asks for its own facts beside the shared machinery. The process split is not in question. It starts from the trials of the first study's proposals, on real code, and holds:
+
+- Every fact that crosses a process or is kept in Core, with each shape it takes and what that shape is for.
+- Every rule or mechanism written more than once.
+- Two or three designs for keeping a fact and asking for one, tested against the three features, the review cursor and browse mode.
+- One design for Dickson to approve, with the order to build it in.
+
 - Depends on: the skeleton.
 - Exit: each proposal names the lines it saves in those features, what every later feature saves, and the behaviour and checks it keeps; Dickson has decided which are built, and those are built before the next piece.
 
