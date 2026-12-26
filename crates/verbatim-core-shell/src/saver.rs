@@ -2,7 +2,8 @@
 //! Core changes it, after NVDA's save (`docs/design/settings-owner.md`).
 //!
 //! Its first act is the start's file work ([`first_act`]), before it takes any
-//! post. Then it takes everything waiting, writes the newest settings once, and
+//! post, and all it keeps of it is what stands as the file ([`Standing`]): a bad
+//! file that could not be moved to the backup is never written over. Then it takes everything waiting, writes the newest settings once, and
 //! answers each `Finish` it took. Core's thread alone posts to it and never waits
 //! for a write, but at Core's exit, for [`Finishing::within`]'s bound. It holds
 //! no settings between two writes: each post is the whole file. A panic of it
@@ -12,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
-use verbatim_config::{Disk, Loaded, Settings, first_act, save};
+use verbatim_config::{Disk, Loaded, Settings, first_act};
 use verbatim_log::Category;
 
 /// The saver's thread, by name.
@@ -47,7 +48,7 @@ impl Saver {
         let (posts, posted) = channel();
         std::thread::Builder::new()
             .name(THREAD.to_owned())
-            .spawn(move || run(disk, &root, &loaded, &posted))?;
+            .spawn(move || run(disk, &root, loaded, &posted))?;
         Ok(Self(posts))
     }
 
@@ -82,8 +83,10 @@ impl Finishing {
 }
 
 /// The saver's thread, until its port's other end is dropped.
-fn run<D: Disk>(mut disk: D, root: &Path, loaded: &Loaded, posted: &Receiver<Message>) {
-    first_act(&mut disk, root, loaded);
+fn run<D: Disk>(mut disk: D, root: &Path, loaded: Loaded, posted: &Receiver<Message>) {
+    let (mut standing, _) = first_act(&mut disk, root, &loaded);
+    // The whole file's settings, which nothing here reads again.
+    drop(loaded);
     while let Ok(first) = posted.recv() {
         let mut newest = None;
         let mut finished = Vec::new();
@@ -94,13 +97,8 @@ fn run<D: Disk>(mut disk: D, root: &Path, loaded: &Loaded, posted: &Receiver<Mes
             }
         }
         // Not tried again: the next change writes the whole file.
-        if let Some(settings) = newest
-            && let Err(error) = save(&mut disk, root, &settings)
-        {
-            verbatim_log::warning!(
-                Category::Processes,
-                %error, "the settings could not be saved"
-            );
+        if let Some(settings) = newest {
+            let _ = standing.write(&mut disk, root, &settings);
         }
         for done in finished {
             // Core's exit no longer waits for one past its bound.
@@ -203,7 +201,7 @@ pub(crate) mod tests {
         let finishing = saver.finish();
         let thread = {
             let disk = disk.clone();
-            std::thread::spawn(move || run(disk, &root(), &file(), &posted))
+            std::thread::spawn(move || run(disk, &root(), file(), &posted))
         };
         assert!(disk.came(RENAME, 1));
         assert!(!finishing.within(Duration::from_millis(1)));
@@ -225,7 +223,7 @@ pub(crate) mod tests {
         let run = |posted: Receiver<Message>| {
             let disk = disk.clone();
             std::thread::spawn(move || {
-                verbatim_test_log::logged(|| run(disk, &root(), &file(), &posted)).1
+                verbatim_test_log::logged(|| run(disk, &root(), file(), &posted)).1
             })
         };
         let thread = run(posted);
@@ -241,5 +239,41 @@ pub(crate) mod tests {
         assert_eq!(log.len(), 1, "{log:?}");
         assert_eq!(writes(&disk), 2);
         assert_eq!(written(&disk), named("two"));
+    }
+
+    /// Says when it is dropped, inside an error of a read.
+    #[derive(Debug)]
+    struct Probe(#[expect(dead_code, reason = "held, to be dropped")] std::sync::Arc<()>);
+
+    impl std::fmt::Display for Probe {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a probe")
+        }
+    }
+
+    impl std::error::Error for Probe {}
+
+    /// What was loaded is dropped once the first act is done, not held for the
+    /// thread's life; a file it could not keep is still kept before a save
+    /// replaces it, and until then nothing is written.
+    #[test]
+    fn the_first_act_leaves_only_what_stands() {
+        const KEEP: &str = "rename settings.toml settings.toml.corrupted.bak";
+        let disk = ScriptedDisk::default();
+        disk.put(&root().join(ConfigStore::SETTINGS_FILE), "held");
+        disk.fail(KEEP);
+        let held = std::sync::Arc::new(());
+        let read = Err(std::io::Error::other(Probe(held.clone())));
+        let saver = started(&disk, Loaded::of(&root(), read));
+        saver.save(named("one"));
+        assert!(saver.finish().within(WAIT));
+        assert_eq!(std::sync::Arc::strong_count(&held), 1);
+        assert_eq!(disk.calls(), [KEEP, "make themes", KEEP]);
+        disk.mend();
+        saver.save(named("two"));
+        assert!(saver.finish().within(WAIT));
+        assert_eq!(written(&disk), named("two"));
+        let backup = disk.text(&root().join(ConfigStore::BACKUP_FILE));
+        assert_eq!(backup.as_deref(), Some("held"));
     }
 }

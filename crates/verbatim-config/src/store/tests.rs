@@ -1,11 +1,11 @@
 //! The settings file's write and the start's file work, over a scripted disk
 //! and a real one.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use verbatim_test_temp::TempFolder;
 
-use super::{Loaded, RealDisk, first_act, save};
+use super::{Disk as _, Loaded, RealDisk, Standing, Written, first_act, save};
 use crate::{ConfigStore, ScriptedDisk, Settings};
 
 const WRITE: [&str; 4] = [
@@ -15,8 +15,18 @@ const WRITE: [&str; 4] = [
     "rename settings.toml.tmp settings.toml",
 ];
 
+const KEEP: &str = "rename settings.toml settings.toml.corrupted.bak";
+
 fn root() -> &'static Path {
     Path::new("root")
+}
+
+fn file() -> PathBuf {
+    root().join(ConfigStore::SETTINGS_FILE)
+}
+
+fn backup() -> PathBuf {
+    root().join(ConfigStore::BACKUP_FILE)
 }
 
 fn bad() -> Loaded {
@@ -49,79 +59,99 @@ fn a_save_flushes_the_temporary_file_before_it_replaces_the_target() {
 #[test]
 fn the_first_act_writes_only_a_missing_file() {
     let mut disk = ScriptedDisk::default();
-    first_act(&mut disk, root(), &Loaded::File(Settings::default()));
+    let loaded = Loaded::File(Settings::default());
+    let (standing, did) = first_act(&mut disk, root(), &loaded);
     assert_eq!(disk.calls(), ["make themes"]);
+    assert_eq!(standing, Standing::Replaceable);
+    assert!(did.defaults.is_none() && did.themes.is_ok(), "{did:?}");
     let mut disk = ScriptedDisk::default();
-    first_act(&mut disk, root(), &Loaded::Missing);
+    disk.fail("make themes");
+    let (standing, did) = first_act(&mut disk, root(), &Loaded::Missing);
     assert_eq!(disk.calls(), [&WRITE[..], &["make themes"]].concat());
+    assert_eq!(standing, Standing::Replaceable);
+    let written = matches!(did.defaults, Some(Written::Whole { backed_up: false }));
+    assert!(written && did.themes.is_err(), "{did:?}");
 }
 
-/// A bad file is kept as the backup, in place of an older one, before the
-/// defaults are written, and they are not when either step of that fails; each
-/// says so once.
+/// A bad file is moved to the backup, in place of an older one, before the
+/// defaults are written.
 #[test]
 fn a_bad_file_is_replaced_only_once_it_is_kept() {
-    const REMOVE: &str = "remove settings.toml.corrupted.bak";
-    const KEEP: &str = "rename settings.toml settings.toml.corrupted.bak";
-    let file = root().join(ConfigStore::SETTINGS_FILE);
-    let backup = root().join(ConfigStore::BACKUP_FILE);
-    for (older, fails, calls) in [
-        (
-            true,
-            None,
-            [&[REMOVE, KEEP][..], &WRITE, &["make themes"]].concat(),
-        ),
-        (
-            false,
-            None,
-            [&[REMOVE, KEEP][..], &WRITE, &["make themes"]].concat(),
-        ),
-        (true, Some(REMOVE), vec![REMOVE, "make themes"]),
-        (true, Some(KEEP), vec![REMOVE, KEEP, "make themes"]),
-    ] {
+    for older in [true, false] {
         let mut disk = ScriptedDisk::default();
-        disk.put(&file, "bad");
+        disk.put(&file(), "bad");
         if older {
-            disk.put(&backup, "older");
+            disk.put(&backup(), "older");
         }
-        if let Some(call) = fails {
-            disk.fail(call);
-        }
-        let ((), log) = verbatim_test_log::logged(|| first_act(&mut disk, root(), &bad()));
-        assert_eq!(disk.calls(), calls);
-        let said = if fails.is_some() {
-            "could not be kept"
-        } else {
-            "is kept"
-        };
+        let ((standing, did), log) =
+            verbatim_test_log::logged(|| first_act(&mut disk, root(), &bad()));
         assert_eq!(
-            log.iter()
-                .filter(|line| line.message.contains(said))
-                .count(),
-            1,
-            "{log:?}"
+            disk.calls(),
+            [&[KEEP][..], &WRITE, &["make themes"]].concat()
         );
-        if fails.is_some() {
-            assert_eq!(disk.text(&file).as_deref(), Some("bad"));
-        } else {
-            assert_eq!(disk.text(&backup).as_deref(), Some("bad"));
-            assert_eq!(
-                disk.text(&file).as_deref(),
-                Some(include_str!("../defaults.toml"))
-            );
+        let written = matches!(did.defaults, Some(Written::Whole { backed_up: true }));
+        assert!(written, "{did:?}");
+        assert_eq!(standing, Standing::Replaceable);
+        assert_eq!(log.len(), 1, "{log:?}");
+        assert!(log[0].message.contains("is kept"), "{log:?}");
+        assert_eq!(disk.text(&backup()).as_deref(), Some("bad"));
+        let defaults = Some(include_str!("../defaults.toml"));
+        assert_eq!(disk.text(&file()).as_deref(), defaults);
+    }
+}
+
+/// While a bad file that could not be kept stands, each write tries to keep it
+/// first and writes nothing where it cannot, an older backup left whole, and
+/// says so once; once it is kept, a write replaces what Verbatim wrote. A bad
+/// file gone meanwhile keeps no write.
+#[test]
+fn nothing_is_written_over_a_bad_file_that_is_not_kept() {
+    for gone in [false, true] {
+        let mut disk = ScriptedDisk::default();
+        disk.put(&file(), "bad");
+        disk.put(&backup(), "older");
+        disk.fail(KEEP);
+        let (mut standing, did) = first_act(&mut disk, root(), &bad());
+        assert!(matches!(did.defaults, Some(Written::Unkept(_))), "{did:?}");
+        let (refused, log) =
+            verbatim_test_log::logged(|| standing.write(&mut disk, root(), &Settings::default()));
+        assert!(matches!(refused, Written::Unkept(_)), "{refused:?}");
+        assert_eq!(standing, Standing::Unreadable);
+        assert_eq!(log.len(), 1, "{log:?}");
+        assert_eq!(disk.calls(), [KEEP, "make themes", KEEP]);
+        assert_eq!(disk.text(&file()).as_deref(), Some("bad"));
+        assert_eq!(disk.text(&backup()).as_deref(), Some("older"));
+        disk.mend();
+        if gone {
+            disk.rename(&file(), Path::new("elsewhere")).unwrap();
         }
+        let written = standing.write(&mut disk, root(), &Settings::default());
+        assert!(
+            matches!(written, Written::Whole { backed_up } if backed_up != gone),
+            "{written:?}"
+        );
+        assert_eq!(standing, Standing::Replaceable);
+        let kept = if gone { "older" } else { "bad" };
+        assert_eq!(disk.text(&backup()).as_deref(), Some(kept));
+        let before = disk.calls().len();
+        let _ = standing.write(&mut disk, root(), &Settings::default());
+        assert_eq!(disk.calls()[before..], WRITE);
     }
 }
 
 /// On the real disk: a file another program holds with no sharing is
-/// unreadable, not missing, and stays where it is while it is held; once let
-/// go it is kept as the backup.
+/// unreadable, not missing, and stays where it is while it is held, with the
+/// older backup, whatever is saved; once let go it takes the older backup's
+/// place at the next save.
 #[test]
-fn a_file_held_by_another_program_is_unreadable_and_kept_once_let_go() {
+fn a_file_held_by_another_program_is_kept_before_a_save_replaces_it() {
     use std::os::windows::fs::OpenOptionsExt as _;
+    const GOOD: &str = "locale = \"de\"\n";
     let root = TempFolder::new("config-held");
     let file = root.join(ConfigStore::SETTINGS_FILE);
-    std::fs::write(&file, "locale = \"de\"\n").unwrap();
+    let backup = root.join(ConfigStore::BACKUP_FILE);
+    std::fs::write(&file, GOOD).unwrap();
+    std::fs::write(&backup, "older").unwrap();
     let mut options = std::fs::OpenOptions::new();
     let held = options.read(true).share_mode(0).open(&file).unwrap();
     let loaded = Loaded::of(&root, std::fs::read(&file));
@@ -129,13 +159,22 @@ fn a_file_held_by_another_program_is_unreadable_and_kept_once_let_go() {
         matches!(&loaded, Loaded::Unreadable(super::LoadError::Io(path, _)) if *path == file),
         "{loaded:?}"
     );
-    first_act(&mut RealDisk, &root, &loaded);
+    let (mut standing, _) = first_act(&mut RealDisk, &root, &loaded);
+    let changed = Settings {
+        locale: Some("fr".to_owned()),
+        ..Settings::default()
+    };
+    let refused = standing.write(&mut RealDisk, &root, &changed);
+    assert!(matches!(refused, Written::Unkept(_)), "{refused:?}");
     drop(held);
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), "locale = \"de\"\n");
-    first_act(&mut RealDisk, &root, &loaded);
-    let kept = std::fs::read_to_string(root.join(ConfigStore::BACKUP_FILE)).unwrap();
-    assert_eq!(kept, "locale = \"de\"\n");
-    let defaults = std::fs::read_to_string(&file).unwrap();
-    assert_eq!(defaults, include_str!("../defaults.toml"));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), GOOD);
+    assert_eq!(std::fs::read_to_string(&backup).unwrap(), "older");
+    let written = standing.write(&mut RealDisk, &root, &changed);
+    assert!(
+        matches!(written, Written::Whole { backed_up: true }),
+        "{written:?}"
+    );
+    assert_eq!(std::fs::read_to_string(&backup).unwrap(), GOOD);
+    assert_eq!(Loaded::of(&root, std::fs::read(&file)).settings(), changed);
     assert!(root.join(ConfigStore::THEMES_DIR).is_dir());
 }

@@ -40,9 +40,14 @@ pub trait Setting {
     fn slot_of_base(base: &mut Base) -> &mut Self::Value;
 }
 
+/// A [`Setting`] the settings file has a field for, which alone a command may
+/// write: no save would hold another, so such a write does not compile.
+pub trait Filed: Setting {}
+
 /// Declares each key as a type with its value, [`Profile`], which holds one
 /// optional value for each, and [`Unfiled`]. The keys of `file` are the
-/// settings file's `[reader]` fields, all of them, by the same names; those of
+/// settings file's `[reader]` fields, all of them, by the same names, each
+/// [`Filed`]; those of
 /// `unfiled` are the ones it has no field for yet, each with NVDA's default.
 macro_rules! settings {
     (
@@ -50,6 +55,7 @@ macro_rules! settings {
         unfiled { $( $(#[$udoc:meta])* $ukey:ident, $ufield:ident: $uty:ty = $default:expr; )* }
     ) => {
         $( settings!(@key [$(#[$doc])*] $key, $field: $ty, file.reader); )*
+        $( impl Filed for $key {} )*
         $( settings!(@key [$(#[$udoc])*] $ukey, $ufield: $uty, unfiled); )*
 
         /// One profile's values: each key it sets, and `None` for each it
@@ -604,7 +610,7 @@ impl crate::Core {
     /// already gives it, as NVDA's `__setitem__` leaves a value it already
     /// reads, so no profile takes a copy of a lower layer's
     /// (`config/__init__.py` 1355 to 1366 and 1442 to 1446).
-    pub(crate) fn set_setting<S: Setting>(&mut self, value: S::Value) -> Wrote {
+    pub(crate) fn set_setting<S: Filed>(&mut self, value: S::Value) -> Wrote {
         if self.setting::<S>() == value {
             return Wrote::Unchanged;
         }
@@ -642,7 +648,7 @@ impl Cx {
     /// Writes `value` of `S` into the top of the profile stack, unless the
     /// stack already gives it, and has the settings file saved when it changed
     /// the base. Only a command writes, so it takes the command's press.
-    pub fn set_setting<S: Setting>(&mut self, value: S::Value, _press: &Pressed) {
+    pub fn set_setting<S: Filed>(&mut self, value: S::Value, _press: &Pressed) {
         self.with(true, |shared| match shared.core.set_setting::<S>(value) {
             Wrote::Base => {
                 let file = shared.core.settings.file().clone();

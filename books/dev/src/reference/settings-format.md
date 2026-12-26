@@ -166,6 +166,7 @@ Its first act at start (`first_act`) writes a missing `settings.toml` with the
 defaults and makes an empty `themes` folder, so that
 they are discoverable and hand-editable, but never touches a file that loaded.
 A file that fails to load is `Loaded::Unreadable`; it is kept as
-`settings.toml.corrupted.bak`, and Core starts on the defaults, as NVDA does. The corollary: fields added to the schema later do not
+`settings.toml.corrupted.bak`, in place of an older one, and Core starts on the defaults, as NVDA does.
+While it cannot be kept, as when another program holds it, no save writes over it. The corollary: fields added to the schema later do not
 appear in an existing file; they read as defaults until the file is
 regenerated or saved.

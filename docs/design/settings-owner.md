@@ -103,7 +103,7 @@ Listed by grep of `ConfigStore`, `settings_of`, `read_settings`, `SpeechStart`, 
 
 ### API changes
 
-- `verbatim-config`: `enum Loaded { File(Settings), Missing, Unreadable(LoadError) }`, `enum LoadError { Io(PathBuf, io::Error), Parse(PathBuf, toml::de::Error) }`, a not-found read giving `Missing` in one function; `ensure_files_exist` goes, and `ConfigStore` keeps only the files' names. The file seam `trait Disk` (create, write, flush, rename, remove, create_dir_all), `RealDisk`, and the two functions written over it: `write_atomic` (create, write, flush, drop, rename) and `first_act(disk, root, &Loaded)`. The test tool `ScriptedDisk`, behind a `fixtures` feature.
+- `verbatim-config`: `enum Loaded { File(Settings), Missing, Unreadable(LoadError) }`, `enum LoadError { Io(PathBuf, io::Error), Parse(PathBuf, toml::de::Error) }`, a not-found read giving `Missing` in one function; `ensure_files_exist` goes, and `ConfigStore` keeps only the files' names. The file seam `trait Disk` (create, write, flush, rename, create_dir_all), `RealDisk`, and the two functions written over it: `write_atomic` (create, write, flush, drop, rename) and `first_act(disk, root, &Loaded)`, which gives `Standing`: whether an unreadable file still stands there, by whose `write` alone the saver writes. The test tool `ScriptedDisk`, behind a `fixtures` feature.
 - `verbatim-core-rewrite` takes `Settings` from `verbatim-settings`, a vocabulary crate that does no file work and holds the file's types, which `verbatim-config` re-exports: the determinism rule refuses `verbatim-config`, which reads and writes files and uses `toml`, `toml_edit` and `zip`, and `verbatim-model` cannot hold them, since `log_level`'s type is `verbatim-log`'s, which depends on `verbatim-model` (Claude, 2026-12-27). `Core::new` takes the whole `Settings`; `Settings::file()` returns the base's.
 - `Effect::Save(Settings)`, `Effect::Exit` going, and `Stepped`, whose `Exit` ends the loop as the shell's `Exited`, carried out by `CoreShell::leave` once the turn has closed (the saver half). `Reducing` no longer holds settings: live and replay each parse the read in Core's `Start` with `Loaded::of` and give Core's reducer the whole file; `Effect::ApplySpeech`, `Input::SpeechApplied` for `FellBack` (speech's first part); `Effect::Profiles` going (its second).
 - The state plan's `Unreadable(ParseError)` widens to `Unreadable(LoadError)`, `File(Config)` is `File(Settings)`.
@@ -153,6 +153,7 @@ No saved value is held outside Core: checked by grep, the copies are the old app
 |---|---|---|
 | `LoadError` | `Io` with `NotFound`, which must be `Missing` | an `io::Error`'s kind is not a type; one function makes it, unit-tested |
 | `Base` | none: a filed key always has a value | |
+| `Standing` | `Unreadable` once the file is gone or mended by hand | the disk is another's; the next write moves what is there to the backup, or finds none and writes |
 | `Wrote` | none; ignoring it is refused by `#[must_use]` | |
 | `Stepped` | none: `Exit` is not an `Effect`, and only `exit_rule` makes one | |
 | `speech_answer` | an answer awaited that never comes | the reducer answers the one request, with `SpeechApplied` or `NoSpeech` ([Speech](../../books/dev/src/explanation/design/speech.md), "The synthesizer's hosts") |
@@ -193,7 +194,7 @@ No saved value is held outside Core: checked by grep, the copies are the old app
 | Failure | Becomes |
 |---|---|
 | The file cannot be read, or does not parse | `Unreadable`: the defaults, a warning; the first act backs it up |
-| The backup's remove or rename fails | a warning; no defaults written; the bad file stays until the first save |
+| The backup's rename fails, as when another program holds the file | a warning; nothing written; `Standing::Unreadable` stays, so each save tries the backup first and writes nothing while it fails. This goes beyond NVDA, whose next save writes over the file |
 | Creating, writing, flushing or renaming the temporary file fails | one warning; the next save writes the whole file again |
 | `themes` cannot be made | a warning; the built-in theme |
 | An `ApplySpeech` replaced by a newer one before it is applied (second part) | answered as replaced, and ignored |
@@ -222,9 +223,9 @@ Sequences 2 to 5 are the second part's; the rest the saver half's. The first par
 3. **A refused value at a switch.** Focus moves to Word, whose profile asks a voice the host no longer has: `ApplySpeech` goes before the next `Say`; the host keeps its voice and the answer names it; Core writes it into Word's profile and saves, as NVDA corrects its configuration's voice.
 4. **A synthesizer that does not start at a switch.** The profile names OneCore, which fails; the next in Core's list speaks with its own values; Core writes no synthesizer, as NVDA's `isFallback`.
 5. **A switch while a step is out** (rare). A ring step in P is out when focus moves to Q: the inbox keeps the step before Q's `ApplySpeech`, so the host runs Q's values after it, and the step's answer is written into P, the layer remembered for it.
-6. **The guardian restarts Core.** A change whose step panics is never posted; one posted at the end of step T is lost if Core dies before the saver's rename, the old file whole; a terminated Core's write already in the kernel can land after the new Core loaded the file (protocol, change 18). A restart can read a good file as `Unreadable(Io)` while a dead Core's I/O on it has not ended; the first act then backs it up and writes the defaults, NVDA's behaviour (`config/__init__.py` 545 to 562).
+6. **The guardian restarts Core.** A change whose step panics is never posted; one posted at the end of step T is lost if Core dies before the saver's rename, the old file whole; a terminated Core's write already in the kernel can land after the new Core loaded the file (protocol, change 18). A restart can read a good file as `Unreadable(Io)` while a dead Core's I/O on it has not ended; the first act then backs it up and writes the defaults, or keeps it where it stands while it cannot, NVDA's behaviour but for the last (`config/__init__.py` 545 to 562).
 7. **A quit in the same step as a save.** `Stepped { effects: [.., Save(file), ..], end: Some(Exit) }`: `steps` posts the save and every other effect, then ends the loop; `CoreShell::leave` posts `Finish` after it and waits up to 2 seconds.
-8. **A bad file at start.** The defaults are used and the error logged; the first act removes the older backup, renames the bad file, and writes the defaults only if both succeeded.
+8. **A bad file at start.** The defaults are used and the error logged; the first act renames the bad file over the older backup, and writes the defaults only if that succeeded; until it does, no save writes.
 
 ## Cost and limits
 

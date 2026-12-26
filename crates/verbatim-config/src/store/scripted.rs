@@ -141,11 +141,6 @@ impl Disk for ScriptedDisk {
         Ok(())
     }
 
-    fn remove(&mut self, path: &Path) -> io::Result<()> {
-        let mut script = self.called(&format!("remove {}", name(path)))?;
-        script.files.remove(path).map(drop).ok_or_else(none)
-    }
-
     fn create_dir_all(&mut self, path: &Path) -> io::Result<()> {
         self.called(&format!("make {}", name(path))).map(drop)
     }

@@ -5,7 +5,7 @@
 //! contributors, GPL 2 or later): the flushed temporary file renamed over the
 //! target from `nvda/source/fileUtils.py` 20 to 43 (`FaultTolerantFile`), and
 //! the bad file kept as a backup from `nvda/source/config/__init__.py` 545 to
-//! 562.
+//! 562, which Verbatim also does before any later save, while the bad file stands.
 
 use std::fs;
 use std::io::{self, Write as _};
@@ -167,13 +167,6 @@ pub trait Disk: Send + 'static {
     /// The disk's.
     fn rename(&mut self, from: &Path, to: &Path) -> io::Result<()>;
 
-    /// Removes the file at `path`.
-    ///
-    /// # Errors
-    ///
-    /// The disk's, a file not found among them.
-    fn remove(&mut self, path: &Path) -> io::Result<()>;
-
     /// Makes the folder at `path`, and nothing where there is one.
     ///
     /// # Errors
@@ -206,16 +199,13 @@ impl Disk for RealDisk {
         fs::rename(from, to)
     }
 
-    fn remove(&mut self, path: &Path) -> io::Result<()> {
-        fs::remove_file(path)
-    }
-
     fn create_dir_all(&mut self, path: &Path) -> io::Result<()> {
         fs::create_dir_all(path)
     }
 }
 
-/// Writes `settings` whole as the `settings.toml` in `root`, atomically.
+/// Writes `settings` whole as the `settings.toml` in `root`, atomically,
+/// whatever stands there: Core's saver writes by [`Standing::write`] instead.
 ///
 /// # Errors
 ///
@@ -249,58 +239,118 @@ pub(crate) fn write_atomic<D: Disk>(
         .map_err(|error| (path.to_path_buf(), error))
 }
 
+/// What stands as the settings file of a folder, as its one writer knows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use = "it says what the next write must keep"]
+pub enum Standing {
+    /// A file that could not be read, and perhaps a good one, which another
+    /// program held: a write keeps it first, as the backup.
+    Unreadable,
+    /// No file, or one that Verbatim read or wrote: a write replaces it.
+    Replaceable,
+}
+
+/// What a write of the settings file came to.
+#[derive(Debug)]
+pub enum Written {
+    /// The settings are written.
+    Whole {
+        /// Whether an unreadable file was moved to the backup first.
+        backed_up: bool,
+    },
+    /// They are not: the write failed.
+    Failed {
+        /// Whether an unreadable file was moved to the backup first.
+        backed_up: bool,
+        /// Why.
+        error: SaveError,
+    },
+    /// Nothing is written: an unreadable file stands, and could not be moved
+    /// to the backup, for this error.
+    Unkept(io::Error),
+}
+
+impl Standing {
+    /// Writes `settings` whole as the settings file in `root`, once an
+    /// unreadable file there is moved to the backup, in place of an older one.
+    /// Where that fails, nothing is written, and the next write tries it again.
+    /// What fails is logged.
+    pub fn write<D: Disk>(&mut self, disk: &mut D, root: &Path, settings: &Settings) -> Written {
+        let backed_up = match self {
+            Self::Replaceable => false,
+            Self::Unreadable => match back_up(disk, root) {
+                Ok(moved) => {
+                    *self = Self::Replaceable;
+                    moved
+                }
+                Err(error) => return Written::Unkept(error),
+            },
+        };
+        match save(disk, root, settings) {
+            Ok(()) => Written::Whole { backed_up },
+            Err(error) => {
+                verbatim_log::warning!(
+                    Category::Processes,
+                    %error, "the settings could not be saved"
+                );
+                Written::Failed { backed_up, error }
+            }
+        }
+    }
+}
+
+/// What the start's file work came to.
+#[derive(Debug)]
+pub struct FirstAct {
+    /// The defaults' write, none where the file loaded.
+    pub defaults: Option<Written>,
+    /// The themes folder, there already or made.
+    pub themes: io::Result<()>,
+}
+
 /// The start's file work in `root`, where Core's read of the settings file
 /// gave `loaded`: a missing file is written with the defaults, so that a user
-/// can find and edit it; one that could not be used is kept as the backup, in
-/// place of an older one, and the defaults written only if it was; and the
-/// themes folder is made. What fails is logged, and stops nothing after it but
-/// the defaults' write.
-pub fn first_act<D: Disk>(disk: &mut D, root: &Path, loaded: &Loaded) {
-    let defaults = match loaded {
-        Loaded::File(_) => false,
-        Loaded::Missing => true,
-        Loaded::Unreadable(_) => back_up(disk, root),
+/// can find and edit it, and so is one that could not be used, once it is kept
+/// ([`Standing::write`]); and the themes folder is made. What fails is logged.
+/// It gives what stands after it, for the writes to come.
+pub fn first_act<D: Disk>(disk: &mut D, root: &Path, loaded: &Loaded) -> (Standing, FirstAct) {
+    let (mut standing, writes) = match loaded {
+        Loaded::File(_) => (Standing::Replaceable, false),
+        Loaded::Missing => (Standing::Replaceable, true),
+        Loaded::Unreadable(_) => (Standing::Unreadable, true),
     };
-    if defaults && let Err(error) = save(disk, root, &Settings::default()) {
-        verbatim_log::warning!(
-            Category::Processes,
-            %error, "the default settings could not be written"
-        );
-    }
-    if let Err(error) = disk.create_dir_all(&root.join(ConfigStore::THEMES_DIR)) {
+    let defaults = writes.then(|| standing.write(disk, root, &Settings::default()));
+    let themes = disk.create_dir_all(&root.join(ConfigStore::THEMES_DIR));
+    if let Err(error) = &themes {
         verbatim_log::warning!(
             Category::Processes,
             %error, "the themes folder could not be made"
         );
     }
+    (standing, FirstAct { defaults, themes })
 }
 
-/// Keeps the settings file of `root` as its backup, in place of an older one,
-/// and says whether it did.
-fn back_up<D: Disk>(disk: &mut D, root: &Path) -> bool {
+/// Moves the settings file of `root` to its backup, in place of an older one,
+/// and says whether there was one to move: it may be gone since the read.
+fn back_up<D: Disk>(disk: &mut D, root: &Path) -> io::Result<bool> {
     let backup = root.join(ConfigStore::BACKUP_FILE);
-    let removed = match disk.remove(&backup) {
-        // No older one.
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        removed => removed,
-    };
-    let kept = removed.and_then(|()| disk.rename(&root.join(ConfigStore::SETTINGS_FILE), &backup));
-    match kept {
+    match disk.rename(&root.join(ConfigStore::SETTINGS_FILE), &backup) {
         Ok(()) => {
             verbatim_log::warning!(
                 Category::Processes,
                 backup = %backup.display(),
                 "the settings file that could not be read is kept as its backup"
             );
-            true
+            Ok(true)
         }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(error) => {
             verbatim_log::warning!(
                 Category::Processes,
                 backup = %backup.display(),
-                %error, "the settings file that could not be read could not be kept as its backup, and stays until the first save"
+                %error, "the settings file that could not be read could not be kept as its backup, so the settings are not saved over it"
             );
-            false
+            Err(error)
         }
     }
 }
