@@ -1,0 +1,37 @@
+# eSpeak NG's settings by the synthesizer settings ring: the rate a step and a
+# larger step down and up again, the setting after it and back, then a step of the
+# variant and of the voice, and round past the end to the volume, the inflection
+# and the pitch, which is stepped too. The rate ends as the suite has it.
+parity docs/parity/speech-audio.md#espeak-ngs-default-rate-pitch-and-inflection
+parity docs/parity/speech-audio.md#espeak-ngs-rate-boost-in-the-settings-ring
+fixture text-box text="alpha"
+
+body
+press verbatim+control+downarrow
+  until handled
+press verbatim+control+uparrow
+  until handled
+press verbatim+control+pagedown
+  until handled
+press verbatim+control+pageup
+  until handled
+press verbatim+control+rightarrow
+  until handled
+press verbatim+control+leftarrow
+  until handled
+press verbatim+control+leftarrow
+  until handled
+press verbatim+control+uparrow
+  until handled
+press verbatim+control+leftarrow
+  until handled
+press verbatim+control+uparrow
+  until handled
+press verbatim+control+leftarrow
+  until handled
+press verbatim+control+leftarrow
+  until handled
+press verbatim+control+leftarrow
+  until handled
+press verbatim+control+downarrow
+  until handled

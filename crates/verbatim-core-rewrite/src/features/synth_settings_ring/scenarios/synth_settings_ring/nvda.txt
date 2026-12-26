@@ -1,0 +1,43 @@
+# NVDA's speech for synth_settings_ring.
+
+step 1: press verbatim+control+downarrow
+say Rate 95
+
+step 2: press verbatim+control+uparrow
+say Rate 100
+
+step 3: press verbatim+control+pagedown
+say Rate 80
+
+step 4: press verbatim+control+pageup
+say Rate 100
+
+step 5: press verbatim+control+rightarrow
+say Rate boost off
+
+step 6: press verbatim+control+leftarrow
+say Rate 100
+
+step 7: press verbatim+control+leftarrow
+say Variant Max
+
+step 8: press verbatim+control+uparrow
+say Variant Michael
+
+step 9: press verbatim+control+leftarrow
+say Voice English (Great Britain)
+
+step 10: press verbatim+control+uparrow
+say Voice English (Scotland)
+
+step 11: press verbatim+control+leftarrow
+say Volume 100
+
+step 12: press verbatim+control+leftarrow
+say Inflection 75
+
+step 13: press verbatim+control+leftarrow
+say Pitch 40
+
+step 14: press verbatim+control+downarrow
+say Pitch 35
