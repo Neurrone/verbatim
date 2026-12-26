@@ -238,6 +238,18 @@ pub enum Effect {
     ShowMenu,
     /// Give the keyboard hook a table of these gestures, in place of the one it
     /// has.
+    ///
+    /// No step sends one yet. The first that does brings with it:
+    ///
+    /// - The replaced table freed on a thread other than the hook's. The hook
+    ///   holds the table it decides a key with, so it can be left its last holder
+    ///   and free it within Windows' time limit for a hook (`TableInForce::get` in
+    ///   `verbatim-input-windows`).
+    /// - A test of the live publishing, `Attached::publish_table` in
+    ///   `verbatim-core-shell`, by a key that a running hook decides with the
+    ///   second table.
+    /// - A test of a Core restored from a checkpoint written after a second table,
+    ///   that it numbers its next table after that one.
     // TODO(port): sent when extensions or the user's map change the commands.
     KeyTable(verbatim_input::GestureMap),
     /// Save the settings file as this, whole.

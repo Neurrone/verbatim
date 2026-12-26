@@ -11,7 +11,7 @@ use verbatim_input::deciding::{
     AltsDown, Decided, DecidedAs, FLAG_UP, KeyDecider, KeyRead, KeyReads,
 };
 use verbatim_input::{HookTable, HookedKey, KeyEvent, KeyUse, TableGeneration};
-use verbatim_model::{CoreReading, HookForeground, WindowHandle};
+use verbatim_model::{CoreReading, GestureId, HookForeground, WindowHandle};
 use verbatim_recording::line::KeyRecord;
 
 use crate::tables::Uses;
@@ -95,8 +95,20 @@ pub struct Keys {
     /// What the keys gave Core and Core has yet to take, in the hook's order,
     /// which is Core's. A release carries its press's number, so one number
     /// may be here twice.
-    hooked: VecDeque<HookedKey>,
+    hooked: VecDeque<Given>,
 }
+
+/// A key the hook gave Core.
+#[derive(Debug)]
+struct Given {
+    key: HookedKey,
+    /// What it completes, and the table it was decided with.
+    pressed: Pressed,
+}
+
+/// The gesture a key completes, none for a key with no name, and the table it was
+/// decided with.
+type Pressed = (Option<GestureId>, TableGeneration);
 
 impl Keys {
     /// The hook deciding with `decider`, installed with the table `first`,
@@ -122,14 +134,13 @@ impl Keys {
         self.tables.insert(table.generation, (table, recorded));
     }
 
-    /// `why` the key of `event` was decided otherwise, with its gesture and what
-    /// `table` does with it, as replayed and as recorded.
-    fn otherwise(&self, why: &str, event: KeyEvent, table: TableGeneration) -> String {
-        let gesture = self.decider.machine().gesture_of(event);
-        let Some((gesture, (now, then))) = gesture.zip(self.tables.get(&table)) else {
+    /// `why` the key that completes `gesture` was decided otherwise, with that
+    /// gesture and what `table` does with it, as replayed and as recorded.
+    fn otherwise(&self, why: &str, (gesture, table): &Pressed) -> String {
+        let Some((gesture, (now, then))) = gesture.as_ref().zip(self.tables.get(table)) else {
             return why.to_owned();
         };
-        let now = now.gestures.use_of(&gesture);
+        let now = now.gestures.use_of(gesture);
         let now = now.map_or_else(|| "no use".to_owned(), |now: KeyUse| now.to_string());
         let then = then.get(gesture.as_str()).map_or("no use", String::as_str);
         format!("{gesture}: {why}; in table {table} it has {now}, recorded {then}")
@@ -163,17 +174,44 @@ impl Keys {
             Decided::Key(decided) => decided,
         };
         let key = decided.key.get();
-        self.hooked.extend(decided.for_core());
+        let gesture = self.decider.machine().gesture_of(event);
+        let pressed = (gesture, decided.read.table);
+        let given = decided.for_core().map(|key| Given {
+            key,
+            pressed: pressed.clone(),
+        });
+        self.hooked.extend(given);
         same("numbered", &record.seq, &Some(key))?;
         let read = reads.read?;
         same("decided", &recorded, &decided.named())
-            .map_err(|why| self.otherwise(&why, event, read.table))?;
-        same("read for the decision", &read, &decided.read)
+            .and_then(|()| same("read for the decision", &read, &decided.read))
+            .map_err(|why| self.otherwise(&why, &pressed))
     }
 
     /// What the hook gave Core next, taken once.
     pub fn take(&mut self) -> Option<HookedKey> {
-        self.hooked.pop_front()
+        self.hooked.pop_front().map(|given| given.key)
+    }
+
+    /// What the hook gave Core next, held against `told`, what Core's `take`
+    /// recorded.
+    fn reached(&mut self, told: &HookedKey) -> Result<HookedKey, String> {
+        let seq = told.key().get();
+        let Some(Given { key, pressed }) = self.hooked.pop_front() else {
+            return Err(format!(
+                "key {seq}, which the replay's hook gave Core no input of"
+            ));
+        };
+        if key == *told {
+            return Ok(key);
+        }
+        let why = format!("key {seq} reached Core otherwise: replayed {key:?}, recorded {told:?}");
+        // Another key's gesture is not this one's.
+        Err(if key.key() == told.key() {
+            self.otherwise(&why, &pressed)
+        } else {
+            why
+        })
     }
 }
 
@@ -195,21 +233,12 @@ impl Hook {
     ///
     /// # Errors
     ///
-    /// The stand-in gave Core no input of that key, or another one.
+    /// The stand-in gave Core no input of that key, or another one: what differs,
+    /// with the key's gesture and its use in both tables.
     pub fn reached(&mut self, told: &HookedKey) -> Result<HookedKey, String> {
-        let keys = match self {
-            Self::Taken => return Ok(told.clone()),
-            Self::Decided(keys) => keys,
-        };
-        let seq = told.key().get();
-        match keys.take() {
-            Some(decided) if decided == *told => Ok(decided),
-            Some(decided) => Err(format!(
-                "key {seq} reached Core otherwise: replayed {decided:?}, recorded {told:?}"
-            )),
-            None => Err(format!(
-                "key {seq}, which the replay's hook gave Core no input of"
-            )),
+        match self {
+            Self::Taken => Ok(told.clone()),
+            Self::Decided(keys) => keys.reached(told),
         }
     }
 }
@@ -231,8 +260,7 @@ fn same<T: PartialEq + std::fmt::Debug>(
 pub(crate) mod tests {
     use verbatim_config::Settings;
     use verbatim_core_shell_logic::start::KeysStart;
-    use verbatim_input::FromHook;
-    use verbatim_model::GestureId;
+    use verbatim_input::{FromHook, GestureMap};
     use verbatim_recording::line::Json;
     use verbatim_recording::recorder::{Carrier, Recorder, carrier};
 
@@ -330,7 +358,8 @@ pub(crate) mod tests {
     }
 
     /// From Core's start, the key Core's `take` recorded must be the one
-    /// the stand-in gives, whole: one differing only in its time is a miss.
+    /// the stand-in gives, whole: one differing in its time alone, its number, its
+    /// key or its decision is a miss.
     #[test]
     fn a_key_reaching_core_otherwise_than_its_take_is_a_miss() {
         let swallowed = serde_json::json!({"decision": "swallow", "act": "swallowed"});
@@ -338,17 +367,57 @@ pub(crate) mod tests {
             let mut keys = keys_as(&Settings::default());
             keys.decide(&caps(1, CoreReading::Waiting, &swallowed))
                 .unwrap();
-            let decided = keys.hooked.front().cloned().unwrap();
+            let decided = keys.hooked.front().unwrap().key.clone();
             (Hook::Decided(Box::new(keys)), decided)
         };
         let (mut hook, decided) = decide();
         assert_eq!(hook.reached(&decided), Ok(decided.clone()));
-        let mut told = serde_json::to_value(&decided).unwrap();
-        told["at_us"] = serde_json::json!(2);
+        for (at, other) in [
+            ("/at_us", serde_json::json!(2)),
+            ("/key", serde_json::json!(2)),
+            ("/event/vk", serde_json::json!(0x41)),
+            ("/decision/speech", serde_json::json!("toggle_pause")),
+            ("/decision/modifier", serde_json::json!(false)),
+        ] {
+            let mut told = serde_json::to_value(&decided).unwrap();
+            let field = told.pointer_mut(at).unwrap();
+            assert_ne!(*field, other, "{at}");
+            *field = other;
+            let told: HookedKey = serde_json::from_value(told).unwrap();
+            let (mut hook, _) = decide();
+            assert!(hook.reached(&told).is_err(), "{at}");
+            assert_eq!(Hook::Taken.reached(&told), Ok(told));
+        }
+    }
+
+    /// A key that a command only observes is decided alike with the command or
+    /// without, so it differs only as Core takes it: that miss names the key and
+    /// its use in both tables.
+    #[test]
+    fn an_observed_key_reaching_core_otherwise_names_both_uses() {
+        let config = verbatim_input::DecisionConfig::default();
+        let first = HookTable::first(GestureMap::of(&[("kb:a", KeyUse::Observed)]));
+        let table = (first, Uses::new());
+        let mut keys = Keys::over(KeyDecider::new(config), table, FREQUENCY);
+        let passed = serde_json::json!({"decision": "pass", "act": "reaches"});
+        let mut record = caps(1, CoreReading::Waiting, &passed);
+        (record.vk, record.scan) = (0x41, 0x1E);
+        assert_eq!(keys.decide(&record), Ok(()));
+        let given = &keys.hooked.front().unwrap().key;
+        let mut told = serde_json::to_value(given).unwrap();
+        let observed = told.pointer_mut("/decision/act/reaches/observed").unwrap();
+        assert!(!observed.is_null());
+        observed.take();
         let told: HookedKey = serde_json::from_value(told).unwrap();
-        let (mut hook, _) = decide();
-        assert!(hook.reached(&told).is_err());
-        assert_eq!(Hook::Taken.reached(&told), Ok(told));
+        let why = Hook::Decided(Box::new(keys)).reached(&told).unwrap_err();
+        assert!(
+            why.starts_with("kb:a: key 1 reached Core otherwise"),
+            "{why}"
+        );
+        assert!(
+            why.ends_with("in table 1 it has observed, recorded no use"),
+            "{why}"
+        );
     }
 
     /// The `key` lines of a recorded right arrow, which Core sent on, and
