@@ -731,9 +731,11 @@ impl Walk<'_> {
     }
 
     /// Emits the range of a child, and whether it is in `frame` at all. One that
-    /// ends before a place that is not past the frame's end is not past it
-    /// either. That place is the start of the last child, since a browser takes
-    /// ten times as long to compare the end of a long line (Claude, 2026-12-25).
+    /// starts at or past the frame's end is the last looked at, as in NVDA
+    /// (`NVDAObjects/UIA/__init__.py` 924 to 934). One that ends before a place
+    /// that is not past the frame's end is not past it either. That place is the
+    /// start of the last child, since a browser takes ten times as long to compare
+    /// the end of a long line (Claude, 2026-12-25).
     fn place(
         &self,
         b: &mut Builder,
@@ -755,8 +757,15 @@ impl Walk<'_> {
         let far = b.compare(order, self.zero, Comparison::GreaterThanOrEqual);
         b.if_(far, |b| {
             let past = b.text_range_compare_endpoints(range, self.start, frame.range, self.end);
-            let before_end = b.compare(past, self.zero, Comparison::LessThan);
-            b.and_assign(within, before_end);
+            let is_past = b.compare(past, self.zero, Comparison::GreaterThanOrEqual);
+            b.if_(is_past, |b| {
+                b.if_(within, |b| {
+                    let size = b.array_size(frame.children);
+                    b.set(frame.next, size);
+                });
+                let no = b.bool(false);
+                b.set(within, no);
+            });
             let order = b.text_range_compare_endpoints(range, self.end, frame.range, self.end);
             b.set(over, order);
         });

@@ -335,6 +335,9 @@ fn a_run_with_no_more_room_leaves_the_rest_to_the_next() {
 const JOINS: &str = "aaa bbb ccc ddd mixed eee\ng0 g1 g2 glast after\n\
     n0 n1 n2 nlast past\nin bolder! x i0 yz i1 w v\nw0 w1\nw2 w3 end";
 const NESTED: &str = "abc def ghi\nplain";
+/// The text of `fixtures/faulty.json`.
+const FAULTY: &str = "one two\nthree four five six\ngo on\nand on\ng1\ng2\n\
+    no range range\nin deep it\na leaf b\nc d e f g\np q r s t\nu v w x\nplain";
 
 /// Each line of the page `start` opens, whose text is `text`, joined at every
 /// place where a run can stop: the runs read what one does. A run lent more reads
@@ -357,6 +360,8 @@ fn joined_anywhere(start: fn() -> MockApp, text: &str, what: (&[i32], &[i32])) {
 fn joined_in(page: &Page, line: &str, at: (i32, i32), what: (&[i32], &[i32])) -> (usize, usize) {
     let whole = read_by(page, at, what, (10_000, 10_000), true);
     assert!(whole.whole && whole.runs.len() == 1, "{line:?}");
+    println!("RESULT {line:?} whole: {:?}", whole.runs);
+    within(&whole, 10_000);
     let all = merged(&whole.said);
     let words = all
         .iter()
@@ -421,6 +426,7 @@ fn runs_joined_anywhere_lose_nothing() {
     joined_anywhere(MockApp::start_joins, JOINS, PLAIN);
     joined_anywhere(MockApp::start_page, TEXT, PLAIN);
     joined_anywhere(MockApp::start_nested, NESTED, PLAIN);
+    joined_anywhere(MockApp::start_faulty, FAULTY, PLAIN);
 }
 
 /// The same of a line that is split because its whole answers a word's

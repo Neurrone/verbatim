@@ -128,6 +128,14 @@ impl MockApp {
         Self::start_over(Api::Uia, "joins.json")
     }
 
+    /// The same over a document of 13 lines whose controls are listed and placed as
+    /// a faulty provider may (`fixtures/faulty.json`): links out of the text's
+    /// order, one that runs over two lines, controls with no range, and ones that
+    /// are their own children.
+    pub fn start_faulty() -> Self {
+        Self::start_over(Api::Uia, "faulty.json")
+    }
+
     /// The same over a document of one line (`fixtures/lacking.json`), whose
     /// controls lack what the others have: a checked box, a slider, a link, a
     /// cell, and one of no control type that does not say whether it is enabled.

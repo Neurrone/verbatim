@@ -74,6 +74,10 @@
 //!   whole text. Any other element fails, with `E_INVALIDARG`, as the
 //!   interface documents it; that was not tried in Edge.
 //!
+//! The children are in the fixture's order, whatever their spans say. A fixture
+//! can have an element whose range fails (`range_fails`), and one that is the
+//! first of its own children (`lists_itself`), as NVDA allows for.
+//!
 //! Every provider method counts a hit ([`crate::hits`]), so the tests pin a
 //! text operation's provider work exactly.
 
@@ -180,6 +184,9 @@ impl ITextProvider_Impl for TextProvider_Impl {
             return Ok(self.range(0, length));
         }
         super::props::alive(&self.tree, child)?;
+        if formats_of(&self.tree, child).range_fails {
+            return Err(windows::Win32::Foundation::E_FAIL.into());
+        }
         let (start, end) =
             span_in(&self.tree, self.index, child).ok_or_else(|| Error::from(E_INVALIDARG))?;
         Ok(self.range(start, end))
@@ -325,19 +332,17 @@ fn enclosing(tree: &Tree, index: usize, (start, end): (usize, usize)) -> usize {
 /// and nodes out of the control view.
 fn children(tree: &Tree, index: usize, (start, end): (usize, usize)) -> Vec<usize> {
     let within = enclosing(tree, index, (start, end));
-    tree.nodes[within]
-        .children
-        .iter()
-        .copied()
-        .filter(|&child| {
-            let node = &tree.nodes[child];
-            node.control
-                && !plain(tree, child)
-                && node
-                    .span
-                    .is_some_and(|(from, to)| from <= end && start <= to)
-        })
-        .collect()
+    let holder = &tree.nodes[within];
+    let touching = holder.children.iter().copied().filter(|&child| {
+        let node = &tree.nodes[child];
+        node.control
+            && !plain(tree, child)
+            && node
+                .span
+                .is_some_and(|(from, to)| from <= end && start <= to)
+    });
+    let itself = holder.formats.lists_itself.then_some(within);
+    itself.into_iter().chain(touching).collect()
 }
 
 /// The spans of `unit` in the node's text: the format unit's from its

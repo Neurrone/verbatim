@@ -128,6 +128,10 @@ pub(crate) struct Formats {
     pub(crate) spelling_errors: Vec<(usize, usize)>,
     /// See [`crate::fixture::NodeSpec::annotations_of_a_part`].
     pub(crate) annotations_of_a_part: bool,
+    /// The text pattern fails to give the element's range.
+    pub(crate) range_fails: bool,
+    /// The children of a range in the element begin with itself.
+    pub(crate) lists_itself: bool,
     pub(crate) bold: Vec<(usize, usize)>,
     pub(crate) italic: Vec<(usize, usize)>,
     pub(crate) italic_fails: bool,
@@ -323,6 +327,8 @@ fn insert(
         formats: Formats {
             spelling_errors: node.spelling_errors,
             annotations_of_a_part: node.annotations_of_a_part,
+            range_fails: node.range_fails,
+            lists_itself: node.lists_itself,
             bold: node.bold,
             italic: node.italic,
             italic_fails: node.italic_fails,
@@ -404,6 +410,8 @@ mod tests {
             span: None,
             spelling_errors: Vec::new(),
             annotations_of_a_part: false,
+            range_fails: false,
+            lists_itself: false,
             bold: Vec::new(),
             italic: Vec::new(),
             italic_fails: false,

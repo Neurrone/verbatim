@@ -131,6 +131,7 @@ fn in_words(way: &Way) -> Vec<Vec<String>> {
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn contract() {
     each_line_is_one_program();
+    faulty_controls_are_read_as_by_calls();
     what_a_control_lacks_is_read_as_by_calls();
     a_texts_document_says_whether_it_is_read_only();
     what_a_control_says_by_others_is_read_as_by_calls();
@@ -161,6 +162,42 @@ fn each_line_is_one_program() {
         .count();
     assert_eq!((programs.calls, starts), (2, 23), "{words:?}");
     assert!(words[0].contains(&"*e".to_owned()), "{words:?}");
+}
+
+/// Controls that a provider lists or places at fault are read as by calls, which
+/// follow NVDA. The first line lists the next line's link before its own.
+fn faulty_controls_are_read_as_by_calls() {
+    let [programs, _] = both(&mut MockApp::start_faulty(), 13, None);
+    let words = in_words(&programs);
+    let expected: [&[&str]; 13] = [
+        &["one two\n"],
+        &[
+            "<three", "three", ">", " four ", "<five", "five", ">", "~<four", "", ">", " ", "<six",
+            "six", ">", "\n",
+        ],
+        &["go ", "<long", "on\n", ">~"],
+        &["~<long", "and", ">", " on\n"],
+        &["<group", "g1\n", ">~"],
+        &["~<group", "g2\n", ">"],
+        // A control with no range is left out, and one around the text ends the
+        // walk up, which drops the last control found.
+        &["no range ", "<ranged", "range", ">", "\n"],
+        &["in ", "<deep", "deep", ">", " it\n"],
+        &["a ", "=own", "leaf", ">", " b\n"],
+        &["c ", "<holder", "d ", "<held", "e", ">", " f", ">", " g\n"],
+        &["p ", "<broken", "q ", "<gone", "r", ">", " s", ">", " t\n"],
+        &["<u", "u", ">", " ", "<v", "v", ">", " w x\n"],
+        &["plain"],
+    ];
+    assert_eq!(words, expected);
+
+    // The link has gone, so what its group holds cannot be asked.
+    let [programs, _] = both(&mut MockApp::start_faulty(), 13, Some("disconnect gone"));
+    let last = &in_words(&programs)[10];
+    assert_eq!(last, &["p ", "<broken", "?q r s", ">", " t\n"]);
+    // One directly in the page leaves the whole of its lines plain.
+    let [programs, _] = both(&mut MockApp::start_faulty(), 13, Some("disconnect ranged"));
+    assert_eq!(in_words(&programs)[6], ["?no range range\n"]);
 }
 
 /// Every property that UI Automation answers of a control, of controls that

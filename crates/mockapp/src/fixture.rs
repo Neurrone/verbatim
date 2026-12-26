@@ -216,6 +216,10 @@ struct RawNode {
     #[serde(default)]
     annotations_of_a_part: bool,
     #[serde(default)]
+    range_fails: bool,
+    #[serde(default)]
+    lists_itself: bool,
+    #[serde(default)]
     bold: Vec<(usize, usize)>,
     #[serde(default)]
     italic: Vec<(usize, usize)>,
@@ -390,6 +394,12 @@ pub(crate) struct FixtureNode {
     /// not as mixed, as Word's does (NVDA's `NVDAObjects/UIA/wordDocument.py`,
     /// 528).
     pub(crate) annotations_of_a_part: bool,
+    /// Whether the text pattern fails to give this element's range, as NVDA
+    /// allows for (`NVDAObjects/UIA/__init__.py` 787 to 794 and 901 to 910).
+    pub(crate) range_fails: bool,
+    /// Whether the children of a range in this element begin with the element
+    /// itself, as NVDA allows for (the same, 886 to 893).
+    pub(crate) lists_itself: bool,
     /// Stretches of the text in bold, served as UIA's font weight.
     pub(crate) bold: Vec<(usize, usize)>,
     /// Stretches of the text in italics, served as UIA's `IsItalic`; the
@@ -641,6 +651,8 @@ fn convert(
         span: raw.span,
         spelling_errors: raw.spelling_errors,
         annotations_of_a_part: raw.annotations_of_a_part,
+        range_fails: raw.range_fails,
+        lists_itself: raw.lists_itself,
         bold: raw.bold,
         italic: raw.italic,
         italic_fails: raw.italic_fails,
