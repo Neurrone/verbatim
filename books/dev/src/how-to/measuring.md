@@ -90,7 +90,8 @@ and kernel code reads so, and so does third-party code in a development
 build ([setup](setup.md), "The workspace-hack crate"). A release build has no
 debug information, so our own functions read so there too; build it with
 `CARGO_PROFILE_RELEASE_DEBUG=line-tables-only` in the environment for sure
-names.
+names, though functions with identical code still read as one, since the linker
+keeps one copy of them in an optimized build.
 
 A thread is named as the reader takes it: a name (`verbatim-core-io`), or
 `<process.exe>:<name>` for that process's threads of that name, an empty

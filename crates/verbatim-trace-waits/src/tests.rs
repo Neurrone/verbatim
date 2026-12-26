@@ -303,7 +303,12 @@ fn a_frame_named_only_from_an_export_says_so() {
         .ancestors()
         .map(|folder| folder.join("verbatim-synth-host.exe"))
         .find(|host| host.exists())
-        .expect("the synthesizer host is built");
+        .unwrap_or_else(|| {
+            panic!(
+                "no verbatim-synth-host.exe above {}: run `cargo build -p verbatim-synth-host` first",
+                program.display()
+            )
+        });
     let folder = TempFolder::new("export-without-a-pdb");
     let copy = folder.join("host.exe");
     std::fs::copy(&built, &copy).expect("the host is copied");

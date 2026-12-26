@@ -12,9 +12,11 @@
 //! function without one of its own takes the name of the one before it: a
 //! private function of a third-party crate, which the development build
 //! gives no debug information, or one of a system library's. [`Name`] keeps
-//! the two apart. Both are read from the program that is at the traced path
-//! now, so a trace is read before the next build replaces it: after one,
-//! even a sure name can be wrong.
+//! the two apart. In an optimized build even a sure name may be a twin's: the
+//! linker keeps one copy of functions with identical code (`/OPT:ICF`). Names of
+//! both kinds are read from the program that is at the traced path now, so a
+//! trace is read before the next build replaces it: after one, even a sure name
+//! can be wrong.
 //!
 //! The trace names each image by its path on a device
 //! (`\Device\HarddiskVolume3\...`), turned into a drive path through the
@@ -91,7 +93,7 @@ pub struct Symbols {
     /// Each drive's device name and its drive, such as
     /// `\Device\HarddiskVolume3` and `C:`.
     drives: Vec<(String, String)>,
-    /// The processes with a `DbgHelp` session.
+    /// The processes whose `DbgHelp` session was started.
     sessions: HashSet<u32>,
     /// The images loaded into each process's session.
     loaded: HashSet<(u32, u64)>,
@@ -149,10 +151,11 @@ impl Symbols {
     fn look_up(&mut self, process: u32, address: u64, image: &Image<'_>) -> Option<Name> {
         let path = self.drive_path(image.path)?;
         let session = session(process);
-        if self.sessions.insert(process) {
+        if !self.sessions.contains(&process) {
             // SAFETY: a made-up handle, as `DbgHelp` allows when it is not
             // asked to read the process; no search path.
             unsafe { SymInitializeW(session, PCWSTR::null(), false) }.ok()?;
+            self.sessions.insert(process);
         }
         if self.loaded.insert((process, image.base)) {
             let mut wanted = vec![
