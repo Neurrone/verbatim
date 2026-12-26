@@ -69,7 +69,10 @@ fn the_first_act_writes_only_a_missing_file() {
     let (standing, did) = first_act(&mut disk, root(), &Loaded::Missing);
     assert_eq!(disk.calls(), [&WRITE[..], &["make themes"]].concat());
     assert_eq!(standing, Standing::Replaceable);
-    let written = matches!(did.defaults, Some(Written::Whole { backed_up: false }));
+    let written = matches!(
+        did.defaults.as_ref().map(|it| &it.came_to),
+        Some(Written::Whole { backup: None })
+    );
     assert!(written && did.themes.is_err(), "{did:?}");
 }
 
@@ -89,7 +92,10 @@ fn a_bad_file_is_replaced_only_once_it_is_kept() {
             disk.calls(),
             [&[KEEP][..], &WRITE, &["make themes"]].concat()
         );
-        let written = matches!(did.defaults, Some(Written::Whole { backed_up: true }));
+        let written = matches!(
+            did.defaults.as_ref().map(|it| &it.came_to),
+            Some(Written::Whole { backup: Some(_) })
+        );
         assert!(written, "{did:?}");
         assert_eq!(standing, Standing::Replaceable);
         assert_eq!(log.len(), 1, "{log:?}");
@@ -112,10 +118,16 @@ fn nothing_is_written_over_a_bad_file_that_is_not_kept() {
         disk.put(&backup(), "older");
         disk.fail(KEEP);
         let (mut standing, did) = first_act(&mut disk, root(), &bad());
-        assert!(matches!(did.defaults, Some(Written::Unkept(_))), "{did:?}");
+        assert!(
+            matches!(
+                did.defaults.as_ref().map(|it| &it.came_to),
+                Some(Written::Unkept(_))
+            ),
+            "{did:?}"
+        );
         let (refused, log) =
-            verbatim_test_log::logged(|| standing.write(&mut disk, root(), &Settings::default()));
-        assert!(matches!(refused, Written::Unkept(_)), "{refused:?}");
+            verbatim_test_log::logged(|| standing.write(&mut disk, root(), Settings::default()));
+        assert!(matches!(refused.came_to, Written::Unkept(_)), "{refused:?}");
         assert_eq!(standing, Standing::Unreadable);
         assert_eq!(log.len(), 1, "{log:?}");
         assert_eq!(disk.calls(), [KEEP, "make themes", KEEP]);
@@ -125,16 +137,16 @@ fn nothing_is_written_over_a_bad_file_that_is_not_kept() {
         if gone {
             disk.rename(&file(), Path::new("elsewhere")).unwrap();
         }
-        let written = standing.write(&mut disk, root(), &Settings::default());
+        let written = standing.write(&mut disk, root(), Settings::default());
         assert!(
-            matches!(written, Written::Whole { backed_up } if backed_up != gone),
+            matches!(written.came_to, Written::Whole { backup } if backup.is_some() != gone),
             "{written:?}"
         );
         assert_eq!(standing, Standing::Replaceable);
         let kept = if gone { "older" } else { "bad" };
         assert_eq!(disk.text(&backup()).as_deref(), Some(kept));
         let before = disk.calls().len();
-        let _ = standing.write(&mut disk, root(), &Settings::default());
+        let _ = standing.write(&mut disk, root(), Settings::default());
         assert_eq!(disk.calls()[before..], WRITE);
     }
 }
@@ -164,14 +176,14 @@ fn a_file_held_by_another_program_is_kept_before_a_save_replaces_it() {
         locale: Some("fr".to_owned()),
         ..Settings::default()
     };
-    let refused = standing.write(&mut RealDisk, &root, &changed);
-    assert!(matches!(refused, Written::Unkept(_)), "{refused:?}");
+    let refused = standing.write(&mut RealDisk, &root, changed.clone());
+    assert!(matches!(refused.came_to, Written::Unkept(_)), "{refused:?}");
     drop(held);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), GOOD);
     assert_eq!(std::fs::read_to_string(&backup).unwrap(), "older");
-    let written = standing.write(&mut RealDisk, &root, &changed);
+    let written = standing.write(&mut RealDisk, &root, changed.clone());
     assert!(
-        matches!(written, Written::Whole { backed_up: true }),
+        matches!(written.came_to, Written::Whole { backup: Some(_) }),
         "{written:?}"
     );
     assert_eq!(std::fs::read_to_string(&backup).unwrap(), GOOD);

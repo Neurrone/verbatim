@@ -53,7 +53,9 @@ carriers! {
     /// callback's event, a pipe's end; and, whichever thread posts it, a
     /// defect the log's callback tells, a lost thread, and a dropped open
     /// pipe. So does whatever posts to speech but Core's turns and
-    /// the hook ([`Route::SpeechInbox`](super::route::Route::SpeechInbox)). It
+    /// the hook ([`Route::SpeechInbox`](super::route::Route::SpeechInbox)), and the settings'
+    /// saver, whose line of what a file act came to no thread takes
+    /// ([`Route::SaverDid`](super::route::Route::SaverDid)). It
     /// writes the item's `send` line. The replay takes them from
     /// the line, and a reader's from the replayed callback that made it.
     Inbox,

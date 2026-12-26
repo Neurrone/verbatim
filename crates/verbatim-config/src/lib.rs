@@ -53,7 +53,8 @@ pub mod themes;
 #[cfg(any(test, feature = "fixtures"))]
 pub use store::scripted::ScriptedDisk;
 pub use store::{
-    Disk, FirstAct, LoadError, Loaded, RealDisk, SaveError, Standing, Written, first_act, save,
+    Disk, FirstAct, LoadError, Loaded, RealDisk, SaveError, Standing, Write, Written, first_act,
+    save,
 };
 pub use theme::{
     DEFAULT_GAIN, Indication, IndicationCategory, IndicationSetting, MAX_GAIN, Presentation,

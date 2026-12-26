@@ -212,7 +212,7 @@ fn main() -> ExitCode {
     verbatim_core_shell_logic::start::warn_of_untaken(&settings.speech);
     let speech = SpeechStart::new(&folder, (audio, record));
     let renderer = renderer(&settings, &folder, recorder);
-    let saver = match Saver::start(RealDisk, folder, loaded) {
+    let saver = match Saver::start(RealDisk, folder, loaded, recorder) {
         Ok(saver) => saver,
         Err(error) => {
             report_error!("Verbatim's Core cannot start its settings' saver: {error}");

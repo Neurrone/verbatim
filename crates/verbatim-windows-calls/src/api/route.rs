@@ -38,6 +38,9 @@ pub enum Route {
     CoreWatches,
     /// The settings file Core has its saver write, which no line takes.
     CoreToSaver,
+    /// What a file act of the settings' saver came to, which no line takes and
+    /// Core decides nothing by: it is there for whoever reads the recording.
+    SaverDid,
     /// What Core's turns give speech.
     ToSpeech,
     /// What anything else gives speech: the keyboard hook, whose posts write
@@ -87,6 +90,7 @@ impl Route {
             | Self::CoreInbox
             | Self::SpeechInbox
             | Self::UnstartedWorker
+            | Self::SaverDid
             | Self::ReaderRecording => true,
             Self::SpeechToCore
             | Self::CoreToReader

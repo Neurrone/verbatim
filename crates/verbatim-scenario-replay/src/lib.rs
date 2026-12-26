@@ -26,7 +26,7 @@
 //! - A recording begun in mid-run is replayed by the rules of a wrapped dump: its Core from the first root part a replay may start at, and `whole::check` fails one that holds none, while a reader with none is not run and is named with its reason.
 //! - What Core says and plays is rendered again, by the live renderer over the recorded theme and language, and compared whole with its lines (`report::verdict`): any word or sound missing, added, doubled, out of order or another fails, named.
 //! - Speech's thread runs again by the body its live one runs (`verbatim_core_shell_logic::speech`, over `speech.rs`), the synthesizers' hosts and the audio thread being its recorded inputs. It takes what the replayed Core gave it, and the replayed Core takes what it tells. From a root part of Core's it starts at its own part, which comes later: Core takes what it sent before that part from the recording, and the rest from the replayed reducer. What no replayed code makes of speech is `speech.rs`'s to say, and what no step can tell is held as a part loads (`commands`).
-//! - Not replayed: remote programs, the synthesizers' hosts and the audio thread.
+//! - Not replayed: remote programs, the synthesizers' hosts, the audio thread and the settings' saver. What a file act of the saver's came to is in its lines (`Route::SaverDid`) for whoever reads the recording, and is not compared: the replay touches no file, and Core decides nothing by it.
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(

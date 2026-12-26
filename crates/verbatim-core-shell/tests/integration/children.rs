@@ -150,6 +150,7 @@ fn shell(launcher: Launcher, ignored: IgnoredProcesses, hung: bool) -> CoreShell
         verbatim_config::ScriptedDisk::default(),
         std::path::PathBuf::new(),
         verbatim_config::Loaded::File(verbatim_config::Settings::default()),
+        verbatim_recording::recorder::unrecorded(),
     )
     .unwrap();
     let watched = (

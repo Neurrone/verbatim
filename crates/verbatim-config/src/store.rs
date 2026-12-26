@@ -11,6 +11,7 @@ use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
+use serde::{Serialize, Serializer};
 use verbatim_log::Category;
 use verbatim_settings::Settings;
 
@@ -251,23 +252,45 @@ pub enum Standing {
 }
 
 /// What a write of the settings file came to.
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
 pub enum Written {
     /// The settings are written.
     Whole {
-        /// Whether an unreadable file was moved to the backup first.
-        backed_up: bool,
+        /// The name of the backup, where an unreadable file was moved to it
+        /// first.
+        backup: Option<&'static str>,
     },
     /// They are not: the write failed.
     Failed {
-        /// Whether an unreadable file was moved to the backup first.
-        backed_up: bool,
+        /// The name of the backup, where an unreadable file was moved to it
+        /// first.
+        backup: Option<&'static str>,
         /// Why.
+        #[serde(serialize_with = "as_said")]
         error: SaveError,
     },
     /// Nothing is written: an unreadable file stands, and could not be moved
     /// to the backup, for this error.
-    Unkept(io::Error),
+    Unkept(#[serde(serialize_with = "as_said")] io::Error),
+}
+
+/// A write of the settings file, and what it came to.
+#[derive(Debug, Serialize)]
+pub struct Write {
+    /// The whole file's settings.
+    pub settings: Settings,
+    /// What writing them came to.
+    pub came_to: Written,
+}
+
+/// An error as it says itself.
+fn as_said<E: std::fmt::Display, S: Serializer>(error: &E, to: S) -> Result<S::Ok, S::Error> {
+    to.collect_str(error)
+}
+
+/// A result whose error is as it says itself.
+fn result_as_said<S: Serializer>(result: &io::Result<()>, to: S) -> Result<S::Ok, S::Error> {
+    result.as_ref().map_err(ToString::to_string).serialize(to)
 }
 
 impl Standing {
@@ -275,36 +298,43 @@ impl Standing {
     /// unreadable file there is moved to the backup, in place of an older one.
     /// Where that fails, nothing is written, and the next write tries it again.
     /// What fails is logged.
-    pub fn write<D: Disk>(&mut self, disk: &mut D, root: &Path, settings: &Settings) -> Written {
-        let backed_up = match self {
-            Self::Replaceable => false,
+    pub fn write<D: Disk>(&mut self, disk: &mut D, root: &Path, settings: Settings) -> Write {
+        let came_to = self.wrote(disk, root, &settings);
+        Write { settings, came_to }
+    }
+
+    /// What [`Self::write`] comes to.
+    fn wrote<D: Disk>(&mut self, disk: &mut D, root: &Path, settings: &Settings) -> Written {
+        let backup = match self {
+            Self::Replaceable => None,
             Self::Unreadable => match back_up(disk, root) {
                 Ok(moved) => {
                     *self = Self::Replaceable;
-                    moved
+                    moved.then_some(ConfigStore::BACKUP_FILE)
                 }
                 Err(error) => return Written::Unkept(error),
             },
         };
         match save(disk, root, settings) {
-            Ok(()) => Written::Whole { backed_up },
+            Ok(()) => Written::Whole { backup },
             Err(error) => {
                 verbatim_log::warning!(
                     Category::Processes,
                     %error, "the settings could not be saved"
                 );
-                Written::Failed { backed_up, error }
+                Written::Failed { backup, error }
             }
         }
     }
 }
 
 /// What the start's file work came to.
-#[derive(Debug)]
+#[derive(Debug, Serialize)]
 pub struct FirstAct {
-    /// The defaults' write, none where the file loaded.
-    pub defaults: Option<Written>,
+    /// The defaults' write, none where the file loaded and nothing was to do.
+    pub defaults: Option<Write>,
     /// The themes folder, there already or made.
+    #[serde(serialize_with = "result_as_said")]
     pub themes: io::Result<()>,
 }
 
@@ -319,7 +349,7 @@ pub fn first_act<D: Disk>(disk: &mut D, root: &Path, loaded: &Loaded) -> (Standi
         Loaded::Missing => (Standing::Replaceable, true),
         Loaded::Unreadable(_) => (Standing::Unreadable, true),
     };
-    let defaults = writes.then(|| standing.write(disk, root, &Settings::default()));
+    let defaults = writes.then(|| standing.write(disk, root, Settings::default()));
     let themes = disk.create_dir_all(&root.join(ConfigStore::THEMES_DIR));
     if let Err(error) = &themes {
         verbatim_log::warning!(

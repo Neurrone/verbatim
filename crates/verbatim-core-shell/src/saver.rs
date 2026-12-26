@@ -4,7 +4,9 @@
 //! Its first act is the start's file work ([`first_act`]), before it takes any
 //! post, and all it keeps of it is what stands as the file ([`Standing`]): a bad
 //! file that could not be moved to the backup is never written over. Then it takes everything waiting, writes the newest settings once, and
-//! answers each `Finish` it took. Core's thread alone posts to it and never waits
+//! answers each `Finish` it took. What each act on the disk came to is written
+//! in the recording as the thread learns it ([`FileAct`]), before that answer, so
+//! that Core's clean exit, which waits for the answer, has every line in its log. Core's thread alone posts to it and never waits
 //! for a write, but at Core's exit, for [`Finishing::within`]'s bound. It holds
 //! no settings between two writes: each post is the whole file. A panic of it
 //! ends Core, as one of any thread does, and the guardian starts Core again.
@@ -13,8 +15,10 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
-use verbatim_config::{Disk, Loaded, Settings, first_act};
+use verbatim_config::{Disk, FirstAct, Loaded, Settings, Write, first_act};
 use verbatim_log::Category;
+use verbatim_recording::recorder::route::Route;
+use verbatim_recording::recorder::{Carrier, HandOff, Hands as _, Recorder, carrier};
 
 /// The saver's thread, by name.
 const THREAD: &str = "verbatim-settings-saver";
@@ -28,6 +32,24 @@ enum Message {
     Finish(Sender<()>),
 }
 
+/// What a file act came to, as its line holds it. Core decides nothing by it and
+/// the replay, which touches no file, compares none: it is there for whoever
+/// reads the recording, which otherwise says that Core had a file written, and
+/// not whether it was.
+#[derive(Debug, serde::Serialize)]
+enum FileAct {
+    /// The start's file work.
+    First(FirstAct),
+    /// A save, of the newest of what waited.
+    Save(Write),
+}
+
+impl HandOff for FileAct {
+    fn route(&self) -> Route {
+        Route::SaverDid
+    }
+}
+
 /// The saver's port, which Core's shell holds until the process ends.
 #[derive(Debug)]
 pub struct Saver(Sender<Message>);
@@ -39,16 +61,23 @@ pub struct Finishing(Receiver<()>);
 
 impl Saver {
     /// Starts the saver over the settings file in `root` on `disk`, of which
-    /// Core's read gave `loaded`.
+    /// Core's read gave `loaded`, writing what each file act came to through
+    /// `recorder`.
     ///
     /// # Errors
     ///
     /// The error of a thread that could not start.
-    pub fn start(disk: impl Disk, root: PathBuf, loaded: Loaded) -> std::io::Result<Self> {
+    pub fn start(
+        disk: impl Disk,
+        root: PathBuf,
+        loaded: Loaded,
+        recorder: &'static Recorder,
+    ) -> std::io::Result<Self> {
+        let lines = Carrier::of(recorder);
         let (posts, posted) = channel();
         std::thread::Builder::new()
             .name(THREAD.to_owned())
-            .spawn(move || run(disk, &root, loaded, &posted))?;
+            .spawn(move || run(disk, &root, loaded, &posted, lines))?;
         Ok(Self(posts))
     }
 
@@ -83,8 +112,16 @@ impl Finishing {
 }
 
 /// The saver's thread, until its port's other end is dropped.
-fn run<D: Disk>(mut disk: D, root: &Path, loaded: Loaded, posted: &Receiver<Message>) {
-    let (mut standing, _) = first_act(&mut disk, root, &loaded);
+fn run<D: Disk>(
+    mut disk: D,
+    root: &Path,
+    loaded: Loaded,
+    posted: &Receiver<Message>,
+    lines: Carrier<carrier::Inbox>,
+) {
+    let (mut standing, first) = first_act(&mut disk, root, &loaded);
+    // No thread takes a line of these.
+    let _ = lines.send(FileAct::First(first));
     // The whole file's settings, which nothing here reads again.
     drop(loaded);
     while let Ok(first) = posted.recv() {
@@ -98,7 +135,7 @@ fn run<D: Disk>(mut disk: D, root: &Path, loaded: Loaded, posted: &Receiver<Mess
         }
         // Not tried again: the next change writes the whole file.
         if let Some(settings) = newest {
-            let _ = standing.write(&mut disk, root, &settings);
+            let _ = lines.send(FileAct::Save(standing.write(&mut disk, root, settings)));
         }
         for done in finished {
             // Core's exit no longer waits for one past its bound.
@@ -110,6 +147,8 @@ fn run<D: Disk>(mut disk: D, root: &Path, loaded: Loaded, posted: &Receiver<Mess
 #[cfg(test)]
 pub(crate) mod tests {
     use verbatim_config::{ConfigStore, ScriptedDisk};
+    use verbatim_recording::line::{Kind, Sent};
+    use verbatim_recording::recorder::unrecorded;
 
     use super::*;
 
@@ -147,7 +186,7 @@ pub(crate) mod tests {
     }
 
     fn started(disk: &ScriptedDisk, loaded: Loaded) -> Saver {
-        Saver::start(disk.clone(), root(), loaded).unwrap()
+        Saver::start(disk.clone(), root(), loaded, unrecorded()).unwrap()
     }
 
     fn file() -> Loaded {
@@ -201,7 +240,9 @@ pub(crate) mod tests {
         let finishing = saver.finish();
         let thread = {
             let disk = disk.clone();
-            std::thread::spawn(move || run(disk, &root(), file(), &posted))
+            std::thread::spawn(move || {
+                run(disk, &root(), file(), &posted, Carrier::of(unrecorded()));
+            })
         };
         assert!(disk.came(RENAME, 1));
         assert!(!finishing.within(Duration::from_millis(1)));
@@ -223,7 +264,10 @@ pub(crate) mod tests {
         let run = |posted: Receiver<Message>| {
             let disk = disk.clone();
             std::thread::spawn(move || {
-                verbatim_test_log::logged(|| run(disk, &root(), file(), &posted)).1
+                verbatim_test_log::logged(|| {
+                    run(disk, &root(), file(), &posted, Carrier::of(unrecorded()));
+                })
+                .1
             })
         };
         let thread = run(posted);
@@ -275,5 +319,83 @@ pub(crate) mod tests {
         assert_eq!(written(&disk), named("two"));
         let backup = disk.text(&root().join(ConfigStore::BACKUP_FILE));
         assert_eq!(backup.as_deref(), Some("held"));
+    }
+
+    /// The content of every line the saver writes over `disk`, of whose read
+    /// Core got `loaded`, by the time a finish after `saves` is answered.
+    fn recorded(
+        disk: &ScriptedDisk,
+        loaded: Loaded,
+        saves: Vec<Settings>,
+    ) -> Vec<serde_json::Value> {
+        let log = verbatim_recording::ids::LogId::Core {
+            generation: std::num::NonZeroU32::MIN,
+            pid: std::num::NonZeroU32::MIN,
+        };
+        let memory = verbatim_recording::memory::Memory::start(log).unwrap();
+        let saver = Saver::start(disk.clone(), root(), loaded, memory.recorder).unwrap();
+        for settings in saves {
+            saver.save(settings);
+            assert!(saver.finish().within(WAIT));
+        }
+        assert!(saver.finish().within(WAIT));
+        let lines = memory.log().unwrap().lines;
+        let sent = lines.iter().filter_map(|line| match &line.line.kind {
+            Kind::Send(Sent::Hand { route, item }) if *route == Route::SaverDid => {
+                Some(serde_json::from_str(item.text()).unwrap())
+            }
+            _ => None,
+        });
+        sent.collect()
+    }
+
+    /// What each file act came to is in the recording before a finish after it
+    /// is answered: the first act's, that nothing was to do or what was written,
+    /// and each save's, with the settings and the backup or the error.
+    #[test]
+    fn what_each_file_act_came_to_is_recorded() {
+        use serde_json::json;
+        const KEEP: &str = "rename settings.toml settings.toml.corrupted.bak";
+        let denied = std::io::Error::from(std::io::ErrorKind::PermissionDenied).to_string();
+        let defaults = Settings::default();
+        let first = |defaults: serde_json::Value, themes: serde_json::Value| json!({"First": {"defaults": defaults, "themes": themes}});
+        let whole = |settings: &Settings, backup: Option<&str>| json!({"settings": settings, "came_to": {"Whole": {"backup": backup}}});
+        let made = || json!({"Ok": null});
+
+        let disk = ScriptedDisk::default();
+        let one = named("one");
+        let lines = recorded(&disk, file(), vec![one.clone()]);
+        let save = json!({"Save": whole(&one, None)});
+        assert_eq!(lines, [first(json!(null), made()), save]);
+
+        disk.fail("make themes");
+        let lines = recorded(&disk, Loaded::Missing, Vec::new());
+        assert_eq!(
+            lines,
+            [first(whole(&defaults, None), json!({"Err": denied}))]
+        );
+        disk.mend();
+
+        let bad = || Loaded::of(&root(), Ok(b"not = [valid".to_vec()));
+        let lines = recorded(&disk, bad(), Vec::new());
+        let backup = Some(ConfigStore::BACKUP_FILE);
+        assert_eq!(lines, [first(whole(&defaults, backup), made())]);
+
+        disk.fail(KEEP);
+        let lines = recorded(&disk, bad(), vec![one.clone()]);
+        let unkept =
+            |settings: &Settings| json!({"settings": settings, "came_to": {"Unkept": denied}});
+        let save = json!({"Save": unkept(&one)});
+        assert_eq!(lines, [first(unkept(&defaults), made()), save]);
+
+        disk.mend();
+        disk.fail(RENAME);
+        let lines = recorded(&disk, file(), vec![one.clone()]);
+        let failed = &lines[1]["Save"]["came_to"]["Failed"];
+        assert_eq!(failed["backup"], json!(null));
+        assert!(
+            failed["error"].as_str().unwrap().ends_with(&denied),
+            "{failed}"
+        );
     }
 }
