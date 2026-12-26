@@ -75,6 +75,19 @@ To be fixed by the item "Hung applications, floods and recovery as the old produ
 
 **Pending** (Claude, 2026-12-25).
 
+### A selection change told again after another change
+
+The selection of the focused UI Automation text field changes, then its name, then its selection again, all before the first change is handled.
+
+- NVDA: its UI Automation rate limiter, when it merges the two selection changes, leaves them in the first one's place (`nvdaHelper/local/UIAEventLimiter/rateLimitedEventHandler.cpp` 46 to 51), so the selection is said and then the name.
+- Verbatim (the rewrite's Core): merges them into the later place, so the name is said and then the selection.
+
+What users hear: the same words in the other order. Found by reading the code; not heard in an application.
+
+To be matched by its item in [the text phase](../roadmap/text.md).
+
+**Pending** (Claude, 2026-12-26).
+
 ### Typing in a classic text field Verbatim cannot read yet
 
 NVDA says the new value of a field with the edit role, in a window class it does not know, that has neither IAccessible2 text nor a system caret (`IAccessible.event_valueChange`, `NVDAObjects/IAccessible/__init__.py` 2019 to 2023).
