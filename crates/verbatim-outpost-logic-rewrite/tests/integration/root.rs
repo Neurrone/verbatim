@@ -2,7 +2,6 @@
 //! outpost's stage, its program's run held at its assignment through the
 //! process calls, and the end it gives when the run cannot be held.
 
-// Test code may panic, index, cast and compute freely.
 use std::collections::BTreeSet;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;

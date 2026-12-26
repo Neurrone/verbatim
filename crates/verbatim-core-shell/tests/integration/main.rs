@@ -1,5 +1,6 @@
 //! Core's shell over real pipes and children, and Core's first lines.
 
+// Test code may panic, index, cast and compute freely.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

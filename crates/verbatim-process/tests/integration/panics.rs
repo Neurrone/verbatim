@@ -11,7 +11,6 @@
 //! lock check aborts in the hook before anything unwinds, or at its catch
 //! with no hook.
 
-// Tests may panic and expect freely.
 use std::io::{Read as _, Write as _};
 use std::num::{NonZeroU32, NonZeroU64};
 use std::os::windows::io::AsRawHandle as _;

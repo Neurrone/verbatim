@@ -4,7 +4,6 @@
 //! No call is made and no world is read: what a worker's
 //! calls find is the answer the test gives its job.
 
-// Test code may panic, index, cast and compute freely.
 mod barriers;
 mod keeping;
 mod rig;

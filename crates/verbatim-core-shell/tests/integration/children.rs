@@ -7,7 +7,6 @@
 //! The readers' executables must be built first:
 //! `cargo build -p verbatim-reader-windows --bins`.
 
-// Test code may panic, index, cast and compute freely.
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};

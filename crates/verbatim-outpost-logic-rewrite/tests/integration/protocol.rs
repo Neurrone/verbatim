@@ -1,8 +1,6 @@
 //! The protocol's rules for an outpost, each effect asserted: the test is
 //! its Core, its workers and its registration thread.
 
-// Test code may panic, index, cast and compute freely.
-
 use crate::served::{
     Did, Given, NEXT, NODE_WINDOW, READING, Served, answered, element, ending, ending_worked,
     failed, focus, followed, found, gave, hang, idle, kept_by, kept_by_root, missing, node_read,

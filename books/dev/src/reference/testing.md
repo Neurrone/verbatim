@@ -148,7 +148,7 @@ A third-party crate the covered crates call gets the same check when it is added
 - `serde_json` 1.0.150: deterministic while its `preserve_order` feature is off, which nothing enables.
 - `vte` 0.15.0: deterministic while its `ansi` feature, the one with a clock read, is off, which nothing enables.
 - `tracing` 0.1.44: its dispatcher is global state that decides only whether an event is written, so the scan forbids asking it whether one is enabled.
-- `proptest` 1.12.0: deterministic as called, from `random_config()`, which fixes the seed and turns off failure files, forks and timeouts; its default configuration reads the environment, so the scan forbids it.
+- `proptest` 1.12.0: deterministic as called, from `random_config()`, which fixes the seed and turns off failure files; its default configuration reads the environment, so the scan forbids it.
 
 Limits: the verdicts on `serde_json` and `vte` rest on features nothing enables, which `workspace-hack` could unify in, though neither would make a result depend on anything but its input; a `tracing` field with a side effect would make the logic depend on the subscriber, which is a review rule; and the idle barrier and the GUI's lifecycle stay outside the covered crates.
 

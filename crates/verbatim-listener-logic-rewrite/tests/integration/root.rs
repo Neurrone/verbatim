@@ -3,7 +3,6 @@
 //! listener steps it, each of the shell's inputs stepped as the listener's,
 //! a failed start ending it, and a due as the shell's defect.
 
-// Test code may panic, index, cast and compute freely.
 use std::collections::BTreeSet;
 
 use serde::Serialize;

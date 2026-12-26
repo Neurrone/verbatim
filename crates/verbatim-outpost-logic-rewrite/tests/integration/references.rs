@@ -2,8 +2,6 @@
 //! (ADR 0007, "The rewrite", "Where state lives"): the
 //! test is its Core and its workers.
 
-// Test code may panic, index, cast and compute freely.
-
 use crate::served::{
     Did, Given, READING, Served, answered, chunks, element, focus, followed, found, gave, kept_by,
     kept_by_root, line, node_read, told,

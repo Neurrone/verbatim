@@ -8,7 +8,6 @@
 //! stream (`crates/verbatim-text/tests/terminal_oracle.rs`); an accepting
 //! rule that can break without failing those has a test here.
 
-// Test code may panic, index, cast and compute freely.
 mod held;
 mod lost_text;
 mod readers;

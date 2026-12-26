@@ -1,6 +1,7 @@
 //! The outpost's protocol rules, what it keeps, and its root as its shell
 //! steps it.
 
+// Test code may panic, index, cast and compute freely.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

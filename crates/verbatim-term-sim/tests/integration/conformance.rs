@@ -3,7 +3,6 @@
 //! Terminal were, their answers compared field by field with the
 //! expectations recorded from them.
 
-// Test code may panic, index, cast and compute freely.
 #![expect(
     clippy::disallowed_methods,
     reason = "reads the conformance corpus: listed under the determinism rule's exceptions"

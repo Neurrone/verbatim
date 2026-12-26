@@ -1,6 +1,7 @@
 //! The simulated terminal checked against the real ones, and its oracle
 //! against readers whose faults are known.
 
+// Test code may panic, index, cast and compute freely.
 #![allow(
     clippy::arithmetic_side_effects,
     clippy::as_conversions,

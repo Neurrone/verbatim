@@ -4,7 +4,6 @@
 //! threads' is the reducer's start, sent by the main thread and taken by
 //! Core's thread.
 
-// Test code may panic, index, cast and compute freely.
 use std::num::NonZeroU32;
 use verbatim_recording::recorder::route::Route;
 use verbatim_recording::recorder::testing::TestLines as _;

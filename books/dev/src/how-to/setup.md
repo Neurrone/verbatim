@@ -395,11 +395,12 @@ Most of a debug build is debug information (PDBs) and incremental
 compilation state, and every test binary carries its own PDB holding
 everything it links. Three choices keep that down. The debug information
 kept is only line tables, and none for third-party crates (above). A
-package's integration tests are one program, `tests/integration/main.rs`,
-with a module for each subject, and a library or program with no unit test
-has `test = false` in its manifest, which `cargo xtask ci` refuses once one is
-added to it; a test has a program of its own only where it sets something of
-the whole process, runs without libtest, or is run by its program's name.
+package's integration tests are one program: with several subjects, each is a
+module of `tests/integration/main.rs`, and a single test file keeps its own
+name. A library or program with no unit test has `test = false` in its
+manifest, which `cargo xtask ci` refuses once one is added to it; a test has a
+program of its own only where it sets something of the whole process, runs
+without libtest, or is run by its program's name.
 The end-to-end suite is one test binary,
 `crates/verbatim-e2e/tests/e2e.rs`, rather than one per scenario, since
 each one linked the whole harness; it makes one test of each scenario

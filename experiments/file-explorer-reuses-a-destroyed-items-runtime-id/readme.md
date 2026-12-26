@@ -33,7 +33,7 @@ NVDA treats a focus event as a duplicate only while the last focus still has the
 
 ### Reproduction test
 
-No test reproduces File Explorer's fault. mockapp's `take-runtime-id` command imitates it, and `share-runtime-id` gives a live element's runtime id to another. `a_focus_event_answers_for_each_kept_element_with_its_runtime_id` in `crates/verbatim-listener-logic-rewrite/tests/protocol/keeping.rs` tests the listener's read of each kept element, and `a_return_to_the_last_focus_accepted_behind_a_newer_focus_is_said` in `crates/verbatim-core-rewrite/src/tests/focus.rs` Core's judgement of a repeat.
+No test reproduces File Explorer's fault. mockapp's `take-runtime-id` command imitates it, and `share-runtime-id` gives a live element's runtime id to another. `a_focus_event_answers_for_each_kept_element_with_its_runtime_id` in `crates/verbatim-listener-logic-rewrite/tests/integration/protocol/keeping.rs` tests the listener's read of each kept element, and `a_return_to_the_last_focus_accepted_behind_a_newer_focus_is_said` in `crates/verbatim-core-rewrite/src/tests/focus.rs` Core's judgement of a repeat.
 
 ### Evidence
 

@@ -13,7 +13,6 @@
 //! `start::start` with the recording its line names: the parent's copy
 //! holds the child's start lines.
 
-// Tests may panic and expect freely.
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::num::{NonZeroU32, NonZeroU64};
