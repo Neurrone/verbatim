@@ -240,7 +240,7 @@ struct Host {
     messages: EventReader,
     /// Read and not yet taken, in order.
     read: VecDeque<FromHost>,
-    _contained: Contained,
+    contained: Contained,
 }
 
 impl Host {
@@ -268,7 +268,7 @@ impl Host {
             commands: EventWriter::new(commands).expect("a writer"),
             messages: EventReader::new(messages, PIPE_BUFFER as usize).expect("a reader"),
             read: VecDeque::new(),
-            _contained: contained,
+            contained,
         };
         let first = host.next();
         assert!(matches!(first, FromHost::Ready(_)), "{first:?}");
@@ -277,6 +277,14 @@ impl Host {
 
     fn onecore() -> Self {
         Self::start(&host_exe(), "onecore")
+    }
+
+    /// Ends the host and waits until it has exited, for a test that then
+    /// removes its executable, which Windows refuses while it runs.
+    fn end(self) {
+        self.contained.terminate().expect("the host is ended");
+        let ended = self.contained.wait_for_exit(LIMIT);
+        assert!(ended, "the host exits once it is ended");
     }
 
     /// Writes `messages` in one write, and waits until the host has read it.
@@ -547,7 +555,7 @@ fn espeak_ng_speaks_from_a_folder_with_a_non_ascii_name() {
     std::fs::copy(&built, &exe).expect("copies the host");
     let mut host = Host::start(&exe, "espeak");
     let told = host.speak(1, text("hello"));
-    drop(host);
+    host.end();
     drop(folder);
     assert!(!samples(&told).is_empty(), "eSpeak NG speaks");
 }
