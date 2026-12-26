@@ -12,6 +12,7 @@ use verbatim_core_shell_logic::not_ended::{Child, NotEnded};
 use verbatim_core_shell_logic::speech::{AUDIO_DROPPED, DroppedAudio, UNPLAYED};
 use verbatim_model::UtteranceId;
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit};
+use verbatim_recording::date::civil;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{
     ExitLine, GenerationLine, Got, KeysUnrecorded, Kind, Recorded, Returned, Sent, Typed,
@@ -32,10 +33,38 @@ pub fn told<'a>(logs: impl Iterator<Item = &'a Log>) -> Vec<String> {
         return vec!["For debugging, not compared: nothing to list.".to_owned()];
     }
     let heading = format!(
-        "For debugging, not compared, in milliseconds from the recording's first line, at {start} microseconds since 1970:"
+        "For debugging, not compared, in milliseconds from the recording's first line, on {}:",
+        dated(start)
     );
     let lines = gathered.iter().map(|each| each.told(start));
     std::iter::once(heading).chain(lines).collect()
+}
+
+/// The time `at`, in microseconds since 1970, as a date and a time to the second.
+fn dated(at: u64) -> String {
+    const MONTHS: [&str; 12] = [
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+    ];
+    let seconds = at / 1_000_000;
+    let (year, month, day) = civil(seconds / 86_400);
+    let month = MONTHS.iter().zip(1..).find(|(_, number)| *number == month);
+    let month = month.map_or("", |(name, _)| *name);
+    let (hour, minute) = (seconds / 3_600 % 24, seconds / 60 % 60);
+    format!(
+        "{day} {month} {year} at {hour:02}:{minute:02}:{:02} UTC",
+        seconds % 60
+    )
 }
 
 /// Those that say the same, together.
@@ -427,4 +456,22 @@ fn refused(code: Option<i32>) -> String {
 fn counted(count: u64, what: &str) -> String {
     let plural = if count == 1 { "" } else { "s" };
     format!("{count} {what}{plural}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dated;
+
+    #[test]
+    fn a_time_is_told_as_a_date_and_a_time_to_the_second() {
+        assert_eq!(dated(0), "1 January 1970 at 00:00:00 UTC");
+        assert_eq!(
+            dated(951_786_123_999_999),
+            "29 February 2000 at 01:02:03 UTC"
+        );
+        assert_eq!(
+            dated(1_798_317_381_000_000),
+            "26 December 2026 at 20:36:21 UTC"
+        );
+    }
 }

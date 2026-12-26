@@ -9,7 +9,8 @@
 //! ([`load`]), what a loaded log's threads ended with, for tests of real
 //! runs ([`closes`]), finalizing the logs once their processes ended ([`finalize`]),
 //! what they may say of each other ([`pairs`]), the scenario
-//! runner's markers ([`markers`]), and the video's own file ([`video`]).
+//! runner's markers ([`markers`]), the video's own file ([`video`]), and the
+//! calendar date of a time ([`date`]).
 //!
 //! Tier: vocabulary, of original code; it builds on every host. Start reading at `Recorder`, then `load`, `finalize` and `pairs`.
 //!
@@ -50,6 +51,7 @@ pub mod account;
 pub use verbatim_windows_calls::blob;
 pub mod closes;
 pub mod copying;
+pub mod date;
 pub mod dump;
 pub mod extra;
 pub mod files;
