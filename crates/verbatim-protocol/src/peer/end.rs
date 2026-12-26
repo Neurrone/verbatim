@@ -204,6 +204,7 @@ pub const FAST_FAIL: u32 = 0xC000_0409;
 /// the codes Core's shell has always ended with
 /// (ADR 0010, "The guardian").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CoreEnd {
     /// A quit, or a stop event of the guardian's obeyed: code 0.
     Stopped,
@@ -262,6 +263,7 @@ pub const ENDED_BY_GUARDIAN: u32 = 0x5647_0000;
 /// Why Core's process ended, as the guardian parses its exit code once
 /// (ADR 0010, "The guardian").
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum CoreExit {
     /// Core ended itself, for this reason.
     Ended(CoreEnd),

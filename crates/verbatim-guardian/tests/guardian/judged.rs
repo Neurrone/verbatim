@@ -55,7 +55,7 @@ pub fn of(log: &Log) -> Vec<String> {
 /// The end of a Core that quit, asked to.
 pub fn quit_line(n: u32) -> String {
     format!(
-        r#"end {n} {{"ended":{{"exited":{{"Ended":"Stopped"}}}},"asked":{{"stop":"exit"}},"session":"going","counted":null,"then":"exit"}}"#
+        r#"end {n} {{"ended":{{"exited":{{"ended":"stopped"}}}},"asked":{{"stop":"exit"}},"session":"going","counted":null,"then":"exit"}}"#
     )
 }
 
@@ -63,7 +63,7 @@ pub fn quit_line(n: u32) -> String {
 /// the breaker holds.
 fn crash_line(n: u32, counted: u32, then: &str) -> String {
     format!(
-        r#"end {n} {{"ended":{{"exited":{{"Crashed":3221225477}}}},"asked":"unasked","session":"going","counted":{counted},"then":"{then}"}}"#
+        r#"end {n} {{"ended":{{"exited":{{"crashed":3221225477}}}},"asked":"unasked","session":"going","counted":{counted},"then":"{then}"}}"#
     )
 }
 
