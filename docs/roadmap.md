@@ -26,10 +26,10 @@ A narrow slice that shows whether the rewrite meets its goals, and the foundatio
 
 ### Compile times
 
-Shorter builds after an edit, for a new worktree and on GitHub, before the phases that build the most.
+Shorter builds after an edit, for a new worktree and on GitHub, before the phases that build the most. It is closed: builds after an edit and a push's checks on GitHub take about half as long as before.
 
 - Depends on: the skeleton, and a machine on which nothing else builds while it measures.
-- Exit: each change listed is measured, and kept or ruled out with its figure; Dickson has decided on Mr Boxington and sccache.
+- Exit, met: each change listed is measured, and kept or ruled out with its figure; Dickson has decided on Mr Boxington and sccache, and adopts neither.
 - [Compile times](roadmap/compile-times.md).
 
 ### Commands' keys and saved settings
