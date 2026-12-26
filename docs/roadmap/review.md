@@ -6,6 +6,34 @@ Rules: NVDA's behaviour in [review modes](../nvda/review-modes.md) and [speech](
 
 ## The work
 
+### The shared questions
+
+What NVDA's features ask of a control or a text, each question written once and used by every command that asks it. This comes before the commands below, which use most of them. A question tells of a miss and leaves what is said of it to its caller.
+
+- [ ] Two questions, each built with the first command that uses it: "move there and get its facts", a control reached from another with what is said of it; and "text one step away, with its new place", the unit read and where the caret or the review cursor is then.
+- [ ] Then the general form tried again on those commands: a feature names several questions, sends them in one trip and has each answer taken out. It is adopted if the commands and the form together get shorter. Over the callers of today it took 50 lines from them and cost 41 of its own. It must refuse a caret's place from one trip in another, which that form let through.
+
+Ten questions are 83% of what NVDA's features and app modules ask, counted by reading them: 411 uses in 263 functions, browse mode's included. By their uses:
+
+- The facts of a control: 102, half of them in app modules.
+- A control at a path from another, such as its parent or the next: 54, 37 of them with facts.
+- The text at the caret: 41.
+- The text at a place: 39.
+- The selection: 26.
+- Text moved by a unit, with its new place: 18.
+- The nearest ancestor that fits: 17.
+- Setting the caret or the selection: 16.
+- Giving a control the focus: 16.
+- The controls below one: 14, 10 of them in app modules.
+
+These are alike and stay apart, since taking one for the other says something wrong:
+
+- The caret, and a kept place such as the review cursor's.
+- A move by line, and one by character.
+- Nothing selected, and a selection that cannot be read.
+- The parent, and the container NVDA presents a control in.
+- The raw view, and the simple one.
+
 ### NVDA's review and navigation
 
 - [ ] `reviewMode_next`: Switches to the next review mode (e.g. object, document or screen) and positions the review position at the point of the navigator object. `nvda/source/globalCommands.py:1455`. Traversal: typed-protocol site 12.

@@ -18,31 +18,11 @@ Full web, with every feature of the old product restored, by 2027-01-31.
 
 ### Skeleton
 
-A narrow slice that shows whether the rewrite meets its goals, and the foundation for everything else. Its processes, Core's queue, recording and replay, containment and tooling are built. So are the common reads, the text read with its controls and formatting, the changes of a focused classic control, and the scenarios recorded again. It is closed: its goals are measured, and the 2-times target is missed, which the study below takes up (Dickson, 2026-12-26).
+A narrow slice that shows whether the rewrite meets its goals, and the foundation for everything else. Its processes, Core's queue, recording and replay, containment and tooling are built. So are the common reads, the text read with its controls and formatting, the changes of a focused classic control, and the scenarios recorded again. It is closed: its goals are measured, and the 2-times target is missed (Dickson, 2026-12-26).
 
 - Depends on: the decisions of record; Dickson's approval of the text answer's new shape.
 - Exit, met: every item checked or ruled; three features built in the phase measured against the 2-times target; the scenarios recorded again after the last foundation, replayed on every push and run live on Dickson's machine.
 - [Skeleton](roadmap/skeleton.md).
-
-### Why a feature costs its lines
-
-A study, before any other piece, of why a feature's own code is several times NVDA's, and what would lower it (Dickson, 2026-12-26). [The count that showed it](../experiments/feature-size/readme.md) is of three features the skeleton built: a change on a focused classic control, which is to be counted again first, a selection's changes, and the table and headers of a focused cell. It looks at the type and accessors each kind of change has, at a property declared in five places, at the finding and updating of what Core keeps of a control, at a comparison written in several forms, and at the number of files a feature touches outside its folder. Beside the property table (`crates/verbatim-model/src/property/table.rs`), these lists of properties are still written by hand:
-
-- The `cached` table, and the matches `uia` and `msaa` (`crates/verbatim-reader-rules-rewrite/src/api_reads.rs`).
-- The match of what a plain window answers (`crates/verbatim-reader-rules-rewrite/src/values.rs`).
-- The properties NVDA has no name for, `Unnamed` (`crates/verbatim-core-rewrite/src/machinery/named.rs`).
-- `ValueKind`, with `PropertyValue` and its `kind()` (`crates/verbatim-model/src/property.rs` and `property/value.rs`).
-- The matrix's rows (`crates/verbatim-protocol/matrix.txt`).
-
-Then a study of how facts are represented and kept, for the whole rewrite (Dickson, 2026-12-26), because each feature describes, remembers and asks for its own facts beside the shared machinery. The process split is not in question. It starts from the trials of the first study's proposals, on real code, and holds:
-
-- Every fact that crosses a process or is kept in Core, with each shape it takes and what that shape is for.
-- Every rule or mechanism written more than once.
-- Two or three designs for keeping a fact and asking for one, tested against the three features, the review cursor, browse mode and [the extension design](design/extensions.md), which none may make harder to build.
-- One design for Dickson to approve, with the order to build it in.
-
-- Depends on: the skeleton.
-- Exit: each proposal names the lines it saves in those features, what every later feature saves, and the behaviour and checks it keeps; Dickson has decided which are built, and those are built before the next piece.
 
 ### Compile times
 
