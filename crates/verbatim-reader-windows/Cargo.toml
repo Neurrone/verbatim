@@ -19,10 +19,12 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 [[bin]]
 name = "verbatim-listener-rewrite"
 path = "src/bin/listener.rs"
+test = false
 
 [[bin]]
 name = "verbatim-outpost-rewrite"
 path = "src/bin/outpost.rs"
+test = false
 
 [dev-dependencies]
 serde.workspace = true

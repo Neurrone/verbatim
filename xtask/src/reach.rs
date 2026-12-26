@@ -55,11 +55,15 @@
 //! literal `<program>.exe` naming another package's program must be
 //! declared, and every declaration must name one.
 //!
+//! The same check of the manifests refuses a test in a target whose
+//! manifest leaves it out of the tests ([`untested`]).
+//!
 //! The graph is `cargo metadata`'s with all features, read by
 //! [`crate::tiers::Graph`].
 
 mod manifests;
 mod reads;
+mod untested;
 mod workspace;
 
 use std::collections::{BTreeMap, BTreeSet};

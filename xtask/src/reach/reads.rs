@@ -6,6 +6,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::Read;
+use super::untested::untested;
 use super::workspace::{Workspace, is_at_or_under};
 
 /// Each string literal in `source`, between unescaped double quotes, with
@@ -213,14 +214,17 @@ pub fn reads(
 }
 
 /// The check `ci` and `check` run among the repository checks: every
-/// member's `runs` matches the programs its code names.
+/// member's `runs` matches the programs its code names, and no target left
+/// out of the tests holds one ([`untested`]).
 ///
 /// # Errors
 ///
 /// Each contradiction, or why the workspace could not be read.
 pub fn check_runs(root: &Path, metadata: &Value) -> Result<(), String> {
     let workspace = Workspace::from_metadata(metadata)?;
-    let problems = undeclared_runs(&workspace, &sources(root, &workspace)?);
+    let sources = sources(root, &workspace)?;
+    let mut problems = undeclared_runs(&workspace, &sources);
+    problems.extend(untested(metadata, &sources));
     if problems.is_empty() {
         Ok(())
     } else {

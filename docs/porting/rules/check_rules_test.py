@@ -359,7 +359,7 @@ class Tests(unittest.TestCase):
 
     def test_the_parser_and_this_check_agree(self):
         """On every case of the parser: whether the file loads, and what is said of its one mistake."""
-        folder = HERE.parents[2] / "crates/verbatim-extension-rules/tests/cases"
+        folder = HERE.parents[2] / "crates/verbatim-extension-rules/tests/integration/cases"
         for name in ("valid.txt", "broken.txt"):
             for case in (folder / name).read_text(encoding="utf-8").strip().split("\n\n"):
                 title, line, *refusal = case.split("\n")

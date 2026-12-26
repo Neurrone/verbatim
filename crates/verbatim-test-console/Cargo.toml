@@ -6,6 +6,19 @@ edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
+[lib]
+test = false
+
+[[bin]]
+name = "verbatim-console-client"
+path = "src/bin/verbatim-console-client.rs"
+test = false
+
+[[bin]]
+name = "verbatim-stream-test"
+path = "src/bin/verbatim-stream-test/main.rs"
+test = false
+
 [dependencies]
 windows.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }

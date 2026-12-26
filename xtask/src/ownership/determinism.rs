@@ -20,7 +20,7 @@ const EXCEPTIONS: [&str; 4] = [
     "crates/verbatim-text/tests/terminal_cost.rs",
     MINT_TEST,
     "crates/verbatim-term-sim/src/conformance.rs",
-    "crates/verbatim-term-sim/tests/conformance.rs",
+    "crates/verbatim-term-sim/tests/integration/conformance.rs",
 ];
 
 /// The reducer rigs of Core, the outpost and the listener, and the reader
@@ -31,8 +31,8 @@ const EXCEPTIONS: [&str; 4] = [
 /// abort every test (Claude, 2026-12-07).
 const RIGS: [&str; 5] = [
     "crates/verbatim-core-rewrite/src/tests/rig.rs",
-    "crates/verbatim-outpost-logic-rewrite/tests/served/mod.rs",
-    "crates/verbatim-listener-logic-rewrite/tests/protocol/rig.rs",
+    "crates/verbatim-outpost-logic-rewrite/tests/integration/served/mod.rs",
+    "crates/verbatim-listener-logic-rewrite/tests/integration/protocol/rig.rs",
     "crates/verbatim-reader-rules-rewrite/src/rig.rs",
     "crates/verbatim-reader-rules-rewrite/src/scripted.rs",
 ];
@@ -560,7 +560,7 @@ mod tests {
         for path in [
             "crates/verbatim-core-rewrite/src/a.rs",
             "crates/verbatim-core-rewrite/src/tests/effects.rs",
-            "crates/verbatim-listener-logic-rewrite/tests/protocol/main.rs",
+            "crates/verbatim-listener-logic-rewrite/tests/integration/protocol.rs",
         ] {
             assert_eq!(
                 determinism_findings(path, source),

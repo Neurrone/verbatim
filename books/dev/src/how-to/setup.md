@@ -385,16 +385,22 @@ page is listed in its book's `SUMMARY.md`, or `cargo xtask docs` fails.
 
 Most of a debug build is debug information (PDBs) and incremental
 compilation state, and every test binary carries its own PDB holding
-everything it links. Two choices keep that down. The debug information
-kept is only line tables, and none for third-party crates (above). The end-to-end suite is one test binary,
+everything it links. Three choices keep that down. The debug information
+kept is only line tables, and none for third-party crates (above). A
+package's integration tests are one program, `tests/integration/main.rs`,
+with a module for each subject, and a library or program with no unit test
+has `test = false` in its manifest, which `cargo xtask ci` refuses once one is
+added to it; a test has a program of its own only where it sets something of
+the whole process, runs without libtest, or is run by its program's name.
+The end-to-end suite is one test binary,
 `crates/verbatim-e2e/tests/e2e.rs`, rather than one per scenario, since
 each one linked the whole harness; it makes one test of each scenario
 file, so a new scenario is a scenario file, never a test file of its own
 under `tests/`.
 
 On x64, a clean build of everything the tests run (`cargo build --workspace
---tests` with the programs they start) is about 9.8 GB, 4.2 GB of it
-incremental state and 3.3 GB PDBs. Without incremental state it would be half
+--tests` with the programs they start) is about 9.3 GB, 4.1 GB of it
+incremental state and 2.9 GB PDBs. Without incremental state it would be half
 that, but a build after an edit took two and a half times as long, so local
 builds keep it; GitHub's, always clean, have none (`CARGO_INCREMENTAL=0`).
 
