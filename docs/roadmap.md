@@ -39,7 +39,7 @@ Then a study of how facts are represented and kept, for the whole rewrite (Dicks
 
 - Every fact that crosses a process or is kept in Core, with each shape it takes and what that shape is for.
 - Every rule or mechanism written more than once.
-- Two or three designs for keeping a fact and asking for one, tested against the three features, the review cursor and browse mode.
+- Two or three designs for keeping a fact and asking for one, tested against the three features, the review cursor, browse mode and [the extension design](design/extensions.md), which none may make harder to build.
 - One design for Dickson to approve, with the order to build it in.
 
 - Depends on: the skeleton.
