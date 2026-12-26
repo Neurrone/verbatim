@@ -2,6 +2,7 @@
 //! design's "Rules per input" and per cell where the states differ.
 
 mod cells;
+mod commits;
 mod detached;
 mod kept;
 mod refused;

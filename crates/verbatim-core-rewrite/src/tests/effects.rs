@@ -26,8 +26,8 @@ use super::{APP, CHILD, INTEGRITY, OTHER, OWN};
 use crate::machinery::settings::{ProfileName, Stack};
 use crate::probe::{self, Job};
 use crate::{
-    AppOutpost, Core, Cx, Decision, Effect, GaveUp, Input, Integrity, Leaving, Peer, Speech,
-    ToChild,
+    AppOutpost, Core, Cx, Decision, Defect, Effect, GaveUp, Input, Integrity, Leaving, Peer,
+    Speech, ToChild,
 };
 
 impl Rig {
@@ -133,7 +133,10 @@ impl Rig {
                 // A chain's link is in `logged` alone. A list's run, a defect and a missing foreground each go to
                 // their own record; every other decision is a line a test reads.
                 if let Decision::Defect(defect) = decision {
-                    assert_eq!(self.defects.pop(), Some(defect));
+                    match self.carried.checked_sub(1) {
+                        Some(left) if matches!(defect, Defect::Carried(..)) => self.carried = left,
+                        _ => assert_eq!(self.defects.pop(), Some(defect)),
+                    }
                 } else if let Decision::NoForeground(why) = decision {
                     self.no_foreground.push(why);
                 } else if matches!(

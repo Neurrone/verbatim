@@ -73,6 +73,10 @@ pub(super) struct Rig {
     /// The defects a test expects, the next last, which the rig's end fails
     /// on if any never came.
     pub(super) defects: Vec<Defect>,
+    /// How many reports are to come that a job carried what it read across a
+    /// commit made ahead of the queue, which the rig's end fails on if any
+    /// never came.
+    pub(super) carried: usize,
     /// Whether the next message a peer sends answers or follows a request
     /// that has ended, as a test says ([`Rig::late`]).
     late: bool,
@@ -320,6 +324,7 @@ impl Rig {
             outposts_ended: Vec::new(),
             ran: Vec::new(),
             defects: Vec::new(),
+            carried: 0,
             late: false,
             silent: BTreeSet::new(),
             deaf: BTreeSet::new(),
@@ -597,6 +602,7 @@ impl Drop for Rig {
         let decisions: Vec<_> = self.decisions.iter().map(decision).collect();
         let ended: Vec<_> = self.outposts_ended.iter().map(outpost_ended).collect();
         let unread = (decisions, ended, &self.defects);
+        assert_eq!(self.carried, 0, "reports of facts carried across a commit");
         assert!(
             unread.0.is_empty() && unread.1.is_empty() && unread.2.is_empty(),
             "decisions, outpost endings and expected defects no test read: {unread:#?}"

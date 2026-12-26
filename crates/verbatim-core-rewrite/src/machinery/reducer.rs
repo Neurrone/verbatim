@@ -438,6 +438,13 @@ impl Reducer {
         Ref::map(self.shared.borrow(), |shared| &shared.core)
     }
 
+    /// Changes Core's records with no entry of the queue, as an input handled
+    /// ahead of the queue does.
+    #[cfg(test)]
+    pub(crate) fn change_ahead(&self, change: impl FnOnce(&mut Core)) {
+        change(&mut self.shared.borrow_mut().core);
+    }
+
     /// When the earliest timer is due, and whether it ends a job's sleep.
     #[must_use]
     pub fn next_due(&self) -> Option<Wake> {
