@@ -98,33 +98,34 @@ fn happened(log: &Log) -> Vec<(u64, Told)> {
     let mut all = Vec::new();
     for numbered in &log.lines {
         let line = &numbered.line;
-        let found = match &line.kind {
-            Kind::Speech(speech) => of_speech(speech, core_of(log.id)),
-            Kind::Send(Sent::Hand { route, item }) => of_hand(*route, item.text()),
-            Kind::Pass(pass) if pass.underrun => Ok(vec![Told::once(
-                "The audio device ran dry with sound waiting",
-                None,
-            )]),
-            Kind::Typed(Typed(Call::Shell(call))) => {
-                if let Some(sending) = Sending::of(call) {
-                    calls.insert(numbered.n, sending);
-                }
-                continue;
+        let found = if let Kind::Speech(speech) = &line.kind {
+            of_speech(speech, &core_of(log.id))
+        } else if let Kind::Send(Sent::Hand { route, item }) = &line.kind {
+            of_hand(*route, item.text())
+        } else if let Kind::Pass(pass) = &line.kind
+            && pass.underrun
+        {
+            let what = "The audio device ran dry with sound waiting";
+            Ok(vec![Told::once(what, None)])
+        } else if let Kind::Typed(Typed(Call::Shell(call))) = &line.kind {
+            if let Some(sending) = Sending::of(call) {
+                calls.insert(numbered.n, sending);
             }
-            Kind::Returned(Returned { call, answer }) => match calls.remove(call) {
-                Some(sending) => sending.answered(answer.text()),
-                None => continue,
-            },
-            Kind::Generation(GenerationLine::Start { n, pid, .. }) => {
-                cores.insert(*pid, *n);
-                continue;
-            }
+            continue;
+        } else if let Kind::Returned(Returned { call, answer }) = &line.kind
+            && let Some(sending) = calls.remove(call)
+        {
+            sending.answered(answer.text())
+        } else if let Kind::Generation(GenerationLine::Start { n, pid, .. }) = &line.kind {
+            cores.insert(*pid, *n);
+            continue;
+        } else if let Kind::Exit(exit) = &line.kind
             // Its line is written at each read of its code: the first is told.
-            Kind::Exit(exit) => match cores.remove(&exit.pid) {
-                Some(core) => Ok(vec![of_exit(core, exit)]),
-                None => continue,
-            },
-            _ => continue,
+            && let Some(core) = cores.remove(&exit.pid)
+        {
+            Ok(vec![of_exit(core, exit)])
+        } else {
+            continue;
         };
         let found = found.unwrap_or_else(|error| {
             let what = format!("Line {} of {} cannot be read: {error}", numbered.n, log.id);
@@ -199,7 +200,7 @@ struct HostEnd {
 }
 
 /// What a `speech` line of Core's, `core`, tells.
-fn of_speech(speech: &Recorded, core: String) -> Read {
+fn of_speech(speech: &Recorded, core: &str) -> Read {
     fn read<T: DeserializeOwned>(speech: &Recorded) -> serde_json::Result<T> {
         serde_json::from_str(speech.item.text())
     }
@@ -259,61 +260,58 @@ fn of_speech(speech: &Recorded, core: String) -> Read {
 
 /// What a hand-off on `route` of the content `item` tells.
 fn of_hand(route: Route, item: &str) -> Read {
-    match route {
-        Route::ChildNotEnded => {
-            let NotEnded {
-                child,
-                pid,
-                os_error,
-            } = serde_json::from_str(item)?;
-            let child = match child {
-                Child::Reader(generation) => format!("reader {}", generation.0.0),
-                Child::Host(host) => format!("synthesizer host {}", host.0),
-            };
-            let what = format!("Windows would not end {child}: {}", refused(os_error));
-            Ok(vec![Told::once(what, Some(format!("Process {pid}")))])
-        }
-        Route::KeysUnrecorded => {
-            let KeysUnrecorded {
+    if route == Route::ChildNotEnded {
+        let NotEnded {
+            child,
+            pid,
+            os_error,
+        } = serde_json::from_str(item)?;
+        let child = match child {
+            Child::Reader(generation) => format!("reader {}", generation.0.0),
+            Child::Host(host) => format!("synthesizer host {}", host.0),
+        };
+        let what = format!("Windows would not end {child}: {}", refused(os_error));
+        Ok(vec![Told::once(what, Some(format!("Process {pid}")))])
+    } else if route == Route::KeysUnrecorded {
+        let KeysUnrecorded {
+            during_another,
+            with_no_state,
+            panicked_passed,
+            panicked_swallowed,
+        } = serde_json::from_str(item)?;
+        let each = [
+            (
                 during_another,
+                "The keyboard hook passed a key on while still handling another",
+            ),
+            (
                 with_no_state,
+                "The keyboard hook passed a key on, having no state",
+            ),
+            (
                 panicked_passed,
+                "The keyboard hook panicked, and passed the key on",
+            ),
+            (
                 panicked_swallowed,
-            } = serde_json::from_str(item)?;
-            let each = [
-                (
-                    during_another,
-                    "The keyboard hook passed a key on while still handling another",
-                ),
-                (
-                    with_no_state,
-                    "The keyboard hook passed a key on, having no state",
-                ),
-                (
-                    panicked_passed,
-                    "The keyboard hook panicked, and passed the key on",
-                ),
-                (
-                    panicked_swallowed,
-                    "The keyboard hook panicked, and swallowed the key, which Core was to send",
-                ),
-            ];
-            let told = each.into_iter().filter(|(times, _)| *times != 0);
-            Ok(told
-                .map(|(times, what)| Told {
-                    times,
-                    what: what.to_owned(),
-                    detail: None,
-                })
-                .collect())
-        }
-        Route::CoreInbox => {
-            let Some(asked) = asked(item)? else {
-                return Ok(Vec::new());
-            };
-            Ok(vec![Told::once(asked, None)])
-        }
-        _ => Ok(Vec::new()),
+                "The keyboard hook panicked, and swallowed the key, which Core was to send",
+            ),
+        ];
+        let told = each.into_iter().filter(|(times, _)| *times != 0);
+        Ok(told
+            .map(|(times, what)| Told {
+                times,
+                what: what.to_owned(),
+                detail: None,
+            })
+            .collect())
+    } else if route == Route::CoreInbox {
+        let Some(asked) = asked(item)? else {
+            return Ok(Vec::new());
+        };
+        Ok(vec![Told::once(asked, None)])
+    } else {
+        Ok(Vec::new())
     }
 }
 
@@ -356,10 +354,12 @@ enum Sending {
 impl Sending {
     /// The one `call` is, if any.
     const fn of(call: &ShellCall) -> Option<Self> {
-        match call {
-            ShellCall::SendKeys { .. } => Some(Self::Keys),
-            ShellCall::ReleaseAtExit { .. } => Some(Self::Releases),
-            _ => None,
+        if matches!(call, ShellCall::SendKeys { .. }) {
+            Some(Self::Keys)
+        } else if matches!(call, ShellCall::ReleaseAtExit { .. }) {
+            Some(Self::Releases)
+        } else {
+            None
         }
     }
 

@@ -296,8 +296,8 @@ const UNFOUND: &str = "no message of the read holds audio there";
 /// How long `samples` samples in `format` play, in microseconds.
 fn plays_us(format: PcmFormat, samples: usize) -> u64 {
     let samples = u64::try_from(samples).unwrap_or(u64::MAX);
-    let frames = samples / u64::from(format.channels.get());
-    frames.saturating_mul(1_000_000) / u64::from(format.sample_rate.get())
+    let frames = samples / NonZeroU64::from(format.channels);
+    frames.saturating_mul(1_000_000) / NonZeroU64::from(format.sample_rate)
 }
 
 fn now() -> Time {

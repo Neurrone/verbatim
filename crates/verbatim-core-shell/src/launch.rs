@@ -292,6 +292,7 @@ fn start(
 }
 
 /// Writes that Windows would not end the reader of `generation`.
+#[must_use]
 pub fn refused(generation: NonZeroU64, recorder: &'static Recorder) -> EndRefused {
     let by = Carrier::<carrier::Inbox>::of(recorder);
     let child = Child::Reader(PeerGeneration(RequestNumber(generation)));

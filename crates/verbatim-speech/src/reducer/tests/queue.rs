@@ -347,7 +347,7 @@ fn a_part_that_fails_in_the_read_that_brought_its_audio_is_dropped_after_it() {
         generation: part(3),
         message: 0,
         skip: 0,
-        utterance: Some(UtteranceId(3)),
+        utterance: Some(UtteranceId(4)),
     };
     let register = Record::Register {
         generation: part(4),

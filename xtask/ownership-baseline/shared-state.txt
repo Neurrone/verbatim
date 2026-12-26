@@ -68,6 +68,9 @@ crates/verbatim-i18n/src/locale.rs: static LOADER
 # its own; it copies no fact.
 crates/verbatim-ia2/src/sink_hook.rs: static SINKS
 crates/verbatim-input-windows/src/hook.rs: static HOOK_STATE
+# reason: the counts of keys the hook answered with its state out of reach, so they
+# cannot be in that state; they are the hand-off to Core's thread, and copy no fact.
+crates/verbatim-input-windows/src/records.rs: static UNRECORDED
 # reason: the table of registrars on verbatim-uia's registering
 # thread, a thread-local that thread alone reads, holds each reader's
 # registrar between the work items queued to it, which are boxed closures

@@ -524,9 +524,10 @@ impl Outside for Replaying {
     fn tell(&mut self, told: Told) -> Judged {
         match told {
             Told::Decided(decision) => {
-                let found = match &decision {
-                    Decision::Defect(defect) if defect.found_by_core() => Some(*defect),
-                    _ => None,
+                let found = if let Decision::Defect(defect) = &decision {
+                    defect.found_by_core().then_some(*defect)
+                } else {
+                    None
                 };
                 self.decisions.push(decision);
                 if let Some(defect) = found {

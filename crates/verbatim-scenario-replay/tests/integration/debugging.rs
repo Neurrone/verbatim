@@ -40,9 +40,10 @@ fn core(folder: &mut Folder) -> &mut Log {
 fn with(mut folder: Folder, kinds: Vec<Kind>) -> Folder {
     let log = core(&mut folder);
     let mut lines: Vec<Line> = log.lines.iter().map(|line| line.line.clone()).collect();
-    let stops = |line: &Line| matches!(line.kind, Kind::Stopped(_));
-    let at = lines.iter().position(stops).expect("Core stopped");
-    let stopped = lines[at].clone();
+    let stops = |(_, line): &(usize, &Line)| matches!(line.kind, Kind::Stopped(_));
+    let stopped = lines.iter().enumerate().find(stops);
+    let (at, stopped) = stopped.expect("Core stopped");
+    let stopped = stopped.clone();
     let new = kinds.into_iter().map(|kind| Line {
         kind,
         ..stopped.clone()
