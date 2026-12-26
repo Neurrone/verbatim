@@ -160,15 +160,15 @@ fn a_broken_row_fails_the_load() {
 fn a_file_of_another_kind_or_version_is_refused() {
     let (folder, broken) = breaks("recording-db-version", 17);
     let foreign = "not a Verbatim recording, or one made before version 1";
-    let other = "a recording of version 3; this build reads version 2";
-    let old = "a recording of version 0; this build reads version 2";
+    let other = "a recording of version 4; this build reads version 3";
+    let old = "a recording of version 0; this build reads version 3";
     for (sql, why) in [
         ("PRAGMA application_id = 0", foreign),
         (
             "PRAGMA application_id = 0; PRAGMA user_version = 29",
             foreign,
         ),
-        ("PRAGMA user_version = 3", other),
+        ("PRAGMA user_version = 4", other),
         ("PRAGMA user_version = 0; DROP TABLE line", old),
     ] {
         assert_eq!(broken(sql), why, "{sql}");
