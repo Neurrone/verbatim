@@ -9,7 +9,8 @@ use verbatim_input::{
     TestMachine,
 };
 use verbatim_model::stroke::Modifier;
-use verbatim_model::{GestureId, KeySeq, Role};
+use verbatim_model::{GestureId, KeySeq, KeyboardLayout, Role};
+use verbatim_settings::Settings as SettingsFile;
 
 use super::APP;
 use super::behaviours::{commits_ancestry, control};
@@ -747,21 +748,38 @@ fn verbatim_v_runs_show_gui_and_shows_the_menu() {
 fn every_commands_gestures_are_written_normalized() {
     let every = features::COMMANDS.iter().flat_map(|feature| feature.iter());
     for command in every {
-        for raw in command.gestures() {
-            assert_eq!(gesture(raw).as_str(), *raw, "{raw}");
+        for raw in LAYOUTS.iter().flat_map(|file| command.gestures(file)) {
+            assert_eq!(gesture(raw).as_str(), raw, "{raw}");
         }
     }
 }
 
-/// Every command's gesture has the use its command states, so no gesture has
-/// two; the hook's table holds those and no other, and swallows no key of an
-/// edit field's; and keys the old product had commands for pass.
+/// The settings file with each keyboard layout.
+pub(super) static LAYOUTS: std::sync::LazyLock<[SettingsFile; 2]> =
+    std::sync::LazyLock::new(|| {
+        [KeyboardLayout::Desktop, KeyboardLayout::Laptop].map(|layout| {
+            let mut file = SettingsFile::default();
+            file.keyboard.layout = layout;
+            file
+        })
+    });
+
+/// In each keyboard layout every command's gesture has the use its command
+/// states, so no gesture has two; the hook's table holds those and no other,
+/// and swallows no key of an edit field's; and keys the old product had
+/// commands for pass.
 #[test]
 fn the_hooks_gestures_are_every_commands_each_with_one_use() {
-    let hooked = crate::machinery::commands::hook_gestures();
+    for file in LAYOUTS.iter() {
+        one_use_each(file);
+    }
+}
+
+fn one_use_each(file: &SettingsFile) {
+    let hooked = crate::machinery::commands::hook_gestures(file);
     let mut every = std::collections::BTreeSet::new();
     for command in features::COMMANDS.iter().flat_map(|feature| feature.iter()) {
-        for raw in command.gestures() {
+        for raw in command.gestures(file) {
             assert_eq!(
                 hooked.use_of(&gesture(raw)),
                 Some(command.at_hook()),
@@ -785,6 +803,58 @@ fn the_hooks_gestures_are_every_commands_each_with_one_use() {
     ] {
         assert_eq!(hooked.use_of(&gesture(raw)), key_use, "{raw}");
     }
+}
+
+/// The gestures that mean two of `commands` at one layer, in the keyboard
+/// layout of `file`. An edit field's and the global commands' of one gesture
+/// are of two layers, of which the focus's comes first.
+fn doubled(commands: &[&[Command]], file: &SettingsFile) -> Vec<String> {
+    let mut found = std::collections::BTreeMap::new();
+    let mut doubled = Vec::new();
+    for command in commands.iter().flat_map(|feature| feature.iter()) {
+        for raw in command.gestures(file) {
+            let (name, layer) = (command.name(), command.layer());
+            if let Some(other) = found.insert((format!("{layer:?}"), raw), name) {
+                doubled.push(format!("{raw} at {layer:?}: {other:?} and {name:?}"));
+            }
+        }
+    }
+    doubled
+}
+
+/// No gesture means two commands in one keyboard layout, of which the first in
+/// the source would always win.
+#[test]
+fn no_gesture_means_two_commands_in_one_layout() {
+    static RING_TWICE: &[Command] = &[
+        probe_by_layout(1, &["kb:a"], &["kb:b"]),
+        // Each in the other's layout, which is no clash.
+        probe_by_layout(2, &["kb:b"], &["kb:a"]),
+        probe_by_layout(3, &["kb:c"], &["kb:b"]),
+    ];
+    let [desktop, laptop] = &*LAYOUTS;
+    for file in [desktop, laptop] {
+        assert_eq!(doubled(features::COMMANDS, file), [""; 0]);
+    }
+    assert_eq!(doubled(&[RING_TWICE], desktop), [""; 0]);
+    assert_eq!(
+        doubled(&[RING_TWICE], laptop),
+        ["kb:b at Global: Probe(1) and Probe(3)"]
+    );
+}
+
+const fn probe_by_layout(
+    number: u8,
+    desktop: &'static [&'static str],
+    laptop: &'static [&'static str],
+) -> Command {
+    Command::new(
+        CommandName::Probe(number),
+        Scope::Global("by layout", |_cx, _press| Box::pin(async { Ok(()) })),
+        (&[], KeyUse::Swallowed),
+        Flags::DEFAULT,
+    )
+    .by_layout(desktop, laptop)
 }
 
 #[test]

@@ -3,6 +3,7 @@
 
 use verbatim_model::GestureId;
 use verbatim_model::stroke::Modifier;
+use verbatim_settings::Settings as SettingsFile;
 
 use super::{
     AncestryNode, Command, Flags, Gate, Job, OnAncestry, OnFocus, Pressed, Refused, Resolved,
@@ -283,7 +284,8 @@ fn find(
         AncestryNode::Ancestor(ancestor) => At::Ancestor(ancestor, composed),
     });
     let mut layers = ancestry.chain([At::Profiles, At::Global]);
-    layers.find_map(|at| layer(at, gesture, commands, map, say_all))
+    let settings = core.settings.file();
+    layers.find_map(|at| layer(at, gesture, (commands, settings), map, say_all))
 }
 
 /// What `at` binds `gesture` to, a command or an emulation; `None` when it
@@ -295,7 +297,7 @@ fn find(
 fn layer(
     at: At<'_>,
     gesture: &GestureId,
-    commands: &'static [&'static [Command]],
+    (commands, settings): (&'static [&'static [Command]], &SettingsFile),
     map: &UserMap,
     say_all: SayAllAtPress,
 ) -> Option<Found> {
@@ -322,7 +324,7 @@ fn layer(
         }
     }
     let gesture = gesture.as_str();
-    let own = all(commands).filter(|command| command.gestures.contains(&gesture));
+    let own = all(commands).filter(|command| command.gestures(settings).any(|its| its == gesture));
     first_bound(at, own.filter(|command| at.holds(command)), say_all)
 }
 

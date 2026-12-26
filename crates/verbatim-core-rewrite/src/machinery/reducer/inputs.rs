@@ -248,7 +248,8 @@ pub enum Effect {
     ///   second table.
     /// - A test of a Core restored from a checkpoint written after a second table,
     ///   that it numbers its next table after that one.
-    // TODO(port): sent when extensions or the user's map change the commands.
+    // TODO(port): sent when extensions or the user's map change the commands,
+    // and when a command changes the keyboard layout (docs/roadmap/keys.md).
     KeyTable(verbatim_input::GestureMap),
     /// Save the settings file as this, whole.
     Save(Box<verbatim_settings::Settings>),

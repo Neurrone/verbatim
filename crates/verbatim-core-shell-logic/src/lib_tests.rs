@@ -762,7 +762,7 @@ fn the_hooks_first_table_is_given_only_with_its_line_written() {
     assert_eq!(table.generation, TableGeneration::FIRST);
     assert_eq!(
         table.gestures,
-        verbatim_core_rewrite::commands::hook_gestures()
+        verbatim_core_rewrite::commands::hook_gestures(&verbatim_config::Settings::default())
     );
     assert!(table.gestures.iter().next().is_some());
     let written = memory.written().unwrap();

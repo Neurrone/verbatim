@@ -14,8 +14,9 @@ use std::time::Duration;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use verbatim_input::{GestureMap, KeyUse};
-use verbatim_model::GestureId;
+use verbatim_model::{GestureId, KeyboardLayout};
 use verbatim_protocol::peer::{EventKind, Time};
+use verbatim_settings::Settings as SettingsFile;
 
 use super::cx::Cx;
 use super::drain::MayFlush;
@@ -40,12 +41,24 @@ pub struct Command {
     name: CommandName,
     /// Where it applies, and the job it makes there.
     scope: Scope,
-    /// Its gestures, each as [`GestureId::as_str`](verbatim_model::GestureId::as_str) gives it.
-    gestures: &'static [&'static str],
+    /// Its gestures, by the keyboard layouts they belong to.
+    gestures: Gestures,
     /// What the hook does with its gestures' keys.
     at_hook: KeyUse,
     /// How the machinery treats it.
     flags: Flags,
+}
+
+/// A command's gestures, each as
+/// [`GestureId::as_str`](verbatim_model::GestureId::as_str) gives it.
+#[derive(Debug)]
+struct Gestures {
+    /// Those of every layout: NVDA's `kb:`.
+    every: &'static [&'static str],
+    /// Those of the desktop layout alone: NVDA's `kb(desktop):`.
+    desktop: &'static [&'static str],
+    /// Those of the laptop layout alone: NVDA's `kb(laptop):`.
+    laptop: &'static [&'static str],
 }
 
 /// The command named `name`: a feature's, or the fixture's, by which a
@@ -58,8 +71,8 @@ pub(crate) fn named(name: CommandName) -> Option<&'static Command> {
 }
 
 impl Command {
-    /// The command `name`, which applies as `scope` says, run by `gestures`,
-    /// each as [`GestureId::as_str`](verbatim_model::GestureId::as_str) gives it, whose keys the
+    /// The command `name`, which applies as `scope` says, run by `gestures`
+    /// in every keyboard layout, each as [`GestureId::as_str`](verbatim_model::GestureId::as_str) gives it, whose keys the
     /// hook treats as `at_hook` says, and treated as `flags` say.
     ///
     /// Only a command that applies everywhere is
@@ -75,9 +88,31 @@ impl Command {
         Self {
             name,
             scope,
-            gestures,
+            gestures: Gestures {
+                every: gestures,
+                desktop: &[],
+                laptop: &[],
+            },
             at_hook,
             flags,
+        }
+    }
+
+    /// This command, run by `desktop` too in the desktop layout alone, and by
+    /// `laptop` in the laptop layout alone.
+    #[must_use]
+    pub const fn by_layout(
+        self,
+        desktop: &'static [&'static str],
+        laptop: &'static [&'static str],
+    ) -> Self {
+        Self {
+            gestures: Gestures {
+                every: self.gestures.every,
+                desktop,
+                laptop,
+            },
+            ..self
         }
     }
 
@@ -87,10 +122,16 @@ impl Command {
         self.at_hook
     }
 
-    /// Its gestures, each as [`GestureId::as_str`](verbatim_model::GestureId::as_str) gives it.
-    #[must_use]
-    pub const fn gestures(&self) -> &'static [&'static str] {
-        self.gestures
+    /// Its gestures in the keyboard layout `settings` choose, each as
+    /// [`GestureId::as_str`](verbatim_model::GestureId::as_str) gives it. The
+    /// hook's table and [`resolve`] both read them here, so a key the hook
+    /// takes for a command in one layout runs it.
+    pub fn gestures(&self, settings: &SettingsFile) -> impl Iterator<Item = &'static str> {
+        let of_layout = match settings.keyboard.layout {
+            KeyboardLayout::Desktop => self.gestures.desktop,
+            KeyboardLayout::Laptop => self.gestures.laptop,
+        };
+        self.gestures.every.iter().chain(of_layout).copied()
     }
 }
 
@@ -100,27 +141,45 @@ impl Command {
     pub(crate) const fn name(&self) -> CommandName {
         self.name
     }
+
+    /// The layer it is found at.
+    pub(crate) const fn layer(&self) -> Layer {
+        match &self.scope {
+            Scope::Global(..) => Layer::Global,
+            Scope::Profiles(..) => Layer::Profiles,
+            Scope::Focus(is, _) | Scope::FocusOrAncestor(is, _) => Layer::Behaviour(*is),
+        }
+    }
 }
 
-/// The hook's gestures: every command's, with the use the command states, so
-/// that the hook acts on no key Core has no command for. A test over every
-/// command checks that each gesture parses and has one use.
-// TODO(port): the keyboard layout, once a command's gestures differ by it.
+/// The hook's gestures: every command's in the keyboard layout `settings`
+/// choose, with the use the command states, so that the hook acts on no key
+/// Core has no command for. Tests over every command check, in each layout,
+/// that each gesture parses and has one use, and that none means two commands.
 #[must_use]
-pub fn hook_gestures() -> GestureMap {
+pub fn hook_gestures(settings: &SettingsFile) -> GestureMap {
     let commands = features::COMMANDS.iter().flat_map(|layer| layer.iter());
     let gestures = commands.flat_map(|command| {
-        let parsed = command.gestures.iter().map(|raw| GestureId::parse(raw));
+        let parsed = command.gestures(settings).map(GestureId::parse);
         parsed.flatten().map(|gesture| (gesture, command.at_hook))
     });
     gestures.collect()
 }
 
-/// The commands `gesture` runs, by name, for a report.
+/// The commands `gesture` runs in any keyboard layout, by name, for a report.
 #[must_use]
 pub fn run_by(gesture: &str) -> Vec<CommandName> {
     let commands = features::COMMANDS.iter().flat_map(|layer| layer.iter());
-    let run = commands.filter(|command| command.gestures.contains(&gesture));
+    let run = commands.filter(|command| {
+        let Gestures {
+            every,
+            desktop,
+            laptop,
+        } = &command.gestures;
+        [every, desktop, laptop]
+            .iter()
+            .any(|gestures| gestures.contains(&gesture))
+    });
     run.map(|command| command.name).collect()
 }
 
@@ -466,7 +525,11 @@ impl Pressed {
 static FIXTURE: Command = Command {
     name: CommandName::Probe(0),
     scope: Scope::Global("fixture", |_cx, _press| Box::pin(async { Ok(()) })),
-    gestures: &[],
+    gestures: Gestures {
+        every: &[],
+        desktop: &[],
+        laptop: &[],
+    },
     at_hook: KeyUse::Swallowed,
     flags: Flags::DEFAULT,
 };

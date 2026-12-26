@@ -829,7 +829,8 @@ fn a_steps_table_of_keys_is_put_in_force() {
     for _ in 0..2 {
         assert_eq!(shell.devices.table_generation(), expected);
         expected = expected.next();
-        let gestures = verbatim_core_rewrite::commands::hook_gestures();
+        let gestures =
+            verbatim_core_rewrite::commands::hook_gestures(&verbatim_config::Settings::default());
         let table = verbatim_core_rewrite::Effect::KeyTable(gestures);
         let now = verbatim_protocol::peer::Time(0);
         let applied = crate::tests::started(shell.recorder, |turn| {

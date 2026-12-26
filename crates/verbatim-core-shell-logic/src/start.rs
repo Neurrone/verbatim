@@ -154,7 +154,7 @@ pub struct KeysStart {
 impl KeysStart {
     /// The hook as `settings` configure it: the Verbatim modifier keys,
     /// and NVDA's two speech interrupt settings; and its first table, of
-    /// every command Core has.
+    /// every command Core has, by the settings' keyboard layout.
     #[must_use]
     pub fn new(settings: &Settings) -> Self {
         let keyboard = &settings.keyboard;
@@ -165,7 +165,7 @@ impl KeysStart {
                 interrupt_for_enter: keyboard.speech_interrupt_for_enter,
                 ..DecisionConfig::default()
             },
-            table: HookTable::first(hook_gestures()),
+            table: HookTable::first(hook_gestures(settings)),
         }
     }
 

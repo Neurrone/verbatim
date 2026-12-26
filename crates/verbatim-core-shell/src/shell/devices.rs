@@ -393,7 +393,10 @@ impl Detached {
             menu: Menu::new(menu, core.recorder()),
             passes: None,
             view: ForegroundView::new().0,
-            table: TableInForce::new(HookTable::first(hook_gestures())).0,
+            table: TableInForce::new(HookTable::first(hook_gestures(
+                &verbatim_config::Settings::default(),
+            )))
+            .0,
         })
     }
 }

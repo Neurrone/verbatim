@@ -179,6 +179,14 @@ pub(super) struct Rig {
     pub(super) no_foreground: Vec<crate::machinery::reducer::NoObject>,
 }
 
+/// The settings file with `speech` and all else at its default.
+fn file_with(speech: SpeechConfig) -> verbatim_settings::Settings {
+    verbatim_settings::Settings {
+        speech,
+        ..verbatim_settings::Settings::default()
+    }
+}
+
 impl Rig {
     /// Core as it starts, whose shell finds its own program gone as it
     /// opens it, so that no outpost of its own runs and it keeps no outposts
@@ -196,7 +204,7 @@ impl Rig {
 
     /// The same, with speech's settings `speech`.
     fn speaking_at(own: crate::Integrity, speech: SpeechConfig) -> Self {
-        let mut rig = Self::starting(own, speech);
+        let mut rig = Self::starting(own, file_with(speech));
         rig.unopenable.insert(OWN.pid.get());
         let did = [
             ASKS_SPEECH,
@@ -281,7 +289,12 @@ impl Rig {
 
     /// Core before its first step, with speech's settings `speech`.
     pub(super) fn starting_pooled(speech: SpeechConfig) -> Self {
-        Self::starting(crate::Integrity::Level(super::INTEGRITY), speech)
+        Self::starting_from(file_with(speech))
+    }
+
+    /// Core before its first step, with the settings file `file`.
+    pub(super) fn starting_from(file: verbatim_settings::Settings) -> Self {
+        Self::starting(crate::Integrity::Level(super::INTEGRITY), file)
     }
 
     /// Core's first step, which asks speech for its synthesizers as `asks`
@@ -305,19 +318,9 @@ impl Rig {
         rig
     }
 
-    fn starting(own: crate::Integrity, speech: SpeechConfig) -> Self {
+    fn starting(own: crate::Integrity, file: verbatim_settings::Settings) -> Self {
         Self {
-            reducer: Reducer::new(
-                Time(0),
-                verbatim_settings::Settings {
-                    speech,
-                    ..verbatim_settings::Settings::default()
-                },
-                OWN,
-                NonZeroU32::MIN,
-                own,
-                None,
-            ),
+            reducer: Reducer::new(Time(0), file, OWN, NonZeroU32::MIN, own, None),
             now: Time(0),
             peers: BTreeMap::new(),
             asked: Vec::new(),

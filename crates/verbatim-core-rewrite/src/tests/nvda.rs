@@ -417,8 +417,9 @@ fn is_no_keys(gesture: &str) -> bool {
     matches!(source, Some("ts" | "br" | "bk"))
 }
 
-/// What fails of a command run by `gestures` against `items`.
-fn wrong_command(name: &str, gestures: &[&str], against: Against, items: &str) -> Vec<String> {
+/// What fails of a command run by `gestures`, the desktop layout's and then
+/// the laptop's, against `items`.
+fn wrong_command(name: &str, gestures: [&[&str]; 2], against: Against, items: &str) -> Vec<String> {
     let every = of_kind(items, "gesture");
     let mut nvdas = Vec::new();
     if let Against::Nvda(nvda) = against {
@@ -428,12 +429,13 @@ fn wrong_command(name: &str, gestures: &[&str], against: Against, items: &str) -
                 .filter(|(script, gesture)| *script == nvda.name && !is_no_keys(gesture))
                 .map(|(_, gesture)| gesture),
         );
-        if nvdas.is_empty() {
-            return vec![format!("{name}: NVDA has no keys for {}", nvda.name)];
+        let scripts = of_kind(items, "script");
+        if nvdas.is_empty() && !scripts.iter().any(|(script, ..)| *script == nvda.name) {
+            return vec![format!("{name}: NVDA has no command {}", nvda.name)];
         }
     }
     let mut differences = Vec::new();
-    for layout in ["desktop", "laptop"] {
+    for (layout, gestures) in ["desktop", "laptop"].into_iter().zip(gestures) {
         // Verbatim's own command's gestures are read too, so that each source
         // is known.
         let both = bound(gestures.iter().copied(), layout)
@@ -492,11 +494,13 @@ fn the_commands_keys_are_nvdas_or_differ_by_a_parity_entry() {
     let commands = features::COMMANDS.iter().flat_map(|feature| feature.iter());
     let mut wrong = Vec::new();
     let mut checked = 0;
+    let [desktop, laptop] = &*super::commands::LAYOUTS;
     for command in commands {
         let name = command.name();
+        let keys = |file| command.gestures(file).collect::<Vec<_>>();
         wrong.extend(wrong_command(
             &format!("{name:?}"),
-            command.gestures(),
+            [&keys(desktop), &keys(laptop)],
             name.nvda(),
             ITEMS,
         ));
@@ -688,12 +692,14 @@ fn a_difference_other_than_the_one_stated_fails_the_check() {
     assert_eq!(wrong.len(), 2, "{wrong:?}");
     let menu = features::gui::Script::ShowGui.nvda();
     assert_eq!(
-        wrong_command("menu", &[features::gui::SHOW_GUI], menu, ITEMS),
+        wrong_command("menu", [&[features::gui::SHOW_GUI]; 2], menu, ITEMS),
         NONE
     );
-    for moved in ["kb:f9", "kb(desktop):v+verbatim"] {
-        let wrong = wrong_command("menu", &[moved], menu, ITEMS);
-        assert!(!wrong.is_empty(), "{moved}");
+    let show: &[&str] = &[features::gui::SHOW_GUI];
+    let other: &[&str] = &["kb:f9"];
+    for moved in [[other; 2], [show, &[]]] {
+        let wrong = wrong_command("menu", moved, menu, ITEMS);
+        assert!(!wrong.is_empty(), "{moved:?}");
         assert!(wrong[0].contains("which is not stated with"), "{wrong:?}");
     }
 }
@@ -708,14 +714,14 @@ fn a_gesture_of_an_unknown_source_fails_the_check() {
     ];
     for against in [words, Against::Own] {
         assert_eq!(
-            wrong_command("word", &gestures, against, ITEMS),
+            wrong_command("word", [&gestures; 2], against, ITEMS),
             ["word: no way to read the source of kb(destkop):f5"]
         );
     }
     let nvdas = "EditableText.script_caret_moveByWord: kb:control+rightArrow";
     let items = changed(nvdas, &nvdas.replace("kb:", "kb(destkop):"));
     assert_eq!(
-        wrong_command("word", &gestures[..2], words, &items),
+        wrong_command("word", [&gestures[..2]; 2], words, &items),
         ["word: no way to read the source of kb(destkop):control+rightArrow"]
     );
 }
@@ -724,8 +730,8 @@ fn a_gesture_of_an_unknown_source_fails_the_check() {
 fn a_command_whose_keys_differ_fails_the_check() {
     let words = Against::Nvda(Nvda::same("EditableText.script_caret_moveByWord"));
     let both = ["kb:control+leftarrow", "kb:rightarrow+control"];
-    assert_eq!(wrong_command("word", &both, words, ITEMS), NONE);
-    let wrong = wrong_command("word", &both[..1], words, ITEMS);
+    assert_eq!(wrong_command("word", [&both; 2], words, ITEMS), NONE);
+    let wrong = wrong_command("word", [&both[..1]; 2], words, ITEMS);
     assert_eq!(wrong.len(), 2, "{wrong:?}");
     assert!(
         wrong[0].starts_with("word: its desktop keys are"),
@@ -734,7 +740,7 @@ fn a_command_whose_keys_differ_fails_the_check() {
     // NVDA's for the laptop layout alone.
     let laptop = "EditableText.script_caret_moveByWord: kb:control+rightArrow";
     let items = changed(laptop, &laptop.replace("kb:", "kb(laptop):"));
-    let wrong = wrong_command("word", &both, words, &items);
+    let wrong = wrong_command("word", [&both; 2], words, &items);
     assert_eq!(wrong.len(), 1, "{wrong:?}");
     assert!(
         wrong[0].starts_with("word: its desktop keys are"),
@@ -742,7 +748,29 @@ fn a_command_whose_keys_differ_fails_the_check() {
     );
     let none = Against::Nvda(Nvda::same("EditableText.script_none"));
     assert_eq!(
-        wrong_command("none", &both, none, ITEMS),
-        ["none: NVDA has no keys for EditableText.script_none"]
+        wrong_command("none", [&both; 2], none, ITEMS),
+        ["none: NVDA has no command EditableText.script_none"]
     );
+}
+
+/// A layout's keys are compared with NVDA's for it, and a command NVDA gives
+/// no keys has none.
+#[test]
+fn keys_of_the_wrong_layout_fail_the_check() {
+    let next = Against::Nvda(Nvda::same("GlobalCommands.script_nextSynthSetting"));
+    let desktop: &[&str] = &["kb:control+rightarrow+verbatim"];
+    let laptop: &[&str] = &["kb:control+rightarrow+shift+verbatim"];
+    assert_eq!(wrong_command("next", [desktop, laptop], next, ITEMS), NONE);
+    assert_eq!(
+        wrong_command("next", [laptop, desktop], next, ITEMS).len(),
+        2
+    );
+    let wrong = wrong_command("next", [desktop; 2], next, ITEMS);
+    assert!(
+        wrong[0].starts_with("next: its laptop keys are"),
+        "{wrong:?}"
+    );
+    let first = Against::Nvda(Nvda::same("GlobalCommands.script_firstValueSynthRing"));
+    assert_eq!(wrong_command("first", [&[]; 2], first, ITEMS), NONE);
+    assert_eq!(wrong_command("first", [desktop; 2], first, ITEMS).len(), 2);
 }

@@ -321,7 +321,9 @@ const fn stroke_at(event: KeyEvent, place: u32) -> Stroke {
 /// key, the release told without a press.
 #[test]
 fn a_held_key_and_one_deferred_behind_it_reach_core_in_the_hooks_order() {
-    let mut hook = Hook::new(crate::machinery::commands::hook_gestures());
+    let mut hook = Hook::new(crate::machinery::commands::hook_gestures(
+        &verbatim_settings::Settings::default(),
+    ));
     let hold = HoldPermit::HoldAndDefer;
     let down = event(0x28, true, true);
     let (inputs, place) = hook.key(input(down, hold, false));

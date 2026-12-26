@@ -86,7 +86,10 @@ impl Wiring {
             created: 1,
         };
         Self {
-            machine: TestMachine::new(DecisionConfig::default(), hook_gestures()),
+            machine: TestMachine::new(
+                DecisionConfig::default(),
+                hook_gestures(&verbatim_config::Settings::default()),
+            ),
             reducer: Reducer::new(
                 Time(1_000),
                 verbatim_config::Settings::default(),
@@ -676,7 +679,10 @@ fn a_caret_key_in_an_edit_field_core_committed_is_held() {
     let permit = HoldPermit::gate(Some(published), false).map_or(HoldPermit::None, |view| {
         HoldPermit::for_window(view, published.window, 0x28, || Ok::<_, Infallible>(false)).unwrap()
     });
-    let mut machine = TestMachine::new(DecisionConfig::default(), hook_gestures());
+    let mut machine = TestMachine::new(
+        DecisionConfig::default(),
+        hook_gestures(&verbatim_config::Settings::default()),
+    );
     let down = KeyInput {
         permit,
         may_mask: published.holds_keys,

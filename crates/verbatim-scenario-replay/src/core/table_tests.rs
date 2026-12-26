@@ -25,7 +25,7 @@ const MENU: &str = "kb:v+verbatim";
 
 /// Core's gestures but the menu's, as before Core had its command.
 fn without_menu() -> GestureMap {
-    let gestures = hook_gestures();
+    let gestures = hook_gestures(&verbatim_config::Settings::default());
     let kept = gestures
         .iter()
         .filter(|(gesture, _)| gesture.as_str() != MENU);
