@@ -302,15 +302,25 @@ opt-level = 3
 [profile.dev.package.verbatim-recording-db]
 opt-level = 3
 
-# Every crate, the workspace's own included, keeps line tables, enough for
-# a backtrace with file and line, but not full debug info, which also
-# describes types and local variables for a debugger. Full debug info made
-# PDBs over half of every build: third-party crates' (`windows` alone runs
-# to hundreds of megabytes) and, linked into each of dozens of test
-# binaries, the workspace's own. To step through code with a debugger,
-# build with `CARGO_PROFILE_DEV_DEBUG=full` set.
+# The workspace's own crates keep line tables, enough for a backtrace with
+# file and line, but not full debug info, which also describes types and
+# local variables for a debugger. Full debug info made PDBs over half of
+# every build, since each of dozens of test binaries links it again. To step
+# through code with a debugger, build with `CARGO_PROFILE_DEV_DEBUG=full` set.
+#
+# With no `lto` setting, cargo optimizes each crate of an opt-level above 0
+# across its own parts a second time: 18 of a clean build's 247 seconds, for a
+# recording finished 6 percent sooner (Claude, 2026-12-26).
 [profile.dev]
 debug = "line-tables-only"
+lto = "off"
+
+# Third-party crates keep no debug info: a sixth less of PDBs, and quicker
+# links (Claude, 2026-12-26). A backtrace still names their functions, but
+# gives no file and line for one compiled in its own crate; a generic one
+# compiled into our crates keeps both.
+[profile.dev.package."*"]
+debug = 0
 
 # Without a setting of its own, cargo builds what only build scripts and
 # procedural macros use with no debug info, and what the packages use too

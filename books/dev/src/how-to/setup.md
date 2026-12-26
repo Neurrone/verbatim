@@ -62,9 +62,9 @@ command builds each dependency the same way. The `windows-rs` crates are
 left out of it (`.config/hakari.toml`), because the vocabulary crates
 depend on it too and must never pull in the Windows bindings; the root
 `Cargo.toml` asks for `windows-core` and `windows-future` exactly as
-`windows` does, so they cannot split either. Every crate, the workspace's
-own included, is also built with line tables only, not full debug info:
-backtraces keep file and line, and the build is a fraction of the size.
+`windows` does, so they cannot split either. The workspace's own crates are built
+with line tables only, not full debug info, so backtraces keep file and line,
+and third-party crates with none, so a backtrace names their functions alone.
 Set `CARGO_PROFILE_DEV_DEBUG=full` for a build to step through in a
 debugger.
 
@@ -385,8 +385,8 @@ page is listed in its book's `SUMMARY.md`, or `cargo xtask docs` fails.
 
 Most of a debug build is debug information (PDBs) and incremental
 compilation state, and every test binary carries its own PDB holding
-everything it links. Two choices keep that down. Every crate is built
-with line tables only (above). The end-to-end suite is one test binary,
+everything it links. Two choices keep that down. The debug information
+kept is only line tables, and none for third-party crates (above). The end-to-end suite is one test binary,
 `crates/verbatim-e2e/tests/e2e.rs`, rather than one per scenario, since
 each one linked the whole harness; it makes one test of each scenario
 file, so a new scenario is a scenario file, never a test file of its own
