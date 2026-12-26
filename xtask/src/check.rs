@@ -50,7 +50,7 @@ use crate::ci::{
     nextest_step, programs_step, repository_checks, run_steps, selection, unit_test_filter,
     without_the_sim_feature,
 };
-use crate::parts::Part;
+use crate::parts::{Part, replay_step};
 use crate::reach::{self, Plan, Reach, Whole, Workspace};
 use crate::tiers;
 
@@ -394,11 +394,7 @@ fn steps(reach: &Reach, workspace: &Workspace) -> Vec<Step> {
         false,
     ));
     if reach.replays {
-        // As `ci` runs it (`Part::steps` in `xtask/src/parts.rs`).
-        steps.push((
-            "scenario replay",
-            args(&["run", "--quiet", "--bin", reach::REPLAY, "--"]),
-        ));
+        steps.push(replay_step());
     }
     let libraries: BTreeSet<String> = tested.intersection(&workspace.libraries).cloned().collect();
     if code_changed && !libraries.is_empty() {

@@ -64,19 +64,24 @@ impl Part {
                 let programs = workspace.programs_run_by(None);
                 let build = programs_step(&selection(&workspace.packages_of(&programs)), &programs);
                 let mut steps = unit_test_steps(&selection(&runners), build, &nextest);
-                // By its program alone and no package, which has cargo turn on
-                // the whole workspace's features: `--package` would build Core
-                // and all above it again without some of them.
-                steps.push((
-                    "scenario replay",
-                    args(&["run", "--quiet", "--bin", REPLAY, "--"]),
-                ));
+                steps.push(replay_step());
                 // nextest does not run them.
                 steps.push(("doctests", args(&["test", "--workspace", "--doc"])));
                 steps
             }
         }
     }
+}
+
+/// The replay of every scenario's recording, for this and `cargo xtask check`.
+/// Its program is named and no package, which has cargo turn on the whole
+/// workspace's features: `--package` would build Core and all above it again
+/// without some of them.
+pub fn replay_step() -> Step {
+    (
+        "scenario replay",
+        args(&["run", "--quiet", "--bin", REPLAY, "--"]),
+    )
 }
 
 /// The members that declare programs their code runs.
@@ -143,7 +148,8 @@ mod tests {
     }
 
     /// The parts together are the whole of `ci`'s steps on Windows, each kind
-    /// of step in the parts that must have it.
+    /// of step in the parts that must have it. The replay names no recording
+    /// and the doctests no package, since either would leave the others out.
     #[test]
     fn the_parts_together_are_the_whole() {
         let workspace = workspace(&["app", "library"], &["app"]);
@@ -171,6 +177,17 @@ mod tests {
                 &["scenario replay", "doctests"]
             ]
             .concat()
+        );
+        let programs = Part::Programs.steps(&workspace);
+        assert_eq!(
+            programs[programs.len() - 2..],
+            [
+                (
+                    "scenario replay",
+                    args(&["run", "--quiet", "--bin", "verbatim-scenario-replay", "--"]),
+                ),
+                ("doctests", args(&["test", "--workspace", "--doc"])),
+            ]
         );
     }
 
@@ -213,8 +230,9 @@ mod tests {
         }
     }
 
-    /// GitHub's workflow runs each part on both of its Windows runners: a part
-    /// that no job there named would be a check that no push ran.
+    /// GitHub's workflow runs each part on both of its Windows runners at
+    /// every push that changes code: a part that no job there named, or whose
+    /// job a push skipped, would be a check that no push ran.
     #[test]
     fn githubs_workflow_runs_every_part_on_both_windows_runners() {
         let path = crate::workspace_root().join(".github/workflows/ci.yml");
@@ -226,10 +244,35 @@ mod tests {
         assert_eq!(run_by(&workflow), every);
     }
 
-    /// The Windows runners and the parts that `workflow`'s jobs run there: for
-    /// each job that runs `xtask ci` with its matrix's part, every Windows
-    /// runner it names with every part its matrix lists. Comments count for
-    /// nothing.
+    /// The conditions a job or a step that runs a part may have, each true at
+    /// every push that changes code: such a push is no run started by hand, and
+    /// has no inputs.
+    const TRUE_AT_A_PUSH: [&str; 3] = [
+        "needs.changes.outputs.code == 'true' && (github.event_name != 'workflow_dispatch' || inputs.coverage)",
+        "github.event_name != 'workflow_dispatch' && needs.changes.outputs.code == 'true'",
+        "${{ !inputs.coverage }}",
+    ];
+
+    /// Whether a push runs the step at `command` of `job`: neither the job nor
+    /// that step has a condition other than [`TRUE_AT_A_PUSH`]'s.
+    fn runs_at_a_push(job: &[&str], command: usize) -> bool {
+        let starts = |line: &&str| line.starts_with("- ");
+        let steps = job.iter().position(|line| *line == "steps:");
+        let first = job[..command].iter().rposition(starts).unwrap_or(command);
+        let after = job[command + 1..].iter().position(starts);
+        let end = after.map_or(job.len(), |after| command + 1 + after);
+        job[..steps.expect("a job's steps")]
+            .iter()
+            .chain(&job[first..end])
+            .filter_map(|line| line.trim_start_matches("- ").strip_prefix("if:"))
+            .all(|condition| TRUE_AT_A_PUSH.contains(&condition.trim()))
+    }
+
+    /// The Windows runners and the parts that `workflow`'s jobs run there at a
+    /// push: for each job that runs `xtask ci` with its matrix's part under no
+    /// condition that a push may not meet, every Windows runner it names with
+    /// every part its matrix lists. Comments count for nothing. What a matrix
+    /// excludes and a step's `continue-on-error` are not read.
     fn run_by(workflow: &str) -> BTreeSet<(&'static str, Part)> {
         let mut jobs: Vec<Vec<&str>> = vec![Vec::new()];
         for line in workflow.lines() {
@@ -242,7 +285,10 @@ mod tests {
             jobs.last_mut().expect("a job").push(line.trim());
         }
         let command = "run: cargo run --bin xtask -- ci ${{ matrix.part }}";
-        jobs.retain(|job| job.contains(&command));
+        jobs.retain(|job| {
+            let command = job.iter().position(|line| *line == command);
+            command.is_some_and(|command| runs_at_a_push(job, command))
+        });
         let mut runs = BTreeSet::new();
         for job in jobs {
             let listed = job.iter().find_map(|line| line.strip_prefix("part: "));
@@ -262,7 +308,8 @@ mod tests {
     }
 
     /// The reading of the workflow sees a part that a job's matrix lacks, and
-    /// counts neither a comment nor a job that runs no part.
+    /// counts neither a comment, nor a job that runs no part, nor a job or a
+    /// step that a push skips.
     #[test]
     fn a_part_missing_from_the_workflow_is_seen() {
         let workflow = "\
@@ -283,6 +330,25 @@ jobs:
         part: [\"lints\"]
     steps:
       # run: cargo run --bin xtask -- ci ${{ matrix.part }}
+      - run: cargo test
+  three:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    strategy:
+      matrix:
+        part: [\"programs\"]
+    steps:
+      - name: Run
+        run: cargo run --bin xtask -- ci ${{ matrix.part }}
+  four:
+    runs-on: windows-11-arm
+    strategy:
+      matrix:
+        part: [\"programs\"]
+    steps:
+      - name: Run
+        run: cargo run --bin xtask -- ci ${{ matrix.part }}
+        if: matrix.part == 'lints'
       - run: cargo test
 ";
         assert_eq!(
