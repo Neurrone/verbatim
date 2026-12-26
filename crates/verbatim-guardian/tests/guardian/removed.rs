@@ -349,9 +349,25 @@ impl Run<'_> {
 const FEWEST: usize = 20;
 
 /// Holds that each of `places` in `whole`, replayed from `core_from`, is
-/// noticed once it is gone, but for [`MAY_GO`]'s.
+/// noticed once it is gone, but for [`MAY_GO`]'s, which are not tried.
 fn hold(whole: &Folder, core_from: Option<NonZeroU64>, places: &[(usize, usize)]) {
-    assert!(places.len() >= FEWEST, "only {} lines", places.len());
+    let logs = whole.logs.iter();
+    let processes: Vec<Process> = logs.map(|log| Process::of(log.clone())).collect();
+    let of = |(at, place): (usize, usize)| Of {
+        log: &whole.logs[at],
+        process: &processes[at],
+        place,
+    };
+    let mut may_go = BTreeMap::<&str, usize>::new();
+    let mut tried = Vec::new();
+    for place in places {
+        match MAY_GO.iter().find(|(_, is)| is(&of(*place))) {
+            Some((why, _)) => *may_go.entry(why).or_default() += 1,
+            None => tried.push(*place),
+        }
+    }
+    eprintln!("may go, so not tried: {may_go:?}");
+    assert!(tried.len() >= FEWEST, "only {} lines", tried.len());
     let begins = Instant::now();
     let sound = replayed(whole.clone(), core_from).expect("the run replays");
     assert_eq!(sound.departures, Vec::<String>::new());
@@ -360,39 +376,18 @@ fn hold(whole: &Folder, core_from: Option<NonZeroU64>, places: &[(usize, usize)]
         core_from,
         notes: sound.notes,
     };
-    let unnoticed = run.unnoticed(places);
+    let unnoticed = run.unnoticed(&tried);
     eprintln!(
         "{} lines gone, one at a time, {} unnoticed, in {:?}",
-        places.len(),
+        tried.len(),
         unnoticed.len(),
         begins.elapsed()
     );
-    let logs = whole.logs.iter();
-    let processes: Vec<Process> = logs.map(|log| Process::of(log.clone())).collect();
-    let mut guessed = Vec::new();
-    let mut may_go = BTreeMap::<&str, (usize, usize)>::new();
-    for (at, place) in places {
-        let of = Of {
-            log: &whole.logs[*at],
-            process: &processes[*at],
-            place: *place,
-        };
-        let gone = unnoticed.contains(&(*at, *place));
-        let of_these = MAY_GO.iter().find(|(_, is)| is(&of));
-        if let Some((why, _)) = of_these {
-            let (goes, all) = may_go.entry(why).or_default();
-            *goes += usize::from(gone);
-            *all += 1;
-        } else if gone {
-            guessed.push(format!(
-                "{}, line {}: {:?}",
-                of.log.id,
-                of.numbered().n,
-                of.kind()
-            ));
-        }
-    }
-    eprintln!("may go, of how many: {may_go:?}");
+    let guessed = unnoticed.into_iter().map(|place| {
+        let of = of(place);
+        format!("{}, line {}: {:?}", of.log.id, of.numbered().n, of.kind())
+    });
+    let guessed: Vec<String> = guessed.collect();
     assert!(guessed.is_empty(), "nothing notices it gone: {guessed:#?}");
 }
 
