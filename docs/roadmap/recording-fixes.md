@@ -19,20 +19,20 @@ What changes the content of an ordinary recording comes first, then every scenar
 
 Compared:
 
-- [ ] Core closing a reader's pipe, and Core ceasing to watch a program, each with a line of its own, as a launch and an end of a child have. Today an application's reader closed too early, with no later message to it, passes.
-- [ ] A reader abandoning a worker stuck in a hung application. Today losing it passes, and the old worker goes on using the application.
+- [x] Core closing a reader's pipe, and Core ceasing to watch a program, each with a line of its own, as a launch and an end of a child have. Today an application's reader closed too early, with no later message to it, passes.
+- [x] A reader abandoning a worker stuck in a hung application. Today losing it passes, and the old worker goes on using the application.
 
 Kept for debugging:
 
-- [ ] The keyboard hook telling speech to cut or pause. Today only the key's decision shows it.
-- [ ] Core telling the guardian that it is quitting. Without it, a Verbatim that starts again after Exit cannot be explained.
-- [ ] Whether a reader was launched to write crash dumps, beside the settings its first line already holds.
-- [ ] How loud each audio pass was, which today is known only by a hash of its sound. Its cost on the audio thread is measured.
+- [x] The keyboard hook telling speech to cut or pause. Today only the key's decision shows it.
+- [x] Core telling the guardian that it is quitting. Without it, a Verbatim that starts again after Exit cannot be explained.
+- [x] Whether a reader was launched to write crash dumps, beside the settings its first line already holds.
+- [x] How loud each audio pass was, which today is known only by a hash of its sound. Its cost on the audio thread is measured.
 
 The guardian, whose lines are kept for debugging; its judging is not re-run in the replay (Dickson, 2026-12-27):
 
-- [ ] Why it ended, restarted or gave up on a Core, and why it left, recorded with the facts it judged by: how the Core ended, whether a stop was asked, whether the session was ending, how many abnormal ends came close together, and each repeated read of a turn that did not end. An ordinary run gains one line.
-- [ ] A Core that has said it is quitting is never restarted, also when its last turn runs past the limit for a hang. Found by reading: the path that ends a stuck Core does not look at whether it is quitting (`end_core`, `crates/verbatim-guardian/src/run/generations.rs`).
+- [x] Why it ended, restarted or gave up on a Core, and why it left, recorded with the facts it judged by: how the Core ended, whether a stop was asked, whether the session was ending, how many abnormal ends came close together, and each repeated read of a turn that did not end. An ordinary run gains one line.
+- [x] A Core that has said it is quitting is never restarted, also when its last turn runs past the limit for a hang. Found by reading: the path that ends a stuck Core does not look at whether it is quitting (`end_core`, `crates/verbatim-guardian/src/run/generations.rs`).
 
 Then:
 
