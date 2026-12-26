@@ -36,7 +36,7 @@ fn an_events_element_is_let_go_of_once_its_job_has_run() {
         None,
     );
     let launched = core.step(Input::Time, Time(0));
-    let ticket = launched.effects.into_iter().find_map(|effect| {
+    let ticket = launched.into_effects().into_iter().find_map(|effect| {
         if let Effect::Launch(ticket, ChildKind::Listener) = effect {
             Some(ticket)
         } else {

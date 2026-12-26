@@ -28,9 +28,7 @@ use super::{APP, OWN, WATCHES_OWN};
 use crate::machinery::reducer::SILENT_FOR;
 use crate::machinery::tickets::{Wake, after};
 use crate::probe::{self, Nothing};
-use crate::{
-    AppOutpost, Decision, Defect, InUse, Input, LaunchTicket, Leaving, Peer, Reducer, Stepped,
-};
+use crate::{AppOutpost, Decision, Defect, InUse, Input, LaunchTicket, Leaving, Peer, Reducer};
 
 /// The run of process `pid`, created first: every run a test names but
 /// where two runs of one process are told apart.
@@ -405,7 +403,7 @@ impl Rig {
         assert!(self.now >= self.stepped, "a step earlier than the last");
         self.stepped = self.now;
         let strayed = STRAYED.get();
-        let Stepped { effects, end } = self.reducer.step(input, self.now);
+        let (effects, end) = self.reducer.step(input, self.now).into_parts();
         for effect in effects {
             if let Some(line) = self.effect(effect) {
                 self.did.push(line);

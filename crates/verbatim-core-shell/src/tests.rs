@@ -185,7 +185,8 @@ fn a_gesture_is_logged_as_input_and_a_key_that_is_none_is_not() {
     let mut written = |vk, extended, pressed| {
         let inputs = wiring.key(vk, extended, pressed);
         let steps = inputs.into_iter();
-        let effects = steps.flat_map(|input| wiring.reducer.step(input, Time(KEY_AT_US)).effects);
+        let effects =
+            steps.flat_map(|input| wiring.reducer.step(input, Time(KEY_AT_US)).into_effects());
         let raised: Vec<RaisedGesture> = effects
             .filter_map(|effect| {
                 if let Effect::Gesture(_, raised) = effect {

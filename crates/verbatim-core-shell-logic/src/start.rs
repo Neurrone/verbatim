@@ -300,7 +300,7 @@ mod tests {
             reducing.reducer(&mut turn, generation, settings)
         });
         assert_eq!(reducer.windows(), Some(26100));
-        let mut effects = reducer.step(Input::Time, Time(u64::MAX / 2)).effects;
+        let mut effects = reducer.step(Input::Time, Time(u64::MAX / 2)).into_effects();
         let Effect::ApplySpeech { synthesizers, .. } = effects.remove(0) else {
             panic!("{effects:?}");
         };

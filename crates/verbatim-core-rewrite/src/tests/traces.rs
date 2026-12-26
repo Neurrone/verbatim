@@ -134,7 +134,7 @@ fn a_gestures_line_carries_its_keys_trace() {
     let effects = rig
         .reducer
         .step(Input::Pressed(press, runs), rig.now)
-        .effects;
+        .into_effects();
     let place = |wanted: fn(&Effect) -> bool| effects.iter().position(wanted);
     let line = place(|effect| matches!(effect, Effect::Gesture(..)));
     let speech = place(|effect| matches!(effect, Effect::Say(..)));
@@ -309,7 +309,7 @@ fn started() -> Reducer {
 /// sound before anything else it plays or says.
 #[test]
 fn the_synthesizer_is_asked_for_first_and_then_the_start_sound() {
-    let effects = started().step(Input::Time, Time(0)).effects;
+    let effects = started().step(Input::Time, Time(0)).into_effects();
     let [Effect::ApplySpeech { .. }, first, ..] = &effects[..] else {
         panic!("{effects:?}");
     };
@@ -327,12 +327,15 @@ fn an_error_line_plays_one_sound_and_nothing_else() {
     let effects = rig
         .reducer
         .step(Input::ErrorLogged(Some(line)), rig.now)
-        .effects;
+        .into_effects();
     let [Effect::Play(Earcon::Error, played)] = effects[..] else {
         panic!("one sound: {effects:?}");
     };
     assert_eq!(played, line);
-    let effects = rig.reducer.step(Input::ErrorLogged(None), rig.now).effects;
+    let effects = rig
+        .reducer
+        .step(Input::ErrorLogged(None), rig.now)
+        .into_effects();
     let [Effect::Play(Earcon::Error, played)] = effects[..] else {
         panic!("one sound: {effects:?}");
     };

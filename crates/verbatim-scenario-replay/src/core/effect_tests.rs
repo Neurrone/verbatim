@@ -168,7 +168,7 @@ fn some_speech() -> Effect {
         Input::Time,
         Input::Pressed(press, Resolved::Runs(says.into())),
     ] {
-        effects.extend(reducer.step(input, Time(0)).effects);
+        effects.extend(reducer.step(input, Time(0)).into_effects());
     }
     let says = |effect: &Effect| matches!(effect, Effect::Say(..));
     effects.into_iter().find(says).unwrap()
@@ -215,7 +215,7 @@ fn an_unbuilt_kind_of_work_is_a_defect() {
     let State::Running(reducer) = &mut core.state else {
         panic!("Core runs");
     };
-    let effects = reducer.step(Input::Probe(reads), Time(0)).effects;
+    let effects = reducer.step(Input::Probe(reads), Time(0)).into_effects();
     let work = effects
         .into_iter()
         .find(|effect| matches!(effect, Effect::Work(_)))

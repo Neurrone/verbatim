@@ -622,7 +622,7 @@ fn an_error_logged_plays_the_error_sound_on_cores_thread() {
     shell.inbox.outside().send(Item::ErrorLogged { line });
     let mut inputs = taken(&mut shell, &reducer);
     let now = crate::tests::now();
-    let effects = reducer.step(inputs.remove(0), now).effects;
+    let effects = reducer.step(inputs.remove(0), now).into_effects();
     assert!(inputs.is_empty(), "{inputs:?}");
     let plays = |effect: &Effect| matches!(effect, Effect::Play(Earcon::Error, _));
     for effect in effects.into_iter().filter(plays) {

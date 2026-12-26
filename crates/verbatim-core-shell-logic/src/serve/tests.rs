@@ -185,10 +185,7 @@ trait Comes {
 
 impl Comes for Vec<Effect> {
     fn stepped(self) -> Stepped {
-        Stepped {
-            effects: self,
-            end: None,
-        }
+        Stepped::made(self, None)
     }
 }
 
@@ -599,10 +596,8 @@ fn cores_exit_stops_the_loop() {
     let mut reducer = Scripted {
         script: |input: &Input| {
             if let Input::Hooked = input {
-                Stepped {
-                    effects: vec![Effect::Save(Box::default()), Effect::StopAllSpeech],
-                    end: Some(Exit::asked(Leaving::Quit, TRACE)),
-                }
+                let effects = vec![Effect::Save(Box::default()), Effect::StopAllSpeech];
+                Stepped::made(effects, Some(Exit::asked(Leaving::Quit, TRACE)))
             } else {
                 Vec::new().stepped()
             }

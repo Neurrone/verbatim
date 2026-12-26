@@ -172,7 +172,11 @@ mod judged {
         let mut rig = Rig::new();
         rig.probe(script).nothing();
         rig.now = after(rig.now, SLEEP);
-        let effects = rig.reducer.step(Input::Time, rig.now).effects.into_iter();
+        let effects = rig
+            .reducer
+            .step(Input::Time, rig.now)
+            .into_effects()
+            .into_iter();
         effects
             .filter(|effect| {
                 matches!(

@@ -79,10 +79,29 @@ pub struct Spent {
 #[derive(Debug)]
 #[must_use = "a step's effects are applied, then its exit carried out"]
 pub struct Stepped {
-    /// Its effects.
-    pub effects: Vec<Effect>,
-    /// Core's exit.
-    pub end: Option<Exit>,
+    effects: Vec<Effect>,
+    end: Option<Exit>,
+}
+
+impl Stepped {
+    /// Its effects, and Core's exit.
+    #[must_use]
+    pub fn into_parts(self) -> (Vec<Effect>, Option<Exit>) {
+        (self.effects, self.end)
+    }
+
+    /// Its effects, for a test of a step whose exit it does not ask about.
+    #[cfg(any(test, feature = "sim"))]
+    #[must_use]
+    pub fn into_effects(self) -> Vec<Effect> {
+        self.effects
+    }
+
+    /// One a test's own reducer gives.
+    #[cfg(any(test, feature = "sim"))]
+    pub const fn made(effects: Vec<Effect>, end: Option<Exit>) -> Self {
+        Self { effects, end }
+    }
 }
 
 /// Core's exit, as the exit rule asked it: no effect, so none of its step comes

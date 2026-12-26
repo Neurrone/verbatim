@@ -223,8 +223,9 @@ impl Steps for Failing {
                 verbatim_core_rewrite::Effect::Play(verbatim_model::Earcon::Error, _)
             )
         };
-        self.errors += stepped.effects.iter().filter(error).count();
-        Ok((stepped, now))
+        let (effects, end) = stepped.into_parts();
+        self.errors += effects.iter().filter(error).count();
+        Ok((verbatim_core_rewrite::Stepped::made(effects, end), now))
     }
 
     fn next_due(&self) -> Option<verbatim_core_rewrite::Wake> {

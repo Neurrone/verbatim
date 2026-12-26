@@ -525,7 +525,8 @@ where
 {
     let mut queue = VecDeque::from(inputs);
     while let Some(input) = queue.pop_front() {
-        let (Stepped { effects, end }, now) = reducer.step(input, turn)?;
+        let (stepped, now) = reducer.step(input, turn)?;
+        let (effects, end) = stepped.into_parts();
         shell.publish(reducer.hook_view(), &*turn);
         let mut inline = Vec::new();
         for effect in effects {

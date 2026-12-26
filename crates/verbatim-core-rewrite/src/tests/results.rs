@@ -402,7 +402,7 @@ fn speech_in_parts_comes_after_its_mark() {
         Ok(())
     });
     // The speech is the step's one effect after the job's start.
-    let effects = rig.reducer.step(Input::Probe(says), rig.now).effects;
+    let effects = rig.reducer.step(Input::Probe(says), rig.now).into_effects();
     let [Effect::Started(_), Effect::Say(_, _, said, ..)] =
         <[Effect; 2]>::try_from(effects).expect("two effects")
     else {
