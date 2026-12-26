@@ -3,7 +3,7 @@
 
 use verbatim_core_rewrite::commands::Resolved;
 use verbatim_core_rewrite::{
-    Clipboard, Effect, Input, KeySpeech, LaunchTicket, Press, ToChild, probe,
+    Clipboard, Decision, Defect, Effect, Input, KeySpeech, LaunchTicket, Press, ToChild, probe,
 };
 use verbatim_core_shell_logic::serve::Shell as _;
 use verbatim_protocol::peer::Time;
@@ -146,16 +146,22 @@ fn too_long_for_a_frame() -> Effect {
 
 /// The speech of a job that says a word.
 fn some_speech() -> Effect {
+    let says = probe::Job::new("says", |mut cx| async move {
+        cx.say("a word");
+        Ok(())
+    });
+    let says_word = |effect: &Effect| matches!(effect, Effect::Say(..));
+    pressed(says).into_iter().find(says_word).unwrap()
+}
+
+/// What Core does as a key that runs `job` is pressed.
+fn pressed(job: probe::Job) -> Vec<Effect> {
     let (mut core, _) = running(|recorder| {
         recorder.send(Route::CoreInbox, "the one line of its thread");
     });
     let State::Running(reducer) = &mut core.state else {
         panic!("Core runs");
     };
-    let says = probe::Job::new("says", |mut cx| async move {
-        cx.say("a word");
-        Ok(())
-    });
     let press = Press::new(
         verbatim_model::KeySeq::new(1),
         verbatim_core_rewrite::Goes::NOT_NOW,
@@ -166,12 +172,42 @@ fn some_speech() -> Effect {
     let mut effects = Vec::new();
     for input in [
         Input::Time,
-        Input::Pressed(press, Resolved::Runs(says.into())),
+        Input::Pressed(press, Resolved::Runs(job.into())),
     ] {
         effects.extend(reducer.step(input, Time(0)).into_effects());
     }
-    let says = |effect: &Effect| matches!(effect, Effect::Say(..));
-    effects.into_iter().find(says).unwrap()
+    effects
+}
+
+/// A defect Core's reducer finds in itself is a miss, the rest of what it decides
+/// is not, and neither is what a child's exit, or Windows not ending one, tells.
+#[test]
+fn a_defect_core_finds_in_itself_is_a_miss() {
+    let strays = probe::Job::new("strays", |_cx| async move {
+        std::future::pending::<()>().await;
+        Ok(())
+    });
+    let logged = pressed(strays)
+        .into_iter()
+        .filter(|effect| matches!(effect, Effect::Log(..)));
+    let told = [
+        Decision::Defect(Defect::WroteMalformed(GENERATION)),
+        Decision::Defect(Defect::NeverExited(GENERATION)),
+        Decision::Malformed(GENERATION, None),
+        Decision::Repeat,
+    ];
+    let (mut core, judge) = running(|recorder| {
+        recorder.send(Route::CoreInbox, "the one line of its thread");
+    });
+    for effect in logged.chain(told.map(|told| Effect::Log(None, told))) {
+        let (applied, _) = apply(&mut core, effect);
+        assert!(applied.is_ok(), "{applied:?}");
+    }
+    let misses = &judge.borrow().misses;
+    assert!(
+        matches!(misses.as_slice(), [miss] if miss.contains("a defect of Core's: StrayWait")),
+        "{misses:?}"
+    );
 }
 
 /// A send moved behind its pipe's close, which Core's types leave open and

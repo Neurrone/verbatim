@@ -518,11 +518,23 @@ impl Outside for Replaying {
         Ok(self.ready.1.fault(fault)?)
     }
 
-    /// The decisions are kept, for a reader of the replayed Core; nothing told is
-    /// compared.
+    /// The decisions are kept, for a reader of the replayed Core. A defect the
+    /// reducer found in itself is a miss, whether or not the recorded one found it
+    /// too, as one of a reader's root is; nothing else told is compared.
     fn tell(&mut self, told: Told) -> Judged {
         match told {
-            Told::Decided(decision) => self.decisions.push(decision),
+            Told::Decided(decision) => {
+                let found = match &decision {
+                    Decision::Defect(defect) if defect.found_by_core() => Some(*defect),
+                    _ => None,
+                };
+                self.decisions.push(decision);
+                if let Some(defect) = found {
+                    let world = self.world.borrow();
+                    world.wrong_here(format_args!("a defect of Core's: {defect:?}"));
+                    return Judged::Here;
+                }
+            }
             Told::StopAsked(_)
             | Told::ExitChosen
             | Told::WakeRefused { .. }

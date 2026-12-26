@@ -338,10 +338,11 @@ pub enum Why {
     /// held where the call is made.
     ///
     /// Not noticed: a line or a frame that is missing, added or says something else;
-    /// a decision of the reducer's that changes nothing Core does, a defect the
-    /// reducer finds in itself among them; and a gesture. An error this build logs, or no longer
-    /// logs, changes no sound here either, since the replay plays that sound where
-    /// the recorded run logged one ([`Item::ErrorLogged`]).
+    /// a decision of the reducer's that changes nothing Core does, unless it is a
+    /// defect Core found in itself (`Defect::found_by_core`); and a gesture. An error
+    /// this build logs, or no longer logs, changes no sound here either, since the
+    /// replay plays that sound where the recorded run logged one
+    /// ([`Item::ErrorLogged`]).
     Logs,
 }
 

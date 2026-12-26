@@ -470,6 +470,33 @@ pub enum Defect {
     Uncached,
 }
 
+impl Defect {
+    /// Whether Core's own code found it, so that a replay which finds it is at
+    /// fault. The other two are the recorded run's to tell: what a child's exit
+    /// said of Core, and Windows not ending a child in time.
+    #[must_use]
+    pub const fn found_by_core(&self) -> bool {
+        match self {
+            Self::WroteMalformed(_) | Self::NeverExited(_) => false,
+            Self::StrayWait
+            | Self::StraySleep
+            | Self::Plan(_)
+            | Self::Misread(_)
+            | Self::Unheld(_)
+            | Self::NoLink(_)
+            | Self::TooDeep
+            | Self::Backwards(_)
+            | Self::AcceptanceFailed
+            | Self::AcceptanceMissed
+            | Self::LimiterLost
+            | Self::ForegroundFailed
+            | Self::Uncached => true,
+            #[cfg(feature = "sim")]
+            Self::Carried(..) | Self::DecidedLate(..) => true,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Decision, Dropped, Refusal, Severity};
