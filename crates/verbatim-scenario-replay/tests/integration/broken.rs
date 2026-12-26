@@ -14,6 +14,7 @@ use std::path::Path;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Line, Sent, Take};
 use verbatim_recording::load::{Folder, load_sealed_log};
+use verbatim_scenario_replay::judge::Note;
 use verbatim_scenario_replay::parts::split;
 use verbatim_scenario_replay::replay;
 use verbatim_scenario_replay::report::{Verdict, verdict};
@@ -142,6 +143,26 @@ fn the_last_key_core_lost_is_noticed() {
             key.then(|| instead(text, item.text(), refused))?
         },
     );
+}
+
+/// Of the messages a run's processes never took, a passing replay says each, with
+/// what it wrote of one that was never read: Core crashed before it read these.
+#[test]
+fn a_message_never_taken_is_noted_and_fails_nothing() {
+    let whole = recording("focus/scenarios/core_crashes");
+    let split = split(whole).expect("the recording splits by its Cores");
+    let crashed = split.parts.into_iter().next().expect("the first Core's");
+    let replayed = replay(crashed).expect("it replays");
+    assert!(matches!(verdict(&replayed), Verdict::Same));
+    let notes = replayed.judge.notes.iter().filter_map(|note| match note {
+        Note::Untaken(LogId::Core { .. }, what) => Some(what.as_str()),
+        _ => None,
+    });
+    let notes: Vec<&str> = notes.collect();
+    assert_eq!(notes.len(), 7, "{notes:#?}");
+    let last = notes.last().expect("the last");
+    assert!(last.contains("at place 58 on listener-"), "{last}");
+    assert!(last.contains(r#""event":"NameChange""#), "{last}");
 }
 
 /// The number of the utterance `folder` holds whose text holds `said`.

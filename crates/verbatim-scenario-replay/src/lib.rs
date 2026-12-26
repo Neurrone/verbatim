@@ -12,6 +12,7 @@
 //! - Every line and saved part names an object by its one id, whichever clone the live thread held, as the replay's own references do, so calls, hand-offs and parts are compared as they were written.
 //! - Every hand-off a replayed turn makes is held against its thread's next line: other content on the same route is a departure, and another route a miss. What a receiver takes is what its own log says it took: the replayed sender's version where a replayed sender made one, else the recorded content, listed as a miss where the sender's turn is run and made nothing (`World::unmade`). What its log does not say it took is never asked for. As a part loads, each log is checked alone for a message its reader passed over on a pipe, which is a miss (`passed_over`).
 //! - A key the replayed hook gave Core that Core never took is a miss where Core took an item posted after it, by the lines' times (`core/keys_left.rs`), and a note where it may have waited still as Core's log ended.
+//! - A message that its receiver never took is a note with what this build wrote of it, since no replay runs what brings one (`untaken.rs`).
 //! - A defect a replayed reader's root finds is a miss, as one of Core's shell's is, whether or not the recorded reader found it, which no line says.
 //! - Told what Core holds, a replayed reader keeps those objects and no others, in its root's table and with its workers (`leaks`): each other one, and each it let go of too soon, is a miss that names it and the line.
 //! - What Core does outside its thread, a launch, a close of a child's pipe, a view given to the keyboard hook and a save of the settings file among it, is held against its own `send` line (`verbatim_core_shell_logic::act`); that no thread takes one is not asked. A save's line holds the whole file, compared as settings: one the recording was made without counts as its default (`judge::same_settings`).
@@ -70,6 +71,7 @@ mod restoring;
 pub mod speech;
 mod starts;
 pub mod tables;
+mod untaken;
 pub mod whole;
 pub mod world;
 
@@ -206,6 +208,8 @@ struct Replay {
     /// The readers' messages to Core, by the place of Core's `receive` of
     /// each, until taken.
     to_core: BTreeMap<usize, (PipePlace, FromChild)>,
+    /// What the replayed readers wrote that Core never read, by its place.
+    unread: BTreeMap<PipePlace, String>,
     /// The readers of which Core took a message whose `send` their logs do not
     /// hold.
     unheard: BTreeSet<LogId>,
@@ -305,6 +309,7 @@ impl Replay {
             readers: BTreeMap::new(),
             to_children: BTreeMap::new(),
             to_core: BTreeMap::new(),
+            unread: BTreeMap::new(),
             unheard: BTreeSet::new(),
             past_core: BTreeSet::new(),
             readers_at,
@@ -342,6 +347,7 @@ impl Replay {
         }
         self.leaked_at_the_end();
         self.core.keys_left();
+        self.untaken();
         for reader in self.readers.values_mut() {
             reader.end_registrations();
         }
@@ -522,6 +528,22 @@ impl Replay {
         }
     }
 
+    /// Notes each message that its receiver never took ([`untaken`]).
+    fn untaken(&mut self) {
+        let mut made = std::mem::take(&mut self.unread);
+        let of_core = self.to_children.iter();
+        made.extend(of_core.map(|(at, message)| {
+            let content = serde_json::to_string(&Carried(message)).unwrap_or_default();
+            (*at, content)
+        }));
+        let runs = |process, place| !self.unrun(process) && self.world(process).runs_line(place);
+        let found = untaken::untaken(&self.processes, runs, &made);
+        let mut judge = self.judge.borrow_mut();
+        for (of, what) in found {
+            judge.untaken(&of, what);
+        }
+    }
+
     /// Starts the reader whose main thread's first line the turn is.
     fn start(&mut self, turn: Turn) {
         let Some(process) = self.processes.get(turn.process) else {
@@ -556,8 +578,8 @@ impl Replay {
     }
 
     /// Holds what a reader wrote to Core against Core's recorded
-    /// `receive` of it, for Core's `take`; one Core never read is let go,
-    /// since only Core's own log says what it took.
+    /// `receive` of it, for Core's `take`; one Core never read is kept for its
+    /// note ([`untaken`]), since only Core's own log says what it took.
     fn written(&mut self, process: usize, written: Written) {
         let Some(child) = self.processes.get(process).map(|process| process.id) else {
             return;
@@ -571,6 +593,7 @@ impl Replay {
                 place,
             };
             let Some((line, recorded)) = receive_of(&self.processes, at) else {
+                self.unread.insert(at, replayed);
                 continue;
             };
             if !same(&replayed, recorded) {

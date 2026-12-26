@@ -45,7 +45,7 @@ Compared:
 - [x] A key the hook reports as not decided is judged from the message its line holds.
 - [x] A key the hook decided for Core, which the replayed Core never took, is listed, but for those still waiting as the recorded Core ended.
 - [x] A defect a replayed reader reports of itself is a miss, as one of Core's shell's is.
-- [ ] A message that its receiver never took is listed.
+- [x] A message that its receiver never took is listed, as a note that fails nothing: an ordinary run leaves some as a reader or Core ends.
 
 Kept for debugging:
 

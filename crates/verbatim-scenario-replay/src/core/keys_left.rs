@@ -79,7 +79,7 @@ impl Core {
                     "{left}, which the hook gave Core, was never taken, though Core took what came after it"
                 ));
             } else {
-                world.waited(left);
+                world.untaken(left);
             }
         }
     }

@@ -764,7 +764,9 @@ fn went_past(ran: &Ran, past: Option<&str>) {
     assert_eq!(ran.replayed.written, ran.read);
     let checked = ran.checked.as_ref().expect("its recording passes");
     assert_eq!(checked.departures, judge.departures);
-    assert_eq!(checked.notes, judge.notes);
+    // Its Core takes nothing, so each message it was written is noted too.
+    assert_eq!(checked.notes.len(), judge.notes.len() + ran.read.len());
+    assert!(judge.notes.iter().all(|note| checked.notes.contains(note)));
 }
 
 /// The focus handler is called as the listener registers it, on the

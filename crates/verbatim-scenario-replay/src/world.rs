@@ -209,10 +209,10 @@ impl World {
         self.cursor(thread).is_some_and(Cursor::cut_short)
     }
 
-    /// Notes that `what` still waited for this process as its log ended
-    /// ([`Judge::waited`]).
-    pub fn waited(&self, what: String) {
-        self.judge.borrow_mut().waited(&self.process.id, what);
+    /// Notes that this process had not taken `what` as its log ended
+    /// ([`Judge::untaken`]).
+    pub fn untaken(&self, what: String) {
+        self.judge.borrow_mut().untaken(&self.process.id, what);
     }
 
     /// Ends the current turn's thread's replay at `what`, a miss, listed unless

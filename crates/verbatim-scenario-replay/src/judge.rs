@@ -85,7 +85,7 @@ pub enum Note {
     Table(LogId, TableDiffers),
     /// This, a key or a message named, was given to the process of this log,
     /// which had not taken it as its log ended.
-    Waited(LogId, String),
+    Untaken(LogId, String),
 }
 
 impl Display for Note {
@@ -93,8 +93,8 @@ impl Display for Note {
         match self {
             Self::Stopped(stopped) => stopped.fmt(f),
             Self::Table(log, differs) => write!(f, "note {log}: {differs}"),
-            Self::Waited(log, what) => {
-                write!(f, "note {log}: {what}, still waited as its log ended")
+            Self::Untaken(log, what) => {
+                write!(f, "note {log}: not taken as its log ended: {what}")
             }
         }
     }
@@ -185,8 +185,8 @@ impl Judge {
 
     /// Notes that `what` had been given to process `of`, which had not taken it as
     /// its log ended.
-    pub fn waited(&mut self, of: &LogId, what: String) {
-        self.notes.push(Note::Waited(*of, what));
+    pub fn untaken(&mut self, of: &LogId, what: String) {
+        self.notes.push(Note::Untaken(*of, what));
     }
 
     /// Lists `what`, which the replay of process `of` made otherwise than its

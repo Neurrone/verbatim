@@ -45,7 +45,7 @@ fn left(write: impl FnOnce(&'static Recorder) + Send) -> (Vec<String>, Vec<Strin
     let judge = judge.borrow();
     assert!(judge.departures.is_empty(), "{judge:?}");
     let notes = judge.notes.iter().map(|note| {
-        assert!(matches!(note, Note::Waited(..)), "{note}");
+        assert!(matches!(note, Note::Untaken(..)), "{note}");
         note.to_string()
     });
     (judge.misses.clone(), notes.collect())
@@ -65,7 +65,7 @@ fn a_key_core_passed_over_is_a_miss_and_the_last_a_note() {
         "{misses:?}"
     );
     assert!(
-        matches!(notes.as_slice(), [note] if note.contains("key 2") && note.contains("still waited")),
+        matches!(notes.as_slice(), [note] if note.contains("key 2") && note.contains("not taken as its log ended")),
         "{notes:?}"
     );
 }
