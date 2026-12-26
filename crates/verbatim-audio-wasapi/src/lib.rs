@@ -244,10 +244,10 @@ impl Defaults {
 /// Windows fades a stream in when the first frame it is given after a start is
 /// not silent: measured on 2026-12-25 by capturing what this process played, at
 /// 0.2% of what was given over the first 16 frames, 17% by 5 ms and all of it
-/// from 10 ms. The leading silence of speech is trimmed, and the mixer stops the
-/// stream whenever it has nothing to play, so that took the first consonant of
-/// what is said after a pause. One silent frame before it prevents the fade, as
-/// in NVDA (`nvda/nvdaHelper/local/wasapi.cpp` 360 to 365, NVDA discussion 17697). A
+/// from 10 ms. The leading silence of speech is trimmed, so that took the
+/// first consonant of what is said on a stream that had been stopped. One silent
+/// frame before it prevents the fade, as in NVDA
+/// (`nvda/nvdaHelper/local/wasapi.cpp` 360 to 365, NVDA discussion 17697). A
 /// stream that runs dry and is not stopped does not fade, and is not stopped by
 /// Windows: the engine goes on, giving the device silence for it, and the stream's
 /// clock stands at what was written until more is (Claude, 2026-12-27).

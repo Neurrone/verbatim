@@ -128,9 +128,9 @@ fn changed(audio: &mut AudioLoop, device: &mut Timed, change: Change) {
     device.report(DeviceReport::Changed(change));
 }
 
-/// Waits on the device, for what `until` names and at most `timeout`. A failed wait, which only an
-/// event handle that is not live causes, is a defect that would leave Verbatim
-/// silent, so it panics: Core ends, and is started again.
+/// Waits on the device, for what `until` names and at most `timeout`. A failed
+/// wait, which only an event handle that is not live causes, is a defect that
+/// would leave Verbatim silent, so it panics: Core ends, and is started again.
 #[expect(
     clippy::panic,
     reason = "a panic on the audio thread is what has Core started again"

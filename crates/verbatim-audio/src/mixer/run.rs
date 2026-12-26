@@ -26,14 +26,12 @@ use super::store::SourceState;
 use crate::{AudioDevice, AudioError, AudioSettings, AudioTap, Signal, Until};
 
 /// How much audio must be ready before a device that plays nothing, stopped or
-/// awake, is given it, unless
-/// the part whose audio plays next is already complete: 10 ms. A
-/// complete one starts it at once, though what follows it is still being
-/// written, so a short part is never held back by the next one's
-/// synthesis. Without it, a part whose
-/// first write is only a few frames (what is left once leading silence is
-/// trimmed) starts the device, which plays them and runs dry before the
-/// next frames arrive: an audible click.
+/// awake, is given it, unless the part whose audio plays next is already
+/// complete: 10 ms. A complete one is given at once, though what follows it is
+/// still being written, so a short part is never held back by the next one's
+/// synthesis. Without it, a device given a part's first write of only a few
+/// frames (what is left once leading silence is trimmed) plays them and runs dry
+/// before the next frames arrive: an audible click.
 const START_MS: u32 = 10;
 
 /// The audio thread's longest wait between checks while playing.

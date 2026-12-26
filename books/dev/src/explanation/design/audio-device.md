@@ -49,7 +49,7 @@ NVDA has a second player write silence for that time (`SilencePlayer`, 723 to 83
 
 - the engine went on giving the device a period every 10 ms, all of it silence, with no error, and the sound before and after was captured frame for frame as given;
 - the stream's clock stood at what had been written and went on from there with the next write, so what has been heard is worked out as before;
-- what was written next began up to one 10 ms period later than on a stopped stream, whose start has the engine begin at once. With a second stream kept started, as in NVDA, it began as late.
+- what was written next began up to one 10 ms period later than on a stopped stream, whose start has the engine begin at once, about 3 to 8 ms at the median. With a second stream kept started, as in NVDA, it began as late.
 
 That machine's device never sleeps, so that one that does stays awake was not seen.
 
@@ -57,8 +57,8 @@ The rules:
 
 - **The time runs from when the device has nothing left to play**, or from the cut or pause that took back what it held. Only another sound puts its end off.
 - **Awake, the audio thread waits for its wake event and the time's end alone**, not for the stream's event, which goes on with each period.
-- **A cut stops and resets the stream as it always does**, so silence comes as soon. The stream is then started again with nothing to play but its silent frame.
-- **A device lost while awake was playing nothing.** The loss is found when something is next said, for which another is opened at once, with no wait.
+- **A cut stops and resets the stream as it always does**, so silence comes as soon. The stream is then started again with nothing to play but its silent frame, which holds up the audio thread alone: from the cut to its next wait took 0.77 ms at the median, and 0.41 without.
+- **A device lost while awake was playing nothing.** The loss is found when the audio thread next wakes, and another is opened as soon as something is said, with no wait.
 - **A new default device is not opened to be kept awake**, by the first rule above.
 - **A part's first 10 ms are waited for** as on a stopped device, so that a few frames do not play and run dry.
 
@@ -69,7 +69,7 @@ The device is asked to hold 80 ms (`DEVICE_QUEUE_MS`), and the silent device of 
 - **Gaps.** With every processor busy, Windows at times does not run the audio thread for 40 to 60 ms, though it has Pro Audio priority and more speech at hand; a thread at the same priority that did nothing else was held up as long, in part at the same moments. At 40 ms, 11 of 80 runs had a gap, of at most 16 ms. None of 40 had one at 80 ms, nor any at 100, 200 or 400. The longest time between two passes was 113 ms, in a run of a longer queue, so 80 makes a gap rare, not impossible. An idle machine had none at 40.
 - **A sound that starts while speech plays.** All sources share one stream, so what is queued plays first: such a sound is late by the queue's length, 35 ms at 40, 77 at 80 and 395 at 400. NVDA gives sounds a player of their own.
 
-A key's cut stops and resets the device, so it takes the same at every length, 0.4 ms at the median, and what is said next is given to the device as soon.
+A key's cut stops and resets the device, so silence takes the same at every length, 0.4 ms at the median, and what is said next is given to the device as soon.
 
 To mix a new sound into what is queued, the device could be stopped, reset and refilled. That was tried and is not built: the engine at times takes a period during it, heard as a click or 10 ms of silence.
 
@@ -104,7 +104,6 @@ Each is a case of the mixer's [`absent.rs`](https://github.com/Neurrone/verbatim
 - **Ten things said at once with no device.** All ten are lost after one open.
 - **A device that opens and fails its first write each time.** Each thing said is lost after one open.
 - **A loss during a pause.** Nothing is opened or lost. At the resume, speech goes on from where it stopped if a device opens. A sound played during the pause opens a stream for itself, and its failure leaves the paused speech.
-
 - **A cut, a pause, a loss, a new default device or Verbatim's exit**, each while the device is running, awake and stopped.
 
 ## Limits
