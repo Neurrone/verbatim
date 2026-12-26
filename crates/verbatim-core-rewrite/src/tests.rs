@@ -47,6 +47,7 @@ mod started;
 mod startup;
 mod status;
 mod suggestions;
+mod synth_settings_ring;
 mod things;
 mod traces;
 

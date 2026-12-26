@@ -384,6 +384,26 @@ pub enum Phrase {
         /// The one that speaks.
         used: crate::synth::SynthId,
     },
+    /// One of the running synthesizer's settings with its value, as the
+    /// commands of the synthesizer settings ring say it: NVDA's "Rate 55".
+    SynthSetting {
+        /// Which setting.
+        id: crate::synth::SettingId,
+        /// Its value.
+        value: ShownValue,
+    },
+}
+
+/// The value of a synthesizer's setting, as it is said: NVDA's
+/// `_getReportValue` (`synthSettingsRing.py`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ShownValue {
+    /// A number.
+    Number(i32),
+    /// The display name of one of a list, such as a voice's.
+    Named(String),
+    /// On or off.
+    Switch(bool),
 }
 
 /// The kinds of landmark a page has, NVDA's `aria.landmarkRoles` (`aria.py` 76
@@ -514,6 +534,9 @@ pub enum Message {
     /// status line found". Provisional until the general status bar of
     /// milestone M5.
     NoStatusLineFound,
+    /// A command of the synthesizer settings ring found no setting: NVDA's
+    /// "No settings".
+    NoSettings,
     /// The settings dialog or Exit was refused while a modal message box
     /// is up — NVDA's "Action unavailable while a dialog requires a
     /// response".

@@ -4,7 +4,8 @@
 use crate::messages;
 use crate::names::character_name;
 use i18n_embed::fluent::FluentLanguageLoader;
-use verbatim_model::synth::{SynthId, ids};
+use verbatim_model::ShownValue;
+use verbatim_model::synth::{SettingId, SynthId, ids};
 
 /// The localized wording of a fixed reader message — a navigation edge and
 /// its siblings — used by the speech pipeline when it renders
@@ -61,6 +62,7 @@ pub fn message_text(loader: &FluentLanguageLoader, message: verbatim_model::Mess
         Message::TerminalLineCut => i18n_embed_fl::fl!(loader, "message-terminal-line-cut"),
         Message::SelectionRemoved => i18n_embed_fl::fl!(loader, "message-selection-removed"),
         Message::UnableToCopy => i18n_embed_fl::fl!(loader, "clipboard-copy-failed"),
+        Message::NoSettings => i18n_embed_fl::fl!(loader, "message-no-settings"),
         Message::DialogRequiresResponse => {
             i18n_embed_fl::fl!(loader, "message-dialog-requires-response")
         }
@@ -228,6 +230,37 @@ pub fn phrase_text(loader: &FluentLanguageLoader, phrase: &verbatim_model::Phras
             chosen = synthesizer_name(loader, chosen),
             used = synthesizer_name(loader, used)
         ),
+        Phrase::SynthSetting { id, value } => i18n_embed_fl::fl!(
+            loader,
+            "phrase-synth-setting",
+            name = setting_name(loader, id),
+            value = shown_value(loader, value)
+        ),
+    }
+}
+
+/// The name the ring gives the setting `id`: NVDA's `displayName` of it
+/// (`synthDriverHandler.py` 119 to 222). One Verbatim has no name for is said
+/// as written.
+fn setting_name(loader: &FluentLanguageLoader, id: &SettingId) -> String {
+    match id.0.as_str() {
+        "voice" => i18n_embed_fl::fl!(loader, "synth-ring-voice"),
+        "variant" => i18n_embed_fl::fl!(loader, "synth-ring-variant"),
+        "rate" => i18n_embed_fl::fl!(loader, "synth-ring-rate"),
+        "rate-boost" => i18n_embed_fl::fl!(loader, "synth-ring-rate-boost"),
+        "pitch" => i18n_embed_fl::fl!(loader, "synth-ring-pitch"),
+        "inflection" => i18n_embed_fl::fl!(loader, "synth-ring-inflection"),
+        "volume" => i18n_embed_fl::fl!(loader, "synth-ring-volume"),
+        written => written.to_owned(),
+    }
+}
+
+fn shown_value(loader: &FluentLanguageLoader, value: &ShownValue) -> String {
+    match value {
+        ShownValue::Number(number) => number.to_string(),
+        ShownValue::Named(name) => name.clone(),
+        ShownValue::Switch(true) => i18n_embed_fl::fl!(loader, "synth-ring-on"),
+        ShownValue::Switch(false) => i18n_embed_fl::fl!(loader, "synth-ring-off"),
     }
 }
 

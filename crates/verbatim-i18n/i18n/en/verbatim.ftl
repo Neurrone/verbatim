@@ -165,6 +165,22 @@ setting-pitch = &Pitch
 setting-inflection = &Inflection
 setting-volume = V&olume
 
+## The synthesizer settings ring, whose commands say a setting with its value,
+## as "Rate 55": NVDA's own names there, which are not the dialog's labels.
+
+phrase-synth-setting = { $name } { $value }
+synth-ring-voice = Voice
+synth-ring-variant = Variant
+synth-ring-rate = Rate
+synth-ring-rate-boost = Rate boost
+synth-ring-pitch = Pitch
+synth-ring-inflection = Inflection
+synth-ring-volume = Volume
+synth-ring-on = on
+synth-ring-off = off
+# Said by the ring's commands when there is no setting to change.
+message-no-settings = No settings
+
 ## Spoken role names.
 
 role-window = window

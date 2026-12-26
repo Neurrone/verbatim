@@ -857,6 +857,30 @@ const fn probe_by_layout(
     .by_layout(desktop, laptop)
 }
 
+/// A gesture of one layout alone runs its command in that layout and nothing
+/// in the other, by the hook's table as by Core.
+#[test]
+fn a_gesture_of_one_layout_is_none_in_the_other() {
+    let next = CommandName::SynthSettingsRing(features::synth_settings_ring::Script::Next);
+    let keys = [
+        "kb:control+rightarrow+verbatim",
+        "kb:control+rightarrow+shift+verbatim",
+    ];
+    for (own, file) in LAYOUTS.iter().enumerate() {
+        let rig = Rig::starting_from(file.clone());
+        let hooked = crate::machinery::commands::hook_gestures(file);
+        for (at, raw) in keys.into_iter().enumerate() {
+            let resolved = crate::commands::resolve(&rig.reducer.core(), &gesture(raw));
+            let (runs, hooks) = match resolved {
+                Resolved::Runs(job) => (job.command(), Some(KeyUse::Swallowed)),
+                Resolved::Refused(_) => (None, None),
+            };
+            assert_eq!(runs, (at == own).then_some(next), "{raw}");
+            assert_eq!(hooked.use_of(&gesture(raw)), hooks, "{raw}");
+        }
+    }
+}
+
 #[test]
 fn the_held_key_an_emulation_ran_is_consumed_and_its_chord_takes_its_place() {
     let mut rig = Rig::new();

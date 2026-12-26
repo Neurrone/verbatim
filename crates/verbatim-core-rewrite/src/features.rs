@@ -12,6 +12,7 @@ pub mod own_program;
 pub mod probe;
 pub mod progress_bar;
 pub mod say_all;
+pub mod synth_settings_ring;
 
 use verbatim_model::FocusTextKind;
 use verbatim_protocol::peer::set::{PropertyId, PropertyReads, SetMismatch};
@@ -731,6 +732,8 @@ pub enum CommandName {
     EditableText(editable_text::Script),
     /// Verbatim's own windows'.
     Gui(gui::Script),
+    /// The synthesizer settings ring's.
+    SynthSettingsRing(synth_settings_ring::Script),
     /// A test's or a replay's.
     #[cfg(any(test, feature = "sim"))]
     Probe(u8),
@@ -744,6 +747,7 @@ impl CommandName {
         match self {
             Self::EditableText(script) => script.nvda(),
             Self::Gui(script) => script.nvda(),
+            Self::SynthSettingsRing(script) => script.nvda(),
             Self::Probe(_) => verbatim_settings::nvda::Against::Own,
         }
     }
@@ -751,7 +755,11 @@ impl CommandName {
 
 /// Every feature's commands, in the order they are found within a layer:
 /// the first in the source that applies wins.
-pub const COMMANDS: &[&[Command]] = &[editable_text::COMMANDS, gui::COMMANDS];
+pub const COMMANDS: &[&[Command]] = &[
+    editable_text::COMMANDS,
+    gui::COMMANDS,
+    synth_settings_ring::COMMANDS,
+];
 
 /// The features' records.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -760,6 +768,8 @@ pub struct Features {
     pub announcement: announcement::Announcement,
     /// Say-all's record.
     pub say_all: say_all::SayAll,
+    /// The synthesizer settings ring's record.
+    pub synth_settings_ring: synth_settings_ring::SynthSettingsRing,
     /// The probe's record.
     #[cfg(any(test, feature = "sim"))]
     pub probe: probe::Probe,

@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use verbatim_model::synth::{
     RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId, Wanted,
 };
-use verbatim_model::TraceId;
+use verbatim_model::{ShownValue, TraceId};
 use verbatim_protocol::peer::{EventKind, RequestNumber};
 use verbatim_settings::ConfigValue;
 
@@ -153,6 +153,17 @@ impl RingSetting {
             Self::Switch { on, .. } => SettingValue::Toggle(*on),
         }
     }
+
+    /// Its value as it is said: NVDA's `_getReportValue`.
+    #[must_use]
+    #[expect(clippy::indexing_slicing, reason = "a place is always in its list")]
+    pub fn shown(&self) -> ShownValue {
+        match self {
+            Self::Number { value, .. } => ShownValue::Number(*value),
+            Self::Choice { options, at, .. } => ShownValue::Named(options[*at].1.clone()),
+            Self::Switch { on, .. } => ShownValue::Switch(*on),
+        }
+    }
 }
 
 /// The settings `running` tells, and each it tells no value for that it can
@@ -246,7 +257,7 @@ impl Cx {
     /// the host if not.
     ///
     /// Its callers are the commands of the synthesizer settings ring
-    /// (`docs/roadmap/speech-reducer.md`), which are not built yet. They
+    /// ([`synth_settings_ring`](crate::features::synth_settings_ring)). They
     /// take `id` and `value` from
     /// [`Core::ring_settings`](crate::Core::ring_settings), so one it does not
     /// list is a defect, and is not asked.

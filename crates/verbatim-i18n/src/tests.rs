@@ -533,6 +533,39 @@ fn shell_phrases_are_worded() {
     }
 }
 
+/// NVDA's words: `"%s %s"` of the setting's name in the ring and its value
+/// (`globalCommands.py` 518 to 619).
+#[test]
+fn the_settings_rings_words_are_nvdas() {
+    use verbatim_model::synth::SettingId;
+    use verbatim_model::{Message, Phrase, ShownValue};
+    for (id, value, said) in [
+        ("rate", ShownValue::Number(55), "Rate 55"),
+        ("pitch", ShownValue::Number(0), "Pitch 0"),
+        ("inflection", ShownValue::Number(80), "Inflection 80"),
+        ("volume", ShownValue::Number(100), "Volume 100"),
+        (
+            "voice",
+            ShownValue::Named("English (America)".to_owned()),
+            "Voice English (America)",
+        ),
+        (
+            "variant",
+            ShownValue::Named("Max".to_owned()),
+            "Variant Max",
+        ),
+        ("rate-boost", ShownValue::Switch(true), "Rate boost on"),
+        ("rate-boost", ShownValue::Switch(false), "Rate boost off"),
+        // One Verbatim has no name for is said as written.
+        ("breath", ShownValue::Number(5), "breath 5"),
+    ] {
+        let id = SettingId::new(id);
+        let phrase = Phrase::SynthSetting { id, value };
+        assert_eq!(phrase_text(loader(), &phrase), said);
+    }
+    assert_eq!(message_text(loader(), Message::NoSettings), "No settings");
+}
+
 #[test]
 fn theme_phrases_are_worded() {
     use verbatim_config::{Indication, ThemeProblem};

@@ -86,7 +86,7 @@ pub use settings::{
 pub use shell::{ShellCandidate, ShellCandidates, ShellItem, ShellItemKind};
 pub use speech::{
     CallerUtteranceId, LAST_SYNTH_START_LIMIT, Landmark, Message, Phrase, SYNTHS_START_LIMIT,
-    SegmentContent, SelectionText, SpeechMark, SpeechPriority, TextFormat, Utterance,
+    SegmentContent, SelectionText, ShownValue, SpeechMark, SpeechPriority, TextFormat, Utterance,
     UtteranceEnding, UtteranceId, UtteranceSegment, UtteranceSource,
 };
 pub use tenths::Tenths;

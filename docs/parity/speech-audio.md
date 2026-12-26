@@ -21,7 +21,7 @@ Verbatim:
 - counts a synthesizer as unable to start when it has not started with its saved settings within a limit, where NVDA waits for as long as it takes: the synthesizers tried as Verbatim starts share 5 seconds, and the last one left has 7 of its own, so one hung synthesizer does not keep Verbatim silent; a slow one is given up too, and the other is used until Verbatim starts again (Claude, 2026-12-23);
 - counts it as unable to start too when its host crashes or hangs on a saved setting, at a start and, once Verbatim can change synthesizer while it runs, at a switch, where the previous synthesizer stays; at a start the last one left is kept instead, speaking without that setting and those after it (Claude, 2026-12-23);
 - says once, when it starts with another synthesizer than the configured one, "Windows OneCore voices could not be started. Using eSpeak NG.", in the voice that did start, after the recording's announcement and before the first focus where that synthesizer has started by then, else behind what waits, the first focus among it, where NVDA says nothing and only logs it (`setSynth`, 539 and 551 to 559); a configured name that no synthesizer has is said as it is written. **Approved** (Dickson, 2026-12-23; that the words may come after the first focus, 2026-12-24);
-- does not write a corrected voice back: a value the synthesizer refused is logged, and the settings file keeps what the user wrote. So it is with a value changed while Verbatim runs and refused, where NVDA's ring writes the voice that runs into the configuration (`synthSettingsRing.py` 92 to 98). That extension is **Pending** (Claude, 2026-12-27), and no command makes such a change yet, nor can the synthesizer be changed while Verbatim runs, until [the speech reducer's phase](../roadmap/speech-reducer.md) builds both;
+- does not write a corrected voice back: a value the synthesizer refused is logged, and the settings file keeps what the user wrote. So it is with a value changed while Verbatim runs and refused, where NVDA's ring writes the voice that runs into the configuration (`synthSettingsRing.py` 92 to 98). That extension is **Pending** (Claude, 2026-12-27). The synthesizer cannot be changed while Verbatim runs until [the speech reducer's phase](../roadmap/speech-reducer.md) builds it;
 - uses the synthesizer's own default voice; where that OneCore voice cannot be read or is not installed, one of Windows' language and country, then of its language, then any, as NVDA's OneCore driver chooses every default (`_getDefaultVoice`, `synthDrivers/oneCore.py` 605 to 639), but without looking first for one of the reader's own language when that is set to another than Windows'. That last difference is **Pending** (Claude, 2026-12-25).
 
 **Approved** (Dickson, 2026-12-24).
@@ -41,6 +41,30 @@ NVDA's driver starts eSpeak NG at rate 30, pitch 40 and inflection 75 (`synthDri
 Verbatim starts it at rate 50, pitch 50 and inflection 80.
 
 **Approved** (Dickson, 2026-12-27).
+
+### eSpeak NG's rate boost in the settings ring
+
+NVDA's ring has a rate boost between eSpeak NG's rate and its pitch (`synthDrivers/espeak.py` 35 to 43), so its next setting after the rate says "Rate boost off".
+
+Verbatim has no rate boost for eSpeak NG yet: the next setting after the rate is the pitch. It comes with [the synthesizers' phase](../roadmap/synthesizers.md).
+
+**Approved** (Dickson, 2026-12-27).
+
+### eSpeak NG's pitch or inflection stepped from 50
+
+NVDA turns a percentage into eSpeak NG's own 0 to 99 and reads it back, rounding both ways (`autoSettingsUtils/utils.py` 10 to 32; `synthDrivers/_espeak.py` 33 and 34), so a pitch or inflection of 50 reads back as 51, the only value of either that changes. The ring's next step starts from 51: "Pitch 56" or "Pitch 46".
+
+Verbatim keeps the value it was given: "Pitch 55" or "Pitch 45".
+
+**Pending** (Claude, 2026-12-27).
+
+### A setting changed just before Verbatim quits
+
+NVDA's ring writes a changed value into its configuration in memory at once (`synthSettingsRing.py` 63 to 65), and saves that as it exits.
+
+Verbatim saves a change once the synthesizer's host has answered that it runs. One made just before a quit is lost where that answer has not been taken: usually a moment, but longer while the host starts or finishes the words it is saying.
+
+**Pending** (Claude, 2026-12-27).
 
 ### An audio device lost or missing
 
