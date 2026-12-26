@@ -308,23 +308,40 @@ pub enum Judged {
     Not(Why),
 }
 
-/// Why nothing holds what a method of [`Outside`] did against the recording.
+/// Why nothing holds what a method of [`Outside`] did against the recording, each
+/// with what a replay does not notice.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Why {
     /// It lets go of a child whose recorded exit was just taken. The read of its
-    /// code is held as a call; the dump the live shell may make of the exit is not.
+    /// code is held as a call ([`Windows::exit_code`]).
+    ///
+    /// Not noticed: what is logged of the exit, or that nothing is, and whether a
+    /// dump and the call stacks of a reader that crashed are made.
     LetsGo,
-    /// It answers a client of the control plane, as the tests are: the replay has
-    /// no client, so a wrong answer passes. No user hears one.
+    /// It answers a client of the control plane, or makes the dump one asked for.
+    /// The replay has no client. The post of the menu that an `OpenMenu` asks for is
+    /// held as a call ([`Outside::show_menu`]).
+    ///
+    /// Not noticed: a client told something else, or nothing, and a dump not made.
     AnswersAClient,
     /// It asks for, writes or ends a recording, of which a replay makes no files.
-    /// No scenario's recording holds the asking, which comes before its first line
-    /// and after its last. The trace a dump holds may span it, and what was asked
-    /// has no line there: another level or folder passes.
+    /// What Core tells its readers of one is held as messages ([`Outside::write`]),
+    /// and what it says as utterances ([`Outside::say`]). A scenario's
+    /// recording, made from Core's launch to its end, holds no such asking; the trace a
+    /// dump holds may.
+    ///
+    /// Not noticed: the guardian asked for another level or folder, or never asked,
+    /// and a log or a sound file that is not copied, not saved or not closed.
     MakesTheRecording,
-    /// It writes the log or tells the control plane's subscribers. A call or an act
-    /// it tells of is held where it is made; a decision of the reducer's is
-    /// held nowhere, but for what Core then does.
+    /// It writes the log or tells the control plane's subscribers. What it tells of
+    /// a call, as of keys sent, the menu, a program opened and the ready event, is
+    /// held where the call is made.
+    ///
+    /// Not noticed: a line or a frame that is missing, added or says something else;
+    /// a decision of the reducer's that changes nothing Core does, a defect the
+    /// reducer finds in itself among them; and a gesture. An error this build logs, or no longer
+    /// logs, changes no sound here either, since the replay plays that sound where
+    /// the recorded run logged one ([`Item::ErrorLogged`]).
     Logs,
 }
 

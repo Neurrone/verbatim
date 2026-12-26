@@ -59,7 +59,7 @@ Kept for debugging:
 The documents and the code's own account:
 
 - [ ] `recording.md` says the rule above, and names what is not re-run in one place.
-- [ ] The reasons `Why` gives in `crates/verbatim-core-shell-logic/src/outside.rs` corrected: it says that what a user would notice is held elsewhere, which is not true of all it covers.
+- [x] The reasons `Why` gives in `crates/verbatim-core-shell-logic/src/outside.rs` say, for each, what a replay does not notice.
 
 ## Not in this phase
 

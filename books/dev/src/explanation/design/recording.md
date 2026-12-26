@@ -136,6 +136,9 @@ An old recording tests a changed build only as far as the build does the same th
 - **A hand-off or a message with other content**: a departure, which fails a scenario's recording, and the changed content goes on to its receiver.
 - **A hand-off or a message the recorded turn does not have, or one it has that is no longer made**: a miss. The replay invents no place for an added one, so it does not reach its receiver. Where one is no longer made, its receiver, whose log says it took it, is given the recorded content.
 - **A message passed over** on a pipe, which is read in order: a miss, from its reader's log alone.
+- **A key the hook gave Core that Core lost**: a miss, where Core took an item posted after it (`core/keys_left.rs`, in the replay crate). One that may have waited still as Core's log ended is a note.
+- **A message whose receiver had not taken it as its log ended**: a note with its content, which fails nothing, since the pipe and the other process are not run (`untaken.rs`).
+- **A defect that a replayed reader's root, or Core's shell, finds in itself**: a miss, also where the recorded run found it.
 - **Lines lost in a `gap`, or a log stopped by a failure**: a miss, and the replay goes on with what it holds.
 - **Speech or a sound added, dropped, reordered or changed**, a sound to another file or volume too: shown beside the recorded one, and it fails.
 
