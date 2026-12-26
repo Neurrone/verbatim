@@ -1,7 +1,0 @@
-O | nvda/source/NVDAObjects/IAccessible/__init__.py | event_valueChange; event_selectionAdd; event_selectionRemove; event_selectionWithIn; 2862-2863; 2865-2869
-O | nvda/source/NVDAObjects/IAccessible/sysListView32.py | 468-470
-O | nvda/source/NVDAObjects/IAccessible/sysTreeView32.py | 216-226; TreeViewItem._get_childCount
-O | nvda/source/NVDAObjects/window/__init__.py | 420-422
-O | nvda/source/NVDAObjects/window/edit.py | Edit.event_valueChange
-O | nvda/source/IAccessibleHandler/__init__.py | 73-73; 583-600; 681-691
-O | nvda/source/NVDAObjects/IAccessible/__init__.py | 861-861

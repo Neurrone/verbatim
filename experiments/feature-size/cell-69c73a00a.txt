@@ -1,0 +1,27 @@
+# the table and headers of a focused cell, Verbatim at 69c73a00a
+# class | used or unused | group | path | lines
+own | used | own code | crates/verbatim-core-rewrite/src/features.rs | 178,352-361,425-427,577-579,598-600,622-624
+own | used | own code | crates/verbatim-core-rewrite/src/machinery/focus.rs | 802,830
+own | used | own code | crates/verbatim-core-rewrite/src/machinery/focus/cells.rs | 24-59,64-71,73-93,95-112,114-119,128-129,131-132
+own | unused | own code | crates/verbatim-core-rewrite/src/machinery/focus/cells.rs | 122-123
+own | used | own code | crates/verbatim-core-rewrite/src/machinery/focus/record/ancestry.rs | 301
+own | used | own code | crates/verbatim-core-rewrite/src/machinery/named.rs | 162-164
+own | used | own code | crates/verbatim-core-rewrite/src/machinery/object.rs | 48,85
+own | used | own code | crates/verbatim-core-rewrite/src/machinery/reducer/decisions.rs | 119,175
+beyond | used | beyond NVDA | crates/verbatim-live/src/lib.rs | 77,99
+beyond | used | beyond NVDA | crates/verbatim-live/src/program/elements.rs | 243-294,349-372
+beyond | used | beyond NVDA | crates/verbatim-live/src/program/mod.rs | 42,103-122
+beyond | used | beyond NVDA | crates/verbatim-live/src/uia.rs | 475-486
+own | used | own code | crates/verbatim-model/src/property/table.rs | 282-290
+own | used | own code | crates/verbatim-reader-rules-rewrite/src/api_reads.rs | 40,55-57,70,74-75,571,575-576
+beyond | used | beyond NVDA | crates/verbatim-reader-rules-rewrite/src/execute/formatted/runs.rs | 217-218
+beyond | used | beyond NVDA | crates/verbatim-reader-rules-rewrite/src/programs/alone.rs | 57-71
+beyond | used | beyond NVDA | crates/verbatim-reader-rules-rewrite/src/programs/table.rs | 68
+own | used | own code | crates/verbatim-reader-rules-rewrite/src/values.rs | 118-120,204,207-208,460-462
+beyond | used | beyond NVDA | crates/verbatim-reader-rules-rewrite/src/values.rs | 303-305
+beyond | used | beyond NVDA | crates/verbatim-reader-rules-rewrite/src/values/controls.rs | 24,72,84-95,116
+own | used | own code | crates/verbatim-reader-rules-rewrite/src/values/table_facts.rs | 23-33,99-137,144-152,218-221,223-224,228-254,258-278
+beyond | used | beyond NVDA | crates/verbatim-reader-rules-rewrite/src/values/table_facts.rs | 37-96,222,225-227,255-257
+own | used | own code | crates/verbatim-reader-rules-rewrite/src/values/uia_values.rs | 497,502-507
+beyond | used | beyond NVDA | crates/verbatim-windows-calls/src/api/program.rs | 574
+beyond | used | beyond NVDA | crates/verbatim-windows-calls/src/api/uia.rs | 202-206,379

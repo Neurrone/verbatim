@@ -1,0 +1,109 @@
+diff --git a/crates/verbatim-core-rewrite/src/features/events.rs b/crates/verbatim-core-rewrite/src/features/events.rs
+index 07b4a90..41fb16d 100644
+--- a/crates/verbatim-core-rewrite/src/features/events.rs
++++ b/crates/verbatim-core-rewrite/src/features/events.rs
+@@ -17,3 +17,3 @@ use crate::machinery::events::{Entry, entry};
+ use crate::machinery::what::{
+-    Alert, Caret, DescriptionChange, ElementSelected, Entered, Gained, Hide, NameChange,
++    Alert, Caret, DescriptionChange, ElementSelected, Entered, Gained, Hide, MenuStart, NameChange,
+     Notification, Selection, SelectionAdd, SelectionRemove, SelectionWithin, Show, StateChange,
+@@ -85,2 +85,10 @@ pub const DESCRIPTION_CHANGE: &[Entry<DescriptionChange>] = &[
+ 
++/// A menu started.
++pub const MENU_START: &[Entry<MenuStart>] = &[
++    Entry::RULES,
++    Entry::HOOKS,
++    #[cfg(test)]
++    entry!(probe::scripted),
++];
++
+ /// An alert.
+diff --git a/crates/verbatim-core-rewrite/src/lib.rs b/crates/verbatim-core-rewrite/src/lib.rs
+index 6799a39..c4c503e 100644
+--- a/crates/verbatim-core-rewrite/src/lib.rs
++++ b/crates/verbatim-core-rewrite/src/lib.rs
+@@ -510,4 +510,5 @@ pub use machinery::what::{
+     Alert, Caret, Carried, DescriptionChange, ElementSelected, Entered, Gained, Hide, Made,
+-    MadeByCore, NameChange, Notification, On, Runnable, Selection, SelectionAdd, SelectionRemove,
+-    SelectionWithin, Show, StateChange, TextChange, ValueChange, What, WindowOpened,
++    MadeByCore, MenuStart, NameChange, Notification, On, Runnable, Selection, SelectionAdd,
++    SelectionRemove, SelectionWithin, Show, StateChange, TextChange, ValueChange, What,
++    WindowOpened,
+ };
+diff --git a/crates/verbatim-core-rewrite/src/machinery/events.rs b/crates/verbatim-core-rewrite/src/machinery/events.rs
+index 98b7233..0e213c0 100644
+--- a/crates/verbatim-core-rewrite/src/machinery/events.rs
++++ b/crates/verbatim-core-rewrite/src/machinery/events.rs
+@@ -556,2 +556,3 @@ pub(in crate::machinery) fn run<'a>(
+             }
++            What::MenuStart(data) => run_list(cx, lists::MENU_START, &on, data, start, event).await,
+             What::Alert(data) => run_list(cx, lists::ALERT, &on, data, start, event).await,
+diff --git a/crates/verbatim-core-rewrite/src/machinery/what.rs b/crates/verbatim-core-rewrite/src/machinery/what.rs
+index 10bbb71..a951b77 100644
+--- a/crates/verbatim-core-rewrite/src/machinery/what.rs
++++ b/crates/verbatim-core-rewrite/src/machinery/what.rs
+@@ -81,2 +81,4 @@ pub enum What {
+     Alert(Alert),
++    /// A menu started: `menuStart`.
++    MenuStart(MenuStart),
+     /// It was selected: `selection`.
+@@ -220,2 +222,5 @@ pub struct MadeByCore(());
+ 
++/// A menu started, which carries nothing.
++#[derive(Debug)]
++pub struct MenuStart(MadeByCore);
+ /// An alert, which carries nothing.
+@@ -491,2 +496,5 @@ impl Carried for Notification {
+ 
++impl Carried for MenuStart {
++    const KIND: Named = Named::MenuStart;
++}
+ impl Carried for Alert {
+@@ -555,2 +563,7 @@ impl From<DescriptionChange> for What {
+ }
++impl From<MenuStart> for What {
++    fn from(data: MenuStart) -> Self {
++        Self::MenuStart(data)
++    }
++}
+ impl From<Alert> for What {
+diff --git a/crates/verbatim-core-rewrite/src/machinery/what/run.rs b/crates/verbatim-core-rewrite/src/machinery/what/run.rs
+index 4ed5a29..930283d 100644
+--- a/crates/verbatim-core-rewrite/src/machinery/what/run.rs
++++ b/crates/verbatim-core-rewrite/src/machinery/what/run.rs
+@@ -6,4 +6,4 @@ use super::{
+     Alert, Caret, Carried, DescriptionChange, ElementSelected, Entered, Hide, Made, MadeByCore,
+-    NameChange, On, Runnable, Selection, SelectionAdd, SelectionRemove, SelectionWithin, Show,
+-    StateChange, TextChange, ValueChange, WindowOpened,
++    MenuStart, NameChange, On, Runnable, Selection, SelectionAdd, SelectionRemove, SelectionWithin,
++    Show, StateChange, TextChange, ValueChange, WindowOpened,
+ };
+@@ -186,2 +186,3 @@ bare!(
+     Alert,
++    MenuStart,
+     Selection,
+@@ -204,2 +205,3 @@ run_kinds!(
+     Alert,
++    MenuStart,
+     Selection,
+diff --git a/crates/verbatim-core-rewrite/src/machinery/what/told.rs b/crates/verbatim-core-rewrite/src/machinery/what/told.rs
+index 4c1f62d..ddd73e0 100644
+--- a/crates/verbatim-core-rewrite/src/machinery/what/told.rs
++++ b/crates/verbatim-core-rewrite/src/machinery/what/told.rs
+@@ -8,5 +8,5 @@ use super::run::{kept, kept_behaviours, reported};
+ use super::{
+-    Alert, Caret, DescriptionChange, ElementSelected, Hide, MadeByCore, NameChange, Notification,
+-    On, Selection, SelectionAdd, SelectionRemove, SelectionWithin, Show, StateChange, TextChange,
+-    ValueChange, What, WindowOpened,
++    Alert, Caret, DescriptionChange, ElementSelected, Hide, MadeByCore, MenuStart, NameChange,
++    Notification, On, Selection, SelectionAdd, SelectionRemove, SelectionWithin, Show, StateChange,
++    TextChange, ValueChange, What, WindowOpened,
+ };
+@@ -223,2 +223,3 @@ fn becomes(kind: EventKind, property: Option<PropertyId>) -> Becomes {
+         Named::DescriptionChange => DESCRIPTION,
++        Named::MenuStart => Becomes::Bare(|made| MenuStart(made).into()),
+         Named::Alert => Becomes::Bare(|made| Alert(made).into()),
+@@ -240,3 +241,2 @@ fn becomes(kind: EventKind, property: Option<PropertyId>) -> Becomes {
+         | Named::FocusEntered
+-        | Named::MenuStart
+         | Named::MenuEnd

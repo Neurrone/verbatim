@@ -1,184 +1,233 @@
-"""Counts source lines of named items at one commit.
-  python -I count.py outline <path> [<path>...]     items of a file with their code lines
-  python -I count.py lists <list file>...           totals by class of a list file
-A list line:  class | path | selector [; selector...] | note
-selector: a name (fn, type, const, macro; Owner.name for a method; Owner. for all an owner's own lines),
-or  a-b  for lines, or  name:a-b  for lines given within an item (absolute numbers).
-A code line holds code after comments, docs and docstrings are taken out. Brackets alone are also told apart.
+"""Prints every figure of this folder's readme, from its lists and patches, with git and Python alone:
+
+    python -I count.py            the figures
+    python -I count.py -v change  the lines a list counts, with their text (change, selection or cell)
+
+A list's line is:  class | used or unused | group | path | lines
+  own      only this behaviour uses it
+  shared   added with this behaviour, for later features of its kind to use as it is
+  beyond   does something NVDA does not
+  absent   NVDA's lines for what Verbatim does not do; never in a ratio
+  unused   nothing in the product calls it yet
+A line counts when it holds something after comments and docs are taken out.
 """
-import re,subprocess,sys,io,ast,tokenize
+import ast, collections, io, re, subprocess, sys, tempfile, tokenize
 from pathlib import Path
-HERE=Path(__file__).resolve().parent
-# The main checkout, whose nvda submodule is filled where a worktree's is empty.
-REPO=str(Path(subprocess.run(['git','-C',str(HERE),'rev-parse','--path-format=absolute','--git-common-dir'],capture_output=True,check=True,text=True).stdout.strip()).parent)
-REV='3d022c166'
-cache={}
-def text(p):
-    if p not in cache:
-        if p.startswith('nvda/'):
-            t=open(REPO+'/'+p,encoding='utf-8-sig').read()
+
+HERE = Path(__file__).resolve().parent
+COMMITS = ("69c73a00a", "fa16f3b9e")
+NVDA = "732d1ce2f"
+FEATURES = {"change": "A change on a focused classic control",
+            "selection": "A selection's changes in an edit field",
+            "cell": "The table and headers of a focused cell"}
+
+
+def git(*args, cwd=HERE):
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=True).stdout.decode("utf-8")
+
+
+# The main checkout holds the nvda submodule; a worktree's is empty.
+MAIN = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir").strip()).parent
+# Python and Rust text of a commit, each file read once.
+texts = {}
+
+
+def text(commit, path):
+    if (commit, path) not in texts:
+        if path.startswith("nvda/"):
+            found = git("show", f"{NVDA}:{path[5:]}", cwd=MAIN / "nvda").removeprefix("\ufeff")
         else:
-            t=subprocess.run(['git','-C',REPO,'show',f'{REV}:{p}'],capture_output=True,check=True).stdout.decode('utf-8')
-        cache[p]=t.replace('\r\n','\n')
-    return cache[p]
-def blank_c(t,rust):
-    """Same text with comments blanked, and string bodies turned to x; doc lines returned."""
-    o=list(t);i=0;n=len(t);docs=set();ln=1
-    def wipe(a,b,c=' '):
-        for k in range(a,b):
-            if o[k]!='\n':o[k]=c
-    while i<n:
-        c=t[i]
-        if t.startswith('//',i):
-            j=t.find('\n',i);j=n if j<0 else j
-            docs.add(t.count('\n',0,i)+1);wipe(i,j);i=j
-        elif t.startswith('/*',i):
-            j=t.find('*/',i);j=n if j<0 else j+2
-            a=t.count('\n',0,i)+1
-            docs.update(range(a,a+t.count('\n',i,j)+1));wipe(i,j);i=j
-        elif rust and (m:=re.compile(r'b?r(#*)"').match(t,i)) and not (i and (t[i-1].isalnum() or t[i-1]=='_')):
-            j=t.find('"'+m[1],m.end())+1+len(m[1]);wipe(i,j,'x');i=j
-        elif c=='"':
-            j=i+1
-            while t[j]!='"': j+=2 if t[j]=='\\' else 1
-            wipe(i,j+1,'x');i=j+1
-        elif c=="'":
-            m=re.compile(r"'(\\u\{[0-9a-fA-F]+\}|\\x..|\\.|[^\\'])'").match(t,i)
-            if m: wipe(i,m.end(),'x');i=m.end()
-            else:i+=1
-        else:i+=1
-    return ''.join(o).split('\n'),docs
-def blank_py(t):
-    lines=t.split('\n');docs=set();o=[list(l) for l in lines]
-    for k in tokenize.generate_tokens(io.StringIO(t).readline):
-        if k.type==tokenize.COMMENT:
-            r,c=k.start;docs.add(r)
-            for x in range(c,len(o[r-1])):o[r-1][x]=' '
-    tree=ast.parse(t)
-    for nd in ast.walk(tree):
-        if isinstance(nd,ast.Expr) and isinstance(nd.value,ast.Constant) and isinstance(nd.value.value,str):
-            for r in range(nd.lineno,nd.end_lineno+1):docs.add(r);o[r-1]=[]
-    return [''.join(x) for x in o],docs
-info={}
-def load(p):
-    if p in info:return info[p]
-    t=text(p)
-    b,d=(t.split('\n'),set()) if p.endswith('.ftl') else blank_py(t) if p.endswith('.py') else blank_c(t,p.endswith('.rs'))
-    items=[]
-    if p.endswith('.py'):
-        def rec(nd,own):
-            for c in getattr(nd,'body',[]):
-                if isinstance(c,(ast.FunctionDef,ast.ClassDef)):
-                    a=min([c.lineno]+[x.lineno for x in c.decorator_list])
-                    items.append((own+c.name,a,c.end_lineno))
-                    rec(c,own+c.name+'.' if isinstance(c,ast.ClassDef) else own)
-                elif isinstance(c,(ast.Assign,ast.AnnAssign)):
-                    g=c.targets[0] if isinstance(c,ast.Assign) else c.target
-                    items.append((own+ast.unparse(g),c.lineno,c.end_lineno))
-                elif isinstance(c,(ast.If,ast.Try)):rec(c,own)
-        rec(ast.parse(t),'')
-    elif p.endswith('.rs'):
-        items=rs(b)
-    info[p]=(b,d,items);return info[p]
-START=re.compile(r'^(\s*)(?:pub(?:\([^)]*\))?\s+)?(?:default\s+)?(?:const\s+(?=fn|unsafe))?(?:async\s+)?(?:unsafe\s+)?(?:extern\s+x+\s+)?(fn|struct|enum|trait|impl|const|static|type|mod|macro_rules!|union)\b\s*(.*)$')
-CALL=re.compile(r'^(\w+)!\s*[({\[]')
-def rs(b):
-    items=[];stack=[]
-    i=0;n=len(b);owners=[] # (name,end)
-    for i,l in enumerate(b):
-        m=START.match(l);mc=CALL.match(l)
-        if not m and not mc:continue
-        # end
-        dp=0;j=i;end=None;first=True;kind=m[2] if m else 'call'
-        pos=l.index(m[2]) if m else 0
-        while j<n and end is None:
-            s=b[j][pos:] if j==i else b[j]
-            for ch in s:
-                if ch in '([{':dp+=1
-                elif ch in ')]}':
-                    dp-=1
-                    if dp==0 and ch=='}' and kind not in('const','static','type'):end=j;break
-                    if dp<0:end=j;break
-                elif ch==';' and dp==0:end=j;break
-            j+=1
-        if end is None:end=n-1
-        a=i
-        while a>0 and (b[a-1].strip().startswith('#[') or (b[a-1].strip() in(')]','}]'))):
-            if b[a-1].strip().startswith('#['):a-=1
-            else:
-                k=a-1
-                while k>0 and not b[k].strip().startswith('#['):k-=1
-                a=k
-        while owners and owners[-1][1]<i:owners.pop()
-        own=''.join(o[0]+'.' for o in owners if o[0])
-        if kind=='impl':
-            h=' '.join(x.strip() for x in b[i:end+1])[:400].split('{')[0]
-            h=re.sub(r'^.*?impl\s*','',h)
-            if h.startswith('<'):
-                q=0
-                for x,ch in enumerate(h):
-                    q+=ch=='<';q-=ch=='>' and h[x-1]!='-'
-                    if q==0:h=h[x+1:].strip();break
-            h=h.split(' where ')[0]
-            tr=None
-            if ' for ' in h:tr,h=h.split(' for ',1)
-            nm=re.sub(r"<.*|&|'\w+|mut ",'',h).strip().split('::')[-1]
-            if tr:nm=re.sub(r'<.*','',tr).strip().split('::')[-1]+'@'+nm
-            items.append((own+'impl '+nm,a+1,end+1));owners.append((nm,end))
-        elif kind=='call':
-            w=re.search(r'(?:struct|enum)\s+(\w+)',' '.join(b[i:min(n,i+12)]))
-            items.append((mc[1]+'!'+(w[1] if w else ''),a+1,end+1))
+            found = git("show", f"{commit}:{path}")
+        texts[commit, path] = found.replace("\r\n", "\n")
+    return texts[commit, path]
+
+
+def without_comments(source):
+    """Rust's lines with comments emptied and the insides of strings made x."""
+    out, i, end = list(source), 0, len(source)
+
+    def wipe(a, b, by=" "):
+        for k in range(a, b):
+            if out[k] != "\n":
+                out[k] = by
+
+    while i < end:
+        if source.startswith("//", i):
+            j = source.find("\n", i)
+            j = end if j < 0 else j
+            wipe(i, j)
+        elif source.startswith("/*", i):
+            j = source.find("*/", i)
+            j = end if j < 0 else j + 2
+            wipe(i, j)
+        elif (raw := re.compile(r'b?r(#*)"').match(source, i)) and not re.match(r"\w", source[i - 1:i]):
+            j = source.find('"' + raw[1], raw.end()) + 1 + len(raw[1])
+            wipe(i, j, "x")
+        elif source[i] == '"':
+            j = i + 1
+            while source[j] != '"':
+                j += 2 if source[j] == "\\" else 1
+            j += 1
+            wipe(i, j, "x")
+        elif char := re.compile(r"'(\\u\{[0-9a-fA-F]+\}|\\x..|\\.|[^\\'])'").match(source, i):
+            j = char.end()
+            wipe(i, j, "x")
         else:
-            nm=re.match(r'(?:mut\s+)?(\w+)',m[3]);nm=nm[1] if nm else '?'
-            items.append((own+nm,a+1,end+1))
-            if kind in('mod','trait'):owners.append((nm if kind=='trait' else '',end))
-            if kind=='fn':owners.append(('_in',end))
-    return items
-def lines_of(p,sel):
-    b,d,items=load(p)
-    m=re.fullmatch(r'(?:([^:]*):)?(\d+)-(\d+)',sel)
-    if m:return range(int(m[2]),int(m[3])+1)
-    hit=[x for x in items if x[0]==sel or x[0].endswith('.'+sel) or x[0].endswith('!'+sel)]
-    exact=[x for x in hit if x[0]==sel]
-    hit=exact or hit
-    if len(hit)!=1:raise SystemExit(f'{p}: "{sel}" names {[(h[0],h[1]) for h in hit]}')
-    a=hit[0][1]
-    # docs directly above
-    while a>1 and (a-1) in d and not b[a-2].strip():a-=1
-    return range(a,hit[0][2]+1)
-BR=re.compile(r'^[\s(){}\[\];,?]*$')
-def cnt(p,ls):
-    b,d,_=load(p)
-    c=[l for l in ls if b[l-1].strip()]
-    return len(c),sum(1 for l in c if BR.match(b[l-1])),sum(1 for l in ls if l in d and not b[l-1].strip())
-if __name__=='__main__':
-    if sys.argv[1]=='outline':
-        for p in sys.argv[2:]:
-            b,d,it=load(p);w=cnt(p,range(1,len(b)+1))
-            print(f'{p} code {w[0]} brackets {w[1]} docs {w[2]}')
-            for nm,a,e in it:
-                if '_in.' in nm or (p.endswith('.py') and e-a<2 and nm.split('.')[-1][:1] in 'abcdefghijklmnopqrstuvwxyz' and not nm.split('.')[-1].startswith(('event_','_get'))):continue
-                print(f'  {nm} {a}-{e} {cnt(p,range(a,e+1))[0]}')
+            j = i + 1
+        i = j
+    return "".join(out).split("\n")
+
+
+def without_docstrings(source):
+    """Python's lines with comments and docstrings emptied."""
+    lines = [list(line) for line in source.split("\n")]
+    for token in tokenize.generate_tokens(io.StringIO(source).readline):
+        if token.type == tokenize.COMMENT:
+            row, column = token.start
+            lines[row - 1][column:] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
+            for row in range(node.lineno, node.end_lineno + 1):
+                lines[row - 1] = []
+    return ["".join(line) for line in lines]
+
+
+stripped = {}
+
+
+def code(commit, path):
+    if (commit, path) not in stripped:
+        of = {".py": without_docstrings, ".rs": without_comments}.get(Path(path).suffix, lambda s: s.split("\n"))
+        stripped[commit, path] = of(text(commit, path))
+    return stripped[commit, path]
+
+
+def bracket(line):
+    return re.fullmatch(r"[\s(){}\[\];,?]*", line) is not None
+
+
+def read(name, commit):
+    """Each line a list counts: (path, number), with its class, use and group."""
+    counted = {}
+    for row in (HERE / f"{name}.txt").read_text(encoding="utf-8").splitlines():
+        if not row or row.startswith("#"):
+            continue
+        kind, use, group, path, ranges = (part.strip() for part in row.split("|"))
+        for part in ranges.split(","):
+            first, _, last = part.partition("-")
+            for number in range(int(first), int(last or first) + 1):
+                if code(commit, path)[number - 1].strip():
+                    if (path, number) in counted:
+                        raise SystemExit(f"{name}: {path} {number} is listed twice")
+                    counted[path, number] = (kind, use, group)
+    return counted
+
+
+def tally(counted, commit, kinds, use=None):
+    """The lines of `kinds`, and how many of them are lone brackets."""
+    lines = [at for at, (kind, used, _) in counted.items() if kind in kinds and use in (None, used)]
+    return len(lines), sum(bracket(code(commit, path)[number - 1]) for path, number in lines)
+
+
+def files(counted):
+    paths = {path for (path, _), (kind, *_) in counted.items() if kind in ("own", "shared")}
+    crates = {path.split("/")[1] for path in paths if path.startswith("crates/")}
+    return f"{len(paths)} files" + (f" of {len(crates)} crates" if crates else "")
+
+
+def features():
+    for name, title in FEATURES.items():
+        print(f"\n{title}")
+        nvda = read(f"{name}-nvda", NVDA)
+        whole, whole_brackets = tally(nvda, NVDA, ("own", "shared"))
+        alone, absent = tally(nvda, NVDA, ("own",))[0], tally(nvda, NVDA, ("absent",))[0]
+        print(f"  NVDA {whole} in {files(nvda)}, of them a mechanism shared by its features {whole - alone}; not done by Verbatim, not counted, {absent}")
+        for commit in COMMITS:
+            counted = read(f"{name}-{commit}", commit)
+            both, brackets = tally(counted, commit, ("own", "shared"))
+            own, own_brackets = tally(counted, commit, ("own",))
+            unused = tally(counted, commit, ("own", "shared"), "unused")[0]
+            own_unused = tally(counted, commit, ("own",), "unused")[0]
+            print(f"  {commit}: added {both} in {files(counted)}, {both / whole:.1f} times"
+                  f"; without lone brackets {both - brackets}, {(both - brackets) / (whole - whole_brackets):.1f} times"
+                  f"; nothing calls {unused} yet; beyond NVDA {tally(counted, commit, ('beyond',))[0]}")
+            print(f"    shared with later features {both - own}; own {own}, {own / whole:.1f} times"
+                  f" ({own / alone:.1f} times with NVDA's shared mechanism out too)"
+                  f"; without lone brackets {(own - own_brackets) / (whole - whole_brackets):.1f} times; nothing calls {own_unused} of the own yet")
+        groups = collections.Counter()
+        for (path, number), (kind, _, group) in counted.items():
+            if kind in ("own", "shared"):
+                group = "form: lone brackets" if bracket(code(commit, path)[number - 1]) else group
+                groups[group, kind] += 1
+        print(f"  What the {both} lines at {commit} are for, own and shared")
+        for mark in ("logic", "form", "declare", "record", "ask", "fail"):
+            rows = sorted({g for g, _ in groups if g.startswith(mark)}, key=lambda g: -groups[g, "own"] - groups[g, "shared"])
+            print(f"    {mark}: {sum(groups[g, k] for g in rows for k in ('own', 'shared'))}, own {sum(groups[g, 'own'] for g in rows)}")
+            for g in rows:
+                print(f"      {g.partition(': ')[2]}: {groups[g, 'own']} own, {groups[g, 'shared']} shared")
+
+
+def product(source):
+    """The code lines of a Rust file outside its test items, and how many of them import or export names."""
+    lines = without_comments(source)
+    tests, row = set(), 0
+    while row < len(lines):
+        if re.match(r"\s*#\[cfg\(test\)\]", lines[row]):
+            depth, last, done = 0, row + 1, False
+            while not done:
+                for char in lines[last]:
+                    if char in "([{":
+                        depth += 1
+                    elif char in ")]}":
+                        depth -= 1
+                        done |= depth < 0 or (depth == 0 and char == "}")
+                    elif char in ",;" and depth == 0:
+                        done = True
+                last += not done
+            tests.update(range(row, last + 1))
+            row = last
+        row += 1
+    names, inside = set(), False
+    for row, line in enumerate(lines):
+        inside |= re.match(r"\s*(pub(\([^)]*\))?\s+)?use\b", line) is not None
+        if inside:
+            names.add(row)
+            inside = ";" not in line
+    kept = [row for row, line in enumerate(lines) if line.strip() and row not in tests]
+    return len(kept), sum(row in names for row in kept)
+
+
+def additions():
+    print("\nWhat one more adds, in lines")
+    for name, title in (("property", "a property's change"), ("event", "an event that carries nothing")):
+        for commit in COMMITS:
+            patch = (HERE / f"{name}-{commit}.patch").read_text(encoding="utf-8")
+            paths = re.findall(r"^\+\+\+ b/(.*)$", patch, re.M)
+            with tempfile.TemporaryDirectory() as scratch:
+                for path in paths:
+                    file = Path(scratch, path)
+                    file.parent.mkdir(parents=True, exist_ok=True)
+                    file.write_bytes(text(commit, path).encode())
+                subprocess.run(["git", "apply", "-"], cwd=scratch, input=patch.encode(), check=True)
+                lines = names = 0
+                for path in paths:
+                    before, after = product(text(commit, path)), product(Path(scratch, path).read_text(encoding="utf-8"))
+                    lines += after[0] - before[0]
+                    names += after[1] - before[1]
+            print(f"  {title}, {commit}: {lines}, of them imports and exports of names {names}; files {len(paths)}")
+    for commit in COMMITS:
+        groups = collections.Counter(group for _, _, group in read(f"command-{commit}", commit).values())
+        print(f"  the first global command of a new home, {commit}: {sum(groups.values())}, "
+              + ", ".join(f"{group} {count}" for group, count in groups.items()))
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    if sys.argv[1:2] == ["-v"]:
+        for part, commit in (("nvda", NVDA), *((c, c) for c in COMMITS)):
+            print(f"# {part}")
+            for (path, number), (kind, use, group) in read(f"{sys.argv[2]}-{part}", commit).items():
+                print(f"{path}:{number} | {kind} | {use} | {group} | {text(commit, path).split(chr(10))[number - 1]}")
     else:
-        verb='-v' in sys.argv
-        for f in sys.argv[2:]:
-            if f=='-v':continue
-            tot={};seen={};files={}
-            for r in open(f,encoding='utf-8'):
-                r=r.rstrip('\n')
-                if not r.strip() or r.startswith('#'):
-                    if verb and r:print(r)
-                    continue
-                cl,p,ss,*note=[x.strip() for x in r.split('|')]
-                got=[]
-                for s in ss.split(';'):
-                    s=s.strip()
-                    ls=[l for l in lines_of(p,s) if (p,l) not in seen]
-                    for l in ls:seen[p,l]=cl
-                    k=cnt(p,ls);got.append((s,k))
-                    t=tot.setdefault(cl,[0,0,0])
-                    for z in range(3):t[z]+=k[z]
-                files.setdefault(cl,set()).add(p)
-                if verb:print(f'{cl} | {p} | '+'; '.join(f'{s} {k[0]}' for s,k in got)+(' | '+note[0] if note else ''))
-            print(f)
-            for cl in sorted(tot):print(f'  {cl}: code {tot[cl][0]}, of them brackets only {tot[cl][1]}, docs {tot[cl][2]}, files {len(files[cl])}')
+        features()
+        additions()

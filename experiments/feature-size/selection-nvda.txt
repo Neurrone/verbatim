@@ -1,0 +1,10 @@
+# a selection's changes in an edit field, NVDA at 732d1ce2f
+# class | used or unused | group | path | lines
+own | used | own code | nvda/source/NVDAObjects/UIA/__init__.py | 1491
+absent | used | not done by Verbatim | nvda/source/NVDAObjects/__init__.py | 1424-1429
+own | used | own code | nvda/source/NVDAObjects/behaviors.py | 331-346,348-352
+absent | used | not done by Verbatim | nvda/source/NVDAObjects/behaviors.py | 347,354-358
+own | used | own code | nvda/source/NVDAObjects/window/edit.py | 33,1068-1081,1084
+own | used | own code | nvda/source/editableText.py | 42,415-424,426-440,443,449-451,460-465
+absent | used | not done by Verbatim | nvda/source/editableText.py | 425,442,444-448,453-458
+own | used | own code | nvda/source/speech/speech.py | 1276-1300,1310-1326,1340-1417

@@ -1,0 +1,81 @@
+# a selection's changes in an edit field, Verbatim at fa16f3b9e
+# class | used or unused | group | path | lines
+beyond | used | beyond NVDA | crates/verbatim-core-rewrite/src/features/editable_text.rs | 38,78-99,113-119,156,158-159,168,174-192
+own | used | record: the selection held from one event to the next | crates/verbatim-core-rewrite/src/features/editable_text.rs | 282-286
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/features/editable_text.rs | 287
+own | used | logic: the behaviour's own | crates/verbatim-core-rewrite/src/features/editable_text/selection.rs | 38-40,45-46,48-51,54,57-74,76-82,84-85,88,138,147-151,158-171,173,175,178-185,187
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/features/editable_text/selection.rs | 41,44,47,53,56,75,83,86-87,89,152-153,172,174,176-177,186,188
+own | used | record: the selection held from one event to the next | crates/verbatim-core-rewrite/src/features/editable_text/selection.rs | 42-43,52,55
+shared | used | ask: asking for the caret and the difference | crates/verbatim-core-rewrite/src/features/editable_text/selection.rs | 98,104-105,108-114,116,118,120,123-124
+shared | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/features/editable_text/selection.rs | 99-103,107,115,117,122,125
+shared | used | fail: failures met while asking or finding | crates/verbatim-core-rewrite/src/features/editable_text/selection.rs | 106,121
+beyond | used | beyond NVDA | crates/verbatim-core-rewrite/src/features/editable_text/selection.rs | 119,133-136,139-140
+own | used | declare: behaviours and lists of handlers | crates/verbatim-core-rewrite/src/features/events.rs | 147,149
+own | unused | declare: behaviours and lists of handlers | crates/verbatim-core-rewrite/src/features/events.rs | 148
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/features/events.rs | 152
+beyond | used | beyond NVDA | crates/verbatim-core-rewrite/src/machinery/cx.rs | 398-404
+shared | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/focus.rs | 200-201,204
+shared | used | record: the selection held from one event to the next | crates/verbatim-core-rewrite/src/machinery/focus.rs | 203,212,229,250
+beyond | used | beyond NVDA | crates/verbatim-core-rewrite/src/machinery/focus/finding.rs | 223-227
+shared | used | record: the selection held from one event to the next | crates/verbatim-core-rewrite/src/machinery/focus/record/ancestry.rs | 77
+shared | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/focus/record/selection.rs | 26,29,37-41,51,59,64,71,78,87,90-91,102,116,119,122-124
+shared | used | record: the selection held from one event to the next | crates/verbatim-core-rewrite/src/machinery/focus/record/selection.rs | 27,30-36,42-50,53-58,62-63,69-70,76-77,83-86,88-89,106-113,117-118,120-121
+own | used | logic: the behaviour's own | crates/verbatim-core-rewrite/src/machinery/focus/record/selection.rs | 114-115
+shared | used | record: the selection held from one event to the next | crates/verbatim-core-rewrite/src/machinery/focus/text.rs | 58-60,91-92
+shared | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/focus/text.rs | 61-62
+beyond | used | beyond NVDA | crates/verbatim-core-rewrite/src/machinery/keys.rs | 70-93,208,231-240,310,322-327,567,584
+shared | used | record: the selection held from one event to the next | crates/verbatim-core-rewrite/src/machinery/queue.rs | 454-455
+shared | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/queue.rs | 456
+shared | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/queue/run.rs | 74,77
+shared | used | record: the selection held from one event to the next | crates/verbatim-core-rewrite/src/machinery/queue/run.rs | 76
+shared | used | record: the selection held from one event to the next | crates/verbatim-core-rewrite/src/machinery/queue/turn.rs | 24,174
+beyond | used | beyond NVDA | crates/verbatim-core-rewrite/src/machinery/reducer.rs | 565
+beyond | used | beyond NVDA | crates/verbatim-core-rewrite/src/machinery/reducer/inputs.rs | 74
+beyond | used | beyond NVDA | crates/verbatim-core-rewrite/src/machinery/reducer/presses.rs | 41-44
+own | used | declare: behaviours and lists of handlers | crates/verbatim-core-rewrite/src/objects/behaviours.rs | 34,86,200
+own | used | logic: the behaviour's own | crates/verbatim-core-rewrite/src/objects/behaviours.rs | 113,396-401
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/objects/behaviours.rs | 402-403
+own | used | logic: the behaviour's own | crates/verbatim-core-rewrite/src/objects/uia.rs | 29-30
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/objects/uia.rs | 31
+own | used | logic: the behaviour's own | crates/verbatim-core-rewrite/src/objects/window.rs | 40
+own | used | logic: the behaviour's own | crates/verbatim-i18n/i18n/en/verbatim.ftl | 361,365-367
+own | used | logic: the behaviour's own | crates/verbatim-i18n/src/phrases.rs | 62,130,137,143
+own | used | declare: words and the presenter | crates/verbatim-i18n/src/phrases.rs | 127,131,134,138,141,144
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-i18n/src/phrases.rs | 128-129,132-133,135-136,139-140,142,145
+beyond | used | beyond NVDA | crates/verbatim-live/src/program/emit.rs | 66,164-177,278,379-387,419,443,817-928
+beyond | used | beyond NVDA | crates/verbatim-live/src/program/mod.rs | 251-275
+own | used | declare: the parts of a changed selection as types, in the model and on the pipe | crates/verbatim-model/src/speech.rs | 307-312,507
+shared | used | form: attributes, derives and wrapped signatures | crates/verbatim-model/src/text.rs | 110,116,163,179-184,192
+shared | used | declare: the parts of a changed selection as types, in the model and on the pipe | crates/verbatim-model/src/text.rs | 111-115,164-168,176-178,185-191
+shared | unused | declare: the parts of a changed selection as types, in the model and on the pipe | crates/verbatim-model/src/text.rs | 170-172
+shared | used | form: attributes, derives and wrapped signatures | crates/verbatim-protocol/src/peer/batch.rs | 185,191
+shared | used | declare: the parts of a changed selection as types, in the model and on the pipe | crates/verbatim-protocol/src/peer/batch.rs | 186-190,404-414
+shared | used | declare: the parts of a changed selection as types, in the model and on the pipe | crates/verbatim-protocol/src/peer/outcome.rs | 79
+shared | used | declare: the parts of a changed selection as types, in the model and on the pipe | crates/verbatim-protocol/src/peer/rules.rs | 36,80,106,149,188-191
+shared | used | form: attributes, derives and wrapped signatures | crates/verbatim-protocol/src/peer/rules.rs | 192-193
+shared | used | declare: the parts of a changed selection as types, in the model and on the pipe | crates/verbatim-protocol/src/peer/step.rs | 175
+own | used | ask: the reader's steps: finding the held range, comparing, cutting | crates/verbatim-reader-rules-rewrite/src/arena.rs | 402-410
+own | used | fail: failures met while asking or finding | crates/verbatim-reader-rules-rewrite/src/arena.rs | 411-412
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-reader-rules-rewrite/src/arena.rs | 413-414
+beyond | used | beyond NVDA | crates/verbatim-reader-rules-rewrite/src/execute.rs | 442-454
+own | used | ask: the reader's steps: finding the held range, comparing, cutting | crates/verbatim-reader-rules-rewrite/src/execute/edit_text.rs | 34,119,121-124,126
+own | used | fail: failures met while asking or finding | crates/verbatim-reader-rules-rewrite/src/execute/edit_text.rs | 120
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-reader-rules-rewrite/src/execute/edit_text.rs | 125,127,239-243,246,254,263,265-266
+own | used | logic: the behaviour's own | crates/verbatim-reader-rules-rewrite/src/execute/edit_text.rs | 238,244-245,247-253,255-262,264
+beyond | used | beyond NVDA | crates/verbatim-reader-rules-rewrite/src/execute/program_reads.rs | 111
+own | used | ask: the reader's steps: finding the held range, comparing, cutting | crates/verbatim-reader-rules-rewrite/src/execute/text.rs | 55,67,105,239,335-338,448-449,671-672,677-678,683-684,686,691,697-699,701-702,704
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-reader-rules-rewrite/src/execute/text.rs | 339,450,674,680,687-688,692-696,705
+own | used | fail: failures met while asking or finding | crates/verbatim-reader-rules-rewrite/src/execute/text.rs | 673,679,685,700,703
+beyond | used | beyond NVDA | crates/verbatim-reader-rules-rewrite/src/programs/mod.rs | 240,258,276,311,446,508-517,530-536
+beyond | used | beyond NVDA | crates/verbatim-reader-rules-rewrite/src/programs/read.rs | 126,180-214
+beyond | used | beyond NVDA | crates/verbatim-reader-rules-rewrite/src/programs/table.rs | 200
+own | used | ask: the reader's steps: finding the held range, comparing, cutting | crates/verbatim-reader-rules-rewrite/src/run.rs | 279-282
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-reader-rules-rewrite/src/run.rs | 283-284
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-reader-rules-rewrite/src/selection.rs | 26,40-43,57,62-63,69,74,76,81-82,84,89-92,98-99,106,112-113,121-122,128-132,136,144,155,158-159,163-166,168-169
+own | used | declare: the parts of a changed selection as types, in the model and on the pipe | crates/verbatim-reader-rules-rewrite/src/selection.rs | 27-39,44-56,59-61,107,110-111,162,167
+own | used | logic: the behaviour's own | crates/verbatim-reader-rules-rewrite/src/selection.rs | 66-68,70-73,75,77-80,83,88,93-97,100-105,116-120,124-127,133-135,137-143,145-154,156-157
+own | unused | declare: the parts of a changed selection as types, in the model and on the pipe | crates/verbatim-reader-rules-rewrite/src/selection.rs | 108-109
+own | used | logic: the behaviour's own | crates/verbatim-speech/src/theme/presenter.rs | 247,251-252,263-264,266-267,269-272
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-speech/src/theme/presenter.rs | 248-250,253,262,265,268,273
+own | used | declare: words and the presenter | crates/verbatim-speech/src/theme/presenter.rs | 254-261
+beyond | used | beyond NVDA | crates/verbatim-windows-calls/src/api/program.rs | 49,230-237,256,277,526,698-724,838

@@ -1,0 +1,377 @@
+diff --git a/crates/verbatim-core-rewrite/src/features.rs b/crates/verbatim-core-rewrite/src/features.rs
+index a93759a..9e8d4a5 100644
+--- a/crates/verbatim-core-rewrite/src/features.rs
++++ b/crates/verbatim-core-rewrite/src/features.rs
+@@ -90,2 +90,3 @@ impl FocusRead {
+             description: now.description.or(held.description),
++            automation_id: now.automation_id.or(held.automation_id),
+             ..now
+@@ -393,2 +394,7 @@ property_set! {
+ 
++property_set! {
++    /// What a change of automation id reads of its control.
++    pub struct AutomationIdRead, AutomationIdReadFields { automation_id: props::AutomationId }
++}
++
+ property_set! {
+diff --git a/crates/verbatim-core-rewrite/src/features/announcement.rs b/crates/verbatim-core-rewrite/src/features/announcement.rs
+index 83a19e5..272eb4e 100644
+--- a/crates/verbatim-core-rewrite/src/features/announcement.rs
++++ b/crates/verbatim-core-rewrite/src/features/announcement.rs
+@@ -415,2 +415,8 @@ pub(crate) fn description_heard(reported: Option<&Reported>, now: &Presented) ->
+ 
++/// Whether the description `now` presents was said.
++pub(crate) fn automation_id_heard(reported: Option<&Reported>, now: &Presented) -> Heard {
++    let now = &now.description;
++    reported.map_or(Heard::New, |reported| reported.description.heard(now))
++}
++
+ fn difference(of: StateSet, without: StateSet) -> StateSet {
+@@ -439,2 +445,4 @@ pub enum Said {
+     Description,
++    /// Its automation id.
++    AutomationId,
+ }
+@@ -542,3 +550,5 @@ fn object_speech(
+         Said::Object | Said::ObjectSelectedAlone => speech::allowed(reason, text, presented.role),
+-        Said::Name | Said::Value | Said::States | Said::Description => Allowed::only(said),
++        Said::Name | Said::Value | Said::States | Said::Description | Said::AutomationId => {
++            Allowed::only(said)
++        }
+     };
+diff --git a/crates/verbatim-core-rewrite/src/features/announcement/default.rs b/crates/verbatim-core-rewrite/src/features/announcement/default.rs
+index 0e0b892..114164f 100644
+--- a/crates/verbatim-core-rewrite/src/features/announcement/default.rs
++++ b/crates/verbatim-core-rewrite/src/features/announcement/default.rs
+@@ -14,4 +14,4 @@ use crate::machinery::events::{Ended, Verdict};
+ use crate::machinery::what::{
+-    DescriptionChange, Entered, Gained, NameChange, On, Selection, SelectionAdd, SelectionRemove,
+-    SelectionWithin, StateChange, ValueChange,
++    AutomationIdChange, DescriptionChange, Entered, Gained, NameChange, On, Selection,
++    SelectionAdd, SelectionRemove, SelectionWithin, StateChange, ValueChange,
+ };
+@@ -138 +138,20 @@ pub async fn description_change(
+ }
++
++/// `event_descriptionChange`, 1415 to 1419: the focus's new description.
++#[expect(clippy::missing_errors_doc, reason = "it never fails")]
++pub async fn automation_id_change(
++    cx: &mut Cx,
++    on: &On,
++    change: &AutomationIdChange,
++) -> Result<Verdict, Ended> {
++    if matches!(on, On::Focus(_)) {
++        speak(
++            cx,
++            on,
++            change.presented(),
++            Reason::Change,
++            Said::AutomationId,
++        );
++    }
++    Ok(Verdict::Pass)
++}
+diff --git a/crates/verbatim-core-rewrite/src/features/announcement/speech.rs b/crates/verbatim-core-rewrite/src/features/announcement/speech.rs
+index 6f9277a..fcb130f 100644
+--- a/crates/verbatim-core-rewrite/src/features/announcement/speech.rs
++++ b/crates/verbatim-core-rewrite/src/features/announcement/speech.rs
+@@ -45,2 +45,6 @@ impl Allowed {
+             },
++            Said::AutomationId => Self {
++                description: true,
++                ..none
++            },
+             Said::Description => Self {
+diff --git a/crates/verbatim-core-rewrite/src/features/events.rs b/crates/verbatim-core-rewrite/src/features/events.rs
+index 07b4a90..a1b8f69 100644
+--- a/crates/verbatim-core-rewrite/src/features/events.rs
++++ b/crates/verbatim-core-rewrite/src/features/events.rs
+@@ -17,5 +17,5 @@ use crate::machinery::events::{Entry, entry};
+ use crate::machinery::what::{
+-    Alert, Caret, DescriptionChange, ElementSelected, Entered, Gained, Hide, NameChange,
+-    Notification, Selection, SelectionAdd, SelectionRemove, SelectionWithin, Show, StateChange,
+-    TextChange, ValueChange, WindowOpened,
++    Alert, AutomationIdChange, Caret, DescriptionChange, ElementSelected, Entered, Gained, Hide,
++    NameChange, Notification, Selection, SelectionAdd, SelectionRemove, SelectionWithin, Show,
++    StateChange, TextChange, ValueChange, WindowOpened,
+ };
+@@ -85,2 +85,11 @@ pub const DESCRIPTION_CHANGE: &[Entry<DescriptionChange>] = &[
+ 
++/// A change of automation id.
++pub const AUTOMATION_ID_CHANGE: &[Entry<AutomationIdChange>] = &[
++    Entry::RULES,
++    Entry::HOOKS,
++    entry!(default::automation_id_change),
++    #[cfg(test)]
++    entry!(probe::scripted),
++];
++
+ /// An alert.
+diff --git a/crates/verbatim-core-rewrite/src/lib.rs b/crates/verbatim-core-rewrite/src/lib.rs
+index 6799a39..83bdd12 100644
+--- a/crates/verbatim-core-rewrite/src/lib.rs
++++ b/crates/verbatim-core-rewrite/src/lib.rs
+@@ -509,5 +509,6 @@ pub use machinery::tickets::{Ticket, Wake};
+ pub use machinery::what::{
+-    Alert, Caret, Carried, DescriptionChange, ElementSelected, Entered, Gained, Hide, Made,
+-    MadeByCore, NameChange, Notification, On, Runnable, Selection, SelectionAdd, SelectionRemove,
+-    SelectionWithin, Show, StateChange, TextChange, ValueChange, What, WindowOpened,
++    Alert, AutomationIdChange, Caret, Carried, DescriptionChange, ElementSelected, Entered, Gained,
++    Hide, Made, MadeByCore, NameChange, Notification, On, Runnable, Selection, SelectionAdd,
++    SelectionRemove, SelectionWithin, Show, StateChange, TextChange, ValueChange, What,
++    WindowOpened,
+ };
+diff --git a/crates/verbatim-core-rewrite/src/machinery/acceptance.rs b/crates/verbatim-core-rewrite/src/machinery/acceptance.rs
+index f34f5a0..f37277b 100644
+--- a/crates/verbatim-core-rewrite/src/machinery/acceptance.rs
++++ b/crates/verbatim-core-rewrite/src/machinery/acceptance.rs
+@@ -183,2 +183,3 @@ pub(crate) fn should_accept(
+         | Named::DescriptionChange
++        | Named::AutomationIdChange
+         | Named::Selection
+diff --git a/crates/verbatim-core-rewrite/src/machinery/events.rs b/crates/verbatim-core-rewrite/src/machinery/events.rs
+index 98b7233..b3fd2cc 100644
+--- a/crates/verbatim-core-rewrite/src/machinery/events.rs
++++ b/crates/verbatim-core-rewrite/src/machinery/events.rs
+@@ -24,4 +24,4 @@ use super::started::StartedPlace;
+ use super::what::{
+-    self, Carried, DescriptionChange, NameChange, On, RunKind, Runnable, StateChange, ValueChange,
+-    What, kept_behaviours,
++    self, AutomationIdChange, Carried, DescriptionChange, NameChange, On, RunKind, Runnable,
++    StateChange, ValueChange, What, kept_behaviours,
+ };
+@@ -373,2 +373,4 @@ pub enum HandedKind {
+     DescriptionChange,
++    /// An automation id change.
++    AutomationIdChange,
+ }
+@@ -556,2 +558,5 @@ pub(in crate::machinery) fn run<'a>(
+             }
++            What::AutomationIdChange(data) => {
++                run_list(cx, lists::AUTOMATION_ID_CHANGE, &on, data, start, event).await
++            }
+             What::Alert(data) => run_list(cx, lists::ALERT, &on, data, start, event).await,
+@@ -730,2 +735,3 @@ async fn hand_on(cx: &mut Cx, on: &On, handed: HandedOn, start: Start) -> Result
+         HandedKind::DescriptionChange => run_as::<DescriptionChange>(cx, to, start).await,
++        HandedKind::AutomationIdChange => run_as::<AutomationIdChange>(cx, to, start).await,
+     }
+@@ -838,3 +844,6 @@ fn on_ancestry(cx: &Cx, event: Event<On>) -> Event<On> {
+         event.named(),
+-        Named::NameChange | Named::ValueChange | Named::DescriptionChange
++        Named::NameChange
++            | Named::ValueChange
++            | Named::DescriptionChange
++            | Named::AutomationIdChange
+     );
+@@ -875,2 +884,3 @@ fn read_now(cx: &Cx, event: &Event<On>) -> Option<RunKind> {
+         (Named::DescriptionChange, RunKind::DescriptionChange),
++        (Named::AutomationIdChange, RunKind::AutomationIdChange),
+     ];
+diff --git a/crates/verbatim-core-rewrite/src/machinery/focus/finding.rs b/crates/verbatim-core-rewrite/src/machinery/focus/finding.rs
+index 3be51ba..b081e16 100644
+--- a/crates/verbatim-core-rewrite/src/machinery/focus/finding.rs
++++ b/crates/verbatim-core-rewrite/src/machinery/focus/finding.rs
+@@ -19,3 +19,5 @@ use crate::machinery::thing::Thing;
+ use crate::machinery::what::kept_behaviours;
+-use crate::machinery::what::{DescriptionChange, NameChange, On, StateChange, ValueChange};
++use crate::machinery::what::{
++    AutomationIdChange, DescriptionChange, NameChange, On, StateChange, ValueChange,
++};
+ use crate::objects::behaviours::{Is, Judged};
+@@ -238,2 +240,3 @@ fn says_changes(cx: &mut Cx) -> Says {
+     cx.raise::<DescriptionChange>(on());
++    cx.raise::<AutomationIdChange>(on());
+     Says::Changes
+diff --git a/crates/verbatim-core-rewrite/src/machinery/named.rs b/crates/verbatim-core-rewrite/src/machinery/named.rs
+index 23ce141..81acfe7 100644
+--- a/crates/verbatim-core-rewrite/src/machinery/named.rs
++++ b/crates/verbatim-core-rewrite/src/machinery/named.rs
+@@ -24,2 +24,4 @@ pub enum Named {
+     DescriptionChange,
++    /// `automationIdChange`.
++    AutomationIdChange,
+     /// `alert`.
+@@ -110,2 +112,3 @@ impl Named {
+             PropertyId::Value => Self::ValueChange,
++            PropertyId::AutomationId => Self::AutomationIdChange,
+             PropertyId::States => Self::StateChange,
+@@ -119,3 +122,2 @@ impl Named {
+             | PropertyId::ClassName
+-            | PropertyId::AutomationId
+             | PropertyId::NativeWindow
+@@ -183,2 +185,3 @@ impl Named {
+             Self::DescriptionChange => "descriptionChange",
++            Self::AutomationIdChange => "automationIdChange",
+             Self::Alert => "alert",
+diff --git a/crates/verbatim-core-rewrite/src/machinery/object.rs b/crates/verbatim-core-rewrite/src/machinery/object.rs
+index d165ffe..d7f9d94 100644
+--- a/crates/verbatim-core-rewrite/src/machinery/object.rs
++++ b/crates/verbatim-core-rewrite/src/machinery/object.rs
+@@ -34,4 +34,4 @@ use crate::features::announcement::Presented;
+ use crate::features::{
+-    AncestryRead, ControlRead, DescriptionRead, FocusRead, NameRead, ParentRead, Placed,
+-    StatesRead, ValueRead, own_program,
++    AncestryRead, AutomationIdRead, ControlRead, DescriptionRead, FocusRead, NameRead, ParentRead,
++    Placed, StatesRead, ValueRead, own_program,
+ };
+@@ -173,2 +173,3 @@ pub(in crate::machinery) enum Changed {
+     Description,
++    AutomationId,
+ }
+@@ -264,2 +265,3 @@ enum Now {
+     Description(Result<Option<String>, AppFailure>),
++    AutomationId(Result<Option<String>, AppFailure>),
+ }
+@@ -295,2 +297,6 @@ impl Now {
+             }
++            Changed::AutomationId => {
++                let read = one::<AutomationIdRead>(cx, node).await?;
++                Self::AutomationId(read.automation_id().map(<Option<&_>>::cloned))
++            }
+             Changed::Description => {
+@@ -313,2 +319,3 @@ impl Now {
+             Self::Value(value) => fields.value = value,
++            Self::AutomationId(id) => fields.automation_id = id,
+             Self::Description(description) => fields.description = description,
+diff --git a/crates/verbatim-core-rewrite/src/machinery/what.rs b/crates/verbatim-core-rewrite/src/machinery/what.rs
+index 10bbb71..b784ba0 100644
+--- a/crates/verbatim-core-rewrite/src/machinery/what.rs
++++ b/crates/verbatim-core-rewrite/src/machinery/what.rs
+@@ -79,2 +79,4 @@ pub enum What {
+     DescriptionChange(DescriptionChange),
++    /// Its automation id changed.
++    AutomationIdChange(AutomationIdChange),
+     /// An alert: `alert`.
+@@ -180,2 +182,9 @@ pub struct DescriptionChange {
+ 
++/// A change of description.
++#[derive(Debug)]
++pub struct AutomationIdChange {
++    presented: Presented,
++    heard: Heard,
++}
++
+ /// A UI Automation notification, as told.
+@@ -423,2 +432,27 @@ impl DescriptionChange {
+ 
++impl AutomationIdChange {
++    fn of(presented: Presented, reported: Option<&Reported>) -> Self {
++        let heard = announcement::automation_id_heard(reported, &presented);
++        Self { presented, heard }
++    }
++
++    /// The description now.
++    #[must_use]
++    pub fn now(&self) -> Option<&str> {
++        self.presented.description()
++    }
++
++    /// Whether it was already said.
++    #[must_use]
++    pub const fn heard(&self) -> Heard {
++        self.heard
++    }
++
++    /// What the control is presented as.
++    #[must_use]
++    pub const fn presented(&self) -> &Presented {
++        &self.presented
++    }
++}
++
+ impl Carried for Gained {
+@@ -487,2 +521,14 @@ impl Carried for DescriptionChange {
+ 
++impl Carried for AutomationIdChange {
++    const KIND: Named = Named::AutomationIdChange;
++
++    fn presented_mut(&mut self) -> Option<&mut Presented> {
++        Some(&mut self.presented)
++    }
++
++    fn diff(&mut self, reported: Option<&Reported>) {
++        self.heard = announcement::automation_id_heard(reported, &self.presented);
++    }
++}
++
+ impl Carried for Notification {
+@@ -555,2 +601,7 @@ impl From<DescriptionChange> for What {
+ }
++impl From<AutomationIdChange> for What {
++    fn from(data: AutomationIdChange) -> Self {
++        Self::AutomationIdChange(data)
++    }
++}
+ impl From<Alert> for What {
+diff --git a/crates/verbatim-core-rewrite/src/machinery/what/run.rs b/crates/verbatim-core-rewrite/src/machinery/what/run.rs
+index 4ed5a29..0fd6163 100644
+--- a/crates/verbatim-core-rewrite/src/machinery/what/run.rs
++++ b/crates/verbatim-core-rewrite/src/machinery/what/run.rs
+@@ -5,5 +5,5 @@ use verbatim_protocol::peer::Unanswered;
+ use super::{
+-    Alert, Caret, Carried, DescriptionChange, ElementSelected, Entered, Hide, Made, MadeByCore,
+-    NameChange, On, Runnable, Selection, SelectionAdd, SelectionRemove, SelectionWithin, Show,
+-    StateChange, TextChange, ValueChange, WindowOpened,
++    Alert, AutomationIdChange, Caret, Carried, DescriptionChange, ElementSelected, Entered, Hide,
++    Made, MadeByCore, NameChange, On, Runnable, Selection, SelectionAdd, SelectionRemove,
++    SelectionWithin, Show, StateChange, TextChange, ValueChange, WindowOpened,
+ };
+@@ -182,3 +182,4 @@ with_values!(
+     ValueChange of Value,
+-    DescriptionChange of Description
++    DescriptionChange of Description,
++    AutomationIdChange of AutomationId
+ );
+@@ -203,2 +204,3 @@ run_kinds!(
+     DescriptionChange,
++    AutomationIdChange,
+     Alert,
+diff --git a/crates/verbatim-core-rewrite/src/machinery/what/told.rs b/crates/verbatim-core-rewrite/src/machinery/what/told.rs
+index 4c1f62d..94119ea 100644
+--- a/crates/verbatim-core-rewrite/src/machinery/what/told.rs
++++ b/crates/verbatim-core-rewrite/src/machinery/what/told.rs
+@@ -8,5 +8,5 @@ use super::run::{kept, kept_behaviours, reported};
+ use super::{
+-    Alert, Caret, DescriptionChange, ElementSelected, Hide, MadeByCore, NameChange, Notification,
+-    On, Selection, SelectionAdd, SelectionRemove, SelectionWithin, Show, StateChange, TextChange,
+-    ValueChange, What, WindowOpened,
++    Alert, AutomationIdChange, Caret, DescriptionChange, ElementSelected, Hide, MadeByCore,
++    NameChange, Notification, On, Selection, SelectionAdd, SelectionRemove, SelectionWithin, Show,
++    StateChange, TextChange, ValueChange, What, WindowOpened,
+ };
+@@ -196,2 +196,5 @@ const DESCRIPTION: Becomes =
+ 
++const AUTOMATION_ID: Becomes =
++    Becomes::Change(|presented, reported| AutomationIdChange::of(presented, reported).into());
++
+ /// What an event of `kind`, telling a change of `property` when it is a
+@@ -223,2 +226,3 @@ fn becomes(kind: EventKind, property: Option<PropertyId>) -> Becomes {
+         Named::DescriptionChange => DESCRIPTION,
++        Named::AutomationIdChange => AUTOMATION_ID,
+         Named::Alert => Becomes::Bare(|made| Alert(made).into()),
+diff --git a/crates/verbatim-protocol/src/peer/tell.rs b/crates/verbatim-protocol/src/peer/tell.rs
+index 67d38b3..a3e83c2 100644
+--- a/crates/verbatim-protocol/src/peer/tell.rs
++++ b/crates/verbatim-protocol/src/peer/tell.rs
+@@ -59,2 +59,4 @@ pub enum Changed {
+     ItemStatus,
++    /// The automation id.
++    AutomationId,
+ }
+@@ -72,2 +74,3 @@ impl Changed {
+             Self::ItemStatus => PropertyId::ItemStatus,
++            Self::AutomationId => PropertyId::AutomationId,
+         }
+diff --git a/crates/verbatim-reader-rules-rewrite/src/event.rs b/crates/verbatim-reader-rules-rewrite/src/event.rs
+index 262cceb..f11b79b 100644
+--- a/crates/verbatim-reader-rules-rewrite/src/event.rs
++++ b/crates/verbatim-reader-rules-rewrite/src/event.rs
+@@ -767,3 +767,3 @@ fn facts<P: Windows>(
+ /// raise these from `WinEvent`s and the event recorder records them.
+-pub const FOLLOWED: [(UiaPropertyId, Changed); 9] = [
++pub const FOLLOWED: [(UiaPropertyId, Changed); 10] = [
+     (uia::NAME, Changed::Name),
+@@ -777,2 +777,3 @@ pub const FOLLOWED: [(UiaPropertyId, Changed); 9] = [
+     (uia::ITEM_STATUS, Changed::ItemStatus),
++    (uia::AUTOMATION_ID, Changed::AutomationId),
+ ];

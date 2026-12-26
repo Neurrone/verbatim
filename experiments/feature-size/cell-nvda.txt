@@ -1,0 +1,6 @@
+# the table and headers of a focused cell, NVDA at 732d1ce2f
+# class | used or unused | group | path | lines
+own | used | own code | nvda/source/NVDAObjects/UIA/__init__.py | 123,125,128,645,647-648,2257-2280,2294-2308,2322-2334
+own | used | own code | nvda/source/NVDAObjects/__init__.py | 862-866,874-893
+own | used | own code | nvda/source/speech/speech.py | 794-799,963-964
+absent | used | not done by Verbatim | nvda/source/speech/speech.py | 999-1009,2085-2152

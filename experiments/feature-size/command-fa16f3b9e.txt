@@ -1,0 +1,4 @@
+# the first global command of a new home, Verbatim at fa16f3b9e
+# class | used or unused | group | path | lines
+own | used | its places in lists every feature adds to | crates/verbatim-core-rewrite/src/features.rs | 9,728,736
+own | used | its file | crates/verbatim-core-rewrite/src/features/gui.rs | 13-39

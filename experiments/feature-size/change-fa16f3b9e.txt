@@ -1,0 +1,107 @@
+# a change on a focused classic control, Verbatim at fa16f3b9e
+# class | used or unused | group | path | lines
+shared | used | record: the kept reading copied and written back | crates/verbatim-core-rewrite/src/features.rs | 54-55,57,61-66,83-85,87,91
+own | used | record: the kept reading copied and written back | crates/verbatim-core-rewrite/src/features.rs | 56,58-60,86,88-90
+shared | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/features.rs | 67-68,82,92-93
+own | used | declare: the property sets read | crates/verbatim-core-rewrite/src/features.rs | 368-375,379-381,384-390,394-396
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/features.rs | 376-377,382,391-392,397
+own | used | logic: the behaviour's own | crates/verbatim-core-rewrite/src/features/announcement.rs | 66,89,394-399,415-421,539-543,629-649
+shared | unused | declare: the four properties named again where a change is said | crates/verbatim-core-rewrite/src/features/announcement.rs | 91,383-387,402-407,503-505,536-537
+shared | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/features/announcement.rs | 365,371,433,533-535,618-619,624,650
+shared | used | declare: the four properties named again where a change is said | crates/verbatim-core-rewrite/src/features/announcement.rs | 366,432,521-522,525,528-532,608-617
+own | used | declare: the four properties named again where a change is said | crates/verbatim-core-rewrite/src/features/announcement.rs | 367-370,620-623
+shared | unused | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/features/announcement.rs | 388-390,412-413,506,538
+own | unused | declare: the four properties named again where a change is said | crates/verbatim-core-rewrite/src/features/announcement.rs | 408-411
+own | used | logic: the behaviour's own | crates/verbatim-core-rewrite/src/features/announcement/default.rs | 52-80,98-105,117-131
+own | used | declare: the four properties named again where a change is said | crates/verbatim-core-rewrite/src/features/announcement/default.rs | 83-88,111-113
+shared | used | declare: the four properties named again where a change is said | crates/verbatim-core-rewrite/src/features/announcement/default.rs | 109
+shared | used | declare: the four properties named again where a change is said | crates/verbatim-core-rewrite/src/features/announcement/speech.rs | 20-26,32
+own | used | declare: the four properties named again where a change is said | crates/verbatim-core-rewrite/src/features/announcement/speech.rs | 27-30
+shared | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/features/announcement/speech.rs | 31,33-34
+own | used | logic: the behaviour's own | crates/verbatim-core-rewrite/src/features/announcement/speech.rs | 132,197,203,205-213,293,351,356,375,378,401,411-422,427
+own | used | logic: the behaviour's own | crates/verbatim-core-rewrite/src/features/editable_text.rs | 280-281,288
+own | used | declare: lists of handlers | crates/verbatim-core-rewrite/src/features/events.rs | 46,50-52,58,61,67,70-72,78,81,95,98,104,107,113,116,122,125
+own | used | logic: the behaviour's own | crates/verbatim-core-rewrite/src/features/events.rs | 47
+own | unused | declare: lists of handlers | crates/verbatim-core-rewrite/src/features/events.rs | 48-49,59-60,68-69,79-80,96-97,105-106,114-115,123-124
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/features/events.rs | 55,64,75,84,101,110,119,128
+own | used | logic: the behaviour's own | crates/verbatim-core-rewrite/src/features/own_program.rs | 53-62
+own | used | logic: the behaviour's own | crates/verbatim-core-rewrite/src/features/progress_bar.rs | 15-33
+own | used | declare: the events named from Windows to Core | crates/verbatim-core-rewrite/src/machinery/acceptance.rs | 179,182-185
+shared | used | declare: the event run by its kind | crates/verbatim-core-rewrite/src/machinery/events.rs | 511-520
+shared | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/events.rs | 521-523,767,777,784,787,805-806,817,820,824
+shared | used | record: finding the kept control an event is about | crates/verbatim-core-rewrite/src/machinery/events.rs | 764-766,768-769,779-780,785-786,788-791,803-804,814-816,818-819,821
+own | used | logic: the behaviour's own | crates/verbatim-core-rewrite/src/machinery/events.rs | 770-776,781-783,794-799,822-823,831-833
+own | used | record: finding the kept control an event is about | crates/verbatim-core-rewrite/src/machinery/events.rs | 793,801
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/events.rs | 800,802
+beyond | used | beyond NVDA | crates/verbatim-core-rewrite/src/machinery/focus/finding.rs | 274-277
+shared | used | record: finding the kept control an event is about | crates/verbatim-core-rewrite/src/machinery/focus/record.rs | 280-287,289,325-333,338-339
+shared | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/focus/record.rs | 288,290,334,340
+shared | used | record: finding the kept control an event is about | crates/verbatim-core-rewrite/src/machinery/focus/record/ancestry.rs | 88-93,302-303,305-310,312,406-407,427-428
+shared | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/focus/record/ancestry.rs | 311,313,429
+shared | used | record: finding the kept control an event is about | crates/verbatim-core-rewrite/src/machinery/focus/record/named.rs | 13-32,34-35,37-38,40-43
+shared | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/focus/record/named.rs | 33,36,39,44-45
+shared | used | record: finding the kept control an event is about | crates/verbatim-core-rewrite/src/machinery/foreground.rs | 60-63,65
+shared | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/foreground.rs | 64,66-67
+own | used | declare: the events named from Windows to Core | crates/verbatim-core-rewrite/src/machinery/kinds.rs | 99-103,105-108
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/kinds.rs | 104
+shared | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/named.rs | 11,21
+shared | used | declare: the change as a type, its kind and its list | crates/verbatim-core-rewrite/src/machinery/named.rs | 12,31
+own | used | declare: the change as a type, its kind and its list | crates/verbatim-core-rewrite/src/machinery/named.rs | 14-20,95-98,109-112,114-117
+own | used | logic: the behaviour's own | crates/verbatim-core-rewrite/src/machinery/object.rs | 67,104,208-215,334-343
+shared | used | record: finding the kept control an event is about | crates/verbatim-core-rewrite/src/machinery/object.rs | 158-159
+shared | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/object.rs | 160,289,295,297,333,347,350,369,372,387-388,393
+shared | used | ask: the asking for the property that changed | crates/verbatim-core-rewrite/src/machinery/object.rs | 271-274,286-288,291-293,298,344-346,349
+shared | used | fail: failures met while asking or finding | crates/verbatim-core-rewrite/src/machinery/object.rs | 275,290,294,296,348,363,371
+shared | unused | ask: the asking for the property that changed | crates/verbatim-core-rewrite/src/machinery/object.rs | 276-277,283-284
+shared | unused | fail: failures met while asking or finding | crates/verbatim-core-rewrite/src/machinery/object.rs | 278
+shared | unused | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/object.rs | 279,285
+own | unused | ask: the asking for the property that changed | crates/verbatim-core-rewrite/src/machinery/object.rs | 280-281
+own | unused | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/object.rs | 282
+own | used | ask: the asking for the property that changed | crates/verbatim-core-rewrite/src/machinery/object.rs | 299-303,305-312,316-318,320-322,324,326-331
+own | used | fail: failures met while asking or finding | crates/verbatim-core-rewrite/src/machinery/object.rs | 304,323
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/object.rs | 313-315,319,325,332
+shared | used | record: the kept reading copied and written back | crates/verbatim-core-rewrite/src/machinery/object.rs | 359-362,364-368,370
+shared | used | fail: a failed reading of a property | crates/verbatim-core-rewrite/src/machinery/object.rs | 380-386
+shared | used | record: what was last said of a control | crates/verbatim-core-rewrite/src/machinery/object.rs | 391-392
+shared | unused | declare: the change as a type, its kind and its list | crates/verbatim-core-rewrite/src/machinery/what.rs | 87,277-278,318-319,322-323
+shared | used | declare: the change as a type, its kind and its list | crates/verbatim-core-rewrite/src/machinery/what.rs | 122-124,128,154-157,257-258,261-262,268-269,273,314-316
+shared | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/what.rs | 127,129,153,158,267,270-271,325
+own | used | declare: the change as a type, its kind and its list | crates/verbatim-core-rewrite/src/machinery/what.rs | 131-133,136-138,141-143,146-148,161-167
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/what.rs | 134,139,144,149,293-294
+own | used | logic: the behaviour's own | crates/verbatim-core-rewrite/src/machinery/what.rs | 259-260,263,282-286
+shared | unused | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/what.rs | 264,276,279-280,320,324
+own | unused | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/what.rs | 287-290
+own | unused | declare: the change as a type, its kind and its list | crates/verbatim-core-rewrite/src/machinery/what.rs | 291-292
+own | used | declare: the change as a type, its kind and its list | crates/verbatim-core-rewrite/src/machinery/what/bare.rs | 73-79
+shared | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/what/run.rs | 28,31,84,86-88,103-105
+shared | used | record: what was last said of a control | crates/verbatim-core-rewrite/src/machinery/what/run.rs | 29-30
+shared | used | ask: the asking for the property that changed | crates/verbatim-core-rewrite/src/machinery/what/run.rs | 76,79-82,85
+shared | used | declare: the change as a type, its kind and its list | crates/verbatim-core-rewrite/src/machinery/what/run.rs | 77,90-98,114,124,133
+shared | used | fail: failures met while asking or finding | crates/verbatim-core-rewrite/src/machinery/what/run.rs | 83
+own | used | declare: the change as a type, its kind and its list | crates/verbatim-core-rewrite/src/machinery/what/run.rs | 99-102
+shared | used | declare: the event run by its kind | crates/verbatim-core-rewrite/src/machinery/what/told.rs | 21,36-38,40-41,244
+shared | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/what/told.rs | 39,55,91
+own | used | declare: the event run by its kind | crates/verbatim-core-rewrite/src/machinery/what/told.rs | 42-43,45-46,48-49,51-52
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/what/told.rs | 44,47,50,53
+shared | used | record: finding the kept control an event is about | crates/verbatim-core-rewrite/src/machinery/what/told.rs | 88-90,96
+shared | unused | record: finding the kept control an event is about | crates/verbatim-core-rewrite/src/machinery/what/told.rs | 92-95,301-304,306-317
+shared | unused | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/what/told.rs | 305,318-319
+own | used | declare: behaviours declared | crates/verbatim-core-rewrite/src/objects/behaviours.rs | 37-43,87-89,105-107,201-203
+own | used | logic: the behaviour's own | crates/verbatim-core-rewrite/src/objects/behaviours.rs | 491-493
+own | used | logic: the behaviour's own | crates/verbatim-core-rewrite/src/objects/iaccessible.rs | 33-46
+own | used | logic: the behaviour's own | crates/verbatim-core-rewrite/src/objects/iaccessible/sys_list_view32.rs | 14-21
+own | used | declare: the property sets read | crates/verbatim-core-rewrite/src/objects/iaccessible/sys_tree_view32.rs | 15-17
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/objects/iaccessible/sys_tree_view32.rs | 18,41
+own | used | logic: the behaviour's own | crates/verbatim-core-rewrite/src/objects/iaccessible/sys_tree_view32.rs | 31-37,44-48
+own | used | ask: the asking for the property that changed | crates/verbatim-core-rewrite/src/objects/iaccessible/sys_tree_view32.rs | 39-40,42
+own | used | logic: the behaviour's own | crates/verbatim-i18n/i18n/en/verbatim.ftl | 392
+own | used | logic: the behaviour's own | crates/verbatim-i18n/src/phrases.rs | 212-215
+own | used | declare: the count of a tree item's children as a property | crates/verbatim-model/src/property/table.rs | 194
+own | used | declare: the count of a tree item's children as a property | crates/verbatim-model/src/speech.rs | 358
+own | used | declare: the events named from Windows to Core | crates/verbatim-protocol/src/peer/tell/event_kinds.rs | 306-321
+own | used | declare: the count of a tree item's children as a property | crates/verbatim-reader-rules-rewrite/src/api_reads.rs | 273,343,574
+own | used | declare: the events named from Windows to Core | crates/verbatim-reader-rules-rewrite/src/event_source.rs | 75-82
+own | used | declare: the count of a tree item's children as a property | crates/verbatim-reader-rules-rewrite/src/values.rs | 654
+own | used | declare: the count of a tree item's children as a property | crates/verbatim-reader-rules-rewrite/src/values/msaa_values.rs | 434
+own | used | logic: the behaviour's own | crates/verbatim-reader-rules-rewrite/src/values/msaa_values.rs | 636-660
+own | used | declare: the events named from Windows to Core | crates/verbatim-reader-rules-rewrite/src/win_event.rs | 51-67,125,127-133

@@ -1,0 +1,33 @@
+# the table and headers of a focused cell, Verbatim at fa16f3b9e
+# class | used or unused | group | path | lines
+own | used | declare: the properties declared | crates/verbatim-core-rewrite/src/features.rs | 178,352-359,425-427,598-599
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/features.rs | 360-361,579,600,624
+own | used | logic: the behaviour's own | crates/verbatim-core-rewrite/src/features.rs | 577-578,622-623
+own | used | ask: asking for the table and the headers | crates/verbatim-core-rewrite/src/machinery/focus.rs | 764,792
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-core-rewrite/src/machinery/focus/cells.rs | 23,29,39-40,58,66,72,77,79,81,83-84,90-92,94,108,110-111,118,127,130-131
+own | used | ask: asking for the table and the headers | crates/verbatim-core-rewrite/src/machinery/focus/cells.rs | 24-28,55-57,63-65,67-69,73-75,78,80,82,89,95-107,109,113-114
+own | used | record: the cell's place in the ancestry | crates/verbatim-core-rewrite/src/machinery/focus/cells.rs | 31-38
+own | used | fail: failures met while asking or finding | crates/verbatim-core-rewrite/src/machinery/focus/cells.rs | 70,76,116-117,128
+own | unused | ask: asking for the table and the headers | crates/verbatim-core-rewrite/src/machinery/focus/cells.rs | 121-122
+own | used | record: the cell's place in the ancestry | crates/verbatim-core-rewrite/src/machinery/object.rs | 59,101
+own | used | ask: asking for the table and the headers | crates/verbatim-core-rewrite/src/machinery/reducer/decisions.rs | 119,175
+beyond | used | beyond NVDA | crates/verbatim-live/src/lib.rs | 77,99
+beyond | used | beyond NVDA | crates/verbatim-live/src/program/elements.rs | 243-294,349-372
+beyond | used | beyond NVDA | crates/verbatim-live/src/program/mod.rs | 42,103-122
+beyond | used | beyond NVDA | crates/verbatim-live/src/uia.rs | 475-486
+own | used | declare: the properties declared | crates/verbatim-model/src/property/table.rs | 295-303
+own | used | declare: the properties declared | crates/verbatim-reader-rules-rewrite/src/api_reads.rs | 40,55-57,539,543-544
+own | used | logic: the behaviour's own | crates/verbatim-reader-rules-rewrite/src/api_reads.rs | 70,74-75
+beyond | used | beyond NVDA | crates/verbatim-reader-rules-rewrite/src/execute/formatted/runs.rs | 217-218
+beyond | used | beyond NVDA | crates/verbatim-reader-rules-rewrite/src/programs/alone.rs | 57-71
+beyond | used | beyond NVDA | crates/verbatim-reader-rules-rewrite/src/programs/table.rs | 68
+own | used | declare: the properties declared | crates/verbatim-reader-rules-rewrite/src/values.rs | 120-122,206,209-210
+beyond | used | beyond NVDA | crates/verbatim-reader-rules-rewrite/src/values.rs | 305-307
+beyond | used | beyond NVDA | crates/verbatim-reader-rules-rewrite/src/values/controls.rs | 24,72,84-95,116
+own | used | logic: the behaviour's own | crates/verbatim-reader-rules-rewrite/src/values/table_facts.rs | 23-26,103,108-109,111-112,114-115,117-124,126-127,130,134-136,144-149,151,218-220,223-224,228,231,237-239,244,253-254,258-261,265-269,271-272,274,277
+own | used | form: attributes, derives and wrapped signatures | crates/verbatim-reader-rules-rewrite/src/values/table_facts.rs | 27,33,99,104-107,110,113,116,125,128-129,131,137,150,152,221,229-230,232,240,252,262,270,273,275-276,278
+own | used | ask: the reader's header readings | crates/verbatim-reader-rules-rewrite/src/values/table_facts.rs | 30-32,245-251
+beyond | used | beyond NVDA | crates/verbatim-reader-rules-rewrite/src/values/table_facts.rs | 37-96,222,225-227,255-257
+own | used | declare: the properties declared | crates/verbatim-reader-rules-rewrite/src/values/uia_values.rs | 497,502-507
+beyond | used | beyond NVDA | crates/verbatim-windows-calls/src/api/program.rs | 574
+beyond | used | beyond NVDA | crates/verbatim-windows-calls/src/api/uia.rs | 202-206,379
