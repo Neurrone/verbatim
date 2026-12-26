@@ -3,7 +3,7 @@
 //! here until the extensions phase places NVDA's global commands.
 
 #[cfg(test)]
-use verbatim_settings::nvda::{Against, Nvda};
+use verbatim_settings::nvda::{Against, Nvda, Ours};
 
 use super::CommandName;
 use crate::machinery::commands::{Command, Flags, Pressed, Scope};
@@ -27,10 +27,10 @@ impl Script {
     /// NVDA's keys it is checked against.
     pub(crate) const fn nvda(self) -> Against {
         match self {
-            Self::ShowGui => Against::Nvda(
-                Nvda::same("GlobalCommands.script_showGui")
-                    .differs("docs/parity/input.md#spoken-vocabulary-and-key-layouts"),
-            ),
+            Self::ShowGui => Against::Nvda(Nvda::same("GlobalCommands.script_showGui").differs(
+                "docs/parity/input.md#spoken-vocabulary-and-key-layouts",
+                &[Ours::Keys(&["kb:v+verbatim"])],
+            )),
         }
     }
 }

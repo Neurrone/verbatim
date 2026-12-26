@@ -329,7 +329,7 @@ mod tests {
     impl FilesApi for Refusing {
         fn read(&mut self, path: &Utf16) -> Result<FileRead<Self::Blob>, Self::Miss> {
             if String::from_utf16_lossy(path.units()).ends_with("held.wav")
-                && String::from_utf16_lossy(path.units()).contains("themes")
+                && String::from_utf16_lossy(path.units()).contains("proofreading")
             {
                 return Ok(FileRead::of(Err(io::ErrorKind::PermissionDenied.into())));
             }

@@ -3,23 +3,40 @@
 //! name, default and range, and a command's desktop and laptop keys. Verbatim's
 //! side is read from the settings' own types and [`features::COMMANDS`]. A
 //! difference passes only where the declaration names its parity entry, which
-//! must exist, and an entry named where nothing differs fails too.
+//! must exist, and states what Verbatim has there; an entry named, or a value
+//! stated, where nothing differs so fails too.
 //!
 //! Not checked: a synthesizer's own settings, whose defaults NVDA gives in
 //! code; the values a text setting of NVDA's takes, which its rules do not
 //! state; and the range of a setting no file holds yet, which nothing can set.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 use serde_json::Value;
-use verbatim_settings::Settings;
-use verbatim_settings::nvda::{Against, Nvda, SETTINGS, Values};
+use verbatim_settings::nvda::{Against, Nvda, Ours, SETTINGS, Values};
+use verbatim_settings::{LevelSetting, Settings};
 
 use crate::features;
 use crate::machinery::settings::{Held, unfiled};
 
 const ITEMS: &str = include_str!("../../../../docs/porting/port-list/items.tsv");
+
+/// The parity files the declarations name, built in because this crate reads no
+/// file. One missing here fails the check.
+const PARITY: [(&str, &str); 3] = [
+    (
+        "docs/parity/input.md",
+        include_str!("../../../../docs/parity/input.md"),
+    ),
+    (
+        "docs/parity/speech-audio.md",
+        include_str!("../../../../docs/parity/speech-audio.md"),
+    ),
+    (
+        "docs/parity/system.md",
+        include_str!("../../../../docs/parity/system.md"),
+    ),
+];
 
 /// The values a setting takes, as NVDA writes them, in lower case.
 #[derive(Debug, PartialEq, Eq)]
@@ -159,6 +176,18 @@ fn words(settings: &Settings, key: &str) -> Option<Vec<String>> {
     Some(words)
 }
 
+/// Whether `key` takes `word`, written as [`Values::Words`] writes it. A log
+/// level that names none is kept, not taken.
+fn is_taken(settings: &Settings, key: &str, word: &str) -> bool {
+    let value = match word {
+        "null" => Value::Null,
+        "true" => Value::Bool(true),
+        "false" => Value::Bool(false),
+        word => Value::from(word),
+    };
+    with(settings, key, value).is_ok_and(|read| !matches!(read.log_level, LevelSetting::Unknown(_)))
+}
+
 /// The range `key`, which holds `default`, is read within, as NVDA writes it.
 fn range(settings: &Settings, key: &str, default: &Value, values: Values) -> Result<Range, String> {
     let takes = match default {
@@ -174,6 +203,13 @@ fn range(settings: &Settings, key: &str, default: &Value, values: Values) -> Res
         }
         _ => words(settings, key),
     };
+    if let Values::Words(pairs) = values
+        && let Some((word, _)) = pairs
+            .iter()
+            .find(|(word, _)| !is_taken(settings, key, word))
+    {
+        return Err(format!("it does not take `{word}`, matched with NVDA's"));
+    }
     let Some(takes) = takes else {
         return Ok(Range::Any);
     };
@@ -189,34 +225,72 @@ fn range(settings: &Settings, key: &str, default: &Value, values: Values) -> Res
     }
 }
 
-/// What NVDA's `nvda` and `key` differ in, for a report, once `entry` is
-/// judged: it is there where they differ, and only there.
-fn judged(key: &str, nvda: &Nvda, differences: &[String]) -> Vec<String> {
-    match (nvda.entry, differences) {
-        (None, differences) => differences
-            .iter()
-            .map(|it| format!("{key}: {it}"))
-            .collect(),
-        (Some(entry), []) => vec![format!("{key}: names {entry}, and nothing differs")],
-        (Some(entry), _) => is_an_entry(entry)
-            .err()
-            .map(|error| format!("{key}: {error}"))
-            .into_iter()
-            .collect(),
+/// Something of Verbatim's that is not NVDA's.
+enum Difference {
+    /// Its default, as [`Ours::Default`] writes it.
+    Default(String),
+    /// What it takes.
+    Range(Range),
+    /// Its keys in the keyboard layout named.
+    Keys(&'static str, Bound),
+    /// The two cannot be matched, which no parity entry excuses.
+    Unmatched,
+}
+
+impl Difference {
+    /// Whether it is what `ours` states.
+    fn is(&self, ours: &Ours) -> bool {
+        match (self, ours) {
+            (Self::Default(found), Ours::Default(stated)) => found == stated,
+            (Self::Range(found), Ours::Range(least, most)) => {
+                *found == Range::Numbers(*least, *most)
+            }
+            (Self::Keys(layout, found), Ours::Keys(stated)) => {
+                bound(stated.iter().copied(), layout).as_ref() == Ok(found)
+            }
+            _ => false,
+        }
     }
 }
 
+/// What fails of `key`, which differs from NVDA's `nvda` by `differences`, each
+/// with its report: one its declaration does not state, one stated that is not
+/// there, and a parity entry that is not.
+fn judged(key: &str, nvda: &Nvda, differences: &[(Difference, String)]) -> Vec<String> {
+    let Some(declared) = nvda.differs else {
+        let unrecorded = differences.iter().map(|(_, says)| format!("{key}: {says}"));
+        return unrecorded.collect();
+    };
+    let entry = declared.entry;
+    if differences.is_empty() {
+        return vec![format!("{key}: names {entry}, and nothing differs")];
+    }
+    let mut wrong: Vec<_> = differences
+        .iter()
+        .filter(|(found, _)| !declared.ours.iter().any(|ours| found.is(ours)))
+        .map(|(_, says)| format!("{key}: {says}, which is not stated with {entry}"))
+        .collect();
+    let absent = declared
+        .ours
+        .iter()
+        .filter(|ours| !differences.iter().any(|(found, _)| found.is(ours)));
+    wrong.extend(absent.map(|ours| format!("{key}: states {ours:?}, and does not differ so")));
+    wrong.extend(
+        is_an_entry(entry)
+            .err()
+            .map(|error| format!("{key}: {error}")),
+    );
+    wrong
+}
+
 /// That `entry`, a parity file and a heading's anchor, is there.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the check's own input, not one of Core's"
-)]
 fn is_an_entry(entry: &str) -> Result<(), String> {
     let missing = || format!("{entry} is no parity entry");
     let (file, anchor) = entry.split_once('#').ok_or_else(missing)?;
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let text = std::fs::read_to_string(root.join(file))
-        .map_err(|error| format!("{}: {error}", missing()))?;
+    let (_, text) = PARITY
+        .iter()
+        .find(|(name, _)| *name == file)
+        .ok_or_else(|| format!("{entry}: {file} is not among this check's parity files"))?;
     let mut headings = text.lines().filter_map(|line| line.strip_prefix("### "));
     let anchored = |heading: &str| {
         let kept = |c: &char| c.is_alphanumeric() || matches!(c, '-' | '_' | ' ');
@@ -227,7 +301,7 @@ fn is_an_entry(entry: &str) -> Result<(), String> {
             .collect::<String>()
             .replace(' ', "-")
     };
-    let found = file.starts_with("docs/parity/") && headings.any(|it| anchored(it) == anchor);
+    let found = headings.any(|it| anchored(it) == anchor);
     found.then_some(()).ok_or_else(missing)
 }
 
@@ -278,12 +352,16 @@ fn wrong_settings(settings: &Settings, declared: &[(&str, Against)], items: &str
             Values::Same | Values::Bit(_) => ours.to_lowercase() == nvdas_default,
         };
         if !same_default {
-            differences.push(format!("its default is {ours}, and NVDA's {nvdas_default}"));
+            let says = format!("its default is {ours}, and NVDA's {nvdas_default}");
+            differences.push((Difference::Default(ours), says));
         }
         match range(settings, key, default, nvda.values) {
             Ok(ours) if nvdas_range == Range::Any || ours.is(&nvdas_range) => {}
-            Ok(ours) => differences.push(format!("it takes {ours:?}, and NVDA {nvdas_range:?}")),
-            Err(why) => differences.push(why),
+            Ok(ours) => {
+                let says = format!("it takes {ours:?}, and NVDA {nvdas_range:?}");
+                differences.push((Difference::Range(ours), says));
+            }
+            Err(why) => differences.push((Difference::Unmatched, why)),
         }
         wrong.extend(judged(key, nvda, &differences));
     }
@@ -294,60 +372,85 @@ fn wrong_settings(settings: &Settings, declared: &[(&str, Against)], items: &str
         };
         let mut differences = Vec::new();
         if set.to_string() != default {
-            differences.push(format!("the default is {set}, and NVDA's {default}"));
+            let says = format!("the default is {set}, and NVDA's {default}");
+            differences.push((Difference::Default(set.to_string()), says));
         }
-        if !Range::Numbers(0, all).is(&range) {
-            differences.push(format!("it takes 0 to {all}, and NVDA {range:?}"));
+        let ours = Range::Numbers(0, all);
+        if !ours.is(&range) {
+            let says = format!("it takes 0 to {all}, and NVDA {range:?}");
+            differences.push((Difference::Range(ours), says));
         }
         wrong.extend(judged(name, &nvda, &differences));
     }
     wrong
 }
 
-/// The keys `gestures` bind in the keyboard layout `layout`: each gesture's,
-/// in any order.
-fn bound<'a>(
-    gestures: impl IntoIterator<Item = &'a str>,
-    layout: &str,
-) -> BTreeSet<BTreeSet<String>> {
+/// The keys bound in one keyboard layout, each gesture's in any order.
+type Bound = BTreeSet<BTreeSet<String>>;
+
+/// The keys `gestures` bind in the keyboard layout `layout`, or the first
+/// gesture whose source is no keyboard's, in every layout or in one of NVDA's.
+fn bound<'a>(gestures: impl IntoIterator<Item = &'a str>, layout: &str) -> Result<Bound, String> {
     let mut bound = BTreeSet::new();
     for gesture in gestures {
-        let (source, keys) = gesture.split_once(':').expect("a gesture's source");
-        if source == "kb" || source == format!("kb({layout})") {
+        let unknown = || format!("no way to read the source of {gesture}");
+        let (source, keys) = gesture.split_once(':').ok_or_else(unknown)?;
+        let of = match source {
+            "kb" => layout,
+            "kb(desktop)" => "desktop",
+            "kb(laptop)" => "laptop",
+            _ => return Err(unknown()),
+        };
+        if of == layout {
             let keys = keys.to_lowercase();
             let key = |key: &str| if key == "nvda" { "verbatim" } else { key }.to_owned();
             bound.insert(keys.split('+').map(key).collect());
         }
     }
-    bound
+    Ok(bound)
+}
+
+/// Whether `gesture`, one of NVDA's, comes from a touch screen or a braille
+/// display, whose gestures are not compared.
+fn is_no_keys(gesture: &str) -> bool {
+    let source = gesture.split([':', '(']).next();
+    matches!(source, Some("ts" | "br" | "bk"))
 }
 
 /// What fails of a command run by `gestures` against `items`.
 fn wrong_command(name: &str, gestures: &[&str], against: Against, items: &str) -> Vec<String> {
-    let Against::Nvda(nvda) = against else {
-        return Vec::new();
-    };
     let every = of_kind(items, "gesture");
-    let nvdas: Vec<_> = every
-        .iter()
-        .filter_map(|(name, ..)| name.split_once(": "))
-        .filter(|(script, gesture)| *script == nvda.name && gesture.starts_with("kb"))
-        .map(|(_, gesture)| gesture)
-        .collect();
-    if nvdas.is_empty() {
-        return vec![format!("{name}: NVDA has no keys for {}", nvda.name)];
+    let mut nvdas = Vec::new();
+    if let Against::Nvda(nvda) = against {
+        let named = every.iter().filter_map(|(name, ..)| name.split_once(": "));
+        nvdas.extend(
+            named
+                .filter(|(script, gesture)| *script == nvda.name && !is_no_keys(gesture))
+                .map(|(_, gesture)| gesture),
+        );
+        if nvdas.is_empty() {
+            return vec![format!("{name}: NVDA has no keys for {}", nvda.name)];
+        }
     }
     let mut differences = Vec::new();
     for layout in ["desktop", "laptop"] {
-        let ours = bound(gestures.iter().copied(), layout);
-        let nvdas = bound(nvdas.iter().copied(), layout);
+        // Verbatim's own command's gestures are read too, so that each source
+        // is known.
+        let both = bound(gestures.iter().copied(), layout)
+            .and_then(|ours| Ok((ours, bound(nvdas.iter().copied(), layout)?)));
+        let (ours, nvdas) = match both {
+            Ok(both) => both,
+            Err(why) => return vec![format!("{name}: {why}")],
+        };
         if ours != nvdas {
-            differences.push(format!(
-                "its {layout} keys are {ours:?}, and NVDA's {nvdas:?}"
-            ));
+            let says = format!("its {layout} keys are {ours:?}, and NVDA's {nvdas:?}");
+            differences.push((Difference::Keys(layout, ours), says));
         }
     }
-    judged(name, &nvda, &differences)
+    match against {
+        Against::Own => Vec::new(),
+        Against::Nvda(nvda) => judged(name, &nvda, &differences),
+    }
 }
 
 /// What fails of the settings no file holds yet.
@@ -368,8 +471,9 @@ fn wrong_unfiled(items: &str) -> Vec<String> {
                 (on == nvdas, on.to_string())
             }
         };
-        let differs = format!("its default is {ours}, and NVDA's {default}");
-        let differences: Vec<_> = (!same).then_some(differs).into_iter().collect();
+        let says = format!("its default is {ours}, and NVDA's {default}");
+        let differs = (!same).then_some((Difference::Default(ours), says));
+        let differences: Vec<_> = differs.into_iter().collect();
         wrong.extend(judged(&name, &nvda, &differences));
     }
     wrong
@@ -473,6 +577,13 @@ fn a_setting_declared_wrongly_fails_the_check() {
     let volume = Nvda::same("audio.soundVolume");
     let modifiers = Nvda::matched("keyboard.NVDAModifierKeys", Values::Bit(1));
     let words = Values::Words(&[("off", "0"), ("always", "1")]);
+    let more = Values::Words(&[
+        ("off", "0"),
+        ("edit_controls", "1"),
+        ("sometimes", "2"),
+        ("always", "2"),
+    ]);
+    let levels = Values::Words(&[("info", "INFO"), ("loud", "DEBUG")]);
     for (key, against, says) in [
         (
             "theme.sound_volume",
@@ -481,13 +592,25 @@ fn a_setting_declared_wrongly_fails_the_check() {
         ),
         (
             "theme.sound_volume",
-            Some(volume.differs("docs/parity/system.md#no-such-entry")),
+            Some(volume.differs("docs/parity/system.md#no-such-entry", &[])),
             "theme.sound_volume: names docs/parity/system.md#no-such-entry, and nothing differs",
         ),
         (
             "locale",
-            Some(Nvda::same("general.language").differs("docs/parity/system.md#no-such-entry")),
+            Some(Nvda::same("general.language").differs(
+                "docs/parity/system.md#no-such-entry",
+                &[Ours::Default("null")],
+            )),
             "locale: docs/parity/system.md#no-such-entry is no parity entry",
+        ),
+        (
+            "locale",
+            Some(
+                Nvda::same("general.language")
+                    .differs("docs/parity/none.md#entry", &[Ours::Default("null")]),
+            ),
+            "locale: docs/parity/none.md#entry: docs/parity/none.md is not among this check's \
+             parity files",
         ),
         (
             "locale",
@@ -498,6 +621,16 @@ fn a_setting_declared_wrongly_fails_the_check() {
             "reader.speak_typed_words",
             Some(Nvda::matched("keyboard.speakTypedWords", words)),
             "reader.speak_typed_words: `edit_controls` has no value of NVDA's",
+        ),
+        (
+            "reader.speak_typed_words",
+            Some(Nvda::matched("keyboard.speakTypedWords", more)),
+            "reader.speak_typed_words: it does not take `sometimes`, matched with NVDA's",
+        ),
+        (
+            "log_level",
+            Some(Nvda::matched("general.loggingLevel", levels)),
+            "log_level: it does not take `loud`, matched with NVDA's",
         ),
     ] {
         let declared = declared(key, against.map(Against::Nvda));
@@ -520,6 +653,70 @@ fn a_setting_declared_wrongly_fails_the_check() {
     assert!(
         wrong.iter().any(|it| it.contains("it takes 0 to 1")),
         "{wrong:?}"
+    );
+}
+
+/// A parity entry excuses only what is stated with it.
+#[test]
+fn a_difference_other_than_the_one_stated_fails_the_check() {
+    const ENTRY: &str = "docs/parity/input.md#spoken-vocabulary-and-key-layouts";
+    let mut settings = Settings::default();
+    settings.verbatim_keys.insert = false;
+    settings.locale = Some("de".to_owned());
+    let language = "docs/parity/system.md#the-language-before-one-is-chosen";
+    assert_eq!(
+        wrong_settings(&settings, SETTINGS, ITEMS),
+        [
+            format!(
+                "locale: its default is de, and NVDA's windows, which is not stated with {language}"
+            ),
+            "locale: states Default(\"null\"), and does not differ so".to_owned(),
+            format!(
+                "keyboard.NVDAModifierKeys: the default is 3, and NVDA's 6, \
+                 which is not stated with {ENTRY}"
+            ),
+            "keyboard.NVDAModifierKeys: states Default(\"7\"), and does not differ so".to_owned(),
+        ]
+    );
+    let volume = Nvda::same("audio.soundVolume").differs(ENTRY, &[Ours::Range(0, 90)]);
+    let volume = declared("theme.sound_volume", Some(Against::Nvda(volume)));
+    let items = changed(
+        "\taudio.soundVolume\t66\t\tinteger(default=100, min=0, max=100)",
+        "\taudio.soundVolume\t66\t\tinteger(default=100, min=0, max=200)",
+    );
+    let wrong = wrong_settings(&Settings::default(), &volume, &items);
+    assert_eq!(wrong.len(), 2, "{wrong:?}");
+    let menu = features::gui::Script::ShowGui.nvda();
+    assert_eq!(
+        wrong_command("menu", &[features::gui::SHOW_GUI], menu, ITEMS),
+        NONE
+    );
+    for moved in ["kb:f9", "kb(desktop):v+verbatim"] {
+        let wrong = wrong_command("menu", &[moved], menu, ITEMS);
+        assert!(!wrong.is_empty(), "{moved}");
+        assert!(wrong[0].contains("which is not stated with"), "{wrong:?}");
+    }
+}
+
+#[test]
+fn a_gesture_of_an_unknown_source_fails_the_check() {
+    let words = Against::Nvda(Nvda::same("EditableText.script_caret_moveByWord"));
+    let gestures = [
+        "kb:control+leftarrow",
+        "kb:control+rightarrow",
+        "kb(destkop):f5",
+    ];
+    for against in [words, Against::Own] {
+        assert_eq!(
+            wrong_command("word", &gestures, against, ITEMS),
+            ["word: no way to read the source of kb(destkop):f5"]
+        );
+    }
+    let nvdas = "EditableText.script_caret_moveByWord: kb:control+rightArrow";
+    let items = changed(nvdas, &nvdas.replace("kb:", "kb(destkop):"));
+    assert_eq!(
+        wrong_command("word", &gestures[..2], words, &items),
+        ["word: no way to read the source of kb(destkop):control+rightArrow"]
     );
 }
 

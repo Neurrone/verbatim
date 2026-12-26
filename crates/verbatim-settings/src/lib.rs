@@ -25,7 +25,7 @@ pub mod nvda;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use verbatim_log::LevelSetting;
+pub use verbatim_log::LevelSetting;
 use verbatim_model::synth::SettingValue;
 use verbatim_model::{Bounded, KeyboardLayout, ReaderSettings, VerbatimKeys};
 

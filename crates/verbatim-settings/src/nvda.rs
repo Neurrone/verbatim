@@ -19,9 +19,30 @@ pub struct Nvda {
     pub name: &'static str,
     /// How a setting's values are matched with NVDA's.
     pub values: Values,
-    /// The parity entry that records how the two differ, as
-    /// `docs/parity/<file>.md#<anchor>`: none where they do not.
-    pub entry: Option<&'static str>,
+    /// How the two differ: none where they do not.
+    pub differs: Option<Differs>,
+}
+
+/// How a setting or a command of Verbatim's differs from NVDA's.
+#[derive(Clone, Copy, Debug)]
+pub struct Differs {
+    /// The parity entry that records it, as `docs/parity/<file>.md#<anchor>`.
+    pub entry: &'static str,
+    /// Everything that differs, as Verbatim has it: any other difference fails
+    /// the check, and so does one here that is not there.
+    pub ours: &'static [Ours],
+}
+
+/// What Verbatim has where NVDA's differs.
+#[derive(Clone, Copy, Debug)]
+pub enum Ours {
+    /// A setting's default, as Verbatim's file writes it; for settings that are
+    /// bits of one number of NVDA's, that number.
+    Default(&'static str),
+    /// The least and the most a setting takes, as NVDA writes it.
+    Range(i64, i64),
+    /// A command's gestures, written as the command's own are.
+    Keys(&'static [&'static str]),
 }
 
 /// How a setting's values are matched with NVDA's.
@@ -50,15 +71,16 @@ impl Nvda {
         Self {
             name,
             values,
-            entry: None,
+            differs: None,
         }
     }
 
-    /// The same, differing as the parity entry `entry` records.
+    /// The same, where Verbatim has `ours` instead, as the parity entry `entry`
+    /// records.
     #[must_use]
-    pub const fn differs(self, entry: &'static str) -> Self {
+    pub const fn differs(self, entry: &'static str, ours: &'static [Ours]) -> Self {
         Self {
-            entry: Some(entry),
+            differs: Some(Differs { entry, ours }),
             ..self
         }
     }
@@ -69,11 +91,13 @@ impl Nvda {
 const TYPING_ECHO: Values = Values::Words(&[("off", "0"), ("edit_controls", "1"), ("always", "2")]);
 
 /// One of NVDA's modifier keys (`NVDAKey`, `nvda/source/config/configFlags.py`
-/// 29 to 40).
+/// 29 to 40). Verbatim's default is all three, and it takes none.
 const fn modifier(bit: i64) -> Against {
     Against::Nvda(
-        Nvda::matched("keyboard.NVDAModifierKeys", Values::Bit(bit))
-            .differs("docs/parity/input.md#spoken-vocabulary-and-key-layouts"),
+        Nvda::matched("keyboard.NVDAModifierKeys", Values::Bit(bit)).differs(
+            "docs/parity/input.md#spoken-vocabulary-and-key-layouts",
+            &[Ours::Default("7"), Ours::Range(0, 7)],
+        ),
     )
 }
 
@@ -89,8 +113,10 @@ pub const SETTINGS: &[(&str, Against)] = &[
         "locale",
         // Verbatim's words are English until one is chosen.
         Against::Nvda(
-            Nvda::matched("general.language", Values::Words(&[("null", "en")]))
-                .differs("docs/parity/system.md#the-language-before-one-is-chosen"),
+            Nvda::matched("general.language", Values::Words(&[("null", "en")])).differs(
+                "docs/parity/system.md#the-language-before-one-is-chosen",
+                &[Ours::Default("null")],
+            ),
         ),
     ),
     (
@@ -125,8 +151,10 @@ pub const SETTINGS: &[(&str, Against)] = &[
         "speech.synthesizer",
         // Core tries eSpeak NG first until one is chosen.
         Against::Nvda(
-            Nvda::matched("speech.synth", Values::Words(&[("null", "espeak")]))
-                .differs("docs/parity/speech-audio.md#the-synthesizer-before-one-is-chosen"),
+            Nvda::matched("speech.synth", Values::Words(&[("null", "espeak")])).differs(
+                "docs/parity/speech-audio.md#the-synthesizer-before-one-is-chosen",
+                &[Ours::Default("null")],
+            ),
         ),
     ),
     (
