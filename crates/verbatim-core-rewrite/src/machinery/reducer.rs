@@ -35,7 +35,6 @@ use super::links::{Integrity, Peer};
 #[cfg(any(test, feature = "sim"))]
 use super::pump::Urgency;
 use super::queue::Jobs;
-use super::settings::Stack;
 use super::tickets::{Notice, Timers, Wake, after};
 use super::{applications, message};
 use crate::core::{Core, NotSend, SPEECH_REQUEST};
@@ -175,9 +174,6 @@ pub(crate) struct ReducerFacts {
     windows: Option<u32>,
     /// The next check of what waits.
     pub(super) check: check::Next,
-    /// The profile stack the speech root was last told, which it starts
-    /// with Core's own.
-    pub(super) told_stack: Stack,
     /// Whether Core has said it is ready, and the facts of its readiness
     /// that only an input gives.
     pub(super) readiness: Readiness,
@@ -197,17 +193,12 @@ pub(crate) struct ReducerFacts {
 
 impl ReducerFacts {
     /// Core's at its start, its own integrity level `own_integrity`, the build
-    /// of Windows `windows`, none for one that could not be read, the
-    /// speech root told the stack `told_stack`.
-    pub(crate) fn new(
-        (own_integrity, windows): (Integrity, Option<u32>),
-        told_stack: Stack,
-    ) -> Self {
+    /// of Windows `windows`, none for one that could not be read.
+    pub(crate) fn new(own_integrity: Integrity, windows: Option<u32>) -> Self {
         Self {
             own_integrity,
             windows,
             check: check::Next::None,
-            told_stack,
             readiness: Readiness::Waiting {
                 hooked: false,
                 registered: false,
@@ -326,20 +317,6 @@ impl Shared {
 }
 
 impl Shared {
-    /// Tells the speech root the profile stack, in order with speech, if it
-    /// differs from the one it was last told: the one path by which the
-    /// stack is told, run at the end of every call that acts and before each
-    /// utterance, so that a change by any of its inputs is told before any
-    /// later speech.
-    pub(super) fn tell_stack(&mut self) {
-        let stack = self.core.stack();
-        if self.core.reducer.told_stack == stack {
-            return;
-        }
-        self.core.reducer.told_stack = stack.clone();
-        self.effects.push(Effect::Profiles(stack));
-    }
-
     /// Has Core's shell watch `runs` for their exits, which it tells as
     /// [`Input::ProgramExited`].
     pub(super) fn watch_runs(&mut self, runs: NonEmpty<ProcessRun>) {

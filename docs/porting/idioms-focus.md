@@ -119,14 +119,14 @@ let in_front = facts.foreground == Some(facts.window.handle);
 ### Application switch
 
 - NVDA: on a focus in another process, runs the old module's lose and the new one's gain, and switches the profile. `appModuleHandler.py:392` (`handleAppSwitch`).
-- Verbatim: a stage of Core's focus job before the commit, calling the `application-lost` and `application-gained` hooks; the profile stack is derived from the deciding records and sent to the speech reducer in order with speech.
+- Verbatim: a stage of Core's focus job before the commit, calling the `application-lost` and `application-gained` hooks; the profile stack is derived from the deciding records at each read of a setting, and told to no one.
 - Trap: hosts told separately of the switch each act on their own view of what is in front.
 
 ```rust
 /// appModuleHandler.py 392 to 446: a stage of the machinery's focus job, not built yet. The committed
 /// focus's program is its ancestry's first `AppName`, which the commit copies from `Shared.programs`.
 if committed_app != read_app {
-    /* application-lost, application-gained hook stages; the derived profile stack goes out with the commit */
+    /* application-lost, application-gained hook stages; the profile stack follows from the commit */
 }
 ```
 

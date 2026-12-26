@@ -24,7 +24,6 @@ use crate::machinery::harness::{self, ControlInput, HarnessNumber};
 use crate::machinery::keys::Press;
 use crate::machinery::links::{ChildKind, Integrity, LaunchTicket, Open, Sending};
 use crate::machinery::queue::Unsaid;
-use crate::machinery::settings::Stack;
 use crate::machinery::speech::Speech;
 use crate::machinery::started::Started;
 #[cfg(test)]
@@ -196,9 +195,6 @@ pub enum Effect {
         /// The synthesizers to try, in order.
         synthesizers: Vec<Wanted>,
     },
-    /// Tell the speech root the profile stack, which changed here, in order
-    /// with speech.
-    Profiles(Stack),
     /// Stop all speech, as NVDA's `speech.cancelSpeech` does.
     StopAllSpeech,
     /// Drop these focus utterances, each where the speech process still

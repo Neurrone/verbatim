@@ -25,10 +25,8 @@ use verbatim_settings::nvda::{Against, Nvda};
 
 use super::commands::{Pressed, SayAllAtPress, SkimReading};
 use super::cx::Cx;
-use super::focus::Focus;
 use super::reducer::Effect;
 use crate::core::NotSend;
-use crate::features::Features;
 
 /// A setting's key, declared once by `settings!`.
 pub trait Setting {
@@ -286,26 +284,6 @@ const VERBATIM: &str = "verbatim";
 /// trigger.
 fn is_verbatim(name: &AppName) -> bool {
     matches!(name, AppName::Read(name) if name.as_str() == VERBATIM)
-}
-
-/// The profile stack as derived at one moment: the names of the layers
-/// over the base, newest first, each once. What the speech process is
-/// sent, which reads its own values through the same profiles.
-#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Stack(Vec<ProfileName>);
-
-impl Stack {
-    /// The stack of `names`, newest first.
-    #[must_use]
-    pub const fn new(names: Vec<ProfileName>) -> Self {
-        Self(names)
-    }
-
-    /// The layers' names, newest first.
-    #[must_use]
-    pub fn names(&self) -> &[ProfileName] {
-        &self.0
-    }
 }
 
 /// Which application names the stack takes, written only by the focus
@@ -573,19 +551,20 @@ impl Settings {
         keys.map(|key| self.profiles.get(key))
     }
 
-    /// The stack's names, newest first, each once.
+    /// The stack's names, newest first, each once, for a test.
+    #[cfg(test)]
     pub(crate) fn stack<'a>(
         &'a self,
         say_all: bool,
         ancestry: impl Iterator<Item = &'a AppName> + 'a,
-    ) -> Stack {
+    ) -> Vec<ProfileName> {
         let mut stack: Vec<ProfileName> = Vec::new();
         for (name, _) in self.layers(say_all, ancestry) {
             if !stack.contains(name) {
                 stack.push(name.clone());
             }
         }
-        Stack(stack)
+        stack
     }
 
     /// `S` as the stack gives it, newest first, then the base.
@@ -658,18 +637,6 @@ impl Settings {
     }
 }
 
-/// The profile stack of `settings`, by say-all's record in `features` and
-/// the focus's ancestry in `focus`: the one rule Core's stack is derived by,
-/// at its start and after.
-pub(crate) fn stack_of(settings: &Settings, features: &Features, focus: &Focus) -> Stack {
-    settings.stack(says_all(features), focus.app_names())
-}
-
-/// Whether say-all reads, by its record in `features`, for its trigger.
-const fn says_all(features: &Features) -> bool {
-    matches!(features.say_all.reads(), SayAllAtPress::Running(_))
-}
-
 impl crate::Core {
     /// `S` as the profile stack gives it now, NVDA's `config.conf[...]`.
     /// Read where it is used, never kept.
@@ -679,15 +646,16 @@ impl crate::Core {
             .get::<S>(self.say_all_reads(), self.focus.app_names())
     }
 
-    /// The profile stack now, newest first.
-    #[must_use]
-    pub fn stack(&self) -> Stack {
-        stack_of(&self.settings, &self.features, &self.focus)
+    /// The names of the profile stack now, newest first, for a test.
+    #[cfg(test)]
+    pub(crate) fn stack(&self) -> Vec<ProfileName> {
+        self.settings
+            .stack(self.say_all_reads(), self.focus.app_names())
     }
 
     /// Whether say-all reads, for its trigger.
     fn say_all_reads(&self) -> bool {
-        says_all(&self.features)
+        matches!(self.features.say_all.reads(), SayAllAtPress::Running(_))
     }
 
     /// Writes `value` of `S` into the top of the stack, unless the stack

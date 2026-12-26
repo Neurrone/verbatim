@@ -529,7 +529,6 @@ impl Outside for Replaying {
             | Told::Gesture(_)
             | Told::OutpostEnded(..)
             | Told::Started(_)
-            | Told::Profiles(_)
             | Told::Opened(..)
             | Told::Ready
             | Told::ReadySet(..)

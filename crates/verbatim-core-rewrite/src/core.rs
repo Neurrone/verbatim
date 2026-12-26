@@ -20,7 +20,7 @@ use crate::machinery::keys::UnsentKeys;
 use crate::machinery::links::{Integrity, Links, Peers};
 use crate::machinery::queue::Queue;
 use crate::machinery::reducer::{ReducerFacts, Verdicts};
-use crate::machinery::settings::{MultiPressTimeout, Settings, stack_of};
+use crate::machinery::settings::{MultiPressTimeout, Settings};
 use crate::machinery::speech::Utterances;
 use crate::machinery::tickets::Timers;
 
@@ -69,8 +69,8 @@ pub struct Core {
     /// Core's own process, whose outpost runs from Core's start.
     pub(crate) own: ProcessRun,
     /// The reducer's own facts of Core's life: its integrity level, its
-    /// readiness, speech's answer, whether it quits, the check, the stack speech was told
-    /// and the messages of its start owed.
+    /// readiness, speech's answer, whether it quits, the check and the messages
+    /// of its start owed.
     pub(crate) reducer: ReducerFacts,
     /// The harness's records: its keys, its idle waiters and their round.
     pub(crate) harness: Harness,
@@ -89,21 +89,16 @@ impl Core {
         (own, generation): (ProcessRun, NonZeroU32),
         (own_integrity, windows): (Integrity, Option<u32>),
     ) -> Self {
-        let settings = Settings::new(file);
-        let features = Features::default();
-        let focus = Focus::default();
-        // The speech root starts with the stack Core starts with.
-        let told_stack = stack_of(&settings, &features, &focus);
         Self {
             _not_send: NotSend::default(),
             peers: Peers::default(),
-            features,
-            focus,
+            features: Features::default(),
+            focus: Focus::default(),
             foreground: Foreground::default(),
             desktop: DesktopReturn::default(),
             applications: Applications::default(),
             presses: Presses::default(),
-            settings,
+            settings: Settings::new(file),
             queue: Queue::new(Origin::Core(generation)),
             keys: UnsentKeys::default(),
             links: Links::default(),
@@ -112,7 +107,7 @@ impl Core {
             verdicts: Verdicts::default(),
             now,
             own,
-            reducer: ReducerFacts::new((own_integrity, windows), told_stack),
+            reducer: ReducerFacts::new(own_integrity, windows),
             harness: Harness::default(),
             last_request: SPEECH_REQUEST.0,
         }

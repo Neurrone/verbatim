@@ -196,8 +196,7 @@ impl Cx {
     }
 
     /// Runs `run` on the reducer's state. A job that `acts` first has what it
-    /// let go of ended, and then has the speech process told the profile
-    /// stack if what it did changed it.
+    /// let go of ended.
     pub(super) fn with<T>(&self, acts: bool, run: impl FnOnce(&mut Shared) -> T) -> T {
         self.with_turn(acts, |shared, _turn| run(shared))
     }
@@ -224,11 +223,7 @@ impl Cx {
             #[cfg(feature = "sim")]
             shared.log_carried(&mut self.turn.borrow_mut());
         }
-        let done = run(&mut shared, &self.turn);
-        if acts {
-            shared.tell_stack();
-        }
-        done
+        run(&mut shared, &self.turn)
     }
 
     /// Logs `decision` on the job's trace, as an act of the job's.
@@ -442,21 +437,6 @@ impl Cx {
     /// (`speech/speech.py` 217 to 233).
     pub fn stop_all_speech(&mut self) {
         self.with(true, Shared::stop_all_speech);
-    }
-
-    /// Changes Core's records and speaks in one call, for a test of the
-    /// order in which the stack and the speech are told.
-    #[cfg(test)]
-    pub(crate) fn change_and_say(
-        &mut self,
-        change: impl FnOnce(&mut Core) + Send + 'static,
-        speech: impl Into<Speech>,
-    ) {
-        let speech = speech.into();
-        self.with_turn(true, |shared, turn| {
-            change(&mut shared.core);
-            shared.say(&turn.borrow(), speech);
-        });
     }
 
     /// Speaks, and queues the job of each mark once speech reaches it.

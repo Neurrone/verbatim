@@ -23,7 +23,6 @@ use verbatim_protocol::peer::{
 use super::inputs::{reasons, vitals, watched};
 use super::rig::{Did, Rig, Synthesizer, number, stray};
 use super::{APP, CHILD, INTEGRITY, OTHER, OWN};
-use crate::machinery::settings::{ProfileName, Stack};
 use crate::probe::{self, Job};
 use crate::{
     AppOutpost, Core, Cx, Decision, Defect, Effect, GaveUp, Input, Integrity, Peer, Speech, ToChild,
@@ -83,7 +82,6 @@ impl Rig {
                 }
                 applied
             }
-            Effect::Profiles(stack) => profiles(&stack),
             Effect::Say(_, latest_key, speech, unsaid, last_key) => {
                 self.latest_key = latest_key;
                 self.last_key = last_key;
@@ -393,7 +391,6 @@ impl Rig {
             effect @ (Effect::Send(..)
             | Effect::Watch(_)
             | Effect::Say(..)
-            | Effect::Profiles(_)
             | Effect::ApplySpeech { .. }
             | Effect::StopAllSpeech
             | Effect::DropStaleSpeech(_)
@@ -540,12 +537,6 @@ pub(super) fn outpost_ended((run, end): &(ProcessRun, ChildEnd)) -> String {
 /// Decisions a test expects, as [`Rig::decided`] gives them.
 pub(super) fn lines(decisions: &[Decision]) -> Vec<String> {
     decisions.iter().map(decision).collect()
-}
-
-/// The stack told to speech, as a line.
-pub(super) fn profiles(stack: &Stack) -> String {
-    let names = stack.names().iter().map(ProfileName::as_str);
-    format!("profiles {}", names.collect::<Vec<_>>().join(" "))
 }
 
 /// The longest time shorter than `time`.

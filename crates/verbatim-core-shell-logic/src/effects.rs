@@ -199,7 +199,6 @@ fn applied<O: Outside>(
         } => {
             outside.apply_speech(request, synthesizers, by);
         }
-        Effect::Profiles(stack) => tell(outside, Told::Profiles(stack)),
     }
     Ok(())
 }
@@ -251,7 +250,6 @@ pub const fn trace_of(effect: &Effect) -> Option<TraceId> {
         | Effect::ShowMenu
         | Effect::StopAllSpeech
         | Effect::DropStaleSpeech(_)
-        | Effect::Profiles(_)
         | Effect::ApplySpeech { .. }
         | Effect::SendKeys(_)
         | Effect::ReleaseAtExit(_)

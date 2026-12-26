@@ -27,6 +27,7 @@ use crate::tests::inputs::{caret_read, first, registered};
 use crate::tests::peers::{opening, starts};
 use crate::tests::pool::pooled;
 use crate::tests::rig::Rig;
+use crate::tests::settings::{layers, stack};
 use crate::tests::{APP, rig};
 use crate::{
     Answered, Cx, HeldRange, Idleness, Input, KeySpeech, Peer, Press, Pressed, Restoring, Speech,
@@ -220,7 +221,8 @@ fn reading(rig: &mut Rig) {
         Ok(())
     });
     assert_eq!(asked, ["ask 40 Caret"]);
-    assert_eq!(rig.answer(APP, caret_read()), ["profiles reading"]);
+    rig.answer(APP, caret_read()).nothing();
+    assert_eq!(layers(rig), stack(&["reading"]));
 }
 
 #[test]
@@ -247,7 +249,10 @@ fn say_all_running_with_its_ticket_and_its_range_in_a_profile() {
         rig.step(Input::Pressed(press, Resolved::Runs(job.into())))
     };
     let stopped = alike(pressed(&mut kept), pressed(&mut restored));
-    assert_eq!(stopped, ["profiles "]);
+    assert_eq!(stopped, [""; 0]);
+    for rig in [&mut kept, &mut restored] {
+        assert_eq!(layers(rig), stack(&[]));
+    }
     let minute = Duration::from_mins(1);
     alike(kept.pass(minute), restored.pass(minute)).clear();
     ends_alike(&mut kept, &mut restored);

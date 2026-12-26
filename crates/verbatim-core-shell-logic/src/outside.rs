@@ -4,7 +4,6 @@
 //! is written twice.
 
 use verbatim_config::Settings;
-use verbatim_core_rewrite::settings::Stack;
 use verbatim_core_rewrite::{
     ChildKind, Decision, DumpAnswer, Exit, Idleness, LaunchTicket, Reply, Started, ToChild,
 };
@@ -324,8 +323,8 @@ pub enum Why {
     /// has no line there: another level or folder passes.
     MakesTheRecording,
     /// It writes the log or tells the control plane's subscribers. A call or an act
-    /// it tells of is held where it is made; a decision of the reducer's and a
-    /// change of the profile stack are held nowhere, but for what Core then does.
+    /// it tells of is held where it is made; a decision of the reducer's is
+    /// held nowhere, but for what Core then does.
     Logs,
 }
 
@@ -349,8 +348,6 @@ pub enum Told {
     OutpostEnded(ProcessRun, ChildEnd),
     /// An entry's job starts running.
     Started(Started),
-    /// The profile stack changed.
-    Profiles(Stack),
     /// What the opening of a program for the outpost of this generation
     /// came to.
     Opened(PeerGeneration, ProcessRun, RunOpened),

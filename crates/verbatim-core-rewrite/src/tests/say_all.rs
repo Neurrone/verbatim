@@ -1,6 +1,6 @@
 //! Say-all's record and what stops it: its node kept past the focus's
 //! commits, a key's cut, the focus job's cut, the modifier's carry-over to
-//! the next key's stamp, and the profile stack told as it starts and stops.
+//! the next key's stamp, and its profile, in the stack only while it reads.
 
 use std::time::Duration;
 
@@ -17,6 +17,7 @@ use super::inputs::{caret_read, says};
 use super::inputs::{first, gains, joined};
 use super::rig::Did;
 use super::rig::Rig;
+use super::settings::{layers, stack};
 use crate::commands::{
     self, Command, Flags, Gate, Help, Refused, Resolved, SayAllAtPress, SayAllMode, Scope, Session,
     SkimReading, Sleep, UserMap, resolve_in,
@@ -428,59 +429,24 @@ fn with_reading_profile(rig: &mut Rig) {
 }
 
 #[test]
-fn say_alls_start_and_a_keys_stop_tell_the_stack_before_any_later_speech() {
+fn say_alls_profile_is_in_the_stack_from_its_start_to_a_keys_stop() {
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     with_reading_profile(&mut rig);
-    assert_eq!(reading(&mut rig), ["profiles reading"]);
-    assert_eq!(press(&mut rig, 1, CUTS, command()), ["profiles "]);
-    assert_eq!(rig.step(Input::Probe(says("after"))), ["say after"]);
+    assert_eq!(layers(&mut rig), stack(&[]));
+    reading(&mut rig).nothing();
+    assert_eq!(layers(&mut rig), stack(&["reading"]));
+    press(&mut rig, 1, CUTS, command()).nothing();
+    assert_eq!(layers(&mut rig), stack(&[]));
 }
 
 #[test]
-fn in_one_call_that_starts_say_all_and_speaks_the_stack_is_told_first() {
+fn a_focus_job_that_commits_and_cuts_takes_say_alls_profile_out_of_the_stack() {
     let mut rig = Rig::listening_with(&[APP]);
     first(&mut rig);
     with_reading_profile(&mut rig);
-    assert_eq!(reading(&mut rig), ["profiles reading"]);
-    assert_eq!(
-        rig.change(|core| core.features.say_all.stop()),
-        ["profiles "]
-    );
-    // Started again, with speech, in one call.
-    assert_eq!(
-        rig.probe(|mut cx: Cx| async move {
-            let focus = cx.read(|core| core.focus().node()).expect("a focus");
-            let mut question = focus.plan();
-            let caret = question
-                .about_text(|subject| Caret {
-                    subject,
-                    char_offset: false,
-                })
-                .expect("the focus has a text");
-            let mut got = cx.ask_node(question).await?;
-            let reader = HeldRange::collapsed(TextPos::new(got.get(caret)?.caret, 0));
-            let node = focus.keep();
-            cx.change_and_say(
-                move |core| core.features.say_all.start(SayAllMode::Caret, node, reader),
-                "first",
-            );
-            Ok(())
-        }),
-        ["ask 40 Caret"]
-    );
-    assert_eq!(
-        rig.answer(APP, caret_read()),
-        ["profiles reading", "say first"]
-    );
-}
-
-#[test]
-fn a_focus_job_that_commits_and_cuts_ends_with_the_stack_told_without_say_all() {
-    let mut rig = Rig::listening_with(&[APP]);
-    first(&mut rig);
-    with_reading_profile(&mut rig);
-    assert_eq!(reading(&mut rig), ["profiles reading"]);
+    reading(&mut rig).nothing();
+    assert_eq!(layers(&mut rig), stack(&["reading"]));
     let did = gains(&mut rig, 7, (&[], ReaderCrossingWalkEnd::Exhausted), 7);
     let told = [
         "ask Listener Read Ancestors",
@@ -490,8 +456,8 @@ fn a_focus_job_that_commits_and_cuts_ends_with_the_stack_told_without_say_all() 
         "work FocusWindow(Foreground)",
         "cancel 40 Withdrawn",
         "stop all speech",
-        "profiles ",
         "say c7",
     ];
     assert_eq!(did, told);
+    assert_eq!(layers(&mut rig), stack(&[]));
 }

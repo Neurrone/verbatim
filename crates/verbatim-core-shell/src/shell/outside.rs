@@ -280,11 +280,6 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
             Told::Started(started) => {
                 let _ = self.frames.post(crate::control::job_frame(started));
             }
-            // Speech is asked for its synthesizers once, as Core starts:
-            // nothing yet applies a profile's.
-            Told::Profiles(stack) => {
-                verbatim_log::debug!(Category::Processes, ?stack, "speech takes no profile stack");
-            }
             Told::Opened(generation, run, opened) => log_opened(generation, run, opened),
             Told::Ready => verbatim_log::info!(Category::Processes, "Core is ready"),
             Told::ReadySet(name, set) => log_ready_set(&name.lossy(), &set),

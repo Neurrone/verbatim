@@ -205,7 +205,6 @@ mod sim {
             | Effect::Open(..)
             | Effect::EndChild(..)
             | Effect::Say(..)
-            | Effect::Profiles(_)
             | Effect::ApplySpeech { .. }
             | Effect::StopAllSpeech
             | Effect::DropStaleSpeech(_)

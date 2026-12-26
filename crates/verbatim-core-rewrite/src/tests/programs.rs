@@ -14,7 +14,7 @@ use super::APP;
 use super::inputs::ask;
 use super::peers::{opening, starts};
 use super::rig::Rig;
-use super::settings::{NOTEPAD, commit, committed, with_programs, words};
+use super::settings::{NOTEPAD, commit, committed, layers, stack, with_programs, words};
 use crate::{AppOutpost, Input, Peer};
 
 /// Process 40's run created at `created`.
@@ -123,8 +123,9 @@ fn the_first_focus_of_a_new_program_names_it_from_the_answer() {
     // Program 60 was never told of by a `Process`.
     assert_eq!(
         commit(&mut rig, 1, &[(60, NOTEPAD.1)]),
-        committed(Some("profiles notepad"), (false, false), "c1")
+        committed((false, false), "c1")
     );
+    assert_eq!(layers(&mut rig), stack(&["notepad"]));
 }
 
 /// A record of an id as unopenable, whose exit is never told, ends at a
