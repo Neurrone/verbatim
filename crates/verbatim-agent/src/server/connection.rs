@@ -231,6 +231,7 @@ fn handle_connection(stream: &TcpStream, pipe_name: &str) {
                 | Request::TakeForeignTerminalWindows
                 | Request::WaitForExit { .. }
                 | Request::WaitForFile { .. }
+                | Request::WaitForOtherContents { .. }
                 | Request::CreateEvent { .. }
                 | Request::WaitForEvent { .. }
                 | Request::ForegroundInfo

@@ -34,6 +34,39 @@ impl AgentClient {
         }
     }
 
+    /// Waits up to `timeout`, on changes in its folder, for the contents of
+    /// `path` to be others than `than`, none for no file, and returns what
+    /// they are then: `than` where the time ran out.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the request fails or the file cannot be read.
+    pub fn wait_for_other_contents(
+        &mut self,
+        path: &str,
+        than: Option<&[u8]>,
+        timeout: Duration,
+    ) -> io::Result<Option<Vec<u8>>> {
+        match self.request_waiting(
+            Request::WaitForOtherContents {
+                path: path.to_owned(),
+                than_base64: than.map(|than| STANDARD.encode(than)),
+                timeout_us: micros(timeout),
+            },
+            timeout,
+        )? {
+            Frame::Reply {
+                payload: ReplyPayload::ContentsNow { data_base64 },
+                ..
+            } => data_base64
+                .map(|data| STANDARD.decode(data).map_err(io::Error::other))
+                .transpose(),
+            other @ (Frame::Reply { .. } | Frame::Error { .. }) => {
+                Err(unexpected("WaitForOtherContents", &other))
+            }
+        }
+    }
+
     /// Creates the named event `name`, not yet set, for a process launched
     /// later to set.
     ///

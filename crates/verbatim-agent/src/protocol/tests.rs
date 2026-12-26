@@ -123,6 +123,7 @@ fn launch_process_without_stderr_to_deserializes_as_none() {
         | Request::TakeForeignTerminalWindows
         | Request::WaitForExit { .. }
         | Request::WaitForFile { .. }
+        | Request::WaitForOtherContents { .. }
         | Request::CreateEvent { .. }
         | Request::WaitForEvent { .. }
         | Request::ForegroundInfo

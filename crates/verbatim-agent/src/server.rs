@@ -61,6 +61,7 @@ fn dispatch(connection: &mut Connection, id: u64, request: Request) -> Dispatche
         | Request::WaitForJobEmpty { .. }
         | Request::WaitForExit { .. }
         | Request::WaitForFile { .. }
+        | Request::WaitForOtherContents { .. }
         | Request::CreateEvent { .. }
         | Request::WaitForEvent { .. }
         | Request::WaitForJobProcess { .. }) => process_request(id, request),
@@ -430,6 +431,20 @@ fn process_request(id: u64, request: Request) -> Frame {
                 Ok(exists) => Frame::Reply {
                     to: id,
                     payload: ReplyPayload::FileExists { exists },
+                },
+                Err(error) => error_frame(id, &error),
+            }
+        }
+        Request::WaitForOtherContents {
+            path,
+            than_base64,
+            timeout_us,
+        } => {
+            let timeout = Duration::from_micros(timeout_us);
+            match files::wait_for_other(&path, than_base64.as_deref(), timeout) {
+                Ok(data_base64) => Frame::Reply {
+                    to: id,
+                    payload: ReplyPayload::ContentsNow { data_base64 },
                 },
                 Err(error) => error_frame(id, &error),
             }

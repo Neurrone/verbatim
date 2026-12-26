@@ -50,6 +50,7 @@ mod programs;
 mod reader_crash;
 mod restart;
 mod runner_load;
+mod saved;
 mod settings;
 mod starting;
 mod trace_dumps;

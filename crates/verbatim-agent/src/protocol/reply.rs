@@ -93,6 +93,12 @@ pub enum ReplyPayload {
         /// Whether the file existed when the wait ended.
         exists: bool,
     },
+    /// Answer to [`Request::WaitForOtherContents`](super::request::Request::WaitForOtherContents): the file's
+    /// contents when the wait ended, those given where it ran out.
+    ContentsNow {
+        /// The contents, base64 encoded, or none for no file.
+        data_base64: Option<String>,
+    },
     /// Answer to [`Request::CreateEvent`](super::request::Request::CreateEvent).
     EventCreated,
     /// Answer to [`Request::FocusByAutomationId`](super::request::Request::FocusByAutomationId).

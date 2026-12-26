@@ -452,6 +452,17 @@ pub enum Request {
         /// How long to wait, in microseconds.
         timeout_us: u64,
     },
+    /// Waits up to `timeout_us` for a file's contents to be others than
+    /// those given, reading it again each time Windows reports a change in
+    /// its folder. Answered by [`ReplyPayload::ContentsNow`](super::reply::ReplyPayload::ContentsNow).
+    WaitForOtherContents {
+        /// Path to the file, agent-local.
+        path: String,
+        /// The contents it had, base64 encoded, or none for no file.
+        than_base64: Option<String>,
+        /// How long to wait, in microseconds.
+        timeout_us: u64,
+    },
     /// Creates a named, manual-reset event, not yet set, which a process
     /// the agent launches later can open by name and set when it has
     /// reached a point a test waits for, such as Verbatim being ready for

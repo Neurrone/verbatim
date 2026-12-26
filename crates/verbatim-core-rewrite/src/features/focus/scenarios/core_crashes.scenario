@@ -2,6 +2,8 @@
 # front, by an access violation on its thread and by a panic in its keyboard hook, at
 # a key the control plane sends: the guardian starts a new Core each time, which
 # speaks the text box's focus again, as a cold start does, and then hears a caret key.
+# The rate lowered before the first fault is what the new Core's settings ring says,
+# read back from the settings file, which has it before the fault.
 # NVDA has no restart of this kind, so the speech is Verbatim's own (ADR 0010,
 # "Decisions", the silence budget). The time from each fault to the focus speech is
 # in the run's restarts.txt.
@@ -9,7 +11,13 @@ reference none Verbatim's own restart of Core after a fault, which NVDA has no c
 fixture text-box text="alpha beta\ngamma"
 
 body
+press verbatim+control+downarrow
+  until saved speech.synth_settings.espeak.rate 95
 fault crash
+  until handled
+press verbatim+control+rightarrow
+  until handled
+press verbatim+control+leftarrow
   until handled
 fault panic-hook
   until handled

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use windows::Win32::Foundation::WAIT_OBJECT_0;
+use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::Storage::FileSystem::{
     FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FindCloseChangeNotification,
     FindFirstChangeNotificationW, FindNextChangeNotification,
@@ -21,10 +21,73 @@ use windows::core::HSTRING;
 /// and small dumps a test wants to assert on, not bulk transfer.
 pub const MAX_READ_FILE_BYTES: u64 = 8 * 1024 * 1024;
 
-/// Waits up to `timeout` for `path` to exist, checking again each time
-/// Windows reports a file in its folder created, renamed, or written
-/// (`FindFirstChangeNotificationW`): evidence, never a poll. Returns whether
-/// it exists when the wait ends.
+/// The changes Windows reports in a folder: a file created, renamed, or
+/// written (`FindFirstChangeNotificationW`). An append to a file its writer
+/// keeps open is not among them until it is closed.
+struct Changes(HANDLE);
+
+impl Changes {
+    /// Those of the folder `path` is in, from now on.
+    fn beside(path: &Path) -> io::Result<Self> {
+        let folder = path.parent().ok_or_else(|| {
+            io::Error::other(format!("{} has no folder to watch", path.display()))
+        })?;
+        // SAFETY: a change notification on a folder path; closed on drop.
+        let change = unsafe {
+            FindFirstChangeNotificationW(
+                &HSTRING::from(folder.as_os_str()),
+                false,
+                FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE,
+            )
+        };
+        change.map(Self).map_err(io::Error::other)
+    }
+
+    /// Waits for the next one: whether it came by `deadline`. It asks for
+    /// those after it before it returns, so a change to what is then looked at
+    /// ends the next wait.
+    fn next(&self, deadline: Instant) -> io::Result<bool> {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let milliseconds = u32::try_from(remaining.as_millis()).unwrap_or(u32::MAX - 1);
+        // SAFETY: an open notification handle.
+        if unsafe { WaitForSingleObject(self.0, milliseconds) } != WAIT_OBJECT_0 {
+            return Ok(false);
+        }
+        // SAFETY: as above; re-arms the notification.
+        unsafe { FindNextChangeNotification(self.0) }.map_err(io::Error::other)?;
+        Ok(true)
+    }
+}
+
+impl Drop for Changes {
+    fn drop(&mut self) {
+        // SAFETY: closes the handle this owns, once.
+        let _ = unsafe { FindCloseChangeNotification(self.0) };
+    }
+}
+
+/// Has `look` look at `path` until it finds what it looks for or `timeout`
+/// has passed: once the changes in its folder are reported, and again at each
+/// of them. So a change after a look brings another: evidence, never a poll.
+fn at_each_change(
+    path: &Path,
+    timeout: Duration,
+    mut look: impl FnMut() -> io::Result<bool>,
+) -> io::Result<bool> {
+    let changes = Changes::beside(path)?;
+    let deadline = Instant::now() + timeout;
+    loop {
+        if look()? {
+            return Ok(true);
+        }
+        if !changes.next(deadline)? {
+            return Ok(false);
+        }
+    }
+}
+
+/// Waits up to `timeout` for `path` to exist ([`at_each_change`]): whether it
+/// does.
 ///
 /// # Errors
 ///
@@ -35,41 +98,45 @@ pub fn wait_for(path: &str, timeout: Duration) -> io::Result<bool> {
     if file.exists() {
         return Ok(true);
     }
-    let folder = file
-        .parent()
-        .ok_or_else(|| io::Error::other(format!("{path} has no folder to watch")))?;
-    // SAFETY: a change notification on a folder path; closed below.
-    let change = unsafe {
-        FindFirstChangeNotificationW(
-            &HSTRING::from(folder.as_os_str()),
-            false,
-            FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE,
-        )
-    }
-    .map_err(io::Error::other)?;
-    let deadline = Instant::now() + timeout;
-    let exists = loop {
-        // Checked once the folder is watched, so a file created between the
-        // first check and the watch is seen.
-        if file.exists() {
-            break true;
-        }
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        let milliseconds = u32::try_from(remaining.as_millis()).unwrap_or(u32::MAX - 1);
-        // SAFETY: `change` is an open notification handle.
-        let waited = unsafe { WaitForSingleObject(change, milliseconds) };
-        if waited != WAIT_OBJECT_0 {
-            break file.exists();
-        }
-        // SAFETY: as above; re-arms the notification.
-        if unsafe { FindNextChangeNotification(change) }.is_err() {
-            break file.exists();
-        }
-    };
-    // SAFETY: closes the notification handle opened above, once.
-    let _ = unsafe { FindCloseChangeNotification(change) };
-    Ok(exists)
+    at_each_change(file, timeout, || Ok(file.exists()))
 }
+
+/// Waits up to `timeout` for the contents of `path`, base64 encoded, to be
+/// others than `than`, which is none for no file ([`at_each_change`]), and
+/// returns what they are then: `than` itself where the time ran out.
+///
+/// A file replaced by a rename over it is read as the old one or the new one.
+/// While the rename runs, Windows may deny a read, the old file being deleted;
+/// that is no answer, and the rename's own report, which comes after it,
+/// brings the next look. A file written in place may be read half written, and
+/// its writer's close is reported.
+///
+/// # Errors
+///
+/// Returns an error if the folder cannot be watched, if a read is still denied
+/// when the time runs out, or at once if the file cannot be read for any other
+/// reason, as where another program keeps it to itself, whose letting go
+/// Windows reports to nobody.
+pub fn wait_for_other(
+    path: &str,
+    than: Option<&str>,
+    timeout: Duration,
+) -> io::Result<Option<String>> {
+    let mut now = Ok(None);
+    at_each_change(Path::new(path), timeout, || {
+        now = match read_base64(path) {
+            Ok(contents) => Ok(Some(contents)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) if error.raw_os_error() == Some(DENIED) => Err(error),
+            Err(error) => return Err(error),
+        };
+        Ok(now.as_ref().is_ok_and(|now| now.as_deref() != than))
+    })?;
+    now
+}
+
+/// `ERROR_ACCESS_DENIED`, as [`io::Error::raw_os_error`] gives it.
+const DENIED: i32 = ERROR_ACCESS_DENIED.0.cast_signed();
 
 /// Reads `path` and returns its contents, base64 encoded.
 ///
@@ -309,6 +376,95 @@ mod tests {
         delete_folder(nested_path).expect("deletes the folder");
         assert!(!nested.exists(), "the folder and its contents are gone");
         delete_folder(nested_path).expect("a folder already gone is not an error");
+    }
+
+    /// A limit no test reaches unless what it tests is broken.
+    const LONG: Duration = Duration::from_secs(10);
+    /// The limit of a wait that nothing ends.
+    const SHORT: Duration = Duration::from_millis(50);
+
+    /// Replaces `path` as Verbatim saves its settings: a temporary file,
+    /// written and closed, renamed over it.
+    fn replace(path: &Path, contents: &str) {
+        let temporary = path.with_extension("tmp");
+        std::fs::write(&temporary, contents).expect("writes");
+        std::fs::rename(&temporary, path).expect("renames");
+    }
+
+    /// The folder is watched before the first look, so a change just after a
+    /// look brings another.
+    #[test]
+    fn a_change_just_after_a_look_brings_another() {
+        let dir = TempFolder::new("agent-change");
+        let path = dir.join("settings.toml");
+        std::fs::write(&path, "old").expect("writes");
+        let mut looks = 0;
+        let found = at_each_change(&path, LONG, || {
+            let new = std::fs::read(&path)? == b"new";
+            looks += 1;
+            if looks == 1 {
+                replace(&path, "new");
+            }
+            Ok(new)
+        });
+        assert!(found.expect("waits"), "after {looks} looks");
+    }
+
+    /// Each replacement by another thread is seen, whole, the next made only
+    /// once the last was.
+    #[test]
+    fn every_replacement_of_a_file_is_seen_whole() {
+        let dir = TempFolder::new("agent-replaced");
+        let path = dir.join("settings.toml");
+        let name = path.to_str().expect("utf8 path");
+        let (asks, asked) = std::sync::mpsc::channel::<u32>();
+        std::thread::scope(|scope| {
+            let path = &path;
+            scope.spawn(move || {
+                for number in asked {
+                    replace(path, &number.to_string());
+                }
+            });
+            let mut seen = None;
+            for number in 0..200_u32 {
+                asks.send(number).expect("the thread writes");
+                seen = wait_for_other(name, seen.as_deref(), LONG).expect("waits");
+                assert_eq!(seen, Some(STANDARD.encode(number.to_string())));
+            }
+            drop(asks);
+        });
+    }
+
+    /// A file not there is none, one gone is told of, and where nothing
+    /// changes the limit gives back what it was.
+    #[test]
+    fn a_file_that_comes_and_goes_is_told_of() {
+        let dir = TempFolder::new("agent-none");
+        let path = dir.join("settings.toml");
+        let name = path.to_str().expect("utf8 path");
+        assert_eq!(wait_for_other(name, None, SHORT).expect("waits"), None);
+        std::fs::write(&path, "one").expect("writes");
+        let one = wait_for_other(name, None, LONG).expect("waits");
+        assert_eq!(one, Some(STANDARD.encode("one")));
+        let still = wait_for_other(name, one.as_deref(), SHORT).expect("waits");
+        assert_eq!(still, one);
+        std::fs::remove_file(&path).expect("removes");
+        let gone = wait_for_other(name, one.as_deref(), LONG).expect("waits");
+        assert_eq!(gone, None);
+    }
+
+    /// A file another program lets nobody open is an error at once, since
+    /// Windows reports to nobody that it has let go.
+    #[test]
+    fn a_file_another_program_keeps_to_itself_is_an_error() {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        let dir = TempFolder::new("agent-kept");
+        let path = dir.join("settings.toml");
+        let mut alone = std::fs::OpenOptions::new();
+        alone.write(true).create_new(true).share_mode(0);
+        let _held = alone.open(&path).expect("opens");
+        wait_for_other(path.to_str().expect("utf8 path"), None, LONG)
+            .expect_err("it cannot be read");
     }
 
     /// A file in a folder of the test's own, with an open handle to write

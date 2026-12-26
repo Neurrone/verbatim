@@ -145,6 +145,7 @@ pub(super) fn state_request(connection: &mut Connection, id: u64, request: Reque
         | Request::TakeForeignTerminalWindows
         | Request::WaitForExit { .. }
         | Request::WaitForFile { .. }
+        | Request::WaitForOtherContents { .. }
         | Request::CreateEvent { .. }
         | Request::WaitForEvent { .. }
         | Request::ForegroundInfo

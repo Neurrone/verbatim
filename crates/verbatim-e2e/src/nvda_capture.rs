@@ -189,8 +189,13 @@ impl Log {
             // (`NVDAObjects/behaviors.py`, `LiveText._monitor`), which the
             // settle time covers.
             // NVDA runs no `start body` scenario, the only kind that ends
-            // `until exit` (`Scenario::parse`).
-            Evidence::Caret(_) | Evidence::LastLine(_) | Evidence::Handled | Evidence::Exit => true,
+            // `until exit`, nor one with a step `until saved`
+            // (`Scenario::parse`).
+            Evidence::Caret(_)
+            | Evidence::LastLine(_)
+            | Evidence::Saved(_)
+            | Evidence::Handled
+            | Evidence::Exit => true,
         };
         input && event
     }

@@ -123,6 +123,7 @@ pub(super) fn desktop_request(id: u64, request: Request) -> Frame {
         | Request::WaitForJobEmpty { .. }
         | Request::WaitForExit { .. }
         | Request::WaitForFile { .. }
+        | Request::WaitForOtherContents { .. }
         | Request::CreateEvent { .. }
         | Request::WaitForEvent { .. }
         | Request::WaitChains { .. }
@@ -221,6 +222,7 @@ pub(super) fn scenario_windows_request(connection: u64, id: u64, request: Reques
         | Request::TakeForeignTerminalWindows
         | Request::WaitForExit { .. }
         | Request::WaitForFile { .. }
+        | Request::WaitForOtherContents { .. }
         | Request::CreateEvent { .. }
         | Request::WaitForEvent { .. }
         | Request::ForegroundInfo

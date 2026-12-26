@@ -1,12 +1,21 @@
 # Verbatim's expected speech for core_crashes.
 
-step 1: fault crash
+step 1: press verbatim+control+downarrow
+say Rate 95
+
+step 2: fault crash
 sound start
 say Text edit multi line alpha beta
 
-step 2: fault panic-hook
+step 3: press verbatim+control+rightarrow
+say Pitch 50
+
+step 4: press verbatim+control+leftarrow
+say Rate 95
+
+step 5: fault panic-hook
 sound start
 say Text edit multi line alpha beta
 
-step 3: press downarrow
+step 6: press downarrow
 say gamma

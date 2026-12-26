@@ -2,6 +2,7 @@
 //! holds only a scenario the runner can drive.
 
 mod action;
+mod saved;
 
 use std::fmt;
 
@@ -10,6 +11,7 @@ use verbatim_config::themes::is_valid_theme_id;
 use verbatim_input::keys::vk_from_name;
 
 pub use action::{Action, CoreFault, Fault, ReaderCrash};
+pub use saved::Saved;
 
 use crate::text;
 
@@ -285,8 +287,9 @@ impl Keys {
     }
 }
 
-/// What shows that the application has done what a step caused, read by the
-/// agent whichever reader runs.
+/// What shows that what a step caused is done: read by the agent, from the
+/// application whichever reader runs, or from the settings file; or else told
+/// by the reader.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Evidence {
     /// `caret`: the focused text's caret is at this character offset.
@@ -296,6 +299,9 @@ pub enum Evidence {
     /// `last-line`: the last line the terminal in front shows that is not
     /// blank.
     LastLine(String),
+    /// `saved`: Verbatim's settings file has this setting at this value, which
+    /// it had not as the step began.
+    Saved(Saved),
     /// `handled`: the agent can read nothing of what changes, so the
     /// reader's report that it handled the step's input; after
     /// `start-reader`, which sends no input, its readiness and its idle
@@ -317,6 +323,7 @@ impl Evidence {
                 .ok_or_else(|| format!("{rest:?} is not a caret offset")),
             "focus" => text::read(rest).map(Self::Focus),
             "last-line" => text::read(rest).map(Self::LastLine),
+            "saved" => Saved::parse(rest).map(Self::Saved),
             "handled" if rest.is_empty() => Ok(Self::Handled),
             "exit" if rest.is_empty() => Ok(Self::Exit),
             _ => Err(format!("{line:?} is no evidence")),
@@ -330,6 +337,7 @@ impl Evidence {
             Self::Caret(_) => "caret",
             Self::Focus(_) => "focus",
             Self::LastLine(_) => "last-line",
+            Self::Saved(_) => "saved",
             Self::Handled => "handled",
             Self::Exit => "exit",
         }
@@ -344,6 +352,7 @@ impl fmt::Display for Evidence {
             Self::Focus(text) | Self::LastLine(text) => {
                 write!(formatter, "{kind} {}", text::write(text))
             }
+            Self::Saved(saved) => write!(formatter, "{kind} {saved}"),
             Self::Handled | Self::Exit => formatter.write_str(kind),
         }
     }
@@ -538,6 +547,14 @@ impl Scenario {
                     step.heading()
                 ));
             }
+            // NVDA writes its settings when it exits or is asked to
+            // (`nvda/source/config/__init__.py`, `saveOnExit`), not as one changes.
+            if matches!(step.until, Evidence::Saved(_)) && self.reference == Reference::Nvda {
+                return Err(format!(
+                    "{}: NVDA saves no setting as it changes, so a scenario with a step until saved says reference none",
+                    step.heading()
+                ));
+            }
             if step.until == Evidence::Exit && self.check == Some(Check::Dump) {
                 return Err(format!(
                     "{}: check dump asks the running reader for its dump, so no step ends until exit",
@@ -554,7 +571,7 @@ impl Scenario {
         Ok(())
     }
 
-    /// Refuses `until handled` on a step that only moves a text's caret, in
+    /// Refuses `until handled`, and `until saved`, on a step that only moves a text's caret, in
     /// a scenario whose input goes to its fixtures: its evidence is the
     /// caret, which the agent reads, and a step that cannot read it fails
     /// rather than ending on the reader's report, because a measurement
@@ -590,10 +607,12 @@ impl Scenario {
                 | Action::Unheard(_)
                 | Action::Fault(_) => false,
             };
-            if in_text && caret_keys && step.then.is_empty() && step.until == Evidence::Handled {
+            let readers = matches!(step.until, Evidence::Handled | Evidence::Saved(_));
+            if in_text && caret_keys && step.then.is_empty() && readers {
                 return Err(format!(
-                    "{}: a caret key's step waits until caret, the agent's evidence, not until handled",
-                    step.heading()
+                    "{}: a caret key's step waits until caret, the agent's evidence, not until {}",
+                    step.heading(),
+                    step.until
                 ));
             }
             for action in step.actions().map(Action::heard_or_not) {
@@ -728,7 +747,8 @@ impl Scenario {
                 continue;
             }
             let unheard = matches!(step.action, Action::Unheard(_));
-            if unheard && (!step.then.is_empty() || step.until == Evidence::Handled) {
+            let readers = matches!(step.until, Evidence::Handled | Evidence::Saved(_));
+            if unheard && (!step.then.is_empty() || readers) {
                 return Err(format!(
                     "{}: no reader hears an unheard step, so it ends alone, on the agent's evidence",
                     step.heading()

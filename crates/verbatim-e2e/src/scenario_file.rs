@@ -309,6 +309,9 @@ impl Windows {
         scenario: &mut ScenarioRun,
         reader: &mut dyn Reader,
     ) -> io::Result<()> {
+        if let Evidence::Saved(saved) = &step.until {
+            scenario.require_unsaved(saved)?;
+        }
         scenario.mark_step(step)?;
         // The application shows it did the step before the listener is
         // crashed, so nothing of it is left for the new one to hear.
@@ -472,6 +475,7 @@ fn held(until: &Evidence, scenario: &mut ScenarioRun) -> io::Result<()> {
         Evidence::LastLine(line) => {
             return scenario.wait_for_last_shown_line(line, WINDOW_TIMEOUT);
         }
+        Evidence::Saved(saved) => return scenario.wait_for_saved(saved, WINDOW_TIMEOUT),
         Evidence::Handled => return Ok(()),
         Evidence::Exit => return scenario.reader_exit().map(drop),
     };
@@ -573,6 +577,7 @@ impl Live {
                 Evidence::Caret(_)
                 | Evidence::Focus(_)
                 | Evidence::LastLine(_)
+                | Evidence::Saved(_)
                 | Evidence::Handled => StepEnd::Idle,
             };
             let heard = self

@@ -272,6 +272,7 @@ fn every_evidence_reads_back_as_it_is_written() {
         "caret 3",
         "focus Items View",
         "last-line ready> echo a",
+        "saved speech.synth_settings.espeak.rate 95",
         "handled",
         "exit",
     ] {
@@ -523,6 +524,34 @@ fn a_hang_is_the_text_boxs_and_recovers() {
         error.ends_with("so its scenario says reference none"),
         "{error}"
     );
+}
+
+/// A save is Verbatim's own to tell of: NVDA has none as a setting changes, and
+/// it is no evidence of the caret or of what no reader heard.
+#[test]
+fn a_step_until_saved_is_verbatims_alone() {
+    const HEAD: &str = "fixture text-box text=a\nbody\n";
+    const SAVED: &str = "until saved speech.synth_settings.espeak.rate 95";
+    let ring = format!("press verbatim+control+uparrow\n  {SAVED}");
+    let alone = format!("reference none the settings file\n{HEAD}");
+    let scenario = Scenario::parse("x", &format!("{alone}{ring}")).expect("parses");
+    assert_eq!(format!("until {}", scenario.steps[0].until), SAVED);
+    for (text, why) in [
+        (
+            format!("{HEAD}{ring}"),
+            "step 1: press verbatim+control+uparrow: NVDA saves no setting as it changes, so a scenario with a step until saved says reference none",
+        ),
+        (
+            format!("{alone}press end\n  {SAVED}"),
+            "step 1: press end: a caret key's step waits until caret, the agent's evidence, not until saved speech.synth_settings.espeak.rate 95",
+        ),
+        (
+            format!("{alone}unheard front text-box\n  {SAVED}"),
+            "step 1: unheard front text-box: no reader hears an unheard step, so it ends alone, on the agent's evidence",
+        ),
+    ] {
+        assert_eq!(Scenario::parse("x", &text), Err(why.to_owned()), "{text}");
+    }
 }
 
 /// Space in File Explorer Options only meets a control known by name.

@@ -152,6 +152,7 @@ impl Agent {
             | ReplyPayload::Minimized { .. }
             | ReplyPayload::WindowState { .. }
             | ReplyPayload::FileExists { .. }
+            | ReplyPayload::ContentsNow { .. }
             | ReplyPayload::EventCreated
             | ReplyPayload::Children { .. }
             | ReplyPayload::KeyToggled { .. }
