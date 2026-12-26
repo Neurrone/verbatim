@@ -1,0 +1,79 @@
+# Recording fixes
+
+What an audit of the recording and its replay found missing (2026-12-27): decisions a replay re-runs and does not compare, and things Verbatim does that leave no trace for debugging.
+
+A recording has two uses: a quick end-to-end test, and finding the cause of a rare bug. So each item below is one of two kinds:
+
+- **Compared.** The code that decides it runs in the replay, so another decision fails the replay.
+- **Kept for debugging.** The code does not run in the replay, so its line tells what happened in the recorded run and never fails a replay. It is tested where it runs, by a live run or a unit test.
+
+Rules: [Recording and replay](../../books/dev/src/explanation/design/recording.md); [ADR 0009](../../books/dev/src/reference/adr/0009-recording-and-replay.md); [the testing standard](../../books/dev/src/reference/testing.md).
+
+## Order of the work
+
+What changes the content of an ordinary recording comes first, then every scenario is recorded again, once. The rest follows, and needs no new recording (Dickson, 2026-12-27). The keyboard hook's table, from [the commands' keys and saved settings](command-keys-settings.md), changes the recording's format too, so it lands with the first part.
+
+## The work
+
+### First: what changes the recordings
+
+Compared:
+
+- [ ] Core closing a reader's pipe, and Core ceasing to watch a program, each with a line of its own, as a launch and an end of a child have. Today an application's reader closed too early, with no later message to it, passes.
+- [ ] A reader abandoning a worker stuck in a hung application. Today losing it passes, and the old worker goes on using the application.
+
+Kept for debugging:
+
+- [ ] The keyboard hook telling speech to cut or pause. Today only the key's decision shows it.
+- [ ] Core telling the guardian that it is quitting. Without it, a Verbatim that starts again after Exit cannot be explained.
+- [ ] Whether a reader was launched to write crash dumps, beside the settings its first line already holds.
+- [ ] How loud each audio pass was, which today is known only by a hash of its sound. Its cost on the audio thread is measured.
+
+The guardian:
+
+- [ ] A design, before the scenarios are recorded again, of what the guardian must record to explain why it ended or restarted Core, and whether its judging is then re-run and compared. Today what it read to decide is not recorded.
+- [ ] That design built.
+
+Then:
+
+- [ ] Every scenario with a recording recorded again, once, with the speech of each held to the recording before it. A difference is explained before the new recording is kept.
+
+### Then: the rest
+
+Compared:
+
+- [ ] A key the hook reports as not decided is judged from the message its line holds. Today the replay accepts each one unread.
+- [ ] A key the hook decided for Core, which the replayed Core never took, is listed, but for those still waiting as the recorded Core ended.
+- [ ] A defect a replayed reader reports of itself is a miss, as one of Core's shell's is.
+- [ ] A message that its receiver never took is listed.
+
+Kept for debugging:
+
+- [ ] A synthesizer's audio that speech's thread drops because it cannot find or convert it.
+- [ ] A key the hook passes on because it is still handling another, or has no state.
+- [ ] The answer the hook gives Windows after a panic of its own.
+- [ ] A reader or a synthesizer's host that Windows would not end.
+- [ ] A request to start or stop a recording, with its level and folder, for the trace a dump holds.
+- [ ] `cargo xtask recording open` lists what already has a line and nobody is shown: sounds not played, the audio device running dry with sound waiting, keys Windows took only some of, hosts started and ended, and Core's exit code. None of them fails a replay.
+
+The documents and the code's own account:
+
+- [ ] `recording.md` says the rule above, and names what is not re-run in one place.
+- [ ] The reasons `Why` gives in `crates/verbatim-core-shell-logic/src/outside.rs` corrected: it says that what a user would notice is held elsewhere, which is not true of all it covers.
+
+## Not in this phase
+
+Each comes with the feature that needs it: what Verbatim's own windows show and the theme files they write, with [Verbatim's own windows](own-windows.md); the active profiles, with [configuration profiles](profiles.md).
+
+## Verification
+
+- Each compared item has a check shown failing once on a change made on purpose, which passes before the item is built.
+- Each line kept for debugging has a test, where its code runs, that the line is written with its content; and a replay of a recording that holds it passes.
+
+## Exit
+
+- Every item is checked or ruled, and every committed scenario replays from a recording in the new format.
+
+## Progress
+
+Out of scope: 0 rows.

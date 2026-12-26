@@ -40,6 +40,14 @@ The keyboard hook's table built from Core's commands, the thread that saves the 
 - Exit: the hook swallows only gestures Core has a command for; every settings change is saved; the check runs in `cargo xtask ci`.
 - [Commands' keys and saved settings](roadmap/command-keys-settings.md).
 
+### Recording fixes
+
+What an audit of the recording and its replay found missing: decisions the replay re-runs and does not compare, and lines for finding the cause of a rare bug. What changes the recordings comes first, so the scenarios are recorded again once.
+
+- Depends on: the commands' keys and saved settings, whose table of keys lands with its first part.
+- Exit: every item checked or ruled, and every committed scenario replays from a recording in the new format.
+- [Recording fixes](roadmap/recording-fixes.md).
+
 ### Speech reducer
 
 Speech in Core's process on its own thread: one record per utterance, stale focus speech dropped at each commit, say-all's resumption, and audio containment.
