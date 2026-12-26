@@ -92,6 +92,8 @@ pub struct DumpChecked {
     pub checked: Checked,
     /// Each reader it lacks that is no miss, to name.
     pub passed_over: Vec<PassedOver>,
+    /// What the logs replayed hold for debugging ([`crate::debugging::told`]).
+    pub debugging: Vec<String>,
 }
 
 impl DumpChecked {
@@ -190,6 +192,7 @@ pub fn check_dump(folder: &Path, checks: Checks) -> Result<DumpChecked, String> 
     let base = dump.base();
     let part = dump.part;
     Ok(DumpChecked {
+        debugging: crate::debugging::told(part.logs()),
         checked: Checked {
             generation: part.generation(),
             readers: part.logs().filter(|log| crate::is_reader(log.id)).count(),
@@ -279,6 +282,7 @@ mod tests {
                 }),
             },
             passed_over: Vec::new(),
+            debugging: Vec::new(),
         }
     }
 

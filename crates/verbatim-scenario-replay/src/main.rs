@@ -11,6 +11,9 @@
 //! replays, each has all its memory given back, and a panic or a hang ends its
 //! own alone. What each said is printed whole, in the order they were asked for.
 //!
+//! One opened by its path, or a dump, first has what it holds for debugging listed
+//! (`verbatim_scenario_replay::debugging`).
+//!
 //! Each recording or dump is replayed once and judged. `--checks`, anywhere among
 //! the arguments, also has Core and the readers go on from their own saved states
 //! (`verbatim_scenario_replay::checks`), which must change nothing; what
@@ -63,6 +66,7 @@ use verbatim_recording::load::Folder;
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::scenario::Check;
 use verbatim_scenario_replay::checks::Restores;
+use verbatim_scenario_replay::debugging::told;
 use verbatim_scenario_replay::heard::held_to;
 use verbatim_scenario_replay::keep::{Build, Candidate, awaited, no_longer_awaiting, refusals};
 use verbatim_scenario_replay::whole::{self, Checked, Checks, DumpChecked, Listed, Of};
@@ -282,6 +286,14 @@ fn print_files(path: &Path) {
     }
 }
 
+/// Prints what a recording that is opened holds for debugging ([`told`]), which
+/// passes and fails nothing.
+fn print_debugging(told: &[String]) {
+    for line in told {
+        println!("{line}");
+    }
+}
+
 /// Whether the recording at `database`, whose logs are `folder`, says what the
 /// snapshot of the scenario `found` holds, printing what differs.
 fn says_its_snapshot(found: &Found, database: &Path, folder: &Folder) -> bool {
@@ -313,6 +325,9 @@ fn replayed(recording: &Recorded, checks: Checks) -> bool {
     let checked = verbatim_recording_db::load(&database)
         .map_err(|error| format!("{}: {error}", database.display()))
         .and_then(|folder| {
+            if scenario.is_none() {
+                print_debugging(&told(folder.logs.iter()));
+            }
             let said = scenario.is_none_or(|found| says_its_snapshot(found, &database, &folder));
             let checked = whole::check(folder, of, checks).map_err(|error| error.to_string())?;
             Ok((said, checked))
@@ -369,6 +384,9 @@ fn dump_replayed(name: &str, folder: &Path, asks: Asks) -> bool {
             println!("Core {generation}, with {readers} readers, from {from}:");
             for reader in &dump.passed_over {
                 println!("{reader}");
+            }
+            if let Asks::Passed(_) = asks {
+                print_debugging(&dump.debugging);
             }
             let failures = failures(&dump, asks);
             if let Ok(listed) = &dump.checked.outcome {
@@ -761,6 +779,7 @@ mod tests {
                 reader,
                 why: WhyPassedOver::NotListed,
             }],
+            debugging: Vec::new(),
         };
         let failures = super::failures;
         assert_eq!(failures(&dump, super::Asks::Shown), Vec::<String>::new());

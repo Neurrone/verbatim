@@ -55,11 +55,11 @@ Kept for debugging:
 - [x] The answer the hook gives Windows after a panic of its own.
 - [x] A reader or a synthesizer's host that Windows would not end.
 - [x] A request to start or stop a recording, with its level and folder, for the trace a dump holds.
-- [ ] `cargo xtask recording open` lists what already has a line and nobody is shown: sounds not played, the audio device running dry with sound waiting, keys Windows took only some of, hosts started and ended, and Core's exit code. None of them fails a replay.
+- [x] `cargo xtask recording open` lists what already has a line and nobody is shown: sounds not played, the audio device running dry with sound waiting, keys Windows took only some of, hosts started and ended, and Core's exit code. None of them fails a replay.
 
 The documents and the code's own account:
 
-- [ ] `recording.md` says the rule above, and names what is not re-run in one place.
+- [x] `recording.md` says the rule above, and names what is not re-run in one place.
 - [x] The reasons `Why` gives in `crates/verbatim-core-shell-logic/src/outside.rs` say, for each, what a replay does not notice.
 
 ## Not in this phase

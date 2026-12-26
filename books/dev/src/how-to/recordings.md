@@ -5,6 +5,7 @@ A recording is one SQLite database, `recording.sqlite`: every call Verbatim made
 ## Opening one
 
 - `cargo xtask recording print <recording>` writes every line, by time, as JSON Lines. `cargo xtask recording open <recording>` replays it. Both first say which other files belong to it.
+- `open` then lists what the recording holds for debugging, which [no replay compares](../explanation/design/recording.md#the-replay): sounds not played and audio dropped, the audio device running dry, keys that Windows took only some of or that the keyboard hook could not record, synthesizer hosts started and ended, children Windows would not end, requests for a recording, and each Core's exit code. Each line gives the time after the recording's first line, and those alike are one line with their count.
 - Any SQLite program opens it for questions. SQLite's own is installed by `winget install SQLite.SQLite`; then `sqlite3 -readonly -json recording.sqlite "<query>"` gives each row as JSON.
 
 Every time is in microseconds since 1970, and every length of time in microseconds. A recording of another version of the format is refused by Verbatim's tools, which say its version; use those of the commit its header names.

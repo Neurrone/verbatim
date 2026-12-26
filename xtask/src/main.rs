@@ -328,7 +328,7 @@ fn usage() {
         "  recording batches  the ten batches of UI Automation calls that the outposts made for one input each and that a remote program would have shortened most, over all the recordings given (cargo xtask recording batches <recording.sqlite or its folder>...)"
     );
     eprintln!(
-        "  recording open  say which extra files a sealed recording has, as recording print does, then replay it as scenario replay does, for as long as it takes (cargo xtask recording open <recording.sqlite or its folder, or a dump's folder> [--checks]); to look inside it see books/dev/src/how-to/recordings.md"
+        "  recording open  say which extra files a sealed recording has, as recording print does, and what it holds for debugging, then replay it as scenario replay does, for as long as it takes (cargo xtask recording open <recording.sqlite or its folder, or a dump's folder> [--checks]); to look inside it see books/dev/src/how-to/recordings.md"
     );
     eprintln!(
         "  scenario replay  replay scenarios' recordings of Verbatim's own runs, four at once, and fail on a miss or a departure, or where a recording's speech is not its scenario's snapshot; --checks also restores Core and the readers from their own saved states, which must change nothing (cargo xtask scenario replay [<name>...] [--checks])"

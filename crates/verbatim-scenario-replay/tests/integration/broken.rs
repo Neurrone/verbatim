@@ -13,14 +13,14 @@ use std::path::Path;
 
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Line, Sent, Take};
-use verbatim_recording::load::{Folder, load_sealed_log};
+use verbatim_recording::load::{Folder, Log, load_sealed_log};
 use verbatim_scenario_replay::judge::Note;
 use verbatim_scenario_replay::parts::split;
 use verbatim_scenario_replay::replay;
 use verbatim_scenario_replay::report::{Verdict, verdict};
 
 /// The recording of the scenario `name`, under the rewrite's features.
-fn recording(name: &str) -> Folder {
+pub(crate) fn recording(name: &str) -> Folder {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../verbatim-core-rewrite/src/features")
         .join(name)
@@ -30,7 +30,7 @@ fn recording(name: &str) -> Folder {
 
 /// Why `folder` replays otherwise than it was recorded, each departure among
 /// it; none where it replays the same.
-fn differs(folder: Folder) -> Option<String> {
+pub(crate) fn differs(folder: Folder) -> Option<String> {
     let split = split(folder).expect("the recording splits by its Cores");
     let mut why = Vec::new();
     for part in split.parts {
@@ -41,6 +41,14 @@ fn differs(folder: Folder) -> Option<String> {
         why.extend(replayed.judge.departures);
     }
     (!why.is_empty()).then(|| why.join("\n"))
+}
+
+/// `log` with `lines` for its own.
+pub(crate) fn reloaded(log: &Log, lines: Vec<Line>) -> Log {
+    let blobs = log.blobs.iter();
+    let blobs: BTreeMap<_, _> = blobs.map(|(hash, bytes)| (*hash, bytes.to_vec())).collect();
+    load_sealed_log(log.id, log.header.clone(), log.lacks, lines, &blobs)
+        .expect("the changed log loads")
 }
 
 /// `folder` with each line for which `change` gives another text.
@@ -55,10 +63,7 @@ fn changed(mut folder: Folder, change: impl Fn(LogId, &Line, &str) -> Option<Str
                 any = true;
             }
         }
-        let blobs = log.blobs.iter();
-        let blobs: BTreeMap<_, _> = blobs.map(|(hash, bytes)| (*hash, bytes.to_vec())).collect();
-        *log = load_sealed_log(log.id, log.header.clone(), log.lacks, lines, &blobs)
-            .expect("the changed log loads");
+        *log = reloaded(log, lines);
     }
     assert!(any, "no line to change");
     folder
@@ -74,7 +79,7 @@ fn noticed(name: &str, why: &str, change: impl Fn(LogId, &Line, &str) -> Option<
 }
 
 /// `text` with the first `from` in it made `to`; none where it holds none.
-fn instead(text: &str, from: &str, to: &str) -> Option<String> {
+pub(crate) fn instead(text: &str, from: &str, to: &str) -> Option<String> {
     text.contains(from).then(|| text.replacen(from, to, 1))
 }
 
