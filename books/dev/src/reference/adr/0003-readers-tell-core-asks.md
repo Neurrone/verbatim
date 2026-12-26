@@ -163,11 +163,11 @@ The decision removed the routed facts, the marker and its companions, the hand-o
 
 ## What Verbatim keeps beyond NVDA
 
-Every rule either restores NVDA's rule or is Verbatim-only. There are 26 Verbatim-only items, grouped by their reason:
+Every rule either restores NVDA's rule or is Verbatim-only. There are 25 Verbatim-only items, grouped by their reason:
 
 - Forced by reading from outside the application (8): holding caret keys with the 150 ms release; facts carried in requests; held objects and their generations; kept event elements, a UI Automation focus completed by the outpost in a second request; the narrow rule; the silent re-take after a reader is replaced; destroys told for windows only, routed by the raising thread; a request waiting for its outpost to start.
 - Forced by Core never blocking (4): Core's stop, with its cancel abandoning a running call only when the foreground moved away; the re-ask for the focus when a hung window answers again, not built yet; requests outside the event queue; from the installation phase, the below-the-lock-screen fact gathered at arrival, since Core makes no Windows call.
-- Existing behaviour kept (11): the listener's drops on an event's own cached class and automation id; Verbatim's hidden frame; the speech cut at the press; multi-press counted at the press; the caret's effect test; the terminal model; a list item's split focus said once, by the identity check of [ADR 0004](0004-focus-validity.md); values carried in UI Automation tells; the Alt state read from the hook for the switcher rule; the not-responding sound, not built yet; an unknown lock state counting as locked. Report focus reads the committed focus's node, as NVDA.
+- Existing behaviour kept (10): the listener's drops on an event's own cached class and automation id; Verbatim's hidden frame; the speech cut at the press; the caret's effect test; the terminal model; a list item's split focus said once, by the identity check of [ADR 0004](0004-focus-validity.md); values carried in UI Automation tells; the Alt state read from the hook for the switcher rule; the not-responding sound, not built yet; an unknown lock state counting as locked. Report focus reads the committed focus's node, as NVDA.
 - New with this decision (3): the listener's per-application records let go when idle; the ancestors Core already knows for a focus Core committed itself; a UI Automation event's delivery-time calls made on the listener's check thread rather than in its callback.
 
 ## Weighed and rejected

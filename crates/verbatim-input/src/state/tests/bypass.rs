@@ -26,7 +26,7 @@ fn with_nothing_unsent_keys_pass_around_an_unresponsive_core() {
     );
     assert_eq!(
         responsive.on_key(key(down(RIGHT, true), START)).emitted(),
-        Some(&raised("kb:rightarrow+verbatim", 0))
+        Some(&raised("kb:rightarrow+verbatim"))
     );
 
     let mut m = holding_machine();
@@ -46,7 +46,7 @@ fn with_nothing_unsent_keys_pass_around_an_unresponsive_core() {
     assert!(!m.has_outstanding());
     assert_eq!(
         m.on_key(key(down(RIGHT, true), START)).emitted(),
-        Some(&raised("kb:rightarrow+verbatim", 0))
+        Some(&raised("kb:rightarrow+verbatim"))
     );
     assert_eq!(
         m.on_key(around(up(CAPS, false))),
@@ -64,7 +64,7 @@ fn a_key_with_a_transition_unsent_still_waits_behind_it() {
         assert_eq!(
             m.on_key(with(HOLD, down(RIGHT, true), START)).act,
             Act::Held {
-                gesture: raised("kb:rightarrow", 0),
+                gesture: raised("kb:rightarrow"),
                 key: RIGHT_KEY,
                 place: 1
             }
@@ -142,7 +142,7 @@ fn a_held_keys_release_is_swallowed_around_core() {
     assert_eq!(
         m.on_key(with(HOLD, down(RIGHT, true), START)).act,
         Act::Held {
-            gesture: raised("kb:rightarrow", 0),
+            gesture: raised("kb:rightarrow"),
             key: RIGHT_KEY,
             place: 1
         }

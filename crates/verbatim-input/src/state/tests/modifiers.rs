@@ -86,7 +86,7 @@ fn caps_then_v_emits_and_swallows_all_four_transitions() {
         decided(
             Some(KeySpeechEffect::Cancel),
             Act::Gesture {
-                gesture: raised("kb:v+verbatim", 0),
+                gesture: raised("kb:v+verbatim"),
                 mask: None
             },
             false
@@ -208,7 +208,7 @@ fn tap_then_wait_past_timeout_acts_as_modifier_again() {
         decided(
             Some(KeySpeechEffect::Cancel),
             Act::Gesture {
-                gesture: raised("kb:v+verbatim", 0),
+                gesture: raised("kb:v+verbatim"),
                 mask: None
             },
             false
@@ -278,7 +278,7 @@ fn extended_insert_acts_as_modifier() {
         decided(
             Some(KeySpeechEffect::Cancel),
             Act::Gesture {
-                gesture: raised("kb:v+verbatim", 0),
+                gesture: raised("kb:v+verbatim"),
                 mask: None
             },
             false
@@ -305,7 +305,7 @@ fn numpad_insert_acts_as_modifier_and_is_distinct() {
         decided(
             Some(KeySpeechEffect::Cancel),
             Act::Gesture {
-                gesture: raised("kb:v+verbatim", 0),
+                gesture: raised("kb:v+verbatim"),
                 mask: None
             },
             false
@@ -313,7 +313,6 @@ fn numpad_insert_acts_as_modifier_and_is_distinct() {
     );
     let emitted = v.emitted().expect("emitted");
     assert_eq!(emitted.gesture.as_str(), "kb:v+verbatim");
-    assert_eq!(emitted.repeat, 0);
 
     // It is told apart from the extended Insert: with only that one a
     // modifier, the numpad Insert passes and V is an ordinary key.
@@ -412,7 +411,7 @@ fn verbatim_plus_unbound_key_passes_through_bare() {
         decided(
             Some(KeySpeechEffect::Cancel),
             Act::Gesture {
-                gesture: raised("kb:v+verbatim", 0),
+                gesture: raised("kb:v+verbatim"),
                 mask: None
             },
             false
@@ -455,7 +454,7 @@ fn control_verbatim_key_builds_normalized_chord() {
         decided(
             Some(KeySpeechEffect::Cancel),
             Act::Gesture {
-                gesture: raised("kb:control+v+verbatim", 0),
+                gesture: raised("kb:control+v+verbatim"),
                 mask: None
             },
             false
@@ -513,7 +512,7 @@ fn injected_events_are_treated_like_physical() {
         decided(
             Some(KeySpeechEffect::Cancel),
             Act::Gesture {
-                gesture: raised("kb:v+verbatim", 0),
+                gesture: raised("kb:v+verbatim"),
                 mask: None
             },
             false
@@ -521,7 +520,6 @@ fn injected_events_are_treated_like_physical() {
     );
     let emitted = decision.emitted().expect("emitted");
     assert_eq!(emitted.gesture.as_str(), "kb:v+verbatim");
-    assert_eq!(emitted.repeat, 0);
 }
 
 #[test]
@@ -584,7 +582,7 @@ fn solo_bound_gesture_fires_without_modifier() {
         decided(
             Some(KeySpeechEffect::Cancel),
             Act::Gesture {
-                gesture: raised("kb:f6", 0),
+                gesture: raised("kb:f6"),
                 mask: None
             },
             false
@@ -608,7 +606,7 @@ fn modifier_only_gesture_can_be_bound() {
         decided(
             Some(KeySpeechEffect::Cancel),
             Act::Gesture {
-                gesture: raised("kb:verbatim", 0),
+                gesture: raised("kb:verbatim"),
                 mask: None
             },
             true
@@ -672,7 +670,7 @@ fn share_mode_passes_modifier_transitions_but_chords_still_fire() {
         decided(
             Some(KeySpeechEffect::Cancel),
             Act::Gesture {
-                gesture: raised("kb:v+verbatim", 0),
+                gesture: raised("kb:v+verbatim"),
                 mask: None
             },
             false
@@ -712,7 +710,7 @@ fn auto_repeat_of_modifier_does_not_break_chords() {
         decided(
             Some(KeySpeechEffect::Cancel),
             Act::Gesture {
-                gesture: raised("kb:v+verbatim", 0),
+                gesture: raised("kb:v+verbatim"),
                 mask: None
             },
             false
@@ -772,29 +770,4 @@ fn a_double_tapped_modifier_held_down_forms_no_chord() {
         m.on_key(key(up(CAPS, false), t2)),
         decided(None, passes(PressReport::Nothing), false)
     );
-}
-
-/// Presses and releases `kb:v+verbatim` once as a genuine (non-repeated)
-/// press at time `t`, returning the repeat count it carried.
-pub(super) fn press_v_verbatim(m: &mut DecisionMachine, t: u64) -> u8 {
-    assert_eq!(
-        m.on_key(key(down(CAPS, false), t)),
-        decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
-    );
-    let v = m.on_key(key(down(V, false), t));
-    let repeat = v.emitted().expect("emitted").repeat;
-    let gesture = Act::Gesture {
-        gesture: raised("kb:v+verbatim", repeat),
-        mask: None,
-    };
-    assert_eq!(v, decided(Some(KeySpeechEffect::Cancel), gesture, false));
-    assert_eq!(
-        m.on_key(key(up(V, false), t)),
-        decided(None, Act::Swallowed, false)
-    );
-    assert_eq!(
-        m.on_key(key(up(CAPS, false), t)),
-        decided(None, Act::Swallowed, false)
-    );
-    repeat
 }

@@ -105,18 +105,6 @@ struct KeyDown {
     modifier: bool,
 }
 
-/// The most recent bound-gesture press, an auto-repeat among them, for
-/// multi-press counting.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct LastGesture {
-    /// The gesture pressed.
-    gesture: GestureId,
-    /// When it was pressed, in microseconds on the run's shared clock.
-    at: u64,
-    /// Its multi-press repeat count.
-    repeat: u8,
-}
-
 /// A key transition held back or deferred, not yet passed on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Waiting {
@@ -293,15 +281,8 @@ impl LoneModifier {
 ///   transitions pass down the hook chain rather than being swallowed, so a
 ///   screen reader hooked behind Verbatim can use the same modifier for the
 ///   chords Verbatim leaves unbound.
-/// - Multi-press counting: each [`RaisedGesture`] carries a `repeat` count.
-///   Pressing the same bound gesture again within `multi_press_timeout` of
-///   its previous genuine press increments the count (0, 1, 2, and on,
-///   saturating); a different gesture or the window elapsing resets it to 0.
-///   Holding a gesture's key down auto-repeats its key-down with no
-///   intervening key-up, and every such emission carries the count of the
-///   press that started the hold: auto-repeat is not a multi-press, a
-///   deliberate difference from NVDA, which counts it. A key other than a
-///   modifier that completes no bound gesture ends the streak, as in NVDA.
+/// - A press of a bound gesture is raised at each auto-repeat too, and how
+///   often a command was run again is Core's to count.
 ///
 /// # Behaviours Verbatim deliberately does not have
 ///
@@ -323,9 +304,6 @@ pub struct DecisionMachine {
     /// How far a lone Verbatim-modifier tap has got towards handing its key
     /// back to the operating system.
     lone_modifier: LoneModifier,
-    /// The most recent bound-gesture press, while the multi-press streak
-    /// it starts or continues stands.
-    last_gesture: Option<LastGesture>,
     /// The key transitions held back or deferred and not yet passed on, in
     /// the order pressed; while any is, every later transition that would
     /// pass is deferred behind them.
@@ -347,7 +325,6 @@ impl DecisionMachine {
             map,
             keys_down: BTreeMap::new(),
             lone_modifier: LoneModifier::Idle,
-            last_gesture: None,
             unsent: VecDeque::new(),
             last_place: 0,
             desktop_switches: 0,
@@ -404,7 +381,7 @@ impl DecisionMachine {
             }
             (_, Placed::Swallow) => Act::Swallowed,
             (_, Placed::Hold(place, gesture, key)) => Act::Held {
-                gesture: RaisedGesture { gesture, repeat: 0 },
+                gesture: RaisedGesture { gesture },
                 key,
                 place,
             },
@@ -415,7 +392,7 @@ impl DecisionMachine {
                 // key.
                 let observed = match pressed {
                     Pressed::Observed(gesture) if user && !self.map.holds_only(&gesture) => {
-                        Some(RaisedGesture { gesture, repeat: 0 })
+                        Some(RaisedGesture { gesture })
                     }
                     Pressed::Pass
                     | Pressed::Observed(_)
@@ -461,9 +438,6 @@ impl DecisionMachine {
             let role = self.role_of(key, hands_to_os);
             self.lone_modifier = LoneModifier::after_press(key, hands_to_os, role);
             let modifier = role == KeyRole::Modifier || is_normal_modifier(event.vk);
-            if !modifier {
-                self.last_gesture = None;
-            }
             let down = self.keys_down.entry(key).or_default();
             down.reached = true;
             down.modifier |= modifier;
@@ -739,7 +713,7 @@ impl DecisionMachine {
         self.lone_modifier = LoneModifier::after_press(key, hands_to_os, role);
         let modifier = role == KeyRole::Modifier || is_normal_modifier(event.vk);
         (
-            self.chord(event, key, role, hands_to_os, now, num_lock),
+            self.chord(event, key, role, hands_to_os, num_lock),
             modifier,
         )
     }
@@ -752,19 +726,16 @@ impl DecisionMachine {
         key: KeyCode,
         role: KeyRole,
         hands_to_os: bool,
-        now: u64,
         num_lock: bool,
     ) -> Pressed {
         // Step three: name the key, build the chord it completes, and decide.
         let main_name = match role {
             KeyRole::Modifier => keys::VERBATIM_MODIFIER_NAME,
             KeyRole::Named(_) if num_lock && is_numpad_operator(event.vk) => {
-                self.last_gesture = None;
                 return Pressed::Pass;
             }
             KeyRole::Named(name) => name,
             KeyRole::Unnamed => {
-                self.last_gesture = None;
                 return Pressed::Pass;
             }
         };
@@ -774,17 +745,10 @@ impl DecisionMachine {
 
         let gesture = self.build_gesture(key, main_name);
         if self.map.contains(&gesture) {
-            let repeat = self.count_press(&gesture, now);
-            return Pressed::Emit(RaisedGesture { gesture, repeat });
+            return Pressed::Emit(RaisedGesture { gesture });
         }
 
-        // Nothing bound. A key other than a modifier ends the multi-press
-        // streak, as NVDA forgets its last script when an unbound gesture
-        // comes between two presses of a bound one.
-        if role != KeyRole::Modifier && !is_normal_modifier(event.vk) {
-            self.last_gesture = None;
-        }
-
+        // Nothing bound.
         // A companion key that completes no gesture reaches
         // the application as a bare keypress, so pressing the modifier and
         // page-up still pages the application instead of doing nothing at
@@ -830,27 +794,6 @@ impl DecisionMachine {
         } else {
             KeyRole::Unnamed
         }
-    }
-
-    /// The repeat count this emission carries, advancing the multi-press
-    /// streak: an auto-repeat of a held key counts as a press, measured
-    /// from the previous one, as NVDA counts it (`scriptHandler.py` 286 to 290).
-    fn count_press(&mut self, gesture: &GestureId, now: u64) -> u8 {
-        let repeat = match &self.last_gesture {
-            Some(last)
-                if last.gesture == *gesture
-                    && since(last.at, now) < self.config.multi_press_timeout =>
-            {
-                last.repeat.saturating_add(1)
-            }
-            Some(_) | None => 0,
-        };
-        self.last_gesture = Some(LastGesture {
-            gesture: gesture.clone(),
-            at: now,
-            repeat,
-        });
-        repeat
     }
 
     /// Whether the given key is configured to act as the Verbatim modifier.

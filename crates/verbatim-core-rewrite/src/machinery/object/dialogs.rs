@@ -7,15 +7,14 @@ use verbatim_protocol::peer::step::{Read as ReadStep, ResumeTree, TreeEnd};
 use verbatim_protocol::peer::walk::Budget;
 use verbatim_protocol::peer::walk_answers::PauseWhy;
 use verbatim_protocol::peer::{
-    CoreRef, Failure, MsaaNodeRef, NodeApi, NodeRef, NotRead, Plan, StepFailed, TextNodeRef,
-    UiaNode, Unanswered,
+    CoreRef, Failure, NodeApi, NodeRef, NotRead, Plan, StepFailed, UiaNode, Unanswered,
 };
 
 use crate::features::FocusRead;
 use crate::features::announcement::Presented;
 use crate::features::announcement::dialog::{self, BasicRead, Descendants, NameRead, Text, Words};
 use crate::machinery::as_of::AsOf;
-use crate::machinery::control::{ControlRef, Reached};
+use crate::machinery::control::{ControlRef, Reached, text_subject};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::focus::{Focus, Place};
@@ -256,15 +255,17 @@ async fn said(cx: &mut Cx, about: &Thing, texts: Vec<Text<'_>>) -> Result<Vec<St
             .map(|(text, name)| {
                 let basic = plan.add(ReadStep::<BasicRead>::of(Subject::from(text.node())));
                 let asks = (!text.textless()).then(|| text.node());
-                let own = asks.and_then(has_text).map(|subject| {
-                    plan.add(ReadRange {
-                        subject,
-                        start: Point::Start,
-                        end: Point::End,
-                        through: None,
-                        trim: false,
-                    })
-                });
+                let own = asks
+                    .and_then(|node| text_subject(node).ok())
+                    .map(|subject| {
+                        plan.add(ReadRange {
+                            subject,
+                            start: Point::Start,
+                            end: Point::End,
+                            through: None,
+                            trim: false,
+                        })
+                    });
                 (text, name, basic, own)
             })
             .collect();
@@ -297,17 +298,6 @@ async fn said(cx: &mut Cx, about: &Thing, texts: Vec<Text<'_>>) -> Result<Vec<St
         }
     }
     Ok(said)
-}
-
-/// `node` as the subject of a text step, `None` for one of a kind that no text
-/// step reads. A plain MSAA object has a text of its own when it is an edit
-/// control's; a reader refuses any other, with no call into its application.
-fn has_text(node: &NodeRef) -> Option<Subject<TextNodeRef>> {
-    match node {
-        NodeRef::Uia(node) => Some(Subject::from(node)),
-        NodeRef::Msaa(MsaaNodeRef::Plain(node)) => Some(Subject::from(node)),
-        NodeRef::Msaa(MsaaNodeRef::Ia2(_)) | NodeRef::Window(_) => None,
-    }
 }
 
 /// What stands for the text of an object of `role` that no text step reads:

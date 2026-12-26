@@ -224,11 +224,10 @@ fn command(_: &Core, gesture: &GestureId) -> Resolved {
     Resolved::Refused(Refused::Described)
 }
 
-/// The gesture `id` as the hook raises it at its first press.
+/// The gesture `id` as the hook raises it.
 fn raised(id: &str) -> RaisedGesture {
     RaisedGesture {
         gesture: GestureId::parse(id).expect("a gesture"),
-        repeat: 0,
     }
 }
 

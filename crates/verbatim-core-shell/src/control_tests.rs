@@ -683,7 +683,6 @@ fn a_line_written_making_an_effect_shows_its_trace() {
             Some(trace),
             RaisedGesture {
                 gesture: GestureId::parse("kb:leftarrow").expect("a gesture"),
-                repeat: 0,
             },
         ),
     ];

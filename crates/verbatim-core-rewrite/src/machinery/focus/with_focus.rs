@@ -9,6 +9,7 @@ use verbatim_model::{Backend, Role, State, WindowHandle};
 use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::plan::{focus_of, of_msaa_event, of_plain};
 use verbatim_protocol::peer::step::{Found, Read};
+use verbatim_protocol::peer::window::WindowFacts;
 
 use super::{Job, Thing, Unforced, unforced, window_api};
 use crate::features::CandidateRead;
@@ -206,29 +207,47 @@ async fn object_with_focus(cx: &mut Cx) -> WithFocus {
     object_in(cx, window).await
 }
 
-/// The object with the focus in `window`, as [`object_with_focus`] reads it.
-async fn object_in(cx: &mut Cx, window: Result<FocusWindowRead, WorkFailed>) -> WithFocus {
-    let (facts, program) = match window {
-        Ok(FocusWindowRead::Program { facts, program }) => (facts, program),
-        Ok(
+/// What the window with the focus, or the one in front, is asked as: what
+/// `kwargsFromSuper` makes of it (`NVDAObjects/window/__init__.py` 84 to 98).
+pub(super) enum AskedAs {
+    /// A program's window, of these facts: an object of this API.
+    Object(Box<WindowFacts>, Thing, Backend),
+    /// The desktop window, a ghost or a hung window: NVDA's plain `Window`.
+    Plain(WindowHandle),
+}
+
+impl AskedAs {
+    /// What the window Core's shell found is asked as.
+    pub(super) async fn of(
+        cx: &mut Cx,
+        found: Result<FocusWindowRead, WorkFailed>,
+    ) -> Result<Self, NoObject> {
+        let (facts, program) = match found.map_err(NoObject::Failed)? {
+            FocusWindowRead::Program { facts, program } => (facts, program),
             FocusWindowRead::Desktop(window)
             | FocusWindowRead::Ghost {
                 window,
                 stands_for: _,
             }
-            | FocusWindowRead::Hung(window),
-        ) => return plain_with_focus(cx, window).await,
-        Ok(FocusWindowRead::Gone) => return Err(NoObject::Gone),
-        Ok(FocusWindowRead::ConsoleHostUnread(_)) => return Err(NoObject::ConsoleHostUnread),
-        Err(failed) => return Err(NoObject::Failed(failed)),
+            | FocusWindowRead::Hung(window) => return Ok(Self::Plain(window)),
+            FocusWindowRead::Gone => return Err(NoObject::Gone),
+            FocusWindowRead::ConsoleHostUnread(_) => return Err(NoObject::ConsoleHostUnread),
+        };
+        let about = Thing::in_window(&Ok(Some(facts.clone())), program);
+        let of = (facts.window.handle, Some(facts.as_ref()));
+        let api = window_api(cx, &about, of).await.map_err(NoObject::Unread)?;
+        Ok(Self::Object(facts, about, api))
+    }
+}
+
+/// The object with the focus in `window`, as [`object_with_focus`] reads it.
+async fn object_in(cx: &mut Cx, window: Result<FocusWindowRead, WorkFailed>) -> WithFocus {
+    let (facts, about, api) = match AskedAs::of(cx, window).await? {
+        AskedAs::Object(facts, about, api) => (facts, about, api),
+        AskedAs::Plain(window) => return plain_with_focus(cx, window).await,
     };
     let handle = facts.window.handle;
     let root = facts.root.handle;
-    let api_of = Some(facts.as_ref());
-    let window = Ok(Some(facts.clone()));
-    let about = Thing::in_window(&window, program);
-    let api = window_api(cx, &about, (handle, api_of)).await;
-    let api = api.map_err(NoObject::Unread)?;
     let asked = match api {
         Backend::Uia => focus_of::<CandidateRead>(),
         Backend::Msaa => of_msaa_event::<CandidateRead>(client(handle), Redirect::FocusChain),

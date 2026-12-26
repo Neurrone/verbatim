@@ -49,18 +49,6 @@ impl Default for DecisionConfig {
 pub struct RaisedGesture {
     /// The bound gesture that fired.
     pub gesture: GestureId,
-    /// The multi-press repeat count: 0 for the first press, 1 for the
-    /// second, 2 for the third, and so on, saturating rather than
-    /// overflowing. Incremented when the same gesture fires again within
-    /// `multi_press_timeout` of its previous press; a different gesture or
-    /// the window elapsing resets it to 0. Consumers dispatch on it for
-    /// report-current (report, spell, copy), speak time (time, then date),
-    /// and show tray list (tray, then taskbar). An auto-repeat (holding the
-    /// gesture's key down, which re-fires the gesture on every OS
-    /// auto-repeat tick with no intervening key-up) counts as a further
-    /// press, as NVDA counts it (`scriptHandler.py` 286 to 290). Any key other than a modifier that completes no bound
-    /// gesture ends the streak, as in NVDA.
-    pub repeat: u8,
 }
 
 /// What a key press does to speech, as NVDA decides it (`keyboardHandler.py` 719 to 738).
@@ -321,7 +309,7 @@ pub enum Act {
     /// A caret key's press held back for its caret to be read: Core has it
     /// sent again, press and release, once read.
     Held {
-        /// The observed gesture it completed, its `repeat` 0.
+        /// The observed gesture it completed.
         gesture: RaisedGesture,
         /// The caret key the gesture map gives it.
         key: CaretKey,
@@ -335,8 +323,7 @@ pub enum Act {
         place: Option<u32>,
         /// An observed gesture this key-down completed
         /// ([`GestureMap::observes`](crate::map::GestureMap::observes)), reported so the reducer can speak
-        /// what the application did with it; never for Verbatim's own key,
-        /// and its `repeat` always 0.
+        /// what the application did with it; never for Verbatim's own key.
         observed: Option<RaisedGesture>,
         /// What the press reports of what it did.
         typing: PressReport,

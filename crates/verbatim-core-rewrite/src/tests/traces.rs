@@ -123,7 +123,6 @@ fn named(rig: &Rig, speech: KeySpeech) -> Press {
 fn raised() -> RaisedGesture {
     RaisedGesture {
         gesture: GestureId::parse("kb:verbatim+t").expect("a gesture"),
-        repeat: 0,
     }
 }
 

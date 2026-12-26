@@ -164,7 +164,7 @@ fn with_num_lock_on_numpad_plus_types_its_character() {
         decided(
             Some(KeySpeechEffect::Cancel),
             Act::Gesture {
-                gesture: raised("kb:numpadplus", 0),
+                gesture: raised("kb:numpadplus"),
                 mask: None
             },
             false
@@ -207,7 +207,7 @@ fn an_observed_gesture_passes_and_is_reported() {
             Some(KeySpeechEffect::Cancel),
             Act::Reaches {
                 place: None,
-                observed: Some(raised("kb:leftarrow", 0)),
+                observed: Some(raised("kb:leftarrow")),
                 typing: PressReport::Translated,
                 toggle: None
             },
@@ -217,7 +217,6 @@ fn an_observed_gesture_passes_and_is_reported() {
     assert!(decision.emitted().is_none());
     let observed = decision.observed().expect("observed");
     assert_eq!(observed.gesture.as_str(), "kb:leftarrow");
-    assert_eq!(observed.repeat, 0);
     assert_eq!(
         m.on_key(key(up(left, true), t)),
         decided(None, passes(PressReport::Nothing), false)

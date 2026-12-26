@@ -87,12 +87,7 @@ pub fn exit_read(name: &ProcessName, read: &ExitRead) {
 /// Writes a gesture a key raised or completed, as NVDA logs one
 /// (`nvda/source/inputCore.py`, `executeGesture`).
 pub fn gesture(raised: &RaisedGesture) {
-    log::io!(
-        Category::Keyboard,
-        repeat = raised.repeat,
-        "input {}",
-        raised.gesture
-    );
+    log::io!(Category::Keyboard, "input {}", raised.gesture);
 }
 
 #[cfg(test)]

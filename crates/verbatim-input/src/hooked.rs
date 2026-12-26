@@ -158,7 +158,6 @@ mod tests {
 
         let gesture = RaisedGesture {
             gesture: GestureId::parse("kb:verbatim+t").expect("a gesture"),
-            repeat: 1,
         };
         let decided = |act: Act, speech: Option<KeySpeechEffect>| HookedKey {
             key: KeySeq::new(7),

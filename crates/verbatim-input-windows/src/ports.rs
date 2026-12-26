@@ -411,10 +411,9 @@ mod tests {
             .expect("a held gesture")
     }
 
-    fn emitted(gesture: &str, repeat: u8) -> RaisedGesture {
+    fn emitted(gesture: &str) -> RaisedGesture {
         RaisedGesture {
             gesture: GestureId::parse(gesture).expect("valid id"),
-            repeat,
         }
     }
 
@@ -595,7 +594,7 @@ mod tests {
 
     /// Every report but `Handled`, of key `key`.
     fn reports_but_handled(key: KeySeq) -> Vec<KeyReport> {
-        let gesture = |name| emitted(name, 0);
+        let gesture = |name| emitted(name);
         vec![
             KeyReport::Alt { down: true },
             typed(key),

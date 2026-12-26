@@ -320,9 +320,9 @@ pub(crate) mod tests {
 
     /// What Core's `take` lines of those keys hold, in their order.
     const HELD_TAKES: [&str; 4] = [
-        r#"{"key":{"key":1,"at_us":1797906552171656,"event":{"vk":39,"scan_code":0,"extended":true,"injected":true,"pressed":true},"decision":{"speech":"cancel","act":{"held":{"gesture":{"gesture":"kb:rightarrow","repeat":0},"key":{"motion":"NextCharacter","select":false},"place":1}},"modifier":false}}}"#,
+        r#"{"key":{"key":1,"at_us":1797906552171656,"event":{"vk":39,"scan_code":0,"extended":true,"injected":true,"pressed":true},"decision":{"speech":"cancel","act":{"held":{"gesture":{"gesture":"kb:rightarrow"},"key":{"motion":"NextCharacter","select":false},"place":1}},"modifier":false}}}"#,
         r#"{"key":{"key":2,"at_us":1797906552275936,"event":{"vk":162,"scan_code":0,"extended":false,"injected":true,"pressed":true},"decision":{"speech":"cancel","act":{"reaches":{"place":null,"observed":null,"typing":"translated","toggle":null}},"modifier":true}}}"#,
-        r#"{"key":{"key":3,"at_us":1797906552276116,"event":{"vk":39,"scan_code":0,"extended":true,"injected":true,"pressed":true},"decision":{"speech":"cancel","act":{"held":{"gesture":{"gesture":"kb:control+rightarrow","repeat":0},"key":{"motion":"NextWord","select":false},"place":2}},"modifier":false}}}"#,
+        r#"{"key":{"key":3,"at_us":1797906552276116,"event":{"vk":39,"scan_code":0,"extended":true,"injected":true,"pressed":true},"decision":{"speech":"cancel","act":{"held":{"gesture":{"gesture":"kb:control+rightarrow"},"key":{"motion":"NextWord","select":false},"place":2}},"modifier":false}}}"#,
         r#"{"key":{"key":3,"at_us":1797906552276481,"event":{"vk":162,"scan_code":0,"extended":false,"injected":true,"pressed":false},"decision":{"speech":null,"act":{"reaches":{"place":3,"observed":null,"typing":"nothing","toggle":null}},"modifier":false}}}"#,
     ];
 

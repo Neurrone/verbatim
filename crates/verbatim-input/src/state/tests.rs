@@ -4,7 +4,6 @@ mod bypass;
 mod holding;
 mod masking;
 mod modifiers;
-mod repeats;
 mod speech;
 
 use verbatim_model::{CaretMotion, FocusTextKind};
@@ -46,20 +45,18 @@ const fn deferred(place: u32, typing: PressReport) -> Act {
     }
 }
 
-/// The gesture `id`, raised for the `repeat`th time in a row.
-fn raised(id: &str, repeat: u8) -> RaisedGesture {
+/// The gesture `id`, raised.
+fn raised(id: &str) -> RaisedGesture {
     RaisedGesture {
         gesture: GestureId::parse(id).expect("valid id"),
-        repeat,
     }
 }
 
-/// The decision of a key that raises the gesture `id` for the
-/// `repeat`th time in a row, unmasked: speech is cancelled, and the key
+/// The decision of a key that raises the gesture `id`, unmasked: speech is cancelled, and the key
 /// is no modifier.
-fn raised_once(id: &str, repeat: u8) -> Decision {
+fn raised_once(id: &str) -> Decision {
     let gesture = Act::Gesture {
-        gesture: raised(id, repeat),
+        gesture: raised(id),
         mask: None,
     };
     decided(Some(KeySpeechEffect::Cancel), gesture, false)

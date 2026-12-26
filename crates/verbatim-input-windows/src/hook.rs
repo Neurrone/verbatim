@@ -477,7 +477,6 @@ fn report_toggle(state: &mut HookState, toggle: verbatim_input::ToggleKey, key_s
     state.ports.report(KeyReport::Gesture {
         gesture: verbatim_input::state::RaisedGesture {
             gesture: toggle.gesture(),
-            repeat: 0,
         },
         key_seq,
         pressed_at_us: unix_us(),

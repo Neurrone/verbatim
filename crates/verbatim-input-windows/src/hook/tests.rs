@@ -658,21 +658,6 @@ fn a_gesture_with_alt_down_is_masked_and_alts_release_waits_behind_the_mask() {
             "deferred 0xa4 up #6",
         ]
     );
-    let repeats: Vec<u8> = reports
-        .iter()
-        .filter_map(|report| match report {
-            KeyReport::Gesture { gesture, .. } => Some(gesture.repeat),
-            KeyReport::Observed { .. }
-            | KeyReport::Held { .. }
-            | KeyReport::Deferred { .. }
-            | KeyReport::Passed { .. }
-            | KeyReport::Typed { .. }
-            | KeyReport::Control { .. }
-            | KeyReport::Alt { .. }
-            | KeyReport::Handled(_) => None,
-        })
-        .collect();
-    assert_eq!(repeats, [0, 1]);
 }
 
 /// Each verdict is carried out: a held key is swallowed and reported

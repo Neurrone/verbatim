@@ -330,7 +330,7 @@ Each kept crate is checked for unwritable invalid states, no value standing for 
 - [x] `verbatim-input-windows`. Built: 74aeedce2.
 - [x] `verbatim-audio-wasapi`. Built: 1417a171c.
 - [x] `verbatim-control`: one record per connection, and the speech history's `None` split into its two states. Built: `Connection` and `History` in `plane/serving.rs` (Claude, 2026-12-18).
-- [x] `verbatim-input`: `held_modifiers` beside `keys_down`, `repeat_count` beside `last_gesture`. Built (Claude, 2026-12-20).
+- [x] `verbatim-input`: `held_modifiers` beside `keys_down`. How often a command was run again is counted by Core alone (`Presses`, `crates/verbatim-core-rewrite/src/machinery/commands.rs`). Built (Claude, 2026-12-20).
 
 ### NVDA items in the prototype slice
 

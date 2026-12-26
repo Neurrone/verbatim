@@ -50,7 +50,7 @@ fn held_before(vk: u16) -> Decision {
 /// `mask` behind it.
 fn masked(id: &str, mask: Option<(u32, u32)>) -> Decision {
     let gesture = Act::Gesture {
-        gesture: raised(id, 0),
+        gesture: raised(id),
         mask,
     };
     decided(Some(KeySpeechEffect::Cancel), gesture, false)
@@ -60,7 +60,7 @@ fn masked(id: &str, mask: Option<(u32, u32)>) -> Decision {
 /// with a mask behind it, the unknown key's press and release unsent;
 /// Home's release is swallowed, and Alt's, which would pass, waits
 /// behind the mask. Once the mask and Alt's release come back passed
-/// on, Alt passes again and a second press counts as a double press,
+/// on, Alt passes again and a second press is
 /// masked in its turn.
 #[test]
 fn a_gesture_with_alt_down_is_masked_and_alts_release_waits_behind_it() {
@@ -68,7 +68,7 @@ fn a_gesture_with_alt_down_is_masked_and_alts_release_waits_behind_it() {
     let none = HoldPermit::None;
     let defer = HoldPermit::Defer;
     let mut t = START;
-    for (repeat, first) in [(0, 1), (1, 4)] {
+    for first in [1, 4] {
         assert_eq!(
             m.on_key(masking(none, down(INSERT, true), t)),
             held_before(INSERT)
@@ -89,7 +89,6 @@ fn a_gesture_with_alt_down_is_masked_and_alts_release_waits_behind_it() {
                 act: Act::Gesture {
                     gesture: RaisedGesture {
                         gesture: GestureId::parse("kb:verbatim+alt+home").expect("valid id"),
-                        repeat,
                     },
                     mask: Some((first, first + 1)),
                 },
@@ -191,7 +190,7 @@ fn a_modifier_whose_press_was_swallowed_is_not_masked() {
     );
     let cancel = Some(KeySpeechEffect::Cancel);
     let unmasked = |id| Act::Gesture {
-        gesture: raised(id, 0),
+        gesture: raised(id),
         mask: None,
     };
     let decisions: Vec<Decision> = [(INSERT, true), (ALT, false), (HOME, true)]
@@ -258,7 +257,7 @@ fn auto_repeat_is_masked_and_no_mask_without_the_view_or_for_own_keys() {
         decided(
             Some(KeySpeechEffect::Cancel),
             Act::Gesture {
-                gesture: raised("kb:alt+home+verbatim", 1),
+                gesture: raised("kb:alt+home+verbatim"),
                 mask: Some((3, 4))
             },
             false
@@ -279,7 +278,7 @@ fn auto_repeat_is_masked_and_no_mask_without_the_view_or_for_own_keys() {
         decided(
             Some(KeySpeechEffect::Cancel),
             Act::Gesture {
-                gesture: raised("kb:alt+home+verbatim", 0),
+                gesture: raised("kb:alt+home+verbatim"),
                 mask: None
             },
             false
@@ -296,7 +295,7 @@ fn auto_repeat_is_masked_and_no_mask_without_the_view_or_for_own_keys() {
         decided(
             None,
             Act::Gesture {
-                gesture: raised("kb:alt+home+verbatim", 0),
+                gesture: raised("kb:alt+home+verbatim"),
                 mask: None
             },
             false

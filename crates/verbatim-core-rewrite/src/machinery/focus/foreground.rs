@@ -5,12 +5,12 @@ use verbatim_protocol::peer::batch::Subject;
 use verbatim_protocol::peer::step::Read as ReadStep;
 use verbatim_protocol::peer::{CoreRef, MsaaNodeRef, NodeRef, PlainWindow, UiaNode};
 
-use super::candidate::window_api;
+use super::with_focus::AskedAs;
 use crate::machinery::control::ControlRef;
 use crate::machinery::cx::Cx;
 use crate::machinery::reducer::{Decision, NoObject};
 use crate::machinery::thing::Thing;
-use crate::machinery::work::{FocusWindowRead, Shell, StartWindow};
+use crate::machinery::work::{Shell, StartWindow};
 
 /// NVDA's `doPreGainFocus` at a difference level of 1 or less
 /// (`eventHandler.py` 395 to 413): the object in front read live,
@@ -19,10 +19,13 @@ use crate::machinery::work::{FocusWindowRead, Shell, StartWindow};
 /// `event_foreground`'s `cancelSpeech` (`NVDAObjects/__init__.py` 1382 to 1388).
 pub(super) async fn foreground_steps(cx: &mut Cx, outermost: ControlRef<()>) {
     let read = object_in_foreground(cx).await;
-    cx.change(move |core| match read {
-        Some(found) => core.foreground.set_read(found),
-        None => core.foreground.set_outermost(outermost),
-    });
+    match read {
+        Ok(found) => cx.change(move |core| core.foreground.set_read(found)),
+        Err(why) => {
+            cx.note(Decision::NoForeground(why));
+            cx.change(move |core| core.foreground.set_outermost(outermost));
+        }
+    }
     cx.stop_all_speech();
 }
 
@@ -30,59 +33,25 @@ pub(super) async fn foreground_steps(cx: &mut Cx, outermost: ControlRef<()>) {
 /// foreground window's object, through the API NVDA picks for it, or read
 /// plain for the desktop window, a ghost or a hung window, as
 /// `kwargsFromSuper` makes them (`NVDAObjects/window/__init__.py` 84 to 98).
-/// `None` when it could not be read, which is logged.
-async fn object_in_foreground(cx: &mut Cx) -> Option<ControlRef<()>> {
+async fn object_in_foreground(cx: &mut Cx) -> Result<ControlRef<()>, NoObject> {
     let front = cx
         .blocking(Shell::focus_window(StartWindow::Foreground))
         .await;
-    let (about, subject) = match front {
-        Ok(FocusWindowRead::Program { facts, program }) => {
+    let (about, subject): (_, Subject<NodeRef>) = match AskedAs::of(cx, front).await? {
+        AskedAs::Object(facts, about, api) => {
             let handle = facts.window.handle;
-            let window = Ok(Some(facts.clone()));
-            let about = Thing::in_window(&window, program);
-            match window_api(cx, &about, (handle, Some(facts.as_ref()))).await {
-                Ok(backend) => {
-                    let subject: Subject<NodeRef> = match backend {
-                        Backend::Uia => Subject::<CoreRef<UiaNode>>::window(handle).into(),
-                        Backend::Msaa => Subject::<MsaaNodeRef>::window(handle).into(),
-                    };
-                    (about, subject)
-                }
-                Err(why) => {
-                    cx.note(Decision::NoForeground(NoObject::Unread(why)));
-                    return None;
-                }
-            }
+            let subject = match api {
+                Backend::Uia => Subject::<CoreRef<UiaNode>>::window(handle).into(),
+                Backend::Msaa => Subject::<MsaaNodeRef>::window(handle).into(),
+            };
+            (about, subject)
         }
-        Ok(
-            FocusWindowRead::Desktop(window)
-            | FocusWindowRead::Ghost {
-                window,
-                stands_for: _,
-            }
-            | FocusWindowRead::Hung(window),
-        ) => (
+        AskedAs::Plain(window) => (
             Thing::plain(),
             Subject::<CoreRef<PlainWindow>>::plain(window).into(),
         ),
-        Ok(FocusWindowRead::Gone) => {
-            cx.note(Decision::NoForeground(NoObject::Gone));
-            return None;
-        }
-        Ok(FocusWindowRead::ConsoleHostUnread(_)) => {
-            cx.note(Decision::NoForeground(NoObject::ConsoleHostUnread));
-            return None;
-        }
-        Err(failed) => {
-            cx.note(Decision::NoForeground(NoObject::Failed(failed)));
-            return None;
-        }
     };
-    match cx.ask(about, ReadStep::<()>::of(subject).with_node()).await {
-        Ok(found) => Some(ControlRef::new(found.identity, found.window, ())),
-        Err(why) => {
-            cx.note(Decision::NoForeground(NoObject::Unread(why)));
-            None
-        }
-    }
+    let read = ReadStep::<()>::of(subject).with_node();
+    let found = cx.ask(about, read).await.map_err(NoObject::Unread)?;
+    Ok(ControlRef::new(found.identity, found.window, ()))
 }
