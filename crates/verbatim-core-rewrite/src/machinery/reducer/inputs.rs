@@ -189,8 +189,8 @@ pub enum Effect {
     Say(CallerUtteranceId, KeySeq, Speech, Unsaid, SeenKey),
     /// Core's first effect: have speech run the first of these synthesizers
     /// that starts, with its settings. Sent again, it names the one that runs,
-    /// with each setting asked and not yet answered. The newest is answered by
-    /// one [`Input::SpeechApplied`].
+    /// with the setting just asked. The newest is answered by one
+    /// [`Input::SpeechApplied`].
     ApplySpeech {
         /// The number its answer repeats.
         request: RequestNumber,

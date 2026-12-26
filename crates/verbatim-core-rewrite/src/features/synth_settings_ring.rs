@@ -254,8 +254,8 @@ impl To {
     }
 }
 
-/// Changes the setting the ring is at, and says it. One already there is said
-/// again, and nothing is asked of speech.
+/// Changes the setting the ring is at, and says it. One already at the
+/// end of its range is asked for and said again.
 fn change(mut cx: Cx, press: Pressed, to: To) -> Running {
     Box::pin(async move {
         let changed = at(&cx).map(|setting| to.takes(setting));

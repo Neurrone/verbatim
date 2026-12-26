@@ -239,8 +239,8 @@ Limits:
 - A change to a speech setting is lost where Core dies, or quits, before the answer's job has run. That is after the way to the host and back, the host's start if it is down, the speech it has still to finish, and the jobs ahead in Core's queue. NVDA keeps such a change at a clean quit ([the parity entry](../parity/speech-audio.md)).
 - Any change is lost where Core dies within one write's time of its save; the old file is whole.
 - A speech value that a restart dropped is told to Core only by the answer to a request. Until the next one, next and previous say the older value.
-- A voice OneCore no longer has is accepted, since its driver checks one against the list it read at its start and asks Windows for it only at the next words: it is saved, and those words fail. It is given again at each start.
-- So is any value a host accepts and then crashes at as it speaks.
+- A voice OneCore no longer has is accepted, since its driver checks one against the list it read at its start and asks Windows for it only at the next words: it is saved, and words fail until another voice is asked for or a host starts again, which refuses it.
+- A value a host accepts and then crashes at as it speaks is saved too, and given again at each start.
 - A hand edit while Verbatim runs is overwritten by the next write. Unknown keys are dropped at the next save: there is no schema version.
 - A write into a profile saves nothing while the file holds no profiles; profiles are loaded only in tests until the configurability phase.
 - A write that fails is not retried until the next change. With the saver half alone a bad file shows no box.

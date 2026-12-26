@@ -223,3 +223,21 @@ fn a_caret_not_yet_moved_keeps_its_key_waiting() {
         },
     );
 }
+
+/// A changed speech setting is compared whole, as Core asks it of speech and as
+/// speech answers it: another value in either line is noticed.
+#[test]
+fn another_value_of_a_changed_speech_setting_is_noticed() {
+    let (is, was) = (r#"["rate",{"Number":95}]"#, r#"["rate",{"Number":90}]"#);
+    for message in ["ApplySpeech", "SpeechApplied"] {
+        let named = format!(r#"{{"{message}":"#);
+        noticed(
+            "synth_settings_ring/scenarios/synth_settings_ring",
+            &format!("replayed {named}"),
+            |_, line, text| {
+                let sends = matches!(line.kind, Kind::Send(_)) && text.contains(&named);
+                sends.then(|| instead(text, is, was))?
+            },
+        );
+    }
+}
