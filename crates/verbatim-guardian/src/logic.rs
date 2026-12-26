@@ -270,8 +270,22 @@ impl Judging {
 pub enum Asked {
     /// No: it exited of itself, or was ended for a hang.
     Unasked,
-    /// The guardian set a stop event, with what to do after.
+    /// The guardian set a stop event, with what to do after; or Core began
+    /// a quit of its own ([`Self::or_quitting`]).
     Stop(Then),
+}
+
+impl Asked {
+    /// Whether a Core's end was asked for, however it ended: by the guardian's
+    /// stop, if it set one, or else by Core's own word that it is `quitting`,
+    /// after which it is never restarted.
+    #[must_use]
+    pub const fn or_quitting(self, quitting: bool) -> Self {
+        match (self, quitting) {
+            (Self::Unasked, true) => Self::Stop(Then::Exit),
+            (asked, _) => asked,
+        }
+    }
 }
 
 /// What Core's end leads to, and what the breaker held as it was judged.

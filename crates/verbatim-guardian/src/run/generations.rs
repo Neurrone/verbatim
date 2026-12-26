@@ -163,24 +163,13 @@ fn core_ring(ring: Option<Section>, pid: NonZeroU32, generation: NonZeroU32) -> 
 }
 
 impl Guardian<'_> {
-    /// Core's process exited: its code judged, and its generation waited
-    /// out. A Core that set `exiting` before it exited began a quit, which
-    /// is judged as asked whether or not the wait saw `exiting` first: the
-    /// wait gives the lowest of the handles signalled, so a Core that set
-    /// `exiting` and exited while the guardian was busy wakes it as an
-    /// exit. So it is with a request it sent last: a stop then ends the recording.
+    /// Core's process exited: its code judged ([`Self::judged`]), and its
+    /// generation waited out. What it had asked by now is taken: a stop it asked
+    /// for last ends the recording.
     pub(super) fn core_exited(&mut self, phase: Phase, instance: &Instance, now: Duration) -> Next {
         let (mut core, asked) = match phase {
             Phase::Stopping { core, then, .. } => (core, Asked::Stop(then)),
-            Phase::Starting { core, .. } | Phase::Running { core } => {
-                let asked = if core.link.exiting.is_set() {
-                    log::info!(Category::Processes, pid = core.pid, "Core is exiting");
-                    Asked::Stop(Then::Exit)
-                } else {
-                    Asked::Unasked
-                };
-                (core, asked)
-            }
+            Phase::Starting { core, .. } | Phase::Running { core } => (core, Asked::Unasked),
             phase @ (Phase::Ending { .. }
             | Phase::AwaitingSession { .. }
             | Phase::AwaitingRecorder { .. }) => {
@@ -213,7 +202,7 @@ impl Guardian<'_> {
                 CoreExit::Unread
             }
         };
-        let judged = self.judged(core.generation, asked, Ended::Exited(exit), now);
+        let judged = self.judged(core.generation, &core.link, asked, Ended::Exited(exit), now);
         let then = judged.then;
         if exit == CoreExit::Ended(CoreEnd::Stopped) {
             log::info!(Category::Processes, pid = core.pid, ?then, "Core exited");
@@ -265,14 +254,21 @@ impl Guardian<'_> {
     }
 
     /// Judges the end of the Core of `generation`, which `ended`, and records
-    /// the judgement with its facts.
+    /// the judgement with its facts. `asked` is the guardian's own stop; a Core
+    /// that set `exiting` on its `link` began a quit, and its end is judged as
+    /// asked whether or not the wait saw that first. The wait gives the lowest of
+    /// the handles signalled, and a turn's limit is looked at before the wait, so a
+    /// Core that set `exiting` while the guardian was busy may be found exited, or
+    /// ended as hung, before that wake.
     fn judged(
         &mut self,
         generation: NonZeroU32,
+        link: &CoreLink,
         asked: Asked,
         ended: Ended,
         now: Duration,
     ) -> Judgement {
+        let asked = asked.or_quitting(link.exiting.is_set());
         let session = self.session;
         let judged = judge_exit(asked, ended.exit(), session, &mut self.breaker, now);
         self.options.recording.lines().generation(|| {
@@ -364,7 +360,6 @@ impl Guardian<'_> {
             (Crash::Clear, End::Replaced) => None,
         };
         let ring = link.take_ring();
-        drop(link);
         self.options.recording.withdraw_start();
         // Never at a replacement.
         let traced = matches!(why, End::Hung(_));
@@ -377,7 +372,9 @@ impl Guardian<'_> {
         if let Err(error) = process.terminate(ENDED_BY_GUARDIAN) {
             log::defect!(Category::Processes, %error, "Core could not be ended");
         }
-        let judged = self.judged(generation, asked, ended, now);
+        // Once it is ended, so that a word it gave while it was snapshotted counts.
+        let judged = self.judged(generation, &link, asked, ended, now);
+        drop(link);
         let then = judged.then;
         match why {
             End::Hung(_) => {

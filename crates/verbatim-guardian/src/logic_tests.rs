@@ -260,6 +260,31 @@ fn an_exit_is_judged_by_what_was_asked_and_its_code() {
     assert_eq!(judged.counted, Some(1));
 }
 
+/// A Core that said it is quitting is never restarted nor counted, however it
+/// ended; what the guardian's own stop was to lead to holds, whatever Core said.
+#[test]
+fn a_core_that_said_it_is_quitting_is_not_restarted() {
+    let mut breaker = Breaker::default();
+    let mut judge =
+        |asked: Asked, exit| judge_exit(asked, exit, Session::Going, &mut breaker, at(0));
+    let exits = Judgement {
+        then: Then::Exit,
+        counted: None,
+    };
+    let crashed = CoreExit::Crashed(0xC000_0005);
+    for exit in [crashed, CoreExit::EndedByGuardian] {
+        assert_eq!(judge(Asked::Unasked.or_quitting(true), exit), exits);
+    }
+    for quitting in [true, false] {
+        for then in [Then::Restart, Then::Exit] {
+            let asked = Asked::Stop(then).or_quitting(quitting);
+            assert_eq!(judge(asked, CoreExit::EndedByGuardian).then, then);
+        }
+    }
+    let unasked = judge(Asked::Unasked.or_quitting(false), crashed);
+    assert_eq!((unasked.then, unasked.counted), (Then::Restart, Some(1)));
+}
+
 #[test]
 fn a_generations_end_exits_while_a_launch_takes_over() {
     for then in [Then::Restart, Then::Exit] {

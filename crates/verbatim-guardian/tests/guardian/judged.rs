@@ -4,15 +4,23 @@
 //! lines of a hang, a launch and the session's end are held where those are
 //! tested.
 
+use std::num::NonZeroU32;
+use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use std::path::Path;
 
 use serde_json::Value;
-use verbatim_process::guardian::job::ProcessHandle;
+use verbatim_model::CORE_ACTIVITY_LIMIT;
+use verbatim_process::guardian::job::{Access, ProcessHandle};
+use verbatim_process::guardian::pipe::{self, Opened};
+use verbatim_recording::copying::LOGS;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{GenerationLine, Kind};
-use verbatim_recording::load::Log;
+use verbatim_recording::load::{FramesLog, Log, load_recorded};
+use verbatim_windows_calls::start::Start;
+use verbatim_windows_calls::utf16::Utf16;
 
-use super::recorded::{loaded, recorded, recording};
+use super::held::Held;
+use super::recorded::{copied, loaded, recorded, recording};
 use super::{Guardian, InjectedFault, Names, bound, inject, quit, window_of};
 
 /// The guardian's lines of its judging in the recording sealed in `folder` by
@@ -116,6 +124,96 @@ fn a_crash_as_core_exits_is_recorded_as_asked() {
         .replace(r#""counted":0"#, r#""counted":null"#);
     let lines = [asked, r#"leaves "core_ended""#.to_owned(), "stopped".into()];
     assert_eq!(in_folder(&folder), lines);
+}
+
+/// A Core that says it is quitting in the turn that the guardian's next read finds
+/// stuck is ended, and does not come back. The guardian's thread is held from its
+/// third read of the turn until its fourth is due. Core's word comes meanwhile, and
+/// so does a program on the instance pipe, which the guardian's wait gives first:
+/// so it reads the stamp again, and judges Core, before it is woken for that word.
+/// Core's thread is parked in the turn, so its word is given for it, by its own
+/// event.
+#[test]
+fn a_core_stuck_as_it_says_it_is_quitting_does_not_come_back() {
+    on_own_desktop!();
+    let names = Names::new("recorded-stuck-quit");
+    let (mut guardian, recorder, folder) = recording(&names, None);
+    let pid = guardian.core_started();
+    let exiting = exiting_of(pid, &folder);
+    let core = ProcessHandle::open(pid, Access::Watch).expect("Core opens");
+    inject(&names, InjectedFault::Hang);
+    guardian.expect("reads: 3");
+    let held = Held::thread(guardian.child.id(), "verbatim-guardian");
+    let ended = core.wait_exit(CORE_ACTIVITY_LIMIT).expect("the wait");
+    assert!(!ended, "the fourth read came before the guardian was held");
+    set(&exiting);
+    let Opened::Connected(_program) = pipe::open(&names.instance_pipe()) else {
+        panic!("the instance pipe opens");
+    };
+    drop(held);
+    assert_eq!(guardian.exited(), 0);
+    let lines = sealed(&recorder, &folder);
+    turn_of(&lines, 1);
+    let ended = r#"end 1 {"ended":{"hung":"in_a_turn"},"asked":{"stop":"exit"},"session":"going","counted":null,"then":"exit"}"#;
+    assert_eq!(lines[3..], [ended, r#"leaves "core_ended""#, "stopped"]);
+}
+
+/// Core `pid`'s own event that it is quitting, by the handle its arguments name
+/// third of its link's, as its recording in `folder` holds them.
+fn exiting_of(pid: u32, folder: &Path) -> OwnedHandle {
+    use windows::Win32::Foundation::{CloseHandle, DUPLICATE_SAME_ACCESS, DuplicateHandle, HANDLE};
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcess, PROCESS_DUP_HANDLE};
+    let id = LogId::Core {
+        pid: NonZeroU32::new(pid).expect("a process id"),
+        generation: NonZeroU32::MIN,
+    };
+    copied(folder, &id.to_string());
+    let (log, _) = load_recorded(&folder.join(LOGS), id).expect("its log so far loads");
+    let FramesLog::Loaded { log, .. } = log else {
+        panic!("Core's log so far: {log:?}");
+    };
+    let Kind::Process(start) = &log.lines.first().expect("a line").line.kind else {
+        panic!("its first line is its start");
+    };
+    let Start::Core(start) = &start.start else {
+        panic!("Core's start: {start:?}");
+    };
+    let mut arguments = start.arguments.iter().map(Utf16::lossy);
+    let link = arguments.find(|argument| argument == "--guardian");
+    let link = link.and_then(|_| arguments.next()).expect("its link");
+    let exiting = link.split(',').nth(2).expect("three handles");
+    let exiting: usize = exiting.parse().expect("a handle's value");
+    // SAFETY: opening a process by its id.
+    let core = unsafe { OpenProcess(PROCESS_DUP_HANDLE, false, pid) }.expect("Core opens");
+    let mut own = HANDLE::default();
+    // SAFETY: no arguments.
+    let this = unsafe { GetCurrentProcess() };
+    // SAFETY: Core's process, a value it was given as a handle, and a local for
+    // this process's own.
+    let made = unsafe {
+        DuplicateHandle(
+            core,
+            HANDLE(std::ptr::with_exposed_provenance_mut(exiting)),
+            this,
+            &raw mut own,
+            0,
+            false,
+            DUPLICATE_SAME_ACCESS,
+        )
+    };
+    // SAFETY: the process opened above, closed once.
+    unsafe { CloseHandle(core) }.expect("it closes");
+    made.expect("Core's handle is its own event's");
+    // SAFETY: the handle just made, owned by nothing else.
+    unsafe { OwnedHandle::from_raw_handle(own.0) }
+}
+
+/// Sets `event`.
+fn set(event: &OwnedHandle) {
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Threading::SetEvent;
+    // SAFETY: an open event.
+    unsafe { SetEvent(HANDLE(event.as_raw_handle())) }.expect("it is set");
 }
 
 /// What Windows tells the guardian's window is recorded, each once and in
