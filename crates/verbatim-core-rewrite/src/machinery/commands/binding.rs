@@ -6,7 +6,7 @@ use verbatim_model::stroke::Modifier;
 
 use super::{
     AncestryNode, Command, Flags, Gate, Job, OnAncestry, OnFocus, Pressed, Refused, Resolved,
-    SayAllAtPress, Scope, may_run, say_all_reads, unbound,
+    SayAllAtPress, Scope, Unbound, may_run, say_all_reads, unbound,
 };
 use crate::core::Core;
 use crate::features::{self, CommandName};
@@ -354,12 +354,12 @@ fn all(commands: &'static [&'static [Command]]) -> impl Iterator<Item = &'static
 fn bind(at: At<'_>, command: &'static Command, say_all: SayAllAtPress) -> Option<Found> {
     let press = Pressed { command, say_all };
     let job = match &command.scope {
-        Scope::Global(make) => match at {
-            At::Global => make(press),
+        Scope::Global(..) => match at {
+            At::Global => Job::Runs(Unbound::of(press)?).into(),
             At::Focus(..) | At::Ancestor(..) | At::Profiles => return None,
         },
-        Scope::Profiles(make) => match at {
-            At::Profiles => make(press),
+        Scope::Profiles(..) => match at {
+            At::Profiles => Job::Runs(Unbound::of(press)?).into(),
             At::Focus(..) | At::Ancestor(..) | At::Global => return None,
         },
         Scope::Focus(is, make) => match at {
@@ -392,11 +392,11 @@ impl At<'_> {
     /// has the script, whether or not it propagates.
     const fn holds(self, command: &Command) -> bool {
         match &command.scope {
-            Scope::Global(_) => match self {
+            Scope::Global(..) => match self {
                 Self::Global => true,
                 Self::Focus(..) | Self::Ancestor(..) | Self::Profiles => false,
             },
-            Scope::Profiles(_) => match self {
+            Scope::Profiles(..) => match self {
                 Self::Profiles => true,
                 Self::Focus(..) | Self::Ancestor(..) | Self::Global => false,
             },

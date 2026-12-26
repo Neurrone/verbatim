@@ -85,16 +85,21 @@ impl Command {
 // 144) with browse mode, and the modules' layers with the extension host.
 #[derive(Debug)]
 pub enum Scope {
-    /// Everywhere: `globalCommands.py`'s.
-    Global(fn(Pressed) -> features::Job),
+    /// Everywhere: `globalCommands.py`'s. What it is called in logs, and
+    /// what it runs.
+    Global(&'static str, Script),
     /// The focus, when it has this behaviour.
     Focus(Is, fn(&OnFocus<'_>, Pressed) -> Option<features::Job>),
     /// The focus or, failing that, its nearest ancestor with this behaviour:
     /// NVDA's `canPropagate` (`scriptHandler.py` 147 to 158).
     FocusOrAncestor(Is, fn(&OnAncestry<'_>, Pressed) -> Option<features::Job>),
-    /// A profile's activation (`globalCommands.py` 5652).
-    Profiles(fn(Pressed) -> features::Job),
+    /// A profile's activation (`globalCommands.py` 5652), said as a global
+    /// command's.
+    Profiles(&'static str, Script),
 }
+
+/// What a command bound to no control runs, with its press.
+pub type Script = fn(Cx, Pressed) -> Running;
 
 /// The committed focus, as a command scoped to one of its behaviours sees it.
 #[derive(Debug)]
@@ -328,6 +333,43 @@ impl Held for Pressed {
     }
 }
 
+/// A press of a command bound to no control, with what it runs: the one job of
+/// every global command and profile. It is saved as its press alone, and
+/// restored with what the command of that name runs, or refused.
+#[derive(Debug)]
+pub struct Unbound {
+    press: Pressed,
+    name: &'static str,
+    script: Script,
+}
+
+impl Unbound {
+    /// The job of `press`, `None` for a command bound to a control.
+    pub(crate) fn of(press: Pressed) -> Option<Self> {
+        match press.command.scope {
+            Scope::Global(name, script) | Scope::Profiles(name, script) => Some(Self {
+                press,
+                name,
+                script,
+            }),
+            Scope::Focus(..) | Scope::FocusOrAncestor(..) => None,
+        }
+    }
+}
+
+impl Held for Unbound {
+    fn save<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.press.save(serializer)
+    }
+
+    fn restore<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let press = Pressed::restore(deserializer)?;
+        let command = press.command();
+        Self::of(press)
+            .ok_or_else(|| serde::de::Error::custom(format!("{command:?} is bound to a control")))
+    }
+}
+
 /// The one [`MayFlush`] a command's job shows.
 static MAY_FLUSH: MayFlush = MayFlush::new();
 
@@ -377,7 +419,7 @@ impl Pressed {
 #[cfg(any(test, feature = "sim"))]
 static FIXTURE: Command = Command {
     name: CommandName::Probe(0),
-    scope: Scope::Global(|_press| features::Job::Commands(Job::Forget)),
+    scope: Scope::Global("fixture", |_cx, _press| Box::pin(async { Ok(()) })),
     gestures: &[],
     flags: Flags::DEFAULT,
 };
@@ -631,9 +673,11 @@ fn past(at: Time, now: Time, timeout: Duration) -> bool {
     now.0.saturating_sub(at.0) > timeout
 }
 
-/// The machinery's own jobs for a press.
+/// The machinery's jobs for a press.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub enum Job {
+    /// A command bound to no control, which runs its script.
+    Runs(#[serde(with = "crate::machinery::saved::held")] Unbound),
     /// A press that ran no command: forgets the last command run, as NVDA's
     /// `clearLastScript` (`inputCore.py` 650 to 654).
     Forget,
@@ -649,6 +693,16 @@ pub enum Job {
     Cut,
 }
 
+impl Job {
+    /// The command whose press it is, `None` for the machinery's own.
+    pub(crate) const fn command(&self) -> Option<CommandName> {
+        match self {
+            Self::Runs(unbound) => Some(unbound.press.command()),
+            Self::Forget | Self::Emulate(_) | Self::Cut => None,
+        }
+    }
+}
+
 impl From<Job> for features::Job {
     fn from(job: Job) -> Self {
         Self::Commands(job)
@@ -658,6 +712,7 @@ impl From<Job> for features::Job {
 impl Entry for Job {
     fn name(&self) -> &'static str {
         match self {
+            Self::Runs(unbound) => unbound.name,
             Self::Forget => "forget",
             Self::Emulate(_) => "emulate",
             Self::Cut => "cut",
@@ -671,6 +726,7 @@ impl Entry for Job {
     fn run(self, mut cx: Cx) -> Running {
         Box::pin(async move {
             match self {
+                Self::Runs(unbound) => (unbound.script)(cx, unbound.press).await?,
                 Self::Forget => cx.change(|core| core.presses.forget()),
                 Self::Emulate(emulated) => cx.emulate(&emulated)?,
                 Self::Cut => cx.change(|core| core.features.say_all.stop()),

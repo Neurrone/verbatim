@@ -71,13 +71,13 @@ static LAYERS: &[Command] = &[
     ),
     Command::new(
         CommandName::Probe(4),
-        Scope::Profiles(|press| job("profiles", press)),
+        Scope::Profiles("profiles", |_cx, _press| Box::pin(async { Ok(()) })),
         &["kb:a", "kb:c"],
         Flags::DEFAULT,
     ),
     Command::new(
         CommandName::Probe(5),
-        Scope::Global(|press| job("global", press)),
+        Scope::Global("global", |_cx, _press| Box::pin(async { Ok(()) })),
         &["kb:a", "kb:c", "kb:d", "kb:shift"],
         Flags::DEFAULT,
     ),
@@ -112,11 +112,11 @@ fn found(core: &Core, raw: &str, map: &UserMap) -> String {
 
 fn named(resolved: Resolved) -> String {
     match resolved {
-        Resolved::Runs(features::Job::Commands(job)) => format!("{job:?}"),
-        Resolved::Runs(job) => {
-            let command = job.command().expect("a command's job");
-            format!("{} {command:?}", job.name())
-        }
+        Resolved::Runs(job) => match (job.command(), job) {
+            (Some(command), job) => format!("{} {command:?}", job.name()),
+            (None, features::Job::Commands(job)) => format!("{job:?}"),
+            (None, job) => panic!("{} is no command's job", job.name()),
+        },
         Resolved::Refused(refused) => format!("{refused:?}"),
     }
 }
@@ -359,13 +359,13 @@ fn say_all_goes_on_after_a_command_only_in_its_own_mode_when_skimming() {
 pub(super) static COUNTED: &[Command] = &[
     Command::new(
         CommandName::Probe(1),
-        Scope::Global(|press| job("a", press)),
+        Scope::Global("a", |_cx, _press| Box::pin(async { Ok(()) })),
         &[],
         Flags::DEFAULT,
     ),
     Command::new(
         CommandName::Probe(2),
-        Scope::Global(|press| job("b", press)),
+        Scope::Global("b", |_cx, _press| Box::pin(async { Ok(()) })),
         &[],
         Flags::DEFAULT,
     ),

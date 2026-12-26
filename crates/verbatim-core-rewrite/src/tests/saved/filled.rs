@@ -15,8 +15,9 @@ use verbatim_protocol::peer::step::Caret;
 use verbatim_protocol::peer::{EventKind, Executable, Time, fixtures};
 
 use super::{alike, ends_alike, restore_into, restoring};
-use crate::commands::{Refused, Resolved, SayAllMode};
+use crate::commands::{Refused, Resolved, SayAllAtPress, SayAllMode};
 use crate::features::gui;
+use crate::machinery::commands::{self, Unbound};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::settings::{Profile, ProfileName, Trigger};
 use crate::tests::control::await_idle;
@@ -28,7 +29,7 @@ use crate::tests::pool::pooled;
 use crate::tests::rig::Rig;
 use crate::tests::{APP, rig};
 use crate::{
-    Answered, Cx, HeldRange, Idleness, Input, KeySpeech, Peer, Press, Restoring, Speech,
+    Answered, Cx, HeldRange, Idleness, Input, KeySpeech, Peer, Press, Pressed, Restoring, Speech,
     SpeechProgress, TextPos, probe,
 };
 
@@ -49,8 +50,9 @@ fn client(child: i32) -> MsaaIds {
 
 /// The job of a press that opens the menu, which a timer, the direct table
 /// or a mark holds, and Core saves.
-fn shows_menu() -> gui::Job {
-    gui::Job::fixture()
+fn shows_menu() -> commands::Job {
+    let press = Pressed::stamped(&gui::COMMANDS[0], SayAllAtPress::NotRunning);
+    commands::Job::Runs(Unbound::of(press).expect("bound to no control"))
 }
 
 #[test]
@@ -135,7 +137,7 @@ fn a_timed_job_and_a_direct_job_holding_presses() {
         .nothing();
         rig
     };
-    let holds = [r#""direct":[{"Timed""#, r#""Gui""#, r#""Probe""#];
+    let holds = [r#""direct":[{"Timed""#, r#""Runs""#, r#""Gui":"ShowGui""#];
     let (mut kept, mut restored) = twins(make, &holds);
     let direct = alike(kept.pass(SOON), restored.pass(SOON));
     assert_eq!(direct, ["show menu"]);

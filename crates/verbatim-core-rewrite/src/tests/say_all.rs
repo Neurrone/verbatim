@@ -21,8 +21,9 @@ use crate::commands::{
     self, Command, Flags, Gate, Help, Refused, Resolved, SayAllAtPress, SayAllMode, Scope, Session,
     SkimReading, Sleep, UserMap, resolve_in,
 };
-use crate::features::{self, CommandName, probe};
+use crate::features::{CommandName, probe};
 use crate::machinery::pump::PUMP_MAX_DELAY;
+use crate::machinery::queue::Running;
 use crate::machinery::settings::{Profile, ProfileName, Trigger};
 use crate::{Cx, HeldRange, Input, KeptNode, KeySpeech, Press, Pressed, TextPos, hooked};
 
@@ -292,20 +293,19 @@ fn the_focus_jobs_cut_stops_say_all() {
 /// as skim reading lets it: whether the press was stamped in say-all.
 static RESUMES: &[Command] = &[Command::new(
     CommandName::Probe(7),
-    Scope::Global(stamped),
+    Scope::Global("stamped", stamped),
     &["kb:downarrow", "kb:downarrow+verbatim"],
     Flags::DEFAULT.resumes_say_all(SayAllMode::Caret),
 )];
 
 static COMMANDS: &[&[Command]] = &[RESUMES];
 
-fn stamped(press: Pressed) -> features::Job {
-    let job = probe::Job::command("stamped", press, |mut cx: Cx, press| async move {
+fn stamped(mut cx: Cx, press: Pressed) -> Running {
+    Box::pin(async move {
         let resumes = press.will_say_all_resume(SkimReading::On);
         cx.say(format!("in say-all {resumes}"));
         Ok(())
-    });
-    job.into()
+    })
 }
 
 /// What a press of `raw` resolves to now, among [`COMMANDS`].

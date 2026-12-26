@@ -12,8 +12,8 @@ use verbatim_protocol::peer::{
 };
 
 use super::{Restoring, Saved, answer, restored_form, saved_form};
-use crate::features::CommandName;
-use crate::machinery::commands::Pressed;
+use crate::features::{CommandName, editable_text, gui};
+use crate::machinery::commands::{Pressed, SayAllAtPress, Unbound};
 use crate::machinery::harness::{Answered, Idleness};
 use crate::machinery::keys::HeldKey;
 use crate::machinery::links::LaunchTicket;
@@ -206,6 +206,26 @@ fn a_press_is_restored_with_its_command_by_name() {
     let (restored, _notices, _heard, saved) = round_trip(&Press(Pressed::fixture()));
     assert_eq!(restored.0.command(), CommandName::Probe(0));
     assert!(saved.as_str().contains("Probe"), "{saved:?}");
+}
+
+/// The job of a command bound to no control, as Core's queue holds it.
+#[derive(Debug, Serialize, Deserialize)]
+struct Global(#[serde(with = "super::held")] Unbound);
+
+#[test]
+fn a_global_commands_job_is_restored_by_name_and_no_other_command_is() {
+    let show = Pressed::stamped(&gui::COMMANDS[0], SayAllAtPress::NotRunning);
+    let job = Global(Unbound::of(show).expect("bound to no control"));
+    let (_restored, _notices, _heard, saved) = round_trip(&job);
+    assert!(saved.as_str().contains("ShowGui"), "{saved:?}");
+    let line = Pressed::stamped(&editable_text::COMMANDS[0], SayAllAtPress::NotRunning);
+    let saved = saved_form(|serializer| Press(line).serialize(serializer)).expect("saved");
+    let (notice, _notices) = channel();
+    let refused = restored_form(&saved, notice, supplied().0, |deserializer| {
+        Global::deserialize(deserializer)
+    });
+    let why = refused.expect_err("a caret key's").to_string();
+    assert!(why.contains("is bound to a control"), "{why}");
 }
 
 #[test]

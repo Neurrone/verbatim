@@ -667,12 +667,10 @@ pub enum Job {
     #[cfg(any(test, feature = "sim"))]
     #[serde(skip)]
     Probe(probe::Job),
-    /// What a press comes to that runs no feature's command.
+    /// What a press comes to that runs no command bound to a control.
     Commands(commands::Job),
     /// An edit field's.
     EditableText(editable_text::Job),
-    /// Verbatim's own windows'.
-    Gui(gui::Job),
     /// The pump job.
     Pump(drain::Job),
     /// A desktop switch's, and the return's.
@@ -692,7 +690,6 @@ impl Job {
             Self::Event(_)
             | Self::Commands(_)
             | Self::EditableText(_)
-            | Self::Gui(_)
             | Self::Pump(_)
             | Self::Desktop(_)
             | Self::Message(_) => false,
@@ -704,7 +701,7 @@ impl Job {
     pub(crate) const fn command(&self) -> Option<CommandName> {
         match self {
             Self::EditableText(job) => Some(job.pressed().command()),
-            Self::Gui(job) => Some(job.pressed().command()),
+            Self::Commands(job) => job.command(),
             #[cfg(any(test, feature = "sim"))]
             Self::Probe(job) => match job.pressed() {
                 Some(pressed) => Some(pressed.command()),
@@ -716,8 +713,7 @@ impl Job {
             | Self::Event(_)
             | Self::Pump(_)
             | Self::Desktop(_)
-            | Self::Message(_)
-            | Self::Commands(_) => None,
+            | Self::Message(_) => None,
         }
     }
 }
@@ -797,7 +793,6 @@ entries!(
     Probe,
     Commands,
     EditableText,
-    Gui,
     Pump,
     Message,
     Desktop
