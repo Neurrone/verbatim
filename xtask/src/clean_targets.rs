@@ -14,8 +14,12 @@
 //! one with a commit on main from neither. Nothing else outside a `target`
 //! folder is deleted, no worktree or branch is, and a `target` that is a
 //! link is left alone.
+//!
+//! With `--unused` it does none of this, and deletes from the `target` of the
+//! worktree it runs from the build output no usual command uses ([`unused`]).
 
 mod main_tree;
+mod unused;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -188,22 +192,16 @@ fn gigabytes(bytes: u64) -> String {
 
 /// Runs the command.
 pub fn run(rest: &[String]) -> ExitCode {
-    let dry_run = match rest {
-        [] => false,
-        [flag] if flag == "--dry-run" => true,
-        _ => {
-            eprintln!("usage: cargo xtask clean-targets [--dry-run]");
-            return ExitCode::from(2);
-        }
+    let Some(Options { unused, dry_run }) = options(rest) else {
+        eprintln!("usage: cargo xtask clean-targets [--unused] [--dry-run]");
+        return ExitCode::from(2);
     };
     let root = crate::workspace_root();
-    // Cargo's folder for tests' own files (`CARGO_TARGET_TMPDIR`), once a build made it.
-    let tests = root.join("target").join("tmp");
-    let temps = [std::env::temp_dir(), tests];
-    let mut temps = temps.iter().filter(|temp| temp.is_dir());
-    let cleaned = temps
-        .try_for_each(|temp| test_folders(temp, dry_run))
-        .and_then(|()| clean(root, dry_run));
+    let cleaned = if unused {
+        unused::run(root, dry_run)
+    } else {
+        everywhere(root, dry_run)
+    };
     match cleaned {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::FAILURE,
@@ -212,6 +210,41 @@ pub fn run(rest: &[String]) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// What the command line asks for.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Options {
+    unused: bool,
+    dry_run: bool,
+}
+
+/// The options in `rest`, or `None` for one not known or given twice.
+fn options(rest: &[String]) -> Option<Options> {
+    let mut options = Options::default();
+    for option in rest {
+        let given = match option.as_str() {
+            "--unused" => &mut options.unused,
+            "--dry-run" => &mut options.dry_run,
+            _ => return None,
+        };
+        if std::mem::replace(given, true) {
+            return None;
+        }
+    }
+    Some(options)
+}
+
+/// The command without `--unused`, from the checkout at `root`: returns
+/// whether every deletion succeeded.
+fn everywhere(root: &Path, dry_run: bool) -> Result<bool, String> {
+    // Cargo's folder for tests' own files (`CARGO_TARGET_TMPDIR`), once a build made it.
+    let tests = root.join("target").join("tmp");
+    let temps = [std::env::temp_dir(), tests];
+    let mut temps = temps.iter().filter(|temp| temp.is_dir());
+    temps
+        .try_for_each(|temp| test_folders(temp, dry_run))
+        .and_then(|()| clean(root, dry_run))
 }
 
 /// Deletes, or with `dry_run` counts, the old folders tests left in `temp`.
@@ -327,6 +360,24 @@ fn clean(root: &Path, dry_run: bool) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each option is known, in any order and once; anything else is
+    /// refused.
+    #[test]
+    fn only_the_known_options_are_taken() {
+        let read = |given: &[&str]| {
+            let given: Vec<String> = given.iter().map(|one| (*one).to_owned()).collect();
+            options(&given).map(|options| (options.unused, options.dry_run))
+        };
+        assert_eq!(read(&[]), Some((false, false)));
+        assert_eq!(read(&["--dry-run"]), Some((false, true)));
+        assert_eq!(read(&["--unused"]), Some((true, false)));
+        assert_eq!(read(&["--unused", "--dry-run"]), Some((true, true)));
+        assert_eq!(read(&["--dry-run", "--unused"]), Some((true, true)));
+        assert_eq!(read(&["--unused", "--unused"]), None);
+        assert_eq!(read(&["--all"]), None);
+        assert_eq!(read(&["--unused", "extra"]), None);
+    }
 
     /// Each block is one worktree, with its branch, a detached HEAD, a
     /// lock with or without its reason, and a gone folder read as git

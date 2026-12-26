@@ -61,7 +61,9 @@
 //!
 //! `clean-targets` deletes the `target` folder of each worktree whose work
 //! is on main, the main checkout's stale build output and the old folders
-//! tests left in the system's temp folder, and `flaky`
+//! tests left in the system's temp folder. `clean-targets --unused`, for a
+//! worktree whose `target` has grown and where nothing builds, deletes from
+//! that worktree's `target` only what the usual commands no longer use. `flaky`
 //! matches a GitHub Actions run's failed tests to the known failures. See
 //! `xtask/src/clean_targets.rs` and `xtask/src/flaky.rs`.
 //!
@@ -341,7 +343,7 @@ fn usage() {
     );
     #[cfg(windows)]
     eprintln!(
-        "  clean-targets  delete the target folder of each worktree whose branch is on main, unless it is locked, clear the main checkout's stale build output except eSpeak NG's and wxWidgets', and the folders tests left in the system's temp folder over two days ago, and print the space freed (cargo xtask clean-targets [--dry-run]; xtask/src/clean_targets.rs)"
+        "  clean-targets  delete the target folder of each worktree whose branch is on main, unless it is locked, clear the main checkout's stale build output except eSpeak NG's and wxWidgets', and the folders tests left in the system's temp folder over two days ago, and print the space freed; or with --unused, when this worktree's own target has grown and nothing builds in it, delete from it only the build output the usual commands no longer use (cargo xtask clean-targets [--unused] [--dry-run]; xtask/src/clean_targets.rs)"
     );
     #[cfg(windows)]
     eprintln!(

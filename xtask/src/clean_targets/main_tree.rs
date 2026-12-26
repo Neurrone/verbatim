@@ -39,6 +39,10 @@ const CARGO_LOCKS: [&str; 3] = [".cargo-lock", ".cargo-build-lock", ".cargo-arti
 /// The end-to-end runner's lock, in `target`.
 const RUN_LOCK: &str = "e2e-run.lock";
 
+/// The package whose units hold eSpeak NG's build, their folder's name in a
+/// profile's `build`.
+pub(super) const ESPEAK_PACKAGE: &str = "verbatim-synth-espeak";
+
 /// One entry of a listed folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Entry {
@@ -177,7 +181,7 @@ fn profile(
             // is pinned (`rust-toolchain.toml`).
             for unit in list(&child_path)? {
                 let unit_path = child_path.join(&unit.name);
-                if unit.name == "verbatim-synth-espeak" {
+                if unit.name == ESPEAK_PACKAGE {
                     selection.keep.push((unit_path, Kept::Espeak));
                 } else {
                     delete.push(unit_path);
@@ -239,6 +243,15 @@ fn take_locks(target: &Path, profiles: &[Profile]) -> Result<Vec<File>, String> 
     Ok(held)
 }
 
+/// Takes, without waiting, the same locks for the folder `target` as
+/// [`clean`] does for the main checkout's; the error names one held
+/// elsewhere.
+pub(super) fn lock(target: &Path) -> Result<Vec<File>, String> {
+    let selection = select(target, None, &mut list_folder)
+        .map_err(|error| format!("could not list {}: {error}", target.display()))?;
+    take_locks(target, &selection.profiles)
+}
+
 /// Clears, or with `dry_run` lists, the stale build output of the main
 /// checkout at `main`; returns the bytes freed and whether every deletion
 /// succeeded.
@@ -297,35 +310,8 @@ pub(super) fn clean(main: &Path, dry_run: bool) -> Result<(u64, bool), String> {
     let mut freed: u64 = 0;
     let mut succeeded = true;
     for profile in &selection.profiles {
-        let mut bytes: u64 = 0;
-        for path in &profile.delete {
-            let size = measure(path)
-                .map_err(|error| format!("could not measure {}: {error}", path.display()))?;
-            if dry_run {
-                bytes += size;
-                continue;
-            }
-            match remove(path) {
-                Ok(()) => bytes += size,
-                Err(error) => {
-                    match measure(path) {
-                        Ok(left) => {
-                            println!(
-                                "could not delete all of {} ({error}): {} left",
-                                path.display(),
-                                super::gigabytes(left)
-                            );
-                            bytes += size.saturating_sub(left);
-                        }
-                        Err(measure) => println!(
-                            "could not delete all of {} ({error}), nor measure what is left ({measure})",
-                            path.display()
-                        ),
-                    }
-                    succeeded = false;
-                }
-            }
-        }
+        let (bytes, deleted) = delete(&profile.delete, dry_run)?;
+        succeeded &= deleted;
         let verb = if dry_run { "would delete" } else { "deleted" };
         println!(
             "{verb} the stale build output in {}: {}",
@@ -335,6 +321,42 @@ pub(super) fn clean(main: &Path, dry_run: bool) -> Result<(u64, bool), String> {
         freed += bytes;
     }
     Ok((freed, succeeded))
+}
+
+/// Deletes, or with `dry_run` only measures, each of `paths`; returns the
+/// bytes freed and whether every deletion succeeded.
+pub(super) fn delete(paths: &[PathBuf], dry_run: bool) -> Result<(u64, bool), String> {
+    let mut bytes: u64 = 0;
+    let mut succeeded = true;
+    for path in paths {
+        let size = measure(path)
+            .map_err(|error| format!("could not measure {}: {error}", path.display()))?;
+        if dry_run {
+            bytes += size;
+            continue;
+        }
+        match remove(path) {
+            Ok(()) => bytes += size,
+            Err(error) => {
+                match measure(path) {
+                    Ok(left) => {
+                        println!(
+                            "could not delete all of {} ({error}): {} left",
+                            path.display(),
+                            super::gigabytes(left)
+                        );
+                        bytes += size.saturating_sub(left);
+                    }
+                    Err(measure) => println!(
+                        "could not delete all of {} ({error}), nor measure what is left ({measure})",
+                        path.display()
+                    ),
+                }
+                succeeded = false;
+            }
+        }
+    }
+    Ok((bytes, succeeded))
 }
 
 /// Deletes the file, folder or link at `path`, a link without what it
