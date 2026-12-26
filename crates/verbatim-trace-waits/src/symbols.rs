@@ -70,7 +70,11 @@ pub enum Name {
 impl Name {
     /// `name` as `DbgHelp` gave it for an address `displacement` bytes past
     /// its start: sure only for a function whose `size` bytes reach there.
-    pub fn new(name: String, tag: u32, size: u32, displacement: u64) -> Self {
+    /// A Rust symbol, which `DbgHelp` leaves encoded, is read as the path it
+    /// stands for, without its hash.
+    pub fn new(name: &str, tag: u32, size: u32, displacement: u64) -> Self {
+        let name = rustc_demangle::try_demangle(name)
+            .map_or_else(|_| name.to_owned(), |path| format!("{path:#}"));
         if tag == FUNCTION_TAG && displacement < u64::from(size) {
             Self::Function(name)
         } else {
@@ -221,7 +225,7 @@ impl Symbols {
         // `MaxNameLen`, which the buffer has room for.
         let units = unsafe { std::slice::from_raw_parts(name, length) };
         Some(Name::new(
-            String::from_utf16_lossy(units),
+            &String::from_utf16_lossy(units),
             written.Tag,
             written.Size,
             displacement,

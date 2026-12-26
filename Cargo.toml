@@ -37,6 +37,9 @@ rtrb = "=0.4.1"
 # Sample-rate conversion in the audio mixer (decision D17). The FFT
 # resampler is not used, so its default feature stays off.
 rubato = { version = "5", default-features = false }
+# Reads a Rust function's name out of its symbol, for a trace report
+# (verbatim-trace-waits; Claude, 2026-12-26).
+rustc-demangle = "0.1"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 # UTF-8 validation of the terminal text in an outpost frame's raw section

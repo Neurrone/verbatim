@@ -13,6 +13,7 @@ license.workspace = true
 runs = ["verbatim-core-rewrite", "verbatim-guardian", "verbatim-listener-rewrite", "verbatim-outpost-rewrite", "verbatim-synth-host"]
 
 [dependencies]
+rustc-demangle.workspace = true
 windows.workspace = true
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
 

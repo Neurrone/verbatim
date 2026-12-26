@@ -310,13 +310,66 @@ fn a_frame_named_only_from_an_export_says_so() {
     );
 }
 
+/// A third-party function, known only from its public symbol, reads as a
+/// Rust path without its hash. The one here is of a crate that the
+/// development build gives no debug information.
+#[test]
+fn a_third_party_frame_reads_as_a_rust_path() {
+    let _dbghelp = symbols::DBGHELP
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // SAFETY: no name is this program's own module.
+    let own = unsafe { GetModuleHandleW(PCWSTR::null()) }.expect("this program's module");
+    let program = std::env::current_exe().expect("this program's path");
+    let there: fn(&'static str) -> rustc_demangle::Demangle<'static> = rustc_demangle::demangle;
+    assert_eq!(
+        frame(
+            3,
+            there as usize as u64 + 8,
+            own.0 as usize as u64,
+            &program.display().to_string(),
+        ),
+        "image near rustc_demangle::demangle"
+    );
+}
+
+/// Only a Rust symbol is decoded, with the underscore `DbgHelp` strips or
+/// without it; any other name stays as it is.
+#[test]
+fn a_name_that_is_not_rusts_stays_as_it_is() {
+    for (given, read) in [
+        ("RNvCs4N0uRT1ASwB_5third5enter", "third::enter"),
+        ("_RNvCs4N0uRT1ASwB_5third5enter", "third::enter"),
+        (
+            "RNvNtCs4N0uRT1ASwB_5third5inner6nested",
+            "third::inner::nested",
+        ),
+        ("RtlUserThreadStart", "RtlUserThreadStart"),
+        ("ReadFile", "ReadFile"),
+        ("main", "main"),
+        ("app::show", "app::show"),
+        (
+            "wxSafeCall<void,<lambda_3adaf8645b6f24e7>>",
+            "wxSafeCall<void,<lambda_3adaf8645b6f24e7>>",
+        ),
+    ] {
+        assert_eq!(
+            symbols::Name::new(given, 10, 0, 8),
+            symbols::Name::Near(read.to_owned())
+        );
+        assert_eq!(
+            symbols::Name::new(given, 5, 16, 8),
+            symbols::Name::Function(read.to_owned())
+        );
+    }
+}
+
 /// A public symbol has no size, so it never names a function for certain,
 /// and neither does a function that ends before the address, whose place an
 /// undescribed one took.
 #[test]
 fn a_name_is_sure_only_inside_a_described_function() {
-    let name =
-        |tag, size, displacement| symbols::Name::new("f".to_owned(), tag, size, displacement);
+    let name = |tag, size, displacement| symbols::Name::new("f", tag, size, displacement);
     let function = symbols::Name::Function("f".to_owned());
     let near = symbols::Name::Near("f".to_owned());
     assert_eq!(name(5, 16, 15), function);
