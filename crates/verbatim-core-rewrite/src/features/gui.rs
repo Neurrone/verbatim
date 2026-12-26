@@ -2,6 +2,7 @@
 //! (`globalCommands.py` 2630 to 2637), which opens NVDA's menu. It lives
 //! here until the extensions phase places NVDA's global commands.
 
+use verbatim_input::KeyUse;
 #[cfg(test)]
 use verbatim_settings::nvda::{Against, Nvda, Ours};
 
@@ -11,8 +12,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::queue::Running;
 
 /// The gesture that opens Verbatim's menu, NVDA+N's place in Verbatim
-/// (`docs/parity/input.md`, "Spoken vocabulary and key layouts"), written as gestures are normalized. The
-/// hook's table takes it from here.
+/// (`docs/parity/input.md`, "Spoken vocabulary and key layouts"), written as gestures are normalized.
 pub const SHOW_GUI: &str = "kb:v+verbatim";
 
 /// The scripts of Verbatim's own windows.
@@ -39,7 +39,7 @@ impl Script {
 pub const COMMANDS: &[Command] = &[Command::new(
     CommandName::Gui(Script::ShowGui),
     Scope::Global("show gui", show_gui),
-    &[SHOW_GUI],
+    (&[SHOW_GUI], KeyUse::Swallowed),
     Flags::DEFAULT,
 )];
 

@@ -74,8 +74,8 @@
   speech off) and `speech_interrupt_for_enter` (Enter cuts speech off),
   which the app maps to `verbatim-input`'s `DecisionConfig`. Exposed
   only in `settings.toml`; a GUI choice arrives with the configurability phase's
-  gesture remapping. `KeyboardLayout` is `verbatim-model`'s, which `verbatim-input`'s
-  `bindings_for` takes too.
+  gesture remapping. Nothing reads the layout yet: no command's gestures
+  differ by it.
 - `UiaConfig` — the `uia` section, developer settings for the UIA client:
   `remote_operations` (on by default) lets outposts read a UIA focus's
   ancestry with one remote operation inside the application's provider;

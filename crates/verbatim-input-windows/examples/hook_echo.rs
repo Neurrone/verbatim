@@ -32,8 +32,10 @@ fn main() {
 
     use verbatim_input::FromHook;
     use verbatim_input::state::DecisionConfig;
-    use verbatim_input::{KeyboardLayout, Tables};
-    use verbatim_input_windows::{ForegroundView, InputHook, KeyPorts, RecordsHalfFull};
+    use verbatim_input::{HookTable, KeyUse};
+    use verbatim_input_windows::{
+        ForegroundView, InputHook, KeyPorts, RecordsHalfFull, TableInForce,
+    };
     use verbatim_model::GestureId;
     use verbatim_process::port_queue::{Received, port_queue};
     use verbatim_recording::recorder::Stamped;
@@ -53,10 +55,14 @@ fn main() {
         }
     }
 
-    let tables = Tables::for_layout(
-        KeyboardLayout::Desktop,
-        GestureId::parse("kb:verbatim+v").expect("valid gesture identifier"),
-    );
+    let gestures = [
+        ("kb:verbatim+v", KeyUse::Swallowed),
+        ("kb:rightarrow", KeyUse::Held),
+        ("kb:enter", KeyUse::HeldOnly),
+        ("kb:escape", KeyUse::Observed),
+    ]
+    .map(|(raw, key_use)| (GestureId::parse(raw).expect("a gesture"), key_use));
+    let first = HookTable::first(gestures.into_iter().collect());
     // The keys are printed on this thread, not the hook's, which must
     // never block; the speech effects go to a port nothing reads.
     let (core, mut taken) = port_queue::<Took>().expect("Core's port");
@@ -64,9 +70,9 @@ fn main() {
         port_queue::<Stamped<verbatim_speech::reducer::ToSpeech>>().expect("speech's port");
     let _hook = InputHook::start(
         DecisionConfig::default(),
-        tables.gesture_map(),
         (
             KeyPorts::to_core(core, speech),
+            TableInForce::new(first).1,
             // No view is published, so no key is held.
             ForegroundView::new().1,
             // No Core's thread stamps it, so it always reads waiting.

@@ -9,6 +9,7 @@ use verbatim_core_rewrite::{
     ChildKind, Decision, DumpAnswer, Exit, Idleness, LaunchTicket, Reply, Started, ToChild,
 };
 use verbatim_input::RaisedGesture;
+use verbatim_input::{HookTable, TableGeneration};
 use verbatim_model::synth::Wanted;
 use verbatim_model::{HookForeground, Pid, TraceId, UtteranceId};
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
@@ -74,6 +75,12 @@ pub trait Outside {
 
     /// Gives the keyboard hook `view`, another than it has.
     fn publish(&mut self, view: Option<HookForeground>, line: Acted) -> Self::Judged;
+
+    /// The generation of the table the keyboard hook decides keys with.
+    fn table_generation(&self) -> TableGeneration;
+
+    /// Has the keyboard hook decide keys with `table` from its next one on.
+    fn publish_table(&mut self, table: HookTable, line: Acted) -> Self::Judged;
 
     /// Runs `apply`, which applies one effect, made for `trace` when it is
     /// of one: live, all that it writes shows the trace, and in the replay,

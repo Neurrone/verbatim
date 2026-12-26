@@ -175,13 +175,7 @@ fn main() -> ExitCode {
         ignored.pids(),
         arguments.generation,
     );
-    let keys = match KeysStart::new(&settings) {
-        Ok(keys) => keys,
-        Err(error) => {
-            report_error!("Verbatim's Core cannot read its gestures: {error}");
-            end_without_detach(CoreEnd::StartFailed.code());
-        }
-    };
+    let keys = KeysStart::new(&settings);
     let audio = match Audio::parse(first::variable(&read, harness::TEST_AUDIO)) {
         Ok(audio) => audio,
         Err(error) => cannot_start(&error),

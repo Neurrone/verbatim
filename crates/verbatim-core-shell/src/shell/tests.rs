@@ -773,6 +773,29 @@ fn an_exit_is_taken_though_the_exit_sound_outlasts_the_bound() {
     assert!(!shell.table.awaiting(), "the exit settled its child");
 }
 
+/// A table of keys a step gives the hook is published as the generation after
+/// the one in force.
+#[test]
+fn a_steps_table_of_keys_is_put_in_force() {
+    use super::devices::Devices as _;
+
+    let mut shell = super::control_tests::start(&super::start::test_pipe()).unwrap();
+    let mut expected = verbatim_input::TableGeneration::FIRST;
+    for _ in 0..2 {
+        assert_eq!(shell.devices.table_generation(), expected);
+        expected = expected.next();
+        let gestures = verbatim_core_rewrite::commands::hook_gestures();
+        let table = verbatim_core_rewrite::Effect::KeyTable(gestures);
+        let now = verbatim_protocol::peer::Time(0);
+        let applied = crate::tests::started(shell.recorder, |turn| {
+            let mut inline = Vec::new();
+            verbatim_core_shell_logic::effects::apply(&mut shell, table, now, &turn, &mut inline)
+        });
+        assert!(applied.is_ok());
+    }
+    assert_eq!(shell.devices.table_generation(), expected);
+}
+
 /// A save is written by the saver, which Core's exit waits for no longer than
 /// its bound, saying so when a slow disk keeps it.
 #[test]

@@ -72,8 +72,7 @@ impl World {
         }
     }
 
-    /// The process, for a test's own look at its log.
-    #[cfg(test)]
+    /// The process whose log this is.
     pub(crate) fn process(&self) -> &Rc<Process> {
         &self.process
     }

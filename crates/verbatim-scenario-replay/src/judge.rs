@@ -1,7 +1,7 @@
 //! What a replay finds that differs from its recording: misses, which fail
 //! the scenario; departures from the recorded order or content, which are
-//! listed; and notes, each where the replay of a thread stopped at its last
-//! recorded line (`docs/design/replay-by-types.md`, "Where a thread's log
+//! listed; and notes, each a table of keys other than the recorded one, or where
+//! the replay of a thread stopped at its last recorded line (`docs/design/replay-by-types.md`, "Where a thread's log
 //! ends").
 //!
 //! A thread's cursor (`world::cursor`) judges what the replay makes against the
@@ -17,6 +17,8 @@ use verbatim_config::Settings;
 use verbatim_recording::ids::{LogId, PipePlace};
 use verbatim_recording::line::Over;
 use verbatim_windows_calls::api::{Asked, Call};
+
+use crate::tables::TableDiffers;
 
 /// Whether `made` and `recorded`, both a line's JSON content, say the same. The
 /// replay writes its content by the type the live run wrote it by, so their texts
@@ -65,8 +67,30 @@ pub struct Judge {
     /// Each hand-off or message made otherwise than recorded.
     pub departures: Vec<String>,
     /// Each thing a thread's replay asked for or made past its last recorded
-    /// line, where it stopped.
+    /// line, where it stopped, and each table of keys that differs from the
+    /// recorded one.
     pub notes: Vec<Note>,
+}
+
+/// What a replay lists that fails nothing.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Note {
+    /// A thread's replay stopped where its log does.
+    Stopped(StoppedAt),
+    /// The table of keys Core gave the hook, in this log, differs from the
+    /// recorded one of its generation, since Core's commands are others than
+    /// then: what differs, by gesture. A key decided otherwise for it is a
+    /// miss.
+    Table(LogId, TableDiffers),
+}
+
+impl Display for Note {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Stopped(stopped) => stopped.fmt(f),
+            Self::Table(log, differs) => write!(f, "note {log}: {differs}"),
+        }
+    }
 }
 
 /// That the replay of a thread stopped where its live run did: at its last
@@ -74,14 +98,14 @@ pub struct Judge {
 /// thread that ran to its loop's end has an `over` line there, which is no end
 /// of its log.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Note {
+pub struct StoppedAt {
     /// The log that ends there.
     pub log: LogId,
     /// What the replay asked for or made next.
     pub lack: Lack,
 }
 
-impl Display for Note {
+impl Display for StoppedAt {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self { log, lack, .. } = self;
         write!(
@@ -149,7 +173,7 @@ impl Judge {
     /// Notes that a thread's replay of process `of` stopped where its live run
     /// did, before `lack`.
     pub fn ends(&mut self, of: &LogId, lack: Lack) {
-        self.notes.push(Note { log: *of, lack });
+        self.notes.push(Note::Stopped(StoppedAt { log: *of, lack }));
     }
 
     /// Lists `what`, which the replay of process `of` made otherwise than its

@@ -4,8 +4,7 @@
 use std::time::Duration;
 
 use verbatim_model::{
-    CaretKey, CoreResponsiveness, FocusTextKind, GestureId, HookForeground, VerbatimKeys,
-    WindowHandle,
+    CoreResponsiveness, FocusTextKind, GestureId, HookForeground, VerbatimKeys, WindowHandle,
 };
 
 use super::VK_RETURN;
@@ -311,8 +310,6 @@ pub enum Act {
     Held {
         /// The observed gesture it completed.
         gesture: RaisedGesture,
-        /// The caret key the gesture map gives it.
-        key: CaretKey,
         /// Its place among the unsent keys.
         place: u32,
     },

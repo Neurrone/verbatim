@@ -2,9 +2,9 @@
 
 use std::sync::Mutex;
 
-use verbatim_input::GestureMap;
 use verbatim_input::state::DecisionConfig;
-use verbatim_model::{FocusTextKind, GestureId, HookForeground, WindowHandle};
+use verbatim_input::{GestureMap, HookTable, KeyUse};
+use verbatim_model::{FocusTextKind, HookForeground, WindowHandle};
 
 use super::*;
 use crate::ports::Outlet;
@@ -56,6 +56,11 @@ fn counted_front() -> HWND {
     window_in_front()
 }
 
+/// A first table of `uses`, in force.
+pub(super) fn in_force(uses: &[(&str, KeyUse)]) -> Arc<TableInForce> {
+    TableInForce::new(HookTable::first(GestureMap::of(uses))).1
+}
+
 /// A letter passed to the application is not translated for ports
 /// that take no typing, Core's, and they are told nothing of it; the
 /// old reducer's ports are told the text it typed.
@@ -63,9 +68,10 @@ fn counted_front() -> HWND {
 fn a_key_is_translated_only_for_ports_that_take_typing() {
     let reports = Arc::new(Mutex::new(Vec::new()));
     let mut state = HookState::new(
-        KeyDecider::new(DecisionConfig::default(), GestureMap::new([])),
+        KeyDecider::new(DecisionConfig::default()),
         (
             Recorded::untyped(&reports),
+            in_force(&[]),
             ForegroundView::new().1,
             waiting(),
         ),
@@ -78,9 +84,10 @@ fn a_key_is_translated_only_for_ports_that_take_typing() {
     assert_eq!(FRONT_READS.with(std::cell::Cell::get), 0, "not translated");
 
     let mut state = HookState::new(
-        KeyDecider::new(DecisionConfig::default(), GestureMap::new([])),
+        KeyDecider::new(DecisionConfig::default()),
         (
             Recorded::ports(&reports),
+            in_force(&[]),
             ForegroundView::new().1,
             waiting(),
         ),
@@ -96,21 +103,21 @@ fn a_key_is_translated_only_for_ports_that_take_typing() {
 /// are collected in `reports`, with Core's view of the window in front
 /// letting keys be held and the focus having text.
 pub(super) fn holding_state(reports: &Arc<Mutex<Vec<KeyReport>>>) -> (HookState, ViewPublisher) {
-    let right = GestureId::parse("kb:rightarrow").expect("valid id");
-    let escape = GestureId::parse("kb:escape").expect("valid id");
-    let map = GestureMap::new([]).with_observed([escape]).with_held([(
-        right,
-        verbatim_model::CaretKey {
-            motion: verbatim_model::CaretMotion::NextCharacter,
-            select: false,
-        },
-    )]);
+    let map = [
+        ("kb:rightarrow", KeyUse::Held),
+        ("kb:escape", KeyUse::Observed),
+    ];
     let sink = Arc::clone(reports);
     let (publisher, foreground) = ForegroundView::new();
     publisher.set(Some(in_front()));
     let mut state = HookState::new(
-        KeyDecider::new(DecisionConfig::default(), map),
-        (Recorded::ports(&sink), foreground, waiting()),
+        KeyDecider::new(DecisionConfig::default()),
+        (
+            Recorded::ports(&sink),
+            in_force(&map),
+            foreground,
+            waiting(),
+        ),
         typed::Typing::default(),
         core_restart(),
     );
@@ -202,11 +209,10 @@ fn a_keys_record_is_pushed_before_its_posts() {
     });
     let (publisher, foreground) = ForegroundView::new();
     publisher.set(Some(in_front()));
-    let escape_id = GestureId::parse("kb:escape").expect("valid id");
-    let map = GestureMap::new([]).with_observed([escape_id]);
+    let map = [("kb:escape", KeyUse::Observed)];
     let mut state = HookState::new(
-        KeyDecider::new(DecisionConfig::default(), map),
-        (ports, foreground, waiting()),
+        KeyDecider::new(DecisionConfig::default()),
+        (ports, in_force(&map), foreground, waiting()),
         typed::Typing::default(),
         core_restart(),
     );
@@ -256,11 +262,11 @@ fn a_key_passes_around_a_core_past_its_limit_and_its_line_holds_why() {
     ));
     let (ring, mut records) = crate::records::ends(memory.recorder).unwrap();
     let (stamp, reader) = verbatim_process::guardian::page::StampWriter::private();
-    let map = GestureMap::new([GestureId::parse("kb:escape").expect("valid id")]);
     let mut state = HookState::new(
-        KeyDecider::new(DecisionConfig::default(), map),
+        KeyDecider::new(DecisionConfig::default()),
         (
             Recorded::ports(&Arc::default()),
+            in_force(&[("kb:escape", KeyUse::Swallowed)]),
             ForegroundView::new().1,
             reader,
         ),
@@ -403,24 +409,21 @@ fn an_editing_chord_is_reported_with_its_gesture() {
 #[test]
 fn enter_is_held_in_a_field_and_typed_in_a_terminal() {
     let reports = Arc::new(Mutex::new(Vec::new()));
-    let id = |raw| GestureId::parse(raw).expect("valid id");
+    let map = [
+        ("kb:enter", KeyUse::HeldOnly),
+        ("kb:numpadenter", KeyUse::HeldOnly),
+    ];
     let sink = Arc::clone(&reports);
     let (publisher, foreground) = ForegroundView::new();
     publisher.set(Some(in_front()));
     let mut state = HookState::new(
-        KeyDecider::new(
-            DecisionConfig::default(),
-            GestureMap::new([]).with_held_only([id("kb:enter"), id("kb:numpadenter")].map(
-                |gesture| {
-                    let key = verbatim_model::CaretKey {
-                        motion: verbatim_model::CaretMotion::NewLine,
-                        select: false,
-                    };
-                    (gesture, key)
-                },
-            )),
+        KeyDecider::new(DecisionConfig::default()),
+        (
+            Recorded::ports(&sink),
+            in_force(&map),
+            foreground,
+            waiting(),
         ),
-        (Recorded::ports(&sink), foreground, waiting()),
         typed::Typing::default(),
         core_restart(),
     );
@@ -601,10 +604,15 @@ fn a_gesture_with_alt_down_is_masked_and_alts_release_waits_behind_the_mask() {
         focus_text: FocusTextKind::None,
         ..in_front()
     }));
-    let map = GestureMap::new([GestureId::parse("kb:verbatim+alt+home").expect("valid id")]);
+    let map = [("kb:verbatim+alt+home", KeyUse::Swallowed)];
     let mut state = HookState::new(
-        KeyDecider::new(DecisionConfig::default(), map),
-        (Recorded::ports(&sink), foreground, waiting()),
+        KeyDecider::new(DecisionConfig::default()),
+        (
+            Recorded::ports(&sink),
+            in_force(&map),
+            foreground,
+            waiting(),
+        ),
         typed::Typing::default(),
         core_restart(),
     );
@@ -712,5 +720,43 @@ fn each_verdict_is_carried_out() {
             "passed",
             "gesture kb:scrolllock",
         ]
+    );
+}
+
+/// A table published while the hook runs decides its next key: the key of a
+/// command gained is swallowed and that of one lost passes. Of several, it is
+/// the newest.
+#[test]
+fn a_table_published_decides_the_hooks_next_key() {
+    let table = |uses: &[(&str, KeyUse)]| HookTable::first(GestureMap::of(uses));
+    let (publisher, in_force) = TableInForce::new(table(&[("kb:x", KeyUse::Swallowed)]));
+    let mut state = HookState::new(
+        KeyDecider::new(DecisionConfig::default()),
+        (
+            Recorded::untyped(&Arc::default()),
+            in_force,
+            ForegroundView::new().1,
+            waiting(),
+        ),
+        typed::Typing::default(),
+        core_restart(),
+    );
+    let mut press = || {
+        let decided = decide(&mut state, letter_x(true), 0);
+        decide(&mut state, letter_x(false), 0);
+        decided
+    };
+    assert_eq!(press(), KeyDecision::Swallow);
+    publisher.set(table(&[]));
+    assert_eq!(press(), KeyDecision::Pass);
+    publisher.set(table(&[("kb:y", KeyUse::Swallowed)]));
+    publisher.set(HookTable {
+        generation: publisher.generation().next(),
+        ..table(&[("kb:x", KeyUse::Swallowed)])
+    });
+    assert_eq!(press(), KeyDecision::Swallow);
+    assert_eq!(
+        publisher.generation(),
+        verbatim_input::TableGeneration::FIRST.next()
     );
 }

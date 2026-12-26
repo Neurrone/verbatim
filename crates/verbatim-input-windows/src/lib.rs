@@ -7,8 +7,9 @@
 //! [`KeyPorts`], which posts each key Core takes something from to Core's
 //! port.
 //! The code that runs on the thread is in the `hook` and `ports` modules;
-//! this one holds what other threads call: [`InputHook`], and Core's view
-//! the thread reads ([`ForegroundView`]), and the hook's installation,
+//! this one holds what other threads call: [`InputHook`], what Core
+//! publishes and the thread reads, its view of the window in front
+//! ([`ForegroundView`]) and the table of keys ([`TableInForce`]), and the hook's installation,
 //! [`install_keyboard_hook`], which takes the thread's `KeyHookThread`
 //! token, so it compiles only on the thread that token marks.
 //! The thread takes nothing else from another thread but the `WM_QUIT`
@@ -34,6 +35,20 @@
 //! `verbatim_input::extra::FAULT_TAG`, the control protocol's
 //! `InjectFault { fault: PanicHook }`, before deciding it, so the key passes.
 //!
+//! # The table of keys
+//!
+//! Core makes the table from its commands, so the hook swallows a key only
+//! for a command Core has, and any other key passes. Core's thread writes the
+//! first table's line to the recording, and only then installs the hook, which
+//! cannot be made without a table: every key is decided with a table the
+//! recording holds. A later table is written and then stored the same way, by
+//! Core's one [`TablePublisher`], and the hook uses it from its next key on:
+//! it loads the table once, at the start of a key, and decides the whole key by
+//! it. Neither thread waits for the other. A table replaced while a key is down
+//! leaves the key's release to follow what was done with its press. A key
+//! swallowed for a command that is gone when Core takes it runs nothing and is
+//! lost.
+//!
 //! # The hook's removal
 //!
 //! A removal of the hook by Windows is not detected: Verbatim then hears
@@ -54,7 +69,7 @@
 //! Verbatim goes deaf to the keyboard with no error. Therefore the hook procedure must never block:
 //!
 //! - It runs the pure decision machine, which does no I/O and takes
-//!   microseconds against the gesture map it owns.
+//!   microseconds against the table in force, one lock-free load a key.
 //! - It reports through one concrete type, [`KeyPorts`], never a callback,
 //!   so no code that blocks can be handed to it: it posts to Core's and to
 //!   speech's completion ports, which neither waits nor takes a lock of
@@ -126,7 +141,7 @@ use std::marker::PhantomData;
 use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 
-use arc_swap::ArcSwapOption;
+use arc_swap::{ArcSwap, ArcSwapOption};
 use verbatim_log::{self as log, Category};
 use windows::Win32::Foundation::{HINSTANCE, LPARAM, WPARAM};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
@@ -138,9 +153,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
-use verbatim_input::KeyDecider;
-use verbatim_input::map::GestureMap;
 use verbatim_input::state::{DecisionConfig, RaisedGesture};
+use verbatim_input::{HookTable, KeyDecider, TableGeneration};
 use verbatim_model::stroke::Stroke;
 use verbatim_model::{HookForeground, KeySeq};
 use verbatim_process::guardian::page::StampReader;
@@ -207,10 +221,62 @@ impl ViewPublisher {
     }
 }
 
+/// The table the hook decides keys with, published as [`ForegroundView`] is,
+/// and never missing: it is made with Core's first.
+#[derive(Debug)]
+pub struct TableInForce(ArcSwap<HookTable>);
+
+impl TableInForce {
+    /// `first` in force: its one publisher, which only the thread that made it
+    /// can hold, and the reader the hook is given.
+    #[must_use]
+    pub fn new(first: HookTable) -> (TablePublisher, Arc<Self>) {
+        let table = Arc::new(Self(ArcSwap::from_pointee(first)));
+        let publisher = TablePublisher {
+            table: Arc::clone(&table),
+            _confined: PhantomData,
+        };
+        (publisher, table)
+    }
+
+    /// The table published last, which its taker holds until it lets go.
+    #[must_use]
+    pub fn get(&self) -> Arc<HookTable> {
+        self.0.load_full()
+    }
+}
+
+/// The one writer of a [`TableInForce`], on Core's thread, as a
+/// [`ViewPublisher`] is of its view.
+#[derive(Debug)]
+pub struct TablePublisher {
+    table: Arc<TableInForce>,
+    /// Keeps it on its thread.
+    _confined: PhantomData<*const ()>,
+}
+
+impl TablePublisher {
+    /// The generation of the table in force.
+    #[must_use]
+    pub fn generation(&self) -> TableGeneration {
+        self.table.get().generation
+    }
+
+    /// Puts `table` in force from the hook's next key on.
+    pub fn set(&self, table: HookTable) {
+        self.table.0.store(Arc::new(table));
+    }
+}
+
 /// What the hook thread is given to act on and report keys through, and
-/// what of Core's it reads: the ports, the foreground, and the busy stamp
-/// of Core's thread.
-pub type Effects = (KeyPorts, Arc<ForegroundView>, StampReader);
+/// what of Core's it reads: the ports, the table of keys, the foreground, and
+/// the busy stamp of Core's thread.
+pub type Effects = (
+    KeyPorts,
+    Arc<TableInForce>,
+    Arc<ForegroundView>,
+    StampReader,
+);
 
 /// What the hook thread calls once it has unhooked after a panic, its
 /// process's restart, which never returns: Core's runs the guardian's
@@ -278,8 +344,6 @@ pub(crate) enum KeyReport {
     Held {
         /// The gesture.
         gesture: RaisedGesture,
-        /// The caret key the gesture map gives the gesture.
-        key: verbatim_model::CaretKey,
         /// The key's number.
         key_seq: KeySeq,
         /// As [`KeyReport::Observed`]'s.
@@ -368,14 +432,14 @@ pub struct InputHook {
 impl InputHook {
     /// Installs the low-level keyboard hook on a fresh dedicated thread.
     ///
-    /// `config` chooses the Verbatim modifier keys and the double-tap timeout,
-    /// and `map` the bound, observed and held gestures the decision machine
-    /// owns.
+    /// `config` chooses the Verbatim modifier keys and the double-tap timeout.
     /// `ports` carries out each key press's effect on speech (cancel, or
     /// pause and resume), before anything the press caused is reported, so
     /// speech it causes is never the speech it cancels, and then hands
     /// Core each key it takes something from, on the hook thread
-    /// ([`KeyPorts`]). `foreground` is Core's
+    /// ([`KeyPorts`]). `table` is the table of
+    /// keys, whose line the caller has written ([`TableInForce`]),
+    /// `foreground` Core's
     /// view of the window in front ([`ForegroundView`]), and `stamp` the
     /// busy stamp of Core's thread, read for each key, by which keys pass
     /// around a Core past its activity limit (`docs/design/containment.md`,
@@ -386,13 +450,8 @@ impl InputHook {
     ///
     /// Returns an error if the hook thread cannot be spawned, or
     /// `SetWindowsHookExW` fails.
-    pub fn start(
-        config: DecisionConfig,
-        map: GestureMap,
-        effects: Effects,
-        restart: Restart,
-    ) -> io::Result<Self> {
-        Self::start_with(config, map, (effects, restart), None)
+    pub fn start(config: DecisionConfig, effects: Effects, restart: Restart) -> io::Result<Self> {
+        Self::start_with(config, (effects, restart), None)
     }
 
     /// [`InputHook::start`], recording each key the hook receives through
@@ -405,17 +464,15 @@ impl InputHook {
     /// As [`InputHook::start`].
     pub fn start_recorded(
         config: DecisionConfig,
-        map: GestureMap,
         (effects, restart): (Effects, Restart),
         recorder: &'static verbatim_recording::recorder::Recorder,
     ) -> io::Result<(Self, Option<KeyRecords>)> {
         let (ring, records) = records::ends(recorder).unzip();
-        Self::start_with(config, map, (effects, restart), ring).map(|hook| (hook, records))
+        Self::start_with(config, (effects, restart), ring).map(|hook| (hook, records))
     }
 
     fn start_with(
         config: DecisionConfig,
-        map: GestureMap,
         effects: (Effects, Restart),
         records: Option<records::KeyRing>,
     ) -> io::Result<Self> {
@@ -426,7 +483,7 @@ impl InputHook {
         // Marked as the keyboard hook's, so the panic hook runs no
         // handshake on it (`verbatim_process::panics`).
         let join = KeyHookThread::spawn("verbatim-input-hook", move |thread| {
-            hook_thread(&thread, config, map, effects, records, &ready_tx)
+            hook_thread(&thread, config, effects, records, &ready_tx)
         })?;
 
         match ready_rx.recv() {
@@ -491,7 +548,6 @@ const HOOK_PRIORITY: ThreadPriority = ThreadPriority::Highest;
 fn hook_thread(
     thread: &KeyHookThread,
     config: DecisionConfig,
-    map: GestureMap,
     (effects, restart): (Effects, Restart),
     records: Option<records::KeyRing>,
     ready_tx: &mpsc::Sender<io::Result<u32>>,
@@ -527,7 +583,7 @@ fn hook_thread(
     // procedure never runs against an empty thread-local.
     hook::HOOK_STATE.with(|state| {
         let mut hook_state =
-            hook::HookState::new(KeyDecider::new(config, map), effects, typing, core_restart);
+            hook::HookState::new(KeyDecider::new(config), effects, typing, core_restart);
         hook_state.records = records;
         *state.borrow_mut() = Some(hook_state);
     });

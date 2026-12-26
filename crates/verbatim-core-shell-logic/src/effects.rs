@@ -2,6 +2,7 @@
 //! shell and the replay both run over their [`Outside`].
 
 use verbatim_core_rewrite::{Effect, Exit, Input, Leaving, ToChild};
+use verbatim_input::HookTable;
 use verbatim_model::{Earcon, TraceId};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, Time};
@@ -176,6 +177,14 @@ fn applied<O: Outside>(
         Effect::Press(_) => {
             outside.defect(Defect::PressedChord);
         }
+        Effect::KeyTable(gestures) => {
+            let table = HookTable {
+                generation: outside.table_generation().next(),
+                gestures,
+            };
+            let line = Act::HookTable(table.clone()).told(by);
+            outside.publish_table(table, line);
+        }
         Effect::Save(settings) => {
             let line = act::saving(&settings, by);
             outside.save(*settings, line);
@@ -246,6 +255,7 @@ pub const fn trace_of(effect: &Effect) -> Option<TraceId> {
         | Effect::SendKeys(_)
         | Effect::ReleaseAtExit(_)
         | Effect::Reminded
+        | Effect::KeyTable(_)
         | Effect::Save(_)
         | Effect::Press(_)
         | Effect::AbandonWork(_) => None,

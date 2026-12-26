@@ -386,30 +386,16 @@ where
 mod tests {
     use std::time::Duration;
 
-    use verbatim_input::{KeyEvent, KeyRead, KeySource, KeyboardLayout, RaisedGesture, Tables};
+    use verbatim_input::{
+        GestureMap, KeyEvent, KeyRead, KeySource, KeyUse, RaisedGesture, TableGeneration,
+        TestMachine,
+    };
     use verbatim_model::stroke::Stroke;
-    use verbatim_model::{CaretKey, CoreReading, GestureId};
+    use verbatim_model::{CoreReading, GestureId};
     use verbatim_process::port_queue::{PortQueue, Received, port_queue};
     use verbatim_recording::recorder::Stamp;
 
     use super::*;
-
-    /// The gesture that shows the menu in these tests, the app's.
-    const SHOW_MENU: &str = "kb:verbatim+v";
-
-    /// The app's gesture table for `layout`.
-    fn tables(layout: KeyboardLayout) -> Tables {
-        Tables::for_layout(layout, GestureId::parse(SHOW_MENU).expect("valid binding"))
-    }
-
-    /// The caret key the desktop layout's gesture map holds `name` with,
-    /// which the hook reports with a held key.
-    fn held_key(name: &str) -> CaretKey {
-        tables(KeyboardLayout::Desktop)
-            .gesture_map()
-            .holds(&GestureId::parse(name).expect("valid id"))
-            .expect("a held gesture")
-    }
 
     fn emitted(gesture: &str) -> RaisedGesture {
         RaisedGesture {
@@ -551,12 +537,12 @@ mod tests {
     /// `key` and decided by a fresh machine as the hook decides it with
     /// no hook view: its cut, then the key.
     fn down_arrow(ports: &mut KeyPorts, key: KeySeq) {
-        let mut machine = verbatim_input::DecisionMachine::new(
+        let mut machine = TestMachine::new(
             verbatim_input::state::DecisionConfig::default(),
-            tables(KeyboardLayout::Desktop).gesture_map(),
+            GestureMap::of(&[("kb:downarrow", KeyUse::Held)]),
         );
         let event = KeyEvent::new(0x28, true, true).scanned(0x50);
-        let decision = machine.on_test_key(verbatim_input::KeyInput::user(event, PRESSED_AT_US));
+        let decision = machine.on_key(verbatim_input::KeyInput::user(event, PRESSED_AT_US));
         let effect = decision.speech.expect("Down Arrow cuts speech");
         ports.speech(effect, key);
         ports.decided(&DecidedKey {
@@ -570,6 +556,7 @@ mod tests {
                 composes: None,
                 core: CoreReading::Waiting,
                 num_lock: false,
+                table: TableGeneration::FIRST,
                 view: None,
                 window: None,
             },
@@ -618,7 +605,6 @@ mod tests {
             },
             KeyReport::Held {
                 gesture: gesture("kb:rightarrow"),
-                key: held_key("kb:rightarrow"),
                 key_seq: key,
                 pressed_at_us: PRESSED_AT_US,
                 stroke: Stroke {

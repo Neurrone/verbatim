@@ -1,6 +1,6 @@
 [package]
 name = "verbatim-input"
-description = "The pure keyboard decision machine, key names, and gesture tables"
+description = "The pure keyboard decision machine, key names, and the table of keys"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

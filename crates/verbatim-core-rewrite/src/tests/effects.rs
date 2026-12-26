@@ -58,6 +58,7 @@ impl Rig {
                 self.gestures.push((trace, gesture));
                 return None;
             }
+            Effect::KeyTable(gestures) => format!("key table {gestures:?}"),
             Effect::Save(file) => {
                 self.saved.push(*file);
                 "save".to_owned()
@@ -407,6 +408,7 @@ impl Rig {
             | Effect::Started(_)
             | Effect::Answer(_)
             | Effect::ShowMenu
+            | Effect::KeyTable(_)
             | Effect::Save(_)
             | Effect::Reminded
             | Effect::Play(..)

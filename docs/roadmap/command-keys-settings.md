@@ -14,7 +14,7 @@ Designs: [the settings owner](../design/settings-owner.md), its saver half.
 
 ### Moved from the skeleton
 
-- [ ] The hook swallows only gestures Core has a command for, its table built from `features::COMMANDS` and republished whole when bindings change.
+- [x] The hook swallows only gestures Core has a command for, its table built from `features::COMMANDS` and republished whole when bindings change.
 - [x] The settings owner's saver thread, Core saving the whole file at every change ([its design](../design/settings-owner.md)).
 
 Each kept crate is checked for unwritable invalid states, no value standing for a miss, and no hand-written concurrency:

@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use std::num::NonZeroU32;
 use verbatim_core_rewrite::Saved;
+use verbatim_input::TableGeneration;
 use verbatim_protocol::peer::PeerGeneration;
 
 use verbatim_recording_line::ids::LogId;
@@ -46,6 +47,8 @@ pub struct ShellFacts<'a, P, R> {
     pub ignored: &'a Ignored<P>,
     /// What Core's words are rendered with.
     pub renderer: &'a Renderer,
+    /// The generation of the table the keyboard hook decides keys with.
+    pub table: TableGeneration,
 }
 
 /// Core's root part's state read back, as the replay restores from it:
@@ -72,6 +75,8 @@ pub struct ShellRead<P> {
     pub ignored: Ignored<P>,
     /// What Core's words are rendered with.
     pub renderer: Renderer,
+    /// The generation of the table the keyboard hook decides keys with.
+    pub table: TableGeneration,
 }
 
 impl<P> RootRead<'_, P> {

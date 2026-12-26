@@ -1,16 +1,14 @@
 //! Every sequence of up to four keys, pass-ons, permit changes and pauses
 //! through the decision machine, from a view that lets keys be held,
-//! checked against invariants that need no model,
-//! for each keyboard
-//! layout's gesture map, built from the one gesture table
-//! ([`verbatim_input::Tables`]).
+//! checked against invariants that need no model.
 //!
 //! The alphabet is twenty steps: the press and release of Right Arrow (a
 //! press of a key already down is its auto-repeat), A, Shift, Alt,
 //! Control, the left Windows key, Insert and Caps Lock, the last two both
 //! Verbatim keys; T's press; Core's pass-on of the oldest unsent key;
 //! the permit moved to its next value; and a pause past the multi-press
-//! timeout. The gesture map is the table's for the layout, with
+//! timeout. The gesture map is the walk's own: Right Arrow is held, alone
+//! and with Control, and observed with Shift, as Core's commands have it, with
 //! Verbatim+Right Arrow, Verbatim+T, Verbatim+Alt+T,
 //! Verbatim+Control+Shift+T, Verbatim+Windows+T and Verbatim+Left Alt
 //! bound as well, so a caret key is also a gesture's key, every kind of
@@ -56,10 +54,8 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use verbatim_input::{
-    DecisionConfig, DecisionMachine, GestureMap, HoldPermit, KeyEvent, KeyInput, KeyboardLayout,
-    ScriptAction, Tables, Verdict,
+    DecisionConfig, GestureMap, HoldPermit, KeyEvent, KeyInput, KeyUse, TestMachine, Verdict,
 };
-use verbatim_model::GestureId;
 
 /// The keys of the alphabet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -143,23 +139,27 @@ const STEP_US: u64 = 33_000;
 /// The multi-press timeout, NVDA's default, in microseconds.
 const TIMEOUT_US: u64 = 500_000;
 
-/// The gesture map of `layout`'s gesture table with the walk's own
-/// bindings, which run a script as any binding does; which script is the
-/// reducer's concern, not the machine's.
-fn map_for(layout: KeyboardLayout) -> GestureMap {
-    let id = |raw| GestureId::parse(raw).expect("valid id");
-    let mut tables = Tables::for_layout(layout, id("kb:verbatim+v"));
-    for gesture in [
-        "kb:verbatim+rightarrow",
-        "kb:verbatim+t",
-        "kb:verbatim+leftalt",
-        "kb:verbatim+alt+t",
-        "kb:verbatim+control+shift+t",
-        "kb:verbatim+leftwindows+t",
-    ] {
-        tables.scripts.insert(id(gesture), ScriptAction::SpeakTime);
-    }
-    tables.gesture_map()
+/// The gestures of the walk's keys, of every use: which command each runs is
+/// Core's concern, not the machine's.
+fn map() -> GestureMap {
+    use KeyUse::{Held, HeldOnly, Observed, Swallowed};
+    GestureMap::of(&[
+        ("kb:rightarrow", Held),
+        ("kb:control+rightarrow", Held),
+        ("kb:enter", HeldOnly),
+        ("kb:shift+rightarrow", Observed),
+        ("kb:control+shift+rightarrow", Observed),
+        ("kb:control+a", Observed),
+        ("kb:verbatim+v", Swallowed),
+        ("kb:verbatim+a", Swallowed),
+        ("kb:verbatim+rightarrow", Swallowed),
+        ("kb:verbatim+shift+rightarrow", Swallowed),
+        ("kb:verbatim+t", Swallowed),
+        ("kb:verbatim+leftalt", Swallowed),
+        ("kb:verbatim+alt+t", Swallowed),
+        ("kb:verbatim+control+shift+t", Swallowed),
+        ("kb:verbatim+leftwindows+t", Swallowed),
+    ])
 }
 
 /// What an unsent key's place sends the application when passed on.
@@ -176,7 +176,7 @@ enum Sent {
 /// The machine, and what the application has received.
 #[derive(Clone)]
 struct World {
-    machine: DecisionMachine,
+    machine: TestMachine,
     now: u64,
     permit: HoldPermit,
     user_down: BTreeSet<K>,
@@ -193,7 +193,7 @@ struct World {
 impl World {
     fn new(map: GestureMap, permit: HoldPermit) -> Self {
         Self {
-            machine: DecisionMachine::new(DecisionConfig::default(), map),
+            machine: TestMachine::new(DecisionConfig::default(), map),
             now: 1_000_000_000,
             permit,
             user_down: BTreeSet::new(),
@@ -305,7 +305,7 @@ impl World {
                 self.now += STEP_US;
                 let (vk, extended) = key.code();
                 let event = KeyEvent::new(vk, extended, pressed);
-                let decision = self.machine.on_test_key(KeyInput {
+                let decision = self.machine.on_key(KeyInput {
                     may_mask: self.permit != HoldPermit::None,
                     ..KeyInput::user(event, self.now).permitted(self.permit)
                 });
@@ -326,7 +326,7 @@ impl World {
             Step::PassOn => {
                 self.now += STEP_US;
                 let (place, sent) = self.unsent.pop_front().expect("an unsent key");
-                self.machine.test_passed_on(place);
+                self.machine.passed_on(place);
                 match sent {
                     Sent::Held(key) => {
                         self.app(key, true)?;
@@ -396,9 +396,9 @@ fn walk(world: &World, depth: usize, failures: &mut Vec<(Vec<Step>, String)>) {
 }
 
 /// The verdicts of the key transitions in `steps`, from a fresh world with
-/// the desktop layout, with the sequence checked as the walk checks it.
+/// its map, with the sequence checked as the walk checks it.
 fn verdicts(steps: &[Step]) -> Vec<Verdict> {
-    let mut world = World::new(map_for(KeyboardLayout::Desktop), HoldPermit::None);
+    let mut world = World::new(map(), HoldPermit::None);
     let verdicts = steps
         .iter()
         .filter_map(|&step| world.apply(step).expect("the sequence holds"))
@@ -489,26 +489,23 @@ fn every_sequence_of_up_to_four_steps_keeps_the_invariants() {
             Verdict::Swallow
         ]
     );
-    for layout in [KeyboardLayout::Desktop, KeyboardLayout::Laptop] {
-        let mut failures = Vec::new();
-        let world = World::new(map_for(layout), HoldPermit::HoldAndDefer);
-        walk(&world, DEPTH, &mut failures);
-        if let Some((shortest, _)) = failures.iter().min_by_key(|(trail, _)| trail.len()) {
-            let steps: Vec<String> = shortest.iter().map(|step| step.code()).collect();
-            eprintln!(
-                "the shortest failing sequence, as a line for `found()` in crates/verbatim-input/tests/hold_sequences.rs:\n        (KeyboardLayout::{layout:?}, vec![{}]),\n\
-                 the found sequences alone: cargo test -p verbatim-input --test hold_sequences -- --exact found_sequences_keep_the_invariants",
-                steps.join(", ")
-            );
-        }
-        let failures: Vec<String> = failures.into_iter().map(|(_, failure)| failure).collect();
-        assert_eq!(failures, Vec::<String>::new(), "{layout:?}");
+    let mut failures = Vec::new();
+    let world = World::new(map(), HoldPermit::HoldAndDefer);
+    walk(&world, DEPTH, &mut failures);
+    if let Some((shortest, _)) = failures.iter().min_by_key(|(trail, _)| trail.len()) {
+        let steps: Vec<String> = shortest.iter().map(|step| step.code()).collect();
+        eprintln!(
+            "the shortest failing sequence, as a line for `found()` in crates/verbatim-input/tests/hold_sequences.rs:\n        vec![{}],\n\
+             the found sequences alone: cargo test -p verbatim-input --test hold_sequences -- --exact found_sequences_keep_the_invariants",
+            steps.join(", ")
+        );
     }
+    let failures: Vec<String> = failures.into_iter().map(|(_, failure)| failure).collect();
+    assert_eq!(failures, Vec::<String>::new());
 }
 
-/// The sequences the walk failed on, each kept as its layout and steps
-/// from the walk's start, as the failure's report gives them.
-fn found() -> Vec<(KeyboardLayout, Vec<Step>)> {
+/// The sequences the walk failed on, each kept as its steps from the walk's start, as the failure's report gives them.
+fn found() -> Vec<Vec<Step>> {
     Vec::new()
 }
 
@@ -516,8 +513,8 @@ fn found() -> Vec<(KeyboardLayout, Vec<Step>)> {
 /// each step and once every key is let go.
 #[test]
 fn found_sequences_keep_the_invariants() {
-    for (layout, steps) in found() {
-        let mut world = World::new(map_for(layout), HoldPermit::HoldAndDefer);
+    for steps in found() {
+        let mut world = World::new(map(), HoldPermit::HoldAndDefer);
         for step in steps {
             assert!(world.allows(step), "{step:?} after {:?}", world.trail);
             world.apply(step).expect("the step keeps the invariants");

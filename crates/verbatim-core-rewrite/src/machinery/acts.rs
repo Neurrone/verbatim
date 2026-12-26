@@ -39,6 +39,7 @@ pub(crate) fn of_effect(effect: &Effect) -> Option<Act> {
         | Effect::Started(_)
         | Effect::Answer(_)
         | Effect::ShowMenu
+        | Effect::KeyTable(_)
         | Effect::Save(_)
         | Effect::Reminded
         | Effect::Play(..)

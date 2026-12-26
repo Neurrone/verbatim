@@ -3,11 +3,12 @@
 
 use std::cell::RefCell;
 
-use verbatim_model::{CaretKey, CaretMotion, FocusTextKind, GestureId};
+use verbatim_model::FocusTextKind;
 
 use super::*;
 use crate::extra::{OWN_INPUT_TAG, passed_on_info};
 use crate::state::Act;
+use crate::{GestureMap, KeyUse};
 
 const CAPS: u16 = 0x14;
 const ENTER: u16 = 0x0D;
@@ -23,6 +24,7 @@ struct Script {
     composes: bool,
     core: CoreReading,
     missed: Option<&'static str>,
+    table: HookTable,
     asked: RefCell<Vec<&'static str>>,
 }
 
@@ -40,6 +42,7 @@ impl Script {
             composes: false,
             core: CoreReading::Waiting,
             missed: None,
+            table: table(),
             asked: RefCell::default(),
         }
     }
@@ -56,6 +59,11 @@ impl Script {
 
 impl KeyReads for Script {
     type Missed = &'static str;
+    type Table<'a> = &'a HookTable;
+
+    fn table(&self) -> Result<&HookTable, &'static str> {
+        self.read("table", &self.table)
+    }
 
     fn now(&self) -> Result<u64, &'static str> {
         self.read("now", 1_000)
@@ -90,18 +98,19 @@ impl KeyReads for Script {
     }
 }
 
-/// A decider binding Verbatim+V and Alt+F, holding Right Arrow, and Enter
-/// in a field.
+/// A table binding Verbatim+V and Alt+F, holding Right Arrow, and Enter in a
+/// field.
+fn table() -> HookTable {
+    HookTable::first(GestureMap::of(&[
+        ("kb:v+verbatim", KeyUse::Swallowed),
+        ("kb:alt+f", KeyUse::Swallowed),
+        ("kb:rightarrow", KeyUse::Held),
+        ("kb:enter", KeyUse::HeldOnly),
+    ]))
+}
+
 fn decider() -> KeyDecider {
-    let id = |name| GestureId::parse(name).unwrap();
-    let key = |motion| CaretKey {
-        motion,
-        select: false,
-    };
-    let map = GestureMap::new([id("kb:v+verbatim"), id("kb:alt+f")])
-        .with_held([(id("kb:rightarrow"), key(CaretMotion::NextCharacter))])
-        .with_held_only([(id("kb:enter"), key(CaretMotion::NewLine))]);
-    KeyDecider::new(DecisionConfig::default(), map)
+    KeyDecider::new(DecisionConfig::default())
 }
 
 /// Core's view of window 7, whose keys may be held, its focus in `text`.
@@ -131,8 +140,8 @@ fn decide(keys: &mut KeyDecider, vk: u16, pressed: bool, reads: &Script) -> Deci
 #[test]
 fn each_read_is_asked_in_order_and_only_where_needed() {
     let mut keys = decider();
-    let plain = ["now", "view", "num lock", "core"];
-    let fronted = ["now", "view", "front", "num lock", "core"];
+    let plain = ["table", "now", "view", "num lock", "core"];
+    let fronted = ["table", "now", "view", "front", "num lock", "core"];
     let field = FocusTextKind::Field;
     for (view, vk, asked) in [
         (None, F, &plain[..]),
@@ -143,7 +152,7 @@ fn each_read_is_asked_in_order_and_only_where_needed() {
             Some(view(field, 1)),
             ENTER,
             &[
-                "now", "view", "alts", "front", "composes", "num lock", "core",
+                "table", "now", "view", "alts", "front", "composes", "num lock", "core",
             ],
         ),
         // Enter waits, so the window is read though the focus has no text.
@@ -287,4 +296,48 @@ fn a_transition_is_read_from_windows_fields() {
     let right = KeyEvent::new(RIGHT, true, false).scanned(0x4D).injected();
     assert_eq!(read, Some(right));
     assert_eq!(KeyEvent::hooked(0x1_0027, 0, 0, true), None);
+}
+
+/// A key is decided whole by the table in force as it came, whose generation
+/// its record names. One replaced while a key is down leaves its release to
+/// what its press did, and has its repeat decided by the new one.
+#[test]
+fn a_table_replaced_while_a_key_is_down_leaves_its_release_to_its_press() {
+    let act = |key: &DecidedKey| key.decision.act.name();
+    let bound = GestureMap::of(&[("kb:v", KeyUse::Swallowed)]);
+    let without = GestureMap::of(&[("kb:f", KeyUse::Swallowed)]);
+    let second = |gestures| HookTable {
+        generation: TableGeneration::FIRST.next(),
+        gestures,
+    };
+    for (first, then, press, repeat) in [
+        (&bound, &without, ActName::Gesture, ActName::Reaches),
+        (&without, &bound, ActName::Reaches, ActName::Gesture),
+    ] {
+        let mut reads = Script::of(None);
+        reads.table = HookTable::first(first.clone());
+        for repeats in [false, true] {
+            let mut keys = decider();
+            reads.table = HookTable::first(first.clone());
+            let pressed = decide(&mut keys, V, true, &reads);
+            assert_eq!(
+                (act(&pressed), pressed.read.table),
+                (press, TableGeneration::FIRST)
+            );
+            reads.table = second(then.clone());
+            if repeats {
+                assert_eq!(act(&decide(&mut keys, V, true, &reads)), repeat);
+            }
+            let released = decide(&mut keys, V, false, &reads);
+            assert_eq!(released.read.table, TableGeneration::FIRST.next());
+            // Once any press reached the application, so does the release.
+            let reached = press == ActName::Reaches || (repeats && repeat == ActName::Reaches);
+            let told = if reached {
+                KeyDecision::Pass
+            } else {
+                KeyDecision::Swallow
+            };
+            assert_eq!(released.told(), told, "{press:?}, repeated {repeats}");
+        }
+    }
 }

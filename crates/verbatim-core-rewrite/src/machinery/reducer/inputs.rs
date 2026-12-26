@@ -236,6 +236,10 @@ pub enum Effect {
     /// Open Verbatim's menu at the desktop's centre, as NVDA's `showGui`
     /// does (`gui/__init__.py` 202 to 207).
     ShowMenu,
+    /// Give the keyboard hook a table of these gestures, in place of the one it
+    /// has.
+    // TODO(port): sent when extensions or the user's map change the commands.
+    KeyTable(verbatim_input::GestureMap),
     /// Save the settings file as this, whole.
     Save(Box<verbatim_settings::Settings>),
     /// What the shell asked to be reminded of by [`Input::Remind`] is due.

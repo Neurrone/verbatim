@@ -24,7 +24,10 @@ use verbatim_windows_calls::api::{Call, Injected, ShellCall, Signalled, TestFaul
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::{Core, From, Started, State};
-use crate::judge::{Judge, Lack};
+use verbatim_core_shell_logic::start::KeysStart;
+use verbatim_recording::recorder::{Carrier, carrier};
+
+use crate::judge::{Judge, Lack, Note, StoppedAt};
 use crate::recording::Process;
 use crate::world::World;
 
@@ -50,6 +53,24 @@ pub(super) fn running(write: impl FnOnce(&'static Recorder) + Send) -> (Core, Rc
 
 /// [`running`], its thread going on to another turn only where it `went_on`.
 pub(super) fn running_to(
+    went_on: bool,
+    write: impl FnOnce(&'static Recorder) + Send,
+) -> (Core, Rc<RefCell<Judge>>) {
+    let write = |recorder| {
+        first_table(recorder);
+        write(recorder);
+    };
+    running_from(went_on, write)
+}
+
+/// Writes the line of the hook's first table, as Core's start does.
+pub(super) fn first_table(recorder: &'static Recorder) {
+    let before = Carrier::<carrier::Start>::of(recorder);
+    let _ = KeysStart::new(&Settings::default()).tell(&before);
+}
+
+/// [`running_to`], where `write` writes the hook's first table too.
+pub(super) fn running_from(
     went_on: bool,
     write: impl FnOnce(&'static Recorder) + Send,
 ) -> (Core, Rc<RefCell<Judge>>) {
@@ -86,10 +107,8 @@ pub(super) fn running_to(
         started,
         from,
         Ok(super::Held::nothing()),
-    )
-    .unwrap();
+    );
     core.shell.launched(GENERATION, CHILD);
-    core.world().borrow_mut().from_start(thread);
     core.state = State::Running(Box::new(Reducer::new(
         Time(0),
         verbatim_config::Settings::default(),
@@ -258,8 +277,11 @@ fn the_keys_cores_end_sends_after_a_panic_are_checked() {
         // The turn's own work, which read what its live one never got to.
         judge.notes.retain(|each| {
             matches!(
-                &each.lack,
-                Lack::Call(Call::Shell(ShellCall::SendKeys { .. }))
+                each,
+                Note::Stopped(StoppedAt {
+                    lack: Lack::Call(Call::Shell(ShellCall::SendKeys { .. })),
+                    ..
+                })
             )
         });
         let listed = (judge.misses.len(), judge.notes.len());
@@ -529,10 +551,9 @@ fn core_goes_on_from_the_recorded_key_past_a_listed_miss() {
     use verbatim_model::CoreReading;
     use verbatim_recording::recorder::{Carrier, KeyLines as _, Stamp, Stamped, carrier};
     use verbatim_windows_calls::api::Recorded;
-    let frequency = NonZeroU64::MIN;
     let swallowed = serde_json::json!({"decision": "swallow", "act": "swallowed"});
     let records = [1, 2].map(|seq| crate::keys::tests::caps(seq, CoreReading::Waiting, &swallowed));
-    let mut keys = crate::keys::Keys::new(&Settings::default(), frequency).unwrap();
+    let mut keys = crate::keys::tests::keys_as(&Settings::default());
     let decided = [&records[0], &records[1]].map(|record| {
         keys.decide(record).unwrap();
         keys.take().unwrap()

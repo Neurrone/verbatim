@@ -20,6 +20,7 @@ use verbatim_core_shell_logic::serve::{Lost, Steps};
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::table::{Closed, Settles, Table};
 use verbatim_core_shell_logic::{Composing, ExitRead};
+use verbatim_input::{HookTable, TableGeneration};
 use verbatim_model::synth::Wanted;
 use verbatim_model::{HookForeground, Pid, TraceId, UtteranceId};
 use verbatim_protocol::peer::end::EndWhy;
@@ -42,6 +43,7 @@ use super::finished::Finished;
 use super::read_back::Line;
 use super::{Spoken, Stopped, number};
 use crate::keys::Hook;
+use crate::tables;
 use crate::world::{Turns, World};
 
 /// Core's shell in the replay: what it applies, read back from the
@@ -59,6 +61,8 @@ pub(super) struct Replaying {
     pub(super) hook: Hook,
     /// The view the replayed Core last gave the keyboard hook.
     pub(super) view: Option<HookForeground>,
+    /// The generation of the table it last gave it.
+    pub(super) table: TableGeneration,
     /// The number of the line the turn under way began at.
     pub(super) at: u64,
     /// The processes Core ignores, which it never opens, held from the
@@ -239,6 +243,21 @@ impl Outside for Replaying {
     /// view the key's line holds, as the live hook read it.
     fn publish(&mut self, view: Option<HookForeground>, line: Acted) -> Judged {
         self.view = view;
+        Judged::ByItsLine(line)
+    }
+
+    fn table_generation(&self) -> TableGeneration {
+        self.table
+    }
+
+    /// Kept for the keys whose lines name it.
+    fn publish_table(&mut self, table: HookTable, line: Acted) -> Judged {
+        self.table = table.generation;
+        if let Hook::Decided(keys) = &mut self.hook {
+            let world = self.world.borrow();
+            let recorded = tables::recorded(world.process(), table.generation);
+            keys.publish(table, recorded.unwrap_or_default());
+        }
         Judged::ByItsLine(line)
     }
 

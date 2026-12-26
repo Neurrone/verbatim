@@ -7,13 +7,13 @@ use verbatim_model::VerbatimKeys;
 use super::{
     A, ALT, CAPS, CONTROL, INSERT, START, V, Z, decided, down, key, machine, ms, passes, raised, up,
 };
-use crate::state::DecisionMachine;
+use crate::state::TestMachine;
 use crate::state::decision::{Act, DecisionConfig, KeySpeechEffect, PressReport};
 use crate::{AltsDown, KeyEvent, ToggleKey};
 
 /// The machine told of a desktop switch, with the left Alt physically down
 /// or not.
-fn switched(m: &mut DecisionMachine, switches: u32, left: bool) {
+fn switched(m: &mut TestMachine, switches: u32, left: bool) {
     let alts = || Ok::<_, Infallible>(AltsDown { left, right: false });
     m.desktop(switches, alts).unwrap();
 }

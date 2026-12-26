@@ -220,6 +220,7 @@ mod sim {
             | Effect::Started(_)
             | Effect::Answer(_)
             | Effect::ShowMenu
+            | Effect::KeyTable(_)
             | Effect::Save(_)
             | Effect::Reminded
             | Effect::Play(..)

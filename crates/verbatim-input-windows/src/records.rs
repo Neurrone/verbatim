@@ -240,6 +240,7 @@ mod tests {
                         counter: 52,
                     },
                     num_lock: true,
+                    table: verbatim_input::TableGeneration::FIRST,
                     view: None,
                     window: Some(7),
                 },
@@ -260,7 +261,7 @@ mod tests {
                 ),
                 (
                     "key",
-                    r#"{"seq":1,"arrived":9,"message":256,"vk":40,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"swallow","act":"gesture"},"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":40,"counter":52}},"num_lock":true,"view":null,"window":7}}"#.to_owned()
+                    r#"{"seq":1,"arrived":9,"message":256,"vk":40,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"swallow","act":"gesture"},"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":40,"counter":52}},"num_lock":true,"table":1,"view":null,"window":7}}"#.to_owned()
                 ),
                 ("gap", r#"{"lost":2}"#.to_owned()),
                 (

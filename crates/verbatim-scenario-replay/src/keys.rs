@@ -4,27 +4,29 @@
 //! and its reads held against the recorded ones, and what reaches Core kept
 //! for Core's `take` of it.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZeroU64;
 
-use verbatim_config::Settings;
-use verbatim_core_shell_logic::start::KeysStart;
 use verbatim_input::deciding::{
     AltsDown, Decided, DecidedAs, FLAG_UP, KeyDecider, KeyRead, KeyReads,
 };
-use verbatim_input::{HookedKey, KeyEvent};
-use verbatim_model::{CoreReading, GestureParseError, HookForeground, WindowHandle};
+use verbatim_input::{HookTable, HookedKey, KeyEvent, KeyUse, TableGeneration};
+use verbatim_model::{CoreReading, HookForeground, WindowHandle};
 use verbatim_recording::line::KeyRecord;
 
+use crate::tables::Uses;
+
 /// What the hook's decision read, from its record.
-struct RecordedReads {
+struct RecordedReads<'a> {
+    /// The tables the replayed Core gave the hook.
+    tables: &'a BTreeMap<TableGeneration, (HookTable, Uses)>,
     arrived: u64,
     /// Its reads, or why they do not read back.
     read: Result<KeyRead, String>,
     frequency: NonZeroU64,
 }
 
-impl RecordedReads {
+impl RecordedReads<'_> {
     /// The read `field` gives, or that the hook made no such read of
     /// `what`.
     fn made<T>(&self, what: &str, field: impl FnOnce(KeyRead) -> Option<T>) -> Result<T, String> {
@@ -33,9 +35,20 @@ impl RecordedReads {
     }
 }
 
-impl KeyReads for RecordedReads {
+impl KeyReads for RecordedReads<'_> {
     /// Why the record does not give it.
     type Missed = String;
+    type Table<'a>
+        = &'a HookTable
+    where
+        Self: 'a;
+
+    /// The one the record names, whichever Core gave the hook since.
+    fn table(&self) -> Result<&HookTable, String> {
+        let named = self.read.clone()?.table;
+        let table = self.tables.get(&named).map(|(table, _)| table);
+        table.ok_or_else(|| format!("table {named}, which the replayed Core never gave the hook"))
+    }
 
     fn now(&self) -> Result<u64, String> {
         Ok(self.arrived)
@@ -74,6 +87,9 @@ impl KeyReads for RecordedReads {
 #[derive(Debug)]
 pub struct Keys {
     decider: KeyDecider,
+    /// Every table the replayed Core gave the hook, by generation, each with the
+    /// recorded one's gestures, by which no key is decided.
+    tables: BTreeMap<TableGeneration, (HookTable, Uses)>,
     /// The performance counter's frequency, from Core's log's header.
     frequency: NonZeroU64,
     /// What the keys gave Core and Core has yet to take, in the hook's order,
@@ -83,27 +99,40 @@ pub struct Keys {
 }
 
 impl Keys {
-    /// The hook as `settings` start it, by Core's own start of it, its
-    /// counter reads at `frequency` counts a second.
-    ///
-    /// # Errors
-    ///
-    /// When the menu's gesture does not parse.
-    pub fn new(settings: &Settings, frequency: NonZeroU64) -> Result<Self, GestureParseError> {
-        let (config, tables) = KeysStart::new(settings)?.into_parts();
-        let decider = KeyDecider::new(config, tables.gesture_map());
-        Ok(Self::over(decider, frequency))
-    }
-
-    /// The hook deciding with `decider`, its counter reads at `frequency`
-    /// counts a second.
+    /// The hook deciding with `decider`, installed with the table `first`,
+    /// whose recorded gestures were `recorded`, its counter reads at
+    /// `frequency` counts a second.
     #[must_use]
-    pub const fn over(decider: KeyDecider, frequency: NonZeroU64) -> Self {
+    pub fn over(
+        decider: KeyDecider,
+        (first, recorded): (HookTable, Uses),
+        frequency: NonZeroU64,
+    ) -> Self {
         Self {
             decider,
+            tables: BTreeMap::from([(first.generation, (first, recorded))]),
             frequency,
             hooked: VecDeque::new(),
         }
+    }
+
+    /// Keeps `table`, which the replayed Core gave the hook, for the keys that
+    /// name it; its recorded gestures were `recorded`.
+    pub fn publish(&mut self, table: HookTable, recorded: Uses) {
+        self.tables.insert(table.generation, (table, recorded));
+    }
+
+    /// `why` the key of `event` was decided otherwise, with its gesture and what
+    /// `table` does with it, as replayed and as recorded.
+    fn otherwise(&self, why: &str, event: KeyEvent, table: TableGeneration) -> String {
+        let gesture = self.decider.machine().gesture_of(event);
+        let Some((gesture, (now, then))) = gesture.zip(self.tables.get(&table)) else {
+            return why.to_owned();
+        };
+        let now = now.gestures.use_of(&gesture);
+        let now = now.map_or_else(|| "no use".to_owned(), |now: KeyUse| now.to_string());
+        let then = then.get(gesture.as_str()).map_or("no use", String::as_str);
+        format!("{gesture}: {why}; in table {table} it has {now}, recorded {then}")
     }
 
     /// Decides the key `record` holds, as the hook did; `Err` with what
@@ -123,6 +152,7 @@ impl Keys {
         let event = KeyEvent::hooked(record.vk, record.scan, record.flags, pressed)
             .ok_or_else(|| format!("virtual key {}, which no hook decides", record.vk))?;
         let reads = RecordedReads {
+            tables: &self.tables,
             arrived: record.arrived,
             read: serde_json::from_str(record.read.text())
                 .map_err(|error| format!("its read: {error}")),
@@ -135,8 +165,10 @@ impl Keys {
         let key = decided.key.get();
         self.hooked.extend(decided.for_core());
         same("numbered", &record.seq, &Some(key))?;
-        same("decided", &recorded, &decided.named())?;
-        same("read for the decision", &reads.read?, &decided.read)
+        let read = reads.read?;
+        same("decided", &recorded, &decided.named())
+            .map_err(|why| self.otherwise(&why, event, read.table))?;
+        same("read for the decision", &read, &decided.read)
     }
 
     /// What the hook gave Core next, taken once.
@@ -197,12 +229,27 @@ fn same<T: PartialEq + std::fmt::Debug>(
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use verbatim_config::Settings;
+    use verbatim_core_shell_logic::start::KeysStart;
     use verbatim_input::FromHook;
+    use verbatim_model::GestureId;
     use verbatim_recording::line::Json;
+    use verbatim_recording::recorder::{Carrier, Recorder, carrier};
 
     use super::*;
 
     const FREQUENCY: NonZeroU64 = NonZeroU64::new(10_000_000).unwrap();
+
+    /// The hook as `settings` start it, recorded with the same table.
+    pub(crate) fn keys_as(settings: &Settings) -> Keys {
+        let off = Carrier::<carrier::Start>::of(&Recorder::Off);
+        let (config, first) = KeysStart::new(settings).tell(&off);
+        let named = |(gesture, key_use): (&GestureId, KeyUse)| {
+            (gesture.as_str().to_owned(), key_use.to_string())
+        };
+        let recorded = first.gestures.iter().map(named).collect();
+        Keys::over(KeyDecider::new(config), (first, recorded), FREQUENCY)
+    }
 
     /// Caps Lock's press, numbered `seq`, as the hook recorded it: its
     /// decision `decided`, and what it read of Core's thread, `core`.
@@ -218,7 +265,7 @@ pub(crate) mod tests {
             extra: 0,
             decision: Json::of(decided).unwrap(),
             read: Json::of(&serde_json::json!({
-                "num_lock": false, "view": null, "window": null, "core": core,
+                "num_lock": false, "table": 1, "view": null, "window": null, "core": core,
             }))
             .unwrap(),
         }
@@ -230,7 +277,7 @@ pub(crate) mod tests {
     /// activity limit; a record judged otherwise is a departure.
     #[test]
     fn core_s_responsiveness_is_judged_from_the_recorded_reads() {
-        let mut keys = Keys::new(&Settings::default(), FREQUENCY).unwrap();
+        let mut keys = keys_as(&Settings::default());
         let swallowed = serde_json::json!({"decision": "swallow", "act": "swallowed"});
         let passed = serde_json::json!({"decision": "pass", "act": "reaches"});
         assert_eq!(
@@ -254,7 +301,7 @@ pub(crate) mod tests {
     fn a_key_is_decided_by_the_recorded_settings() {
         let mut settings = Settings::default();
         settings.verbatim_keys.caps_lock = false;
-        let mut keys = Keys::new(&settings, FREQUENCY).unwrap();
+        let mut keys = keys_as(&settings);
         let swallowed = serde_json::json!({"decision": "swallow", "act": "swallowed"});
         let decided = keys.decide(&caps(1, CoreReading::Waiting, &swallowed));
         assert!(
@@ -272,7 +319,7 @@ pub(crate) mod tests {
         let mut read: serde_json::Value = serde_json::from_str(record.read.text()).unwrap();
         read["window"] = serde_json::json!(4242);
         record.read = Json::of(&read).unwrap();
-        let mut keys = Keys::new(&Settings::default(), FREQUENCY).unwrap();
+        let mut keys = keys_as(&Settings::default());
         let decided = keys.decide(&record);
         assert!(
             decided
@@ -288,7 +335,7 @@ pub(crate) mod tests {
     fn a_key_reaching_core_otherwise_than_its_take_is_a_miss() {
         let swallowed = serde_json::json!({"decision": "swallow", "act": "swallowed"});
         let decide = || {
-            let mut keys = Keys::new(&Settings::default(), FREQUENCY).unwrap();
+            let mut keys = keys_as(&Settings::default());
             keys.decide(&caps(1, CoreReading::Waiting, &swallowed))
                 .unwrap();
             let decided = keys.hooked.front().cloned().unwrap();
@@ -308,21 +355,21 @@ pub(crate) mod tests {
     /// Control and right arrow, that arrow's release and Control's decided
     /// before Core took its press.
     const HELD_KEYS: [&str; 8] = [
-        r#"{"seq":1,"arrived":1797906552171656,"message":256,"vk":39,"scan":0,"flags":17,"time":518133671,"extra":6216374860654837761,"decision":{"decision":"swallow","act":"held"},"read":{"alts_down":null,"composes":null,"core":"waiting","num_lock":false,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
-        r#"{"seq":1,"arrived":1797906552171753,"message":257,"vk":39,"scan":0,"flags":145,"time":518133671,"extra":6216515598143193089,"decision":{"decision":"swallow","act":"swallowed"},"read":{"alts_down":null,"composes":null,"core":"waiting","num_lock":false,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
+        r#"{"seq":1,"arrived":1797906552171656,"message":256,"vk":39,"scan":0,"flags":17,"time":518133671,"extra":6216374860654837761,"decision":{"decision":"swallow","act":"held"},"read":{"alts_down":null,"composes":null,"core":"waiting","num_lock":false,"table":1,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
+        r#"{"seq":1,"arrived":1797906552171753,"message":257,"vk":39,"scan":0,"flags":145,"time":518133671,"extra":6216515598143193089,"decision":{"decision":"swallow","act":"swallowed"},"read":{"alts_down":null,"composes":null,"core":"waiting","num_lock":false,"table":1,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
         r#"{"seq":null,"arrived":1797906552176256,"message":256,"vk":39,"scan":0,"flags":17,"time":518133671,"extra":6215613242694172672,"decision":{"decision":"passed on"},"read":{}}"#,
         r#"{"seq":null,"arrived":1797906552176440,"message":257,"vk":39,"scan":0,"flags":145,"time":518133671,"extra":6215613242694172673,"decision":{"decision":"passed on"},"read":{}}"#,
-        r#"{"seq":2,"arrived":1797906552275936,"message":256,"vk":162,"scan":0,"flags":16,"time":518133781,"extra":6216374860654837762,"decision":{"decision":"pass","act":"reaches"},"read":{"alts_down":null,"composes":null,"core":"waiting","num_lock":false,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
-        r#"{"seq":3,"arrived":1797906552276116,"message":256,"vk":39,"scan":0,"flags":17,"time":518133781,"extra":6216374860654837762,"decision":{"decision":"swallow","act":"held"},"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":5181338062101,"counter":5181338063736}},"num_lock":false,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
-        r#"{"seq":3,"arrived":1797906552276431,"message":257,"vk":39,"scan":0,"flags":145,"time":518133781,"extra":6216374860654837762,"decision":{"decision":"swallow","act":"swallowed"},"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":5181338066085,"counter":5181338066491}},"num_lock":false,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
-        r#"{"seq":3,"arrived":1797906552276481,"message":257,"vk":162,"scan":0,"flags":144,"time":518133781,"extra":6216515598143193090,"decision":{"decision":"swallow","act":"reaches"},"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":5181338066085,"counter":5181338066925}},"num_lock":false,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
+        r#"{"seq":2,"arrived":1797906552275936,"message":256,"vk":162,"scan":0,"flags":16,"time":518133781,"extra":6216374860654837762,"decision":{"decision":"pass","act":"reaches"},"read":{"alts_down":null,"composes":null,"core":"waiting","num_lock":false,"table":1,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
+        r#"{"seq":3,"arrived":1797906552276116,"message":256,"vk":39,"scan":0,"flags":17,"time":518133781,"extra":6216374860654837762,"decision":{"decision":"swallow","act":"held"},"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":5181338062101,"counter":5181338063736}},"num_lock":false,"table":1,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
+        r#"{"seq":3,"arrived":1797906552276431,"message":257,"vk":39,"scan":0,"flags":145,"time":518133781,"extra":6216374860654837762,"decision":{"decision":"swallow","act":"swallowed"},"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":5181338066085,"counter":5181338066491}},"num_lock":false,"table":1,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
+        r#"{"seq":3,"arrived":1797906552276481,"message":257,"vk":162,"scan":0,"flags":144,"time":518133781,"extra":6216515598143193090,"decision":{"decision":"swallow","act":"reaches"},"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":5181338066085,"counter":5181338066925}},"num_lock":false,"table":1,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
     ];
 
     /// What Core's `take` lines of those keys hold, in their order.
     const HELD_TAKES: [&str; 4] = [
-        r#"{"key":{"key":1,"at_us":1797906552171656,"event":{"vk":39,"scan_code":0,"extended":true,"injected":true,"pressed":true},"decision":{"speech":"cancel","act":{"held":{"gesture":{"gesture":"kb:rightarrow"},"key":{"motion":"NextCharacter","select":false},"place":1}},"modifier":false}}}"#,
+        r#"{"key":{"key":1,"at_us":1797906552171656,"event":{"vk":39,"scan_code":0,"extended":true,"injected":true,"pressed":true},"decision":{"speech":"cancel","act":{"held":{"gesture":{"gesture":"kb:rightarrow"},"place":1}},"modifier":false}}}"#,
         r#"{"key":{"key":2,"at_us":1797906552275936,"event":{"vk":162,"scan_code":0,"extended":false,"injected":true,"pressed":true},"decision":{"speech":"cancel","act":{"reaches":{"place":null,"observed":null,"typing":"translated","toggle":null}},"modifier":true}}}"#,
-        r#"{"key":{"key":3,"at_us":1797906552276116,"event":{"vk":39,"scan_code":0,"extended":true,"injected":true,"pressed":true},"decision":{"speech":"cancel","act":{"held":{"gesture":{"gesture":"kb:control+rightarrow"},"key":{"motion":"NextWord","select":false},"place":2}},"modifier":false}}}"#,
+        r#"{"key":{"key":3,"at_us":1797906552276116,"event":{"vk":39,"scan_code":0,"extended":true,"injected":true,"pressed":true},"decision":{"speech":"cancel","act":{"held":{"gesture":{"gesture":"kb:control+rightarrow"},"place":2}},"modifier":false}}}"#,
         r#"{"key":{"key":3,"at_us":1797906552276481,"event":{"vk":162,"scan_code":0,"extended":false,"injected":true,"pressed":false},"decision":{"speech":null,"act":{"reaches":{"place":3,"observed":null,"typing":"nothing","toggle":null}},"modifier":false}}}"#,
     ];
 
@@ -332,7 +379,7 @@ pub(crate) mod tests {
     #[test]
     fn a_release_decided_before_its_press_is_taken_waits_behind_it() {
         let hook = || {
-            let mut keys = Keys::new(&Settings::default(), FREQUENCY).unwrap();
+            let mut keys = keys_as(&Settings::default());
             for line in HELD_KEYS {
                 assert_eq!(keys.decide(&serde_json::from_str(line).unwrap()), Ok(()));
             }

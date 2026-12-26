@@ -21,6 +21,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use verbatim_config::Settings;
+use verbatim_core_shell_logic::start::KeysStart;
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
 use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::transport::{BlockingReader, BlockingWriter, put_frame, read_frame};
@@ -38,7 +39,9 @@ use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Apartment, Kind, Sent};
 use verbatim_recording::load::Folder;
 use verbatim_recording::memory::Memory;
-use verbatim_recording::recorder::{Appended, Offered, Placed, Recorder, Registered, Sink, Store};
+use verbatim_recording::recorder::{
+    Appended, Carrier, Offered, Placed, Recorder, Registered, Sink, Store, carrier,
+};
 use verbatim_recording::start::{CoreStart, FileRead, Start};
 use verbatim_recording::threads;
 use verbatim_recording::utf16::Utf16;
@@ -579,7 +582,13 @@ impl Recorded {
                 Renderer::read(&mut files, Path::new(CORES_FOLDER), &Settings::default());
         };
         std::thread::spawn(reads).join().expect("its main thread");
-        let start = move || recorder.thread(threads::CORE, "core", Apartment::None);
+        let start = move || {
+            let registered = recorder.thread(threads::CORE, "core", Apartment::None);
+            // The hook's first table, which every Core's start writes.
+            let before = Carrier::<carrier::Start>::of(recorder);
+            let _ = KeysStart::new(&Settings::default()).tell(&before);
+            registered
+        };
         let registered = std::thread::spawn(start).join().expect("Core's thread");
         assert_eq!(registered, Registered::Now);
         let mut core = memory.log().expect("Core's log");

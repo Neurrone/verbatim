@@ -13,6 +13,7 @@ use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
 use verbatim_core_shell_logic::recording::Answered;
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::{ExitRead, RunOpened};
+use verbatim_input::{HookTable, TableGeneration};
 use verbatim_live::core_shell::door::launch::Kept;
 use verbatim_log::{Category, SpanKind};
 use verbatim_model::synth::Wanted;
@@ -54,6 +55,14 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
 
     fn publish(&mut self, view: Option<HookForeground>, _: Acted) {
         self.devices.publish(view);
+    }
+
+    fn table_generation(&self) -> TableGeneration {
+        self.devices.table_generation()
+    }
+
+    fn publish_table(&mut self, table: HookTable, _: Acted) {
+        self.devices.publish_table(table);
     }
 
     /// Each effect of a trace's is made under it, so that every line its

@@ -36,7 +36,7 @@ use verbatim_recording::start::Start;
 use verbatim_windows_calls::api::{ProcessApi, Recorded, WinEventSink};
 
 use super::Reader;
-use crate::judge::{Judge, Lack, Note};
+use crate::judge::{Judge, Lack, Note, StoppedAt};
 use crate::recording::Process;
 use crate::world::{Turns, World};
 
@@ -439,10 +439,10 @@ fn a_roots_own_end_is_a_note_only_past_its_threads_last_line() {
         let end = |found: &[String]| matches!(found, [end] if end.contains("the listener ended") && end.contains("Undecoded("));
         let listed = answered || went_on;
         assert_eq!(end(&judge.misses), listed, "{:?}", *judge);
-        let noted = matches!(judge.notes.as_slice(), [Note {
+        let noted = matches!(judge.notes.as_slice(), [Note::Stopped(StoppedAt {
             lack: Lack::Over("the listener", Over::Reader { why, .. }),
             ..
-        }] if why.starts_with("Undecoded("));
+        })] if why.starts_with("Undecoded("));
         assert_eq!(noted, !listed, "{:?}", *judge);
     }
 }
@@ -526,10 +526,10 @@ fn a_message_whose_calls_the_log_lacks_is_judged_once() {
     assert!(
         matches!(
             noted,
-            [Note {
+            [Note::Stopped(StoppedAt {
                 lack: Lack::Call(_),
                 ..
-            }]
+            })]
         ),
         "{judge:?}"
     );

@@ -4,6 +4,7 @@
 
 pub mod selection;
 
+use verbatim_input::KeyUse;
 use verbatim_model::{Message, TextUnit};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{EffectTest, PointOf};
@@ -63,14 +64,17 @@ pub const COMMANDS: &[Command] = &[
         Scope::Focus(Is::EditableText, |focus, press| {
             caret_job(focus, press, TextUnit::Line)
         }),
-        &[
-            "kb:uparrow",
-            "kb:downarrow",
-            "kb:pageup",
-            "kb:pagedown",
-            "kb:control+home",
-            "kb:control+end",
-        ],
+        (
+            &[
+                "kb:uparrow",
+                "kb:downarrow",
+                "kb:pageup",
+                "kb:pagedown",
+                "kb:control+home",
+                "kb:control+end",
+            ],
+            KeyUse::Held,
+        ),
         Flags::DEFAULT.resumes_say_all(SayAllMode::Caret),
     ),
     Command::new(
@@ -78,7 +82,10 @@ pub const COMMANDS: &[Command] = &[
         Scope::Focus(Is::EditableText, |focus, press| {
             caret_job(focus, press, TextUnit::Character)
         }),
-        &["kb:leftarrow", "kb:rightarrow", "kb:home", "kb:end"],
+        (
+            &["kb:leftarrow", "kb:rightarrow", "kb:home", "kb:end"],
+            KeyUse::Held,
+        ),
         Flags::DEFAULT,
     ),
     Command::new(
@@ -86,31 +93,37 @@ pub const COMMANDS: &[Command] = &[
         Scope::Focus(Is::EditableText, |focus, press| {
             caret_job(focus, press, TextUnit::Word)
         }),
-        &["kb:control+leftarrow", "kb:control+rightarrow"],
+        (
+            &["kb:control+leftarrow", "kb:control+rightarrow"],
+            KeyUse::Held,
+        ),
         Flags::DEFAULT,
     ),
     // The hook passes these at once, and in any other focus they are no
-    // command (`verbatim_input::selection_bindings`).
+    // command.
     Command::new(
         CommandName::EditableText(Script::Select),
         Scope::Focus(Is::EditableText, select_job),
-        &[
-            "kb:leftarrow+shift",
-            "kb:rightarrow+shift",
-            "kb:control+leftarrow+shift",
-            "kb:control+rightarrow+shift",
-            "kb:shift+uparrow",
-            "kb:downarrow+shift",
-            "kb:control+shift+uparrow",
-            "kb:control+downarrow+shift",
-            "kb:home+shift",
-            "kb:end+shift",
-            "kb:pageup+shift",
-            "kb:pagedown+shift",
-            "kb:control+home+shift",
-            "kb:control+end+shift",
-            "kb:a+control",
-        ],
+        (
+            &[
+                "kb:leftarrow+shift",
+                "kb:rightarrow+shift",
+                "kb:control+leftarrow+shift",
+                "kb:control+rightarrow+shift",
+                "kb:shift+uparrow",
+                "kb:downarrow+shift",
+                "kb:control+shift+uparrow",
+                "kb:control+downarrow+shift",
+                "kb:home+shift",
+                "kb:end+shift",
+                "kb:pageup+shift",
+                "kb:pagedown+shift",
+                "kb:control+home+shift",
+                "kb:control+end+shift",
+                "kb:a+control",
+            ],
+            KeyUse::Observed,
+        ),
         Flags::DEFAULT,
     ),
 ];

@@ -29,6 +29,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
+use verbatim_input::HookTable;
 use verbatim_input::deciding::{
     AltsDown, Decided, FLAG_EXTENDED, FLAG_INJECTED, FLAG_UP, KeyDecider, KeyReads,
 };
@@ -42,7 +43,7 @@ use verbatim_process::panics::{Panicked, catching};
 
 use crate::records::Filled;
 use crate::typed::Typed;
-use crate::{CoreRestart, Effects, ForegroundView, KeyPorts, KeyReport, typed};
+use crate::{CoreRestart, Effects, ForegroundView, KeyPorts, KeyReport, TableInForce, typed};
 
 // `verbatim-input` names Windows' flags without Windows' crate.
 const _: () = assert!(
@@ -61,6 +62,8 @@ pub(crate) struct HookState {
     typing: typed::Typing,
     /// Core's view of the foreground window ([`ForegroundView`]).
     foreground: Arc<ForegroundView>,
+    /// The table it decides keys with ([`TableInForce`]).
+    table: Arc<TableInForce>,
     /// Reads the window in front: `GetForegroundWindow`, a local read, or
     /// a fixed window in tests.
     front: fn() -> HWND,
@@ -85,7 +88,7 @@ impl HookState {
     /// `core_restart` after a panic.
     pub(crate) fn new(
         keys: KeyDecider,
-        (ports, foreground, stamp): Effects,
+        (ports, table, foreground, stamp): Effects,
         typing: typed::Typing,
         core_restart: CoreRestart,
     ) -> Self {
@@ -94,6 +97,7 @@ impl HookState {
             ports,
             typing,
             foreground,
+            table,
             front: || {
                 // SAFETY: a local read with no preconditions.
                 unsafe { GetForegroundWindow() }
@@ -323,6 +327,7 @@ fn decide_transition(
 /// What the decision of a key reads on the hook thread: each a local read,
 /// taking no lock.
 struct LiveReads<'a> {
+    table: &'a TableInForce,
     foreground: &'a ForegroundView,
     front: fn() -> HWND,
     alts: fn() -> AltsDown,
@@ -334,6 +339,14 @@ struct LiveReads<'a> {
 
 impl KeyReads for LiveReads<'_> {
     type Missed = Infallible;
+    type Table<'a>
+        = Arc<HookTable>
+    where
+        Self: 'a;
+
+    fn table(&self) -> Result<Arc<HookTable>, Self::Missed> {
+        Ok(self.table.get())
+    }
 
     fn now(&self) -> Result<u64, Self::Missed> {
         Ok(unix_us())
@@ -554,6 +567,7 @@ fn decide_reading(
     // change is reported ahead of what the key did.
     let alt_was = state.keys.machine().alt_down();
     let reads = LiveReads {
+        table: &state.table,
         foreground: &state.foreground,
         front: state.front,
         alts: state.alts,
@@ -613,13 +627,8 @@ fn decide_reading(
             });
             report_mask(state, mask);
         }
-        Act::Held {
+        Act::Held { gesture, place } => state.ports.report(KeyReport::Held {
             gesture,
-            key,
-            place,
-        } => state.ports.report(KeyReport::Held {
-            gesture,
-            key,
             key_seq,
             pressed_at_us: unix_us(),
             stroke: stroke(place),

@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use std::convert::Infallible;
 
 use verbatim_core_rewrite::Exit;
+use verbatim_core_rewrite::commands::hook_gestures;
 use verbatim_core_rewrite::commands::{Refused, Resolved};
 use verbatim_core_rewrite::{
     ChildKind, DumpAnswer, Effect, FocusWindowRead, Idleness, InUse, Input, Integrity, KeySpeech,
@@ -19,15 +20,13 @@ use verbatim_core_shell_logic::recording::{Answered, Recording};
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::{ExitRead, RunOpened};
 use verbatim_input::{
-    Act, DecisionConfig, DecisionMachine, HoldPermit, HookedKey, KeyEvent, KeyInput, KeySource,
-    KeyboardLayout, RaisedGesture, Tables,
+    Act, DecisionConfig, HoldPermit, HookTable, HookedKey, KeyEvent, KeyInput, KeySource,
+    RaisedGesture, TableGeneration, TestMachine,
 };
 use verbatim_input_windows::{ForegroundView, ViewPublisher};
 use verbatim_log::LineKind;
 use verbatim_model::synth::Wanted;
-use verbatim_model::{
-    GestureId, HookForeground, KeySeq, Pid, Role, TraceId, UtteranceId, WindowHandle,
-};
+use verbatim_model::{HookForeground, KeySeq, Pid, Role, TraceId, UtteranceId, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome, Vitals};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::message::{
@@ -66,11 +65,11 @@ pub(crate) fn defect_lines(run: impl FnOnce()) -> Vec<String> {
 }
 
 /// The keyboard hook's wiring as Core's shell runs it: a decision machine
-/// over the gesture table the hook is started with, each key it decides
+/// over the table of keys the hook is started with, each key it decides
 /// told to Core as the hook tells it ([`HookedKey::for_core`]) and turned
 /// into Core's inputs by the reducer's own records ([`Steps::key`]).
 struct Wiring {
-    machine: DecisionMachine,
+    machine: TestMachine,
     reducer: Reducer,
     last_key: KeySeq,
 }
@@ -82,14 +81,12 @@ impl Wiring {
     /// The hook as the default settings start it, on the desktop layout,
     /// and a new reducer.
     fn new() -> Self {
-        let menu = GestureId::parse("kb:verbatim+v").expect("a gesture");
-        let tables = Tables::for_layout(KeyboardLayout::Desktop, menu);
         let own = ProcessRun {
             pid: Pid::of::<4>(),
             created: 1,
         };
         Self {
-            machine: DecisionMachine::new(DecisionConfig::default(), tables.gesture_map()),
+            machine: TestMachine::new(DecisionConfig::default(), hook_gestures()),
             reducer: Reducer::new(
                 Time(1_000),
                 verbatim_config::Settings::default(),
@@ -112,7 +109,7 @@ impl Wiring {
     /// What the hook tells Core of the key.
     fn hooked(&mut self, vk: u16, extended: bool, pressed: bool) -> Option<HookedKey> {
         let event = KeyEvent::new(vk, extended, pressed);
-        let decision = self.machine.on_test_key(KeyInput::user(event, KEY_AT_US));
+        let decision = self.machine.on_key(KeyInput::user(event, KEY_AT_US));
         if pressed {
             self.last_key = KeySeq::after(self.last_key);
         }
@@ -384,6 +381,14 @@ impl Outside for Commits {
 
     fn publish(&mut self, view: Option<HookForeground>, _: Acted) {
         self.publisher.set(view);
+    }
+
+    fn table_generation(&self) -> TableGeneration {
+        TableGeneration::FIRST
+    }
+
+    fn publish_table(&mut self, table: HookTable, _: Acted) {
+        panic!("no step of these gives the hook a table: {table:?}")
     }
 
     fn applying(
@@ -671,15 +676,13 @@ fn a_caret_key_in_an_edit_field_core_committed_is_held() {
     let permit = HoldPermit::gate(Some(published), false).map_or(HoldPermit::None, |view| {
         HoldPermit::for_window(view, published.window, 0x28, || Ok::<_, Infallible>(false)).unwrap()
     });
-    let menu = GestureId::parse("kb:verbatim+v").expect("a gesture");
-    let tables = Tables::for_layout(KeyboardLayout::Desktop, menu);
-    let mut machine = DecisionMachine::new(DecisionConfig::default(), tables.gesture_map());
+    let mut machine = TestMachine::new(DecisionConfig::default(), hook_gestures());
     let down = KeyInput {
         permit,
         may_mask: published.holds_keys,
         ..KeyInput::user(KeyEvent::new(0x28, true, true), KEY_AT_US)
     };
-    let decision = machine.on_test_key(down);
+    let decision = machine.on_key(down);
     assert!(
         matches!(decision.act, Act::Held { .. }),
         "{published:?}: {decision:?}"

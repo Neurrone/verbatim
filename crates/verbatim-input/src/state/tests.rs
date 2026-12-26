@@ -6,13 +6,14 @@ mod masking;
 mod modifiers;
 mod speech;
 
-use verbatim_model::{CaretMotion, FocusTextKind};
+use verbatim_model::FocusTextKind;
 
 use super::*;
 
 /// Builds a map of bound gestures from raw identifiers.
 fn map_of(ids: &[&str]) -> GestureMap {
-    GestureMap::new(ids.iter().map(|id| GestureId::parse(id).expect("valid id")))
+    let swallowed = |id| (GestureId::parse(id).expect("valid id"), KeyUse::Swallowed);
+    ids.iter().copied().map(swallowed).collect()
 }
 
 /// A decision whole: what it does to speech, what the hook does, and
@@ -90,8 +91,8 @@ fn a_field_holds_caret_keys_and_enter_and_a_terminal_all_but_enter() {
     assert_eq!(permits(FocusTextKind::Terminal, true), [hold, defer]);
 }
 
-fn machine(config: DecisionConfig, ids: &[&str]) -> DecisionMachine {
-    DecisionMachine::new(config, map_of(ids))
+fn machine(config: DecisionConfig, ids: &[&str]) -> TestMachine {
+    TestMachine::new(config, map_of(ids))
 }
 
 fn down(vk: u16, extended: bool) -> KeyEvent {
@@ -114,24 +115,18 @@ const A: u16 = 0x41;
 const CONTROL: u16 = 0x11;
 
 const RIGHT: u16 = 0x27;
-/// Right Arrow's caret key.
-const RIGHT_KEY: CaretKey = CaretKey {
-    motion: CaretMotion::NextCharacter,
-    select: false,
-};
 const X: u16 = 0x58;
 const ESCAPE: u16 = 0x1B;
 
 /// A machine binding Verbatim+Right Arrow, holding Right Arrow and
 /// observing Escape.
-fn holding_machine() -> DecisionMachine {
-    let id = |raw| GestureId::parse(raw).expect("valid id");
-    DecisionMachine::new(
-        DecisionConfig::default(),
-        GestureMap::new([id("kb:rightarrow+verbatim")])
-            .with_observed([id("kb:escape")])
-            .with_held([(id("kb:rightarrow"), RIGHT_KEY)]),
-    )
+fn holding_machine() -> TestMachine {
+    let map = GestureMap::of(&[
+        ("kb:rightarrow+verbatim", KeyUse::Swallowed),
+        ("kb:escape", KeyUse::Observed),
+        ("kb:rightarrow", KeyUse::Held),
+    ]);
+    TestMachine::new(DecisionConfig::default(), map)
 }
 
 /// The user's `event` at `now`, with `permit`.

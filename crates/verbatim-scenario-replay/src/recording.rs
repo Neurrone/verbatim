@@ -246,8 +246,6 @@ pub struct Recording {
 pub enum Unloaded {
     /// Its Core's log holds no line of Core's thread.
     NoCore,
-    /// The keyboard's tables do not parse.
-    Gestures(verbatim_model::GestureParseError),
     /// Core's settings could not be read back from its log.
     Settings(String),
     /// Core's log holds no line of the number its start was asked at.
@@ -258,7 +256,6 @@ impl std::fmt::Display for Unloaded {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NoCore => f.write_str("Core's log holds no line of Core's thread"),
-            Self::Gestures(error) => write!(f, "the keyboard's tables: {error}"),
             Self::Settings(why) => write!(f, "Core's settings: {why}"),
             Self::NoStart(n) => write!(f, "Core's log holds no line {n} to start at"),
         }

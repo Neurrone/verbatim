@@ -119,8 +119,8 @@ mod tests {
     use verbatim_model::GestureId;
 
     use super::*;
-    use crate::state::{DecisionConfig, DecisionMachine, KeyInput};
-    use crate::{KeySpeechEffect, KeyboardLayout, Tables};
+    use crate::state::{DecisionConfig, KeyInput};
+    use crate::{GestureMap, KeySpeechEffect, TestMachine};
 
     /// Left Control, which Verbatim taps itself to take the foreground.
     const VK_LCONTROL: u16 = 0xA2;
@@ -128,9 +128,7 @@ mod tests {
     /// What Core is told of a Left Control press and its release, sent by
     /// `source`, as the hook decides them with no hook view.
     fn control_tap(source: KeySource) -> Vec<Option<HookedKey>> {
-        let menu = GestureId::parse("kb:verbatim+v").expect("a gesture");
-        let tables = Tables::for_layout(KeyboardLayout::Desktop, menu);
-        let mut machine = DecisionMachine::new(DecisionConfig::default(), tables.gesture_map());
+        let mut machine = TestMachine::new(DecisionConfig::default(), GestureMap::of(&[]));
         [true, false]
             .into_iter()
             .map(|pressed| {
@@ -148,12 +146,10 @@ mod tests {
 
     /// Every report reads back from Core's `take` line as it was told, a
     /// key whole: its event and its whole decision, a gesture with its
-    /// mask's places and a key held with its caret key among them, so a
+    /// mask's places and a held key among them, so a
     /// replay from a checkpoint gives Core the key the hook gave.
     #[test]
     fn every_report_reads_back_whole() {
-        use verbatim_model::{CaretKey, CaretMotion};
-
         use crate::{PressReport, RaisedGesture, ToggleKey};
 
         let gesture = RaisedGesture {
@@ -183,14 +179,7 @@ mod tests {
                 Some(KeySpeechEffect::Cancel),
             )),
             FromHook::Key(decided(
-                Act::Held {
-                    gesture,
-                    key: CaretKey {
-                        motion: CaretMotion::PreviousCharacter,
-                        select: true,
-                    },
-                    place: 4,
-                },
+                Act::Held { gesture, place: 4 },
                 Some(KeySpeechEffect::TogglePause),
             )),
             FromHook::Key(decided(

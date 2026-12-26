@@ -90,7 +90,7 @@ impl Windows for NoWindows {
     }
 }
 
-fn start(pipe: &str) -> Result<CoreShell<NoWindows, Detached>, Unstarted> {
+pub(super) fn start(pipe: &str) -> Result<CoreShell<NoWindows, Detached>, Unstarted> {
     start_with(pipe, Dumps::untraced(), Detached::attach)
 }
 
@@ -457,6 +457,14 @@ impl Devices for Noting {
 
     fn publish(&self, view: Option<verbatim_model::HookForeground>) {
         self.note(format!("publish {view:?}"));
+    }
+
+    fn table_generation(&self) -> verbatim_input::TableGeneration {
+        verbatim_input::TableGeneration::FIRST
+    }
+
+    fn publish_table(&self, table: verbatim_input::HookTable) {
+        self.note(format!("table {}", table.generation));
     }
 
     fn stop_keys(&mut self) {

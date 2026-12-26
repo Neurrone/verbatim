@@ -8,16 +8,17 @@ use std::num::NonZeroU32;
 use verbatim_config::Settings;
 #[cfg(doc)]
 use verbatim_config::{ConfigValue, Loaded};
-use verbatim_core_rewrite::features::gui::SHOW_GUI;
+use verbatim_core_rewrite::commands::hook_gestures;
 use verbatim_core_rewrite::{Integrity, Reducer};
-use verbatim_input::{DecisionConfig, Tables};
+use verbatim_input::{DecisionConfig, HookTable};
 use verbatim_log::Category;
 use verbatim_model::pids::{BadPids, IGNORE_PIDS_ENV, parse_pids};
-use verbatim_model::{GestureId, GestureParseError, Message, Pid};
+use verbatim_model::{Message, Pid};
 use verbatim_protocol::peer::{ProcessRun, Time};
-use verbatim_windows_calls::api::{ProcessApi, Turn, Turns, Witnessed};
+use verbatim_windows_calls::api::{Hands, ProcessApi, Turn, Turns, Witnessed};
 use verbatim_windows_calls::utf16::Utf16;
 
+use crate::act::{Act, Acted};
 use crate::{RunOpened, Windows};
 use verbatim_windows_calls::start::CoreStart;
 
@@ -147,35 +148,34 @@ pub enum BadReadyName {
 #[derive(Debug)]
 pub struct KeysStart {
     config: DecisionConfig,
-    tables: Tables,
+    table: HookTable,
 }
 
 impl KeysStart {
     /// The hook as `settings` configure it: the Verbatim modifier keys,
-    /// NVDA's two speech interrupt settings and the keyboard layout.
-    ///
-    /// # Errors
-    ///
-    /// The error of a gesture name that does not parse, a defect.
-    pub fn new(settings: &Settings) -> Result<Self, GestureParseError> {
+    /// and NVDA's two speech interrupt settings; and its first table, of
+    /// every command Core has.
+    #[must_use]
+    pub fn new(settings: &Settings) -> Self {
         let keyboard = &settings.keyboard;
-        // The menu's gesture, which the hook swallows, is Core's command's.
-        let menu = GestureId::parse(SHOW_GUI)?;
-        Ok(Self {
+        Self {
             config: DecisionConfig {
                 keys: settings.verbatim_keys,
                 interrupt_for_characters: keyboard.speech_interrupt_for_characters,
                 interrupt_for_enter: keyboard.speech_interrupt_for_enter,
                 ..DecisionConfig::default()
             },
-            tables: Tables::for_layout(keyboard.layout, menu),
-        })
+            table: HookTable::first(hook_gestures()),
+        }
     }
 
-    /// The decision machine's configuration and the gesture tables.
-    #[must_use]
-    pub fn into_parts(self) -> (DecisionConfig, Tables) {
-        (self.config, self.tables)
+    /// The decision machine's configuration and the first table, whose line it
+    /// writes by `by` first: there is no other way to either, so no hook is
+    /// installed with a table the recording lacks.
+    pub fn tell(self, by: &impl Hands) -> (DecisionConfig, HookTable) {
+        // Its line is all that is made of it here: the hook is not there yet.
+        let _: Acted = Act::HookTable(self.table.clone()).told(by);
+        (self.config, self.table)
     }
 }
 

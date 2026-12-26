@@ -1,13 +1,11 @@
 //! Which keys cancel speech, and which are reported as typing.
 
-use verbatim_model::GestureId;
-
 use super::{
     A, ALT, CAPS, CONTROL, INSERT, LEFT_SHIFT, LEFT_WINDOWS, START, V, decided, down, key, machine,
     ms, passes, raised, up,
 };
-use crate::map::GestureMap;
-use crate::state::DecisionMachine;
+use crate::map::{GestureMap, KeyUse};
+use crate::state::TestMachine;
 use crate::state::decision::{Act, DecisionConfig, KeyInput, KeySpeechEffect, PressReport};
 
 /// NVDA's `isModifier` (`keyboardHandler.py` 553 to 554): the Verbatim
@@ -195,9 +193,11 @@ fn with_num_lock_on_numpad_plus_types_its_character() {
 
 #[test]
 fn an_observed_gesture_passes_and_is_reported() {
-    let map = GestureMap::new([GestureId::parse("kb:v+verbatim").expect("valid id")])
-        .with_observed([GestureId::parse("kb:leftarrow").expect("valid id")]);
-    let mut m = DecisionMachine::new(DecisionConfig::default(), map);
+    let map = GestureMap::of(&[
+        ("kb:v+verbatim", KeyUse::Swallowed),
+        ("kb:leftarrow", KeyUse::Observed),
+    ]);
+    let mut m = TestMachine::new(DecisionConfig::default(), map);
     let t = START;
     let left = 0x25;
     let decision = m.on_key(key(down(left, true), t));

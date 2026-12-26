@@ -3,7 +3,7 @@
 //! Every rule about what a keystroke means to Verbatim lives here, and
 //! nothing here touches the operating system: the machine turns a stream of
 //! [`KeyEvent`]s into swallow-or-pass [`Decision`]s and emitted gestures,
-//! driven only by its configuration, the gesture map it owns, and the time
+//! driven only by its configuration, and the gesture map and the time
 //! the caller gives with each key. The hook thread (in `verbatim-input-windows`) is the thin
 //! imperative shell that feeds it real events, which is what lets the whole
 //! of Verbatim's keyboard behaviour be exercised by ordinary unit tests with
@@ -18,11 +18,11 @@ mod decision;
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
-use verbatim_model::{CaretKey, CoreResponsiveness, GestureId, KeyPart};
+use verbatim_model::{CoreResponsiveness, GestureId, KeyPart};
 
 use crate::deciding::AltsDown;
 use crate::keys;
-use crate::map::GestureMap;
+use crate::map::{GestureMap, KeyUse};
 use crate::{KeyEvent, ToggleKey};
 
 pub use decision::{
@@ -41,8 +41,8 @@ const VK_INSERT: u16 = 0x2D;
 enum Pressed {
     /// It passes, raising nothing.
     Pass,
-    /// It passes, completing an observed gesture.
-    Observed(GestureId),
+    /// It passes, completing a gesture that is told to Core or held.
+    Watched(GestureId, Watched),
     /// The Verbatim modifier's own press, passed in share mode.
     Shared,
     /// It is swallowed, raising nothing.
@@ -51,13 +51,24 @@ enum Pressed {
     Emit(RaisedGesture),
 }
 
+/// What a gesture whose key is not swallowed has its key do: every
+/// [`KeyUse`] but [`KeyUse::Swallowed`].
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Watched {
+    /// [`KeyUse::Held`]'s.
+    Held,
+    /// [`KeyUse::HeldOnly`]'s.
+    HeldOnly,
+    /// [`KeyUse::Observed`]'s.
+    Observed,
+}
+
 /// Where a transition goes, as [`DecisionMachine::place`] decides it.
 enum Placed {
     /// Swallowed.
     Swallow,
-    /// A caret key's press held back with its place, the observed gesture
-    /// it completed and its caret key.
-    Hold(u32, GestureId, CaretKey),
+    /// A press held back with its place and the gesture it completed.
+    Hold(u32, GestureId),
     /// Reaching the application, now or deferred to its place.
     Reach(Option<u32>),
 }
@@ -234,9 +245,10 @@ impl LoneModifier {
 /// Construct one with [`DecisionMachine::new`], then call
 /// `on_key` for every raw key transition, which
 /// [`KeyDecider`](crate::KeyDecider) does. The
-/// machine owns its [`GestureMap`], given at construction, and reads no
-/// clock, trace id or shared state: the time, Num Lock, the key's source
-/// and Core's permit come with each key ([`KeyInput`]).
+/// machine keeps no [`GestureMap`] and reads no clock, trace id or shared
+/// state: the map in force, by which it decides the whole key, and the time,
+/// Num Lock, the key's source and Core's permit ([`KeyInput`]) come with
+/// each key.
 ///
 /// # The rules
 ///
@@ -268,7 +280,7 @@ impl LoneModifier {
 /// - While Core's thread has run past the Core activity limit
 ///   ([`CoreResponsiveness::Unresponsive`], `docs/design/containment.md`,
 ///   section 3.1), a key of the user's with nothing among the unsent keys
-///   reaches the application now, the gesture map unread, and its release
+///   reaches the application now, the table of keys unread, and its release
 ///   reaches it when its press did; one with a transition among them is
 ///   deferred behind them, its release swallowed if its press was held.
 ///   Modifier tracking, the double tap, key numbering and the press's
@@ -297,7 +309,6 @@ impl LoneModifier {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecisionMachine {
     config: DecisionConfig,
-    map: GestureMap,
     /// Every key seen go down and not yet come up, with what its presses
     /// did; the modifiers held are those among them acting as one.
     keys_down: BTreeMap<KeyCode, KeyDown>,
@@ -316,13 +327,11 @@ pub struct DecisionMachine {
 }
 
 impl DecisionMachine {
-    /// Creates a machine with the given configuration, deciding against the
-    /// gestures of `map`.
+    /// Creates a machine with the given configuration.
     #[must_use]
-    pub fn new(config: DecisionConfig, map: GestureMap) -> Self {
+    pub fn new(config: DecisionConfig) -> Self {
         Self {
             config,
-            map,
             keys_down: BTreeMap::new(),
             lone_modifier: LoneModifier::Idle,
             unsent: VecDeque::new(),
@@ -333,7 +342,7 @@ impl DecisionMachine {
 
     /// Decides one key transition whole, and returns its verdict with what
     /// it reports.
-    pub(crate) fn on_key(&mut self, input: KeyInput) -> Decision {
+    pub(crate) fn on_key(&mut self, input: KeyInput, map: &GestureMap) -> Decision {
         let KeyInput {
             event,
             now,
@@ -348,7 +357,7 @@ impl DecisionMachine {
         }
         let (speech, pressed, modifier) = if event.pressed {
             let speech = self.speech_effect(event);
-            let (pressed, modifier) = self.on_press(event, now, num_lock);
+            let (pressed, modifier) = self.on_press(event, (now, num_lock), map);
             (speech, pressed, modifier)
         } else {
             self.on_release(event, now);
@@ -359,11 +368,13 @@ impl DecisionMachine {
         let user = source == KeySource::User;
         let speech = speech.filter(|_| user);
         let held = match &pressed {
-            Pressed::Observed(gesture) if user && permit == HoldPermit::HoldAndDefer => {
-                self.map.holds(gesture).map(|key| (gesture.clone(), key))
+            Pressed::Watched(gesture, Watched::Held | Watched::HeldOnly)
+                if user && permit == HoldPermit::HoldAndDefer =>
+            {
+                Some(gesture.clone())
             }
             Pressed::Pass
-            | Pressed::Observed(_)
+            | Pressed::Watched(..)
             | Pressed::Shared
             | Pressed::Swallow
             | Pressed::Emit(_) => None,
@@ -380,9 +391,8 @@ impl DecisionMachine {
                 Act::Gesture { gesture, mask }
             }
             (_, Placed::Swallow) => Act::Swallowed,
-            (_, Placed::Hold(place, gesture, key)) => Act::Held {
+            (_, Placed::Hold(place, gesture)) => Act::Held {
                 gesture: RaisedGesture { gesture },
-                key,
                 place,
             },
             (Pressed::Shared, Placed::Reach(place)) => Act::Shared { place },
@@ -391,11 +401,11 @@ impl DecisionMachine {
                 // passes as the text it types, reported as any unobserved
                 // key.
                 let observed = match pressed {
-                    Pressed::Observed(gesture) if user && !self.map.holds_only(&gesture) => {
+                    Pressed::Watched(gesture, Watched::Held | Watched::Observed) if user => {
                         Some(RaisedGesture { gesture })
                     }
                     Pressed::Pass
-                    | Pressed::Observed(_)
+                    | Pressed::Watched(..)
                     | Pressed::Shared
                     | Pressed::Swallow
                     | Pressed::Emit(_) => None,
@@ -477,19 +487,6 @@ impl DecisionMachine {
                 .any(|(key, down)| generic_modifier_name(key.0) == Some(name) && down.reached)
         };
         reached(ALT) || reached(WINDOWS) || (reached(CONTROL) && reached(SHIFT))
-    }
-
-    /// [`Self::on_key`], for the tests of the crates that take its decisions,
-    /// which only a dev-dependency's `fixtures` gives.
-    #[cfg(any(test, feature = "fixtures"))]
-    pub fn on_test_key(&mut self, input: KeyInput) -> Decision {
-        self.on_key(input)
-    }
-
-    /// [`Self::passed_on`], for a test, as [`Self::on_test_key`] is.
-    #[cfg(any(test, feature = "fixtures"))]
-    pub fn test_passed_on(&mut self, place: u32) {
-        self.passed_on(place);
     }
 
     /// Whether either Alt key is down, as the transitions the machine
@@ -589,7 +586,7 @@ impl DecisionMachine {
 
     /// Where a transition the rules above passed or swallowed goes,
     /// recording what it did to its key: a caret key's press is held while the
-    /// permit lets it be (`held`, its gesture and caret key); any other
+    /// permit lets it be (`held`, its gesture); any other
     /// transition that would pass is deferred while a transition waits
     /// to be sent and the permit lets it be, unless it is a lock key or
     /// Verbatim's own; a release is swallowed while no press of its key has
@@ -600,7 +597,7 @@ impl DecisionMachine {
         source: KeySource,
         permit: HoldPermit,
         swallowed: bool,
-        held: Option<(GestureId, CaretKey)>,
+        held: Option<GestureId>,
     ) -> Placed {
         let key: KeyCode = (event.vk, event.extended);
         if event.pressed {
@@ -611,8 +608,8 @@ impl DecisionMachine {
             // A held press is sent again with its own release, so it
             // leaves nothing of this key down in the application.
             down.reached = held.is_none();
-            if let Some((gesture, caret)) = held {
-                return Placed::Hold(self.queue(Unsent::Held(key)), gesture, caret);
+            if let Some(gesture) = held {
+                return Placed::Hold(self.queue(Unsent::Held(key)), gesture);
             }
         } else if self
             .keys_down
@@ -696,7 +693,12 @@ impl DecisionMachine {
     /// Decides a key-down in three steps: what part the key plays, where that
     /// leaves the lone-modifier lifecycle, and what chord it completes; and
     /// says whether the key is a modifier.
-    fn on_press(&mut self, event: KeyEvent, now: u64, num_lock: bool) -> (Pressed, bool) {
+    fn on_press(
+        &mut self,
+        event: KeyEvent,
+        (now, num_lock): (u64, bool),
+        map: &GestureMap,
+    ) -> (Pressed, bool) {
         let key: KeyCode = (event.vk, event.extended);
 
         // Step one: the key's part in this press. A modifier key whose press
@@ -713,7 +715,7 @@ impl DecisionMachine {
         self.lone_modifier = LoneModifier::after_press(key, hands_to_os, role);
         let modifier = role == KeyRole::Modifier || is_normal_modifier(event.vk);
         (
-            self.chord(event, key, role, hands_to_os, num_lock),
+            self.chord((event, key), role, (hands_to_os, num_lock), map),
             modifier,
         )
     }
@@ -722,11 +724,10 @@ impl DecisionMachine {
     /// completes, and decides.
     fn chord(
         &mut self,
-        event: KeyEvent,
-        key: KeyCode,
+        (event, key): (KeyEvent, KeyCode),
         role: KeyRole,
-        hands_to_os: bool,
-        num_lock: bool,
+        (hands_to_os, num_lock): (bool, bool),
+        map: &GestureMap,
     ) -> Pressed {
         // Step three: name the key, build the chord it completes, and decide.
         let main_name = match role {
@@ -744,9 +745,13 @@ impl DecisionMachine {
         }
 
         let gesture = self.build_gesture(key, main_name);
-        if self.map.contains(&gesture) {
-            return Pressed::Emit(RaisedGesture { gesture });
-        }
+        let watched = match map.use_of(&gesture) {
+            Some(KeyUse::Swallowed) => return Pressed::Emit(RaisedGesture { gesture }),
+            Some(KeyUse::Held) => Some(Watched::Held),
+            Some(KeyUse::HeldOnly) => Some(Watched::HeldOnly),
+            Some(KeyUse::Observed) => Some(Watched::Observed),
+            None => None,
+        };
 
         // Nothing bound.
         // A companion key that completes no gesture reaches
@@ -768,10 +773,7 @@ impl DecisionMachine {
         if hands_to_os && self.config.keys.share_modifier {
             return Pressed::Shared;
         }
-        if self.map.observes(&gesture) || self.map.holds_only(&gesture) {
-            return Pressed::Observed(gesture);
-        }
-        Pressed::Pass
+        watched.map_or(Pressed::Pass, |watched| Pressed::Watched(gesture, watched))
     }
 
     /// Decides a key-up: where the release leaves the lone-modifier
@@ -801,6 +803,18 @@ impl DecisionMachine {
         (self.config.keys.caps_lock && vk == VK_CAPITAL)
             || (self.config.keys.insert && vk == VK_INSERT && extended)
             || (self.config.keys.numpad_insert && vk == VK_INSERT && !extended)
+    }
+
+    /// The gesture `event`'s key completes with the modifiers down, whatever is
+    /// done with it; none for a key with no name.
+    #[must_use]
+    pub fn gesture_of(&self, event: KeyEvent) -> Option<GestureId> {
+        let key = (event.vk, event.extended);
+        match self.role_of(key, false) {
+            KeyRole::Modifier => Some(self.build_gesture(key, keys::VERBATIM_MODIFIER_NAME)),
+            KeyRole::Named(name) => Some(self.build_gesture(key, name)),
+            KeyRole::Unnamed => None,
+        }
     }
 
     /// Builds the normalized gesture identifier for the key going down, from
@@ -888,6 +902,53 @@ fn is_numpad_operator(vk: u16) -> bool {
 /// Whether the virtual key is one of the normal (non-Verbatim) modifiers.
 fn is_normal_modifier(vk: u16) -> bool {
     generic_modifier_name(vk).is_some()
+}
+
+/// A machine with the one map it decides every key by, for a test. A test
+/// outside this crate steps a machine by it alone, which only a
+/// dev-dependency's `fixtures` gives.
+#[cfg(any(test, feature = "fixtures"))]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TestMachine {
+    machine: DecisionMachine,
+    /// The map.
+    pub map: GestureMap,
+}
+
+#[cfg(any(test, feature = "fixtures"))]
+impl TestMachine {
+    /// A machine configured by `config`, deciding by `map`.
+    #[must_use]
+    pub fn new(config: DecisionConfig, map: GestureMap) -> Self {
+        let machine = DecisionMachine::new(config);
+        Self { machine, map }
+    }
+
+    /// Decides one key transition.
+    pub fn on_key(&mut self, input: KeyInput) -> Decision {
+        self.machine.on_key(input, &self.map)
+    }
+
+    /// A key Verbatim passed on itself, up to `place`, reached the hook.
+    pub fn passed_on(&mut self, place: u32) {
+        self.machine.passed_on(place);
+    }
+}
+
+#[cfg(any(test, feature = "fixtures"))]
+impl std::ops::Deref for TestMachine {
+    type Target = DecisionMachine;
+
+    fn deref(&self) -> &DecisionMachine {
+        &self.machine
+    }
+}
+
+#[cfg(any(test, feature = "fixtures"))]
+impl std::ops::DerefMut for TestMachine {
+    fn deref_mut(&mut self) -> &mut DecisionMachine {
+        &mut self.machine
+    }
 }
 
 #[cfg(test)]

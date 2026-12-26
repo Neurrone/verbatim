@@ -3,8 +3,8 @@
 //! but a key with a transition among the unsent keys waits behind them.
 
 use super::{
-    A, CAPS, HOLD, RIGHT, RIGHT_KEY, START, X, decided, deferred, down, holding_machine, key,
-    passes, raised, up, with,
+    A, CAPS, HOLD, RIGHT, START, X, decided, deferred, down, holding_machine, key, passes, raised,
+    up, with,
 };
 use crate::state::decision::{Act, KeySpeechEffect, PressReport};
 
@@ -13,7 +13,7 @@ use crate::state::decision::{Act, KeySpeechEffect, PressReport};
 const AROUND: Act = passes(PressReport::Nothing);
 
 /// With nothing unsent, an unresponsive Core's keys reach the application
-/// with the gesture map unread: the Verbatim modifier and a bound gesture
+/// with the table of keys unread: the Verbatim modifier and a bound gesture
 /// pass, each press still cancelling speech, where a responsive Core's
 /// would be swallowed and raised. The modifier is still tracked, so a key
 /// once Core keeps up again completes the chord.
@@ -60,12 +60,11 @@ fn with_nothing_unsent_keys_pass_around_an_unresponsive_core() {
 /// held key's auto-repeat waits behind them too, and with it its release.
 #[test]
 fn a_key_with_a_transition_unsent_still_waits_behind_it() {
-    let start = |m: &mut crate::state::DecisionMachine| {
+    let start = |m: &mut crate::state::TestMachine| {
         assert_eq!(
             m.on_key(with(HOLD, down(RIGHT, true), START)).act,
             Act::Held {
                 gesture: raised("kb:rightarrow"),
-                key: RIGHT_KEY,
                 place: 1
             }
         );
@@ -143,7 +142,6 @@ fn a_held_keys_release_is_swallowed_around_core() {
         m.on_key(with(HOLD, down(RIGHT, true), START)).act,
         Act::Held {
             gesture: raised("kb:rightarrow"),
-            key: RIGHT_KEY,
             place: 1
         }
     );

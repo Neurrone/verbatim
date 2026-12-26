@@ -13,6 +13,8 @@ mod binding;
 use std::time::Duration;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use verbatim_input::{GestureMap, KeyUse};
+use verbatim_model::GestureId;
 use verbatim_protocol::peer::{EventKind, Time};
 
 use super::cx::Cx;
@@ -40,6 +42,8 @@ pub struct Command {
     scope: Scope,
     /// Its gestures, each as [`GestureId::as_str`](verbatim_model::GestureId::as_str) gives it.
     gestures: &'static [&'static str],
+    /// What the hook does with its gestures' keys.
+    at_hook: KeyUse,
     /// How the machinery treats it.
     flags: Flags,
 }
@@ -55,20 +59,32 @@ pub(crate) fn named(name: CommandName) -> Option<&'static Command> {
 
 impl Command {
     /// The command `name`, which applies as `scope` says, run by `gestures`,
-    /// each as [`GestureId::as_str`](verbatim_model::GestureId::as_str) gives it, and treated as `flags` say.
+    /// each as [`GestureId::as_str`](verbatim_model::GestureId::as_str) gives it, whose keys the
+    /// hook treats as `at_hook` says, and treated as `flags` say.
+    ///
+    /// Only a command that applies everywhere is
+    /// [`KeyUse::Swallowed`]: its key is taken from the application before
+    /// Core knows whether the command applies.
     #[must_use]
     pub const fn new(
         name: CommandName,
         scope: Scope,
-        gestures: &'static [&'static str],
+        (gestures, at_hook): (&'static [&'static str], KeyUse),
         flags: Flags,
     ) -> Self {
         Self {
             name,
             scope,
             gestures,
+            at_hook,
             flags,
         }
+    }
+
+    /// What the hook does with its gestures' keys.
+    #[must_use]
+    pub const fn at_hook(&self) -> KeyUse {
+        self.at_hook
     }
 
     /// Its gestures, each as [`GestureId::as_str`](verbatim_model::GestureId::as_str) gives it.
@@ -84,6 +100,28 @@ impl Command {
     pub(crate) const fn name(&self) -> CommandName {
         self.name
     }
+}
+
+/// The hook's gestures: every command's, with the use the command states, so
+/// that the hook acts on no key Core has no command for. A test over every
+/// command checks that each gesture parses and has one use.
+// TODO(port): the keyboard layout, once a command's gestures differ by it.
+#[must_use]
+pub fn hook_gestures() -> GestureMap {
+    let commands = features::COMMANDS.iter().flat_map(|layer| layer.iter());
+    let gestures = commands.flat_map(|command| {
+        let parsed = command.gestures.iter().map(|raw| GestureId::parse(raw));
+        parsed.flatten().map(|gesture| (gesture, command.at_hook))
+    });
+    gestures.collect()
+}
+
+/// The commands `gesture` runs, by name, for a report.
+#[must_use]
+pub fn run_by(gesture: &str) -> Vec<CommandName> {
+    let commands = features::COMMANDS.iter().flat_map(|layer| layer.iter());
+    let run = commands.filter(|command| command.gestures.contains(&gesture));
+    run.map(|command| command.name).collect()
 }
 
 /// Where a command applies, and the job it makes there. `None` says "not
@@ -429,6 +467,7 @@ static FIXTURE: Command = Command {
     name: CommandName::Probe(0),
     scope: Scope::Global("fixture", |_cx, _press| Box::pin(async { Ok(()) })),
     gestures: &[],
+    at_hook: KeyUse::Swallowed,
     flags: Flags::DEFAULT,
 };
 

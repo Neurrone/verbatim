@@ -53,6 +53,7 @@ impl Core {
         }
         shell.ignored = read.shell.ignored;
         shell.renderer = read.shell.renderer;
+        shell.table = read.shell.table;
         shell.recording = read.shell.recording;
         shell.world.borrow_mut().start_at(place);
         shell.begin(self.thread, place);

@@ -66,6 +66,7 @@ pub mod report;
 mod restoring;
 pub mod speech;
 mod starts;
+pub mod tables;
 pub mod whole;
 pub mod world;
 
@@ -275,8 +276,7 @@ impl Replay {
             world,
             started,
             (from, options.restore_at_quiet),
-        )
-        .map_err(Unloaded::Gestures)?;
+        );
         core.break_in(options.drop_pipes_at);
         let speech = processes.get(at).and_then(|process| {
             let restores = options.restore_at_quiet;

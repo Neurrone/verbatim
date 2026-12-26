@@ -136,6 +136,7 @@ impl Shell for Recording {
             | Effect::Started(_)
             | Effect::Answer(_)
             | Effect::ShowMenu
+            | Effect::KeyTable(_)
             | Effect::Save(_)
             | Effect::Play(..)
             | Effect::Gesture(..)) => format!("{other:?}")

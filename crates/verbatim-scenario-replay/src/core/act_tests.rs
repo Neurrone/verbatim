@@ -10,6 +10,7 @@ use verbatim_core_rewrite::{ChildKind, Effect, LaunchTicket};
 use verbatim_core_shell_logic::act::Act;
 use verbatim_core_shell_logic::inbox::{Item, Waking};
 use verbatim_core_shell_logic::serve::{Shell, Taken};
+use verbatim_input::{GestureMap, HookTable, KeyUse, TableGeneration};
 use verbatim_model::{FocusTextKind, HookForeground, Pid, WindowHandle};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{NonEmpty, PeerGeneration, ProcessRun, RequestNumber, Time};
@@ -50,12 +51,21 @@ fn view(focus_text: FocusTextKind) -> Act {
     }))
 }
 
+/// The hook's second table, of `gestures`.
+fn table(gestures: &[(&str, KeyUse)]) -> Act {
+    Act::HookTable(HookTable {
+        generation: TableGeneration::FIRST.next(),
+        gestures: GestureMap::of(gestures),
+    })
+}
+
 /// Has `core` do `act` by its shell's shared body, as a step of its loop does.
 fn does(core: &mut Core, act: Act) {
     let effect = match act {
         Act::Launch { generation, kind } => Effect::Launch(LaunchTicket::fixture(generation), kind),
         Act::EndChild { generation, why } => Effect::EndChild(generation, why),
         Act::Watch(run) => Effect::Watch(NonEmpty::of(run, [])),
+        Act::HookTable(table) => Effect::KeyTable(table.gestures),
         Act::HookView(view) => return Shell::publish(&mut core.shell, view, &core.turns),
         Act::StopKeys => {
             let State::Running(reducer) = &core.state else {
@@ -86,7 +96,7 @@ fn listed(recorded: &[Act], done: &[Act]) -> (usize, usize, bool) {
     };
     listed_of(records, |core| {
         for act in done {
-            does(core, *act);
+            does(core, act.clone());
         }
     })
 }
@@ -139,11 +149,18 @@ fn acts_done_as_recorded_list_nothing() {
         view(FocusTextKind::None),
         end(OTHER, EndWhy::Unwanted),
         watch(1),
+        table(&[("kb:a", KeyUse::Held)]),
         Act::StopKeys,
     ];
     assert_eq!(listed(&recorded, &recorded), (0, 0, false));
     let [first, ..] = recorded;
-    assert_eq!(listed(&[first], &[first, first]), (0, 0, false));
+    assert_eq!(
+        listed(
+            std::slice::from_ref(&first),
+            &[first.clone(), first.clone()]
+        ),
+        (0, 0, false)
+    );
 }
 
 /// An act that differs from its line is a departure: another child ended, or
@@ -162,7 +179,7 @@ fn an_act_that_differs_departs() {
         (view(FocusTextKind::Field), Act::StopKeys),
         (watch(1), watch(2)),
     ] {
-        let listed = listed(&[recorded], &[done]);
+        let listed = listed(&[recorded], std::slice::from_ref(&done));
         assert_eq!(listed, (0, 1, false), "{done:?}");
     }
 }
@@ -176,11 +193,16 @@ fn an_extra_or_a_missing_act_is_listed() {
         end(GENERATION, EndWhy::Hung),
         view(FocusTextKind::Field),
         watch(1),
+        table(&[]),
         Act::StopKeys,
     ] {
-        let (misses, departures, unused) = listed(&[], &[act]);
+        let (misses, departures, unused) = listed(&[], std::slice::from_ref(&act));
         assert_eq!((misses + departures, unused), (1, false), "{act:?}");
-        assert_eq!(listed(&[act], &[]), (0, 0, true), "{act:?}");
+        assert_eq!(
+            listed(std::slice::from_ref(&act), &[]),
+            (0, 0, true),
+            "{act:?}"
+        );
     }
 }
 

@@ -5,8 +5,8 @@
 use std::time::Duration;
 
 use verbatim_input::{
-    DecisionConfig, DecisionMachine, GestureMap, HoldPermit, HookedKey, KeyEvent, KeyInput,
-    KeySource,
+    DecisionConfig, GestureMap, HoldPermit, HookedKey, KeyEvent, KeyInput, KeySource, KeyUse,
+    TestMachine,
 };
 use verbatim_model::stroke::Modifier;
 use verbatim_model::{GestureId, KeySeq, Role};
@@ -45,7 +45,7 @@ static LAYERS: &[Command] = &[
     Command::new(
         CommandName::Probe(1),
         Scope::Focus(Is::EditableText, |_focus, _press| None),
-        &["kb:a"],
+        (&["kb:a"], KeyUse::Swallowed),
         Flags::DEFAULT,
     ),
     Command::new(
@@ -53,7 +53,7 @@ static LAYERS: &[Command] = &[
         Scope::Focus(Is::EditableText, |_focus, press| {
             Some(job("edit field", press))
         }),
-        &["kb:a", "kb:e"],
+        (&["kb:a", "kb:e"], KeyUse::Swallowed),
         Flags::DEFAULT,
     ),
     Command::new(
@@ -66,19 +66,19 @@ static LAYERS: &[Command] = &[
             };
             Some(job(name, press))
         }),
-        &["kb:a", "kb:b"],
+        (&["kb:a", "kb:b"], KeyUse::Swallowed),
         Flags::DEFAULT,
     ),
     Command::new(
         CommandName::Probe(4),
         Scope::Profiles("profiles", |_cx, _press| Box::pin(async { Ok(()) })),
-        &["kb:a", "kb:c"],
+        (&["kb:a", "kb:c"], KeyUse::Swallowed),
         Flags::DEFAULT,
     ),
     Command::new(
         CommandName::Probe(5),
         Scope::Global("global", |_cx, _press| Box::pin(async { Ok(()) })),
-        &["kb:a", "kb:c", "kb:d", "kb:shift"],
+        (&["kb:a", "kb:c", "kb:d", "kb:shift"], KeyUse::Swallowed),
         Flags::DEFAULT,
     ),
     Command::new(
@@ -90,7 +90,7 @@ static LAYERS: &[Command] = &[
             };
             Some(job(name, press))
         }),
-        &["kb:y"],
+        (&["kb:y"], KeyUse::Swallowed),
         Flags::DEFAULT,
     ),
 ];
@@ -360,13 +360,13 @@ pub(super) static COUNTED: &[Command] = &[
     Command::new(
         CommandName::Probe(1),
         Scope::Global("a", |_cx, _press| Box::pin(async { Ok(()) })),
-        &[],
+        (&[], KeyUse::Swallowed),
         Flags::DEFAULT,
     ),
     Command::new(
         CommandName::Probe(2),
         Scope::Global("b", |_cx, _press| Box::pin(async { Ok(()) })),
-        &[],
+        (&[], KeyUse::Swallowed),
         Flags::DEFAULT,
     ),
 ];
@@ -452,7 +452,10 @@ fn a_command_run_again_within_the_timeout_is_counted() {
 #[track_caller]
 fn typed(keys: &[(u16, bool)]) -> Did {
     let gesture = GestureId::parse("kb:t+verbatim").expect("a gesture");
-    let mut machine = DecisionMachine::new(DecisionConfig::default(), GestureMap::new([gesture]));
+    let mut machine = TestMachine::new(
+        DecisionConfig::default(),
+        GestureMap::from_iter([(gesture, KeyUse::Swallowed)]),
+    );
     let mut rig = Rig::new();
     let mut said = rig.done();
     let mut key = KeySeq::NONE_YET;
@@ -465,7 +468,7 @@ fn typed(keys: &[(u16, bool)]) -> Did {
             injected: false,
             pressed,
         };
-        let decision = machine.on_test_key(KeyInput {
+        let decision = machine.on_key(KeyInput {
             event,
             now: rig.now.0,
             num_lock: false,
@@ -747,6 +750,40 @@ fn every_commands_gestures_are_written_normalized() {
         for raw in command.gestures() {
             assert_eq!(gesture(raw).as_str(), *raw, "{raw}");
         }
+    }
+}
+
+/// Every command's gesture has the use its command states, so no gesture has
+/// two; the hook's table holds those and no other, and swallows no key of an
+/// edit field's; and keys the old product had commands for pass.
+#[test]
+fn the_hooks_gestures_are_every_commands_each_with_one_use() {
+    let hooked = crate::machinery::commands::hook_gestures();
+    let mut every = std::collections::BTreeSet::new();
+    for command in features::COMMANDS.iter().flat_map(|feature| feature.iter()) {
+        for raw in command.gestures() {
+            assert_eq!(
+                hooked.use_of(&gesture(raw)),
+                Some(command.at_hook()),
+                "{raw}"
+            );
+            every.insert(gesture(raw));
+        }
+    }
+    let held: Vec<_> = hooked.iter().map(|(gesture, _)| gesture.clone()).collect();
+    assert_eq!(held, every.into_iter().collect::<Vec<_>>());
+    for (raw, key_use) in [
+        ("kb:v+verbatim", Some(KeyUse::Swallowed)),
+        ("kb:downarrow", Some(KeyUse::Held)),
+        ("kb:control+rightarrow", Some(KeyUse::Held)),
+        ("kb:downarrow+shift", Some(KeyUse::Observed)),
+        ("kb:numpad7", None),
+        ("kb:numpadhome", None),
+        ("kb:f12+verbatim", None),
+        ("kb:delete", None),
+        ("kb:enter", None),
+    ] {
+        assert_eq!(hooked.use_of(&gesture(raw)), key_use, "{raw}");
     }
 }
 

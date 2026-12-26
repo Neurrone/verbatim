@@ -723,11 +723,14 @@ fn the_ignored_pids_are_read_from_the_harnesss_variable() {
 /// two speech interrupt settings.
 #[test]
 fn the_hook_starts_with_the_settings_keys_and_interrupts() {
+    use verbatim_recording::recorder::{Carrier, Recorder, carrier};
+
     use crate::start::KeysStart;
     let mut settings = verbatim_config::Settings::default();
     settings.keyboard.speech_interrupt_for_enter = false;
     settings.keyboard.speech_interrupt_for_characters = true;
-    let (config, _tables) = KeysStart::new(&settings).unwrap().into_parts();
+    let off = Carrier::<carrier::Start>::of(&Recorder::Off);
+    let (config, _table) = KeysStart::new(&settings).tell(&off);
     assert_eq!(
         (
             config.keys,
@@ -735,5 +738,41 @@ fn the_hook_starts_with_the_settings_keys_and_interrupts() {
             config.interrupt_for_enter
         ),
         (settings.verbatim_keys, true, false)
+    );
+}
+
+/// The hook's first table is written whole, as generation 1 with every gesture
+/// of Core's commands, by the one body that gives it to who installs the hook.
+#[test]
+fn the_hooks_first_table_is_given_only_with_its_line_written() {
+    use verbatim_input::TableGeneration;
+    use verbatim_recording::ids::LogId;
+    use verbatim_recording::memory::Memory;
+    use verbatim_recording::recorder::{Carrier, carrier};
+
+    let one = std::num::NonZeroU32::MIN;
+    let memory = Memory::start(LogId::Core {
+        pid: one,
+        generation: one,
+    })
+    .unwrap();
+    let before = Carrier::<carrier::Start>::of(memory.recorder);
+    let start = crate::start::KeysStart::new(&verbatim_config::Settings::default());
+    let (_config, table) = start.tell(&before);
+    assert_eq!(table.generation, TableGeneration::FIRST);
+    assert_eq!(
+        table.gestures,
+        verbatim_core_rewrite::commands::hook_gestures()
+    );
+    assert!(table.gestures.iter().next().is_some());
+    let written = memory.written().unwrap();
+    let whole = serde_json::to_string(&table).unwrap();
+    let sends: Vec<_> = written.iter().filter(|(kind, _)| *kind == "send").collect();
+    let [(_, line)] = sends.as_slice() else {
+        panic!("one line: {written:?}");
+    };
+    assert!(
+        line.contains(&format!(r#"{{"HookTable":{whole}}}"#)),
+        "{line}"
     );
 }

@@ -25,6 +25,7 @@ use verbatim_recording::threads;
 use verbatim_windows_calls::json::Body;
 
 use super::read_back::Waking;
+use super::stop_tests::first_table;
 use super::{Core, Started, State, Stopped};
 use crate::judge::Judge;
 use crate::recording::Process;
@@ -80,7 +81,7 @@ fn a_core_whose_ignored_processes_the_recording_lacks_never_starts() {
         generation: NonZeroU32::MIN,
     };
     let from = (super::From::Start, false);
-    let mut core = Core::new((log, thread), world, started, from).unwrap();
+    let mut core = Core::new((log, thread), world, started, from);
     assert!(matches!(core.state, State::Missed(_)), "{:?}", core.state);
     let misses = judge.borrow().misses.clone();
     assert!(
@@ -114,6 +115,7 @@ fn messages_to_a_broken_pipe_replay_with_no_miss() {
         peer: std::num::NonZeroU64::MIN,
     };
     let memory = Memory::start(id).unwrap();
+    first_table(memory.recorder);
     let mut places = Places::new(PipeId {
         child,
         dir: Dir::ToChild,
@@ -147,15 +149,13 @@ fn messages_to_a_broken_pipe_replay_with_no_miss() {
         frequency: std::num::NonZeroU64::MIN,
     };
     let from = (super::From::Start, false);
-    world.borrow_mut().from_start(thread);
     let mut core = Core::holding(
         (id, thread),
         world,
         started,
         from,
         Ok(super::Held::nothing()),
-    )
-    .unwrap();
+    );
     let generation = PeerGeneration(RequestNumber(std::num::NonZeroU64::MIN));
     core.shell.launched(generation, child);
     let asked = |number| {
@@ -205,6 +205,7 @@ fn a_frame_that_did_not_decode_is_taken_as_recorded() {
         place: one,
     };
     let memory = Memory::start(id).unwrap();
+    first_table(memory.recorder);
     let received = memory.recorder.receive(
         at,
         UndecodedFrame {
@@ -255,8 +256,7 @@ fn a_frame_that_did_not_decode_is_taken_as_recorded() {
             started,
             from,
             Ok(super::Held::nothing()),
-        )
-        .unwrap();
+        );
         let taken = core.shell.read_back(&take, written);
         assert!(
             matches!(&taken, Some(Waking::Undecoded(frame)) if frame.generation == generation),
@@ -299,6 +299,7 @@ fn a_replayed_readers_message_is_taken_in_place_of_the_recorded_one() {
         })))
     };
     let memory = Memory::start(id).unwrap();
+    first_table(memory.recorder);
     let received = memory.recorder.receive(at, message(1));
     memory.recorder.take(received);
     let process = Rc::new(Process::of(memory.log().unwrap()));
@@ -328,8 +329,7 @@ fn a_replayed_readers_message_is_taken_in_place_of_the_recorded_one() {
             started,
             from,
             Ok(super::Held::nothing()),
-        )
-        .unwrap();
+        );
         core.shell.launched(generation, child);
         let taken = core.shell.read_back(&take, written);
         let Some(Waking::Message(of, taken)) = taken else {
@@ -378,9 +378,7 @@ fn a_pipe_dropped_by_a_step_whose_first_effect_misses_is_listed_alone() {
         generation: one,
     };
     let memory = Memory::start(id).unwrap();
-    memory
-        .recorder
-        .send(Route::CoreInbox, "the one line of its thread");
+    first_table(memory.recorder);
     let process = Process::of(memory.log().unwrap());
     let thread = *process.threads.keys().next().unwrap();
     let judge = Rc::new(RefCell::new(Judge::default()));
@@ -402,8 +400,7 @@ fn a_pipe_dropped_by_a_step_whose_first_effect_misses_is_listed_alone() {
         started,
         from,
         Ok(super::Held::nothing()),
-    )
-    .unwrap();
+    );
     let (stepped, unfinished) = (listener_pipe(&core), listener_pipe(&core));
 
     // As `serve::steps` makes a step: its view is published, then its

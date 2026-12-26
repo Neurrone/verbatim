@@ -1,17 +1,17 @@
 //! Keys held for Core's view, and the keys deferred behind them.
 
-use verbatim_model::{CaretKey, CaretMotion, GestureId};
+use verbatim_model::GestureId;
 
 use super::{
-    CAPS, CONTROL, ESCAPE, HOLD, INSERT, RIGHT, RIGHT_KEY, START, X, decided, deferred, down,
-    holding_machine, ms, passes, raised, raised_once, up, with,
+    CAPS, CONTROL, ESCAPE, HOLD, INSERT, RIGHT, START, X, decided, deferred, down, holding_machine,
+    ms, passes, raised, raised_once, up, with,
 };
 use crate::ToggleKey;
-use crate::map::GestureMap;
+use crate::map::{GestureMap, KeyUse};
 use crate::state::decision::{
     Act, DecisionConfig, HoldPermit, KeySource, KeySpeechEffect, PressReport,
 };
-use crate::state::{DecisionMachine, may_edit};
+use crate::state::{TestMachine, may_edit};
 
 /// While a held key has not reached the application, every later key
 /// that would pass, a typed letter and its release included, is
@@ -31,10 +31,6 @@ fn keys_behind_a_held_key_are_deferred_in_order_until_it_is_passed_on() {
             Some(KeySpeechEffect::Cancel),
             Act::Held {
                 gesture: raised("kb:rightarrow"),
-                key: CaretKey {
-                    motion: CaretMotion::NextCharacter,
-                    select: false
-                },
                 place: 1
             },
             false
@@ -61,10 +57,6 @@ fn keys_behind_a_held_key_are_deferred_in_order_until_it_is_passed_on() {
             Some(KeySpeechEffect::Cancel),
             Act::Held {
                 gesture: raised("kb:rightarrow"),
-                key: CaretKey {
-                    motion: CaretMotion::NextCharacter,
-                    select: false
-                },
                 place: 3
             },
             false
@@ -111,10 +103,6 @@ fn keys_behind_a_held_key_are_deferred_in_order_until_it_is_passed_on() {
             Some(KeySpeechEffect::Cancel),
             Act::Held {
                 gesture: raised("kb:rightarrow"),
-                key: CaretKey {
-                    motion: CaretMotion::NextCharacter,
-                    select: false
-                },
                 place: 6
             },
             false
@@ -148,10 +136,6 @@ fn a_lock_key_passes_at_once_behind_a_held_key() {
             Some(KeySpeechEffect::Cancel),
             Act::Held {
                 gesture: raised("kb:rightarrow"),
-                key: CaretKey {
-                    motion: CaretMotion::NextCharacter,
-                    select: false
-                },
                 place: 1
             },
             false
@@ -212,10 +196,6 @@ fn a_caret_key_is_held_while_holding_is_on() {
             Some(KeySpeechEffect::Cancel),
             Act::Held {
                 gesture: raised("kb:rightarrow"),
-                key: CaretKey {
-                    motion: CaretMotion::NextCharacter,
-                    select: false
-                },
                 place: 1
             },
             false
@@ -278,19 +258,11 @@ fn a_caret_key_is_held_while_holding_is_on() {
 #[test]
 fn a_gesture_held_only_is_observed_only_when_held() {
     const ENTER: u16 = 0x0D;
-    let id = |raw| GestureId::parse(raw).expect("valid id");
-    let mut m = DecisionMachine::new(
-        DecisionConfig::default(),
-        GestureMap::new([])
-            .with_held([(id("kb:rightarrow"), RIGHT_KEY)])
-            .with_held_only([(
-                id("kb:enter"),
-                CaretKey {
-                    motion: CaretMotion::NewLine,
-                    select: false,
-                },
-            )]),
-    );
+    let map = GestureMap::of(&[
+        ("kb:rightarrow", KeyUse::Held),
+        ("kb:enter", KeyUse::HeldOnly),
+    ]);
+    let mut m = TestMachine::new(DecisionConfig::default(), map);
     let t = START;
     let held = m.on_key(with(HOLD, down(ENTER, false), t));
     assert_eq!(
@@ -299,10 +271,6 @@ fn a_gesture_held_only_is_observed_only_when_held() {
             Some(KeySpeechEffect::Cancel),
             Act::Held {
                 gesture: raised("kb:enter"),
-                key: CaretKey {
-                    motion: CaretMotion::NewLine,
-                    select: false
-                },
                 place: 1
             },
             false
@@ -310,7 +278,7 @@ fn a_gesture_held_only_is_observed_only_when_held() {
     );
     assert_eq!(
         held.observed().map(|observed| observed.gesture.clone()),
-        Some(id("kb:enter"))
+        Some(GestureId::parse("kb:enter").expect("valid id"))
     );
     assert_eq!(held.typing(), PressReport::Nothing);
     assert_eq!(
@@ -347,10 +315,6 @@ fn a_gesture_held_only_is_observed_only_when_held() {
             Some(KeySpeechEffect::Cancel),
             Act::Held {
                 gesture: raised("kb:rightarrow"),
-                key: CaretKey {
-                    motion: CaretMotion::NextCharacter,
-                    select: false
-                },
                 place: 2
             },
             false
@@ -363,10 +327,6 @@ fn a_gesture_held_only_is_observed_only_when_held() {
             Some(KeySpeechEffect::Cancel),
             Act::Held {
                 gesture: raised("kb:enter"),
-                key: CaretKey {
-                    motion: CaretMotion::NewLine,
-                    select: false
-                },
                 place: 3
             },
             false
@@ -401,10 +361,6 @@ fn a_held_keys_release_is_swallowed_after_its_pass_on() {
             Some(KeySpeechEffect::Cancel),
             Act::Held {
                 gesture: raised("kb:rightarrow"),
-                key: CaretKey {
-                    motion: CaretMotion::NextCharacter,
-                    select: false
-                },
                 place: 1
             },
             false
@@ -423,7 +379,7 @@ fn a_held_keys_release_is_swallowed_after_its_pass_on() {
 #[test]
 fn a_held_keys_auto_repeat_completing_a_gesture_raises_it_each_time() {
     let mut m = holding_machine();
-    let right = |m: &mut DecisionMachine, now| m.on_key(with(HOLD, down(RIGHT, true), now));
+    let right = |m: &mut TestMachine, now| m.on_key(with(HOLD, down(RIGHT, true), now));
     let raised_right = || raised_once("kb:rightarrow+verbatim");
     let mut t = START;
     for _ in 0..2 {
@@ -448,10 +404,6 @@ fn a_held_keys_auto_repeat_completing_a_gesture_raises_it_each_time() {
             Some(KeySpeechEffect::Cancel),
             Act::Held {
                 gesture: raised("kb:rightarrow"),
-                key: CaretKey {
-                    motion: CaretMotion::NextCharacter,
-                    select: false
-                },
                 place: 1
             },
             false
@@ -477,10 +429,6 @@ fn a_held_keys_auto_repeat_passed_after_holding_switches_off_has_its_release_pas
             Some(KeySpeechEffect::Cancel),
             Act::Held {
                 gesture: raised("kb:rightarrow"),
-                key: CaretKey {
-                    motion: CaretMotion::NextCharacter,
-                    select: false
-                },
                 place: 1
             },
             false
@@ -577,10 +525,6 @@ fn a_held_press_after_one_that_passed_has_its_release_swallowed() {
             Some(KeySpeechEffect::Cancel),
             Act::Held {
                 gesture: raised("kb:rightarrow"),
-                key: CaretKey {
-                    motion: CaretMotion::NextCharacter,
-                    select: false
-                },
                 place: 1
             },
             false
@@ -601,10 +545,6 @@ fn passed_on_changes_only_the_unsent_keys() {
             Some(KeySpeechEffect::Cancel),
             Act::Held {
                 gesture: raised("kb:rightarrow"),
-                key: CaretKey {
-                    motion: CaretMotion::NextCharacter,
-                    select: false
-                },
                 place: 1
             },
             false
@@ -624,10 +564,6 @@ fn passed_on_changes_only_the_unsent_keys() {
             Some(KeySpeechEffect::Cancel),
             Act::Held {
                 gesture: raised("kb:rightarrow"),
-                key: CaretKey {
-                    motion: CaretMotion::NextCharacter,
-                    select: false
-                },
                 place: 3
             },
             false
@@ -653,10 +589,6 @@ fn own_input_is_neither_held_nor_deferred_and_reports_nothing_passed() {
             Some(KeySpeechEffect::Cancel),
             Act::Held {
                 gesture: raised("kb:rightarrow"),
-                key: CaretKey {
-                    motion: CaretMotion::NextCharacter,
-                    select: false
-                },
                 place: 1
             },
             false

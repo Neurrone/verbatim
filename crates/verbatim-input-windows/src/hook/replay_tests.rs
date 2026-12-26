@@ -4,10 +4,11 @@
 
 use std::sync::Mutex;
 
-use verbatim_input::{GestureMap, HookedKey};
-use verbatim_model::{CaretKey, CaretMotion, FocusTextKind, GestureId, WindowHandle};
+use verbatim_input::{GestureMap, HookTable, HookedKey, KeyUse};
+use verbatim_model::{FocusTextKind, WindowHandle};
 use verbatim_recording::memory::Memory;
 use verbatim_scenario_replay::keys::Keys;
+use verbatim_scenario_replay::tables::Uses;
 use windows::Win32::UI::WindowsAndMessaging::{KBDLLHOOKSTRUCT_FLAGS, LLKHF_UP};
 
 use super::tests::core_restart;
@@ -38,17 +39,16 @@ const ENTER: u16 = 0x0D;
 const ESCAPE: u16 = 0x1B;
 
 /// The gestures of both hooks: Alt+F and Escape bound, Enter held in a field.
-fn map() -> GestureMap {
-    let id = |name| GestureId::parse(name).unwrap();
-    let new_line = CaretKey {
-        motion: CaretMotion::NewLine,
-        select: false,
-    };
-    GestureMap::new([id("kb:alt+f"), id("kb:escape")]).with_held_only([(id("kb:enter"), new_line)])
+fn table() -> HookTable {
+    HookTable::first(GestureMap::of(&[
+        ("kb:alt+f", KeyUse::Swallowed),
+        ("kb:escape", KeyUse::Swallowed),
+        ("kb:enter", KeyUse::HeldOnly),
+    ]))
 }
 
 fn keys() -> KeyDecider {
-    KeyDecider::new(verbatim_input::DecisionConfig::default(), map())
+    KeyDecider::new(verbatim_input::DecisionConfig::default())
 }
 
 /// Core's view of the window in front, a field where keys may be held.
@@ -89,7 +89,7 @@ impl Both {
         let stamp = verbatim_process::guardian::page::StampWriter::private().1;
         let mut state = HookState::new(
             keys(),
-            (ports, view, stamp),
+            (ports, TableInForce::new(table()).1, view, stamp),
             typed::Typing::default(),
             core_restart(),
         );
@@ -103,7 +103,11 @@ impl Both {
             memory,
             read: 0,
             told,
-            replayed: Keys::over(keys(), verbatim_process::clock::frequency()),
+            replayed: Keys::over(
+                keys(),
+                (table(), Uses::new()),
+                verbatim_process::clock::frequency(),
+            ),
         }
     }
 

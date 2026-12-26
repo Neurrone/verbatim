@@ -205,8 +205,7 @@ use std::cell::RefCell;
 use std::num::NonZeroU32;
 
 use verbatim_input::{
-    DecisionConfig, DecisionMachine, GestureMap, HoldPermit, KeyEvent, KeyInput, KeySource,
-    KeyboardLayout, Tables,
+    DecisionConfig, GestureMap, HoldPermit, KeyEvent, KeyInput, KeySource, KeyUse, TestMachine,
 };
 use verbatim_protocol::peer::ProcessRun;
 
@@ -236,7 +235,7 @@ const AT: u64 = 5_000;
 /// The hook's decision machine and a new reducer, whose records `hooked`
 /// reads.
 struct Hook {
-    machine: DecisionMachine,
+    machine: TestMachine,
     reducer: Reducer,
     last: KeySeq,
 }
@@ -248,7 +247,7 @@ impl Hook {
             created: 1,
         };
         Self {
-            machine: DecisionMachine::new(DecisionConfig::default(), map),
+            machine: TestMachine::new(DecisionConfig::default(), map),
             reducer: Reducer::new(
                 Time(1_000),
                 verbatim_settings::Settings::default(),
@@ -264,7 +263,7 @@ impl Hook {
     /// What Core is given of `input`, and the place the hook gave
     /// it, if any, or its mask's.
     fn key(&mut self, input: KeyInput) -> (String, Option<u32>) {
-        let decision = self.machine.on_test_key(input);
+        let decision = self.machine.on_key(input);
         let place = match decision.verdict() {
             Verdict::Hold(place) | Verdict::Defer(place) => Some(place),
             Verdict::Pass | Verdict::Swallow => decision.mask().map(|(press, _)| press),
@@ -322,11 +321,7 @@ const fn stroke_at(event: KeyEvent, place: u32) -> Stroke {
 /// key, the release told without a press.
 #[test]
 fn a_held_key_and_one_deferred_behind_it_reach_core_in_the_hooks_order() {
-    let tables = Tables::for_layout(
-        KeyboardLayout::Desktop,
-        GestureId::parse("kb:verbatim+v").expect("a gesture"),
-    );
-    let mut hook = Hook::new(tables.gesture_map());
+    let mut hook = Hook::new(crate::machinery::commands::hook_gestures());
     let hold = HoldPermit::HoldAndDefer;
     let down = event(0x28, true, true);
     let (inputs, place) = hook.key(input(down, hold, false));
@@ -388,7 +383,7 @@ fn a_held_key_and_one_deferred_behind_it_reach_core_in_the_hooks_order() {
 #[test]
 fn a_masked_gesture_reaches_core_with_its_mask_behind_it() {
     let gesture = GestureId::parse("kb:verbatim+alt+home").expect("a gesture");
-    let mut hook = Hook::new(GestureMap::new([gesture]));
+    let mut hook = Hook::new(GestureMap::from_iter([(gesture, KeyUse::Swallowed)]));
     let masking = |event| input(event, HoldPermit::None, true);
     let insert = event(0x2D, true, true);
     let (inputs, _) = hook.key(masking(insert));

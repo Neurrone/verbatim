@@ -13,8 +13,9 @@ use verbatim_core_shell_logic::Composing;
 use verbatim_core_shell_logic::child::FromChild;
 use verbatim_core_shell_logic::recording::Recording;
 use verbatim_core_shell_logic::serve::Lost;
-use verbatim_core_shell_logic::start::{Ignored, Reducing};
+use verbatim_core_shell_logic::start::{Ignored, KeysStart, Reducing};
 use verbatim_core_shell_logic::{items, serve};
+use verbatim_input::{KeyDecider, TableGeneration};
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_recording::ids::{LogId, PipePlace, ThreadNo};
 use verbatim_recording::line::{CoreStop, Kind, Over, Take};
@@ -27,6 +28,7 @@ use verbatim_windows_calls::object::ObjectId;
 use crate::caught::catching;
 use crate::keys::{Hook, Keys};
 use crate::speech::FromSpeech;
+use crate::tables;
 use crate::world::{CatchLine, Turns, World};
 use breaking::Breaking;
 use finished::Finished;
@@ -141,16 +143,13 @@ pub struct Core {
 impl Core {
     /// Core of log `log`, whose thread is `thread`, over `world`, from
     /// `from`, with the checkpoint check when `restores`.
-    ///
-    /// # Errors
-    ///
-    /// When the hook's tables do not parse.
+    #[must_use]
     pub fn new(
         ids: (LogId, ThreadNo),
         world: Rc<RefCell<World>>,
         started: Started,
         from: (From, bool),
-    ) -> Result<Self, verbatim_model::GestureParseError> {
+    ) -> Self {
         // From a root part, they are its shell's facts.
         let held = match from.0 {
             From::Start => Held::read(&world, &started),
@@ -168,10 +167,18 @@ impl Core {
         started: Started,
         (from, restores): (From, bool),
         held: Result<Held, Missed>,
-    ) -> Result<Self, verbatim_model::GestureParseError> {
+    ) -> Self {
         let hook = match from {
+            // The first table is given before Core's first turn, by the body the
+            // live start runs, and held against its line there.
             From::Start => {
-                Hook::Decided(Box::new(Keys::new(&started.settings, started.frequency)?))
+                world.borrow_mut().from_start(thread);
+                let before = ReplayedTurns(Turns(Rc::clone(&world)));
+                let (config, first) = KeysStart::new(&started.settings).tell(&before);
+                let recorded = tables::recorded(world.borrow().process(), first.generation);
+                let tables = (first, recorded.unwrap_or_default());
+                let decider = KeyDecider::new(config);
+                Hook::Decided(Box::new(Keys::over(decider, tables, started.frequency)))
             }
             From::Checkpoint(_) => Hook::Taken,
         };
@@ -194,6 +201,7 @@ impl Core {
                 children: replaying::Children::default(),
                 hook,
                 view: None,
+                table: TableGeneration::FIRST,
                 at: 0,
                 ignored,
                 renderer,
@@ -210,7 +218,7 @@ impl Core {
             From::Checkpoint(place) => core.restore_at(place),
             From::Start => {}
         }
-        Ok(core)
+        core
     }
 
     /// Its log.
@@ -560,6 +568,9 @@ mod sound_tests;
 mod started;
 #[cfg(test)]
 mod stop_tests;
+
+#[cfg(test)]
+mod table_tests;
 #[cfg(test)]
 mod tests;
 

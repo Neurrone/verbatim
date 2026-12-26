@@ -5,8 +5,8 @@
 use std::time::Duration;
 
 use verbatim_input::{
-    DecisionConfig, DecisionMachine, GestureMap, HoldPermit, HookedKey, KeyEvent, KeyInput,
-    KeySource,
+    DecisionConfig, GestureMap, HoldPermit, HookedKey, KeyEvent, KeyInput, KeySource, KeyUse,
+    TestMachine,
 };
 use verbatim_model::{KeySeq, UtteranceId};
 use verbatim_protocol::peer::step::Caret;
@@ -294,7 +294,10 @@ fn the_focus_jobs_cut_stops_say_all() {
 static RESUMES: &[Command] = &[Command::new(
     CommandName::Probe(7),
     Scope::Global("stamped", stamped),
-    &["kb:downarrow", "kb:downarrow+verbatim"],
+    (
+        &["kb:downarrow", "kb:downarrow+verbatim"],
+        KeyUse::Swallowed,
+    ),
     Flags::DEFAULT.resumes_say_all(SayAllMode::Caret),
 )];
 
@@ -344,7 +347,7 @@ fn shared_modifier(rig: &Rig) -> Resolved {
         injected: false,
         pressed: true,
     };
-    let decision = DecisionMachine::new(config, GestureMap::default()).on_test_key(KeyInput {
+    let decision = TestMachine::new(config, GestureMap::of(&[])).on_key(KeyInput {
         event,
         now: rig.now.0,
         num_lock: false,

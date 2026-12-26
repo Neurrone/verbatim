@@ -62,6 +62,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             recording: &self.recording,
             ignored: &self.ignored,
             renderer: &self.renderer,
+            table: self.devices.table_generation(),
         };
         match root_state(&saved, shell) {
             // A lost line starts the count again, as any failed attempt

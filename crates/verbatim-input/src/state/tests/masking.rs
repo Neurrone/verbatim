@@ -11,7 +11,7 @@ use crate::state::decision::{
     Act, Decision, DecisionConfig, HoldPermit, KeyInput, KeySource, KeySpeechEffect, PressReport,
     RaisedGesture,
 };
-use crate::state::{DecisionMachine, VK_MASK};
+use crate::state::{TestMachine, VK_MASK};
 
 /// The user's `event` at `now` with `permit`, where Core's view lets
 /// keys be held, so that a gesture may be masked.
@@ -21,7 +21,7 @@ pub(super) fn masking(permit: HoldPermit, event: KeyEvent, now: u64) -> KeyInput
 
 /// The decision of each press of `keys`, each a key and whether it is
 /// extended, with no unsent key and a mask allowed.
-pub(super) fn presses(m: &mut DecisionMachine, keys: &[(u16, bool)]) -> Vec<Decision> {
+pub(super) fn presses(m: &mut TestMachine, keys: &[(u16, bool)]) -> Vec<Decision> {
     keys.iter()
         .map(|&(vk, extended)| m.on_key(masking(HoldPermit::None, down(vk, extended), START)))
         .collect()

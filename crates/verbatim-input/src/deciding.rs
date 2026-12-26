@@ -9,6 +9,7 @@
 //! steps it is private to this crate.
 
 use std::num::NonZeroU64;
+use std::ops::Deref;
 
 use verbatim_model::{CoreReading, HookForeground, KeySeq, WindowHandle};
 
@@ -16,7 +17,7 @@ use crate::extra::{passed_on_sequence, source_of};
 use crate::state::{
     ActName, Decision, DecisionConfig, DecisionMachine, HoldPermit, KeyInput, KeySource, Verdict,
 };
-use crate::{GestureMap, HookedKey, KeyDecision, KeyEvent};
+use crate::{HookTable, HookedKey, KeyDecision, KeyEvent, TableGeneration};
 
 /// Windows' `LLKHF_EXTENDED` flag of a hooked key.
 pub const FLAG_EXTENDED: u32 = 0x01;
@@ -32,6 +33,18 @@ pub trait KeyReads {
     /// A read that could not be had: none live, and in the replay one the
     /// recording lacks.
     type Missed;
+
+    /// How it gives the table.
+    type Table<'a>: Deref<Target = HookTable>
+    where
+        Self: 'a;
+
+    /// The table in force, by which the whole key is decided.
+    ///
+    /// # Errors
+    ///
+    /// The read could not be had.
+    fn table(&self) -> Result<Self::Table<'_>, Self::Missed>;
 
     /// The time, in microseconds on the run's clock.
     ///
@@ -115,6 +128,8 @@ pub struct KeyRead {
     pub core: CoreReading,
     /// [`KeyReads::num_lock`]'s.
     pub num_lock: bool,
+    /// The generation of [`KeyReads::table`]'s.
+    pub table: TableGeneration,
     /// [`KeyReads::view`]'s.
     pub view: Option<HookForeground>,
     /// [`KeyReads::front`]'s.
@@ -227,11 +242,11 @@ pub struct KeyDecider {
 
 impl KeyDecider {
     /// A decider with nothing held and no key numbered, configured by
-    /// `config`, deciding against the gestures of `map`.
+    /// `config`.
     #[must_use]
-    pub fn new(config: DecisionConfig, map: GestureMap) -> Self {
+    pub fn new(config: DecisionConfig) -> Self {
         Self {
-            machine: DecisionMachine::new(config, map),
+            machine: DecisionMachine::new(config),
             last: KeySeq::NONE_YET,
         }
     }
@@ -261,6 +276,7 @@ impl KeyDecider {
             return Ok(Decided::PassedOn);
         }
         let source = source_of(extra);
+        let table = reads.table()?;
         let at_us = reads.now()?;
         // No release reaches the hook for a key down before a switch away
         // from the user's input desktop: on the first key after Core handled
@@ -281,7 +297,7 @@ impl KeyDecider {
         let (permit, window, composes) = self.permit(view, event.vk, reads)?;
         let num_lock = reads.num_lock()?;
         let core = reads.core()?;
-        let decision = self.machine.on_key(KeyInput {
+        let input = KeyInput {
             event,
             now: at_us,
             num_lock,
@@ -293,7 +309,8 @@ impl KeyDecider {
             // front for its own permit, since a key is then unsent.
             may_mask: view.is_some_and(|view| view.holds_keys),
             core: core.responsiveness(reads.frequency()),
-        });
+        };
+        let decision = self.machine.on_key(input, &table.gestures);
         if event.pressed {
             self.last = KeySeq::after(self.last);
         }
@@ -308,6 +325,7 @@ impl KeyDecider {
                 composes,
                 core,
                 num_lock,
+                table: table.generation,
                 view,
                 window,
             },

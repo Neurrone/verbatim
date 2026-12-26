@@ -8,7 +8,8 @@ use verbatim_recording::line::Recorded;
 use verbatim_windows_calls::api::route::Route;
 
 use super::World;
-use crate::judge::{Lack, same, same_settings};
+use crate::judge::{Lack, Note, same, same_settings};
+use crate::tables::{self, Other};
 
 /// Where a hand-off to speech holds the number of the utterance it says.
 pub const SPOKEN: &str = "/Say/sequence/utterance";
@@ -16,8 +17,9 @@ pub const SPOKEN: &str = "/Say/sequence/utterance";
 impl World {
     /// Matches the hand-off `content`, its JSON text, on `route`, made now, to its
     /// thread's next line, and says that line's number: a hand-off on the same
-    /// route, whose other content is a departure. A save's is compared as the
-    /// settings it holds ([`same_settings`]).
+    /// route, whose other content is a departure, but for a table of keys'
+    /// ([`tables::compared`]). A save's is compared as the settings it holds
+    /// ([`same_settings`]).
     pub fn match_send(&mut self, route: Route, content: &str) -> Option<NonZeroU64> {
         let lack = || Lack::HandOff(serde_json::from_str(content).unwrap_or_default());
         let same = if route == Route::CoreToSaver {
@@ -28,6 +30,24 @@ impl World {
         let other = |recorded: &str| (!same(content, recorded)).then(|| recorded.to_owned());
         let (number, other) = self.asks(|cursor| cursor.hand(route, lack, other))?;
         if let Some(recorded) = other {
+            // Core's commands may be others than when it was recorded; a table
+            // one side did not give the hook is a miss.
+            if route == Route::CoreToHook {
+                match tables::compared(content, &recorded) {
+                    Other::Table(differs) => {
+                        let mut judge = self.judge.borrow_mut();
+                        judge.notes.push(Note::Table(self.process.id, differs));
+                        return Some(number);
+                    }
+                    Other::Unlike => {
+                        self.wrong(format_args!(
+                            "the hook was given {content}, recorded {recorded}"
+                        ));
+                        return Some(number);
+                    }
+                    Other::NoTable => {}
+                }
+            }
             self.differs(format_args!(
                 "a hand-off on {route:?} differs from its recorded one: replayed {content}, \
                  recorded {recorded}"

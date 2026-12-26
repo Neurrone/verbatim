@@ -8,6 +8,7 @@ use verbatim_core_rewrite::{
     StartWindow, ToChild, WindowRead,
 };
 use verbatim_input::FromHook;
+use verbatim_input::{HookTable, TableGeneration};
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::synth::Wanted;
 use verbatim_model::{HookForeground, Pid, TraceId, UtteranceId, WindowHandle};
@@ -226,6 +227,14 @@ impl Outside for Noting {
 
     fn publish(&mut self, _: Option<HookForeground>, _: Acted) {
         panic!("no item or effect publishes")
+    }
+
+    fn table_generation(&self) -> TableGeneration {
+        TableGeneration::FIRST
+    }
+
+    fn publish_table(&mut self, table: HookTable, _: Acted) {
+        self.see(format_args!("table {}", table.generation));
     }
 
     fn applying(

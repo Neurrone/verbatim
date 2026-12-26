@@ -485,6 +485,7 @@ fn what_a_job_lets_go_of_ends_before_what_it_asks_next() {
         | Effect::Started(_)
         | Effect::Answer(_)
         | Effect::ShowMenu
+        | Effect::KeyTable(_)
         | Effect::Save(_)
         | Effect::Reminded
         | Effect::Play(..)

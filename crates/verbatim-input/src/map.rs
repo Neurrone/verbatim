@@ -1,164 +1,143 @@
-//! The gesture map: the gestures the hook consults, bound, observed and
-//! held, each held one with its caret key. It is built from the one
-//! gesture table ([`crate::Tables::gesture_map`]); resolving a bound
-//! gesture to its action is the table's. The decision machine owns its
-//! map, given when it is made: nothing changes the bindings while
-//! Verbatim runs.
+//! What the hook does with the keys: [`GestureMap`], the use of each gesture
+//! that has one, and [`HookTable`], one such map with its generation. Core
+//! makes every table from its commands, each of which states its keys' use,
+//! and the hook decides each key whole with the table in force as the key
+//! came. A gesture with no use is no command's, and its key passes.
 
 use std::collections::BTreeMap;
+use std::fmt;
+use std::num::NonZeroU32;
 
-use verbatim_model::{CaretKey, GestureId};
+use serde::{Deserialize, Serialize};
+use verbatim_model::GestureId;
 
-/// The gestures the hook consults, each with the one use it has: bound,
-/// observed, held or held only.
-///
-/// The hook swallows and emits a bound gesture, and otherwise leaves the
-/// keys alone, apart from the Verbatim modifier's own transitions, which
-/// the decision machine swallows.
-/// An observed gesture (a caret key, [`crate::caret_bindings`]) is passed to
-/// the application as usual and reported as well, so the reducer can speak
-/// what the application did with it. Some observed gestures are held
-/// ([`GestureMap::holds`]): while Core's view lets keys be held, their key
-/// is held back for its caret to be read and sent again.
-/// Identifiers are already normalized by
-/// [`GestureId`], so lookup is order- and case-insensitive.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct GestureMap {
-    uses: BTreeMap<GestureId, Use>,
-}
-
-/// What the hook does with a gesture, one use for each gesture, so a
-/// gesture held only is never also observed nor held without its key
-/// (Claude, 2026-12-20).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Use {
-    /// Observed on its way to the application.
+/// What the hook does with the key of a gesture that has a use. The Verbatim
+/// modifier's own transitions are the decision machine's to swallow, and no
+/// table's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum KeyUse {
+    /// Swallowed, and given to Core as a gesture to run: a command that
+    /// applies everywhere.
+    #[serde(rename = "swallowed")]
+    Swallowed,
+    /// Passed to the application and told to Core; and while Core's view lets
+    /// keys be held, held back for Core to read the caret and send it again.
+    #[serde(rename = "held")]
+    Held,
+    /// Held as [`KeyUse::Held`] is, and otherwise typed text, told to Core as
+    /// the text it types: Enter's.
+    #[serde(rename = "held only")]
+    HeldOnly,
+    /// Passed to the application and told to Core, which speaks what the
+    /// application did with it.
+    #[serde(rename = "observed")]
     Observed,
-    /// Observed, and held with its caret key while Core's view lets keys
-    /// be held.
-    Held(CaretKey),
-    /// Held with its caret key while Core's view lets keys be held, and
-    /// not observed otherwise: Enter, which passed is typed text, reported
-    /// as the text it types.
-    HeldOnly(CaretKey),
-    /// Bound: swallowed and emitted.
-    Bound,
 }
 
-impl Use {
-    /// The use of a gesture given `self` and then `later`: the one deciding
-    /// more, bound over any other, held only over held, held over observed,
-    /// with the later caret key.
-    fn join(self, later: Self) -> Self {
-        match (self, later) {
-            (Self::Bound, _) | (_, Self::Bound) => Self::Bound,
-            (Self::HeldOnly(_), Self::Held(key) | Self::HeldOnly(key))
-            | (Self::Observed | Self::Held(_), Self::HeldOnly(key)) => Self::HeldOnly(key),
-            (Self::Observed | Self::Held(_), Self::Held(key)) => Self::Held(key),
-            (kept, Self::Observed) => kept,
+impl fmt::Display for KeyUse {
+    /// As a recorded table names it.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Swallowed => "swallowed",
+            Self::Held => "held",
+            Self::HeldOnly => "held only",
+            Self::Observed => "observed",
+        })
+    }
+}
+
+/// The gestures the hook acts on, each with its one use. Identifiers are
+/// normalized by [`GestureId`], so lookup is order- and case-insensitive.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct GestureMap {
+    uses: BTreeMap<GestureId, KeyUse>,
+}
+
+impl FromIterator<(GestureId, KeyUse)> for GestureMap {
+    /// A gesture given twice keeps its first use, as Core runs the first of a
+    /// layer's commands that applies; no two of Core's commands give one
+    /// gesture two uses, which a test over them all checks.
+    fn from_iter<T: IntoIterator<Item = (GestureId, KeyUse)>>(uses: T) -> Self {
+        let mut map = BTreeMap::new();
+        for (gesture, key_use) in uses {
+            map.entry(gesture).or_insert(key_use);
         }
+        Self { uses: map }
     }
 }
 
 impl GestureMap {
-    /// Builds a map from an iterator of bound gesture identifiers.
+    /// What the hook does with the key of `gesture`; none where it is no
+    /// command's.
     #[must_use]
-    pub fn new(gestures: impl IntoIterator<Item = GestureId>) -> Self {
-        Self {
-            uses: gestures
-                .into_iter()
-                .map(|gesture| (gesture, Use::Bound))
-                .collect(),
-        }
+    pub fn use_of(&self, gesture: &GestureId) -> Option<KeyUse> {
+        self.uses.get(gesture).copied()
     }
 
-    /// This map with `gestures` given `added`, joined with any use they
-    /// had ([`Use::join`]).
-    fn with(mut self, gestures: impl IntoIterator<Item = (GestureId, Use)>) -> Self {
-        for (gesture, added) in gestures {
-            self.uses
-                .entry(gesture)
-                .and_modify(|had| *had = had.join(added))
-                .or_insert(added);
-        }
-        self
-    }
-
-    /// This map, also observing `gestures`: passing them to the application
-    /// and reporting them. A gesture both bound and observed is bound.
-    #[must_use]
-    pub fn with_observed(self, gestures: impl IntoIterator<Item = GestureId>) -> Self {
-        self.with(gestures.into_iter().map(|gesture| (gesture, Use::Observed)))
-    }
-
-    /// This map, also observing and holding `gestures`, each with its
-    /// caret key: the caret keys, held back while Core's view lets keys be
-    /// held.
-    #[must_use]
-    pub fn with_held(self, gestures: impl IntoIterator<Item = (GestureId, CaretKey)>) -> Self {
-        self.with(
-            gestures
-                .into_iter()
-                .map(|(gesture, key)| (gesture, Use::Held(key))),
-        )
-    }
-
-    /// This map, also holding `gestures` while Core's view lets them be
-    /// held, and neither observing nor reporting them as gestures when it
-    /// does not: Enter, which then passes as typed text.
-    #[must_use]
-    pub fn with_held_only(self, gestures: impl IntoIterator<Item = (GestureId, CaretKey)>) -> Self {
-        self.with(
-            gestures
-                .into_iter()
-                .map(|(gesture, key)| (gesture, Use::HeldOnly(key))),
-        )
-    }
-
-    /// The caret key of the given gesture when it is held: observed, or
-    /// held only, and its key held back while Core's view lets keys be
-    /// held.
-    #[must_use]
-    pub fn holds(&self, gesture: &GestureId) -> Option<CaretKey> {
-        match self.uses.get(gesture) {
-            Some(Use::Held(key) | Use::HeldOnly(key)) => Some(*key),
-            Some(Use::Observed | Use::Bound) | None => None,
-        }
-    }
-
-    /// Whether the given gesture is observed only when held
-    /// ([`GestureMap::with_held_only`]).
-    #[must_use]
-    pub fn holds_only(&self, gesture: &GestureId) -> bool {
-        matches!(self.uses.get(gesture), Some(Use::HeldOnly(_)))
-    }
-
-    /// Whether the given gesture is bound.
-    #[must_use]
-    pub fn contains(&self, gesture: &GestureId) -> bool {
-        matches!(self.uses.get(gesture), Some(Use::Bound))
-    }
-
-    /// Whether the given gesture is observed, held among them, and neither
-    /// bound nor held only.
-    #[must_use]
-    pub fn observes(&self, gesture: &GestureId) -> bool {
-        matches!(self.uses.get(gesture), Some(Use::Observed | Use::Held(_)))
-    }
-
-    /// The number of bound gestures.
-    #[must_use]
-    pub fn len(&self) -> usize {
+    /// Each gesture with its use, in the gestures' order.
+    pub fn iter(&self) -> impl Iterator<Item = (&GestureId, KeyUse)> {
         self.uses
-            .values()
-            .filter(|&&use_| use_ == Use::Bound)
-            .count()
+            .iter()
+            .map(|(gesture, key_use)| (gesture, *key_use))
     }
 
-    /// Whether no gestures are bound.
+    /// The map of `uses`, for a test, each gesture as an identifier.
+    ///
+    /// # Panics
+    ///
+    /// Where one does not parse.
+    #[cfg(any(test, feature = "fixtures"))]
     #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
+    #[expect(clippy::expect_used, reason = "a test's own gestures parse")]
+    pub fn of(uses: &[(&str, KeyUse)]) -> Self {
+        uses.iter()
+            .map(|(raw, key_use)| (GestureId::parse(raw).expect("a gesture"), *key_use))
+            .collect()
+    }
+}
+
+/// Which of a Core's tables one is, counted from 1. A key's record names the
+/// one it was decided with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct TableGeneration(NonZeroU32);
+
+impl TableGeneration {
+    /// The one the hook is installed with.
+    pub const FIRST: Self = Self(NonZeroU32::MIN);
+
+    /// The one that replaces it.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        Self(self.0.saturating_add(1))
+    }
+}
+
+impl fmt::Display for TableGeneration {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// A table the hook decides keys with. Its line in a recording is this,
+/// whole.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct HookTable {
+    /// Which of Core's tables it is.
+    pub generation: TableGeneration,
+    /// The gestures it acts on.
+    pub gestures: GestureMap,
+}
+
+impl HookTable {
+    /// The one the hook is installed with, acting on `gestures`.
+    #[must_use]
+    pub const fn first(gestures: GestureMap) -> Self {
+        Self {
+            generation: TableGeneration::FIRST,
+            gestures,
+        }
     }
 }
 
@@ -170,57 +149,37 @@ mod tests {
         GestureId::parse(raw).expect("valid identifier")
     }
 
+    /// A gesture is found whatever the order and case it is written in, one
+    /// the map lacks has no use, and one given twice keeps its first.
     #[test]
-    fn membership_is_normalized() {
-        let map = GestureMap::new([id("kb:Verbatim+V")]);
-        // A differently ordered, differently cased identifier still matches.
-        assert!(map.contains(&id("kb:v+verbatim")));
-        assert!(!map.contains(&id("kb:v")));
-        assert_eq!(map.len(), 1);
-        assert!(!map.is_empty());
+    fn a_gesture_has_its_one_use() {
+        let map = GestureMap::of(&[
+            ("kb:Verbatim+V", KeyUse::Swallowed),
+            ("kb:leftarrow", KeyUse::Held),
+            ("kb:leftarrow", KeyUse::Swallowed),
+        ]);
+        assert_eq!(map.use_of(&id("kb:v+verbatim")), Some(KeyUse::Swallowed));
+        assert_eq!(map.use_of(&id("kb:v")), None);
+        assert_eq!(map.use_of(&id("kb:leftarrow")), Some(KeyUse::Held));
     }
 
+    /// A table is written with its generation and every gesture's use, in
+    /// words.
     #[test]
-    fn empty_map_binds_nothing() {
-        let map = GestureMap::default();
-        assert!(map.is_empty());
-        assert!(!map.contains(&id("kb:v+verbatim")));
-    }
-
-    /// A gesture given two uses keeps the one deciding more: bound over
-    /// any other, held only over held, held over observed; a later caret
-    /// key replaces an earlier one.
-    #[test]
-    fn a_gesture_given_two_uses_keeps_the_stronger() {
-        use verbatim_model::CaretMotion;
-        let caret = |motion| CaretKey {
-            motion,
-            select: false,
-        };
-        let (end, new_line) = (caret(CaretMotion::EndOfLine), caret(CaretMotion::NewLine));
-        let map = GestureMap::new([id("kb:f6")])
-            .with_observed([id("kb:f6"), id("kb:end"), id("kb:enter")])
-            .with_held([(id("kb:end"), end), (id("kb:f6"), end)])
-            .with_held_only([(id("kb:enter"), end), (id("kb:tab"), end)])
-            .with_held([(id("kb:tab"), new_line)]);
-        assert!(map.contains(&id("kb:f6")));
-        assert!(map.observes(&id("kb:end")));
-        assert_eq!(map.holds(&id("kb:end")), Some(end));
-        assert!(!map.holds_only(&id("kb:end")));
-        assert!(!map.contains(&id("kb:enter")));
-        assert_eq!(map.holds(&id("kb:enter")), Some(end));
-        assert!(map.holds_only(&id("kb:enter")));
-        assert_eq!(map.holds(&id("kb:tab")), Some(new_line));
-        assert!(map.holds_only(&id("kb:tab")));
-        assert_eq!(map.len(), 1);
-    }
-
-    #[test]
-    fn observed_gestures_are_not_bound() {
-        let map = GestureMap::new([id("kb:f6")]).with_observed([id("kb:leftarrow")]);
-        assert!(map.observes(&id("kb:leftarrow")));
-        assert!(!map.contains(&id("kb:leftarrow")));
-        assert!(!map.observes(&id("kb:f6")));
-        assert_eq!(map.len(), 1);
+    fn a_table_is_written_whole_in_words() {
+        let table = HookTable::first(GestureMap::of(&[
+            ("kb:a", KeyUse::Swallowed),
+            ("kb:b", KeyUse::Held),
+            ("kb:c", KeyUse::HeldOnly),
+            ("kb:d", KeyUse::Observed),
+        ]));
+        assert_eq!(
+            serde_json::to_string(&table).unwrap(),
+            r#"{"generation":1,"gestures":{"kb:a":"swallowed","kb:b":"held","kb:c":"held only","kb:d":"observed"}}"#
+        );
+        for (gesture, key_use) in table.gestures.iter() {
+            let written = serde_json::to_value(key_use).unwrap();
+            assert_eq!(written, key_use.to_string(), "{gesture:?}");
+        }
     }
 }

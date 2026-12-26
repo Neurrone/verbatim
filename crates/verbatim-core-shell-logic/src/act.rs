@@ -1,6 +1,6 @@
 //! What Core's thread has done outside its own thread that no other line of
 //! its log holds: a launch asked, a child's process ended, a program watched, the
-//! view the keyboard hook has and its stop, and the settings file saved. Each is written as a hand-off, in a `send` line of the
+//! view and the table the keyboard hook has and its stop, and the settings file saved. Each is written as a hand-off, in a `send` line of the
 //! turn that does it, just before it is done, so that the replay holds the one
 //! its own Core makes against it: one that differs, is extra or is missing is
 //! listed. No thread takes one, so no `take` names its line. An event reported
@@ -9,6 +9,7 @@
 
 use verbatim_config::Settings;
 use verbatim_core_rewrite::ChildKind;
+use verbatim_input::HookTable;
 use verbatim_model::HookForeground;
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
@@ -16,7 +17,7 @@ use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{HandOff, Hands};
 
 /// One such act.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum Act {
     /// A child is to be started, whose launch the launcher answers in an item.
     Launch {
@@ -36,6 +37,9 @@ pub enum Act {
     },
     /// The keyboard hook is given this view, another than it had.
     HookView(Option<HookForeground>),
+    /// The keyboard hook is to decide keys with this table, whole: the one it
+    /// is installed with, or one in place of it.
+    HookTable(HookTable),
     /// The keyboard hook is to stop, so that a key pressed as Core quits reaches
     /// the application.
     StopKeys,
@@ -53,7 +57,7 @@ impl HandOff for Act {
         match self {
             Self::Launch { .. } => Route::CoreToLauncher,
             Self::EndChild { .. } => Route::CoreEndsChild,
-            Self::HookView(_) | Self::StopKeys => Route::CoreToHook,
+            Self::HookView(_) | Self::HookTable(_) | Self::StopKeys => Route::CoreToHook,
             Self::Watch(_) => Route::CoreWatches,
         }
     }

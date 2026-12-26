@@ -7,8 +7,12 @@ use std::time::{Duration, Instant};
 
 use verbatim_audio::{PassRecorder, SoundClosed};
 use verbatim_control::plane::PlaneInbox;
+use verbatim_core_rewrite::commands::hook_gestures;
 use verbatim_gui::MenuHandle;
-use verbatim_input_windows::{ForegroundView, InputHook, KeyRecords, ViewPublisher};
+use verbatim_input::{HookTable, TableGeneration};
+use verbatim_input_windows::{
+    ForegroundView, InputHook, KeyRecords, TableInForce, TablePublisher, ViewPublisher,
+};
 use verbatim_live::core_shell::door::guardian::StampReader;
 use verbatim_log::{self as log, Category};
 use verbatim_model::HookForeground;
@@ -60,6 +64,12 @@ pub trait Devices {
     /// Publishes the keyboard hook's view of the window in front, as a step
     /// changed it, before the step's effects.
     fn publish(&self, view: Option<HookForeground>);
+
+    /// The generation of the table the keyboard hook decides keys with.
+    fn table_generation(&self) -> TableGeneration;
+
+    /// Has the keyboard hook decide keys with `table` from its next one on.
+    fn publish_table(&self, table: HookTable);
 
     /// Stops the keyboard hook, at a quit, so that no key joins Core's
     /// unsent keys after it. The keys behind the quit on Core's port are dropped.
@@ -153,6 +163,8 @@ pub struct Attached {
     hook: Hook,
     /// The one writer of the hook's view, which stays on Core's thread.
     view: ViewPublisher,
+    /// The one writer of the hook's table, which stays there too.
+    table: TablePublisher,
     speech: Speech,
     /// The GUI, which the main thread runs.
     menu: Menu,
@@ -210,8 +222,8 @@ impl std::fmt::Debug for Attached {
 
 impl Attached {
     /// Starts speech, telling Core's inbox `core` what it reaches and
-    /// reporting it to the control plane's `plane`, then installs the
-    /// keyboard hook, which posts to Core's port, unless `keyboard` is
+    /// reporting it to the control plane's `plane`, then writes the line of the
+    /// table of keys by `before` and installs the keyboard hook with it, which posts to Core's port, unless `keyboard` is
     /// unhooked: speech first, so that the hook's first cut has a port.
     /// It holds `menu`, the GUI's handle, and the hook's view's publisher,
     /// made here on Core's thread, which it cannot leave. `before` writes
@@ -232,12 +244,15 @@ impl Attached {
     ) -> std::io::Result<Self> {
         let speech = Speech::start(speech, (core, plane))?;
         let (view, reader) = ForegroundView::new();
+        // The table's line first, then the hook, which is given it.
+        let (config, first) = keys.tell(before);
+        let (table, table_reader) = TableInForce::new(first);
         let hook = match keyboard {
             Keyboard::Hooked => {
                 let (held, records) = crate::keys::start(
-                    keys,
+                    config,
                     (core.outside().inbox().clone(), speech.posts()),
-                    (reader, stamp),
+                    (table_reader, reader, stamp),
                     core.recorder(),
                 )?;
                 Hook::Installed { held, records }
@@ -260,6 +275,7 @@ impl Attached {
         Ok(Self {
             hook,
             view,
+            table,
             speech,
             menu: Menu::new(menu, core.recorder()),
         })
@@ -287,6 +303,14 @@ impl Devices for Attached {
 
     fn publish(&self, view: Option<HookForeground>) {
         self.view.set(view);
+    }
+
+    fn table_generation(&self) -> TableGeneration {
+        self.table.generation()
+    }
+
+    fn publish_table(&self, table: HookTable) {
+        self.table.set(table);
     }
 
     fn stop_keys(&mut self) {
@@ -352,6 +376,8 @@ pub struct Detached {
     pub(super) passes: Option<PassRecorder>,
     /// The hook's view, which with no hook nothing reads but the next step.
     view: ViewPublisher,
+    /// The hook's table, whose generation the next one follows.
+    table: TablePublisher,
 }
 
 impl Detached {
@@ -367,6 +393,7 @@ impl Detached {
             menu: Menu::new(menu, core.recorder()),
             passes: None,
             view: ForegroundView::new().0,
+            table: TableInForce::new(HookTable::first(hook_gestures())).0,
         })
     }
 }
@@ -392,6 +419,14 @@ impl Devices for Detached {
 
     fn publish(&self, view: Option<HookForeground>) {
         self.view.set(view);
+    }
+
+    fn table_generation(&self) -> TableGeneration {
+        self.table.generation()
+    }
+
+    fn publish_table(&self, table: HookTable) {
+        self.table.set(table);
     }
 
     fn stop_keys(&mut self) {}
