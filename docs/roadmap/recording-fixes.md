@@ -36,7 +36,7 @@ The guardian, whose lines are kept for debugging; its judging is not re-run in t
 
 Then:
 
-- [ ] Every scenario with a recording recorded again, once, with the speech of each held to the recording before it. A difference is explained before the new recording is kept.
+- [x] Every scenario with a recording recorded again, once, with the speech of each held to the recording before it. A difference is explained before the new recording is kept.
 
 ### Then: the rest
 
