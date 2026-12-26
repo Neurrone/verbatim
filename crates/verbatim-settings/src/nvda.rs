@@ -168,6 +168,7 @@ pub const SETTINGS: &[(&str, Against)] = &[
     // What a synthesizer's own settings are is the synthesizer's to say, not
     // this file's, so the check does not reach them.
     ("speech.synth_settings", Against::Own),
+    ("audio.sound_volume", same("audio.soundVolume")),
     (
         "reader.speak_typed_characters",
         Against::Nvda(Nvda::matched("keyboard.speakTypedCharacters", TYPING_ECHO)),
@@ -210,7 +211,6 @@ pub const SETTINGS: &[(&str, Against)] = &[
         same("presentation.progressBarUpdates.reportBackgroundProgressBars"),
     ),
     ("theme.id", Against::Own),
-    ("theme.sound_volume", same("audio.soundVolume")),
     ("theme.sounds_during_say_all", Against::Own),
     ("theme.speak_sounded_indications", Against::Own),
 ];

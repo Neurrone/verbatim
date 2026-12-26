@@ -1,5 +1,5 @@
-//! What a user sets beside the theme: the details reported, sounds in say-all,
-//! and the sounds' volume.
+//! What goes with the theme: the details it reports, and the gain its sounds
+//! play at.
 
 use serde::{Deserialize, Serialize};
 
@@ -7,7 +7,7 @@ use super::Theme;
 use super::presentation::{IndicationSetting, MAX_GAIN};
 use verbatim_model::FormatSet;
 use verbatim_model::property::NodeDetailSet;
-use verbatim_settings::ThemeOptions;
+use verbatim_settings::SoundVolume;
 
 /// The details the active theme reports ([`Theme::reported`]): Core's
 /// settings for what its reads fetch beyond what each always takes. The
@@ -38,25 +38,25 @@ impl Default for ReportedDetails {
 }
 
 /// The gain a sound of `setting` plays at in `theme`: the theme's gain,
-/// the indication's and the sound volume together, 1.0 for as recorded.
+/// the indication's and the user's sound volume together, 1.0 for as recorded.
 #[must_use]
-pub fn sound_gain(theme: &Theme, setting: &IndicationSetting, options: ThemeOptions) -> f32 {
+pub fn sound_gain(theme: &Theme, setting: &IndicationSetting, volume: SoundVolume) -> f32 {
     // One too large for a `u16` is above the most allowed.
     let used = |gain: u64| u16::try_from(gain).map_or(MAX_GAIN, |gain| gain.min(MAX_GAIN));
     let percent = |gain: u64| f32::from(used(gain)) / 100.0;
-    percent(theme.gain) * percent(setting.gain) * f32::from(options.sound_volume.get()) / 100.0
+    percent(theme.gain) * percent(setting.gain) * f32::from(volume.get()) / 100.0
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use verbatim_settings::AudioConfig;
 
     #[test]
     fn a_sound_volume_past_100_is_read_as_100() {
         for written in [250, 300, i64::MAX] {
-            let options: ThemeOptions =
+            let audio: AudioConfig =
                 serde_json::from_str(&format!(r#"{{"sound_volume": {written}}}"#)).unwrap();
-            assert_eq!(options.sound_volume.get(), 100);
+            assert_eq!(audio.sound_volume.get(), 100);
         }
     }
 }

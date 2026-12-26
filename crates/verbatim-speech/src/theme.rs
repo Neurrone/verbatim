@@ -21,8 +21,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use verbatim_audio::{AudioError, Sound, SoundId};
 use verbatim_config::themes::LoadedTheme;
 use verbatim_config::{
-    Indication, IndicationSetting, Presentation, SoundSource, Theme, ThemeOptions, ThemeProblem,
-    sound_gain,
+    Indication, IndicationSetting, Presentation, SoundSource, SoundVolume, Theme, ThemeOptions,
+    ThemeProblem, sound_gain,
 };
 use verbatim_i18n::FluentLanguageLoader;
 use verbatim_log::{self as log, Category};
@@ -37,14 +37,15 @@ use presenter::words_with;
 pub const CAPITAL_PITCH_OFFSET: i32 = 30;
 
 /// A theme ready to present with: every indication's setting resolved
-/// against the default theme, its sounds decoded, and the settings that go
-/// with it.
+/// against the default theme, its sounds decoded, the settings that go
+/// with it, and the volume its sounds play at.
 #[derive(Clone, Debug)]
 pub struct ActiveTheme {
     theme: Theme,
     settings: HashMap<Indication, IndicationSetting>,
     sounds: HashMap<SoundSource, Arc<Sound>>,
     options: ThemeOptions,
+    volume: SoundVolume,
     problems: Vec<ThemeProblem>,
 }
 
@@ -59,6 +60,7 @@ impl ActiveTheme {
         theme: Theme,
         mut sound_file: impl FnMut(&str) -> Option<Result<Sound, AudioError>>,
         options: ThemeOptions,
+        volume: SoundVolume,
     ) -> Self {
         let settings: HashMap<Indication, IndicationSetting> = Indication::catalogue()
             .into_iter()
@@ -109,6 +111,7 @@ impl ActiveTheme {
             settings,
             sounds,
             options,
+            volume,
             problems,
         }
     }
@@ -121,10 +124,11 @@ impl ActiveTheme {
         loaded: &LoadedTheme,
         sounds_dir: &Path,
         options: ThemeOptions,
+        volume: SoundVolume,
     ) -> Self {
         let sound_file =
             |file: &str| loaded.read_sound(files, sounds_dir, file, Sound::from_wav_file);
-        Self::new(loaded.theme.clone(), sound_file, options)
+        Self::new(loaded.theme.clone(), sound_file, options, volume)
     }
 
     /// The theme itself.
@@ -139,11 +143,13 @@ impl ActiveTheme {
         self.options
     }
 
-    /// The same theme with other settings, keeping its decoded sounds.
+    /// The same theme with other settings and its sounds at `volume`, keeping
+    /// its decoded sounds.
     #[must_use]
-    pub fn with_options(&self, options: ThemeOptions) -> Self {
+    pub fn with_options(&self, options: ThemeOptions, volume: SoundVolume) -> Self {
         Self {
             options,
+            volume,
             ..self.clone()
         }
     }
@@ -167,7 +173,7 @@ impl ActiveTheme {
             .then_some(setting.sound.as_ref())
             .flatten()
             .and_then(|source| self.sounds.get_key_value(source));
-        let gain = sound_gain(&self.theme, &setting, self.options);
+        let gain = sound_gain(&self.theme, &setting, self.volume);
         Decision {
             setting,
             sound,
@@ -266,12 +272,13 @@ impl Decision<'_> {
 }
 
 /// The theme as a saved state holds it: the theme, none for the built-in one,
-/// its settings, and which file each sound it has is. A tone is made again.
+/// its settings, its sounds' volume, and which file each sound it has is. A tone is made again.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SavedTheme<T> {
     theme: Option<T>,
     options: ThemeOptions,
+    volume: SoundVolume,
     sounds: BTreeMap<String, SoundId>,
 }
 
@@ -287,6 +294,7 @@ impl Serialize for ActiveTheme {
         SavedTheme {
             theme: (!self.theme.is_builtin()).then_some(&self.theme),
             options: self.options,
+            volume: self.volume,
             sounds: sounds.collect(),
         }
         .serialize(serializer)
@@ -300,12 +308,14 @@ impl<'de> Deserialize<'de> for ActiveTheme {
         let SavedTheme {
             theme,
             options,
+            volume,
             sounds,
         } = SavedTheme::<Theme>::deserialize(deserializer)?;
         Ok(Self::new(
             theme.unwrap_or_else(Theme::builtin_default),
             |file| sounds.get(file).map(|id| Ok(Sound::silent(*id))),
             options,
+            volume,
         ))
     }
 }

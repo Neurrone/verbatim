@@ -90,6 +90,12 @@
   only what stops all speech cuts it, as with NVDA's "Attempt to cancel
   speech for expired focus events" off. Verbatim saves none of this
   section: a value a synthesizer refuses is logged, and the file keeps it.
+- `AudioConfig`: the `[audio]` section, for the sounds Verbatim plays.
+  `sound_volume`, a `SoundVolume`, is their volume relative to speech, from
+  0 to 100, 100 by default. Speech has no volume here: each synthesizer has
+  its own, among its settings, and no volume is over both. A `sound_volume`
+  in `[theme]` is ignored without a warning, like any key no field names, and
+  the next save leaves it out.
 - `ThemeConfig` — the `[theme]` section (the theme's `id`, `default` for
   the built-in default theme, and the `ThemeOptions` flattened beside it).
 
@@ -118,8 +124,6 @@ The `[theme]` section of `settings.toml`, each key optional:
 
 - `id`: the theme in use, `default` for the built-in default theme or
   the id of a theme in the themes folder.
-- `sound_volume`: the volume of sounds relative to speech, from 0 to 100,
-  100 by default; a `SoundVolume`.
 - `sounds_during_say_all`: whether sounds play while say-all reads,
   `true` by default.
 - `speak_sounded_indications`: whether indications reported by a sound
@@ -127,7 +131,7 @@ The `[theme]` section of `settings.toml`, each key optional:
   default.
 
 Configuration profiles (the configurability phase) are to name a different theme, such as a
-proofreading theme for a word processor, and change the three settings
+proofreading theme for a word processor, and change the two settings
 beside it, a profile that names none using the theme of `settings.toml`.
 They are to hold no per-indication settings: to present something
 differently in one application, make a theme for it and choose it in that

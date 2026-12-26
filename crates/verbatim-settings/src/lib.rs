@@ -164,17 +164,38 @@ impl Default for SpeechConfig {
     }
 }
 
+/// The `[audio]` section of `settings.toml`: the sounds Verbatim plays. The
+/// volume of speech is each synthesizer's own setting, and there is no volume
+/// over both (Dickson, 2026-12-27).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AudioConfig {
+    /// The volume of sounds relative to speech.
+    pub sound_volume: SoundVolume,
+}
+
+impl Default for AudioConfig {
+    fn default() -> Self {
+        Self {
+            sound_volume: SoundVolume::new(100),
+        }
+    }
+}
+
+/// The volume of sounds relative to speech, in percent.
+pub type SoundVolume = Bounded<0, 100>;
+
 /// The theme in use and the settings that go with it, the `[theme]`
 /// section of `settings.toml`:
 /// the id of a theme in the `themes` folder, or
-/// `default` for the built-in default theme, plus the sound volume and the
-/// say-all and learning checkboxes, which are ordinary settings.
+/// `default` for the built-in default theme, plus the say-all and learning
+/// checkboxes, which are ordinary settings.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ThemeConfig {
     /// The theme's id.
     pub id: String,
-    /// Sound volume, say-all sounds, and speaking sounded indications.
+    /// Say-all sounds, and speaking sounded indications.
     #[serde(flatten)]
     pub options: ThemeOptions,
 }
@@ -216,6 +237,8 @@ pub struct Settings {
     pub uia: UiaConfig,
     /// The speech configuration.
     pub speech: SpeechConfig,
+    /// The sounds' configuration.
+    pub audio: AudioConfig,
     /// The reader settings the reducer reads, the `[reader]` section:
     /// typing echo, whether the review cursor follows the caret, say-all's
     /// reading unit, keeping the display on during say-all, and the
@@ -233,8 +256,6 @@ pub struct Settings {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ThemeOptions {
-    /// The volume of sounds relative to speech.
-    pub sound_volume: SoundVolume,
     /// Whether sounds play during say-all.
     pub sounds_during_say_all: bool,
     /// Whether indications reported by sound alone are spoken as well, to
@@ -245,15 +266,11 @@ pub struct ThemeOptions {
 impl Default for ThemeOptions {
     fn default() -> Self {
         Self {
-            sound_volume: SoundVolume::new(100),
             sounds_during_say_all: true,
             speak_sounded_indications: false,
         }
     }
 }
-
-/// The volume of sounds relative to speech, in percent.
-pub type SoundVolume = Bounded<0, 100>;
 
 /// A number the settings file holds beyond its setting's range.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -281,11 +298,11 @@ impl Settings {
                 used: number.get(),
             })
         }
-        let (reader, theme) = (&self.reader, &self.theme.options);
+        let (reader, audio) = (&self.reader, &self.audio);
         [
+            judged("audio.sound_volume", audio.sound_volume),
             judged("reader.terminal_full_lines", reader.terminal_full_lines),
             judged("reader.terminal_last_lines", reader.terminal_last_lines),
-            judged("theme.sound_volume", theme.sound_volume),
         ]
         .into_iter()
         .flatten()

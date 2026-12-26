@@ -6,7 +6,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::path::Path;
 
 use verbatim_audio::SoundId;
-use verbatim_config::{Presentation, SoundSource, Theme};
+use verbatim_config::{Presentation, SoundSource, SoundVolume, Theme};
 use verbatim_model::{Message, Origin, Role, SegmentContent, TextFormat};
 use verbatim_recording::files::Disk;
 use verbatim_recording::recorder::testing::by;
@@ -60,6 +60,7 @@ fn settings() -> Settings {
         ..Settings::default()
     };
     settings.theme.id = "marked".to_owned();
+    settings.audio.sound_volume = SoundVolume::new(40);
     settings
 }
 
@@ -83,7 +84,7 @@ fn said(renderer: &Renderer) -> (String, serde_json::Value) {
 
 /// The words of the locale folder's language, with English for the message it
 /// lacks, and the theme's own sound, are what the renderer hands on, and its
-/// line names the sound by its file's bytes.
+/// line names the sound by its file's bytes, at the settings' volume.
 #[test]
 fn a_renderer_speaks_the_folders_language_and_theme() {
     let folder = folder("reads", "message-no-caret = Keine Einfügemarke\n");
@@ -100,7 +101,7 @@ fn a_renderer_speaks_the_folders_language_and_theme() {
     assert_eq!(
         line.pointer("/Say/sequence/items/1/Sound"),
         Some(&serde_json::json!({
-            "indication": "spelling-error", "sound": id, "gain": 1.0
+            "indication": "spelling-error", "sound": id, "gain": 0.4_f32
         }))
     );
     assert_eq!(

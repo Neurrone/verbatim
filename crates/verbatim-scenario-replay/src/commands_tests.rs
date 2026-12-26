@@ -7,7 +7,7 @@ use std::rc::Rc;
 use serde_json::json;
 use verbatim_audio::Sound;
 use verbatim_config::{
-    Indication, IndicationSetting, Presentation, SoundSource, Theme, ThemeOptions,
+    Indication, IndicationSetting, Presentation, SoundSource, SoundVolume, Theme, ThemeOptions,
 };
 use verbatim_core_shell_logic::speech::UNPLAYED;
 use verbatim_model::{
@@ -61,7 +61,7 @@ fn log(steps: &[Step]) -> Vec<String> {
         theme.indications.insert(sounded, sounds.clone());
     }
     let sound = |_: &str| Some(Sound::tone(440, 1));
-    let theme = ActiveTheme::new(theme, sound, ThemeOptions::default());
+    let theme = ActiveTheme::new(theme, sound, ThemeOptions::default(), SoundVolume::new(100));
     let mut renderer = Renderer::new(theme, None);
     let trace: TraceId = "core-1:1".parse().unwrap();
 

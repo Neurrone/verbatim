@@ -11,6 +11,9 @@ use verbatim_model::{
 use super::*;
 use crate::render::Renderer;
 
+/// Sounds as loud as their theme has them.
+const FULL: SoundVolume = SoundVolume::new(100);
+
 /// The trace of every utterance here: no test reads it.
 const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
 use crate::driver::{IndexMark, SpeechItem, SpeechSequence};
@@ -34,7 +37,12 @@ fn utterance_of(segments: Vec<UtteranceSegment>) -> Utterance {
 /// The built-in default theme with no sound files: every indication
 /// whose sound is a file is spoken.
 fn without_sounds() -> ActiveTheme {
-    ActiveTheme::new(Theme::builtin_default(), |_| None, ThemeOptions::default())
+    ActiveTheme::new(
+        Theme::builtin_default(),
+        |_| None,
+        ThemeOptions::default(),
+        FULL,
+    )
 }
 
 fn plain() -> Renderer {
@@ -44,6 +52,11 @@ fn plain() -> Renderer {
 /// A presenter of `theme`, with every sound file it names present as a
 /// short WAV.
 fn presenter_of(theme: Theme, options: ThemeOptions) -> Renderer {
+    presenter_at(theme, options, FULL)
+}
+
+/// The same, with sounds at `volume`.
+fn presenter_at(theme: Theme, options: ThemeOptions, volume: SoundVolume) -> Renderer {
     // A folder of its own for each presenter, removed once the theme
     // has decoded its sounds.
     let dir = verbatim_test_temp::TempFolder::new("speech-theme");
@@ -61,6 +74,7 @@ fn presenter_of(theme: Theme, options: ThemeOptions) -> Renderer {
         theme,
         |file| (file != "absent.wav").then(|| decode(&wav)),
         options,
+        volume,
     );
     drop(dir);
     Renderer::new(active, None)
@@ -548,13 +562,7 @@ fn gains_multiply_and_switching_themes_applies_at_once() {
             ..IndicationSetting::default()
         },
     );
-    let mut presenter = presenter_of(
-        theme,
-        ThemeOptions {
-            sound_volume: verbatim_config::SoundVolume::new(40),
-            ..ThemeOptions::default()
-        },
-    );
+    let mut presenter = presenter_at(theme, ThemeOptions::default(), SoundVolume::new(40));
     let blank = utterance_of(vec![UtteranceSegment::new(SegmentContent::Message(
         Message::Blank,
     ))]);
@@ -621,7 +629,7 @@ fn an_event_is_reported_by_its_sound_or_its_words() {
     spoken
         .indications
         .insert(Indication::Progress, setting(Presentation::Speech, None));
-    let spoken = ActiveTheme::new(spoken, |_| None, ThemeOptions::default());
+    let spoken = ActiveTheme::new(spoken, |_| None, ThemeOptions::default(), FULL);
     let (sound, words) = spoken.earcon(Earcon::Progress(40), loader);
     assert!(sound.is_none());
     assert_eq!(words.as_deref(), Some("40 percent"));
@@ -643,7 +651,7 @@ fn a_progress_tone_too_high_to_sound_is_spoken() {
             ..IndicationSetting::default()
         },
     );
-    let high = ActiveTheme::new(high, |_| None, ThemeOptions::default());
+    let high = ActiveTheme::new(high, |_| None, ThemeOptions::default(), FULL);
     let loader = &verbatim_i18n::new_loader();
     let (sound, words) = high.earcon(Earcon::Progress(0), loader);
     assert!(sound.is_some());
@@ -664,6 +672,7 @@ fn the_shipped_sounds_all_decode() {
                 .map(|path| decode(&path))
         },
         ThemeOptions::default(),
+        FULL,
     );
     assert_eq!(active.problems(), []);
 }

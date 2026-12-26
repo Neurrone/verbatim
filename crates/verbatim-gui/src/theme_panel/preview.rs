@@ -56,7 +56,7 @@ impl ThemePanel {
         match sound {
             Ok(sound) => self.host.play(
                 &sound,
-                verbatim_config::sound_gain(&current.theme, &setting, self.options),
+                verbatim_config::sound_gain(&current.theme, &setting, self.settings.volume),
             ),
             Err(error) => log::warning!(Category::Gui, %error, "a theme sound cannot be played"),
         }

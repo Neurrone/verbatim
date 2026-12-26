@@ -90,7 +90,7 @@ pub use speech_host::{
     switch_done,
 };
 pub use terminal_panel::{TerminalChange, TerminalHost};
-pub use theme_panel::ThemeHost;
+pub use theme_panel::{PageSettings, ThemeHost};
 
 use bridge::{GuiThread, ffi};
 use lifecycle::Lifecycle;

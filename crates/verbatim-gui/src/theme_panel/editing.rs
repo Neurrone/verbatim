@@ -159,13 +159,17 @@ impl ThemePanel {
     /// The sound volume slider moved: the new volume applies at once, and
     /// a short sample plays at it.
     pub(crate) fn set_volume(&mut self, volume: i32) {
-        self.options.sound_volume = verbatim_config::SoundVolume::new(volume.clamp(0, 100).into());
-        self.host.set_options(self.options);
+        self.settings.volume = verbatim_config::SoundVolume::new(volume.clamp(0, 100).into());
+        self.host.set_settings(self.settings);
         let theme = self.current().theme;
         match Sound::tone(SAMPLE_TONE.frequency_hz, SAMPLE_TONE.duration_ms) {
             Ok(sound) => self.host.play(
                 &sound,
-                verbatim_config::sound_gain(&theme, &IndicationSetting::default(), self.options),
+                verbatim_config::sound_gain(
+                    &theme,
+                    &IndicationSetting::default(),
+                    self.settings.volume,
+                ),
             ),
             Err(error) => log::warning!(
                 Category::Gui,
@@ -176,15 +180,15 @@ impl ThemePanel {
 
     /// The "play sounds during say all" check box was toggled.
     pub(crate) fn set_say_all(&mut self, checked: bool) {
-        self.options.sounds_during_say_all = checked;
-        self.host.set_options(self.options);
+        self.settings.options.sounds_during_say_all = checked;
+        self.host.set_settings(self.settings);
     }
 
     /// The "also speak indications that play a sound" check box was
     /// toggled.
     pub(crate) fn set_speak_sounded(&mut self, checked: bool) {
-        self.options.speak_sounded_indications = checked;
-        self.host.set_options(self.options);
+        self.settings.options.speak_sounded_indications = checked;
+        self.host.set_settings(self.settings);
     }
 
     /// A new theme named `name` based on the selected one, as it is now;
@@ -289,8 +293,8 @@ impl ThemePanel {
             Some(theme) => theme.theme.id.clone(),
             None => self.committed.0.clone(),
         };
-        self.host.persist(&id, self.options);
-        self.committed = (id.clone(), self.options);
+        self.host.persist(&id, self.settings);
+        self.committed = (id.clone(), self.settings);
         self.reload(&id);
         if failures.is_empty() {
             Ok(())
@@ -312,8 +316,8 @@ impl ThemePanel {
     pub(crate) fn cancel(&mut self) {
         self.edited.clear();
         self.pending = None;
-        let (id, options) = self.committed.clone();
-        self.options = options;
+        let (id, settings) = self.committed.clone();
+        self.settings = settings;
         self.reload(&id);
         self.activate();
     }

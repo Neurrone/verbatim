@@ -533,12 +533,12 @@ fn a_setting_that_differs_fails_the_check() {
         (
             "\taudio.soundVolume\t66\t\tinteger(default=100, min=0, max=100)",
             "\taudio.soundVolume\t66\t\tinteger(default=90, min=0, max=100)",
-            "theme.sound_volume: its default is 100, and NVDA's 90",
+            "audio.sound_volume: its default is 100, and NVDA's 90",
         ),
         (
             "\taudio.soundVolume\t66\t\tinteger(default=100, min=0, max=100)",
             "\taudio.soundVolume\t66\t\tinteger(default=100, min=0, max=200)",
-            "theme.sound_volume: it takes Numbers(0, 100), and NVDA Numbers(0, 200)",
+            "audio.sound_volume: it takes Numbers(0, 100), and NVDA Numbers(0, 200)",
         ),
         (
             "speakTypedWords\t206\t\tinteger(default=0,min=0,max=2)",
@@ -586,14 +586,14 @@ fn a_setting_declared_wrongly_fails_the_check() {
     let levels = Values::Words(&[("info", "INFO"), ("loud", "DEBUG")]);
     for (key, against, says) in [
         (
-            "theme.sound_volume",
+            "audio.sound_volume",
             None,
-            "theme.sound_volume: neither compared with NVDA's nor said to be Verbatim's own",
+            "audio.sound_volume: neither compared with NVDA's nor said to be Verbatim's own",
         ),
         (
-            "theme.sound_volume",
+            "audio.sound_volume",
             Some(volume.differs("docs/parity/system.md#no-such-entry", &[])),
-            "theme.sound_volume: names docs/parity/system.md#no-such-entry, and nothing differs",
+            "audio.sound_volume: names docs/parity/system.md#no-such-entry, and nothing differs",
         ),
         (
             "locale",
@@ -679,7 +679,7 @@ fn a_difference_other_than_the_one_stated_fails_the_check() {
         ]
     );
     let volume = Nvda::same("audio.soundVolume").differs(ENTRY, &[Ours::Range(0, 90)]);
-    let volume = declared("theme.sound_volume", Some(Against::Nvda(volume)));
+    let volume = declared("audio.sound_volume", Some(Against::Nvda(volume)));
     let items = changed(
         "\taudio.soundVolume\t66\t\tinteger(default=100, min=0, max=100)",
         "\taudio.soundVolume\t66\t\tinteger(default=100, min=0, max=200)",

@@ -3,6 +3,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use verbatim_config::AudioConfig;
 use verbatim_model::{Role, SegmentContent, UtteranceSegment};
 
 use super::preview::preview_of;
@@ -30,14 +31,22 @@ fn theme_error_text_is_worded_for_every_variant() {
 struct FakeHost {
     themes_dir: PathBuf,
     sounds_dir: PathBuf,
-    configured: Mutex<(String, ThemeOptions)>,
-    activated: Mutex<Vec<(Theme, ThemeOptions)>>,
-    options: Mutex<Vec<ThemeOptions>>,
+    configured: Mutex<(String, PageSettings)>,
+    activated: Mutex<Vec<(Theme, PageSettings)>>,
+    settings: Mutex<Vec<PageSettings>>,
     played: AtomicU32,
     spoken: Mutex<Vec<Utterance>>,
     events: Mutex<Vec<Earcon>>,
     /// The folder of the test's own both folders are in.
     _root: verbatim_test_temp::TempFolder,
+}
+
+/// The page's settings with nothing changed.
+fn unchanged() -> PageSettings {
+    PageSettings {
+        options: ThemeOptions::default(),
+        volume: AudioConfig::default().sound_volume,
+    }
 }
 
 impl FakeHost {
@@ -50,9 +59,9 @@ impl FakeHost {
         Arc::new(Self {
             themes_dir: root.join("themes"),
             sounds_dir,
-            configured: Mutex::new((Theme::DEFAULT_ID.to_owned(), ThemeOptions::default())),
+            configured: Mutex::new((Theme::DEFAULT_ID.to_owned(), unchanged())),
             activated: Mutex::new(Vec::new()),
-            options: Mutex::new(Vec::new()),
+            settings: Mutex::new(Vec::new()),
             played: AtomicU32::new(0),
             spoken: Mutex::new(Vec::new()),
             events: Mutex::new(Vec::new()),
@@ -60,7 +69,7 @@ impl FakeHost {
         })
     }
 
-    fn last_activated(&self) -> (Theme, ThemeOptions) {
+    fn last_activated(&self) -> (Theme, PageSettings) {
         self.activated
             .lock()
             .unwrap()
@@ -89,20 +98,20 @@ impl ThemeHost for FakeHost {
     fn sounds_dir(&self) -> PathBuf {
         self.sounds_dir.clone()
     }
-    fn configured(&self) -> (String, ThemeOptions) {
+    fn configured(&self) -> (String, PageSettings) {
         self.configured.lock().unwrap().clone()
     }
-    fn activate(&self, theme: &LoadedTheme, options: ThemeOptions) {
+    fn activate(&self, theme: &LoadedTheme, settings: PageSettings) {
         self.activated
             .lock()
             .unwrap()
-            .push((theme.theme.clone(), options));
+            .push((theme.theme.clone(), settings));
     }
-    fn set_options(&self, options: ThemeOptions) {
-        self.options.lock().unwrap().push(options);
+    fn set_settings(&self, settings: PageSettings) {
+        self.settings.lock().unwrap().push(settings);
     }
-    fn persist(&self, id: &str, options: ThemeOptions) {
-        *self.configured.lock().unwrap() = (id.to_owned(), options);
+    fn persist(&self, id: &str, settings: PageSettings) {
+        *self.configured.lock().unwrap() = (id.to_owned(), settings);
     }
     fn play(&self, _sound: &Sound, _gain: f32) {
         self.played.fetch_add(1, Ordering::Relaxed);
@@ -279,19 +288,21 @@ fn apply_saves_the_theme_and_the_choice_and_cancel_restores_them() {
     panel.set_report(0);
     panel.set_volume(40);
     assert_eq!(panel.apply(), Ok(()));
-    let (id, options) = host.configured();
+    let (id, settings) = host.configured();
     assert_eq!(id, "mine");
-    assert_eq!(options.sound_volume.get(), 40);
+    assert_eq!(settings.volume.get(), 40);
     let saved = themes::find_theme(&mut Disk, &host.themes_dir, "mine").unwrap();
     assert_eq!(saved.theme.setting(LINK).report, Presentation::Off);
 
-    // A later change, cancelled, is undone, live and on disk.
+    // Later changes, cancelled, are undone, live and on disk.
     panel.choose(0);
+    panel.set_volume(10);
     panel.set_say_all(false);
     panel.cancel();
-    let (active, options) = host.last_activated();
+    let (active, settings) = host.last_activated();
     assert_eq!(active.id, "mine");
-    assert!(options.sounds_during_say_all);
+    assert!(settings.options.sounds_during_say_all);
+    assert_eq!(settings.volume.get(), 40);
     assert_eq!(panel.page().themes[1], "Mine");
 }
 
@@ -316,9 +327,9 @@ fn a_configured_theme_not_installed_is_listed_and_kept_until_another_is_chosen()
 
     panel.set_volume(40);
     assert_eq!(panel.apply(), Ok(()));
-    let (id, options) = host.configured();
+    let (id, settings) = host.configured();
     assert_eq!(id, "gone", "the configured theme is kept");
-    assert_eq!(options.sound_volume.get(), 40);
+    assert_eq!(settings.volume.get(), 40);
     assert_eq!(panel.page().selected, 1);
 
     panel.choose(0);

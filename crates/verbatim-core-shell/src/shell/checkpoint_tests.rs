@@ -135,6 +135,7 @@ fn a_root_part_is_written_at_half_the_window_at_a_quiet_turn_alone() {
                 "theme": {
                     "theme": null,
                     "options": verbatim_config::ThemeOptions::default(),
+                    "volume": 100,
                     "sounds": {},
                 },
                 "language": null,

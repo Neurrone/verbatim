@@ -20,6 +20,9 @@ drop_stale_focus_speech = true
 
 [speech.synth_settings]
 
+[audio]
+sound_volume = 100
+
 [reader]
 speak_typed_characters = "edit_controls"
 speak_typed_words = "off"
@@ -34,6 +37,5 @@ report_background_progress_bars = false
 
 [theme]
 id = "default"
-sound_volume = 100
 sounds_during_say_all = true
 speak_sounded_indications = false

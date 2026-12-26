@@ -40,8 +40,8 @@
 pub use verbatim_log::{Level, LevelSetting};
 pub use verbatim_model::{KeyboardLayout, ReaderSettings, SayAllUnit, TypingEcho, VerbatimKeys};
 pub use verbatim_settings::{
-    ConfigValue, E2E_RATE, KeyboardConfig, Settings, SoundVolume, SpeechConfig, ThemeConfig,
-    ThemeOptions, UiaConfig,
+    AudioConfig, ConfigValue, E2E_RATE, KeyboardConfig, Settings, SoundVolume, SpeechConfig,
+    ThemeConfig, ThemeOptions, UiaConfig,
 };
 
 mod files;
@@ -143,6 +143,7 @@ mod tests {
         settings.reader.speak_typed_words = TypingEcho::EditControls;
         settings.reader.say_all_unit = SayAllUnit::Line;
         settings.reader.follow_caret = false;
+        settings.audio.sound_volume = SoundVolume::new(40);
         settings.theme.id = "calm".to_owned();
         settings.theme.options.sounds_during_say_all = false;
         save(&mut RealDisk, &root, &settings).expect("saves settings");
@@ -244,6 +245,38 @@ mod tests {
         assert!(old.speech.drop_stale_focus_speech);
         assert!(old.keyboard.speech_interrupt_for_enter);
         assert_eq!(old.reader.speak_typed_characters, TypingEcho::EditControls);
+    }
+
+    /// A file with a `sound_volume` in `[theme]`, not `[audio]`, reads as one
+    /// without it, whatever its value: the sound volume is the default, no
+    /// number is out of range, every other setting is read, and a save leaves
+    /// that key out.
+    #[test]
+    fn a_sound_volume_of_the_theme_section_is_ignored() {
+        let root = temp_root("old-sound-volume");
+        let file = |old: &str| {
+            format!(
+                "[keyboard]\nlayout = \"laptop\"\n[theme]\nid = \"calm\"\n{old}\
+                 sounds_during_say_all = false\n[reader]\nfollow_caret = false\n"
+            )
+        };
+        let without: Settings = toml::from_str(&file("")).expect("parses");
+        assert_eq!(without.theme.id, "calm");
+        assert!(!without.theme.options.sounds_during_say_all);
+        assert!(!without.reader.follow_caret);
+        for old in ["40", "300", "\"loud\""] {
+            let text = file(&format!("sound_volume = {old}\n"));
+            fs::write(root.join(ConfigStore::SETTINGS_FILE), text).expect("writes");
+            let settings = read(&root);
+            assert_eq!(settings, without);
+            assert_eq!(settings.audio, AudioConfig::default());
+            assert_eq!(settings.out_of_range(), []);
+            save(&mut RealDisk, &root, &settings).expect("saves");
+            let saved = fs::read_to_string(root.join(ConfigStore::SETTINGS_FILE)).expect("reads");
+            let saved: toml::Table = saved.parse().expect("TOML");
+            assert!(saved["theme"].get("sound_volume").is_none(), "{saved}");
+            assert_eq!(saved["audio"]["sound_volume"], toml::Value::Integer(100));
+        }
     }
 
     /// Each number of the settings file, found in the defaults' text: one beyond

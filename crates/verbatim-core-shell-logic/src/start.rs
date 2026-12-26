@@ -362,20 +362,19 @@ mod tests {
     /// the file's other settings are read.
     #[test]
     fn a_number_out_of_range_is_warned_of_by_its_setting() {
-        let text = "[reader]\nterminal_full_lines = 0\nfollow_caret = false\n\
-                    [theme]\nsound_volume = 300\nid = \"calm\"\n";
+        let text = "[audio]\nsound_volume = 300\n[reader]\n\
+                    terminal_full_lines = 0\nfollow_caret = false\n";
         let settings = file(text);
         assert!(!settings.reader.follow_caret);
-        assert_eq!(settings.theme.id, "calm");
         let ((), log) = verbatim_test_log::logged(|| warn_of_numbers(&settings));
         let fields = log.iter().map(|line| format!("{line:?}"));
         let fields: Vec<_> = fields.collect();
         assert_eq!(fields.len(), 2, "{fields:?}");
+        assert!(fields[0].contains("audio.sound_volume"), "{fields:?}");
         assert!(
-            fields[0].contains("reader.terminal_full_lines"),
+            fields[1].contains("reader.terminal_full_lines"),
             "{fields:?}"
         );
-        assert!(fields[1].contains("theme.sound_volume"), "{fields:?}");
     }
 
     /// A ready event is named by text alone: an empty value, and one that is

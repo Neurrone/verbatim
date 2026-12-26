@@ -12,7 +12,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize, Serializer};
 use verbatim_config::themes::{self, LoadedTheme};
-use verbatim_config::{ConfigStore, Indication, Settings, ThemeOptions};
+use verbatim_config::{AudioConfig, ConfigStore, Indication, Settings, SoundVolume, ThemeOptions};
 use verbatim_i18n::{FluentLanguageLoader, Language};
 use verbatim_log::{self as log, Category};
 use verbatim_model::{
@@ -171,8 +171,9 @@ impl Renderer {
     #[must_use]
     pub fn builtin() -> Self {
         let LoadedTheme { theme, .. } = LoadedTheme::builtin();
-        let options = ThemeOptions::default();
-        Self::new(ActiveTheme::new(theme, |_| None, options), None)
+        let (options, audio) = (ThemeOptions::default(), AudioConfig::default());
+        let theme = ActiveTheme::new(theme, |_| None, options, audio.sound_volume);
+        Self::new(theme, None)
     }
 
     fn numbering_from(next: UtteranceId, theme: ActiveTheme, language: Option<Language>) -> Self {
@@ -234,7 +235,13 @@ impl Renderer {
             log::warning!(Category::Speech, theme = %loaded.theme.id, %problem, "theme problem");
         }
         let sounds = under(folder, ConfigStore::SOUNDS_DIR);
-        let theme = ActiveTheme::load(files, &loaded, &sounds, settings.theme.options);
+        let theme = ActiveTheme::load(
+            files,
+            &loaded,
+            &sounds,
+            settings.theme.options,
+            settings.audio.sound_volume,
+        );
         Self::new(theme, language)
     }
 
@@ -255,9 +262,9 @@ impl Renderer {
         self.theme = theme;
     }
 
-    /// Changes the settings that go with the theme.
-    pub fn set_options(&mut self, options: ThemeOptions) {
-        self.theme = self.theme.with_options(options);
+    /// Changes the settings that go with the theme, and its sounds' volume.
+    pub fn set_options(&mut self, options: ThemeOptions, volume: SoundVolume) {
+        self.theme = self.theme.with_options(options, volume);
     }
 
     /// Core's utterance `id` of `segments`, said on `trace` while `key` was the

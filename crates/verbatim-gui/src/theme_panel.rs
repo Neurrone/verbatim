@@ -33,8 +33,8 @@ use std::sync::Arc;
 use verbatim_audio::Sound;
 use verbatim_config::themes::{self, LoadedTheme, ThemeError};
 use verbatim_config::{
-    Indication, IndicationCategory, IndicationSetting, Presentation, SoundSource, Theme,
-    ThemeOptions, Tone,
+    Indication, IndicationCategory, IndicationSetting, Presentation, SoundSource, SoundVolume,
+    Theme, ThemeOptions, Tone,
 };
 use verbatim_i18n::messages::{self, ThemeLabels};
 use verbatim_log::{self as log, Category};
@@ -46,6 +46,15 @@ use crate::plan::accessible_name;
 
 use list::{Configured, ThemeList};
 
+/// The settings the page shows beside the theme.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PageSettings {
+    /// Those that go with the theme.
+    pub options: ThemeOptions,
+    /// The volume of sounds, of the `[audio]` section.
+    pub volume: SoundVolume,
+}
+
 /// What the Theme page needs from the rest of Verbatim: where themes live,
 /// the theme the configuration names, and the live effects of choosing
 /// one. The app implements it over its configuration and speech.
@@ -54,17 +63,16 @@ pub trait ThemeHost: Send + Sync {
     fn themes_dir(&self) -> PathBuf;
     /// The shared sounds folder beside the program.
     fn sounds_dir(&self) -> PathBuf;
-    /// The id of the theme the configuration names, and the settings that
-    /// go with it.
-    fn configured(&self) -> (String, ThemeOptions);
-    /// Makes `theme` the one speech presents with, with `options`, at once,
+    /// The id of the theme the configuration names, and the page's settings.
+    fn configured(&self) -> (String, PageSettings);
+    /// Makes `theme` the one speech presents with, with `settings`, at once,
     /// and tells the reducer what it wants fetched.
-    fn activate(&self, theme: &LoadedTheme, options: ThemeOptions);
-    /// Changes only the settings that go with the active theme.
-    fn set_options(&self, options: ThemeOptions);
-    /// Saves `id` and `options` as the configuration's theme; a failed
+    fn activate(&self, theme: &LoadedTheme, settings: PageSettings);
+    /// Changes only the page's settings, keeping the active theme.
+    fn set_settings(&self, settings: PageSettings);
+    /// Saves `id` as the configuration's theme, and `settings`; a failed
     /// write is the saver's to report.
-    fn persist(&self, id: &str, options: ThemeOptions);
+    fn persist(&self, id: &str, settings: PageSettings);
     /// Plays `sound` at once at `gain`, 1.0 for as recorded.
     fn play(&self, sound: &Sound, gain: f32);
     /// The trace of something the user asks of the panel.
@@ -110,11 +118,11 @@ pub(crate) struct ThemePanel {
     shown_sounds: Vec<SoundChoice>,
     /// Themes changed since the last apply, by id, not yet saved.
     edited: BTreeMap<String, Theme>,
-    /// The settings that go with the theme, as they are now.
-    options: ThemeOptions,
+    /// The page's settings, as they are now.
+    settings: PageSettings,
     /// The theme and settings to restore on Cancel: those the dialog opened
     /// with, or last applied.
-    committed: (String, ThemeOptions),
+    committed: (String, PageSettings),
     /// The catalogue, whose indexes identify indications to C++.
     catalogue: Vec<Indication>,
     /// The selected indication.
@@ -128,15 +136,15 @@ pub(crate) struct ThemePanel {
 impl ThemePanel {
     /// The page as the configuration has it, with nothing changed.
     pub(crate) fn open(host: Arc<dyn ThemeHost>) -> Self {
-        let (id, options) = host.configured();
+        let (id, settings) = host.configured();
         let mut panel = Self {
             host,
             labels: messages::theme_labels(),
             list: ThemeList::Missing(Vec::new()),
             shown_sounds: Vec::new(),
             edited: BTreeMap::new(),
-            options,
-            committed: (id.clone(), options),
+            settings,
+            committed: (id.clone(), settings),
             catalogue: Indication::catalogue(),
             indication: None,
             filter: String::new(),
@@ -185,7 +193,7 @@ impl ThemePanel {
 
     /// Makes the selected theme, as it is now, the one speech uses.
     fn activate(&self) {
-        self.host.activate(&self.current(), self.options);
+        self.host.activate(&self.current(), self.settings);
     }
 
     /// A theme's name as the list shows it.
@@ -219,13 +227,13 @@ impl ThemePanel {
             description_label: labels.description.clone(),
             description: self.description(&current),
             volume_label: labels.sound_volume.clone(),
-            volume: i32::from(self.options.sound_volume.get()),
+            volume: i32::from(self.settings.volume.get()),
             say_all_name: accessible_name(&labels.sounds_during_say_all),
             say_all_label: labels.sounds_during_say_all.clone(),
-            say_all: self.options.sounds_during_say_all,
+            say_all: self.settings.options.sounds_during_say_all,
             speak_sounded_name: accessible_name(&labels.speak_sounded),
             speak_sounded_label: labels.speak_sounded.clone(),
-            speak_sounded: self.options.speak_sounded_indications,
+            speak_sounded: self.settings.options.speak_sounded_indications,
             find_label: labels.find.clone(),
             indications_label: labels.indications.clone(),
             report_label: labels.report_as.clone(),

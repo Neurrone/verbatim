@@ -948,8 +948,8 @@ fn an_unwanted_outpost_is_ended_and_leaves_no_dump() {
 pub(super) fn sounding() -> verbatim_speech::Renderer {
     let theme = verbatim_config::Theme::builtin_default();
     let sound = |_: &str| verbatim_audio::Sound::tone(440, 1).ok().map(Ok);
-    verbatim_speech::Renderer::new(
-        verbatim_speech::ActiveTheme::new(theme, sound, verbatim_config::ThemeOptions::default()),
-        None,
-    )
+    let options = verbatim_config::ThemeOptions::default();
+    let volume = verbatim_config::SoundVolume::new(100);
+    let theme = verbatim_speech::ActiveTheme::new(theme, sound, options, volume);
+    verbatim_speech::Renderer::new(theme, None)
 }

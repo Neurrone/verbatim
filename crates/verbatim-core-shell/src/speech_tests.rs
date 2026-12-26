@@ -279,7 +279,8 @@ fn exits_by_sound(frames: usize) -> Renderer {
     let mono = verbatim_audio::PcmFormat::mono(verbatim_audio::MIX.sample_rate);
     let sound = |_: &str| Some(verbatim_audio::Sound::from_pcm(mono, vec![LOUD; frames]));
     let options = verbatim_config::ThemeOptions::default();
-    Renderer::new(ActiveTheme::new(theme, sound, options), None)
+    let volume = verbatim_config::SoundVolume::new(100);
+    Renderer::new(ActiveTheme::new(theme, sound, options, volume), None)
 }
 
 /// Core's exit waits until its sound has played to its end, the end of an
