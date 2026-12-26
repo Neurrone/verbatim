@@ -13,7 +13,10 @@ use super::{Reason, Said, speak, speak_focus};
 use crate::machinery::cx::Cx;
 use crate::machinery::events::{Ended, Verdict};
 use crate::machinery::named::ChangedProperty;
-use crate::machinery::what::{ChangeOf, Changing, Entered, Gained, On, StateChange};
+use crate::machinery::what::{
+    Carried, ChangeOf, Changing, Entered, Gained, On, Selection, SelectionAdd, SelectionRemove,
+    SelectionWithin, StateChange,
+};
 
 /// `event_gainFocus` and `reportFocus`, 1365 to 1370 and 1204 to 1206.
 ///
@@ -76,6 +79,14 @@ async fn as_state_change(cx: &mut Cx, on: &On) -> Result<Verdict, Ended> {
     Ok(Verdict::Pass)
 }
 
+/// A kind of event that tells a change of a selection.
+pub trait SelectionKind: Carried {}
+
+impl SelectionKind for Selection {}
+impl SelectionKind for SelectionAdd {}
+impl SelectionKind for SelectionRemove {}
+impl SelectionKind for SelectionWithin {}
+
 /// `event_selection`, 1308 to 1339, and those of the other selection kinds
 /// (`NVDAObjects/IAccessible/__init__.py` 2086 to 2093).
 ///
@@ -84,7 +95,7 @@ async fn as_state_change(cx: &mut Cx, on: &On) -> Result<Verdict, Ended> {
 /// The change of states'.
 // TODO(port): the item selected in a list the focus controls (1314 to 1338),
 // with `controllerFor`.
-pub async fn selection<E>(cx: &mut Cx, on: &On, _: &E) -> Result<Verdict, Ended> {
+pub async fn selection<E: SelectionKind>(cx: &mut Cx, on: &On, _: &E) -> Result<Verdict, Ended> {
     as_state_change(cx, on).await
 }
 

@@ -3,9 +3,8 @@
 use verbatim_protocol::peer::Unanswered;
 
 use super::{
-    Alert, Caret, Carried, ChangeOf, Changing, DescriptionChange, ElementSelected, Entered, Hide,
-    Made, MadeByCore, NameChange, On, Runnable, Selection, SelectionAdd, SelectionRemove,
-    SelectionWithin, Show, StateChange, TextChange, ValueChange, WindowOpened,
+    Bare, ChangeOf, Changing, DescriptionChange, Entered, Made, NameChange, On, Runnable,
+    StateChange, ValueChange,
 };
 use crate::core::Core;
 use crate::features::announcement::{Presented, Reported, Shape};
@@ -59,14 +58,6 @@ pub(super) async fn presented(cx: &mut Cx, on: &On) -> Result<(Presented, Judged
 pub(super) fn kept(cx: &Cx, at: Option<AsOf<Focus, Place>>) -> Option<(Presented, Judged)> {
     let behaviours = kept_behaviours(cx, at.clone())?;
     Some((cx.read_for(presented_at, at?)?, behaviours))
-}
-
-/// Makes a kind that carries nothing, with no read: a focus-ancestry entry's
-/// behaviours are those kept since its commit, and any other control's are
-/// unread, since nothing tells them.
-fn bare<'a, E: 'static>(cx: &'a Cx, on: &'a On, made: fn(MadeByCore) -> E) -> Made<'a, E> {
-    let behaviours = kept_behaviours(cx, on.ancestry_entry()).unwrap_or(Judged::UNREAD);
-    Box::pin(async move { Ok((behaviours, made(MadeByCore(())))) })
 }
 
 impl Runnable for Entered {
@@ -124,82 +115,34 @@ impl ChangedProperty {
     }
 }
 
-/// Makes each kind that carries nothing [`Runnable`].
-macro_rules! bare {
-    ($($kind:ident),*) => {$(
-        impl Runnable for $kind {
-            const RUNS: RunKind = RunKind::$kind;
-
-            fn make<'a>(cx: &'a mut Cx, on: &'a On) -> Made<'a, Self> {
-                bare(cx, on, Self)
-            }
-        }
-    )*};
-}
-
-/// Declares [`RunKind`], one variant for each kind that is [`Runnable`].
-macro_rules! run_kinds {
-    ($($kind:ident),*) => {
-        /// A kind a job runs, held by an event a job queued until its turn: no
-        /// other kind can be queued.
-        #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
-        pub enum RunKind {
-            /// A change of this property.
-            Change(ChangedProperty),
-            $(
-                #[doc = concat!("[`", stringify!($kind), "`].")]
-                $kind,
-            )*
-        }
-
-        impl RunKind {
-            /// NVDA's name for it.
-            pub(in crate::machinery) const fn named(self) -> Named {
-                match self {
-                    Self::Change(of) => Named::Change(of),
-                    $(Self::$kind => <$kind as Carried>::KIND,)*
-                }
-            }
-
-            /// Runs an event of it about `on`, as [`Cx::run_event`] does.
-            pub(in crate::machinery) async fn run(
-                self,
-                cx: &mut Cx,
-                on: &On,
-            ) -> Result<(), Ended> {
-                match self {
-                    Self::Change(of) => of.run(cx, on, Start::Top).await,
-                    $(Self::$kind => cx.run_event::<$kind>(on).await,)*
-                }
-            }
-        }
-    };
-}
-
-bare!(
-    Alert,
-    Selection,
-    SelectionAdd,
-    SelectionRemove,
-    SelectionWithin,
-    Show,
-    Hide,
-    Caret,
-    TextChange,
-    ElementSelected,
-    WindowOpened
-);
-run_kinds!(
+/// A kind a job runs, held by an event a job queued until its turn: no other
+/// kind can be queued.
+#[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
+pub enum RunKind {
+    /// [`Entered`].
     Entered,
-    Alert,
-    Selection,
-    SelectionAdd,
-    SelectionRemove,
-    SelectionWithin,
-    Show,
-    Hide,
-    Caret,
-    TextChange,
-    ElementSelected,
-    WindowOpened
-);
+    /// A change of this property.
+    Change(ChangedProperty),
+    /// One that carries nothing.
+    Bare(Bare),
+}
+
+impl RunKind {
+    /// NVDA's name for it.
+    pub(in crate::machinery) const fn named(self) -> Named {
+        match self {
+            Self::Entered => Named::FocusEntered,
+            Self::Change(of) => Named::Change(of),
+            Self::Bare(kind) => Named::Bare(kind),
+        }
+    }
+
+    /// Runs an event of it about `on`, as [`Cx::run_event`] does.
+    pub(in crate::machinery) async fn run(self, cx: &mut Cx, on: &On) -> Result<(), Ended> {
+        match self {
+            Self::Entered => cx.run_event::<Entered>(on).await,
+            Self::Change(of) => of.run(cx, on, Start::Top).await,
+            Self::Bare(kind) => kind.run(cx, on).await,
+        }
+    }
+}

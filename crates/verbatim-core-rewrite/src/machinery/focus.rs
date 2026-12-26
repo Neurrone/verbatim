@@ -65,7 +65,7 @@ use super::settings::AppName;
 use super::started::StartedPlace;
 use super::thing::{KeptElement, Thing};
 use super::tickets::{Awaited, Ticket};
-use super::what::{Entered, Gained, On, What};
+use super::what::{Carried, Entered, Gained, On};
 use crate::core::Core;
 use crate::features::announcement::Presented;
 use crate::features::{self, EnteredRead, FocusSlot, FocusedRead};
@@ -834,7 +834,7 @@ async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Object>) -
             Some(presented) => data.presented_as(presented),
             None => data,
         };
-        if run_gaining(cx, &on, data.into(), behaviours).await == Gaining::Ended {
+        if run_gaining(cx, &on, data, behaviours).await == Gaining::Ended {
             return Ran::Ran;
         }
     }
@@ -846,7 +846,7 @@ async fn commit_and_run(cx: &mut Cx, found: NodeFound, commit: Commit<Object>) -
     };
     let data = data.told_alone(alone);
     texts.focus_has_its_own_time(cx);
-    let _last = run_gaining(cx, &on, data.into(), behaviours).await;
+    let _last = run_gaining(cx, &on, data, behaviours).await;
     Ran::Ran
 }
 
@@ -858,12 +858,12 @@ enum Gaining {
     Ended,
 }
 
-/// Runs one of a commit's events, `what` about `on`, whose failure ends only
+/// Runs one of a commit's events, `data` about `on`, whose failure ends only
 /// it.
-async fn run_gaining(cx: &mut Cx, on: &On, what: What, behaviours: Behaviours) -> Gaining {
+async fn run_gaining<E: Carried>(cx: &mut Cx, on: &On, data: E, behaviours: Behaviours) -> Gaining {
     let number = cx.nesting.number();
     let behaviours = Judged::chosen(behaviours);
-    match events::run(cx, on, what, behaviours, Start::Top, number).await {
+    match events::run(cx, on, data, behaviours, Start::Top, number).await {
         Ok(()) | Err(Ended::GaveUp(_)) => Gaining::GoesOn,
         Err(Ended::Refocused(_)) => Gaining::Ended,
     }

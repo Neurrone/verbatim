@@ -508,10 +508,9 @@ pub use machinery::text::{HeldRange, TextPos};
 pub use machinery::thing::Thing;
 pub use machinery::tickets::{Ticket, Wake};
 pub use machinery::what::{
-    Alert, Caret, Carried, ChangeOf, Changing, DescriptionChange, ElementSelected, Entered, Gained,
-    Hide, Made, MadeByCore, NameChange, Notification, On, Runnable, Selection, SelectionAdd,
-    SelectionRemove, SelectionWithin, Show, StateChange, TextChange, ValueChange, What,
-    WindowOpened,
+    Alert, Bare, Caret, Carried, ChangeOf, Changing, DescriptionChange, ElementSelected, Entered,
+    Gained, Hide, Made, NameChange, Notification, On, Runnable, Selection, SelectionAdd,
+    SelectionRemove, SelectionWithin, Show, StateChange, TextChange, ValueChange, WindowOpened,
 };
 pub use machinery::work::{Asked, Work, WorkAnswer, WorkAnswered};
 pub use machinery::work::{

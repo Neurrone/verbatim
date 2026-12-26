@@ -11,6 +11,7 @@ use verbatim_protocol::peer::window::{Topmost, WindowFacts};
 use verbatim_window_classes::SHOW_CLASSES;
 
 use super::named::{ChangedProperty, Named};
+use super::what::Bare;
 
 /// The parent class of a toast's window (517).
 const TOAST_PARENT: &str = "ToastChildWindowClass";
@@ -152,8 +153,8 @@ pub(crate) fn should_accept(
         Named::Change(ChangedProperty::Value) if background == Background::Reported => {
             return Accepted(Why::BackgroundProgress);
         }
-        Named::Hide => return Refused(WhyNot::Hide),
-        Named::Show => {
+        Named::Bare(Bare::Hide) => return Refused(WhyNot::Hide),
+        Named::Bare(Bare::Show) => {
             let shown = class
                 .name()
                 .is_some_and(|name| SHOW_CLASSES.contains(&name));
@@ -163,7 +164,7 @@ pub(crate) fn should_accept(
                 Refused(WhyNot::ShowClass)
             };
         }
-        Named::Alert
+        Named::Bare(Bare::Alert)
             if facts
                 .parent_class
                 .as_ref()
@@ -176,15 +177,18 @@ pub(crate) fn should_accept(
         }
         Named::GainFocus
         | Named::Change(_)
-        | Named::Alert
-        | Named::ElementSelected
-        | Named::Selection
-        | Named::SelectionAdd
-        | Named::SelectionRemove
-        | Named::SelectionWithin
+        | Named::Bare(
+            Bare::Alert
+            | Bare::Selection
+            | Bare::SelectionAdd
+            | Bare::SelectionRemove
+            | Bare::SelectionWithin
+            | Bare::Caret
+            | Bare::TextChange
+            | Bare::ElementSelected
+            | Bare::WindowOpened,
+        )
         | Named::Destroy
-        | Named::Caret
-        | Named::TextChange
         | Named::FocusEntered
         | Named::MenuStart
         | Named::ScrollingStart
@@ -192,7 +196,6 @@ pub(crate) fn should_accept(
         | Named::DocumentLoadComplete
         | Named::Ia2AttributeChange
         | Named::PageChange
-        | Named::WindowOpened
         | Named::Notification
         | Named::ToolTipOpened
         | Named::SystemAlert
@@ -272,8 +275,8 @@ mod tests {
     use verbatim_protocol::peer::window::{Active, Facet, InFront, Topmost, WindowFacts};
 
     use super::{
-        Acceptance, Background, CORE_WINDOW_PREFIX, ChangedProperty, Named, Request, Requested,
-        SHOW_CLASSES, TOAST_PARENT, Why, WhyNot, accept_read, should_accept,
+        Acceptance, Background, Bare, CORE_WINDOW_PREFIX, ChangedProperty, Named, Request,
+        Requested, SHOW_CLASSES, TOAST_PARENT, Why, WhyNot, accept_read, should_accept,
     };
 
     const PROCESS: Pid = Pid::of::<40>();
@@ -374,26 +377,30 @@ mod tests {
     #[test]
     fn an_event_asked_for_from_its_windows_process_and_class_is_accepted() {
         let facts = background("ComboLBox");
-        let asked = request(Named::ElementSelected, PROCESS, "ComboLBox");
+        let asked = request(Named::Bare(Bare::ElementSelected), PROCESS, "ComboLBox");
         assert_eq!(
-            accepts(vec![asked], Named::ElementSelected, &facts),
+            accepts(vec![asked], Named::Bare(Bare::ElementSelected), &facts),
             Acceptance::Accepted(Why::Requested)
         );
         // Each of the three parts of the request must match.
         for other in [
-            request(Named::ElementSelected, Pid::of::<41>(), "ComboLBox"),
-            request(Named::ElementSelected, PROCESS, "ListBox"),
+            request(
+                Named::Bare(Bare::ElementSelected),
+                Pid::of::<41>(),
+                "ComboLBox",
+            ),
+            request(Named::Bare(Bare::ElementSelected), PROCESS, "ListBox"),
             request(Named::GainFocus, PROCESS, "ComboLBox"),
         ] {
             assert_eq!(
-                accepts(vec![other], Named::ElementSelected, &facts),
+                accepts(vec![other], Named::Bare(Bare::ElementSelected), &facts),
                 Acceptance::Refused(WhyNot::Unrelated)
             );
         }
         // A request comes before the hide's refusal.
-        let hide = request(Named::Hide, PROCESS, "ComboLBox");
+        let hide = request(Named::Bare(Bare::Hide), PROCESS, "ComboLBox");
         assert_eq!(
-            accepts(vec![hide], Named::Hide, &facts),
+            accepts(vec![hide], Named::Bare(Bare::Hide), &facts),
             Acceptance::Accepted(Why::Requested)
         );
     }
@@ -402,9 +409,9 @@ mod tests {
     fn a_window_whose_process_is_unread_matches_no_request() {
         let mut facts = background("ComboLBox");
         facts.window.process = ServingProcess::UnreadConsole;
-        let asked = request(Named::ElementSelected, PROCESS, "ComboLBox");
+        let asked = request(Named::Bare(Bare::ElementSelected), PROCESS, "ComboLBox");
         assert_eq!(
-            accepts(vec![asked], Named::ElementSelected, &facts),
+            accepts(vec![asked], Named::Bare(Bare::ElementSelected), &facts),
             Acceptance::Refused(WhyNot::Unrelated)
         );
     }
@@ -429,7 +436,7 @@ mod tests {
         let mut facts = background("Button");
         front(&mut facts).window_is = WindowRelation::Under;
         assert_eq!(
-            accept(Named::Hide, Some(&facts), false),
+            accept(Named::Bare(Bare::Hide), Some(&facts), false),
             Acceptance::Refused(WhyNot::Hide)
         );
     }
@@ -438,19 +445,19 @@ mod tests {
     fn a_show_is_accepted_by_its_class_alone() {
         for class in SHOW_CLASSES {
             assert_eq!(
-                accept(Named::Show, Some(&background(class)), false),
+                accept(Named::Bare(Bare::Show), Some(&background(class)), false),
                 Acceptance::Accepted(Why::ShowClass)
             );
         }
         let mut facts = background("Button");
         front(&mut facts).window_is = WindowRelation::Equal;
         assert_eq!(
-            accept(Named::Show, Some(&facts), false),
+            accept(Named::Bare(Bare::Show), Some(&facts), false),
             Acceptance::Refused(WhyNot::ShowClass)
         );
         facts.window.class = Class::Unnamed;
         assert_eq!(
-            accept(Named::Show, Some(&facts), false),
+            accept(Named::Bare(Bare::Show), Some(&facts), false),
             Acceptance::Refused(WhyNot::ShowClass)
         );
     }
@@ -460,10 +467,10 @@ mod tests {
         let mut facts = background("Windows.UI.Core.CoreWindow");
         facts.parent_class = Some(Class::of(TOAST_PARENT));
         assert_eq!(
-            accept(Named::Alert, Some(&facts), false),
+            accept(Named::Bare(Bare::Alert), Some(&facts), false),
             Acceptance::Accepted(Why::Toast)
         );
-        assert!(refused(Named::Alert, &background("#32770")));
+        assert!(refused(Named::Bare(Bare::Alert), &background("#32770")));
         // The toast's parent accepts no other event.
         assert!(refused(Named::GainFocus, &facts));
     }
@@ -588,7 +595,10 @@ mod tests {
     #[test]
     fn anything_else_is_refused() {
         assert!(refused(Named::GainFocus, &background("Button")));
-        assert!(refused(Named::ElementSelected, &background("Button")));
+        assert!(refused(
+            Named::Bare(Bare::ElementSelected),
+            &background("Button")
+        ));
     }
 
     #[test]
@@ -627,11 +637,11 @@ mod tests {
         let mut facts = background("Button");
         facts.desktop = true;
         assert_eq!(
-            accept(Named::Hide, Some(&facts), false),
+            accept(Named::Bare(Bare::Hide), Some(&facts), false),
             Acceptance::Refused(WhyNot::Hide)
         );
         assert_eq!(
-            accept(Named::Show, Some(&facts), false),
+            accept(Named::Bare(Bare::Show), Some(&facts), false),
             Acceptance::Refused(WhyNot::ShowClass)
         );
     }

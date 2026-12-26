@@ -21,10 +21,10 @@ use super::queue::last_focus::SentTo;
 use super::queue::{Entry as Queued, Running};
 use super::reducer::{Decision, Defect, Dropped, PlanFault};
 use super::started::StartedPlace;
-use super::what::{self, Carried, On, RunKind, Runnable, What, kept_behaviours};
+use super::what::{self, Bare, Carried, On, RunKind, Runnable, kept_behaviours};
 use crate::core::Core;
+use crate::features;
 use crate::features::announcement::Rewrite;
-use crate::features::{self, events as lists};
 use crate::objects::behaviours::{Is, Judged};
 
 use raised::RaisedOn;
@@ -486,7 +486,7 @@ impl Cx {
             start,
         });
         let ran = match E::make(self, on).await {
-            Ok((behaviours, data)) => run(self, on, data.into(), behaviours, start, event).await,
+            Ok((behaviours, data)) => run(self, on, data, behaviours, start, event).await,
             Err(why) => {
                 self.log(Decision::Unmade { event, why });
                 Err(why.into())
@@ -522,64 +522,19 @@ impl Start {
     }
 }
 
-/// Runs `what` about `on`, a control with `behaviours`, from `start`: the
-/// one way into a list, each kind finding its own by an exhaustive match.
+/// Runs an event of `data` about `on`, a control with `behaviours`, from
+/// `start`: the one way into a list, each kind's [`Carried::LIST`].
 /// `event` is its number in the job.
-pub(in crate::machinery) fn run<'a>(
+pub(in crate::machinery) fn run<'a, E: Carried>(
     cx: &'a mut Cx,
     on: &'a On,
-    what: What,
+    data: E,
     behaviours: Judged,
     start: Start,
     event: u32,
 ) -> Pin<Box<dyn Future<Output = Result<(), Ended>> + 'a>> {
     let on = Control::new(on, behaviours);
-    Box::pin(async move {
-        match what {
-            What::GainFocus(data) => run_list(cx, lists::GAIN_FOCUS, &on, data, start, event).await,
-            What::FocusEntered(data) => {
-                run_list(cx, lists::FOCUS_ENTERED, &on, data, start, event).await
-            }
-            What::StateChange(data) => {
-                run_list(cx, lists::STATE_CHANGE, &on, data, start, event).await
-            }
-            What::NameChange(data) => {
-                run_list(cx, lists::NAME_CHANGE, &on, data, start, event).await
-            }
-            What::ValueChange(data) => {
-                run_list(cx, lists::VALUE_CHANGE, &on, data, start, event).await
-            }
-            What::DescriptionChange(data) => {
-                run_list(cx, lists::DESCRIPTION_CHANGE, &on, data, start, event).await
-            }
-            What::Alert(data) => run_list(cx, lists::ALERT, &on, data, start, event).await,
-            What::Selection(data) => run_list(cx, lists::SELECTION, &on, data, start, event).await,
-            What::SelectionAdd(data) => {
-                run_list(cx, lists::SELECTION_ADD, &on, data, start, event).await
-            }
-            What::SelectionRemove(data) => {
-                run_list(cx, lists::SELECTION_REMOVE, &on, data, start, event).await
-            }
-            What::SelectionWithin(data) => {
-                run_list(cx, lists::SELECTION_WITHIN, &on, data, start, event).await
-            }
-            What::Show(data) => run_list(cx, lists::SHOW, &on, data, start, event).await,
-            What::Hide(data) => run_list(cx, lists::HIDE, &on, data, start, event).await,
-            What::Caret(data) => run_list(cx, lists::CARET, &on, data, start, event).await,
-            What::TextChange(data) => {
-                run_list(cx, lists::TEXT_CHANGE, &on, data, start, event).await
-            }
-            What::ElementSelected(data) => {
-                run_list(cx, lists::ELEMENT_SELECTED, &on, data, start, event).await
-            }
-            What::WindowOpened(data) => {
-                run_list(cx, lists::WINDOW_OPENED, &on, data, start, event).await
-            }
-            What::Notification(data) => {
-                run_list(cx, lists::NOTIFICATION, &on, data, start, event).await
-            }
-        }
-    })
+    Box::pin(async move { run_list(cx, E::LIST, &on, data, start, event).await })
 }
 
 /// The control an event is about, with its behaviours as the event starts:
@@ -813,10 +768,12 @@ fn on_ancestry(cx: &Cx, event: Event<On>) -> Event<On> {
     let of_states = matches!(
         event.named(),
         Named::Change(ChangedProperty::States)
-            | Named::Selection
-            | Named::SelectionAdd
-            | Named::SelectionRemove
-            | Named::SelectionWithin
+            | Named::Bare(
+                Bare::Selection
+                    | Bare::SelectionAdd
+                    | Bare::SelectionRemove
+                    | Bare::SelectionWithin
+            )
     );
     // NVDA says these of the focus alone (1403 to 1419).
     let focus_alone = matches!(
@@ -870,27 +827,14 @@ async fn told(mut cx: Cx, event: Event<On>) -> Result<(), GaveUp> {
     if let Some(changed) = read_now(&cx, &event) {
         return raised::run(&mut cx, RunKind::Change(changed), event.object()).await;
     }
-    let Some((behaviours, what)) = What::told(&mut cx, &event) else {
-        return Ok(());
-    };
-    let number = cx.nesting.number();
-    match run(
-        &mut cx,
-        event.object(),
-        what,
-        behaviours,
-        Start::Top,
-        number,
-    )
-    .await
-    {
+    match what::told(&mut cx, &event).await {
         Ok(()) | Err(Ended::GaveUp(_) | Ended::Refocused(_)) => Ok(()),
     }
 }
 
-// So a waiting event job, and what a handler is lent, hold no `Cx`.
+// So a waiting event job holds no `Cx`; [`Carried`] asks it of what a handler is
+// lent.
 const _: () = {
     const fn sent<T: Send>() {}
     sent::<Job>();
-    sent::<What>();
 };

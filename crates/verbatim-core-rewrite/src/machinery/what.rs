@@ -1,8 +1,9 @@
 //! What an event's handlers are given: the control it is about, [`On`], and
-//! its kind with the data its handlers need, [`What`], which only Core makes
+//! the data its kind's handlers need, [`Carried`], which only Core makes
 //! (ADR 0007, "The rewrite", "How Core asks the readers"). A change is
 //! diffed against what was last said of the control as its event starts.
 
+mod bare;
 mod run;
 mod told;
 
@@ -16,12 +17,18 @@ use super::as_of::AsOf;
 use super::commands::AncestryNode;
 use super::cx::Cx;
 use super::event::EventObject;
+use super::events::Entry;
 use super::failure::GaveUp;
 use super::focus::{AncestorNode, Focus, FocusHandle, Place};
 use super::named::{ChangedProperty, Named};
 use crate::features::announcement::{self, Heard, Presented, Reported, Shape};
+use crate::features::events as lists;
 use crate::objects::behaviours::Judged;
 
+pub use bare::{
+    Alert, Bare, Caret, ElementSelected, Hide, Selection, SelectionAdd, SelectionRemove,
+    SelectionWithin, Show, TextChange, WindowOpened,
+};
 pub use run::RunKind;
 pub(crate) use run::kept_behaviours;
 #[cfg(test)]
@@ -29,7 +36,7 @@ pub(crate) use run::presented_at;
 pub(crate) use run::reported;
 #[cfg(test)]
 pub(crate) use told::chosen_told;
-pub(crate) use told::{Unclassed, class_cached};
+pub(crate) use told::{Unclassed, class_cached, told};
 
 /// The control an event is about. Only Core makes a [`FocusHandle`] or an
 /// [`AncestorNode`].
@@ -63,52 +70,14 @@ impl From<AncestryNode> for On {
     }
 }
 
-/// An event's kind, with what its handlers need. Each variant has its list
-/// (`features/events.rs`).
-#[derive(Debug)]
-pub enum What {
-    /// The focus moved to the control: `gainFocus`.
-    GainFocus(Gained),
-    /// The focus entered the control, an ancestor: `focusEntered`.
-    FocusEntered(Entered),
-    /// Its states changed: `stateChange`.
-    StateChange(StateChange),
-    /// Its name changed: `nameChange`.
-    NameChange(NameChange),
-    /// Its value changed: `valueChange`.
-    ValueChange(ValueChange),
-    /// Its description changed: `descriptionChange`.
-    DescriptionChange(DescriptionChange),
-    /// An alert: `alert`.
-    Alert(Alert),
-    /// It was selected: `selection`.
-    Selection(Selection),
-    /// It was added to a selection: `selectionAdd`.
-    SelectionAdd(SelectionAdd),
-    /// It was removed from a selection: `selectionRemove`.
-    SelectionRemove(SelectionRemove),
-    /// The selection within it changed: `selectionWithIn`.
-    SelectionWithin(SelectionWithin),
-    /// It was shown: `show`.
-    Show(Show),
-    /// It was hidden: `hide`.
-    Hide(Hide),
-    /// Its caret moved: `caret`.
-    Caret(Caret),
-    /// Its text changed: `textChange`.
-    TextChange(TextChange),
-    /// A UI Automation element was selected: `UIA_elementSelected`.
-    ElementSelected(ElementSelected),
-    /// A UI Automation window opened: `UIA_window_windowOpen`.
-    WindowOpened(WindowOpened),
-    /// A UI Automation notification: `UIA_notification`.
-    Notification(Notification),
-}
-
 /// A kind's data: what each handler of its list is lent.
-pub trait Carried: Sized + 'static {
+pub trait Carried: Sized + Send + 'static {
     /// NVDA's name for the event.
     const KIND: Named;
+
+    /// What runs for it (`features/events.rs`).
+    #[doc(hidden)]
+    const LIST: &'static [Entry<Self>];
 
     /// Its [`Presented`], for a kind whose values come from it, which a hook's
     /// rewrite changes.
@@ -123,7 +92,7 @@ pub trait Carried: Sized + 'static {
 /// A kind a handler may run with `Cx::run_control_handlers` or
 /// `Cx::run_event`, or queue with `Cx::raise`, whose data Core makes as it
 /// runs it.
-pub trait Runnable: Carried + Into<What> {
+pub trait Runnable: Carried {
     /// The kind, as an event queued holds it until its turn.
     #[doc(hidden)]
     const RUNS: RunKind;
@@ -152,33 +121,33 @@ pub struct Entered {
 }
 
 /// A property whose change is an event with a list of its own.
-pub trait Changing: Sized + 'static {
+pub trait Changing: Sized + Send + 'static {
     /// The property.
     const CHANGED: ChangedProperty;
 
-    /// Its change, as the kind of an event.
+    /// What runs for its change.
     #[doc(hidden)]
-    const WHAT: fn(ChangeOf<Self>) -> What;
+    const LIST: &'static [Entry<ChangeOf<Self>>];
 }
 
 impl Changing for props::States {
     const CHANGED: ChangedProperty = ChangedProperty::States;
-    const WHAT: fn(ChangeOf<Self>) -> What = What::StateChange;
+    const LIST: &'static [Entry<ChangeOf<Self>>] = lists::STATE_CHANGE;
 }
 
 impl Changing for props::Name {
     const CHANGED: ChangedProperty = ChangedProperty::Name;
-    const WHAT: fn(ChangeOf<Self>) -> What = What::NameChange;
+    const LIST: &'static [Entry<ChangeOf<Self>>] = lists::NAME_CHANGE;
 }
 
 impl Changing for props::Value {
     const CHANGED: ChangedProperty = ChangedProperty::Value;
-    const WHAT: fn(ChangeOf<Self>) -> What = What::ValueChange;
+    const LIST: &'static [Entry<ChangeOf<Self>>] = lists::VALUE_CHANGE;
 }
 
 impl Changing for props::Description {
     const CHANGED: ChangedProperty = ChangedProperty::Description;
-    const WHAT: fn(ChangeOf<Self>) -> What = What::DescriptionChange;
+    const LIST: &'static [Entry<ChangeOf<Self>>] = lists::DESCRIPTION_CHANGE;
 }
 
 /// A change of the property `P`: what the control is presented as, beside what
@@ -233,45 +202,6 @@ impl Notification {
         &self.activity
     }
 }
-
-/// Made only by Core: the field that keeps a kind that carries nothing from
-/// being made elsewhere.
-#[derive(Debug)]
-pub struct MadeByCore(());
-
-/// An alert, which carries nothing.
-#[derive(Debug)]
-pub struct Alert(MadeByCore);
-/// A selection, which carries nothing.
-#[derive(Debug)]
-pub struct Selection(MadeByCore);
-/// An addition to a selection, which carries nothing.
-#[derive(Debug)]
-pub struct SelectionAdd(MadeByCore);
-/// A removal from a selection, which carries nothing.
-#[derive(Debug)]
-pub struct SelectionRemove(MadeByCore);
-/// A change of the selection within a control, which carries nothing.
-#[derive(Debug)]
-pub struct SelectionWithin(MadeByCore);
-/// A control shown, which carries nothing.
-#[derive(Debug)]
-pub struct Show(MadeByCore);
-/// A control hidden, which carries nothing.
-#[derive(Debug)]
-pub struct Hide(MadeByCore);
-/// A caret moved, which carries nothing.
-#[derive(Debug)]
-pub struct Caret(MadeByCore);
-/// A change of text, which carries nothing.
-#[derive(Debug)]
-pub struct TextChange(MadeByCore);
-/// A UI Automation element selected, which carries nothing.
-#[derive(Debug)]
-pub struct ElementSelected(MadeByCore);
-/// A UI Automation window opened, which carries nothing.
-#[derive(Debug)]
-pub struct WindowOpened(MadeByCore);
 
 impl Gained {
     pub(crate) const fn new(presented: Presented) -> Self {
@@ -367,6 +297,7 @@ impl StateChange {
 
 impl Carried for Gained {
     const KIND: Named = Named::GainFocus;
+    const LIST: &'static [Entry<Self>] = lists::GAIN_FOCUS;
 
     fn presented_mut(&mut self) -> Option<&mut Presented> {
         Some(&mut self.presented)
@@ -375,6 +306,7 @@ impl Carried for Gained {
 
 impl Carried for Entered {
     const KIND: Named = Named::FocusEntered;
+    const LIST: &'static [Entry<Self>] = lists::FOCUS_ENTERED;
 
     fn presented_mut(&mut self) -> Option<&mut Presented> {
         Some(&mut self.presented)
@@ -383,6 +315,7 @@ impl Carried for Entered {
 
 impl<P: Changing> Carried for ChangeOf<P> {
     const KIND: Named = Named::Change(P::CHANGED);
+    const LIST: &'static [Entry<Self>] = P::LIST;
 
     fn presented_mut(&mut self) -> Option<&mut Presented> {
         Some(&mut self.presented)
@@ -395,109 +328,5 @@ impl<P: Changing> Carried for ChangeOf<P> {
 
 impl Carried for Notification {
     const KIND: Named = Named::Notification;
-}
-
-impl Carried for Alert {
-    const KIND: Named = Named::Alert;
-}
-impl Carried for Selection {
-    const KIND: Named = Named::Selection;
-}
-impl Carried for SelectionAdd {
-    const KIND: Named = Named::SelectionAdd;
-}
-impl Carried for SelectionRemove {
-    const KIND: Named = Named::SelectionRemove;
-}
-impl Carried for SelectionWithin {
-    const KIND: Named = Named::SelectionWithin;
-}
-impl Carried for Show {
-    const KIND: Named = Named::Show;
-}
-impl Carried for Hide {
-    const KIND: Named = Named::Hide;
-}
-impl Carried for Caret {
-    const KIND: Named = Named::Caret;
-}
-impl Carried for TextChange {
-    const KIND: Named = Named::TextChange;
-}
-impl Carried for ElementSelected {
-    const KIND: Named = Named::ElementSelected;
-}
-impl Carried for WindowOpened {
-    const KIND: Named = Named::WindowOpened;
-}
-
-impl From<Gained> for What {
-    fn from(data: Gained) -> Self {
-        Self::GainFocus(data)
-    }
-}
-impl From<Entered> for What {
-    fn from(data: Entered) -> Self {
-        Self::FocusEntered(data)
-    }
-}
-impl<P: Changing> From<ChangeOf<P>> for What {
-    fn from(data: ChangeOf<P>) -> Self {
-        P::WHAT(data)
-    }
-}
-impl From<Alert> for What {
-    fn from(data: Alert) -> Self {
-        Self::Alert(data)
-    }
-}
-impl From<Selection> for What {
-    fn from(data: Selection) -> Self {
-        Self::Selection(data)
-    }
-}
-impl From<SelectionAdd> for What {
-    fn from(data: SelectionAdd) -> Self {
-        Self::SelectionAdd(data)
-    }
-}
-impl From<SelectionRemove> for What {
-    fn from(data: SelectionRemove) -> Self {
-        Self::SelectionRemove(data)
-    }
-}
-impl From<SelectionWithin> for What {
-    fn from(data: SelectionWithin) -> Self {
-        Self::SelectionWithin(data)
-    }
-}
-impl From<Show> for What {
-    fn from(data: Show) -> Self {
-        Self::Show(data)
-    }
-}
-impl From<Hide> for What {
-    fn from(data: Hide) -> Self {
-        Self::Hide(data)
-    }
-}
-impl From<Caret> for What {
-    fn from(data: Caret) -> Self {
-        Self::Caret(data)
-    }
-}
-impl From<TextChange> for What {
-    fn from(data: TextChange) -> Self {
-        Self::TextChange(data)
-    }
-}
-impl From<ElementSelected> for What {
-    fn from(data: ElementSelected) -> Self {
-        Self::ElementSelected(data)
-    }
-}
-impl From<WindowOpened> for What {
-    fn from(data: WindowOpened) -> Self {
-        Self::WindowOpened(data)
-    }
+    const LIST: &'static [Entry<Self>] = lists::NOTIFICATION;
 }

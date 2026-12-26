@@ -6,6 +6,7 @@ use verbatim_model::property::PropertyId;
 use verbatim_protocol::peer::EventKind;
 
 use super::kinds::{Facts, NameFrom};
+use super::what::Bare;
 
 /// A property that a change tells, each with an event of NVDA's own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -29,26 +30,10 @@ pub enum Named {
     FocusEntered,
     /// `stateChange`, `nameChange`, `valueChange` or `descriptionChange`.
     Change(ChangedProperty),
-    /// `alert`.
-    Alert,
-    /// `selection`.
-    Selection,
-    /// `selectionAdd`.
-    SelectionAdd,
-    /// `selectionRemove`.
-    SelectionRemove,
-    /// `selectionWithIn`.
-    SelectionWithin,
-    /// `show`.
-    Show,
-    /// `hide`.
-    Hide,
+    /// One that carries nothing.
+    Bare(Bare),
     /// `destroy`.
     Destroy,
-    /// `caret`.
-    Caret,
-    /// `textChange`.
-    TextChange,
     /// `menuStart`, a menu's or a popup's.
     MenuStart,
     /// `menuEnd`, a menu's or a popup's.
@@ -67,10 +52,6 @@ pub enum Named {
     Ia2AttributeChange,
     /// `pageChange`.
     PageChange,
-    /// `UIA_elementSelected`.
-    ElementSelected,
-    /// `UIA_window_windowOpen`.
-    WindowOpened,
     /// `UIA_notification`.
     Notification,
     /// `UIA_toolTipOpened`.
@@ -188,16 +169,16 @@ impl Named {
             Self::Change(ChangedProperty::Name) => "nameChange",
             Self::Change(ChangedProperty::Value) => "valueChange",
             Self::Change(ChangedProperty::Description) => "descriptionChange",
-            Self::Alert => "alert",
-            Self::Selection => "selection",
-            Self::SelectionAdd => "selectionAdd",
-            Self::SelectionRemove => "selectionRemove",
-            Self::SelectionWithin => "selectionWithIn",
-            Self::Show => "show",
-            Self::Hide => "hide",
+            Self::Bare(Bare::Alert) => "alert",
+            Self::Bare(Bare::Selection) => "selection",
+            Self::Bare(Bare::SelectionAdd) => "selectionAdd",
+            Self::Bare(Bare::SelectionRemove) => "selectionRemove",
+            Self::Bare(Bare::SelectionWithin) => "selectionWithIn",
+            Self::Bare(Bare::Show) => "show",
+            Self::Bare(Bare::Hide) => "hide",
             Self::Destroy => "destroy",
-            Self::Caret => "caret",
-            Self::TextChange => "textChange",
+            Self::Bare(Bare::Caret) => "caret",
+            Self::Bare(Bare::TextChange) => "textChange",
             Self::MenuStart => "menuStart",
             Self::MenuEnd => "menuEnd",
             Self::SwitchEnd => "switchEnd",
@@ -207,8 +188,8 @@ impl Named {
             Self::DocumentLoadComplete => "documentLoadComplete",
             Self::Ia2AttributeChange => "IA2AttributeChange",
             Self::PageChange => "pageChange",
-            Self::ElementSelected => "UIA_elementSelected",
-            Self::WindowOpened => "UIA_window_windowOpen",
+            Self::Bare(Bare::ElementSelected) => "UIA_elementSelected",
+            Self::Bare(Bare::WindowOpened) => "UIA_window_windowOpen",
             Self::Notification => "UIA_notification",
             Self::ToolTipOpened => "UIA_toolTipOpened",
             Self::SystemAlert => "UIA_systemAlert",
@@ -227,7 +208,7 @@ mod tests {
     use verbatim_model::property::PropertyId;
     use verbatim_protocol::peer::EventKind;
 
-    use super::{ChangedProperty, Named};
+    use super::{Bare, ChangedProperty, Named};
 
     #[test]
     fn each_kind_goes_by_nvdas_name() {
@@ -265,8 +246,12 @@ mod tests {
                 changed(PropertyId::Rect),
                 Named::Unnamed,
             ),
-            (EventKind::UiaElementSelected, None, Named::ElementSelected),
-            (EventKind::SystemCaret, None, Named::Caret),
+            (
+                EventKind::UiaElementSelected,
+                None,
+                Named::Bare(Bare::ElementSelected),
+            ),
+            (EventKind::SystemCaret, None, Named::Bare(Bare::Caret)),
             (EventKind::LiveRegionChange, None, Named::LiveRegionChange),
         ];
         for (kind, property, named) in cases {

@@ -5,73 +5,95 @@ use verbatim_protocol::peer::window::TellWindow;
 use verbatim_protocol::peer::{AppFailure, Cached, EventKind, NoAnswer, NodeApi, UiaEvent};
 
 use super::run::{kept, kept_behaviours, reported};
-use super::{
-    Alert, Caret, DescriptionChange, ElementSelected, Hide, MadeByCore, NameChange, Notification,
-    On, Selection, SelectionAdd, SelectionRemove, SelectionWithin, Show, StateChange, TextChange,
-    ValueChange, What, WindowOpened,
-};
-use crate::features::announcement::{Presented, Reported};
+use super::{Bare, DescriptionChange, NameChange, Notification, On, StateChange, ValueChange};
+use crate::features::announcement::Presented;
 use crate::features::{FocusRead, FocusReadFields, Placed};
 use crate::machinery::cx::Cx;
 use crate::machinery::event::{Event, Said};
+use crate::machinery::events::{self, Ended, Start};
 use crate::machinery::named::{ChangedProperty, Named};
 use crate::objects::behaviours::{self, ClassRead, Judged, Rules, UiaFacts};
 
 /// What a tell's kind becomes.
+#[derive(Debug)]
 enum Becomes {
     /// A change of this property.
     Change(ChangedProperty),
-    Bare(fn(MadeByCore) -> What),
+    /// A kind that carries nothing.
+    Bare(Bare),
     Notification,
     /// No list takes it: Core's own or not yet ported.
     Nothing,
 }
 
-impl What {
-    /// The data of the event `event` tells, made at its turn with no read, and
-    /// its control's behaviours; `None` for a kind no list takes and for an
-    /// event NVDA gives up, as what it needs could not be read. A change that
-    /// is read (`events::read_now`) does not come here. Any other is of a
-    /// control whose change is not said: one of the focus ancestry, an edit
-    /// field's value, is presented as the ancestry keeps it, and one outside it
-    /// with the role its tell was cached with alone, its behaviours chosen from
-    /// the cached values and its window's class.
-    pub(crate) fn told(cx: &mut Cx, event: &Event<On>) -> Option<(Judged, Self)> {
-        let made = MadeByCore(());
-        let on = event.object();
-        let changed = match becomes(event.kind(), event.property()) {
-            Becomes::Change(changed) => changed,
-            Becomes::Bare(what) => return Some((told_behaviours(cx, event)?, what(made))),
-            Becomes::Notification => {
-                // A notification's kind is said only with its data.
-                let data = notification(event.said())?;
-                return Some((told_behaviours(cx, event)?, Self::Notification(data)));
+/// Runs the event `event` tells from the top of its list, its data made at its
+/// turn with no read: nothing for a kind no list takes and for an event NVDA
+/// gives up, as what it needs could not be read. A change that is read
+/// (`events::read_now`) does not come here.
+pub(crate) async fn told(cx: &mut Cx, event: &Event<On>) -> Result<(), Ended> {
+    let on = event.object();
+    match becomes(event.kind(), event.property()) {
+        Becomes::Change(changed) => {
+            let Some((presented, behaviours)) = told_presented(cx, event) else {
+                return Ok(());
+            };
+            let said = reported(cx, on);
+            match changed {
+                ChangedProperty::States => {
+                    tell(cx, on, behaviours, StateChange::new(presented, said)).await
+                }
+                ChangedProperty::Name => {
+                    tell(cx, on, behaviours, NameChange::new(presented, said)).await
+                }
+                ChangedProperty::Value => {
+                    tell(cx, on, behaviours, ValueChange::new(presented, said)).await
+                }
+                ChangedProperty::Description => {
+                    tell(cx, on, behaviours, DescriptionChange::new(presented, said)).await
+                }
             }
-            Becomes::Nothing => return None,
-        };
-        let (presented, behaviours) = if let Some(kept) = kept(cx, on.ancestry_entry()) {
-            kept
-        } else {
-            let rules = Rules::loaded();
-            let behaviours = chosen_told(event.window(), event.cached(), &rules)?;
-            let read = role_told(event.cached());
-            let presented = Presented::of(&read, &Placed::TOLD, behaviours, &rules);
-            (presented, behaviours)
-        };
-        let said = reported(cx, on);
-        Some((behaviours, Self::change(changed, presented, said)))
-    }
-
-    /// A change of `changed` of a control presented as `presented`, `said` last
-    /// said of it.
-    fn change(changed: ChangedProperty, presented: Presented, said: Option<Reported>) -> Self {
-        match changed {
-            ChangedProperty::States => StateChange::new(presented, said).into(),
-            ChangedProperty::Name => NameChange::new(presented, said).into(),
-            ChangedProperty::Value => ValueChange::new(presented, said).into(),
-            ChangedProperty::Description => DescriptionChange::new(presented, said).into(),
         }
+        Becomes::Bare(kind) => match told_behaviours(cx, event) {
+            Some(behaviours) => kind.told(cx, on, behaviours).await,
+            None => Ok(()),
+        },
+        // A notification's kind is said only with its data.
+        Becomes::Notification => match notification(event.said()) {
+            Some(data) => match told_behaviours(cx, event) {
+                Some(behaviours) => tell(cx, on, behaviours, data).await,
+                None => Ok(()),
+            },
+            None => Ok(()),
+        },
+        Becomes::Nothing => Ok(()),
     }
+}
+
+/// Runs an event of `data` told about `on`, a control with `behaviours`.
+pub(super) async fn tell<E: super::Carried>(
+    cx: &mut Cx,
+    on: &On,
+    behaviours: Judged,
+    data: E,
+) -> Result<(), Ended> {
+    let number = cx.nesting.number();
+    events::run(cx, on, data, behaviours, Start::Top, number).await
+}
+
+/// What a control whose told change is not read is presented as, with its
+/// behaviours; nothing of the change is said. One of the focus ancestry, an
+/// edit field's value, is presented as the ancestry keeps it, and one outside
+/// it with the role its tell was cached with alone, its behaviours chosen from
+/// the cached values and its window's class. `None` as [`chosen_told`].
+fn told_presented(cx: &Cx, event: &Event<On>) -> Option<(Presented, Judged)> {
+    if let Some(kept) = kept(cx, event.object().ancestry_entry()) {
+        return Some(kept);
+    }
+    let rules = Rules::loaded();
+    let behaviours = chosen_told(event.window(), event.cached(), &rules)?;
+    let read = role_told(event.cached());
+    let presented = Presented::of(&read, &Placed::TOLD, behaviours, &rules);
+    Some((presented, behaviours))
 }
 
 /// The behaviours of the control a told event of a kind with no values is
@@ -220,17 +242,7 @@ fn becomes(kind: EventKind, property: Option<PropertyId>) -> Becomes {
     }
     match Named::of(kind, property) {
         Named::Change(changed) => Becomes::Change(changed),
-        Named::Alert => Becomes::Bare(|made| Alert(made).into()),
-        Named::Selection => Becomes::Bare(|made| Selection(made).into()),
-        Named::SelectionAdd => Becomes::Bare(|made| SelectionAdd(made).into()),
-        Named::SelectionRemove => Becomes::Bare(|made| SelectionRemove(made).into()),
-        Named::SelectionWithin => Becomes::Bare(|made| SelectionWithin(made).into()),
-        Named::Show => Becomes::Bare(|made| Show(made).into()),
-        Named::Hide => Becomes::Bare(|made| Hide(made).into()),
-        Named::Caret => Becomes::Bare(|made| Caret(made).into()),
-        Named::TextChange => Becomes::Bare(|made| TextChange(made).into()),
-        Named::ElementSelected => Becomes::Bare(|made| ElementSelected(made).into()),
-        Named::WindowOpened => Becomes::Bare(|made| WindowOpened(made).into()),
+        Named::Bare(kind) => Becomes::Bare(kind),
         Named::Notification => Becomes::Notification,
         // Focuses, which Core's focus job takes.
         // TODO(port): the foreground, menus and the task switcher, as
@@ -309,53 +321,40 @@ fn role_told(told: &Cached) -> FocusRead {
 #[cfg(test)]
 mod tests {
     use verbatim_model::property::PropertyId;
-    use verbatim_protocol::peer::Cached;
     use verbatim_protocol::peer::EventKind as K;
     use verbatim_protocol::peer::tell::EVENT_KINDS;
 
-    use super::{Becomes, MadeByCore, What, becomes, role_told};
-    use crate::features::Placed;
-    use crate::features::announcement::Presented;
-    use crate::objects::behaviours::{Judged, Rules};
+    use super::{Becomes, becomes};
 
-    /// The variant of `What` an event becomes, `None` for none.
+    /// What an event becomes, `None` for nothing.
     fn data(kind: K, property: Option<PropertyId>) -> Option<String> {
-        let what = match becomes(kind, property) {
-            Becomes::Change(change) => {
-                let rules = Rules::loaded();
-                let read = role_told(&Cached::default());
-                let presented = Presented::of(&read, &Placed::TOLD, Judged::UNREAD, &rules);
-                What::change(change, presented, None)
-            }
-            Becomes::Bare(what) => what(MadeByCore(())),
-            Becomes::Notification => return Some("Notification".to_owned()),
-            Becomes::Nothing => return None,
-        };
-        let what = format!("{what:?}");
-        what.split('(').next().map(str::to_owned)
+        match becomes(kind, property) {
+            Becomes::Nothing => None,
+            what => Some(format!("{what:?}")),
+        }
     }
 
     /// What each kind told becomes, the kinds not listed nothing.
     #[test]
     fn each_kind_told_becomes_its_own_data() {
         let expected = [
-            (K::Alert, "Alert"),
-            (K::NameChange, "NameChange"),
-            (K::ValueChange, "ValueChange"),
-            (K::StateChange, "StateChange"),
-            (K::DescriptionChange, "DescriptionChange"),
-            (K::Selection, "Selection"),
-            (K::SelectionAdd, "SelectionAdd"),
-            (K::SelectionRemove, "SelectionRemove"),
-            (K::SelectionWithin, "SelectionWithin"),
-            (K::Show, "Show"),
-            (K::Hide, "Hide"),
-            (K::SystemCaret, "Caret"),
-            (K::UiaElementSelected, "ElementSelected"),
-            (K::UiaWindowOpened, "WindowOpened"),
+            (K::Alert, "Bare(Alert)"),
+            (K::NameChange, "Change(Name)"),
+            (K::ValueChange, "Change(Value)"),
+            (K::StateChange, "Change(States)"),
+            (K::DescriptionChange, "Change(Description)"),
+            (K::Selection, "Bare(Selection)"),
+            (K::SelectionAdd, "Bare(SelectionAdd)"),
+            (K::SelectionRemove, "Bare(SelectionRemove)"),
+            (K::SelectionWithin, "Bare(SelectionWithin)"),
+            (K::Show, "Bare(Show)"),
+            (K::Hide, "Bare(Hide)"),
+            (K::SystemCaret, "Bare(Caret)"),
+            (K::UiaElementSelected, "Bare(ElementSelected)"),
+            (K::UiaWindowOpened, "Bare(WindowOpened)"),
             (K::UiaNotification, "Notification"),
-            (K::UiaTextChanged, "TextChange"),
-            (K::UiaTextSelectionChanged, "Caret"),
+            (K::UiaTextChanged, "Bare(TextChange)"),
+            (K::UiaTextSelectionChanged, "Bare(Caret)"),
         ];
         let told = EVENT_KINDS
             .iter()
@@ -365,10 +364,10 @@ mod tests {
         let expected = expected.map(|(kind, what)| (kind, what.to_owned()));
         assert_eq!(told, expected);
         for (property, what) in [
-            (PropertyId::Name, Some("NameChange")),
-            (PropertyId::Description, Some("DescriptionChange")),
-            (PropertyId::Value, Some("ValueChange")),
-            (PropertyId::States, Some("StateChange")),
+            (PropertyId::Name, Some("Change(Name)")),
+            (PropertyId::Description, Some("Change(Description)")),
+            (PropertyId::Value, Some("Change(Value)")),
+            (PropertyId::States, Some("Change(States)")),
             (PropertyId::ItemStatus, None),
             (PropertyId::Rect, None),
         ] {
