@@ -78,6 +78,14 @@ impl Command {
     }
 }
 
+#[cfg(test)]
+impl Command {
+    /// Its name.
+    pub(crate) const fn name(&self) -> CommandName {
+        self.name
+    }
+}
+
 /// Where a command applies, and the job it makes there. `None` says "not
 /// here", and resolution goes on to the command's next binding or the next
 /// layer, each with a press of its own, since a press names its command.

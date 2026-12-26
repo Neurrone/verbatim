@@ -13,11 +13,15 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
+#[cfg(test)]
+use verbatim_model::FormatAttribute;
 use verbatim_model::FormatSet;
 use verbatim_model::synth::{SettingId, SynthId, Wanted, ids};
 use verbatim_model::{ReaderSettings, SayAllUnit, TerminalLines, TypingEcho};
 pub(crate) use verbatim_protocol::peer::{AppName, Executable};
 use verbatim_settings::Settings as SettingsFile;
+#[cfg(test)]
+use verbatim_settings::nvda::{Against, Nvda};
 
 use super::commands::{Pressed, SayAllAtPress, SkimReading};
 use super::cx::Cx;
@@ -141,6 +145,86 @@ settings! {
         // phase's settings of formatting.
         ReportFormats, report_formats: FormatSet = FormatSet::BY_DEFAULT;
     }
+}
+
+/// The default of a setting no file holds, for the check against NVDA's.
+#[cfg(test)]
+pub(crate) enum Held {
+    /// As NVDA writes it, in lower case.
+    Text(String),
+    /// Whether what NVDA's setting reports is reported, however it says how.
+    On(bool),
+}
+
+/// Each setting no file holds yet, by its key: how it stands to NVDA's, and its
+/// default. One left out does not compile.
+#[cfg(test)]
+pub(crate) fn unfiled() -> Vec<(String, Against, Held)> {
+    let Unfiled {
+        multi_press_timeout,
+        allow_skim_reading,
+        report_formats,
+    } = Unfiled::default();
+    let same = |name| Against::Nvda(Nvda::same(name));
+    let skims = matches!(allow_skim_reading, SkimReading::On);
+    let mut unfiled = vec![
+        (
+            "multi_press_timeout".to_owned(),
+            same("keyboard.multiPressTimeout"),
+            Held::Text(multi_press_timeout.as_millis().to_string()),
+        ),
+        (
+            "allow_skim_reading".to_owned(),
+            same("keyboard.allowSkimReadingInSayAll"),
+            Held::On(skims),
+        ),
+    ];
+    unfiled.extend(FormatAttribute::ALL.map(|attribute| {
+        let held = Held::On(report_formats.contains(attribute));
+        (
+            format!("report_formats {attribute:?}"),
+            format(attribute),
+            held,
+        )
+    }));
+    unfiled
+}
+
+/// The setting of NVDA's document formatting that has `attribute` read.
+#[cfg(test)]
+const fn format(attribute: FormatAttribute) -> Against {
+    Against::Nvda(Nvda::same(match attribute {
+        FormatAttribute::FontName => "documentFormatting.reportFontName",
+        FormatAttribute::FontSize => "documentFormatting.reportFontSize",
+        FormatAttribute::Color | FormatAttribute::BackgroundColor => {
+            "documentFormatting.reportColor"
+        }
+        FormatAttribute::FontAttributes
+        | FormatAttribute::Strikethrough
+        | FormatAttribute::UnderlineStyle => "documentFormatting.fontAttributeReporting",
+        FormatAttribute::BulletStyle => return Against::Own,
+        FormatAttribute::SpellingErrors | FormatAttribute::GrammarErrors => {
+            "documentFormatting.reportSpellingErrors2"
+        }
+        FormatAttribute::Links => "documentFormatting.reportLinks",
+        FormatAttribute::Position => "documentFormatting.reportSuperscriptsAndSubscripts",
+        FormatAttribute::Indentation => "documentFormatting.reportParagraphIndentation",
+        FormatAttribute::Alignment => "documentFormatting.reportAlignment",
+        FormatAttribute::LineSpacing => "documentFormatting.reportLineSpacing",
+        FormatAttribute::Style => "documentFormatting.reportStyle",
+        FormatAttribute::Headings => "documentFormatting.reportHeadings",
+        FormatAttribute::Comments => "documentFormatting.reportComments",
+        FormatAttribute::Revisions => "documentFormatting.reportRevisions",
+        FormatAttribute::Bookmarks => "documentFormatting.reportBookmarks",
+        FormatAttribute::Highlight => "documentFormatting.reportHighlight",
+        FormatAttribute::Pages => "documentFormatting.reportPage",
+        FormatAttribute::LineNumbers => "documentFormatting.reportLineNumber",
+        FormatAttribute::Tables => "documentFormatting.reportTables",
+        FormatAttribute::LayoutTables => "documentFormatting.includeLayoutTables",
+        FormatAttribute::CellBorders => "documentFormatting.reportCellBorders",
+        FormatAttribute::Lists => "documentFormatting.reportLists",
+        FormatAttribute::Graphics => "documentFormatting.reportGraphics",
+    }))
 }
 
 /// The base of the stack: the whole settings file, the sections no key names

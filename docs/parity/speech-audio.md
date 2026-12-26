@@ -26,6 +26,22 @@ Verbatim:
 
 **Approved** (Dickson, 2026-12-24).
 
+### The synthesizer before one is chosen
+
+NVDA starts with Windows OneCore until the user chooses a synthesizer (`speech.synth`, `auto` by default, `config/configSpec.py` 36; `defaultSynthPriorityList`, `synthDriverHandler.py` 501 and 526 to 528).
+
+Verbatim starts with eSpeak NG.
+
+**Pending** (Claude, 2026-12-27): the order in which synthesizers are tried is approved under "Speech settings model"; that a new installation starts with eSpeak NG has no recorded decision.
+
+### eSpeak NG's default rate, pitch and inflection
+
+NVDA's driver starts eSpeak NG at rate 30, pitch 40 and inflection 75 (`synthDrivers/espeak.py` 85 to 87).
+
+Verbatim starts it at rate 50, pitch 50 and inflection 80.
+
+**Approved** (Dickson, 2026-12-27).
+
 ### An audio device lost or missing
 
 NVDA opens its device again once, at once, when what it plays on is invalidated or the default changes; when that open fails, the audio fed is lost, with its marks, the error is only logged, and the next audio fed tries again (`feed` and `reopenUsingNewDev`, `nvdaHelper/local/wasapi.cpp` 326 to 341 and 375 to 405; `nvwave.py` 342 to 358). What it had queued on the old device is not played again, though its marks are told. It looks for a loss only as it feeds, up to 200 ms after the device went. After a loss say-all stops at about the line being read, and stays stopped when a device returns, unless audio of the same utterance fed later finds a device: the mark after the lost audio is never told (`nvwave.py` 350 to 361), so the speech manager believes the synthesizer still speaks and pushes nothing more until a key cancels speech (`speech/manager.py` 236 to 262 and 705 to 715, `_reset` 220 to 234).

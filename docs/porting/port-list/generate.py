@@ -34,6 +34,7 @@ OBJECT = 'NVDAObjects.NVDAObject'
 # Every class made from one of these is listed, and every class with a base that cannot be resolved.
 ROOTS = {OBJECT, 'textInfos.TextInfo', 'treeInterceptorHandler.TreeInterceptor', 'driverHandler.Driver'}
 SETTINGS = 'config/configSpec.py'
+FLAG_ENUMS = 'config.featureFlagEnums'
 CHOSEN = ROOTS - {'driverHandler.Driver'}
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 # What a wxPython class is, by its name. Text, lines and group boxes are no controls a user can change or press.
@@ -492,7 +493,16 @@ class Extractor:
             name, equals, rule = line.partition('=')
             if not equals:
                 raise ValueError(f'{self.module.path}:{line_number}: neither a section nor a setting: {line}')
-            self.add('setting', '.'.join([*sections, name.strip()]), value, detail=rule.strip(), line=line_number)
+            self.add('setting', '.'.join([*sections, name.strip()]), value, detail=self.with_options(rule.strip()),
+                     line=line_number)
+
+    def with_options(self, rule):
+        """A setting's rule, a feature flag's with the values of the enum it names."""
+        if not (named := re.search(r'optionsEnum="(\w+)"', rule)):
+            return rule
+        (_, flag), = self.source.modules[FLAG_ENUMS].classes[named.group(1)]
+        options = [target.id for node in flag.body for target in assigned(node)[0] if isinstance(target, ast.Name)]
+        return f'{rule.removesuffix(")")}, options=[{", ".join(options)}])'
 
     def add_classes(self):
         """The classes made from ROOTS, the classes chosen for objects, and what either is made of."""

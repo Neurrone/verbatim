@@ -10,7 +10,7 @@ Designs: [the settings owner](../design/settings-owner.md), its saver half.
 
 ### Own work
 
-- [ ] A check in `cargo xtask ci` of Verbatim's settings and bindings against NVDA's at the pinned commit, read from [the port list](../porting/port-list/readme.md)'s `items.tsv`: a setting's name, default and range, and a command's desktop and laptop keys. A difference passes only where it names its parity entry. It covers what Verbatim has, and asks for nothing no feature reads.
+- [x] A check in `cargo xtask ci` of Verbatim's settings and bindings against NVDA's at the pinned commit, read from [the port list](../porting/port-list/readme.md)'s `items.tsv`: a setting's name, default and range, and a command's desktop and laptop keys. A difference passes only where it names its parity entry. It covers what Verbatim has, and asks for nothing no feature reads.
 
 ### Moved from the skeleton
 

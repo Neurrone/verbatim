@@ -731,6 +731,19 @@ pub enum CommandName {
     Probe(u8),
 }
 
+#[cfg(test)]
+impl CommandName {
+    /// How its keys stand to NVDA's, which `tests::nvda` checks. A command that
+    /// says nothing does not compile.
+    pub(crate) const fn nvda(self) -> verbatim_settings::nvda::Against {
+        match self {
+            Self::EditableText(script) => script.nvda(),
+            Self::Gui(script) => script.nvda(),
+            Self::Probe(_) => verbatim_settings::nvda::Against::Own,
+        }
+    }
+}
+
 /// Every feature's commands, in the order they are found within a layer:
 /// the first in the source that applies wins.
 pub const COMMANDS: &[&[Command]] = &[editable_text::COMMANDS, gui::COMMANDS];

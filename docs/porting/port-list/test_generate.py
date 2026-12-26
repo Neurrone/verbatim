@@ -448,6 +448,24 @@ schema = integer(default={latest})
       ('audio.volumeFollows', '4', '', 'boolean(default=true)'), ('mouse.on', '11', '', 'boolean()'),
       ('schema', '2', '', 'integer(default={latest})')])
 
+    def test_setting_of_a_feature_flag(self):
+        flags = '''class UnitFlag(DisplayStringEnum):
+	"""Units."""
+
+	DEFAULT = enum.auto()
+	LINE = enum.auto()
+
+	@property
+	def _displayStringLabels(self):
+		label = "Line"
+		return {self.LINE: label}
+'''
+        self.check('setting', '''configSpecString = """
+unit = featureFlag(optionsEnum="UnitFlag", behaviorOfDefault="line")
+"""
+''', [('unit', '2', '', 'featureFlag(optionsEnum="UnitFlag", behaviorOfDefault="line", options=[DEFAULT, LINE])')],
+                   others={'config/featureFlagEnums.py': flags})
+
     def test_setting_of_a_driver(self):
         self.check('setting', '''class Driver:
 	supportedSettings = (Synth.RateSetting(), DriverSetting("mode", "Mode"), DriverSetting(**given))

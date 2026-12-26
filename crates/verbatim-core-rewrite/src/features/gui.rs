@@ -2,6 +2,9 @@
 //! (`globalCommands.py` 2630 to 2637), which opens NVDA's menu. It lives
 //! here until the extensions phase places NVDA's global commands.
 
+#[cfg(test)]
+use verbatim_settings::nvda::{Against, Nvda};
+
 use super::CommandName;
 use crate::machinery::commands::{Command, Flags, Pressed, Scope};
 use crate::machinery::cx::Cx;
@@ -17,6 +20,19 @@ pub const SHOW_GUI: &str = "kb:v+verbatim";
 pub enum Script {
     /// `script_showGui`.
     ShowGui,
+}
+
+#[cfg(test)]
+impl Script {
+    /// NVDA's keys it is checked against.
+    pub(crate) const fn nvda(self) -> Against {
+        match self {
+            Self::ShowGui => Against::Nvda(
+                Nvda::same("GlobalCommands.script_showGui")
+                    .differs("docs/parity/input.md#spoken-vocabulary-and-key-layouts"),
+            ),
+        }
+    }
 }
 
 /// The commands that open Verbatim's own windows.

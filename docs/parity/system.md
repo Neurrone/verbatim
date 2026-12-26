@@ -58,6 +58,14 @@ Verbatim:
 - A bad file that cannot be moved to its backup, as while a backup program holds a good one open, is never written over: each save tries the backup first, and writes nothing and logs a warning while it fails. NVDA removes the older backup, fails to rename, and writes over the file at its next save (`config/__init__.py` 545 to 562 and 717 to 737). **Pending** (Claude, 2026-12-27).
 - One bad value fails the whole file, where NVDA keeps the other values; a number out of range costs only its own setting, used as the nearer end of the range. **Pending**: until the configurability phase.
 
+### The language before one is chosen
+
+NVDA follows Windows' language until the user chooses another (`general.language`, `Windows` by default, `config/configSpec.py` 24; `languageHandler.py` 336 to 337).
+
+Verbatim uses English until `locale` in the settings file names a language, whatever Windows' language is.
+
+**Pending** (Claude, 2026-12-27): no decision was recorded.
+
 ### The settings dialog's speech controls
 
 NVDA leaves a speech setting's control as the user set it when the driver refuses or clamps the value.

@@ -7,6 +7,8 @@ pub mod selection;
 use verbatim_model::{Message, TextUnit};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{EffectTest, PointOf};
+#[cfg(test)]
+use verbatim_settings::nvda::{Against, Nvda};
 
 use super::CommandName;
 use super::announcement::focus_text::is_blank;
@@ -36,6 +38,20 @@ pub enum Script {
     /// A key that selects, in a focus whose node is looked for: Verbatim's
     /// own.
     Select,
+}
+
+#[cfg(test)]
+impl Script {
+    /// NVDA's keys it is checked against.
+    pub(crate) const fn nvda(self) -> Against {
+        Against::Nvda(Nvda::same(match self {
+            Self::MoveByLine => "EditableText.script_caret_moveByLine",
+            Self::MoveByCharacter => "EditableText.script_caret_moveByCharacter",
+            Self::MoveByWord => "EditableText.script_caret_moveByWord",
+            // NVDA binds these from a list of the class's own.
+            Self::Select => "EditableTextWithoutAutoSelectDetection",
+        }))
+    }
 }
 
 /// An edit field's commands, which move the caret.

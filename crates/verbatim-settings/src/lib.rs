@@ -12,11 +12,15 @@
 //! - A number beyond its setting's range costs only that setting, which
 //!   reads as the nearer end of the range; a save keeps the number written
 //!   ([`Bounded`]).
+//! - [`nvda::SETTINGS`] says how every key stands to NVDA's settings; a key
+//!   left out of it fails the check that Core's tests make of it.
 //! - A key a file lacks reads as its default; a key no field names is ignored.
 //! - The reader settings' and the Verbatim keys' types are `verbatim-model`'s,
 //!   and the log level's is `verbatim-log`'s, since other processes use them.
 
 #![forbid(unsafe_code)]
+
+pub mod nvda;
 
 use std::collections::BTreeMap;
 

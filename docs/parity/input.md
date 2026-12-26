@@ -10,6 +10,8 @@ Verbatim speaks NVDA's English role and state names, messages and setting labels
 
 **Approved**.
 
+NVDA's settings dialog asks for at least one modifier key, and its file takes no value for none (`gui/settingsDialogs.py` 2183; `keyboard.NVDAModifierKeys`, 1 to 7, `config/configSpec.py` 201). Verbatim's file can turn all three keys off, and then no Verbatim key works. **Pending** (Claude, 2026-12-27).
+
 ### Typed-character echo
 
 NVDA's `speakTypedCharacters` (`speech/speech.py` 1449 to 1472) takes each character as the application receives it, from inside the application, ends a typed word at any character that is not a letter, mark or number, and drops one UTF-16 unit for Backspace; it forgets the word when a terminal shows new lines of output (`NVDAObjects/behaviors.py` 568).
