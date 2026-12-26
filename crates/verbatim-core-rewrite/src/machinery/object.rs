@@ -154,20 +154,9 @@ impl Control {
         self.window.process.is(ProcessKey::Run(run))
     }
 
-    /// Whether NVDA finds it equal to `other`, by identity, or as plain windows,
-    /// which have none: two of one handle (`Window._isEqual`,
-    /// `NVDAObjects/window/__init__.py` 187 to 188).
+    /// Whether both have one identity.
     pub(in crate::machinery) fn is_same_as(&self, other: &Self) -> bool {
-        let identities = self.identity.as_ref().zip(other.identity.as_ref());
-        identities.is_some_and(|(one, other)| one.is(other))
-            || self.is_plain_window(other.api(), &other.window)
-    }
-
-    /// Whether it and the node read through `api` in `window` are one plain
-    /// window.
-    pub(in crate::machinery) fn is_plain_window(&self, api: NodeApi, window: &NodeWindow) -> bool {
-        (self.api(), api) == (NodeApi::Window, NodeApi::Window)
-            && self.window.handle == window.handle
+        Identity::same(self.identity.as_ref(), other.identity.as_ref())
     }
 
     /// It with `node`, to hold across a wait.

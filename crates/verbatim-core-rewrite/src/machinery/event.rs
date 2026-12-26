@@ -74,6 +74,19 @@ pub enum EventObject {
     Msaa(EventMsaa),
 }
 
+impl EventObject {
+    /// Which object it is, `None` when nothing tells it from another. One of MSAA
+    /// is told by its ids, where NVDA compares by calls the objects that other
+    /// ids reach.
+    pub(crate) fn identity(&self) -> Option<Identity> {
+        match self {
+            Self::Element(element) => element.identity.clone(),
+            Self::Followed(identity) => identity.clone(),
+            Self::Msaa(object) => Some(Identity::object(object.ids)),
+        }
+    }
+}
+
 /// The MSAA object an event names. No reader keeps it, so each read of it asks
 /// its program's reader for the object its ids name, as NVDA makes an event's
 /// object from them (`winEventToNVDAEvent`,

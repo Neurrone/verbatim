@@ -168,6 +168,16 @@ fn each_folder_outside_the_machinery_keeps_its_rules() {
         ),
         (
             "enum Stage",
+            "fn of(ids: MsaaIds) -> Identity {\n    Identity::object(ids)\n}\nenum Stage",
+            "an event's object tells its own identity",
+        ),
+        (
+            "enum Stage",
+            "fn of(ids: Option<MsaaIds>) -> Option<Identity> {\n    ids.map(Identity::object)\n}\nenum Stage",
+            "an event's object tells its own identity",
+        ),
+        (
+            "enum Stage",
             "fn of(cx: &mut Cx) { cx.watch(told); }\nenum Stage",
             "only Core watches",
         ),

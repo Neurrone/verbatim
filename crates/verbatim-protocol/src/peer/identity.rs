@@ -9,20 +9,9 @@ use verbatim_model::objects::{ElementKey, EventIds, HeldIds, Ia2Key, MsaaIds, ob
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_windows_calls::failure::AppFailure;
 
-/// Which object an event or a read is about. An object that nothing tells
-/// from another has none, and two identities are compared only with
-/// [`Identity::is`], so that two such objects are never taken for one:
-///
-/// ```
-/// use verbatim_protocol::peer::step::Found;
-///
-/// fn same<S>(one: &Found<S>, other: &Found<S>) -> bool {
-///     match (&one.identity, &other.identity) {
-///         (Some(one), Some(other)) => one.is(other),
-///         _ => false,
-///     }
-/// }
-/// ```
+/// Which object an event or a read is about. An object whose identity could not be
+/// read, or that nothing tells from another, has none, and is the same as no
+/// other: what may have none is compared by [`Identity::same`].
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Identity(Which);
 
@@ -56,6 +45,9 @@ enum Which {
         /// The child id its reader holds it by, `None` from an event.
         held_child: Option<i32>,
     },
+    /// A plain window, told by its handle alone (`Window._isEqual`,
+    /// `NVDAObjects/window/__init__.py` 187 to 188).
+    Window(WindowHandle),
 }
 
 impl Identity {
@@ -71,8 +63,19 @@ impl Identity {
         Self(Which::Element(runtime_id))
     }
 
-    /// The MSAA object an event names.
-    pub(super) const fn object(ids: MsaaIds) -> Self {
+    /// The plain window `handle` names, for a test: any other is read
+    /// ([`Self::take`]).
+    #[cfg(any(test, feature = "fixtures"))]
+    #[must_use]
+    pub const fn window(handle: WindowHandle) -> Self {
+        Self(Which::Window(handle))
+    }
+
+    /// The MSAA object an event names, for what holds the event's ids alone. A
+    /// feature's file that names it fails the sealing check
+    /// (`xtask/src/sealing.rs`).
+    #[must_use]
+    pub const fn object(ids: MsaaIds) -> Self {
         Self(Which::Object {
             ids: ids.event_ids(),
             held_child: None,
@@ -84,7 +87,8 @@ impl Identity {
     /// that an identity's kind is the reference's, never held beside it. A
     /// UI Automation element is told by its runtime id, an MSAA object by
     /// its address and an `IAccessible2` one by its unique id too, and a plain
-    /// window by none; the property of another API is not asked of it.
+    /// window by its handle, which is no property; the property of another API is
+    /// not asked of it.
     ///
     /// # Errors
     ///
@@ -154,7 +158,9 @@ impl Identity {
                 Some(_) => return Err(Malformed::Properties),
                 None => None,
             },
-            (ReaderNodeRef::Window(_), None, None) => None,
+            (ReaderNodeRef::Window(node), None, None) => node
+                .window()
+                .map(|window| Self(Which::Window(window.handle))),
             (ReaderNodeRef::Uia(_) | ReaderNodeRef::Msaa(_) | ReaderNodeRef::Window(_), _, _) => {
                 return Err(Malformed::Properties);
             }
@@ -172,6 +178,12 @@ impl Identity {
             }
             None => Err(Malformed::Properties),
         }
+    }
+
+    /// Whether `one` and `other` are both known, and the same object by [`Self::is`].
+    #[must_use]
+    pub fn same(one: Option<&Self>, other: Option<&Self>) -> bool {
+        one.zip(other).is_some_and(|(one, other)| one.is(other))
     }
 
     /// Whether both are the same object, as NVDA compares them
@@ -201,6 +213,7 @@ impl Identity {
     pub fn is(&self, other: &Self) -> bool {
         match (&self.0, &other.0) {
             (Which::Element(one), Which::Element(other)) => one == other,
+            (Which::Window(one), Which::Window(other)) => one == other,
             _ => (self.ia2().zip(other.ia2()))
                 .and_then(|(one, other)| one.same(other))
                 .unwrap_or_else(|| self.has_ids_of(other)),
@@ -215,7 +228,7 @@ impl Identity {
                 window, unique_id, ..
             } => (window, Some(unique_id)),
             Which::Unnumbered { window, .. } => (window, None),
-            Which::Element(_) | Which::Object { .. } => return None,
+            Which::Element(_) | Which::Object { .. } | Which::Window(_) => return None,
         };
         Some(Ia2Key { window, unique_id })
     }
@@ -233,7 +246,7 @@ impl Identity {
     /// a last focus held by a child id is never repeated
     /// (`isDuplicateIAccessibleEvent` in
     /// `NVDAObjects/IAccessible/__init__.py`). For an element it answers no:
-    /// [`Identity::is`] names its test.
+    /// [`Identity::is`] names its test. A plain window repeats none.
     #[must_use]
     pub fn repeats(&self, last: &Self) -> bool {
         match last.0 {
@@ -247,29 +260,32 @@ impl Identity {
             | Which::Unnumbered {
                 held_child: child, ..
             } => child <= 0 && self.has_ids_of(last),
-            Which::Element(_) | Which::Object { .. } => false,
+            Which::Element(_) | Which::Object { .. } | Which::Window(_) => false,
         }
     }
 
     /// An MSAA object's ids: those its event named, or the address it was
-    /// read at; `None` for an element.
+    /// read at; `None` for an element or a plain window.
     #[must_use]
     pub const fn event_ids(&self) -> Option<EventIds> {
         match self.0 {
             Which::Ia2 { ids, .. } | Which::Object { ids, .. } | Which::Unnumbered { ids, .. } => {
                 Some(ids)
             }
-            Which::Element(_) => None,
+            Which::Element(_) | Which::Window(_) => None,
         }
     }
 
     /// The object as a walk up the tree stops at it, `None` for an MSAA
-    /// object, which a walk meets by its node.
+    /// object or a plain window, which a walk meets by its node.
     #[must_use]
     pub fn known(&self) -> Option<Known> {
         match &self.0 {
             Which::Element(key) => Some(Known::Runtime(key.runtime_id().clone())),
-            Which::Ia2 { .. } | Which::Unnumbered { .. } | Which::Object { .. } => None,
+            Which::Ia2 { .. }
+            | Which::Unnumbered { .. }
+            | Which::Object { .. }
+            | Which::Window(_) => None,
         }
     }
 }

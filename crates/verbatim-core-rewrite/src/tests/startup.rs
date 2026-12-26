@@ -1,6 +1,7 @@
 //! The startup focus job and the return to the user's desktop, each reading the
 //! focus as NVDA's `objectWithFocus`.
 
+mod plain;
 mod replaced;
 mod told;
 

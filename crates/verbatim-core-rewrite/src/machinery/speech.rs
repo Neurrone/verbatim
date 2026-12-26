@@ -6,10 +6,8 @@ use verbatim_model::{
     CallerUtteranceId, Message, Phrase, Role, SegmentContent, SpeechMark, State, TraceId,
     UtteranceId, UtteranceSegment,
 };
-use verbatim_protocol::peer::Identity;
 
-use super::as_of::AsOf;
-use super::focus::Focus;
+use super::focus::WhichControl;
 use crate::core::NotSend;
 use crate::features::Job;
 
@@ -220,18 +218,6 @@ impl Marked {
     }
 }
 
-/// Which control a focus utterance announced, fixed at its `Say`, as NVDA's
-/// `FocusLossCancellableSpeechCommand` keeps its object; kept as an
-/// [`AsOf<Focus, Announced>`], which only the focus's record opens.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub(crate) enum Announced {
-    /// The committed focus, by its identity.
-    Control(Identity),
-    /// A committed focus with no identity, which no later ancestry can be shown
-    /// to hold.
-    Unidentified,
-}
-
 /// Core's record of an utterance sent, until it ends: the jobs of the marks
 /// a plain utterance has yet to reach, or the subject of the committed
 /// focus's announcement, which has no marks and which a later commit drops as stale
@@ -240,7 +226,9 @@ pub(crate) enum Announced {
 enum Sent {
     /// Its marks' jobs, and the trace it was said on.
     Plain(Marks, TraceId),
-    Focus(#[serde(with = "crate::machinery::saved::held")] AsOf<Focus, Announced>),
+    /// Which control it announced, fixed at its `Say`, as NVDA's
+    /// `FocusLossCancellableSpeechCommand` keeps its object.
+    Focus(WhichControl),
 }
 
 /// The utterances sent that have marks or a subject, each until it ends or,
@@ -268,7 +256,7 @@ impl Utterances {
     }
 
     /// Keeps which control `utterance` announced, until it ends.
-    pub(super) fn about(&mut self, utterance: UtteranceId, subject: AsOf<Focus, Announced>) {
+    pub(super) fn about(&mut self, utterance: UtteranceId, subject: WhichControl) {
         self.sent.insert(utterance, Sent::Focus(subject));
     }
 
@@ -303,10 +291,7 @@ impl Utterances {
 
     /// The focus utterances not yet ended whose subject `current` does not
     /// hold, in the order they were said.
-    pub(crate) fn expired(
-        &self,
-        current: impl Fn(&AsOf<Focus, Announced>) -> bool,
-    ) -> Vec<UtteranceId> {
+    pub(crate) fn expired(&self, current: impl Fn(&WhichControl) -> bool) -> Vec<UtteranceId> {
         let focus = self.sent.iter().filter_map(|(id, sent)| match sent {
             Sent::Focus(subject) => Some((id, subject)),
             Sent::Plain(..) => None,

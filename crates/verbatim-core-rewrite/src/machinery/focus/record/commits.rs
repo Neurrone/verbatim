@@ -3,7 +3,6 @@
 use verbatim_model::Backend;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::Known;
-use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{
     Cached, Identity, NodeApi, NodeRef, PeerGeneration, ProcessKey, ProcessRun,
@@ -14,7 +13,7 @@ use super::kept_facts::{FocusCommit, FocusHandle, Held, Next, Place, Reattach, S
 use super::{Focus, SEAL};
 use crate::features::FocusSlot;
 use crate::machinery::control::Reached;
-use crate::machinery::focus::{Commit, Instance, Lent, Level};
+use crate::machinery::focus::{Commit, Instance, Lent, Level, WhichControl};
 use crate::machinery::object::Control;
 use crate::machinery::tickets::Ticket;
 use crate::machinery::what::{Entered, Gained};
@@ -92,9 +91,9 @@ impl Focus {
         let entered = entered.collect();
         let handle = self.stamp(focus.held(reach.found()));
         let gained = (handle, Gained::new(focus.presented()), focus.behaviours());
-        let new = |(control, node)| (AncestryEntry::from(control), node);
+        let new = |(control, node)| (AncestryEntry::new(self.instances.next(), control), node);
         let now = Ancestry::join(
-            (instance, focus.into(), reach),
+            (AncestryEntry::new(instance, focus), reach),
             walked.into_iter().map(new).collect(),
             end == CrossingWalkEnd::Most,
             self.now.take().map(|held| *held),
@@ -149,9 +148,9 @@ impl Focus {
         // ancestors (`api.py` 111 to 142): one held is met at its own level,
         // 1 for the desktop alone. The walk compares only the ancestors.
         // TODO(port): so for a focus with an identity, too.
-        let is_focus =
-            |held: &AncestryEntry| held.control.is_plain_window(focus.api(), &focus.window);
-        if !focus.composed.has(Is::Desktop) && old.entries().any(is_focus) {
+        let plain = focus.api() == NodeApi::Window && !focus.composed.has(Is::Desktop);
+        let is_focus = |held: &AncestryEntry| held.control.is_same_as(focus);
+        if plain && old.entries().any(is_focus) {
             return Level::Deeper;
         }
         if old.focus.control.window.top_level != focus.window.top_level {
@@ -182,18 +181,19 @@ impl Focus {
 
     /// Which focus the committed one is, `None` before the first.
     pub(in crate::machinery) fn instance(&self) -> Option<Instance> {
-        self.now.as_ref().map(|ancestry| ancestry.instance)
+        self.now.as_ref().map(|ancestry| ancestry.focus.instance())
     }
 
-    /// Whether the committed focus is the control queued as `instance` and
-    /// then read as `identity`: that very focus, or another of the same
-    /// control.
-    pub(in crate::machinery) fn is_control(
-        &self,
-        instance: Instance,
-        identity: Option<&Identity>,
-    ) -> bool {
-        self.instance() == Some(instance) || self.is_focus(identity)
+    /// Whether the committed focus is the control `which`, that very focus or
+    /// another of the same control: of an MSAA caret event's, the one rule by which
+    /// it runs.
+    ///
+    /// NVDA asks whether the object `is` its focus object, which a queued focus
+    /// always becomes at its turn. Here one whose read fails is refused and
+    /// the focus before it stays, so that focus, when it is the same control,
+    /// answers for it; and any other never does.
+    pub(in crate::machinery) fn is_control(&self, which: &WhichControl) -> bool {
+        (self.now.as_ref()).is_some_and(|ancestry| ancestry.focus.which().is(which))
     }
 
     /// The commit held live, `None` before the first and while detached.
@@ -245,8 +245,7 @@ impl Focus {
         let still = self.generation.still(detached, &SEAL);
         let ancestry = self.now.take_if(|ancestry| {
             let held = ancestry.focus.control.identity.as_ref();
-            let same = held.is_some_and(|held| identity.is_some_and(|read| held.is(read)));
-            still && ancestry.nodes.is_none() && same
+            still && ancestry.nodes.is_none() && Identity::same(held, identity)
         })?;
         self.generation.bump(&SEAL);
         Some(Reattach {
@@ -331,14 +330,6 @@ impl Focus {
         }
     }
 
-    /// Whether `object`, just read, is the committed focus: by NVDA's `==`,
-    /// or, for a plain window, which has no identity, by its handle.
-    pub(in crate::machinery) fn is_object<S>(&self, object: &Found<S>) -> bool {
-        let api = NodeApi::of_held(&object.node);
-        self.is_focus(object.identity.as_ref())
-            || (self.focused()).is_some_and(|held| held.is_plain_window(api, &object.window))
-    }
-
     /// Whether the element `identity`, told with the values `cached`, is the
     /// committed focus and reads as it did: its role and its name. File
     /// Explorer gives a new item the runtime id of one it destroyed, so the id
@@ -366,6 +357,6 @@ impl Focus {
     /// Whether `identity` is the committed focus's, by NVDA's `==`.
     pub(in crate::machinery) fn is_focus(&self, identity: Option<&Identity>) -> bool {
         let held = self.focused().and_then(|focus| focus.identity.as_ref());
-        matches!((held, identity), (Some(held), Some(kept)) if held.is(kept))
+        Identity::same(held, identity)
     }
 }

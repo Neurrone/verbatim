@@ -264,7 +264,8 @@ fn a_node_reads_its_identity_by_its_references_api() {
     let object = parsed(ia2(), &[address(held), unique(-3)]);
     let object = object.unwrap().unwrap();
     assert_eq!(object.event_ids(), Some(msaa(3).event_ids()));
-    assert!(parsed(plain(), &[]).unwrap().is_none());
+    let window = parsed(plain(), &[]).unwrap().unwrap();
+    assert!(window.is(&Identity::window(WindowHandle::of::<1>())));
     for (node, identity) in [
         (node(7, 1), vec![runtime(Some(&[42, 1])), address(held)]),
         (node(7, 1), vec![runtime(None), address(None)]),
@@ -462,4 +463,21 @@ fn an_unread_console_host_is_no_process_the_same_as_another() {
     ] {
         assert_eq!(one.same_process(other), Same::Unknown);
     }
+}
+
+/// Two plain windows of one handle are the same, as `Window._isEqual` finds them
+/// (`NVDAObjects/window/__init__.py` 187 to 188), and are neither an MSAA object of that
+/// window nor a repeat of each other; what has no identity is the same as nothing.
+#[test]
+fn a_plain_window_is_told_by_its_handle() {
+    let window = Identity::window(WindowHandle::of::<1>());
+    let other = Identity::window(WindowHandle::of::<2>());
+    assert!(window.is(&window.clone()));
+    assert!(!window.is(&other));
+    let object = Identity::object(msaa(0));
+    assert!(!window.is(&object) && !object.is(&window));
+    assert!(!window.repeats(&window));
+    assert!(window.known().is_none() && window.event_ids().is_none());
+    assert!(Identity::same(Some(&window), Some(&window)));
+    assert!(!Identity::same(Some(&window), None) && !Identity::same(None, None));
 }

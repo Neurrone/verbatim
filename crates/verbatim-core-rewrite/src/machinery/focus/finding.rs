@@ -53,10 +53,7 @@ impl NodeFound {
         found: Result<(Option<Identity>, NodeRef, ()), NotRead>,
     ) -> Result<Self, GaveUp> {
         match found {
-            Ok((identity, node, ())) => Ok(match (&identity, own) {
-                (Some(found), Some(own)) if found.is(own) => Self::Node(node),
-                _ => Self::Unfound,
-            }),
+            Ok((found, node, ())) if Identity::same(found.as_ref(), own) => Ok(Self::Node(node)),
             Err(NotRead::Unanswered(why @ Unanswered::Left)) => Err(why.into()),
             Err(NotRead::Unanswered(Unanswered::NotResponding)) => Ok(match own {
                 Some(_) => Self::Unanswered,
@@ -64,7 +61,8 @@ impl NodeFound {
                 None => Self::Unfound,
             }),
             Err(NotRead::Unanswered(Unanswered::ReaderEnded)) => Ok(Self::ReaderEnded),
-            Err(
+            Ok(_)
+            | Err(
                 NotRead::Unanswered(Unanswered::NotThere | Unanswered::Malformed)
                 | NotRead::Step(
                     StepFailed::NotThere | StepFailed::Failed(_) | StepFailed::Refused(_),

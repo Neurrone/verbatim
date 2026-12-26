@@ -207,44 +207,89 @@ fn in_an_unnamed_ancestor(rig: &mut Rig) {
     assert_eq!(did, object_committed("c20"));
 }
 
-/// An ancestor with no identity is read through its own node while its commit
-/// is held, and cannot be found again once that commit is replaced, though
-/// the next holds it too.
+/// Control 7 takes the focus inside the ancestor 5 of [`in_an_unnamed_ancestor`],
+/// which its walk meets by its node, so that the commit keeps the entry.
+#[track_caller]
+fn enters_the_unnamed_ancestor(rig: &mut Rig) -> Did {
+    let heard = hears(rig, 7, 9, &[], ReaderCrossingWalkEnd::Before(1));
+    assert_eq!(heard, [READ]);
+    ran(rig);
+    finds(rig, 7, 9)
+}
+
+/// The UI Automation focus of control 7 is told.
+fn tells_7(rig: &mut Rig) -> Did {
+    let window = verbatim_protocol::peer::fixtures::window_of_class(9, "RAIL_WINDOW");
+    crate::tests::msaa::uia_tell(rig, 7, window, None)
+}
+
+/// An event raised on an ancestor with no identity runs, and reads it through its
+/// own node, while its commit is held and once another commit that keeps the
+/// ancestor has replaced it: NVDA keeps the ancestor's object in the ancestry
+/// (`api.py` 126 to 140), by which its change is said
+/// (`NVDAObjects/__init__.py` 1341 to 1356).
 #[test]
-fn an_event_raised_on_an_ancestor_with_no_identity_runs_only_in_its_commit() {
+fn an_event_raised_on_an_ancestor_with_no_identity_runs_after_a_commit_that_keeps_it() {
+    #[track_caller]
+    fn reads_5(rig: &mut Rig, states: &[State]) -> Did {
+        let asked = rig.read.take().expect("a read was asked");
+        assert!(asked.contains("number: 5 }"), "{asked}");
+        let states = PropertyValue::States(states.iter().copied().collect());
+        let read = control_of(5, [has(PropertyId::States, states)]);
+        let read = verbatim_protocol::peer::fixtures::msaa_read(5, 9, read);
+        let read = with_only(read, &[PropertyId::Role, PropertyId::States]);
+        answers(rig, vec![Done::Read(read)])
+    }
     let mut rig = Rig::listening_with(&[APP]);
     in_an_unnamed_ancestor(&mut rig);
     let ancestor_5 = entry(&mut rig, 1);
     rig.does(|cx| cx.raise::<StateChange>(ancestor_5)).nothing();
     assert_eq!(rig.pass(PUMP_MAX_DELAY), [READ]);
-    let asked = rig.read.take().expect("a read was asked");
-    assert!(asked.contains("number: 5 }"), "{asked}");
-    let expanded = has(
-        PropertyId::States,
-        PropertyValue::States([State::Expanded].into_iter().collect()),
-    );
-    let read = verbatim_protocol::peer::fixtures::msaa_read(5, 9, control_of(5, [expanded]));
-    let read = with_only(read, &[PropertyId::Role, PropertyId::States]);
-    assert_eq!(answers(&mut rig, vec![Done::Read(read)]), ["say Expanded"]);
+    assert_eq!(reads_5(&mut rig, &[State::Expanded]), ["say Expanded"]);
 
     let ancestor_5 = entry(&mut rig, 1);
-    let did = raises_behind::<StateChange>(&mut rig, ancestor_5, |rig| {
-        crate::tests::msaa::uia_tell(
-            rig,
-            7,
-            verbatim_protocol::peer::fixtures::window_of_class(9, "RAIL_WINDOW"),
-            None,
-        )
-        .nothing();
-    });
+    let did = raises_behind::<StateChange>(&mut rig, ancestor_5, |rig| tells_7(rig).nothing());
     assert_eq!(did, ["ask Listener Read Ancestors"]);
-    let heard = hears(&mut rig, 7, 9, &[], ReaderCrossingWalkEnd::Before(1));
-    assert_eq!(heard, [READ]);
+    let did = enters_the_unnamed_ancestor(&mut rig);
+    assert_eq!(did, ["ask 40 Follow", "drop stale 1", "say c7", READ]);
+    let read = reads_5(&mut rig, &[State::Expanded, State::Checked]);
+    assert_eq!(read, ["say Checked"]);
+    assert_eq!(rig.read(|core| core.focus().kept_ids().len()), 1);
+}
+
+/// An event raised on an ancestor with no identity is dropped once a commit has
+/// left the ancestor, though the next walk read a control in the same window.
+#[test]
+fn an_event_raised_on_an_ancestor_with_no_identity_that_left_is_dropped() {
+    let mut rig = Rig::listening_with(&[APP]);
+    in_an_unnamed_ancestor(&mut rig);
+    let ancestor_5 = entry(&mut rig, 1);
+    let did = raises_behind::<StateChange>(&mut rig, ancestor_5, |rig| tells_7(rig).nothing());
+    assert_eq!(did, ["ask Listener Read Ancestors"]);
+    let above = ReaderCrossingWalkEnd::ProcessBoundary;
+    assert_eq!(hears(&mut rig, 7, 9, &[], above), [READ]);
     ran(&mut rig);
     let did = finds(&mut rig, 7, 9);
-    assert_eq!(rig.read(|core| core.focus().kept_ids().len()), 1);
     assert_eq!(did, ["ask 40 Follow", "drop stale 1", "say c7"]);
     assert_eq!(rig.decided(), [LEFT]);
+}
+
+/// Speech about an ancestor with no identity is kept by a commit that keeps the
+/// ancestor, as NVDA finds its object among the focus's ancestors
+/// (`isAncestorOfCurrentFocus`, `eventHandler.py` 237 to 238).
+#[test]
+fn speech_about_an_ancestor_with_no_identity_is_kept_while_it_is_an_ancestor() {
+    let mut rig = Rig::listening_with(&[APP]);
+    in_an_unnamed_ancestor(&mut rig);
+    let On::Ancestor(ancestor_5) = entry(&mut rig, 1) else {
+        panic!("an ancestor");
+    };
+    let did = rig.does(move |cx| cx.say_about_ancestor(&ancestor_5, "five"));
+    assert_eq!(did, ["say five"]);
+    assert_eq!(tells_7(&mut rig), ["ask Listener Read Ancestors"]);
+    let did = enters_the_unnamed_ancestor(&mut rig);
+    assert_eq!(did, ["ask 40 Follow", "drop stale 1", "say c7"]);
+    assert_eq!(rig.read(|core| core.focus().kept_ids().len()), 1);
 }
 
 /// An ancestor the listener read has no node Core can read: an event with

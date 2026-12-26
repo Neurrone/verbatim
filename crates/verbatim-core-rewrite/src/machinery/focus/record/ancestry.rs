@@ -11,6 +11,7 @@ use super::{Instance, LastSelection, Review};
 use crate::features::FocusSlot;
 use crate::features::announcement::Reported;
 use crate::machinery::control::Reached;
+use crate::machinery::focus::WhichControl;
 use crate::machinery::object::Control;
 use crate::machinery::settings::AppName;
 use crate::machinery::tickets::Ticket;
@@ -20,8 +21,6 @@ use crate::machinery::tickets::Ticket;
 /// kept when their reader ends.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(super) struct Ancestry {
-    /// Which focus it is. A reattach keeps it, being no focus of its own.
-    pub(super) instance: Instance,
     pub(super) focus: AncestryEntry,
     /// Its ancestors.
     above: Vec<AncestryEntry>,
@@ -81,6 +80,9 @@ pub(in crate::machinery::focus) struct Watched {
 /// One control of the ancestry, and what was said of it.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct AncestryEntry {
+    /// Which object it is. Another commit that keeps it keeps this, as a
+    /// reattach does, being no focus of its own.
+    instance: Instance,
     /// It as it was read.
     pub(super) control: Control,
     pub(super) reported: Reported,
@@ -279,13 +281,13 @@ impl ReportedEntry {
 }
 
 impl Ancestry {
-    /// The ancestry of the focus `instance`, `focus`, reached by `reach`: above it
-    /// what its walk took, `walked`, nearest first, then what `held` has from the
-    /// place `met` on, where the walk met it. `most` is whether the walk took the most ancestors.
+    /// The ancestry of `focus`, reached by `reach`: above it what its walk took,
+    /// `walked`, nearest first, then what `held` has from the place `met` on,
+    /// where the walk met it. `most` is whether the walk took the most ancestors.
     /// This alone joins the two lists, so that a node stays at its entry's place.
     /// The late results stay with a focus that is the same control.
     pub(super) fn join(
-        (instance, focus, reach): (Instance, AncestryEntry, Reach),
+        (focus, reach): (AncestryEntry, Reach),
         walked: Vec<(AncestryEntry, Kept)>,
         most: bool,
         held: Option<Self>,
@@ -299,10 +301,7 @@ impl Ancestry {
             // NVDA's walk goes no further.
             let is_focus = |held: &AncestryEntry| held.control.is_same_as(&focus.control);
             let met_again = !held.entries().any(is_focus);
-            let same = match (&held.focus.control.identity, &focus.control.identity) {
-                (Some(held), Some(new)) => held.is(new),
-                _ => false,
-            };
+            let same = is_focus(&held.focus);
             if let Some(met) = met {
                 limited = held.limited;
                 let mut entries = iter::once(held.focus).chain(held.above).skip(met);
@@ -334,7 +333,6 @@ impl Ancestry {
             late,
         });
         Self {
-            instance,
             focus,
             above,
             limited,
@@ -400,6 +398,26 @@ impl Reach {
 }
 
 impl AncestryEntry {
+    /// The object `instance`, read as `control`, of which nothing was said yet.
+    pub(super) fn new(instance: Instance, control: Control) -> Self {
+        Self {
+            instance,
+            control,
+            reported: Reported::default(),
+            met_again: false,
+        }
+    }
+
+    /// Which object it is.
+    pub(super) const fn instance(&self) -> Instance {
+        self.instance
+    }
+
+    /// Which control it is.
+    pub(crate) fn which(&self) -> WhichControl {
+        WhichControl::object(self.instance, self.control.identity.clone())
+    }
+
     /// It as it was read.
     pub(crate) const fn control(&self) -> &Control {
         &self.control
@@ -408,17 +426,6 @@ impl AncestryEntry {
     /// What was last said of it.
     pub(crate) const fn reported(&self) -> &Reported {
         &self.reported
-    }
-}
-
-impl From<Control> for AncestryEntry {
-    /// One of which nothing was said yet.
-    fn from(control: Control) -> Self {
-        Self {
-            control,
-            reported: Reported::default(),
-            met_again: false,
-        }
     }
 }
 

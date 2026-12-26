@@ -20,11 +20,11 @@ use super::desktop;
 use super::event::{Event, EventMsaa, EventObject};
 use super::events as lists;
 use super::failure::{GaveUp, WorkFailed};
-use super::focus::{self, Candidate, Tests};
+use super::focus::{self, Candidate, Tests, WhichControl};
 use super::kinds::{Kind, Teller};
 use super::named::Named;
 use super::pump::{Unsorted, Urgency};
-use super::queue::last_focus::{CaretEvents, CaretTarget, JoinRule, Joining, SentTo};
+use super::queue::last_focus::{CaretEvents, CaretTarget, JoinRule, Joining};
 use super::queue::{Entry, Running};
 use super::reducer::{Decision, Defect, Dropped, NotKept, Refusal, Shared};
 use super::settings::ReportBackgroundProgressBars;
@@ -337,7 +337,7 @@ impl Seen {
 async fn caret_events(
     cx: &mut Cx,
     target: CaretTarget,
-    to: &SentTo,
+    to: &WhichControl,
 ) -> Result<CaretEvents, NotRead> {
     let window = match target {
         CaretTarget::Judged(does) => return Ok(does),

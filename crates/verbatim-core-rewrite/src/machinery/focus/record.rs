@@ -13,11 +13,11 @@ mod selection;
 use std::iter;
 
 use verbatim_model::{Role, UtteranceId, WindowHandle};
-use verbatim_protocol::peer::{Identity, NodeWindow, PeerGeneration};
+use verbatim_protocol::peer::{NodeWindow, PeerGeneration};
 
 use super::WatchPump;
 use super::finding::CaretFocus;
-use super::instance::{Instance, Instances};
+use super::instance::{Instance, Instances, WhichControl};
 use crate::core::{Core, NotSend};
 use crate::features::FocusRead;
 #[cfg(any(test, feature = "sim"))]
@@ -31,7 +31,7 @@ use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::foreground::Foreground;
 use crate::machinery::object::Control;
 use crate::machinery::settings::AppName;
-use crate::machinery::speech::{Announced, Utterances};
+use crate::machinery::speech::Utterances;
 use crate::machinery::text::HeldRange;
 use crate::objects::behaviours::Composed;
 
@@ -150,27 +150,21 @@ impl Focus {
     // focus as its speech is made, and never cancels one that never had it
     // (`eventHandler.py` 196 to 206, 211); every handle is taken as
     // announced here.
-    pub(in crate::machinery) fn mark(&self, focus: &FocusHandle) -> Option<AsOf<Self, Announced>> {
-        let identity = focus.control().identity().cloned();
-        let subject = identity.map_or(Announced::Unidentified, Announced::Control);
-        let subject = focus.restamp(subject, &SEAL);
+    pub(in crate::machinery) fn mark(&self, focus: &FocusHandle) -> Option<WhichControl> {
         // TODO(port): no menu item is kept at the Say, NVDA's
         // `isMenuItemOfCurrentFocus` (`eventHandler.py` 216, 244 to
         // 293).
-        self.current(&subject, None).then_some(subject)
+        Some(self.which(focus)).filter(|which| self.current(which, None))
     }
 
-    /// The subject of an announcement of the ancestry entry `at`, an ancestor
-    /// the focus entered, said now: marked by its identity, `None` when its
-    /// commit is no longer held or it is already stale.
-    pub(in crate::machinery) fn mark_entry(
-        &self,
-        at: &AsOf<Self, Place>,
-    ) -> Option<AsOf<Self, Announced>> {
-        let identity = self.entry(at)?.control.identity.clone();
-        let subject = identity.map_or(Announced::Unidentified, Announced::Control);
-        let subject = at.restamp(subject, &SEAL);
-        self.current(&subject, None).then_some(subject)
+    /// Which control `focus` is of: the object of its commit while that is held,
+    /// else its identity alone.
+    pub(in crate::machinery) fn which(&self, focus: &FocusHandle) -> WhichControl {
+        let identity = focus.control().identity().cloned();
+        match self.entry(&focus.at()) {
+            Some(entry) => WhichControl::object(entry.instance(), identity),
+            None => WhichControl::told(identity),
+        }
     }
 
     /// The focus utterances whose subject the ancestry just committed no longer
@@ -183,30 +177,18 @@ impl Focus {
     pub(in crate::machinery) fn expired(
         &self,
         utterances: &Utterances,
-        kept: Option<&Identity>,
+        kept: Option<&WhichControl>,
         foreground: &Foreground,
     ) -> Vec<UtteranceId> {
-        utterances.expired(|subject| {
-            self.current(subject, kept)
-                || match subject.open(&SEAL) {
-                    Announced::Control(id) => foreground.is(id),
-                    Announced::Unidentified => false,
-                }
-        })
+        utterances.expired(|subject| self.current(subject, kept) || foreground.is(subject))
     }
 
     /// Whether a focus utterance's subject is current: its control is the
-    /// focus or an ancestor, by NVDA's `==` (`eventHandler.py` 229 to 232
-    /// and 237 to 238), or the menu item `kept`. A control with no identity
-    /// is current only while nothing was committed since it was said.
-    fn current(&self, subject: &AsOf<Self, Announced>, kept: Option<&Identity>) -> bool {
-        match subject.open(&SEAL) {
-            Announced::Control(id) => {
-                let mut held = (self.entries()).filter_map(|entry| entry.control.identity.as_ref());
-                held.any(|held| held.is(id)) || kept.is_some_and(|kept| kept.is(id))
-            }
-            Announced::Unidentified => self.generation.still(subject, &SEAL),
-        }
+    /// focus or an ancestor (`eventHandler.py` 229 to 232 and 237 to 238), or
+    /// the menu item `kept`.
+    fn current(&self, subject: &WhichControl, kept: Option<&WhichControl>) -> bool {
+        self.entries().any(|entry| entry.which().is(subject))
+            || kept.is_some_and(|kept| kept.is(subject))
     }
 
     /// The focus held, when the commit of `new` keeps its speech though it
@@ -214,8 +196,9 @@ impl Focus {
     /// and an MSAA popup menu, as NVDA's `isMenuItemOfCurrentFocus`
     /// (`eventHandler.py` 244 to 293) keeps a submenu's item announced before
     /// its menu's focus.
-    pub(super) fn menu_item_under(&self, new: &Control) -> Option<Identity> {
-        let focus = self.focused()?;
+    pub(super) fn menu_item_under(&self, new: &Control) -> Option<WhichControl> {
+        let held = &self.now.as_ref()?.focus;
+        let focus = &held.control;
         let item = focus.identity.as_ref()?;
         let menu = new.identity.as_ref()?;
         let is_item = matches!(
@@ -224,14 +207,8 @@ impl Focus {
         ) && item.event_ids().is_some();
         let is_menu = new.read.role().or_empty() == Some(&Role::Menu) && menu.event_ids().is_some();
         let mut ancestors = self.entries().skip(1);
-        let under = ancestors.any(|entry| {
-            entry
-                .control
-                .identity
-                .as_ref()
-                .is_some_and(|it| it.is(menu))
-        });
-        (is_item && is_menu && under).then(|| item.clone())
+        let under = ancestors.any(|entry| entry.control.is_same_as(new));
+        (is_item && is_menu && under).then(|| held.which())
     }
 
     /// The committed focus's watch, as the focus job's pump runs its items,
@@ -280,34 +257,18 @@ impl Focus {
         }
     }
 
-    /// The place `at` names in the ancestry held, while it is still that
-    /// ancestry.
-    pub(in crate::machinery) fn place(&self, at: &AsOf<Self, Place>) -> Option<usize> {
-        self.of(at).map(|_| at.open(&SEAL).0)
-    }
-
     /// The entries of the ancestry held, the focus first, then each ancestor,
     /// nearest first, also after its reader ended.
     fn entries(&self) -> impl Iterator<Item = &AncestryEntry> {
         self.now.iter().flat_map(|ancestry| ancestry.entries())
     }
 
-    /// The control that was `at` in its commit's ancestry, with `identity`, in
-    /// the ancestry held now: at the same place while its commit is held, else
-    /// the nearest entry of its identity; `None` when neither tells it.
-    pub(in crate::machinery) fn find(
-        &self,
-        at: &AsOf<Self, Place>,
-        identity: Option<&Identity>,
-    ) -> Option<AncestryNode> {
-        let place = self.place(at).or_else(|| {
-            let identity = identity?;
-            let is = |entry: &AncestryEntry| {
-                let held = entry.control.identity.as_ref();
-                held.is_some_and(|held| held.is(identity))
-            };
-            self.entries().position(is)
-        })?;
+    /// The control `which` in the ancestry held now: the entry that is that very
+    /// object, else the nearest of its identity; `None` when none is.
+    pub(in crate::machinery) fn find(&self, which: &WhichControl) -> Option<AncestryNode> {
+        let object = |entry: &AncestryEntry| which.is_object(entry.instance());
+        let place = (self.entries().position(object))
+            .or_else(|| self.entries().position(|entry| entry.which().is(which)))?;
         Some(match place {
             0 => AncestryNode::Focus(self.handle()?),
             ancestor => AncestryNode::Ancestor(self.stamp(Place(ancestor))),
@@ -538,8 +499,9 @@ impl Focus {
 mod tests {
     use verbatim_protocol::peer::{NodeApi, fixtures};
 
-    use super::{Focus, Reach};
-    use crate::machinery::focus::fixture_commit;
+    use super::{AncestryEntry, Focus, Place, Reach};
+    use crate::machinery::commands::AncestryNode;
+    use crate::machinery::focus::{WhichControl, fixture_commit};
 
     /// A walk's ancestry is the commit's it was held from: a commit made since
     /// refuses it, so the job walks again.
@@ -560,5 +522,31 @@ mod tests {
         assert!(focus.next(&stale).is_none());
         let fresh = one(&mut focus);
         assert!(focus.next(&fresh).is_some());
+    }
+
+    /// Of two entries of one identity, a control is found as the entry that is
+    /// its very object, and as the nearest once neither is.
+    #[test]
+    fn a_control_is_found_as_its_own_object_before_another_of_its_identity() {
+        let window = || (NodeApi::Window, fixtures::window(1));
+        let mut focus = Focus::default();
+        let commit = fixture_commit(
+            (&mut focus, crate::tests::OWN),
+            window(),
+            vec![window(), window()],
+        );
+        let next = focus.next(&commit).expect("its ancestry is the one held");
+        let _lent = focus.commit(next, commit, Reach::Unfound);
+        let place = |found: Option<AncestryNode>| match found.expect("an entry") {
+            AncestryNode::Focus(_) => 0,
+            AncestryNode::Ancestor(at) => at.place(),
+        };
+        for at in 0..3 {
+            let entry = focus.entry(&focus.stamp(Place(at)));
+            let which = entry.map(AncestryEntry::which).expect("an entry");
+            assert_eq!(place(focus.find(&which)), at);
+        }
+        let identity = focus.focused().expect("a focus").identity.clone();
+        assert_eq!(place(focus.find(&WhichControl::told(identity))), 0);
     }
 }

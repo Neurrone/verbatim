@@ -40,9 +40,8 @@ use verbatim_protocol::peer::{ProgramOf, PropertyRead, PropertyReads, PropertySe
 #[cfg(test)]
 pub(crate) use record::EntryFields;
 
-pub(crate) use record::LastSelection;
-pub(crate) use record::Place;
 pub use record::{AncestorNode, Committed, Focus, FocusCommit, FocusHandle, FocusNode, Review};
+pub(crate) use record::{AncestryEntry, LastSelection, Place};
 use record::{Held, Kept, MOST_ANCESTORS, Next, Reach, Watched};
 pub use record::{ReportedAncestry, ReportedEntry, ReportedFocus};
 
@@ -76,6 +75,7 @@ pub use finding::CaretFocus;
 use finding::NodeFound;
 use foreground::foreground_steps;
 pub(in crate::machinery) use instance::Instance;
+pub(crate) use instance::WhichControl;
 pub(in crate::machinery) use judge::judge_event;
 use reading::{NarrowRule, read_and_commit, read_no_ancestry};
 pub(crate) use text::FocusText;
@@ -383,8 +383,8 @@ fn fixture_commit(
         let read = read.expect("every property answered");
         let found = Found {
             node: api,
+            identity: (api == NodeApi::Window).then(|| Identity::window(window.handle)),
             window,
-            identity: None,
             read,
         };
         Control::of(found, own)

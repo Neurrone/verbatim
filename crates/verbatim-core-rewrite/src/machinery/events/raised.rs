@@ -4,17 +4,12 @@
 //! ([`Cx::queue_focus`]), and its check is
 //! [`Jobs::focus_waits`](crate::machinery::queue::Jobs::focus_waits).
 
-use verbatim_model::objects::EventIds;
-use verbatim_protocol::peer::Identity;
-
 use super::{About, Ended, Job};
-use crate::machinery::as_of::AsOf;
 use crate::machinery::cx::Cx;
 use crate::machinery::event::EventObject;
 use crate::machinery::failure::GaveUp;
-use crate::machinery::focus::{Focus, Place};
+use crate::machinery::focus::{AncestryEntry, Focus, WhichControl};
 use crate::machinery::named::Named;
-use crate::machinery::queue::last_focus::SentTo;
 use crate::machinery::reducer::{Decision, Dropped};
 use crate::machinery::what::{On, RunKind, Runnable};
 
@@ -23,26 +18,16 @@ use crate::machinery::what::{On, RunKind, Runnable};
 pub(super) enum RaisedOn {
     /// An event's object.
     Element(EventObject),
-    /// The focus or one of its ancestors, by its place in the commit that
-    /// made it, with its identity, by which it is found again once that
-    /// commit has been replaced, since a place means nothing after it.
-    Ancestry(
-        #[serde(with = "crate::machinery::saved::held")] AsOf<Focus, Place>,
-        Option<Identity>,
-    ),
+    /// The focus or one of its ancestors, found again at the event's turn.
+    Ancestry(WhichControl),
 }
 
 impl RaisedOn {
     /// `on`, raised while `focus` is the focus's record.
     fn of(on: On, focus: &Focus) -> Self {
         match on {
-            On::Focus(handle) => Self::Ancestry(handle.at(), handle.control().identity().cloned()),
-            On::Ancestor(at) => {
-                let entry = focus.entry(&at);
-                let identity = entry.and_then(|entry| entry.control().identity.clone());
-                Self::Ancestry(at, identity)
-            }
             On::Element(object) => Self::Element(object),
+            on @ (On::Focus(_) | On::Ancestor(_)) => Self::Ancestry(which(&on, focus)),
         }
     }
 
@@ -55,82 +40,23 @@ impl RaisedOn {
     fn now(self, cx: &Cx) -> Option<On> {
         match self {
             Self::Element(object) => Some(On::Element(object)),
-            Self::Ancestry(at, identity) => {
-                let found = |core: &crate::core::Core, (at, identity): &(_, Option<_>)| {
-                    core.focus.find(at, identity.as_ref())
-                };
-                cx.read_for(found, (at, identity)).map(On::from)
+            Self::Ancestry(which) => {
+                let found = |core: &crate::core::Core, which: &_| core.focus.find(which);
+                cx.read_for(found, which).map(On::from)
             }
         }
     }
 }
 
-/// What tells the object of an event from another, as the focus's record
-/// stands, so that two are compared with no call. An MSAA object reached by
-/// other ids is not matched, where NVDA compares by calls: the check then
-/// says that none waits, and one event more is run.
-struct Object<'a> {
-    /// Its place in the focus ancestry held.
-    place: Option<usize>,
-    identity: Option<&'a Identity>,
-    /// Its event ids, of an MSAA object.
-    ids: Option<EventIds>,
-}
-
-impl<'a> Object<'a> {
-    fn of(place: Option<usize>, identity: Option<&'a Identity>) -> Self {
-        let ids = identity.and_then(Identity::event_ids);
-        Self {
-            place,
-            identity,
-            ids,
+/// Which control `on` is, as `focus`, the focus's record, stands: two are
+/// compared with no call.
+fn which(on: &On, focus: &Focus) -> WhichControl {
+    match on {
+        On::Focus(handle) => focus.which(handle),
+        On::Ancestor(at) => {
+            (focus.entry(at)).map_or(WhichControl::told(None), AncestryEntry::which)
         }
-    }
-
-    fn of_element(object: &'a EventObject) -> Self {
-        match object {
-            EventObject::Element(element) => Self::of(None, element.identity()),
-            EventObject::Followed(identity) => Self::of(None, identity.as_ref()),
-            EventObject::Msaa(object) => Self {
-                place: None,
-                identity: None,
-                ids: Some(object.ids().event_ids()),
-            },
-        }
-    }
-
-    fn of_on(on: &'a On, focus: &'a Focus) -> Self {
-        match on {
-            On::Focus(handle) => Self::of(focus.place(&handle.at()), handle.control().identity()),
-            On::Ancestor(at) => Self::of(
-                focus.place(at),
-                focus
-                    .entry(at)
-                    .and_then(|entry| entry.control().identity.as_ref()),
-            ),
-            On::Element(object) => Self::of_element(object),
-        }
-    }
-
-    fn of_raised(on: &'a RaisedOn, focus: &'a Focus) -> Self {
-        match on {
-            RaisedOn::Ancestry(at, identity) => Self::of(focus.place(at), identity.as_ref()),
-            RaisedOn::Element(object) => Self::of_element(object),
-        }
-    }
-
-    /// The focus an MSAA caret event was sent to, committed or not: at the
-    /// focus's place when the focus held is that control.
-    fn of_sent(to: &'a SentTo, focus: &Focus) -> Self {
-        Self::of(to.is_focus(focus).then_some(0), to.identity())
-    }
-
-    /// Whether both are one object.
-    fn is(&self, other: &Self) -> bool {
-        let identities = self.identity.zip(other.identity);
-        (self.place.is_some() && self.place == other.place)
-            || (self.ids.is_some() && self.ids == other.ids)
-            || identities.is_some_and(|(one, other)| one.is(other))
+        On::Element(object) => WhichControl::told(object.identity()),
     }
 }
 
@@ -145,12 +71,15 @@ impl Job {
         };
         named_so
             && on.is_none_or(|on| {
-                let asked = Object::of_on(on, focus);
-                match &self.0 {
-                    About::On(event) => Object::of_on(event.object(), focus).is(&asked),
-                    About::Focus(_, to) => Object::of_sent(to, focus).is(&asked),
-                    About::Raised(_, on) => Object::of_raised(on, focus).is(&asked),
-                }
+                let of = match &self.0 {
+                    About::On(event) => which(event.object(), focus),
+                    About::Focus(_, to) => to.clone(),
+                    About::Raised(_, RaisedOn::Ancestry(which)) => which.clone(),
+                    About::Raised(_, RaisedOn::Element(object)) => {
+                        WhichControl::told(object.identity())
+                    }
+                };
+                of.is(&which(on, focus))
             })
     }
 }

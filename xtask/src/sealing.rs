@@ -14,9 +14,10 @@
 //!   no reference's id: it compares objects with `Identity::is`, since an
 //!   MSAA object has no runtime id.
 //! - Nor does it make a sealed subject, open a watch, commit a focus or make
-//!   a press.
-//!   The compiler refuses each where the `fixtures` and `sim` features are
-//!   off, but a workspace build turns them on, so these name them instead.
+//!   a press. The compiler refuses each where the `fixtures` and `sim` features
+//!   are off, but a workspace build turns them on, so these name them instead.
+//! - Nor does it make an object's identity from an event's ids, which the
+//!   compiler never refuses, since the protocol makes that public.
 //!
 //! The model's messages are exempt: each is parsed into a record at the
 //! boundary.
@@ -275,6 +276,8 @@ fn reads_ids(path: &str, line: usize, text: &str) -> Option<String> {
         "compare objects with `Identity::is`"
     } else if text.contains("SubjectSeal::fixture") {
         "name the focus through `NodePlan::about`, and an event's element through `cx.read_event`"
+    } else if text.contains("Identity::object") {
+        "an event's object tells its own identity"
     } else if text.contains(".watch(") {
         "only Core watches: take the focus's items in `features::focus_told`"
     } else if text.contains("commit_focus_fixture") {

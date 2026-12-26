@@ -22,7 +22,7 @@ use crate::core::Core;
 use crate::features::CandidateRead;
 use crate::machinery::acceptance::{Background, Requested};
 use crate::machinery::failure::OrEmpty as _;
-use crate::machinery::focus::{Focus, Instance, Job};
+use crate::machinery::focus::{Focus, Instance, Job, WhichControl};
 use crate::machinery::kinds::Kind;
 use crate::machinery::reducer::{Decision, Refusal, Shared};
 use crate::objects::behaviours::ClassRead;
@@ -32,35 +32,6 @@ use crate::objects::behaviours::ClassRead;
 /// does.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct LastQueuedFocus(Option<(Instance, QueuedFocus)>);
-
-/// The last queued focus as an MSAA caret event was sent to it, what the event
-/// carries, as NVDA queues `caret` on the object itself.
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub(crate) struct SentTo {
-    instance: Instance,
-    /// `None` when nothing tells it from another.
-    identity: Option<Identity>,
-}
-
-impl SentTo {
-    pub(in crate::machinery) const fn identity(&self) -> Option<&Identity> {
-        self.identity.as_ref()
-    }
-
-    /// Whether the committed focus, `focus` its record, is the control the
-    /// event was sent to: the one rule by which the event runs and by which
-    /// [`Cx::event_waits`] finds it.
-    ///
-    /// NVDA asks whether the object `is` its focus object, which a queued focus
-    /// always becomes at its turn. Here one whose read fails is refused and
-    /// the focus before it stays, so that focus, when it is the same control,
-    /// answers for it; and any other never does.
-    ///
-    /// [`Cx::event_waits`]: crate::machinery::cx::Cx::event_waits
-    pub(in crate::machinery) fn is_focus(&self, focus: &Focus) -> bool {
-        focus.is_control(self.instance, self.identity.as_ref())
-    }
-}
 
 /// A focus that joined. Private to this file, so that only the join makes
 /// one.
@@ -411,7 +382,7 @@ impl LastQueuedFocus {
             }
             Some(QueuedFocus::Object(object) | QueuedFocus::GaveUp(object)) => {
                 let told = tell.element.identity();
-                object.identity.as_ref().is_some_and(|last| last.is(&told))
+                Identity::same(object.identity.as_ref(), Some(&told))
                     && tell.checked.keyboard_focus == Some(Ok(true))
                     && committed.reads_as(&told, &tell.cached)
             }
@@ -493,9 +464,9 @@ impl LastQueuedFocus {
         self.0.is_some()
     }
 
-    /// Where an MSAA caret event goes, with what the event carries of it,
-    /// `None` when none is queued.
-    pub(crate) fn caret_target(&self) -> Option<(CaretTarget, SentTo)> {
+    /// Where an MSAA caret event goes, and the control it is sent to, as NVDA
+    /// queues `caret` on the object itself; `None` when none is queued.
+    pub(crate) fn caret_target(&self) -> Option<(CaretTarget, WhichControl)> {
         self.0.as_ref().map(|(instance, focus)| {
             let (caret, identity) = match focus {
                 QueuedFocus::Element {
@@ -505,16 +476,15 @@ impl LastQueuedFocus {
                     (object.caret.clone(), object.identity.clone())
                 }
             };
-            let instance = *instance;
-            (caret, SentTo { instance, identity })
+            (caret, WhichControl::object(*instance, identity))
         })
     }
 
     /// The window of the focus `to` was asked what it does with an MSAA caret
     /// event, which is `does`: kept, unless another focus was queued meanwhile.
-    pub(in crate::machinery) fn caret_judged(&mut self, to: &SentTo, does: CaretEvents) {
+    pub(in crate::machinery) fn caret_judged(&mut self, to: &WhichControl, does: CaretEvents) {
         if let Some((instance, focus)) = &mut self.0
-            && *instance == to.instance
+            && to.is_object(*instance)
         {
             let caret = match focus {
                 QueuedFocus::Element { caret, .. } => caret,

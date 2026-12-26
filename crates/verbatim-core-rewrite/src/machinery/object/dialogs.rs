@@ -7,7 +7,7 @@ use verbatim_protocol::peer::step::{Read as ReadStep, ResumeTree, TreeEnd};
 use verbatim_protocol::peer::walk::Budget;
 use verbatim_protocol::peer::walk_answers::PauseWhy;
 use verbatim_protocol::peer::{
-    CoreRef, Failure, NodeApi, NodeRef, NotRead, Plan, StepFailed, UiaNode, Unanswered,
+    CoreRef, Failure, Identity, NodeApi, NodeRef, NotRead, Plan, StepFailed, UiaNode, Unanswered,
 };
 
 use crate::features::FocusRead;
@@ -200,10 +200,7 @@ async fn text_of(cx: &mut Cx, dialog: &Undescribed) -> Result<String, NoText> {
     let mut got = cx.ask(about.clone(), plan).await?;
     if let Some(found) = found {
         let found = got.get(found)?.identity;
-        if !found
-            .zip(dialog_is)
-            .is_some_and(|(found, own)| found.is(own))
-        {
+        if !Identity::same(found.as_ref(), dialog_is) {
             return Err(NoText::Dialog(NoDialogText::NotTheWindows));
         }
     }

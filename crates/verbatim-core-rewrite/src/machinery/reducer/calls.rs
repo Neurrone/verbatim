@@ -19,15 +19,14 @@ use super::inputs::Effect;
 use super::requests::tell_held;
 use super::{PROBED_FOR, Shared};
 use crate::features::Job;
-use crate::machinery::as_of::AsOf;
 use crate::machinery::commands::Chord;
 use crate::machinery::failure::NeverSent;
-use crate::machinery::focus::{AncestorNode, Focus, FocusHandle};
+use crate::machinery::focus::{AncestorNode, AncestryEntry, FocusHandle, WhichControl};
 use crate::machinery::keys::KeyState;
 use crate::machinery::kinds::Kind;
 use crate::machinery::links::{Life, Owner, Pair, Paired, Posed, Watcher};
 use crate::machinery::queue::{SharedTurn, Turn, Waits};
-use crate::machinery::speech::{Announced, Marked, Speech};
+use crate::machinery::speech::{Marked, Speech};
 use crate::machinery::thing::Thing;
 use crate::machinery::tickets::{Awaited, Notice, Ticket, Timed, TimerNumber, after};
 
@@ -171,7 +170,7 @@ impl Shared {
     }
 
     /// Speaks `speech` about `subject`, none when the focus has left it.
-    fn say_of(&mut self, turn: &Turn, subject: Option<AsOf<Focus, Announced>>, speech: Speech) {
+    fn say_of(&mut self, turn: &Turn, subject: Option<WhichControl>, speech: Speech) {
         if !self.core.settings.drops_stale_speech() {
             self.say(turn, speech);
             return;
@@ -192,7 +191,8 @@ impl Shared {
         ancestor: &AncestorNode,
         speech: Speech,
     ) {
-        let subject = self.core.focus.mark_entry(ancestor);
+        let entry = self.core.focus.entry(ancestor);
+        let subject = entry.map(AncestryEntry::which);
         self.say_of(turn, subject, speech);
     }
 

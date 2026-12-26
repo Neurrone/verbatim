@@ -16,8 +16,8 @@ use super::commands::AncestryNode;
 use super::cx::Cx;
 use super::event::{Event, EventObject, Said};
 use super::failure::GaveUp;
+use super::focus::WhichControl;
 use super::named::{ChangedProperty, Named};
-use super::queue::last_focus::SentTo;
 use super::queue::{Entry as Queued, Running};
 use super::reducer::{Decision, Defect, Dropped, PlanFault};
 use super::started::StartedPlace;
@@ -687,7 +687,7 @@ pub struct Job(About);
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 enum About {
     On(Box<Event<On>>),
-    Focus(Box<Event<()>>, SentTo),
+    Focus(Box<Event<()>>, WhichControl),
     /// One [`Cx::raise`] queued: its kind and its object, whose data is read at
     /// its turn.
     Raised(RunKind, RaisedOn),
@@ -703,9 +703,9 @@ impl Job {
     /// (`IAccessibleHandler/__init__.py` 634 to 667): at its turn every
     /// focus queued before it has been committed or refused, and it runs on
     /// the committed focus if that is the control it was sent to
-    /// ([`SentTo::is_focus`]), as NVDA's caret handlers act only on the focus
-    /// object.
-    pub(in crate::machinery) fn on_focus(event: Event<()>, to: SentTo) -> Self {
+    /// ([`Focus::is_control`](super::focus::Focus::is_control)), as NVDA's caret
+    /// handlers act only on the focus object.
+    pub(in crate::machinery) fn on_focus(event: Event<()>, to: WhichControl) -> Self {
         Self(About::Focus(Box::new(event), to))
     }
 }
@@ -741,9 +741,9 @@ impl Queued for Job {
                 Box::pin(told(cx, event))
             }
             About::Focus(event, to) => {
-                let focus = |core: &crate::core::Core, to: &SentTo| {
+                let focus = |core: &crate::core::Core, to: &WhichControl| {
                     let focus = &core.focus;
-                    to.is_focus(focus).then(|| focus.handle()).flatten()
+                    focus.handle().filter(|_| focus.is_control(to))
                 };
                 let Some(focus) = cx.read_for(focus, to) else {
                     cx.note(Decision::Dropped(Dropped::NotFocus));

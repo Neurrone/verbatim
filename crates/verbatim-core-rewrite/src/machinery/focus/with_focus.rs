@@ -116,7 +116,9 @@ pub(super) async fn retake(mut cx: Cx) -> Result<(), GaveUp> {
     }
     match read {
         Ok((object, queued, _)) => {
-            if cx.with(false, |shared| shared.core.focus.is_object(&object)) {
+            if cx.with(false, |shared| {
+                shared.core.focus.is_focus(object.identity.as_ref())
+            }) {
                 cx.with(false, |shared| {
                     LastQueuedFocus::retaken(&mut shared.core, Some(queued));
                 });
@@ -275,8 +277,7 @@ pub(super) const fn client(window: WindowHandle) -> MsaaIds {
 }
 
 /// The object with the focus in `window`, the desktop window, a ghost or a hung
-/// window, read as NVDA's plain `Window`, which no repeat test compares, so it
-/// has no identity.
+/// window, read as NVDA's plain `Window`, which no repeat test compares.
 async fn plain_with_focus(cx: &mut Cx, window: WindowHandle) -> WithFocus {
     let asked = of_plain::<CandidateRead>(window);
     let object = cx

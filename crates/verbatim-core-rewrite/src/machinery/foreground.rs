@@ -12,6 +12,7 @@ use verbatim_protocol::peer::{Identity, ServedBy};
 
 use crate::core::NotSend;
 use crate::machinery::control::ControlRef;
+use crate::machinery::focus::WhichControl;
 
 /// The foreground object.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -47,10 +48,10 @@ impl Foreground {
     }
 
     /// NVDA's `isForegroundObject` (`eventHandler.py` 240 to 242): whether
-    /// `identity` is the foreground object's, by NVDA's `==`.
-    pub(crate) fn is(&self, identity: &Identity) -> bool {
+    /// `which` is the foreground object, by NVDA's `==`.
+    pub(crate) fn is(&self, which: &WhichControl) -> bool {
         let own = self.object().and_then(ControlRef::identity);
-        own.is_some_and(|own| own.is(identity))
+        WhichControl::told(own.cloned()).is(which)
     }
 
     /// Whether an event of the ids `ids` names it, an MSAA object, in the place
