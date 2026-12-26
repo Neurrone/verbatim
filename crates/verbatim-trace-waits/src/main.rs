@@ -35,8 +35,8 @@
 //! or `<process.exe>:#<thread id>` for one thread by its id)
 //! it reports the stacks the trace recorded
 //! where those threads were readied, each frame named as its function (as
-//! `symbols.rs` reads it) or else as a module and offset, the most
-//! frequent first: the code that woke them,
+//! `symbols.rs` reads it; `module near symbol` when the function may be
+//! another one) or else as a module and offset, the most frequent first: the code that woke them,
 //! which names the cause even when the readying thread is an interrupt's.
 //! `--symbol-server` fetches system images' PDBs from Microsoft's public
 //! symbol server for both reports (`server.rs`).

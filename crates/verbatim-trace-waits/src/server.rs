@@ -368,10 +368,14 @@ fn download(path: &str, file: &Path) -> Result<bool, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::symbols::DBGHELP;
+
+    use std::sync::PoisonError;
 
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::System::Diagnostics::Debug::{
-        IMAGEHLP_MODULEW64, SymCleanup, SymGetModuleInfoW64, SymInitializeW, SymLoadModuleExW,
+        IMAGEHLP_MODULEW64, SYMOPT_UNDNAME, SymCleanup, SymGetModuleInfoW64, SymInitializeW,
+        SymLoadModuleExW, SymSetOptions,
     };
 
     /// The `CodeView` record read from this test program's image on disk is
@@ -384,6 +388,10 @@ mod tests {
         let path = std::env::current_exe().unwrap().display().to_string();
         let read = read_codeview(Path::new(&path)).unwrap();
 
+        let _dbghelp = DBGHELP.lock().unwrap_or_else(PoisonError::into_inner);
+        // SAFETY: sets process-wide `DbgHelp` options, which another test
+        // may have set to defer an image's load; no pointer is passed.
+        unsafe { SymSetOptions(SYMOPT_UNDNAME) };
         let session = HANDLE(0x7_0000 as *mut c_void);
         let empty = wide("");
         let file = wide(&path);

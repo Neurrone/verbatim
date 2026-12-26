@@ -131,8 +131,10 @@ impl Waits {
         })
     }
 
-    /// `address` named as the function holding it, `module!function`,
-    /// when its image has symbols or exports; otherwise module and offset.
+    /// `address` named as the function holding it, `module!function`, or
+    /// where only a public symbol or an export is known, `module near
+    /// symbol`, since the function may be another one; otherwise module and
+    /// offset.
     pub(super) fn function(
         &self,
         symbols: &mut symbols::Symbols,
@@ -152,7 +154,10 @@ impl Waits {
         });
         named.map_or_else(
             || format!("{name}+{:#x}", address - base),
-            |function| format!("{name}!{function}"),
+            |known| match known {
+                symbols::Name::Function(function) => format!("{name}!{function}"),
+                symbols::Name::Near(symbol) => format!("{name} near {symbol}"),
+            },
         )
     }
 

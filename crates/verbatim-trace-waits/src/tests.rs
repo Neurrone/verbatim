@@ -1,6 +1,9 @@
 //! The selectors, the windows and the reports, over made events.
 
 use super::*;
+use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW, GetProcAddress};
+use windows::core::{PCSTR, PCWSTR, s, w};
+
 use crate::collect::{CSWITCH, READY_THREAD, THREAD_END, THREAD_START};
 use crate::report::{adjust_reason, thread_state, wait_reason, woken_by};
 
@@ -242,4 +245,82 @@ fn a_reused_thread_id_starts_a_new_thread() {
         waits.wakes,
         vec![((7, 1), (0, 0), 99_985), ((7, 1), (0, 0), 99_985)]
     );
+}
+
+/// The address of an exported function of `library`, a little past its
+/// start as a return address is, with the library's base and path.
+fn inside_export(library: PCWSTR, export: PCSTR) -> (u64, u64, String) {
+    // SAFETY: a NUL-terminated name of a library loaded in every process.
+    let module = unsafe { GetModuleHandleW(library) }.expect("the library is loaded");
+    // SAFETY: a loaded module and a NUL-terminated name.
+    let function = unsafe { GetProcAddress(module, export) }.expect("it is exported");
+    let mut path = [0u16; 512];
+    // SAFETY: a buffer the call fills, returning how many units it wrote.
+    let length = unsafe { GetModuleFileNameW(Some(module), &mut path) } as usize;
+    (
+        function as usize as u64 + 8,
+        module.0 as usize as u64,
+        String::from_utf16_lossy(&path[..length]),
+    )
+}
+
+/// The frame `address` reads as in a report, in an image loaded at `base`
+/// in `process`, a different one each time: a `DbgHelp` session lasts as
+/// long as the test's process.
+fn frame(process: u32, address: u64, base: u64, path: &str) -> String {
+    let mut waits = Waits::default();
+    waits
+        .modules
+        .insert(process, vec![(base, 0x1000_0000, "image".to_owned())]);
+    waits.paths.insert((process, base), format!(r"\??\{path}"));
+    waits.function(
+        &mut symbols::Symbols::new(Vec::new(), None),
+        process,
+        address,
+    )
+}
+
+/// A frame reads as `module!function` when debug information says the
+/// function holds the address, and as `module near symbol` when only an
+/// export is known, which may be another function's name.
+#[test]
+fn a_frame_named_only_from_an_export_says_so() {
+    let _dbghelp = symbols::DBGHELP
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (address, base, path) = inside_export(w!("kernel32.dll"), s!("BaseThreadInitThunk"));
+    assert_eq!(
+        frame(1, address, base, &path),
+        "image near BaseThreadInitThunk"
+    );
+
+    // SAFETY: no name is this program's own module.
+    let own = unsafe { GetModuleHandleW(PCWSTR::null()) }.expect("this program's module");
+    let program = std::env::current_exe().expect("this program's path");
+    let here: fn(u32, u64, u64, &str) -> String = frame;
+    let named = frame(
+        2,
+        here as usize as u64 + 8,
+        own.0 as usize as u64,
+        &program.display().to_string(),
+    );
+    assert!(
+        named.starts_with("image!") && named.ends_with("::tests::frame"),
+        "{named}"
+    );
+}
+
+/// A public symbol has no size, so it never names a function for certain,
+/// and neither does a function that ends before the address, whose place an
+/// undescribed one took.
+#[test]
+fn a_name_is_sure_only_inside_a_described_function() {
+    let name =
+        |tag, size, displacement| symbols::Name::new("f".to_owned(), tag, size, displacement);
+    let function = symbols::Name::Function("f".to_owned());
+    let near = symbols::Name::Near("f".to_owned());
+    assert_eq!(name(5, 16, 15), function);
+    assert_eq!(name(5, 16, 16), near);
+    assert_eq!(name(10, 0, 15), near);
+    assert_eq!(name(10, 1776, 23), near);
 }

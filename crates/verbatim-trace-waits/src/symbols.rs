@@ -7,6 +7,13 @@
 //! images (`ntoskrnl.exe`, `win32kfull.sys`, drivers) are named the same
 //! way, loaded at the bases the trace recorded.
 //!
+//! A name is sure only when debug information says which addresses its
+//! function covers. A public symbol or an export has only a start, so a
+//! function without one of its own takes the name of the one before it: a
+//! private function of a third-party crate, which the development build
+//! gives no debug information, or one of a system library's. [`Name`] keeps
+//! the two apart.
+//!
 //! The trace names each image by its path on a device
 //! (`\Device\HarddiskVolume3\...`), turned into a drive path through the
 //! system's DOS device names; the kernel's are under `\SystemRoot\` (the
@@ -33,11 +40,43 @@ use crate::server::Server;
 /// The longest name read, in UTF-16 units.
 const MAX_NAME: usize = 1024;
 
+/// Held by each test that calls `DbgHelp`, which one thread at a time may
+/// call and whose options are the whole process's: `cargo test` runs a
+/// package's tests in one process.
+#[cfg(test)]
+pub static DBGHELP: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// One image loaded in a process: its base, size and path on a device.
 pub struct Image<'a> {
     pub base: u64,
     pub size: u64,
     pub path: &'a str,
+}
+
+/// `DbgHelp`'s tag for a function described by debug information
+/// (`SymTagFunction` in the Debug Interface Access SDK's `cvconst.h`).
+const FUNCTION_TAG: u32 = 5;
+
+/// What `DbgHelp` knows of the code at an address.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Name {
+    /// The function holding the address, from debug information.
+    Function(String),
+    /// The nearest public symbol or export at or below the address, which
+    /// may be another function's.
+    Near(String),
+}
+
+impl Name {
+    /// `name` as `DbgHelp` gave it for an address `displacement` bytes past
+    /// its start: sure only for a function whose `size` bytes reach there.
+    pub fn new(name: String, tag: u32, size: u32, displacement: u64) -> Self {
+        if tag == FUNCTION_TAG && displacement < u64::from(size) {
+            Self::Function(name)
+        } else {
+            Self::Near(name)
+        }
+    }
 }
 
 /// Names addresses, loading each image's symbols the first time one of its
@@ -61,7 +100,7 @@ pub struct Symbols {
     server: Option<Server>,
     /// The Windows folder, which the kernel's image paths start from.
     system_root: String,
-    names: HashMap<(u32, u64), Option<String>>,
+    names: HashMap<(u32, u64), Option<Name>>,
 }
 
 impl Symbols {
@@ -89,10 +128,10 @@ impl Symbols {
         }
     }
 
-    /// The name of the function holding `address` in `image` of `process`
-    /// (0 for the kernel's images), or `None` when `DbgHelp` has none (an
+    /// What names `address` in `image` of `process` (0 for the kernel's
+    /// images), or `None` when `DbgHelp` has none (an
     /// image that cannot be read).
-    pub fn name(&mut self, process: u32, address: u64, image: &Image<'_>) -> Option<String> {
+    pub fn name(&mut self, process: u32, address: u64, image: &Image<'_>) -> Option<Name> {
         if let Some(name) = self.names.get(&(process, address)) {
             return name.clone();
         }
@@ -101,7 +140,7 @@ impl Symbols {
         name
     }
 
-    fn look_up(&mut self, process: u32, address: u64, image: &Image<'_>) -> Option<String> {
+    fn look_up(&mut self, process: u32, address: u64, image: &Image<'_>) -> Option<Name> {
         let path = self.drive_path(image.path)?;
         let session = session(process);
         if self.sessions.insert(process) {
@@ -181,7 +220,12 @@ impl Symbols {
         // SAFETY: the call wrote `NameLen` units from there, within
         // `MaxNameLen`, which the buffer has room for.
         let units = unsafe { std::slice::from_raw_parts(name, length) };
-        Some(String::from_utf16_lossy(units))
+        Some(Name::new(
+            String::from_utf16_lossy(units),
+            written.Tag,
+            written.Size,
+            displacement,
+        ))
     }
 
     /// `path` as the trace names it, on a device, under `\SystemRoot\` or

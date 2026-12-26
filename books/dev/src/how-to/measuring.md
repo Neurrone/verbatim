@@ -78,9 +78,15 @@ Stacks and samples name Verbatim's own functions from the build's PDBs
 folder with `--verbatim-exe`), and system and
 kernel code by its exported functions. `--symbol-server` passes
 `--symbol-server` to the reader for those reports, so system and kernel
-code is named by its real functions from PDBs fetched from Microsoft's
+code is named from PDBs fetched from Microsoft's
 public symbol server and kept in `target\symbols`; it needs network
 access.
+
+A frame reads `module!function` when debug information says that function
+holds the address, and `module near symbol` when only the nearest public symbol
+or export before it is known, so the code may be another function's. System
+and kernel code reads so, and so does third-party code in a development
+build ([setup](setup.md), "The workspace-hack crate").
 
 A thread is named as the reader takes it: a name (`verbatim-core-io`), or
 `<process.exe>:<name>` for that process's threads of that name, an empty
@@ -138,7 +144,7 @@ of its reports (`--by-name`, `--wakers`, `--stacks`, `--samples`,
 end-to-end harness's `target\e2e-stage`). Stacks and samples name kernel
 frames by the kernel's exported functions; add `--symbol-server` to fetch
 the PDBs of the system images they pass through from Microsoft's public
-symbol server, which names system and kernel code by its real functions.
+symbol server, which name far more functions than the exports do.
 The PDBs are kept in `target\symbols` (`--symbol-cache <folder>` for
 another folder) and reused by later runs; the reader prints what it
 fetched, found in the cache, or could not get, and an image without a PDB
