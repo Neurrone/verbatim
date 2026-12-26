@@ -6,8 +6,9 @@
 //! ([`Part::steps`]), the command that `cargo xtask` replays with
 //! ([`replay::command`]), and the aliases in `.cargo/config.toml`, which are
 //! `cargo xtask` and `cargo verbatim-build`. What another command built, such
-//! as an end-to-end scenario's own choice of packages or a coverage run, is
-//! not asked about.
+//! as a test or Clippy of one package, an end-to-end scenario's own choice of
+//! packages or a coverage run, is not asked about, and goes unless a usual
+//! command uses it too.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};

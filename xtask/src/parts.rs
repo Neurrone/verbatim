@@ -26,8 +26,9 @@ pub enum Part {
     Units,
     /// The unit tests of the packages that declare the programs their code
     /// runs, with those programs, the scenarios' replay, and every package's
-    /// doctests, which need only the libraries that both parts with tests
-    /// build and are here because this part is the shorter.
+    /// doctests, which are here because this part is the shorter: they need
+    /// the libraries that both parts with tests build, and beside them only
+    /// that of `verbatim-test-features`, which holds no code.
     Programs,
 }
 

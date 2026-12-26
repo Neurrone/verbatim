@@ -501,14 +501,17 @@ every worktree uses them.
   open, and prints how many. One to keep longer is moved elsewhere.
 - `cargo xtask clean-targets --unused` is for a worktree whose `target` has
   grown, such as after changes of dependencies or features, with nothing
-  building there. It does none of the above, and works in a locked worktree:
+  building or running there. It does none of the above, and works in a locked worktree:
   from the `target\debug` of the worktree it is run from it deletes the
   `build` and `incremental` folders that the usual commands no longer use,
   those of `cargo xtask ci`, `cargo xtask` and `cargo verbatim-build`. It asks
   cargo by running their builds, so it first builds whatever is stale, with
-  `--dry-run` too, and deletes nothing when one fails. The next build after an
-  edit is as quick as before, where deleting all of `incremental` makes it
-  four times as long. Which folders it keeps, and why, is in
+  `--dry-run` too, and deletes nothing when one fails. Those commands are
+  as quick after it as before. Any other command compiles again, once, what
+  only it had built: a test of one package (`-p`) without
+  `-p verbatim-test-features` beside it, Clippy of one package, an end-to-end
+  scenario or a coverage run. So run it between pieces of work, not during
+  one. Which folders it keeps, and why, is in
   `xtask/src/clean_targets/unused.rs`.
 - Git removes a worktree that has a submodule only with
   `git worktree remove --force`, which also deletes its `target`.

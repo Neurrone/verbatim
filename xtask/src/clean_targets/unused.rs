@@ -14,7 +14,9 @@
 //! It deletes nothing when a command fails or its output cannot be read,
 //! and nothing while a cargo build or an end-to-end run holds one of the
 //! locks the main checkout's cleaning takes ([`main_tree::lock`]), which it
-//! holds while it deletes.
+//! holds while it deletes. A running test holds none of them, so nothing may
+//! run there either. A `target` with a link in the place of one of those
+//! folders is refused.
 //!
 //! It cannot hold them while cargo runs, so another build could write there
 //! between the asking and the deleting. The rule for that: every folder's
@@ -79,23 +81,26 @@ fn clean(
     ask: impl FnOnce(&Path) -> Result<Used, String>,
 ) -> Result<bool, String> {
     let read = |error: io::Error| format!("could not read {}: {error}", target.display());
-    let data = fs::symlink_metadata(target).map_err(read)?;
-    if !data.is_dir() || data.file_type().is_symlink() {
-        return Err(format!("{} is a link or a file", target.display()));
-    }
     let debug = target.join("debug");
+    // Behind a link is another folder, whose locks would not be taken.
+    let [build, incremental] = ["build", "incremental"].map(|name| debug.join(name));
+    for folder in [target, &debug, &build, &incremental] {
+        match fs::symlink_metadata(folder) {
+            Ok(data) if data.is_dir() => {}
+            Ok(_) => return Err(format!("{} is a link or a file", folder.display())),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(read(error)),
+        }
+    }
     let before = written(&debug).map_err(read)?;
-    let used = ask(&debug.join("build")).map_err(|error| format!("nothing deleted: {error}"))?;
+    let used = ask(&build).map_err(|error| format!("nothing deleted: {error}"))?;
     let _held = main_tree::lock(target).map_err(|error| format!("nothing deleted: {error}"))?;
     let choice = choose(&debug, running, &before, &used).map_err(read)?;
 
     let verb = if dry_run { "would delete" } else { "deleted" };
     let mut freed = 0;
     let mut succeeded = true;
-    for (paths, name) in [
-        (&choice.units, "build"),
-        (&choice.incremental, "incremental"),
-    ] {
+    for (paths, folder) in [(&choice.units, &build), (&choice.incremental, &incremental)] {
         if dry_run {
             for path in paths {
                 println!("would delete {}", path.display());
@@ -105,7 +110,7 @@ fn clean(
         println!(
             "{verb} {} unused folders of {}: {}",
             paths.len(),
-            debug.join(name).display(),
+            folder.display(),
             super::gigabytes(bytes)
         );
         freed += bytes;

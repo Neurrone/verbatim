@@ -262,6 +262,26 @@ fn what_is_written_after_the_asking_starts_is_kept() {
     assert!(target.unused.iter().all(|path| !path.exists()));
 }
 
+/// A `target` with a link in the place of a folder this command deletes from,
+/// or of the one that holds them, is refused: nothing behind it is deleted.
+#[test]
+fn a_linked_folder_in_target_is_refused() {
+    for linked in ["", "build", "incremental"] {
+        let target = Target::new();
+        // Joining nothing would end the path with a separator.
+        let link = match linked {
+            "" => target.debug.clone(),
+            folder => target.debug.join(folder),
+        };
+        let elsewhere = target.temp.path().join("elsewhere");
+        fs::rename(&link, &elsewhere).expect("move the folder");
+        super::super::tests::junction(&link, &elsewhere);
+        let refused = target.clean(false);
+        assert!(Target::has(&target.unused), "behind {}", link.display());
+        assert!(refused.expect_err("a link").contains("is a link"));
+    }
+}
+
 /// A `target` that is a link is refused, and nothing behind it is deleted.
 #[test]
 fn a_linked_target_is_refused() {
