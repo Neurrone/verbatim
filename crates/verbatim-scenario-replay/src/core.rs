@@ -346,7 +346,7 @@ impl Core {
     fn take(&mut self, take: &Take, message: Option<FromChild>) {
         match self.state {
             State::Running(_) => {}
-            State::Leaving(_) | State::Exited => return self.at_exit(take, message),
+            State::Leaving(_) | State::Exited => return self.at_exit(take),
             State::Unstarted(_) | State::Missed(_) | State::Unread => {
                 return self.turn(Untaken::items([]));
             }
@@ -442,11 +442,19 @@ impl Core {
     }
 
     /// Takes what `take` names after Core's end, by the body the live one runs
-    /// at its exit.
-    fn at_exit(&mut self, take: &Take, message: Option<FromChild>) {
+    /// at its exit. A reader's message is dropped unread, as the live one drops it,
+    /// whose child's exit may have been taken before it; a key is dropped too, held
+    /// against what the replayed hook gave.
+    fn at_exit(&mut self, take: &Take) {
         let world = Rc::clone(&self.shell.world);
         let left = contained(&world, || {
-            if let Some(Waking::Item(item)) = self.shell.read_back(take, message) {
+            let received = |number: &NonZeroU64| {
+                let world = self.shell.world.borrow();
+                matches!(world.numbered(*number), Some((_, Kind::Receive(_))))
+            };
+            if !matches!(take, Take::Line(number) if received(number))
+                && let Some(Waking::Item(item)) = self.shell.read_back(take, None)
+            {
                 // A read the recording lacks is judged where it is made.
                 let _: Result<(), Missed> = items::at_exit(&mut self.shell, item);
             }

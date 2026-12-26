@@ -86,6 +86,38 @@ pub enum ToCore {
     PlaneFailed(std::io::Error),
 }
 
+impl ToCore {
+    /// What a turn takes, each with its stamp.
+    ///
+    /// # Errors
+    ///
+    /// What it is, where it is no turn's and has no line.
+    pub(super) fn woken(self) -> Result<Stamped<Woken>, Aside> {
+        Ok(match self {
+            Self::Item(item) | Self::Arrived(Arrived::Ended(item)) => item.map(Woken::Item),
+            Self::Arrived(Arrived::Message(generation, message)) => {
+                message.map(|message| Woken::Message(generation, message))
+            }
+            Self::Arrived(Arrived::Undecoded(frame)) => frame.map(Woken::Undecoded),
+            Self::Hooked(told) => told.map(Woken::Hooked),
+            Self::KeyRecords => return Err(Aside::KeyRecords),
+            Self::Host(item) => return Err(Aside::Host(item)),
+            Self::IoFailed(error) | Self::PlaneFailed(error) => return Err(Aside::Failed(error)),
+        })
+    }
+}
+
+/// What Core's port brings that is no turn's, each as [`ToCore`] says it.
+#[derive(Debug)]
+pub(super) enum Aside {
+    /// [`ToCore::KeyRecords`].
+    KeyRecords,
+    /// [`ToCore::Host`].
+    Host(HostItem),
+    /// [`ToCore::IoFailed`] or [`ToCore::PlaneFailed`].
+    Failed(std::io::Error),
+}
+
 /// Core's inbox as Core's own thread posts to it, each item's `send` line
 /// written by what the thread hands on by, its turn or, before the first,
 /// its start, so that no item is posted unrecorded. Whatever else posts

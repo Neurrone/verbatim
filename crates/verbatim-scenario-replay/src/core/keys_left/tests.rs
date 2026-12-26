@@ -83,9 +83,10 @@ fn keys_core_took_nothing_after_are_notes() {
     assert_eq!(notes.len(), 2, "{notes:?}");
 }
 
-/// The last key was posted before the hook ended, so it is a miss where Core took
-/// an item posted after it had stopped the hook, and a note where that item came
-/// before.
+/// The last key was posted before the hook ended, so where Core took an item posted
+/// after it had stopped the hook, and the key not, it lost the key: a miss, as Core
+/// takes a key it drops as it leaves too (`tests/integration/exit_keys.rs` holds one).
+/// It is a note where that item came before.
 #[test]
 fn the_last_key_is_judged_by_the_hooks_stop() {
     let stops = |recorder: &'static Recorder| {

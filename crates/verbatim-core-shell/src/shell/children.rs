@@ -29,7 +29,9 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use super::devices::{Devices, Heard};
 use super::dumping::{Dumping, DumpsFinished, DumpsTo, Ended};
-use super::to_core::{Exit, Item, ToCore, Writer, WritingEnd, decode_of, pipe_places, write};
+use super::to_core::{
+    Aside, Exit, Item, ToCore, Woken, Writer, WritingEnd, decode_of, pipe_places, write,
+};
 use super::{CoreShell, EXIT_LIMIT, PLANE_FINISH};
 use crate::launch::Resources;
 use crate::windows::Windows;
@@ -313,26 +315,22 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         }
     }
 
-    /// Takes by `after` and drops `item`, but records a reader's exit.
+    /// Takes by `after` and drops `item`, but records a reader's exit. Each is
+    /// taken, a key behind the quit (ADR 0010, "Limits") and a reader's message
+    /// among them, so that the recording shows what Core's inbox gave it after its
+    /// last step, and only what never reached Core has no `take`. A key's `key`
+    /// line is written already, as the hook stopped.
     fn drop_item(&mut self, item: ToCore, after: &AfterTurns) {
-        let item = match item {
-            ToCore::Item(item) => item,
-            // The exit's words may still need a host.
-            ToCore::Host(item) => {
-                self.devices.host(item);
-                return;
+        match item.woken() {
+            Ok(woken) => {
+                if let Woken::Item(item) = after.take(woken) {
+                    let Ok(()) = items::at_exit(self, item);
+                }
             }
-            // A key behind the quit is lost (ADR 0010, "Limits"): its `key` line,
-            // written as the hook stopped, has no `take`.
-            ToCore::Hooked(_)
-            | ToCore::KeyRecords
-            | ToCore::Arrived(_)
-            | ToCore::IoFailed(_)
-            | ToCore::PlaneFailed(_) => return,
-        };
-        // Taken, so that the recording shows what Core's inbox gave
-        // it after its last step.
-        let Ok(()) = items::at_exit(self, after.take(item));
+            // The exit's words may still need a host.
+            Err(Aside::Host(item)) => self.devices.host(item),
+            Err(Aside::KeyRecords | Aside::Failed(_)) => {}
+        }
     }
 
     /// Writes a message to a child, its frame's body `body`, its line written

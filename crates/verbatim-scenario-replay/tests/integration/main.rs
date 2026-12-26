@@ -4,5 +4,6 @@
 
 mod broken;
 mod debugging;
+mod exit_keys;
 mod long_line;
 mod past_core;

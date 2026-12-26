@@ -9,6 +9,8 @@
 //!   before Core's thread, which waits for the hook's to end as it stops it, wrote
 //!   its next line.
 //! - An item's `send` or `receive` line is written before it is posted.
+//! - What the queue gives Core as it leaves, it drops, but takes first, a key as any
+//!   item (`verbatim-core-shell`'s `drop_item`).
 //!
 //! So a key that was posted before the line of an item that Core did take came
 //! before that item in the queue: Core took it out and lost it, a miss. Any other

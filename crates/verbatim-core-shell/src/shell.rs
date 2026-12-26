@@ -52,7 +52,7 @@ use crate::windows::IgnoredProcesses;
 use verbatim_core_shell_logic::child::FromChild;
 use verbatim_live::core_shell::door::launch::Kept;
 use verbatim_live::core_shell::door::link::Completion;
-use verbatim_live::core_shell::door::link::{Arrived, Poster, ReadControl, ReadSet, RootPort};
+use verbatim_live::core_shell::door::link::{Poster, ReadControl, ReadSet, RootPort};
 use verbatim_live::core_shell::door::process::end_without_detach;
 use verbatim_live::core_shell::door::run::report_error;
 use verbatim_live::core_shell::door::run::{ThreadPriority, prioritize_role};
@@ -75,8 +75,8 @@ pub use dumping::{Dumps, NOTHING_TRACED};
 #[cfg(test)]
 pub(crate) use start::test_pipe;
 pub use start::{Start, Unstarted};
+use to_core::{Aside, Writer, WritingEnd};
 pub use to_core::{CoreInbox, Exit, Item, Live, OutsideInbox, ToCore, Woken};
-use to_core::{Writer, WritingEnd};
 use verbatim_recording::recorder::Recorder;
 use verbatim_speech::Renderer;
 use waiting::{Came, Waiting};
@@ -442,29 +442,19 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     ///
     /// The failed wait another thread of Core's posted.
     fn given(&mut self, next: ToCore) -> std::io::Result<Option<Stamped<Woken>>> {
-        Ok(Some(match next {
-            ToCore::Item(item) | ToCore::Arrived(Arrived::Ended(item)) => item.map(Woken::Item),
-            ToCore::Arrived(Arrived::Message(generation, message)) => {
-                message.map(|message| Woken::Message(generation, message))
-            }
-            ToCore::Arrived(Arrived::Undecoded(frame)) => frame.map(Woken::Undecoded),
-            // The hook pushes a key's record before it posts anything of the
-            // key, so the record is in by now, and its `key` line comes before
-            // the post's `take`.
-            ToCore::Hooked(told) => {
-                self.devices.drain_keys();
-                told.map(Woken::Hooked)
-            }
-            ToCore::KeyRecords => {
-                self.devices.drain_keys();
-                return Ok(None);
-            }
-            ToCore::Host(item) => {
-                self.devices.host(item);
-                return Ok(None);
-            }
-            ToCore::IoFailed(error) | ToCore::PlaneFailed(error) => return Err(error),
-        }))
+        // The hook pushes a key's record before it posts anything of the
+        // key, so the record is in by now, and its `key` line comes before
+        // the post's `take`.
+        if matches!(next, ToCore::Hooked(_)) {
+            self.devices.drain_keys();
+        }
+        match next.woken() {
+            Ok(woken) => return Ok(Some(woken)),
+            Err(Aside::KeyRecords) => self.devices.drain_keys(),
+            Err(Aside::Host(item)) => self.devices.host(item),
+            Err(Aside::Failed(error)) => return Err(error),
+        }
+        Ok(None)
     }
 }
 
@@ -525,6 +515,8 @@ mod item_tests;
 
 #[cfg(test)]
 mod crash_tests;
+#[cfg(test)]
+mod exit_tests;
 #[cfg(test)]
 mod frames_tests;
 #[cfg(test)]
