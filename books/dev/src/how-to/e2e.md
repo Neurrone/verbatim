@@ -94,10 +94,11 @@ On the other machine, which needs Windows 11, a signed-in session that does not 
 ### Reading a minidump
 
 ```
-cdbX64.exe -z <scenario>\verbatim-<pid>.dmp -y "srv*<repository>\target\symbols*https://msdl.microsoft.com/download/symbols;<build>" -i "<build>" -c "~*k 40; q"
+cdbX64.exe -lines -z <scenario>\verbatim-<pid>.dmp -y "srv*<repository>\target\symbols*https://msdl.microsoft.com/download/symbols;<build>" -i "<build>" -c "~*k 40; q"
 ```
 
 - `<build>` holds the dumped process's executable and PDB of the build that ran: `target\debug` for a local run not rebuilt since, or for a GitHub run the `e2e-symbols-<group>` artifact (`gh run download <run> -n e2e-symbols-<group>`). The executable is needed for its unwind tables.
+- `-lines` gives each of our frames its file and line.
 - Windows' DLLs come from Microsoft's symbol server, so the first read needs network access.
 - Use `cdbARM64.exe` for a dump from an ARM64 runner.
 - `~~[<thread id in hexadecimal>]k 40` prints one thread's stack; wait chains give ids in decimal. Read down from the top to Verbatim's first frame.

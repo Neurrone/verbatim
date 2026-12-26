@@ -66,13 +66,14 @@ depend on it too and must never pull in the Windows bindings; the root
 with line tables only, not full debug info, so backtraces keep file and line,
 and third-party crates with none. In a backtrace, a function compiled in a
 third-party crate has no file and line, a private one may show the name of
-another function of that crate, and one inlined within the crate is missing.
+another function, even another crate's, and one inlined within the crate is
+missing.
 Where that matters, or to step through the code in a debugger, build with more:
 
 - `CARGO_PROFILE_DEV_DEBUG=full` in the environment gives our own crates full
   debug info, and third-party crates still none.
 - `--config profile.dev.package.<crate>.debug=2` on the cargo command gives it
-  to one third-party crate, with or without the variable.
+  to one third-party crate.
 - `--config 'profile.dev.package."*".debug=2'` gives it to all of them. In
   Windows PowerShell, write `\"*\"` for `"*"`.
 
@@ -410,10 +411,10 @@ under `tests/`.
 On x64, a clean build of everything the tests run (`cargo build --workspace
 --tests` with the programs they start), after a few edits, is about 9.3 GB,
 4.1 GB of it incremental state and 2.9 GB PDBs. Without incremental state it
-would be half that, but a build after an edit took two and a half times as long, so local
-builds keep it. GitHub's have none: they restore third-party crates from a
-cache and compile the workspace's own afresh, and the action that restores
-them, `rust-cache`, sets `CARGO_INCREMENTAL=0`.
+would be half that, but a build after an edit took two and a half times as
+long, so local builds keep it. GitHub's have none: they restore third-party
+crates from a cache and compile the workspace's own afresh, and the action that
+restores them, `rust-cache`, sets `CARGO_INCREMENTAL=0`.
 
 ### Worktrees
 
