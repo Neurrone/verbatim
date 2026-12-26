@@ -23,11 +23,17 @@ pub enum Start<C = Hash> {
     Listener {
         /// The processes Core ignores, by id.
         ignored: Vec<verbatim_model::Pid>,
+        /// Whether Core launched it to leave its crashes to Windows, which
+        /// writes their dumps. For debugging alone: Windows is told of it as
+        /// the process starts, by code no replay runs.
+        windows_crash_dumps: bool,
     },
     /// An outpost's, parsed from its command line.
     Outpost {
         /// Whether its workers read by remote programs, not plain calls.
         remote_operations: bool,
+        /// As the listener's.
+        windows_crash_dumps: bool,
     },
     /// A process no replay runs, such as the guardian, whose start is not
     /// read back.
@@ -48,8 +54,20 @@ impl<C> Start<C> {
                 settings: core.settings.try_map(blob)?,
                 variables: core.variables,
             }),
-            Self::Listener { ignored } => Start::Listener { ignored },
-            Self::Outpost { remote_operations } => Start::Outpost { remote_operations },
+            Self::Listener {
+                ignored,
+                windows_crash_dumps,
+            } => Start::Listener {
+                ignored,
+                windows_crash_dumps,
+            },
+            Self::Outpost {
+                remote_operations,
+                windows_crash_dumps,
+            } => Start::Outpost {
+                remote_operations,
+                windows_crash_dumps,
+            },
             Self::Unreplayed => Start::Unreplayed,
         })
     }
@@ -242,9 +260,11 @@ mod tests {
             core(FileRead::Text(Utf16::from("odd"))),
             Start::Listener {
                 ignored: vec![verbatim_model::Pid::of::<4>()],
+                windows_crash_dumps: true,
             },
             Start::Outpost {
                 remote_operations: true,
+                windows_crash_dumps: false,
             },
             Start::Unreplayed,
         ];

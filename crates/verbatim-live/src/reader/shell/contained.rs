@@ -332,6 +332,7 @@ fn install_recorder(folder: &Path) -> &'static Recorder {
             created: 1,
             start: verbatim_recording::start::Start::Listener {
                 ignored: Vec::new(),
+                windows_crash_dumps: false,
             },
         },
         ThreadStart {

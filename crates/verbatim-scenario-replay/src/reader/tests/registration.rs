@@ -30,6 +30,7 @@ pub(super) fn started(record: impl FnOnce(&Memory)) -> (Reader, Logged) {
     let logged = world_of(record);
     let (reader, _) = Reader::start(
         &Start::Listener {
+            windows_crash_dumps: false,
             ignored: Vec::new(),
         },
         TRACE.origin(),
@@ -67,6 +68,7 @@ fn a_registration_item_never_asked_is_a_miss_though_it_panicked() {
         });
         // An outpost's start asks no registration.
         let start = Start::Outpost {
+            windows_crash_dumps: false,
             remote_operations: false,
         };
         let main = (thread, lines[0]);
@@ -221,6 +223,7 @@ fn a_hook_windows_refused_ends_the_listener_as_recorded() {
     let world = Rc::new(RefCell::new(world));
     let (reader, written) = Reader::start(
         &Start::Listener {
+            windows_crash_dumps: false,
             ignored: Vec::new(),
         },
         TRACE.origin(),
@@ -270,6 +273,7 @@ fn a_roots_miss_is_the_only_one_though_its_registration_thread_ended() {
         (opens(process, main), received.unwrap())
     };
     let start = Start::Listener {
+        windows_crash_dumps: false,
         ignored: Vec::new(),
     };
     let (mut reader, _) =
@@ -295,6 +299,7 @@ fn a_listener_with_no_event_thread_never_starts_its_root() {
         main.spawn(reads).unwrap().join().unwrap();
     });
     let start = Start::Listener {
+        windows_crash_dumps: false,
         ignored: Vec::new(),
     };
     let main = {
@@ -435,6 +440,7 @@ fn a_callback_on_another_thread_reaches_the_handler_of_an_open_registration() {
         let world = World::new(Rc::new(process), Rc::clone(&judge));
         let world = Rc::new(RefCell::new(world));
         let start = Start::Listener {
+            windows_crash_dumps: false,
             ignored: Vec::new(),
         };
         let (mut reader, _) = Reader::start(&start, TRACE.origin(), (&world, false), main).unwrap();

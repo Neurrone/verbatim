@@ -715,7 +715,8 @@ impl Reader {
     ) -> Option<(Self, Written)> {
         let traces = Rc::new(EventTraces::new(origin));
         match start {
-            Start::Listener { ignored } => {
+            // Whether its crashes are left to Windows changes nothing the replay runs.
+            Start::Listener { ignored, .. } => {
                 // The event thread sets the desktop's hooks before the root
                 // is made, which holds them (`Hooks::start`).
                 let handed = Handed::default();
@@ -735,7 +736,9 @@ impl Reader {
                 };
                 Some((Self::Listener(Box::new(reading), hooks), written))
             }
-            Start::Outpost { remote_operations } => {
+            Start::Outpost {
+                remote_operations, ..
+            } => {
                 world.borrow_mut().enter(thread, place);
                 let runs = Runs::Outpost(ReadsBy::chosen(*remote_operations));
                 let api = Replayed::new(Turns(Rc::clone(world)));

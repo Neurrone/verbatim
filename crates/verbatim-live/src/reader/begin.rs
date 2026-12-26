@@ -122,6 +122,7 @@ pub fn outpost(commit: &'static str) -> (Runs, Started) {
         commit,
         |line| Start::Outpost {
             remote_operations: line.options.remote_operations,
+            windows_crash_dumps: line.windows_crash_dumps,
         },
     );
     (runs(given.options), started)
@@ -140,6 +141,7 @@ pub fn listener(commit: &'static str) -> (BTreeSet<Pid>, Started) {
         commit,
         |line| Start::Listener {
             ignored: line.ignored.clone(),
+            windows_crash_dumps: line.windows_crash_dumps,
         },
     );
     (given.ignored.into_iter().collect(), started)

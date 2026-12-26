@@ -8,9 +8,13 @@ use std::ffi::c_void;
 use std::os::windows::io::AsRawHandle as _;
 
 use verbatim_process::guardian::job::{Access, ProcessHandle};
+use verbatim_recording::line::Kind;
+use verbatim_recording::load::Folder;
+use verbatim_recording::start::Start;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Diagnostics::Debug::SEM_NOGPFAULTERRORBOX;
 
+use super::asked::{recorder, seals};
 use super::copies::copied;
 use super::low::launched;
 use super::{Guardian, Names, pid_of, quit};
@@ -115,22 +119,54 @@ const OUTPOST: &str = "verbatim-outpost-rewrite.exe";
 /// ended keeping its crashes from Windows Error Reporting, at a quit once
 /// Core's GUI, whose start replaces the error mode, was up: the guardian,
 /// Core, and the first listener and outpost, which Core launches in no fixed
-/// order with its GUI's start.
+/// order with its GUI's start. The run is recorded, and each reader's start in it
+/// must say what the reader did.
 fn kept_to_the_end(test: &str, settings: &str) -> [bool; 4] {
     let names = Names::new(test);
     let exe = copied(&names, settings);
-    let mut guardian = Guardian::start_at(&exe, &names, &[], None);
+    let recording = names.copies().join("recording");
+    let folder = recording.to_str().expect("a path of text");
+    let recorded = ["--record", "detailed", "--record-folder", folder];
+    let mut guardian = Guardian::start_at(&exe, &names, &recorded, None);
     let own = watched(guardian.child.id());
+    let recorder = recorder(&mut guardian);
     let core = watched(guardian.core_started());
     guardian.gui_up(1);
     let listener = watched(launched(&mut guardian, LISTENER));
     let outpost = watched(launched(&mut guardian, OUTPOST));
     quit(&names);
     assert_eq!(guardian.exited(), 0);
-    [own, core, listener, outpost].map(|process| {
+    let kept = [own, core, listener, outpost].map(|process| {
         assert!(process.wait_exit(super::bound()).expect("the wait"));
         keeps_reports_away(&process)
-    })
+    });
+    let left = left_to_windows(&seals(&recorder, &recording));
+    assert_eq!(left, [!kept[2], !kept[3]], "what the readers' starts say");
+    kept
+}
+
+/// Whether the listener's and the first outpost's start in `recording` say that
+/// Core launched them to leave their crashes to Windows.
+fn left_to_windows(recording: &Folder) -> [bool; 2] {
+    let lines = recording.logs.iter().flat_map(|log| &log.lines);
+    let mut said = [None; 2];
+    for line in lines {
+        let Kind::Process(process) = &line.line.kind else {
+            continue;
+        };
+        match process.start {
+            Start::Listener {
+                windows_crash_dumps,
+                ..
+            } => said[0] = said[0].or(Some(windows_crash_dumps)),
+            Start::Outpost {
+                windows_crash_dumps,
+                ..
+            } => said[1] = said[1].or(Some(windows_crash_dumps)),
+            Start::Core(_) | Start::Unreplayed => {}
+        }
+    }
+    said.map(|said| said.expect("the reader's start is recorded"))
 }
 
 /// Every process keeps its crashes from Windows Error Reporting unless the

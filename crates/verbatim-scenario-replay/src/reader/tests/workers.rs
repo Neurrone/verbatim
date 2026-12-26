@@ -50,6 +50,7 @@ fn a_worker_that_could_not_start_ends_the_reader_as_recorded() {
         });
         let (mut reader, _) = Reader::start(
             &Start::Listener {
+                windows_crash_dumps: false,
                 ignored: Vec::new(),
             },
             TRACE.origin(),
@@ -140,6 +141,7 @@ fn a_workers_end_is_the_one_its_root_sent() {
         });
         let (mut reader, _) = Reader::start(
             &Start::Listener {
+                windows_crash_dumps: false,
                 ignored: Vec::new(),
             },
             TRACE.origin(),
@@ -212,6 +214,7 @@ fn a_job_sent_after_a_panic_is_a_miss() {
     });
     let (mut reader, _) = Reader::start(
         &Start::Listener {
+            windows_crash_dumps: false,
             ignored: Vec::new(),
         },
         TRACE.origin(),

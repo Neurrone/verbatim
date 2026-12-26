@@ -350,6 +350,7 @@ fn replayed(log: Log) -> Replay {
     world.start_threads(start.process, start.threads());
     let world = Rc::new(RefCell::new(world));
     let started = Start::Listener {
+        windows_crash_dumps: false,
         ignored: Vec::new(),
     };
     let mut reader = Reader::restore(
@@ -543,6 +544,7 @@ fn a_restored_reader_holds_the_workers_its_root_abandoned() {
     let judge = Rc::new(RefCell::new(Judge::default()));
     let world = Rc::new(RefCell::new(World::new(Rc::clone(&process), judge)));
     let started = Start::Listener {
+        windows_crash_dumps: false,
         ignored: Vec::new(),
     };
     let how = (&world, false);

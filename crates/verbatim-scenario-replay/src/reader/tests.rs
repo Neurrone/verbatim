@@ -238,6 +238,7 @@ fn a_write_that_failed_as_it_completed_stops_the_reader() {
     });
     let (mut reader, _) = Reader::start(
         &Start::Listener {
+            windows_crash_dumps: false,
             ignored: Vec::new(),
         },
         TRACE.origin(),
@@ -327,6 +328,7 @@ fn a_hand_off_matches_only_with_its_recorded_trace_id() {
         });
         let (mut reader, _) = Reader::start(
             &Start::Listener {
+                windows_crash_dumps: false,
                 ignored: Vec::new(),
             },
             TRACE.origin(),
@@ -376,6 +378,7 @@ fn a_taken_job_naming_a_clone_reads_as_its_object() {
     assert_eq!(cloned, object, "the clone keeps its object's id");
     let (reader, _) = Reader::start(
         &Start::Listener {
+            windows_crash_dumps: false,
             ignored: Vec::new(),
         },
         TRACE.origin(),
@@ -424,6 +427,7 @@ fn a_roots_own_end_is_a_note_only_past_its_threads_last_line() {
         });
         let (mut reader, _) = Reader::start(
             &Start::Listener {
+                windows_crash_dumps: false,
                 ignored: Vec::new(),
             },
             TRACE.origin(),
@@ -516,6 +520,7 @@ fn a_message_whose_calls_the_log_lacks_is_judged_once() {
         program: fixtures::RUN,
     }));
     let start = Start::Outpost {
+        windows_crash_dumps: true,
         remote_operations: false,
     };
     let call =
@@ -563,6 +568,7 @@ fn a_message_is_stepped_at_its_lines_time() {
         ask: ListenerAsk::Ping,
     }));
     let start = Start::Listener {
+        windows_crash_dumps: false,
         ignored: Vec::new(),
     };
     assert_eq!(
@@ -603,6 +609,7 @@ fn a_timers_step_the_root_never_set_is_a_miss() {
     } = world_of(|memory| memory.recorder.input());
     let (mut reader, _) = Reader::start(
         &Start::Listener {
+            windows_crash_dumps: false,
             ignored: Vec::new(),
         },
         TRACE.origin(),

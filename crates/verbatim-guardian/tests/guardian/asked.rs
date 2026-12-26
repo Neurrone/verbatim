@@ -158,13 +158,13 @@ fn kill(pid: u32) {
 }
 
 /// The recording process `guardian` started next.
-fn recorder(guardian: &mut Guardian) -> ProcessHandle {
+pub(super) fn recorder(guardian: &mut Guardian) -> ProcessHandle {
     let line = guardian.expect(RECORDER);
     ProcessHandle::open(pid_of(&line), Access::Watch).expect("it opens")
 }
 
 /// The recording process sealed what it recorded.
-fn seals(recorder: &ProcessHandle, folder: &Path) -> Folder {
+pub(super) fn seals(recorder: &ProcessHandle, folder: &Path) -> Folder {
     assert!(recorder.wait_exit(bound()).expect("the wait"), "it stays");
     loaded(folder)
 }

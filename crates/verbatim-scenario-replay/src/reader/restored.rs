@@ -244,7 +244,9 @@ impl Reader {
                 let hooks = seed_hooks(&reading, &traces);
                 Ok(Self::Listener(Box::new(reading), hooks))
             }
-            Start::Outpost { remote_operations } => {
+            Start::Outpost {
+                remote_operations, ..
+            } => {
                 let runs = Runs::Outpost(ReadsBy::chosen(*remote_operations));
                 let reading = Reading::restored(given, (world, start), (runs, restores))?;
                 Ok(Self::Outpost(Box::new(reading)))
