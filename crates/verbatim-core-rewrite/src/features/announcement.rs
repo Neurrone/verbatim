@@ -18,6 +18,7 @@ use crate::core::NotSend;
 use crate::features::{FocusRead, Placed};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
+use crate::machinery::named::ChangedProperty;
 use crate::machinery::speech::{Span, Speech};
 use crate::machinery::what::{Gained, On};
 use crate::objects::behaviours::{self, Behaviours, Is, Judged, PRESENT, Rules};
@@ -28,7 +29,7 @@ use crate::objects::behaviours::{self, Behaviours, Is, Judged, PRESENT, Rules};
 
 /// The properties an announcement fetches, each an independent permission
 /// as NVDA's dict of allowed properties is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "NVDA's allowed properties are independent flags"
@@ -397,20 +398,18 @@ pub(crate) fn states_changed(reported: Option<&Reported>, now: StateSet) -> (Sta
     }
 }
 
-/// Whether the name `now` presents was said.
-pub(crate) fn name_heard(reported: Option<&Reported>, now: &Presented) -> Heard {
-    reported.map_or(Heard::New, |reported| reported.name.heard(&now.name))
-}
-
-/// Whether the value `now` presents was said.
-pub(crate) fn value_heard(reported: Option<&Reported>, now: &Presented) -> Heard {
-    reported.map_or(Heard::New, |reported| reported.value.heard(&now.value))
-}
-
-/// Whether the description `now` presents was said.
-pub(crate) fn description_heard(reported: Option<&Reported>, now: &Presented) -> Heard {
-    let now = &now.description;
-    reported.map_or(Heard::New, |reported| reported.description.heard(now))
+/// Whether what `now` presents of `changed` was said.
+pub(crate) fn heard(
+    reported: Option<&Reported>,
+    changed: ChangedProperty,
+    now: &Presented,
+) -> Heard {
+    reported.map_or(Heard::New, |reported| match changed {
+        ChangedProperty::States => reported.states.heard(&now.states),
+        ChangedProperty::Name => reported.name.heard(&now.name),
+        ChangedProperty::Value => reported.value.heard(&now.value),
+        ChangedProperty::Description => reported.description.heard(&now.description),
+    })
 }
 
 fn difference(of: StateSet, without: StateSet) -> StateSet {
@@ -429,14 +428,8 @@ pub enum Said {
     /// The whole object but "selected": the focus, the only item selected in its
     /// container, which says nothing of it (`speech/speech.py` 797 to 816).
     ObjectSelectedAlone,
-    /// Its name.
-    Name,
-    /// Its value.
-    Value,
-    /// Its states.
-    States,
-    /// Its description.
-    Description,
+    /// The property changed alone.
+    Only(ChangedProperty),
 }
 
 /// Speaks `presented` of the control `on`, for `reason`, saying `said`, and
@@ -540,7 +533,7 @@ fn object_speech(
     };
     let allowed = match said {
         Said::Object | Said::ObjectSelectedAlone => speech::allowed(reason, text, presented.role),
-        Said::Name | Said::Value | Said::States | Said::Description => Allowed::only(said),
+        Said::Only(changed) => Allowed::only(changed),
     };
     let mut values = Values::fetch(presented, allowed, reason);
     if let Some(entry) = entry {

@@ -14,13 +14,13 @@ use crate::features::announcement::{Presented, Reported};
 use crate::features::{FocusRead, FocusReadFields, Placed};
 use crate::machinery::cx::Cx;
 use crate::machinery::event::{Event, Said};
-use crate::machinery::named::Named;
+use crate::machinery::named::{ChangedProperty, Named};
 use crate::objects::behaviours::{self, ClassRead, Judged, Rules, UiaFacts};
 
 /// What a tell's kind becomes.
 enum Becomes {
-    /// A kind with values, made by its own constructor.
-    Change(fn(Presented, Option<&Reported>) -> What),
+    /// A change of this property.
+    Change(ChangedProperty),
     Bare(fn(MadeByCore) -> What),
     Notification,
     /// No list takes it: Core's own or not yet ported.
@@ -39,8 +39,8 @@ impl What {
     pub(crate) fn told(cx: &mut Cx, event: &Event<On>) -> Option<(Judged, Self)> {
         let made = MadeByCore(());
         let on = event.object();
-        let change = match becomes(event.kind(), event.property()) {
-            Becomes::Change(change) => change,
+        let changed = match becomes(event.kind(), event.property()) {
+            Becomes::Change(changed) => changed,
             Becomes::Bare(what) => return Some((told_behaviours(cx, event)?, what(made))),
             Becomes::Notification => {
                 // A notification's kind is said only with its data.
@@ -58,8 +58,19 @@ impl What {
             let presented = Presented::of(&read, &Placed::TOLD, behaviours, &rules);
             (presented, behaviours)
         };
-        let what = reported(cx, on, |reported| change(presented, reported));
-        Some((behaviours, what))
+        let said = reported(cx, on);
+        Some((behaviours, Self::change(changed, presented, said)))
+    }
+
+    /// A change of `changed` of a control presented as `presented`, `said` last
+    /// said of it.
+    fn change(changed: ChangedProperty, presented: Presented, said: Option<Reported>) -> Self {
+        match changed {
+            ChangedProperty::States => StateChange::new(presented, said).into(),
+            ChangedProperty::Name => NameChange::new(presented, said).into(),
+            ChangedProperty::Value => ValueChange::new(presented, said).into(),
+            ChangedProperty::Description => DescriptionChange::new(presented, said).into(),
+        }
     }
 }
 
@@ -185,15 +196,6 @@ fn carried<P: Property>(told: &Cached) -> Carried<P::Value> {
     }
 }
 
-const STATES: Becomes =
-    Becomes::Change(|presented, reported| StateChange::of(presented, reported).into());
-const NAME: Becomes =
-    Becomes::Change(|presented, reported| NameChange::of(presented, reported).into());
-const VALUE: Becomes =
-    Becomes::Change(|presented, reported| ValueChange::of(presented, reported).into());
-const DESCRIPTION: Becomes =
-    Becomes::Change(|presented, reported| DescriptionChange::of(presented, reported).into());
-
 /// What an event of `kind`, telling a change of `property` when it is a
 /// property's change, becomes, by NVDA's name for it.
 fn becomes(kind: EventKind, property: Option<PropertyId>) -> Becomes {
@@ -217,10 +219,7 @@ fn becomes(kind: EventKind, property: Option<PropertyId>) -> Becomes {
         return Becomes::Nothing;
     }
     match Named::of(kind, property) {
-        Named::StateChange => STATES,
-        Named::NameChange => NAME,
-        Named::ValueChange => VALUE,
-        Named::DescriptionChange => DESCRIPTION,
+        Named::Change(changed) => Becomes::Change(changed),
         Named::Alert => Becomes::Bare(|made| Alert(made).into()),
         Named::Selection => Becomes::Bare(|made| Selection(made).into()),
         Named::SelectionAdd => Becomes::Bare(|made| SelectionAdd(made).into()),
@@ -314,7 +313,7 @@ mod tests {
     use verbatim_protocol::peer::EventKind as K;
     use verbatim_protocol::peer::tell::EVENT_KINDS;
 
-    use super::{Becomes, MadeByCore, becomes, role_told};
+    use super::{Becomes, MadeByCore, What, becomes, role_told};
     use crate::features::Placed;
     use crate::features::announcement::Presented;
     use crate::objects::behaviours::{Judged, Rules};
@@ -326,7 +325,7 @@ mod tests {
                 let rules = Rules::loaded();
                 let read = role_told(&Cached::default());
                 let presented = Presented::of(&read, &Placed::TOLD, Judged::UNREAD, &rules);
-                change(presented, None)
+                What::change(change, presented, None)
             }
             Becomes::Bare(what) => what(MadeByCore(())),
             Becomes::Notification => return Some("Notification".to_owned()),

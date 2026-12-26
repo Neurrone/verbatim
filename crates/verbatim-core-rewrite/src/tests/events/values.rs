@@ -255,7 +255,8 @@ fn a_name_and_a_description_told_of_the_focus_are_new_then_heard() {
     async fn says_name(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
         let change = data.downcast_ref::<NameChange>().expect("a name change");
         let now = change
-            .now()
+            .presented()
+            .name()
             .and_then(crate::features::announcement::Name::text);
         cx.say(format!("name {now:?} {:?}", change.heard()));
         Ok(Verdict::Pass)
@@ -267,7 +268,7 @@ fn a_name_and_a_description_told_of_the_focus_are_new_then_heard() {
             .expect("a description change");
         cx.say(format!(
             "description {:?} {:?}",
-            change.now(),
+            change.presented().description(),
             change.heard()
         ));
         Ok(Verdict::Pass)
@@ -330,7 +331,8 @@ fn each_kind_with_values_reads_the_control_it_runs_on() {
     async fn says_name(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
         let change = data.downcast_ref::<NameChange>().expect("a name change");
         let now = change
-            .now()
+            .presented()
+            .name()
             .and_then(crate::features::announcement::Name::text);
         cx.say(format!("name {now:?} {:?}", change.heard()));
         Ok(Verdict::Pass)
@@ -338,10 +340,10 @@ fn each_kind_with_values_reads_the_control_it_runs_on() {
     #[expect(clippy::unused_async, reason = "a script is a list's handler")]
     async fn says_value(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
         let change = data.downcast_ref::<ValueChange>().expect("a value change");
-        let states = change.states();
+        let states = change.presented().states();
         cx.say(format!(
             "value {:?} {:?} {states:?}",
-            change.now(),
+            change.presented().value(),
             change.heard()
         ));
         Ok(Verdict::Pass)
@@ -353,7 +355,7 @@ fn each_kind_with_values_reads_the_control_it_runs_on() {
             .expect("a description change");
         cx.say(format!(
             "description {:?} {:?}",
-            change.now(),
+            change.presented().description(),
             change.heard()
         ));
         Ok(Verdict::Pass)
@@ -362,7 +364,10 @@ fn each_kind_with_values_reads_the_control_it_runs_on() {
     async fn says_states(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
         let change = data.downcast_ref::<StateChange>().expect("a state change");
         let presented = change.presented().states();
-        cx.say(format!("states {:?} {presented:?}", change.now()));
+        cx.say(format!(
+            "states {:?} {presented:?}",
+            change.presented().states()
+        ));
         Ok(Verdict::Pass)
     }
     #[expect(clippy::unused_async, reason = "a script is a list's handler")]
@@ -448,7 +453,8 @@ fn a_rewrite_of_a_name_value_or_description_makes_its_diff_again() {
     async fn says_name(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
         let change = data.downcast_ref::<NameChange>().expect("a name change");
         let now = change
-            .now()
+            .presented()
+            .name()
             .and_then(crate::features::announcement::Name::text);
         cx.say(format!("name {now:?} {:?}", change.heard()));
         Ok(Verdict::Pass)
@@ -456,7 +462,11 @@ fn a_rewrite_of_a_name_value_or_description_makes_its_diff_again() {
     #[expect(clippy::unused_async, reason = "a script is a list's handler")]
     async fn says_value(cx: &mut Cx, _on: &On, data: &dyn Any) -> Result<Verdict, Ended> {
         let change = data.downcast_ref::<ValueChange>().expect("a value change");
-        cx.say(format!("value {:?} {:?}", change.now(), change.heard()));
+        cx.say(format!(
+            "value {:?} {:?}",
+            change.presented().value(),
+            change.heard()
+        ));
         Ok(Verdict::Pass)
     }
     #[expect(clippy::unused_async, reason = "a script is a list's handler")]
@@ -466,7 +476,7 @@ fn a_rewrite_of_a_name_value_or_description_makes_its_diff_again() {
             .expect("a description change");
         cx.say(format!(
             "description {:?} {:?}",
-            change.now(),
+            change.presented().description(),
             change.heard()
         ));
         Ok(Verdict::Pass)

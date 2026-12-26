@@ -4,7 +4,8 @@
 use verbatim_model::{Landmark, Message, Role, State, StateSet};
 
 use super::{Allowed, Position, Values, allowed, label_states, properties_speech, shortcut_spans};
-use crate::features::announcement::{Presented, Reason, Said, TextContent};
+use crate::features::announcement::{Presented, Reason, TextContent};
+use crate::machinery::named::ChangedProperty;
 use crate::machinery::speech::Span;
 
 fn set(states: &[State]) -> StateSet {
@@ -258,7 +259,11 @@ fn a_description_that_is_the_name_is_said_only_for_a_change() {
         says(&save, Reason::Focus),
         [Span::label("Save"), Span::role(Role::Button)]
     );
-    let change = Values::fetch(&save, Allowed::only(Said::Description), Reason::Change);
+    let change = Values::fetch(
+        &save,
+        Allowed::only(ChangedProperty::Description),
+        Reason::Change,
+    );
     let said = properties_speech(Reason::Change, &change, None).0;
     assert_eq!(said, [Span::description("Save")]);
 }

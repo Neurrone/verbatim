@@ -7,12 +7,12 @@ use verbatim_model::{Landmark, Role, State, StateSet};
 use super::Values;
 use super::speech::allowed;
 use super::{
-    Heard, LastReported, Name, Presented, Reason, Reported, TextContent, description_heard,
-    name_heard, states_changed, value_heard,
+    Heard, LastReported, Name, Presented, Reason, Reported, TextContent, heard, states_changed,
 };
 use crate::features::announcement::Allowed;
 use crate::features::announcement::Said;
 use crate::features::{FocusRead, FocusReadFields, Placed};
+use crate::machinery::named::ChangedProperty;
 
 fn set(states: &[State]) -> StateSet {
     states.iter().copied().collect()
@@ -83,14 +83,27 @@ fn a_control_never_reported_gains_every_state_and_hears_every_value() {
         name: Some(Name::read("Save".to_owned())),
         ..Presented::default()
     };
-    assert_eq!(name_heard(Some(&never), &save), Heard::New);
-    assert_eq!(name_heard(None, &save), Heard::New);
-    let heard = Reported {
+    assert_eq!(
+        heard(Some(&never), ChangedProperty::Name, &save),
+        Heard::New
+    );
+    assert_eq!(heard(None, ChangedProperty::Name, &save), Heard::New);
+    let was_said = Reported {
         name: LastReported::Was(save.name.clone()),
         ..Reported::default()
     };
-    assert_eq!(name_heard(Some(&heard), &save), Heard::Already);
-    assert_eq!(name_heard(Some(&heard), &Presented::default()), Heard::New);
+    assert_eq!(
+        heard(Some(&was_said), ChangedProperty::Name, &save),
+        Heard::Already
+    );
+    assert_eq!(
+        heard(
+            Some(&was_said),
+            ChangedProperty::Name,
+            &Presented::default()
+        ),
+        Heard::New
+    );
 }
 
 /// A button named and described "Save", with the value "on".
@@ -114,7 +127,7 @@ fn remember(
 ) {
     let allows = match said {
         Said::Object | Said::ObjectSelectedAlone => allowed(reason, text, presented.role),
-        Said::Name | Said::Value | Said::States | Said::Description => Allowed::only(said),
+        Said::Only(changed) => Allowed::only(changed),
     };
     reported.remember(&Values::fetch(presented, allows, reason));
 }
@@ -128,23 +141,35 @@ fn a_focus_caches_no_description_that_is_its_name_and_a_change_does() {
     let mut reported = Reported::default();
     let (focus, object, plain) = (Reason::Focus, Said::Object, TextContent::NotRead);
     remember(&mut reported, &save(), focus, object, plain);
-    assert_eq!(description_heard(Some(&reported), &save()), Heard::New);
-    assert_eq!(name_heard(Some(&reported), &save()), Heard::Already);
+    assert_eq!(
+        heard(Some(&reported), ChangedProperty::Description, &save()),
+        Heard::New
+    );
+    assert_eq!(
+        heard(Some(&reported), ChangedProperty::Name, &save()),
+        Heard::Already
+    );
     let other = Presented {
         description: Some("Keep".to_owned()),
         ..save()
     };
     remember(&mut reported, &other, focus, object, plain);
     remember(&mut reported, &save(), focus, object, plain);
-    assert_eq!(description_heard(Some(&reported), &other), Heard::Already);
+    assert_eq!(
+        heard(Some(&reported), ChangedProperty::Description, &other),
+        Heard::Already
+    );
     remember(
         &mut reported,
         &save(),
         Reason::Change,
-        Said::Description,
+        Said::Only(ChangedProperty::Description),
         plain,
     );
-    assert_eq!(description_heard(Some(&reported), &save()), Heard::Already);
+    assert_eq!(
+        heard(Some(&reported), ChangedProperty::Description, &save()),
+        Heard::Already
+    );
 }
 
 /// NVDA allows no value for a control whose text is read
@@ -160,15 +185,21 @@ fn a_focus_whose_text_is_read_caches_no_value_and_a_change_does() {
         Said::Object,
         TextContent::Read,
     );
-    assert_eq!(value_heard(Some(&reported), &save()), Heard::New);
+    assert_eq!(
+        heard(Some(&reported), ChangedProperty::Value, &save()),
+        Heard::New
+    );
     remember(
         &mut reported,
         &save(),
         Reason::Change,
-        Said::Value,
+        Said::Only(ChangedProperty::Value),
         TextContent::Read,
     );
-    assert_eq!(value_heard(Some(&reported), &save()), Heard::Already);
+    assert_eq!(
+        heard(Some(&reported), ChangedProperty::Value, &save()),
+        Heard::Already
+    );
     let mut plain = Reported::default();
     remember(
         &mut plain,
@@ -177,5 +208,8 @@ fn a_focus_whose_text_is_read_caches_no_value_and_a_change_does() {
         Said::Object,
         TextContent::NotRead,
     );
-    assert_eq!(value_heard(Some(&plain), &save()), Heard::Already);
+    assert_eq!(
+        heard(Some(&plain), ChangedProperty::Value, &save()),
+        Heard::Already
+    );
 }

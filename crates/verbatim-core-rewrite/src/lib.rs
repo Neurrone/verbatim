@@ -473,8 +473,8 @@ pub use machinery::dump::{
 };
 pub use machinery::event::{Event, EventElement, EventMsaa, EventObject};
 pub use machinery::events::{
-    Because, Cause, Ended, HandedKind, HandedOn, HandedTo, Handler, HookId, OnCancel, Outcome,
-    Refocused, RuleId, Ruling, Start, Verdict,
+    Because, Cause, Ended, HandedOn, HandedTo, Handler, HookId, OnCancel, Outcome, Refocused,
+    RuleId, Ruling, Start, Verdict,
 };
 pub use machinery::failure::{GaveUp, KeyEffect, NeverSent, OrEmpty, WorkFailed};
 pub use machinery::focus::{
@@ -491,6 +491,7 @@ pub use machinery::links::AppOutpost;
 pub use machinery::links::{
     Address, ChildKind, Integrity, LaunchTicket, Open, Peer, Sending, Serving, ToChild,
 };
+pub use machinery::named::ChangedProperty;
 pub use machinery::queue::{Asks, Entry, Path, Unsaid, WaitPoint};
 pub use machinery::reducer::{
     AskedRequest, Busy, Decision, Defect, Dump, Effect, InUse, Input, Leaving, NotKept, NotQuiet,
@@ -507,9 +508,10 @@ pub use machinery::text::{HeldRange, TextPos};
 pub use machinery::thing::Thing;
 pub use machinery::tickets::{Ticket, Wake};
 pub use machinery::what::{
-    Alert, Caret, Carried, DescriptionChange, ElementSelected, Entered, Gained, Hide, Made,
-    MadeByCore, NameChange, Notification, On, Runnable, Selection, SelectionAdd, SelectionRemove,
-    SelectionWithin, Show, StateChange, TextChange, ValueChange, What, WindowOpened,
+    Alert, Caret, Carried, ChangeOf, Changing, DescriptionChange, ElementSelected, Entered, Gained,
+    Hide, Made, MadeByCore, NameChange, Notification, On, Runnable, Selection, SelectionAdd,
+    SelectionRemove, SelectionWithin, Show, StateChange, TextChange, ValueChange, What,
+    WindowOpened,
 };
 pub use machinery::work::{Asked, Work, WorkAnswer, WorkAnswered};
 pub use machinery::work::{

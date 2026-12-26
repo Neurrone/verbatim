@@ -295,7 +295,7 @@ mod sim {
             let _ = what::kept_behaviours(cx, Some(kept.at()));
         };
         let reported: fn(&Cx, &FocusHandle) = |cx, kept| {
-            what::reported(cx, &On::Focus(kept.clone()), |_reported| ());
+            let _ = what::reported(cx, &On::Focus(kept.clone()));
         };
         for (name, judge) in [
             ("is", is),

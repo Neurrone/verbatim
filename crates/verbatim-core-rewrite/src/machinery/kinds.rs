@@ -6,7 +6,7 @@
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::{MergeKey, PeerGeneration, RequestNumber};
 
-use super::named::Named;
+use super::named::{ChangedProperty, Named};
 use super::pump::Urgency;
 
 /// Who told an event: the listener, of the desktop, or a watch's follow.
@@ -95,10 +95,12 @@ impl Facts {
             EventKind::ScrollingStart => tested(Name(Named::ScrollingStart), Event),
             EventKind::DesktopSwitch => tested(Name(Named::DesktopSwitch), Event),
             EventKind::Alert => tested(Name(Named::Alert), Event),
-            EventKind::NameChange => tested(Name(Named::NameChange), Event),
-            EventKind::ValueChange => tested(Name(Named::ValueChange), Event),
-            EventKind::StateChange => tested(Name(Named::StateChange), Event),
-            EventKind::DescriptionChange => tested(Name(Named::DescriptionChange), Event),
+            EventKind::NameChange => tested(Name(Named::Change(ChangedProperty::Name)), Event),
+            EventKind::ValueChange => tested(Name(Named::Change(ChangedProperty::Value)), Event),
+            EventKind::StateChange => tested(Name(Named::Change(ChangedProperty::States)), Event),
+            EventKind::DescriptionChange => {
+                tested(Name(Named::Change(ChangedProperty::Description)), Event)
+            }
             EventKind::Selection => tested(Name(Named::Selection), Event),
             EventKind::SelectionAdd => tested(Name(Named::SelectionAdd), Event),
             EventKind::SelectionRemove => tested(Name(Named::SelectionRemove), Event),
@@ -133,18 +135,28 @@ impl Facts {
             EventKind::UiaNotification => untested(Name(Named::Notification), Event),
             // A UI Automation progress bar's range value change
             // (`UIAHandler/__init__.py` 227 to 239).
-            EventKind::UiaProgress => tested(Name(Named::ValueChange), Event),
+            EventKind::UiaProgress => tested(Name(Named::Change(ChangedProperty::Value)), Event),
             // `UIAEventIdsToNVDAEventNames` and `UIAPropertyIdsToNVDAEventNames`
             // (`UIAHandler/__init__.py` 227 to 276).
-            EventKind::UiaSelectionAdded => tested(Name(Named::StateChange), Event),
-            EventKind::UiaSelectionRemoved => tested(Name(Named::StateChange), Event),
+            EventKind::UiaSelectionAdded => {
+                tested(Name(Named::Change(ChangedProperty::States)), Event)
+            }
+            EventKind::UiaSelectionRemoved => {
+                tested(Name(Named::Change(ChangedProperty::States)), Event)
+            }
             EventKind::UiaLiveRegionChanged => tested(Name(Named::LiveRegionChange), Event),
             EventKind::UiaToolTipOpened => tested(Name(Named::ToolTipOpened), Event),
             EventKind::UiaSystemAlert => tested(Name(Named::SystemAlert), Event),
             EventKind::UiaLayoutInvalidated => tested(Name(Named::LayoutInvalidated), Event),
-            EventKind::UiaDragStarted => tested(Name(Named::StateChange), Event),
-            EventKind::UiaDragCancelled => tested(Name(Named::StateChange), Event),
-            EventKind::UiaDragCompleted => tested(Name(Named::StateChange), Event),
+            EventKind::UiaDragStarted => {
+                tested(Name(Named::Change(ChangedProperty::States)), Event)
+            }
+            EventKind::UiaDragCancelled => {
+                tested(Name(Named::Change(ChangedProperty::States)), Event)
+            }
+            EventKind::UiaDragCompleted => {
+                tested(Name(Named::Change(ChangedProperty::States)), Event)
+            }
             EventKind::UiaDragEffect => tested(Name(Named::DragDropEffect), Event),
             EventKind::UiaDropTargetEffect => tested(Name(Named::DropTargetEffect), Event),
             // No call in `HandleActiveTextPositionChangedEvent`
@@ -230,7 +242,7 @@ mod tests {
     use verbatim_protocol::peer::tell::EVENT_KINDS;
 
     use super::{Facts, JobKind, Kind, Teller};
-    use crate::machinery::named::Named;
+    use crate::machinery::named::{ChangedProperty, Named};
     use crate::machinery::pump::Urgency::{Delayed, Now};
 
     /// The pump each kind asks for, NVDA's name for it, a property's change
@@ -251,13 +263,31 @@ mod tests {
             (K::ScrollingStart, Delayed, N::ScrollingStart, true, Event),
             (K::DesktopSwitch, Delayed, N::DesktopSwitch, true, Event),
             (K::Alert, Delayed, N::Alert, true, Event),
-            (K::NameChange, Delayed, N::NameChange, true, Event),
-            (K::ValueChange, Delayed, N::ValueChange, true, Event),
-            (K::StateChange, Delayed, N::StateChange, true, Event),
+            (
+                K::NameChange,
+                Delayed,
+                N::Change(ChangedProperty::Name),
+                true,
+                Event,
+            ),
+            (
+                K::ValueChange,
+                Delayed,
+                N::Change(ChangedProperty::Value),
+                true,
+                Event,
+            ),
+            (
+                K::StateChange,
+                Delayed,
+                N::Change(ChangedProperty::States),
+                true,
+                Event,
+            ),
             (
                 K::DescriptionChange,
                 Delayed,
-                N::DescriptionChange,
+                N::Change(ChangedProperty::Description),
                 true,
                 Event,
             ),
@@ -307,9 +337,27 @@ mod tests {
             ),
             (K::UiaWindowOpened, Delayed, N::WindowOpened, true, Event),
             (K::UiaNotification, Delayed, N::Notification, false, Event),
-            (K::UiaProgress, Delayed, N::ValueChange, true, Event),
-            (K::UiaSelectionAdded, Delayed, N::StateChange, true, Event),
-            (K::UiaSelectionRemoved, Delayed, N::StateChange, true, Event),
+            (
+                K::UiaProgress,
+                Delayed,
+                N::Change(ChangedProperty::Value),
+                true,
+                Event,
+            ),
+            (
+                K::UiaSelectionAdded,
+                Delayed,
+                N::Change(ChangedProperty::States),
+                true,
+                Event,
+            ),
+            (
+                K::UiaSelectionRemoved,
+                Delayed,
+                N::Change(ChangedProperty::States),
+                true,
+                Event,
+            ),
             (
                 K::UiaLiveRegionChanged,
                 Delayed,
@@ -326,9 +374,27 @@ mod tests {
                 true,
                 Event,
             ),
-            (K::UiaDragStarted, Delayed, N::StateChange, true, Event),
-            (K::UiaDragCancelled, Delayed, N::StateChange, true, Event),
-            (K::UiaDragCompleted, Delayed, N::StateChange, true, Event),
+            (
+                K::UiaDragStarted,
+                Delayed,
+                N::Change(ChangedProperty::States),
+                true,
+                Event,
+            ),
+            (
+                K::UiaDragCancelled,
+                Delayed,
+                N::Change(ChangedProperty::States),
+                true,
+                Event,
+            ),
+            (
+                K::UiaDragCompleted,
+                Delayed,
+                N::Change(ChangedProperty::States),
+                true,
+                Event,
+            ),
             (K::UiaDragEffect, Delayed, N::DragDropEffect, true, Event),
             (
                 K::UiaDropTargetEffect,

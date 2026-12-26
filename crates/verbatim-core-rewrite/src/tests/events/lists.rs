@@ -12,9 +12,9 @@ use crate::probe::{self, EntryScript};
 use crate::tests::effects::plan;
 use crate::tests::inputs::hears_element;
 use crate::{
-    Because, Cause, Change, Cx, Decision, Defect, Ended, GaveUp, HandedKind, HandedOn, HandedTo,
-    Hide, HookId, On, OnCancel, Outcome, PlanFault, Rewrite, RuleId, Runnable, Show, Start,
-    StateChange, Verdict,
+    Because, Cause, Change, ChangedProperty, Cx, Decision, Defect, Ended, GaveUp, HandedOn,
+    HandedTo, Hide, HookId, On, OnCancel, Outcome, PlanFault, Rewrite, RuleId, Runnable, Show,
+    Start, StateChange, Verdict,
 };
 
 #[expect(clippy::unused_async, reason = "a script is a list's handler")]
@@ -335,7 +335,7 @@ const HANDS_ON: &[Entry<Show>] = &[
             start: Start::Top,
             then: Then::Pass,
         };
-        let handed = HandedOn::new(HandedKind::StateChange, HandedTo::This);
+        let handed = HandedOn::new(ChangedProperty::States, HandedTo::This);
         let answer = HookAnswer::HandOn {
             events: vec![handed],
             start: Start::Control,
@@ -390,9 +390,9 @@ fn a_hook_that_hands_on_runs_each_event_as_its_call_then_answers_its_then() {
 const HANDS_ON_EACH: &[Entry<Show>] = &[
     Entry::hooks_from(|_, _, _| {
         let handed = [
-            HandedKind::NameChange,
-            HandedKind::ValueChange,
-            HandedKind::DescriptionChange,
+            ChangedProperty::Name,
+            ChangedProperty::Value,
+            ChangedProperty::Description,
         ];
         let answer = HookAnswer::HandOn {
             events: handed

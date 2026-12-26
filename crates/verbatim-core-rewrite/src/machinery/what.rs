@@ -6,8 +6,10 @@
 mod run;
 mod told;
 
+use std::marker::PhantomData;
 use std::pin::Pin;
 
+use verbatim_model::property::props;
 use verbatim_model::{NotificationKind, NotificationProcessing, StateSet};
 
 use super::as_of::AsOf;
@@ -16,7 +18,7 @@ use super::cx::Cx;
 use super::event::EventObject;
 use super::failure::GaveUp;
 use super::focus::{AncestorNode, Focus, FocusHandle, Place};
-use super::named::Named;
+use super::named::{ChangedProperty, Named};
 use crate::features::announcement::{self, Heard, Presented, Reported, Shape};
 use crate::objects::behaviours::Judged;
 
@@ -114,8 +116,8 @@ pub trait Carried: Sized + 'static {
         None
     }
 
-    /// Diffs its values again against `reported`, after a rewrite.
-    fn diff(&mut self, _reported: Option<&Reported>) {}
+    /// Judges its values against `said` from now on, after a rewrite.
+    fn judge_by(&mut self, _said: Option<Reported>) {}
 }
 
 /// A kind a handler may run with `Cx::run_control_handlers` or
@@ -149,34 +151,53 @@ pub struct Entered {
     shape: Shape,
 }
 
+/// A property whose change is an event with a list of its own.
+pub trait Changing: Sized + 'static {
+    /// The property.
+    const CHANGED: ChangedProperty;
+
+    /// Its change, as the kind of an event.
+    #[doc(hidden)]
+    const WHAT: fn(ChangeOf<Self>) -> What;
+}
+
+impl Changing for props::States {
+    const CHANGED: ChangedProperty = ChangedProperty::States;
+    const WHAT: fn(ChangeOf<Self>) -> What = What::StateChange;
+}
+
+impl Changing for props::Name {
+    const CHANGED: ChangedProperty = ChangedProperty::Name;
+    const WHAT: fn(ChangeOf<Self>) -> What = What::NameChange;
+}
+
+impl Changing for props::Value {
+    const CHANGED: ChangedProperty = ChangedProperty::Value;
+    const WHAT: fn(ChangeOf<Self>) -> What = What::ValueChange;
+}
+
+impl Changing for props::Description {
+    const CHANGED: ChangedProperty = ChangedProperty::Description;
+    const WHAT: fn(ChangeOf<Self>) -> What = What::DescriptionChange;
+}
+
+/// A change of the property `P`: what the control is presented as, beside what
+/// was last said of it as the event starts, by which the change is judged.
+#[derive(Debug)]
+pub struct ChangeOf<P> {
+    presented: Presented,
+    said: Option<Reported>,
+    of: PhantomData<P>,
+}
+
 /// A change of states.
-#[derive(Debug)]
-pub struct StateChange {
-    presented: Presented,
-    gained: StateSet,
-    lost: StateSet,
-}
-
+pub type StateChange = ChangeOf<props::States>;
 /// A change of name.
-#[derive(Debug)]
-pub struct NameChange {
-    presented: Presented,
-    heard: Heard,
-}
-
+pub type NameChange = ChangeOf<props::Name>;
 /// A change of value.
-#[derive(Debug)]
-pub struct ValueChange {
-    presented: Presented,
-    heard: Heard,
-}
-
+pub type ValueChange = ChangeOf<props::Value>;
 /// A change of description.
-#[derive(Debug)]
-pub struct DescriptionChange {
-    presented: Presented,
-    heard: Heard,
-}
+pub type DescriptionChange = ChangeOf<props::Description>;
 
 /// A UI Automation notification, as told.
 #[derive(Debug)]
@@ -305,119 +326,42 @@ impl Entered {
     }
 }
 
-impl StateChange {
-    fn of(presented: Presented, reported: Option<&Reported>) -> Self {
-        let (gained, lost) = announcement::states_changed(reported, presented.states());
+impl<P> ChangeOf<P> {
+    const fn new(presented: Presented, said: Option<Reported>) -> Self {
         Self {
             presented,
-            gained,
-            lost,
+            said,
+            of: PhantomData,
         }
     }
 
-    /// The control's states now.
+    /// What the control is presented as.
     #[must_use]
-    pub const fn now(&self) -> StateSet {
-        self.presented.states()
+    pub const fn presented(&self) -> &Presented {
+        &self.presented
     }
+}
 
+impl<P: Changing> ChangeOf<P> {
+    /// Whether the property, as presented, was already said as of the event's
+    /// start.
+    #[must_use]
+    pub fn heard(&self) -> Heard {
+        announcement::heard(self.said.as_ref(), P::CHANGED, &self.presented)
+    }
+}
+
+impl StateChange {
     /// The states it has that were not said, as of the event's start.
     #[must_use]
-    pub const fn gained(&self) -> StateSet {
-        self.gained
+    pub fn gained(&self) -> StateSet {
+        announcement::states_changed(self.said.as_ref(), self.presented.states()).0
     }
 
     /// The states said that it no longer has, as of the event's start.
     #[must_use]
-    pub const fn lost(&self) -> StateSet {
-        self.lost
-    }
-
-    /// What the control is presented as.
-    #[must_use]
-    pub const fn presented(&self) -> &Presented {
-        &self.presented
-    }
-}
-
-impl NameChange {
-    fn of(presented: Presented, reported: Option<&Reported>) -> Self {
-        let heard = announcement::name_heard(reported, &presented);
-        Self { presented, heard }
-    }
-
-    /// The name now.
-    #[must_use]
-    pub const fn now(&self) -> Option<&crate::features::announcement::Name> {
-        self.presented.name()
-    }
-
-    /// Whether it was already said.
-    #[must_use]
-    pub const fn heard(&self) -> Heard {
-        self.heard
-    }
-
-    /// What the control is presented as.
-    #[must_use]
-    pub const fn presented(&self) -> &Presented {
-        &self.presented
-    }
-}
-
-impl ValueChange {
-    fn of(presented: Presented, reported: Option<&Reported>) -> Self {
-        let heard = announcement::value_heard(reported, &presented);
-        Self { presented, heard }
-    }
-
-    /// The value now.
-    #[must_use]
-    pub fn now(&self) -> Option<&str> {
-        self.presented.value()
-    }
-
-    /// Whether it was already said.
-    #[must_use]
-    pub const fn heard(&self) -> Heard {
-        self.heard
-    }
-
-    /// The control's states, which the progress bar tests.
-    #[must_use]
-    pub const fn states(&self) -> StateSet {
-        self.presented.states()
-    }
-
-    /// What the control is presented as.
-    #[must_use]
-    pub const fn presented(&self) -> &Presented {
-        &self.presented
-    }
-}
-
-impl DescriptionChange {
-    fn of(presented: Presented, reported: Option<&Reported>) -> Self {
-        let heard = announcement::description_heard(reported, &presented);
-        Self { presented, heard }
-    }
-
-    /// The description now.
-    #[must_use]
-    pub fn now(&self) -> Option<&str> {
-        self.presented.description()
-    }
-
-    /// Whether it was already said.
-    #[must_use]
-    pub const fn heard(&self) -> Heard {
-        self.heard
-    }
-
-    /// What the control is presented as.
-    #[must_use]
-    pub const fn presented(&self) -> &Presented {
-        &self.presented
+    pub fn lost(&self) -> StateSet {
+        announcement::states_changed(self.said.as_ref(), self.presented.states()).1
     }
 }
 
@@ -437,51 +381,15 @@ impl Carried for Entered {
     }
 }
 
-impl Carried for StateChange {
-    const KIND: Named = Named::StateChange;
+impl<P: Changing> Carried for ChangeOf<P> {
+    const KIND: Named = Named::Change(P::CHANGED);
 
     fn presented_mut(&mut self) -> Option<&mut Presented> {
         Some(&mut self.presented)
     }
 
-    fn diff(&mut self, reported: Option<&Reported>) {
-        (self.gained, self.lost) = announcement::states_changed(reported, self.presented.states());
-    }
-}
-
-impl Carried for NameChange {
-    const KIND: Named = Named::NameChange;
-
-    fn presented_mut(&mut self) -> Option<&mut Presented> {
-        Some(&mut self.presented)
-    }
-
-    fn diff(&mut self, reported: Option<&Reported>) {
-        self.heard = announcement::name_heard(reported, &self.presented);
-    }
-}
-
-impl Carried for ValueChange {
-    const KIND: Named = Named::ValueChange;
-
-    fn presented_mut(&mut self) -> Option<&mut Presented> {
-        Some(&mut self.presented)
-    }
-
-    fn diff(&mut self, reported: Option<&Reported>) {
-        self.heard = announcement::value_heard(reported, &self.presented);
-    }
-}
-
-impl Carried for DescriptionChange {
-    const KIND: Named = Named::DescriptionChange;
-
-    fn presented_mut(&mut self) -> Option<&mut Presented> {
-        Some(&mut self.presented)
-    }
-
-    fn diff(&mut self, reported: Option<&Reported>) {
-        self.heard = announcement::description_heard(reported, &self.presented);
+    fn judge_by(&mut self, said: Option<Reported>) {
+        self.said = said;
     }
 }
 
@@ -533,24 +441,9 @@ impl From<Entered> for What {
         Self::FocusEntered(data)
     }
 }
-impl From<StateChange> for What {
-    fn from(data: StateChange) -> Self {
-        Self::StateChange(data)
-    }
-}
-impl From<NameChange> for What {
-    fn from(data: NameChange) -> Self {
-        Self::NameChange(data)
-    }
-}
-impl From<ValueChange> for What {
-    fn from(data: ValueChange) -> Self {
-        Self::ValueChange(data)
-    }
-}
-impl From<DescriptionChange> for What {
-    fn from(data: DescriptionChange) -> Self {
-        Self::DescriptionChange(data)
+impl<P: Changing> From<ChangeOf<P>> for What {
+    fn from(data: ChangeOf<P>) -> Self {
+        P::WHAT(data)
     }
 }
 impl From<Alert> for What {

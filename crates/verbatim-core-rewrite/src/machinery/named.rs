@@ -7,6 +7,19 @@ use verbatim_protocol::peer::EventKind;
 
 use super::kinds::{Facts, NameFrom};
 
+/// A property that a change tells, each with an event of NVDA's own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum ChangedProperty {
+    /// Its states.
+    States,
+    /// Its name.
+    Name,
+    /// Its value.
+    Value,
+    /// Its description.
+    Description,
+}
+
 /// NVDA's name for an event.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Named {
@@ -14,14 +27,8 @@ pub enum Named {
     GainFocus,
     /// `focusEntered`.
     FocusEntered,
-    /// `stateChange`.
-    StateChange,
-    /// `nameChange`.
-    NameChange,
-    /// `valueChange`.
-    ValueChange,
-    /// `descriptionChange`.
-    DescriptionChange,
+    /// `stateChange`, `nameChange`, `valueChange` or `descriptionChange`.
+    Change(ChangedProperty),
     /// `alert`.
     Alert,
     /// `selection`.
@@ -105,10 +112,10 @@ impl Named {
     /// `UIAPropertyIdsToNVDAEventNames` (`UIAHandler/__init__.py` 227 to 239).
     const fn of_property(property: PropertyId) -> Self {
         match property {
-            PropertyId::Name => Self::NameChange,
-            PropertyId::Description => Self::DescriptionChange,
-            PropertyId::Value => Self::ValueChange,
-            PropertyId::States => Self::StateChange,
+            PropertyId::Name => Self::Change(ChangedProperty::Name),
+            PropertyId::Description => Self::Change(ChangedProperty::Description),
+            PropertyId::Value => Self::Change(ChangedProperty::Value),
+            PropertyId::States => Self::Change(ChangedProperty::States),
             PropertyId::ItemStatus => Self::ItemStatus,
             PropertyId::Role
             | PropertyId::KeyboardShortcut
@@ -177,10 +184,10 @@ impl Named {
         match self {
             Self::GainFocus => "gainFocus",
             Self::FocusEntered => "focusEntered",
-            Self::StateChange => "stateChange",
-            Self::NameChange => "nameChange",
-            Self::ValueChange => "valueChange",
-            Self::DescriptionChange => "descriptionChange",
+            Self::Change(ChangedProperty::States) => "stateChange",
+            Self::Change(ChangedProperty::Name) => "nameChange",
+            Self::Change(ChangedProperty::Value) => "valueChange",
+            Self::Change(ChangedProperty::Description) => "descriptionChange",
             Self::Alert => "alert",
             Self::Selection => "selection",
             Self::SelectionAdd => "selectionAdd",
@@ -220,7 +227,7 @@ mod tests {
     use verbatim_model::property::PropertyId;
     use verbatim_protocol::peer::EventKind;
 
-    use super::Named;
+    use super::{ChangedProperty, Named};
 
     #[test]
     fn each_kind_goes_by_nvdas_name() {
@@ -228,21 +235,25 @@ mod tests {
         let cases = [
             (EventKind::UiaMenuOpened, None, Named::GainFocus),
             (EventKind::Foreground, None, Named::GainFocus),
-            (EventKind::UiaProgress, None, Named::ValueChange),
+            (
+                EventKind::UiaProgress,
+                None,
+                Named::Change(ChangedProperty::Value),
+            ),
             (
                 EventKind::UiaPropertyChanged,
                 changed(PropertyId::Value),
-                Named::ValueChange,
+                Named::Change(ChangedProperty::Value),
             ),
             (
                 EventKind::UiaPropertyChanged,
                 changed(PropertyId::Name),
-                Named::NameChange,
+                Named::Change(ChangedProperty::Name),
             ),
             (
                 EventKind::UiaPropertyChanged,
                 changed(PropertyId::States),
-                Named::StateChange,
+                Named::Change(ChangedProperty::States),
             ),
             (
                 EventKind::UiaPropertyChanged,

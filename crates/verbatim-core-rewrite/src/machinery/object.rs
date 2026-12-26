@@ -14,7 +14,6 @@ mod dialogs;
 
 pub(in crate::machinery) use dialogs::{Described, Undescribed, described};
 
-use verbatim_model::{Role, StateSet};
 use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::step::{Found, Read};
 use verbatim_protocol::peer::{
@@ -27,13 +26,14 @@ use super::cx::Cx;
 use super::event::EventObject;
 use super::failure::{GaveUp, OrEmpty as _};
 use super::focus::{Focus, FocusNode, Place};
+use super::named::ChangedProperty;
 use super::thing::Thing;
 use super::what::On;
 use crate::core::Core;
 use crate::features::announcement::Presented;
 use crate::features::{
-    AncestryRead, ControlRead, DescriptionRead, FocusRead, NameRead, ParentRead, Placed,
-    StatesRead, ValueRead, own_program,
+    AncestryRead, ControlRead, DescriptionRead, FocusRead, FocusReadFields, NameRead, ParentRead,
+    Placed, StatesRead, ValueRead, own_program,
 };
 use crate::objects::behaviours::{self, Behaviours, ClassRead, Judged, Rules};
 use crate::objects::uia;
@@ -164,15 +164,6 @@ pub(crate) async fn presented(cx: &mut Cx, on: &On) -> Result<Option<(Presented,
     )))
 }
 
-/// The property that a change tells.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::machinery) enum Changed {
-    States,
-    Name,
-    Value,
-    Description,
-}
-
 /// What the control `on` names is presented as after a change of `changed`,
 /// with its behaviours: `None` for a focus whose node was not found. Of the
 /// focus or an ancestor that property alone is read now, as NVDA's handlers
@@ -189,13 +180,13 @@ pub(in crate::machinery) enum Changed {
 pub(in crate::machinery) async fn presented_after(
     cx: &mut Cx,
     on: &On,
-    changed: Changed,
+    changed: ChangedProperty,
 ) -> Result<Option<(Presented, Judged)>, GaveUp> {
     let Some(at) = on.ancestry_entry() else {
         let Some((mut object, node)) = uncorrected(cx, on).await? else {
             return Ok(None);
         };
-        if changed == Changed::Description {
+        if changed == ChangedProperty::Description {
             correct(cx, &mut object, node).await?;
         }
         let behaviours = Judged::chosen(object.behaviours());
@@ -212,17 +203,42 @@ pub(in crate::machinery) async fn presented_after(
         }
         On::Ancestor(_) | On::Element(_) => Asked::Ancestor(node.ok_or(Unanswered::NotThere)?),
     };
-    let now = Now::read(cx, (&node, api), changed).await?;
-    let own = cx.read(own);
-    let mut told = write(cx, &at, |read, window| {
-        own_program::named(now.into_read(read), window, own)
-    })?;
-    if changed == Changed::Description {
+    let mut told = match changed {
+        ChangedProperty::States => {
+            let now = one::<StatesRead>(cx, &node).await?.into_fields();
+            let states = caught(api, now.states)?;
+            write(cx, &at, |read| {
+                read.states = states;
+                // By which they are said. A UI Automation element whose role
+                // could not be read keeps the one it had, as NVDA keeps the
+                // control type its element was made with
+                // (`NVDAObjects/UIA/__init__.py` 1898 to 1902).
+                if now.role.is_ok() || api != NodeApi::Uia {
+                    read.role = now.role;
+                }
+            })?
+        }
+        ChangedProperty::Name => {
+            let now = one::<NameRead>(cx, &node).await?.into_fields();
+            write(cx, &at, |read| read.name = now.name)?
+        }
+        ChangedProperty::Value => {
+            let now = one::<ValueRead>(cx, &node).await?.into_fields();
+            let class = now.class_name.or_empty();
+            let value = caught(api, uia::value_of(api, class.as_deref(), now.value))?;
+            write(cx, &at, |read| read.value = value)?
+        }
+        ChangedProperty::Description => {
+            let now = one::<DescriptionRead>(cx, &node).await?.into_fields();
+            write(cx, &at, |read| read.description = now.description)?
+        }
+    };
+    if changed == ChangedProperty::Description {
         let dialog = cx.with(false, |shared| shared.core.focus.undescribed_as(&at, &told));
         if let Some(dialog) = dialog
             && let Some(text) = dialogs::text(cx, &dialog).await?
         {
-            told = write(cx, &at, |read, _| read.described(text))?;
+            told = write(cx, &at, |read| read.description = Ok(Some(text)))?;
         }
     }
     let presented = cx.with(false, |shared| {
@@ -233,9 +249,9 @@ pub(in crate::machinery) async fn presented_after(
     Ok(Some((presented, Judged::chosen(behaviours))))
 }
 
-/// Writes what the ancestry entry `at` names reads as now, `now` of what it
-/// last read as and its window, into the focus's record, its one owner, and
-/// answers it ([`Focus::read_again`]).
+/// Writes what the ancestry entry `at` names reads as now, `now` changing what
+/// it last read as, into the focus's record, its one owner, and answers it
+/// ([`Focus::read_again`]), named as the module of Core's own program names it.
 ///
 /// # Errors
 ///
@@ -243,78 +259,16 @@ pub(in crate::machinery) async fn presented_after(
 fn write(
     cx: &mut Cx,
     at: &AsOf<Focus, Place>,
-    now: impl FnOnce(&FocusRead, &NodeWindow) -> FocusRead,
+    now: impl FnOnce(&mut FocusReadFields),
 ) -> Result<FocusRead, Unanswered> {
-    cx.with(true, |shared| shared.core.focus.read_again(at, now))
+    let own = cx.read(own);
+    let read_now = |read: &FocusRead, window: &NodeWindow| {
+        let mut fields = read.copied();
+        now(&mut fields);
+        own_program::named(FocusRead::new(fields), window, own)
+    };
+    cx.with(true, |shared| shared.core.focus.read_again(at, read_now))
         .ok_or(Unanswered::NotThere)
-}
-
-/// What a change's read found of a control.
-enum Now {
-    /// Its states, and its role, by which they are said: `None` for a UI
-    /// Automation element whose role could not be read, which keeps the one it
-    /// had, as NVDA keeps the control type its element was made with
-    /// (`NVDAObjects/UIA/__init__.py` 1898 to 1902).
-    States {
-        states: Result<Option<StateSet>, AppFailure>,
-        role: Option<Result<Option<Role>, AppFailure>>,
-    },
-    Name(Result<Option<String>, AppFailure>),
-    Value(Result<Option<String>, AppFailure>),
-    Description(Result<Option<String>, AppFailure>),
-}
-
-impl Now {
-    /// `changed` as `node` has it now, read through `api`.
-    async fn read(
-        cx: &mut Cx,
-        (node, api): (&Asked, NodeApi),
-        changed: Changed,
-    ) -> Result<Self, GaveUp> {
-        Ok(match changed {
-            Changed::States => {
-                let read = one::<StatesRead>(cx, node).await?;
-                let role = read.role().map(<Option<&_>>::copied);
-                Self::States {
-                    states: caught(api, read.states().map(<Option<&_>>::copied))?,
-                    role: Some(role).filter(|role| role.is_ok() || api != NodeApi::Uia),
-                }
-            }
-            Changed::Name => {
-                let read = one::<NameRead>(cx, node).await?;
-                Self::Name(read.name().map(<Option<&_>>::cloned))
-            }
-            Changed::Value => {
-                let read = one::<ValueRead>(cx, node).await?;
-                let value = uia::value_of(
-                    api,
-                    read.class_name().or_empty().map(String::as_str),
-                    read.value().map(<Option<&_>>::cloned),
-                );
-                Self::Value(caught(api, value)?)
-            }
-            Changed::Description => {
-                let read = one::<DescriptionRead>(cx, node).await?;
-                Self::Description(read.description().map(<Option<&_>>::cloned))
-            }
-        })
-    }
-
-    /// `last`, the control as it was last read, as it is now, a failure
-    /// included.
-    fn into_read(self, last: &FocusRead) -> FocusRead {
-        let mut fields = last.copied();
-        match self {
-            Self::States { states, role } => {
-                fields.states = states;
-                fields.role = role.unwrap_or(fields.role);
-            }
-            Self::Name(name) => fields.name = name,
-            Self::Value(value) => fields.value = value,
-            Self::Description(description) => fields.description = description,
-        }
-        FocusRead::new(fields)
-    }
 }
 
 /// A changed value or changed states as `read` through `api`. One of a UI

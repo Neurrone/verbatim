@@ -14,7 +14,7 @@ use crate::objects::behaviours::Is;
 // and the bars that are not the focus (59 to 86; `docs/roadmap/focus.md`).
 #[expect(clippy::missing_errors_doc, reason = "it never fails")]
 pub async fn value_change(_cx: &mut Cx, _on: &On, change: &ValueChange) -> Result<Verdict, Ended> {
-    let states = change.states();
+    let states = change.presented().states();
     let hidden = states.contains(State::Invisible) || states.contains(State::Offscreen);
     let number = |value: &str| {
         value
@@ -23,9 +23,11 @@ pub async fn value_change(_cx: &mut Cx, _on: &On, change: &ValueChange) -> Resul
             .parse::<f64>()
             .is_ok()
     };
-    Ok(if !hidden && change.now().is_some_and(number) {
-        Verdict::stop(Because::Overridden(Is::ProgressBar))
-    } else {
-        Verdict::Pass
-    })
+    Ok(
+        if !hidden && change.presented().value().is_some_and(number) {
+            Verdict::stop(Because::Overridden(Is::ProgressBar))
+        } else {
+            Verdict::Pass
+        },
+    )
 }

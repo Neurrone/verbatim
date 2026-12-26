@@ -614,7 +614,8 @@ fn a_kind_with_values_run_on_an_msaa_object_reads_it() {
     #[expect(clippy::unused_async, reason = "a script is a list's handler")]
     async fn says(cx: &mut Cx, data: &dyn std::any::Any) -> Result<Verdict, Ended> {
         let change = data.downcast_ref::<ValueChange>();
-        cx.say(format!("{:?}", change.expect("a value change").now()));
+        let change = change.expect("a value change");
+        cx.say(format!("{:?}", change.presented().value()));
         Ok(Verdict::Pass)
     }
     crate::probe::script([

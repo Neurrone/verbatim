@@ -10,7 +10,7 @@ use verbatim_model::window::ServingProcess;
 use verbatim_protocol::peer::window::{Topmost, WindowFacts};
 use verbatim_window_classes::SHOW_CLASSES;
 
-use super::named::Named;
+use super::named::{ChangedProperty, Named};
 
 /// The parent class of a toast's window (517).
 const TOAST_PARENT: &str = "ToastChildWindowClass";
@@ -149,7 +149,7 @@ pub(crate) fn should_accept(
     }
     let class = &facts.window.class;
     match event {
-        Named::ValueChange if background == Background::Reported => {
+        Named::Change(ChangedProperty::Value) if background == Background::Reported => {
             return Accepted(Why::BackgroundProgress);
         }
         Named::Hide => return Refused(WhyNot::Hide),
@@ -175,12 +175,9 @@ pub(crate) fn should_accept(
             return Accepted(Why::AnyWindow);
         }
         Named::GainFocus
-        | Named::ValueChange
+        | Named::Change(_)
         | Named::Alert
         | Named::ElementSelected
-        | Named::StateChange
-        | Named::NameChange
-        | Named::DescriptionChange
         | Named::Selection
         | Named::SelectionAdd
         | Named::SelectionRemove
@@ -275,8 +272,8 @@ mod tests {
     use verbatim_protocol::peer::window::{Active, Facet, InFront, Topmost, WindowFacts};
 
     use super::{
-        Acceptance, Background, CORE_WINDOW_PREFIX, Named, Request, Requested, SHOW_CLASSES,
-        TOAST_PARENT, Why, WhyNot, accept_read, should_accept,
+        Acceptance, Background, CORE_WINDOW_PREFIX, ChangedProperty, Named, Request, Requested,
+        SHOW_CLASSES, TOAST_PARENT, Why, WhyNot, accept_read, should_accept,
     };
 
     const PROCESS: Pid = Pid::of::<40>();
@@ -416,10 +413,10 @@ mod tests {
     fn a_background_value_change_is_accepted_only_with_background_progress_bars_reported() {
         let facts = background("msctls_progress32");
         assert_eq!(
-            accept(Named::ValueChange, Some(&facts), true),
+            accept(Named::Change(ChangedProperty::Value), Some(&facts), true),
             Acceptance::Accepted(Why::BackgroundProgress)
         );
-        assert!(refused(Named::ValueChange, &facts));
+        assert!(refused(Named::Change(ChangedProperty::Value), &facts));
         // The setting accepts no other event.
         assert_eq!(
             accept(Named::GainFocus, Some(&facts), true),
@@ -581,7 +578,7 @@ mod tests {
             let mut facts = background("#32768");
             facts.topmost = topmost;
             assert_eq!(
-                accept(Named::NameChange, Some(&facts), false),
+                accept(Named::Change(ChangedProperty::Name), Some(&facts), false),
                 Acceptance::Accepted(Why::Topmost),
                 "{topmost:?}"
             );

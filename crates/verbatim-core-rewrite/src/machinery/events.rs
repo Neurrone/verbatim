@@ -16,15 +16,12 @@ use super::commands::AncestryNode;
 use super::cx::Cx;
 use super::event::{Event, EventObject, Said};
 use super::failure::GaveUp;
-use super::named::Named;
+use super::named::{ChangedProperty, Named};
 use super::queue::last_focus::SentTo;
 use super::queue::{Entry as Queued, Running};
 use super::reducer::{Decision, Defect, Dropped, PlanFault};
 use super::started::StartedPlace;
-use super::what::{
-    self, Carried, DescriptionChange, NameChange, On, RunKind, Runnable, StateChange, ValueChange,
-    What, kept_behaviours,
-};
+use super::what::{self, Carried, On, RunKind, Runnable, What, kept_behaviours};
 use crate::core::Core;
 use crate::features::announcement::Rewrite;
 use crate::features::{self, events as lists};
@@ -348,29 +345,16 @@ pub(crate) enum HookAnswer {
 /// An event a hook hands on: its kind and control.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HandedOn {
-    kind: HandedKind,
+    kind: ChangedProperty,
     to: HandedTo,
 }
 
 impl HandedOn {
     /// The event of `kind` on `to`.
     #[must_use]
-    pub const fn new(kind: HandedKind, to: HandedTo) -> Self {
+    pub const fn new(kind: ChangedProperty, to: HandedTo) -> Self {
         Self { kind, to }
     }
-}
-
-/// The kinds a hook may hand on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HandedKind {
-    /// A state change.
-    StateChange,
-    /// A name change.
-    NameChange,
-    /// A value change.
-    ValueChange,
-    /// A description change.
-    DescriptionChange,
 }
 
 /// The control of an event a hook hands on.
@@ -521,6 +505,20 @@ impl Cx {
     /// The number of the event whose entries run.
     pub(in crate::machinery) const fn running(&self) -> Option<u32> {
         self.nesting.running
+    }
+}
+
+impl Start {
+    /// Runs an event of kind `E` about `on` as the call it names.
+    pub(in crate::machinery) async fn run<E: Runnable>(
+        self,
+        cx: &mut Cx,
+        on: &On,
+    ) -> Result<(), Ended> {
+        match self {
+            Self::Top => cx.run_event::<E>(on).await,
+            Self::Control => cx.run_control_handlers::<E>(on).await,
+        }
     }
 }
 
@@ -689,7 +687,7 @@ async fn call_hooks<E: Carried>(
             HookAnswer::Rewrite(rewrite) => {
                 if let Some(presented) = data.presented_mut() {
                     presented.rewrite(rewrite);
-                    what::reported(cx, on, |reported| data.diff(reported));
+                    data.judge_by(what::reported(cx, on));
                 }
             }
             HookAnswer::HandOn {
@@ -723,20 +721,7 @@ async fn hand_on(cx: &mut Cx, on: &On, handed: HandedOn, start: Start) -> Result
             None => return Ok(()),
         },
     };
-    match handed.kind {
-        HandedKind::StateChange => run_as::<StateChange>(cx, to, start).await,
-        HandedKind::NameChange => run_as::<NameChange>(cx, to, start).await,
-        HandedKind::ValueChange => run_as::<ValueChange>(cx, to, start).await,
-        HandedKind::DescriptionChange => run_as::<DescriptionChange>(cx, to, start).await,
-    }
-}
-
-/// Runs an event of kind `E` as the call `start` names.
-async fn run_as<E: Runnable>(cx: &mut Cx, on: &On, start: Start) -> Result<(), Ended> {
-    match start {
-        Start::Top => cx.run_event::<E>(on).await,
-        Start::Control => cx.run_control_handlers::<E>(on).await,
-    }
+    handed.kind.run(cx, to, start).await
 }
 
 /// The job of an event: one a reader told, about its control or about the
@@ -827,7 +812,7 @@ fn on_ancestry(cx: &Cx, event: Event<On>) -> Event<On> {
     };
     let of_states = matches!(
         event.named(),
-        Named::StateChange
+        Named::Change(ChangedProperty::States)
             | Named::Selection
             | Named::SelectionAdd
             | Named::SelectionRemove
@@ -836,7 +821,9 @@ fn on_ancestry(cx: &Cx, event: Event<On>) -> Event<On> {
     // NVDA says these of the focus alone (1403 to 1419).
     let focus_alone = matches!(
         event.named(),
-        Named::NameChange | Named::ValueChange | Named::DescriptionChange
+        Named::Change(
+            ChangedProperty::Name | ChangedProperty::Value | ChangedProperty::Description
+        )
     );
     if !of_states && !focus_alone {
         return event;
@@ -847,7 +834,7 @@ fn on_ancestry(cx: &Cx, event: Event<On>) -> Event<On> {
         Some(AncestryNode::Ancestor(_)) if focus_alone => event,
         // Its text changed, and nothing of it is said.
         Some(_)
-            if event.named() == Named::ValueChange
+            if event.named() == Named::Change(ChangedProperty::Value)
                 && cx.read(|core| core.focus.is_unported_text()) =>
         {
             event
@@ -863,22 +850,16 @@ fn on_ancestry(cx: &Cx, event: Event<On>) -> Event<On> {
 /// the value that arrives with it for nothing (`UIAHandler/__init__.py` 973).
 /// `None` for any other event, and for a change of the value of an edit field,
 /// whose handler says nothing of it (`editable_text::value_change`).
-fn read_now(cx: &Cx, event: &Event<On>) -> Option<RunKind> {
+fn read_now(cx: &Cx, event: &Event<On>) -> Option<ChangedProperty> {
     let (Said::Win(_) | Said::Uia(UiaEvent::PropertyChanged(_))) = event.said() else {
         return None;
     };
+    let Named::Change(changed) = event.named() else {
+        return None;
+    };
     let kept = kept_behaviours(cx, Some(event.object().ancestry_entry()?))?.known()?;
-    let changed = [
-        (Named::StateChange, RunKind::StateChange),
-        (Named::NameChange, RunKind::NameChange),
-        (Named::ValueChange, RunKind::ValueChange),
-        (Named::DescriptionChange, RunKind::DescriptionChange),
-    ];
-    let (named, kind) = changed
-        .into_iter()
-        .find(|(named, _)| *named == event.named())?;
-    let is_text = named == Named::ValueChange && kept.has(Is::EditableText);
-    (!is_text).then_some(kind)
+    let is_text = changed == ChangedProperty::Value && kept.has(Is::EditableText);
+    (!is_text).then_some(changed)
 }
 
 /// A told event: its data made at its turn, then its list from the top. A
@@ -886,8 +867,8 @@ fn read_now(cx: &Cx, event: &Event<On>) -> Option<RunKind> {
 async fn told(mut cx: Cx, event: Event<On>) -> Result<(), GaveUp> {
     #[cfg(any(test, feature = "sim"))]
     features::probe::took(&mut cx, &event);
-    if let Some(change) = read_now(&cx, &event) {
-        return raised::run(&mut cx, change, event.object()).await;
+    if let Some(changed) = read_now(&cx, &event) {
+        return raised::run(&mut cx, RunKind::Change(changed), event.object()).await;
     }
     let Some((behaviours, what)) = What::told(&mut cx, &event) else {
         return Ok(());

@@ -13,41 +13,23 @@ use std::num::NonZeroU32;
 
 use verbatim_model::{Message, Role, State, StateSet};
 
-use super::{Allowed, Fetched, Presented, Reason, Said, TextContent, Values};
+use super::{Allowed, Fetched, Presented, Reason, TextContent, Values};
+use crate::machinery::named::ChangedProperty;
 use crate::machinery::speech::Span;
 
 impl Allowed {
     /// Only the one property a change says, as NVDA's change handlers call
     /// `speakObjectProperties` with that property alone
-    /// (`NVDAObjects/__init__.py` 1341 to 1419). A whole object allows what
-    /// [`allowed`] gives.
-    pub(super) const fn only(said: Said) -> Self {
-        let none = Self {
-            name: false,
-            role: false,
-            value: false,
-            states: false,
-            description: false,
-            shortcut: false,
-            position: false,
-            level: false,
-        };
-        match said {
-            Said::Object | Said::ObjectSelectedAlone => none,
-            Said::Name => Self { name: true, ..none },
-            Said::Value => Self {
-                value: true,
-                ..none
-            },
-            Said::States => Self {
-                states: true,
-                ..none
-            },
-            Said::Description => Self {
-                description: true,
-                ..none
-            },
+    /// (`NVDAObjects/__init__.py` 1341 to 1419).
+    pub(super) fn only(changed: ChangedProperty) -> Self {
+        let mut only = Self::default();
+        match changed {
+            ChangedProperty::States => only.states = true,
+            ChangedProperty::Name => only.name = true,
+            ChangedProperty::Value => only.value = true,
+            ChangedProperty::Description => only.description = true,
         }
+        only
     }
 }
 

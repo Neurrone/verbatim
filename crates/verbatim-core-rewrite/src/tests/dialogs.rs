@@ -398,7 +398,8 @@ fn a_dialog_outside_the_ancestry_read_for_an_event_is_walked_from_its_window() {
     #[expect(clippy::unused_async, reason = "a script is a list's handler")]
     async fn says(cx: &mut Cx, data: &dyn std::any::Any) -> Result<Verdict, Ended> {
         let change = data.downcast_ref::<crate::DescriptionChange>();
-        cx.say(format!("{:?}", change.expect("a description change").now()));
+        let change = change.expect("a description change");
+        cx.say(format!("{:?}", change.presented().description()));
         Ok(Verdict::Pass)
     }
     let mut rig = Rig::listening_with(&[APP]);

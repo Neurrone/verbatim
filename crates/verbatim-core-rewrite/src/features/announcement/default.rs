@@ -6,15 +6,14 @@
 //! `Result` is the shape of a list's handler.
 
 use verbatim_model::Role;
+use verbatim_model::property::props;
 
 use super::presentation::presentable;
 use super::{Reason, Said, speak, speak_focus};
 use crate::machinery::cx::Cx;
 use crate::machinery::events::{Ended, Verdict};
-use crate::machinery::what::{
-    DescriptionChange, Entered, Gained, NameChange, On, Selection, SelectionAdd, SelectionRemove,
-    SelectionWithin, StateChange, ValueChange,
-};
+use crate::machinery::named::ChangedProperty;
+use crate::machinery::what::{ChangeOf, Changing, Entered, Gained, On, StateChange};
 
 /// `event_gainFocus` and `reportFocus`, 1365 to 1370 and 1204 to 1206.
 ///
@@ -56,7 +55,13 @@ const fn in_focus(on: &On) -> bool {
 #[expect(clippy::missing_errors_doc, reason = "it never fails")]
 pub async fn state_change(cx: &mut Cx, on: &On, change: &StateChange) -> Result<Verdict, Ended> {
     if in_focus(on) {
-        speak(cx, on, change.presented(), Reason::Change, Said::States);
+        speak(
+            cx,
+            on,
+            change.presented(),
+            Reason::Change,
+            Said::Only(ChangedProperty::States),
+        );
     }
     Ok(Verdict::Pass)
 }
@@ -71,68 +76,45 @@ async fn as_state_change(cx: &mut Cx, on: &On) -> Result<Verdict, Ended> {
     Ok(Verdict::Pass)
 }
 
-/// `event_selection`, 1308 to 1339.
+/// `event_selection`, 1308 to 1339, and those of the other selection kinds
+/// (`NVDAObjects/IAccessible/__init__.py` 2086 to 2093).
 ///
 /// # Errors
 ///
-/// The change of states', as for each of the three below.
+/// The change of states'.
 // TODO(port): the item selected in a list the focus controls (1314 to 1338),
 // with `controllerFor`.
-pub async fn selection(cx: &mut Cx, on: &On, _: &Selection) -> Result<Verdict, Ended> {
+pub async fn selection<E>(cx: &mut Cx, on: &On, _: &E) -> Result<Verdict, Ended> {
     as_state_change(cx, on).await
 }
 
-/// `event_selectionAdd` (`NVDAObjects/IAccessible/__init__.py` 2086 to 2087).
-#[expect(clippy::missing_errors_doc, reason = "as `selection`")]
-pub async fn selection_add(cx: &mut Cx, on: &On, _: &SelectionAdd) -> Result<Verdict, Ended> {
-    as_state_change(cx, on).await
-}
+// Each kind's entry goes by its own name in the log.
+pub use selection as selection_add;
+pub use selection as selection_remove;
+pub use selection as selection_within;
 
-/// `event_selectionRemove` (2089 to 2090).
-#[expect(clippy::missing_errors_doc, reason = "as `selection`")]
-pub async fn selection_remove(cx: &mut Cx, on: &On, _: &SelectionRemove) -> Result<Verdict, Ended> {
-    as_state_change(cx, on).await
-}
+/// A property whose new value is all that its change says, where a change of
+/// states says those gained and lost.
+pub trait SaidAlone: Changing {}
 
-/// `event_selectionWithIn` (2092 to 2093).
-#[expect(clippy::missing_errors_doc, reason = "as `selection`")]
-pub async fn selection_within(cx: &mut Cx, on: &On, _: &SelectionWithin) -> Result<Verdict, Ended> {
-    as_state_change(cx, on).await
-}
+impl SaidAlone for props::Name {}
+impl SaidAlone for props::Value {}
+impl SaidAlone for props::Description {}
 
-/// `event_valueChange`, 1403 to 1407: the focus's new value.
+/// `event_valueChange`, `event_nameChange` and `event_descriptionChange`, 1403
+/// to 1419: the focus's new value, name or description.
 #[expect(clippy::missing_errors_doc, reason = "it never fails")]
-pub async fn value_change(cx: &mut Cx, on: &On, change: &ValueChange) -> Result<Verdict, Ended> {
-    if matches!(on, On::Focus(_)) {
-        speak(cx, on, change.presented(), Reason::Change, Said::Value);
-    }
-    Ok(Verdict::Pass)
-}
-
-/// `event_nameChange`, 1409 to 1413: the focus's new name.
-#[expect(clippy::missing_errors_doc, reason = "it never fails")]
-pub async fn name_change(cx: &mut Cx, on: &On, change: &NameChange) -> Result<Verdict, Ended> {
-    if matches!(on, On::Focus(_)) {
-        speak(cx, on, change.presented(), Reason::Change, Said::Name);
-    }
-    Ok(Verdict::Pass)
-}
-
-/// `event_descriptionChange`, 1415 to 1419: the focus's new description.
-#[expect(clippy::missing_errors_doc, reason = "it never fails")]
-pub async fn description_change(
+pub async fn value_change<P: SaidAlone>(
     cx: &mut Cx,
     on: &On,
-    change: &DescriptionChange,
+    change: &ChangeOf<P>,
 ) -> Result<Verdict, Ended> {
     if matches!(on, On::Focus(_)) {
-        speak(
-            cx,
-            on,
-            change.presented(),
-            Reason::Change,
-            Said::Description,
-        );
+        let said = Said::Only(P::CHANGED);
+        speak(cx, on, change.presented(), Reason::Change, said);
     }
     Ok(Verdict::Pass)
 }
+
+pub use value_change as name_change;
+pub use value_change as description_change;
