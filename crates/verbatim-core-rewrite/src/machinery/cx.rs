@@ -16,19 +16,20 @@ use verbatim_protocol::cause::Cause;
 #[cfg(test)]
 use verbatim_protocol::peer::OutpostTell;
 use verbatim_protocol::peer::plan::{Prepared, of_event, of_token};
-use verbatim_protocol::peer::step::{Found, Heard};
+use verbatim_protocol::peer::step::{Found, Heard, Step};
 use verbatim_protocol::peer::walk::WalkStop;
 use verbatim_protocol::peer::{
-    Answers, Asks, NodeApi, NodeRef, NotRead, PropertySet, Time, Unanswered,
+    Answers, Asks, NodeApi, NodeRef, NotRead, PropertySet, StepFailed, Subject, Time, Unanswered,
 };
 
 use super::as_of::{AsOf, JudgesIs, JudgesStill};
 use super::commands::{Chord, Emulated};
+use super::control::{ControlRef, NodePlan};
 use super::drain::{Drain, drain_unsorted};
 use super::event::EventElement;
 use super::events::Nesting;
 use super::failure::{KeyEffect, NeverSent, WorkFailed};
-use super::focus::{AncestorNode, FocusCommit, FocusHandle, FocusPlan};
+use super::focus::{AncestorNode, FocusCommit, FocusHandle, FocusNode};
 use super::kinds::Kind;
 #[cfg(any(test, feature = "sim"))]
 use super::links::Peer;
@@ -538,10 +539,10 @@ impl Cx {
     #[track_caller]
     pub(crate) fn caret_pass(
         &mut self,
-        question: FocusPlan,
+        question: NodePlan,
     ) -> impl Future<Output = Result<Answers, KeyEffect>> {
         let at = Location::caller();
-        let (about, _of, question) = question.prepare();
+        let (about, question) = question.prepare();
         self.wait(true, move |shared, turn, answer| {
             shared.caret_pass(turn, at, about, question, answer);
         })
@@ -577,24 +578,31 @@ impl Cx {
         Unkept { cx, ticket }
     }
 
-    /// Asks the focus `asked` is about, and goes on. The outcome becomes the
-    /// job that `then` gives, whose ticket only
-    /// [`UnkeptFocus::keep_for`] keeps, so that the next commit of another
-    /// control drops it and its job.
-    pub fn call_focus<J: Into<Job>>(
+    /// Asks the focus `of` the steps that `ask` adds, and goes on. The outcome
+    /// becomes the job that `then` gives, from it and what `ask` gave, such as
+    /// the steps' handles. Only [`UnkeptFocus::keep_for`] keeps its ticket, so
+    /// that the next commit of another control drops it and its job.
+    ///
+    /// # Errors
+    ///
+    /// Why `ask` could add no step, and nothing is asked.
+    pub fn call_focus<A: Send + 'static, J: Into<Job>>(
         &mut self,
-        asked: FocusPlan,
-        then: impl FnOnce(Result<Answers, Unanswered>) -> J + Send + 'static,
-    ) -> UnkeptFocus<'_> {
-        let (about, of, asked) = asked.prepare();
-        let then = move |outcome| then(outcome).into();
+        of: &FocusNode,
+        ask: impl FnOnce(&mut NodePlan) -> Result<A, StepFailed>,
+        then: impl FnOnce(A, Result<Answers, Unanswered>) -> J + Send + 'static,
+    ) -> Result<UnkeptFocus<'_>, StepFailed> {
+        let mut plan = of.plan();
+        let steps = ask(&mut plan)?;
+        let (about, asked) = plan.prepare();
+        let then = move |outcome| then(steps, outcome).into();
         let ticket = self.with_turn(true, |shared, turn| {
             let trace = turn.borrow().trace();
             shared.call(trace, about, asked, then)
         });
         let cx = Lent(self);
         let of = of.commit();
-        UnkeptFocus { cx, ticket, of }
+        Ok(UnkeptFocus { cx, ticket, of })
     }
 
     /// Watches `node` for the events of `group`, each of which becomes the job
@@ -697,15 +705,37 @@ impl Cx {
         self.pose(Location::caller(), about.into(), asked.prepare())
     }
 
-    /// Asks the focus `asked` is about, and waits for the answer: an error
-    /// says why there is none.
+    /// Asks the node `asked` is about, and waits for the answer: an error says
+    /// why there is none, "not there", unsent, once the node's reader has ended.
     #[track_caller]
-    pub fn ask_focus(
+    pub fn ask_node(
         &mut self,
-        asked: FocusPlan,
+        asked: NodePlan,
     ) -> impl Future<Output = Result<Answers, Unanswered>> {
-        let (about, _of, asked) = asked.prepare();
+        let (about, asked) = asked.prepare();
         self.pose(Location::caller(), about, asked)
+    }
+
+    /// Asks one step of the focus, such as the read of a property, and waits
+    /// for what it answers.
+    #[track_caller]
+    pub(crate) fn one<S: Step + Send + 'static>(
+        &mut self,
+        focus: &FocusNode,
+        step: impl FnOnce(Subject<NodeRef>) -> S,
+    ) -> impl Future<Output = Result<S::Answer, NotRead>> {
+        self.one_of(focus.control(), step)
+    }
+
+    /// As [`Self::one`], of any `control` the machinery holds.
+    #[track_caller]
+    pub(in crate::machinery) fn one_of<S: Step + Send + 'static>(
+        &mut self,
+        control: &ControlRef,
+        step: impl FnOnce(Subject<NodeRef>) -> S,
+    ) -> impl Future<Output = Result<S::Answer, NotRead>> {
+        let node = control.node();
+        self.ask(node, step(Subject::from(node)))
     }
 
     /// Asks the machinery's own request about `about`.

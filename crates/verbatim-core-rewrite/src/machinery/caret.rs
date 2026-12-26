@@ -10,13 +10,14 @@ use std::time::Duration;
 use verbatim_model::{Compared, TextUnit, had_effect};
 use verbatim_protocol::peer::batch::Order;
 use verbatim_protocol::peer::batch::{EffectTest, Point, PointOf, SelectionEdge};
-use verbatim_protocol::peer::step::{Caret, ComparePoints, ReadText};
-use verbatim_protocol::peer::{Baseline, CoreRef, StepFailed, Subject, TextNodeRef, Unanswered};
+use verbatim_protocol::peer::step::ComparePoints;
+use verbatim_protocol::peer::{Answers, Baseline, CoreRef, StepFailed, Unanswered};
 
+use super::control::NodePlan;
 use super::cx::Cx;
 use super::drain::Drain;
 use super::failure::{GaveUp, KeyEffect};
-use super::focus::{FocusNode, FocusPlan};
+use super::focus::FocusNode;
 use super::what::{self, TextChange};
 use crate::machinery::queue::Jobs;
 
@@ -194,6 +195,14 @@ struct Pass {
     moved: bool,
 }
 
+impl Pass {
+    /// It found no caret.
+    const NOTHING: Self = Self {
+        at: None,
+        moved: false,
+    };
+}
+
 /// Reads the caret of `on` and compares it with `start`: the caret's move,
 /// NVDA's bookmark compare (127 to 137), and Verbatim's further evidence,
 /// the selection's far end and the characters beside the caret (`docs/parity/text.md`, "What counts as a caret key's evidence"). A read that finds no caret finds
@@ -206,13 +215,10 @@ async fn pass(cx: &mut Cx, on: &FocusNode, start: &CaretStart) -> Result<Pass, G
     let mut plan = on.plan();
     // A focus with no text a step reads has no caret to find, as the
     // reader's refusal of the read finds none.
-    let Ok(caret) = plan.about_text(caret_of) else {
-        return Ok(Pass {
-            at: None,
-            moved: false,
-        });
+    let Ok(caret) = plan.caret() else {
+        return Ok(Pass::NOTHING);
     };
-    let compare = |plan: &mut FocusPlan, of, end| -> Result<_, GaveUp> {
+    let compare = |plan: &mut NodePlan, of, end| -> Result<_, GaveUp> {
         let point = plan.point(&caret, of)?;
         let than = Point::Baseline {
             baseline: (&start.baseline).into(),
@@ -227,31 +233,13 @@ async fn pass(cx: &mut Cx, on: &FocusNode, start: &CaretStart) -> Result<Pass, G
     let first = compare(&mut plan, PointOf::SelectionStart, SelectionEdge::Start)?;
     let last = compare(&mut plan, PointOf::SelectionEnd, SelectionEdge::End)?;
     let line_at = plan.point(&caret, PointOf::Caret)?;
-    let line = plan.about_text(|subject| read(subject, line_at, TextUnit::Line))?;
-    let mut got = match cx.caret_pass(plan).await {
-        Ok(got) => got,
-        // The pass found nothing: the element is gone or the user left it;
-        // the next pass's tests see what came instead.
-        Err(KeyEffect::Unanswered(Unanswered::NotThere | Unanswered::Left)) => {
-            return Ok(Pass {
-                at: None,
-                moved: false,
-            });
-        }
-        Err(
-            why @ (KeyEffect::Unanswered(
-                Unanswered::NotResponding | Unanswered::ReaderEnded | Unanswered::Malformed,
-            )
-            | KeyEffect::KeySent
-            | KeyEffect::NeverSent
-            | KeyEffect::Withdrawn),
-        ) => return Err(why.into()),
+    let line = plan.unit(line_at, TextUnit::Line)?;
+    // Of a pass that found nothing, the next pass's tests see what came instead.
+    let Some(mut got) = passed(cx, plan).await? else {
+        return Ok(Pass::NOTHING);
     };
     let Ok(now) = got.get(caret) else {
-        return Ok(Pass {
-            at: None,
-            moved: false,
-        });
+        return Ok(Pass::NOTHING);
     };
     // A bookmark that differs is a move (127 to 137): a comparison the
     // provider refused is of two texts, so the bookmarks differ; one that
@@ -300,11 +288,22 @@ pub async fn read_caret(cx: &mut Cx, on: &FocusNode) -> Result<Option<CaretAt>, 
     let mut plan = on.plan();
     // A focus with no text a step reads has no caret, as the reader's
     // refusal of the read finds none.
-    let Ok(caret) = plan.about_text(caret_of) else {
+    let Ok(caret) = plan.caret() else {
         return Ok(None);
     };
+    let got = passed(cx, plan).await?;
+    Ok(got.and_then(|mut got| Some(CaretAt(got.get(caret).ok()?.held))))
+}
+
+/// The answers of the pass `plan`, `None` when it found nothing: the element is
+/// gone, or the user left it.
+///
+/// # Errors
+///
+/// The ask's failure that ends the wait.
+async fn passed(cx: &mut Cx, plan: NodePlan) -> Result<Option<Answers>, KeyEffect> {
     match cx.caret_pass(plan).await {
-        Ok(mut got) => Ok(got.get(caret).ok().map(|now| CaretAt(now.held))),
+        Ok(got) => Ok(Some(got)),
         Err(KeyEffect::Unanswered(Unanswered::NotThere | Unanswered::Left)) => Ok(None),
         Err(
             why @ (KeyEffect::Unanswered(
@@ -314,27 +313,5 @@ pub async fn read_caret(cx: &mut Cx, on: &FocusNode) -> Result<Option<CaretAt>, 
             | KeyEffect::NeverSent
             | KeyEffect::Withdrawn),
         ) => Err(why),
-    }
-}
-
-/// The caret of `subject`.
-const fn caret_of(subject: Subject<TextNodeRef>) -> Caret {
-    Caret {
-        subject,
-        char_offset: false,
-    }
-}
-
-/// One `unit` of `subject`'s text from `at`.
-const fn read(subject: Subject<TextNodeRef>, at: Point, unit: TextUnit) -> ReadText {
-    ReadText {
-        subject,
-        at,
-        unit,
-        movement: None,
-        count: 1,
-        whole: false,
-        trim: false,
-        char_offset: false,
     }
 }

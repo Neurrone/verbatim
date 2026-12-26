@@ -486,12 +486,13 @@ fn a_late_result_for_a_detached_focus_is_dropped_and_logged() {
     assert_eq!(held(&mut rig), detached);
     // The question waits for the reader.
     rig.does(move |cx| {
-        let mut asked = focus.plan();
-        asked
-            .about_action(|subject| step::Activate { subject })
-            .expect("the focus has an action");
-        cx.call_focus(asked, probe::answered)
-            .keep_for(FocusSlot::Probe);
+        cx.call_focus(
+            &focus,
+            |asked| asked.about_action(|subject| step::Activate { subject }),
+            |_act, got| probe::answered(got),
+        )
+        .expect("the focus has an action")
+        .keep_for(FocusSlot::Probe);
     })
     .nothing();
     assert_eq!(

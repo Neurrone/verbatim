@@ -8,6 +8,7 @@ use verbatim_protocol::peer::{AppFailure, Identity, NodeApi, NodeWindow};
 use super::{Ancestry, Instance, Kept};
 use crate::features::announcement::{Presented, Reported, Shape};
 use crate::features::{FocusRead, Placed};
+use crate::machinery::control::ControlRef;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::object::Object;
 use crate::machinery::settings::AppName;
@@ -335,9 +336,9 @@ impl AncestryEntry {
         self.composed.behaviours().has(Is::Desktop)
     }
 
-    /// Its identity, for the commit to watch its node by.
-    pub(in crate::machinery) fn identity(&self) -> Option<Identity> {
-        self.identity.clone()
+    /// The control it is, with `node`.
+    pub(super) fn control<N>(&self, node: N) -> ControlRef<N> {
+        ControlRef::new(self.identity.clone(), self.window.clone(), node)
     }
 
     /// What the presentability rules read of it: by the API that read it, with UI Automation's content flag or MSAA's address and

@@ -208,7 +208,7 @@ fn reading(rig: &mut Rig) {
                 char_offset: false,
             })
             .expect("the focus has a text");
-        let mut got = cx.ask_focus(question).await?;
+        let mut got = cx.ask_node(question).await?;
         let at = got.get(caret)?.caret;
         let reader = HeldRange::collapsed(TextPos::new(at, 0));
         let node = focus.keep();

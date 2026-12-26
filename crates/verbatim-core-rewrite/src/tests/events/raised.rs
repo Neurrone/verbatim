@@ -588,7 +588,7 @@ fn a_focus_a_job_queues_joins_as_the_last_queued_focus_and_is_committed() {
             verbatim_protocol::peer::step::Read::<crate::features::CandidateRead>::of(subject)
                 .with_node()
         });
-        let found = cx.ask_focus(plan).await?.get(read)?;
+        let found = cx.ask_node(plan).await?.get(read)?;
         let root = found.window.top_level;
         let queued = QueuedObject::of(&found, root, CaretTarget::Judged(CaretEvents::Takes));
         cx.queue_focus(queued, found.node);

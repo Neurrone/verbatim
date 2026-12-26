@@ -44,7 +44,7 @@ pub(super) fn reading(rig: &mut Rig) -> Did {
                 char_offset: false,
             })
             .expect("the focus has a text");
-        let mut got = cx.ask_focus(question).await?;
+        let mut got = cx.ask_node(question).await?;
         let at = got.get(caret)?.caret;
         let reader = HeldRange::collapsed(TextPos::new(at, 0));
         let node = focus.keep();
@@ -120,8 +120,7 @@ fn a_commit_leaves_say_all_reading_its_kept_node() {
             let node = cx.read(|core| core.features.say_all.node().map(KeptNode::plan));
             let mut plan = node.expect("say-all reads");
             plan.about(verbatim_protocol::peer::step::Read::<crate::probe::Nothing>::of);
-            let (about, plan) = plan.asked();
-            let asked = cx.ask(about, plan).await;
+            let asked = cx.ask_node(plan).await;
             cx.say(format!("{:?}", asked.map(|_| ())));
             Ok(())
         }),
@@ -144,8 +143,7 @@ fn a_question_about_its_node_once_the_reader_ended_is_answered_not_there_unsent(
             let node = cx.read(|core| core.features.say_all.node().map(KeptNode::plan));
             let mut plan = node.expect("say-all reads");
             plan.about(verbatim_protocol::peer::step::Read::<crate::probe::Nothing>::of);
-            let (about, plan) = plan.asked();
-            let asked = cx.ask(about, plan).await;
+            let asked = cx.ask_node(plan).await;
             cx.say(format!("{:?}", asked.map(|_| ())));
             Ok(())
         }),
@@ -205,7 +203,7 @@ fn at_its_last_unit_say_all_finishes_while_its_utterances_are_unspoken() {
                     char_offset: false,
                 })
                 .expect("the focus has a text");
-            let mut got = cx.ask_focus(question).await?;
+            let mut got = cx.ask_node(question).await?;
             let reader = HeldRange::collapsed(TextPos::new(got.get(caret)?.caret, 0));
             let node = focus.keep();
             cx.change(move |core| {
@@ -457,7 +455,7 @@ fn in_one_call_that_starts_say_all_and_speaks_the_stack_is_told_first() {
                     char_offset: false,
                 })
                 .expect("the focus has a text");
-            let mut got = cx.ask_focus(question).await?;
+            let mut got = cx.ask_node(question).await?;
             let reader = HeldRange::collapsed(TextPos::new(got.get(caret)?.caret, 0));
             let node = focus.keep();
             cx.change_and_say(

@@ -14,7 +14,6 @@ mod finding;
 mod foreground;
 mod instance;
 mod judge;
-mod kept;
 mod reading;
 mod record;
 mod text;
@@ -31,12 +30,10 @@ use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::plan::{completion, focus_of, of_msaa_event};
 use verbatim_protocol::peer::walk::Steps;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
-use verbatim_protocol::peer::{
-    CoreRef, EventKind, NodeWindow, ProcessKey, ProcessRun, ProgramOf, Token,
-};
+use verbatim_protocol::peer::{CoreRef, EventKind, ProcessKey, ProcessRun, ProgramOf, Token};
 use verbatim_protocol::peer::{Identity, NodeRef, NotRead, Unanswered};
 #[cfg(any(test, feature = "sim"))]
-use verbatim_protocol::peer::{NodeApi, step::Found};
+use verbatim_protocol::peer::{NodeApi, NodeWindow, step::Found};
 #[cfg(any(test, feature = "sim"))]
 use verbatim_protocol::peer::{PropertyRead, PropertyReads, PropertySet};
 
@@ -45,15 +42,13 @@ pub(crate) use record::EntryFields;
 
 pub(crate) use record::LastSelection;
 pub(crate) use record::Place;
-pub use record::{
-    AncestorNode, CaretFocus, Committed, Focus, FocusCommit, FocusHandle, FocusNode, Review,
-    SoughtFocus,
-};
+pub use record::{AncestorNode, Committed, Focus, FocusCommit, FocusHandle, FocusNode, Review};
 use record::{AncestryEntry, Held, Kept, MOST_ANCESTORS, Next, Reach};
 pub use record::{ReportedAncestry, ReportedEntry, ReportedFocus};
 
 use super::as_of::AsOf;
 use super::commands::{self, SayAllAtPress};
+use super::control::{ControlRef, KeptNode, NodePlan};
 use super::cx::Cx;
 use super::event::{Event, EventElement};
 use super::events::{self, Ended, Refocused, Start};
@@ -76,13 +71,11 @@ pub(super) use candidate::Candidate;
 use candidate::gain_drawn;
 pub(in crate::machinery) use candidate::{Tests, Unforced, candidate, unforced, window_api};
 use cells::Cells;
+pub use finding::CaretFocus;
 use finding::NodeFound;
 use foreground::foreground_steps;
 pub(in crate::machinery) use instance::Instance;
 pub(in crate::machinery) use judge::judge_event;
-pub use kept::{FocusPlan, KeptNode, KeptPlan};
-#[cfg(test)]
-pub(crate) use kept::{action_subject, text_subject};
 use reading::{NarrowRule, read_and_commit, read_no_ancestry};
 pub(crate) use text::FocusText;
 
@@ -182,7 +175,7 @@ struct Lent {
     /// The ancestry's outermost entry, NVDA's `ancestors[1]` with the focus
     /// its last fallback: the foreground object when the window in front
     /// cannot be read.
-    outermost: (Option<Identity>, NodeWindow),
+    outermost: ControlRef<()>,
 }
 
 /// NVDA's focus difference level (`api.py` 120 to 139), as far as the
@@ -219,10 +212,7 @@ impl Shared {
         }
         let ended = matches!(found, NodeFound::ReaderEnded);
         let reach = match found {
-            NodeFound::Node(node) => {
-                let handle = next.handle(commit.focus.identity(), node.clone());
-                self.reach(trace, handle, node, None)
-            }
+            NodeFound::Node(node) => self.reach(trace, &next.found(&commit.focus, node), None),
             NodeFound::Unfound | NodeFound::ReaderEnded => Reach::Unfound,
             NodeFound::Unanswered => Reach::Unanswered(None),
         };
@@ -233,16 +223,16 @@ impl Shared {
         Some(committed)
     }
 
-    /// The focus a write commits, as the event control `handle`, found as
-    /// `node`, watched.
+    /// The focus `focus` that a write commits, watched.
     fn reach(
         &mut self,
         trace: TraceId,
-        handle: FocusHandle,
-        node: NodeRef,
+        focus: &FocusNode,
         selection: Option<LastSelection>,
     ) -> Reach {
-        let watch = self.watch(trace, &node, FollowGroup::Base, Watcher::Focus(handle));
+        let node = focus.control().node().clone();
+        let watcher = Watcher::Focus(focus.handle());
+        let watch = self.watch(trace, &node, FollowGroup::Base, watcher);
         Reach::Watched {
             node,
             watch,
@@ -257,19 +247,14 @@ impl Shared {
     fn reattach(
         &mut self,
         trace: TraceId,
-        detached: &AsOf<Focus, NodeWindow>,
-        identity: Option<Identity>,
+        detached: &FocusHandle,
+        identity: Option<&Identity>,
         node: NodeRef,
     ) {
-        let Some(next) = self.core.focus.next_reattach(detached, identity.as_ref()) else {
+        let Some(next) = self.core.focus.next_reattach(detached, identity) else {
             return;
         };
-        let reach = self.reach(
-            trace,
-            next.handle(identity, node.clone()),
-            node,
-            Some(LastSelection::STARTED),
-        );
+        let reach = self.reach(trace, &next.found(node), Some(LastSelection::STARTED));
         self.core.focus.reattach(next, reach);
     }
 
@@ -279,7 +264,7 @@ impl Shared {
     fn found(
         &mut self,
         trace: TraceId,
-        sought: &SoughtFocus,
+        sought: &finding::SoughtFocus,
         node: Option<NodeRef>,
     ) -> Option<FocusNode> {
         if !self.core.focus.still_sought(sought) {
@@ -289,10 +274,10 @@ impl Shared {
             self.core.focus.sought_ends(Reach::Unfound);
             return None;
         };
-        let handle = sought.found(node.clone());
-        let reach = self.reach(trace, handle, node, Some(LastSelection::STARTED));
+        let found = sought.found(node);
+        let reach = self.reach(trace, &found, Some(LastSelection::STARTED));
         self.core.focus.sought_ends(reach);
-        self.core.focus.node()
+        Some(found)
     }
 
     /// Keeps a late result about the focus `of` in `slot`, or drops it.
@@ -601,19 +586,20 @@ async fn reattach(mut cx: Cx, run: ProcessRun) -> Result<(), GaveUp> {
     let Some((detached, api)) = detached else {
         return Ok(());
     };
+    let window = detached.control().window();
     let asked = match api {
         Backend::Uia => focus_of::<()>(),
         Backend::Msaa => {
-            of_msaa_event::<()>(with_focus::client(detached.window()), Redirect::FocusChain)
+            of_msaa_event::<()>(with_focus::client(window.handle), Redirect::FocusChain)
         }
     };
-    let found = cx.ask_prepared(detached.asked(), asked).await;
+    let found = cx.ask_prepared(Thing::from(window), asked).await;
     let Ok(found) = found else {
         return Ok(());
     };
     cx.with_turn(true, |shared, turn| {
         let trace = turn.borrow().trace();
-        shared.reattach(trace, &detached, found.identity, found.node);
+        shared.reattach(trace, &detached, found.identity.as_ref(), found.node);
     });
     Ok(())
 }
@@ -957,8 +943,7 @@ const _: () = {
     sent::<FocusHandle>();
     sent::<FocusNode>();
     sent::<AncestorNode>();
-    sent::<FocusPlan>();
+    sent::<NodePlan>();
     sent::<KeptNode>();
-    sent::<KeptPlan>();
     sent::<Review>();
 };

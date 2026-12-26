@@ -843,7 +843,7 @@ fn a_caret_command_leaves_say_all_to_read_on_when_the_profile_lets_it_skim() {
             let on = core.focus().node().expect("a focus");
             let reading = SayAllAtPress::Running(SayAllMode::Caret);
             let press = Pressed::stamped(&editable_text::COMMANDS[0], reading);
-            editable_text::Job::of(on, TextUnit::Line, press)
+            editable_text::Job::of(&on, TextUnit::Line, press)
         });
         let key = super::keys::held(1, rig.now);
         assert_eq!(

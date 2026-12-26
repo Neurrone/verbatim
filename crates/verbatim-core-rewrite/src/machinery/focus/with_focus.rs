@@ -147,8 +147,7 @@ async fn in_open_menu(cx: &mut Cx) -> bool {
     let Some(menu) = menu else {
         return false;
     };
-    let asked = Read::<CandidateRead>::of(menu.subject());
-    let Ok(read) = cx.ask(menu.thing(), asked).await else {
+    let Ok(read) = cx.one(&menu, Read::<CandidateRead>::of).await else {
         return false;
     };
     read.states().or_empty().is_some_and(|states| {

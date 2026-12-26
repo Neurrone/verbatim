@@ -68,7 +68,7 @@ async fn asks(cx: &mut Cx, _on: &On, _: &dyn Any) -> Result<Verdict, Ended> {
     asked
         .about_action(|subject| step::Activate { subject })
         .expect("the focus has an action");
-    cx.ask_focus(asked).await.map_err(GaveUp::from)?;
+    cx.ask_node(asked).await.map_err(GaveUp::from)?;
     Ok(Verdict::Pass)
 }
 

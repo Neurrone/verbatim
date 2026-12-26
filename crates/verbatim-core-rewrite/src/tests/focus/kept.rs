@@ -57,12 +57,13 @@ fn a_late_result_for_an_older_commit_is_dropped_and_logged() {
         rig.does(|cx| {
             let older = cx.read(|core| core.focus().node()).expect("a focus");
             cx.change(|core| core.commit_focus_fixture(None, fixtures::window(1)));
-            let mut asked = older.plan();
-            asked
-                .about_action(|subject| step::Activate { subject })
-                .expect("the focus has an action");
-            cx.call_focus(asked, probe::answered)
-                .keep_for(FocusSlot::Probe);
+            cx.call_focus(
+                &older,
+                |asked| asked.about_action(|subject| step::Activate { subject }),
+                |_act, got| probe::answered(got),
+            )
+            .expect("the focus has an action")
+            .keep_for(FocusSlot::Probe);
         }),
         ["ask 40 Activate", "cancel 40 Withdrawn Withdrawn"]
     );

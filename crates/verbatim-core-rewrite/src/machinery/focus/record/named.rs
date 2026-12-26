@@ -2,13 +2,14 @@
 //! names, and what a change's read reaches it by.
 
 use verbatim_model::objects::EventIds;
-use verbatim_protocol::peer::{Identity, NodeApi, NodeRef};
+use verbatim_protocol::peer::{Identity, NodeApi};
 
 use super::ancestry::AncestryEntry;
 use super::kept_facts::Place;
 use super::{Focus, Kept, Now, Reach};
 use crate::machinery::as_of::AsOf;
 use crate::machinery::commands::AncestryNode;
+use crate::machinery::control::{ControlRef, Reached};
 use crate::machinery::foreground::Foreground;
 
 impl Focus {
@@ -60,12 +61,12 @@ impl Focus {
             .is_some_and(|ancestry| ancestry.focus().unported_text)
     }
 
-    /// The API that the ancestry entry `at` was read through, and its node when
-    /// one is kept, while its commit is held.
+    /// The API that the ancestry entry `at` was read through, and its control,
+    /// while its commit is held.
     pub(in crate::machinery) fn reached_at(
         &self,
         at: &AsOf<Self, Place>,
-    ) -> Option<(NodeApi, Option<NodeRef>)> {
-        Some((self.entry(at)?.api, self.node_at(at)))
+    ) -> Option<(NodeApi, ControlRef<Reached>)> {
+        Some((self.entry(at)?.api, self.control_at(at)?))
     }
 }

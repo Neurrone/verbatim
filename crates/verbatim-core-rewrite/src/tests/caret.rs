@@ -55,7 +55,7 @@ fn pressed_in(mut rig: Rig) -> Rig {
     let job = rig.read(|core| {
         let on = core.focus().node().expect("a focus");
         let press = Pressed::stamped(&editable_text::COMMANDS[0], SayAllAtPress::NotRunning);
-        editable_text::Job::of(on, TextUnit::Line, press)
+        editable_text::Job::of(&on, TextUnit::Line, press)
     });
     let key = super::keys::held_by_the_hook(&rig, 1);
     assert_eq!(
@@ -209,7 +209,7 @@ fn a_classic_edits_caret_key_reads_its_object_and_says_the_line() {
         let job = rig.read(|core| {
             let on = core.focus().node().expect("a focus");
             let press = Pressed::stamped(&editable_text::COMMANDS[0], SayAllAtPress::NotRunning);
-            editable_text::Job::of(on, TextUnit::Line, press)
+            editable_text::Job::of(&on, TextUnit::Line, press)
         });
         let key = super::keys::held_by_the_hook(&rig, 1);
         assert_eq!(

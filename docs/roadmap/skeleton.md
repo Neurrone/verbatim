@@ -57,7 +57,7 @@ Waiting for Dickson, beyond this phase:
 
 The representation is designed first, then this read is built. What is spoken from it, tables, selection and lists stay in [text, editing and native lists](text.md#text-with-controls-and-formatting).
 
-- [x] Text read together with its controls and formatting, a sequence of texts and the starts, ends and changes of fields (`getTextWithFields`, `nvda/source/textInfos/__init__.py:449`). [Its design](../design/rewrite/text-with-formatting.md) is approved (Dickson, 2026-12-25): a request of its own, `ReadTextWithFormatting`, asked of UI Automation alone, with `ReadRangeWithFormatting` added in browse mode; its answer one flat list of text and controls, which code and extensions can walk as a tree; asked at the caret and the focus (`FocusPlan::spoken_text`, `crates/verbatim-core-rewrite/src/machinery/focus/kept.rs`), by a remote program that resumes where it stopped. Core speaks its text alone so far.
+- [x] Text read together with its controls and formatting, a sequence of texts and the starts, ends and changes of fields (`getTextWithFields`, `nvda/source/textInfos/__init__.py:449`). [Its design](../design/rewrite/text-with-formatting.md) is approved (Dickson, 2026-12-25): a request of its own, `ReadTextWithFormatting`, asked of UI Automation alone, with `ReadRangeWithFormatting` added in browse mode; its answer one flat list of text and controls, which code and extensions can walk as a tree; asked at the caret and the focus (`NodePlan::spoken_text`, `crates/verbatim-core-rewrite/src/machinery/control.rs`), by a remote program that resumes where it stopped. Core speaks its text alone so far.
 
 ### Changes to common speech
 

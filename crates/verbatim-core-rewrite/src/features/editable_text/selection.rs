@@ -18,7 +18,6 @@ use verbatim_protocol::peer::batch::Before;
 use verbatim_protocol::peer::step::CompareSelection;
 use verbatim_protocol::peer::{Baseline, CoreRef};
 
-use super::caret_of;
 use crate::features::announcement::focus_text::selection_message;
 use crate::machinery::cx::Cx;
 use crate::machinery::drain::Drain;
@@ -103,7 +102,7 @@ async fn read(
     whole: bool,
 ) -> Result<Option<(CoreRef<Baseline>, Option<SelectionDifference>)>, Ended> {
     let mut plan = node.plan();
-    let Ok(now) = plan.about_text(caret_of) else {
+    let Ok(now) = plan.caret() else {
         return Ok(None);
     };
     let after = plan.place(&now)?;
@@ -116,7 +115,7 @@ async fn read(
         })?),
         None => None,
     };
-    let mut got = cx.ask_focus(plan).await?;
+    let mut got = cx.ask_node(plan).await?;
     cx.saw_later_keys();
     let Ok(now) = got.get(now) else {
         return Ok(None);
@@ -133,9 +132,8 @@ async fn read(
 /// The read's, which has no answer: nothing is held.
 pub(crate) async fn hold(cx: &mut Cx, on: &FocusNode) -> Result<(), GaveUp> {
     let mut plan = on.plan();
-    let now = plan.about_text(caret_of)?;
-    let mut got = cx.ask_focus(plan).await?;
-    let now = got.get(now)?;
+    let now = plan.caret()?;
+    let now = cx.ask_node(plan).await?.get(now)?;
     // With none held before, there is no change to word.
     cx.selection(on, |last, _| last.read(now.held, None));
     Ok(())

@@ -39,7 +39,7 @@ fn stores_a_range(rig: &mut Rig, focus: FocusNode) -> Did {
                 char_offset: false,
             })
             .expect("the focus has a text");
-        let mut got = cx.ask_focus(question).await?;
+        let mut got = cx.ask_node(question).await?;
         let range = HeldRange::collapsed(TextPos::new(got.get(caret)?.caret, 0));
         cx.review_to(
             &focus,
@@ -160,7 +160,7 @@ fn after_a_caret_key(follows: bool) -> &'static str {
     let focus = focus_node(&mut rig);
     stores_a_range(&mut rig, focus.clone()).nothing();
     let press = Pressed::stamped(&editable_text::COMMANDS[0], SayAllAtPress::NotRunning);
-    let job = editable_text::Job::of(focus, TextUnit::Line, press);
+    let job = editable_text::Job::of(&focus, TextUnit::Line, press);
     assert_eq!(
         rig.step(Input::Pressed(
             super::keys::held_by_the_hook(&rig, 1),

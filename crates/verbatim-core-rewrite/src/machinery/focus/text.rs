@@ -10,9 +10,9 @@
 //! its caret's line, else, with no caret, its first line.
 
 use verbatim_model::TextUnit;
-use verbatim_protocol::peer::StepFailed;
 use verbatim_protocol::peer::batch::{Point, PointOf};
-use verbatim_protocol::peer::step::{Caret, ReadRange};
+use verbatim_protocol::peer::step::ReadRange;
+use verbatim_protocol::peer::{NotRead, StepFailed};
 
 use super::record::{FocusNode, LastSelection};
 use crate::core::Core;
@@ -62,10 +62,7 @@ impl Cx {
         });
         let formats = self.read(Core::setting::<ReportFormats>);
         let mut plan = focus.plan();
-        let Ok(caret) = plan.about_text(|subject| Caret {
-            subject,
-            char_offset: false,
-        }) else {
+        let Ok(caret) = plan.caret() else {
             return Ok(None);
         };
         let (start, end) = (
@@ -81,7 +78,7 @@ impl Cx {
             trim: false,
         })?;
         let line = plan.spoken_text(at, TextUnit::Line, formats)?;
-        let mut got = self.ask_focus(plan).await?;
+        let mut got = self.ask_node(plan).await?;
         let caret = match got.get(caret) {
             Ok(caret) => caret,
             // An empty selection array: NVDA's `POSITION_SELECTION` raises,
@@ -110,15 +107,11 @@ impl Cx {
 
     /// The first line of the text of `focus`.
     async fn first_line(&mut self, focus: &FocusNode) -> Result<Option<FocusText>, GaveUp> {
-        let formats = self.read(Core::setting::<ReportFormats>);
-        let mut plan = focus.plan();
-        let Ok(line) = plan.spoken_text(Point::Start, TextUnit::Line, formats) else {
-            return Ok(None);
-        };
-        let mut got = self.ask_focus(plan).await?;
-        Ok(line
-            .of(&mut got)
-            .ok()
-            .map(|line| FocusText::Line(line.text)))
+        let line = self.one_text(focus, Point::Start, TextUnit::Line);
+        match line.await {
+            Ok(line) => Ok(Some(FocusText::Line(line.text))),
+            Err(NotRead::Step(_)) => Ok(None),
+            Err(NotRead::Unanswered(why)) => Err(why.into()),
+        }
     }
 }

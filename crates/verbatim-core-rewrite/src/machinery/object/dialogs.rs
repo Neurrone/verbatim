@@ -7,13 +7,14 @@ use verbatim_protocol::peer::step::{Read as ReadStep, ResumeTree, TreeEnd};
 use verbatim_protocol::peer::walk::Budget;
 use verbatim_protocol::peer::walk_answers::PauseWhy;
 use verbatim_protocol::peer::{
-    CoreRef, Failure, Identity, MsaaNodeRef, NodeApi, NodeRef, NodeWindow, NotRead, Plan,
-    StepFailed, TextNodeRef, UiaNode, Unanswered,
+    CoreRef, Failure, MsaaNodeRef, NodeApi, NodeRef, NotRead, Plan, StepFailed, TextNodeRef,
+    UiaNode, Unanswered,
 };
 
 use crate::features::FocusRead;
 use crate::features::announcement::Presented;
 use crate::features::announcement::dialog::{self, BasicRead, Descendants, NameRead, Text, Words};
+use crate::machinery::control::{ControlRef, Reached};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _};
 use crate::machinery::reducer::{Decision, Defect, NoDialogText, PlanFault};
@@ -26,27 +27,22 @@ use crate::objects::behaviours::{Behaviours, Is};
 /// read by.
 #[derive(Debug)]
 pub(in crate::machinery) struct Undescribed {
-    /// `None` when no job and no record holds one.
-    node: Option<NodeRef>,
-    window: NodeWindow,
-    identity: Option<Identity>,
+    /// With no node when no job and no record holds one.
+    control: ControlRef<Reached>,
     automation_id: Option<String>,
 }
 
 impl Undescribed {
-    /// The control of `read` and `behaviours`, found as `node`, in `window`
-    /// with `identity`; `None` for one that is no dialog, or has a description.
+    /// `control`, of `read` and `behaviours`; `None` for one that is no dialog,
+    /// or has a description.
     pub(in crate::machinery) fn of(
         (read, behaviours): (&FocusRead, Behaviours),
-        node: Option<NodeRef>,
-        (window, identity): (&NodeWindow, Option<&Identity>),
+        control: ControlRef<Reached>,
     ) -> Option<Self> {
         let own = read.description().or_empty();
         let blank = own.is_none_or(|own| own.trim().is_empty());
         (blank && behaviours.has(Is::Dialog)).then(|| Self {
-            node,
-            window: window.clone(),
-            identity: identity.cloned(),
+            control,
             automation_id: read.automation_id().or_empty().cloned(),
         })
     }
@@ -173,12 +169,13 @@ pub(in crate::machinery) async fn described(cx: &mut Cx, on: &On) -> Described {
 /// found again as the element of its window, which is the dialog only when
 /// their identities are one.
 async fn text_of(cx: &mut Cx, dialog: &Undescribed) -> Result<String, NoText> {
-    let about = Thing::from(&dialog.window);
+    let (dialog_is, window) = (dialog.control.identity(), dialog.control.window());
+    let about = Thing::from(window);
     let mut plan = Plan::new();
-    let (start, found) = if let Some(node) = &dialog.node {
-        (Subject::from(node), None)
+    let (start, found) = if let Some(found) = dialog.control.if_found() {
+        (Subject::from(found.node()), None)
     } else {
-        let window = Subject::<CoreRef<UiaNode>>::window(dialog.window.handle);
+        let window = Subject::<CoreRef<UiaNode>>::window(window.handle);
         let found = plan.add(ReadStep::<()>::of(window).with_node());
         (plan.earlier(&found)?.into(), Some(found))
     };
@@ -186,11 +183,10 @@ async fn text_of(cx: &mut Cx, dialog: &Undescribed) -> Result<String, NoText> {
     let mut got = cx.ask(about.clone(), plan).await?;
     if let Some(found) = found {
         let found = got.get(found)?.identity;
-        let same = match (&found, &dialog.identity) {
-            (Some(found), Some(dialog)) => found.is(dialog),
-            (None | Some(_), None) | (None, Some(_)) => false,
-        };
-        if !same {
+        if !found
+            .zip(dialog_is)
+            .is_some_and(|(found, own)| found.is(own))
+        {
             return Err(NoText::Dialog(NoDialogText::NotTheWindows));
         }
     }

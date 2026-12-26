@@ -289,12 +289,13 @@ fn keeps_a_call(rig: &mut Rig) {
     assert_eq!(
         rig.does(|cx| {
             let focus = cx.read(|core| core.focus().node()).expect("a focus");
-            let mut asked = focus.plan();
-            asked
-                .about_action(|subject| step::Activate { subject })
-                .expect("the focus has an action");
-            cx.call_focus(asked, probe::answered)
-                .keep_for(FocusSlot::Probe);
+            cx.call_focus(
+                &focus,
+                |asked| asked.about_action(|subject| step::Activate { subject }),
+                |_act, got| probe::answered(got),
+            )
+            .expect("the focus has an action")
+            .keep_for(FocusSlot::Probe);
         }),
         ["ask 40 Activate"]
     );
@@ -412,7 +413,7 @@ fn a_repeat_check_with_no_answer_drops_nothing() {
 /// reader answers for a classic edit control's.
 #[test]
 fn a_step_about_a_text_or_action_its_node_lacks_is_refused_unwritten() {
-    use crate::machinery::focus::{action_subject, text_subject};
+    use crate::machinery::control::{action_subject, text_subject};
     use verbatim_protocol::peer::{PeerGeneration, ReaderMsaaNodeRef, ReaderNodeRef};
     let held = |node| fixtures::held(PeerGeneration(fixtures::request(2)), node);
     let element = held(fixtures::node(1, 1));

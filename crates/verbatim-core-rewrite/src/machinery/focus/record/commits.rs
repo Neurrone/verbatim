@@ -9,16 +9,14 @@ use verbatim_protocol::peer::batch::Known;
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::walk_answers::CrossingWalkEnd;
 use verbatim_protocol::peer::{
-    Cached, Identity, NodeApi, NodeRef, NodeWindow, PeerGeneration, ProcessKey, ProcessRun,
+    Cached, Identity, NodeApi, NodeRef, PeerGeneration, ProcessKey, ProcessRun,
 };
 
 use super::ancestry::{AncestryEntry, HeldAncestry};
-use super::kept_facts::{
-    CaretFocus, CaretNode, FocusCommit, Handled, Held, Next, Place, Reattach, SoughtFocus, Walk,
-};
+use super::kept_facts::{FocusCommit, FocusHandle, Held, Next, Place, Reattach, SoughtFocus, Walk};
 use super::{Ancestry, Focus, Kept, Live, Now, Reach, SEAL};
 use crate::features::FocusSlot;
-use crate::machinery::as_of::AsOf;
+use crate::machinery::control::Reached;
 use crate::machinery::focus::{Commit, Instance, Lent, Level};
 use crate::machinery::tickets::Ticket;
 use crate::machinery::what::{Entered, Gained};
@@ -152,9 +150,7 @@ impl Focus {
                 )
             });
         let entered = entered.collect();
-        let node = reach.handled(&focus.window);
-        let identity = focus.identity.clone();
-        let handle = self.stamp(Handled { identity, node });
+        let handle = self.stamp(focus.control(reach.found()));
         let gained = (
             handle,
             Gained::new(focus.presented()),
@@ -177,7 +173,7 @@ impl Focus {
             end == CrossingWalkEnd::Most
         };
         let outermost = ancestors.last().map_or(&focus, |(entry, _)| entry);
-        let outermost = (outermost.identity.clone(), outermost.window.clone());
+        let outermost = outermost.control(());
         self.now = Now::Live(Box::new(Live {
             ancestry: Ancestry {
                 instance,
@@ -313,7 +309,7 @@ impl Focus {
     pub(in crate::machinery) fn detached_on(
         &self,
         run: ProcessRun,
-    ) -> Option<(AsOf<Self, NodeWindow>, Backend)> {
+    ) -> Option<(FocusHandle, Backend)> {
         let Now::Detached(ancestry) = &self.now else {
             return None;
         };
@@ -325,7 +321,7 @@ impl Focus {
             .and_then(Identity::event_ids);
         let api = ids.map_or(Backend::Uia, |_| Backend::Msaa);
         (window.process.key() == Some(ProcessKey::Run(run)))
-            .then(|| (self.stamp(window.clone()), api))
+            .then(|| (self.stamp(ancestry.focus.control(Reached::NoNode)), api))
     }
 
     /// The reattach of the commit `detached`, allowed while it is still the
@@ -335,7 +331,7 @@ impl Focus {
     /// watch made between reads no focus.
     pub(in crate::machinery::focus) fn next_reattach(
         &mut self,
-        detached: &AsOf<Self, NodeWindow>,
+        detached: &FocusHandle,
         identity: Option<&Identity>,
     ) -> Option<Reattach> {
         let still = self.generation.still(detached, &SEAL);
@@ -394,15 +390,9 @@ impl Focus {
     /// The committed focus, when its node is still to be found and no search
     /// for it is out.
     pub(in crate::machinery::focus) fn to_search(&self) -> Option<SoughtFocus> {
-        let node = self.caret_focus().map(CaretFocus::into_node);
-        match (&self.now, node) {
-            (Now::Live(live), Some(CaretNode::Sought(sought)))
-                if matches!(live.reach, Reach::Unanswered(None)) =>
-            {
-                Some(sought)
-            }
-            _ => None,
-        }
+        let unasked =
+            matches!(&self.now, Now::Live(live) if matches!(live.reach, Reach::Unanswered(None)));
+        self.handle().filter(|_| unasked)?.sought()
     }
 
     /// `search` is out for the focus's node, or none is any more; the ticket of

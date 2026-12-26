@@ -11,7 +11,7 @@ use verbatim_model::UtteranceId;
 
 use crate::core::NotSend;
 use crate::machinery::commands::{SayAllAtPress, SayAllMode};
-use crate::machinery::focus::KeptNode;
+use crate::machinery::control::KeptNode;
 use crate::machinery::text::HeldRange;
 use crate::machinery::tickets::Ticket;
 

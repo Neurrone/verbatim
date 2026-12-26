@@ -274,7 +274,7 @@ fn reads_ids(path: &str, line: usize, text: &str) -> Option<String> {
     let instead = if ids || text.contains(".id()") {
         "compare objects with `Identity::is`"
     } else if text.contains("SubjectSeal::fixture") {
-        "name the focus through `FocusPlan::about`, and an event's element through `cx.read_event`"
+        "name the focus through `NodePlan::about`, and an event's element through `cx.read_event`"
     } else if text.contains(".watch(") {
         "only Core watches: take the focus's items in `features::focus_told`"
     } else if text.contains("commit_focus_fixture") {

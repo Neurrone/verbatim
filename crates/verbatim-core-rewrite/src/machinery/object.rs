@@ -18,16 +18,16 @@ use verbatim_protocol::peer::batch::Redirect;
 use verbatim_protocol::peer::step::{Found, Read};
 use verbatim_protocol::peer::{
     AppFailure, Failure, Identity, MsaaNodeRef, NodeApi, NodeRef, NodeWindow, ProcessRun,
-    PropertySet, StepFailed, Subject, Unanswered,
+    StepFailed, Subject, Unanswered,
 };
 
 use super::as_of::AsOf;
+use super::control::ControlRef;
 use super::cx::Cx;
 use super::event::EventObject;
 use super::failure::{GaveUp, OrEmpty as _};
-use super::focus::{Focus, FocusNode, Place};
+use super::focus::{Focus, Place};
 use super::named::ChangedProperty;
-use super::thing::Thing;
 use super::what::On;
 use crate::core::Core;
 use crate::features::announcement::Presented;
@@ -129,11 +129,9 @@ pub(in crate::machinery) const fn own(core: &Core) -> ProcessRun {
 /// when a job holds it, and writes what they answer into it. A correction
 /// whose reads fail leaves the object as it was read.
 async fn correct(cx: &mut Cx, object: &mut Object, node: Option<NodeRef>) -> Result<(), GaveUp> {
-    let dialog = Undescribed::of(
-        (&object.read, object.behaviours()),
-        node,
-        (&object.window, object.identity.as_ref()),
-    );
+    let (identity, window) = (object.identity.clone(), object.window.clone());
+    let control = ControlRef::new(identity, window, node.into());
+    let dialog = Undescribed::of((&object.read, object.behaviours()), control);
     if let Some(dialog) = dialog
         && let Some(text) = dialogs::text(cx, &dialog).await?
     {
@@ -193,19 +191,20 @@ pub(in crate::machinery) async fn presented_after(
         return Ok(Some((object.presented(), behaviours)));
     };
     let kept = cx.with(false, |shared| shared.core.focus.reached_at(&at));
-    let (api, node) = kept.ok_or(Unanswered::NotThere)?;
+    let (api, kept) = kept.ok_or(Unanswered::NotThere)?;
     let node = match on {
-        On::Focus(focus) => {
-            let Some(node) = focus.node() else {
-                return Ok(None);
-            };
-            Asked::Focus(node)
-        }
-        On::Ancestor(_) | On::Element(_) => Asked::Ancestor(node.ok_or(Unanswered::NotThere)?),
+        On::Focus(focus) => match focus.control().if_found() {
+            Some(node) => node,
+            None => return Ok(None),
+        },
+        On::Ancestor(_) | On::Element(_) => kept.if_found().ok_or(Unanswered::NotThere)?,
     };
     let mut told = match changed {
         ChangedProperty::States => {
-            let now = one::<StatesRead>(cx, &node).await?.into_fields();
+            let now = cx
+                .one_of(&node, Read::<StatesRead>::of)
+                .await?
+                .into_fields();
             let states = caught(api, now.states)?;
             write(cx, &at, |read| {
                 read.states = states;
@@ -219,17 +218,20 @@ pub(in crate::machinery) async fn presented_after(
             })?
         }
         ChangedProperty::Name => {
-            let now = one::<NameRead>(cx, &node).await?.into_fields();
+            let now = cx.one_of(&node, Read::<NameRead>::of).await?.into_fields();
             write(cx, &at, |read| read.name = now.name)?
         }
         ChangedProperty::Value => {
-            let now = one::<ValueRead>(cx, &node).await?.into_fields();
+            let now = cx.one_of(&node, Read::<ValueRead>::of).await?.into_fields();
             let class = now.class_name.or_empty();
             let value = caught(api, uia::value_of(api, class.as_deref(), now.value))?;
             write(cx, &at, |read| read.value = value)?
         }
         ChangedProperty::Description => {
-            let now = one::<DescriptionRead>(cx, &node).await?.into_fields();
+            let now = cx
+                .one_of(&node, Read::<DescriptionRead>::of)
+                .await?
+                .into_fields();
             write(cx, &at, |read| read.description = now.description)?
         }
     };
@@ -287,28 +289,6 @@ fn caught<T>(
     }
 }
 
-/// The control of the focus ancestry a change's read is asked of: the focus,
-/// whose ask ends with its commit, or an ancestor.
-enum Asked {
-    Focus(FocusNode),
-    Ancestor(NodeRef),
-}
-
-/// One read of `node`.
-async fn one<S: PropertySet>(cx: &mut Cx, node: &Asked) -> Result<S, GaveUp> {
-    Ok(match node {
-        Asked::Focus(focus) => {
-            let mut plan = focus.plan();
-            let read = plan.about(Read::<S>::of);
-            cx.ask_focus(plan).await?.get(read)?
-        }
-        Asked::Ancestor(node) => {
-            let read = Read::<S>::of(Subject::from(node));
-            cx.ask(Thing::from(node), read).await?
-        }
-    })
-}
-
 /// The behaviours the focus ancestry keeps of the entry `at` names, while its
 /// commit is held.
 pub(in crate::machinery) fn behaviours_at(
@@ -327,20 +307,18 @@ pub(crate) async fn uncorrected(
     on: &On,
 ) -> Result<Option<(Object, Option<NodeRef>)>, GaveUp> {
     let own = cx.read(own);
+    let read = |subject| Read::<ControlRead>::of(subject).with_node();
     let found = match on {
         On::Focus(focus) => {
             let Some(node) = focus.node() else {
                 return Ok(None);
             };
-            let mut plan = node.plan();
-            let read = plan.about(|subject| Read::<ControlRead>::of(subject).with_node());
-            cx.ask_focus(plan).await?.get(read)?
+            cx.one(&node, read).await?
         }
         On::Ancestor(at) => {
-            let node = cx.read_for(|core, at| core.focus.ancestor_node(at), at.clone());
-            let node = node.ok_or(Unanswered::NotThere)?;
-            let read = Read::<ControlRead>::of(Subject::from(&node)).with_node();
-            cx.ask(Thing::from(&node), read).await?
+            let kept = cx.read_for(|core, at| core.focus.control_at(at), at.clone());
+            let kept = kept.and_then(|kept| kept.if_found());
+            cx.one_of(&kept.ok_or(Unanswered::NotThere)?, read).await?
         }
         On::Element(EventObject::Element(element)) => {
             // The listener keeps the element, not a job.

@@ -283,7 +283,7 @@ fn a_caret_keys_entry_names_the_focuss_window() {
     rig.focus_app();
     rig.starts();
     let focus = rig.reducer.core().focus().node().expect("a focus");
-    let job = editable_text::Job::of(focus, TextUnit::Line, Pressed::fixture());
+    let job = editable_text::Job::of(&focus, TextUnit::Line, Pressed::fixture());
     let key = held(1, rig.now);
     let did = rig.step(Input::Pressed(key, Resolved::Runs(job.into())));
     assert_eq!(did, ["ask 40 Caret ReadText"]);

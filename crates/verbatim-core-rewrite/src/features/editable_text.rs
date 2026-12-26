@@ -5,9 +5,8 @@
 pub mod selection;
 
 use verbatim_model::{Message, TextUnit};
-use verbatim_protocol::peer::batch::{EffectTest, Point, PointOf, Subject};
-use verbatim_protocol::peer::step::{Caret, ReadText};
-use verbatim_protocol::peer::{EventKind, TextNodeRef};
+use verbatim_protocol::peer::EventKind;
+use verbatim_protocol::peer::batch::{EffectTest, PointOf};
 
 use super::CommandName;
 use super::announcement::focus_text::is_blank;
@@ -19,7 +18,7 @@ use crate::machinery::events::{Because, Ended, Verdict};
 use crate::machinery::failure::GaveUp;
 use crate::machinery::focus::{CaretFocus, FocusNode, LastSelection, Review};
 use crate::machinery::queue::{Entry, Jobs, Running};
-use crate::machinery::settings::{AllowSkimReadingInSayAll, FollowCaret, ReportFormats};
+use crate::machinery::settings::{AllowSkimReadingInSayAll, FollowCaret};
 use crate::machinery::speech::Span;
 use crate::machinery::started::StartedPlace;
 use crate::machinery::what::{On, ValueChange};
@@ -123,7 +122,7 @@ impl Job {
     /// The caret job of `press` moving by `unit` in the focus `on`, for a
     /// test that stamps the press itself.
     #[cfg(test)]
-    pub(crate) const fn of(on: FocusNode, unit: TextUnit, press: Pressed) -> Self {
+    pub(crate) fn of(on: &FocusNode, unit: TextUnit, press: Pressed) -> Self {
         Self {
             on: CaretFocus::found(on),
             does: Does::MovesBy(unit),
@@ -204,11 +203,11 @@ async fn caret(
         return Ok(());
     };
     let mut start = on.plan();
-    let from = start.about_text(caret_of)?;
+    let from = start.caret()?;
     let at = start.point(&from, PointOf::Caret)?;
-    let line = start.about_text(|subject| line_at(subject, at))?;
+    let line = start.unit(at, TextUnit::Line)?;
     // A caret that cannot be read: the key goes as the job ends (182 to 185).
-    let mut got = cx.ask_focus(start).await?;
+    let mut got = cx.ask_node(start).await?;
     let (from, lines) = (got.get(from)?, got.get(line)?);
     let line = lines.chunks.into_last();
     let start = CaretStart::new(
@@ -266,11 +265,7 @@ async fn post_moved(
     if press.will_say_all_resume(skim) {
         return Ok(());
     }
-    let mut question = on.plan();
-    let formats = cx.read(Core::setting::<ReportFormats>);
-    let text = question.spoken_text(at.point(), unit, formats)?;
-    let mut got = cx.ask_focus(question).await?;
-    let chunk = text.of(&mut got)?;
+    let chunk = cx.one_text(on, at.point(), unit).await?;
     cx.say([spoken(&chunk.text, unit)]);
     Ok(())
 }
@@ -291,28 +286,6 @@ pub async fn value_change(cx: &mut Cx, on: &On, _change: &ValueChange) -> Result
         cx.selection(&focus.at(), LastSelection::text_changed);
     }
     Ok(Verdict::stop(Because::Overridden(Is::EditableText)))
-}
-
-/// The caret of `subject`.
-const fn caret_of(subject: Subject<TextNodeRef>) -> Caret {
-    Caret {
-        subject,
-        char_offset: false,
-    }
-}
-
-/// The line of `subject`'s text at `at`, to compare.
-const fn line_at(subject: Subject<TextNodeRef>, at: Point) -> ReadText {
-    ReadText {
-        subject,
-        at,
-        unit: TextUnit::Line,
-        movement: None,
-        count: 1,
-        whole: false,
-        trim: false,
-        char_offset: false,
-    }
 }
 
 /// How a unit of text is spoken (`speech/speech.py` 1755 to 1762, and

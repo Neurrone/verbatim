@@ -2,12 +2,11 @@
 
 use verbatim_model::Backend;
 use verbatim_protocol::peer::batch::Subject;
-use verbatim_protocol::peer::step::{Found, Read as ReadStep};
-use verbatim_protocol::peer::{
-    CoreRef, Identity, MsaaNodeRef, NodeRef, NodeWindow, PlainWindow, UiaNode,
-};
+use verbatim_protocol::peer::step::Read as ReadStep;
+use verbatim_protocol::peer::{CoreRef, MsaaNodeRef, NodeRef, PlainWindow, UiaNode};
 
 use super::candidate::window_api;
+use crate::machinery::control::ControlRef;
 use crate::machinery::cx::Cx;
 use crate::machinery::reducer::{Decision, NoObject};
 use crate::machinery::thing::Thing;
@@ -18,11 +17,11 @@ use crate::machinery::work::{FocusWindowRead, Shell, StartWindow};
 /// `objectInForeground`, else `outermost`, the ancestry's entry below the
 /// desktop or the focus; written as the foreground object; then
 /// `event_foreground`'s `cancelSpeech` (`NVDAObjects/__init__.py` 1382 to 1388).
-pub(super) async fn foreground_steps(cx: &mut Cx, outermost: (Option<Identity>, NodeWindow)) {
+pub(super) async fn foreground_steps(cx: &mut Cx, outermost: ControlRef<()>) {
     let read = object_in_foreground(cx).await;
     cx.change(move |core| match read {
-        Some(found) => core.foreground.set_read(found.identity, found.window),
-        None => core.foreground.set_outermost(outermost.0, outermost.1),
+        Some(found) => core.foreground.set_read(found),
+        None => core.foreground.set_outermost(outermost),
     });
     cx.stop_all_speech();
 }
@@ -32,7 +31,7 @@ pub(super) async fn foreground_steps(cx: &mut Cx, outermost: (Option<Identity>, 
 /// plain for the desktop window, a ghost or a hung window, as
 /// `kwargsFromSuper` makes them (`NVDAObjects/window/__init__.py` 84 to 98).
 /// `None` when it could not be read, which is logged.
-async fn object_in_foreground(cx: &mut Cx) -> Option<Found<()>> {
+async fn object_in_foreground(cx: &mut Cx) -> Option<ControlRef<()>> {
     let front = cx
         .blocking(Shell::focus_window(StartWindow::Foreground))
         .await;
@@ -80,7 +79,7 @@ async fn object_in_foreground(cx: &mut Cx) -> Option<Found<()>> {
         }
     };
     match cx.ask(about, ReadStep::<()>::of(subject).with_node()).await {
-        Ok(found) => Some(found),
+        Ok(found) => Some(ControlRef::new(found.identity, found.window, ())),
         Err(why) => {
             cx.note(Decision::NoForeground(NoObject::Unread(why)));
             None

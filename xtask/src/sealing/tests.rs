@@ -69,7 +69,7 @@ fn each_rule_fails_on_the_line_that_breaks_it() {
             "enum Stage",
             "fn of(token: &CoreRef<Token>) -> Subject<CoreRef<UiaNode>> {\n    Subject::token(token, SubjectSeal::fixture())\n}\nenum Stage",
             6,
-            "name the focus through `FocusPlan::about`",
+            "name the focus through `NodePlan::about`",
         ),
         (
             "enum Stage",
@@ -164,7 +164,7 @@ fn each_folder_outside_the_machinery_keeps_its_rules() {
         (
             "enum Stage",
             "const S: SubjectSeal = SubjectSeal::fixture();\nenum Stage",
-            "name the focus through `FocusPlan::about`",
+            "name the focus through `NodePlan::about`",
         ),
         (
             "enum Stage",

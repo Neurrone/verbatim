@@ -17,12 +17,14 @@ use verbatim_model::{Role, UtteranceId, WindowHandle};
 use verbatim_protocol::peer::{Identity, NodeRef, NodeWindow, PeerGeneration, ServedBy};
 
 use super::WatchPump;
+use super::finding::CaretFocus;
 use super::instance::{Instance, Instances};
 use crate::core::{Core, NotSend};
 use crate::features::announcement::{Presented, Reported, Shape};
 use crate::features::{FocusRead, FocusSlot};
 use crate::machinery::as_of::{AsOf, FactOwner, Generation};
 use crate::machinery::commands::AncestryNode;
+use crate::machinery::control::{ControlRef, Reached};
 use crate::machinery::dump::TopLevelApi;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::foreground::Foreground;
@@ -38,12 +40,8 @@ pub(super) use ancestry::AncestryEntry;
 pub(crate) use ancestry::EntryFields;
 use ancestry::HeldAncestry;
 pub use ancestry::{ReportedAncestry, ReportedEntry, ReportedFocus};
-use kept_facts::HandledNode;
-pub use kept_facts::{
-    AncestorNode, CaretFocus, FocusCommit, FocusHandle, FocusNode, Handled, Held, Located, Place,
-    SoughtFocus,
-};
-pub(super) use kept_facts::{CaretNode, MOST_ANCESTORS, Next, Walk};
+pub use kept_facts::{AncestorNode, FocusCommit, FocusHandle, FocusNode, Held, Place, SoughtFocus};
+pub(super) use kept_facts::{MOST_ANCESTORS, Next, Walk};
 pub(crate) use selection::LastSelection;
 
 /// What only this module makes: every stamp, opening and judgement of a
@@ -186,15 +184,7 @@ impl Focus {
     /// The committed focus's node, while it is found and its reader runs.
     #[must_use]
     pub fn node(&self) -> Option<FocusNode> {
-        let Now::Live(live) = &self.now else {
-            return None;
-        };
-        let Reach::Watched { node, .. } = &live.reach else {
-            return None;
-        };
-        let identity = live.ancestry.focus.identity.clone();
-        let node = node.clone();
-        Some(self.stamp(Located { identity, node }))
+        self.handle()?.node()
     }
 
     /// The committed focus's nearest window, also after its reader ended:
@@ -206,21 +196,15 @@ impl Focus {
 
     /// The committed focus as an event's control.
     pub(in crate::machinery) fn handle(&self) -> Option<FocusHandle> {
-        let focus = self.ancestry()?.focus();
-        let node = match &self.now {
-            Now::Starting => return None,
-            Now::Live(live) => live.reach.handled(&focus.window),
-            Now::Detached(_) => HandledNode::NoNode,
-        };
-        let identity = focus.identity.clone();
-        Some(self.stamp(Handled { identity, node }))
+        let focus = self.control_at(&self.stamp(Place(0)))?;
+        Some(self.stamp(focus))
     }
 
     /// The committed focus as a caret key reads it, `None` when it has no
     /// node to read or to look for.
     #[must_use]
     pub fn caret_focus(&self) -> Option<CaretFocus> {
-        self.handle()?.caret_focus()
+        CaretFocus::of(self.handle()?)
     }
 
     /// The subject of an announcement of `focus`, said now: always marked,
@@ -235,7 +219,7 @@ impl Focus {
     // (`eventHandler.py` 196 to 206, 211); every handle is taken as
     // announced here.
     pub(in crate::machinery) fn mark(&self, focus: &FocusHandle) -> Option<AsOf<Self, Announced>> {
-        let identity = focus.open(&SEAL).identity.clone();
+        let identity = focus.control().identity().cloned();
         let subject = identity.map_or(Announced::Unidentified, Announced::Control);
         let subject = focus.restamp(subject, &SEAL);
         // TODO(port): no menu item is kept at the Say, NVDA's
@@ -384,31 +368,22 @@ impl Focus {
         })
     }
 
-    /// The node of the ancestor `at` names, while its commit is held and its
-    /// program's outpost keeps one.
-    pub(in crate::machinery) fn ancestor_node(&self, at: &AsOf<Self, Place>) -> Option<NodeRef> {
-        let ancestor = self.place(at)?.checked_sub(1)?;
-        let Now::Live(live) = &self.now else {
-            return None;
+    /// The control at the ancestry entry `at`, the focus or an ancestor, while its
+    /// commit is held, with the node its program's outpost keeps of it.
+    pub(in crate::machinery) fn control_at(
+        &self,
+        at: &AsOf<Self, Place>,
+    ) -> Option<ControlRef<Reached>> {
+        let entry = self.entry(at)?;
+        let node = match (&self.now, self.place(at)?.checked_sub(1)) {
+            (Now::Live(live), None) => live.reach.found(),
+            (Now::Live(live), Some(ancestor)) => match live.ancestry.ancestors.get(ancestor)? {
+                (_, Kept::Node(node)) => Some(node.clone()).into(),
+                (_, Kept::Unkept) => Reached::NoNode,
+            },
+            (Now::Starting | Now::Detached(_), _) => Reached::NoNode,
         };
-        match live.ancestry.ancestors.get(ancestor)? {
-            (_, Kept::Node(node)) => Some(node.clone()),
-            (_, Kept::Unkept) => None,
-        }
-    }
-
-    /// The node kept of the ancestry entry `at`, the focus or an ancestor.
-    fn node_at(&self, at: &AsOf<Self, Place>) -> Option<NodeRef> {
-        if self.place(at)? > 0 {
-            return self.ancestor_node(at);
-        }
-        let Now::Live(live) = &self.now else {
-            return None;
-        };
-        match &live.reach {
-            Reach::Watched { node, .. } => Some(node.clone()),
-            Reach::Unfound | Reach::Unanswered(_) => None,
-        }
+        Some(entry.control(node))
     }
 
     /// The ancestry entry `at` as a dialog with no description of its own,
@@ -427,11 +402,7 @@ impl Focus {
         read: &FocusRead,
     ) -> Option<Undescribed> {
         let entry = self.entry(at)?;
-        Undescribed::of(
-            (read, entry.composed.behaviours()),
-            self.node_at(at),
-            (&entry.window, entry.identity.as_ref()),
-        )
+        Undescribed::of((read, entry.composed.behaviours()), self.control_at(at)?)
     }
 
     /// The automation id of the entry a walk given the ancestry `held` met at
@@ -641,8 +612,7 @@ impl Focus {
 
     /// The reader of the committed focus's node.
     pub(in crate::machinery) fn reader(&self) -> Option<PeerGeneration> {
-        let node = self.node()?;
-        Some(node.open(&SEAL).node.object().of())
+        Some(self.node()?.control().node().object().of())
     }
 
     /// Whether the live ancestry holds a reference of the reader `run`: its
@@ -771,12 +741,12 @@ impl Focus {
 }
 
 impl Reach {
-    /// What a handle to the focus carries of it, the focus being in `window`.
-    fn handled(&self, window: &NodeWindow) -> HandledNode {
+    /// The focus's node, as a handle to it has it.
+    fn found(&self) -> Reached {
         match self {
-            Self::Watched { node, .. } => HandledNode::Node(node.clone()),
-            Self::Unfound => HandledNode::NoNode,
-            Self::Unanswered(_) => HandledNode::Sought(Box::new(window.clone())),
+            Self::Watched { node, .. } => Some(node.clone()).into(),
+            Self::Unfound => Reached::NoNode,
+            Self::Unanswered(_) => Reached::Unanswered,
         }
     }
 }

@@ -671,7 +671,7 @@ pub(super) async fn baseline(cx: &mut Cx) -> CoreRef<Baseline> {
             char_offset: false,
         })
         .expect("the focus has a text");
-    let mut found = cx.ask_focus(question).await.expect("answered");
+    let mut found = cx.ask_node(question).await.expect("answered");
     found.get(caret).expect("read").held
 }
 

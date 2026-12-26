@@ -60,12 +60,12 @@ impl Cells {
         // An MSAA object's selection container is its IAccessible2 table alone
         // (`NVDAObjects/IAccessible/__init__.py` 1656 to 1659).
         // TODO(port): its count, with IAccessible2's tables ("Table cells").
-        let counted = counted && matches!(node.node_ref(), NodeRef::Uia(_));
+        let counted = counted && matches!(node.control().node(), NodeRef::Uia(_));
         let cells = self.focus || self.entered.is_some();
         if !cells && !counted {
             return (DialogTexts::NoneRead, false);
         }
-        let (table, alone) = ask(cx, node.node_ref(), self, counted).await;
+        let (table, alone) = ask(cx, node.control().node(), self, counted).await;
         let mut texts = DialogTexts::Read;
         let whys = [
             table.err().map(|why| (why, Decision::NoCellTable(why))),

@@ -172,7 +172,7 @@ fn replaced_at_once(rig: &mut Rig, number: u64) -> Did {
         let read = plan.about(|subject| {
             verbatim_protocol::peer::step::Read::<crate::probe::Nothing>::of(subject).with_node()
         });
-        let found = cx.ask_focus(plan).await?.get(read)?;
+        let found = cx.ask_node(plan).await?.get(read)?;
         match cx.focus_now(found.node).await {
             Err(crate::Ended::Refocused(_)) => Ok(()),
             Err(crate::Ended::GaveUp(why)) => Err(why),

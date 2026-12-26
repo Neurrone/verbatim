@@ -8,6 +8,7 @@ pub(crate) mod applications;
 pub(crate) mod as_of;
 pub mod caret;
 pub mod commands;
+pub(crate) mod control;
 pub(crate) mod cx;
 pub(crate) mod desktop;
 pub(crate) mod drain;

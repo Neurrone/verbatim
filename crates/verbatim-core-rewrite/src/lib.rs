@@ -2,12 +2,17 @@
 //! they write. It replaces `verbatim-core`.
 //!
 //! A job is an async function. It waits only through [`Cx::ask`],
-//! [`Cx::ask_focus`], [`Cx::read_event`], [`Cx::drain`], [`Cx::sleep`],
+//! [`Cx::ask_node`], [`Cx::read_event`], [`Cx::drain`], [`Cx::sleep`],
 //! [`Cx::blocking`] and a caret key's pass, and anything may happen meanwhile,
 //! so it reads Core's records after a wait, not before. Its other calls act at
 //! once, in the order they are written. Each call fails with its own type, which
 //! `?` turns into [`GaveUp`]: a job that cannot go on says nothing, and its key
 //! goes.
+//!
+//! A feature asks the focus one step, such as the read of a property, with
+//! `cx.one`, and reads one unit of its text to speak with `cx.one_text`. Several
+//! steps about one control go in one [`NodePlan`], asked with [`Cx::ask_node`];
+//! [`Cx::ask`] is for any other node, an event's object or a window.
 //!
 //! ```
 //! use verbatim_core_rewrite::{Core, Cx, Drain, GaveUp, Pressed};
@@ -207,7 +212,7 @@
 //! handler is an async function with the same shape for every kind, placed
 //! in its kind's list in `features/events.rs`. It is lent the control as an
 //! [`On`] and asks about the focus through its handle, whose steps
-//! [`FocusPlan::about`] lends a subject. This announces the window and the
+//! [`NodePlan::about`] lends a subject. This announces the window and the
 //! focus after a switch, as `event_focusEntered` and `event_gainFocus` do
 //! (`NVDAObjects/__init__.py` 1358 to 1370), by name; the default
 //! announcement says the focus's selection or caret line after it, which
@@ -306,10 +311,14 @@
 //! use verbatim_protocol::peer::step::Activate;
 //!
 //! fn act(cx: &mut Cx, focus: &FocusNode) {
-//!     let mut asked = focus.plan();
+//!     let act = cx.call_focus(
+//!         focus,
+//!         |asked| asked.about_action(|subject| Activate { subject }),
+//!         |_act, got| probe::answered(got),
+//!     );
 //!     // A plain window has no action, and is not asked.
-//!     if asked.about_action(|subject| Activate { subject }).is_ok() {
-//!         cx.call_focus(asked, probe::answered).keep_for(FocusSlot::Probe);
+//!     if let Ok(act) = act {
+//!         act.keep_for(FocusSlot::Probe);
 //!     }
 //! }
 //! # }
@@ -370,7 +379,7 @@
 //!     let from = start.about_text(caret)?;
 //!     let at = start.point(&from, PointOf::Caret)?;
 //!     let line = start.about_text(|subject| read(subject, at, TextUnit::Line))?;
-//!     let mut got = cx.ask_focus(start).await?;
+//!     let mut got = cx.ask_node(start).await?;
 //!     let (from, mut lines) = (got.get(from)?, got.get(line)?);
 //!     let line = lines.chunks.into_last();
 //!     let start = CaretStart::new(
@@ -395,7 +404,7 @@
 //!     };
 //!     let mut question = on.plan();
 //!     let text = question.about_text(|subject| read(subject, at.point(), unit))?;
-//!     let chunk = cx.ask_focus(question).await?.get(text)?.chunks.into_last();
+//!     let chunk = cx.ask_node(question).await?.get(text)?.chunks.into_last();
 //!     cx.say([Span::text(&chunk.text)]);
 //!     Ok(())
 //! }
@@ -466,6 +475,7 @@ pub use features::announcement::{Change, Rewrite};
 pub use features::probe;
 pub use machinery::caret::{CaretAt, CaretStart, Silent, Waited, has_caret_moved, read_caret};
 pub use machinery::commands::{self, Emulated, Pressed};
+pub use machinery::control::{ControlRef, KeptNode, NodePlan};
 pub use machinery::cx::{Cx, Readable, Unkept, UnkeptFocus};
 pub use machinery::drain::{Drain, MayFlush};
 pub use machinery::dump::{
@@ -477,9 +487,7 @@ pub use machinery::events::{
     RuleId, Ruling, Start, Verdict,
 };
 pub use machinery::failure::{GaveUp, KeyEffect, NeverSent, OrEmpty, WorkFailed};
-pub use machinery::focus::{
-    AncestorNode, Focus, FocusHandle, FocusNode, FocusPlan, KeptNode, KeptPlan, Review,
-};
+pub use machinery::focus::{AncestorNode, Focus, FocusHandle, FocusNode, Review};
 pub use machinery::focus::{Committed, ReportedAncestry, ReportedEntry, ReportedFocus};
 pub use machinery::harness::{
     Answer, Answered, ControlInput, HarnessNumber, Idleness, Outstanding, Reply,

@@ -175,7 +175,7 @@ impl<'a, S> Iterator for Children<'a, S> { type Item = Node<'a, S>; /* next */ }
 
 Whether an element has a text is known only by asking it: one with none answers `StepRefusal::NoText`, as for every text step.
 
-**A classic edit control's text is read by `ReadText`.** One place in Core turns it into the form speech takes: `spoken_text::<S>(at, unit)` of a plan about a node, in `machinery/focus/kept.rs` beside `text_subject`, which already chooses a text step's subject from the node. For an element it adds a `ReadTextWithFormatting<S>`; for a plain MSAA object it adds a `ReadText`, whose chunk `Chunk::unformatted` turns into a `Chunk<Fields<S>>` of one run, every attribute `None`, in no control. An IAccessible2 object and a plain window are refused, as `text_subject` refuses them. Both give the feature the same type, and no feature matches on the API.
+**A classic edit control's text is read by `ReadText`.** One place in Core turns it into the form speech takes: `NodePlan::spoken_text(at, unit, formats)`, in `machinery/control.rs` beside `text_subject`, which already chooses a text step's subject from the node. For an element it adds a `ReadTextWithFormatting<S>`; for a plain MSAA object it adds a `ReadText`, whose chunk `Chunk::unformatted` turns into a `Chunk<Fields<S>>` of one run, every attribute `None`, in no control. An IAccessible2 object and a plain window are refused, as `text_subject` refuses them. Both give the feature the same type, and no feature matches on the API.
 
 **How another kind of text joins,** each when it gains a source that has formatting, with no refusal at run time:
 

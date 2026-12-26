@@ -39,9 +39,7 @@ pub async fn say_item_count(cx: &mut Cx, on: &On, change: &StateChange) -> Resul
     let Some(node) = item.node() else {
         return Ok(Verdict::Pass);
     };
-    let mut plan = node.plan();
-    let read = plan.about(Read::<ChildCount>::of);
-    let counted = cx.ask_focus(plan).await?.get(read)?;
+    let counted = cx.one(&node, Read::<ChildCount>::of).await?;
     // The reader counts only a `SysTreeView32` item's children.
     if let Some(count) = counted.child_count().or_empty() {
         cx.say(vec![Span::phrase(Phrase::Items(*count))]);

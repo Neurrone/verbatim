@@ -154,7 +154,7 @@ fn an_object_stays_while_a_job_uses_it_though_its_record_replaced_it() {
             question
                 .about_action(|subject| step::Activate { subject })
                 .expect("the focus has an action");
-            let _ = cx.ask_focus(question).await;
+            let _ = cx.ask_node(question).await;
             Ok(())
         }),
         ["ask 40 Read"]

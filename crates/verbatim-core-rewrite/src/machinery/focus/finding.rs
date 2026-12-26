@@ -10,11 +10,13 @@ use verbatim_protocol::peer::{
     Asks as _, CoreRef, Identity, NodeRef, NotRead, StepFailed, UiaNode, Unanswered,
 };
 
-use super::record::{CaretFocus, CaretNode, FocusNode, SoughtFocus};
+pub(super) use super::record::SoughtFocus;
+use super::record::{FocusHandle, FocusNode};
 use crate::features::editable_text::selection;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
 use crate::machinery::reducer::Shared;
+use crate::machinery::started::StartedPlace;
 use crate::machinery::thing::Thing;
 use crate::machinery::what::kept_behaviours;
 use crate::machinery::what::{DescriptionChange, NameChange, On, StateChange, ValueChange};
@@ -107,6 +109,45 @@ pub(super) async fn by_window(
     NodeFound::of(Some(own), found)
 }
 
+/// The committed focus, as a caret key is bound to it: found, or still looked
+/// for, which only [`Cx::caret_node`] tells apart, so that no job reads the one
+/// without looking for the other.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct CaretFocus(#[serde(with = "crate::machinery::saved::held")] FocusHandle);
+
+impl CaretFocus {
+    /// `focus`, `None` when it has no node to read or to look for.
+    pub(super) fn of(focus: FocusHandle) -> Option<Self> {
+        let caret = focus.sought().is_some() || focus.node().is_some();
+        caret.then_some(Self(focus))
+    }
+
+    /// Of a focus whose node is found.
+    #[cfg(test)]
+    pub(crate) fn found(node: &FocusNode) -> Self {
+        Self(node.handle())
+    }
+
+    /// Whether its node is still looked for.
+    pub(crate) fn is_sought(&self) -> bool {
+        self.0.sought().is_some()
+    }
+
+    /// Its window, for the entry of a job bound to it.
+    pub(crate) fn started_place(&self) -> StartedPlace {
+        self.0.started_place()
+    }
+}
+
+impl FocusHandle {
+    /// The focus as a caret key reads it, `None` when it has no node to read
+    /// or to look for.
+    #[must_use]
+    pub fn caret_focus(&self) -> Option<CaretFocus> {
+        CaretFocus::of(self.clone())
+    }
+}
+
 /// Which element a search asks for: the program's focused one first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 enum Asked {
@@ -140,11 +181,11 @@ impl Shared {
 
     /// Asks for the element `asked` says, as the search for `sought`.
     fn search(&mut self, trace: TraceId, sought: SoughtFocus, asked: Asked) {
-        let about = sought.asked();
-        let window = sought.sought().1;
+        let window = sought.control().window();
+        let (about, window) = (Thing::from(window), window.handle);
         let answered = move |found: Result<_, NotRead>| {
             // One the user left has no answer either.
-            let found = NodeFound::of(Some(sought.sought().0), found);
+            let found = NodeFound::of(Some(sought.control().told_by()), found);
             let found = found.unwrap_or(NodeFound::Unanswered);
             let searched = Searched {
                 sought,
@@ -188,7 +229,7 @@ impl Searched {
                 }
             }
             NodeFound::Unfound => {
-                let window = sought.sought().1;
+                let window = sought.control().window().handle;
                 let above = cx.read(|core| core.focus.window_above());
                 if asked == Asked::Focus && above != Some(window) {
                     cx.with_turn(true, |shared, turn| {
@@ -252,9 +293,9 @@ impl Cx {
         &mut self,
         focus: CaretFocus,
     ) -> Result<Option<FocusNode>, GaveUp> {
-        let sought = match focus.into_node() {
-            CaretNode::Found(node) => return Ok(Some(node)),
-            CaretNode::Sought(sought) => sought,
+        let CaretFocus(focus) = focus;
+        let Some(sought) = focus.sought() else {
+            return Ok(focus.node());
         };
         if !self.still(&sought) {
             return Ok(None);
@@ -265,11 +306,11 @@ impl Cx {
         }
         // This search takes the place of one that is out for a key before it.
         self.with(true, |shared| shared.core.focus.searched_by(None));
-        let (own, window) = sought.sought();
-        let mut found = by_focus(self, sought.asked(), Some(own)).await?;
+        let (own, window) = (sought.control().told_by(), sought.control().window());
+        let mut found = by_focus(self, window.into(), Some(own)).await?;
         if matches!(found, NodeFound::Unfound) {
             let above = self.read(|core| core.focus.window_above());
-            found = by_window(self, sought.asked(), own, window, above).await?;
+            found = by_window(self, window.into(), own, window.handle, above).await?;
         }
         Ok(match found {
             NodeFound::Node(node) => self.found(&sought, Some(node)),

@@ -8,9 +8,10 @@
 
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::EventIds;
-use verbatim_protocol::peer::{Identity, NodeWindow, ServedBy};
+use verbatim_protocol::peer::{Identity, ServedBy};
 
 use crate::core::NotSend;
+use crate::machinery::control::ControlRef;
 
 /// The foreground object.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
@@ -26,42 +27,30 @@ enum ForegroundObject {
     #[default]
     Unset,
     /// The window in front's own object, read live, and so made after the
-    /// focus ancestors: `identity` `None` when nothing tells it from another,
-    /// as for an ancestry entry.
-    Read {
-        identity: Option<Identity>,
-        window: NodeWindow,
-    },
+    /// focus ancestors.
+    Read(ControlRef<()>),
     /// The outermost entry of the focus's ancestry, since the window in front
     /// could not be read: an object the ancestry holds, and no other.
-    Outermost {
-        identity: Option<Identity>,
-        window: NodeWindow,
-    },
+    Outermost(ControlRef<()>),
 }
 
 impl Foreground {
     /// Writes the window in front's object, which the foreground steps read.
-    pub(crate) fn set_read(&mut self, identity: Option<Identity>, window: NodeWindow) {
-        self.object = ForegroundObject::Read { identity, window };
+    pub(crate) fn set_read(&mut self, object: ControlRef<()>) {
+        self.object = ForegroundObject::Read(object);
     }
 
     /// Writes the outermost entry of the focus's ancestry, NVDA's fallback for
     /// a window in front that cannot be read.
-    pub(crate) fn set_outermost(&mut self, identity: Option<Identity>, window: NodeWindow) {
-        self.object = ForegroundObject::Outermost { identity, window };
+    pub(crate) fn set_outermost(&mut self, object: ControlRef<()>) {
+        self.object = ForegroundObject::Outermost(object);
     }
 
     /// NVDA's `isForegroundObject` (`eventHandler.py` 240 to 242): whether
     /// `identity` is the foreground object's, by NVDA's `==`.
     pub(crate) fn is(&self, identity: &Identity) -> bool {
-        match &self.object {
-            ForegroundObject::Read { identity: own, .. }
-            | ForegroundObject::Outermost { identity: own, .. } => {
-                own.as_ref().is_some_and(|own| own.is(identity))
-            }
-            ForegroundObject::Unset => false,
-        }
+        let own = self.object().and_then(ControlRef::identity);
+        own.is_some_and(|own| own.is(identity))
     }
 
     /// Whether an event of the ids `ids` names it, an MSAA object, in the place
@@ -69,10 +58,10 @@ impl Foreground {
     /// outermost entry is that ancestor itself.
     pub(crate) fn hides_ancestor(&self, ids: EventIds) -> bool {
         match &self.object {
-            ForegroundObject::Read { identity: own, .. } => {
-                own.as_ref().and_then(Identity::event_ids) == Some(ids)
+            ForegroundObject::Read(own) => {
+                own.identity().and_then(Identity::event_ids) == Some(ids)
             }
-            ForegroundObject::Outermost { .. } | ForegroundObject::Unset => false,
+            ForegroundObject::Outermost(_) | ForegroundObject::Unset => false,
         }
     }
 
@@ -80,11 +69,15 @@ impl Foreground {
     /// object's top-level window, the one `GetForegroundWindow` gives for the
     /// window in front, also when the object is a fallback whose own window
     /// is a child; `None` before the first foreground steps wrote one.
-    pub(crate) const fn in_front(&self) -> Option<(WindowHandle, ServedBy)> {
+    pub(crate) fn in_front(&self) -> Option<(WindowHandle, ServedBy)> {
+        let window = self.object()?.window();
+        Some((window.top_level, window.process))
+    }
+
+    /// The object, however it was found.
+    const fn object(&self) -> Option<&ControlRef<()>> {
         match &self.object {
-            ForegroundObject::Read { window, .. } | ForegroundObject::Outermost { window, .. } => {
-                Some((window.top_level, window.process))
-            }
+            ForegroundObject::Read(object) | ForegroundObject::Outermost(object) => Some(object),
             ForegroundObject::Unset => None,
         }
     }
