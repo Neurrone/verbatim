@@ -3,9 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use verbatim_test_temp::TempFolder;
-
-use super::{Disk as _, Loaded, RealDisk, Standing, Written, first_act, save};
+use super::{Disk as _, Loaded, Standing, Written, first_act, save};
 use crate::{ConfigStore, ScriptedDisk, Settings};
 
 const WRITE: [&str; 4] = [
@@ -195,9 +193,15 @@ fn a_file_that_comes_back_after_a_failed_write_is_kept() {
 /// unreadable, not missing, and stays where it is while it is held, with the
 /// older backup, whatever is saved; once let go it takes the older backup's
 /// place at the next save.
+#[cfg(windows)]
 #[test]
 fn a_file_held_by_another_program_is_kept_before_a_save_replaces_it() {
     use std::os::windows::fs::OpenOptionsExt as _;
+
+    use verbatim_test_temp::TempFolder;
+
+    use super::RealDisk;
+
     const GOOD: &str = "locale = \"de\"\n";
     let root = TempFolder::new("config-held");
     let file = root.join(ConfigStore::SETTINGS_FILE);
