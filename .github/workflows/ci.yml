@@ -160,8 +160,8 @@ jobs:
       - uses: ./.github/actions/quiet-runner
         if: matrix.part != 'lints'
       # The crates that Cargo.toml builds at opt-level 3 so that a development
-      # build finishes a recording quickly: that takes a quarter of the test
-      # build's processor time, most of it for their own test programs. The
+      # build finishes a recording quickly: optimizing them, most of it for
+      # their own test programs, takes 19 to 40 seconds of this job. The
       # units' tests finish no recording of a whole Verbatim, so they build
       # these crates unoptimized. The programs' tests do, and two of them
       # passed their limits with a lower level (run 51939755560). Written to
