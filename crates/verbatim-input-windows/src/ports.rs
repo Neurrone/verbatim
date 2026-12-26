@@ -18,7 +18,7 @@
 
 use std::collections::VecDeque;
 
-use verbatim_input::{DecidedKey, FromHook, KeySpeechEffect};
+use verbatim_input::{DecidedKey, FromHook, KeySpeechEffect, SpeechPost};
 use verbatim_model::KeySeq;
 use verbatim_process::port_queue::{Poster, Unposted};
 use verbatim_recording::recorder::Stamped;
@@ -30,8 +30,9 @@ use crate::KeyReport;
 /// What the hook thread carries out for each key: its effect on speech,
 /// then the key's decision, then its reports.
 pub(crate) trait Outlet: Send {
-    /// Carries out a key press's effect on speech, for key `key_seq`.
-    fn speech(&mut self, effect: KeySpeechEffect, key_seq: KeySeq);
+    /// Carries out a key press's effect on speech, for key `key_seq`, and
+    /// says what became of its post.
+    fn speech(&mut self, effect: KeySpeechEffect, key_seq: KeySeq) -> SpeechPost;
     /// Takes a key the machine decided, after its effect on speech and
     /// before its reports.
     fn decided(&mut self, decided: &DecidedKey);
@@ -83,9 +84,10 @@ impl KeyPorts {
         Self(Box::new(outlet))
     }
 
-    /// Carries out a key press's effect on speech, for key `key_seq`.
-    pub(crate) fn speech(&mut self, effect: KeySpeechEffect, key_seq: KeySeq) {
-        self.0.speech(effect, key_seq);
+    /// Carries out a key press's effect on speech, for key `key_seq`
+    /// ([`Outlet::speech`]).
+    pub(crate) fn speech(&mut self, effect: KeySpeechEffect, key_seq: KeySeq) -> SpeechPost {
+        self.0.speech(effect, key_seq)
     }
 
     /// Takes a key's decision ([`Outlet::decided`]).
@@ -228,11 +230,22 @@ where
     }
 
     /// Posts a key press's effect on speech, for key `key_seq`, behind
-    /// the speech posts kept, then whatever kept for Core may go.
-    fn speech(&mut self, effect: KeySpeechEffect, key_seq: KeySeq) {
+    /// the speech posts kept, then whatever kept for Core may go: what became
+    /// of the key's own.
+    fn speech(&mut self, effect: KeySpeechEffect, key_seq: KeySeq) -> SpeechPost {
         let place = self.place(Some(key_seq));
-        self.kept_speech.push_back((effect, place));
-        self.flush();
+        let post = if self.flush_speech() {
+            self.post_speech(effect, place)
+        } else {
+            SpeechPost::KeptBack
+        };
+        match post {
+            SpeechPost::Made | SpeechPost::Gone => self.flush_core(),
+            SpeechPost::Refused { .. } | SpeechPost::KeptBack => {
+                self.kept_speech.push_back((effect, place));
+            }
+        }
+        post
     }
 
     /// Posts `item` for Core, of key `key_seq` if any, behind the items
@@ -240,20 +253,30 @@ where
     fn core(&mut self, item: FromHook, key_seq: Option<KeySeq>) {
         let item = C::from(self.place(key_seq).stamp(item));
         self.kept_core.push_back(ForCore { item, key_seq });
-        self.flush();
+        if self.flush_speech() {
+            self.flush_core();
+        }
     }
 
-    /// Posts what is kept from each list's front until a port refuses:
-    /// the speech posts first, then, once none is kept, the items for
-    /// Core. One whose port has closed is dropped, its taker having gone:
-    /// the process is ending.
-    fn flush(&mut self) {
+    /// Posts the speech posts kept, from the front until the port refuses:
+    /// whether none is kept now. One whose port has closed is dropped, its
+    /// taker having gone: the process is ending.
+    fn flush_speech(&mut self) -> bool {
         while let Some((effect, place)) = self.kept_speech.pop_front() {
-            if self.refuses_speech(effect, place) {
-                self.kept_speech.push_front((effect, place));
-                return;
+            match self.post_speech(effect, place) {
+                SpeechPost::Made | SpeechPost::Gone => {}
+                SpeechPost::Refused { .. } | SpeechPost::KeptBack => {
+                    self.kept_speech.push_front((effect, place));
+                    return false;
+                }
             }
         }
+        true
+    }
+
+    /// Posts the items for Core kept, as [`flush_speech`](Self::flush_speech)
+    /// does speech's, once no speech post is kept.
+    fn flush_core(&mut self) {
         while let Some(ForCore { item, key_seq }) = self.kept_core.pop_front() {
             match self.try_core(item, key_seq) {
                 Ok(()) => {
@@ -281,19 +304,23 @@ where
         }
     }
 
-    /// Posts `effect`, of the key of its `place`, and whether speech's port
-    /// refused it and is still taken.
-    fn refuses_speech(&mut self, effect: KeySpeechEffect, place: Place) -> bool {
+    /// Posts `effect`, of the key of its `place`: what became of it.
+    fn post_speech(&self, effect: KeySpeechEffect, place: Place) -> SpeechPost {
         if refused(true, Some(place.key)) {
-            return true;
+            return SpeechPost::Refused {
+                os_error: Some(NO_MEMORY),
+            };
         }
         let item = match effect {
             KeySpeechEffect::Cancel => ToSpeech::KeyPressed(place.key),
             KeySpeechEffect::TogglePause => ToSpeech::TogglePause,
         };
         match self.speech.send(place.stamp(item).into()) {
-            Ok(()) | Err(Unposted::Gone(_)) => false,
-            Err(Unposted::Refused(..)) => true,
+            Ok(()) => SpeechPost::Made,
+            Err(Unposted::Gone(_)) => SpeechPost::Gone,
+            Err(Unposted::Refused(_, error)) => SpeechPost::Refused {
+                os_error: error.raw_os_error(),
+            },
         }
     }
 
@@ -301,8 +328,7 @@ where
     /// dropped.
     fn try_core(&self, item: C, key_seq: Option<KeySeq>) -> Result<(), CoreRefused<C>> {
         if refused(false, key_seq) {
-            // The system's code for no memory left.
-            let os_error = Some(8);
+            let os_error = Some(NO_MEMORY);
             return Err(CoreRefused { item, os_error });
         }
         match self.core.send(item) {
@@ -314,6 +340,9 @@ where
         }
     }
 }
+
+/// The system's code for no memory left, which the fault point refuses with.
+const NO_MEMORY: i32 = 8;
 
 /// Whether the hook's fault point refuses a post, for speech's
 /// port when `speech`, of key `key_seq`; never outside tests.
@@ -339,8 +368,8 @@ where
     /// A cancel names the key's number to speech's thread, which fences
     /// off speech earlier keys caused; Core's say-all stops at the key's
     /// press, which carries its cut. Shift's pause toggles.
-    fn speech(&mut self, effect: KeySpeechEffect, key_seq: KeySeq) {
-        self.posts.speech(effect, key_seq);
+    fn speech(&mut self, effect: KeySpeechEffect, key_seq: KeySeq) -> SpeechPost {
+        self.posts.speech(effect, key_seq)
     }
 
     /// Posts the key to Core when Core takes something from it,
@@ -439,13 +468,15 @@ mod tests {
         let refusal = refuse(true, first, 1);
         let (mut ports, _core, mut speech) = to_core();
 
-        ports.speech(KeySpeechEffect::Cancel, first);
+        let post = ports.speech(KeySpeechEffect::Cancel, first);
+        assert_eq!(post, SpeechPost::Refused { os_error: Some(8) });
         assert_eq!(
             cancelled_keys(&mut speech),
             [],
             "the refused cancel is kept"
         );
-        ports.speech(KeySpeechEffect::Cancel, second);
+        let post = ports.speech(KeySpeechEffect::Cancel, second);
+        assert_eq!(post, SpeechPost::Made);
         assert_eq!(
             cancelled_keys(&mut speech),
             [Some(first), Some(second)],
@@ -460,8 +491,8 @@ mod tests {
     fn a_pause_toggle_is_posted_behind_a_kept_speech_cancel() {
         // A key no other test posts, so the selector names this test's post.
         let key = KeySeq::new(93_001);
-        // Refused as the key posts it.
-        let refusal = refuse(true, key, 1);
+        // Refused as the key posts it, and again ahead of the toggle.
+        let refusal = refuse(true, key, 2);
         let (mut ports, _core, mut speech) = to_core();
 
         ports.speech(KeySpeechEffect::Cancel, key);
@@ -470,13 +501,26 @@ mod tests {
             [],
             "the refused cancel is kept"
         );
-        ports.speech(KeySpeechEffect::TogglePause, key);
+        let post = ports.speech(KeySpeechEffect::TogglePause, key);
+        assert_eq!(post, SpeechPost::KeptBack);
+        // A key with nothing to tell speech has the hook try again.
+        ports.report(KeyReport::Handled(1));
         assert_eq!(
             cancelled_keys(&mut speech),
             [Some(key), None],
             "the kept cancel first, then the toggle"
         );
         drop(refusal);
+    }
+
+    /// A post to a port that has closed, as the process ends, is dropped, and
+    /// said to be.
+    #[test]
+    fn a_post_to_a_closed_port_is_gone() {
+        let (mut ports, _core, speech) = to_core();
+        drop(speech);
+        let post = ports.speech(KeySpeechEffect::Cancel, KeySeq::new(1));
+        assert_eq!(post, SpeechPost::Gone);
     }
 
     /// Speech's port's taking end.

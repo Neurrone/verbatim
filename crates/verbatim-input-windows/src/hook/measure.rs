@@ -4,7 +4,7 @@
 //!
 //! The key is the one that posts the most: a held caret key's press, which
 //! posts its cut to speech and then itself to Core, each port waited on by a
-//! thread of its own. It is measured with the process otherwise idle, and
+//! thread of its own, Core's writing the keys' records as it takes each key. It is measured with the process otherwise idle, and
 //! with another thread allocating and freeing without a pause, since each
 //! post allocates from the process's heap.
 
@@ -101,17 +101,20 @@ impl From<RecordsHalfFull> for Took {
     }
 }
 
-/// A thread that counts in `count` what it takes off `queue`, till `ended`.
+/// A thread that counts in `count` what it takes off `queue`, `before` it,
+/// till `ended`.
 fn taker<T: Send + 'static>(
     mut queue: PortQueue<T>,
     taken: &Arc<Taken>,
     ended: &Arc<AtomicBool>,
     count: fn(&Taken) -> &AtomicU64,
+    mut before: impl FnMut() + Send + 'static,
 ) -> JoinHandle<()> {
     let (taken, ended) = (Arc::clone(taken), Arc::clone(ended));
     std::thread::spawn(move || {
         while !ended.load(Ordering::Acquire) {
             if let Received::Item(_) = queue.recv_timeout(LOOK) {
+                before();
                 count(&taken).fetch_add(1, Ordering::AcqRel);
             }
         }
@@ -144,13 +147,28 @@ fn measure_a_key_on_the_hook_thread() {
     let allocating = Arc::new(AtomicBool::new(false));
     let (speech, cuts) = port_queue::<Stamped<ToSpeech>>().expect("a port");
     let (core, keys) = port_queue::<Took>().expect("a port");
-    let speaking = taker(cuts, &taken, &ended, |taken| &taken.cuts);
-    let taking = taker(keys, &taken, &ended, |taken| &taken.keys);
+    let memory = Box::leak(Box::new(
+        verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
+            pid: std::num::NonZeroU32::MIN,
+            generation: std::num::NonZeroU32::MIN,
+        })
+        .unwrap(),
+    ));
+    let (ring, mut records) = crate::records::ends(memory.recorder).unwrap();
+    let speaking = taker(cuts, &taken, &ended, |taken| &taken.cuts, || {});
+    let taking = taker(
+        keys,
+        &taken,
+        &ended,
+        |taken| &taken.keys,
+        move || records.drain(),
+    );
     let allocator = allocator(Arc::clone(&allocating), Arc::clone(&ended));
 
     prioritize_role("keyboard hook", crate::HOOK_PRIORITY);
     let (mut state, _publisher) = holding_state(&Arc::new(Mutex::new(Vec::new())));
     state.ports = KeyPorts::to_core(core, speech);
+    state.records = Some(ring);
     HOOK_STATE.with(|held| *held.borrow_mut() = Some(state));
     presses(&taken);
     for (case, on) in [("idle", false), ("another thread allocating", true)] {

@@ -2,8 +2,9 @@
 //! each key event as the hook
 //! received it, the key number it minted, its decision and the shared
 //! facts the decision read. The hook thread may neither log nor wait, so
-//! with recording on it pushes each record into a ring of its own before it
-//! posts anything of the key; Core's shell drains it as it takes each item
+//! with recording on it pushes each record into a ring of its own once it has
+//! told speech of the key, so that the record says what became of that post,
+//! and before it posts Core anything of it; Core's shell drains it as it takes each item
 //! the hook posted, before that item's `take` line, and at Core's end,
 //! writing each as a `key` line. Releases and swallowed repeats post Core
 //! nothing, so at the push that fills half the ring the hook posts Core that
@@ -15,7 +16,7 @@
 use std::num::NonZeroU64;
 
 use rtrb::{Consumer, Producer, RingBuffer};
-use verbatim_input::deciding::{DecidedAs, KeyRead};
+use verbatim_input::deciding::{DecidedAs, KeyRead, ToldSpeech};
 use verbatim_log::{self as log, Category};
 use verbatim_model::KeySeq;
 use verbatim_recording::line::{Json, KeyRecord};
@@ -60,6 +61,8 @@ pub(crate) enum Decided {
         at: u64,
         /// What it did.
         named: DecidedAs,
+        /// What it had the hook tell speech.
+        speech: Option<ToldSpeech>,
         /// What the decision read.
         read: KeyRead,
     },
@@ -162,15 +165,16 @@ pub(crate) fn ends(recorder: &'static Recorder) -> Option<(KeyRing, KeyRecords)>
 fn record(raw: Raw, decided: Decided) -> Result<KeyRecord, serde_json::Error> {
     // A transition decided by no machine has no number of its own.
     let nothing = || Json::of(&serde_json::Map::new());
-    let (seq, arrived, named, read) = match decided {
-        Decided::Undecided(at) => (None, at, DecidedAs::Undecided, nothing()?),
-        Decided::PassedOn(at) => (None, at, DecidedAs::PassedOn, nothing()?),
+    let (seq, arrived, named, speech, read) = match decided {
+        Decided::Undecided(at) => (None, at, DecidedAs::Undecided, None, nothing()?),
+        Decided::PassedOn(at) => (None, at, DecidedAs::PassedOn, None, nothing()?),
         Decided::Machine {
             seq,
             at,
             named,
+            speech,
             read,
-        } => (Some(seq.get()), at, named, Json::of(&read)?),
+        } => (Some(seq.get()), at, named, speech, Json::of(&read)?),
     };
     Ok(KeyRecord {
         seq,
@@ -182,6 +186,7 @@ fn record(raw: Raw, decided: Decided) -> Result<KeyRecord, serde_json::Error> {
         time: raw.time,
         extra: raw.extra,
         decision: Json::of(&named)?,
+        speech: Json::of(&speech)?,
         read,
     })
 }
@@ -190,7 +195,7 @@ fn record(raw: Raw, decided: Decided) -> Result<KeyRecord, serde_json::Error> {
 mod tests {
     use std::num::NonZeroU32;
 
-    use verbatim_input::ActName;
+    use verbatim_input::{ActName, KeySpeechEffect, SpeechPost};
     use verbatim_log::LineKind;
     use verbatim_model::CoreReading;
     use verbatim_recording::ids::LogId;
@@ -232,6 +237,10 @@ mod tests {
                 named: DecidedAs::Swallow {
                     act: ActName::Gesture,
                 },
+                speech: Some(ToldSpeech {
+                    effect: KeySpeechEffect::Cancel,
+                    post: SpeechPost::Refused { os_error: Some(8) },
+                }),
                 read: KeyRead {
                     alts_down: None,
                     composes: None,
@@ -257,21 +266,21 @@ mod tests {
             [
                 (
                     "key",
-                    r#"{"seq":null,"arrived":9,"message":256,"vk":38,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"passed on"},"read":{}}"#.to_owned()
+                    r#"{"seq":null,"arrived":9,"message":256,"vk":38,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"passed on"},"speech":null,"read":{}}"#.to_owned()
                 ),
                 (
                     "key",
-                    r#"{"seq":1,"arrived":9,"message":256,"vk":40,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"swallow","act":"gesture"},"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":40,"counter":52}},"num_lock":true,"table":1,"view":null,"window":7}}"#.to_owned()
+                    r#"{"seq":1,"arrived":9,"message":256,"vk":40,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"swallow","act":"gesture"},"speech":{"effect":"cancel","post":{"refused":{"os_error":8}}},"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":40,"counter":52}},"num_lock":true,"table":1,"view":null,"window":7}}"#.to_owned()
                 ),
                 ("gap", r#"{"lost":2}"#.to_owned()),
                 (
                     "key",
-                    r#"{"seq":null,"arrived":9,"message":256,"vk":65,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"undecided"},"read":{}}"#.to_owned()
+                    r#"{"seq":null,"arrived":9,"message":256,"vk":65,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"undecided"},"speech":null,"read":{}}"#.to_owned()
                 ),
                 ("gap", r#"{"lost":3}"#.to_owned()),
                 (
                     "key",
-                    r#"{"seq":null,"arrived":9,"message":256,"vk":66,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"passed on"},"read":{}}"#.to_owned()
+                    r#"{"seq":null,"arrived":9,"message":256,"vk":66,"scan":72,"flags":1,"time":500,"extra":0,"decision":{"decision":"passed on"},"speech":null,"read":{}}"#.to_owned()
                 ),
             ]
         );

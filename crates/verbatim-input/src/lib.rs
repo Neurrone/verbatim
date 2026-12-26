@@ -51,7 +51,9 @@ pub mod map;
 pub mod state;
 pub mod toggle;
 
-pub use deciding::{AltsDown, Decided, DecidedAs, DecidedKey, KeyDecider, KeyRead, KeyReads};
+pub use deciding::{
+    AltsDown, Decided, DecidedAs, DecidedKey, KeyDecider, KeyRead, KeyReads, SpeechPost, ToldSpeech,
+};
 pub use hooked::{FromHook, HookedKey};
 pub use map::{GestureMap, HookTable, KeyUse, TableGeneration};
 #[cfg(any(test, feature = "fixtures"))]

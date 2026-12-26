@@ -177,7 +177,7 @@ fn every_kind_reads_back_as_written() {
             exit: Exit::Unknown,
         }),
         Kind::End(End { exit: Exit::RanOn }),
-        Kind::Key(KeyRecord {
+        Kind::Key(Box::new(KeyRecord {
             seq: Some(4),
             arrived: 10,
             message: 0x100,
@@ -187,8 +187,9 @@ fn every_kind_reads_back_as_written() {
             time: 99,
             extra: 0,
             decision: json(&serde_json::json!("pass")),
+            speech: json(&serde_json::json!({"effect": "cancel", "post": "made"})),
             read: json(&serde_json::json!({"composing": false})),
-        }),
+        })),
         Kind::Speech(Recorded {
             what: "start".to_owned(),
             item: json(&serde_json::json!({"utterance": 3})),
@@ -399,5 +400,5 @@ fn a_line_made_before_its_time_reads_as_one_written_with_it() {
 /// makes it larger is boxed, or this figure is raised on purpose.
 #[test]
 fn a_line_stays_small_in_memory() {
-    assert_eq!(size_of::<Line>(), 136);
+    assert_eq!(size_of::<Line>(), 128);
 }

@@ -1,6 +1,7 @@
 //! What the keyboard hook posted to speech, held against what it told Core of the
 //! same key: a cut or a pause that never reached speech is replayed as one that
-//! did not, since the hook's posts write no line.
+//! did not. The key's line says what became of the post, for whoever reads why;
+//! nothing here judges by it.
 
 use verbatim_input::{FromHook, KeySpeechEffect};
 use verbatim_recording::line::{Kind, Line, Origin, Take};

@@ -113,7 +113,7 @@ kinds! {
     End(End) = "end", "en";
     /// A key the keyboard hook received, with its decision and what the
     /// decision read.
-    Key(KeyRecord) = "key", "ky";
+    Key(Box<KeyRecord>) = "key", "ky";
     /// An utterance's start, mark, end or cut, as the speech side reports
     /// it.
     Speech(Recorded) = "speech", "sp";

@@ -4,7 +4,9 @@
 
 use std::sync::Mutex;
 
-use verbatim_input::{GestureMap, HookTable, HookedKey, KeyUse};
+use verbatim_input::{
+    GestureMap, HookTable, HookedKey, KeySpeechEffect, KeyUse, SpeechPost, ToldSpeech,
+};
 use verbatim_model::{FocusTextKind, WindowHandle};
 use verbatim_recording::memory::Memory;
 use verbatim_scenario_replay::keys::Keys;
@@ -15,11 +17,14 @@ use super::tests::core_restart;
 use super::*;
 use crate::ports::Outlet;
 
-/// Ports that keep what Core is given of each key.
-struct Told(Arc<Mutex<Vec<HookedKey>>>);
+/// Ports that keep what Core is given of each key, and say this of each post to
+/// speech.
+struct Told(Arc<Mutex<Vec<HookedKey>>>, SpeechPost);
 
 impl Outlet for Told {
-    fn speech(&mut self, _: verbatim_input::KeySpeechEffect, _: KeySeq) {}
+    fn speech(&mut self, _: KeySpeechEffect, _: KeySeq) -> SpeechPost {
+        self.1
+    }
 
     fn decided(&mut self, decided: &verbatim_input::DecidedKey) {
         self.0.lock().unwrap().extend(decided.for_core());
@@ -75,6 +80,11 @@ struct Both {
 
 impl Both {
     fn start(set: impl FnOnce(&mut HookState)) -> Self {
+        Self::posting(SpeechPost::Made, set)
+    }
+
+    /// As [`start`](Self::start), each post to speech having come to `post`.
+    fn posting(post: SpeechPost, set: impl FnOnce(&mut HookState)) -> Self {
         let memory = Box::leak(Box::new(
             Memory::start(verbatim_recording::ids::LogId::Core {
                 pid: std::num::NonZeroU32::MIN,
@@ -85,7 +95,7 @@ impl Both {
         let (ring, records) = crate::records::ends(memory.recorder).unwrap();
         let told = Arc::new(Mutex::new(Vec::new()));
         let (publisher, view) = ForegroundView::new();
-        let ports = KeyPorts::of(Told(Arc::clone(&told)));
+        let ports = KeyPorts::of(Told(Arc::clone(&told), post));
         let stamp = verbatim_process::guardian::page::StampWriter::private().1;
         let mut state = HookState::new(
             keys(),
@@ -201,5 +211,31 @@ fn a_transition_never_decided_is_replayed() {
             both.given(none, F, flags, extra),
             (KeyDecision::Pass, Ok(()))
         );
+    }
+}
+
+/// A key's line says what the key had the hook tell speech and what became of
+/// that post, whichever it was; and each replays.
+#[test]
+fn a_keys_line_says_what_became_of_its_post_to_speech() {
+    const LEFT_SHIFT: u16 = 0xA0;
+    let posts = [
+        SpeechPost::Made,
+        SpeechPost::Refused { os_error: Some(8) },
+        SpeechPost::KeptBack,
+        SpeechPost::Gone,
+    ];
+    for post in posts {
+        let mut both = Both::posting(post, |_| {});
+        let mut told = |vk, pressed| {
+            assert_eq!(both.key(vk, pressed).1, Ok(()), "{post:?}");
+            let lines = both.memory.written().unwrap();
+            let line: serde_json::Value = serde_json::from_str(&lines[both.read - 1].1).unwrap();
+            serde_json::from_value::<Option<ToldSpeech>>(line["speech"].clone()).unwrap()
+        };
+        let of = |effect| Some(ToldSpeech { effect, post });
+        assert_eq!(told(ESCAPE, true), of(KeySpeechEffect::Cancel));
+        assert_eq!(told(ESCAPE, false), None);
+        assert_eq!(told(LEFT_SHIFT, true), of(KeySpeechEffect::TogglePause));
     }
 }

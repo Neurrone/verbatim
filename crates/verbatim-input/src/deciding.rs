@@ -15,7 +15,8 @@ use verbatim_model::{CoreReading, HookForeground, KeySeq, WindowHandle};
 
 use crate::extra::{passed_on_sequence, source_of};
 use crate::state::{
-    ActName, Decision, DecisionConfig, DecisionMachine, HoldPermit, KeyInput, KeySource, Verdict,
+    ActName, Decision, DecisionConfig, DecisionMachine, HoldPermit, KeyInput, KeySource,
+    KeySpeechEffect, Verdict,
 };
 use crate::{HookTable, HookedKey, KeyDecision, KeyEvent, TableGeneration};
 
@@ -158,6 +159,34 @@ pub enum DecidedAs {
         /// What it did.
         act: ActName,
     },
+}
+
+/// What a key had the hook tell speech, as its `key` line writes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToldSpeech {
+    /// What was decided, which the replay decides again.
+    pub effect: KeySpeechEffect,
+    /// What became of its post, as the key was handled.
+    pub post: SpeechPost,
+}
+
+/// What became of the hook's post to speech.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum SpeechPost {
+    /// It is on speech's port.
+    Made,
+    /// The port refused it, with the system's error: the hook keeps it for its
+    /// next post, and speech's `take` says when it came.
+    Refused {
+        /// The system's code.
+        os_error: Option<i32>,
+    },
+    /// Kept, untried, behind an earlier one the port refused again.
+    KeptBack,
+    /// The port has closed: dropped, since the process is ending.
+    Gone,
 }
 
 /// What [`KeyDecider::decide`] made of a key.

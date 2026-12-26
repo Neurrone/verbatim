@@ -3,7 +3,7 @@
 use std::sync::Mutex;
 
 use verbatim_input::state::DecisionConfig;
-use verbatim_input::{GestureMap, HookTable, KeyUse};
+use verbatim_input::{GestureMap, HookTable, KeySpeechEffect, KeyUse, SpeechPost};
 use verbatim_model::{FocusTextKind, HookForeground, WindowHandle};
 
 use super::*;
@@ -28,7 +28,9 @@ impl Recorded {
 }
 
 impl Outlet for Recorded {
-    fn speech(&mut self, _: verbatim_input::KeySpeechEffect, _: KeySeq) {}
+    fn speech(&mut self, _: KeySpeechEffect, _: KeySeq) -> SpeechPost {
+        SpeechPost::Made
+    }
 
     fn decided(&mut self, _: &verbatim_input::DecidedKey) {}
 
@@ -146,7 +148,7 @@ fn in_front() -> HookForeground {
     }
 }
 
-/// Ports that, at each post, write the key records pushed so far, as
+/// Ports that, at each post to Core, write the key records pushed so far, as
 /// Core's shell does as it takes an item of the hook's, and note how many `key`
 /// lines its log then holds.
 struct Draining {
@@ -170,8 +172,9 @@ impl Draining {
 }
 
 impl Outlet for Draining {
-    fn speech(&mut self, _: verbatim_input::KeySpeechEffect, _: KeySeq) {
-        self.post();
+    /// No item of Core's port.
+    fn speech(&mut self, _: KeySpeechEffect, _: KeySeq) -> SpeechPost {
+        SpeechPost::Made
     }
 
     fn decided(&mut self, _: &verbatim_input::DecidedKey) {
@@ -189,10 +192,10 @@ impl Outlet for Draining {
     }
 }
 
-/// A key's record is pushed before anything the key posts, so its
-/// `key` line comes before the `take` of any of its posts.
+/// A key's record is pushed before anything the key posts to Core, so its
+/// `key` line comes before Core's `take` of any of its posts.
 #[test]
-fn a_keys_record_is_pushed_before_its_posts() {
+fn a_keys_record_is_pushed_before_its_posts_to_core() {
     let memory = Box::leak(Box::new(
         verbatim_recording::memory::Memory::start(verbatim_recording::ids::LogId::Core {
             pid: std::num::NonZeroU32::MIN,

@@ -59,7 +59,8 @@ pub trait KeyLines {
 
 impl KeyLines for Carrier<carrier::Keys> {
     fn key(&self, record: impl FnOnce() -> Result<KeyRecord, serde_json::Error>) {
-        self.recorder(&Own(())).observed(|| record().map(Kind::Key));
+        self.recorder(&Own(()))
+            .observed(|| record().map(|record| Kind::Key(Box::new(record))));
     }
 
     fn lost(&self, count: NonZeroU64) {

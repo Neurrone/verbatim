@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZeroU64;
 
 use verbatim_input::deciding::{
-    AltsDown, Decided, DecidedAs, FLAG_UP, KeyDecider, KeyRead, KeyReads,
+    AltsDown, Decided, DecidedAs, FLAG_UP, KeyDecider, KeyRead, KeyReads, ToldSpeech,
 };
 use verbatim_input::{HookTable, HookedKey, KeyEvent, KeyUse, TableGeneration};
 use verbatim_model::{CoreReading, GestureId, HookForeground, WindowHandle};
@@ -183,8 +183,15 @@ impl Keys {
         self.hooked.extend(given);
         same("numbered", &record.seq, &Some(key))?;
         let read = reads.read?;
+        // What became of its post is for debugging and not held: posting is the
+        // live hook's, which no replay runs. What it was to tell speech is decided
+        // here again.
+        let told: Option<ToldSpeech> = serde_json::from_str(record.speech.text())
+            .map_err(|error| format!("what it told speech: {error}"))?;
+        let told = told.map(|told| told.effect);
         same("decided", &recorded, &decided.named())
             .and_then(|()| same("read for the decision", &read, &decided.read))
+            .and_then(|()| same("told speech", &told, &decided.decision.speech))
             .map_err(|why| self.otherwise(&why, &pressed))
     }
 
@@ -292,6 +299,7 @@ pub(crate) mod tests {
             time: 0,
             extra: 0,
             decision: Json::of(decided).unwrap(),
+            speech: Json::of(&serde_json::json!({"effect": "cancel", "post": "made"})).unwrap(),
             read: Json::of(&serde_json::json!({
                 "num_lock": false, "table": 1, "view": null, "window": null, "core": core,
             }))
@@ -355,6 +363,32 @@ pub(crate) mod tests {
                 .is_err_and(|why| why.contains("read for the decision")),
             "{decided:?}"
         );
+    }
+
+    /// What a key had the hook tell speech is decided again, so another is a
+    /// departure; what became of the post is for debugging, and none is.
+    #[test]
+    fn what_speech_was_told_is_held_and_what_became_of_it_is_not() {
+        let decide = |speech: serde_json::Value| {
+            let mut record: KeyRecord = serde_json::from_str(HELD_KEYS[0]).unwrap();
+            record.speech = Json::of(&speech).unwrap();
+            keys_as(&Settings::default()).decide(&record)
+        };
+        let posts = [
+            serde_json::json!("made"),
+            serde_json::json!({"refused": {"os_error": 8}}),
+            serde_json::json!("kept_back"),
+            serde_json::json!("gone"),
+        ];
+        for post in posts {
+            let told = serde_json::json!({"effect": "cancel", "post": post});
+            assert_eq!(decide(told), Ok(()));
+        }
+        let paused = serde_json::json!({"effect": "toggle_pause", "post": "made"});
+        for other in [paused, serde_json::Value::Null] {
+            let why = decide(other).unwrap_err();
+            assert!(why.contains("told speech"), "{why}");
+        }
     }
 
     /// From Core's start, the key Core's `take` recorded must be the one
@@ -424,14 +458,14 @@ pub(crate) mod tests {
     /// Control and right arrow, that arrow's release and Control's decided
     /// before Core took its press.
     const HELD_KEYS: [&str; 8] = [
-        r#"{"seq":1,"arrived":1797906552171656,"message":256,"vk":39,"scan":0,"flags":17,"time":518133671,"extra":6216374860654837761,"decision":{"decision":"swallow","act":"held"},"read":{"alts_down":null,"composes":null,"core":"waiting","num_lock":false,"table":1,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
-        r#"{"seq":1,"arrived":1797906552171753,"message":257,"vk":39,"scan":0,"flags":145,"time":518133671,"extra":6216515598143193089,"decision":{"decision":"swallow","act":"swallowed"},"read":{"alts_down":null,"composes":null,"core":"waiting","num_lock":false,"table":1,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
-        r#"{"seq":null,"arrived":1797906552176256,"message":256,"vk":39,"scan":0,"flags":17,"time":518133671,"extra":6215613242694172672,"decision":{"decision":"passed on"},"read":{}}"#,
-        r#"{"seq":null,"arrived":1797906552176440,"message":257,"vk":39,"scan":0,"flags":145,"time":518133671,"extra":6215613242694172673,"decision":{"decision":"passed on"},"read":{}}"#,
-        r#"{"seq":2,"arrived":1797906552275936,"message":256,"vk":162,"scan":0,"flags":16,"time":518133781,"extra":6216374860654837762,"decision":{"decision":"pass","act":"reaches"},"read":{"alts_down":null,"composes":null,"core":"waiting","num_lock":false,"table":1,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
-        r#"{"seq":3,"arrived":1797906552276116,"message":256,"vk":39,"scan":0,"flags":17,"time":518133781,"extra":6216374860654837762,"decision":{"decision":"swallow","act":"held"},"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":5181338062101,"counter":5181338063736}},"num_lock":false,"table":1,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
-        r#"{"seq":3,"arrived":1797906552276431,"message":257,"vk":39,"scan":0,"flags":145,"time":518133781,"extra":6216374860654837762,"decision":{"decision":"swallow","act":"swallowed"},"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":5181338066085,"counter":5181338066491}},"num_lock":false,"table":1,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
-        r#"{"seq":3,"arrived":1797906552276481,"message":257,"vk":162,"scan":0,"flags":144,"time":518133781,"extra":6216515598143193090,"decision":{"decision":"swallow","act":"reaches"},"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":5181338066085,"counter":5181338066925}},"num_lock":false,"table":1,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
+        r#"{"seq":1,"arrived":1797906552171656,"message":256,"vk":39,"scan":0,"flags":17,"time":518133671,"extra":6216374860654837761,"decision":{"decision":"swallow","act":"held"},"speech":{"effect":"cancel","post":"made"},"read":{"alts_down":null,"composes":null,"core":"waiting","num_lock":false,"table":1,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
+        r#"{"seq":1,"arrived":1797906552171753,"message":257,"vk":39,"scan":0,"flags":145,"time":518133671,"extra":6216515598143193089,"decision":{"decision":"swallow","act":"swallowed"},"speech":null,"read":{"alts_down":null,"composes":null,"core":"waiting","num_lock":false,"table":1,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
+        r#"{"seq":null,"arrived":1797906552176256,"message":256,"vk":39,"scan":0,"flags":17,"time":518133671,"extra":6215613242694172672,"decision":{"decision":"passed on"},"speech":null,"read":{}}"#,
+        r#"{"seq":null,"arrived":1797906552176440,"message":257,"vk":39,"scan":0,"flags":145,"time":518133671,"extra":6215613242694172673,"decision":{"decision":"passed on"},"speech":null,"read":{}}"#,
+        r#"{"seq":2,"arrived":1797906552275936,"message":256,"vk":162,"scan":0,"flags":16,"time":518133781,"extra":6216374860654837762,"decision":{"decision":"pass","act":"reaches"},"speech":{"effect":"cancel","post":"made"},"read":{"alts_down":null,"composes":null,"core":"waiting","num_lock":false,"table":1,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
+        r#"{"seq":3,"arrived":1797906552276116,"message":256,"vk":39,"scan":0,"flags":17,"time":518133781,"extra":6216374860654837762,"decision":{"decision":"swallow","act":"held"},"speech":{"effect":"cancel","post":"made"},"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":5181338062101,"counter":5181338063736}},"num_lock":false,"table":1,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
+        r#"{"seq":3,"arrived":1797906552276431,"message":257,"vk":39,"scan":0,"flags":145,"time":518133781,"extra":6216374860654837762,"decision":{"decision":"swallow","act":"swallowed"},"speech":null,"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":5181338066085,"counter":5181338066491}},"num_lock":false,"table":1,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
+        r#"{"seq":3,"arrived":1797906552276481,"message":257,"vk":162,"scan":0,"flags":144,"time":518133781,"extra":6216515598143193090,"decision":{"decision":"swallow","act":"reaches"},"speech":null,"read":{"alts_down":null,"composes":null,"core":{"busy":{"since":5181338066085,"counter":5181338066925}},"num_lock":false,"table":1,"view":{"window":38405294,"holds_keys":true,"focus_text":"Field","keyboard_thread":null,"desktop_switches":0},"window":38405294}}"#,
     ];
 
     /// What Core's `take` lines of those keys hold, in their order.

@@ -737,6 +737,9 @@ pub struct KeyRecord {
     pub extra: usize,
     /// The hook's decision.
     pub decision: Json,
+    /// What it had the hook tell speech, and what became of that post; null
+    /// where it told it nothing.
+    pub speech: Json,
     /// The shared facts the decision read.
     pub read: Json,
 }

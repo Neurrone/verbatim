@@ -31,7 +31,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use verbatim_input::HookTable;
 use verbatim_input::deciding::{
-    AltsDown, Decided, FLAG_EXTENDED, FLAG_INJECTED, FLAG_UP, KeyDecider, KeyReads,
+    AltsDown, Decided, FLAG_EXTENDED, FLAG_INJECTED, FLAG_UP, KeyDecider, KeyReads, ToldSpeech,
 };
 use verbatim_input::extra::FAULT_TAG;
 use verbatim_input::state::{Act, PressReport, VK_MASK, Verdict};
@@ -505,10 +505,10 @@ pub(crate) fn decide(state: &mut HookState, event: KeyEvent, extra_info: usize) 
 }
 
 /// Pushes the record of a key received as `raw`, decided as `decided` says,
-/// asked only while the run is recorded: before anything the key posts, so
-/// that its `key` line, which Core's shell writes as it drains the records
+/// asked only while the run is recorded: before anything the key posts to Core,
+/// so that its `key` line, which Core's shell writes as it drains the records
 /// once it has an item of its port, before that item's `take`, comes before
-/// the `take` of any of its posts.
+/// Core's `take` of any of its posts.
 fn record(
     state: &mut HookState,
     raw: Option<crate::records::Raw>,
@@ -584,12 +584,6 @@ fn decide_reading(
         }
         Decided::Key(decided) => decided,
     };
-    record(state, raw, || crate::records::Decided::Machine {
-        seq: decided.key,
-        at: decided.at_us,
-        named: decided.named(),
-        read: decided.read,
-    });
     let key_seq = decided.key;
     let stroke = |sequence| Stroke {
         vk: event.vk,
@@ -601,9 +595,17 @@ fn decide_reading(
     if alt_down != alt_was {
         state.ports.report(KeyReport::Alt { down: alt_down });
     }
-    if let Some(effect) = decided.decision.speech {
-        state.ports.speech(effect, key_seq);
-    }
+    let speech = decided.decision.speech.map(|effect| ToldSpeech {
+        effect,
+        post: state.ports.speech(effect, key_seq),
+    });
+    record(state, raw, || crate::records::Decided::Machine {
+        seq: key_seq,
+        at: decided.at_us,
+        named: decided.named(),
+        speech,
+        read: decided.read,
+    });
     #[cfg(test)]
     panic_point(PanicStage::BeforePost);
     state.ports.decided(&decided);
