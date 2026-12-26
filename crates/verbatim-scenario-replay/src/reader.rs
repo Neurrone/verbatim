@@ -299,17 +299,39 @@ where
     /// counted, as the live one counts them, but for one the recording lacks,
     /// which was judged as it was made ([`World::unwritten`]) and no live reader
     /// wrote.
+    ///
+    /// Each defect its root found since then is a miss, as one of Core's shell's is.
+    /// The recording holds none, so one the live reader found too is as much a miss:
+    /// only a bug makes one, and the recorded run had it. A worker's panic is not
+    /// among them, being the recording's to say; and past a stop of the root's
+    /// replay, which answers nothing more, one follows from the stop.
     fn written(&mut self) -> Written {
         let mut written = Vec::new();
-        let sent = self.bench.did().into_iter().filter_map(|did| {
-            if let Did::Sent(message) = did {
-                Some(message)
-            } else {
-                None
+        let mut sent = Vec::new();
+        let stopped = self.world.borrow().root_stopped();
+        for did in self.bench.did() {
+            match did {
+                Did::Sent(message) => sent.push(message),
+                Did::Defect(what) if !stopped => {
+                    let world = self.world.borrow();
+                    world.wrong_here(format_args!("a defect of the reader's: {what}"));
+                }
+                Did::Defect(_)
+                | Did::JobPanicked
+                | Did::Started(_)
+                | Did::Gave(..)
+                | Did::Ended(_)
+                | Did::Abandoned(_)
+                | Did::RegistersDesktop
+                | Did::Registers(_)
+                | Did::Unregisters(_)
+                | Did::ReleasesOnRegistration(_)
+                | Did::Recording(_)
+                | Did::Logged(_) => {}
             }
-        });
+        }
         let places = self.world.borrow_mut().wrote();
-        for (message, place) in sent.zip(places) {
+        for (message, place) in sent.into_iter().zip(places) {
             let Some(place) = place else {
                 continue;
             };

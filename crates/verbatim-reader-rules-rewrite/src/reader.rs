@@ -49,6 +49,9 @@ pub enum Effect<E: Debug, M: Role<E>> {
     /// Log a defect: something only a bug in the reader brings about, which
     /// is dropped, with the trace it was of.
     Defect(Option<TraceId>, &'static str),
+    /// Log that a worker's job panicked, a defect of the worker's, which its catch
+    /// told: none that the root found.
+    JobPanicked,
 }
 
 /// A root's state, as a simulation checks it.
@@ -149,7 +152,7 @@ impl<E: Clone + Debug, M: Role<E>> Reader<E, M> {
     /// record of it; the panic is logged as a defect.
     pub fn retire(&mut self, worker: WorkerId, why: Retired) -> Option<RequestNumber> {
         if why == Retired::Panicked {
-            self.effect(Effect::Defect(None, "a worker's job panicked"));
+            self.effect(Effect::JobPanicked);
         }
         match self.crew.retire(worker, why) {
             Retirement::AtPost { answered } => {
@@ -284,6 +287,7 @@ mod tests {
                     format!("answer {} {:?}", answer.number.0, answer.outcome)
                 }
                 Effect::Defect(_, what) => format!("defect: {what}"),
+                Effect::JobPanicked => PANICKED.to_owned(),
                 other @ (Effect::Send(_)
                 | Effect::Job(..)
                 | Effect::Own(_)
@@ -294,7 +298,7 @@ mod tests {
             .collect()
     }
 
-    const PANICKED: &str = "defect: a worker's job panicked";
+    const PANICKED: &str = "job panicked";
 
     /// A running job's panic answers its request `Ended`, ends its worker
     /// uncounted and gives the waiting job to the new worker.

@@ -695,6 +695,10 @@ impl<S: Served> Link<Element, S> for Shell<S> {
             verbatim_log::defect!(Category::Processes, what, "the root dropped a defect");
         });
     }
+
+    fn job_panicked(&mut self) {
+        self.defect(None, "a worker's job panicked");
+    }
 }
 
 impl<S: Served> Waits<Element, S> for Shell<S> {

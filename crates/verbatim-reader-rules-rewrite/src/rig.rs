@@ -229,6 +229,8 @@ pub enum Did<M> {
     Logged(&'static str),
     /// This defect was logged.
     Defect(&'static str),
+    /// A worker's job was logged to have panicked.
+    JobPanicked,
 }
 
 impl<M: Debug> PartialEq for Did<M> {
@@ -398,6 +400,7 @@ impl<M: Shown<Element>> Desk<M> {
             Effect::Recording(message) => Did::Recording(message),
             Effect::Log(_, what) => Did::Logged(what),
             Effect::Defect(_, what) => Did::Defect(what),
+            Effect::JobPanicked => Did::JobPanicked,
         }
     }
 

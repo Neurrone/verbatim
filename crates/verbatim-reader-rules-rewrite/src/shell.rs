@@ -368,6 +368,9 @@ pub trait Link<E: Debug, S: Hears<E>> {
 
     /// Logs a defect the root dropped, of `trace`.
     fn defect(&mut self, trace: Option<TraceId>, what: &'static str);
+
+    /// Logs that a worker's job panicked.
+    fn job_panicked(&mut self);
 }
 
 /// A link that waits for its wakes itself: the live shell's. The replay is
@@ -836,6 +839,7 @@ fn effect<E: Debug, S: Hears<E>, L: Link<E, S>>(
         Effect::Recording(message) => link.record(message, by),
         Effect::Log(trace, what) => link.logged(trace, what),
         Effect::Defect(trace, what) => link.defect(trace, what),
+        Effect::JobPanicked => link.job_panicked(),
     }
     Ok(())
 }

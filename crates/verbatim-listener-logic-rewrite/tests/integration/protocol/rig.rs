@@ -152,7 +152,8 @@ impl Listening {
                 | Did::ReleasesOnRegistration(_)
                 | Did::Recording(_)
                 | Did::Logged(_)
-                | Did::Defect(_) => {}
+                | Did::Defect(_)
+                | Did::JobPanicked => {}
             }
         }
         did

@@ -124,6 +124,10 @@ impl Link<E, FromListener> for Scripted {
     fn defect(&mut self, _: Option<verbatim_model::TraceId>, _: &'static str) {
         self.made.push("defect");
     }
+
+    fn job_panicked(&mut self) {
+        self.made.push("job panicked");
+    }
 }
 
 /// A root due at `due` until it is stepped with `Due`, which takes only the

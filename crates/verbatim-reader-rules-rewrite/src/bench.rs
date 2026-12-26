@@ -531,4 +531,8 @@ impl<M: Pair, S: Source + Clone + 'static> Link<Element, M> for Bench<M, S> {
     fn defect(&mut self, _: Option<TraceId>, what: &'static str) {
         self.did.borrow_mut().push(Did::Defect(what));
     }
+
+    fn job_panicked(&mut self) {
+        self.did.borrow_mut().push(Did::JobPanicked);
+    }
 }
