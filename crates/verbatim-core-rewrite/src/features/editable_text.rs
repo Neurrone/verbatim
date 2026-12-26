@@ -17,7 +17,7 @@ use crate::machinery::commands::{Command, Flags, OnFocus, Pressed, SayAllMode, S
 use crate::machinery::cx::Cx;
 use crate::machinery::events::{Because, Ended, Verdict};
 use crate::machinery::failure::GaveUp;
-use crate::machinery::focus::{CaretFocus, FocusNode, Review};
+use crate::machinery::focus::{CaretFocus, FocusNode, LastSelection, Review};
 use crate::machinery::queue::{Entry, Jobs, Running};
 use crate::machinery::settings::{AllowSkimReadingInSayAll, FollowCaret, ReportFormats};
 use crate::machinery::speech::Span;
@@ -285,7 +285,10 @@ async fn post_moved(
 #[expect(clippy::missing_errors_doc, reason = "it never fails")]
 pub async fn value_change(cx: &mut Cx, on: &On, _change: &ValueChange) -> Result<Verdict, Ended> {
     if let On::Focus(focus) = on {
-        cx.text_changed(&focus.at());
+        // UI Automation's never counts, as NVDA hears a change of the text only
+        // from the controls that are not [`Is::SelectionDetected`]
+        // (`UIAHandler/__init__.py` 778 to 799).
+        cx.selection(&focus.at(), LastSelection::text_changed);
     }
     Ok(Verdict::stop(Because::Overridden(Is::EditableText)))
 }

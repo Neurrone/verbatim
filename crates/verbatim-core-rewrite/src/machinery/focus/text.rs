@@ -14,7 +14,7 @@ use verbatim_protocol::peer::StepFailed;
 use verbatim_protocol::peer::batch::{Point, PointOf};
 use verbatim_protocol::peer::step::{Caret, ReadRange};
 
-use super::record::{Compared, FocusNode};
+use super::record::{FocusNode, LastSelection};
 use crate::core::Core;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
@@ -54,7 +54,12 @@ impl Cx {
         &mut self,
         focus: &FocusNode,
     ) -> Result<Option<FocusText>, GaveUp> {
-        self.detect_selection(focus);
+        // `initAutoSelectDetection` (`editableText.py` 406 to 427).
+        self.with(true, |shared| {
+            if let Some(selection) = shared.core.focus.selection(focus) {
+                *selection = Some(LastSelection::STARTED);
+            }
+        });
         let formats = self.read(Core::setting::<ReportFormats>);
         let mut plan = focus.plan();
         let Ok(caret) = plan.about_text(|subject| Caret {
@@ -87,7 +92,7 @@ impl Cx {
         // What the first change of the selection is told by (`editableText.py`
         // 411 to 418), at no call more.
         let empty = caret.selection.is_none();
-        self.selection_read(focus, caret.held, Compared::Not);
+        self.selection(focus, |last, _| last.read(caret.held, None));
         if empty {
             return Ok(line
                 .of(&mut got)

@@ -24,7 +24,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::drain::Drain;
 use crate::machinery::events::{Ended, Verdict};
 use crate::machinery::failure::GaveUp;
-use crate::machinery::focus::{Compared, FocusNode, Words};
+use crate::machinery::focus::FocusNode;
 use crate::machinery::queue::Jobs;
 use crate::machinery::speech::Span;
 use crate::machinery::what::{Caret, On, ValueChange};
@@ -46,56 +46,43 @@ pub async fn caret(cx: &mut Cx, on: &On, _caret: &Caret) -> Result<Verdict, Ende
     if cx.queued(Jobs::focus_waits) {
         return Ok(Verdict::Pass);
     }
-    let Some(held) = cx.selection_held(&node) else {
+    let held = cx.selection(&node, |last, beside| {
+        (last.before(), last.text_known_changed(beside))
+    });
+    let Some((before, text_changed)) = held else {
         return Ok(Verdict::Pass);
     };
-    let classic = held.classic();
-    let Some((mut now, mut difference)) = read(cx, &node, held.before(), false).await? else {
+    let Some((mut now, mut difference)) = read(cx, &node, before.clone(), false).await? else {
         return Ok(Verdict::Pass);
     };
-    let compared = match &difference {
-        None => Compared::Not,
-        Some(SelectionDifference::Unchanged) => Compared::Unchanged,
-        Some(SelectionDifference::Changed { .. }) if classic => {
-            // `processPendingEvents` (1075), then its tests of what waits
-            // (1076 to 1080). A desktop switch is the one event the drain
-            // puts ahead.
-            cx.drain(Drain::Only).await;
-            if cx.queued(|jobs| jobs.focus_waits() || jobs.switch_waits()) {
-                return Ok(Verdict::Pass);
-            }
-            let text_waits = cx.event_waits::<ValueChange>(Some(on));
-            Compared::Changed { text_waits }
-        }
-        Some(SelectionDifference::Changed { .. }) => Compared::Changed { text_waits: false },
-    };
-    // The whole selection, whose characters take long to count in a long one,
-    // is asked for only once general words will name it.
-    if let (
-        Some(SelectionDifference::Changed {
-            now: NewSelection::NotAsked,
-            ..
-        }),
-        Compared::Changed { text_waits },
-    ) = (&difference, compared)
-        && classic
-        && (held.changed() || text_waits)
+    let mut text_waits = false;
+    if let Some(SelectionDifference::Changed { now: whole, .. }) = &difference
+        && let Some(text_changed) = text_changed
     {
-        let Some(again) = read(cx, &node, held.before(), true).await? else {
+        // `processPendingEvents` (1075), then its tests of what waits (1076 to
+        // 1080). A desktop switch is the one event the drain puts ahead.
+        cx.drain(Drain::Only).await;
+        if cx.queued(|jobs| jobs.focus_waits() || jobs.switch_waits()) {
             return Ok(Verdict::Pass);
-        };
-        (now, difference) = again;
+        }
+        text_waits = cx.event_waits::<ValueChange>(Some(on));
+        // The whole selection, whose characters take long to count in a long
+        // one, is asked for only once general words will name it.
+        if *whole == NewSelection::NotAsked && (text_changed || text_waits) {
+            let Some(again) = read(cx, &node, before, true).await? else {
+                return Ok(Verdict::Pass);
+            };
+            (now, difference) = again;
+        }
     }
-    let compared = match &difference {
-        None => Compared::Not,
-        Some(SelectionDifference::Unchanged) => Compared::Unchanged,
-        Some(SelectionDifference::Changed { .. }) => compared,
-    };
-    let words = cx.selection_read(&node, now, compared);
-    if let (Some(words), Some(SelectionDifference::Changed { parts, now, .. })) =
-        (words, difference)
+    let changed = matches!(difference, Some(SelectionDifference::Changed { .. }));
+    let text_changed = cx.selection(&node, |last, beside| {
+        last.read(now, changed.then_some(beside))
+    });
+    if let (Some(text_changed), Some(SelectionDifference::Changed { parts, now, .. })) =
+        (text_changed, difference)
     {
-        for span in spoken(&parts, now, words) {
+        for span in spoken(&parts, now, text_changed || text_waits) {
             cx.say([span]);
         }
     }
@@ -150,7 +137,7 @@ pub(crate) async fn hold(cx: &mut Cx, on: &FocusNode) -> Result<(), GaveUp> {
     let mut got = cx.ask_focus(plan).await?;
     let now = got.get(now)?;
     // With none held before, there is no change to word.
-    let _ = cx.selection_read(on, now.held, Compared::Not);
+    cx.selection(on, |last, _| last.read(now.held, None));
     Ok(())
 }
 
@@ -167,16 +154,18 @@ fn named(text: &SelectedText) -> SelectionText {
     }
 }
 
-/// The words of a change, each its own utterance (1391 to 1417).
-fn spoken(parts: &[SelectionChange], now: NewSelection, words: Words) -> Vec<Span> {
+/// The words of a change, each its own utterance (1391 to 1417): what became
+/// selected and unselected, or in `general` words, when the text changed too,
+/// the whole new selection, NVDA's `generalize`.
+fn spoken(parts: &[SelectionChange], now: NewSelection, general: bool) -> Vec<Span> {
     let phrase =
         |of: fn(SelectionText) -> Phrase, text: &SelectedText| Span::phrase(of(named(text)));
-    let whole = match (words, now) {
-        (Words::General, NewSelection::Nothing) => None,
-        (Words::General, NewSelection::Text(text)) => Some(text),
+    let whole = match (general, now) {
+        (true, NewSelection::Nothing) => None,
+        (true, NewSelection::Text(text)) => Some(text),
         // General words are a classic edit's, whose whole selection is asked
         // for them.
-        (Words::Parts, _) | (Words::General, NewSelection::NotAsked) => {
+        (false, _) | (true, NewSelection::NotAsked) => {
             let part = |part: &SelectionChange| {
                 let of = if part.selected {
                     Phrase::Selected
