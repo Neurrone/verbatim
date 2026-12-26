@@ -8,13 +8,21 @@ use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZeroU64;
 
 use verbatim_input::deciding::{
-    AltsDown, Decided, DecidedAs, FLAG_UP, KeyDecider, KeyRead, KeyReads, ToldSpeech,
+    AltsDown, Decided, DecidedAs, FLAG_UP, KeyDecider, KeyRead, KeyReads,
 };
-use verbatim_input::{HookTable, HookedKey, KeyEvent, KeyUse, TableGeneration};
+use verbatim_input::{HookTable, HookedKey, KeyEvent, KeySpeechEffect, KeyUse, TableGeneration};
 use verbatim_model::{CoreReading, GestureId, HookForeground, WindowHandle};
 use verbatim_recording::line::KeyRecord;
 
 use crate::tables::Uses;
+
+/// What a key's record says the hook told speech, as far as it is compared.
+/// Its other fields, such as what became of the post, are for debugging and
+/// not read, so none this build does not know fails a replay.
+#[derive(serde::Deserialize)]
+struct Told {
+    effect: KeySpeechEffect,
+}
 
 /// What the hook's decision read, from its record.
 struct RecordedReads<'a> {
@@ -184,10 +192,7 @@ impl Keys {
         self.hooked.extend(given);
         same("numbered", &record.seq, &Some(key))?;
         let read = reads.read?;
-        // What became of its post is for debugging and not held: posting is the
-        // live hook's, which no replay runs. What it was to tell speech is decided
-        // here again.
-        let told: Option<ToldSpeech> = serde_json::from_str(record.speech.text())
+        let told: Option<Told> = serde_json::from_str(record.speech.text())
             .map_err(|error| format!("what it told speech: {error}"))?;
         let told = told.map(|told| told.effect);
         same("decided", &recorded, &decided.named())
@@ -380,11 +385,14 @@ pub(crate) mod tests {
             serde_json::json!({"refused": {"os_error": 8}}),
             serde_json::json!("kept_back"),
             serde_json::json!("gone"),
+            serde_json::json!({"one_this_build_does_not_know": 1}),
         ];
         for post in posts {
             let told = serde_json::json!({"effect": "cancel", "post": post});
             assert_eq!(decide(told), Ok(()));
         }
+        let more = serde_json::json!({"effect": "cancel", "another": 1});
+        assert_eq!(decide(more), Ok(()));
         let paused = serde_json::json!({"effect": "toggle_pause", "post": "made"});
         for other in [paused, serde_json::Value::Null] {
             let why = decide(other).unwrap_err();
