@@ -19,8 +19,9 @@ impl Focus {
     /// foreground object when it was read, made after the ancestors, in whose
     /// place it is found (`eventHandler.py` 403,
     /// `NVDAObjects/IAccessible/__init__.py` 861), while the ancestor NVDA falls
-    /// back to (406 to 408) is itself found; then the nearest ancestor of the ids, unless a later focus's walk
-    /// met it ([`AncestryEntry::met_again`]). None for one with no node to read.
+    /// back to (406 to 408) is itself found; then the nearest ancestor of the
+    /// ids, unless a later focus's walk met it ([`AncestryEntry::met_again`]).
+    /// None for one with no node to read.
     pub(in crate::machinery) fn named_by(
         &self,
         ids: EventIds,

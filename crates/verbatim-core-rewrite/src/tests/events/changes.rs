@@ -273,6 +273,27 @@ fn a_change_told_again_after_a_key_is_said_for_that_key() {
     assert_eq!(rig.decided(), lines(&[replaced]));
 }
 
+/// A change told again while nothing runs is claimed for the coming round, as
+/// one that replaces none is, so a third before the pump is a job of its own.
+#[test]
+fn a_change_told_again_while_nothing_runs_is_not_replaced_before_the_pump() {
+    let (mut rig, watch) = focused();
+    changes(&mut rig, watch, PropertyId::Name);
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), READ);
+    changes(&mut rig, watch, PropertyId::Description);
+    let did = reads(&mut rig, PropertyId::Name, Ok(Some(text("new"))));
+    assert_eq!(did, ["say new"]);
+    changes(&mut rig, watch, PropertyId::Description);
+    changes(&mut rig, watch, PropertyId::Description);
+    let replaced = Decision::Replaced(Teller::Follow(watch));
+    assert_eq!(rig.decided(), lines(&[replaced]));
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), READ);
+    let did = reads(&mut rig, PropertyId::Description, Ok(Some(text("newest"))));
+    assert_eq!(did, ["say newest", READ[0]]);
+    reads(&mut rig, PropertyId::Description, Ok(Some(text("newest")))).nothing();
+    assert!(rig.idle());
+}
+
 /// A change NVDA has no handler of reads nothing.
 #[test]
 fn a_change_with_nothing_to_say_reads_nothing() {

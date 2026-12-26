@@ -59,7 +59,7 @@ Each pass costs a round trip to the outpost, which NVDA does not pay: 12 or 13 p
 - Which pump or pass an event falls into is decided by when it reaches Core through the listener's pipe, not when NVDA's thread would take its message.
 - A hung application: NVDA's watchdog cancels every call after 0.5 s or 10 s; Core ends one chain's requests at its due, and a left window's at half a second ([ADR 0003](../../reference/adr/0003-readers-tell-core-asks.md), "A frozen window").
 - Not ported yet, each with its phase: the Java bridge's queue, the mouse's move, braille's update and the rest of NVDA's cycle after the queue; Excel's cell-edit redirect, which needs the last UI Automation focus as a Core fact; and acceptance's UI Automation rule 13.
-- UI Automation's own rate limiter is stood for by replacing entries past an open round, not ported.
+- UI Automation's own rate limiter is stood for by replacing entries past an open round, not ported. Which place the newer takes is `Kind::stands` (`machinery/kinds.rs`).
 - The differences from NVDA's speech are in the parity entries for [focus events](https://github.com/Neurrone/verbatim/blob/main/docs/parity/focus-events.md) and [text](https://github.com/Neurrone/verbatim/blob/main/docs/parity/text.md).
 
 ## The measurements

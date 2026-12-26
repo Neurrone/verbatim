@@ -513,19 +513,17 @@ impl Jobs {
             joined: now,
             placed,
         };
+        // One that joins while nothing runs is claimed for the coming round,
+        // as an idle queue began its round at once, so the pump's delay adds
+        // no merging.
+        if placed == Placed::Back && !self.round_runs(queue) {
+            queue.round = Round::Claimed { last: queue.last };
+        }
         match (kept, placed) {
             // Every entry before it stayed, so its place is the same.
             (Some((at, _)), _) => self.waiting.insert(at, waiting),
             (None, Placed::Front) => self.waiting.push_front(waiting),
-            (None, Placed::Back) => {
-                // One that joins while nothing runs is claimed for the
-                // coming round, as an idle queue began its round at once,
-                // so the pump's delay adds no merging.
-                if !self.round_runs(queue) {
-                    queue.round = Round::Claimed { last: queue.last };
-                }
-                self.waiting.push_back(waiting);
-            }
+            (None, Placed::Back) => self.waiting.push_back(waiting),
         }
         traces
     }
