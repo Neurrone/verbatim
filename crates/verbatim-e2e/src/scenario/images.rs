@@ -247,7 +247,7 @@ pub(crate) fn build_dump_replay() -> io::Result<()> {
 /// staging directory, they must live there too.
 ///
 /// A file already staged with matching contents is left alone rather than
-/// re-copied (see [`files_match`]) â€” the common case in a tight edit-test
+/// re-copied (see [`files_match`]) — the common case in a tight edit-test
 /// loop where nothing changed since the last run.
 ///
 /// The terminal scenarios' portable Windows Terminal is unpacked there too
@@ -354,7 +354,7 @@ fn stage_copy(source: &Path, destination: &Path) -> io::Result<()> {
 /// Whether `source` and `destination` already hold identical bytes.
 /// `destination` not existing counts as "does not match" rather than an
 /// error, since that is the ordinary first-run case. A plain full-content
-/// comparison, not a cryptographic hash â€” both files are already local and
+/// comparison, not a cryptographic hash — both files are already local and
 /// this only guards a same-machine copy against a `cargo build` no-op, not
 /// against tampering, so simplicity wins over speed here.
 fn files_match(source: &Path, destination: &Path) -> io::Result<bool> {

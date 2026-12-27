@@ -9,7 +9,7 @@
 //!
 //! - [`Uia`] — a per-thread client wrapper; each outpost thread that talks to
 //!   UIA owns one, for lookups and cache requests.
-//! - [`Registration`] â€” a property-change, automation-event, or notification
+//! - [`Registration`] — a property-change, automation-event, or notification
 //!   subscription over a [`Scope`] (given windows, the whole desktop, or
 //!   given elements) that can be moved without waiting, as two event
 //!   handler groups built once ([`Group`], [`Part`]): the listener's
@@ -24,17 +24,17 @@
 //!   by the ids its request held: the only cached reads in the workspace. A
 //!   read's [`Held`] says when the element lacks the property, and a remote
 //!   program's result ([`Answered`]) is read no other way.
-//! - [`calls`] â€” what this crate counts as a cross-process call, in the
+//! - [`calls`] — what this crate counts as a cross-process call, in the
 //!   per-thread count `verbatim_win32::calls` keeps, and its count of
 //!   failed cached reads.
-//! - [`ElementExt`] and [`WalkerExt`] â€” safe wrappers over an element's
+//! - [`ElementExt`] and [`WalkerExt`] — safe wrappers over an element's
 //!   live reads and the tree walker's steps, each holding one documented
 //!   `unsafe` call and counting its cross-process call, so the code that
 //!   reads UIA, here and in the outpost, is safe Rust.
-//! - [`InMta`] â€” a COM object carried between the threads of the
+//! - [`InMta`] — a COM object carried between the threads of the
 //!   multithreaded apartment, which only a thread in it opens, with its
 //!   proof `verbatim_win32::threads::Mta`.
-//! - [`text`] â€” the same kind of wrappers over the text pattern and its
+//! - [`text`] — the same kind of wrappers over the text pattern and its
 //!   ranges, which the outpost's text protocol reads with.
 //!
 //! Tier: Windows-specific. It runs inside the outposts and the focus listener. Each thread that talks to UIA owns one `Uia` client of the multithreaded apartment, and event callbacks arrive on dedicated multithreaded-apartment threads apart from the threads that make calls. Start reading at `lib.rs`'s module list, then `by_id.rs` and `Registration`.
