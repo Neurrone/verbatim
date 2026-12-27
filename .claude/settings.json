@@ -11,6 +11,33 @@
           }
         ]
       }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/reload_rules.py\" main .claude/skills/orchestrate/SKILL.md",
+            "statusMessage": "Loading the working rules again"
+          },
+          {
+            "type": "command",
+            "command": "python -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/reload_rules.py\" main .claude/skills/orchestrate/references/brief.md",
+            "statusMessage": "Loading the working rules again"
+          },
+          {
+            "type": "command",
+            "command": "python -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/reload_rules.py\" main .claude/skills/orchestrate/references/main-session.md",
+            "statusMessage": "Loading the working rules again"
+          },
+          {
+            "type": "command",
+            "command": "python -I \"$CLAUDE_PROJECT_DIR/.claude/hooks/reload_rules.py\" agent .claude/skills/orchestrate/references/subagent.md",
+            "statusMessage": "Loading the working rules again"
+          }
+        ]
+      }
     ]
   }
 }

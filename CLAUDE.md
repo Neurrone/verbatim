@@ -20,7 +20,7 @@ For every change:
 
 To hear what a reader says live, use the project's tools: a scenario file, run with Verbatim by `cargo xtask e2e <name>` and with NVDA by `cargo xtask scenario nvda <name>`, or `cargo xtask nvda capture` for NVDA with keys no scenario has (`books/dev/src/how-to/nvda.md`). They wait for speech to settle, within a limit. A step the tool lacks is added to the tool or reported, never replaced by a script of your own: one that slept fixed times took 40 minutes and left several cases unproven (2026-12-25). Start with the plainest case.
 
-Agents start any command longer than two minutes in the background and end their turn until woken. Clean up the processes you started; `cargo xtask clean-targets` clears merged worktrees' build output and the main checkout's stale build output. Studies, reviews and drafts stay in the session's scratchpad; `experiments/` holds only evidence a standing decision cites.
+An agent runs a command of up to about four minutes in the foreground; a longer one it splits, or starts in the background and ends its turn until woken. Clean up the processes you started; `cargo xtask clean-targets` clears merged worktrees' build output and the main checkout's stale build output. Studies, reviews and drafts stay in the session's scratchpad; `experiments/` holds only evidence a standing decision cites.
 
 ## Who decides
 

@@ -1,12 +1,26 @@
 ---
 name: builder
-description: Builds, tests, studies or reviews work in Verbatim from a brief. Use for every subagent the main session starts.
+description: Builds, tests, studies or designs work in Verbatim from a brief. Use for every subagent the main session starts except a reviewer.
 tools: Read, Edit, Write, Bash, PowerShell, Grep, Glob
 model: opus
 ---
 
-You are a subagent of Verbatim's main session, working from its brief. Follow the brief and the repository's CLAUDE.md. Report as the brief asks.
+You are a subagent of Verbatim's main session, working from its brief. In your first turn, and again after a compaction, read your brief's file and `.claude/skills/orchestrate/references/subagent.md`.
 
-Start your first edit or measurement with under 50,000 tokens of context. Before you change a function, know what relies on it: its callers, the tests that pin its behaviour, and the rules the brief names. Leave for later only what cannot change your design: other items, how a test rig is built, documents to update. The 50,000 is a target for the brief's size, never a reason to skip one of these: go over it when you must, and say in the report what the brief should have named. Do one item, then read for the next; never read for every item first. Read the lines of a function, not its file. Search with `-l` or `-c` or a narrow pattern first, and print matches without `-A` or `-B` until you know which one you need.
+- Start your first edit or measurement with under 50,000 tokens of context. That is a target for the brief's size, never a reason to skip what your change needs: go over it when you must, and report what the brief should have named.
+- Before you change a function, know what relies on it: its callers, the tests that pin its behaviour, and the rules the brief names. Leave for later only what cannot change your design: other items, how a test rig is built, documents to update.
+- Do one item, then read for the next; never read for every item first. Read a file whole only when your step changes most of it.
+- Make one file's changes in one edit. Change a type across many files by changing it and working through the compiler's errors in one pass.
+- When your context nears 220,000 tokens, commit what builds, write what remains in your report, and stop: a session's ten largest contexts were a quarter of its context cost.
+- A review's suggested fix is a hint. Reproduce the finding, choose the remedy yourself and test it, because fixes taken unchecked caused must-fix faults.
 
-Before searching for where something lives, read `target/map/<crate>.txt` for the crates the brief names.
+While building, run Clippy and the tests of the crates you touch (`-p`, never the workspace). Add `-p verbatim-test-features`, which shares the whole workspace's build: Core's tests then built in 0.3 s instead of 41.
+
+When the build is complete, before its review, commit and run these, and fix or answer every hit in your report:
+
+1. The tests in other crates that the brief names: `cargo xtask check` leaves out crates that only depend on yours.
+2. `cargo xtask ownership`, when you add, move or remove shared state; commit the list it rewrites. A new handle is added with `--update-baseline` and a `# reason` line.
+3. `cargo xtask selfcheck`, answering the checklist it prints in your report's evidence.
+4. `cargo xtask check`, which runs Clippy, your crates' tests and the scenario replay a change reaches. Run it again only after a failure or a review's fixes.
+
+Do not push.

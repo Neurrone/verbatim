@@ -40,6 +40,12 @@ cargo install cargo-hakari --locked
 cargo install cargo-nextest --version 0.9.151 --locked
 ```
 
+A check-only build for Linux (below) needs its target, once per machine:
+
+```
+rustup target add x86_64-unknown-linux-gnu
+```
+
 GitHub Actions installs each in the jobs of `ci` and `ci-arm64` that use it, and cargo-nextest
 in `api-matrix` too, at the version `.config/nextest.toml` requires (`nextest-version`), so a
 new nextest release changes nothing until the pin is moved there and in each job.
@@ -91,7 +97,8 @@ cargo hakari manage-deps
 ### Which check to run
 
 Two commands check a change. `cargo xtask check` is the quick local check,
-run before a landing pushes to `main`; most take about a minute.
+run by a builder before the review and again before a landing pushes to
+`main`; most take about a minute.
 `cargo xtask ci` is the full run, which GitHub Actions makes on every push,
 and its result is read before the next push. Locally `ci` is for a change
 of build settings or of third-party dependencies, for which `check` runs it
@@ -241,8 +248,8 @@ its portable part, so `ci`, `docs`, `map`, `parity`, `scenario replay`,
 documentation-only `docs` job runs on Linux for that reason, as it builds
 less. To check xtask's Linux build from Windows, run a check-only build, which
 produces no binary: `cargo clippy -p xtask --all-targets --target
-x86_64-unknown-linux-gnu --target-dir <scratch> -- -D warnings` after `rustup
-target add x86_64-unknown-linux-gnu`. xtask reaches `zstd-sys`, whose build
+x86_64-unknown-linux-gnu --target-dir <scratch> -- -D warnings`, with
+the target added at the [first-time setup](#first-time-setup). xtask reaches `zstd-sys`, whose build
 script compiles C, so this needs a C compiler and archiver for Linux, named by
 `CC_x86_64_unknown_linux_gnu` and `AR_x86_64_unknown_linux_gnu`; nothing is
 linked, so stand-ins that only write the files asked for are enough. Without
