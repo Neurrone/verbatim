@@ -4,8 +4,9 @@
 # paused by Shift, resumed by a second and heard to its end, then paused again and
 # ended by a key; Shift is held to its repeat, which does nothing, so that the pause
 # lasts half a second. The second, the long line, is heard whole, then cut by the held
-# key's repeat. No step brings the box to the front, since no other window that runs
-# on GitHub's runner can be in front of it.
+# key's repeat; it stays under 1,024 characters, where an edit control breaks a line.
+# No step brings the box to the front, since no other window that runs on GitHub's
+# runner can be in front of it.
 parity docs/parity/speech-audio.md#a-long-text-is-synthesized-in-pieces
 fixture text-box text=text-box-lines.txt
 
