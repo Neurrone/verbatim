@@ -2,7 +2,7 @@
 
 The settings dialog and what every later window stands on, built before the features whose settings it shows, so that each new setting arrives with its control and is tested with it (Dickson, 2026-12-27). [Verbatim's own windows and everyday settings](own-windows.md) keeps the themes, the old product's other windows and the pages of settings that no feature reads yet.
 
-Rules: [the settings design](../design/settings-owner.md) and [the parity ledger's system entries](../parity/system.md); NVDA's behaviour in [its GUI and settings](../nvda/gui-and-settings.md). Core alone holds the settings; the dialog shows them and asks. Every new settings-file key is Dickson's.
+Rules: [the GUI thread's](../../crates/verbatim-gui/src/lib.rs) ("The GUI thread's rules"), three of which are not wholly built; [the settings design](../design/settings-owner.md) and [the parity ledger's system entries](../parity/system.md); NVDA's behaviour in [its GUI and settings](../nvda/gui-and-settings.md). Core alone holds the settings; the dialog shows them and asks. Every new settings-file key is Dickson's.
 
 Designs: the messages between the dialog and Core, and how a page is described, reviewed before the build.
 

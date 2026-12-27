@@ -109,18 +109,7 @@ As built (Claude, 2026-12-20):
 
 ## 2. The GUI thread
 
-The GUI stays a thread in Core (Dickson). These rules hold for it when it joins the rewrite:
-
-- **wx is touched only on its own thread**, because wx is not thread-safe.
-- **No synchronous wait across threads**, in either direction; hand-offs are posted, bounded or coalesced. Reason: a thread waiting on the GUI waits on the user.
-- **A real message loop**, never a hand-rolled yield, because input methods need one and a re-entered loop runs callbacks inside callbacks.
-- **No network or file work on the GUI thread**, as NVDA's own fix of its freeze on a poor connection moved it off (NVDA's `changes.md`, #17036).
-- **A modal returns its result, and its action runs afterwards**, never from inside the modal, as NVDA's dialogs now return a callback run on their result (NVDA's `changes.md`, #17582).
-- **No new modal once shutdown starts; Core's shutdown ends open dialogs, then waits for the GUI thread only within a bound**, so an open dialog cannot hold Verbatim's exit.
-- **Panel rebuilds are debounced**, because a rebuild's own value-change events flood the outpost reading Verbatim's GUI.
-- **A failure on the GUI thread ends Core as any panic on a thread that does not catch does.** A Rust panic in a function C++ calls is taken by the hook, which runs the handshake and Core's release and parks the thread, so nothing unwinds into C++. A C++ exception reaches the GUI thread's one terminate handler, which the C++ layer sets as its loop starts (the CRT keeps one per thread): every function the bridge declares is `noexcept` on the C++ side, so a throw out of one ends there, and `wxApp::OnExceptionInMainLoop` calls `std::terminate` for a throw in an event handler, in the main loop or a modal dialog's or the popup menu's nested loop. The handler hands the exception's text to a Rust function that panics, so the same hook ends Core. As built (Claude, 2026-12-20), in place of a catch at each of the bridge's functions: `crates/verbatim-gui/src/bridge.rs` and `cpp/gui.cpp`, each place shown by `crates/verbatim-gui/src/faults/tests.rs`.
-
-Out of scope for now: the GUI stays in Core rather than a process of its own, and file pickers stay the standard dialog in Core. So Core loads the shell extensions a file dialog brings, the input methods of its text fields and other programs' global hook DLLs, as the architecture's section 12 records.
+Its rules are in [`verbatim-gui`](../../crates/verbatim-gui/src/lib.rs), "The GUI thread's rules".
 
 ## 3. The hook passes keys while Core's thread is stale
 

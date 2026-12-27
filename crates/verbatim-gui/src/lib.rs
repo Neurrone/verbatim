@@ -33,6 +33,41 @@
 //! - The Exit menu item does not tear the process down itself; the app orchestrates shutdown, which comes back as `MenuHandle::end` or `GuiCommand::Shutdown`.
 //! - Verbatim reads this GUI through a real outpost over ordinary UIA, with no self-voicing side channel.
 //! - The GUI thread catches nothing: a Rust panic on it, or a C++ exception, which its terminate handler turns into one, ends Core through the process's panic hook, as on any thread that does not catch (`bridge`). Its fault point, `faults`, is built only into the unit tests.
+//!
+//! # The GUI thread's rules
+//!
+//! The GUI is a thread of Core's process (Dickson), with the system's file
+//! dialog in it, so Core loads what Windows brings with them: a file dialog's
+//! shell extensions, text fields' input methods and other programs' global
+//! hook DLLs (`docs/design/security-model.md`, "Verbatim's own GUI"). These
+//! rules bind everything built on it. Three are not wholly built, as each
+//! says; the settings dialog and its pages are opened by nothing in the
+//! product yet.
+//!
+//! - wxWidgets is touched only on its own thread, because it is not
+//!   thread-safe: the `bridge` module's `GuiThread` token holds every call
+//!   to it.
+//! - No synchronous wait across threads, in either direction, because a
+//!   thread waiting on the GUI waits on the user. Hand-offs are posted, and
+//!   are bounded or coalesced. Not built: the GUI's channels have no bound
+//!   and coalesce nothing.
+//! - A real message loop, never a hand-rolled yield, because input methods
+//!   need one and a re-entered loop runs callbacks inside callbacks.
+//! - No network or file work on the GUI thread, since either can freeze it:
+//!   NVDA froze on a poor connection until it moved its check for add-on
+//!   updates off (NVDA's `changes.md`, #17036). Not built for the Theme page,
+//!   which lists sound files and saves themes on this thread.
+//! - A modal returns its result, and its action runs afterwards, never from
+//!   inside the modal, as NVDA's message dialogs return a callback to run on
+//!   their result (NVDA's `changes.md`, #17582).
+//! - No new modal opens once shutdown starts. Core's shutdown ends the open
+//!   dialogs, then waits for the GUI thread only within a bound
+//!   ([`Ending::wait`]), so an open dialog cannot hold Verbatim's exit.
+//! - Rebuilds of a panel are debounced, because a rebuild's own value-change
+//!   events flood the outpost reading Verbatim's GUI. Not built: the Speech
+//!   page rebuilds its controls at once when the synthesizer changes.
+//! - A failure on this thread ends Core, as a panic on any thread that does
+//!   not catch does, and never unwinds into C++ (the `bridge` module).
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(
