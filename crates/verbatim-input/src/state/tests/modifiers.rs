@@ -10,7 +10,7 @@ use super::{
 };
 use crate::state::TestMachine;
 use crate::state::decision::{Act, DecisionConfig, KeySpeechEffect, PressReport};
-use crate::{AltsDown, ToggleKey};
+use crate::{AltsDown, KeyEvent, ToggleKey};
 
 /// The machine told of a desktop switch, with the left Alt physically down
 /// or not.
@@ -45,41 +45,45 @@ fn a_switch_keeps_the_alt_physically_down() {
     assert!(!m.alt_down());
 }
 
+/// An injected key is decided as a physical one.
 #[test]
 fn caps_then_v_emits_and_swallows_all_four_transitions() {
-    let mut m = machine(caps_config(), &["kb:v+verbatim"]);
-    let t = START;
+    for injected in [false, true] {
+        let mut m = machine(caps_config(), &["kb:v+verbatim"]);
+        let mut decide = |event| m.on_key(key(KeyEvent { injected, ..event }, START));
 
-    let caps_down = m.on_key(key(down(CAPS, false), t));
-    assert_eq!(
-        caps_down,
-        decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
-    );
-    assert!(caps_down.emitted().is_none());
+        let caps_down = decide(down(CAPS, false));
+        assert_eq!(
+            caps_down,
+            decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true),
+            "injected: {injected}"
+        );
+        assert!(caps_down.emitted().is_none());
 
-    let v_down = m.on_key(key(down(V, false), t));
-    assert_eq!(
-        v_down,
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Gesture {
-                gesture: raised("kb:v+verbatim"),
-                mask: None
-            },
-            false
-        )
-    );
-    let emitted = v_down.emitted().expect("gesture emitted");
-    assert_eq!(emitted.gesture.as_str(), "kb:v+verbatim");
+        let v_down = decide(down(V, false));
+        assert_eq!(
+            v_down,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Gesture {
+                    gesture: raised("kb:v+verbatim"),
+                    mask: None
+                },
+                false
+            ),
+            "injected: {injected}"
+        );
+        let emitted = v_down.emitted().expect("gesture emitted");
+        assert_eq!(emitted.gesture.as_str(), "kb:v+verbatim");
 
-    assert_eq!(
-        m.on_key(key(up(V, false), t)),
-        decided(None, Act::Swallowed, false)
-    );
-    assert_eq!(
-        m.on_key(key(up(CAPS, false), t)),
-        decided(None, Act::Swallowed, false)
-    );
+        for event in [up(V, false), up(CAPS, false)] {
+            assert_eq!(
+                decide(event),
+                decided(None, Act::Swallowed, false),
+                "injected: {injected}, {event:?}"
+            );
+        }
+    }
 }
 
 #[test]

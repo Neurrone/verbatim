@@ -3,8 +3,8 @@
 use verbatim_model::GestureId;
 
 use super::{
-    CAPS, CONTROL, ESCAPE, HOLD, INSERT, RIGHT, START, X, decided, deferred, down, holding_machine,
-    ms, passes, raised, raised_once, up, with,
+    CAPS, CONTROL, ESCAPE, HOLD, INSERT, RIGHT, START, V, X, decided, deferred, down,
+    holding_machine, ms, passes, raised, raised_once, up, with,
 };
 use crate::ToggleKey;
 use crate::map::{GestureMap, KeyUse};
@@ -119,6 +119,28 @@ fn keys_behind_a_held_key_are_deferred_in_order_until_it_is_passed_on() {
     );
 }
 
+/// A key passed on ahead of one before it clears both, and the key after
+/// them still waits. Each is asked by its next press with Core
+/// unresponsive, when a key is deferred only behind one of its own.
+#[test]
+fn a_key_passed_on_from_the_middle_leaves_those_after_it() {
+    let mut m = holding_machine();
+    let keys = [down(RIGHT, true), down(X, false), down(V, false)];
+    for event in keys {
+        m.on_key(with(HOLD, event, START));
+    }
+    m.passed_on(2);
+    let nothing = PressReport::Nothing;
+    let acts = [passes(nothing), passes(nothing), deferred(4, nothing)];
+    for (event, act) in keys.into_iter().zip(acts) {
+        assert_eq!(
+            m.on_key(with(HOLD, event, START).unresponsive()),
+            decided(Some(KeySpeechEffect::Cancel), act, false),
+            "{event:?}"
+        );
+    }
+}
+
 /// A lock key pressed while a held key has not reached the application
 /// passes at once, press and release, and is not deferred: its state is
 /// announced from Windows' own, and Windows translates the numpad's
@@ -183,8 +205,8 @@ fn a_lock_key_passes_at_once_behind_a_held_key() {
 /// While Core's view lets keys be held and the focus has text, a caret
 /// key in the held set is held back, press and release, and reported
 /// observed; a key observed but not held (Escape) still passes; with
-/// the focus without text the caret key passes and is reported
-/// observed, as before.
+/// the focus without text, or no hold permitted, the caret key passes
+/// and is reported observed.
 #[test]
 fn a_caret_key_is_held_while_holding_is_on() {
     let mut m = holding_machine();
@@ -229,26 +251,29 @@ fn a_caret_key_is_held_while_holding_is_on() {
         m.on_key(with(HOLD, up(ESCAPE, false), t)),
         decided(None, passes(PressReport::Nothing), false)
     );
-    let defer = HoldPermit::Defer;
-    let passed = m.on_key(with(defer, down(RIGHT, true), t));
-    assert_eq!(
-        passed,
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Reaches {
-                place: None,
-                observed: Some(raised("kb:rightarrow")),
-                typing: PressReport::Translated,
-                toggle: None
-            },
-            false
-        )
-    );
-    assert!(passed.observed().is_some());
-    assert_eq!(
-        m.on_key(with(defer, up(RIGHT, true), t)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
+    for permit in [HoldPermit::Defer, HoldPermit::None] {
+        let passed = m.on_key(with(permit, down(RIGHT, true), t));
+        assert_eq!(
+            passed,
+            decided(
+                Some(KeySpeechEffect::Cancel),
+                Act::Reaches {
+                    place: None,
+                    observed: Some(raised("kb:rightarrow")),
+                    typing: PressReport::Translated,
+                    toggle: None
+                },
+                false
+            ),
+            "{permit:?}"
+        );
+        assert!(passed.observed().is_some());
+        assert_eq!(
+            m.on_key(with(permit, up(RIGHT, true), t)),
+            decided(None, passes(PressReport::Nothing), false),
+            "{permit:?}"
+        );
+    }
 }
 
 /// Enter, held only: while Core's view lets keys be held and the focus
