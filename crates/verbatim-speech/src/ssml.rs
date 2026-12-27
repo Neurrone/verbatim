@@ -60,15 +60,25 @@ pub fn escape(text: &str, controls: Controls) -> String {
     escaped
 }
 
+/// What [`ssml`] does with a character to speak as one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Characters {
+    /// Marked as a character, for the synthesizer's spelling mode.
+    Spelled,
+    /// Written as text.
+    AsText,
+}
+
 /// `items` as SSML, without a `speak` element around them: text escaped
 /// ([`escape`]), each mark a `mark` element named by its number, and each
 /// pitch change other than a return to the configured pitch a `prosody`
 /// element whose pitch, in percent, `pitch_percent` gives for the change's
-/// offset; a sound is the mixer's and is left out.
+/// offset; a character as `characters` says; a sound is the mixer's and is left out.
 #[must_use]
 pub fn ssml(
     items: &[SpeechItem],
     controls: Controls,
+    characters: Characters,
     pitch_percent: impl Fn(i32) -> i32,
 ) -> String {
     let mut ssml = String::new();
@@ -76,6 +86,16 @@ pub fn ssml(
     for item in items {
         match item {
             SpeechItem::Text(text) => ssml.push_str(&escape(text, controls)),
+            SpeechItem::Character(character) => {
+                let character = escape(&character.to_string(), controls);
+                let _ = match characters {
+                    Characters::Spelled => write!(
+                        ssml,
+                        "<say-as interpret-as=\"characters\">{character}</say-as>"
+                    ),
+                    Characters::AsText => write!(ssml, "{character}"),
+                };
+            }
             SpeechItem::Mark(mark) => {
                 let _ = write!(ssml, "<mark name=\"{}\"/>", mark.number());
             }
@@ -116,7 +136,9 @@ mod tests {
             SpeechItem::Mark(IndexMark::Speech(SpeechMark(4))),
         ];
         assert_eq!(
-            ssml(&items, Controls::Space, |offset| offset * 2),
+            ssml(&items, Controls::Space, Characters::Spelled, |offset| {
+                offset * 2
+            }),
             "<mark name=\"3\"/>Tom &amp; &apos;Jerry&apos; &lt;3V <prosody pitch=\"60%\">B</prosody><mark name=\"4\"/>"
         );
         assert_eq!(
@@ -124,6 +146,28 @@ mod tests {
             "&quot;a&quot;\u{7}"
         );
         assert_eq!(strip_embedded("a \u{1}Vb <"), "a Vb <");
+    }
+
+    /// A character is marked for the spelling mode, or is text, and is escaped
+    /// either way.
+    #[test]
+    fn a_character_is_marked_as_one_or_is_text() {
+        let items = [
+            SpeechItem::Pitch(30),
+            SpeechItem::Character('B'),
+            SpeechItem::Pitch(0),
+            SpeechItem::Character('<'),
+        ];
+        let given = |characters| ssml(&items, Controls::Keep, characters, |offset| offset);
+        assert_eq!(
+            given(Characters::Spelled),
+            "<prosody pitch=\"30%\"><say-as interpret-as=\"characters\">B</say-as></prosody>\
+             <say-as interpret-as=\"characters\">&lt;</say-as>"
+        );
+        assert_eq!(
+            given(Characters::AsText),
+            "<prosody pitch=\"30%\">B</prosody>&lt;"
+        );
     }
 
     /// A greater-than sign is escaped; a tab, a line feed and a carriage
@@ -147,7 +191,9 @@ mod tests {
             sound,
         ];
         assert_eq!(
-            ssml(&items, Controls::Space, |offset| offset),
+            ssml(&items, Controls::Space, Characters::Spelled, |offset| {
+                offset
+            }),
             "<prosody pitch=\"10%\">up</prosody>"
         );
     }

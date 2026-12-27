@@ -62,7 +62,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use verbatim_audio::PcmFormat;
 use verbatim_log::{self as log, Category};
-use verbatim_speech::ssml::{Controls, ssml, strip_embedded};
+use verbatim_speech::ssml::{Characters, Controls, ssml, strip_embedded};
 use verbatim_speech::{
     IndexMark, SettingDescriptor, SettingId, SettingValue, SpeechItem, SpeechSequence, SynthDriver,
     SynthError, SynthId, SynthSink,
@@ -745,7 +745,10 @@ impl EspeakSynth {
             .iter()
             .filter_map(|item| match item {
                 SpeechItem::Mark(mark) => Some(*mark),
-                SpeechItem::Text(_) | SpeechItem::Pitch(_) | SpeechItem::Sound(_) => None,
+                SpeechItem::Text(_)
+                | SpeechItem::Character(_)
+                | SpeechItem::Pitch(_)
+                | SpeechItem::Sound(_) => None,
             })
             .collect();
         // U+0001 is deleted on both paths, so text cannot give eSpeak NG an
@@ -754,10 +757,8 @@ impl EspeakSynth {
         // escaped.
         let plain: String = items
             .iter()
-            .filter_map(|item| match item {
-                SpeechItem::Text(text) => Some(strip_embedded(text)),
-                SpeechItem::Mark(_) | SpeechItem::Pitch(_) | SpeechItem::Sound(_) => None,
-            })
+            .filter_map(SpeechItem::words)
+            .map(|words| strip_embedded(&words).into_owned())
             .collect();
         if plain.trim().is_empty() {
             // Nothing to hear: the marks all stand where the silence is.
@@ -766,12 +767,14 @@ impl EspeakSynth {
             }
             return Ok(ControlFlow::Continue(()));
         }
-        // Marks and pitch changes are spoken within the one synthesis, as
-        // SSML, as NVDA's eSpeak NG driver speaks them; otherwise the text
-        // is plain.
-        let markup = items
-            .iter()
-            .any(|item| matches!(item, SpeechItem::Mark(_) | SpeechItem::Pitch(_)));
+        // Marks, pitch changes and characters are spoken within the one
+        // synthesis, as SSML, as NVDA's eSpeak NG driver speaks them
+        // (`nvda/source/synthDrivers/espeak.py` 193 to 222); otherwise the
+        // text is plain.
+        let markup = items.iter().any(|item| match item {
+            SpeechItem::Mark(_) | SpeechItem::Pitch(_) | SpeechItem::Character(_) => true,
+            SpeechItem::Text(_) | SpeechItem::Sound(_) => false,
+        });
         let pitch = self.pitch;
         let (text, mut flags) = if markup {
             // The new pitch as a percentage of the configured one (0 to
@@ -785,7 +788,7 @@ impl EspeakSynth {
                     .div_euclid(pitch.max(1))
             };
             (
-                ssml(items, Controls::Keep, percent),
+                ssml(items, Controls::Keep, Characters::Spelled, percent),
                 ESPEAK_CHARS_UTF8 | ESPEAK_SSML,
             )
         } else {
@@ -875,6 +878,10 @@ fn syntheses(items: &[SpeechItem]) -> Vec<Vec<SpeechItem>> {
                 space_after |= trimmed.len() < text.len();
             }
             SpeechItem::Pitch(offset) => pitch = *offset,
+            SpeechItem::Character(character) => {
+                full_stop = *character == '.';
+                space_after = false;
+            }
             SpeechItem::Text(_) | SpeechItem::Mark(_) | SpeechItem::Sound(_) => {}
         }
         piece.push(item.clone());

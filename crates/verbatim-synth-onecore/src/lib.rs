@@ -58,7 +58,7 @@ use verbatim_speech::{
 };
 
 use verbatim_process::event::{Event, wait_any};
-use verbatim_speech::ssml::{Controls, escape};
+use verbatim_speech::ssml::{Characters, Controls, escape};
 use voices::VoiceEntry;
 use windows::Media::SpeechSynthesis::{SpeechAppendedSilence, SpeechSynthesizer};
 use windows::Storage::Streams::DataReader;
@@ -472,7 +472,9 @@ fn push_frames(sink: &mut dyn SynthSink, format: PcmFormat, samples: &[i16]) -> 
 /// cannot make the whole utterance fail to parse. As NVDA's `OneCore`
 /// driver writes it, a pitch change is relative to `OneCore`'s default of
 /// 50: the configured `pitch` (0 to 100) raised by the change, as a
-/// multiple of `pitch`, taken from 50, so 50 raised by 30 is "30%".
+/// multiple of `pitch`, taken from 50, so 50 raised by 30 is "30%". A character
+/// is text, since `OneCore`'s own way of saying one sounds odd and ignores the
+/// pitch (`nvda/source/synthDrivers/oneCore.py` 94 to 97).
 fn ssml(sequence: &SpeechSequence, language: &str, pitch: i32) -> String {
     // The divisor is at least 1, so the division cannot fail.
     let relative = |offset: i32| {
@@ -486,7 +488,12 @@ fn ssml(sequence: &SpeechSequence, language: &str, pitch: i32) -> String {
     format!(
         "<speak version=\"1.0\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"{}\">{}</speak>",
         escape(language, Controls::Space),
-        verbatim_speech::ssml::ssml(&sequence.items, Controls::Space, relative)
+        verbatim_speech::ssml::ssml(
+            &sequence.items,
+            Controls::Space,
+            Characters::AsText,
+            relative
+        )
     )
 }
 

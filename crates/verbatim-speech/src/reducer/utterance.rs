@@ -176,6 +176,7 @@ impl Utterance {
             SpeechItem::Mark(IndexMark::Speech(mark)) => Some((at, *mark)),
             SpeechItem::Mark(IndexMark::Sound(_))
             | SpeechItem::Text(_)
+            | SpeechItem::Character(_)
             | SpeechItem::Pitch(_)
             | SpeechItem::Sound(_) => None,
         });
@@ -187,7 +188,10 @@ impl Utterance {
     pub(super) fn sound(&self, index: u32) -> Option<&SoundCue> {
         let sounds = self.items.iter().filter_map(|item| match item {
             SpeechItem::Sound(cue) => Some(cue),
-            SpeechItem::Text(_) | SpeechItem::Mark(_) | SpeechItem::Pitch(_) => None,
+            SpeechItem::Text(_)
+            | SpeechItem::Character(_)
+            | SpeechItem::Mark(_)
+            | SpeechItem::Pitch(_) => None,
         });
         sounds.into_iter().nth(usize::try_from(index).ok()?)
     }
@@ -220,8 +224,13 @@ impl Utterance {
                     }
                     sound = sound.saturating_add(1);
                 }
-                SpeechItem::Mark(_) | SpeechItem::Pitch(_) if within => items.push(item.clone()),
-                SpeechItem::Text(_) | SpeechItem::Mark(_) | SpeechItem::Pitch(_) => {}
+                SpeechItem::Character(_) | SpeechItem::Mark(_) | SpeechItem::Pitch(_) if within => {
+                    items.push(item.clone());
+                }
+                SpeechItem::Text(_)
+                | SpeechItem::Character(_)
+                | SpeechItem::Mark(_)
+                | SpeechItem::Pitch(_) => {}
             }
         }
         Piece {
@@ -240,7 +249,10 @@ impl Utterance {
         let before = self.items.get(..place.item)?;
         let pitch = before.iter().rev().find_map(|item| match item {
             SpeechItem::Pitch(pitch) => Some(*pitch),
-            SpeechItem::Text(_) | SpeechItem::Mark(_) | SpeechItem::Sound(_) => None,
+            SpeechItem::Text(_)
+            | SpeechItem::Character(_)
+            | SpeechItem::Mark(_)
+            | SpeechItem::Sound(_) => None,
         });
         pitch.filter(|pitch| *pitch != 0)
     }
@@ -254,7 +266,7 @@ impl Utterance {
         let mut texts = Vec::new();
         let mut left = PIECE.get().saturating_add(1);
         for (at, item) in self.items.iter().enumerate().skip(from.item) {
-            let SpeechItem::Text(text) = item else {
+            let Some(text) = item.words() else {
                 continue;
             };
             let starts = if at == from.item { from.offset } else { 0 };
@@ -271,8 +283,8 @@ impl Utterance {
         let end = Segmenter::new().piece_end(&window, PIECE, language)?;
         let (item, starts, within) = texts.into_iter().rev().find(|(.., at)| *at < end)?;
         let offset = starts.saturating_add(end.saturating_sub(within));
-        let whole = matches!(self.items.get(item),
-            Some(SpeechItem::Text(text)) if offset >= text.len());
+        let words = self.items.get(item).and_then(SpeechItem::words);
+        let whole = words.is_some_and(|words| offset >= words.len());
         Some(if whole {
             Place {
                 item: item.saturating_add(1),

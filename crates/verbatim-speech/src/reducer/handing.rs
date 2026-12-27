@@ -118,7 +118,10 @@ impl Step<'_> {
         for item in piece.sequence.items {
             match item {
                 SpeechItem::Mark(mark) => self.place(generation, mark),
-                SpeechItem::Text(_) | SpeechItem::Pitch(_) | SpeechItem::Sound(_) => {}
+                SpeechItem::Text(_)
+                | SpeechItem::Character(_)
+                | SpeechItem::Pitch(_)
+                | SpeechItem::Sound(_) => {}
             }
         }
         self.finish_part(generation);

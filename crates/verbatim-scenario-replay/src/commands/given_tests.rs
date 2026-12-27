@@ -36,6 +36,7 @@ use Step::{Dropped, Given, Heard, Lowest, Played as Done, Reached, Said as Says}
 const MARK: SpeechItem = SpeechItem::Mark(IndexMark::Speech(SpeechMark(7)));
 const SOUND: SpeechItem = SpeechItem::Mark(IndexMark::Sound(0));
 const HIGH: SpeechItem = SpeechItem::Pitch(30);
+const LETTER: SpeechItem = SpeechItem::Character('c');
 
 /// What `text` says, for the life of the test.
 fn text(text: &str) -> SpeechItem {
@@ -46,9 +47,18 @@ fn leaked(items: Vec<SpeechItem>) -> &'static [SpeechItem] {
     items.leak()
 }
 
-/// What each utterance says: words, a sound, a mark, and words in another pitch.
+/// What each utterance says: words, a sound, a mark, a character, and words in
+/// another pitch.
 fn items() -> Vec<SpeechItem> {
-    vec![text("one "), SOUND, text("two"), MARK, HIGH, text("three")]
+    vec![
+        text("one "),
+        SOUND,
+        text("two"),
+        MARK,
+        HIGH,
+        text("three"),
+        LETTER,
+    ]
 }
 
 /// What is found of a log whose lines are `steps`.
@@ -110,8 +120,8 @@ fn what_was_said_and_given_whole_is_found_right() {
     let whole = leaked(items());
     let first = leaked(vec![text("one "), SOUND, text("t")]);
     let second = leaked(vec![text("wo"), MARK, HIGH, text("thr")]);
-    let third = leaked(vec![HIGH, text("ee")]);
-    let from_mark = leaked(vec![HIGH, text("three")]);
+    let third = leaked(vec![HIGH, text("ee"), LETTER]);
+    let from_mark = leaked(vec![HIGH, text("three"), LETTER]);
     let right: [&[Step]; 7] = [
         &[Says(1), Given(0, 1, whole), Done(0), Heard(1)],
         &[
@@ -174,12 +184,36 @@ fn what_was_said_and_given_whole_is_found_right() {
 fn what_was_given_otherwise_is_found() {
     let whole = leaked(items());
     let first = leaked(vec![text("one "), SOUND, text("t")]);
-    let second = leaked(vec![text("wo"), MARK, HIGH, text("three")]);
-    let no_sound = leaked(vec![text("one "), text("two"), MARK, HIGH, text("three")]);
-    let no_pitch = leaked(vec![text("one "), SOUND, text("two"), MARK, text("three")]);
-    let no_mark = leaked(vec![text("wo"), HIGH, text("three")]);
-    let from_mark = leaked(vec![HIGH, text("three")]);
-    let wrong: [(&str, &[Step]); 11] = [
+    let second = leaked(vec![text("wo"), MARK, HIGH, text("three"), LETTER]);
+    let no_sound = leaked(vec![
+        text("one "),
+        text("two"),
+        MARK,
+        HIGH,
+        text("three"),
+        LETTER,
+    ]);
+    let no_pitch = leaked(vec![
+        text("one "),
+        SOUND,
+        text("two"),
+        MARK,
+        text("three"),
+        LETTER,
+    ]);
+    let no_mark = leaked(vec![text("wo"), HIGH, text("three"), LETTER]);
+    let from_mark = leaked(vec![HIGH, text("three"), LETTER]);
+    let no_letter = leaked(vec![text("wo"), MARK, HIGH, text("threec")]);
+    let wrong: [(&str, &[Step]); 12] = [
+        (
+            "where",
+            &[
+                Says(1),
+                Given(0, 1, first),
+                Given(1, 1, no_letter),
+                Heard(1),
+            ],
+        ),
         ("where", &[Says(1), Given(0, 1, no_sound), Heard(1)]),
         ("where", &[Says(1), Given(0, 1, no_pitch), Heard(1)]),
         (

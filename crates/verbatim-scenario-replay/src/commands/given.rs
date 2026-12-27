@@ -33,6 +33,8 @@ const NAMED: usize = 80;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum What {
     Character(char),
+    /// A character said as one, in the synthesizer's spelling mode.
+    Spelled(char),
     Mark(SpeechMark),
     /// The sound of this index among the utterance's.
     Sound(u32),
@@ -57,6 +59,7 @@ fn units(items: &[SpeechItem]) -> Vec<Unit> {
                 units.extend(characters.map(|what| Unit { what, pitch }));
                 continue;
             }
+            SpeechItem::Character(character) => What::Spelled(*character),
             SpeechItem::Pitch(change) => {
                 pitch = *change;
                 continue;
@@ -81,6 +84,7 @@ fn named(units: &[Unit]) -> String {
         // Writing to a string never fails.
         let _ = match unit.what {
             What::Character(character) => write!(named, "{character}"),
+            What::Spelled(character) => write!(named, "[character {character}]"),
             What::Mark(mark) => write!(named, "[mark {}]", mark.0),
             What::Sound(index) => write!(named, "[sound {index}]"),
         };

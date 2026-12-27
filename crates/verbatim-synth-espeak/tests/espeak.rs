@@ -92,6 +92,12 @@ enum Case {
     /// The SSML a raised B is spoken as, given as plain text: what the
     /// markup would sound like read aloud.
     RaisedBMarkupAsText,
+    /// The letter B as a character.
+    CharacterB,
+    /// The letter B as a character, raised by 30.
+    RaisedCharacterB,
+    /// The SSML of the letter B as a character, given as plain text.
+    CharacterBMarkupAsText,
     /// The sentence with a mark before it, one where its second half
     /// starts, as say-all's second line starts within a sentence, and one
     /// after it.
@@ -113,7 +119,7 @@ enum Case {
 }
 
 impl Case {
-    const ALL: [Self; 15] = [
+    const ALL: [Self; 18] = [
         Self::Sentence,
         Self::SentenceStoppedAtTheFirstPush,
         Self::SentenceAtRate100,
@@ -122,6 +128,9 @@ impl Case {
         Self::BAsSsml,
         Self::RaisedB,
         Self::RaisedBMarkupAsText,
+        Self::CharacterB,
+        Self::RaisedCharacterB,
+        Self::CharacterBMarkupAsText,
         Self::SentenceWithMarks,
         Self::TwoSentences,
         Self::MarkAfterAFullStop,
@@ -170,6 +179,19 @@ impl Case {
             ),
             Self::RaisedB => speak(synth, raised_b()),
             Self::RaisedBMarkupAsText => speak(synth, text("<prosody pitch=\"160%\">B</prosody>")),
+            Self::CharacterB => speak(synth, vec![SpeechItem::Character('B')]),
+            Self::RaisedCharacterB => speak(
+                synth,
+                vec![
+                    SpeechItem::Pitch(30),
+                    SpeechItem::Character('B'),
+                    SpeechItem::Pitch(0),
+                ],
+            ),
+            Self::CharacterBMarkupAsText => speak(
+                synth,
+                text("<say-as interpret-as=\"characters\">B</say-as>"),
+            ),
             Self::SentenceWithMarks => speak(
                 synth,
                 vec![
@@ -470,6 +492,26 @@ fn a_raised_capital_is_spoken_at_a_raised_pitch_within_one_synthesis() {
     );
 }
 
+/// A character is spoken in eSpeak NG's spelling mode, which says one letter
+/// otherwise than as text, and a raised one at a raised pitch in that mode; the
+/// markup is not read aloud.
+fn a_character_is_spoken_in_the_spelling_mode_and_a_raised_one_raised() {
+    let character = spoken(Case::CharacterB).samples();
+    assert!(character != spoken(Case::B).samples(), "the mode is heard");
+    let raised = spoken(Case::RaisedCharacterB).samples();
+    assert!(raised != character, "the pitch markup changes the speech");
+    assert!(raised != spoken(Case::RaisedB).samples(), "the mode stays");
+    let read_aloud = spoken(Case::CharacterBMarkupAsText).samples();
+    for spelled in [character, raised] {
+        assert!(
+            spelled.len() < read_aloud.len(),
+            "the markup is not read aloud: {} samples against {}",
+            spelled.len(),
+            read_aloud.len()
+        );
+    }
+}
+
 /// A sentence with a mark where its second half starts is spoken in one
 /// synthesis, as NVDA's driver speaks it: its audio is the unmarked
 /// sentence's, sample for sample, which a synthesis divided at the mark is
@@ -558,7 +600,7 @@ fn main() -> std::process::ExitCode {
         record.write(&mut std::io::stdout().lock());
         return std::process::ExitCode::SUCCESS;
     }
-    let tests: [(&str, fn()); 10] = [
+    let tests: [(&str, fn()); 11] = [
         (
             "a_control_a_and_v_switch_no_voice",
             a_control_a_and_v_switch_no_voice,
@@ -587,6 +629,10 @@ fn main() -> std::process::ExitCode {
         (
             "a_raised_capital_is_spoken_at_a_raised_pitch_within_one_synthesis",
             a_raised_capital_is_spoken_at_a_raised_pitch_within_one_synthesis,
+        ),
+        (
+            "a_character_is_spoken_in_the_spelling_mode_and_a_raised_one_raised",
+            a_character_is_spoken_in_the_spelling_mode_and_a_raised_one_raised,
         ),
         (
             "a_sentence_with_marks_is_one_synthesis_with_each_mark_at_its_sample",

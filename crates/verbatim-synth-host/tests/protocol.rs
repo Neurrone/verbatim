@@ -520,6 +520,23 @@ fn onecore_speaks_a_raised_capital_within_one_utterance() {
     );
 }
 
+/// A character is its plain text to `OneCore`, alone, beside text, and raised,
+/// as NVDA has no character mode for it (`nvda/source/synthDrivers/oneCore.py`
+/// 94 to 97).
+fn onecore_speaks_a_character_as_its_plain_text() {
+    let first = |items| samples(&Host::onecore().speak(1, items));
+    let raised = |item| vec![SpeechItem::Pitch(30), item, SpeechItem::Pitch(0)];
+    let b = || SpeechItem::Character('B');
+    for (character, plain) in [
+        (vec![b()], text("B")),
+        ([text("Alt+ "), vec![b()]].concat(), text("Alt+ B")),
+        (raised(b()), raised(SpeechItem::Text("B".to_owned()))),
+    ] {
+        let named = format!("{character:?}");
+        assert!(first(character) == first(plain), "{named}");
+    }
+}
+
 /// A setting is answered with the value that now runs, and shapes the next
 /// part.
 fn onecore_speaks_at_the_rate_it_is_given() {
@@ -724,6 +741,7 @@ fn main() -> ExitCode {
     let trials = trials![
         onecore_streams_audio_and_marks_in_order,
         onecore_speaks_a_raised_capital_within_one_utterance,
+        onecore_speaks_a_character_as_its_plain_text,
         onecore_speaks_at_the_rate_it_is_given,
         a_part_cancelled_before_its_turn_ends_unspoken_and_the_next_is_whole,
         espeak_ng_speaks_from_a_folder_with_a_non_ascii_name,

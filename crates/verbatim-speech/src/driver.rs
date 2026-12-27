@@ -11,6 +11,7 @@
 //! utterance has been heard, and when playback reaches each index mark, is
 //! measured by the audio mixer, for every driver alike.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -64,6 +65,10 @@ impl IndexMark {
 pub enum SpeechItem {
     /// Text to speak.
     Text(String),
+    /// One character to speak as a character, in a synthesizer's spelling mode:
+    /// one that has none, or none worth hearing, speaks it as text. It is one
+    /// item, not NVDA's pair of commands, so that no mode can be left on.
+    Character(char),
     /// A point to report when playback reaches it.
     Mark(IndexMark),
     /// Speak what follows with the pitch setting raised (or lowered) by
@@ -76,6 +81,18 @@ pub enum SpeechItem {
     /// place and has the mixer play the sound there. It is written as which it is, and read back as that
     /// sound with no samples.
     Sound(SoundCue),
+}
+
+impl SpeechItem {
+    /// What it has a synthesizer say, none for what says nothing.
+    #[must_use]
+    pub fn words(&self) -> Option<Cow<'_, str>> {
+        match self {
+            Self::Text(text) => Some(Cow::Borrowed(text)),
+            Self::Character(character) => Some(Cow::Owned(character.to_string())),
+            Self::Mark(_) | Self::Pitch(_) | Self::Sound(_) => None,
+        }
+    }
 }
 
 /// A sound in a [`SpeechSequence`], or an event's: which indication it reports, the
@@ -157,9 +174,11 @@ impl SpeechSequence {
     #[must_use]
     pub fn text(&self) -> String {
         Self::text_of(self.items.iter().filter_map(|item| match item {
-            SpeechItem::Text(text) => Some(text.clone()),
             SpeechItem::Sound(cue) => Some(format!("sound: {}", cue.indication)),
-            SpeechItem::Mark(_) | SpeechItem::Pitch(_) => None,
+            SpeechItem::Text(_)
+            | SpeechItem::Character(_)
+            | SpeechItem::Mark(_)
+            | SpeechItem::Pitch(_) => item.words().map(Cow::into_owned),
         }))
     }
 
@@ -184,7 +203,8 @@ impl SpeechSequence {
     pub fn has_text(&self) -> bool {
         self.items
             .iter()
-            .any(|item| matches!(item, SpeechItem::Text(text) if !text.is_empty()))
+            .filter_map(SpeechItem::words)
+            .any(|words| !words.is_empty())
     }
 
     /// Whether the sequence holds any index mark.
