@@ -86,6 +86,7 @@ verbatim-audio = { path = "crates/verbatim-audio" }
 verbatim-audio-wasapi = { path = "crates/verbatim-audio-wasapi" }
 verbatim-config = { path = "crates/verbatim-config" }
 verbatim-control = { path = "crates/verbatim-control" }
+verbatim-control-protocol = { path = "crates/verbatim-control-protocol" }
 verbatim-core-rewrite = { path = "crates/verbatim-core-rewrite" }
 verbatim-e2e = { path = "crates/verbatim-e2e" }
 verbatim-faults = { path = "crates/verbatim-faults" }

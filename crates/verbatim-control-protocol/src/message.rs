@@ -98,7 +98,7 @@ impl<R: BufRead> MessageReader<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::protocol::{Frame, ReplyPayload};
+    use crate::{Frame, ReplyPayload};
 
     /// A reader that hands out scripted chunks, one per read, with a
     /// timeout wherever the script says so, then end of stream.

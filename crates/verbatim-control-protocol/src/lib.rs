@@ -1,5 +1,5 @@
-//! Control-plane protocol v9 ([`PROTOCOL_VERSION`] gives each version's
-//! change).
+//! The control protocol, which a client and Core's control plane speak
+//! ([`PROTOCOL_VERSION`] gives each version's change).
 //!
 //! Newline-delimited compact JSON over the named pipe
 //! `\\.\pipe\verbatim-control`. Clients send [`RequestEnvelope`]s; the
@@ -9,6 +9,39 @@
 //! [`Frame::SpeechQueued`], [`Frame::SpeechStarted`], [`Frame::SpeechEnded`],
 //! [`Frame::Sound`], and [`Frame::SpeechPaused`] frames, to connections
 //! that subscribed.
+//!
+//! Tier: vocabulary. It holds the types alone; `verbatim-control` has the
+//! pipe, the plane that serves it and the client, and gives this crate as its
+//! module `protocol`. A crate that uses the pipe names the types through it;
+//! one that does not, as Core and its shell's logic, names this crate, so that
+//! nothing Windows-specific comes with them.
+//!
+//! - Core makes the reports of its state here itself, so a field added to one
+//!   does not compile until Core fills it, and no copy of it is kept in step.
+//! - The form is public: a client may be of another build. `pinned.rs` holds
+//!   the exact JSON of every message, and a change of it is a new version.
+//! - No checkpoint or recording of Verbatim's saves a type of this crate, so
+//!   the saved forms do not follow the public one.
+
+#![forbid(unsafe_code)]
+// Unit tests may panic, index, cast and compute freely.
+#![cfg_attr(
+    test,
+    allow(
+        clippy::arithmetic_side_effects,
+        clippy::as_conversions,
+        clippy::exit,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::panic,
+        clippy::panic_in_result_fn,
+        clippy::string_slice,
+        clippy::unreachable,
+        clippy::unwrap_in_result,
+        clippy::unwrap_used,
+        clippy::wildcard_enum_match_arm
+    )
+)]
 
 mod dump;
 mod job;

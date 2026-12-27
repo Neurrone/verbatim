@@ -1973,12 +1973,24 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "verbatim-control-protocol",
  "verbatim-input",
  "verbatim-log",
  "verbatim-model",
  "verbatim-process",
  "verbatim-protocol",
  "windows",
+ "workspace-hack",
+]
+
+[[package]]
+name = "verbatim-control-protocol"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "verbatim-model",
+ "verbatim-protocol",
  "workspace-hack",
 ]
 

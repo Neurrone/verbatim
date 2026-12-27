@@ -2,7 +2,7 @@
 //!
 //! One protocol fronting Core for dev tooling and, later, remote support:
 //! event and speech streams, key injection, status, latency timelines and
-//! dumps. [`protocol`] holds its vocabulary, [`plane`] serves it from Core's
+//! dumps. [`protocol`] is its vocabulary, [`plane`] serves it from Core's
 //! process, [`client`] is the client every tool shares, and [`send_keys`]
 //! presses the keys a client asks for.
 //!
@@ -15,7 +15,9 @@
 //! no authentication. A Verbatim inside a VM is reached by a client running
 //! inside that VM, or through the test agent's control tunnel.
 //!
-//! Tier: Windows-specific. The plane's one thread, `verbatim-control-plane`, owns the pipe's instances and every connection; Core's thread only posts to it, which takes no lock and waits on nothing, and the plane reads nothing of another thread's to answer. Start reading at `plane.rs`, and at `protocol.rs` for the messages.
+//! Tier: Windows-specific. The plane's one thread, `verbatim-control-plane`, owns the pipe's instances and every connection; Core's thread only posts to it, which takes no lock and waits on nothing, and the plane reads nothing of another thread's to answer. Start reading at `plane.rs`, and at `verbatim-control-protocol` for the messages.
+//!
+//! [`protocol`] is that crate, given here whole: a crate that uses the pipe names the messages as `verbatim_control::protocol`, and one that does not, as Core and its shell's logic, names `verbatim-control-protocol` itself, so that it depends on nothing Windows-specific.
 //!
 //! - The plane makes the next pipe instance before it reads a connection, so a client opening its next connection on an answer never finds every instance busy.
 //! - A connection's requests are taken one at a time: while one is out to Core, its next line waits in its bytes and other connections go on.
@@ -48,5 +50,6 @@
 
 pub mod client;
 pub mod plane;
-pub mod protocol;
 pub mod send_keys;
+
+pub use verbatim_control_protocol as protocol;

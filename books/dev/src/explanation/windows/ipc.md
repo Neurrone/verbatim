@@ -68,7 +68,7 @@ server/client roles:
   need — but interoperates poorly with generic byte-stream abstractions,
   so protocol code written against generic readers typically uses byte
   mode and frames itself, as Verbatim does: the control plane sends
-  newline-delimited JSON (`crates/verbatim-control/src/protocol.rs`),
+  newline-delimited JSON (`crates/verbatim-control-protocol/src/lib.rs`),
   and the processes' pipes a length header before each message
   (`crates/verbatim-process/src/transport.rs`).
 
