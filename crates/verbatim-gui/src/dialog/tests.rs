@@ -53,13 +53,13 @@ fn view(dialog: &Dialog, name: &str) -> View {
 }
 
 /// The number of the keep `said` is, and its changes.
-fn keep(said: Option<FromDialog>) -> (ChangeNumber, Vec<Change>) {
+fn keep(said: Option<Asked>) -> (ChangeNumber, Vec<Change>) {
     match said {
-        Some(FromDialog::Change {
+        Some(Asked::Keep(FromDialog::Change {
             number,
             changes,
             how: How::Keep,
-        }) => (number, changes),
+        })) => (number, changes),
         other => panic!("not a keep: {other:?}"),
     }
 }
@@ -202,7 +202,7 @@ fn a_change_made_after_ok_is_kept_before_the_window_closes() {
     let Next::Post(said) = taken.next else {
         panic!("closed over a change that was not sent: {taken:?}");
     };
-    let (second, changes) = keep(Some(said));
+    let (second, changes) = keep(Some(Asked::Keep(said)));
     let volume = change(VOLUME, &ConfigValue::Integer(40));
     assert_eq!(changes, [change(SOUNDS, &ON), volume]);
     let good = answer(second, shown(&[]), &[]);
@@ -331,4 +331,102 @@ fn another_owners_setting_is_its_own_and_goes_with_its_owner() {
     dialog.take(&[answer(number, shown(&[]), &[gone])]);
     assert!(!dialog.views()[last.0].available);
     assert!(view(&dialog, SOUNDS).available);
+}
+
+/// What is asked first.
+fn first(asked: Option<Asked>) -> ToAsk {
+    match asked {
+        Some(Asked::First(first)) => first,
+        other => panic!("nothing is asked: {other:?}"),
+    }
+}
+
+/// The place of each log level in its list, and its value.
+const INFO: i32 = 1;
+const INPUT_OUTPUT: i32 = 3;
+const DEBUG: i32 = 4;
+
+fn level(name: &str) -> ConfigValue {
+    ConfigValue::Text(name.to_owned())
+}
+
+#[test]
+fn a_yes_keeps_the_level_with_the_rest_and_it_is_not_asked_again() {
+    let mut dialog = open();
+    dialog.edited(at(SOUNDS), 0);
+    dialog.edited(at(LEVEL), DEBUG);
+    let asked = first(dialog.apply());
+    assert_eq!(asked.control, at(LEVEL));
+    let (number, changes) = keep(dialog.said(&asked, true));
+    let debug = level("debug");
+    assert_eq!(changes, [change(SOUNDS, &OFF), change(LEVEL, &debug)]);
+    let kept = shown(&[(SOUNDS, OFF), (LEVEL, debug)]);
+    let good = answer(number, kept, &[]);
+    assert_eq!(dialog.take(&[good]), quiet(Next::Applied));
+    assert_eq!(keep(dialog.ok()).1, []);
+}
+
+/// NVDA keeps the rest and closes, and leaves the control as it is: the next OK or
+/// Apply asks again (`nvda/source/gui/settingsDialogs.py`,
+/// `PrivacyAndSecuritySettingsPanel.onSave`).
+#[test]
+fn a_no_keeps_the_rest_and_the_next_press_asks_again() {
+    let mut dialog = open();
+    dialog.edited(at(SOUNDS), 0);
+    dialog.edited(at(LEVEL), DEBUG);
+    let asked = first(dialog.apply());
+    let (number, changes) = keep(dialog.said(&asked, false));
+    assert_eq!(changes, [change(SOUNDS, &OFF)]);
+    let kept = || shown(&[(SOUNDS, OFF)]);
+    let good = answer(number, kept(), &[]);
+    assert_eq!(dialog.take(&[good]), quiet(Next::Applied));
+    assert_eq!(view(&dialog, LEVEL).position, Some(DEBUG));
+    let asked = first(dialog.ok());
+    let (number, changes) = keep(dialog.said(&asked, false));
+    assert_eq!(changes, []);
+    let good = answer(number, kept(), &[]);
+    assert_eq!(dialog.take(&[good]), quiet(Next::Close));
+}
+
+/// A level put back, one less detailed, and one Core has already.
+#[test]
+fn a_level_put_back_or_no_more_detailed_than_info_is_not_asked_about() {
+    let mut dialog = open();
+    dialog.edited(at(LEVEL), DEBUG);
+    dialog.edited(at(LEVEL), INFO);
+    assert_eq!(keep(dialog.ok()).1, [change(LEVEL, &level("info"))]);
+
+    let mut dialog = Dialog::new();
+    dialog.open(&pages(), &shown(&[(LEVEL, level("debug"))]));
+    dialog.edited(at(LEVEL), INPUT_OUTPUT);
+    let _question = first(dialog.apply());
+    dialog.edited(at(LEVEL), DEBUG);
+    assert_eq!(keep(dialog.apply()).1, [change(LEVEL, &level("debug"))]);
+}
+
+/// A level chosen while the keep of an OK is out is asked about before it is sent,
+/// and the OK of an Apply that is out asks no sooner.
+#[test]
+fn a_level_chosen_while_a_keep_is_out_is_asked_about_once_it_is_answered() {
+    let mut dialog = open();
+    let (number, _) = keep(dialog.apply());
+    dialog.edited(at(LEVEL), DEBUG);
+    assert_eq!(dialog.ok(), None);
+    let good = answer(number, shown(&[]), &[]);
+    assert_eq!(dialog.take(&[good]), quiet(Next::PressOk));
+    let asked = first(dialog.ok());
+    let (number, changes) = keep(dialog.said(&asked, true));
+    assert_eq!(changes, [change(LEVEL, &level("debug"))]);
+    let good = answer(number, shown(&[(LEVEL, level("debug"))]), &[]);
+    assert_eq!(dialog.take(&[good]), quiet(Next::Close));
+}
+
+/// Quitting ends the window under the question.
+#[test]
+fn what_is_said_once_the_window_has_ended_sends_nothing() {
+    let mut dialog = open();
+    dialog.edited(at(LEVEL), DEBUG);
+    let asked = first(dialog.ok());
+    assert_eq!(dialog.cancel(), Some(FromDialog::Cancel));
+    assert_eq!(dialog.said(&asked, true), None);
 }

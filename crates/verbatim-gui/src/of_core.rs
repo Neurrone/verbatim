@@ -8,7 +8,7 @@ use verbatim_config::pages::pages;
 use verbatim_log::{self as log, Category};
 
 use crate::bridge::ffi;
-use crate::dialog::{ControlAt, Dialog, Failure, Next, window};
+use crate::dialog::{Asked, ControlAt, Dialog, Failure, Next, window};
 use crate::foreground;
 use crate::gui_core::{Act, GuiCore, Menu, refuse};
 use crate::lifecycle::OpenSettings;
@@ -61,6 +61,16 @@ impl OfCore {
     }
 }
 
+/// What waits until nothing else does, since its box's loop would keep whatever was
+/// read and not yet acted on.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Later {
+    /// The user is told of this.
+    Tell(Failure),
+    /// The settings dialog's OK is pressed for the user ([`Next::PressOk`]).
+    PressOk,
+}
+
 /// Refusals and Exit, as the GUI that runs for Core carries them out.
 pub(super) struct Acting<'a> {
     pub(super) core: &'a GuiCore,
@@ -95,8 +105,8 @@ impl GuiCore {
     }
 
     /// Takes all Core has `told` the settings dialog, in order, and says what is
-    /// to be shown in boxes once nothing else waits.
-    pub(super) fn dialog_told(&self, told: &[ToDialog]) -> Vec<Failure> {
+    /// to be done once nothing else waits.
+    pub(super) fn dialog_told(&self, told: &[ToDialog]) -> Vec<Later> {
         if told.is_empty() {
             return Vec::new();
         }
@@ -104,10 +114,12 @@ impl GuiCore {
             return Vec::new();
         };
         let taken = of_core.dialog.borrow_mut().take(told);
+        let mut later: Vec<Later> = taken.failures.into_iter().map(Later::Tell).collect();
         match taken.next {
             Next::Stay => {}
             Next::Applied => self.gui.focus_categories(),
             Next::Post(said) => of_core.say(Some(said)),
+            Next::PressOk => later.push(Later::PressOk),
             Next::Close => self.gui.close_dialog(ffi::DialogKind::Settings),
         }
         self.gui.refresh_dialog();
@@ -119,7 +131,7 @@ impl GuiCore {
         if let Some(page) = asked {
             self.show_settings(of_core, page, told);
         }
-        taken.failures
+        later
     }
 
     /// Opens the settings dialog at `page`, with the newest of what Core `told`.
@@ -151,11 +163,31 @@ impl GuiCore {
         }
     }
 
-    /// Tells the user of `failure` in a box, returning once it is closed.
-    pub(super) fn show_failure(&self, failure: &Failure) {
-        let (title, text, over) = window::failure_box(failure);
-        self.pre_popup();
-        self.gui.show_failure(&title, &text, over);
+    /// Does what waited, returning once its box is closed.
+    pub(super) fn do_later(&self, later: &Later) {
+        match later {
+            Later::Tell(failure) => {
+                let (title, text, over) = window::failure_box(failure);
+                self.pre_popup();
+                self.gui.show_failure(&title, &text, over);
+            }
+            Later::PressOk => self.dialog_button(ffi::DialogButton::Ok),
+        }
+    }
+
+    /// Posts what OK or Apply came to, once the user has been asked all that is
+    /// asked first.
+    fn keep(&self, of_core: &OfCore, mut asked: Option<Asked>) {
+        while let Some(Asked::First(first)) = &asked {
+            let (title, text) = window::question_box(&first.question);
+            self.pre_popup();
+            let yes = self.gui.ask_question(&title, &text);
+            let next = of_core.dialog.borrow_mut().said(first, yes);
+            asked = next;
+        }
+        if let Some(Asked::Keep(said)) = asked {
+            of_core.say(Some(said));
+        }
     }
 
     /// What each control of the settings dialog is to show.
@@ -183,27 +215,30 @@ impl GuiCore {
         let Some(of_core) = self.of_core() else {
             return;
         };
-        let said = {
-            let mut dialog = of_core.dialog.borrow_mut();
-            match button {
-                ffi::DialogButton::Ok => dialog.ok(),
-                ffi::DialogButton::Apply => dialog.apply(),
-                ffi::DialogButton::Cancel => dialog.cancel(),
-                // `cxx` requires the arm.
-                other => {
-                    log::defect!(
-                        Category::Gui,
-                        ?other,
-                        "a button the settings dialog has not"
-                    );
-                    None
+        // No borrow is held while a question is up, whose loop comes back here.
+        match button {
+            ffi::DialogButton::Ok => {
+                let asked = of_core.dialog.borrow_mut().ok();
+                self.keep(of_core, asked);
+            }
+            ffi::DialogButton::Apply => {
+                let asked = of_core.dialog.borrow_mut().apply();
+                self.keep(of_core, asked);
+            }
+            ffi::DialogButton::Cancel => {
+                let said = of_core.dialog.borrow_mut().cancel();
+                let closes = said.is_some();
+                of_core.say(said);
+                if closes {
+                    self.gui.close_dialog(ffi::DialogKind::Settings);
                 }
             }
-        };
-        let closes = matches!(said, Some(FromDialog::Cancel));
-        of_core.say(said);
-        if closes {
-            self.gui.close_dialog(ffi::DialogKind::Settings);
+            // `cxx` requires the arm.
+            other => log::defect!(
+                Category::Gui,
+                ?other,
+                "a button the settings dialog has not"
+            ),
         }
     }
 

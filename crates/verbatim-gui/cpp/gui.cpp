@@ -116,7 +116,7 @@ struct Shell {
     // The Select Synthesizer dialog's line saying a switch is under way,
     // while that dialog is open.
     wxStaticText* picker_status = nullptr;
-    // The Remove Theme confirmation while it is shown.
+    // The question AskYesNo has up, if any.
     const NativeQuestion* question = nullptr;
     // The windows of the message boxes show_message has up, oldest first.
     std::vector<HWND> message_boxes;
@@ -272,6 +272,26 @@ void EndNativeModalLoops() {
             return TRUE;
         },
         0);
+}
+
+// Asks a question with Yes and No in a native message box over `parent`, with
+// `style` its icon and its default button. True for Yes. Shutdown ends it by
+// clicking No (EndNativeModalLoops), so the caller checks for shutdown once it
+// has returned.
+bool AskYesNo(wxWindow* parent, const wxString& title, const wxString& text, long style) {
+    wxMessageDialog ask(parent, text, title, wxYES_NO | style);
+    // Its owner as wxWidgets gives it to the task dialog (msgdlg.cpp,
+    // MSWCommonTaskDialogInit).
+    wxWindow* const owner = ask.GetParentForModalDialog();
+    const NativeQuestion question{owner != nullptr ? GetHwndOf(owner) : nullptr, ask.GetCaption()};
+    g_shell->question = &question;
+    int answer = wxID_NO;
+    {
+        const NativeModal box(ask.GetCaption());
+        answer = ask.ShowModal();
+    }
+    g_shell->question = nullptr;
+    return answer == wxID_YES;
 }
 
 // The Verbatim menu: Rust's items in order, with a separator before Exit
@@ -774,28 +794,10 @@ private:
             }
         });
         remove_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-            // A native message box, which shutdown ends by clicking No
-            // (EndNativeModalLoops); it checks for shutdown once the box has
-            // closed.
-            wxMessageDialog confirm(dialog_, Text(page_.prompts.remove_question),
-                                    Text(page_.prompts.remove_title),
-                                    wxYES_NO | wxNO_DEFAULT | wxICON_QUESTION);
-            // Its owner as wxWidgets gives it to the task dialog
-            // (msgdlg.cpp, MSWCommonTaskDialogInit).
-            wxWindow* const owner = confirm.GetParentForModalDialog();
-            const NativeQuestion question{owner != nullptr ? GetHwndOf(owner) : nullptr,
-                                          confirm.GetCaption()};
-            g_shell->question = &question;
-            int answer = wxID_NO;
-            {
-                const NativeModal box(confirm.GetCaption());
-                answer = confirm.ShowModal();
-            }
-            g_shell->question = nullptr;
-            if (g_shell->shutting_down) {
-                return;
-            }
-            if (answer == wxID_YES) {
+            const bool yes =
+                AskYesNo(dialog_, Text(page_.prompts.remove_title),
+                         Text(page_.prompts.remove_question), wxNO_DEFAULT | wxICON_QUESTION);
+            if (yes && !g_shell->shutting_down) {
                 Report(OpenPages().remove_theme());
             }
         });
@@ -2047,6 +2049,16 @@ void show_failure(rust::Str title, rust::Str text, BoxOver over) {
     const NativeModal box(caption);
     wxMessageBox(wxString::FromUTF8(text.data(), text.size()), caption, wxOK | wxICON_ERROR,
                  parent);
+}
+
+bool ask_question(rust::Str title, rust::Str text) {
+    if (g_shell == nullptr || g_shell->shutting_down || g_shell->settings == nullptr) {
+        return false;
+    }
+    const bool yes =
+        AskYesNo(g_shell->settings, wxString::FromUTF8(title.data(), title.size()),
+                 wxString::FromUTF8(text.data(), text.size()), wxYES_DEFAULT | wxICON_WARNING);
+    return yes && !g_shell->shutting_down;
 }
 
 void open_settings_dialog(const SettingsDialog& dialog) {

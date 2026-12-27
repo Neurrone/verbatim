@@ -58,6 +58,18 @@ fn the_settings_take_every_value_of_a_control_and_none_beyond() {
     }
 }
 
+/// The levels that write more than info are asked about, and no other value of any
+/// control is.
+#[test]
+fn only_a_log_level_more_detailed_than_info_is_asked_about() {
+    let asked: Vec<_> = controls()
+        .filter_map(|control| Some((control.setting.name, control.asks?.before)))
+        .collect();
+    let levels = ["debug_warning", "input_output", "debug"];
+    let levels = levels.map(|level| ConfigValue::Text(level.to_owned()));
+    assert_eq!(asked, [("log_level".to_owned(), levels.to_vec())]);
+}
+
 /// Each page has its own name, which is not the one that asks for no page, and a
 /// control goes off only by a check box of its own page.
 #[test]

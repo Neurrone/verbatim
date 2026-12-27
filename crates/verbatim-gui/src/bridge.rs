@@ -838,6 +838,10 @@ pub(crate) mod ffi {
         /// Shows an OK-only error box over a window, returning once it is
         /// closed.
         unsafe fn show_failure(title: &str, text: &str, over: BoxOver);
+        /// Asks a question in a warning box with Yes, the default, and No,
+        /// over the settings dialog, returning once it is answered: true for
+        /// Yes. A shutdown answers No.
+        unsafe fn ask_question(title: &str, text: &str) -> bool;
         /// Builds and shows the old app's settings dialog, whose pages call
         /// the GUI's `pages` while it is open.
         unsafe fn open_settings_dialog(dialog: &SettingsDialog);

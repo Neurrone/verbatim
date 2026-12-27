@@ -49,6 +49,9 @@ settings-category-general = General
 general-start-and-exit-sounds = &Play sounds when starting or exiting Verbatim
 general-log-level = L&ogging level:
 general-log-level-explained = The logging level takes effect the next time Verbatim starts.
+# Asked, with Yes and No, before a level more detailed than info is kept.
+general-log-level-question-title = Warning
+general-log-level-question = Setting the logging level above info may record sensitive information such as typed input, speech output, or other private data in the log. Only enable higher logging levels temporarily while troubleshooting. Do you want to continue?
 log-level-disabled = disabled
 log-level-info = info
 log-level-debug-warning = debug warning

@@ -163,16 +163,16 @@ impl GuiCore {
     /// the old app's pages'. The two keep no order between them otherwise.
     ///
     /// All that Core has told the settings dialog is taken together, so that
-    /// its window draws only the newest. A box that tells of a failure is
-    /// shown last, since its loop would keep whatever was read and not yet
-    /// acted on, a shutdown above all.
+    /// its window draws only the newest. What shows a box is done last, since
+    /// its loop would keep whatever was read and not yet acted on, a
+    /// shutdown above all.
     pub(super) fn drain(&self) {
         let mut told = Vec::new();
-        let mut failures = Vec::new();
+        let mut later = Vec::new();
         loop {
             match self.receiver.try_recv() {
                 Ok(GuiMessage::ShowMenu(at)) => {
-                    failures.extend(self.dialog_told(&std::mem::take(&mut told)));
+                    later.extend(self.dialog_told(&std::mem::take(&mut told)));
                     self.show_menu(at);
                     continue;
                 }
@@ -182,7 +182,7 @@ impl GuiCore {
                 }
                 Ok(GuiMessage::Shutdown(token)) => {
                     told.clear();
-                    failures.clear();
+                    later.clear();
                     self.shut_down();
                     drop(token);
                     continue;
@@ -199,9 +199,9 @@ impl GuiCore {
                 Menu::OfCore(_) => break,
             }
         }
-        failures.extend(self.dialog_told(&told));
-        for failure in &failures {
-            self.show_failure(failure);
+        later.extend(self.dialog_told(&told));
+        for one in &later {
+            self.do_later(one);
         }
     }
 

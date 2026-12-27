@@ -37,6 +37,7 @@ void refresh_dialog();
 void focus_categories();
 void close_dialog(DialogKind dialog);
 void show_failure(rust::Str title, rust::Str text, BoxOver over);
+bool ask_question(rust::Str title, rust::Str text);
 void open_settings_dialog(const SettingsDialog& dialog);
 void open_list_dialog(const ListDialog& dialog);
 std::size_t dialog_handle(DialogKind dialog);

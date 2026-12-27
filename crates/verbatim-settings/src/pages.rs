@@ -15,8 +15,8 @@ use std::borrow::Cow;
 
 use verbatim_log::Level;
 
-use crate::SoundVolume;
 use crate::dialog::{Choice, Owner, PageId, SettingAt, Words};
+use crate::{ConfigValue, SoundVolume};
 
 /// A page of the settings dialog.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,8 +45,22 @@ pub struct Control {
     /// volume of sounds is while they follow the voice
     /// (`nvda/source/gui/settingsDialogs.py`, `AudioPanel._onSoundVolChange`).
     pub off_while: Option<SettingAt>,
+    /// What the user is asked before some of its values are kept.
+    pub asks: Option<Question>,
     /// What it is.
     pub kind: Kind,
+}
+
+/// What the user is asked, in a box with Yes and No, before one of `before` that
+/// is not the setting's value yet is kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Question {
+    /// The values that are asked about.
+    pub before: Vec<ConfigValue>,
+    /// The box's title.
+    pub title: Words,
+    /// Its text, which ends in the question.
+    pub text: Words,
 }
 
 /// The kind of a control, by which its value is one of them, on or off, or a
@@ -109,6 +123,7 @@ impl Control {
             label: message(label),
             explains: None,
             off_while: None,
+            asks: None,
             kind,
         }
     }
@@ -123,6 +138,13 @@ impl Control {
     fn off_while(self, setting: &str) -> Self {
         Self {
             off_while: Some(SettingAt::own(setting)),
+            ..self
+        }
+    }
+
+    fn asking(self, question: Question) -> Self {
+        Self {
+            asks: Some(question),
             ..self
         }
     }
@@ -168,6 +190,30 @@ const fn level(level: Level) -> (&'static str, &'static str) {
     (level.name(), label)
 }
 
+/// Whether a level is asked about before it is kept, as each that writes more than
+/// info is, since the log may then hold what the user types and hears
+/// (`nvda/source/gui/settingsDialogs.py`, `PrivacyAndSecuritySettingsPanel.onSave`
+/// and `_confirmLogLevelChange`).
+const fn may_write_what_is_private(level: Level) -> bool {
+    match level {
+        Level::Disabled | Level::Info => false,
+        Level::DebugWarning | Level::InputOutput | Level::Debug => true,
+    }
+}
+
+/// The question before a more detailed log level.
+fn more_detailed_levels() -> Question {
+    let levels = Level::ALL.into_iter();
+    let asked = levels.filter(|&level| may_write_what_is_private(level));
+    Question {
+        before: asked
+            .map(|level| ConfigValue::Text(level.name().to_owned()))
+            .collect(),
+        title: message("general-log-level-question-title"),
+        text: message("general-log-level-question"),
+    }
+}
+
 /// The pages of the settings dialog, in the order of its list.
 #[must_use]
 pub fn pages() -> Vec<Page> {
@@ -182,7 +228,8 @@ pub fn pages() -> Vec<Page> {
                     "general-start-and-exit-sounds",
                 ),
                 choice("log_level", "general-log-level", &Level::ALL, level)
-                    .explained("general-log-level-explained"),
+                    .explained("general-log-level-explained")
+                    .asking(more_detailed_levels()),
             ],
         },
         Page {

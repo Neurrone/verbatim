@@ -4,6 +4,9 @@
 //! - A control's change waits here until OK or Apply sends it in a keep, and goes
 //!   back to waiting where Core took nothing of that keep. A value Core shows is
 //!   taken by a control whose change does not wait, once its keep is answered.
+//! - A value its control asks about first ([`Question`]) is sent only once the user
+//!   has said yes to it. A no leaves it in the control, neither sent nor in the way
+//!   of closing, and the next OK or Apply asks again.
 //! - One keep is out at a time. OK closes the window once a keep is answered as
 //!   good and no control was changed since; otherwise it sends one more.
 //! - The window's state ends before any widget does, so that nothing is sent
@@ -16,7 +19,7 @@ use verbatim_config::ConfigValue;
 use verbatim_config::dialog::{
     Change, ChangeNumber, FromDialog, How, Problem, SettingAt, Shown, ToDialog, Words,
 };
-use verbatim_config::pages::{Control, Kind, Page};
+use verbatim_config::pages::{Control, Kind, Page, Question};
 use verbatim_log::{self as log, Category};
 
 /// A control's place among all of the dialog's, the pages' one after the other.
@@ -61,20 +64,31 @@ enum Then {
 #[derive(Debug)]
 struct Held {
     control: Control,
-    state: State,
+    /// The value Core showed last; none where Core has no such setting, or no value
+    /// this control can show.
+    core: Option<ConfigValue>,
+    /// The user's change of it, which the control shows instead.
+    change: Option<Waiting>,
 }
 
-/// What a control holds.
+/// A change Core has not answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
-enum State {
-    /// The value Core showed.
-    Shown(ConfigValue),
-    /// The user's, not yet sent.
-    Edited(ConfigValue),
-    /// The user's, sent in the keep of this number.
+enum Waiting {
+    /// Not yet sent.
+    Edited(ConfigValue, Said),
+    /// Sent in the keep of this number.
     Sent(ChangeNumber, ConfigValue),
-    /// None: Core has no such setting, or no value this control can show.
-    Gone,
+}
+
+/// What the user said of a change its control asks about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Said {
+    /// Nothing yet, or nothing is to be asked.
+    Nothing,
+    /// To keep it.
+    Yes,
+    /// Not to.
+    No,
 }
 
 /// What a control's widget is to show.
@@ -84,6 +98,26 @@ pub(crate) struct View {
     pub(crate) position: Option<i32>,
     /// Whether the user can change it.
     pub(crate) available: bool,
+}
+
+/// What OK or Apply comes to.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Asked {
+    /// This is sent.
+    Keep(FromDialog),
+    /// The user is asked this first, and what is said goes to [`Dialog::said`].
+    First(ToAsk),
+}
+
+/// A question, and what waits for it.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ToAsk {
+    /// What to ask.
+    pub(crate) question: Question,
+    /// The control whose change it is about.
+    control: ControlAt,
+    /// What was pressed.
+    then: Then,
 }
 
 /// What Core's messages come to.
@@ -106,6 +140,9 @@ pub(crate) enum Next {
     Applied,
     /// It stays until this too is answered.
     Post(FromDialog),
+    /// It stays, and OK is pressed for the user once nothing else waits, since it
+    /// has something to ask first.
+    PressOk,
     /// It closes: its state has ended.
     Close,
 }
@@ -165,32 +202,48 @@ fn value(kind: &Kind, position: i32) -> Option<ConfigValue> {
     }
 }
 
-impl State {
+impl Held {
+    /// The value the control shows.
     const fn value(&self) -> Option<&ConfigValue> {
-        match self {
-            Self::Shown(value) | Self::Edited(value) | Self::Sent(_, value) => Some(value),
-            Self::Gone => None,
+        match &self.change {
+            Some(Waiting::Edited(value, _) | Waiting::Sent(_, value)) => Some(value),
+            None => self.core.as_ref(),
         }
     }
-}
 
-impl Held {
+    /// What is to be asked before its change is sent.
+    fn question(&self) -> Option<&Question> {
+        let Some(Waiting::Edited(value, Said::Nothing)) = &self.change else {
+            return None;
+        };
+        let asks = self.control.asks.as_ref();
+        asks.filter(|asks| asks.before.contains(value) && self.core.as_ref() != Some(value))
+    }
+
+    /// Whether its change is yet to be sent, which a no keeps it from.
+    const fn to_send(&self) -> bool {
+        matches!(
+            self.change,
+            Some(Waiting::Edited(_, Said::Nothing | Said::Yes))
+        )
+    }
+
     /// What `shown` has for `control`.
-    fn shown(control: &Control, shown: &Shown) -> State {
+    fn shown(control: &Control, shown: &Shown) -> Option<ConfigValue> {
         let value = shown
             .values
             .iter()
             .find(|(setting, _)| *setting == control.setting)
             .map(|(_, value)| value);
         match value {
-            Some(value) if position(&control.kind, value).is_some() => State::Shown(value.clone()),
+            Some(value) if position(&control.kind, value).is_some() => Some(value.clone()),
             other => {
                 log::warning!(
                     Category::Gui,
                     setting = ?control.setting, value = ?other,
                     "a control of the settings dialog has no value it can show"
                 );
-                State::Gone
+                None
             }
         }
     }
@@ -205,28 +258,39 @@ impl Window {
 
     fn view(&self, held: &Held) -> View {
         let off = held.control.off_while.as_ref().is_some_and(|check| {
-            self.held(check).and_then(|held| held.state.value()) == Some(&ConfigValue::Flag(true))
+            self.held(check).and_then(|held| held.value()) == Some(&ConfigValue::Flag(true))
         });
         View {
             position: held
-                .state
                 .value()
                 .and_then(|value| position(&held.control.kind, value)),
-            available: held.state != State::Gone && !off,
+            available: held.value().is_some() && !off,
         }
     }
 
-    /// Sends every waiting change as the keep `number`, which may be none: Core
-    /// saves its file at each.
+    /// The first question that is still to be asked, for `then`.
+    fn to_ask(&self, then: Then) -> Option<ToAsk> {
+        let mut held = self.controls.iter().enumerate();
+        held.find_map(|(place, held)| {
+            Some(ToAsk {
+                question: held.question()?.clone(),
+                control: ControlAt(place),
+                then,
+            })
+        })
+    }
+
+    /// Sends every waiting change the user did not say no to as the keep `number`,
+    /// which may be none: Core saves its file at each.
     fn keep(&mut self, number: ChangeNumber, then: Then) -> FromDialog {
         let mut changes = Vec::new();
         for held in &mut self.controls {
-            if let State::Edited(value) = &held.state {
+            if let Some(Waiting::Edited(value, Said::Nothing | Said::Yes)) = &held.change {
                 changes.push(Change {
                     setting: held.control.setting.clone(),
                     value: value.clone(),
                 });
-                held.state = State::Sent(number, value.clone());
+                held.change = Some(Waiting::Sent(number, value.clone()));
             }
         }
         self.stage = Stage::Keeping { number, then };
@@ -267,11 +331,12 @@ impl Window {
         }
         for held in &mut self.controls {
             if problems.contains(&Problem::NoSuchSetting(held.control.setting.clone())) {
-                held.state = State::Gone;
-            } else if let State::Sent(sent, value) = &held.state
+                held.core = None;
+                held.change = None;
+            } else if let Some(Waiting::Sent(sent, value)) = &held.change
                 && *sent == number
             {
-                held.state = State::Edited(value.clone());
+                held.change = Some(Waiting::Edited(value.clone(), Said::Nothing));
             }
         }
         Some(Failure::NotTaken(named))
@@ -280,13 +345,11 @@ impl Window {
     /// Takes what Core shows, once it has `answered` every change up to a number.
     fn show(&mut self, shown: &Shown, answered: Option<ChangeNumber>) {
         for held in &mut self.controls {
-            let takes = match &held.state {
-                State::Shown(_) | State::Gone => true,
-                State::Edited(_) => false,
-                State::Sent(number, _) => answered >= Some(*number),
-            };
-            if takes {
-                held.state = Held::shown(&held.control, shown);
+            held.core = Held::shown(&held.control, shown);
+            if let Some(Waiting::Sent(number, _)) = &held.change
+                && answered >= Some(*number)
+            {
+                held.change = None;
             }
         }
     }
@@ -308,7 +371,8 @@ impl Dialog {
             controls: controls
                 .map(|control| Held {
                     control: control.clone(),
-                    state: Held::shown(control, shown),
+                    core: Held::shown(control, shown),
+                    change: None,
                 })
                 .collect(),
             stage: Stage::Open,
@@ -333,7 +397,7 @@ impl Dialog {
         let held = window.controls.get_mut(control);
         let edit = held.and_then(|held| Some((value(&held.control.kind, position)?, held)));
         if let Some((value, held)) = edit {
-            held.state = State::Edited(value);
+            held.change = Some(Waiting::Edited(value, Said::Nothing));
         } else {
             log::defect!(
                 Category::Gui,
@@ -344,28 +408,57 @@ impl Dialog {
         }
     }
 
-    /// OK: what to send, if anything. The window closes once all is kept.
-    pub(crate) fn ok(&mut self) -> Option<FromDialog> {
+    /// OK: what to send or to ask, if anything. The window closes once all is kept.
+    pub(crate) fn ok(&mut self) -> Option<Asked> {
         self.asked(Then::Close)
     }
 
-    /// Apply: what to send, if anything.
-    pub(crate) fn apply(&mut self) -> Option<FromDialog> {
+    /// Apply: what to send or to ask, if anything.
+    pub(crate) fn apply(&mut self) -> Option<Asked> {
         self.asked(Then::Stay)
     }
 
-    fn asked(&mut self, asked: Then) -> Option<FromDialog> {
+    /// A button is pressed: what was said no to before is asked again.
+    fn asked(&mut self, asked: Then) -> Option<Asked> {
         let window = self.window.as_mut()?;
         match &mut window.stage {
-            Stage::Open => Some(window.keep(next(&mut self.sent), asked)),
+            Stage::Open => {}
+            Stage::Keeping { then, .. } if *then == Then::Stay && asked == Then::Close => {
+                *then = Then::Close;
+            }
             // It is under way, and what was changed since waits.
-            Stage::Keeping { then, .. } => {
-                if asked == Then::Close {
-                    *then = Then::Close;
-                }
-                None
+            Stage::Keeping { .. } => return None,
+        }
+        for held in &mut window.controls {
+            if let Some(Waiting::Edited(_, said @ Said::No)) = &mut held.change {
+                *said = Said::Nothing;
             }
         }
+        self.go_on(asked)
+    }
+
+    /// Asks what is still to be asked, or sends the keep, unless one is out.
+    fn go_on(&mut self, then: Then) -> Option<Asked> {
+        let window = self.window.as_mut()?;
+        if window.stage != Stage::Open {
+            return None;
+        }
+        if let Some(first) = window.to_ask(then) {
+            return Some(Asked::First(first));
+        }
+        Some(Asked::Keep(window.keep(next(&mut self.sent), then)))
+    }
+
+    /// The user said yes to what was `asked`, or no: what to send or to ask next. A
+    /// window that has ended meanwhile sends nothing.
+    pub(crate) fn said(&mut self, asked: &ToAsk, yes: bool) -> Option<Asked> {
+        let window = self.window.as_mut()?;
+        let ControlAt(control) = asked.control;
+        let held = window.controls.get_mut(control)?;
+        if let Some(Waiting::Edited(_, said)) = &mut held.change {
+            *said = if yes { Said::Yes } else { Said::No };
+        }
+        self.go_on(asked.then)
     }
 
     /// Cancel, Escape or the window's close button: the window's state ends, and
@@ -420,10 +513,10 @@ impl Dialog {
             taken.failures.extend(window.refused(number, problems));
             return;
         }
-        let edited = |held: &Held| matches!(held.state, State::Edited(_));
         taken.next = match then {
             Then::Stay => Next::Applied,
-            Then::Close if window.controls.iter().any(edited) => {
+            Then::Close if window.to_ask(then).is_some() => Next::PressOk,
+            Then::Close if window.controls.iter().any(Held::to_send) => {
                 Next::Post(window.keep(next(&mut self.sent), Then::Close))
             }
             Then::Close => {

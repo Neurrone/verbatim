@@ -101,6 +101,13 @@ impl GuiThread {
         unsafe { ffi::show_failure(title, text, over) }
     }
 
+    /// Asks a question with Yes and No over the settings dialog, returning whether
+    /// Yes was pressed.
+    pub(crate) fn ask_question(self, title: &str, text: &str) -> bool {
+        // SAFETY: `self` shows this is the GUI thread.
+        unsafe { ffi::ask_question(title, text) }
+    }
+
     /// Builds and shows the old app's settings dialog, whose pages call
     /// [`GuiCore::pages`].
     pub(crate) fn open_settings_dialog(self, dialog: &ffi::SettingsDialog) {

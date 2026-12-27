@@ -2,7 +2,7 @@
 //! looked up, each control's state, and the words of what went wrong.
 
 use verbatim_config::dialog::{PageId, Words};
-use verbatim_config::pages::{Control, Kind, Page};
+use verbatim_config::pages::{Control, Kind, Page, Question};
 use verbatim_log::{self as log, Category};
 
 use super::{Asker, Failure, View};
@@ -100,6 +100,11 @@ pub(crate) fn view(view: View) -> ffi::ControlView {
     }
 }
 
+/// The box that asks `question`: its title and its text.
+pub(crate) fn question_box(question: &Question) -> (String, String) {
+    (text(&question.title), text(&question.text))
+}
+
 /// The box that tells of `failure`: its title, its text and what it is over.
 pub(crate) fn failure_box(failure: &Failure) -> (String, String, ffi::BoxOver) {
     let title = verbatim_i18n::t!("settings-not-saved-title");
@@ -159,6 +164,23 @@ mod tests {
         let (dialog, lines) = logged(|| dialog(&pages(), &PageId::settings()));
         assert_eq!((dialog.first, dialog.focus_page), (0, false));
         assert_eq!(lines.len(), 0);
+    }
+
+    /// NVDA's words (`nvda/source/gui/settingsDialogs.py`, `_confirmLogLevelChange`).
+    #[test]
+    fn the_question_before_a_log_level_is_nvdas() {
+        let general = pages().remove(0);
+        let mut asked = general.controls.into_iter().filter_map(|one| one.asks);
+        let question = asked.next().expect("the log level asks");
+        let ((title, text), lines) = logged(|| question_box(&question));
+        assert_eq!(lines.len(), 0, "{lines:?}");
+        assert_eq!(title, "Warning");
+        assert_eq!(
+            text,
+            "Setting the logging level above info may record sensitive information such as \
+             typed input, speech output, or other private data in the log. Only enable higher \
+             logging levels temporarily while troubleshooting. Do you want to continue?"
+        );
     }
 
     #[test]
