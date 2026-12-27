@@ -13,7 +13,7 @@ say Settings... s
 step 4: press enter
 say Verbatim Settings: General dialog
 say Categories: list Alt+ c
-say General 1 of 2
+say General 1 of 3
 
 step 5: press tab
 say General property page
@@ -21,7 +21,7 @@ say Play sounds when starting or exiting Verbatim check box checked Alt+ p
 
 step 6: press alt+a
 say Categories: list Alt+ c
-say General 1 of 2
+say General 1 of 3
 
 step 7: press tab
 say General property page
@@ -36,7 +36,7 @@ say Logging level: combo box info collapsed The logging level takes effect the n
 step 10: press downarrow
 say debug warning
 
-step 11: press control+tab
+step 11: press control+shift+tab
 say Audio property page These settings are for the sounds Verbatim plays. The volume of speech is a setting of each synthesizer.
 say Volume of Verbatim sounds follows voice volume check box not checked
 

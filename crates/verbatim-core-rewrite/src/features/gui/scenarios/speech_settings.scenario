@@ -1,0 +1,68 @@
+# The settings dialog's Speech page: a rate tried and undone by Escape, then tried and
+# kept by Enter; a capital pitch typed and kept by Enter, which nothing but the field
+# itself tells of; then Windows OneCore voices chosen by the page's button, where the
+# focus is again as that window closes, with the new synthesizer's own settings after it.
+# Verbatim then quits with the settings dialog open.
+#
+# Select Synthesizer is opened first and stays open behind the settings dialog, so that
+# each close goes back to it and not to the text box, whose title is then said or not
+# ("The text box's title said before its text as it comes forward" in
+# docs/flaky-tests.md).
+reference none Verbatim's own dialog, which NVDA has with other pages and words
+start body
+fixture text-box text="alpha"
+
+body
+start-reader
+  until handled
+press verbatim+control+s
+  until focus Synthesizer:
+press verbatim+control+v
+  until handled
+press alt+r
+  until focus Rate:
+press downarrow
+  until handled
+press escape
+  until focus Synthesizer:
+press verbatim+control+v
+  until handled
+press alt+r
+  until focus Rate:
+press downarrow
+  until handled
+press enter
+  until saved speech.synth_settings.espeak.rate 99
+press verbatim+control+v
+  until handled
+press alt+r
+  until focus Rate:
+press tab
+  until focus Pitch:
+press tab
+  until focus Inflection:
+press tab
+  until focus Volume:
+press tab
+  until focus Delayed descriptions for characters on cursor movement
+press tab
+  until focus Capital pitch change percentage
+type 50
+  until handled
+press enter
+  until saved speech.spelling.espeak.capital_pitch_change 50
+press verbatim+control+v
+  until handled
+press tab
+  until focus Change...
+press enter
+  until focus Synthesizer:
+press downarrow
+  until handled
+press enter
+  until focus Change...
+press tab
+  until focus Voice:
+quit-reader
+  until exit
+check exit-code 0
