@@ -14,7 +14,7 @@ Built first, so that this phase's corrections for applications and UI frameworks
 
 What must exist before the rules are judged:
 
-- [ ] The identity check for a repeated focus ([ADR 0004](../../books/dev/src/reference/adr/0004-focus-validity.md)). `crates/verbatim-core-rewrite/src/machinery/queue/last_focus.rs` has only NVDA's test by ids. Until it is built, a focus on an `allow-repeat` control is never a repeat.
+- [ ] The identity check for a repeated focus ([ADR 0004](../../books/dev/src/reference/adr/0004-focus-validity.md)). [Its design](../design/repeated-focus.md) is written, not reviewed; it finds that the rules can be judged without the check. Dickson decides three points as this phase starts: when to build it, after File Explorer's desktop is heard live beside NVDA; whether it compares at the focus's own turn; and what `allow-repeat` means in MSAA. `crates/verbatim-core-rewrite/src/machinery/queue/last_focus.rs` has only NVDA's test by ids. Until it is built, a focus on an `allow-repeat` control is never a repeat.
 - [x] The relatives NVDA takes by window (`crates/verbatim-reader-rules-rewrite/src/node/windows.rs`): a window reached by a relation, NVDA's usable windows as siblings, and an MSAA parent that skips its own window's object. The desktop is a parent that has none, which `context-menu-has-no-name` asks for.
 - [ ] A walk past the edge of the program. `walk_step` ends at `ProcessBoundary`; Start's search results need the windows above described from Windows' state in the same request. NVDA asks that window itself, by either interface, so both answers are compared on a real Start menu.
 

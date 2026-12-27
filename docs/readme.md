@@ -166,6 +166,9 @@ captures and troubleshooting.
   - [objects.md](design/objects.md) — Core's objects and navigator:
     the batch steps object navigation needs, the full tree and simple review,
     and the captures made before its build.
+  - [repeated-focus.md](design/repeated-focus.md) — events and objects:
+    when a second focus on the same control goes unsaid, with what NVDA
+    drops; not reviewed.
   - [settings-owner.md](design/settings-owner.md) — the phase of commands' keys and saved settings: who
     writes `settings.toml`, its saver built; and
     the speech reducer's phase: how a speech setting is changed and saved.
