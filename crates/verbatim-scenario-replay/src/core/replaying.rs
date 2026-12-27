@@ -64,8 +64,8 @@ pub(super) struct Replaying {
     pub(super) table: TableGeneration,
     /// The number of the line the turn under way began at.
     pub(super) at: u64,
-    /// The facts a root part keeps whole: the processes Core ignores and what its
-    /// words and sounds are rendered with, as its main thread held and read them,
+    /// The facts a root part keeps whole: whether Core records, the processes it
+    /// ignores and what its words and sounds are rendered with, as its main thread held and read them,
     /// or as the part a replay starts at has them.
     pub(super) facts: ShellFacts<ObjectId, (), ()>,
     /// The harness's ready event, which Core sets at readiness, and its

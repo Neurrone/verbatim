@@ -2,8 +2,9 @@
 //! it records (`books/dev/src/explanation/design/copying-the-ring.md`,
 //! "The copier").
 //!
-//! It wakes by itself every [`EVERY`], and once more for a reader that has
-//! written its last line and waits for it ([`Copier::finish`]). No writer wakes
+//! It wakes by itself every [`EVERY`], and once more for its process, which
+//! waits for a last look: a reader at its end, Core at a stop, and the guardian
+//! before it saves its own rest ([`Copier::finish`]). No writer wakes
 //! it, waits for it or shares a lock with it: it is made from the ring's words
 //! alone. It runs at normal priority: the main, hook and event threads run above
 //! it, so it never takes a processor from one of them that holds a lock, and
@@ -129,8 +130,9 @@ impl<W: Deref<Target = [AtomicU64]> + Send + Sync + 'static> Copier<W> {
     }
 
     /// Has it copy all the ring holds now, and waits until it has, its copying
-    /// has ended or its thread has, or for `bound`: a reader's end, whose ring
-    /// nobody may be left to save ("7. Crashes and hangs"). Whether it has.
+    /// has ended or its thread has, or for `bound`: for a reader's end, whose
+    /// ring nobody may be left to save, and before a rest that follows on from the
+    /// file. Whether it has.
     #[must_use]
     pub fn finish(&self, bound: Duration) -> bool {
         let (asker, looked) = channel();

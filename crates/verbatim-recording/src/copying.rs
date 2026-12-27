@@ -5,7 +5,8 @@
 //! is [`crate::load::load_frames`].
 //!
 //! A frames file has one writer at a time: its process's copier while the process
-//! runs, and its parent once it has ended ([`save_ended`]).
+//! runs, and its parent once it has ended, or was ended and is held only by a
+//! write that is stuck ([`save_ended`]).
 //!
 //! No writer does anything for the copier: it reads the ring through a
 //! [`RingReader`], which holds no lock, and a piece reaches the file only
@@ -352,8 +353,8 @@ fn begun(path: &Path) -> io::Result<Option<(u64, u64)>> {
     Ok(head.and_then(|head| Some((head.at, len.checked_sub(head.ring_at())?))))
 }
 
-/// [`save_rest`] of a Core that has ended, for its guardian. Its frames file is the
-/// guardian's by then, so one its copier had not made, or not begun, is made here of
+/// [`save_rest`] of a Core that has ended, or was ended and given up on, for its
+/// guardian. Its frames file is the guardian's by then, so one its copier had not made, or not begun, is made here of
 /// all the ring holds.
 ///
 /// Not for a reader: this file begins at its process's first line, and a reader's that
