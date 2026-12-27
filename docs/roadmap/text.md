@@ -114,7 +114,7 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 
 ### Text with controls and formatting
 
-Browse mode, Word and other documents need these. The read they speak from, its representation and the roles are in [the skeleton](skeleton.md#text-read-with-its-controls-and-formatting), and how it works is in [text read with its controls and formatting](../../books/dev/src/explanation/design/text-with-formatting.md).
+Browse mode, Word and other documents need these. The read they speak from, its representation and the roles were built with [the skeleton](../roadmap.md#skeleton), and how it works is in [text read with its controls and formatting](../../books/dev/src/explanation/design/text-with-formatting.md).
 
 Core already asks for controls and formatting after a caret key and at the focus of an edit field (`NodePlan::spoken_text`, `crates/verbatim-core-rewrite/src/machinery/control.rs`), and only the text is spoken until this phase (Dickson, 2026-12-25). So on a web page read through UI Automation, until the items below are built, Edge's stray white space after a control stays in the line, and a picture says neither that it is one nor its name.
 

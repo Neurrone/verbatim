@@ -68,7 +68,9 @@ use log::{Minted, Naming, Own, SERIALS, State, Writing};
 pub use sink::{Appended, InputLine, NumberedLine, Offered, Placed, Role, Sink, Store, Window};
 
 /// The hash a blob is stored under: SHA-256, which a collision is not
-/// considered for, by accident or by design.
+/// considered for, by accident or by design. The thread that stores the blob
+/// works it out (Dickson, 2026-12-23): large text is in the lines, so only the
+/// few small files that Verbatim loads get one.
 #[must_use]
 pub fn hash_of(bytes: &[u8]) -> Hash {
     use sha2::Digest as _;

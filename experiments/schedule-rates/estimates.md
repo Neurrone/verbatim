@@ -97,7 +97,7 @@ The plan now ends on 2027-01-05 for all three lanes. The Windows lane's own work
 
 ## What of the week finished, and what carries
 
-Checked against `docs/roadmap/skeleton.md` and `git log`.
+Checked against the skeleton phase's file and `git log`.
 
 - **Windows lane.**
   - Done: the five crate checks, the transport, the `Platform` with its text adapter, the reader roots and the listener walk.

@@ -60,7 +60,7 @@ Designs: [logging and latency](../../books/dev/src/reference/adr/0011-logging-an
 
 ### The old product's features
 
-- [ ] Re-add: The trace, as designed (`docs/roadmap/skeleton.md`): every reducer's always-on input ring, dumped on request (`DumpRecorder`) or after a death in the recording's format and replayed by the recording's replay, replacing the old flight recorder and `cargo xtask replay`; its commit stamp; and an outpost attached by hand to a running application (`--attach <pid>`). The old product's tests from `legacy` where a test of the port does not already cover them: `legacy:old/verbatim-app/src/flight_dump.rs`, `legacy:old/verbatim-core/src/dump.rs`, `legacy:old/verbatim-core/src/flight_recorder.rs`, `legacy:old/verbatim-core/src/recorder.rs`.
+- [ ] Re-add: What is left of the old product's trace: an outpost attached by hand to a running application (`--attach <pid>`), which tried a reader without Core by printing as lines of JSON what it would tell Core; and whether the build had uncommitted changes, which the old dump's header said beside the commit. A log's header names the commit alone (`Header`, `crates/verbatim-recording-line/src/line.rs`), and nothing reads the `VERBATIM_UNCOMMITTED_CHANGES` that `build-support/source_commit.rs` sets. The old tests cover neither but the header's round trip, `round_trips_header_base_state_and_inputs` in `legacy:crates/verbatim-core/src/dump.rs`. The rest is built, with its tests: [the ring, checkpoints and dumps](../../books/dev/src/explanation/design/dumps.md).
 
 ### Checks and cleanup
 

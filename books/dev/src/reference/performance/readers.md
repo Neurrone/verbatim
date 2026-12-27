@@ -14,6 +14,10 @@ A reader's callback (`verbatim-live`) makes no call into an application: its sen
 
 Measured on this machine on 2026-12-07 in a release build by `measure_a_followed_events_local_calls` (`crates/verbatim-live/src/reader/platform/tests.rs`, ignored, its comment giving the command), on Notepad's document window and process, each part the mean of 20,000 runs after 1,000 to warm up, over three runs: the acceptance facts 17.3 to 18.9 µs, the hang check 0.85 to 1.9 µs and the process read 29.2 to 30.2 µs, about 48 to 51 µs an event on the callback's thread. Making the API took 30 ns (2026-12-16, one run).
 
+## A notification before a focus
+
+The check of a UI Automation notification runs ahead of a focus raised after it, and delays it by a few milliseconds at most. As Windows Terminal opens its command palette it answers no call for about 60 to 120 ms, with or without notifications, and the first call made then waits, whichever event it is for. In ten openings a side right after a listing of 5,000 lines (2026-12-25), speech followed the end of that wait by a median of 16 ms without notifications and 19 ms with them, and followed the focus's event by 92 to 132 ms without and 96 to 140 ms with. In File Explorer, none of the desktop-wide events delayed a focus past 20 ms.
+
 ## Event caches
 
 UI Automation fills an event registration's cache request inside the application for every event, so each request holds only what is read from it, by property id, and a read of any other id is refused (`crates/verbatim-uia/src/by_id.rs`). Every `verbatim_uia::Registration` registers its subscriptions as one event handler group, one `AddEventHandlerGroup` per element of its scope, as NVDA does.
@@ -29,3 +33,7 @@ UI Automation stops a remote program that executes too many instructions, with `
 ## MSAA calls and their cancellation
 
 Every worker enables cancellation of its COM calls, so that a call stuck in an application can be cancelled ([containment](../../explanation/design/containment.md), "A reader's clean shutdown"). That adds about a fifth to each MSAA call through a proxy into an application, measured in a release build by `enabling_cancellation_costs_each_call_little` (`crates/verbatim-api-matrix/src/msaa/facts.rs`, ignored, its comment giving the command and the figures), which bounds it at half again. On UI Automation reads it costs nothing measurable (`enabling_cancellation_costs_each_ui_automation_read_little`, beside it).
+
+## IAccessible2's basic reads
+
+The role, states, attributes, group position and unique id read of a focus and its ancestors that have IAccessible2 add 13 calls to a focus at the median: 1.9 ms in Firefox, over 24 focuses, and 1.4 ms in Chrome, over 19 (2026-12-25, a debug build). An object without IAccessible2 is asked nothing more.

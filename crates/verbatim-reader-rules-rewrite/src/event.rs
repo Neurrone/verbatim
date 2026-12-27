@@ -434,9 +434,11 @@ pub fn uia_heard<P: CallbackApis + Witnessed>(
 /// Whether an event of `kind` is dropped by its sender's role, read from
 /// the event's cache with no call, since Core would do nothing with it (ADR
 /// 0003): a notification of a terminal's text area, one for each few lines
-/// of its output, as a terminal's text is read for what is new and not told
+/// of its output, about 260 for a listing of 5,000 lines in Windows Terminal,
+/// as a terminal's text is read for what is new and not told
 /// by them; and a range value's change of anything but a progress bar, as a
-/// scroll bar raises it too. A focused slider's is told by its follow; one
+/// scroll bar raises it too. Windows' own progress bar control raises none,
+/// so its `WinEvent`s tell of it. A focused slider's is told by its follow; one
 /// whose thumb has the focus is told by neither, where NVDA speaks it
 /// (`SensitiveSlider.event_valueChange`, `NVDAObjects/UIA/__init__.py` 2714).
 fn unwanted<P: CallbackApis + Witnessed>(

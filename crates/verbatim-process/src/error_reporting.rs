@@ -16,7 +16,9 @@
 //! The mode is one value for the whole process, and other code replaces it:
 //! wxWidgets' start, for good, and `CreateProcessW`, for a few milliseconds
 //! while Windows looks up a program file it has not started before: 1.3 to 2.6
-//! measured in Core, and once 38 on GitHub's ARM64 machine. Two
+//! measured in Core, and once 38 on GitHub's ARM64 machine. A crash in that
+//! time could be taken from the guardian, which is accepted (Dickson,
+//! 2026-12-25). Two
 //! launches at once can then each put back what the other set, which loses
 //! the choice for good. So what may have replaced the mode is followed, on
 //! its own thread, by [`hold`], which applies the choice again: whatever the

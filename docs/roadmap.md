@@ -18,11 +18,14 @@ Full web, with every feature of the old product restored, by 2027-01-31.
 
 ### Skeleton
 
-A narrow slice that shows whether the rewrite meets its goals, and the foundation for everything else. Its processes, Core's queue, recording and replay, containment and tooling are built. So are the common reads, the text read with its controls and formatting, the changes of a focused classic control, and the scenarios recorded again. It is closed: its goals are measured, and the 2-times target is missed (Dickson, 2026-12-26).
+A narrow slice that shows whether the rewrite meets its goals, and the foundation for everything else. It is closed, with the 2-times target missed (Dickson, 2026-12-26): three of its features take 2.6 to 3.3 times NVDA's lines ([the count](../experiments/feature-size/readme.md)).
 
-- Depends on: the decisions of record; Dickson's approval of the text answer's new shape.
-- Exit, met: every item checked or ruled; three features built in the phase measured against the 2-times target; the scenarios recorded again after the last foundation, replayed on every push and run live on Dickson's machine.
-- [Skeleton](roadmap/skeleton.md).
+- Built: the processes and their protocol; Core's queue, records and jobs; the guardian and containment; logging and latency; recordings, dumps and their replay; the scenarios and the real-API matrix; the lints and the porting tools.
+- Built for speech: the focus and the caret keys, NVDA's `gainFocus` and `caret_moveByLine` among them; the common reads; text read with its controls and formatting, of which only the text is spoken so far; and the changes of a focused classic control.
+- Replaced: the old product's code, deleted and kept on `legacy`; its simulator, by Core's tests and the replay of recordings; and nineteen older scenarios, by ten that judge the same (approved by Dickson, 2026-12-25), one of which later work extends before it adds another.
+- Dropped: a check that lists Core's state, since review judges it by `REVIEW.md`'s tables; an ownership rule for Core's reducers, since the determinism rule covers them; and the readers' memory cap, until values are measured near the product's end ([the security model](design/security-model.md), A2).
+- Moved: the tests, checks and cleanup that no feature depends on, to the phases that own them and to [checks and cleanup](roadmap/logging-tools.md#checks-and-cleanup).
+- Exit, met: every item checked or ruled; the three features measured; the architecture reviewed; the scenarios recorded again after the last foundation, replayed on every push and run live on Dickson's machine.
 
 ### Compile times
 

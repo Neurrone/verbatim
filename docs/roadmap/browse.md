@@ -204,7 +204,7 @@ The roadmap's Alt+Up and Alt+Down by control, native selection mode, quick navig
 
 ### Browse mode over UI Automation
 
-- [ ] **`event_UIA_activeTextPositionChanged` on `UIABrowseModeDocument`**: the active text position moved, such as to a same-page link's target. `nvda/source/UIAHandler/browseMode.py:509`. Such a document has no remembered place to go back to, since a UI Automation range belongs to one loading of the page; without this exception, a dead range is used after Back (`nvda/source/UIAHandler/browseMode.py:504`).
+- [ ] **`event_UIA_activeTextPositionChanged` on `UIABrowseModeDocument`**: the active text position moved, such as to a same-page link's target. `nvda/source/UIAHandler/browseMode.py:509`. The listener tells Core of the event without its text range, which no other process can use; how the range crosses is designed here. Such a document has no remembered place to go back to, since a UI Automation range belongs to one loading of the page; without this exception, a dead range is used after Back (`nvda/source/UIAHandler/browseMode.py:504`).
 - [ ] **`ChromiumUIATextInfo` in `chromium`**: a kind of web.UIAWebTextInfo. `nvda/source/NVDAObjects/UIA/chromium.py:18`. A combo box's value is its text, a table without the table pattern is layout, a heading is said once, and a control's name is always said (`nvda/source/NVDAObjects/UIA/chromium.py:34` to 63). An empty document has no line; without this, a line is said that is not there (`nvda/source/NVDAObjects/UIA/chromium.py:20`).
 - [ ] **`ChromiumUIA` in `chromium`**: a kind of web.UIAWeb. `nvda/source/NVDAObjects/UIA/chromium.py:67`.
 - [ ] **`ChromiumUIATreeInterceptor` in `chromium`**: a kind of web.UIAWebTreeInterceptor. `nvda/source/NVDAObjects/UIA/chromium.py:77`.

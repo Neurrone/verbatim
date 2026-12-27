@@ -1484,7 +1484,7 @@ event handler	NVDAObjects/UIA/__init__.py	UIA.event_UIA_dropTargetEffect	events-
 event handler	NVDAObjects/UIA/__init__.py	UIA.event_UIA_elementSelected	events-objects	core	UI Automation backend
 event handler	NVDAObjects/UIA/__init__.py	UIA.event_UIA_notification	events-objects	core	UI Automation backend
 event handler	NVDAObjects/UIA/__init__.py	UIA.event_UIA_systemAlert	events-objects	core	UI Automation backend
-event handler	NVDAObjects/UIA/__init__.py	UIA.event_gainFocus	skeleton	core	prototype slice: focus
+event handler	NVDAObjects/UIA/__init__.py	UIA.event_gainFocus		core	built with the skeleton: focus
 event handler	NVDAObjects/UIA/__init__.py	UIA.event_loseFocus	events-objects	core	UI Automation backend
 event handler	NVDAObjects/UIA/__init__.py	UIA.event_valueChange	events-objects	core	UI Automation backend
 event handler	NVDAObjects/UIA/__init__.py	WpfTextView.event_nameChange	events-objects	core	UI Automation backend
@@ -1504,7 +1504,7 @@ event handler	NVDAObjects/__init__.py	NVDAObject.event_descriptionChange	focus	c
 event handler	NVDAObjects/__init__.py	NVDAObject.event_focusEntered	focus	core	base object behaviour, what add-ons build on
 event handler	NVDAObjects/__init__.py	NVDAObject.event_focusExited	focus	core	base object behaviour, what add-ons build on
 event handler	NVDAObjects/__init__.py	NVDAObject.event_foreground	focus	core	base object behaviour, what add-ons build on
-event handler	NVDAObjects/__init__.py	NVDAObject.event_gainFocus	skeleton	core	prototype slice: focus
+event handler	NVDAObjects/__init__.py	NVDAObject.event_gainFocus		core	built with the skeleton: focus
 event handler	NVDAObjects/__init__.py	NVDAObject.event_liveRegionChange	focus	core	base object behaviour, what add-ons build on
 event handler	NVDAObjects/__init__.py	NVDAObject.event_loseFocus	focus	core	base object behaviour, what add-ons build on
 event handler	NVDAObjects/__init__.py	NVDAObject.event_mouseMove	mouse-touch	core	mouse tracking, the rest of input
@@ -1662,7 +1662,7 @@ event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEven
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: IA2.IA2_EVENT_TEXT_CARET_MOVED	events-objects	core	event intake (hot path)
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_DESCRIPTIONCHANGE	events-objects	core	event intake (hot path)
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_DESTROY	events-objects	core	event intake (hot path)
-event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_FOCUS	skeleton	core	prototype slice: focus
+event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_FOCUS		core	built with the skeleton: focus
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_HIDE	events-objects	core	event intake (hot path)
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_LIVEREGIONCHANGED	browse	core	MSAA live-region events (docs/roadmap.md, "Out of scope")
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_LOCATIONCHANGE	events-objects	core	event intake (hot path)
@@ -1676,7 +1676,7 @@ event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEven
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_OBJECT_VALUECHANGE	events-objects	core	event intake (hot path)
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_SYSTEM_ALERT	events-objects	core	event intake (hot path)
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_SYSTEM_DESKTOPSWITCH	events-objects	core	event intake (hot path)
-event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_SYSTEM_FOREGROUND	skeleton	core	prototype slice: focus
+event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_SYSTEM_FOREGROUND		core	built with the skeleton: focus
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_SYSTEM_MENUEND	events-objects	core	event intake (hot path)
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_SYSTEM_MENUPOPUPEND	events-objects	core	event intake (hot path)
 event source	IAccessibleHandler/internalWinEventHandler.py	winEventIDsToNVDAEventNames: winUser.EVENT_SYSTEM_MENUPOPUPSTART	events-objects	core	event intake (hot path)
@@ -2871,12 +2871,12 @@ gesture	editableText.py	EditableText.script_caret_moveByCharacter: kb:end	text	c
 gesture	editableText.py	EditableText.script_caret_moveByCharacter: kb:home	text	core	caret and editing (hot path)
 gesture	editableText.py	EditableText.script_caret_moveByCharacter: kb:leftArrow	text	core	caret and editing (hot path)
 gesture	editableText.py	EditableText.script_caret_moveByCharacter: kb:rightArrow	text	core	caret and editing (hot path)
-gesture	editableText.py	EditableText.script_caret_moveByLine: kb:control+end	skeleton	core	prototype slice: a caret key
-gesture	editableText.py	EditableText.script_caret_moveByLine: kb:control+home	skeleton	core	prototype slice: a caret key
-gesture	editableText.py	EditableText.script_caret_moveByLine: kb:downArrow	skeleton	core	prototype slice: a caret key
-gesture	editableText.py	EditableText.script_caret_moveByLine: kb:pageDown	skeleton	core	prototype slice: a caret key
-gesture	editableText.py	EditableText.script_caret_moveByLine: kb:pageUp	skeleton	core	prototype slice: a caret key
-gesture	editableText.py	EditableText.script_caret_moveByLine: kb:upArrow	skeleton	core	prototype slice: a caret key
+gesture	editableText.py	EditableText.script_caret_moveByLine: kb:control+end		core	built with the skeleton: a caret key
+gesture	editableText.py	EditableText.script_caret_moveByLine: kb:control+home		core	built with the skeleton: a caret key
+gesture	editableText.py	EditableText.script_caret_moveByLine: kb:downArrow		core	built with the skeleton: a caret key
+gesture	editableText.py	EditableText.script_caret_moveByLine: kb:pageDown		core	built with the skeleton: a caret key
+gesture	editableText.py	EditableText.script_caret_moveByLine: kb:pageUp		core	built with the skeleton: a caret key
+gesture	editableText.py	EditableText.script_caret_moveByLine: kb:upArrow		core	built with the skeleton: a caret key
 gesture	editableText.py	EditableText.script_caret_moveByWord: kb:control+leftArrow	text	core	caret and editing (hot path)
 gesture	editableText.py	EditableText.script_caret_moveByWord: kb:control+rightArrow	text	core	caret and editing (hot path)
 gesture	editableText.py	EditableText.script_caret_nextParagraph: kb:control+downArrow	text	core	caret and editing (hot path)
@@ -3663,7 +3663,7 @@ script	editableText.py	EditableText.script_caret_backspaceWord	text	core	caret a
 script	editableText.py	EditableText.script_caret_deleteCharacter	text	core	caret and editing (hot path)
 script	editableText.py	EditableText.script_caret_deleteWord	text	core	caret and editing (hot path)
 script	editableText.py	EditableText.script_caret_moveByCharacter	text	core	caret and editing (hot path)
-script	editableText.py	EditableText.script_caret_moveByLine	skeleton	core	prototype slice: a caret key
+script	editableText.py	EditableText.script_caret_moveByLine		core	built with the skeleton: a caret key
 script	editableText.py	EditableText.script_caret_moveByParagraph	text	core	caret and editing (hot path)
 script	editableText.py	EditableText.script_caret_moveByWord	text	core	caret and editing (hot path)
 script	editableText.py	EditableText.script_caret_newLine	text	core	caret and editing (hot path)

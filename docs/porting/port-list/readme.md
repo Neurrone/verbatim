@@ -3,7 +3,7 @@
 Part of [the porting guide](../readme.md). Everything in NVDA's pinned source that a port could miss, read mechanically so that nothing is forgotten: application modules, classes (of objects, text, tree interceptors and drivers), where a class is chosen for an object, its text or its browse document, event handlers and what raises events, scripts, gesture bindings, settings, dialogs and menu items. NVDA's C++ helper is not read.
 
 - `items.tsv` is generated and never edited. An item is identified by its kind, its file under `nvda/source/` and its name; its lines and a detail follow.
-- `rulings.tsv` is edited by hand and never regenerated. A row names an item and gives its phase (a file under `docs/roadmap/`), its ruling and the reason. The ruling is `core`, `extension` or `out`, or is empty until it is made; `out` needs a reason. An item with no row has no phase and no ruling (Claude, 2026-12-04).
+- `rulings.tsv` is edited by hand and never regenerated. A row names an item and gives its phase (a file under `docs/roadmap/`, or none for what was built with [the skeleton](../../roadmap.md#skeleton)), its ruling and the reason. The ruling is `core`, `extension` or `out`, or is empty until it is made; `out` needs a reason. An item with no row has no phase and no ruling (Claude, 2026-12-04).
 
 Dialogs and menus are listed as a user meets them (Claude, 2026-12-04):
 

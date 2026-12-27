@@ -330,8 +330,7 @@ fn positive_states(role: Role, states: StateSet, reason: Reason, positive: State
     // TODO(port): that setting.
     said.remove(State::MultiSelectable);
     // TODO(port): NVDA says "has comment" and "dragging". Read already, so
-    // that recordings hold them, and said with the features that need them
-    // (`docs/roadmap/skeleton.md`, "The common reads").
+    // that recordings hold them, and said with the features that need them.
     said.remove(State::HasComment);
     said.remove(State::Dragging);
     // NVDA says neither (64 and 65).

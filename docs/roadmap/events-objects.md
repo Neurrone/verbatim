@@ -1,6 +1,6 @@
 # Events and objects
 
-Event intake as NVDA queues it, and MSAA, UI Automation and window objects with sleep mode, built on the objects pack: [the skeleton](skeleton.md#the-common-reads)'s roles and common reads, states generated from NVDA's list, overlay tables from NVDA's maps, and NVDA's object speech with the phrase macro.
+Event intake as NVDA queues it, and MSAA, UI Automation and window objects with sleep mode, built on the objects pack: [the skeleton](../roadmap.md#skeleton)'s roles and common reads, states generated from NVDA's list, overlay tables from NVDA's maps, and NVDA's object speech with the phrase macro.
 
 Rules: [Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md), [the typed protocol](../design/typed-protocol.md) and [ADR 0002](../../books/dev/src/reference/adr/0002-no-screen-reader-per-outpost.md); NVDA's behaviour in [events](../nvda/events.md), [the object model](../nvda/object-model.md), [MSAA](../nvda/msaa.md) and [UI Automation](../nvda/uia.md).
 
