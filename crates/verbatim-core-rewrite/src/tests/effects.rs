@@ -51,9 +51,9 @@ impl Rig {
             Effect::ShowMenu => "show menu".to_owned(),
             Effect::Reminded => "reminded".to_owned(),
             Effect::Play(sounded) => {
-                self.played.push(sounded.trace);
-                self.renderings.push(sounded.rendering);
-                format!("play {:?}", sounded.earcon)
+                self.played.push(sounded.trace());
+                self.renderings.push(sounded.rendering());
+                format!("play {:?}", sounded.earcon())
             }
             Effect::Gesture(trace, gesture) => {
                 self.gestures.push((trace, gesture));
@@ -81,11 +81,11 @@ impl Rig {
                 applied
             }
             Effect::Say(saying) => {
-                self.renderings.push(saying.rendering);
-                self.latest_key = saying.key;
-                self.last_key = saying.last_key;
-                self.unsaid.push(saying.unsaid);
-                format!("say {}", text(&saying.speech))
+                self.renderings.push(saying.rendering());
+                self.latest_key = saying.key();
+                self.last_key = saying.last_key();
+                self.unsaid.push(saying.unsaid());
+                format!("say {}", text(saying.speech()))
             }
             Effect::Press(chord) => format!("press {chord:?}"),
             Effect::SendKeys(keys) => {

@@ -181,11 +181,7 @@ fn an_effect_answers_the_trace_of_its_work() {
     };
     let answered: Vec<_> = effects.iter().map(Effect::trace).collect();
     assert_eq!(answered, [Some(job); 5]);
-    let sound = Effect::Play(Sounded {
-        earcon: Earcon::Error,
-        trace: job,
-        rendering: verbatim_settings::Rendering::fixture(),
-    });
+    let sound = Effect::Play(Sounded::fixture(Earcon::Error, job));
     let line = Effect::Log(Some(job), Decision::Joined(Vec::new()));
     assert_eq!([sound.trace(), line.trace()], [Some(job); 2]);
 }
@@ -347,24 +343,18 @@ fn the_synthesizer_is_asked_for_first_and_then_the_start_sound() {
     let [Effect::ApplySpeech { .. }, first, ..] = &effects[..] else {
         panic!("{effects:?}");
     };
-    let started = matches!(first, Effect::Play(Sounded { earcon: Earcon::Start, trace, .. })
-        if trace.origin() == CORE);
+    let started = matches!(first, Effect::Play(start)
+        if start.earcon() == Earcon::Start && start.trace().origin() == CORE);
     assert!(started, "{effects:?}");
 }
 
 /// The trace of the error sound that `effects` are.
 fn one_error(effects: &[Effect]) -> TraceId {
-    let [
-        Effect::Play(Sounded {
-            earcon: Earcon::Error,
-            trace,
-            ..
-        }),
-    ] = effects
-    else {
+    let [Effect::Play(sounded)] = effects else {
         panic!("one sound: {effects:?}");
     };
-    *trace
+    assert_eq!(sounded.earcon(), Earcon::Error);
+    sounded.trace()
 }
 
 /// An error line plays one sound on an idle Core and does nothing else, so

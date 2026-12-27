@@ -123,11 +123,7 @@ impl Exit {
     #[must_use]
     pub fn asked(leaving: Leaving, trace: TraceId) -> Self {
         match leaving {
-            Leaving::Quit => Self::Quit(Sounded {
-                earcon: Earcon::Exit,
-                trace,
-                rendering: verbatim_settings::Rendering::fixture(),
-            }),
+            Leaving::Quit => Self::Quit(Sounded::fixture(Earcon::Exit, trace)),
             Leaving::Replaced => Self::Replaced(trace),
         }
     }

@@ -535,7 +535,7 @@ impl Shell for PanicsAtTheErrorSound {
         _: &mut Vec<Input>,
     ) -> Result<(), Exit> {
         if let Effect::Play(sounded) = effect
-            && sounded.earcon == verbatim_model::Earcon::Error
+            && sounded.earcon() == verbatim_model::Earcon::Error
         {
             panic!("the test's panic in an effect's apply");
         }

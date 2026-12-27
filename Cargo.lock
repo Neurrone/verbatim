@@ -2616,6 +2616,7 @@ dependencies = [
  "verbatim-protocol",
  "verbatim-reader-rules-rewrite",
  "verbatim-recording",
+ "verbatim-settings",
  "verbatim-speech",
  "verbatim-text",
  "verbatim-uia",

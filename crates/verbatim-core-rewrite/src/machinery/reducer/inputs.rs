@@ -268,34 +268,114 @@ pub enum Effect {
 }
 
 /// An utterance to speak, with all that rendering, speech and the measure of
-/// its latency take of Core.
+/// its latency take of Core. Only Core makes one.
 #[derive(Debug)]
 pub struct Saying {
+    pub(super) id: CallerUtteranceId,
+    pub(super) key: KeySeq,
+    pub(super) speech: Speech,
+    pub(super) rendering: Rendering,
+    pub(super) unsaid: Unsaid,
+    pub(super) last_key: SeenKey,
+}
+
+impl Saying {
     /// Its number.
-    pub id: CallerUtteranceId,
+    #[must_use]
+    pub const fn id(&self) -> CallerUtteranceId {
+        self.id
+    }
+
     /// The newest key press as its job was queued, which a later one's cut
     /// fences off.
-    pub key: KeySeq,
+    #[must_use]
+    pub const fn key(&self) -> KeySeq {
+        self.key
+    }
+
     /// What it says.
-    pub speech: Speech,
+    #[must_use]
+    pub const fn speech(&self) -> &Speech {
+        &self.speech
+    }
+
     /// How it is to sound.
-    pub rendering: Rendering,
+    #[must_use]
+    pub const fn rendering(&self) -> Rendering {
+        self.rendering
+    }
+
     /// Its cause, times and figures, which Core's shell completes as it applies
     /// this (ADR 0011, "Logging and latency").
-    pub unsaid: Unsaid,
+    #[must_use]
+    pub const fn unsaid(&self) -> Unsaid {
+        self.unsaid
+    }
+
     /// The last key Core took.
-    pub last_key: SeenKey,
+    #[must_use]
+    pub const fn last_key(&self) -> SeenKey {
+        self.last_key
+    }
+
+    /// `speech` for a test, said as utterance `id` after the first key press.
+    #[cfg(any(test, feature = "sim"))]
+    #[must_use]
+    pub fn fixture(
+        id: CallerUtteranceId,
+        speech: impl Into<Speech>,
+        rendering: Rendering,
+        unsaid: Unsaid,
+    ) -> Self {
+        Self {
+            id,
+            key: KeySeq::new(1),
+            speech: speech.into(),
+            rendering,
+            unsaid,
+            last_key: SeenKey::NoneYet,
+        }
+    }
 }
 
 /// A sound to play outside an utterance, or what the theme has in its place.
+/// Only Core makes one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sounded {
+    pub(super) earcon: Earcon,
+    pub(super) trace: TraceId,
+    pub(super) rendering: Rendering,
+}
+
+impl Sounded {
     /// The event it tells of.
-    pub earcon: Earcon,
+    #[must_use]
+    pub const fn earcon(self) -> Earcon {
+        self.earcon
+    }
+
     /// The trace it is played on.
-    pub trace: TraceId,
+    #[must_use]
+    pub const fn trace(self) -> TraceId {
+        self.trace
+    }
+
     /// How it is to sound.
-    pub rendering: Rendering,
+    #[must_use]
+    pub const fn rendering(self) -> Rendering {
+        self.rendering
+    }
+
+    /// `earcon` on `trace`, for a test.
+    #[cfg(any(test, feature = "sim"))]
+    #[must_use]
+    pub fn fixture(earcon: Earcon, trace: TraceId) -> Self {
+        Self {
+            earcon,
+            trace,
+            rendering: Rendering::fixture(),
+        }
+    }
 }
 
 impl Effect {

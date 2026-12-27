@@ -1,7 +1,7 @@
 //! What each effect Core's reducer gives does: the one body, which the live
 //! shell and the replay both run over their [`Outside`].
 
-use verbatim_core_rewrite::{Effect, Exit, Input, Saying, Sounded, ToChild};
+use verbatim_core_rewrite::{Effect, Exit, Input, Sounded, ToChild};
 use verbatim_input::HookTable;
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, Time};
@@ -56,11 +56,8 @@ pub(crate) fn write<O: Outside>(
 /// Reports what `sounded` tells of as the theme does, by its sound, its words or
 /// neither: the one way Core's shell plays a sound outside an utterance.
 fn report<O: Outside>(outside: &mut O, sounded: Sounded, by: &impl Hands) {
-    let Sounded {
-        earcon,
-        trace,
-        rendering,
-    } = sounded;
+    let (earcon, trace) = (sounded.earcon(), sounded.trace());
+    let rendering = sounded.rendering();
     let Event { sound, words } = outside.renderer().event(earcon, trace, rendering, by);
     if let Some(sound) = sound {
         outside.play(sound);
@@ -135,23 +132,21 @@ fn applied<O: Outside>(
         // Every `Work` is answered at once.
         Effect::AbandonWork(_) => {}
         // Stamped by the step's own time, so that no clock is read for it.
-        Effect::Say(Saying {
-            id,
-            key,
-            speech,
-            rendering,
-            unsaid,
-            last_key,
-        }) => {
-            let path = unsaid.said(now);
-            let said = (key, path.cause().trace());
-            recording::saying(outside, id.id(), &speech);
+        Effect::Say(saying) => {
+            let (id, speech) = (saying.id(), saying.speech());
+            let path = saying.unsaid().said(now);
+            let said = (saying.key(), path.cause().trace());
+            recording::saying(outside, id.id(), speech);
             let segments = speech.segments().to_vec();
+            let rendering = saying.rendering();
             let handed = outside.renderer().say(id, segments, rendering, said);
             // Core keeps nothing of one that is not handed on, which has no
             // mark and no subject, so no end of it is owed.
             if let Some(handed) = handed {
-                let measured = Some(Measured { path, last_key });
+                let measured = Some(Measured {
+                    path,
+                    last_key: saying.last_key(),
+                });
                 outside.say(Say { handed, measured }, by);
             }
         }

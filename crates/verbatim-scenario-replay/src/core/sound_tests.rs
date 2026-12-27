@@ -205,11 +205,7 @@ fn judged(it: Given, (recorded, then): (&[Given], Then), (done, with): (&[Given]
 fn does(core: &mut Core, it: Given) {
     match it.cause() {
         Cause::Event(earcon) => {
-            let play = Effect::Play(verbatim_core_rewrite::Sounded {
-                earcon,
-                trace: trace(),
-                rendering: Rendering::fixture(),
-            });
+            let play = Effect::Play(verbatim_core_rewrite::Sounded::fixture(earcon, trace()));
             let applied = core
                 .shell
                 .apply(play, Time(0), &core.turns, &mut Vec::new());

@@ -429,8 +429,8 @@ impl Rig {
         }
         let exits = end.map(|exit| match exit {
             Exit::Quit(sounded) => {
-                assert_eq!(sounded.earcon, verbatim_model::Earcon::Exit);
-                self.renderings.push(sounded.rendering);
+                assert_eq!(sounded.earcon(), verbatim_model::Earcon::Exit);
+                self.renderings.push(sounded.rendering());
                 "exit with the exit sound"
             }
             Exit::Replaced(_) => "exit silently",

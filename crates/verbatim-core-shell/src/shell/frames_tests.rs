@@ -9,8 +9,8 @@ use verbatim_config::Rendering;
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_core_rewrite::{ControlInput, Effect, Idleness, Input, Saying, Sounded, Span, Unsaid};
-use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, Pid, TraceId, UtteranceId};
-use verbatim_protocol::cause::{Began, Cause, SeenKey};
+use verbatim_model::{CallerUtteranceId, Earcon, Pid, TraceId, UtteranceId};
+use verbatim_protocol::cause::{Began, Cause};
 use verbatim_protocol::peer::Time;
 use verbatim_recording::recorder::testing::by;
 
@@ -34,14 +34,7 @@ fn say(id: CallerUtteranceId, text: &str, began: Began) -> Saying {
     let cause = Cause::new(trace(), began, Time(5_000_100));
     let ran = (Time(5_000_100), Time(5_000_100));
     let unsaid = Unsaid::fixture(cause, ran, (0, 0, (0, 0, 0)), (0, 0), [0; 4]);
-    Saying {
-        id,
-        key: KeySeq::new(1),
-        speech: text.into(),
-        rendering: Rendering::fixture(),
-        unsaid,
-        last_key: SeenKey::NoneYet,
-    }
+    Saying::fixture(id, text, Rendering::fixture(), unsaid)
 }
 
 fn apply<D: Devices>(shell: &mut CoreShell<System, D>, effect: Effect) {
@@ -115,11 +108,7 @@ fn an_utterances_frame_comes_before_its_start_with_its_keys_time() {
         &mut shell,
         Effect::Say(say(second, "two", Began::Core(PRESSED))),
     );
-    let browses = Sounded {
-        earcon: Earcon::BrowseMode,
-        trace: trace(),
-        rendering: Rendering::fixture(),
-    };
+    let browses = Sounded::fixture(Earcon::BrowseMode, trace());
     apply(&mut shell, Effect::Play(browses));
     let said = |text: &str, observed| Some((text.to_owned(), observed));
     assert_eq!(next(&sent), (first.id(), said("one", Some(PRESSED))));
@@ -140,10 +129,12 @@ fn what_is_said_is_worded_by_the_settings_core_gives_with_it() {
     let (mut shell, pipe) = shell();
     let sent = sent(heard(&pipe));
     let began = Began::Core(PRESSED);
-    let mut saying = say(CallerUtteranceId::FIRST, "", began);
-    let id = saying.id;
-    saying.rendering.spelling.say_cap_for_capitals = true;
-    saying.speech = vec![Span::character('A')].into();
+    let id = CallerUtteranceId::FIRST;
+    let unsaid = say(id, "", began).unsaid();
+    let mut rendering = Rendering::fixture();
+    rendering.spelling.say_cap_for_capitals = true;
+    let capital = [Span::character('A')];
+    let saying = Saying::fixture(id, capital, rendering, unsaid);
     apply(&mut shell, Effect::Say(saying));
     assert_eq!(next(&sent), (id.id(), Some(("cap A".to_owned(), None))));
 }

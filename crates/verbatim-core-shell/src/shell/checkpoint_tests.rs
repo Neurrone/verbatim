@@ -206,7 +206,7 @@ fn a_failed_attempt_is_not_made_again_at_the_turn_its_error_sound_wakes() {
             for input in inputs {
                 let Ok((stepped, _)) = Steps::step(&mut reducer, input, &mut turn);
                 let effects = stepped.into_effects();
-                let error = |effect: &&Effect| matches!(effect, Effect::Play(played) if played.earcon == Earcon::Error);
+                let error = |effect: &&Effect| matches!(effect, Effect::Play(played) if played.earcon() == Earcon::Error);
                 errors += effects.iter().filter(error).count();
             }
         });
