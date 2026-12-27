@@ -92,7 +92,7 @@ fn test_bytes(text: &str, of: RingOf) -> Option<usize> {
 
 /// A new section for the trace of `of`, a child, or none, with a warning, when it
 /// cannot be made: the child is then launched neither recorded nor traced
-/// (the page's "The ring").
+/// (the module's page, "The ring").
 #[must_use]
 pub fn section(of: RingOf) -> Option<Section> {
     let made =

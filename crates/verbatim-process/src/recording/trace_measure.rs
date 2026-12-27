@@ -1,8 +1,8 @@
 //! The ring's costs that need no desktop
-//! (`books/dev/src/reference/performance/core.md`, "A line of a process's log" and "Dumps"): a line's append on the
-//! writing thread, a section's copy, and the memory a wrapped ring keeps
-//! resident, over a product-sized section; and a line's while the ring is copied
-//! to a file. Run in a release build, alone:
+//! (`books/dev/src/reference/performance/core.md`, "A line of a process's log"
+//! and "Dumps"): a line's append on the writing thread, a section's copy, and
+//! the memory a wrapped ring keeps resident, over a product-sized section; and a
+//! line's while the ring is copied to a file. Run in a release build, alone:
 //!
 //! `cargo test --release -p verbatim-process --lib measure_a_rings_costs -- --ignored --nocapture`
 

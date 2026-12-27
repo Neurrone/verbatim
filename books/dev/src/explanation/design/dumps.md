@@ -53,7 +53,7 @@ Core's state is one value, `Core`, and its records derive their saved form, so a
 
 Beside a reducer's own state, a part holds what the replay could otherwise rebuild only from lines before the checkpoint:
 
-- Core's root part: each child the shell holds, with its log and the place its pipe has reached, the ignored processes, and the process's threads.
+- Core's root part: each child the shell holds, with its log and the place its pipe has reached, whether Core records, the ignored processes, what Core's words are rendered with, the generation of the hook's key table (`verbatim_core_shell_logic::checkpoint`), and the process's threads.
 - A reader's root part: its pipe's places, the listener's probes of the last half second, the listener's desktop hooks and the process's threads.
 - A worker's part: its arena and its call caches, among them the windows whose providers run no remote program. A worker restored without them would make other calls than the live one did.
 - The registration thread's part: each live registration, from which the replay knows where a later callback goes.
@@ -97,7 +97,7 @@ Three sequences show the rule:
 
 ### Content before a start point
 
-A hand-off that is not made again may be read from a line before the start point. The loader therefore keeps every line of the window, and a root part is usable only if all its checkpoint's parts are there, every take after it names a line the window holds, and so does every line after it that names a blob. `usable` (`verbatim_recording::load::start`) is the one judge of this, for the loader and the checks alike. The loader starts at the newest usable one.
+A hand-off that is not made again may be read from a line before the start point. The loader therefore keeps every line of the window, and a root part is usable only if all its checkpoint's parts are there, every take after it names a line the window holds, and every blob named after it is in the window. `usable` (`verbatim_recording::load::start`) is the one judge of this, for the loader and the checks alike. The loader starts at the newest usable one.
 
 ## Dumps
 
@@ -113,8 +113,8 @@ A panic caught in a reader's worker ends no process and makes no dump.
 
 ### Which ends are dumped
 
-- **A reader's**: an end that shows a defect, one Core made because the reader hung, or one before which a snapshot was asked for, whatever its exit code says. A reader that Core merely has no use for is healthy, so it is ended with a second exit code, `UNWANTED_BY_CORE`, and leaves nothing.
-- **Core's**: a crash, a hang, and any exit but an ordinary stop or a failed start, so a panic during a quit is kept. A Core ended for the launch that replaces it leaves a dump only if it had already crashed.
+- **A reader's**: an end that shows a defect, one Core made because the reader hung or its exit could not be waited for, or one before which a snapshot was asked for, whatever its exit code says. A reader that Core merely has no use for is healthy, so it is ended with a second exit code, `UNWANTED_BY_CORE`, and leaves nothing.
+- **Core's**: a crash, a hang, and any exit but an ordinary stop or a failed start, so a panic during a quit is kept. A Core ended for the launch that replaces it leaves its minidump alone, and only if it had already crashed.
 
 The name's reason says how the process ended. `crashed-then-ended` is one that crashed and that Core then ended, or that ended cleanly by another thread meanwhile; `hung-then-ended` one that exited by itself while its hang was being saved.
 
@@ -134,7 +134,7 @@ A reader's crash is saved even where it was already closing, or where Core's thr
 
 ### The dump thread
 
-Core and the guardian each have one thread that writes dumps, one at a time, since Microsoft documents the functions that write a minidump as single-threaded and two children can crash together. It runs below normal priority, but at the waiting thread's own once the process's exit waits for it, within Core's exit bound or 30 seconds for the guardian. A dump holds up later dumps and nothing else. It is not flushed to the disk: it survives the end of any process, and only a crash of Windows can lose it.
+Core and the guardian each have one thread that writes dumps, one at a time, since Microsoft documents the functions that write a minidump as single-threaded and two children can crash together. It runs below normal priority, but at the waiting thread's own once the process's exit waits for it, within Core's exit bound or 30 seconds for the guardian. A dump holds up later dumps and nothing else. It may still overlap the backtrace that a panic on another thread captures, which uses the same functions: accepted, since any panic in Core ends it anyway. It is not flushed to the disk: it survives the end of any process, and only a crash of Windows can lose it.
 
 ### What a dump holds
 
@@ -161,7 +161,7 @@ What a thread was working on when it panicked is saved, so that a panic caught i
 
 `cargo xtask scenario replay <dump folder>` replays a dump by the code that replays a recording.
 
-- **Core** starts at its beginning if its ring never wrapped, else at its oldest usable root part. **A reader** whose ring wrapped starts at its newest.
+- **Core** starts at its beginning if its ring never wrapped, else at its oldest usable root part. **A reader** whose ring wrapped starts at its newest, or with `--checks` at its oldest.
 - **A reader that cannot be replayed**, because its ring was not copied, does not load, or holds no usable checkpoint, is named and is a miss. The rest still replays, with that reader's messages taken from Core's log. Only Core's own ring being unusable refuses the dump. A reader that Core took nothing from, or that ended before the dump, is named and fails nothing.
 - **What it must say** is what Core's log says it said in the turns that are run.
 
@@ -199,6 +199,6 @@ Dickson's rulings:
 - **A panic writes no `panic` line and fills no slot** in two cases: on the keyboard hook's thread while another thread holds the recorder's lock, since the hook never waits, and on a thread that holds that lock itself. Every other thread waits for the lock and writes it.
 - **A panic's input** is kept only for the newest 8 panics of a process, each up to 64 KiB.
 - **A blob longer than the ring** stops the process's recording.
-- **There is no minidump** of a fast fail, which runs no filter, of a crash before the child has taken its link, or of one whose snapshot takes over 500 ms to come. A caught panic leaves its backtrace but no native stacks.
+- **There is no minidump** of a fast fail, which runs no filter, of a crash before the child has taken its link or in a reader whose link could not be made, of a reader's whose snapshot takes over 500 ms to come, or of a panic that no catch meets on the keyboard hook's thread, which never waits. A panic caught in a reader leaves its backtrace but no native stacks.
 - **A write that never returns** stops every later dump of that process.
 - **Two copies of one Verbatim in two Windows sessions** share a dumps folder, and one's pruning can delete what the other is writing.

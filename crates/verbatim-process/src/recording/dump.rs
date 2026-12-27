@@ -1,8 +1,9 @@
 //! The one dump function (`books/dev/src/explanation/design/dumps.md`, "Dumps"
-//! and "What a dump holds"). A dump is everything a parent saves at one moment: the minidump of a child that
-//! crashed or hung, and whole sections of processes it traced, its own or its
-//! children's, copied into one folder of their raw images and what it observed,
-//! with each panicking input its copies hold beside the folder.
+//! and "What a dump holds"). A dump is everything a parent saves at one moment:
+//! the minidump of a child that crashed or hung, and whole sections of processes
+//! it traced, its own or its children's, copied into one folder of their raw
+//! images and what it observed, with each panicking input its copies hold beside
+//! the folder.
 //!
 //! In the dumps folder all of it has one name, counts once and is deleted
 //! together; the format, the names' parse and the pruning are
