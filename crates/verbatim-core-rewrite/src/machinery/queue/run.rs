@@ -127,20 +127,20 @@ pub(crate) struct Arrival {
 }
 
 /// What waits for an arrival's job. A press's job is no result, so a key and
-/// a result are never both waited for.
+/// a ticket never wait for the same one.
 #[derive(Debug)]
 pub(crate) enum Awaiting {
     Nothing,
-    /// The key of its press, which the hook held and which is dropped with
-    /// it.
+    /// The key of its press, which the hook held, and which goes to the
+    /// program once the job ends, if it has not gone or been dropped before.
     Key(HeldKey),
-    /// The ticket of what it is a result of, which can take it out of the
-    /// queue.
+    /// What it is a result of, whose ticket can take it out of the queue
+    /// while it waits.
     Result(Awaited),
 }
 
 impl Awaiting {
-    /// Whether it is the ticket of `of`.
+    /// Whether the job is a result of `of`.
     pub(super) fn is_result_of(&self, of: Awaited) -> bool {
         match self {
             Self::Result(result) => *result == of,

@@ -515,8 +515,9 @@ impl Entry for Job {
                 place: place_of_node(node),
             },
             Kind::Reattach(run) => About::place(JobPlace::Program(ProcessKey::Run(*run))),
+            Kind::Searched(searched) => About::place(searched.place()),
             // Each finds the focus at its turn.
-            Kind::Searched(_) | Kind::Initial | Kind::Fake | Kind::Retake => About::NOTHING,
+            Kind::Initial | Kind::Fake | Kind::Retake => About::NOTHING,
         }
     }
 

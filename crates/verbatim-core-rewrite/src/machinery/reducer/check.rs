@@ -10,7 +10,7 @@ use verbatim_protocol::peer::{CancelReason, RequestNumber, Time, Unanswered};
 
 use super::{CHECK, Decision, Effect, Shared};
 use crate::machinery::failure::WorkFailed;
-use crate::machinery::links::{About, GenerationRecord};
+use crate::machinery::links::{CallPlace, GenerationRecord};
 use crate::machinery::queue::Waits;
 use crate::machinery::tickets::{Due, Timed, after};
 
@@ -57,8 +57,8 @@ impl GenerationRecord {
         let awaited =
             awaited.filter_map(|(number, out)| Some((*number, out.trace, out.sent, out.about()?)));
         let awaited: Vec<_> = awaited.collect();
-        let in_the_way = |number: RequestNumber, about: &About| {
-            let blocks = |(newer, _, sent, by): &(RequestNumber, TraceId, Time, About)| {
+        let in_the_way = |number: RequestNumber, about: &CallPlace| {
+            let blocks = |(newer, _, sent, by): &(RequestNumber, TraceId, Time, CallPlace)| {
                 *newer > number
                     && after(*sent, CHECK) <= now
                     && by.program == about.program

@@ -63,7 +63,7 @@ impl MayFlush {
     }
 }
 
-/// What a drain chose but a focus, which the reducer joins with its kind: a
+/// What a drain chose but a focus, each given its kind here, since a
 /// job does not know its kind (ADR 0007, "The rewrite"). A
 /// focus joins by [`Shared::join_focus`].
 #[derive(Debug)]

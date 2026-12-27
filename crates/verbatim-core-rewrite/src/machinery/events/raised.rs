@@ -4,7 +4,7 @@
 //! ([`Cx::queue_focus`]), and its check is
 //! [`Jobs::focus_waits`](crate::machinery::queue::Jobs::focus_waits).
 
-use super::{Ended, Handled, Job};
+use super::{Ended, EventJob, Job};
 use crate::machinery::cx::Cx;
 use crate::machinery::event::EventObject;
 use crate::machinery::failure::GaveUp;
@@ -65,17 +65,17 @@ impl Job {
     /// the focus's record.
     fn is(&self, named: Named, on: Option<&On>, focus: &Focus) -> bool {
         let named_so = match &self.0 {
-            Handled::On(event) => event.named() == named,
-            Handled::Focus(event, _) => event.named() == named,
-            Handled::Raised(kind, _) => kind.named() == named,
+            EventJob::On(event) => event.named() == named,
+            EventJob::Focus(event, _) => event.named() == named,
+            EventJob::Raised(kind, _) => kind.named() == named,
         };
         named_so
             && on.is_none_or(|on| {
                 let of = match &self.0 {
-                    Handled::On(event) => which(event.object(), focus),
-                    Handled::Focus(_, to) => to.clone(),
-                    Handled::Raised(_, RaisedOn::Ancestry(which)) => which.clone(),
-                    Handled::Raised(_, RaisedOn::Element(object)) => {
+                    EventJob::On(event) => which(event.object(), focus),
+                    EventJob::Focus(_, to) => to.clone(),
+                    EventJob::Raised(_, RaisedOn::Ancestry(which)) => which.clone(),
+                    EventJob::Raised(_, RaisedOn::Element(object)) => {
                         WhichControl::told(object.identity())
                     }
                 };
@@ -96,7 +96,7 @@ impl Cx {
     /// (`sysListView32.py` 436).
     pub fn raise<E: Runnable>(&mut self, on: On) {
         let on = self.with(false, |shared| RaisedOn::of(on, &shared.core.focus));
-        self.queue(Job(Handled::Raised(E::RUNS, on)));
+        self.queue(Job(EventJob::Raised(E::RUNS, on)));
     }
 
     /// Whether an event of kind `E` waits, about `on` when given, as NVDA's

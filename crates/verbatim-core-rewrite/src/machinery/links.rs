@@ -22,7 +22,7 @@ use verbatim_model::Pid;
 use verbatim_protocol::peer::ReaderOutpostTell;
 
 pub use open::{ChildKind, LaunchTicket, Open, Sending};
-pub(super) use out::{About, most_held};
+pub(super) use out::{CallPlace, most_held};
 pub(crate) use out::{Deliver, Delivered, Ending, Halt, Out, Owner, Posed, Watcher};
 pub use pair::ToChild;
 pub(crate) use pair::{Asking, Replied};
@@ -150,7 +150,7 @@ pub(crate) struct GenerationRecord {
     pub(super) told: Handled,
     pub(super) life: Life,
     /// The requests withdrawn whose calls may not have returned.
-    pub(super) withdrawn: Vec<(RequestNumber, About)>,
+    pub(super) withdrawn: Vec<(RequestNumber, CallPlace)>,
     /// The requests it is to be told, at the end of the step, that Core no
     /// longer awaits.
     pub(super) cancels: Vec<(RequestNumber, CancelReason)>,
@@ -169,7 +169,7 @@ pub(crate) struct GenerationRecord {
 impl GenerationRecord {
     /// It answered the request `number` about `about`. A program's calls are
     /// made one at a time, in order, so those before it have returned.
-    pub(super) fn returned(&mut self, number: RequestNumber, about: &About) {
+    pub(super) fn returned(&mut self, number: RequestNumber, about: &CallPlace) {
         self.withdrawn
             .retain(|(older, of)| *older > number || of.program != about.program);
     }

@@ -361,6 +361,18 @@ fn a_search_that_answers_late_says_what_the_keys_did() {
     assert_eq!(ticked(&mut rig), ["say Checked", "ask 40 Read"]);
 }
 
+/// The job of a search made again names the window it searched, for whoever reads
+/// the event stream while a program is silent.
+#[test]
+fn a_searchs_entry_names_the_focuss_window() {
+    let mut rig = check_box();
+    assert_eq!(space(&mut rig, 1), ["ask 40 Read"]);
+    rig.starts();
+    assert_eq!(finds(&mut rig, 1, 1), ["ask 40 Follow"]);
+    let search = "focus search, no event, window 1 of 40";
+    assert_eq!(rig.starts().first().map(String::as_str), Some(search));
+}
+
 /// A caret key searches itself, in place of the search out for the key before
 /// it, so that one search is out at a time.
 #[test]

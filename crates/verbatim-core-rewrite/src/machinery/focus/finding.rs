@@ -16,6 +16,7 @@ use crate::features::editable_text::selection;
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
 use crate::machinery::reducer::Shared;
+use crate::machinery::started::place_of_window;
 use crate::machinery::thing::Thing;
 use crate::machinery::what::kept_behaviours;
 use crate::machinery::what::{DescriptionChange, NameChange, On, StateChange, ValueChange};
@@ -209,6 +210,11 @@ impl Shared {
 }
 
 impl Searched {
+    /// The window of the focus it was asked for.
+    pub(super) const fn place(&self) -> JobPlace {
+        place_of_window(self.sought.control().window())
+    }
+
     /// Holds what was found while the focus is still sought, or asks for the
     /// next element. Its ticket goes with the next commit, so another's focus is
     /// never reached.

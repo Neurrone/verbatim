@@ -225,7 +225,7 @@ pub(crate) struct Out {
 
 /// What a request's call is about, by which one is in another's way.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub(in crate::machinery) struct About {
+pub(in crate::machinery) struct CallPlace {
     pub(in crate::machinery) program: ProcessKey,
     pub(in crate::machinery) window: NodeWindow,
 }
@@ -246,8 +246,8 @@ impl Out {
     }
 
     /// What its call is about.
-    pub(in crate::machinery) fn about(&self) -> Option<About> {
-        Some(About {
+    pub(in crate::machinery) fn about(&self) -> Option<CallPlace> {
+        Some(CallPlace {
             program: self.program?,
             window: self.window.clone()?,
         })
