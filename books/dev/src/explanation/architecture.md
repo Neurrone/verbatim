@@ -113,10 +113,9 @@ exists to discover or secure.
 
 Outposts and the listener shut down cleanly whenever they end, and are
 killed through their job past the shutdown limit
-([containment](https://github.com/Neurrone/verbatim/blob/main/docs/design/containment.md),
-section 5). The limit is 1 second, decided by Dickson on
-2026-11-06 and built in the product phase; 21 seconds until then
-(`SHUTDOWN_LIMIT`). In the rewrite, when Core dies the guardian lets its
+([containment](design/containment.md), "A reader's clean
+shutdown"). The limit is 21 seconds (`SHUTDOWN_LIMIT`); 1 second, decided
+by Dickson on 2026-11-06, is not built. In the rewrite, when Core dies the guardian lets its
 children shut down cleanly up to the same limit, then ends Core's whole
 generation before it starts the next Core
 ([the guardian](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0010-the-guardian.md)).
@@ -436,7 +435,7 @@ with its options and reasons.
 - **The GUI:** [verbatim-gui](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-gui/src/lib.rs).
 - **Security:** [the security model](https://github.com/Neurrone/verbatim/blob/main/docs/design/security-model.md),
   [the guardian](https://github.com/Neurrone/verbatim/blob/main/books/dev/src/reference/adr/0010-the-guardian.md)
-  and [containment](https://github.com/Neurrone/verbatim/blob/main/docs/design/containment.md).
+  and [containment](design/containment.md).
 - **Wake-ups and performance:** [measuring](../how-to/measuring.md) and
   [performance](../reference/performance.md).
 - **Testing:** [the testing standard](../reference/testing.md), and the

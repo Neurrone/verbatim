@@ -1,5 +1,6 @@
-//! One catch and one panic hook per process (containment's design,
-//! section 1.2; ADR 0010, "The guardian").
+//! One catch and one panic hook per process
+//! (`books/dev/src/explanation/design/containment.md`, "What a panic ends";
+//! ADR 0010, "The guardian").
 //!
 //! - [`catching`] runs an edge's body under `catch_unwind` and is the one
 //!   writer of the thread's catching mark ([`Catching`]), which it restores

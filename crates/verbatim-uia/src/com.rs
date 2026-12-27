@@ -52,9 +52,10 @@ impl<T> Called<T> for windows::core::Result<T> {
 /// Runs the body of the UIA event handler `handler` under
 /// `verbatim_process::panics::catching`, since a panic would otherwise
 /// abort the whole process at the COM boundary: a panic is logged and the
-/// event dropped (containment's design, section 1.3). A failed lock check
-/// is never hidden by the catch: a debug build aborts at it, in the
-/// process's panic hook, or at `catching` in a process with none.
+/// event dropped (`books/dev/src/explanation/design/containment.md`, "A panic
+/// in a reader"). A failed lock check is never hidden by the catch: a debug
+/// build aborts at it, in the process's panic hook, or at `catching` in a
+/// process with none.
 pub(crate) fn guarded(handler: &'static str, body: impl FnOnce()) {
     if let Err(panicked) = verbatim_process::panics::catching(handler, body) {
         log::defect!(

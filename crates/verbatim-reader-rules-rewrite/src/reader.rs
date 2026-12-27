@@ -143,11 +143,12 @@ impl<E: Clone + Debug, M: Role<E>> Reader<E, M> {
     }
 
     /// The one transition that retires a worker, for a panic in its job or
-    /// a foreground stop's abandonment (containment's design, section
-    /// 1.3), keyed by the worker and acting only on the worker a post holds
-    /// now: the crew's retirement and the loss of every id the worker kept,
-    /// together, so that no later batch is routed to the new worker by an
-    /// id it does not have. A panicked job's request that Core awaits is
+    /// a foreground stop's abandonment
+    /// (`books/dev/src/explanation/design/containment.md`, "A panic in a
+    /// reader"), keyed by the worker and acting only on the worker a post
+    /// holds now: the crew's retirement and the loss of every id the worker
+    /// kept, together, so that no later batch is routed to the new worker by
+    /// an id it does not have. A panicked job's request that Core awaits is
     /// answered plain `Ended`, and given back, for a root that keeps a
     /// record of it; the panic is logged as a defect.
     pub fn retire(&mut self, worker: WorkerId, why: Retired) -> Option<RequestNumber> {

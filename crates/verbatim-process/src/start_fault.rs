@@ -11,8 +11,8 @@
 //! prefix, is a harness's mistake, which ends that start.
 //!
 //! Which faults come from here and which through the control protocol's
-//! `InjectFault`, and why: `docs/design/containment.md`, "Faults raised for
-//! the tests".
+//! `InjectFault`, and why: `books/dev/src/explanation/design/containment.md`,
+//! "Faults raised for the tests".
 
 use std::ffi::OsStr;
 

@@ -15,7 +15,8 @@
 //! (`crate::reader::worker::cancel`). A panic in a turn of the main
 //! thread is caught, around them all (`verbatim_process::panics::catching`),
 //! and ends the reader the same clean way with `ReaderEnd::Panicked`; the
-//! root is not stepped again (containment's design, section 1.3).
+//! root is not stepped again
+//! (`books/dev/src/explanation/design/containment.md`, "A panic in a reader").
 //!
 //! The main thread holds no fact but the root: the worker table holds only
 //! each live worker's channel, lease and thread, and an abandoned worker's

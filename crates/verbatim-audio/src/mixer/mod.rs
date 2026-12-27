@@ -48,9 +48,9 @@
 //! A failed wait, the audio thread's on the device or the delivery thread's,
 //! which only an event handle that is not live causes, would leave Verbatim
 //! silent, so it panics, which has Core started again
-//! (`docs/design/containment.md`, 1.5). A driver may hold a call into the
-//! device, and the audio thread with it; each call is timed, and one that
-//! stalls is logged (`timed.rs`).
+//! (`books/dev/src/explanation/design/containment.md`, "What a panic ends"). A
+//! driver may hold a call into the device, and the audio thread with it; each
+//! call is timed, and one that stalls is logged (`timed.rs`).
 //!
 //! Parts. The speech reducer's source ([`MixerBuilder::parts`]) is given its
 //! parts by a lane that never waits and by three controls, read before its

@@ -1,8 +1,9 @@
 //! A native crash and a fast fail in each reader
-//! (`docs/design/containment.md`, section 1.2): the reader's own
-//! unhandled-exception filter ends a crash with the exception's code, and a
-//! fast fail runs no filter; Core parses each as `ChildEnd::Crashed`, Core's
-//! shell dumps its trace, and Windows Error Reporting has no part in it.
+//! (`books/dev/src/explanation/design/containment.md`, "Native crashes and
+//! fast fails"): the reader's own unhandled-exception filter ends a crash with
+//! the exception's code, and a fast fail runs no filter; Core parses each as
+//! `ChildEnd::Crashed`, Core's shell dumps its trace, and Windows Error
+//! Reporting has no part in it.
 
 use std::process::Command;
 use std::time::Instant;

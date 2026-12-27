@@ -445,9 +445,10 @@ impl UnsentKeys {
     }
 }
 
-/// Core's end leaves no key down (containment's design, section 3.3):
-/// `sent`, followed by the release of each key a deferred press in it
-/// leaves down, the last pressed first. Core's end ends the process and
+/// Core's end leaves no key down
+/// (`books/dev/src/explanation/design/containment.md`, "A panic on the hook's
+/// thread"): `sent`, followed by the release of each key a deferred press in
+/// it leaves down, the last pressed first. Core's end ends the process and
 /// its hook, so nothing would swallow the key's physical release and its
 /// press would stay down system-wide, every key after it shifted when it
 /// is Shift; a physical release arriving later is a harmless extra key-up

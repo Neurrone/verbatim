@@ -2,8 +2,9 @@
 //! the one limit it is judged by: the Core activity limit, how long Core's
 //! thread may take over one turn at most. The guardian judges a stuck turn by
 //! it, and the keyboard hook passes keys while a turn has run past it
-//! (`docs/design/containment.md`, section 3), so both read this one value;
-//! the replay of a recording judges the hook's recorded reads by it too.
+//! (`books/dev/src/explanation/design/containment.md`, "Keys around a stuck
+//! Core"), so both read this one value; the replay of a recording judges the
+//! hook's recorded reads by it too.
 
 use std::num::NonZeroU64;
 use std::time::Duration;

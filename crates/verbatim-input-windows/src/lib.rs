@@ -20,8 +20,9 @@
 //! # A panic on the hook thread
 //!
 //! The procedure and the thread's loop each run under
-//! `verbatim_process::panics::catching` (`docs/design/containment.md`,
-//! section 3.3). A panic in the procedure returns the key's fallback, read
+//! `verbatim_process::panics::catching`
+//! (`books/dev/src/explanation/design/containment.md`, "A panic on the hook's
+//! thread"). A panic in the procedure returns the key's fallback, read
 //! from the call's own `HandedToCore`: swallowed when the key was already
 //! handed to Core to send again, held or deferred, and passed otherwise.
 //! It then forgets the thread's state, which unwound part-way, so every key
@@ -53,7 +54,7 @@
 //!
 //! A removal of the hook by Windows is not detected: Verbatim then hears
 //! no gesture until it restarts, a documented limit
-//! (`docs/design/containment.md`, section 4).
+//! (`books/dev/src/explanation/design/containment.md`, "The hook's removal").
 //!
 //! A change to the hook thread passes `verbatim_menu_exit` (keys in Core's
 //! own popup menu) and `notepad_keys` (caret keys and Notepad's Alt menu) end
@@ -87,8 +88,10 @@
 //! whether Core's thread keeps up: one relaxed load of Core's busy stamp
 //! and, while it is busy, the performance counter, judged by the one Core
 //! activity limit (`verbatim_model::CORE_ACTIVITY_LIMIT`), so that keys
-//! pass around a stuck Core (`docs/design/containment.md`, section 3.1).
-//! Both reads go into the key's record, from which the replay judges it.
+//! pass around a stuck Core
+//! (`books/dev/src/explanation/design/containment.md`, "Keys around a stuck
+//! Core"). Both reads go into the key's record, from which the replay judges
+//! it.
 //!
 //! # Key numbers
 //!
@@ -441,8 +444,9 @@ impl InputHook {
     /// `foreground` Core's
     /// view of the window in front ([`ForegroundView`]), and `stamp` the
     /// busy stamp of Core's thread, read for each key, by which keys pass
-    /// around a Core past its activity limit (`docs/design/containment.md`,
-    /// section 3.1). `restart` is what the thread calls after a panic,
+    /// around a Core past its activity limit
+    /// (`books/dev/src/explanation/design/containment.md`, "Keys around a
+    /// stuck Core"). `restart` is what the thread calls after a panic,
     /// once it has unhooked ([`Restart`]).
     ///
     /// # Errors

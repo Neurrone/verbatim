@@ -86,7 +86,7 @@ After any end of a child, clean or not, its parent saves its rest: Core a reader
 - **At a quit**, Core saves each reader's rest within the 2 seconds it already has (`EXIT_LIMIT`). The guardian saves Core's and its own, and waits at most 1 second for them, which can delay only a launch that replaces a running Verbatim.
 - **The guardian's death** ends every process, and Windows' shutdown is the same. Each log loses about 100 ms, and the recording process seals the rest.
 - **The recording process's death** leaves the copying going on, and `--finalize` works afterwards, whatever the process had already saved into its database's part.
-- **A panicking copier** ends its process, or in the guardian its own thread, by the rules of [containment](https://github.com/Neurrone/verbatim/blob/main/docs/design/containment.md); the parent saves the rest.
+- **A panicking copier** ends its process, or in the guardian its own thread, by the rules of [containment](containment.md); the parent saves the rest.
 
 **A stuck disk delays speech after a crash**, which Dickson accepted (2026-12-22). Windows ends a process only once its pending I/O is done or cancelled ([`TerminateProcess`](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-terminateprocess)), and a write waiting for a disk may be neither. When Core is stuck, the next one starts after about 6 s: 2 to exit after its crash, 2 once ended, and 2 once its job is ended. When only a reader is stuck and Core has crashed, it is 23 s: the 21 its generation has to end (`SHUTDOWN_LIMIT`), and 2 once that is ended. If Core lives, only that reader is late, by about as long.
 

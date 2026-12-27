@@ -414,8 +414,9 @@ pub enum Ending {
     Unread(Missed),
 }
 
-/// The thread whose panic ends a reader (containment's design, section
-/// 1.3): either way the reader's root is not stepped again, and it ends
+/// The thread whose panic ends a reader
+/// (`books/dev/src/explanation/design/containment.md`, "A panic in a reader"):
+/// either way the reader's root is not stepped again, and it ends
 /// cleanly.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PanickedOn {

@@ -5,8 +5,8 @@
 //! ([`Catch`]); the rules are here alone (Dickson, 2026-12-21).
 //!
 //! A panic in a job answers `Item::Panicked`, the worker's one word for that
-//! job, and the worker then takes nothing but its end (containment's design,
-//! section 1.3).
+//! job, and the worker then takes nothing but its end
+//! (`books/dev/src/explanation/design/containment.md`, "A panic in a reader").
 
 use std::fmt::Debug;
 

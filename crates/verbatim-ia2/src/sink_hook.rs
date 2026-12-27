@@ -115,7 +115,9 @@ unsafe extern "system" fn sink_proc(
         return;
     };
     // A panic must not unwind into Windows, which aborts: it is caught per
-    // event, which is dropped (containment's design, section 1.3).
+    // event, which is dropped
+    // (`books/dev/src/explanation/design/containment.md`, "A panic in a
+    // reader").
     let delivered = catching("the WinEvent procedure", || {
         sink.deliver(MsaaCallback::WinEvent {
             event,

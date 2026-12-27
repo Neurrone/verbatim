@@ -1,6 +1,7 @@
 //! Crashing a process from outside, as a stray write on one of its threads
 //! would: for the end-to-end tests of how Verbatim replaces a reader that
-//! crashes while it runs (`docs/design/containment.md`, section 1.2).
+//! crashes while it runs (`books/dev/src/explanation/design/containment.md`,
+//! "Faults raised for the tests").
 
 use std::ffi::c_void;
 use std::io;

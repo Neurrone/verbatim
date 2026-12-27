@@ -7,8 +7,8 @@
 //!
 //! A panic in an item tells the root `Item::RegistrationPanicked`, which
 //! ends the reader; from then on only releases are made, since the
-//! registrations are not trusted after the unwind (containment's design,
-//! section 1.3).
+//! registrations are not trusted after the unwind
+//! (`books/dev/src/explanation/design/containment.md`, "A panic in a reader").
 
 use std::fmt::Debug;
 

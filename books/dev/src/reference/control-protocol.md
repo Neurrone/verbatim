@@ -108,8 +108,7 @@ for any other version.
   Verbatim contains each way a process ends. What it answers is on
   `Request::InjectFault` in
   [`protocol.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-control/src/protocol.rs),
-  and its rules and their reasons in [containment's
-  design](https://github.com/Neurrone/verbatim/blob/main/docs/design/containment.md),
+  and its rules and their reasons in [containment](../explanation/design/containment.md),
   "Faults raised for the tests".
 - **Ends.** `Quit` has no reply: its one answer is the end of every connection
   as the process exits, after every frame sent before it, and the exit code

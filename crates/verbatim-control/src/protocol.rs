@@ -220,7 +220,8 @@ pub enum Request {
     /// reporting it sent, as for a window of higher integrity in front,
     /// raises nothing and gets no reply until the connection ends: a limit.
     ///
-    /// The rules and their reasons: `docs/design/containment.md`, "Faults
+    /// The rules and their reasons:
+    /// `books/dev/src/explanation/design/containment.md`, "Faults
     /// raised for the tests".
     InjectFault {
         /// The fault.

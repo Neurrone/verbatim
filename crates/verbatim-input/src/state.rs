@@ -278,8 +278,9 @@ impl LoneModifier {
 ///   keyboard layout, as in NVDA; while it waits, the modifier's release
 ///   is deferred behind it like any other transition.
 /// - While Core's thread has run past the Core activity limit
-///   ([`CoreResponsiveness::Unresponsive`], `docs/design/containment.md`,
-///   section 3.1), a key of the user's with nothing among the unsent keys
+///   ([`CoreResponsiveness::Unresponsive`],
+///   `books/dev/src/explanation/design/containment.md`, "Keys around a stuck
+///   Core"), a key of the user's with nothing among the unsent keys
 ///   reaches the application now, the table of keys unread, and its release
 ///   reaches it when its press did; one with a transition among them is
 ///   deferred behind them, its release swallowed if its press was held.

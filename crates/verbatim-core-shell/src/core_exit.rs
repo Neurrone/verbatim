@@ -21,7 +21,8 @@
 //!   hook runs no handshake and, outside a catch, ends the process at once.
 //!   The thread's procedure and loop catch: after a panic the thread
 //!   unhooks, then calls [`restart`], the handshake followed by
-//!   [`release_panicked`] (containment's design, section 3.3).
+//!   [`release_panicked`] (`books/dev/src/explanation/design/containment.md`,
+//!   "A panic on the hook's thread").
 
 use std::sync::OnceLock;
 

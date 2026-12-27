@@ -1,5 +1,6 @@
-//! A panic in the hook procedure (`docs/design/containment.md`, section
-//! 3.3): the key's fallback, the state forgotten, and the restart asked of
+//! A panic in the hook procedure
+//! (`books/dev/src/explanation/design/containment.md`, "A panic on the hook's
+//! thread"): the key's fallback, the state forgotten, and the restart asked of
 //! the thread's loop; and the loop's end, which unhooks before it restarts.
 
 use std::cell::Cell;

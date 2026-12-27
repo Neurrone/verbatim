@@ -279,8 +279,8 @@ installed after Core's is called before it, and while that hook's thread
 is stuck, here a test's Core suspended on purpose or frozen while its
 guardian dumps it, Windows waits about 300 ms on it and then skips the
 rest of the chain, Core's hook included, for that key, while Core's hook
-stays installed (`docs/design/containment.md`, section 4, at
-<https://github.com/Neurrone/verbatim/blob/main/docs/design/containment.md>).
+stays installed ([containment](../explanation/design/containment.md),
+"Keys another hook skips").
 So every test that starts a real Core sets `VERBATIM_TEST_HOOK=none`, and
 that Core installs no hook and logs `installs no keyboard hook`; a test
 that starts one without it, or any other program on the desktop with a

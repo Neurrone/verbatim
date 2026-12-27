@@ -295,13 +295,13 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
     }
 
     /// Retires `worker` for `why`, acting only on the worker a post holds
-    /// now (containment's design, section 1.3). At its post, a new worker
-    /// takes its slot and the slot's jobs; `Panicked` ends it uncounted and
-    /// gives the request its job ran, which Core awaits, to be answered
-    /// `Ended`; `Stuck` abandons it, counted. A worker at no post, one
-    /// already abandoned, whose job then panicked, takes the path of an
-    /// abandoned worker's answer: it leaves `abandoned` and ends, and
-    /// nothing is answered.
+    /// now (`books/dev/src/explanation/design/containment.md`, "A panic in a
+    /// reader"). At its post, a new worker takes its slot and the slot's jobs;
+    /// `Panicked` ends it uncounted and gives the request its job ran, which
+    /// Core awaits, to be answered `Ended`; `Stuck` abandons it, counted. A
+    /// worker at no post, one already abandoned, whose job then panicked,
+    /// takes the path of an abandoned worker's answer: it leaves `abandoned`
+    /// and ends, and nothing is answered.
     pub(crate) fn retire(&mut self, worker: WorkerId, why: Retired) -> Retirement {
         let mut posts = self.posts.iter_mut();
         let Some((&slot, post)) = posts.find(|(_, post)| post.worker == worker) else {

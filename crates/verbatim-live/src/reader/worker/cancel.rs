@@ -1,5 +1,6 @@
 //! A worker's thread, and the COM call it is stuck in cancelled from the
-//! reader's main thread (containment's design, section 5.2).
+//! reader's main thread (`books/dev/src/explanation/design/containment.md`, "A
+//! reader's clean shutdown").
 //!
 //! Every worker enables cancellation of its outgoing COM calls as its
 //! platform is made ([`crate::reader::platform::worker`]). Its call is

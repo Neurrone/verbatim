@@ -227,7 +227,8 @@ pub(crate) unsafe extern "system" fn keyboard_hook(
 
 /// Whether one call of the procedure has handed its key to Core to send
 /// again, held or deferred: a local of the call, which the fallback after a
-/// panic reads (`docs/design/containment.md`, section 3.3).
+/// panic reads (`books/dev/src/explanation/design/containment.md`, "A panic on
+/// the hook's thread").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HandedToCore {
     /// Not handed: Core will never send the key.
@@ -374,7 +375,8 @@ impl KeyReads for LiveReads<'_> {
     }
 
     /// One relaxed load, and the counter only while Core's thread is busy
-    /// (`docs/design/containment.md`, section 3.1).
+    /// (`books/dev/src/explanation/design/containment.md`, "Keys around a
+    /// stuck Core").
     fn core(&self) -> Result<CoreReading, Self::Missed> {
         Ok(CoreReading::of(self.stamp.read(), self.counter))
     }

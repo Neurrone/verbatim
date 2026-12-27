@@ -15,7 +15,8 @@
 //! drops the event. A panic in an item of the registration thread's is
 //! caught there: the registrations are kept unclosed from then on, the
 //! thread makes only releases, and the main thread is told, which ends the
-//! reader (containment's design, section 1.3).
+//! reader (`books/dev/src/explanation/design/containment.md`, "A panic in a
+//! reader").
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

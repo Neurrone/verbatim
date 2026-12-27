@@ -5,10 +5,11 @@
 //! which its own unhandled-exception filter ends with the exception's
 //! code; each waited for to exit with that code, and as many readers of
 //! the kind that are none of them waited for in Verbatim's job, the
-//! replacements Core starts (`docs/design/containment.md`, section 1.6).
-//! Core's line of each crashed reader's end, bound to its pid, is required
-//! in the log, and so is its line of a minidump for each, whose file is there
-//! unless newer dumps have pruned it
+//! replacements Core starts
+//! (`books/dev/src/explanation/design/containment.md`, "What a child's end
+//! causes"). Core's line of each crashed reader's end, bound to its pid, is
+//! required in the log, and so is its line of a minidump for each, whose file
+//! is there unless newer dumps have pruned it
 //! (`books/dev/src/explanation/design/dumps.md`).
 //!
 //! Every wait ends on evidence within a bound: each crashed reader's exit

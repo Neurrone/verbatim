@@ -147,10 +147,6 @@ captures and troubleshooting.
     architectural mitigations for each class, the gaps in today's code,
     and a comparison with NVDA and other screen readers; published once
     Dickson has vetted it.
-  - [containment.md](design/containment.md) — the skeleton phase: what a panic or a
-    native crash ends in each process and thread, the GUI thread's
-    rules, the hook's pass-through, its removal as a documented limit, and what
-    judges a reader's threads.
   - [complete-recordings.md](design/complete-recordings.md) — the skeleton
     phase: every fact the replay needs read from one named line, the spans
     of a thread's log, and the one cursor that reads them.

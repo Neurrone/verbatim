@@ -2,8 +2,9 @@
 //! over its own `WinPlatform`, and makes no further call into an
 //! application once the root abandons it.
 //!
-//! Each job runs under `catching` (containment's design, section 1.3): a
-//! panic in one answers `Item::Panicked`, its one word for that job, and the
+//! Each job runs under `catching`
+//! (`books/dev/src/explanation/design/containment.md`, "A panic in a reader"):
+//! a panic in one answers `Item::Panicked`, its one word for that job, and the
 //! worker then takes nothing but its end, after which it drops its arena on its own thread and leaves the apartment, as at any
 //! end.
 //!

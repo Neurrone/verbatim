@@ -508,8 +508,9 @@ pub fn write_panic_line(info: &std::panic::PanicHookInfo<'_>) {
 /// the standard error handle, past std's lock on standard error, which the
 /// writer's thread holds while it writes, so a panic in the hook's
 /// procedure never waits for that thread while every key waits for the
-/// procedure (containment's design, section 3.3; Claude, 2026-12-20). A
-/// line longer than `u32::MAX` bytes, or a missing handle, writes nothing.
+/// procedure (`books/dev/src/explanation/design/containment.md`, "A panic on
+/// the hook's thread"; Claude, 2026-12-20). A line longer than `u32::MAX`
+/// bytes, or a missing handle, writes nothing.
 pub fn write_panic_line_unlocked(info: &std::panic::PanicHookInfo<'_>) {
     use windows::Win32::Storage::FileSystem::WriteFile;
     use windows::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE};

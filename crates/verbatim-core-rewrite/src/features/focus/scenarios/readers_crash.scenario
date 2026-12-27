@@ -2,7 +2,8 @@
 # (File Explorer) and through MSAA (the text box), each by an access violation that
 # its own exception filter ends it at. Core starts each again and says nothing but
 # the error sound of each end's defect line while the focus stays where it is
-# (docs/design/containment.md, section 1.6; ADR 0001, the silent re-take). A move
+# (books/dev/src/explanation/design/containment.md,
+# "What a child's end causes"; ADR 0001, the silent re-take). A move
 # made while the listener was suspended, inside a window and between the two, is
 # read by Core itself once the new listener is registered (ADR 0003, "Limits
 # accepted"), and a caret key pressed next is spoken from that focus. A window
@@ -11,7 +12,7 @@
 # the outposts crashed, which its new outpost reads, are spoken as without the
 # crashes. Core crashes last, with File Explorer in front: its new run says the
 # window's title again before the focus, as a cold start does (ADR 0010).
-reference none Verbatim's own replacement of a crashed reader, which NVDA has no counterpart of (docs/design/containment.md, section 1.6)
+reference none Verbatim's own replacement of a crashed reader, which NVDA has no counterpart of (books/dev/src/explanation/design/containment.md, "What a child's end causes")
 local-only on GitHub's runner File Explorer's list item focus never reached Verbatim's speech as the folder window opened (run 48535634044); it runs there once it passes there repeatedly (docs/flaky-tests.md)
 fixture text-box text="gamma delta"
 fixture explorer-folder files=items

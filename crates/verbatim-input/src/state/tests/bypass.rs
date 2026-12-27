@@ -1,6 +1,7 @@
 //! Keys while Core's thread has run past the Core activity limit
-//! (`docs/design/containment.md`, section 3.1): they pass around Core,
-//! but a key with a transition among the unsent keys waits behind them.
+//! (`books/dev/src/explanation/design/containment.md`, "Keys around a stuck
+//! Core"): they pass around Core, but a key with a transition among the unsent
+//! keys waits behind them.
 
 use super::{
     A, CAPS, HOLD, RIGHT, START, X, decided, deferred, down, holding_machine, key, passes, raised,

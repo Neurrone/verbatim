@@ -1,7 +1,8 @@
 //! The report of a turn of Core's thread that ran past the Core activity
 //! limit (`verbatim_model::CORE_ACTIVITY_LIMIT`): a budget overrun,
 //! logged as a warning under the turn's trace, and never given a longer
-//! limit (`docs/design/containment.md`, section 3.1).
+//! limit (`books/dev/src/explanation/design/containment.md`, "Keys around a
+//! stuck Core").
 
 use std::num::NonZeroU64;
 

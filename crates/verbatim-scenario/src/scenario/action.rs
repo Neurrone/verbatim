@@ -95,7 +95,9 @@ impl Fault {
 /// with the exception's code, as any native crash would. Core replaces
 /// each; the step's speech is what the replacement makes Verbatim say,
 /// which for a reader is the error sound of its end's defect line and
-/// nothing more until the next event (ADR 0001, the silent re-take; `docs/design/containment.md`, section 1.6).
+/// nothing more until the next event (ADR 0001, the silent re-take;
+/// `books/dev/src/explanation/design/containment.md`, "What a child's end
+/// causes").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReaderCrash {
     /// `crash-listener`: the focus listener.

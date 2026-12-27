@@ -117,7 +117,7 @@ crates/verbatim-process/src/overlapped/new_pipe.rs: static ROOT
 # The panic hook is one process-wide function Rust calls with nothing of
 # its caller's, so what it judges a thread by is that thread's own
 # thread-local: its catching mark, written only by `catching`, and the
-# keyboard hook thread's mark, set once at its start (containment design 1.2).
+# keyboard hook thread's mark, set once at its start (`panics.rs`' docs).
 crates/verbatim-process/src/panics.rs: static KEY_HOOK, static MARK
 crates/verbatim-process/src/port_queue.rs: Shared.items, Shared.open, Shared.posters
 crates/verbatim-process/src/transport/sender.rs: Shared.state

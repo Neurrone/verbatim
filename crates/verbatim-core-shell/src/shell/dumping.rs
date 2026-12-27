@@ -13,8 +13,8 @@
 //! ends with Core's process, and the next Core's first dump deletes its parts.
 //!
 //! The thread's panic is never met here: in Core a panic on any thread ends
-//! Core (`docs/design/containment.md`, "Decided"), and a `DumpRecorder`
-//! client sees its connection close.
+//! Core (`books/dev/src/explanation/design/containment.md`, "What a panic
+//! ends"), and a `DumpRecorder` client sees its connection close.
 
 use std::convert::Infallible;
 use std::path::{Path, PathBuf};
