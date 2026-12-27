@@ -403,23 +403,28 @@ fn the_messages_owed_and_core_ready() {
     let did = alike(kept.step(answer()), restored.step(answer()));
     assert_eq!(did, ["ready"]);
     ends_alike(&mut kept, &mut restored);
-    // So are values asked: the answer to come saves them.
+    // So are the steps asked: the answer to come saves the one that runs, here
+    // the one replaced.
     let asked = || {
         let mut rig = speech_settings::runs(None, &[], &speech_settings::AT_START);
         assert_eq!(speech_settings::asks(&mut rig, "rate", "55"), 9);
+        assert_eq!(speech_settings::asks(&mut rig, "rate", "60"), 10);
         rig
     };
-    let holds = [r#""values":{"rate":{"Number":55}}"#];
+    let holds = [r#""steps":{"rate":{"replaced":[{"Number":55}],"newest":{"Number":60}}}"#];
     let (mut kept, mut restored) = twins(asked, &holds);
     let values = speech_settings::but(&[("rate", "55")]);
     let did = alike(
-        speech_settings::answer(&mut kept, 9, &values),
-        speech_settings::answer(&mut restored, 9, &values),
+        speech_settings::answer(&mut kept, 10, &values),
+        speech_settings::answer(&mut restored, 10, &values),
     );
     assert_eq!(did, [""; 0]);
     let did = alike(kept.pass(PUMP_MAX_DELAY), restored.pass(PUMP_MAX_DELAY));
     assert_eq!(did, ["save"]);
     assert_eq!(kept.saved, restored.saved);
+    let not = "not taken espeak rate Number(60), runs Some(Number(55))";
+    assert_eq!(kept.decided(), [not]);
+    assert_eq!(restored.decided(), [not]);
     ends_alike(&mut kept, &mut restored);
     let ready = || {
         let mut rig = Rig::pooled();

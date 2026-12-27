@@ -16,7 +16,7 @@ use std::time::Duration;
 #[cfg(test)]
 use verbatim_model::FormatAttribute;
 use verbatim_model::FormatSet;
-use verbatim_model::synth::{SettingId, SettingValue, SynthId, SynthRequest, Wanted, ids};
+use verbatim_model::synth::{SettingId, SynthId, SynthRequest, Wanted, ids};
 use verbatim_model::{ReaderSettings, SayAllUnit, TerminalLines, TypingEcho};
 pub(crate) use verbatim_protocol::peer::{AppName, Executable};
 use verbatim_settings::Settings as SettingsFile;
@@ -29,6 +29,7 @@ use super::reducer::Effect;
 use crate::core::NotSend;
 
 pub use speech::RingSetting;
+use speech::Steps;
 
 pub(crate) mod speech;
 
@@ -451,14 +452,14 @@ impl Settings {
     /// synthesizer that runs, if one does, so that another is never started in
     /// its place by a change of a setting; then the one the user chose, eSpeak
     /// NG and Windows `OneCore`. Each has its own settings of the file, with
-    /// those asked of the one that runs and not yet answered in their place. A
+    /// the newest asked of the one that runs and not yet answered in their place. A
     /// number beyond what a setting can take is not named, so that the
     /// synthesizer keeps its own value.
     // TODO(port): the synthesizer switched to comes before the one that runs
     // (docs/roadmap/gui.md).
     pub(crate) fn speech_wanted(
         &self,
-        runs: Option<(&SynthId, &BTreeMap<SettingId, SettingValue>)>,
+        runs: Option<(&SynthId, &BTreeMap<SettingId, Steps>)>,
     ) -> SynthRequest {
         let own = |synthesizer: SynthId| {
             let file = self.file().speech.synth_settings.get(&synthesizer.0);
@@ -468,7 +469,8 @@ impl Settings {
                 .filter_map(|(id, value)| Some((SettingId::new(id), value.taken()?)))
                 .collect();
             if let Some((_, asked)) = runs.filter(|(running, _)| **running == synthesizer) {
-                settings.extend(asked.clone());
+                let newest = |(id, steps): (&SettingId, &Steps)| (id.clone(), steps.newest.clone());
+                settings.extend(asked.iter().map(newest));
             }
             Wanted {
                 synthesizer,

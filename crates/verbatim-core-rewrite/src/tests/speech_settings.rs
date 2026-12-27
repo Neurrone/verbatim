@@ -363,6 +363,118 @@ fn a_value_that_does_not_run_as_asked_is_logged_and_the_file_keeps_its_own() {
     );
 }
 
+/// From 70 to 72 and quickly to 75, which is refused: speech goes back to 72,
+/// which a host ran. The user chose it and hears it, so it is saved, and the
+/// next step of another setting names it.
+#[test]
+fn a_step_a_newer_one_replaced_is_saved_where_it_runs() {
+    let mut rig = runs(None, &[("rate", "70")], &but(&[("rate", "70")]));
+    let first = asks(&mut rig, "rate", "72");
+    let newest = asks(&mut rig, "rate", "75");
+    // The answer to the first crossed the second step: late, it ends nothing.
+    answered(&mut rig, first, &but(&[("rate", "72")])).nothing();
+    assert_eq!(rig.decided(), [format!("late {first}")]);
+    let now = but(&[("rate", "72")]);
+    assert_eq!(answered(&mut rig, newest, &now), ["save"]);
+    assert_eq!(saved(&mut rig).0, section(&[("rate", "72")]));
+    let not = "not taken espeak rate Number(75), runs Some(Number(72))";
+    assert_eq!(rig.decided(), [not]);
+    assert_eq!(ring(&mut rig), rung(&now));
+    assert_eq!(
+        ask(&mut rig, "pitch", "55"),
+        [
+            "apply speech espeak pitch Number(55) rate Number(72), onecore",
+            "say pitch 55"
+        ]
+    );
+}
+
+/// Three steps, of which the middle one runs. Those of before an answer Core
+/// took are asked for no more: a later answer that gives one saves nothing.
+#[test]
+fn the_middle_of_three_steps_is_saved_and_an_answer_ends_them_all() {
+    let mut rig = runs(None, &[("rate", "70")], &but(&[("rate", "70")]));
+    asks(&mut rig, "rate", "72");
+    asks(&mut rig, "rate", "74");
+    let of = asks(&mut rig, "rate", "76");
+    let now = but(&[("rate", "74")]);
+    assert_eq!(answered(&mut rig, of, &now), ["save"]);
+    assert_eq!(saved(&mut rig).0, section(&[("rate", "74")]));
+    let not = "not taken espeak rate Number(76), runs Some(Number(74))";
+    assert_eq!(rig.decided(), [not]);
+    assert_eq!(ring(&mut rig), rung(&now));
+    assert_eq!(
+        ask(&mut rig, "rate", "78"),
+        [
+            "apply speech espeak rate Number(78), onecore",
+            "say rate 78"
+        ]
+    );
+    let of = last(&mut rig);
+    let now = but(&[("rate", "72")]);
+    answered(&mut rig, of, &now).nothing();
+    let not = "not taken espeak rate Number(78), runs Some(Number(72))";
+    assert_eq!(rig.decided(), [not]);
+    assert_eq!(ring(&mut rig), rung(&now));
+    assert_eq!(
+        ask(&mut rig, "pitch", "55"),
+        [
+            "apply speech espeak pitch Number(55) rate Number(74), onecore",
+            "say pitch 55"
+        ]
+    );
+}
+
+/// Both steps failed, and the synthesizer's own value runs, which the user
+/// never asked for: it is shown, and the file keeps the user's.
+#[test]
+fn steps_answered_with_a_value_never_asked_for_save_nothing() {
+    let mut rig = runs(None, &[("rate", "70")], &but(&[("rate", "70")]));
+    asks(&mut rig, "rate", "72");
+    let of = asks(&mut rig, "rate", "75");
+    answered(&mut rig, of, &AT_START).nothing();
+    let not = "not taken espeak rate Number(75), runs Some(Number(50))";
+    assert_eq!(rig.decided(), [not]);
+    assert_eq!(rig.saved, []);
+    assert_eq!(ring(&mut rig), rung(&AT_START));
+    assert_eq!(
+        ask(&mut rig, "pitch", "55"),
+        [
+            "apply speech espeak pitch Number(55) rate Number(70), onecore",
+            "say pitch 55"
+        ]
+    );
+}
+
+/// Two settings stepped at once, each judged by its own steps: the rate goes
+/// back to its first step, and the pitch to a value only the rate was asked.
+#[test]
+fn two_settings_stepped_at_once_are_each_judged_by_their_own_steps() {
+    let file = [("rate", "70"), ("pitch", "60")];
+    let mut rig = runs(None, &file, &but(&file));
+    asks(&mut rig, "rate", "72");
+    asks(&mut rig, "pitch", "62");
+    asks(&mut rig, "rate", "75");
+    let of = asks(&mut rig, "pitch", "64");
+    let now = but(&[("rate", "72"), ("pitch", "72")]);
+    assert_eq!(answered(&mut rig, of, &now), ["save"]);
+    let kept = [("rate", "72"), ("pitch", "60")];
+    assert_eq!(saved(&mut rig).0, section(&kept));
+    let not = [
+        "not taken espeak pitch Number(64), runs Some(Number(72))",
+        "not taken espeak rate Number(75), runs Some(Number(72))",
+    ];
+    assert_eq!(rig.decided(), not);
+    assert_eq!(ring(&mut rig), rung(&now));
+    assert_eq!(
+        ask(&mut rig, "rate-boost", "on"),
+        [
+            "apply speech espeak pitch Number(60) rate Number(72) rate-boost Toggle(true), onecore",
+            "say rate-boost on"
+        ]
+    );
+}
+
 /// A saved value a start or a restart dropped, which no one asked to change:
 /// the answer to another setting's change shows it, and the file keeps it.
 #[test]

@@ -2,9 +2,11 @@
 //! asked of it and not yet answered, and the save of what was taken.
 //!
 //! The two are apart because one is in effect and the other in flight. A value
-//! asked is saved only once speech has answered that it runs as asked. One
-//! refused, clamped or dropped is logged, and the file keeps what the user had;
-//! so does any other value that changed unasked, such as one a restart dropped.
+//! asked is saved only once speech has answered that it runs as asked, the last
+//! step's or an earlier one's that the last did not replace after all. One
+//! refused, clamped or dropped is logged; where what runs was never asked for,
+//! the file keeps what the user had, as it does for any other value that changed
+//! unasked, such as one a restart dropped.
 
 use std::collections::BTreeMap;
 
@@ -44,10 +46,45 @@ pub(crate) struct Runs {
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 struct Asked {
     request: RequestNumber,
-    /// Every value asked and not answered, by this request and those it
+    /// Each setting asked for and not answered, by this request and those it
     /// replaced. This one names them all, so its answer tells what became of
     /// each. It is never empty.
-    values: BTreeMap<SettingId, SettingValue>,
+    steps: BTreeMap<SettingId, Steps>,
+}
+
+/// The values asked of one setting since the last answer Core took. Each is
+/// here once, so there are never more than the setting can have, however long
+/// a key is held.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Steps {
+    /// Those a newer step replaced, in no order that counts. Speech goes back
+    /// to one of them where a host ran it and the newest is refused.
+    replaced: Vec<SettingValue>,
+    /// The one wanted, never among the replaced.
+    pub(super) newest: SettingValue,
+}
+
+impl Steps {
+    const fn first(value: SettingValue) -> Self {
+        Self {
+            replaced: Vec::new(),
+            newest: value,
+        }
+    }
+
+    /// `value` is asked in place of the newest.
+    fn step(&mut self, value: SettingValue) {
+        self.replaced.retain(|earlier| *earlier != value);
+        let before = std::mem::replace(&mut self.newest, value);
+        if before != self.newest {
+            self.replaced.push(before);
+        }
+    }
+
+    /// Whether the user asked for `value`.
+    fn asked(&self, value: &SettingValue) -> bool {
+        self.newest == *value || self.replaced.contains(value)
+    }
 }
 
 /// One setting of the running synthesizer with its value, which is always one
@@ -200,8 +237,8 @@ impl Runs {
     /// `setting` at the value asked of it, if one is.
     fn as_wanted(&self, setting: &RingSetting) -> RingSetting {
         let asked = self.asked.as_ref();
-        let asked = asked.and_then(|asked| asked.values.get(setting.which()));
-        let wanted = asked.and_then(|value| setting.clone().holding(value));
+        let asked = asked.and_then(|asked| asked.steps.get(setting.which()));
+        let wanted = asked.and_then(|steps| setting.clone().holding(&steps.newest));
         wanted.unwrap_or_else(|| setting.clone())
     }
 }
@@ -322,11 +359,14 @@ impl Shared {
         let SpeechSettings::Runs(runs) = &mut self.core.reducer.speech_settings else {
             return;
         };
-        let mut values = runs.asked.take().map_or_else(BTreeMap::new, |it| it.values);
-        values.insert(id.clone(), value.clone());
-        let running = Some((&runs.synthesizer, &values));
+        let mut steps = runs.asked.take().map_or_else(BTreeMap::new, |it| it.steps);
+        steps
+            .entry(id.clone())
+            .and_modify(|steps| steps.step(value.clone()))
+            .or_insert_with(|| Steps::first(value.clone()));
+        let running = Some((&runs.synthesizer, &steps));
         let asked = self.core.settings.speech_wanted(running);
-        runs.asked = Some(Asked { request, values });
+        runs.asked = Some(Asked { request, steps });
         self.effects.push(Effect::ApplySpeech { request, asked });
     }
 
@@ -343,9 +383,11 @@ impl Shared {
         });
     }
 
-    /// Takes a later answer, in its job's turn, and saves each value asked that
-    /// runs as asked. One to any but the newest request is late, and changes
-    /// nothing.
+    /// Takes a later answer, in its job's turn, and saves each value that runs
+    /// and was asked for since the last one taken, though a newer step replaced
+    /// it: NVDA's ring puts every step in its configuration
+    /// (`nvda/source/synthSettingsRing.py` 63 to 65). An answer to any but the
+    /// newest request is late, and changes nothing.
     fn speech_answered(&mut self, trace: TraceId, request: RequestNumber, running: &RunningSynth) {
         let SpeechSettings::Runs(runs) = &mut self.core.reducer.speech_settings else {
             return self.log_of(trace, Decision::Late(request));
@@ -356,17 +398,18 @@ impl Shared {
         let (answered, mut logged) = settings_of(running);
         runs.answered = answered;
         let mut taken = Vec::new();
-        for (id, value) in asked.values {
+        for (id, steps) in asked.steps {
             let now = runs.answered(&id).map(RingSetting::value);
-            if now.as_ref() == Some(&value) {
-                taken.push((id, value));
-            } else {
+            if now.as_ref() != Some(&steps.newest) {
                 logged.push(Decision::SettingNotTaken {
                     synthesizer: runs.synthesizer.clone(),
-                    setting: id,
-                    asked: value,
-                    runs: now,
+                    setting: id.clone(),
+                    asked: steps.newest.clone(),
+                    runs: now.clone(),
                 });
+            }
+            if let Some(now) = now.filter(|now| steps.asked(now)) {
+                taken.push((id, now));
             }
         }
         let wrote = self.core.settings.write_speech(&runs.synthesizer, taken);
@@ -411,5 +454,29 @@ impl Entry for Job {
             });
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use verbatim_model::synth::SettingValue::Number;
+
+    use super::Steps;
+
+    /// A key held down, back and forth, and at the end of the range: each value
+    /// is held once, so the steps grow only to the values the setting can have.
+    #[test]
+    fn a_value_asked_again_and_again_is_held_once() {
+        let mut steps = Steps::first(Number(50));
+        for _ in 0..3 {
+            for value in (50..=100).chain([100, 100]).chain((50..100).rev()) {
+                steps.step(Number(value));
+                assert_eq!(steps.newest, Number(value));
+                assert!(!steps.replaced.contains(&steps.newest));
+            }
+        }
+        assert_eq!(steps.replaced.len(), 50);
+        assert!((50..=100).all(|value| steps.asked(&Number(value))));
+        assert!(!steps.asked(&Number(49)));
     }
 }
