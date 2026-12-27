@@ -12,10 +12,11 @@
 //! reducer's full ring is measured beside it.
 
 use std::num::NonZeroU32;
+use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 use rtrb::RingBuffer;
-use verbatim_model::Tenths;
+use verbatim_model::{OutputDevice, Tenths};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_settings::PlayerConfig;
@@ -28,7 +29,7 @@ use super::{
     MixerBuilder, OUTBOUND, OutputGeneration, Played, RING, RoomNumber, recover, source_capacity,
 };
 use crate::silent::BUFFER_FRAMES as BUFFER;
-use crate::{AudioDevice, AudioError, DeviceEvents, MIX, SilentWake, Until};
+use crate::{AudioDevice, AudioError, ChangedOver, DeviceEvents, MIX, SilentWake, Until};
 
 /// What a pass must fit: one device period of 10 ms, the period the
 /// store's margin is sized for (`store::RESERVE_MS`).
@@ -51,6 +52,14 @@ struct Drained;
 impl AudioDevice for Drained {
     fn open(&mut self) -> Result<NonZeroU32, AudioError> {
         Ok(BUFFER)
+    }
+
+    fn change_to(&mut self, _: OutputDevice) -> Result<ChangedOver, AudioError> {
+        let unplayed = Some(0);
+        Ok(ChangedOver {
+            buffer: BUFFER,
+            unplayed,
+        })
     }
 
     fn queued_frames(&mut self) -> Result<u32, AudioError> {
@@ -120,7 +129,7 @@ fn whole_queues(sound: Sound) -> Vec<Duration> {
         super::passes::ends(memory.recorder, |_| 7, delivery.clone()).expect("it records");
     audio.passes = Some(passes);
     let (reports, _reported) = RingBuffer::new(REPORTS);
-    let mut device = Timed::new(Box::new(Drained), reports, delivery);
+    let mut device = Timed::new(Box::new(Drained), (reports, channel().0), delivery);
     recover::open(&mut audio, &mut device);
     if let Some(recorder) = recorder.as_ref().filter(|_| sound == Sound::On) {
         recorder.start(folder.join("speech.wav"));
@@ -179,7 +188,7 @@ fn a_cut_fits() {
     } = builder;
     let (mut audio, _listeners) = audio_loop(&shared, awake, sources, out, &delivery, tap);
     let (reports, _reported) = RingBuffer::new(REPORTS);
-    let mut device = Timed::new(Box::new(Drained), reports, delivery);
+    let mut device = Timed::new(Box::new(Drained), (reports, channel().0), delivery);
     recover::open(&mut audio, &mut device);
 
     // A record's worth of audio.

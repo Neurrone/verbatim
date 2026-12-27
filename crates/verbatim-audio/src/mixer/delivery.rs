@@ -1,6 +1,9 @@
 //! The delivery thread: it takes the audio thread's records from the outbound ring,
-//! runs each source's listener, logs the underrun warning and what became of the device, and frees
+//! runs each source's listener, answers each choice of an output device, logs the underrun
+//! warning and what became of the device, and frees
 //! what the audio thread is done with, so that none of this runs on the audio thread.
+
+use std::sync::mpsc::Receiver;
 
 use rtrb::Consumer;
 use verbatim_log::{self as log, Category};
@@ -8,6 +11,7 @@ use verbatim_log::{self as log, Category};
 use verbatim_model::UtteranceEnding;
 
 use super::builder::Listener;
+use super::choice::Tried;
 use super::passes::PassWriter;
 use super::records::{Outbound, SoundEnd};
 use super::state::DeviceReport;
@@ -27,7 +31,7 @@ use crate::{Signal, SoundEnded, Waker};
     reason = "a panic on the delivery thread is what has Core started again"
 )]
 pub(crate) fn run(
-    (mut ring, mut device): (Consumer<Outbound>, Consumer<DeviceReport>),
+    (mut ring, mut device, choices): (Consumer<Outbound>, Consumer<DeviceReport>, &Receiver<Tried>),
     listeners: &mut [Listener],
     signal: &dyn Signal,
     audio: &Waker,
@@ -38,6 +42,9 @@ pub(crate) fn run(
         // Read first: whatever the audio thread sent before it ended is taken
         // below. The mixer sets this thread's event once that thread has gone.
         let over = ring.is_abandoned();
+        // Taken first and answered last, so that what became of the device is
+        // logged and recorded before anyone is told of it.
+        let tried: Vec<Tried> = choices.try_iter().collect();
         while let Ok(report) = device.pop() {
             report.log();
         }
@@ -52,6 +59,7 @@ pub(crate) fn run(
         if took >= capacity / 2 {
             audio();
         }
+        tried.into_iter().for_each(Tried::answer);
         // The mixer sets the event after all the audio thread's ends have gone,
         // so a wake that finds the passes' end still there is followed by
         // another.
@@ -97,6 +105,7 @@ fn deliver(record: Outbound, listeners: &mut [Listener]) {
 mod tests {
     use std::num::NonZeroU32;
     use std::sync::Arc;
+    use std::sync::mpsc::channel;
     use std::time::Duration;
 
     use rtrb::RingBuffer;
@@ -126,7 +135,8 @@ mod tests {
         let (_audio, ring) = RingBuffer::<Outbound>::new(4);
         let (_reports, device) = RingBuffer::new(4);
         let waker: Waker = Arc::new(|| {});
-        run((ring, device), &mut [], &Failing, &waker, None);
+        let (_tried, choices) = channel();
+        run((ring, device, &choices), &mut [], &Failing, &waker, None);
     }
 
     /// The device's lines, each logged once, the last sent before the audio
@@ -150,7 +160,9 @@ mod tests {
         }
         drop((reports, audio));
         let waker: Waker = Arc::new(|| {});
-        let ((), lines) = logged(|| run((ring, device), &mut [], &Failing, &waker, None));
+        let (_, choices) = channel();
+        let taken = (ring, device, &choices);
+        let ((), lines) = logged(|| run(taken, &mut [], &Failing, &waker, None));
         assert_eq!(
             kinds(&lines),
             [

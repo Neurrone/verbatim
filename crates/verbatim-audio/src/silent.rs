@@ -11,7 +11,11 @@ use std::time::{Duration, Instant};
 use crate::numbers::{count_u64, float_to_u32, u64_to_f64};
 use std::num::NonZeroU32;
 
-use crate::{AudioDevice, AudioError, DEVICE_QUEUE_MS, DeviceEvents, MIX, Until, Waker};
+use verbatim_model::OutputDevice;
+
+use crate::{
+    AudioDevice, AudioError, ChangedOver, DEVICE_QUEUE_MS, DeviceEvents, MIX, Until, Waker,
+};
 
 /// Its queue, as long as the WASAPI device's: [`DEVICE_QUEUE_MS`] of [`MIX`].
 pub(crate) const BUFFER_FRAMES: NonZeroU32 =
@@ -95,6 +99,13 @@ impl AudioDevice for SilentDevice {
     fn open(&mut self) -> Result<NonZeroU32, AudioError> {
         self.stop();
         Ok(BUFFER_FRAMES)
+    }
+
+    /// Stands for every output device, so none is refused.
+    fn change_to(&mut self, _: OutputDevice) -> Result<ChangedOver, AudioError> {
+        let unplayed = Some(self.queued_frames()?);
+        let buffer = self.open()?;
+        Ok(ChangedOver { buffer, unplayed })
     }
 
     fn queued_frames(&mut self) -> Result<u32, AudioError> {

@@ -4,7 +4,7 @@
 //! 16 bits, whose standard deviation is 256 at the loudest, about 42 dB below the
 //! loudest there is, in one stretch of 400 ms that is played over and over.
 
-use verbatim_settings::{PlayerConfig, WhiteNoiseVolume};
+use verbatim_settings::WhiteNoiseVolume;
 
 use crate::MIX;
 use crate::numbers::float_to_i16;
@@ -15,13 +15,13 @@ const STRETCH_MS: u32 = 400;
 /// The standard deviation of the samples at 100 percent.
 const LOUDEST: f64 = 256.0;
 
-/// The white noise that `player` has played, over and over, while the device is
-/// kept awake: mono, in 16 bits at [`MIX`]'s rate. `None` for none, as where the
-/// device never is.
+/// The white noise of `volume` to play, over and over, while the device is kept
+/// awake: mono, in 16 bits at [`MIX`]'s rate. `None` for none, at 0. Whether the
+/// device is ever kept awake, which may change, is the mixer's to say
+/// ([`AudioDevice::noise`](crate::AudioDevice::noise)).
 #[must_use]
-pub fn white_noise(player: &PlayerConfig) -> Option<Vec<i16>> {
-    let volume = player.white_noise_volume;
-    (volume.get() > 0 && player.awake_seconds.get() > 0).then(|| stretch(volume))
+pub fn white_noise(volume: WhiteNoiseVolume) -> Option<Vec<i16>> {
+    (volume.get() > 0).then(|| stretch(volume))
 }
 
 /// A stretch of noise at `volume`, in percent of NVDA's loudest, the same each
@@ -55,7 +55,7 @@ fn even(state: &mut u64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use verbatim_settings::{AwakeSeconds, Settings};
+    use verbatim_settings::Settings;
 
     use super::*;
 
@@ -78,20 +78,13 @@ mod tests {
         }
     }
 
-    /// None is played at 0 percent, nor where the device is never kept awake.
+    /// None is played at 0 percent.
     #[test]
     fn there_is_no_noise_where_none_is_set() {
-        let noise = |percent, awake| {
-            white_noise(&PlayerConfig {
-                awake_seconds: AwakeSeconds::new(awake),
-                white_noise_volume: WhiteNoiseVolume::new(percent),
-                ..PlayerConfig::default()
-            })
-        };
-        assert!(noise(1, 1).is_some());
-        assert!(noise(0, 1).is_none());
-        assert!(noise(1, 0).is_none());
-        assert_eq!(noise(101, 1), noise(100, 1));
+        let noise = |percent| white_noise(WhiteNoiseVolume::new(percent));
+        assert!(noise(1).is_some());
+        assert!(noise(0).is_none());
+        assert_eq!(noise(101), noise(100));
     }
 
     /// What is played is as loud as the settings file says, and there is none by
@@ -99,9 +92,9 @@ mod tests {
     #[test]
     fn the_white_noise_is_as_loud_as_the_settings_say() {
         let mut settings = Settings::default();
-        assert_eq!(white_noise(&settings.audio.player), None);
+        assert_eq!(white_noise(settings.audio.player.white_noise_volume), None);
         settings.audio.player.white_noise_volume = WhiteNoiseVolume::new(35);
-        let noise = white_noise(&settings.audio.player);
+        let noise = white_noise(settings.audio.player.white_noise_volume);
         assert!(noise.is_some());
         assert_eq!(noise, Some(stretch(WhiteNoiseVolume::new(35))));
     }

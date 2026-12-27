@@ -40,13 +40,13 @@ A source of the mixer, speech's or a sound's, **wants to play** when it is not p
 
 **What an open holds up** is the audio thread alone. A key's cut waits for an open under way; Core, the hook and speech's thread wait for none.
 
-**Three notices** are taken from Windows: that the default output device changed, that the chosen one can be played on again, and that it no longer can. Each raises a count, which each open and pass compares, and wakes the audio thread, which may be waiting to open again with no stream to bring a pass (Claude, 2026-12-23). The third is a failure of the stream on the chosen device, which nothing else tells of while nothing plays (Claude, 2026-12-27). Any other device that arrives needs no notice, since the next open finds it.
+**Three notices** are taken from Windows: that the default output device changed, that the chosen one can be played on again, and that it no longer can. Each raises a count, which each open and pass compares, and wakes the audio thread, which may be waiting to open again with no stream to bring a pass (Claude, 2026-12-23). The third is a failure of the stream on the chosen device, which nothing else tells of while nothing plays (Claude, 2026-12-27). While another device is opened, each notice is counted for it and for the one in use, so that whichever stays has missed none. Any other device that arrives needs no notice, since the next open finds it.
 
 A failed wait of the audio thread or the delivery thread, which only a broken handle causes, panics, so that Core is started again. A call into the device that takes too long is logged, and nothing watches for one that never returns ([ADR 0010](../../reference/adr/0010-the-guardian.md)).
 
 ## The output device
 
-`output_device` of `[audio]` is `default`, as at first, or the ID Windows gives an output device, as NVDA's "Audio output device". Speech and sounds are played on it alike. It is read as Verbatim starts. The rules are [`output.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/src/output.rs)'s, which the tests' device goes by too:
+`output_device` of `[audio]` is `default`, as at first, or the ID Windows gives an output device, as NVDA's "Audio output device". Speech and sounds are played on it alike. It is read as Verbatim starts, and the audio thread can be asked for another while it runs ("Its settings"). The rules are [`output.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/src/output.rs)'s, which the tests' device goes by too:
 
 - **Each open looks for the chosen device first**, and takes the default one while it is not there: unplugged, disabled, unknown, or a recording device (NVDA's `getPreferredDevice`, 526 to 565). So an ID that names nothing costs nothing but the choice. The log and the recording say which of the two a stream was opened on.
 - **While a stream is open on the chosen device no notice asks for another**, so a new default device moves nothing.
@@ -58,7 +58,17 @@ A failed wait of the audio thread or the delivery thread, which only a broken ha
 
 ## Its settings
 
-The audio thread is made with three values, the device, the awake time and the white noise's volume; once they can change while Verbatim runs, Core is to send it all three in one message, and it applies what differs, as speech does with its own ([Speech](speech.md)).
+The audio thread is made with three values: the device, the awake time and the white noise's volume. The first two can change while it runs, each by a record of its own in the lane that carries sounds ([`lane.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/src/mixer/lane.rs)). Nothing in Verbatim asks for either yet.
+
+**Another device** is opened beside the one in use, between two passes (`recover.rs`, `change_over`):
+
+- **If it opens**, the old stream is stopped, and says how much it still held. Everything goes on in the new one from there, speech and sounds alike, so nothing is lost or heard twice. While it opens the old one plays what it holds, up to 80 ms, and then nothing.
+- **If it does not**, nothing has changed, and the old stream goes on. The failed device leaves no trace in what later notices are judged by.
+- **The awake time** goes on for what is left of it. Where the old one was playing and nothing is left to play, the whole of it starts.
+- **An open that fails with the choice waiting** loses only what was taken before it. What is held then has its try on the new device, or on the old one if that does not open.
+- **Each choice has one answer**, opened or not, by a token whose drop is the second. The delivery thread gives it, after it has written what became of the streams. A choice that finds its lane full or the mixer stopped is answered at once. Only a failed open is a failure: a device that opens and gives no sound is not looked for.
+
+**Another awake time** holds from what is played next. One that runs keeps its end, as in NVDA (`nvda/source/nvwave.py` 364 to 368).
 
 ## Keeping the device awake
 
@@ -125,7 +135,7 @@ The marks differ too. NVDA, when its reopen succeeds, tells every mark waiting o
 
 ## Sequences a change must not break
 
-Each is a case of the mixer's [`absent.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/tests/mixer/absent.rs), [`awake.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/tests/mixer/awake.rs), [`chosen.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/tests/mixer/chosen.rs), [`devices.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/tests/mixer/devices.rs) or [`parts.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/tests/mixer/parts.rs), or of the module [`recover.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/src/mixer/recover.rs). A chosen device's return, and a new default beside it, are held in two parts: which notice asks for another device by [`output.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/src/output.rs), and what the mixer then does in each state by `awake.rs`, with the default device.
+Each is a case of the mixer's [`choice.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/tests/mixer/choice.rs), [`absent.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/tests/mixer/absent.rs), [`awake.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/tests/mixer/awake.rs), [`chosen.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/tests/mixer/chosen.rs), [`devices.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/tests/mixer/devices.rs) or [`parts.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/tests/mixer/parts.rs), or of the module [`recover.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/src/mixer/recover.rs). A chosen device's return, and a new default beside it, are held in two parts: which notice asks for another device by [`output.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-audio/src/output.rs), and what the mixer then does in each state by `awake.rs`, with the default device.
 
 - **Headphones unplugged as "Chapter two" is read, the speakers the new default.** It goes on in the speakers from where it stopped, as soon as Windows has named them. NVDA goes on too, less up to 400 ms.
 - **The same, with Windows naming the speakers too late.** Speech stops. The next thing said is heard in the speakers.
@@ -143,9 +153,12 @@ Each is a case of the mixer's [`absent.rs`](https://github.com/Neurrone/verbatim
 - **Headphones chosen, and not there at the start.** Everything is heard on the default device. They are switched on as a line is read, and the rest of it is heard in them.
 - **The chosen headphones unplugged as "Chapter two" is read.** 200 ms later it goes on in the default device from where it stopped.
 - **The chosen device lost, returned, or left alone by a new default**, each while the device is running, awake and stopped.
+- **Another device chosen**, which opens or does not, while the device is running, awake, stopped, paused, being waited for after a loss, and never opened; with the cut of the key that chose it in the same pass; and as the mixer ends.
+- **The old device lost as the new one opens.** What it was last seen to have played counts, so up to 80 ms may be heard again. If the new one does not open, the loss is found after.
 
 ## Limits
 
+- A driver that hangs in the open of a chosen device leaves speech silent, as in any open.
 - What is said between a loss and speech's taking it, or given to the audio thread while the open that fails runs, ends with what was lost. Each is a few milliseconds.
 - How long after an unplugged device fails Windows names the next default was not measured. If it is longer than the wait, what was being said is lost. NVDA has the same limit, and may lose less of a long line. A recording's lines show it: each stream opened or closed, and each change of the default.
 - A sound whose open fails takes unpaused speech with it, and speech a sound, since both play through one stream.

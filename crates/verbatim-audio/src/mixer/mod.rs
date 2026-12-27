@@ -11,7 +11,7 @@
 //! outbound ring to a delivery thread, which runs the listeners,
 //! logs, and frees what the audio thread is done with. The audio thread
 //! takes no lock, waits only on the device, and allocates and frees nothing
-//! but where a stream opens or fails.
+//! but where a stream opens or fails or another device is chosen.
 //!
 //! The device. Everything is mixed in one format for the whole run
 //! ([`MIX`](crate::MIX)), which the device converts, and only the audio thread
@@ -29,7 +29,9 @@
 //! kept awake (`state::Try`), and a stream opened for that and lost before it was
 //! given anything was one of the two. A stream that fails while it plays is followed by
 //! one more, opened when the device asks for another or 200 ms after, and what
-//! had not been heard goes on there (`recover.rs`). What is paused wants nothing,
+//! had not been heard goes on there (`recover.rs`). Another output device chosen
+//! ([`Lane::change_device`]) is opened beside the stream in use, which is let go of
+//! only then, whatever plays (`recover.rs`, `change_over`). What is paused wants nothing,
 //! so it is kept through all of this. Silence never stands for the device. With
 //! nothing left to play the stream stays started for
 //! [`PlayerConfig::awake_seconds`](verbatim_settings::PlayerConfig::awake_seconds),
@@ -74,6 +76,7 @@ mod delivery;
 mod passes;
 
 mod builder;
+mod choice;
 mod lane;
 mod part_lane;
 mod records;
@@ -94,6 +97,7 @@ use verbatim_model::{UtteranceEnding, UtteranceId};
 use crate::{DEVICE_QUEUE_MS, PcmFormat, Signal, Waker};
 
 pub use builder::MixerBuilder;
+pub use choice::{DeviceAnswer, DeviceOpened};
 pub use lane::Lane;
 pub use part_lane::{
     NotPushed, OutputGeneration, PartControl, PartLane, Played, PlayedListener, RING, RoomNumber,

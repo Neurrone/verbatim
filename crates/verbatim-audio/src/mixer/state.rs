@@ -124,7 +124,8 @@ pub(crate) enum Change {
     Closed(String),
     /// It failed before it had played, for this reason: what wanted to play is lost.
     Unplayed(String),
-    /// None opened, for this reason: what wanted to play is lost.
+    /// None opened, for this reason: what wanted to play is lost, unless it was one on
+    /// another output device just chosen, which leaves the stream before as it was.
     NotOpened(String),
 }
 
@@ -177,13 +178,11 @@ impl DeviceReport {
             Self::Changed(Change::Unplayed(why)) => log::warning!(
                 Category::Audio,
                 why,
-                "the audio device failed before it had played; anything that was to play is lost"
+                "the audio device failed before it had played"
             ),
-            Self::Changed(Change::NotOpened(why)) => log::warning!(
-                Category::Audio,
-                why,
-                "no audio device could be opened; anything that was to play is lost"
-            ),
+            Self::Changed(Change::NotOpened(why)) => {
+                log::warning!(Category::Audio, why, "the audio device could not be opened");
+            }
             Self::Stalled { call, took } => log::warning!(
                 Category::Audio,
                 call,

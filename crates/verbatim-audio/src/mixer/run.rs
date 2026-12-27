@@ -20,7 +20,7 @@ use rtrb::{Consumer, Producer};
 
 use super::Shared;
 use super::part_lane::Controls;
-use super::records::{Outbound, Record};
+use super::records::{DeviceChoice, Outbound, Record};
 use super::state::Stream;
 use super::store::SourceState;
 use crate::{AudioDevice, AudioError, AudioTap, LastTry, Signal, Until};
@@ -53,6 +53,12 @@ pub(crate) enum Pass {
     /// Opens a stream, since something wants to play, or the device is to be kept
     /// awake, and none is open on the device to play on.
     Open,
+    /// Changes over to the output device of `choice`.
+    Device {
+        choice: DeviceChoice,
+        /// The device ran until this pass, which may have cut or paused what it held.
+        ran: bool,
+    },
     /// Stops: the mixer is being dropped.
     Shutdown,
 }
@@ -208,13 +214,7 @@ impl AudioLoop {
                 Ok(queued) => u64::from(queued),
                 Err(error) => return Pass::Failed(error),
             };
-            let queue = &mut self.queue;
-            queued = queued.min(queue.written.saturating_sub(queue.played));
-            let played = queue.written.saturating_sub(queued);
-            if played > queue.played {
-                queue.played = played;
-                self.stream = self.stream.used();
-            }
+            queued = self.has_played(queued);
         }
         self.feed_tap();
         let padding = queued;
@@ -225,9 +225,14 @@ impl AudioLoop {
         }
 
         self.read_part_controls(device, &mut queued);
-        self.drain();
+        let choice = self.drain();
         self.fire(device.has_clock(), at);
         self.heard_by_clock(device, at);
+        // The stream in use is judged once this one was tried.
+        if let Some(choice) = choice {
+            self.end_pass();
+            return Pass::Device { choice, ran };
+        }
         // What the old stream had played was read and told above, so that
         // another is given nothing again that was heard.
         if self.should_open(device, at) {
@@ -275,7 +280,9 @@ impl AudioLoop {
             return Pass::Open;
         }
         let running = self.queue.device.running();
-        let more_noise = device.noise(running || awake).unwrap_or(IDLE_WAIT);
+        // An awake time that runs keeps its end, though none is to follow what plays.
+        let noisy = awake || running && !self.awake.is_zero();
+        let more_noise = device.noise(noisy).unwrap_or(IDLE_WAIT);
         if running {
             return Pass::Wait(Until::Played, PLAYING_WAIT.min(more_noise));
         }
@@ -289,6 +296,20 @@ impl AudioLoop {
             IDLE_WAIT
         };
         Pass::Wait(Until::Woken, timeout.min(more_noise))
+    }
+
+    /// The open stream still holds `queued` frames: what it was given before them has
+    /// played. Returns how many of the mixer's it holds, which leaves out the device's
+    /// own.
+    pub(crate) fn has_played(&mut self, queued: u64) -> u64 {
+        let queue = &mut self.queue;
+        let queued = queued.min(queue.written.saturating_sub(queue.played));
+        let played = queue.written.saturating_sub(queued);
+        if played > queue.played {
+            queue.played = played;
+            self.stream = self.stream.used();
+        }
+        queued
     }
 
     /// When a device that has nothing to play from `at` on is kept awake until;
@@ -331,7 +352,7 @@ impl AudioLoop {
     /// `ran` until this pass, which found it dry or cut or paused what it held, is
     /// kept awake for the settings' time, or stopped if that is none; one that is
     /// awake is stopped once its time is over.
-    fn rest(
+    pub(crate) fn rest(
         &mut self,
         device: &mut dyn AudioDevice,
         ran: bool,
@@ -446,7 +467,7 @@ impl AudioLoop {
     }
 
     /// Gives the tap the frames that have played since it was last fed.
-    fn feed_tap(&mut self) {
+    pub(crate) fn feed_tap(&mut self) {
         let Some(tap) = self.tap.as_mut() else {
             return;
         };
@@ -467,8 +488,9 @@ impl AudioLoop {
     }
 
     /// Takes every record its source has room for from every lane, in each
-    /// lane's order.
-    pub(crate) fn drain(&mut self) {
+    /// lane's order, up to one that chooses another output device, which it returns:
+    /// the rest is taken once that was tried.
+    pub(crate) fn drain(&mut self) -> Option<DeviceChoice> {
         for SourceRun { store, lanes, .. } in &mut self.sources {
             for lane in lanes {
                 while let Ok(record) = lane.records.peek() {
@@ -490,10 +512,13 @@ impl AudioLoop {
                         Record::Play { sound, voice } => store.play(sound, voice),
                         Record::Finish { part } => store.finish(part),
                         Record::Room(room) => store.room(room),
+                        Record::Device(choice) => return Some(choice),
+                        Record::Awake(awake) => self.awake = awake,
                     }
                 }
             }
         }
+        None
     }
 
     /// Reads the controls of each source of parts, before any of its records,
@@ -664,5 +689,6 @@ fn admits(store: &SourceState, ring: bool, record: &Record) -> bool {
         Record::Mark { .. } | Record::Finish { .. } => store.admits_event(),
         Record::Sound { .. } => ring && store.admits_voice(),
         Record::Play { .. } => store.admits_play(),
+        Record::Device(_) | Record::Awake(_) => true,
     }
 }

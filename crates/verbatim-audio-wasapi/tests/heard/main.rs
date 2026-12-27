@@ -32,7 +32,9 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use evidence::{Calls, Logged, busy, difference, now};
-use verbatim_audio::{MIX, MixerBuilder, OutputGeneration, Sound, white_noise};
+use verbatim_audio::{
+    DeviceAnswer, DeviceOpened, MIX, MixerBuilder, OutputGeneration, Sound, white_noise,
+};
 use verbatim_audio_wasapi::{WasapiDevice, WasapiEvents};
 use verbatim_model::{OutputDevice, UtteranceId};
 use verbatim_settings::{AwakeSeconds, PlayerConfig, WhiteNoiseVolume};
@@ -457,6 +459,98 @@ fn with_the_chosen_device_not_there_the_default_one_is_played_on() {
     a_sound_is_heard_on(NO_DEVICE, &default, None);
 }
 
+/// A sound goes on, as it plays, from the default device to the same one chosen by its
+/// ID and back: each of its frames is heard once and in order, with silence only where
+/// it changes over. How long that is, and how long each change took, it prints.
+#[test]
+#[ignore = "needs a sound device (Claude, 2026-12-28): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
+fn a_sound_goes_on_in_a_device_chosen_as_it_plays() {
+    let calls = Calls::default();
+    let mut builder = mixer(&kept_awake(0), &calls);
+    let source = builder.source(Box::new(|_ended| {}));
+    let mut lane = builder.lane(source);
+    let _mixer = builder.start().unwrap();
+    let mut capture = Capture::start();
+    // The capture joins a process's first stream as that opens, so one is open first.
+    let opened = sound(100).iter().flat_map(|sample| [*sample; 2]).collect();
+    let opened = Sound::from_pcm(MIX, opened).unwrap();
+    lane.play(UtteranceId(1), &opened, 1.0).unwrap();
+    heard(&mut capture);
+    capture.until("a pause", |left| {
+        let end = left.len().checked_sub(PAUSE)?;
+        let silent = left[end..].iter().all(|sample| sample.abs() < SILENT);
+        silent.then_some(())
+    });
+    capture.clear();
+
+    let start = now();
+    let given: Vec<i16> = (1..=25).flat_map(sound).collect();
+    let stereo = given.iter().flat_map(|sample| [*sample; 2]).collect();
+    let stereo = Sound::from_pcm(MIX, stereo).unwrap();
+    lane.play(UtteranceId(2), &stereo, QUIET).unwrap();
+    let same = OutputDevice::Chosen(id(&outputs().1));
+    for (output, once_heard) in [(same, 12_000), (OutputDevice::Default, 28_000)] {
+        capture.until("some of the sound", |left| {
+            let heard = left.iter().filter(|sample| sample.abs() >= SILENT);
+            (heard.count() >= once_heard).then_some(())
+        });
+        let (tell, told) = mpsc::channel();
+        let answer = DeviceAnswer::new(move |opened| tell.send(opened).unwrap());
+        lane.change_device(output, answer).unwrap();
+        let opened = told.recv_timeout(Duration::from_secs(3));
+        assert_eq!(opened, Ok(DeviceOpened::Opened));
+    }
+    let heard = capture.until("all of the sound", |left| {
+        let heard = left.iter().filter(|sample| sample.abs() >= SILENT);
+        (heard.count() >= given.len()).then(|| left.to_vec())
+    });
+    let first = heard.iter().position(|sample| sample.abs() >= SILENT);
+    let mut given = given
+        .iter()
+        .map(|sample| f32::from(*sample) / 32_768.0 * QUIET);
+    let mut silences = Vec::new();
+    let mut silent = 0;
+    let quiet = 400.0 / 32_768.0 * QUIET;
+    for (frame, sample) in heard.iter().enumerate().skip(first.unwrap()) {
+        if sample.abs() < quiet {
+            silent += 1;
+            continue;
+        }
+        if silent > 0 {
+            silences.push(silent);
+            silent = 0;
+        }
+        let Some(expected) = given.next() else {
+            panic!("more was heard than given: {}", calls.told(start));
+        };
+        assert!(
+            (sample - expected).abs() < quiet,
+            "frame {frame} is {sample}, not {expected}: {}",
+            calls.told(start)
+        );
+    }
+    let ms = |frames: &u32| f64::from(*frames) / 48.0;
+    let silent: Vec<f64> = silences.iter().map(ms).collect();
+    // Windows may capture nothing while no stream plays: then a packet comes later
+    // than the frames of the one before it last.
+    let late: Vec<f64> = capture
+        .told
+        .windows(2)
+        .map(|two| {
+            let units = i32::try_from(two[1].at - two[0].at).unwrap();
+            f64::from(units) / 10_000.0 - ms(&two[0].frames)
+        })
+        .filter(|late| *late >= 1.0)
+        .collect();
+    let calls_told = calls.told(start);
+    let changes: Vec<_> = calls_told
+        .lines()
+        .filter(|line| line.contains("change over"))
+        .collect();
+    println!("silent for {silent:.2?} ms, packets late by {late:.2?} ms, the calls: {changes:?}");
+    assert!(silences.len() <= 2, "{silences:?}: {}", calls.told(start));
+}
+
 /// Four sounds with a pause before each, on a device kept awake for `awake` seconds.
 fn sounds_after_pauses_are_heard_whole(awake: i64) {
     let calls = Calls::default();
@@ -563,7 +657,7 @@ fn white_noise_is_heard_while_the_device_is_kept_awake() {
         });
         let heard = level(&stretch);
         if volume > 0 {
-            let given = white_noise(&player).unwrap();
+            let given = white_noise(player.white_noise_volume).unwrap();
             let given: Vec<f32> = given.iter().map(|s| f32::from(*s) / 32_768.0).collect();
             let off = heard / level(&given);
             assert!((0.95..1.05).contains(&off), "{off} of what was given");

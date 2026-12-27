@@ -25,8 +25,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{
-    AudioDevice, AudioError, AudioTap, MIX, Mixer, MixerBuilder, PcmFormat, SilentDevice,
-    SilentWake, SoundEnded, SoundListener, Until,
+    AudioDevice, AudioError, AudioTap, ChangedOver, MIX, Mixer, MixerBuilder, PcmFormat,
+    SilentDevice, SilentWake, SoundEnded, SoundListener, Until,
 };
 use verbatim_control::plane::Broadcast;
 use verbatim_control::protocol::LatencyRecord;
@@ -35,7 +35,9 @@ use verbatim_core_shell::speech::children::{HostChildren, HostInbox, HostItem};
 use verbatim_core_shell::speech::reducing::{self, ForSpeech};
 use verbatim_core_shell::speech::telling::Told;
 use verbatim_model::synth::{SynthRequest, Wanted};
-use verbatim_model::{KeySeq, Origin, TraceId, UtteranceEnding, UtteranceId, UtteranceSegment};
+use verbatim_model::{
+    KeySeq, Origin, OutputDevice, TraceId, UtteranceEnding, UtteranceId, UtteranceSegment,
+};
 use verbatim_process::event::{Event, wait_any};
 use verbatim_process::port_queue::Poster;
 use verbatim_protocol::peer::RequestNumber;
@@ -190,6 +192,14 @@ impl AudioDevice for Unplugged {
     fn open(&mut self) -> Result<NonZeroU32, AudioError> {
         if self.there.load(Ordering::SeqCst) {
             self.device.open()
+        } else {
+            Err(AudioError::Device("no device".to_owned()))
+        }
+    }
+
+    fn change_to(&mut self, output: OutputDevice) -> Result<ChangedOver, AudioError> {
+        if self.there.load(Ordering::SeqCst) {
+            self.device.change_to(output)
         } else {
             Err(AudioError::Device("no device".to_owned()))
         }

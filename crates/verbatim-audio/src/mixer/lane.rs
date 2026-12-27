@@ -3,11 +3,14 @@
 use std::sync::Arc;
 
 use rtrb::Producer;
-use verbatim_model::UtteranceId;
+use verbatim_model::{OutputDevice, UtteranceId};
+use verbatim_settings::AwakeSeconds;
 
 use super::Shared;
+use super::builder::awake_time;
+use super::choice::DeviceAnswer;
 use super::part_lane::NotPushed;
-use super::records::{NewVoice, Record};
+use super::records::{DeviceChoice, NewVoice, Record};
 use crate::{AudioError, Sound};
 
 /// One thread's lane of sounds to one source. Its pushes never wait: a
@@ -45,5 +48,30 @@ impl Lane {
     pub fn play(&mut self, id: UtteranceId, sound: &Sound, gain: f32) -> Result<(), NotPushed> {
         let voice = self.voice(sound, gain)?;
         self.push(Record::Play { sound: id, voice })
+    }
+
+    /// Plays on `output` from here on, and tells `answer` whether it opened. What was
+    /// playing goes on there from where it was heard; where it does not open, the
+    /// device before goes on.
+    ///
+    /// # Errors
+    ///
+    /// [`NotPushed`]: nothing changes, which `answer` has been told.
+    pub fn change_device(
+        &mut self,
+        output: OutputDevice,
+        answer: DeviceAnswer,
+    ) -> Result<(), NotPushed> {
+        self.push(Record::Device(DeviceChoice { output, answer }))
+    }
+
+    /// Keeps the device awake for `seconds` after what is played from here on. A time
+    /// that runs already keeps its end.
+    ///
+    /// # Errors
+    ///
+    /// [`NotPushed`]: nothing changes.
+    pub fn keep_awake(&mut self, seconds: AwakeSeconds) -> Result<(), NotPushed> {
+        self.push(Record::Awake(awake_time(seconds)))
     }
 }

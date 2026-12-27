@@ -15,7 +15,7 @@ use crate::rig::{
 };
 
 /// Longer than any test runs.
-const LONG: Duration = Duration::from_hours(1);
+pub(super) const LONG: Duration = Duration::from_hours(1);
 
 /// Over before a test has done anything else.
 const SHORT: Duration = Duration::from_millis(1);
@@ -95,7 +95,7 @@ impl Harness {
     }
 
     /// The last wait begun: what ends it, and its limit.
-    fn last_wait(&self) -> (Until, Duration) {
+    pub(super) fn last_wait(&self) -> (Until, Duration) {
         *self
             .device
             .state

@@ -1,16 +1,17 @@
 //! The audio thread's recovery path, kept out of the loop's module: a stream
-//! opened, lost, or not opened with what was held lost for it, and stopping at
-//! shutdown. Here the audio thread may allocate, since it runs only when a
-//! stream opens or fails.
+//! opened, lost, or not opened with what was held lost for it, another output device
+//! chosen, and stopping at shutdown. Here the audio thread may allocate, since it runs
+//! only when a stream opens or fails or a device is chosen.
 
 use std::num::NonZeroU32;
 use std::time::{Duration, Instant};
 
-use super::records::SoundEnd;
+use super::choice::Tried;
+use super::records::{DeviceChoice, Record, SoundEnd};
 use super::run::AudioLoop;
 use super::state::{Change, DeviceReport, Stream, Try};
 use super::timed::Timed;
-use crate::{AudioDevice, AudioError, Until};
+use crate::{AudioDevice, AudioError, ChangedOver, Until};
 
 /// How long after a stream failed while it played another is opened, and after a
 /// first try failed the second is made, unless the device asks for another first
@@ -59,6 +60,62 @@ pub(crate) fn open(audio: &mut AudioLoop, device: &mut Timed) {
                 lose(audio, device);
             }
         }
+    }
+    audio.end_pass();
+}
+
+/// Changes over to the output device of `choice`, and answers it. One that opens takes
+/// over what the stream in use, if one is, had not played, kept awake for what is left
+/// of the awake time, or for the whole of it where that one played and nothing wants to
+/// any more. One that does not leaves everything as it was. `ran` is whether the device
+/// ran until the pass that took the choice.
+pub(crate) fn change_over(
+    audio: &mut AudioLoop,
+    device: &mut Timed,
+    choice: DeviceChoice,
+    ran: bool,
+) {
+    let DeviceChoice { output, answer } = choice;
+    let clocked = device.has_clock();
+    let kept_awake = match device.change_to(output) {
+        Ok(ChangedOver { buffer, unplayed }) => {
+            let now = Instant::now();
+            // What a stream that failed was playing may have been cut or paused since.
+            let played = ran || matches!(audio.stream, Stream::Reopening { .. });
+            let awake = audio.awake_until();
+            if audio.stream.buffer().is_some() {
+                if let Some(unplayed) = unplayed {
+                    audio.has_played(unplayed.into());
+                }
+                audio.feed_tap();
+                take_back(audio, clocked);
+                let why = "another output device was chosen".to_owned();
+                changed(audio, device, Change::Closed(why));
+            }
+            opened(audio, device, buffer, Try::First);
+            device.answer(Tried::Opened(answer));
+            let whole = || {
+                audio
+                    .awake_from(now)
+                    .filter(|_| played && !audio.wants_to_play())
+            };
+            let until = awake.or_else(whole);
+            until.map_or(Ok(()), |until| audio.start_awake(device, until))
+        }
+        Err(error) => {
+            changed(audio, device, Change::NotOpened(error.to_string()));
+            device.answer(Tried::NotOpened(answer));
+            // Where that pass took back what the device held, it left the rest of
+            // itself undone.
+            if audio.queue.device.running() {
+                Ok(())
+            } else {
+                audio.rest(device, ran, Instant::now())
+            }
+        }
+    };
+    if let Err(error) = kept_awake {
+        failed(audio, device, &error);
     }
     audio.end_pass();
 }
@@ -132,6 +189,13 @@ pub(crate) fn failed(audio: &mut AudioLoop, device: &mut Timed, error: &AudioErr
 fn close(audio: &mut AudioLoop, device: &mut Timed) {
     let clocked = device.has_clock();
     device.stop();
+    take_back(audio, clocked);
+}
+
+/// The stream that was open is stopped, and holds nothing any more: every source goes
+/// back to what had played, and what is due is told, on a device with a clock if
+/// `clocked`.
+fn take_back(audio: &mut AudioLoop, clocked: bool) {
     let queue = &mut audio.queue;
     queue.device = queue.device.stopped();
     queue.written = queue.played;
@@ -173,11 +237,17 @@ fn opened(audio: &mut AudioLoop, device: &mut Timed, buffer: NonZeroU32, this: T
 /// in that open's first round, and what is said on it before the last round is lost with
 /// no try of its own. It takes a delivery thread that stalled until then (Claude,
 /// 2026-12-27).
+///
+/// An output device chosen meanwhile ends the loss: it is tried, and what is held then
+/// has a try there, or on the device before if it does not open.
 fn lose(audio: &mut AudioLoop, device: &mut Timed) {
     let mut queued = 0;
-    loop {
+    let choice = loop {
         audio.read_part_controls(device, &mut queued);
-        audio.drain();
+        let choice = audio.drain();
+        if choice.is_some() {
+            break choice;
+        }
         for run in &mut audio.sources {
             if !run.store.paused {
                 run.store.lose_parts();
@@ -187,13 +257,16 @@ fn lose(audio: &mut AudioLoop, device: &mut Timed) {
         audio.fire(false, Instant::now());
         // What there was no room for until all before it was lost.
         if !audio.more_to_take() {
-            break;
+            break None;
         }
-    }
+    };
     for run in &mut audio.sources {
         run.store.loss_over();
     }
     audio.fire(false, Instant::now());
+    if let Some(choice) = choice {
+        change_over(audio, device, choice, false);
+    }
 }
 
 /// Has the delivery thread log `change`, and writes it to the recording.
@@ -218,8 +291,8 @@ pub(crate) fn wait(device: &mut Timed, until: Until, timeout: Duration) {
 }
 
 /// Stops at shutdown: the device stops, every sound still playing
-/// ends cancelled, and every ending and every voice leaves through the
-/// outbound ring, waiting on the device between tries while the delivery
+/// ends cancelled, an output device chosen too late is not tried, and every ending and
+/// every voice leaves through the outbound ring, waiting on the device between tries while the delivery
 /// thread makes room.
 pub(crate) fn shut_down(audio: &mut AudioLoop, device: &mut Timed) {
     device.stop();
@@ -227,6 +300,13 @@ pub(crate) fn shut_down(audio: &mut AudioLoop, device: &mut Timed) {
     audio.queue.device = audio.queue.device.stopped();
     for run in &mut audio.sources {
         run.store.end_all(SoundEnd::Cancelled);
+        for lane in &mut run.lanes {
+            while let Ok(record) = lane.records.pop() {
+                if let Record::Device(choice) = record {
+                    device.answer(Tried::NotOpened(choice.answer));
+                }
+            }
+        }
     }
     loop {
         audio.fire(device.has_clock(), Instant::now());
@@ -249,6 +329,7 @@ mod tests {
     use std::num::NonZeroU32;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::sync::mpsc::channel;
 
     use super::super::builder::audio_loop;
     use super::super::records::Outbound;
@@ -261,6 +342,7 @@ mod tests {
     use super::*;
     use crate::{DeviceEvents, LastTry, MIX, SilentDevice, SilentWake};
     use rtrb::{Consumer, RingBuffer};
+    use verbatim_model::OutputDevice;
     use verbatim_settings::{AwakeSeconds, PlayerConfig};
 
     /// What a test sees and says of its device.
@@ -300,6 +382,9 @@ mod tests {
                 return Err(AudioError::Device("none".to_owned()));
             }
             self.0.open()
+        }
+        fn change_to(&mut self, output: OutputDevice) -> Result<ChangedOver, AudioError> {
+            self.0.change_to(output)
         }
         fn queued_frames(&mut self) -> Result<u32, AudioError> {
             self.0.queued_frames()
@@ -364,7 +449,7 @@ mod tests {
             lane.frames(SPOKEN, MIX, &[1_000; 1_920]).unwrap();
             Self {
                 audio,
-                device: Timed::new(counted, reports, delivery),
+                device: Timed::new(counted, (reports, channel().0), delivery),
                 told,
                 lane,
                 control,
@@ -384,7 +469,9 @@ mod tests {
                     true
                 }
                 Pass::Wait(..) => false,
-                Pass::Failed(_) | Pass::Shutdown => panic!("nothing fails here"),
+                Pass::Failed(_) | Pass::Device { .. } | Pass::Shutdown => {
+                    panic!("nothing fails here")
+                }
             }
         }
 

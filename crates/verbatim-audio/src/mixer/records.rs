@@ -4,9 +4,11 @@
 
 use std::num::NonZeroUsize;
 use std::sync::Arc;
+use std::time::Duration;
 
-use verbatim_model::{SpeechMark, UtteranceId};
+use verbatim_model::{OutputDevice, SpeechMark, UtteranceId};
 
+use super::choice::DeviceAnswer;
 use super::part_lane::{OutputGeneration, Played, RoomNumber};
 use crate::numbers::count_u64;
 
@@ -41,6 +43,11 @@ pub(crate) enum Record {
     /// To be given back once all before it has played, or its part, the one
     /// registered last, is dropped or lost.
     Room(RoomNumber),
+    /// Another output device is to be played on.
+    Device(DeviceChoice),
+    /// How long the device is kept awake from here on. A time that runs keeps its
+    /// end, as NVDA's does (`nvda/source/nvwave.py` 364 to 368).
+    Awake(Duration),
 }
 
 /// Samples a block holds: 10 ms of a 48 kHz mono voice. In a format
@@ -133,6 +140,12 @@ impl Block {
 pub(crate) struct NewVoice {
     pub(crate) frames: Arc<[f32]>,
     pub(crate) gain: f32,
+}
+
+/// The output device to change over to, and what is told of it.
+pub(crate) struct DeviceChoice {
+    pub(crate) output: OutputDevice,
+    pub(crate) answer: DeviceAnswer,
 }
 
 /// How a sound outside every part ended.

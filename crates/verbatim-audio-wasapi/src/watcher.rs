@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use super::Notices;
+use super::notices::Notices;
 use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::{
     DEVICE_STATE, DEVICE_STATE_ACTIVE, EDataFlow, ERole, IMMNotificationClient,

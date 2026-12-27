@@ -10,12 +10,16 @@
 
 use std::num::NonZeroU32;
 use std::sync::Arc;
+use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
 use rtrb::Producer;
 
+use super::choice::Tried;
 use super::state::DeviceReport;
-use crate::{AudioDevice, AudioError, ClockReading, LastTry, OpenedOn, Signal, Until};
+use verbatim_model::OutputDevice;
+
+use crate::{AudioDevice, AudioError, ChangedOver, ClockReading, LastTry, OpenedOn, Signal, Until};
 
 /// How long a call into the device may take before it is told: less than the
 /// device's queue lasts ([`DEVICE_QUEUE_MS`](crate::DEVICE_QUEUE_MS)), so a call
@@ -29,6 +33,8 @@ pub(crate) const REPORTS: usize = 64;
 pub(crate) struct Timed {
     device: Box<dyn AudioDevice>,
     reports: Producer<DeviceReport>,
+    /// To the delivery thread too: each output device chosen, once it was tried.
+    tried: Sender<Tried>,
     /// The delivery thread's event.
     delivery: Arc<dyn Signal>,
     /// A call that takes longer is told: [`STALLED`], but in a test.
@@ -40,12 +46,13 @@ pub(crate) struct Timed {
 impl Timed {
     pub(crate) fn new(
         device: Box<dyn AudioDevice>,
-        reports: Producer<DeviceReport>,
+        (reports, tried): (Producer<DeviceReport>, Sender<Tried>),
         delivery: Arc<dyn Signal>,
     ) -> Self {
         Self {
             device,
             reports,
+            tried,
             delivery,
             limit: STALLED,
             lost: 0,
@@ -63,6 +70,13 @@ impl Timed {
         self.delivery.set();
     }
 
+    /// Has the delivery thread answer a choice, after all that was reported before.
+    pub(crate) fn answer(&mut self, tried: Tried) {
+        // The delivery thread outlives this one; were it gone, the drop answers.
+        let _ = self.tried.send(tried);
+        self.delivery.set();
+    }
+
     fn timed<T>(&mut self, call: &'static str, run: impl FnOnce(&mut dyn AudioDevice) -> T) -> T {
         let began = Instant::now();
         let answer = run(self.device.as_mut());
@@ -77,6 +91,10 @@ impl Timed {
 impl AudioDevice for Timed {
     fn open(&mut self) -> Result<NonZeroU32, AudioError> {
         self.timed("open", |device| device.open())
+    }
+
+    fn change_to(&mut self, output: OutputDevice) -> Result<ChangedOver, AudioError> {
+        self.timed("change over", |device| device.change_to(output))
     }
 
     fn queued_frames(&mut self) -> Result<u32, AudioError> {
@@ -123,6 +141,8 @@ impl AudioDevice for Timed {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc::channel;
+
     use rtrb::RingBuffer;
 
     use super::*;
@@ -147,6 +167,10 @@ mod tests {
         fn open(&mut self) -> Result<NonZeroU32, AudioError> {
             hold();
             SilentDevice::new().open()
+        }
+        fn change_to(&mut self, output: OutputDevice) -> Result<ChangedOver, AudioError> {
+            hold();
+            SilentDevice::new().change_to(output)
         }
         fn queued_frames(&mut self) -> Result<u32, AudioError> {
             hold();
@@ -183,7 +207,11 @@ mod tests {
     fn reports_lost_to_a_full_ring_are_counted_and_told_with_the_next() {
         let (reports, mut told) = RingBuffer::new(2);
         let delivery = Arc::new(CondvarSignal::default());
-        let mut device = Timed::new(Box::new(SilentDevice::new()), reports, delivery);
+        let mut device = Timed::new(
+            Box::new(SilentDevice::new()),
+            (reports, channel().0),
+            delivery,
+        );
         let failed = |number: u32| DeviceReport::Changed(Change::NotOpened(number.to_string()));
         for number in 1..=5 {
             device.report(failed(number));
@@ -210,9 +238,10 @@ mod tests {
         let calls = |limit| {
             let (reports, mut told) = RingBuffer::new(REPORTS);
             let delivery = Arc::new(CondvarSignal::default());
-            let mut device = Timed::new(Box::new(Slow), reports, delivery);
+            let mut device = Timed::new(Box::new(Slow), (reports, channel().0), delivery);
             device.limit = limit;
             device.open().unwrap();
+            device.change_to(OutputDevice::Default).unwrap();
             device.queued_frames().unwrap();
             device.write(&[]).unwrap();
             device.start().unwrap();
@@ -234,6 +263,7 @@ mod tests {
             calls(HELD),
             [
                 "open",
+                "change over",
                 "read the queue",
                 "write",
                 "start",

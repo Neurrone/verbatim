@@ -11,7 +11,9 @@
 //! Windows' endpoint notifications, and keeps three ([`Notices`]): how often the
 //! default render device has changed, and how often the chosen one has returned or
 //! been lost, which it compares with the counts its stream was opened at. Which of them ask
-//! for another stream is `verbatim-audio`'s rule (`OutputNotices`). Any other
+//! for another stream is `verbatim-audio`'s rule (`OutputNotices`). While another device
+//! chosen is opened, each is counted for that one and the one in use, so that whichever
+//! stays has missed none. Any other
 //! device that arrives is found by the next open. When a stream is opened, and what becomes
 //! of speech where none can be, is the mixer's (`verbatim-audio`, "The device").
 //!
@@ -49,6 +51,7 @@
 #![allow(unsafe_code)]
 
 mod noise;
+mod notices;
 mod watcher;
 
 use std::marker::PhantomData;
@@ -56,14 +59,17 @@ use std::num::NonZeroU32;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::Arc;
 use std::time::Duration;
+
 use verbatim_log::{self as log, Category};
-use verbatim_recording::recorder::{Carrier, Observed, Recorder, SpeechLines as _, carrier};
+use verbatim_recording::recorder::Recorder;
 
 use noise::Noise;
+use notices::Notices;
 use verbatim_audio::{
-    AudioDevice, AudioError, ClockReading, DEVICE_QUEUE_MS, DeviceEvents, LastOpen, LastTry, MIX,
-    MixerBuilder, OpenedOn, OutputNotices, Signal, Until, Waker, white_noise,
+    AudioDevice, AudioError, ChangedOver, ClockReading, DEVICE_QUEUE_MS, DeviceEvents, LastOpen,
+    LastTry, MIX, MixerBuilder, OpenedOn, OutputNotices, Signal, Until, Waker, white_noise,
 };
+use verbatim_model::OutputDevice;
 use verbatim_settings::PlayerConfig;
 use windows::Win32::Foundation::{
     ERROR_NOT_FOUND, HANDLE, RPC_E_CHANGED_MODE, WAIT_EVENT, WAIT_FAILED,
@@ -155,50 +161,6 @@ impl Signal for Event {
         waited("wait for an event", unsafe {
             WaitForSingleObject(self.raw(), INFINITE)
         })
-    }
-}
-
-/// The device chosen and the notices that may ask for another stream: raised on
-/// Windows' thread, read on the audio thread.
-struct Notices {
-    counts: OutputNotices,
-    waker: Waker,
-    /// What writes each notice to the process's recording.
-    lines: Carrier<carrier::Speech>,
-}
-
-impl Notices {
-    /// Counts a new default device, then wakes the audio thread, whose next pass
-    /// finds it.
-    fn default_changed(&self) {
-        self.counts.default_changed();
-        self.told("default changed");
-    }
-
-    /// The device `id` can be played on now: counts it if it is the chosen one, then
-    /// wakes the audio thread. It is told of a device that is plugged in, switched on
-    /// or enabled.
-    fn available(&self, id: &str) {
-        if self.counts.available(id) {
-            self.told("chosen returned");
-        }
-    }
-
-    /// The device `id` cannot be played on now: counts it if it is the chosen one,
-    /// then wakes the audio thread, which finds its stream failed.
-    fn unavailable(&self, id: &str) {
-        if self.counts.unavailable(id) {
-            self.told("chosen lost");
-        }
-    }
-
-    /// Records the notice `what`, on Windows' thread, which may take the
-    /// recorder's lock: it says how long after a stream failed the notice came.
-    /// Then wakes the audio thread.
-    fn told(&self, what: &'static str) {
-        self.lines
-            .observe(|| verbatim_recording::line::Recorded::of(what, &()).map(Observed::Device));
-        (self.waker)();
     }
 }
 
@@ -377,6 +339,8 @@ pub struct WasapiDevice {
     stream: Option<Stream>,
     /// What plays the settings' white noise, if they have any.
     noise: Option<Noise>,
+    /// The device to play on, and the notices of it.
+    output: Arc<OutputNotices>,
     notices: Arc<Notices>,
     last_open: LastOpen,
     events: WasapiEvents,
@@ -391,16 +355,14 @@ impl WasapiDevice {
     /// the [`white_noise`] of `player`, the notices it counts written to `recorder`.
     #[must_use]
     pub fn new(events: &WasapiEvents, player: &PlayerConfig, recorder: &'static Recorder) -> Self {
+        let output = Arc::new(OutputNotices::new(player.output_device.clone()));
         Self {
             enumerator: None,
             watcher: None,
             stream: None,
-            noise: white_noise(player).map(Noise::new),
-            notices: Arc::new(Notices {
-                counts: OutputNotices::new(player.output_device.clone()),
-                waker: waker(&events.wake),
-                lines: Carrier::of(recorder),
-            }),
+            noise: white_noise(player.white_noise_volume).map(Noise::new),
+            notices: Arc::new(Notices::new(&output, waker(&events.wake), recorder)),
+            output,
             last_open: LastOpen::default(),
             events: events.clone(),
             lowering: Lowering::NotAsked,
@@ -446,8 +408,8 @@ impl WasapiDevice {
         Ok(enumerator)
     }
 
-    /// Opens a shared-mode stream on the chosen render device if it is there, else
-    /// on the current default one, with the frames its buffer holds beside the
+    /// Opens a shared-mode stream on `chosen`, the chosen render device if it is there,
+    /// else on the current default one, with the frames its buffer holds beside the
     /// silent one ([`Playback`]). A chosen one that is there and refuses is not
     /// replaced by the default one, as in NVDA.
     ///
@@ -455,14 +417,16 @@ impl WasapiDevice {
     /// for: an active device refuses a stream while another program holds it in
     /// exclusive mode (`AUDCLNT_E_DEVICE_IN_USE`), and one reconfigured in place
     /// refuses with `AUDCLNT_E_DEVICE_INVALIDATED` while the engine is still at
-    /// it. Checked on 2026-10-21 by changing the default device's format: every
+    /// it. The stream in use is not touched, nor is the white noise's until every step
+    /// that can fail is done. Checked on 2026-10-21 by changing the default device's format: every
     /// open stream failed with that, so did an open made at once, and one about
     /// 60 ms later succeeded.
-    fn open_stream(&mut self) -> Result<(Stream, NonZeroU32), AudioError> {
-        let enumerator = self.enumerator()?;
+    fn open_stream(
+        &mut self,
+        enumerator: &IMMDeviceEnumerator,
+        chosen: Option<IMMDevice>,
+    ) -> Result<(Stream, NonZeroU32), AudioError> {
         // The COM calls below are plain calls on objects this thread owns.
-        let (last_open, chosen) = self.notices.counts.choose(|id| there(&enumerator, id).ok());
-        self.last_open = last_open;
         let device = match chosen {
             Some(device) => device,
             // SAFETY: a plain COM call on an object this thread owns.
@@ -569,6 +533,16 @@ fn waker(wake: &Arc<Event>) -> Waker {
 }
 
 impl Stream {
+    /// Stops it for good. Returns how many frames it had not played, the silent one
+    /// among them until the device takes its first period; `None` where a stream that
+    /// failed can no longer say.
+    fn end(&self) -> Option<u32> {
+        // SAFETY: a plain COM call on the stream this device owns.
+        unsafe { self.client.Stop() }.ok()?;
+        // SAFETY: as above.
+        unsafe { self.client.GetCurrentPadding() }.ok()
+    }
+
     /// Queues `samples`, whole frames, after the silent frame a stopped stream
     /// begins with.
     fn put(&mut self, samples: &[f32]) -> Result<(), AudioError> {
@@ -634,15 +608,37 @@ impl AudioDevice for WasapiDevice {
         if let Some(noise) = &mut self.noise {
             noise.close();
         }
-        let (stream, buffer) = self.open_stream()?;
+        let enumerator = self.enumerator()?;
+        let (last_open, chosen) = self.output.choose(|id| there(&enumerator, id).ok());
+        // Whether or not it opens, or a notice from before a failure would ask for
+        // another at every pass.
+        self.last_open = last_open;
+        let (stream, buffer) = self.open_stream(&enumerator, chosen)?;
         self.stream = Some(stream);
         Ok(buffer)
+    }
+
+    fn change_to(&mut self, output: OutputDevice) -> Result<ChangedOver, AudioError> {
+        let enumerator = self.enumerator()?;
+        let output = Arc::new(OutputNotices::new(output));
+        self.notices.follow(&self.output, Some(&output));
+        let (last_open, chosen) = output.choose(|id| there(&enumerator, id).ok());
+        let opened = self.open_stream(&enumerator, chosen);
+        let changed = opened.map(|(stream, buffer)| {
+            let old = self.stream.replace(stream);
+            self.output = output;
+            self.last_open = last_open;
+            let unplayed = old.and_then(|old| old.end());
+            ChangedOver { buffer, unplayed }
+        });
+        self.notices.follow(&self.output, None);
+        changed
     }
 
     /// Counts the silent frame too until the device takes its first period, which
     /// the mixer, knowing how much it wrote, leaves out.
     fn queued_frames(&mut self) -> Result<u32, AudioError> {
-        if self.notices.counts.lost(self.last_open) {
+        if self.output.lost(self.last_open) {
             return Err(AudioError::Device("the chosen device is gone".to_owned()));
         }
         let stream = self.stream()?;
@@ -757,7 +753,7 @@ impl AudioDevice for WasapiDevice {
     }
 
     fn needs_reopen(&self, went: LastTry) -> bool {
-        self.notices.counts.asks_for_another(self.last_open, went)
+        self.output.asks_for_another(self.last_open, went)
     }
 
     fn opened_on(&self) -> OpenedOn {
@@ -772,7 +768,6 @@ mod tests {
     };
 
     use super::*;
-    use verbatim_model::OutputDevice;
     use verbatim_settings::WhiteNoiseVolume;
 
     /// The device has white noise to play where the settings have a volume of it, and

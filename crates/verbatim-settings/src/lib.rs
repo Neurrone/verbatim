@@ -359,8 +359,8 @@ impl From<WrittenAudio> for AudioConfig {
 }
 
 /// What the audio device and the audio thread are made from, part of the
-/// `[audio]` section. It is given to them once, as Verbatim starts, and they
-/// never ask for it again. It goes to them whole, so a setting added here needs no
+/// `[audio]` section. It is given to them once, as Verbatim starts; the mixer can
+/// change the device and the awake time after that, each by itself. It goes to them whole, so a setting added here needs no
 /// line on the way: it is named in the section as the file has it
 /// (`WrittenAudio`, whose conversions do not compile without it), in
 /// [`nvda::SETTINGS`], in [`Settings::out_of_range`] where it is a number, and

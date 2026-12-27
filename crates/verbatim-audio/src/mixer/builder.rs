@@ -2,11 +2,12 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 use rtrb::{Producer, RingBuffer};
 use verbatim_recording::recorder::Recorder;
-use verbatim_settings::PlayerConfig;
+use verbatim_settings::{AwakeSeconds, PlayerConfig};
 
 use super::lane::Lane;
 use super::part_lane::{Controls, PartControl, PartLane, PlayedListener, RING};
@@ -39,6 +40,11 @@ pub struct MixerBuilder {
     /// The ring of the audio thread's records, while the run is recorded, and
     /// the delivery thread's event.
     recording: Option<(passes::Passes, passes::PassWriter, Arc<dyn Signal>)>,
+}
+
+/// How long a device is kept awake by `seconds` of the settings.
+pub(super) fn awake_time(seconds: AwakeSeconds) -> Duration {
+    Duration::from_secs(seconds.get().unsigned_abs().into())
 }
 
 /// Makes the mixer's device, as the settings say, on the audio thread, first.
@@ -85,7 +91,7 @@ impl MixerBuilder {
         Self {
             events,
             player: player.clone(),
-            awake: Duration::from_secs(player.awake_seconds.get().unsigned_abs().into()),
+            awake: awake_time(player.awake_seconds),
             make: Box::new(make),
             shared,
             sources: Vec::new(),
@@ -250,6 +256,7 @@ impl MixerBuilder {
         };
         let (out, ring) = RingBuffer::new(OUTBOUND);
         let (reports, reported) = RingBuffer::new(REPORTS);
+        let (tried, choices) = channel();
         let (mut audio, mut listeners) = audio_loop(&shared, awake, sources, out, &delivery, tap);
         audio.passes = passes;
         let delivery_thread = {
@@ -262,7 +269,7 @@ impl MixerBuilder {
                         start();
                     }
                     delivery::run(
-                        (ring, reported),
+                        (ring, reported, &choices),
                         &mut listeners,
                         delivery.as_ref(),
                         &waker,
@@ -279,7 +286,10 @@ impl MixerBuilder {
                     if let Some(start) = on_audio_thread {
                         start();
                     }
-                    audio_thread(audio, &mut Timed::new(make(&player), reports, delivery));
+                    audio_thread(
+                        audio,
+                        &mut Timed::new(make(&player), (reports, tried), delivery),
+                    );
                 })
         };
         let audio_thread = match audio_thread {
@@ -355,6 +365,9 @@ fn audio_thread(mut audio: AudioLoop, device: &mut Timed) {
             Pass::Wait(until, timeout) => recover::wait(device, until, timeout),
             Pass::Failed(error) => recover::failed(&mut audio, device, &error),
             Pass::Open => recover::open(&mut audio, device),
+            Pass::Device { choice, ran } => {
+                recover::change_over(&mut audio, device, choice, ran);
+            }
             Pass::Shutdown => {
                 recover::shut_down(&mut audio, device);
                 return;
@@ -366,10 +379,10 @@ fn audio_thread(mut audio: AudioLoop, device: &mut Timed) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{ClockReading, SilentDevice, SilentWake, Until};
+    use crate::{ChangedOver, ClockReading, SilentDevice, SilentWake, Until};
     use std::num::NonZeroU32;
     use verbatim_model::OutputDevice;
-    use verbatim_settings::{AwakeSeconds, Settings};
+    use verbatim_settings::Settings;
 
     /// Settings by which the device stops once it has nothing to play.
     fn never_awake() -> PlayerConfig {
@@ -420,6 +433,9 @@ mod tests {
         fn open(&mut self) -> Result<NonZeroU32, AudioError> {
             self.0.open()
         }
+        fn change_to(&mut self, output: OutputDevice) -> Result<ChangedOver, AudioError> {
+            self.0.change_to(output)
+        }
         fn queued_frames(&mut self) -> Result<u32, AudioError> {
             self.0.queued_frames()
         }
@@ -462,6 +478,9 @@ mod tests {
         } = builder;
         let (audio, _) = audio_loop(&shared, awake, sources, out, &delivery, tap);
         let dead = Box::new(Dead(SilentDevice::new()));
-        audio_thread(audio, &mut Timed::new(dead, reports, delivery));
+        audio_thread(
+            audio,
+            &mut Timed::new(dead, (reports, channel().0), delivery),
+        );
     }
 }

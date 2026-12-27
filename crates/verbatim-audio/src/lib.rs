@@ -21,7 +21,7 @@
 //!
 //! Tier: vocabulary. The audio thread is the mixer's, and its delivery thread reports playback events; each thread that plays on a source has a lane of its own. Start reading at `mixer`, then [`AudioDevice`].
 //!
-//! - A pass of the audio thread makes no allocation, takes no lock and converts nothing; a test counts its allocations over 200 passes. That thread allocates only as it makes its device, before its first pass, and where a stream opens or fails, on the recovery path.
+//! - A pass of the audio thread makes no allocation, takes no lock and converts nothing; a test counts its allocations over 200 passes. That thread allocates only as it makes its device, before its first pass, and where a stream opens or fails or another device is chosen, on the recovery path.
 //! - Everything audible, speech and sounds alike, goes through the one mixer, but the white noise that may keep a device awake, which the device plays beside it ([`AudioDevice::noise`]), so each part and index mark is reported as heard whichever synthesizer made it.
 //! - Nothing is ever told as heard that was not: a stream is opened for what wants to play only once, and what one that does not open leaves unheard ends as failed, with no mark reached (`mixer`, "The device").
 //! - Only the audio thread waits for the device, and nothing waits for the audio thread without a bound but the drop of the [`Mixer`], which Core never drops before its process ends. No push into a lane waits: one that finds it full is refused.
@@ -65,14 +65,15 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 pub use mixer::{
-    AudioTap, Lane, Mixer, MixerBuilder, NotPushed, OutputGeneration, PartControl, PartLane,
-    PassRecorder, Played, PlayedListener, RING, RoomNumber, SoundEnded, SoundListener, SourceKey,
-    records_of,
+    AudioTap, DeviceAnswer, DeviceOpened, Lane, Mixer, MixerBuilder, NotPushed, OutputGeneration,
+    PartControl, PartLane, PassRecorder, Played, PlayedListener, RING, RoomNumber, SoundEnded,
+    SoundListener, SourceKey, records_of,
 };
 pub use noise::white_noise;
 pub use output::{LastOpen, LastTry, OpenedOn, OutputNotices};
 pub use silent::{SilentDevice, SilentWake};
 pub use sound::{Sound, SoundId};
+use verbatim_model::OutputDevice;
 pub use wav::{SoundClosed, SoundRecorder};
 
 /// The sample rate and channels of interleaved audio, neither of them zero: of
@@ -182,6 +183,16 @@ pub struct ClockReading {
     pub age: Duration,
 }
 
+/// What changing over to another output device gave ([`AudioDevice::change_to`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChangedOver {
+    /// How many frames the new stream's buffer holds.
+    pub buffer: NonZeroU32,
+    /// How many frames the stream before still held as it was stopped, which are
+    /// never played on it; `None` where none was open, or it could no longer say.
+    pub unplayed: Option<u32>,
+}
+
 /// Wakes a device's [`AudioDevice::wait`] early, from any thread.
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
@@ -271,6 +282,17 @@ pub trait AudioDevice {
     /// [`AudioError::Device`] when no stream opened, for whatever reason.
     fn open(&mut self) -> Result<NonZeroU32, AudioError>;
 
+    /// Opens a stream on `output`, or on the default device while that is not there,
+    /// as [`open`](Self::open) does, and only once it has opened lets go of the one
+    /// before: `output` is then the device this is made for. The old one plays what it
+    /// holds meanwhile.
+    ///
+    /// # Errors
+    ///
+    /// [`AudioError::Device`] when no stream opened. Nothing has then changed: the
+    /// stream before goes on, if one is open, and every notice is judged as it was.
+    fn change_to(&mut self, output: OutputDevice) -> Result<ChangedOver, AudioError>;
+
     /// Frames written but not yet played.
     ///
     /// # Errors
@@ -330,7 +352,7 @@ pub trait AudioDevice {
     }
 
     /// Which device the last [`open`](Self::open) was for, whether or not it
-    /// succeeded: read after one that did, for the log and the recording alone. By
+    /// succeeded, or the last [`change_to`](Self::change_to) that did: read after one that did, for the log and the recording alone. By
     /// default the default one, for a device that is the only one.
     fn opened_on(&self) -> OpenedOn {
         OpenedOn::Default

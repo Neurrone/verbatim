@@ -1940,6 +1940,7 @@ dependencies = [
 name = "verbatim-audio-wasapi"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
  "verbatim-audio",
  "verbatim-log",
  "verbatim-model",

@@ -6,7 +6,10 @@ use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use verbatim_audio::{AudioDevice, AudioError, ClockReading, LastTry, OpenedOn, Until};
+use verbatim_audio::{
+    AudioDevice, AudioError, ChangedOver, ClockReading, LastTry, OpenedOn, Until,
+};
+use verbatim_model::OutputDevice;
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows::Win32::System::Threading::GetSystemTimes;
@@ -187,6 +190,13 @@ impl<D: AudioDevice> Logged<D> {
 impl<D: AudioDevice> AudioDevice for Logged<D> {
     fn open(&mut self) -> Result<NonZeroU32, AudioError> {
         self.logged(D::open, |buffer| format!("open: {buffer:?}"))
+    }
+
+    fn change_to(&mut self, output: OutputDevice) -> Result<ChangedOver, AudioError> {
+        self.logged(
+            |device| device.change_to(output),
+            |changed| format!("change over: {changed:?}"),
+        )
     }
 
     fn queued_frames(&mut self) -> Result<u32, AudioError> {

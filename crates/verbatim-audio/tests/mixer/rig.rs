@@ -1,9 +1,8 @@
 //! The rig: a device the test plays by hand, the mixer on it, and what the
 //! mixer told.
 
-use std::alloc::{GlobalAlloc, Layout, System};
-use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
+use std::cell::RefCell;
+use std::collections::{BTreeSet, VecDeque};
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -11,62 +10,16 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{
-    AudioDevice, AudioError, AudioTap, ClockReading, DeviceEvents, Lane, LastOpen, LastTry, Mixer,
-    MixerBuilder, OpenedOn, OutputGeneration, OutputNotices, PartControl, PartLane, PassRecorder,
-    PcmFormat, Played, RoomNumber, SoundEnded, SoundRecorder, Until, Waker,
+    AudioDevice, AudioError, AudioTap, ChangedOver, ClockReading, DeviceAnswer, DeviceEvents,
+    DeviceOpened, Lane, LastOpen, LastTry, Mixer, MixerBuilder, OpenedOn, OutputGeneration,
+    OutputNotices, PartControl, PartLane, PassRecorder, PcmFormat, Played, RoomNumber, SoundEnded,
+    SoundRecorder, Until, Waker,
 };
 use verbatim_model::{OutputDevice, SpeechMark, UtteranceEnding, UtteranceId};
 use verbatim_settings::{AwakeSeconds, PlayerConfig};
 
+use crate::followed::Followed;
 use crate::sounds::{assert_frames, level};
-
-/// Counts every allocation and free made on each thread, so the audio
-/// thread's own can be read on it ([`ManualDevice`] copies them at each
-/// write and wait).
-struct Counting;
-
-thread_local! {
-    static ALLOCATIONS: Cell<(u64, u64)> = const { Cell::new((0, 0)) };
-}
-
-fn count(made: u64, released: u64) {
-    let _ = ALLOCATIONS.try_with(|counts| {
-        let (allocations, frees) = counts.get();
-        counts.set((allocations + made, frees + released));
-    });
-}
-
-// SAFETY: every call is passed on to the system allocator unchanged; the
-// counting touches only a constant-initialized thread-local, which never
-// allocates.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        count(1, 0);
-        // SAFETY: as the caller's contract for `alloc`.
-        unsafe { System.alloc(layout) }
-    }
-
-    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        count(0, 1);
-        // SAFETY: as the caller's contract for `dealloc`.
-        unsafe { System.dealloc(ptr, layout) }
-    }
-
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        count(1, 0);
-        // SAFETY: as the caller's contract for `alloc_zeroed`.
-        unsafe { System.alloc_zeroed(layout) }
-    }
-
-    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        count(1, 1);
-        // SAFETY: as the caller's contract for `realloc`.
-        unsafe { System.realloc(ptr, layout, new_size) }
-    }
-}
-
-#[global_allocator]
-static ALLOCATOR: Counting = Counting;
 
 /// One frame per millisecond, mono: small numbers that make positions easy to
 /// follow. A source may then hold 80 frames unplayed.
@@ -78,10 +31,11 @@ const BUFFER: NonZeroU32 = NonZeroU32::new(10).unwrap();
 pub(super) const WAIT: Duration = Duration::from_secs(5);
 
 /// The ID of the device that [`ManualDevice::choosing`] chooses.
-const CHOSEN: &str = "headphones";
+pub(super) const CHOSEN: &str = "headphones";
 
-fn chosen() -> OutputDevice {
-    OutputDevice::Chosen(CHOSEN.to_owned())
+/// The device of the ID `id`, chosen.
+pub(super) fn chosen(id: &str) -> OutputDevice {
+    OutputDevice::Chosen(id.to_owned())
 }
 
 /// What an open that has begun does.
@@ -131,6 +85,8 @@ pub(super) struct DeviceState {
     pub(super) wait_limits: Vec<(Until, Duration)>,
     /// How many times the mixer has opened the device.
     pub(super) opens: u32,
+    /// How many times it has asked for another output device.
+    pub(super) changes: u32,
     /// Whether an open that has begun returns.
     opening: Opening,
     /// Whether it plays white noise, as the mixer last said.
@@ -163,9 +119,9 @@ pub(super) struct ManualDevice {
     /// The output device chosen.
     pub(super) output: OutputDevice,
     /// What the system has told of the devices.
-    pub(super) notices: Arc<OutputNotices>,
-    /// The chosen device is there.
-    pub(super) chosen_there: Arc<AtomicBool>,
+    pub(super) notices: Followed,
+    /// The devices that are there beside the default one.
+    pub(super) there: Arc<Mutex<BTreeSet<&'static str>>>,
     pub(super) last_open: Arc<Mutex<LastOpen>>,
     /// The next poll fails, as a device that was unplugged does.
     pub(super) fail: Arc<AtomicBool>,
@@ -218,9 +174,9 @@ impl ManualDevice {
     /// A device for the chosen one, [`CHOSEN`], which is there or not.
     pub(super) fn choosing(there: bool) -> Self {
         Self {
-            notices: Arc::new(OutputNotices::new(chosen())),
-            output: chosen(),
-            chosen_there: Arc::new(AtomicBool::new(there)),
+            notices: Followed::of(chosen(CHOSEN)),
+            output: chosen(CHOSEN),
+            there: Arc::new(Mutex::new(there.then_some(CHOSEN).into_iter().collect())),
             clockless: true,
             ..Self::default()
         }
@@ -229,17 +185,56 @@ impl ManualDevice {
     /// The chosen device is unplugged, and Windows' callback tells of it, waking the
     /// mixer: a stream on it has failed.
     pub(super) fn take_chosen(&self) {
-        self.chosen_there.store(false, Ordering::SeqCst);
-        assert!(self.notices.unavailable(CHOSEN));
+        assert!(self.take(CHOSEN));
+    }
+
+    /// The device `id` is unplugged, as [`take_chosen`](Self::take_chosen) has it.
+    /// Returns whether it is one the mixer chose.
+    pub(super) fn take(&self, id: &'static str) -> bool {
+        self.there.lock().unwrap().remove(id);
+        let told = self.notices.each(|of| of.unavailable(id));
         self.play(0);
+        told
     }
 
     /// The chosen device is plugged in, and Windows' callback tells of it, waking
     /// the mixer.
     pub(super) fn return_chosen(&self) {
-        self.chosen_there.store(true, Ordering::SeqCst);
-        assert!(self.notices.available(CHOSEN));
+        assert!(self.plug_in(CHOSEN));
+    }
+
+    /// The device `id` is plugged in, as [`return_chosen`](Self::return_chosen) has it.
+    /// Returns whether it is one the mixer chose.
+    pub(super) fn plug_in(&self, id: &'static str) -> bool {
+        self.there.lock().unwrap().insert(id);
+        let told = self.notices.each(|of| of.available(id));
         self.play(0);
+        told
+    }
+
+    /// Which device `of` has opened now.
+    fn look(&self, of: &OutputNotices) -> LastOpen {
+        of.choose(|id| self.there.lock().unwrap().contains(id).then_some(()))
+            .0
+    }
+
+    /// Counts an open that begins as `count` does, and stands until it may return.
+    fn begin_open(&self, count: impl FnOnce(&mut DeviceState)) -> Result<NonZeroU32, AudioError> {
+        {
+            let (state, condvar) = &*self.state;
+            let mut state = state.lock().unwrap();
+            count(&mut state);
+            // For `wait_opened`, which waits on the same condition variable.
+            condvar.notify_all();
+            let (_state, wait) = condvar
+                .wait_timeout_while(state, WAIT, |state| matches!(state.opening, Opening::Held))
+                .unwrap();
+            assert!(!wait.timed_out(), "the test lets the open return");
+        }
+        match self.open_failures.lock().unwrap().pop_front() {
+            Some(why) => Err(AudioError::Device(why.to_owned())),
+            None => Ok(BUFFER),
+        }
     }
 
     /// The device is unplugged: the mixer's next look at it fails.
@@ -328,7 +323,7 @@ impl ManualDevice {
     /// Records the calling thread's allocations and frees, on the audio
     /// thread.
     fn count_allocations(&self) {
-        let (allocations, frees) = ALLOCATIONS.with(Cell::get);
+        let (allocations, frees) = crate::allocations::made();
         self.allocations.0.store(allocations, Ordering::SeqCst);
         self.allocations.1.store(frees, Ordering::SeqCst);
     }
@@ -416,29 +411,40 @@ impl DeviceEvents for ManualDevice {
 
 impl AudioDevice for ManualDevice {
     fn open(&mut self) -> Result<NonZeroU32, AudioError> {
-        let there = self.chosen_there.load(Ordering::SeqCst);
-        *self.last_open.lock().unwrap() = self.notices.choose(|_| there.then_some(())).0;
-        {
-            let (state, condvar) = &*self.state;
-            let mut state = state.lock().unwrap();
+        *self.last_open.lock().unwrap() = self.look(&self.notices.in_use());
+        self.begin_open(|state| {
             state.queued = 0;
             state.stream = Stream::Stopped;
             state.opens += 1;
-            // For `wait_opened`, which waits on the same condition variable.
-            condvar.notify_all();
-            let (_state, wait) = condvar
-                .wait_timeout_while(state, WAIT, |state| matches!(state.opening, Opening::Held))
-                .unwrap();
-            assert!(!wait.timed_out(), "the test lets the open return");
-        }
-        match self.open_failures.lock().unwrap().pop_front() {
-            Some(why) => Err(AudioError::Device(why.to_owned())),
-            None => Ok(BUFFER),
-        }
+        })
+    }
+
+    /// The old stream plays on, by [`play`](Self::play), until the open returns.
+    fn change_to(&mut self, output: OutputDevice) -> Result<ChangedOver, AudioError> {
+        self.count_allocations();
+        let new = Arc::new(OutputNotices::new(output));
+        let old = self.notices.in_use();
+        *self.notices.0.lock().unwrap() = vec![Arc::clone(&old), Arc::clone(&new)];
+        let last = self.look(&new);
+        let opened = self.begin_open(|state| state.changes += 1);
+        let stays = if opened.is_ok() {
+            new
+        } else {
+            Arc::clone(&old)
+        };
+        *self.notices.0.lock().unwrap() = vec![stays];
+        let buffer = opened?;
+        let was = std::mem::replace(&mut *self.last_open.lock().unwrap(), last);
+        let failed = self.fail.swap(false, Ordering::SeqCst) || old.lost(was);
+        let mut state = self.state.0.lock().unwrap();
+        state.stream = Stream::Stopped;
+        let queued = std::mem::take(&mut state.queued);
+        let unplayed = (!failed).then_some(queued);
+        Ok(ChangedOver { buffer, unplayed })
     }
 
     fn queued_frames(&mut self) -> Result<u32, AudioError> {
-        let lost = self.notices.lost(*self.last_open.lock().unwrap());
+        let lost = self.notices.in_use().lost(*self.last_open.lock().unwrap());
         if self.fail.swap(false, Ordering::SeqCst) || lost {
             return Err(AudioError::Device("the device was unplugged".to_owned()));
         }
@@ -508,6 +514,7 @@ impl AudioDevice for ManualDevice {
 
     fn needs_reopen(&self, went: LastTry) -> bool {
         self.notices
+            .in_use()
             .asks_for_another(*self.last_open.lock().unwrap(), went)
     }
 
@@ -834,6 +841,14 @@ impl Harness {
         played.expect("the lane takes it");
     }
 
+    /// Chooses the output device `output`. What it gives is told what became of it.
+    pub(super) fn choose(&mut self, output: OutputDevice) -> Receiver<DeviceOpened> {
+        let (answer, answered) = answer();
+        let taken = self.sounds.change_device(output, answer);
+        taken.expect("the lane takes it");
+        answered
+    }
+
     /// The next sound's end is `id`'s, as `ending`.
     pub(super) fn sound_ends(&self, id: u64, ending: UtteranceEnding) {
         let sound = UtteranceId(id);
@@ -931,6 +946,18 @@ pub(super) fn play(device: &ManualDevice, frames: u32) {
         state.woken = true;
         condvar.notify_all();
     }
+}
+
+/// An answer to a chosen device, and where it is told.
+pub(super) fn answer() -> (DeviceAnswer, Receiver<DeviceOpened>) {
+    let (tell, answered) = mpsc::channel();
+    let answer = DeviceAnswer::new(move |opened| {
+        // The audio thread may answer none: the test then finds no answer.
+        if std::thread::current().name() != Some("verbatim-audio") {
+            let _ = tell.send(opened);
+        }
+    });
+    (answer, answered)
 }
 
 /// The ending of a sound no device could play.
