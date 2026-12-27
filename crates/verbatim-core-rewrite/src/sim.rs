@@ -1,5 +1,5 @@
-//! The readers' tells and answers that Core's rig gives the reducer, and
-//! the controls they are about, shared with the tests of Core's shell
+//! The readers' tells and answers that Core's rig gives the reducer, the
+//! controls they are about, and the keys pressed, shared with the tests of Core's shell
 //! that drive the real reducer to the same records, so each is built in
 //! one place.
 //!
@@ -33,9 +33,11 @@
 //! - Asked to restore Core and the readers from their saved forms at each quiet
 //!   turn, a second replay says and answers what the first did (`checks`).
 
+use verbatim_model::KeySeq;
 use verbatim_model::Role;
 use verbatim_model::objects::RuntimeId;
 use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::stroke::{HeldStroke, SentTransition, Stroke};
 use verbatim_protocol::peer::batch::{Done, Results, StepOutcome};
 use verbatim_protocol::peer::message::{Answer, ListenerResult, OutpostResult, Spent};
 use verbatim_protocol::peer::walk_answers::{
@@ -43,10 +45,87 @@ use verbatim_protocol::peer::walk_answers::{
 };
 use verbatim_protocol::peer::{
     FromListener, FromOutpost, NodeRef, Outcome, PropertyRead, PropertyReads, PropertySet,
-    ReaderChecked, ReaderTold, ReaderUiaFocusTell, RequestNumber, fixtures,
+    ReaderChecked, ReaderTold, ReaderUiaFocusTell, RequestNumber, Time, fixtures,
 };
 
+use crate::commands::Resolved;
 use crate::features::{EnteredRead, FocusAloneRead, FocusedRead};
+use crate::probe::Job;
+use crate::{Goes, Input, KeySpeech, Press};
+
+/// The stroke of the key `vk`.
+const fn stroke(vk: u16) -> Stroke {
+    Stroke {
+        vk,
+        scan_code: 0,
+        extended: false,
+        sequence: 0,
+    }
+}
+
+/// The press of the key `key` at `at`, which the hook held.
+pub(crate) fn held(key: u16, at: Time) -> Press {
+    let held = HeldStroke {
+        stroke: stroke(key),
+        modifiers: Vec::new(),
+    };
+    Press::new(
+        KeySeq::new(u64::from(key)),
+        Goes::held(held),
+        at,
+        KeySpeech::Untouched,
+        false,
+    )
+}
+
+/// The press or release of the key `vk`, which the hook deferred.
+pub(crate) fn deferred(vk: u16, pressed: bool) -> Input {
+    Input::Deferred {
+        stroke: stroke(vk),
+        pressed,
+        key: pressed.then(|| KeySeq::new(u64::from(vk))),
+    }
+}
+
+/// A press at `at` that no key is held for, which runs `job`.
+#[must_use]
+pub fn unheld(job: Job, at: Time) -> Input {
+    let press = Press::new(
+        KeySeq::new(9),
+        Goes::NOT_NOW,
+        at,
+        KeySpeech::Untouched,
+        false,
+    );
+    Input::Pressed(press, Resolved::Runs(job.into()))
+}
+
+/// Down, which the hook held at `at`, whose job ends only long after the test,
+/// then Control's press and release, deferred behind it; and those three as
+/// Core has them unsent then, in order.
+#[must_use]
+pub fn unsent_keys(at: Time) -> ([Input; 3], [SentTransition; 3]) {
+    const DOWN: u16 = 0x28;
+    const CONTROL: u16 = 0x11;
+    let waits = Job::new("waits", |mut cx| async move {
+        cx.sleep(std::time::Duration::from_mins(1)).await;
+        Ok(())
+    });
+    let inputs = [
+        Input::Pressed(held(DOWN, at), Resolved::Runs(waits.into())),
+        deferred(CONTROL, true),
+        deferred(CONTROL, false),
+    ];
+    let control = |pressed| SentTransition::Deferred {
+        stroke: stroke(CONTROL),
+        pressed,
+    };
+    let down = SentTransition::Held(HeldStroke {
+        stroke: stroke(DOWN),
+        modifiers: Vec::new(),
+    });
+    (inputs, [down, control(true), control(false)])
+}
 
 /// A reader's answer of `steps`, in order.
 #[must_use]

@@ -10,6 +10,8 @@ use verbatim_core_rewrite::commands::Pressed;
 use verbatim_core_rewrite::{Span, probe};
 use verbatim_model::synth::{RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId};
 use verbatim_model::{Earcon, Message};
+use verbatim_protocol::peer::RequestNumber;
+use verbatim_protocol::peer::fixtures::request;
 use verbatim_recording::recorder::testing::by;
 use verbatim_speech::{ActiveTheme, Renderer};
 

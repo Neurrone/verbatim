@@ -250,9 +250,7 @@ fn a_programs_focus_whose_text_selection_is_not_read_is_not_committed() {
 /// nothing is cut for it.
 #[test]
 fn a_synthesizer_not_started_is_said_once_after_the_recordings_announcement() {
-    let mut rig = unanswered();
-    rig.reducer
-        .announce_recording(verbatim_model::Message::RecordingEnabled);
+    let mut rig = unanswered_announcing(Some(verbatim_model::Message::RecordingEnabled));
     rig.listening();
     rig.step(super::effects::runs(fixtures::request(1), ids::ESPEAK))
         .nothing();
@@ -321,7 +319,19 @@ fn core_asks_first_and_once_for_the_chosen_synthesizer_and_the_two_it_falls_back
 
 /// Core with `OneCore` chosen, whose ask for it is not yet answered.
 fn unanswered() -> Rig {
-    let mut rig = Rig::starting_pooled(choosing(Some(ids::ONECORE), &[]));
+    unanswered_announcing(None)
+}
+
+/// The same, with the recording's `announcement` owed.
+fn unanswered_announcing(announcement: Option<verbatim_model::Message>) -> Rig {
+    let mut rig = Rig::starting(crate::ReducerStart {
+        settings: verbatim_settings::Settings {
+            speech: choosing(Some(ids::ONECORE), &[]),
+            ..verbatim_settings::Settings::default()
+        },
+        announcement,
+        ..crate::ReducerStart::of_test()
+    });
     rig.synthesizer = super::rig::Synthesizer::Awaited;
     rig.pool_up("apply speech onecore, espeak")
 }

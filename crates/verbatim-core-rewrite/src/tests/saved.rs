@@ -4,21 +4,20 @@
 
 mod filled;
 
-use std::num::NonZeroU32;
 use std::sync::Arc;
 use std::time::Duration;
 
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{Time, fixtures};
 
+use super::APP;
 use super::effects::{at, plan};
 use super::focus::{entered, gained, held, live};
 use super::inputs::{activated, ask, first, gains, joined, reacted};
 use super::rig::{Did, Rig, stray};
-use super::{APP, INTEGRITY, OWN};
 use crate::machinery::harness::{ControlInput, Reply};
 use crate::probe::{self, Job};
-use crate::{Busy, Drain, Input, Integrity, Pressed, Reducer, Restoring, Saved};
+use crate::{Busy, Drain, Input, Pressed, Reducer, ReducerStart, Restoring, Saved};
 
 /// What a test's restore supplies: the rig's stray, and a sink no test
 /// reads.
@@ -71,15 +70,7 @@ fn core_restored_at_a_quiet_turn_saves_the_same_and_goes_on_as_the_core_it_was_s
 
 #[test]
 fn a_job_queued_refuses_quiet() {
-    let integrity = Integrity::Level(INTEGRITY);
-    let reducer = Reducer::new(
-        Time(0),
-        verbatim_settings::Settings::default(),
-        OWN,
-        NonZeroU32::MIN,
-        integrity,
-        None,
-    );
+    let reducer = Reducer::new(Time(0), ReducerStart::of_test());
     let refused = reducer.quiet().expect_err("its first job is queued");
     assert_eq!(refused.busy(), [Busy::Queued]);
 }

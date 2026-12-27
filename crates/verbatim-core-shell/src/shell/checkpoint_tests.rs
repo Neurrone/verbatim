@@ -5,9 +5,8 @@
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 
-use verbatim_core_rewrite::{Input, Reducer, Restoring, Saved, Unsaved};
-use verbatim_model::Pid;
-use verbatim_protocol::peer::{ProcessRun, Time};
+use verbatim_core_rewrite::{Input, Reducer, ReducerStart, Restoring, Saved, Unsaved};
+use verbatim_protocol::peer::Time;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Checkpoint, Kind, Part};
 use verbatim_recording::memory::Memory;
@@ -70,12 +69,11 @@ impl Steps for Quietly {
         panic!("this test steps no reducer: {input:?}")
     }
 
-    fn next_due(&self) -> Option<verbatim_core_rewrite::Wake> {
-        None
-    }
-
-    fn hook_view(&self) -> Option<verbatim_model::HookForeground> {
-        None
+    fn after(&self) -> crate::After {
+        crate::After {
+            next_due: None,
+            hook: None,
+        }
     }
 
     fn voice_volume(&self) -> Option<verbatim_config::SoundVolume> {
@@ -162,18 +160,7 @@ fn a_root_part_restores_core_to_the_same_saved_form() {
     let memory = memory();
     let shell =
         super::super::tests::detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
-    let own = ProcessRun {
-        pid: Pid::of::<4>(),
-        created: 1,
-    };
-    let mut reducer = Reducer::new(
-        Time(1_000),
-        verbatim_config::Settings::default(),
-        own,
-        NonZeroU32::MIN,
-        verbatim_core_rewrite::Integrity::Level(0x2000),
-        None,
-    );
+    let mut reducer = Reducer::new(Time(1_000), ReducerStart::of_test());
     let _effects = reducer.step(Input::Time, Time(1_000));
     let saved = reducer
         .saved()
@@ -233,12 +220,8 @@ impl Steps for Failing {
         Ok((verbatim_core_rewrite::Stepped::made(effects, end), now))
     }
 
-    fn next_due(&self) -> Option<verbatim_core_rewrite::Wake> {
-        self.reducer.next_due()
-    }
-
-    fn hook_view(&self) -> Option<verbatim_model::HookForeground> {
-        self.reducer.hook_view()
+    fn after(&self) -> crate::After {
+        self.reducer.after()
     }
 
     fn voice_volume(&self) -> Option<verbatim_config::SoundVolume> {
@@ -278,19 +261,8 @@ fn a_failed_attempt_is_not_made_again_at_the_turn_its_error_sound_wakes() {
     let memory = memory();
     let mut shell =
         super::super::tests::detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
-    let own = ProcessRun {
-        pid: Pid::of::<4>(),
-        created: 1,
-    };
     let mut failing = Failing {
-        reducer: Reducer::new(
-            Time(1_000),
-            verbatim_config::Settings::default(),
-            own,
-            NonZeroU32::MIN,
-            verbatim_core_rewrite::Integrity::Level(0x2000),
-            None,
-        ),
+        reducer: Reducer::new(Time(1_000), ReducerStart::of_test()),
         attempts: std::cell::Cell::new(0),
         errors: 0,
     };

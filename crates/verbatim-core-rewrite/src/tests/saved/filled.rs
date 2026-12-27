@@ -368,11 +368,12 @@ fn a_listeners_registration_out() {
 #[test]
 fn the_messages_owed_and_core_ready() {
     let owed = || {
-        let mut rig = Rig::starting_pooled(SpeechConfig::default());
+        let mut rig = Rig::starting(crate::ReducerStart {
+            announcement: Some(verbatim_model::Message::RecordingVideoEnabled),
+            ..crate::ReducerStart::of_test()
+        });
         rig.synthesizer = crate::tests::rig::Synthesizer::Awaited;
         let mut rig = rig.pool_up("apply speech espeak, onecore");
-        rig.reducer
-            .announce_recording(verbatim_model::Message::RecordingVideoEnabled);
         rig.listening();
         rig.step(crate::tests::effects::runs(fixtures::request(1), "onecore"))
             .nothing();

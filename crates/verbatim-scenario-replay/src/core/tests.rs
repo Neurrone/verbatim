@@ -8,7 +8,7 @@ use verbatim_recording::recorder::testing::by;
 use verbatim_windows_calls::api::route::Route;
 
 use verbatim_config::Settings;
-use verbatim_core_rewrite::{Effect, Input, Integrity, Open, Reducer, ToChild};
+use verbatim_core_rewrite::{Effect, Input, Open, Reducer, ReducerStart, ToChild};
 use verbatim_core_shell_logic::child::{Carried, FromChild};
 use verbatim_core_shell_logic::outside::Outside as _;
 use verbatim_core_shell_logic::serve::Shell;
@@ -343,18 +343,7 @@ fn a_replayed_readers_message_is_taken_in_place_of_the_recorded_one() {
 
 /// The open pipe of a new Core's listener, which tells `core` of its drop.
 fn listener_pipe(core: &Core) -> Open {
-    let own = ProcessRun {
-        pid: Pid::of::<7>(),
-        created: 1,
-    };
-    let mut reducer = Reducer::new(
-        Time(0),
-        verbatim_config::Settings::default(),
-        own,
-        NonZeroU32::MIN,
-        Integrity::Unreadable,
-        None,
-    );
+    let mut reducer = Reducer::new(Time(0), ReducerStart::of_test());
     let effects = reducer.step(Input::Time, Time(0)).into_effects();
     let ticket = effects.into_iter().find_map(|effect| {
         if let Effect::Launch(ticket, _) = effect {

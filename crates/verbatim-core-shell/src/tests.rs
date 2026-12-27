@@ -10,7 +10,7 @@ use verbatim_core_rewrite::commands::hook_gestures;
 use verbatim_core_rewrite::commands::{Refused, Resolved};
 use verbatim_core_rewrite::{
     ChildKind, DumpAnswer, Effect, FocusWindowRead, Idleness, InUse, Input, Integrity, KeySpeech,
-    LaunchTicket, Peer, Press, Reducer, Reply, StartWindow, ToChild, WindowRead, sim,
+    LaunchTicket, Peer, Press, Reducer, ReducerStart, Reply, StartWindow, ToChild, WindowRead, sim,
 };
 use verbatim_core_shell_logic::act::Acted;
 use verbatim_core_shell_logic::child::FromChild;
@@ -81,23 +81,12 @@ impl Wiring {
     /// The hook as the default settings start it, on the desktop layout,
     /// and a new reducer.
     fn new() -> Self {
-        let own = ProcessRun {
-            pid: Pid::of::<4>(),
-            created: 1,
-        };
         Self {
             machine: TestMachine::new(
                 DecisionConfig::default(),
                 hook_gestures(&verbatim_config::Settings::default()),
             ),
-            reducer: Reducer::new(
-                Time(1_000),
-                verbatim_config::Settings::default(),
-                own,
-                std::num::NonZeroU32::MIN,
-                verbatim_core_rewrite::Integrity::Level(0x2000),
-                None,
-            ),
+            reducer: Reducer::new(Time(1_000), ReducerStart::of_test()),
             last_key: KeySeq::NONE_YET,
         }
     }
@@ -638,14 +627,12 @@ fn a_caret_key_in_an_edit_field_core_committed_is_held() {
         woken: VecDeque::new(),
         asked: Vec::new(),
     };
-    let mut reducer = Reducer::new(
-        Time(1_000),
-        verbatim_config::Settings::default(),
-        OWN,
-        std::num::NonZeroU32::MIN,
-        Integrity::Level(CORES_LEVEL),
-        None,
-    );
+    let start = ReducerStart {
+        own: OWN,
+        own_integrity: Integrity::Level(CORES_LEVEL),
+        ..ReducerStart::of_test()
+    };
+    let mut reducer = Reducer::new(Time(1_000), start);
     started(unrecorded(), |mut turn| {
         verbatim_core_shell_logic::serve::begin(&mut reducer, &mut world, &mut turn)
     })

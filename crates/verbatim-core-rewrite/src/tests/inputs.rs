@@ -3,9 +3,9 @@
 
 use std::sync::mpsc::channel;
 
+use verbatim_model::WindowHandle;
 use verbatim_model::objects::{HeldIds, MsaaIds, Probe, ProviderAnswer};
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::{KeySeq, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, ReaderCaretAt, Results, StepOutcome, Subject, Vitals};
 use verbatim_protocol::peer::walk_answers::{ReaderCrossingWalkEnd, ReaderPathAnswer};
 use verbatim_protocol::peer::window::WindowFacts;
@@ -19,11 +19,10 @@ use verbatim_protocol::peer::{
 use super::effects::{Reply, Said, at, plan};
 use super::rig::{Did, Rig, stray};
 use super::{APP, CHILD, keys};
-use crate::commands::Resolved;
 use crate::features::{DescriptionRead, NameRead, StatesRead, ValueRead};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::{Focused, Job};
-use crate::{AppOutpost, Cx, GaveUp, InUse, Input, KeySpeech, Peer, Press};
+use crate::{AppOutpost, Cx, GaveUp, InUse, Input, Peer};
 
 impl Rig {
     /// Runs a probe that never waits.
@@ -738,14 +737,7 @@ pub(super) fn caret_key<F: Future<Output = Result<(), GaveUp>> + 'static>(
 /// A press that no key is held for.
 #[track_caller]
 pub(super) fn unheld(rig: &mut Rig, job: Job) -> Did {
-    let press = Press::new(
-        KeySeq::new(9),
-        crate::Goes::NOT_NOW,
-        rig.now,
-        KeySpeech::Untouched,
-        false,
-    );
-    rig.step(Input::Pressed(press, Resolved::Runs(job.into())))
+    rig.step(crate::sim::unheld(job, rig.now))
 }
 
 /// A probe that only says `text`.

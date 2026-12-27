@@ -11,17 +11,17 @@ use verbatim_model::objects::FollowGroup;
 use verbatim_model::{Earcon, GestureId, KeySeq, Origin, SpeechMark, TraceId, UtteranceId};
 use verbatim_protocol::peer::{EventKind, Time, fixtures};
 
+use super::APP;
 use super::drain::{accepts, ids, reads, win};
 use super::effects::{at, plan};
 use super::front::focus;
 use super::inputs::{activated, says};
 use super::rig::{Did, Rig};
-use super::{APP, OWN};
 use crate::commands::{Refused, Resolved};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::{
-    ControlInput, Cx, Decision, Effect, GaveUp, Input, KeySpeech, Peer, Press, Reducer, Reply,
-    Speech, SpeechProgress,
+    ControlInput, Cx, Decision, Effect, GaveUp, Input, KeySpeech, Peer, Press, Reducer,
+    ReducerStart, Reply, Speech, SpeechProgress,
 };
 
 /// Core, as the rig's guardian ran it.
@@ -295,14 +295,7 @@ fn a_marks_job_names_the_trace_its_utterance_was_said_on() {
 
 /// A new Core, which has stepped nothing.
 fn started() -> Reducer {
-    Reducer::new(
-        Time(0),
-        verbatim_settings::Settings::default(),
-        OWN,
-        NonZeroU32::MIN,
-        crate::Integrity::Level(super::INTEGRITY),
-        None,
-    )
+    Reducer::new(Time(0), ReducerStart::of_test())
 }
 
 /// Core asks for its synthesizer before anything else, then plays the start

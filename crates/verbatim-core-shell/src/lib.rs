@@ -50,7 +50,7 @@ pub mod speech;
 pub mod windows;
 
 pub use verbatim_core_shell_logic::serve::{
-    Lost, Shell, Steps, Taken, ThreadName, Waits, serve, serve_to_end, steps,
+    After, Lost, Shell, Steps, Taken, ThreadName, Waits, serve, serve_to_end, steps,
 };
 
 /// Why Core's process ends, but for its exit, which ends it itself

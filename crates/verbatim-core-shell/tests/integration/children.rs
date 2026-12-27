@@ -207,12 +207,11 @@ impl verbatim_core_shell::Steps for NoKeys {
         panic!("these tests step no reducer: {input:?}")
     }
 
-    fn next_due(&self) -> Option<Wake> {
-        None
-    }
-
-    fn hook_view(&self) -> Option<verbatim_model::HookForeground> {
-        None
+    fn after(&self) -> verbatim_core_shell::After {
+        verbatim_core_shell::After {
+            next_due: None,
+            hook: None,
+        }
     }
 
     fn voice_volume(&self) -> Option<verbatim_config::SoundVolume> {

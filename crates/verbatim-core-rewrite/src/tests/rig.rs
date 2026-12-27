@@ -4,7 +4,6 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
-use std::num::NonZeroU32;
 use std::panic::Location;
 use std::rc::Rc;
 use std::time::Duration;
@@ -28,7 +27,9 @@ use super::{APP, OWN, WATCHES_OWN};
 use crate::machinery::reducer::SILENT_FOR;
 use crate::machinery::tickets::{Wake, after};
 use crate::probe::{self, Nothing};
-use crate::{AppOutpost, Decision, Defect, InUse, Input, LaunchTicket, Leaving, Peer, Reducer};
+use crate::{
+    AppOutpost, Decision, Defect, InUse, Input, LaunchTicket, Leaving, Peer, Reducer, ReducerStart,
+};
 
 /// The run of process `pid`, created first: every run a test names but
 /// where two runs of one process are told apart.
@@ -206,7 +207,11 @@ impl Rig {
 
     /// The same, with speech's settings `speech`.
     fn speaking_at(own: crate::Integrity, speech: SpeechConfig) -> Self {
-        let mut rig = Self::starting(own, file_with(speech));
+        let mut rig = Self::starting(ReducerStart {
+            settings: file_with(speech),
+            own_integrity: own,
+            ..ReducerStart::of_test()
+        });
         rig.unopenable.insert(OWN.pid.get());
         let did = [
             ASKS_SPEECH,
@@ -296,7 +301,10 @@ impl Rig {
 
     /// Core before its first step, with the settings file `file`.
     pub(super) fn starting_from(file: verbatim_settings::Settings) -> Self {
-        Self::starting(crate::Integrity::Level(super::INTEGRITY), file)
+        Self::starting(ReducerStart {
+            settings: file,
+            ..ReducerStart::of_test()
+        })
     }
 
     /// Core's first step, which asks speech for its synthesizers as `asks`
@@ -320,9 +328,12 @@ impl Rig {
         rig
     }
 
-    fn starting(own: crate::Integrity, file: verbatim_settings::Settings) -> Self {
+    /// Core before its first step, started from `start`, its own process
+    /// [`OWN`].
+    pub(super) fn starting(start: ReducerStart) -> Self {
+        let start = ReducerStart { own: OWN, ..start };
         Self {
-            reducer: Reducer::new(Time(0), file, OWN, NonZeroU32::MIN, own, None),
+            reducer: Reducer::new(Time(0), start),
             now: Time(0),
             peers: BTreeMap::new(),
             asked: Vec::new(),

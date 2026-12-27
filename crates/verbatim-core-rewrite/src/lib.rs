@@ -504,8 +504,8 @@ pub use machinery::named::ChangedProperty;
 pub use machinery::queue::{Asks, Entry, Path, Unsaid, WaitPoint};
 pub use machinery::reducer::{
     AskedRequest, Busy, Decision, Defect, Dump, Effect, Exit, InUse, Input, Leaving, NotKept,
-    NotQuiet, PlanFault, QueueReport, Quiet, Reducer, Restored, Severity, SpeechProgress, Spent,
-    Stepped, Unopened, WatchEnd,
+    NotQuiet, PlanFault, QueueReport, Quiet, Reducer, ReducerStart, Restored, Severity,
+    SpeechProgress, Spent, Stepped, Unopened, WatchEnd,
 };
 pub use machinery::saved::{AnswerSink, RestoredStray, Restoring, Saved, Unrestorable, Unsaved};
 pub use machinery::settings;

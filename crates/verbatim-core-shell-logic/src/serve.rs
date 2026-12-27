@@ -31,6 +31,17 @@ use crate::inbox::Waking;
 use crate::outside::Outside;
 use crate::{effects, items};
 
+/// What Core's loop reads of its reducer once a step is made: worked out from
+/// the records as they are now at each read, and never kept.
+#[derive(Clone, Copy, Debug)]
+pub struct After {
+    /// When the reducer is next to step `Input::Time`, and whether that ends a
+    /// job's sleep: the one record of its wake.
+    pub next_due: Option<Wake>,
+    /// The keyboard hook's view of the window in front.
+    pub hook: Option<HookForeground>,
+}
+
 /// What steps Core: its reducer.
 pub trait Steps {
     /// Takes `input` at the turn's next time, and says what to do, in
@@ -46,15 +57,9 @@ pub trait Steps {
         turn: &mut Turn<'_, T>,
     ) -> Result<(Stepped, Time), T::Miss>;
 
-    /// When it is next to step `Input::Time`, and whether that ends a
-    /// job's sleep: the one record of its wake, read after each step, never
-    /// copied.
-    fn next_due(&self) -> Option<Wake>;
-
-    /// The keyboard hook's view of the window in front, derived from its
-    /// records as they are now: read after each step, never copied, as
-    /// [`Steps::next_due`] is.
-    fn hook_view(&self) -> Option<HookForeground>;
+    /// What the loop reads of it after a step, and of a restored one before
+    /// any.
+    fn after(&self) -> After;
 
     /// The running synthesizer's volume, which the sounds of a step's effects
     /// may follow, read the same way: none where there is none.
@@ -92,12 +97,11 @@ impl Steps for Reducer {
         Ok((Self::step(self, input, now), now))
     }
 
-    fn next_due(&self) -> Option<Wake> {
-        Self::next_due(self)
-    }
-
-    fn hook_view(&self) -> Option<HookForeground> {
-        Self::hook_view(self)
+    fn after(&self) -> After {
+        After {
+            next_due: self.next_due(),
+            hook: self.hook_view(),
+        }
     }
 
     fn voice_volume(&self) -> Option<SoundVolume> {
@@ -399,7 +403,7 @@ where
     let turns = start.end();
     loop {
         shell.between(reducer);
-        let woken = match shell.wait(reducer.next_due()) {
+        let woken = match shell.wait(reducer.after().next_due) {
             Ok(woken) => woken,
             Err(error) => {
                 return match Halt::Wait(&error).open(turns) {
@@ -457,7 +461,7 @@ where
                 steps(reducer, shell, &mut turn, vec![Input::Time]).map_err(Stop::Exited)?;
             }
             Opened::Item(item, mut turn) => {
-                let due = reducer.next_due().map(|due| due.at().0);
+                let due = reducer.after().next_due.map(|due| due.at().0);
                 if turn.came(due).map_err(missed)? {
                     steps(reducer, shell, &mut turn, vec![Input::Time]).map_err(Stop::Exited)?;
                 }
@@ -539,7 +543,7 @@ where
     while let Some(input) = queue.pop_front() {
         let (stepped, now) = reducer.step(input, turn)?;
         let (effects, end) = stepped.into_parts();
-        shell.publish(reducer.hook_view(), &*turn);
+        shell.publish(reducer.after().hook, &*turn);
         let voice = reducer.voice_volume();
         let mut inline = Vec::new();
         for effect in effects {

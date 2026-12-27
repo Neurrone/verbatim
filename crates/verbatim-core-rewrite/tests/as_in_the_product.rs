@@ -10,11 +10,9 @@
     clippy::wildcard_enum_match_arm
 )]
 
-use std::num::NonZeroU32;
-
-use verbatim_core_rewrite::{ChildKind, Effect, Input, Integrity, Reducer};
+use verbatim_core_rewrite::{ChildKind, Effect, Input, Reducer, ReducerStart};
 use verbatim_model::Pid;
-use verbatim_protocol::peer::{EventKind, FromListener, ProcessRun, Time, fixtures};
+use verbatim_protocol::peer::{EventKind, FromListener, Time, fixtures};
 
 /// Core keeps no element of an event once the event's job has run, so it
 /// releases the element at its reader then. The probe's record kept the last
@@ -22,19 +20,7 @@ use verbatim_protocol::peer::{EventKind, FromListener, ProcessRun, Time, fixture
 /// at other places than its recording held (`verbatim_menu_exit`, 2026-12-22).
 #[test]
 fn an_events_element_is_let_go_of_once_its_job_has_run() {
-    let own = ProcessRun {
-        pid: Pid::of::<4>(),
-        created: 1,
-    };
-    let level = Integrity::Level(0x2000);
-    let mut core = Reducer::new(
-        Time(0),
-        verbatim_settings::Settings::default(),
-        own,
-        NonZeroU32::MIN,
-        level,
-        None,
-    );
+    let mut core = Reducer::new(Time(0), ReducerStart::of_test());
     let launched = core.step(Input::Time, Time(0));
     let ticket = launched.into_effects().into_iter().find_map(|effect| {
         if let Effect::Launch(ticket, ChildKind::Listener) = effect {

@@ -389,12 +389,11 @@ impl crate::Steps for NoSteps {
         panic!("this test steps no reducer: {input:?}")
     }
 
-    fn next_due(&self) -> Option<verbatim_core_rewrite::Wake> {
-        None
-    }
-
-    fn hook_view(&self) -> Option<verbatim_model::HookForeground> {
-        None
+    fn after(&self) -> crate::After {
+        crate::After {
+            next_due: None,
+            hook: None,
+        }
     }
 
     fn voice_volume(&self) -> Option<verbatim_config::SoundVolume> {

@@ -9,10 +9,10 @@ use std::rc::Rc;
 use verbatim_windows_calls::api::route::Route;
 
 use verbatim_config::Settings;
-use verbatim_core_rewrite::{Integrity, Reducer};
+use verbatim_core_rewrite::{Input, Reducer, ReducerStart, sim};
 use verbatim_core_shell_logic::outside::Outside as _;
 use verbatim_model::Pid;
-use verbatim_model::stroke::{HeldStroke, SentTransition, Stroke};
+use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, Time};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::Kind;
@@ -115,17 +115,7 @@ pub(super) fn running_from(
         Ok(super::Held::nothing()),
     );
     core.shell.launched(GENERATION, CHILD);
-    core.state = State::Running(Box::new(Reducer::new(
-        Time(0),
-        verbatim_config::Settings::default(),
-        ProcessRun {
-            pid: Pid::of::<7>(),
-            created: 1,
-        },
-        NonZeroU32::MIN,
-        Integrity::Unreadable,
-        None,
-    )));
+    core.state = State::Running(Box::new(Reducer::new(Time(0), ReducerStart::of_test())));
     (core, judge)
 }
 
@@ -322,22 +312,11 @@ fn the_keys_cores_end_sends_after_a_panic_are_checked() {
     use verbatim_recording::line::{Backtrace, CoreStop, Over, PanicCatch};
     use verbatim_recording::recorder::Waits;
     use verbatim_windows_calls::api::{Recorded, ShellApi as _};
-    let control = |pressed| {
-        let stroke = Stroke {
-            vk: 0x11,
-            scan_code: 0,
-            extended: false,
-            sequence: 2,
-        };
-        SentTransition::Deferred { stroke, pressed }
-    };
-    let down = SentTransition::Held(held_down());
+    let keys = || sim::unsent_keys(Time(0));
+    let all = keys().1.to_vec();
     for (sent, found) in [
-        (
-            Some(vec![down.clone(), control(true), control(false)]),
-            (0, 0),
-        ),
-        (Some(vec![down.clone()]), (1, 0)),
+        (Some(all.clone()), (0, 0)),
+        (Some(all[..1].to_vec()), (1, 0)),
         (None, (0, 1)),
     ] {
         let (mut core, judge) = running_to(false, |recorder| {
@@ -355,7 +334,9 @@ fn the_keys_cores_end_sends_after_a_panic_are_checked() {
             }
         });
         if let State::Running(reducer) = &mut core.state {
-            hold_keys(reducer, [control(true), control(false)]);
+            for input in std::iter::once(Input::Time).chain(keys().0) {
+                drop(reducer.step(input, Time(0)));
+            }
         }
         closed(&mut core);
         wake(&mut core);
@@ -373,54 +354,6 @@ fn the_keys_cores_end_sends_after_a_panic_are_checked() {
         });
         let listed = (judge.misses.len(), judge.notes.len());
         assert_eq!(listed, found, "{sent:?}: {judge:?}, {:?}", core.state);
-    }
-}
-
-/// A held Down's press.
-fn held_down() -> HeldStroke {
-    HeldStroke {
-        stroke: Stroke {
-            vk: 0x28,
-            scan_code: 0,
-            extended: false,
-            sequence: 1,
-        },
-        modifiers: Vec::new(),
-    }
-}
-
-/// Has `reducer` hold Down's press behind a job that ends only long after the
-/// test, with `behind` deferred after it.
-fn hold_keys(reducer: &mut Reducer, behind: [SentTransition; 2]) {
-    use verbatim_core_rewrite::commands::Resolved;
-    use verbatim_core_rewrite::{Input, KeySpeech, Press, probe};
-    let behind = behind.map(|key| match key {
-        SentTransition::Deferred { stroke, pressed } => Input::Deferred {
-            stroke,
-            pressed,
-            key: None,
-        },
-        SentTransition::Held(held) => panic!("a deferred key: {held:?}"),
-    });
-    let waits = probe::Job::new("waits", |mut cx| async move {
-        cx.sleep(std::time::Duration::from_secs(60)).await;
-        Ok(())
-    });
-    let press = Press::new(
-        verbatim_model::KeySeq::new(1),
-        verbatim_core_rewrite::Goes::held(held_down()),
-        Time(0),
-        KeySpeech::Untouched,
-        false,
-    );
-    for input in [
-        Input::Time,
-        Input::Pressed(press, Resolved::Runs(waits.into())),
-    ]
-    .into_iter()
-    .chain(behind)
-    {
-        drop(reducer.step(input, Time(0)));
     }
 }
 
@@ -471,10 +404,7 @@ fn an_end_of_a_child_the_replayed_core_never_closed_is_a_miss() {
             }
             // What the reducer's first step has the shell play and read.
             starts(recorder);
-            let own = ProcessRun {
-                pid: Pid::of::<7>(),
-                created: 1,
-            };
+            let own = ReducerStart::of_test().own;
             windows.open_run(own).unwrap();
             watches(recorder, own);
             recorder.clock(5);
@@ -671,10 +601,7 @@ fn core_goes_on_from_the_recorded_key_past_a_listed_miss() {
                 if seq == 1 {
                     // What the reducer's first step has the shell read.
                     starts(recorder);
-                    let own = ProcessRun {
-                        pid: Pid::of::<7>(),
-                        created: 1,
-                    };
+                    let own = ReducerStart::of_test().own;
                     windows.open_run(own).unwrap();
                     watches(recorder, own);
                     recorder.clock(5);

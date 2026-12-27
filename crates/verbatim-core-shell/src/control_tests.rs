@@ -16,7 +16,7 @@ use verbatim_control::protocol::{
 };
 use verbatim_core_rewrite::{
     self as core, ControlInput, Decision, Effect, HarnessNumber, Idleness, Input, LaunchTicket,
-    Reducer, StartWindow, ToChild, Wake, probe,
+    Reducer, ReducerStart, StartWindow, ToChild, Wake, probe,
 };
 use verbatim_input::RaisedGesture;
 use verbatim_live::core_shell::door::launch::OutpostOptions;
@@ -141,20 +141,18 @@ pub(super) fn shell() -> (CoreShell<NoWindows, Detached>, String) {
     (shell, pipe)
 }
 
-/// A reducer as Core's thread makes it.
+/// A new reducer whose own process is this one, so that the shell opens a
+/// program that runs.
 pub(super) fn reducer() -> Reducer {
     let own = ProcessRun {
         pid: Pid::known(std::process::id()).expect("this process"),
         created: 1,
     };
-    Reducer::new(
-        crate::tests::now(),
-        verbatim_config::Settings::default(),
+    let start = ReducerStart {
         own,
-        std::num::NonZeroU32::MIN,
-        verbatim_core_rewrite::Integrity::Level(0x2000),
-        None,
-    )
+        ..ReducerStart::of_test()
+    };
+    Reducer::new(crate::tests::now(), start)
 }
 
 /// The one item a wait brought.

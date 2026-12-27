@@ -1,10 +1,7 @@
 //! What a replayed Core's effects do where its recording lacks a call, and
 //! on the paths only a defect of Core's takes.
 
-use verbatim_core_rewrite::commands::Resolved;
-use verbatim_core_rewrite::{
-    Decision, Defect, Effect, Input, KeySpeech, LaunchTicket, Press, ToChild, probe,
-};
+use verbatim_core_rewrite::{Decision, Defect, Effect, Input, LaunchTicket, ToChild, probe, sim};
 use verbatim_core_shell_logic::serve::Shell as _;
 use verbatim_protocol::peer::Time;
 use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
@@ -125,18 +122,8 @@ fn pressed(job: probe::Job) -> Vec<Effect> {
     let State::Running(reducer) = &mut core.state else {
         panic!("Core runs");
     };
-    let press = Press::new(
-        verbatim_model::KeySeq::new(1),
-        verbatim_core_rewrite::Goes::NOT_NOW,
-        Time(0),
-        KeySpeech::Untouched,
-        false,
-    );
     let mut effects = Vec::new();
-    for input in [
-        Input::Time,
-        Input::Pressed(press, Resolved::Runs(job.into())),
-    ] {
+    for input in [Input::Time, sim::unheld(job, Time(0))] {
         effects.extend(reducer.step(input, Time(0)).into_effects());
     }
     effects

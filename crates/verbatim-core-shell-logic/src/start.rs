@@ -9,7 +9,7 @@ use std::num::NonZeroU32;
 use verbatim_config::{ConfigValue, Loaded};
 use verbatim_config::{FileRead, Settings};
 use verbatim_core_rewrite::commands::hook_gestures;
-use verbatim_core_rewrite::{Integrity, Reducer};
+use verbatim_core_rewrite::{Integrity, Reducer, ReducerStart};
 use verbatim_input::{DecisionConfig, HookTable};
 use verbatim_log::Category;
 use verbatim_model::pids::{BadPids, IGNORE_PIDS_ENV, parse_pids};
@@ -75,11 +75,15 @@ impl Reducing {
             recording: _,
         } = self;
         let now = Time(turn.next_time()?);
-        let mut reducer = Reducer::new(now, settings, own, generation, own_integrity, windows);
-        if let Some(said) = announcement {
-            reducer.announce_recording(said);
-        }
-        Ok(reducer)
+        let start = ReducerStart {
+            settings,
+            own,
+            own_integrity,
+            windows,
+            generation,
+            announcement,
+        };
+        Ok(Reducer::new(now, start))
     }
 }
 

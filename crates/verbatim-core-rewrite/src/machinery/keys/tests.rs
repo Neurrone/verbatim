@@ -202,14 +202,12 @@ fn a_panic_inside_a_change_leaves_nothing_to_send() {
 }
 
 use std::cell::RefCell;
-use std::num::NonZeroU32;
 
 use verbatim_input::{
     DecisionConfig, GestureMap, HoldPermit, KeyEvent, KeyInput, KeySource, KeyUse, TestMachine,
 };
-use verbatim_protocol::peer::ProcessRun;
 
-use crate::Reducer;
+use crate::{Reducer, ReducerStart};
 
 thread_local! {
     /// The gestures [`command`] was asked to resolve, in order.
@@ -242,20 +240,9 @@ struct Hook {
 
 impl Hook {
     fn new(map: GestureMap) -> Self {
-        let own = ProcessRun {
-            pid: verbatim_model::Pid::of::<4>(),
-            created: 1,
-        };
         Self {
             machine: TestMachine::new(DecisionConfig::default(), map),
-            reducer: Reducer::new(
-                Time(1_000),
-                verbatim_settings::Settings::default(),
-                own,
-                NonZeroU32::MIN,
-                crate::Integrity::Level(0x2000),
-                None,
-            ),
+            reducer: Reducer::new(Time(1_000), ReducerStart::of_test()),
             last: KeySeq::NONE_YET,
         }
     }

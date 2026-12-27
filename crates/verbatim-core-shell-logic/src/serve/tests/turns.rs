@@ -2,11 +2,9 @@
 //! real recorder's log: when the reducer's own timer is checked, the time
 //! each step is made at, and when each item's line is written.
 
+use std::num::NonZeroU32;
 use std::sync::atomic::AtomicU64;
 
-use verbatim_core_rewrite::commands::Resolved;
-use verbatim_core_rewrite::{KeySpeech, Press, probe};
-use verbatim_model::KeySeq;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Take};
 use verbatim_recording::memory::Memory;
@@ -33,73 +31,6 @@ impl ClockApi for Set {
     fn now(&mut self) -> Result<u64, Infallible> {
         Ok(self.read())
     }
-}
-
-/// A real reducer, noting each input it steps with the step's time.
-struct Noted {
-    reducer: Reducer,
-    steps: Vec<(String, u64)>,
-}
-
-impl Steps for Noted {
-    fn step<T: Turns>(
-        &mut self,
-        input: Input,
-        turn: &mut Turn<'_, T>,
-    ) -> Result<(verbatim_core_rewrite::Stepped, Time), T::Miss> {
-        let shown = format!("{input:?}");
-        let (effects, now) = Steps::step(&mut self.reducer, input, turn)?;
-        self.steps.push((shown, now.0));
-        Ok((effects, now))
-    }
-
-    fn next_due(&self) -> Option<Wake> {
-        self.reducer.next_due()
-    }
-
-    fn hook_view(&self) -> Option<HookForeground> {
-        self.reducer.hook_view()
-    }
-
-    fn voice_volume(&self) -> Option<verbatim_config::SoundVolume> {
-        self.reducer.voice_volume()
-    }
-
-    fn key(&self, hooked: &HookedKey) -> Vec<Input> {
-        Steps::key(&self.reducer, hooked)
-    }
-
-    fn status(&self) -> Status {
-        self.reducer.status()
-    }
-
-    fn focus_report(&self) -> Committed {
-        self.reducer.focus_report()
-    }
-
-    fn queue_report(&self) -> QueueReport {
-        self.reducer.queue_report()
-    }
-
-    fn saved(
-        &self,
-    ) -> Option<Result<verbatim_core_rewrite::Saved, verbatim_core_rewrite::Unsaved>> {
-        Steps::saved(&self.reducer)
-    }
-}
-
-pub(super) fn a_reducer() -> Reducer {
-    Reducer::new(
-        Time(1_000),
-        verbatim_config::Settings::default(),
-        ProcessRun {
-            pid: Pid::of::<4>(),
-            created: 1,
-        },
-        NonZeroU32::MIN,
-        Integrity::Level(0x2000),
-        None,
-    )
 }
 
 const LOG: LogId = LogId::Core {
@@ -143,26 +74,16 @@ fn woken_near_a_due(past: i64, item: Option<Input>) -> (Timed<String>, Timed<&'s
     let memory = Memory::clocked(LOG, Box::new(move || read.read())).unwrap();
     let mut turns =
         LiveTurns::of_thread(clock.clone(), Carrier::of(memory.recorder)).expect("the one");
-    let mut noted = Noted {
-        reducer: a_reducer(),
-        steps: Vec::new(),
-    };
+    let mut noted = Noted::new(a_reducer());
     let mut shell = Recording::default();
     let sleeps = probe::Job::new("sleeps", |mut cx| async move {
         cx.sleep(std::time::Duration::from_millis(5)).await;
         Ok(())
     });
-    let press = Press::new(
-        KeySeq::new(1),
-        verbatim_core_rewrite::Goes::NOT_NOW,
-        Time(1_000),
-        KeySpeech::Untouched,
-        false,
-    );
-    let pressed = Input::Pressed(press, Resolved::Runs(sleeps.into()));
+    let pressed = sim::unheld(sleeps, Time(1_000));
     turn(&mut noted, &mut shell, &mut turns, came(pressed)).expect("the press steps");
-    let Some(Wake::Sleep(due)) = noted.next_due() else {
-        panic!("the job sleeps: {:?}", noted.next_due());
+    let Some(Wake::Sleep(due)) = noted.after().next_due else {
+        panic!("the job sleeps: {:?}", noted.after());
     };
     noted.steps.clear();
     let before = lines(&memory).len();

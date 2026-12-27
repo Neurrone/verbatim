@@ -141,6 +141,48 @@ impl From<std::convert::Infallible> for Exit {
     }
 }
 
+/// What Core's reducer starts from, given once by the shell that starts it.
+#[derive(Debug)]
+pub struct ReducerStart {
+    /// The settings file, as it was read.
+    pub settings: verbatim_settings::Settings,
+    /// Core's own process, whose program's outpost Core opens and records as
+    /// any other.
+    pub own: ProcessRun,
+    /// Core's own integrity level, as its shell read it.
+    pub own_integrity: Integrity,
+    /// The build of the Windows Core runs on, none when it could not be read.
+    pub windows: Option<u32>,
+    /// Which Core its guardian ran this one as, from which its traces take
+    /// their ids.
+    pub generation: NonZeroU32,
+    /// The message that announces the recording at its level, owed to the
+    /// first focus Core commits: none when nothing is recorded.
+    pub announcement: Option<verbatim_model::Message>,
+}
+
+#[cfg(any(test, feature = "sim"))]
+impl ReducerStart {
+    /// The start of a test that needs only some reducer: the default
+    /// settings, a process of its own that is no other fixture's, the level
+    /// most programs run at, and nothing recorded. A test sets by struct
+    /// update the fields that matter to it, and no other.
+    #[must_use]
+    pub fn of_test() -> Self {
+        Self {
+            settings: verbatim_settings::Settings::default(),
+            own: ProcessRun {
+                pid: Pid::of::<7>(),
+                created: 1,
+            },
+            own_integrity: Integrity::Level(0x2000),
+            windows: None,
+            generation: NonZeroU32::MIN,
+            announcement: None,
+        }
+    }
+}
+
 /// Core's reducer.
 pub struct Reducer {
     /// What it and its running job take turns to use.
@@ -193,9 +235,13 @@ pub(crate) struct ReducerFacts {
 }
 
 impl ReducerFacts {
-    /// Core's at its start, its own integrity level `own_integrity`, the build
-    /// of Windows `windows`, none for one that could not be read.
-    pub(crate) fn new(own_integrity: Integrity, windows: Option<u32>) -> Self {
+    /// Core's at its start, each argument the field of [`ReducerStart`] of its
+    /// name.
+    pub(crate) fn new(
+        own_integrity: Integrity,
+        windows: Option<u32>,
+        announcement: Option<verbatim_model::Message>,
+    ) -> Self {
         Self {
             own_integrity,
             windows,
@@ -206,7 +252,10 @@ impl ReducerFacts {
             },
             speech_settings: SpeechSettings::Starting(SPEECH_REQUEST),
             lifetime: Lifetime::Running,
-            owed: Vec::new(),
+            owed: announcement
+                .map(SegmentContent::Message)
+                .into_iter()
+                .collect(),
             _not_send: NotSend::default(),
         }
     }
@@ -323,31 +372,16 @@ impl std::fmt::Debug for Reducer {
 }
 
 impl Reducer {
-    /// Core as it starts, with the settings file `settings`,
-    /// its own process `own`, the Core its guardian ran
-    /// as `generation`, its own integrity level as its shell read it at its
-    /// start `own_integrity`, and the build of the Windows it runs on,
-    /// `windows`, none when it could not be read: it asks for its synthesizer, plays the start
-    /// sound, before anything else it plays or says, launches the listener, and opens its own
-    /// program's outpost, which is recorded as any other.
+    /// Core as it starts, at `now`, from `start`: it asks for its synthesizer,
+    /// plays the start sound, before anything else it plays or says, launches
+    /// the listener, and opens its own program's outpost, which is recorded as
+    /// any other.
     #[must_use]
-    pub fn new(
-        now: Time,
-        settings: verbatim_settings::Settings,
-        own: ProcessRun,
-        generation: NonZeroU32,
-        own_integrity: Integrity,
-        windows: Option<u32>,
-    ) -> Self {
+    pub fn new(now: Time, start: ReducerStart) -> Self {
         let (notice, notices) = channel();
         let timers = Timers::new(notice);
-        let core = Core::new(
-            now,
-            timers,
-            settings,
-            (own, generation),
-            (own_integrity, windows),
-        );
+        let own = start.own;
+        let core = Core::new(now, timers, start);
         let mut shared = Shared {
             core,
             jobs: Jobs::default(),
@@ -371,14 +405,6 @@ impl Reducer {
         Self {
             shared: Rc::new(RefCell::new(shared)),
         }
-    }
-
-    /// Owes the recording's announcement, `said`, which Core's shell
-    /// resolves from the level it was handed before Core's first step,
-    /// to the first focus Core commits (`ReducerFacts::owed`).
-    pub fn announce_recording(&mut self, said: verbatim_model::Message) {
-        let owed = &mut self.shared.borrow_mut().core.reducer.owed;
-        owed.push(SegmentContent::Message(said));
     }
 
     /// The build of the Windows it runs on, none when it could not be read.

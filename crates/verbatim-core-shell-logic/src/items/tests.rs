@@ -167,11 +167,7 @@ impl Noting {
 pub(crate) fn reducer() -> verbatim_core_rewrite::Reducer {
     verbatim_core_rewrite::Reducer::new(
         verbatim_protocol::peer::Time(0),
-        verbatim_config::Settings::default(),
-        RUN,
-        std::num::NonZeroU32::MIN,
-        verbatim_core_rewrite::Integrity::Unreadable,
-        None,
+        verbatim_core_rewrite::ReducerStart::of_test(),
     )
 }
 

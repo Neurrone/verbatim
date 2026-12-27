@@ -61,7 +61,7 @@ impl Core {
             Ok(reducer) => {
                 // The live shell published this one after its last step
                 // before the part.
-                self.shell.view = reducer.hook_view();
+                self.shell.view = reducer.after().hook;
                 State::Running(Box::new(reducer))
             }
             Err(error) => {

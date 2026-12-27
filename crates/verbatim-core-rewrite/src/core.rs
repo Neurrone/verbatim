@@ -3,7 +3,7 @@
 //! runs on them, the queue's jobs, is the reducer's `Shared`, not a record.
 
 use std::marker::PhantomData;
-use std::num::{NonZeroU32, NonZeroU64};
+use std::num::NonZeroU64;
 
 use verbatim_model::{Backend, Origin, WindowHandle};
 use verbatim_protocol::peer::batch::Verdict;
@@ -17,9 +17,9 @@ use crate::machinery::focus::Focus;
 use crate::machinery::foreground::Foreground;
 use crate::machinery::harness::Harness;
 use crate::machinery::keys::UnsentKeys;
-use crate::machinery::links::{Integrity, Links, Peers};
+use crate::machinery::links::{Links, Peers};
 use crate::machinery::queue::Queue;
-use crate::machinery::reducer::{ReducerFacts, Verdicts};
+use crate::machinery::reducer::{ReducerFacts, ReducerStart, Verdicts};
 use crate::machinery::settings::{MultiPressTimeout, Settings};
 use crate::machinery::speech::Utterances;
 use crate::machinery::tickets::Timers;
@@ -82,13 +82,15 @@ pub struct Core {
 pub(crate) const SPEECH_REQUEST: RequestNumber = RequestNumber(NonZeroU64::MIN);
 
 impl Core {
-    pub(crate) fn new(
-        now: Time,
-        timers: Timers,
-        file: verbatim_settings::Settings,
-        (own, generation): (ProcessRun, NonZeroU32),
-        (own_integrity, windows): (Integrity, Option<u32>),
-    ) -> Self {
+    pub(crate) fn new(now: Time, timers: Timers, start: ReducerStart) -> Self {
+        let ReducerStart {
+            settings,
+            own,
+            own_integrity,
+            windows,
+            generation,
+            announcement,
+        } = start;
         Self {
             _not_send: NotSend::default(),
             peers: Peers::default(),
@@ -98,7 +100,7 @@ impl Core {
             desktop: DesktopReturn::default(),
             applications: Applications::default(),
             presses: Presses::default(),
-            settings: Settings::new(file),
+            settings: Settings::new(settings),
             queue: Queue::new(Origin::Core(generation)),
             keys: UnsentKeys::default(),
             links: Links::default(),
@@ -107,7 +109,7 @@ impl Core {
             verdicts: Verdicts::default(),
             now,
             own,
-            reducer: ReducerFacts::new(own_integrity, windows),
+            reducer: ReducerFacts::new(own_integrity, windows, announcement),
             harness: Harness::default(),
             last_request: SPEECH_REQUEST.0,
         }

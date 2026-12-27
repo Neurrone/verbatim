@@ -6,7 +6,6 @@ use crate::commands::{Chord, Emulated, Pressed, Refused, Resolved};
 use std::time::Duration;
 
 use verbatim_input::HoldPermit;
-use verbatim_model::stroke::{HeldStroke, Stroke};
 use verbatim_model::{GestureId, KeySeq};
 use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::peer::EventKind;
@@ -19,39 +18,8 @@ use super::rig::Did;
 use super::rig::Rig;
 use super::{APP, OTHER};
 use crate::probe::{self, Job};
+pub(super) use crate::sim::{deferred, held};
 use crate::{Cx, Defect, Input, KeySpeech, KeyState, Peer, Press};
-
-fn stroke(vk: u16) -> Stroke {
-    Stroke {
-        vk,
-        scan_code: 0,
-        extended: false,
-        sequence: 0,
-    }
-}
-
-/// The press of key `key` at `at`, which the hook held.
-pub(super) fn held(key: u16, at: Time) -> Press {
-    let held = HeldStroke {
-        stroke: stroke(key),
-        modifiers: Vec::new(),
-    };
-    Press::new(
-        KeySeq::new(u64::from(key)),
-        crate::Goes::held(held),
-        at,
-        KeySpeech::Untouched,
-        false,
-    )
-}
-
-pub(super) fn deferred(vk: u16, pressed: bool) -> Input {
-    Input::Deferred {
-        stroke: stroke(vk),
-        pressed,
-        key: pressed.then(|| KeySeq::new(u64::from(vk))),
-    }
-}
 
 /// Down's virtual-key code.
 const VK_DOWN: u16 = 0x28;

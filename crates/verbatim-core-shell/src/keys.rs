@@ -22,7 +22,7 @@ use crate::speech::reducing::ForSpeech;
 /// ([`KeysStart::tell`]), telling Core through `core` and speech through `speech`,
 /// reading `view`, the view of the window in front that Core's shell
 /// publishes after each step, to decide which keys it holds or defers
-/// ([`crate::Steps::hook_view`]), and `stamp`, the busy stamp of Core's
+/// ([`crate::After::hook`]), and `stamp`, the busy stamp of Core's
 /// thread, by which it passes keys around a Core past its activity limit.
 /// While Core records, the hook posts Core [`ToCore::KeyRecords`] when its
 /// key records' ring is half full, so that Core writes them in time.
