@@ -173,10 +173,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     }
 
     fn save(&mut self, settings: Settings, keep: Option<ChangeNumber>, _: Acted) {
-        let waits = keep.map(|keep| Waits {
-            keep,
-            core: self.inbox.outside(),
-        });
+        let waits = keep.map(|keep| Waits::new(keep, self.inbox.outside()));
         self.saver.save(settings, waits);
     }
 

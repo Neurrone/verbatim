@@ -24,6 +24,7 @@ on:
       - "uia-facts/**"
       - "crates/verbatim-log/**"
       - "crates/verbatim-model/**"
+      - "crates/verbatim-settings/**"
       - "crates/verbatim-names-ids/**"
       - "crates/verbatim-process/**"
       - "crates/verbatim-protocol/**"

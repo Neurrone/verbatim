@@ -41,10 +41,16 @@ enum Message {
 /// [`Item::Saved`] tells what became of it.
 #[derive(Debug)]
 pub struct Waits {
-    /// The change's number.
-    pub keep: ChangeNumber,
-    /// Core's inbox.
-    pub core: OutsideInbox,
+    keep: ChangeNumber,
+    core: OutsideInbox,
+}
+
+impl Waits {
+    /// The change `keep` waits, and `core` is told.
+    #[must_use]
+    pub const fn new(keep: ChangeNumber, core: OutsideInbox) -> Self {
+        Self { keep, core }
+    }
 }
 
 /// What a file act came to, as its line holds it. Core decides nothing by it and
@@ -336,10 +342,8 @@ pub(crate) mod tests {
         }
 
         fn waits(&self, keep: u64) -> Waits {
-            Waits {
-                keep: ChangeNumber(std::num::NonZeroU64::new(keep).unwrap()),
-                core: self.inbox.clone(),
-            }
+            let keep = ChangeNumber(std::num::NonZeroU64::new(keep).unwrap());
+            Waits::new(keep, self.inbox.clone())
         }
 
         /// The next word of the saver's: which changes, and whether they are

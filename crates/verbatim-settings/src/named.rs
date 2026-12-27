@@ -42,7 +42,10 @@ impl<'a> Place<'a> {
 
     /// The sections it is in, then its own name.
     fn path(self) -> impl Iterator<Item = &'a str> {
-        let part = move |part| self.many.filter(|_| part == MANY).unwrap_or(part);
+        let part = move |part| match self.many {
+            Some(many) if part == MANY => many,
+            Some(_) | None => part,
+        };
         self.key.split('.').map(part)
     }
 

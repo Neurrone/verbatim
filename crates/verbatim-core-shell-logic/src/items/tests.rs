@@ -3,7 +3,7 @@
 
 use std::convert::Infallible;
 
-use verbatim_config::dialog::{ChangeNumber, ToDialog};
+use verbatim_config::dialog::{ChangeNumber, FromDialog, ToDialog};
 use verbatim_core_rewrite::{
     ChildKind, DumpAnswer, Idleness, Input, LaunchTicket, Leaving, Reply, ToChild,
 };
@@ -467,6 +467,27 @@ fn an_exit_for_no_closing_child_is_a_defect_alone() {
     assert_eq!(
         seen,
         [format!("{:?}", Defect::NoClosingChild(generation()))]
+    );
+}
+
+/// What the settings dialog says, and the saver's word on its changes, are the
+/// reducer's as they came.
+#[test]
+fn the_dialogs_items_are_the_reducers() {
+    let taken = |item| Noting::new(ExitRead::Code(0), false).takes(Waking::Item(item));
+    let (inputs, _) = taken(Item::Dialog(FromDialog::Cancel));
+    assert!(
+        matches!(inputs.as_slice(), [Input::Dialog(FromDialog::Cancel)]),
+        "{inputs:?}"
+    );
+    let waited = verbatim_protocol::peer::NonEmpty::one(ChangeNumber(std::num::NonZeroU64::MIN));
+    let (inputs, _) = taken(Item::Saved {
+        keeps: waited.clone(),
+        written: false,
+    });
+    assert!(
+        matches!(inputs.as_slice(), [Input::Saved { keeps, written: false }] if *keeps == waited),
+        "{inputs:?}"
     );
 }
 
