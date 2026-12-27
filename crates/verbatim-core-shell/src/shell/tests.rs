@@ -627,9 +627,12 @@ fn an_exit_is_taken_though_the_exit_sound_outlasts_the_bound() {
 /// the one in force.
 #[test]
 fn a_steps_table_of_keys_is_put_in_force() {
-    use super::devices::Devices as _;
+    puts_tables_in_force(detached(ShellStart::of_test()));
+    let (attached, _menu_loop, _memory) = super::control_tests::recorded();
+    puts_tables_in_force(attached);
+}
 
-    let mut shell = detached(ShellStart::of_test());
+fn puts_tables_in_force<D: super::devices::Devices>(mut shell: CoreShell<System, D>) {
     let mut expected = verbatim_input::TableGeneration::FIRST;
     for _ in 0..2 {
         assert_eq!(shell.devices.table_generation(), expected);
