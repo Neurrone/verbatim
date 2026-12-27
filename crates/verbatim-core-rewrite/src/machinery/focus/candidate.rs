@@ -70,7 +70,14 @@ pub(in crate::machinery) async fn candidate(
     let asked = of_msaa_event::<CandidateRead>(ids, redirect);
     let object = match cx.ask_prepared(about, asked).await {
         Ok(object) => object,
-        Err(why) => return Candidate::Refused(Refusal::Unread(why)),
+        Err(why) => {
+            if tests == Tests::Focus {
+                cx.with(false, |shared| {
+                    shared.core.queue.last_focus.tried_another();
+                });
+            }
+            return Candidate::Refused(Refusal::Unread(why));
+        }
     };
     if tests == Tests::Focus {
         match unforced(cx, &object).await {
@@ -127,6 +134,9 @@ pub(in crate::machinery) async fn unforced(
     if allowed {
         Ok(())
     } else {
+        cx.with(false, |shared| {
+            shared.core.queue.last_focus.tried_another();
+        });
         Err(Unforced::NotFocused)
     }
 }
@@ -166,13 +176,14 @@ pub(in crate::machinery) async fn window_api(
 
 /// The focus job of an object a path drew, NVDA's `gainFocus` on it: read
 /// with its ancestors and committed at its turn, under ADR 0003's narrow
-/// ordering rule.
+/// ordering rule, unless it repeats the committed focus queued as
+/// `may_repeat`.
 pub(super) async fn gain_drawn(
     cx: &mut Cx,
-    instance: Instance,
-    node: NodeRef,
+    (instance, node): (Instance, NodeRef),
+    may_repeat: Option<Instance>,
 ) -> Result<(), GaveUp> {
-    read_and_commit(cx, (instance, node), NarrowRule::Kept).await
+    read_and_commit(cx, (instance, node), may_repeat, NarrowRule::Kept).await
 }
 
 /// Whether an ancestor of `node` is focused, its states read live up to the

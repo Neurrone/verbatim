@@ -17,7 +17,7 @@ use crate::machinery::cx::Cx;
 use crate::machinery::failure::{GaveUp, OrEmpty as _, WorkFailed};
 use crate::machinery::queue::Jobs;
 use crate::machinery::queue::last_focus::{
-    CaretEvents, CaretTarget, LastQueuedFocus, QueuedObject,
+    CaretEvents, CaretTarget, JoinRule, LastQueuedFocus, QueuedObject,
 };
 use crate::machinery::reducer::{Decision, NoObject, Refusal};
 use crate::machinery::work::{FocusWindowRead, Shell, StartWindow};
@@ -65,15 +65,18 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
     let (object, queued, api) = match object_with_focus(&mut cx).await {
         Ok(found) => found,
         Err(none) => {
+            cx.with(false, |shared| {
+                shared.core.queue.last_focus.tried_another();
+            });
             cx.note(Decision::NoObject(none));
             return Ok(());
         }
     };
-    let msaa = match api {
-        Served::Api(Backend::Msaa) => true,
-        Served::Api(Backend::Uia) | Served::Plain => false,
+    let rule = match api {
+        Served::Api(Backend::Msaa) => JoinRule::MsaaFocus,
+        Served::Api(Backend::Uia) | Served::Plain => JoinRule::Unjudged,
     };
-    if msaa {
+    if matches!(rule, JoinRule::MsaaFocus) {
         let why = match unforced(&mut cx, &object).await {
             Ok(()) => None,
             Err(Unforced::Repeat) => Some(Decision::Repeat),
@@ -84,7 +87,7 @@ pub(super) async fn fake(mut cx: Cx) -> Result<(), GaveUp> {
             return Ok(());
         }
     }
-    cx.queue_focus(queued, object.node);
+    cx.queue_focus_by(rule, queued, object.node);
     Ok(())
 }
 

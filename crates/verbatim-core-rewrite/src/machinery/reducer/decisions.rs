@@ -107,7 +107,8 @@ pub enum Decision {
     Dropped(Dropped),
     /// An event was beyond the limiter's caps at the drain.
     Capped,
-    /// A focus repeated the last queued focus: valid, and nothing queued.
+    /// A focus repeated the last queued focus: valid, and nothing queued; or, on
+    /// a list item that reads the same, queued, and nothing committed or said.
     Repeat,
     /// A focus older than the one the drain took, never tried, or than one
     /// told while the focus was read again.

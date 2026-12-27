@@ -156,8 +156,7 @@ impl Ancestry {
                     kept.extend(iter::once(node).chain(nodes.above).skip(met));
                 }
                 if same {
-                    late = nodes.late;
-                    late.retain(|slot, _| slot.outlives_a_repeat());
+                    late = after_a_repeat(nodes.late);
                 }
             }
         }
@@ -171,6 +170,16 @@ impl Ancestry {
             above,
             limited,
             nodes,
+        }
+    }
+
+    /// Its focus stands for the later focus `instance` too, which was the same
+    /// and is not committed: the late results go as at a commit of the same
+    /// control.
+    pub(super) fn repeated_as(&mut self, instance: Instance) {
+        self.focus.instance = instance;
+        if let Some(nodes) = &mut self.nodes {
+            nodes.late = after_a_repeat(std::mem::take(&mut nodes.late));
         }
     }
 
@@ -193,6 +202,12 @@ impl Ancestry {
     pub(super) fn node(&self, place: usize) -> Option<&NodeRef> {
         self.nodes.as_ref()?.each().nth(place)?
     }
+}
+
+/// The late results of `late` that another focus on the same control leaves.
+fn after_a_repeat(mut late: BTreeMap<FocusSlot, Ticket>) -> BTreeMap<FocusSlot, Ticket> {
+    late.retain(|slot, _| slot.outlives_a_repeat());
+    late
 }
 
 impl Nodes {

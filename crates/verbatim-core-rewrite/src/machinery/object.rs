@@ -159,6 +159,27 @@ impl Control {
         Identity::same(self.identity.as_ref(), other.identity.as_ref())
     }
 
+    /// Whether both read the same by what tells one item of a list from the
+    /// next: states, role, position, set size, name and value. A value answered
+    /// as none is the same as another so answered; one that failed, as no other.
+    pub(in crate::machinery) fn reads_the_same(&self, other: &Self) -> bool {
+        fn same<T: PartialEq>(
+            one: Result<Option<&T>, AppFailure>,
+            other: Result<Option<&T>, AppFailure>,
+        ) -> bool {
+            one.ok()
+                .zip(other.ok())
+                .is_some_and(|(one, other)| one == other)
+        }
+        let (one, other) = (&self.read, &other.read);
+        same(one.states(), other.states())
+            && same(one.role(), other.role())
+            && same(one.position_in_set(), other.position_in_set())
+            && same(one.set_size(), other.set_size())
+            && same(one.name(), other.name())
+            && same(one.value(), other.value())
+    }
+
     /// It with `node`, to hold across a wait.
     pub(in crate::machinery) fn held<N>(&self, node: N) -> ControlRef<N> {
         ControlRef::new(self.identity.clone(), self.window.clone(), node)

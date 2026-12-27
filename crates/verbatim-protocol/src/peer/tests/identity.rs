@@ -202,6 +202,20 @@ fn an_msaa_focus_repeats_only_one_held_by_no_child() {
     assert!(!event.repeats(&event), "a last focus that was never read");
 }
 
+/// A focus at the ids of an item held by a child id may repeat it, which what
+/// both read as decides; never where the ids alone tell.
+#[test]
+fn an_msaa_focus_may_repeat_an_item_at_its_ids() {
+    let event = msaa_identity(msaa(3));
+    assert!(event.may_repeat_item(&last_focus(3, 3)));
+    assert!(!event.may_repeat_item(&last_focus(2, 2)));
+    assert!(!event.may_repeat_item(&last_focus(3, 0)));
+    assert!(
+        !event.may_repeat_item(&event),
+        "a last focus that was never read"
+    );
+}
+
 #[test]
 fn an_element_with_no_runtime_id_has_no_identity() {
     assert!(ElementKey::of(RuntimeId(Vec::new())).is_none());

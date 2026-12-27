@@ -354,6 +354,29 @@ impl Focus {
             && same(PropertyId::Name, name.ok())
     }
 
+    /// Whether the focus `instance`, read as `control`, repeats the committed
+    /// one, queued as `last` and on the same item by its ids: whether both read
+    /// the same ([`Control::reads_the_same`]). If so, in this step, that one
+    /// stands for it, as NVDA makes the later object its focus, so a third
+    /// focus is compared with what it kept. One detached or whose node was not
+    /// found is repeated by none, since a new commit gives it its node.
+    pub(in crate::machinery::focus) fn repeated(
+        &mut self,
+        last: Instance,
+        (instance, control): (Instance, &Control),
+    ) -> bool {
+        let Some(held) = self.now.as_mut() else {
+            return false;
+        };
+        let same = held.focus.instance() == last
+            && matches!(held.reach(), Some(Reach::Watched(_)))
+            && held.focus.control.reads_the_same(control);
+        if same {
+            held.repeated_as(instance);
+        }
+        same
+    }
+
     /// Whether `identity` is the committed focus's, by NVDA's `==`.
     pub(in crate::machinery) fn is_focus(&self, identity: Option<&Identity>) -> bool {
         let held = self.focused().and_then(|focus| focus.identity.as_ref());

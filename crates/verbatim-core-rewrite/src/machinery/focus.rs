@@ -415,11 +415,12 @@ enum Kind {
     /// queues `gainFocus` on an object it built: its node, read with its
     /// ancestors at the job's turn.
     /// With the kind of the event it was chosen from, `None` for the object
-    /// with the focus.
+    /// with the focus, and the focus it may repeat, `None` when it repeats none.
     Drawn(
         Instance,
         #[serde(with = "crate::machinery::saved::held")] NodeRef,
         Option<EventKind>,
+        Option<Instance>,
     ),
     /// What the search made again for the node of a focus whose program stopped
     /// answering found.
@@ -461,13 +462,15 @@ impl Job {
     /// `gainFocus` (`IAccessibleHandler/__init__.py` 782): read with its
     /// ancestors at its turn, as `doPreGainFocus` reads them
     /// (`eventHandler.py` 386). `event` is the kind of the event it was
-    /// chosen from, if one named it, and `instance` what it is queued as.
+    /// chosen from, if one named it, `instance` what it is queued as, and
+    /// `may_repeat` the focus it says nothing after if it reads the same.
     pub(in crate::machinery) const fn drawn(
         instance: Instance,
         node: NodeRef,
         event: Option<EventKind>,
+        may_repeat: Option<Instance>,
     ) -> Self {
-        Self(Kind::Drawn(instance, node, event))
+        Self(Kind::Drawn(instance, node, event, may_repeat))
     }
 
     /// NVDA's `_setInitialFocus` (`core.py` 422 to 435), which the reducer
@@ -510,7 +513,7 @@ impl Entry for Job {
     fn about(&self) -> About {
         match &self.0 {
             Kind::Gain(_, event) => About::event(event),
-            Kind::Drawn(_, node, event) => About {
+            Kind::Drawn(_, node, event, _) => About {
                 event: *event,
                 place: place_of_node(node),
             },
@@ -527,8 +530,8 @@ impl Entry for Job {
                 let gained = gain_element(&mut cx, instance, *event).await;
                 or_gave_up(&mut cx, instance, gained)
             }),
-            Kind::Drawn(instance, node, _) => Box::pin(async move {
-                let gained = gain_drawn(&mut cx, instance, node).await;
+            Kind::Drawn(instance, node, _, may_repeat) => Box::pin(async move {
+                let gained = gain_drawn(&mut cx, (instance, node), may_repeat).await;
                 or_gave_up(&mut cx, instance, gained)
             }),
             Kind::Searched(searched) => Box::pin(searched.run(cx)),
@@ -905,7 +908,7 @@ impl Cx {
     pub async fn focus_now(&mut self, node: NodeRef) -> Result<Infallible, Ended> {
         self.descend()?;
         let instance = self.with(false, |shared| shared.core.focus.new_instance());
-        let executed = read_and_commit(self, (instance, node), NarrowRule::Skipped).await;
+        let executed = read_and_commit(self, (instance, node), None, NarrowRule::Skipped).await;
         self.leave();
         executed?;
         self.log(Decision::Refocused(self.running()));

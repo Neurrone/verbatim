@@ -177,7 +177,7 @@ pub(super) fn switch() -> ListenerTell {
 pub(super) const SWITCHED: [&str; 2] = ["stop all speech", "say SecureDesktop"];
 
 /// A job that holds the front until the application answers it.
-fn holding() -> Job {
+pub(super) fn holding() -> Job {
     Job::new("holding", |cx| ask(cx, APP, 1))
 }
 

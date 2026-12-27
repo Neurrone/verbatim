@@ -203,7 +203,8 @@ impl Identity {
     ///
     /// This is not the test for a repeated focus event, which is:
     ///
-    /// - For an MSAA object, [`Identity::repeats`].
+    /// - For an MSAA object, [`Identity::repeats`], or
+    ///   [`Identity::may_repeat_item`] and what both read as.
     /// - For an element, that the event's
     ///   [`Checked::kept`](super::Checked::kept) answers
     ///   `Some(Read::Answered(true))` [of](super::Kept::of) the token of the
@@ -249,18 +250,27 @@ impl Identity {
     /// [`Identity::is`] names its test. A plain window repeats none.
     #[must_use]
     pub fn repeats(&self, last: &Self) -> bool {
-        match last.0 {
-            Which::Object {
-                held_child: Some(child),
-                ..
+        last.held_child().is_some_and(|child| child <= 0) && self.has_ids_of(last)
+    }
+
+    /// Whether a focus event on this MSAA object is at the ids of the last focus
+    /// accepted where [`Identity::repeats`] cannot tell: that one is held by a
+    /// child id, which may since be another item's, so what both read as
+    /// decides.
+    #[must_use]
+    pub fn may_repeat_item(&self, last: &Self) -> bool {
+        last.held_child().is_some_and(|child| child > 0) && self.has_ids_of(last)
+    }
+
+    /// The child id its reader holds an MSAA object by, `None` for one an event
+    /// alone named and for anything else.
+    const fn held_child(&self) -> Option<i32> {
+        match self.0 {
+            Which::Object { held_child, .. } => held_child,
+            Which::Ia2 { held_child, .. } | Which::Unnumbered { held_child, .. } => {
+                Some(held_child)
             }
-            | Which::Ia2 {
-                held_child: child, ..
-            }
-            | Which::Unnumbered {
-                held_child: child, ..
-            } => child <= 0 && self.has_ids_of(last),
-            Which::Element(_) | Which::Object { .. } | Which::Window(_) => false,
+            Which::Element(_) | Which::Window(_) => None,
         }
     }
 

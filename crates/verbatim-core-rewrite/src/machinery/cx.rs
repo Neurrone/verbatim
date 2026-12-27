@@ -792,7 +792,11 @@ impl Cx {
     /// The native lists use it first among features, for a group, whose
     /// focus Windows tells of its list (`sysListView32.py` 270).
     pub(crate) fn queue_focus(&mut self, object: QueuedObject, node: NodeRef) {
-        let rule = JoinRule::Unjudged;
+        self.queue_focus_by(JoinRule::Unjudged, object, node);
+    }
+
+    /// The same, joining by `rule`.
+    pub(super) fn queue_focus_by(&mut self, rule: JoinRule, object: QueuedObject, node: NodeRef) {
         let joined = self.with_turn(true, |shared, turn| {
             let cause = turn.borrow().cause;
             let joining = Joining::Drawn {

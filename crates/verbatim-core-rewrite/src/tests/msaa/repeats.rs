@@ -90,8 +90,8 @@ fn a_focus_event_on_the_page_object_read_at_startup_is_a_repeat() {
 }
 
 /// The review's list sequence: a list's focus on its item 3 is taken, and
-/// a later focus redirected to item 3 again is no repeat, since a list
-/// gives a deleted item's child id to the next item.
+/// a later focus redirected to item 3 again, which reads another name, is no
+/// repeat, since a list gives a deleted item's child id to the next item.
 #[test]
 fn a_focus_redirected_to_the_child_last_accepted_is_no_repeat() {
     let mut rig = Rig::listening_with(&[APP]);

@@ -4,22 +4,24 @@
 //! the foreground's object read answered, and told again 4 ms after.
 
 use verbatim_model::objects::ProviderAnswer;
+use verbatim_model::objects::objid;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, Missing, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::window::WindowFacts;
-use verbatim_protocol::peer::{EventKind, ListenerTell, ReaderUiaFocusTell, fixtures};
+use verbatim_protocol::peer::{EventKind, ListenerTell, ProcessKey, ReaderUiaFocusTell, fixtures};
 
 use super::{
-    CANDIDATE, FRONT, READ, TOP, accepts, candidate_of, front_is, holding, reads, reads_node, told,
-    window,
+    CANDIDATE, FRONT, READ, TOP, accepts, candidate_of, front_is, holding, ids, reads, reads_node,
+    told, under_top, window,
 };
 use crate::features::FocusedRead;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::tests::APP;
 use crate::tests::inputs::{self, NodeRead, has};
-use crate::tests::msaa::{answers, object_committed};
+use crate::tests::msaa::items::{answers_focus, item};
+use crate::tests::msaa::{answers, client, object_committed};
 use crate::tests::rig::{Did, Rig};
 use crate::{Input, Peer};
 
@@ -301,4 +303,72 @@ fn a_focus_told_after_the_foreground_joined_enters_below_it() {
         ["ask 40 Follow", "say Text editor Document"]
     );
     assert_eq!(rig.decided(), ["skipped"]);
+}
+
+/// The list item [`item`] tried in a window under [`TOP`], as node `number`, and
+/// read at its turn: what Core said.
+#[track_caller]
+fn item_focused(rig: &mut Rig, number: u64) -> Vec<String> {
+    assert_eq!(told(rig, EventKind::MsaaFocus, client(3)), [reads(&[9])]);
+    assert_eq!(accepts(rig, &[9]), [CANDIDATE]);
+    assert_eq!(candidate_of(rig, number, client(3)), [READ]);
+    answers_focus(rig, item(number)).said()
+}
+
+/// A foreground of the window `window`, in front, whose acceptance facts are
+/// `read`: refused, as `refused` says, with nothing asked.
+#[track_caller]
+fn refuses_foreground(rig: &mut Rig, window: u64, read: crate::WindowRead, refused: &str) {
+    told(rig, EventKind::Foreground, ids(window, objid::CLIENT, 0)).nothing();
+    assert_eq!(rig.pass(PUMP_MAX_DELAY), ["work ForegroundWindow"]);
+    assert_eq!(front_is(rig, window), [reads(&[window])]);
+    let work = rig.work.expect("a work was begun");
+    let window = WindowHandle::try_from(window).expect("a window");
+    let done = crate::WorkDone::Acceptance(vec![(window, read)]);
+    rig.step(Input::worked(work, Some(done))).nothing();
+    // The limiter keeps a foreground's two copies.
+    assert_eq!(rig.decided(), [refused, refused]);
+}
+
+/// The user went to another window and back to the item with the mouse: it is
+/// said again though that window's foreground was refused, hung, gone or no more
+/// in front as it is.
+#[test]
+fn an_item_focused_again_after_another_windows_refused_foreground_is_said_again() {
+    let program = ProcessKey::Run(fixtures::RUN);
+    let hung = crate::WindowRead::Hung {
+        facts: window(12, 12, 12),
+        program,
+    };
+    let behind = crate::WindowRead::Found {
+        facts: window(12, 12, TOP),
+        program,
+    };
+    for (read, refused) in [
+        (hung, "refused Hung"),
+        (behind, "refused Acceptance(Unrelated)"),
+        (crate::WindowRead::Gone, "dropped WindowGone"),
+    ] {
+        let mut rig = Rig::listening_with(&[APP]);
+        let said = item_focused(&mut rig, 20);
+        assert_eq!(said, ["say Bin Selected 3 of 5"]);
+        refuses_foreground(&mut rig, 12, read, refused);
+        assert_eq!(item_focused(&mut rig, 21), said, "{refused}");
+    }
+}
+
+/// The foreground of the item's own window, which its focus drops, is no return
+/// to it.
+#[test]
+fn an_item_focused_again_after_its_own_windows_foreground_is_said_once() {
+    let mut rig = Rig::listening_with(&[APP]);
+    let said = item_focused(&mut rig, 20);
+    assert_eq!(said, ["say Bin Selected 3 of 5"]);
+    let own = crate::WindowRead::Found {
+        facts: under_top(TOP),
+        program: ProcessKey::Run(fixtures::RUN),
+    };
+    refuses_foreground(&mut rig, TOP, own, "refused FocusWithin");
+    assert_eq!(item_focused(&mut rig, 21), [""; 0]);
+    assert_eq!(rig.decided(), ["repeat"]);
 }

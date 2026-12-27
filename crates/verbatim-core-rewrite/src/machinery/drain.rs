@@ -213,6 +213,12 @@ pub(super) async fn drain_unsorted(cx: &mut Cx) {
     let mut runs = Runs::default();
     let mut fake: Option<Fake> = None;
     while let Some(heard) = events.pop_front() {
+        if heard.tell().event.kind() == EventKind::Foreground {
+            let ids = heard.tell().ids;
+            cx.with(false, |shared| {
+                shared.core.queue.last_focus.window_in_front(ids);
+            });
+        }
         if !accepted(cx, &heard, &reads) {
             continue;
         }
@@ -492,7 +498,7 @@ async fn try_run(
             Candidate::Valid(node, object) => {
                 let rule = match candidacy {
                     Candidacy::Foreground => JoinRule::Foreground(heard.tell().ids),
-                    Candidacy::Focus => JoinRule::Unjudged,
+                    Candidacy::Focus => JoinRule::MsaaFocus,
                 };
                 let joining = Joining::Drawn {
                     rule,

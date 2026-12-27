@@ -10,7 +10,7 @@
 mod arrival;
 
 use verbatim_model::objects::{EventIds, MsaaIds};
-use verbatim_model::{Role, WindowHandle};
+use verbatim_model::{KeySeq, Role, WindowHandle};
 use verbatim_protocol::cause::Cause;
 use verbatim_protocol::peer::step::Found;
 use verbatim_protocol::peer::{
@@ -47,14 +47,28 @@ enum QueuedFocus {
         root: WindowHandle,
         caret: CaretTarget,
     },
-    /// An object Core read.
-    Object(QueuedObject),
+    /// An object Core read, and whether a later focus may repeat it.
+    Object(QueuedObject, Repeatable),
     /// One whose job gave up, as a program that stopped answering ends it, so
     /// that nothing of it was committed: told again it is no repeat, unless the
     /// same control is the committed focus. NVDA has no such one, since each
     /// focus it queues becomes its focus object. It answers all else as
     /// before.
     GaveUp(QueuedObject),
+}
+
+/// Whether a later MSAA focus on the same list item may repeat the last queued
+/// focus, which the turn of that later focus then judges by what both read as
+/// ([`Focus::repeated`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+enum Repeatable {
+    /// While this is the newest key press Core took, as it was when the focus
+    /// joined: the one its speech is cut by, so a focus is unsaid only
+    /// where no key since could have cut the first.
+    Until(KeySeq),
+    /// No more: a focus tried since failed, another window came to the front,
+    /// or the focus is one whose join is not known.
+    Ended,
 }
 
 impl QueuedFocus {
@@ -72,7 +86,7 @@ impl QueuedFocus {
                 role: None,
                 caret,
             },
-            Self::Object(object) | Self::GaveUp(object) => object,
+            Self::Object(object, _) | Self::GaveUp(object) => object,
         }
     }
 }
@@ -238,17 +252,21 @@ pub(in crate::machinery) enum JoinRule {
     /// `IAccessibleHandler/__init__.py` 843 to 867; `docs/parity/focus-events.md`,
     /// "A focus told while its window's foreground is read").
     Foreground(MsaaIds),
+    /// None that refuses it, but it may repeat the last queued focus
+    /// ([`LastQueuedFocus::may_be_repeated_by`]), which its turn judges: an
+    /// MSAA focus event, or the read after a menu that found an MSAA object,
+    /// the two NVDA queues by `processFocusNVDAEvent`
+    /// (`IAccessibleHandler/__init__.py` 762 to 783). A repeat by ids alone was
+    /// judged once its object was read.
+    MsaaFocus,
     /// None, as NVDA queues `gainFocus` with no test against a focus its
     /// other thread queued while the object was read:
-    /// - an MSAA focus, whose repeat is judged once its object is read
-    ///   (`processFocusNVDAEvent`, `IAccessibleHandler/__init__.py` 762 to
-    ///   783);
     /// - a menu start (`processMenuStartWinEvent`, 940 to 974);
     /// - the startup focus, which tests that no focus is set before it reads
     ///   the object (`_setInitialFocus`, `core.py` 422 to 435);
-    /// - the fake focus, which tests that the focus object is the same before
-    ///   it reads the object (`_fakeFocus`, `IAccessibleHandler/__init__.py`
-    ///   991 to 1002), and an MSAA one by the repeat too;
+    /// - the fake focus on an object that is not MSAA, which tests that the
+    ///   focus object is the same before it reads the object (`_fakeFocus`,
+    ///   `IAccessibleHandler/__init__.py` 991 to 1002);
     /// - the return to the user's desktop (`_handleUserDesktop`, 809 to 813).
     Unjudged,
 }
@@ -307,16 +325,19 @@ impl LastQueuedFocus {
                 node,
                 event,
             } => {
-                let refused = match rule {
-                    JoinRule::Foreground(ids) => last.drops_foreground(ids),
+                let newest = core.queue.newest_key();
+                let may_repeat = match rule {
+                    JoinRule::Foreground(ids) => match last.drops_foreground(ids) {
+                        Some(why) => return Err(Decision::Refused(why)),
+                        None => None,
+                    },
+                    JoinRule::MsaaFocus => last.may_be_repeated_by(&object, newest),
                     JoinRule::Unjudged => None,
                 };
-                if let Some(why) = refused {
-                    return Err(Decision::Refused(why));
-                }
                 let instance = core.focus.new_instance();
-                let job = Job::drawn(instance, node, event);
-                (instance, QueuedFocus::Object(object), job)
+                let job = Job::drawn(instance, node, event, may_repeat);
+                let queued = QueuedFocus::Object(object, Repeatable::Until(newest));
+                (instance, queued, job)
             }
         };
         core.queue.last_focus.write(instance, queued);
@@ -344,9 +365,10 @@ impl LastQueuedFocus {
     pub(crate) fn listener_ended(&mut self, generation: PeerGeneration) {
         self.0 = self.0.take().map(|(instance, focus)| match focus {
             QueuedFocus::Element { ref token, .. } if token.object().of() == generation => {
-                (instance, QueuedFocus::Object(focus.into_object()))
+                let object = focus.into_object();
+                (instance, QueuedFocus::Object(object, Repeatable::Ended))
             }
-            QueuedFocus::Element { .. } | QueuedFocus::Object(_) | QueuedFocus::GaveUp(_) => {
+            QueuedFocus::Element { .. } | QueuedFocus::Object(..) | QueuedFocus::GaveUp(_) => {
                 (instance, focus)
             }
         });
@@ -368,8 +390,47 @@ impl LastQueuedFocus {
     /// none is when none was found.
     pub(in crate::machinery) fn retaken(core: &mut Core, object: Option<QueuedObject>) {
         let committed = core.focus.instance().zip(object);
-        core.queue.last_focus.0 =
-            committed.map(|(instance, object)| (instance, QueuedFocus::Object(object)));
+        core.queue.last_focus.0 = committed
+            .map(|(instance, object)| (instance, QueuedFocus::Object(object, Repeatable::Ended)));
+    }
+
+    /// A focus was tried and its object's read failed, or found it not focused:
+    /// the user may have been elsewhere, so a later focus on the same item is a
+    /// return to it, which is said.
+    pub(in crate::machinery) fn tried_another(&mut self) {
+        if let Some((_, QueuedFocus::Object(_, repeatable))) = &mut self.0 {
+            *repeatable = Repeatable::Ended;
+        }
+    }
+
+    /// The window of `ids` came to the front, whatever becomes of its
+    /// foreground: when that is not the focus's own, a later focus on the same
+    /// item is a return to it, as after [`Self::tried_another`].
+    pub(in crate::machinery) fn window_in_front(&mut self, ids: MsaaIds) {
+        if self.drops_foreground(ids).is_none() {
+            self.tried_another();
+        }
+    }
+
+    /// Which focus the MSAA focus `object` may repeat as it joins, with `newest`
+    /// the newest key press: this one, when it is the same item by its ids, with
+    /// no key and no other focus or window tried since it joined. NVDA never
+    /// finds a repeat of an item, so it says one twice whose list and itself
+    /// both raise a focus
+    /// (`docs/parity/focus-events.md`, "Duplicate focus suppression").
+    // TODO(port): never one marked by an extension's `allow-repeat`, which
+    // `repeated_by` and `uia_repeat` then judge as no repeat either
+    // (`isDuplicateIAccessibleEvent`'s overrides).
+    fn may_be_repeated_by(&self, object: &QueuedObject, newest: KeySeq) -> Option<Instance> {
+        match self.0.as_ref()? {
+            (instance, QueuedFocus::Object(last, Repeatable::Until(key))) if *key == newest => {
+                let (last, now) = (last.identity.as_ref()?, object.identity.as_ref()?);
+                now.may_repeat_item(last).then_some(*instance)
+            }
+            (_, QueuedFocus::Object(..) | QueuedFocus::Element { .. } | QueuedFocus::GaveUp(_)) => {
+                None
+            }
+        }
     }
 
     /// Whether the UI Automation focus `tell` repeats it: it is an element
@@ -386,7 +447,7 @@ impl LastQueuedFocus {
             Some(QueuedFocus::Element { token, .. }) => {
                 tell.checked.kept.of(token) == Some(Ok(true))
             }
-            Some(QueuedFocus::Object(object) | QueuedFocus::GaveUp(object)) => {
+            Some(QueuedFocus::Object(object, _) | QueuedFocus::GaveUp(object)) => {
                 let told = tell.element.identity();
                 Identity::same(object.identity.as_ref(), Some(&told))
                     && tell.checked.keyboard_focus == Some(Ok(true))
@@ -401,7 +462,7 @@ impl LastQueuedFocus {
     /// 863 to 872), judged by the built [`Identity::repeats`].
     pub(crate) fn repeated_by(&self, identity: Option<&Identity>, committed: &Focus) -> bool {
         let last = match self.focus() {
-            Some(QueuedFocus::Object(object)) => object.identity.as_ref(),
+            Some(QueuedFocus::Object(object, _)) => object.identity.as_ref(),
             Some(QueuedFocus::GaveUp(object)) => {
                 let last = object.identity.as_ref();
                 last.filter(|last| committed.is_focus(Some(last)))
@@ -424,7 +485,7 @@ impl LastQueuedFocus {
             None => return None,
             Some(QueuedFocus::Element { root, .. }) => (*root, false),
             Some(
-                QueuedFocus::Object(QueuedObject { identity, root, .. })
+                QueuedFocus::Object(QueuedObject { identity, root, .. }, _)
                 | QueuedFocus::GaveUp(QueuedObject { identity, root, .. }),
             ) => (
                 *root,
@@ -444,7 +505,7 @@ impl LastQueuedFocus {
     /// ids (`IAccessibleHandler/__init__.py` 1025 to 1031).
     pub(crate) fn always_allowed(&self) -> Option<EventIds> {
         match self.focus() {
-            Some(QueuedFocus::Object(object) | QueuedFocus::GaveUp(object)) => {
+            Some(QueuedFocus::Object(object, _) | QueuedFocus::GaveUp(object)) => {
                 object.identity.as_ref().and_then(Identity::event_ids)
             }
             None | Some(QueuedFocus::Element { .. }) => None,
@@ -457,7 +518,7 @@ impl LastQueuedFocus {
     /// not count, nor does one that nothing names.
     pub(crate) fn is_menu(&self) -> bool {
         match self.focus() {
-            Some(QueuedFocus::Object(object) | QueuedFocus::GaveUp(object)) => {
+            Some(QueuedFocus::Object(object, _) | QueuedFocus::GaveUp(object)) => {
                 let msaa = object.identity.as_ref().and_then(Identity::event_ids);
                 msaa.is_some() && matches!(object.role, Some(Role::Menu | Role::MenuItem))
             }
@@ -478,7 +539,7 @@ impl LastQueuedFocus {
                 QueuedFocus::Element {
                     caret, identity, ..
                 } => (caret.clone(), Some(identity.clone())),
-                QueuedFocus::Object(object) | QueuedFocus::GaveUp(object) => {
+                QueuedFocus::Object(object, _) | QueuedFocus::GaveUp(object) => {
                     (object.caret.clone(), object.identity.clone())
                 }
             };
@@ -494,7 +555,7 @@ impl LastQueuedFocus {
         {
             let caret = match focus {
                 QueuedFocus::Element { caret, .. } => caret,
-                QueuedFocus::Object(object) | QueuedFocus::GaveUp(object) => &mut object.caret,
+                QueuedFocus::Object(object, _) | QueuedFocus::GaveUp(object) => &mut object.caret,
             };
             *caret = CaretTarget::Judged(does);
         }
@@ -504,7 +565,7 @@ impl LastQueuedFocus {
     #[cfg(test)]
     pub(crate) fn set(core: &mut Core, object: QueuedObject) {
         let instance = core.focus.new_instance();
-        let queued = QueuedFocus::Object(object);
+        let queued = QueuedFocus::Object(object, Repeatable::Ended);
         core.queue.last_focus.write(instance, queued);
     }
 
@@ -519,7 +580,7 @@ impl LastQueuedFocus {
     pub(crate) fn element_id(&self) -> Option<verbatim_protocol::peer::Id> {
         match self.focus() {
             Some(QueuedFocus::Element { token, .. }) => Some(token.id()),
-            None | Some(QueuedFocus::Object(_) | QueuedFocus::GaveUp(_)) => None,
+            None | Some(QueuedFocus::Object(..) | QueuedFocus::GaveUp(_)) => None,
         }
     }
 
@@ -529,7 +590,7 @@ impl LastQueuedFocus {
         match self.focus() {
             None => "none".to_owned(),
             Some(QueuedFocus::Element { token, .. }) => format!("element {:?}", token.id()),
-            Some(QueuedFocus::Object(object) | QueuedFocus::GaveUp(object)) => {
+            Some(QueuedFocus::Object(object, _) | QueuedFocus::GaveUp(object)) => {
                 format!("object {:?}", object.identity)
             }
         }

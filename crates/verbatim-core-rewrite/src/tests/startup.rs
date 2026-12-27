@@ -818,7 +818,7 @@ fn a_second_return_replaces_the_first_due() {
 
 /// How long after a menu or switch end with no valid focus the fake focus
 /// runs: NVDA's 50 ms.
-const FAKE: Duration = Duration::from_millis(50);
+pub(super) const FAKE: Duration = Duration::from_millis(50);
 
 /// Core with the application's client object committed as the focus, then
 /// a menu end alone drained: what Core did at the drain.
@@ -833,11 +833,17 @@ fn menu_ended() -> Rig {
         draws(&mut rig, 20, focus),
         super::msaa::object_committed("c20")
     );
+    menu_ends(&mut rig);
+    rig
+}
+
+/// A menu end alone is drained, which has the focus read later.
+#[track_caller]
+pub(super) fn menu_ends(rig: &mut Rig) {
     let end = super::drain::win(EventKind::MenuEnd, super::drain::ids(9, -4, 0));
     assert_eq!(rig.heard_pumped(end), [super::drain::reads(&[9])]);
-    super::drain::accepts(&mut rig, &[9]).nothing();
+    super::drain::accepts(rig, &[9]).nothing();
     assert_eq!(rig.decided(), ["faked"]);
-    rig
 }
 
 /// A menu end with no valid focus has the object with the focus read 50 ms

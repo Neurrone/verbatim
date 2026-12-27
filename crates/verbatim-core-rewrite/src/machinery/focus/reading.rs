@@ -16,6 +16,7 @@ use crate::features::{EnteredRead, FocusedRead};
 use crate::machinery::cx::Cx;
 use crate::machinery::failure::GaveUp;
 use crate::machinery::object::{self, Control};
+use crate::machinery::reducer::Decision;
 use crate::machinery::thing::Thing;
 
 property_set! {
@@ -59,10 +60,13 @@ pub(super) enum NarrowRule {
 /// commits it, as
 /// NVDA's `doPreGainFocus` reads the focus's ancestors as the event runs
 /// (`eventHandler.py` 386, `api.py` 80 to 150): read again when another
-/// commit replaced that ancestry during the read or the watch's pump.
+/// commit replaced that ancestry during the read or the watch's pump. One that
+/// reads the same as the committed focus queued as `may_repeat` ends here,
+/// neither committed nor said ([`Focus::repeated`](super::Focus::repeated)).
 pub(super) async fn read_and_commit(
     cx: &mut Cx,
     (instance, node): (Instance, NodeRef),
+    may_repeat: Option<Instance>,
     narrow: NarrowRule,
 ) -> Result<(), GaveUp> {
     // Whether this commit tried ran the committed focus's waiting watch
@@ -84,6 +88,15 @@ pub(super) async fn read_and_commit(
         let found = got.get(read)?;
         if let Some(why) = found.read.unmade() {
             return Err(why.into());
+        }
+        let focus = Control::of(found, own);
+        if let Some(last) = may_repeat
+            && cx.with(true, |shared| {
+                shared.core.focus.repeated(last, (instance, &focus))
+            })
+        {
+            cx.note(Decision::Repeat);
+            return Ok(());
         }
         let ancestry = match got.get(ancestry) {
             Ok(ancestry) => ancestry,
@@ -121,7 +134,7 @@ pub(super) async fn read_and_commit(
         }
         let commit = Commit {
             instance,
-            focus: Control::of(found, own),
+            focus,
             walked,
             met,
             end,

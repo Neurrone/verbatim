@@ -4,6 +4,7 @@
 //! the MSAA focus (`docs/parity/backends.md`, "When a focus's window is
 //! judged", and ADR 0003, "A UI Automation focus read").
 
+pub(super) mod items;
 mod repeats;
 mod verdicts;
 
