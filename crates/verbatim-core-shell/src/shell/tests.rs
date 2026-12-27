@@ -182,17 +182,7 @@ fn readiness_sets_the_named_event() {
     let event = verbatim_process::event::Event::named(&name).expect("the event");
     let mut shell = detached(crate::harness::ReadyEvent::Named(name));
     assert!(!event.is_set());
-    let mut inline = Vec::new();
-    crate::Shell::apply(
-        &mut shell,
-        verbatim_core_rewrite::Effect::Ready,
-        crate::tests::now(),
-        None,
-        &by(),
-        &mut inline,
-    )
-    .expect("Core goes on");
-    assert!(inline.is_empty(), "{inline:?}");
+    assert!(apply(&mut shell, verbatim_core_rewrite::Effect::Ready).is_empty());
     assert!(event.is_set());
 }
 
@@ -313,28 +303,23 @@ fn a_pipe_that_cannot_join_cores_port_ends() {
         matches!(inputs.as_slice(), [Input::PipeEnded(generation)] if *generation == GENERATION),
         "{inputs:?}"
     );
+    let why = verbatim_protocol::peer::end::EndWhy::Hung;
+    let ended = verbatim_core_rewrite::Effect::EndChild(GENERATION, why);
+    let closed = verbatim_core_rewrite::Effect::ClosePipe(open);
+    for effect in [ended, closed] {
+        assert!(apply(&mut shell, effect).is_empty());
+    }
+}
+
+/// Applies `effect`: the inputs it gives at once.
+fn apply(
+    shell: &mut CoreShell<NoWindows, Detached>,
+    effect: verbatim_core_rewrite::Effect,
+) -> Vec<Input> {
     let mut inline = Vec::new();
-    crate::Shell::apply(
-        &mut shell,
-        verbatim_core_rewrite::Effect::EndChild(
-            GENERATION,
-            verbatim_protocol::peer::end::EndWhy::Hung,
-        ),
-        crate::tests::now(),
-        None,
-        &by(),
-        &mut inline,
-    )
-    .expect("Core goes on");
-    crate::Shell::apply(
-        &mut shell,
-        verbatim_core_rewrite::Effect::ClosePipe(open),
-        crate::tests::now(),
-        None,
-        &by(),
-        &mut inline,
-    )
-    .expect("Core goes on");
+    crate::Shell::apply(shell, effect, crate::tests::now(), None, &by(), &mut inline)
+        .expect("Core goes on");
+    inline
 }
 
 /// The inputs the shell takes from the items of what a wait brought.
@@ -509,16 +494,10 @@ fn opened(ignored: IgnoredProcesses) -> verbatim_core_rewrite::Input {
         panic!("this process reads as {read:?}");
     };
     let run = ProcessRun { pid, created };
-    let mut inline = Vec::new();
-    crate::Shell::apply(
+    let inline = apply(
         &mut shell,
         verbatim_core_rewrite::Effect::Open(GENERATION, run),
-        crate::tests::now(),
-        None,
-        &by(),
-        &mut inline,
-    )
-    .expect("Core goes on");
+    );
     let [stepped] = <[Input; 1]>::try_from(inline).expect("one input");
     stepped
 }
@@ -979,14 +958,9 @@ fn an_unwanted_outpost_is_ended_and_leaves_no_dump() {
     let mut shell = detached(crate::harness::ReadyEvent::Unnamed);
     shell.launcher = launcher(&readers());
     shell.dumps = super::dumping::tests::dumping(&folder);
-    let apply = |shell: &mut CoreShell<NoWindows, Detached>, effect| {
-        let mut inline = Vec::new();
-        crate::Shell::apply(shell, effect, crate::tests::now(), None, &by(), &mut inline)
-            .expect("Core goes on");
-        assert!(inline.is_empty(), "{inline:?}");
-    };
     let ticket = LaunchTicket::fixture(GENERATION);
-    apply(&mut shell, Effect::Launch(ticket, ChildKind::Outpost));
+    let launch = Effect::Launch(ticket, ChildKind::Outpost);
+    assert!(apply(&mut shell, launch).is_empty());
     let open = until(&mut shell, |input| {
         if let Input::Launched(open, _) = input {
             Some(open)
@@ -994,8 +968,10 @@ fn an_unwanted_outpost_is_ended_and_leaves_no_dump() {
             None
         }
     });
-    apply(&mut shell, Effect::ClosePipe(open));
-    apply(&mut shell, Effect::EndChild(GENERATION, EndWhy::Unwanted));
+    let ended = Effect::EndChild(GENERATION, EndWhy::Unwanted);
+    for effect in [Effect::ClosePipe(open), ended] {
+        assert!(apply(&mut shell, effect).is_empty());
+    }
     let end = until(&mut shell, |input| {
         if let Input::Exited(GENERATION, end) = input {
             Some(end)
