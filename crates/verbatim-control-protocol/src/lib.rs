@@ -18,6 +18,8 @@
 //!
 //! - Core makes the reports of its state here itself, so a field added to one
 //!   does not compile until Core fills it, and no copy of it is kept in step.
+//!   Of [`StatusInfo`] Core makes the outposts and whether it is ready: its
+//!   shell adds the process and version, and the plane the synthesizer.
 //! - The form is public: a client may be of another build. `pinned.rs` holds
 //!   the exact JSON of every message, and a change of it is a new version.
 //! - No checkpoint or recording of Verbatim's saves a type of this crate, so

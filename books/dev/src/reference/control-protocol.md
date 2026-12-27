@@ -3,11 +3,11 @@
 The control protocol (decision D8; `books/dev/src/explanation/architecture.md`, "Standing rules without a number"): one JSON message a line between a client and Core's control plane, over a named pipe. The declarations are in `crates/verbatim-control-protocol/src/lib.rs`.
 
 
-`protocol` declares it: `Request` in a `RequestEnvelope` with a correlation
+The crate `verbatim-control-protocol` declares it: `Request` in a `RequestEnvelope` with a correlation
 id, `Frame`, and `ReplyPayload`, each variant and field documented there, one
 JSON message a line. `PROTOCOL_VERSION` gives the version and what each one
 changed. Its serialized form is pinned, each variant, in
-`protocol/pinned.rs`. `Hello` must name `PROTOCOL_VERSION`: any other version
+its `src/pinned.rs`. `Hello` must name `PROTOCOL_VERSION`: any other version
 is answered `Frame::Error` and the connection closed, since every client is
 served the current version's shapes, and the client refuses a `Hello` reply
 for any other version.
