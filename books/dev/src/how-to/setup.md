@@ -172,12 +172,13 @@ a new one is missing there.
 
 `check` and `ci` print one line per step: its name, passed or failed,
 and its time. A failed step also prints the tests that failed, or else
-its first error with its file and line, a failed repository check every
-finding, and the path of its log: every
+its first error with its file and line, or for a repository check every
+finding, and then the path of its log: every
 step writes its whole output to a file of its own in target\logs, named
 after the step and overwritten each run. Where the `GITHUB_ACTIONS`
 environment variable is set, as on GitHub's runners, a failed step's
-whole log is printed too, and a repository check's findings only there.
+whole log is printed too, which for a repository check is its findings, so
+they are not printed above it as well.
 
 A builder also runs `cargo xtask selfcheck` (`xtask/src/selfcheck.rs`)
 before handing a branch back. It first runs the repository checks, as

@@ -11,7 +11,7 @@ A recording is one SQLite database, `recording.sqlite`: every call Verbatim made
 Every time is in microseconds since 1970, and every length of time in microseconds. A recording of another version of the format is refused by Verbatim's tools, which say its version; use those of the commit its header names.
 
 - `cargo xtask recording batches <recording>...` lists the ten batches of UI Automation calls, over all the recordings given, that a remote program would have shortened most. A batch is what an outpost called for one input. [When a program is worth it](https://github.com/Neurrone/verbatim/blob/main/experiments/when-a-program-is-worth-it/readme.md) has the rule and its measurements.
-- `cargo xtask recording focus <recording>...` lists the focus events and foreground changes that the listener told Core of, in order: how long after the recording's start each reached the listener, which kind it is, the program and the window. A UI Automation event holds its element's name and role. An event of MSAA or IAccessible2, which Windows reports alike, holds only numbers for its object, so its line has neither.
+- `cargo xtask recording focus <recording>...` lists the focus events and foreground changes that the listener told Core of, in order: how long after the recording's start each reached the listener, which kind it is, the program and the window. A UI Automation event holds its element's name and role. An event of MSAA or IAccessible2, which Windows reports alike, holds only its window and numbers for its object, so its line has neither, and its process and window class are the answers about that window nearest to it in time. Where Verbatim never asked which program a process runs, the line says so.
 
 ## Comparing what two say
 
@@ -21,7 +21,7 @@ Every time is in microseconds since 1970, and every length of time in microsecon
 cargo xtask recording compare F:/projects/verbatim/crates crates
 ```
 
-It compares what Core gave speech to say, and the sounds: text, characters, pitch and language. It leaves out what differs in every run: times, numbers and the token in a scenario's names, which it writes `{run}` as a snapshot does. How each utterance ended, cut off or whole, is not compared. It replays nothing; `cargo xtask scenario replay` does, and ends with how many recordings were alike.
+It compares what Core gave speech to say, and the sounds: text, characters, pauses, pitch and language, and each sound with its loudness. It leaves out what differs in every run: times, the numbers of utterances and marks, and the token in a scenario's names, which it writes `{run}` as a snapshot does. How each utterance ended, cut off or whole, is not compared. It replays nothing; `cargo xtask scenario replay` does, and ends with how many recordings were alike.
 
 ## The three views
 
