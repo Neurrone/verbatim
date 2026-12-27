@@ -15,8 +15,8 @@ use verbatim_control::protocol::{
     Frame, OutpostState, OutpostStatus, ReplyPayload, Request, StatusInfo,
 };
 use verbatim_core_rewrite::{
-    ControlInput, Decision, Effect, HarnessNumber, Idleness, Input, LaunchTicket, Reducer, ToChild,
-    Wake,
+    self as core, ControlInput, Decision, Effect, HarnessNumber, Idleness, Input, LaunchTicket,
+    Reducer, StartWindow, ToChild, Wake, probe,
 };
 use verbatim_input::RaisedGesture;
 use verbatim_live::core_shell::door::launch::OutpostOptions;
@@ -611,15 +611,25 @@ fn a_dump_asked_drains_the_hooks_ring_before_its_thread_starts() {
 /// Core's shell publishes the hook's view to its devices after each step
 /// and before the step's effects: the reducer's view as it is then, which
 /// with no foreground object yet is none. Core's first step also plays the
-/// start sound, and the open of its own program, made inline, is stepped
-/// second.
+/// start sound; the open of its own program and the answer to the job's work,
+/// both made inline, are stepped last, and the job shows the menu in the step
+/// of its answer.
 #[test]
 fn each_steps_view_is_published_to_the_devices_before_its_effects() {
     let (mut shell, _pipe, noted) = noted_shell();
     let mut reducer = reducer();
     let line = Some("listener-1.1:7".parse().expect("a trace id"));
     shell.inbox.outside().send(Item::ErrorLogged { line });
-    let inputs = taken(&mut shell, &reducer);
+    let mut inputs = taken(&mut shell, &reducer);
+    inputs.push(Input::Probe(probe::Job::new(
+        "shows the menu",
+        |mut cx| async move {
+            let read = cx.blocking(core::Shell::focus_window(StartWindow::Focus));
+            read.await.expect("Windows answers");
+            cx.show_menu();
+            Ok(())
+        },
+    )));
     crate::tests::started(verbatim_recording::recorder::unrecorded(), |mut turn| {
         crate::steps(&mut reducer, &mut shell, &mut turn, inputs)
     })
@@ -632,6 +642,9 @@ fn each_steps_view_is_published_to_the_devices_before_its_effects() {
         "play Start core-1:1",
         "play Error listener-1.1:7",
         "publish None",
+        "publish None",
+        "publish None",
+        "show menu CentreOfDesktop",
     ];
     assert_eq!(*noted, noted_steps);
 }
