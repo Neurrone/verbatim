@@ -3,12 +3,12 @@
 
 use std::cell::RefCell;
 
-use verbatim_config::dialog::{FromDialog, PageId, ToDialog};
-use verbatim_config::pages::pages;
+use verbatim_config::dialog::{FromDialog, PageId, Shown, ToDialog};
+use verbatim_config::pages::{pages, select_synthesizer};
 use verbatim_log::{self as log, Category};
 
 use crate::bridge::ffi;
-use crate::dialog::{Asked, ControlAt, Dialog, Failure, Next, window};
+use crate::dialog::{Asked, ControlAt, Dialog, Failure, Next, SelectView, window};
 use crate::foreground;
 use crate::gui_core::{Act, GuiCore, Menu, refuse};
 use crate::lifecycle::OpenSettings;
@@ -32,6 +32,9 @@ pub(super) struct OfCore {
     tell: TellCore,
     /// No borrow is held across a call into C++ ([`GuiCore`]).
     dialog: RefCell<Dialog>,
+    /// Each page Core asked to show after what a box is to tell of, until that box
+    /// is up, under which it is refused as one that came later would be.
+    behind: RefCell<Vec<ToDialog>>,
 }
 
 impl OfCore {
@@ -39,7 +42,13 @@ impl OfCore {
         Self {
             tell,
             dialog: RefCell::new(Dialog::new()),
+            behind: RefCell::new(Vec::new()),
         }
+    }
+
+    /// What waited for a box to be up.
+    pub(super) fn behind_a_box(&self) -> Vec<ToDialog> {
+        self.behind.take()
     }
 
     fn say(&self, said: Option<FromDialog>) {
@@ -54,10 +63,11 @@ impl OfCore {
         self.say(Some(FromDialog::Open { page }));
     }
 
-    /// The GUI shuts down, and its window with it. Core, which asked for that, is
+    /// The GUI shuts down, and its windows with it. Core, which asked for that, is
     /// told nothing.
     pub(super) fn shut_down(&self) {
-        let _unsaid = self.dialog.borrow_mut().cancel();
+        self.dialog.borrow_mut().shut_down();
+        self.behind.take();
     }
 }
 
@@ -114,6 +124,15 @@ impl GuiCore {
             return Vec::new();
         };
         let taken = of_core.dialog.borrow_mut().take(told);
+        // A page asked for after what a box tells of comes under the box.
+        let failed = told.iter().position(
+            |told| matches!(told, ToDialog::Answer { problems, .. } if !problems.is_empty()),
+        );
+        let boxed = failed.filter(|_| !taken.failures.is_empty());
+        let (now, behind) = told.split_at(boxed.unwrap_or(told.len()));
+        let shows = |told: &&ToDialog| matches!(told, ToDialog::Show { .. });
+        let behind = behind.iter().filter(shows).cloned();
+        of_core.behind.borrow_mut().extend(behind);
         let mut later: Vec<Later> = taken.failures.into_iter().map(Later::Tell).collect();
         match taken.next {
             Next::Stay => {}
@@ -122,22 +141,58 @@ impl GuiCore {
             Next::PressOk => later.push(Later::PressOk),
             Next::Close => self.gui.close_dialog(ffi::DialogKind::Settings),
         }
+        if taken.select_closes {
+            self.gui.close_dialog(ffi::DialogKind::Select);
+        }
         self.gui.refresh_dialog();
-        // The newest page asked for. An answer after it shows the same window.
-        let asked = told.iter().rev().find_map(|told| match told {
-            ToDialog::Show { page, .. } => Some(page),
-            ToDialog::Answer { .. } => None,
+        // The newest page asked for of each window. An answer after it shows the same
+        // window.
+        let newest = |select: bool| {
+            now.iter().rev().find_map(|told| match told {
+                ToDialog::Show { page, .. } => {
+                    (select == (*page == PageId::synthesizer())).then_some(page)
+                }
+                ToDialog::Answer { .. } => None,
+            })
+        };
+        let shown = told.last().map(|told| match told {
+            ToDialog::Show { shown, .. } | ToDialog::Answer { shown, .. } => shown,
         });
-        if let Some(page) = asked {
-            self.show_settings(of_core, page, told);
+        if let Some(shown) = shown {
+            if let Some(page) = newest(false) {
+                self.show_settings(of_core, page, shown);
+            }
+            if newest(true).is_some() {
+                self.show_select(of_core, shown);
+            }
         }
         later
     }
 
-    /// Opens the settings dialog at `page`, with the newest of what Core `told`.
+    /// Opens Select Synthesizer with what Core has `shown`, or focuses it.
+    fn show_select(&self, of_core: &OfCore, shown: &Shown) {
+        let action = self.lifecycle.borrow_mut().request_select();
+        match action {
+            OpenSettings::Ignore => {}
+            OpenSettings::Blocked => refuse(&Acting {
+                core: self,
+                of_core,
+            }),
+            OpenSettings::FocusExisting => self.focus_foreground(ffi::DialogKind::Select),
+            OpenSettings::Create => {
+                let page = select_synthesizer();
+                of_core.dialog.borrow_mut().open_select(&page, shown);
+                self.pre_popup();
+                self.gui.open_select_dialog(&window::select(&page, shown));
+                self.focus_foreground(ffi::DialogKind::Select);
+            }
+        }
+    }
+
+    /// Opens the settings dialog at `page`, with what Core has `shown`.
     /// One that is open is focused and keeps its page, as NVDA's is
     /// (`nvda/source/gui/__init__.py`, `popupSettingsDialog`).
-    fn show_settings(&self, of_core: &OfCore, page: &PageId, told: &[ToDialog]) {
+    fn show_settings(&self, of_core: &OfCore, page: &PageId, shown: &Shown) {
         let action = self.lifecycle.borrow_mut().request_settings();
         match action {
             OpenSettings::Ignore => {}
@@ -147,17 +202,13 @@ impl GuiCore {
             }),
             OpenSettings::FocusExisting => self.focus_foreground(ffi::DialogKind::Settings),
             OpenSettings::Create => {
-                let Some(ToDialog::Show { shown, .. } | ToDialog::Answer { shown, .. }) =
-                    told.last()
-                else {
-                    return;
-                };
                 let pages = pages();
                 of_core.dialog.borrow_mut().open(&pages, shown);
                 // Take the foreground before the dialog exists, so the
                 // process already owns it when the dialog asks for it.
                 self.pre_popup();
-                self.gui.open_pages_dialog(&window::dialog(&pages, page));
+                self.gui
+                    .open_pages_dialog(&window::dialog(&pages, page, shown));
                 self.focus_foreground(ffi::DialogKind::Settings);
             }
         }
@@ -167,9 +218,13 @@ impl GuiCore {
     pub(super) fn do_later(&self, later: &Later) {
         match later {
             Later::Tell(failure) => {
-                let (title, text, over) = window::failure_box(failure);
                 self.pre_popup();
-                self.gui.show_failure(&title, &text, over);
+                let of_core = self.of_core();
+                if of_core.is_some_and(|of_core| !of_core.behind.borrow().is_empty()) {
+                    // The box's loop takes what waits for it to be up.
+                    ffi::wake_event_loop();
+                }
+                self.gui.show_failure(&window::failure_box(failure));
             }
             Later::PressOk => self.dialog_button(ffi::DialogButton::Ok),
         }
@@ -242,6 +297,46 @@ impl GuiCore {
         }
     }
 
+    /// What Select Synthesizer is to show. One that is not open is not asked for.
+    pub(super) fn select_view(&self) -> ffi::SelectView {
+        let of_core = self.of_core();
+        let view = of_core.and_then(|of_core| of_core.dialog.borrow().select_view());
+        window::select_view(view.unwrap_or(SelectView {
+            position: None,
+            switching: false,
+        }))
+    }
+
+    /// The user moved Select Synthesizer's list to `position`.
+    pub(super) fn select_edited(&self, position: i32) {
+        if let Some(of_core) = self.of_core() {
+            of_core.dialog.borrow_mut().select_edited(position);
+        }
+    }
+
+    /// The user pressed OK or Cancel in Select Synthesizer, or did what stands for
+    /// it. It stays open until Core answers an OK.
+    pub(super) fn select_button(&self, button: ffi::DialogButton) {
+        let Some(of_core) = self.of_core() else {
+            return;
+        };
+        match button {
+            ffi::DialogButton::Ok => {
+                let said = of_core.dialog.borrow_mut().select_ok();
+                of_core.say(said);
+                self.gui.refresh_dialog();
+            }
+            ffi::DialogButton::Cancel => {
+                let open = of_core.dialog.borrow_mut().select_cancel();
+                if open {
+                    self.gui.close_dialog(ffi::DialogKind::Select);
+                }
+            }
+            // It has no Apply, and `cxx` requires the arm.
+            other => log::defect!(Category::Gui, ?other, "a button Select Synthesizer has not"),
+        }
+    }
+
     /// Raises every message box up and focuses the newest.
     pub(super) fn focus_message_boxes(&self) {
         if let Some(newest) = foreground::hwnd_of(self.gui.raise_message_boxes()) {
@@ -255,9 +350,14 @@ mod tests {
     use std::sync::mpsc::{Receiver, channel};
 
     use verbatim_config::Settings;
-    use verbatim_config::dialog::Shown;
+
+    use std::num::NonZeroU64;
+
+    use verbatim_config::ConfigValue;
+    use verbatim_config::dialog::{Change, ChangeNumber, Problem, SettingAt};
 
     use super::*;
+    use crate::dialog::Asker;
     use crate::gui_thread::GuiThread;
     use crate::lifecycle::Lifecycle;
 
@@ -271,7 +371,7 @@ mod tests {
             // make into the C++ layer returns at once where there is none.
             gui: unsafe { GuiThread::new() },
             receiver,
-            menu: Menu::OfCore(OfCore::new(tell)),
+            menu: Menu::OfCore(Box::new(OfCore::new(tell))),
             lifecycle: RefCell::new(Lifecycle::new()),
         };
         (gui, heard)
@@ -342,5 +442,38 @@ mod tests {
         assert_eq!(heard.try_recv(), Ok(FromGui::Blocked));
         assert!(heard.try_recv().is_err(), "nothing more is told");
         drop(shown);
+    }
+
+    /// Sequence 7: Core shows the page that waited for a switch right after telling
+    /// that it failed. The box comes first, and the page is refused under it.
+    #[test]
+    fn a_page_shown_after_a_failure_is_refused_under_its_box() {
+        let (gui, heard) = gui();
+        let shown = Shown {
+            values: Vec::new(),
+            choices: Vec::new(),
+            synthesizer: None,
+        };
+        let failed = ToDialog::Answer {
+            number: ChangeNumber(NonZeroU64::MIN),
+            shown: shown.clone(),
+            problems: vec![Problem::CouldNotUse(Change {
+                setting: SettingAt::synthesizer(),
+                value: ConfigValue::Text("onecore".to_owned()),
+            })],
+        };
+        let page = PageId::settings();
+        let later = gui.dialog_told(&[failed, ToDialog::Show { page, shown }]);
+        assert!(matches!(
+            later[..],
+            [Later::Tell(Failure::CouldNotStart(_, Asker::Closed))]
+        ));
+        let shown = gui.lifecycle.borrow().message_box_shown();
+        gui.drain();
+        assert_eq!(heard.try_recv(), Ok(FromGui::Blocked));
+        gui.drain();
+        assert!(heard.try_recv().is_err(), "it is refused once");
+        let frame = gui.lifecycle.borrow().message_box_closed(shown);
+        assert_eq!(frame, crate::lifecycle::Frame::Hide, "nothing opened");
     }
 }

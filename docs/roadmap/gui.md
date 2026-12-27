@@ -16,7 +16,7 @@ Designs: how a page is described, reviewed before the build. The messages betwee
 - [ ] Ready for extensions' pages and windows (Dickson, 2026-12-27). An extension can add its own pages to Verbatim's settings dialog, so that users control it where they control everything else, and later show windows of its own. It gives a page's description and is told of answers, with no window calls; it has only the kinds of control Verbatim offers, as intended. So nothing in the description or the messages supposes that a page is Verbatim's: each page and window says whose it is, and an extension's values are kept apart from Verbatim's settings. A page in the settings dialog is part of Verbatim's own window, which no installed extension's rules or hooks change; a window made for an extension may be corrected ([the extension system](../design/extensions.md)). OK, Apply and Cancel never wait for an extension. The API itself is decided and built with [the extension host](extension-host.md).
 - [x] A check that every setting of the settings file has a control or a stated reason for none, over the list that the check against NVDA uses (`SETTINGS`, `crates/verbatim-settings/src/nvda.rs`).
 - [ ] The pages of the settings Verbatim has today, together with a control of every kind.
-- [ ] Changing the synthesizer while one runs, from the Select Synthesizer dialog, with the message box when it does not start.
+- [x] Changing the synthesizer while one runs, from the Select Synthesizer dialog, with the message box when it does not start.
 - [ ] An error box when saving fails on the user's command.
 - [ ] The settings file that fails to load: kept as a backup, the defaults used, and NVDA's Configuration File Error box shown.
 - [ ] After a voice change the other speech controls refresh from the driver, as NVDA's (`nvda/source/gui/settingsDialogs.py:1601`).
@@ -25,7 +25,7 @@ Designs: how a page is described, reviewed before the build. The messages betwee
 ### NVDA's settings dialog
 
 - [x] `activateGeneralSettingsDialog`: Shows NVDA's general settings. `nvda/source/globalCommands.py:3475`. port: opens a settings panel. Legacy: "Settings dialog keys".
-- [ ] `activateSynthesizerDialog`: Shows the NVDA synthesizer selection dialog. `nvda/source/globalCommands.py:3485`. port: opens a settings panel. Legacy: "Synthesizer switching".
+- [x] `activateSynthesizerDialog`: Shows the NVDA synthesizer selection dialog. `nvda/source/globalCommands.py:3485`. port: opens a settings panel. Legacy: "Synthesizer switching".
 - [ ] `activateVoiceDialog`: Shows NVDA's speech settings. `nvda/source/globalCommands.py:3495`. port: opens a settings panel. Legacy: "Settings dialog keys".
 - [x] `activateAudioSettingsDialog`: Shows NVDA's audio settings. `nvda/source/globalCommands.py:3524`. port: opens a settings panel.
 - [ ] `activateKeyboardSettingsDialog`: Shows NVDA's keyboard settings. `nvda/source/globalCommands.py:3552`. port: opens a settings panel.
@@ -37,7 +37,7 @@ Designs: how a page is described, reviewed before the build. The messages betwee
 - [ ] Dialog `MultiCategorySettingsDialog`. `nvda/source/gui/settingsDialogs.py:508`. port: settings dialog.
 - [ ] Settings panel `GeneralSettingsPanel` (General). `nvda/source/gui/settingsDialogs.py:804`. port: settings panel.
 - [ ] Settings panel `SpeechSettingsPanel` (Speech). `nvda/source/gui/settingsDialogs.py:1179`. port: settings panel.
-- [ ] Dialog `SynthesizerSelectionDialog` (Select Synthesizer). `nvda/source/gui/settingsDialogs.py:1262`. port: synthesizer switching. Legacy: "Synthesizer switching".
+- [x] Dialog `SynthesizerSelectionDialog` (Select Synthesizer). `nvda/source/gui/settingsDialogs.py:1262`. port: synthesizer switching. Legacy: "Synthesizer switching".
 - [ ] Settings panel `VoiceSettingsPanel` (Voice). `nvda/source/gui/settingsDialogs.py:1654`. port: settings panel.
 - [ ] Settings panel `KeyboardSettingsPanel` (Keyboard). `nvda/source/gui/settingsDialogs.py:2044`. port: settings panel.
 - [ ] Settings panel `AudioPanel` (Audio). `nvda/source/gui/settingsDialogs.py:3688`. port: settings panel.

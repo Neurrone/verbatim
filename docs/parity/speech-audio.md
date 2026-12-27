@@ -167,9 +167,17 @@ Verbatim reads at most 64 KB of UTF-8 of one line, or of any other unit of text 
 
 NVDA's Select Synthesizer dialog's OK calls `setSynth` on the GUI thread (`SynthesizerSelectionDialog.onOk`, `gui/settingsDialogs.py` 1293 to 1313), which starts the new synthesizer and sets the configured one before it returns (`synthDriverHandler.py` 504 to 547), so the settings dialog's OK and Cancel can never be pressed while a switch is under way.
 
-Verbatim: the switch does not block the GUI thread, since a synthesizer host can take its time limit to start, so the settings dialog can be closed meanwhile, and the switch's outcome decides what is saved: OK or Apply saves the synthesizer the switch ended with; Cancel restores the previous synthesizer's committed values when the switch fails, while a synthesizer that started keeps the values it started with. This describes the settings dialog as it returns, with [the GUI phase](../roadmap/gui.md): until then only the settings ring changes a speech setting, and nothing changes the synthesizer while Verbatim runs.
+Verbatim: the switch does not block the GUI thread, since a synthesizer host can take its time limit to start, so the settings dialog can be closed meanwhile. The switch's outcome decides what is saved: the choice only where the synthesizer chosen runs, and never one that runs in its place; the values tried of the one that ran end unsaved, as NVDA's do when `setSynth` ends the driver.
 
-**Approved** (Dickson, 2026-12-24).
+**Approved** (Dickson, 2026-12-24), but for one part that has changed since: that entry had OK or Apply save whichever synthesizer the switch ended with. **Pending** (Claude, 2026-12-28).
+
+### Select Synthesizer while it switches
+
+NVDA's Select Synthesizer cannot answer until the switch has ended (above). A synthesizer that does not load is named by its id: "Could not load the sapi5 synthesizer." (`_synthWarningDialog`, `gui/settingsDialogs.py`). OK with the one that runs starts it again.
+
+Verbatim: OK leaves the window open with "Switching synthesizer" shown under the list, which is shown and not said, since nothing can speak until it is no longer true. Escape closes the window, and the switch goes on; a failure is then told in the same box, with no window behind it. The box names the synthesizer as the list does: "Could not load the Windows OneCore voices synthesizer." OK with the one that runs saves the choice, which a fallback's was not, and starts nothing. The settings dialog asked for meanwhile opens once a synthesizer runs, or is refused under the box.
+
+**Pending** (Claude, 2026-12-28).
 
 ### Sonification
 

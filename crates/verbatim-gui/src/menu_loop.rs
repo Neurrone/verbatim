@@ -152,7 +152,7 @@ impl MenuLoop {
         let core = GuiCore {
             gui,
             receiver: self.receiver,
-            menu: Menu::OfCore(OfCore::new(tell)),
+            menu: Menu::OfCore(Box::new(OfCore::new(tell))),
             lifecycle: RefCell::new(Lifecycle::new()),
         };
         let text = shell_text();

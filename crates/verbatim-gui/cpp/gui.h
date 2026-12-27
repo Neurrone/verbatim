@@ -17,11 +17,12 @@ struct Pages;
 struct ShellText;
 struct SettingsDialog;
 struct PagesDialog;
+struct SelectDialog;
+struct FailureBox;
 struct ListDialog;
 struct SynthesizerSwitch;
 enum class DialogKind : std::uint8_t;
 enum class PopAt : std::uint8_t;
-enum class BoxOver : std::uint8_t;
 enum class GuiThrow : std::uint8_t;
 
 std::int32_t run_event_loop(const GuiCore& core, const ShellText& text);
@@ -33,10 +34,11 @@ void hide_frame();
 bool pop_menu(PopAt at);
 
 void open_pages_dialog(const PagesDialog& dialog);
+void open_select_dialog(const SelectDialog& dialog);
 void refresh_dialog();
 void focus_categories();
 void close_dialog(DialogKind dialog);
-void show_failure(rust::Str title, rust::Str text, BoxOver over);
+void show_failure(const FailureBox& failure);
 bool ask_question(rust::Str title, rust::Str text);
 void open_settings_dialog(const SettingsDialog& dialog);
 void open_list_dialog(const ListDialog& dialog);

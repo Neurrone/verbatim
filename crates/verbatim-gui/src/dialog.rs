@@ -12,15 +12,19 @@
 //! - The window's state ends before any widget does, so that nothing is sent
 //!   after [`FromDialog::Cancel`], whatever a control that is being destroyed
 //!   tells.
+//!
+//! Select Synthesizer is a window of its own, open or not beside the settings
+//! dialog's ([`Select`]).
 
 use std::num::NonZeroU64;
 
 use verbatim_config::ConfigValue;
 use verbatim_config::dialog::{
-    Change, ChangeNumber, FromDialog, How, Problem, SettingAt, Shown, ToDialog, Words,
+    Change, ChangeNumber, Choice, FromDialog, How, Problem, SettingAt, Shown, ToDialog, Words,
 };
 use verbatim_config::pages::{Control, Kind, Page, Question};
 use verbatim_log::{self as log, Category};
+use verbatim_model::synth::ids;
 
 /// A control's place among all of the dialog's, the pages' one after the other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +37,39 @@ pub(crate) struct Dialog {
     sent: u64,
     /// The window's state, while it is open.
     window: Option<Window>,
+    /// Select Synthesizer's, while it is open.
+    select: Option<Select>,
+}
+
+/// What an open Select Synthesizer holds.
+#[derive(Debug)]
+struct Select {
+    /// The list, whose change is what the user chose last, sent or not. It stays
+    /// where that could not be used, as NVDA's does.
+    list: Held,
+    switch: Switch,
+}
+
+/// Whether a synthesizer is being switched to, while Select Synthesizer neither
+/// takes a choice nor sends one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Switch {
+    /// None is.
+    No,
+    /// The window asked for it in the keep of this number.
+    Asked(ChangeNumber),
+    /// One is that a window closed since asked for. It has ended once Core shows a
+    /// synthesizer that runs.
+    AskedBefore,
+}
+
+/// What Select Synthesizer is to show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SelectView {
+    /// The place of the synthesizer chosen in the list; none leaves the widget's.
+    pub(crate) position: Option<i32>,
+    /// Whether it says that a synthesizer is being switched to.
+    pub(crate) switching: bool,
 }
 
 /// What an open window holds.
@@ -64,6 +101,8 @@ enum Then {
 #[derive(Debug)]
 struct Held {
     control: Control,
+    /// What there is to choose from, where it is a list.
+    options: Vec<Choice>,
     /// The value Core showed last; none where Core has no such setting, or no value
     /// this control can show.
     core: Option<ConfigValue>,
@@ -125,6 +164,8 @@ pub(crate) struct ToAsk {
 pub(crate) struct Taken {
     /// What becomes of the window.
     pub(crate) next: Next,
+    /// Whether Select Synthesizer closes: its state has ended.
+    pub(crate) select_closes: bool,
     /// What to tell the user of, in order.
     pub(crate) failures: Vec<Failure>,
 }
@@ -152,7 +193,9 @@ pub(crate) enum Next {
 pub(crate) enum Failure {
     /// Nothing of the open window's keep was taken, because of the controls with
     /// these labels.
-    NotTaken(Vec<Words>),
+    NotTaken(Vec<Words>, Asker),
+    /// The synthesizer called this did not start.
+    CouldNotStart(Words, Asker),
     /// The settings file was not written.
     NotSaved(Asker),
 }
@@ -160,18 +203,40 @@ pub(crate) enum Failure {
 /// Whose keep it was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Asker {
-    /// The open window's.
-    Open,
+    /// The open settings dialog's.
+    Settings,
+    /// The open Select Synthesizer's.
+    Select,
     /// One that has closed.
     Closed,
 }
 
-/// `value` as a widget of `kind` holds it: 1 or 0 for a check box, an option's
-/// place in its list, or the number; none where the control cannot show it.
-fn position(kind: &Kind, value: &ConfigValue) -> Option<i32> {
+/// What `control` has to choose from: nothing where it is no list.
+pub(crate) fn options<'a>(control: &'a Control, shown: &'a Shown) -> &'a [Choice] {
+    match &control.kind {
+        Kind::Choice(options) => options,
+        Kind::ListOfCore => {
+            let mut lists = shown.choices.iter();
+            let of = lists.find(|(setting, _)| *setting == control.setting);
+            if of.is_none() {
+                log::defect!(
+                    Category::Gui,
+                    setting = ?control.setting,
+                    "Core shows no list for a control that has one of Core's"
+                );
+            }
+            of.map_or(&[], |(_, options)| options)
+        }
+        Kind::Check | Kind::Number { .. } => &[],
+    }
+}
+
+/// `value` as a widget of `kind` holds it: 1 or 0 for a check box, its place among
+/// the `options` of a list, or the number; none where the control cannot show it.
+fn position(kind: &Kind, options: &[Choice], value: &ConfigValue) -> Option<i32> {
     match (kind, value) {
         (Kind::Check, ConfigValue::Flag(on)) => Some(i32::from(*on)),
-        (Kind::Choice(options), ConfigValue::Text(chosen)) => options
+        (Kind::Choice(_) | Kind::ListOfCore, ConfigValue::Text(chosen)) => options
             .iter()
             .position(|option| option.value == *chosen)
             .and_then(|place| i32::try_from(place).ok()),
@@ -179,21 +244,21 @@ fn position(kind: &Kind, value: &ConfigValue) -> Option<i32> {
             .ok()
             .filter(|number| (*least..=*most).contains(number)),
         (
-            Kind::Check | Kind::Choice(_) | Kind::Number { .. },
+            Kind::Check | Kind::Choice(_) | Kind::ListOfCore | Kind::Number { .. },
             ConfigValue::Flag(_) | ConfigValue::Text(_) | ConfigValue::Integer(_),
         ) => None,
     }
 }
 
 /// The value a widget of `kind` at `position` has: [`position`] the other way.
-fn value(kind: &Kind, position: i32) -> Option<ConfigValue> {
+fn value(kind: &Kind, options: &[Choice], position: i32) -> Option<ConfigValue> {
     match kind {
         Kind::Check => match position {
             0 => Some(ConfigValue::Flag(false)),
             1 => Some(ConfigValue::Flag(true)),
             _ => None,
         },
-        Kind::Choice(options) => options
+        Kind::Choice(_) | Kind::ListOfCore => options
             .get(usize::try_from(position).ok()?)
             .map(|option| ConfigValue::Text(option.value.clone())),
         Kind::Number { least, most } => (*least..=*most)
@@ -203,6 +268,37 @@ fn value(kind: &Kind, position: i32) -> Option<ConfigValue> {
 }
 
 impl Held {
+    /// `control` with what Core has `shown` of it.
+    fn new(control: &Control, shown: &Shown) -> Self {
+        let mut held = Self {
+            control: control.clone(),
+            options: options(control, shown).to_vec(),
+            core: None,
+            change: None,
+        };
+        held.show(shown);
+        held
+    }
+
+    /// The place its widget is to be at.
+    fn position(&self) -> Option<i32> {
+        position(&self.control.kind, &self.options, self.value()?)
+    }
+
+    /// The user moved its widget to `position`.
+    fn edit(&mut self, position: i32) {
+        if let Some(value) = value(&self.control.kind, &self.options, position) {
+            self.change = Some(Waiting::Edited(value, Said::Nothing));
+        } else {
+            log::defect!(
+                Category::Gui,
+                setting = ?self.control.setting,
+                position,
+                "a window told of a value its control does not have"
+            );
+        }
+    }
+
     /// The value the control shows.
     const fn value(&self) -> Option<&ConfigValue> {
         match &self.change {
@@ -228,15 +324,18 @@ impl Held {
         )
     }
 
-    /// What `shown` has for `control`.
-    fn shown(control: &Control, shown: &Shown) -> Option<ConfigValue> {
+    /// Takes the value `shown` has for it as Core's.
+    fn show(&mut self, shown: &Shown) {
+        let Self {
+            control, options, ..
+        } = self;
         let value = shown
             .values
             .iter()
             .find(|(setting, _)| *setting == control.setting)
             .map(|(_, value)| value);
-        match value {
-            Some(value) if position(&control.kind, value).is_some() => Some(value.clone()),
+        self.core = match value {
+            Some(value) if position(&control.kind, options, value).is_some() => Some(value.clone()),
             other => {
                 log::warning!(
                     Category::Gui,
@@ -245,7 +344,7 @@ impl Held {
                 );
                 None
             }
-        }
+        };
     }
 }
 
@@ -261,9 +360,7 @@ impl Window {
             self.held(check).and_then(|held| held.value()) == Some(&ConfigValue::Flag(true))
         });
         View {
-            position: held
-                .value()
-                .and_then(|value| position(&held.control.kind, value)),
+            position: held.position(),
             available: held.value().is_some() && !off,
         }
     }
@@ -316,8 +413,8 @@ impl Window {
                             held.control.label.clone()
                         }),
                 ),
-                // TODO(port): with the controls that ask for a synthesizer or a
-                // device (docs/roadmap/gui.md). No control sends either today.
+                // TODO(port): with the control that asks for a device
+                // (docs/roadmap/gui.md). No control of it sends one today.
                 Problem::CouldNotUse(change) => log::defect!(
                     Category::Gui,
                     ?change,
@@ -327,7 +424,7 @@ impl Window {
             }
         }
         if named.is_empty() {
-            return (!saved).then_some(Failure::NotSaved(Asker::Open));
+            return (!saved).then_some(Failure::NotSaved(Asker::Settings));
         }
         for held in &mut self.controls {
             if problems.contains(&Problem::NoSuchSetting(held.control.setting.clone())) {
@@ -339,13 +436,13 @@ impl Window {
                 held.change = Some(Waiting::Edited(value.clone(), Said::Nothing));
             }
         }
-        Some(Failure::NotTaken(named))
+        Some(Failure::NotTaken(named, Asker::Settings))
     }
 
     /// Takes what Core shows, once it has `answered` every change up to a number.
     fn show(&mut self, shown: &Shown, answered: Option<ChangeNumber>) {
         for held in &mut self.controls {
-            held.core = Held::shown(&held.control, shown);
+            held.show(shown);
             if let Some(Waiting::Sent(number, _)) = &held.change
                 && answered >= Some(*number)
             {
@@ -355,12 +452,67 @@ impl Window {
     }
 }
 
+impl Select {
+    /// The window opens with what Core has `shown`: at the synthesizer that runs, or
+    /// at the one on its way.
+    fn new(page: &Page, shown: &Shown) -> Option<Self> {
+        let list = page.controls.first()?;
+        let switch = match shown.synthesizer {
+            Some(_) => Switch::No,
+            None => Switch::AskedBefore,
+        };
+        Some(Self {
+            list: Held::new(list, shown),
+            switch,
+        })
+    }
+
+    /// Takes what Core shows.
+    fn show(&mut self, shown: &Shown) {
+        self.list.show(shown);
+        if self.switch == Switch::AskedBefore && shown.synthesizer.is_some() {
+            self.switch = Switch::No;
+        }
+    }
+
+    /// Takes the `problems` its keep ended with: what to tell the user of.
+    fn refused(&mut self, problems: &[Problem]) -> Vec<Failure> {
+        self.switch = Switch::No;
+        let list = &self.list;
+        let failure = |problem: &Problem| match problem {
+            Problem::CouldNotUse(change) => not_started(change, Asker::Select),
+            Problem::NotSaved => Failure::NotSaved(Asker::Select),
+            Problem::NoSuchSetting(_) | Problem::NotAllowed(_) | Problem::NotRunning(_) => {
+                Failure::NotTaken(vec![list.control.label.clone()], Asker::Select)
+            }
+        };
+        problems.iter().map(failure).collect()
+    }
+}
+
+/// The synthesizer that `change` names did not start, told over `asker`'s window.
+/// It is called as the list calls it.
+fn not_started(change: &Change, asker: Asker) -> Failure {
+    let name = match &change.value {
+        ConfigValue::Text(id) => ids::message(id).map_or_else(
+            || Words::Text(id.clone()),
+            |message| Words::Message(message.into()),
+        ),
+        ConfigValue::Flag(_) | ConfigValue::Integer(_) => {
+            log::defect!(Category::Gui, ?change, "no synthesizer has such a name");
+            Words::Text(change.setting.name.clone())
+        }
+    };
+    Failure::CouldNotStart(name, asker)
+}
+
 impl Dialog {
     /// The dialog, not yet opened.
     pub(crate) const fn new() -> Self {
         Self {
             sent: 0,
             window: None,
+            select: None,
         }
     }
 
@@ -368,15 +520,64 @@ impl Dialog {
     pub(crate) fn open(&mut self, pages: &[Page], shown: &Shown) {
         let controls = pages.iter().flat_map(|page| &page.controls);
         self.window = Some(Window {
-            controls: controls
-                .map(|control| Held {
-                    control: control.clone(),
-                    core: Held::shown(control, shown),
-                    change: None,
-                })
-                .collect(),
+            controls: controls.map(|control| Held::new(control, shown)).collect(),
             stage: Stage::Open,
         });
+    }
+
+    /// Select Synthesizer opens as `page` describes it, with what Core has `shown`.
+    pub(crate) fn open_select(&mut self, page: &Page, shown: &Shown) {
+        self.select = Select::new(page, shown);
+    }
+
+    /// What Select Synthesizer is to show; none where it is not open.
+    pub(crate) fn select_view(&self) -> Option<SelectView> {
+        self.select.as_ref().map(|select| SelectView {
+            position: select.list.position(),
+            switching: select.switch != Switch::No,
+        })
+    }
+
+    /// The user moved Select Synthesizer's list to `position`. In a switch it goes
+    /// back to the one chosen, as the view says.
+    pub(crate) fn select_edited(&mut self, position: i32) {
+        if let Some(select) = &mut self.select
+            && select.switch == Switch::No
+        {
+            select.list.edit(position);
+        }
+    }
+
+    /// Select Synthesizer's OK: what to send, though the one that runs is chosen,
+    /// since that may be a fallback. Nothing is sent in a switch.
+    pub(crate) fn select_ok(&mut self) -> Option<FromDialog> {
+        let select = self.select.as_mut()?;
+        if select.switch != Switch::No {
+            return None;
+        }
+        let value = select.list.value()?.clone();
+        let number = next(&mut self.sent);
+        select.list.change = Some(Waiting::Sent(number, value.clone()));
+        select.switch = Switch::Asked(number);
+        let setting = select.list.control.setting.clone();
+        Some(FromDialog::Change {
+            number,
+            changes: vec![Change { setting, value }],
+            how: How::Keep,
+        })
+    }
+
+    /// Select Synthesizer's Cancel, Escape or close button: whether it was open.
+    /// Core is told nothing, so that the settings dialog's tries stay, and a switch
+    /// goes on.
+    pub(crate) fn select_cancel(&mut self) -> bool {
+        self.select.take().is_some()
+    }
+
+    /// The GUI shuts down: both windows' states end.
+    pub(crate) fn shut_down(&mut self) {
+        self.window = None;
+        self.select = None;
     }
 
     /// What each control's widget is to show, in their order; none where no
@@ -394,16 +595,14 @@ impl Dialog {
         let Some(window) = &mut self.window else {
             return;
         };
-        let held = window.controls.get_mut(control);
-        let edit = held.and_then(|held| Some((value(&held.control.kind, position)?, held)));
-        if let Some((value, held)) = edit {
-            held.change = Some(Waiting::Edited(value, Said::Nothing));
+        if let Some(held) = window.controls.get_mut(control) {
+            held.edit(position);
         } else {
             log::defect!(
                 Category::Gui,
                 control,
                 position,
-                "the settings dialog's window told of a value its control does not have"
+                "the settings dialog's window told of a control it does not have"
             );
         }
     }
@@ -471,6 +670,7 @@ impl Dialog {
     pub(crate) fn take(&mut self, told: &[ToDialog]) -> Taken {
         let mut taken = Taken {
             next: Next::Stay,
+            select_closes: false,
             failures: Vec::new(),
         };
         let mut newest = None;
@@ -492,20 +692,38 @@ impl Dialog {
         if let (Some(window), Some(shown)) = (&mut self.window, newest) {
             window.show(shown, answered);
         }
+        if let (Some(select), Some(shown)) = (&mut self.select, newest) {
+            select.show(shown);
+        }
         taken
     }
 
     /// Takes the answer of the change `number` into `taken`.
     fn answered(&mut self, number: ChangeNumber, problems: &[Problem], taken: &mut Taken) {
+        if let Some(select) = &mut self.select
+            && select.switch == Switch::Asked(number)
+        {
+            if problems.is_empty() {
+                self.select = None;
+                taken.select_closes = true;
+            } else {
+                taken.failures.extend(select.refused(problems));
+            }
+            return;
+        }
         let waiting = self.window.as_mut().and_then(|window| match window.stage {
             Stage::Keeping { number: out, then } if out == number => Some((window, then)),
             Stage::Keeping { .. } | Stage::Open => None,
         });
         let Some((window, then)) = waiting else {
-            // Of a window that has closed only a failed save is still news.
-            if problems.contains(&Problem::NotSaved) {
-                taken.failures.push(Failure::NotSaved(Asker::Closed));
-            }
+            // Of a window that has closed, only a synthesizer that did not start and a
+            // failed save are still news.
+            let failures = problems.iter().filter_map(|problem| match problem {
+                Problem::CouldNotUse(change) => Some(not_started(change, Asker::Closed)),
+                Problem::NotSaved => Some(Failure::NotSaved(Asker::Closed)),
+                Problem::NoSuchSetting(_) | Problem::NotAllowed(_) | Problem::NotRunning(_) => None,
+            });
+            taken.failures.extend(failures);
             return;
         };
         window.stage = Stage::Open;
@@ -535,5 +753,7 @@ fn next(sent: &mut u64) -> ChangeNumber {
 
 pub(crate) mod window;
 
+#[cfg(test)]
+mod select_tests;
 #[cfg(test)]
 mod tests;

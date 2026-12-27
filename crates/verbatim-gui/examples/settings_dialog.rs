@@ -9,9 +9,9 @@
 //! ```
 //!
 //! - The first argument is the page to open: `settings`, as the menu's item does,
-//!   `general` or `audio`.
-//! - The second is what each change comes to: `taken`, the default, `refused` or
-//!   `unsaved`.
+//!   `general` or `audio`, or `synthesizer` for Select Synthesizer.
+//! - The second is what each change comes to: `taken`, the default, `refused`,
+//!   `unsaved`, or `unstarted`, as of a synthesizer that does not start.
 
 #![allow(
     clippy::print_stderr,
@@ -23,9 +23,12 @@ use std::cell::RefCell;
 use std::env;
 
 use verbatim_config::ConfigValue;
-use verbatim_config::dialog::{Change, FromDialog, PageId, Problem, Shown, ToDialog};
-use verbatim_config::pages::{Kind, pages};
+use verbatim_config::dialog::{
+    Change, Choice, FromDialog, PageId, Problem, SettingAt, Shown, ToDialog, Words,
+};
+use verbatim_config::pages::{Kind, pages, select_synthesizer};
 use verbatim_gui::{FromGui, menu};
+use verbatim_model::synth::{RunningSynth, SynthId, ids};
 
 /// What becomes of each change.
 #[derive(Clone, Copy)]
@@ -33,33 +36,48 @@ enum Outcome {
     Taken,
     Refused,
     Unsaved,
+    Unstarted,
 }
 
 /// Each control's first value: a check box checked, a list's second option, a
 /// slider at its end.
 fn shown() -> Shown {
-    let controls = pages().into_iter().flat_map(|page| page.controls);
+    let windows = pages().into_iter().chain([select_synthesizer()]);
+    let controls = windows.flat_map(|page| page.controls);
     let values = controls.map(|control| {
         let value = match control.kind {
             Kind::Check => ConfigValue::Flag(true),
             Kind::Choice(options) => ConfigValue::Text(options.into_iter().nth(1).unwrap().value),
+            Kind::ListOfCore => ConfigValue::Text(ids::ESPEAK.to_owned()),
             Kind::Number { most, .. } => ConfigValue::Integer(most.into()),
         };
         (control.setting, value)
     });
+    let synthesizers = ids::ALL.map(|id| Choice {
+        value: id.to_owned(),
+        label: Words::Message(ids::message(id).unwrap().into()),
+    });
     Shown {
         values: values.collect(),
-        choices: Vec::new(),
-        synthesizer: None,
+        choices: vec![(SettingAt::synthesizer(), synthesizers.into())],
+        synthesizer: Some(RunningSynth {
+            synthesizer: SynthId::new(ids::ESPEAK),
+            settings: Vec::new(),
+            values: Vec::new(),
+        }),
     }
 }
 
 /// What the change of `changes` comes to: `values` as they are after it, and what
 /// is wrong.
 fn answer(outcome: Outcome, changes: Vec<Change>, values: &mut Shown) -> Vec<Problem> {
-    if matches!(outcome, Outcome::Refused) {
-        let named = changes.into_iter().map(|change| change.setting);
-        return named.map(Problem::NotAllowed).collect();
+    match outcome {
+        Outcome::Refused => {
+            let named = changes.into_iter().map(|change| change.setting);
+            return named.map(Problem::NotAllowed).collect();
+        }
+        Outcome::Unstarted => return changes.into_iter().map(Problem::CouldNotUse).collect(),
+        Outcome::Taken | Outcome::Unsaved => {}
     }
     for Change { setting, value } in changes {
         let mut held = values.values.iter_mut();
@@ -67,7 +85,7 @@ fn answer(outcome: Outcome, changes: Vec<Change>, values: &mut Shown) -> Vec<Pro
     }
     match outcome {
         Outcome::Unsaved => vec![Problem::NotSaved],
-        Outcome::Taken | Outcome::Refused => Vec::new(),
+        Outcome::Taken | Outcome::Refused | Outcome::Unstarted => Vec::new(),
     }
 }
 
@@ -77,12 +95,14 @@ fn main() {
         Some("settings") | None => PageId::settings(),
         Some("general") => PageId::general(),
         Some("audio") => PageId::audio(),
+        Some("synthesizer") => PageId::synthesizer(),
         Some(other) => return eprintln!("no page is named {other}"),
     };
     let outcome = match arguments.next().as_deref() {
         Some("taken") | None => Outcome::Taken,
         Some("refused") => Outcome::Refused,
         Some("unsaved") => Outcome::Unsaved,
+        Some("unstarted") => Outcome::Unstarted,
         Some(other) => return eprintln!("no change comes to {other}"),
     };
     let (core, gui) = menu();

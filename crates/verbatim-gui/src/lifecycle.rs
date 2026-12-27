@@ -41,9 +41,11 @@ pub(crate) enum Dialog {
     Settings,
     /// The system tray or taskbar item list.
     ShellList,
+    /// Select Synthesizer.
+    Select,
 }
 
-/// What a request to open the settings dialog should do.
+/// What a request to open the settings dialog or Select Synthesizer should do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OpenSettings {
     /// No dialog exists: build and show one.
@@ -113,6 +115,7 @@ enum Stage {
         menu_open: bool,
         settings: Settings,
         shell_list: ShellList,
+        select_open: bool,
     },
     ShuttingDown,
 }
@@ -147,6 +150,7 @@ impl Lifecycle {
                 menu_open: false,
                 settings: Settings::Closed,
                 shell_list: ShellList::Closed,
+                select_open: false,
             },
             boxes: Rc::new(()),
         }
@@ -196,6 +200,23 @@ impl Lifecycle {
                     OpenSettings::Create
                 }
             },
+        }
+    }
+
+    /// Decides a request to open Select Synthesizer. A `Create` answer records it as
+    /// open.
+    pub(crate) fn request_select(&mut self) -> OpenSettings {
+        let box_up = self.box_up();
+        match &mut self.stage {
+            Stage::ShuttingDown => OpenSettings::Ignore,
+            Stage::Running { .. } if box_up => OpenSettings::Blocked,
+            Stage::Running { select_open, .. } => {
+                if std::mem::replace(select_open, true) {
+                    OpenSettings::FocusExisting
+                } else {
+                    OpenSettings::Create
+                }
+            }
         }
     }
 
@@ -274,12 +295,14 @@ impl Lifecycle {
         if let Stage::Running {
             settings,
             shell_list,
+            select_open,
             ..
         } = &mut self.stage
         {
             match dialog {
                 Dialog::Settings => *settings = Settings::Closed,
                 Dialog::ShellList => *shell_list = ShellList::Closed,
+                Dialog::Select => *select_open = false,
             }
         }
         self.frame_after_popup()
@@ -293,7 +316,13 @@ impl Lifecycle {
                 menu_open,
                 settings,
                 shell_list,
-            } => menu_open || settings != Settings::Closed || shell_list == ShellList::Open,
+                select_open,
+            } => {
+                menu_open
+                    || settings != Settings::Closed
+                    || shell_list == ShellList::Open
+                    || select_open
+            }
             Stage::ShuttingDown => false,
         };
         if open || self.box_up() {
@@ -326,6 +355,24 @@ impl Default for Lifecycle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Select Synthesizer opens beside the settings dialog, not twice nor under a
+    /// message box, and the frame stays while either is open.
+    #[test]
+    fn select_synthesizer_opens_beside_the_settings_dialog() {
+        let mut lifecycle = Lifecycle::new();
+        assert_eq!(lifecycle.request_settings(), OpenSettings::Create);
+        let shown = lifecycle.message_box_shown();
+        assert_eq!(lifecycle.request_select(), OpenSettings::Blocked);
+        assert_eq!(lifecycle.message_box_closed(shown), Frame::Keep);
+        assert_eq!(lifecycle.request_select(), OpenSettings::Create);
+        assert_eq!(lifecycle.request_select(), OpenSettings::FocusExisting);
+        assert_eq!(lifecycle.closed(Dialog::Settings), Frame::Keep);
+        assert_eq!(lifecycle.closed(Dialog::Select), Frame::Hide);
+        assert_eq!(lifecycle.request_select(), OpenSettings::Create);
+        lifecycle.shut_down();
+        assert_eq!(lifecycle.request_select(), OpenSettings::Ignore);
+    }
 
     #[test]
     fn the_menu_is_popped_once_at_a_time() {

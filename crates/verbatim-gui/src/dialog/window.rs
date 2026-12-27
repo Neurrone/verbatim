@@ -1,11 +1,11 @@
 //! What the C++ layer builds the settings dialog from: its pages with their words
 //! looked up, each control's state, and the words of what went wrong.
 
-use verbatim_config::dialog::{PageId, Words};
+use verbatim_config::dialog::{PageId, Shown, Words};
 use verbatim_config::pages::{Control, Kind, Page, Question};
 use verbatim_log::{self as log, Category};
 
-use super::{Asker, Failure, View};
+use super::{Asker, Failure, SelectView, View, options};
 use crate::bridge::ffi;
 use crate::plan::accessible_name;
 
@@ -42,8 +42,8 @@ pub(crate) fn title(name: &str) -> String {
 
 /// The dialog of `pages`, opened at the page `asked` for, with the focus in it, or
 /// at the first with the focus on the list where the asker names none
-/// ([`PageId::settings`]).
-pub(crate) fn dialog(pages: &[Page], asked: &PageId) -> ffi::PagesDialog {
+/// ([`PageId::settings`]). A list of Core's is as `shown`.
+pub(crate) fn dialog(pages: &[Page], asked: &PageId, shown: &Shown) -> ffi::PagesDialog {
     let found = pages.iter().position(|page| page.id == *asked);
     if found.is_none() && *asked != PageId::settings() {
         log::defect!(
@@ -54,38 +54,64 @@ pub(crate) fn dialog(pages: &[Page], asked: &PageId) -> ffi::PagesDialog {
     }
     ffi::PagesDialog {
         frame: frame(),
-        pages: pages.iter().map(page).collect(),
+        pages: pages.iter().map(|one| page(one, shown)).collect(),
         first: found.unwrap_or(0),
         focus_page: found.is_some(),
     }
 }
 
-fn page(page: &Page) -> ffi::DialogPage {
+fn page(page: &Page, shown: &Shown) -> ffi::DialogPage {
     let name = text(&page.title);
+    let controls = page.controls.iter();
     ffi::DialogPage {
         title: title(&name),
         name,
         about: text_or_none(page.about.as_ref()),
-        controls: page.controls.iter().map(control).collect(),
+        controls: controls.map(|one| control(one, shown)).collect(),
     }
 }
 
-fn control(control: &Control) -> ffi::DialogControl {
+/// Select Synthesizer as `page` describes it, with the list `shown`.
+pub(crate) fn select(page: &Page, shown: &Shown) -> ffi::SelectDialog {
+    let list = page.controls.first();
+    ffi::SelectDialog {
+        title: text(&page.title),
+        label: text_or_none(list.map(|list| &list.label)),
+        options: list.map_or_else(Vec::new, |list| labels(list, shown)),
+        switching: verbatim_i18n::t!("select-synth-switching"),
+        ok: verbatim_i18n::t!("button-ok"),
+        cancel: verbatim_i18n::t!("button-cancel"),
+    }
+}
+
+/// `view` as the C++ layer takes it.
+pub(crate) fn select_view(view: SelectView) -> ffi::SelectView {
+    ffi::SelectView {
+        has_position: view.position.is_some(),
+        position: view.position.unwrap_or(0),
+        switching: view.switching,
+    }
+}
+
+/// What `control` has to choose from, as it is shown.
+fn labels(control: &Control, shown: &Shown) -> Vec<String> {
+    let options = options(control, shown).iter();
+    options.map(|option| text(&option.label)).collect()
+}
+
+fn control(control: &Control, shown: &Shown) -> ffi::DialogControl {
     let label = text(&control.label);
-    let (kind, options, (least, most)) = match &control.kind {
-        Kind::Check => (ffi::ControlKind::Toggle, Vec::new(), (0, 1)),
-        Kind::Choice(options) => {
-            let labels: Vec<String> = options.iter().map(|option| text(&option.label)).collect();
-            (ffi::ControlKind::Choice, labels, (0, 0))
-        }
-        Kind::Number { least, most } => (ffi::ControlKind::Slider, Vec::new(), (*least, *most)),
+    let (kind, (least, most)) = match &control.kind {
+        Kind::Check => (ffi::ControlKind::Toggle, (0, 1)),
+        Kind::Choice(_) | Kind::ListOfCore => (ffi::ControlKind::Choice, (0, 0)),
+        Kind::Number { least, most } => (ffi::ControlKind::Slider, (*least, *most)),
     };
     ffi::DialogControl {
         kind,
         name: accessible_name(&label),
         label,
         explains: text_or_none(control.explains.as_ref()),
-        options,
+        options: labels(control, shown),
         least,
         most,
     }
@@ -105,11 +131,11 @@ pub(crate) fn question_box(question: &Question) -> (String, String) {
     (text(&question.title), text(&question.text))
 }
 
-/// The box that tells of `failure`: its title, its text and what it is over.
-pub(crate) fn failure_box(failure: &Failure) -> (String, String, ffi::BoxOver) {
-    let title = verbatim_i18n::t!("settings-not-saved-title");
-    match failure {
-        Failure::NotTaken(labels) => {
+/// The box that tells of `failure`.
+pub(crate) fn failure_box(failure: &Failure) -> ffi::FailureBox {
+    let not_saved = || verbatim_i18n::t!("settings-not-saved-title");
+    let (title, text, warning, asker) = match failure {
+        Failure::NotTaken(labels, asker) => {
             // Without the colon a label ends in, as NVDA names a control in such
             // a box (`nvda/source/gui/settingsDialogs.py`, `AudioPanel.isValid`).
             let names = labels.iter().map(|label| {
@@ -118,30 +144,102 @@ pub(crate) fn failure_box(failure: &Failure) -> (String, String, ffi::BoxOver) {
             });
             let names = names.collect::<Vec<_>>().join(", ");
             let text = verbatim_i18n::t!("settings-not-taken", settings = names);
-            (title, text, ffi::BoxOver::Settings)
+            (not_saved(), text, false, asker)
+        }
+        // NVDA's `_synthWarningDialog` (`nvda/source/gui/settingsDialogs.py`), whose
+        // box is a warning.
+        Failure::CouldNotStart(name, asker) => {
+            let text = verbatim_i18n::t!("synth-error", name = text(name));
+            (verbatim_i18n::t!("synth-error-title"), text, true, asker)
         }
         Failure::NotSaved(asker) => {
-            let over = match asker {
-                Asker::Open => ffi::BoxOver::Settings,
-                Asker::Closed => ffi::BoxOver::Frame,
-            };
-            (title, verbatim_i18n::t!("settings-not-saved"), over)
+            let text = verbatim_i18n::t!("settings-not-saved");
+            (not_saved(), text, false, asker)
         }
+    };
+    let over = match asker {
+        Asker::Settings => ffi::BoxOver::Settings,
+        Asker::Select => ffi::BoxOver::Select,
+        Asker::Closed => ffi::BoxOver::Frame,
+    };
+    ffi::FailureBox {
+        title,
+        text,
+        warning,
+        over,
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use verbatim_config::pages::pages;
+    use verbatim_config::dialog::{Choice, SettingAt};
+    use verbatim_config::pages::{pages, select_synthesizer};
     use verbatim_test_log::logged;
 
     use super::*;
+
+    /// What Core shows of a window whose controls have no list of Core's.
+    const fn nothing() -> Shown {
+        Shown {
+            values: Vec::new(),
+            choices: Vec::new(),
+            synthesizer: None,
+        }
+    }
+
+    /// Each word of Select Synthesizer is a message that exists, and its list is
+    /// Core's, called as Core calls each.
+    #[test]
+    fn select_synthesizer_has_cores_list() {
+        let page = select_synthesizer();
+        let choice = |value: &str, label| Choice {
+            value: value.to_owned(),
+            label,
+        };
+        let list = vec![
+            choice("espeak", Words::Message("synth-name-espeak".into())),
+            choice("gone", Words::Text("gone".to_owned())),
+        ];
+        let shown = Shown {
+            choices: vec![(SettingAt::synthesizer(), list)],
+            ..nothing()
+        };
+        let (dialog, lines) = logged(|| select(&page, &shown));
+        assert_eq!(lines.len(), 0, "{lines:?}");
+        assert_eq!(dialog.title, "Select Synthesizer");
+        assert_eq!(dialog.label, "&Synthesizer:");
+        assert_eq!(dialog.options, ["eSpeak NG", "gone"]);
+        let (_, lines) = logged(|| select(&page, &nothing()));
+        let defect = [verbatim_log::LineKind::Defect];
+        assert_eq!(verbatim_test_log::kinds(&lines), defect);
+    }
+
+    /// NVDA's words and its warning (`nvda/source/gui/settingsDialogs.py`,
+    /// `_synthWarningDialog`), over the window that asked.
+    #[test]
+    fn a_synthesizer_that_did_not_start_is_told_of_as_nvda_does() {
+        for (asker, over) in [
+            (Asker::Select, ffi::BoxOver::Select),
+            (Asker::Closed, ffi::BoxOver::Frame),
+        ] {
+            let name = Words::Message("synth-name-onecore".into());
+            let told = failure_box(&Failure::CouldNotStart(name, asker));
+            assert_eq!(told.title, "Synthesizer Error");
+            let text = told.text.replace(['\u{2068}', '\u{2069}'], "");
+            assert_eq!(
+                text,
+                "Could not load the Windows OneCore voices synthesizer."
+            );
+            assert!(told.warning);
+            assert_eq!(told.over, over);
+        }
+    }
 
     /// Each word of each page is a message that exists, or building the dialog
     /// would log a defect.
     #[test]
     fn every_message_of_the_pages_is_there() {
-        let (dialog, lines) = logged(|| dialog(&pages(), &PageId::audio()));
+        let (dialog, lines) = logged(|| dialog(&pages(), &PageId::audio(), &nothing()));
         assert_eq!(lines.len(), 0, "{lines:?}");
         assert_eq!((dialog.first, dialog.focus_page), (1, true));
         assert_eq!(dialog.pages[1].title, "Verbatim Settings: Audio");
@@ -152,7 +250,7 @@ mod tests {
     fn a_message_that_is_not_there_is_a_defect() {
         let mut pages = pages();
         pages[0].title = Words::Message("no-such-message".into());
-        let (_, lines) = logged(|| dialog(&pages, &PageId::general()));
+        let (_, lines) = logged(|| dialog(&pages, &PageId::general(), &nothing()));
         assert_eq!(
             verbatim_test_log::kinds(&lines),
             [verbatim_log::LineKind::Defect]
@@ -161,7 +259,7 @@ mod tests {
 
     #[test]
     fn the_menu_opens_the_first_page_with_the_focus_on_the_list() {
-        let (dialog, lines) = logged(|| dialog(&pages(), &PageId::settings()));
+        let (dialog, lines) = logged(|| dialog(&pages(), &PageId::settings(), &nothing()));
         assert_eq!((dialog.first, dialog.focus_page), (0, false));
         assert_eq!(lines.len(), 0);
     }
@@ -188,7 +286,8 @@ mod tests {
         let general = pages().remove(0);
         let labels = general.controls.into_iter().map(|one| one.label);
         let labels = labels.collect();
-        let (title, text, _) = failure_box(&Failure::NotTaken(labels));
+        let told = failure_box(&Failure::NotTaken(labels, Asker::Settings));
+        let (title, text) = (told.title, told.text);
         assert_eq!(title, "Error");
         // Fluent marks what it puts in, for text of either direction.
         let text = text.replace(['\u{2068}', '\u{2069}'], "");

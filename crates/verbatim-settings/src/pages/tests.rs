@@ -6,7 +6,8 @@ use crate::nvda::SETTINGS;
 use crate::{ConfigValue, Settings};
 
 fn controls() -> impl Iterator<Item = Control> {
-    pages().into_iter().flat_map(|page| page.controls)
+    let windows = pages().into_iter().chain([select_synthesizer()]);
+    windows.flat_map(|page| page.controls)
 }
 
 /// What the settings make of `control` at `value`.
@@ -43,6 +44,8 @@ fn the_settings_take_every_value_of_a_control_and_none_beyond() {
                 let values = all.iter().map(|one| one.value.clone());
                 values.map(ConfigValue::Text).for_each(taken);
             }
+            // Core judges what its own list has (its `tests/switching.rs`).
+            Kind::ListOfCore => {}
             Kind::Number { least, most } => {
                 [*least, *most]
                     .map(|end| ConfigValue::Integer(end.into()))
@@ -74,7 +77,8 @@ fn only_a_log_level_more_detailed_than_info_is_asked_about() {
 /// control goes off only by a check box of its own page.
 #[test]
 fn a_page_is_found_by_its_name_and_holds_what_its_controls_need() {
-    let pages = pages();
+    let mut pages = pages();
+    pages.push(select_synthesizer());
     let names: BTreeSet<&str> = pages.iter().map(|page| page.id.name.as_str()).collect();
     assert_eq!(names.len(), pages.len());
     assert!(!names.contains(PageId::settings().name.as_str()));

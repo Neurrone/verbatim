@@ -10,8 +10,8 @@
 //!   show the menu, tell the settings dialog what Core says or end the GUI, and
 //!   whose [`MenuLoop::run`] runs the loop, telling Core through the closure it is
 //!   given what the user asks for ([`FromGui`]; ADR 0007, "The rewrite"). The
-//!   settings dialog is built from `verbatim_settings::pages`; the `dialog` module
-//!   holds its state.
+//!   settings dialog and Select Synthesizer are built from
+//!   `verbatim_settings::pages`; the `dialog` module holds their state.
 //! - [`run_gui`], the old app's: the same menu over its own settings dialog, whose
 //!   Speech, Theme and Terminal pages wait here for the steps that rebuild them
 //!   (docs/roadmap/gui.md, docs/roadmap/own-windows.md), with the settings pages and list dialogs, handing the app a [`GuiHandle`]

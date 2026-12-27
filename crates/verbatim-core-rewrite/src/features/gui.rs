@@ -26,6 +26,8 @@ pub enum Script {
     ActivateGeneralSettingsDialog,
     /// `script_activateAudioSettingsDialog`.
     ActivateAudioSettingsDialog,
+    /// `script_activateSynthesizerDialog`.
+    ActivateSynthesizerDialog,
 }
 
 #[cfg(test)]
@@ -42,6 +44,9 @@ impl Script {
             )),
             Self::ActivateAudioSettingsDialog => Against::Nvda(Nvda::same(
                 "GlobalCommands.script_activateAudioSettingsDialog",
+            )),
+            Self::ActivateSynthesizerDialog => Against::Nvda(Nvda::same(
+                "GlobalCommands.script_activateSynthesizerDialog",
             )),
         }
     }
@@ -69,6 +74,14 @@ pub const COMMANDS: &[Command] = &[
             open_page(cx, PageId::audio())
         }),
         (&["kb:control+u+verbatim"], KeyUse::Swallowed),
+        Flags::DEFAULT,
+    ),
+    Command::new(
+        CommandName::Gui(Script::ActivateSynthesizerDialog),
+        Scope::Global("activate synthesizer dialog", |cx, _press| {
+            open_page(cx, PageId::synthesizer())
+        }),
+        (&["kb:control+s+verbatim"], KeyUse::Swallowed),
         Flags::DEFAULT,
     ),
 ];

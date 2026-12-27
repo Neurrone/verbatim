@@ -77,7 +77,13 @@ impl GuiThread {
         unsafe { ffi::open_pages_dialog(dialog) }
     }
 
-    /// Has the settings dialog's widgets show what its state says.
+    /// Builds and shows Select Synthesizer, over the state `GuiCore` holds.
+    pub(crate) fn open_select_dialog(self, dialog: &ffi::SelectDialog) {
+        // SAFETY: `self` shows this is the GUI thread.
+        unsafe { ffi::open_select_dialog(dialog) }
+    }
+
+    /// Has the widgets of Core's windows show what their state says.
     pub(crate) fn refresh_dialog(self) {
         // SAFETY: `self` shows this is the GUI thread.
         unsafe { ffi::refresh_dialog() }
@@ -95,10 +101,10 @@ impl GuiThread {
         unsafe { ffi::close_dialog(dialog) }
     }
 
-    /// Shows an OK-only error box over a window, returning once it is closed.
-    pub(crate) fn show_failure(self, title: &str, text: &str, over: ffi::BoxOver) {
+    /// Shows a box, returning once it is closed.
+    pub(crate) fn show_failure(self, failure: &ffi::FailureBox) {
         // SAFETY: `self` shows this is the GUI thread.
-        unsafe { ffi::show_failure(title, text, over) }
+        unsafe { ffi::show_failure(failure) }
     }
 
     /// Asks a question with Yes and No over the settings dialog, returning whether

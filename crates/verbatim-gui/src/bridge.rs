@@ -133,6 +133,8 @@ pub(crate) mod ffi {
         Settings,
         /// The system tray or taskbar item list.
         ShellList,
+        /// Select Synthesizer.
+        Select,
     }
 
     /// The words of a dialog of categories beside its pages.
@@ -219,6 +221,46 @@ pub(crate) mod ffi {
         Frame,
         /// The settings dialog.
         Settings,
+        /// Select Synthesizer.
+        Select,
+    }
+
+    /// A box that tells of a failure, with OK alone.
+    struct FailureBox {
+        /// Its title.
+        title: String,
+        /// Its text.
+        text: String,
+        /// Whether it is a warning, and not an error.
+        warning: bool,
+        /// What it is over.
+        over: BoxOver,
+    }
+
+    /// Select Synthesizer.
+    struct SelectDialog {
+        /// Its title.
+        title: String,
+        /// The label of its list, with its mnemonic.
+        label: String,
+        /// The synthesizers in the list.
+        options: Vec<String>,
+        /// What it shows under the list while one is being switched to.
+        switching: String,
+        /// The OK button's label.
+        ok: String,
+        /// The Cancel button's label.
+        cancel: String,
+    }
+
+    /// What Select Synthesizer is to show.
+    struct SelectView {
+        /// Whether `position` counts; otherwise the list keeps its own.
+        has_position: bool,
+        /// The place of the synthesizer chosen.
+        position: i32,
+        /// Whether one is being switched to.
+        switching: bool,
     }
 
     /// The old app's settings dialog: its categories and buttons.
@@ -670,6 +712,12 @@ pub(crate) mod ffi {
         fn dialog_edited(self: &GuiCore, control: usize, position: i32);
         /// One of the settings dialog's buttons was activated.
         fn dialog_button(self: &GuiCore, button: DialogButton);
+        /// What Select Synthesizer is to show.
+        fn select_view(self: &GuiCore) -> SelectView;
+        /// The user moved Select Synthesizer's list to `position`.
+        fn select_edited(self: &GuiCore, position: i32);
+        /// OK or Cancel of Select Synthesizer was activated.
+        fn select_button(self: &GuiCore, button: DialogButton);
         /// A modal box shown and not yet returned, which the C++ layer's
         /// `NativeModal` guard holds while its box is up.
         type BoxShown;
@@ -825,9 +873,12 @@ pub(crate) mod ffi {
         /// Builds and shows the settings dialog, which calls the GUI's
         /// `dialog_views`, `dialog_edited` and `dialog_button`.
         unsafe fn open_pages_dialog(dialog: &PagesDialog);
-        /// Has the settings dialog's widgets show what `dialog_views` says,
-        /// touching only those that differ. Nothing happens when it is not
-        /// open.
+        /// Builds and shows Select Synthesizer, which calls the GUI's
+        /// `select_view`, `select_edited` and `select_button`.
+        unsafe fn open_select_dialog(dialog: &SelectDialog);
+        /// Has the widgets of the settings dialog show what `dialog_views` says,
+        /// and those of Select Synthesizer what `select_view` does, touching only
+        /// those that differ. Nothing happens for one that is not open.
         unsafe fn refresh_dialog();
         /// Focuses the settings dialog's list of categories. Nothing happens
         /// when it is not open.
@@ -835,9 +886,8 @@ pub(crate) mod ffi {
         /// Closes a dialog, which is told to `dialog_closed`. Nothing happens
         /// when it is not open.
         unsafe fn close_dialog(dialog: DialogKind);
-        /// Shows an OK-only error box over a window, returning once it is
-        /// closed.
-        unsafe fn show_failure(title: &str, text: &str, over: BoxOver);
+        /// Shows a box, returning once it is closed.
+        unsafe fn show_failure(failure: &FailureBox);
         /// Asks a question in a warning box with Yes, the default, and No,
         /// over the settings dialog, returning once it is answered: true for
         /// Yes. A shutdown answers No.

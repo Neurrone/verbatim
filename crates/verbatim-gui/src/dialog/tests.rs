@@ -75,6 +75,7 @@ fn answer(number: ChangeNumber, shown: Shown, problems: &[Problem]) -> ToDialog 
 fn quiet(next: Next) -> Taken {
     Taken {
         next,
+        select_closes: false,
         failures: Vec::new(),
     }
 }
@@ -142,7 +143,10 @@ fn a_refused_keep_waits_again_whole_and_the_window_stays() {
     let taken = dialog.take(&[answer(number, shown(&[]), &[refusal])]);
     let label = Words::Message(Cow::Borrowed("audio-sound-volume"));
     assert_eq!(taken.next, Next::Stay);
-    assert_eq!(taken.failures, [Failure::NotTaken(vec![label])]);
+    assert_eq!(
+        taken.failures,
+        [Failure::NotTaken(vec![label], Asker::Settings)]
+    );
     assert_eq!(view(&dialog, SOUNDS).position, Some(0));
     assert_eq!(view(&dialog, VOLUME).position, Some(40));
     let (again, resent) = keep(dialog.ok());
@@ -184,7 +188,7 @@ fn a_failed_save_keeps_the_window_and_the_next_ok_saves_again() {
     let kept = shown(&[(SOUNDS, OFF)]);
     let taken = dialog.take(&[answer(number, kept, &[Problem::NotSaved])]);
     assert_eq!(taken.next, Next::Stay);
-    assert_eq!(taken.failures, [Failure::NotSaved(Asker::Open)]);
+    assert_eq!(taken.failures, [Failure::NotSaved(Asker::Settings)]);
     assert_eq!(view(&dialog, SOUNDS).position, Some(0));
     let (_, changes) = keep(dialog.ok());
     assert_eq!(changes, []);

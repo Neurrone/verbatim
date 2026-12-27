@@ -86,6 +86,7 @@ struct NativeQuestion {
 };
 
 class CategoriesDialog;
+class SelectDialogWindow;
 class ListDialogWindow;
 
 // The GUI's widgets, alive for one run of the event loop.
@@ -111,6 +112,7 @@ struct Shell {
     // The settings dialog, Core's or the old app's.
     CategoriesDialog* settings = nullptr;
     ListDialogWindow* list = nullptr;
+    SelectDialogWindow* select = nullptr;
     // The Select Synthesizer dialog while it runs modally.
     wxDialog* modal = nullptr;
     // The Select Synthesizer dialog's line saying a switch is under way,
@@ -1592,6 +1594,69 @@ private:
     std::vector<wxWindow*> widgets_;
 };
 
+// Select Synthesizer: one list, whose state Rust holds as it does the settings
+// dialog's controls. OK leaves it open until Core has answered.
+class SelectDialogWindow : public wxDialog {
+public:
+    SelectDialogWindow(wxWindow* parent, const SelectDialog& model)
+        : wxDialog(parent, wxID_ANY, Text(model.title), wxDefaultPosition, wxDefaultSize,
+                   wxDEFAULT_DIALOG_STYLE),
+          switching_(Text(model.switching)) {
+        auto* outer = new wxBoxSizer(wxVERTICAL);
+        outer->Add(new wxStaticText(this, wxID_ANY, Text(model.label)), 0, wxALL, 8);
+        choice_ = new wxChoice(this, wxID_ANY);
+        SetChoice(choice_, model.options, -1);
+        outer->Add(choice_, 0, wxEXPAND | wxALL, 8);
+        // Empty, and so not read as the dialog's text, but in a switch.
+        status_ = new wxStaticText(this, wxID_ANY, wxEmptyString);
+        outer->Add(status_, 0, wxLEFT | wxRIGHT, 8);
+
+        auto* buttons = new wxStdDialogButtonSizer();
+        auto* ok = new wxButton(this, wxID_OK, Text(model.ok));
+        buttons->AddButton(ok);
+        buttons->AddButton(new wxButton(this, wxID_CANCEL, Text(model.cancel)));
+        buttons->Realize();
+        outer->Add(buttons, 0, wxEXPAND | wxALL, 8);
+        // Not passed on to wxDialog's own, which would only hide a modeless
+        // dialog. Escape and the close box arrive as a click on Cancel.
+        Bind(wxEVT_BUTTON,
+             [](wxCommandEvent&) { g_shell->core.select_button(DialogButton::Ok); }, wxID_OK);
+        Bind(wxEVT_BUTTON,
+             [](wxCommandEvent&) { g_shell->core.select_button(DialogButton::Cancel); },
+             wxID_CANCEL);
+        choice_->Bind(wxEVT_CHOICE, [this](wxCommandEvent& event) {
+            g_shell->core.select_edited(event.GetSelection());
+            Refresh();
+        });
+        ok->SetDefault();
+        SetAffirmativeId(wxID_OK);
+        SetEscapeId(wxID_CANCEL);
+        SetSizer(outer);
+        Refresh();
+        Centre();
+        // The focus is given once, as CategoriesDialog::Start says.
+        wxTopLevelWindow::WXSetPendingFocus(choice_);
+    }
+
+    // Has the list and the text show what Rust says, touching only what differs.
+    void Refresh() {
+        const SelectView view = g_shell->core.select_view();
+        if (view.has_position && choice_->GetSelection() != view.position) {
+            choice_->SetSelection(view.position);
+        }
+        const wxString status = view.switching ? switching_ : wxString();
+        if (status_->GetLabel() != status) {
+            status_->SetLabel(status);
+            Fit();
+        }
+    }
+
+private:
+    const wxString switching_;
+    wxChoice* choice_ = nullptr;
+    wxStaticText* status_ = nullptr;
+};
+
 // The old app's settings dialog. The Speech and Theme pages apply settings
 // live as they change: OK and Apply keep them, Cancel undoes them. The
 // Terminal page's wait for OK or Apply, and Cancel drops them.
@@ -1804,6 +1869,9 @@ wxDialog* DialogOf(DialogKind kind) {
     if (kind == DialogKind::ShellList) {
         return g_shell->list;
     }
+    if (kind == DialogKind::Select) {
+        return g_shell->select;
+    }
     return nullptr;
 }
 
@@ -1815,6 +1883,8 @@ void CloseDialog(DialogKind kind) {
     }
     if (kind == DialogKind::Settings) {
         g_shell->settings = nullptr;
+    } else if (kind == DialogKind::Select) {
+        g_shell->select = nullptr;
     } else {
         g_shell->list = nullptr;
     }
@@ -2021,9 +2091,20 @@ void open_pages_dialog(const PagesDialog& dialog) {
     g_shell->settings->Show(true);
 }
 
+void open_select_dialog(const SelectDialog& dialog) {
+    if (g_shell == nullptr || g_shell->select != nullptr) {
+        return;
+    }
+    g_shell->select = new SelectDialogWindow(g_shell->frame, dialog);
+    g_shell->select->Show(true);
+}
+
 void refresh_dialog() {
     if (auto* window = OpenSettings<PagesDialogWindow>()) {
         window->Refresh();
+    }
+    if (g_shell != nullptr && g_shell->select != nullptr) {
+        g_shell->select->Refresh();
     }
 }
 
@@ -2037,18 +2118,20 @@ void close_dialog(DialogKind dialog) {
     CloseDialog(dialog);
 }
 
-void show_failure(rust::Str title, rust::Str text, BoxOver over) {
+void show_failure(const FailureBox& failure) {
     if (g_shell == nullptr || g_shell->shutting_down) {
         return;
     }
     wxWindow* parent = g_shell->frame;
-    if (over == BoxOver::Settings && g_shell->settings != nullptr) {
+    if (failure.over == BoxOver::Settings && g_shell->settings != nullptr) {
         parent = g_shell->settings;
+    } else if (failure.over == BoxOver::Select && g_shell->select != nullptr) {
+        parent = g_shell->select;
     }
-    const wxString caption = wxString::FromUTF8(title.data(), title.size());
+    const wxString caption = Text(failure.title);
     const NativeModal box(caption);
-    wxMessageBox(wxString::FromUTF8(text.data(), text.size()), caption, wxOK | wxICON_ERROR,
-                 parent);
+    wxMessageBox(Text(failure.text), caption,
+                 wxOK | (failure.warning ? wxICON_WARNING : wxICON_ERROR), parent);
 }
 
 bool ask_question(rust::Str title, rust::Str text) {
@@ -2160,13 +2243,15 @@ void shut_down() {
         g_shell->tray->RemoveIcon();
     }
     for (wxDialog* dialog : {static_cast<wxDialog*>(g_shell->settings),
-                             static_cast<wxDialog*>(g_shell->list)}) {
+                             static_cast<wxDialog*>(g_shell->list),
+                             static_cast<wxDialog*>(g_shell->select)}) {
         if (dialog != nullptr) {
             dialog->Destroy();
         }
     }
     g_shell->settings = nullptr;
     g_shell->list = nullptr;
+    g_shell->select = nullptr;
     if (g_shell->frame != nullptr) {
         g_shell->frame->Close(true);
         g_shell->frame = nullptr;

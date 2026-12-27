@@ -71,6 +71,9 @@ pub enum Kind {
     Check,
     /// One of these.
     Choice(Vec<Choice>),
+    /// One of a list that only Core knows, which it shows
+    /// ([`Shown::choices`](crate::dialog::Shown::choices)).
+    ListOfCore,
     /// A number from the least to the most.
     Number {
         /// The least.
@@ -255,6 +258,19 @@ pub fn pages() -> Vec<Page> {
     ]
 }
 
+/// Select Synthesizer, a window of its own with one list
+/// (`nvda/source/gui/settingsDialogs.py`, `SynthesizerSelectionDialog`).
+#[must_use]
+pub fn select_synthesizer() -> Page {
+    let list = Control::new("speech.synthesizer", "select-synth-label", Kind::ListOfCore);
+    Page {
+        id: PageId::synthesizer(),
+        title: message("select-synth-title"),
+        about: None,
+        controls: vec![list],
+    }
+}
+
 const FOLLOWS_VOICE: &str = "audio.sound_volume_follows_voice";
 
 /// Why a setting is on no page.
@@ -290,7 +306,6 @@ pub const NO_CONTROL: &[(&str, Without)] = {
         ("keyboard.speech_interrupt_for_enter", KEYBOARD),
         ("keyboard.multi_press_timeout_ms", KEYBOARD),
         ("uia.remote_operations", DEVELOPERS),
-        ("speech.synthesizer", SPEECH),
         ("speech.drop_stale_focus_speech", EVERYDAY),
         ("speech.trim_leading_silence", EVERYDAY),
         ("speech.synth_settings", SPEECH),

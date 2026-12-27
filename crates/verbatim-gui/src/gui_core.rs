@@ -24,7 +24,7 @@ pub(super) enum Menu {
     /// The old app, with its settings pages.
     Full(Box<Pages>),
     /// Core, with the settings dialog that asks it.
-    OfCore(OfCore),
+    OfCore(Box<OfCore>),
 }
 
 /// The GUI's Rust half: the state behind the widgets, and the methods the
@@ -167,7 +167,10 @@ impl GuiCore {
     /// its loop would keep whatever was read and not yet acted on, a
     /// shutdown above all.
     pub(super) fn drain(&self) {
-        let mut told = Vec::new();
+        let mut told = match &self.menu {
+            Menu::OfCore(of_core) => of_core.behind_a_box(),
+            Menu::Full(_) => Vec::new(),
+        };
         let mut later = Vec::new();
         loop {
             match self.receiver.try_recv() {
@@ -472,6 +475,7 @@ impl GuiCore {
                 }
                 lifecycle::Dialog::ShellList
             }
+            ffi::DialogKind::Select => lifecycle::Dialog::Select,
             _ => return,
         };
         let after = self.lifecycle.borrow_mut().closed(which);
