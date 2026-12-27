@@ -23,7 +23,7 @@ use verbatim_recording::threads;
 use verbatim_windows_calls::api::{Call, Injected, ShellCall, Signalled, TestFault};
 use verbatim_windows_calls::utf16::Utf16;
 
-use super::{Core, From, Started, State};
+use super::{Core, From, Spoken, Started, State};
 use verbatim_core_shell_logic::start::KeysStart;
 use verbatim_recording::recorder::{Carrier, carrier};
 
@@ -245,6 +245,7 @@ fn what_speech_told_core_is_taken_past_its_end() {
         }
         core.woken(take, &mut BTreeMap::new(), &mut told);
         assert!(told.is_empty(), "taken");
+        assert!(matches!(core.state, State::Leaving(_)), "{:?}", core.state);
         let judge = judge.borrow();
         assert_eq!(judge.misses.len(), usize::from(lost), "{judge:?}");
         assert_eq!(judge.departures, Vec::<String>::new());
@@ -271,6 +272,46 @@ fn a_failed_wait_ends_core() {
     assert!(matches!(core.state, State::Exited), "{:?}", core.state);
     core.world().borrow_mut().every_line_used();
     assert_eq!(*judge.borrow(), Judge::default());
+}
+
+/// What a turn of Core's says before it panics live, as at a time overdue before the
+/// item it took, the replay says too, and it is held against the recording's.
+#[test]
+fn what_a_turn_says_before_it_panics_is_compared() {
+    use verbatim_core_shell_logic::{Composing, Windows as _};
+    use verbatim_recording::line::{Backtrace, CoreStop, Over, PanicCatch};
+    use verbatim_recording::recorder::Waits;
+    use verbatim_windows_calls::api::Recorded;
+    let (mut core, judge) = running_to(false, |recorder| {
+        taken(recorder, serde_json::json!({ "Exited": 1 }));
+        let windows = Recorded::new(crate::world::tests::Fake::default(), recorder);
+        Composing::new(windows).exit_code(Pid::of::<1>()).unwrap();
+        // The reducer's first step, which says the start.
+        starts(recorder);
+        recorder.panic(
+            ("a defect", "a.rs:1:1"),
+            PanicCatch::Uncaught,
+            || Backtrace::NotCaptured,
+            Waits::ForTheLock,
+        );
+        recorder.line(&Kind::Over(Over::Stopped(CoreStop::Panicked)));
+    });
+    core.shell.view = None;
+    closed(&mut core);
+    wake(&mut core);
+    core.world().borrow_mut().every_line_used();
+    assert_eq!(judge.borrow().misses, Vec::<String>::new());
+    assert_eq!(judge.borrow().departures, Vec::<String>::new());
+    let says = |spoken: Vec<(u64, Spoken)>| -> Vec<Spoken> {
+        let spoken = spoken.into_iter().map(|(_, spoken)| spoken);
+        spoken.filter(|it| matches!(it, Spoken::Say(..))).collect()
+    };
+    let spoken = says(core.spoken());
+    assert_eq!(spoken.len(), 1, "{spoken:?}");
+    let world = core.world().borrow();
+    let processes = [Rc::clone(world.process())];
+    let recorded = crate::recorded_speech(&processes, |_, place| world.runs_line(place));
+    assert_eq!(says(recorded), spoken);
 }
 
 /// Core's end sends its unsent keys after its own panic too, each held against

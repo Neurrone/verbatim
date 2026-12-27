@@ -584,9 +584,9 @@ pub struct Panic {
     pub catch: PanicCatch,
     /// Its backtrace.
     pub backtrace: Backtrace,
-    /// The number of its thread's last input line (a `take`, `receive`
-    /// or `delivered`), the one its unfinished turn began at; none
-    /// when the thread had written none.
+    /// The number of its thread's last input line, the one that what it
+    /// panicked in began at: the `delivered` line of the callback it was in,
+    /// or the line its turn began at; none when the thread had written none.
     pub input: Option<NonZeroU64>,
 }
 

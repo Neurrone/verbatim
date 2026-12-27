@@ -744,8 +744,9 @@ fn recorded_speech(
     spoken
 }
 
-/// Lists as a miss each place a log lost lines: a `gap`, and a log that
-/// stopped short; each message passed over on a pipe
+/// Lists as a miss each place a log lost lines: a `gap`, a log that
+/// stopped short, and a panic whose input line it does not hold
+/// ([`Process::unheld_input`]); each message passed over on a pipe
 /// ([`passed_over`]), and what of speech is missing that no replayed code makes
 /// ([`commands::unlike`]).
 /// The recording then lacks what the lost lines held, so the scenario fails
@@ -764,6 +765,12 @@ fn lost(processes: &[Rc<Process>], judge: &mut Judge) {
                 && let StopWhy::Failed(why) = &stopped.why
             {
                 judge.wrong(&process.id, format_args!("its log stopped short: {why}"));
+            }
+            if let Kind::Panic(panic) = &line.kind
+                && let Some(input) = process.unheld_input(panic)
+            {
+                let what = format_args!("its log lacks line {input}, a panic's input line");
+                judge.wrong(&process.id, what);
             }
         }
         for what in passed_over(process) {

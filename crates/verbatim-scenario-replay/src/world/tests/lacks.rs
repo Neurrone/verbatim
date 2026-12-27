@@ -1,7 +1,7 @@
 //! What proves that a live thread went on past what the replay does, and what
 //! does not: each note, beside the nearest case that is none.
 
-use verbatim_recording::ids::ReaderRole;
+use verbatim_recording::ids::{Dir, PipeId, PipePlace, ReaderRole};
 use verbatim_recording::line::{Backtrace, Delivered, Due, Line, Over, PanicCatch, Typed};
 use verbatim_recording::load::{Log, Numbered};
 use verbatim_recording::recorder::Waits;
@@ -98,6 +98,39 @@ fn the_keys_core_sends_after_its_panic_are_checked() {
         }
         turns.0.borrow_mut().every_line_used();
         assert_eq!(counts(&judge), found, "{recorded:?}, {replayed:?}");
+    }
+}
+
+/// A message that a turn made before it panicked live, and that was lost on the way,
+/// is a miss, one of Core's and one of a reader's root's: the replay runs that turn up
+/// to its panic.
+#[test]
+fn a_message_lost_from_a_turn_that_panicked_is_a_miss() {
+    for (id, name, dir) in [
+        (CORE, threads::CORE, Dir::ToChild),
+        (outpost(1), threads::MAIN, Dir::ToCore),
+    ] {
+        let child = outpost(1);
+        let message = PipePlace {
+            pipe: PipeId { child, dir },
+            place: NonZeroU32::MIN,
+        };
+        let (turns, judge) = over_log(log_of(id, name, |recorder| {
+            recorder.input();
+            recorder.pipe_send(message);
+            panics(recorder);
+        }));
+        let mut world = turns.0.borrow_mut();
+        let sent = world.process().sent(message).unwrap();
+        let began = world.process().began(sent).unwrap();
+        let thread = world.named(name).unwrap();
+        assert!(world.enter(thread, began));
+        world.sends(message);
+        assert!(world.unwound(None));
+        assert_eq!(counts(&judge), (0, 0, 0), "{name}: {:?}", judge.borrow());
+        world.not_given(sent);
+        world.every_line_used();
+        assert_eq!(counts(&judge), (1, 0, 0), "{name}: {:?}", judge.borrow());
     }
 }
 

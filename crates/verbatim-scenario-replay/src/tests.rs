@@ -52,6 +52,39 @@ fn a_gap_is_a_miss() {
     );
 }
 
+/// A panic whose input line the log neither holds nor lacks is a miss: whether that
+/// line is a callback's, whose lines the replay does not run, cannot be told.
+#[test]
+fn a_panic_whose_input_line_is_not_held_is_a_miss() {
+    use verbatim_recording::line::{Backtrace, PanicCatch};
+    use verbatim_recording::recorder::Waits;
+    let memory = Memory::start(from_listener(1).pipe.child).unwrap();
+    memory.recorder.input();
+    memory.recorder.panic(
+        ("a defect", "a.rs:1:1"),
+        PanicCatch::Uncaught,
+        || Backtrace::NotCaptured,
+        Waits::ForTheLock,
+    );
+    let log = memory.log().unwrap();
+    let is_input =
+        |line: &verbatim_recording::load::Numbered| matches!(line.line.kind, Kind::Take(_));
+    let input = log.lines.iter().find(|line| is_input(line)).unwrap().n;
+    let first = input;
+    for (held, lacks, listed) in [
+        (true, None, 0),
+        (false, None, 1),
+        (false, Some(Lacks { first, count: 1 }), 0),
+    ] {
+        let mut log = log.clone();
+        log.lines.retain(|line| held || line.n != input);
+        log.lacks = lacks;
+        let mut judge = Judge::default();
+        lost(&[Rc::new(Process::of(log))], &mut judge);
+        assert_eq!(judge.misses.len(), listed, "{:?}", judge.misses);
+    }
+}
+
 /// A thread whose `thread` line a dump's window lost is named by the root
 /// part's thread table, which holds every thread numbered before it.
 #[test]
@@ -204,8 +237,9 @@ fn a_message_from_before_cores_window_is_not_past_its_end() {
     assert!(!leaves_out(false), "Core's window begins after the message");
 }
 
-/// A message that a replayed sender made, and that is not there when its receiver
-/// takes it, is a miss that names it, each way between Core and a reader.
+/// A message or hand-off that a replayed sender made, and that is not there when its
+/// receiver takes it, is a miss that names it: each way between Core and a reader, and
+/// from Core to speech.
 #[test]
 fn a_message_made_and_lost_on_the_way_is_a_miss() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -213,19 +247,29 @@ fn a_message_made_and_lost_on_the_way_is_a_miss() {
         .join(verbatim_recording_db::DATABASE);
     let folder = verbatim_recording_db::load(&path).unwrap();
     let part = split(folder).unwrap().parts.remove(0);
-    for dir in [Dir::ToChild, Dir::ToCore] {
+    for route in ["to a reader", "to Core", "to speech"] {
         let mut replay = Replay::new(part.clone(), Options::default()).unwrap();
         let lost = turns(&replay.processes).into_iter().find_map(|turn| {
             let lines = &replay.processes[turn.process].lines;
             let lost = match &lines[turn.place].kind {
-                Kind::Receive(receive) if dir == Dir::ToChild => {
+                Kind::Receive(receive) if route == "to a reader" => {
                     let at = receive.at;
-                    replay.to_children.remove(&at).map(|_| at)
+                    let lost = replay.to_children.remove(&at);
+                    lost.map(|_| Kind::Send(Sent::Pipe(at)))
                 }
-                Kind::Take(Take::Line(sent)) if dir == Dir::ToCore => {
+                Kind::Take(Take::Line(sent)) if route == "to speech" => {
+                    let process = &replay.processes[turn.process];
+                    let lost = replay.to_speech.remove(sent);
+                    lost.map(|_| {
+                        process.lines[process.place(sent.get()).unwrap()]
+                            .kind
+                            .clone()
+                    })
+                }
+                Kind::Take(Take::Line(sent)) if route == "to Core" => {
                     let received = replay.processes[turn.process].place(sent.get());
                     let lost = received.and_then(|place| replay.to_core.remove(&place));
-                    lost.map(|(at, _)| at)
+                    lost.map(|(at, _)| Kind::Send(Sent::Pipe(at)))
                 }
                 _ => None,
             };
@@ -234,12 +278,12 @@ fn a_message_made_and_lost_on_the_way_is_a_miss() {
             replay.deliver_core();
             lost
         });
-        let lost = lost.expect("a message to lose");
+        let lost = lost.unwrap_or_else(|| panic!("nothing {route} to lose"));
         let judge = replay.judge.borrow();
         let [miss] = judge.misses.as_slice() else {
-            panic!("one miss: {:?}", judge.misses);
+            panic!("one miss {route}: {:?}", judge.misses);
         };
-        let named = format!("{:?}", Kind::Send(Sent::Pipe(lost)));
+        let named = format!("{lost:?}");
         assert!(miss.contains("its receiver was not given it"), "{miss}");
         assert!(miss.contains(&named), "{miss}");
     }

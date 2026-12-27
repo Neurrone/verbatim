@@ -772,3 +772,39 @@ fn a_hand_off_lost_on_the_way_is_listed_but_not_a_panicked_callbacks() {
         assert_eq!(misses.len(), usize::from(!panicked), "{misses:?}");
     }
 }
+
+/// What a callback inside a job's call handed on is judged where the callback returned
+/// and its job panicked after it, since the replay runs both again up to the panic.
+#[test]
+fn a_hand_off_of_a_callback_whose_job_panicked_after_it_is_listed() {
+    use verbatim_recording::line::{Backtrace, PanicCatch};
+    use verbatim_recording::recorder::Waits;
+    let memory = recorder();
+    Threads::new(memory.recorder).on(EVENTS, |recorder| {
+        let sink = WinEventSink::new(std::sync::Arc::default(), move |_, _| {
+            drop(recorder.send(Route::CallbackToRoot, content(&heard_focus(1))));
+            Ok(())
+        });
+        recorder.input();
+        CALLS_BACK.set(true);
+        let mut api = Recorded::new(Fake::default(), recorder);
+        let hook = api.set_win_event_hook(0x8005, HookScope::AllProcesses, sink);
+        // Kept to the process's end, as the live thread keeps it.
+        std::mem::forget(hook.unwrap().unwrap());
+        let what = ("a defect", "a.rs:1:1");
+        let backtrace = || Backtrace::NotCaptured;
+        recorder.panic(what, PanicCatch::Uncaught, backtrace, Waits::ForTheLock);
+    });
+    let process = Process::of(memory.log().unwrap());
+    let events = process.named(EVENTS).unwrap();
+    let is = |is: fn(&Kind) -> bool| process.lines.iter().position(|line| is(&line.kind));
+    let sent = is(|kind| matches!(kind, Kind::Send(_))).unwrap();
+    let take = is(|kind| matches!(kind, Kind::Take(_))).unwrap();
+    assert_eq!(process.began(sent), Some(take), "inside the job's call");
+    let judge = Rc::new(RefCell::new(Judge::default()));
+    let mut world = World::new(Rc::new(process), Rc::clone(&judge));
+    assert!(world.enter(events, take));
+    world.not_given(sent);
+    let misses = &judge.borrow().misses;
+    assert_eq!(misses.len(), 1, "{misses:?}");
+}

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{LogId, PipePlace, ReaderRole, ThreadNo};
 use verbatim_recording::line::{
-    Checkpoint, Delivered, Kind, Line, Origin, Part, Profile, Sent, Take, Unwritten,
+    Checkpoint, Delivered, Kind, Line, Origin, Panic, Part, Profile, Sent, Take, Unwritten,
 };
 use verbatim_recording::load::Lacks;
 use verbatim_recording::threads;
@@ -165,8 +165,21 @@ impl Process {
         self.dropped.get(&delivered).copied()
     }
 
+    /// The number of the input line of `panic`, where the log neither holds that line
+    /// nor lacks it before its window: whether it is a callback's cannot be told.
+    #[must_use]
+    pub fn unheld_input(&self, panic: &Panic) -> Option<NonZeroU64> {
+        let input = panic.input?;
+        let lacked = self.lacks.is_some_and(|lacks| {
+            let since = input.get().checked_sub(lacks.first.get());
+            since.is_some_and(|since| since < lacks.count)
+        });
+        (self.place(input.get()).is_none() && !lacked).then_some(input)
+    }
+
     /// Whether the line at `place` is one of a callback whose event a panic dropped
-    /// ([`Process::dropped`]).
+    /// ([`Process::dropped`]). A turn that panicked otherwise is none: the replay runs
+    /// it up to its panic.
     #[must_use]
     pub fn in_dropped(&self, place: usize) -> bool {
         let thread = self.thread_of(place);
@@ -340,8 +353,14 @@ fn index(
             Origin::Thread(thread) => spans.get(&thread).copied(),
             Origin::Finalizer => Some(place),
         });
+        // Its input line may be a turn's too, which the replay runs. One not held is
+        // `Process::unheld_input`'s to tell.
         if let Kind::Panic(panic) = &line.kind
             && let Some(input) = panic.input.and_then(|input| process.place(input.get()))
+            && matches!(
+                lines.get(input).map(|line| &line.kind),
+                Some(Kind::Delivered(_))
+            )
         {
             dropped.insert(input, place);
         }
