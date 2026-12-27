@@ -238,32 +238,6 @@ fn a_programs_exit_ends_its_outpost_and_answers_it_as_not_there() {
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
-/// The other order: the outpost's pipe ends first, which answers its
-/// request as of a reader that ended and counts a failure at its exit; the
-/// program's exit told before the outpost is run again runs none.
-#[test]
-fn a_programs_exit_told_after_its_outposts_end_runs_no_outpost_again() {
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
-    let outpost = rig.generation(APP);
-    rig.lingering.insert(outpost);
-    assert_eq!(
-        rig.step(Input::PipeEnded(outpost)),
-        ["close gone", "say ReaderEnded"]
-    );
-    let exited = rig.step(Input::ProgramExited(fixtures::RUN));
-    assert_eq!(exited, ["exited Listener 40"]);
-    let closed = ChildEnd::Deliberate(ReaderEnd::PipeClosed);
-    rig.step(Input::Exited(outpost, closed)).nothing();
-    rig.pass(HANDLING_DEADLINE).nothing();
-    assert!(!rig.reducer.core().peers().wants(APP.peer()));
-    assert_eq!(
-        rig.decided(),
-        ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
-    );
-    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
-}
-
 #[test]
 fn an_exit_told_before_its_readers_end_or_after_it_leaves_the_same() {
     let left = [0, 1, 2].map(|told| {

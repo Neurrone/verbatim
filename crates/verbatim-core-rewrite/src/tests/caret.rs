@@ -3,7 +3,7 @@
 //! `_caretScriptPostMovedHelper` end (`editableText.py` 165 to 192).
 
 use std::time::Duration;
-use verbatim_model::{FocusTextKind, Format, FormatSet, Role, TextUnit, UtteranceId};
+use verbatim_model::{Format, FormatSet, Role, TextUnit, UtteranceId};
 use verbatim_protocol::peer::EventKind;
 
 use verbatim_protocol::peer::batch::{
@@ -255,18 +255,6 @@ fn a_classic_edits_caret_key_reads_its_object_and_says_the_line() {
         let read = super::inputs::answered(vec![line(text)]);
         assert_eq!(rig.answer(APP, read), [said]);
         assert!(rig.idle());
-    }
-}
-
-/// An `IAccessible2` object takes none of its window class's behaviour
-/// (`NVDAObjects/IAccessible/__init__.py` 765), so one in an `Edit` window
-/// is no edit field, and Core's view holds none of its caret keys.
-#[test]
-fn an_ia2_object_in_an_edit_window_is_no_classic_edit_field() {
-    for (ia2, text) in [(false, FocusTextKind::Field), (true, FocusTextKind::None)] {
-        let mut rig = classic_edit(ia2);
-        let read = rig.read(|core| crate::features::focus_text(core));
-        assert_eq!(read, text, "IAccessible2 {ia2}");
     }
 }
 

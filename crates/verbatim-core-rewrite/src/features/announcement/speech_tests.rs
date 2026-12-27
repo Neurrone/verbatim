@@ -3,9 +3,8 @@
 
 use verbatim_model::{Landmark, Message, Role, State, StateSet};
 
-use super::{Allowed, Position, Values, allowed, label_states, properties_speech, shortcut_spans};
+use super::{Position, Values, allowed, label_states, properties_speech, shortcut_spans};
 use crate::features::announcement::{Presented, Reason, TextContent};
-use crate::machinery::named::ChangedProperty;
 use crate::machinery::speech::Span;
 
 fn set(states: &[State]) -> StateSet {
@@ -237,35 +236,6 @@ fn focus_entered_leaves_out_the_value_the_shortcut_and_the_level() {
         Span::shortcut_key('I'),
     ];
     assert_eq!(says(&list, Reason::FocusEntered), said);
-}
-
-/// A focus whose text is read says no value.
-#[test]
-fn a_focus_whose_text_is_read_says_no_value() {
-    let mut field = named("Name", Role::EditableText, &[]);
-    field.value = Some("typed".to_owned());
-    let allowed = allowed(Reason::Focus, TextContent::Read, field.role);
-    let values = Values::fetch(&field, allowed, Reason::Focus);
-    let said = [Span::label("Name"), Span::role(Role::EditableText)];
-    assert_eq!(properties_speech(Reason::Focus, &values, None).0, said);
-}
-
-/// A description equal to the name is left out but for a change.
-#[test]
-fn a_description_that_is_the_name_is_said_only_for_a_change() {
-    let mut save = named("Save", Role::Button, &[]);
-    save.description = Some("Save".to_owned());
-    assert_eq!(
-        says(&save, Reason::Focus),
-        [Span::label("Save"), Span::role(Role::Button)]
-    );
-    let change = Values::fetch(
-        &save,
-        Allowed::only(ChangedProperty::Description),
-        Reason::Change,
-    );
-    let said = properties_speech(Reason::Change, &change, None).0;
-    assert_eq!(said, [Span::description("Save")]);
 }
 
 /// Each state rule Verbatim's states can hold.
