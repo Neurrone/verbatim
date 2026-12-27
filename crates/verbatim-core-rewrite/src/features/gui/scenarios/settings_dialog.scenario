@@ -1,17 +1,20 @@
-# The settings dialog, opened by the General page's key with the focus in the page: a
-# check box, a choice with its explanation and a slider, the Audio page's paragraph, said
-# as Control+Tab enters the page and not again within it, and the key of the General
-# page while the dialog is open at the Audio page, where Shift+Tab then still moves.
-# Verbatim then quits with the dialog open.
+# The settings dialog, opened by the menu's item, which focuses the list of pages. Its item
+# is said once, though the read after the menu and the list's own focuses all find it, and
+# once again as Apply focuses the list. Then the General page's check box, a choice with
+# its explanation and a slider, the Audio page's paragraph, said as Control+Tab enters the
+# page and not again within it, and the key of the General page while the dialog is open at
+# the Audio page, where Shift+Tab then still moves. Verbatim then quits with the dialog
+# open.
+#
+# Apply comes before any change, since it asks before it keeps a detailed logging level,
+# and the sound of the exit is heard only while its check box is checked. select_synthesizer
+# opens the dialog by a page's key.
 #
 # What it leaves out, since what is said there differs from run to run as the events
-# fall: opening by the menu's item and Apply, which focus the list of pages, whose
-# item is said once or twice ("Duplicate focus suppression" in
-# docs/parity/focus-events.md), and closing by Enter or Escape, after which the text box's
-# title is said or not ("The text box's title said before its text as it comes forward"
-# in docs/flaky-tests.md). So it saves nothing, since every way to save does one or the
-# other. It leaves out Alt+Tab too, whose switcher says "unknown" or nothing, until
-# the shell's staging windows are silent (docs/roadmap/windows-builtins.md).
+# fall: closing by Enter or Escape, after which the text box's title is said or not ("The
+# text box's title said before its text as it comes forward" in docs/flaky-tests.md). It
+# leaves out Alt+Tab too, whose switcher says "unknown" or nothing, until the shell's
+# staging windows are silent (docs/roadmap/windows-builtins.md).
 reference none Verbatim's own dialog, which NVDA has with other pages and words
 start body
 fixture text-box text="alpha"
@@ -19,7 +22,17 @@ fixture text-box text="alpha"
 body
 start-reader
   until handled
-press verbatim+control+g
+press verbatim+v
+  until handled
+press downarrow
+  until handled
+press enter
+  until focus General
+press tab
+  until focus Play sounds when starting or exiting Verbatim
+press alt+a
+  until focus General
+press tab
   until focus Play sounds when starting or exiting Verbatim
 press space
   until handled
