@@ -282,7 +282,7 @@ All in `crates/verbatim-reader-rules-rewrite/src/node.rs` and the `Platform` tra
 | `Activate`: exactly its subject, answering the action's name or, when reading the name failed, no name (a failed name read never fails the step, 1889 to 1892); refused as unsupported when the object has no action, and for MSAA also when `accDoDefaultAction` fails or answers non-zero, as NVDA turns both into `NotImplementedError` (`IAccessible/__init__.py` 1018 to 1030); a UI Automation pattern call that fails stays a failure, nothing said | UIA 2382 to 2402 (Invoke, Toggle, SelectionItem); `IAccessible/__init__.py` 986 to 1030 (`accDefaultAction`, `accDoDefaultAction`) | `invoke`, `toggle`, `select_item`, `default_action`, `do_default_action` | two: the name, then the action |
 | `Locate`: the top left of the first character at the point (`pointAtStart`); refused for an object with no text interface, whose `NVDAObjectTextInfo` has no location text (`NVDAObjects/__init__.py` 59) | `textInfos/__init__.py` 611 to 625 | the text adapter's bounding rectangles | one |
 
-The Skype and iTunes parent fix (`IAccessible/__init__.py` 1245 to 1255) stays the `TODO(port)` it is (`node.rs` 493 to 494).
+The Skype and iTunes parent fix (`IAccessible/__init__.py` 1245 to 1255) is `Finder::skipped` (`node/windows.rs`).
 
 ## Settings
 

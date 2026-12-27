@@ -34,7 +34,9 @@ fn reached(outcomes: &[StepOutcome]) -> &ReaderNodeAnswer<NodeRef> {
 /// A UI Automation child that is its own window's root, in another window,
 /// is read in that window's API, as NVDA's `correctAPIForRelation` gives it
 /// (`nvda/source/NVDAObjects/UIA/__init__.py` 2130 to 2134): here an edit
-/// window read through MSAA, so its client object.
+/// window read through MSAA, so its window object, as `IAccessible` gives a
+/// relation other than the parent
+/// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 572 to 575).
 #[test]
 fn a_ui_automation_child_that_is_another_windows_root_changes_api() {
     let mut reader = Reader::new();
@@ -67,17 +69,17 @@ fn a_ui_automation_child_that_is_another_windows_root_changes_api() {
     script.object(
         MsaaIds {
             window: WindowHandle::of::<35>(),
-            object: -4,
+            object: 0,
             child: 0,
         },
-        Ok::<_, CallError>(el("client")),
+        Ok::<_, CallError>(el("window")),
     );
     place(script, (WindowHandle::of::<35>(), "Edit", NOTEPAD), false);
     let start = Subject::<CoreRef<UiaNode>>::window(WindowHandle::of::<34>()).into();
     let first_child = moved(start, StepMove::FirstChild, &[]);
     let outcomes = reader.ask(vec![first_child]);
-    let client = reached(&outcomes);
-    assert_eq!(at(client).handle, WindowHandle::of::<35>());
+    let window = reached(&outcomes);
+    assert_eq!(at(window).handle, WindowHandle::of::<35>());
     assert!(reader.worker.platform.world().done());
 }
 

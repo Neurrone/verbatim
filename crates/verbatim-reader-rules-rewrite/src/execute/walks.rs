@@ -6,7 +6,9 @@ use std::collections::BTreeSet;
 use std::vec;
 
 use verbatim_log::{self as log, Category};
+use verbatim_model::Role;
 use verbatim_model::objects::{MsaaIds, RuntimeId};
+use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::batch::{Batch, Done, Missing};
 use verbatim_protocol::peer::walk::{
     Ancestors, Budget, Depth, DepthAndPause, NodeReads, PathFrom, Relation, Resume, Subtree,
@@ -17,14 +19,15 @@ use verbatim_protocol::peer::walk_answers::{
     ReaderTreeAnswer, ReaderTreeEnd, ReaderUiaTreeAnswer, StopWhy, SubtreeAnswer, TreeNode,
 };
 use verbatim_protocol::peer::{
-    AppFailure, CoreRef, Failure, Id, Matcher, NodeRef, ReaderNodeRef, ReaderRef, UiaNode,
+    AppFailure, CoreRef, Failure, Id, Matcher, NodeRef, PropertyReads, ReaderNodeRef, ReaderRef,
+    UiaNode,
 };
 use verbatim_windows_calls::api::uia::TreeStep;
 
 use super::record::{Record, WalkReads};
 use super::{Answered, OWN_WINDOW, Segment, UNSUPPORTED, Unanswered, missed};
 use crate::arena::{Held, HeldObject, Node};
-use crate::node::{Crossing, Finder, Reached, WalkStep};
+use crate::node::{Crossing, Finder, Reached, Relative, WalkStep};
 use crate::platform::{Apis, Call, CallError, CallErrorExt as _, Condition, Platform};
 use crate::run::Found;
 use crate::values::Object;
@@ -74,7 +77,7 @@ impl<P: Apis> Segment<'_, P> {
             &OWN_WINDOW
         };
         let reached = self.one_reached(platform, path.start(), cache)?;
-        let mut node = match reached {
+        let node = match reached {
             Reached::Fetched(node) => node,
             // A plain window has no relation it reads, the approved
             // difference of `docs/parity/focus-events.md`, "Reads of the
@@ -93,17 +96,46 @@ impl<P: Apis> Segment<'_, P> {
             }
         };
         let mut crossing = self.crossing(batch.verdicts());
+        let mut to = Relative::Node(node);
+        let mut last = 0;
         for (at, relation) in (0..).zip(relations) {
+            let (crossing, cache) = (&mut crossing, &reads.cache[..]);
             let mut finder = self.finder(platform);
-            let moved = match relation {
-                Relation::Move(step) => finder.moved(&node, *step, &mut crossing, &reads.cache),
-                Relation::Names(which) => finder.named(&node, *which, &mut crossing, &reads.cache),
+            let moved = match (&to, relation) {
+                (Relative::Node(node), Relation::Move(step)) => {
+                    finder.moved(node, *step, crossing, cache)
+                }
+                (Relative::Node(node), Relation::Names(which)) => {
+                    finder.named(node, *which, crossing, cache)
+                }
+                (Relative::Window(window), Relation::Move(step)) => {
+                    finder.window_moved(*window, *step, crossing, cache)
+                }
+                // NVDA's plain `Window` names no child
+                // (`NVDAObjects/__init__.py`, `activeChild`).
+                (Relative::Window(_), Relation::Names(_)) => Ok(None),
+                (Relative::Msaa(_), _) => break,
             };
             match given(moved, "a path's relation gives no node")?.flatten() {
-                Some(next) => node = next,
+                Some(next) => (to, last) = (next, at),
                 None => return missed(at),
             }
         }
+        let node = match to {
+            Relative::Node(node) => node,
+            Relative::Window(window) => {
+                let window = self.finder(platform).plain(window);
+                let Some((window, now)) = given(window, "a path's window has gone")? else {
+                    return missed(last);
+                };
+                let plain = Reached::Plain(window, now);
+                let node = self.read(platform, plain, reads.always(), found)?;
+                return Ok(Done::PathFrom(ReaderPathAnswer::Node(node)));
+            }
+            Relative::Msaa(window) => {
+                return Ok(Done::PathFrom(ReaderPathAnswer::Msaa { at: last, window }));
+            }
+        };
         let mut met = WindowsMet::default();
         let record = Record::read(platform, &node, &reads, &mut met)?;
         let node = self.answer_record(platform, node, record, &reads, &mut met, found)?;
@@ -207,6 +239,7 @@ impl<P: Apis> Segment<'_, P> {
             last = node.clone();
             let answered =
                 self.answer_record(platform, node, record, &reads, &mut windows, found)?;
+            crossing.role = role_read(&answered.values);
             nodes.push(answered);
             taken = nodes.len();
             if matched {
@@ -309,7 +342,7 @@ impl<P: Apis> Segment<'_, P> {
         platform: &mut Platform<P>,
         walk: &mut SubtreeWalk<P>,
         budget: Budget,
-        crossing: &mut Crossing<'_>,
+        crossing: &mut Crossing<'_, P>,
         found: &mut Found,
     ) -> Answered<Part> {
         let mut nodes = Vec::new();
@@ -374,7 +407,7 @@ impl<P: Apis> Segment<'_, P> {
         &mut self,
         walk: Box<SubtreeWalk<P>>,
         part: Part,
-        crossing: Crossing<'_>,
+        crossing: Crossing<'_, P>,
     ) -> Answered<SubtreeAnswer> {
         let Part { nodes, end } = part;
         if let PartEnd::Stopped(why) = end {
@@ -417,6 +450,14 @@ impl<P: Apis> Segment<'_, P> {
         let values = record.answer(platform, &node, reads, met)?;
         let window = node.window.clone();
         Ok(self.answer_node(HeldObject::Node(node), window, values, found))
+    }
+}
+
+/// The role among `values`, `None` where it was not read or its read failed.
+fn role_read(values: &PropertyReads) -> Option<Role> {
+    match values.answer(PropertyId::Role)?.value {
+        Ok(Some(PropertyValue::Role(role))) => Some(role),
+        Ok(_) | Err(_) => None,
     }
 }
 
@@ -665,7 +706,7 @@ impl<P: Apis> SubtreeWalk<P> {
         &self,
         finder: &mut Finder<'_, P>,
         object: Object<P>,
-        crossing: &mut Crossing<'_>,
+        crossing: &mut Crossing<'_, P>,
     ) -> Answered<Option<Node<P>>> {
         let Some(level) = self.open.last() else {
             return Ok(None);

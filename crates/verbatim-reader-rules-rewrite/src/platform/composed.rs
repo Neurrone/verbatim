@@ -504,6 +504,22 @@ impl<A: Apis> Platform<A> {
         self.reads().previous_window(window).map_err(Into::into)
     }
 
+    /// The window after `window` among its siblings.
+    pub fn next_window(&mut self, window: WindowHandle) -> Read<Option<WindowHandle>> {
+        self.reads().next_window(window).map_err(Into::into)
+    }
+
+    /// The first of `window`'s child windows.
+    pub fn top_child(&mut self, window: WindowHandle) -> Read<Option<WindowHandle>> {
+        self.reads().top_child(window).map_err(Into::into)
+    }
+
+    /// Whether a window is one NVDA steps to among windows, by calls to
+    /// Windows alone ([`WindowReads::usable`]).
+    pub fn usable(&mut self, window: WindowHandle) -> Read<bool> {
+        self.reads().usable(window).map_err(Into::into)
+    }
+
     /// Whether `window` may be a group box, by calls to Windows alone.
     pub fn may_be_group_box(&mut self, window: WindowHandle) -> Read<bool> {
         self.reads().may_be_group_box(window).map_err(Into::into)

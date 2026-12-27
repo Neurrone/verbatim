@@ -13,7 +13,9 @@ mod decision_tests;
 mod equality;
 mod group_box;
 mod relations;
+mod windows;
 
+use verbatim_model::Role;
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_windows_calls::api::uia::TreeStep;
 use verbatim_windows_calls::api::uia::{ConditionValue, UiaAttributeId};
@@ -55,10 +57,11 @@ pub(crate) const fn client_ids(window: WindowHandle) -> MsaaIds {
 /// `ROLE_SYSTEM_WINDOW`.
 pub(crate) const ROLE_WINDOW: i32 = 9;
 
-/// What a walk up the tree is lent beside its stops: Core's standing
-/// verdicts, whether it is the listener's, and the probes it makes.
+/// What a walk or a path is lent beside its stops: Core's standing
+/// verdicts, whether it is the listener's, the probes it makes, and an object
+/// its next step takes.
 #[derive(Debug)]
-pub(crate) struct Crossing<'a> {
+pub(crate) struct Crossing<'a, P: Apis> {
     /// Core's standing verdicts, on every window probed in the last half
     /// second.
     pub(crate) verdicts: &'a [Verdict],
@@ -67,6 +70,14 @@ pub(crate) struct Crossing<'a> {
     pub(crate) stops_at_msaa: bool,
     /// The probes it made of windows neither class nor verdict decided.
     pub(crate) probes: Vec<Probe>,
+    /// The client object of this window, which the step that put a skipped
+    /// window's object back fetched ([`Finder::skipped`]), for the step up
+    /// from that object to take, so that its application is asked for it once.
+    pub(crate) client: Option<(WindowHandle, MsaaObject<P>)>,
+    /// The role a walk read of the node its next step goes up from, so that
+    /// [`Finder::skipped`] does not ask its application for it again; `None`
+    /// where it read none.
+    pub(crate) role: Option<Role>,
 }
 
 /// What a subject names: a node, or a window's own MSAA object not yet
@@ -107,6 +118,18 @@ pub(crate) enum Until<'k, P: Apis> {
     Nothing,
 }
 
+/// The object one step along one of NVDA's relations from another.
+#[derive(Debug)]
+pub(crate) enum Relative<P: Apis> {
+    /// An object, in the API of its window.
+    Node(Node<P>),
+    /// This window as NVDA's plain `Window`: the desktop, or one whose
+    /// application is hung.
+    Window(WindowHandle),
+    /// This window, read through MSAA, which the listener does not read.
+    Msaa(WindowHandle),
+}
+
 /// The object one step above another, by the API of its window.
 #[derive(Debug)]
 pub(crate) enum Parent<P: Apis> {
@@ -114,6 +137,9 @@ pub(crate) enum Parent<P: Apis> {
     Node(Node<P>),
     /// None: the top.
     Top,
+    /// The desktop, this window, NVDA's plain `Window` (`NVDAObjects/window/__init__.py` 409 to 413),
+    /// at which a walk up ends.
+    Desktop(WindowHandle),
     /// The client object of this window, read through MSAA, which the
     /// listener's walk does not read.
     Msaa(WindowHandle),

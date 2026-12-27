@@ -318,6 +318,28 @@ impl Script {
         self
     }
 
+    /// The window after `window` among its siblings.
+    #[track_caller]
+    pub(crate) fn next(&mut self, window: WindowHandle, answer: Option<WindowHandle>) -> &mut Self {
+        let fact = self.fact(format!("next({}): {answer:?}", window.get()));
+        let call = Call::Windows(WindowsCall::NextWindow { window });
+        self.put(fact, &call, &answer);
+        self
+    }
+
+    /// The first of `window`'s child windows.
+    #[track_caller]
+    pub(crate) fn top_child(
+        &mut self,
+        window: WindowHandle,
+        answer: Option<WindowHandle>,
+    ) -> &mut Self {
+        let fact = self.fact(format!("top_child({}): {answer:?}", window.get()));
+        let call = Call::Windows(WindowsCall::TopChild { window });
+        self.put(fact, &call, &answer);
+        self
+    }
+
     /// `window`'s class alone, as a search of siblings reads it.
     #[track_caller]
     pub(crate) fn class(&mut self, window: WindowHandle, class: &str) -> &mut Self {

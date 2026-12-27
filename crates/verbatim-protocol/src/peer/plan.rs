@@ -390,8 +390,9 @@ pub fn of_token<S: PropertySet, P: PropertySet>(
                     let element = got.get(element)?.without_node();
                     let parent = match got.get(parent) {
                         Ok(PathAnswer::Node(parent)) => Some(parent.read),
-                        // The reader logged a read that failed.
-                        Ok(PathAnswer::Missed { .. })
+                        // The reader logged a read that failed. A parent read
+                        // through MSAA has none of an element's properties.
+                        Ok(PathAnswer::Missed { .. } | PathAnswer::Msaa { .. })
                         | Err(
                             StepFailed::NotThere | StepFailed::Failed(_) | StepFailed::Refused(_),
                         ) => None,

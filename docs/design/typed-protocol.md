@@ -110,7 +110,8 @@ pub struct ResumeFindAll { .. }                           // the same, from a Pa
 // Parsed answers.
 /// The node's nearest window is its reference's (`node.window()`), held once in the record its copies share.
 pub struct NodeAnswer<R> { pub node: R, pub values: PropertyReads }
-pub enum PathAnswer<R> { Node(NodeAnswer<R>), Missed { at: PathPlace } }
+/// `Msaa`: the listener's path met a window read through MSAA, which an outpost goes on from.
+pub enum PathAnswer<R> { Node(NodeAnswer<R>), Missed { at: PathPlace }, Msaa { at: PathPlace, window: WindowHandle } }
 /// What a walk along a UI Automation walker or a flow answers: it cannot cross windows.
 pub struct WalkAnswer<R> { pub nodes: Vec<NodeAnswer<R>>, pub end: WalkEnd }
 pub enum WalkEnd { Before(StopPlace), Matched, Most, Exhausted, Failed { why: NoAnswer } }

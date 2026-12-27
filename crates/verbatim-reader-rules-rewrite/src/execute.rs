@@ -532,11 +532,13 @@ impl<P: Apis> Segment<'_, P> {
     }
 
     /// What a walk of this run is lent, with Core's standing `verdicts`.
-    fn crossing<'v>(&self, verdicts: &'v [Verdict]) -> Crossing<'v> {
+    fn crossing<'v>(&self, verdicts: &'v [Verdict]) -> Crossing<'v, P> {
         Crossing {
             verdicts,
             stops_at_msaa: self.run.stops_at_msaa(),
             probes: Vec::new(),
+            client: None,
+            role: None,
         }
     }
 

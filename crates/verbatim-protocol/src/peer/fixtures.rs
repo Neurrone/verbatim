@@ -214,7 +214,7 @@ fn done_as_read(done: &mut Done) {
             let nodes = tree.nodes.iter_mut();
             nodes.for_each(|each| keep_asked(&mut each.node));
         }
-        Done::PathFrom(ReaderPathAnswer::Missed { .. })
+        Done::PathFrom(ReaderPathAnswer::Missed { .. } | ReaderPathAnswer::Msaa { .. })
         | Done::IsOneOf(_)
         | Done::Activate(_)
         | Done::TakeFocus(())

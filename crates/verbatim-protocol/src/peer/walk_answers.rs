@@ -96,6 +96,15 @@ pub enum ReaderPathAnswer<R: Slot> {
         /// Its place in the path.
         at: u8,
     },
+    /// A relation the listener took into a window read through MSAA, which it
+    /// does not read: the program's outpost goes on from that window's object
+    /// with the rest of the path (ADR 0003, "A UI Automation focus read").
+    Msaa {
+        /// Its place in the path.
+        at: u8,
+        /// The window.
+        window: WindowHandle,
+    },
 }
 
 /// An [`Ancestors::Raw`](super::walk::Ancestors::Raw)'s answer.

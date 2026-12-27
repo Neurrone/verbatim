@@ -85,7 +85,9 @@ impl Done {
             | Self::FindText(_)
             | Self::ReadColours(_)
             | Self::ComparePoints(_)
-            | Self::PathFrom(ReaderPathAnswer::Missed { .. }) => Vec::new(),
+            | Self::PathFrom(ReaderPathAnswer::Missed { .. } | ReaderPathAnswer::Msaa { .. }) => {
+                Vec::new()
+            }
             Self::PathFrom(ReaderPathAnswer::Node(node)) => node.probe().into_iter().collect(),
             Self::UiaControllerFor(nodes) => {
                 nodes.iter().filter_map(ReaderNodeAnswer::probe).collect()

@@ -43,6 +43,17 @@ impl<A: WindowsApi + ProcessApi + ClockApi<Unread = <A as Misses>::Miss> + Witne
         facts::program(self.0, process)
     }
 
+    /// Whether a window is one NVDA steps to among windows, its
+    /// `isUsableWindow` (`nvda/source/NVDAObjects/window/__init__.py` 29 to
+    /// 42): visible, with no ghost standing in for it, and not hung.
+    ///
+    /// # Errors
+    ///
+    /// The miss of `A`, a replay's alone.
+    pub fn usable(&mut self, window: WindowHandle) -> Result<bool, A::Miss> {
+        Ok(self.0.visible(&window)? && !self.hung(window)?)
+    }
+
     /// Whether a window counts as hung.
     ///
     /// # Errors
@@ -64,6 +75,24 @@ impl<A: WindowsApi + Witnessed> WindowReads<'_, A> {
         window: WindowHandle,
     ) -> Result<Option<WindowHandle>, A::Miss> {
         self.0.previous_window(&window)
+    }
+
+    /// The window after `window` among its siblings.
+    ///
+    /// # Errors
+    ///
+    /// The miss of `A`, a replay's alone.
+    pub fn next_window(&mut self, window: WindowHandle) -> Result<Option<WindowHandle>, A::Miss> {
+        self.0.next_window(&window)
+    }
+
+    /// The first of `window`'s child windows.
+    ///
+    /// # Errors
+    ///
+    /// The miss of `A`, a replay's alone.
+    pub fn top_child(&mut self, window: WindowHandle) -> Result<Option<WindowHandle>, A::Miss> {
+        self.0.top_child(&window)
     }
 
     /// Whether `window` may be a group box ([`facts::may_be_group_box`]).

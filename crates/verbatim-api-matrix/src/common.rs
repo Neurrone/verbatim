@@ -9,6 +9,7 @@ mod listener;
 pub mod menu;
 mod mock;
 mod own_window;
+mod placed;
 mod reached;
 mod reader;
 mod text_box;
@@ -52,12 +53,13 @@ pub use hang::{until_ghosted, until_hung, until_readable};
 pub use listener::Listener;
 pub use mock::MockApp;
 pub use own_window::{KeyMoved, OwnWindow, bring_to_front, until_active, until_unfocused};
+pub use placed::{hide, place_under};
 pub use reached::{Child, Reached};
 pub use reader::{Api, Reader};
 pub use text_box::TextBox;
 pub use walks::{
     Nodes, Way, above, ancestors, ancestry, below, controller_for, element, path, path_name,
-    path_of, paused, walked,
+    path_of, path_window, paused, walked,
 };
 pub use worker::{Driver, OnWorker};
 

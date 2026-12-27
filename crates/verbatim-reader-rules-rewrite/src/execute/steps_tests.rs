@@ -13,6 +13,7 @@ mod reads;
 mod subtree;
 mod subtree_windows;
 mod texts;
+mod windows;
 
 use super::calls_tests::{DESKTOP, IN_EDIT, NOTEPAD, facts, place, read};
 use crate::platform::Ancestor;

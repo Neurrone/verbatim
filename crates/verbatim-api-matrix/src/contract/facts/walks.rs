@@ -7,17 +7,14 @@
 
 use verbatim_uia::{Uia, runtime_id};
 use verbatim_uia_rops::{Builder, Error, NavigationDirection, Status, Value};
-use windows::Win32::Foundation::{E_UNEXPECTED, HWND};
+use windows::Win32::Foundation::E_UNEXPECTED;
 use windows::Win32::UI::Accessibility::{
     IUIAutomationElement, TreeScope_Children, UIA_NamePropertyId,
-};
-use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_STYLE, SW_SHOWNA, SetParent, SetWindowLongPtrW, ShowWindow, WS_CHILD,
 };
 use windows::core::HRESULT;
 
 use super::{GONE, Page, go, link, run, text};
-use crate::common::MockApp;
+use crate::common::{MockApp, place_under};
 
 type Id = Vec<i32>;
 
@@ -148,11 +145,6 @@ fn on_by_program(element: &IUIAutomationElement) -> Vec<Id> {
 /// program, which ends its walk with no error, so every child after it is missing
 /// too; and from that one the program finds no parent. A call from where the walk
 /// ended goes on from it. No program can take an element of each of the two windows.
-#[expect(
-    unsafe_code,
-    clippy::multiple_unsafe_ops_per_block,
-    reason = "raw window calls on live windows"
-)]
 #[test]
 #[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
 fn a_program_ends_its_walk_at_a_child_window_of_another_thread() {
@@ -168,14 +160,7 @@ fn a_program_ends_its_walk_at_a_child_window_of_another_thread() {
     assert_eq!(program.last.as_ref(), called.last());
 
     let other = app.thread_window();
-    let (child, parent) = (HWND(other as *mut _), HWND(host as *mut _));
-    // SAFETY: two live windows of mockapp's.
-    unsafe {
-        let style = isize::try_from(WS_CHILD.0).expect("a style");
-        SetWindowLongPtrW(child, GWL_STYLE, style);
-        SetParent(child, Some(parent)).expect("the parent is set");
-        let _ = ShowWindow(child, SW_SHOWNA);
-    }
+    place_under(other, host);
     let child = client.window_live(other).expect("the child window");
     let mut all = vec![id(&child)];
     all.extend(called.iter().cloned());

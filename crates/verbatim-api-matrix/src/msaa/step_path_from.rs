@@ -1,14 +1,19 @@
 //! `step PathFrom` through MSAA: each relation from mockapp's objects, and from
 //! a real list view's simple children, whose sibling is one `accNavigate` from
-//! the child id and whose list's first child is `AccessibleChildren`'s first.
+//! the child id and whose list's first child is `AccessibleChildren`'s first;
+//! and the relations NVDA takes by window.
 
-use verbatim_model::property::PropertyId;
-use verbatim_protocol::peer::batch::Op;
+use verbatim_model::objects::MsaaIds;
+use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{Role, WindowHandle};
+use verbatim_protocol::peer::batch::{Op, Redirect, Subject};
 use verbatim_protocol::peer::walk::{NamedChild, Relation, StepMove};
+use verbatim_protocol::peer::{CoreRef, MsaaNodeRef, NodeRef, UiaNode};
+use verbatim_win32::window::desktop_window;
 
 use crate::common::{
-    Api, Child, MockApp, Reached, after_gone, answer, answer_alone, hung, msaa_child, path,
-    path_name, path_of, text,
+    Api, Child, MockApp, Reached, after_gone, answer, answer_alone, hide, hung, msaa_child, path,
+    path_name, path_of, path_window, place_under, role, text,
 };
 
 /// The path of `moves` from a node, reading the name of the one it reaches.
@@ -51,6 +56,94 @@ fn value() {
     drop(app);
     navigation_by_number_and_by_failure();
     named_children();
+    windows_beside();
+    a_skipped_window_object();
+}
+
+/// `window`'s own window object.
+fn window_object(window: WindowHandle) -> Subject<NodeRef> {
+    let ids = MsaaIds {
+        window,
+        object: 0,
+        child: 0,
+    };
+    Subject::<MsaaNodeRef>::event(ids, Redirect::No).into()
+}
+
+/// The window, whether it is plain, and the name and role, that `moves` from
+/// `start` reach.
+fn window_along(
+    start: impl Into<Subject<NodeRef>>,
+    moves: &[StepMove],
+) -> Result<(WindowHandle, bool, Vec<Option<PropertyValue>>), u8> {
+    let set = [PropertyId::Name, PropertyId::Role];
+    path_window(&answer_alone(path(start, moves, &set)))
+}
+
+/// A window's own object steps to the windows beside it, each its window
+/// object, over a hidden one, and has none past the last
+/// (`NVDAObjects/window/__init__.py` 255 to 267); above a top-level window's
+/// is the desktop, a plain window with no parent (287 to 293). A child element
+/// that is an MSAA window's root is that window's window object, not its
+/// client (`NVDAObjects/UIA/__init__.py` 2130 to 2134).
+fn windows_beside() {
+    use StepMove::{FirstChild, Next, Parent, Previous};
+    let app = MockApp::start_group_box();
+    let [colour, red, close] = app.natives("Button")[..] else {
+        panic!("mockapp made other buttons");
+    };
+    let window = |handle, name| Ok((handle, false, vec![text(name), role(Role::Window)]));
+    let red_window = || window_object(red);
+    assert_eq!(window_along(red_window(), &[Next]), window(close, "Close"));
+    assert_eq!(
+        window_along(red_window(), &[Previous]),
+        window(colour, "Colour")
+    );
+    assert_eq!(window_along(red_window(), &[Next, Next]), Err(1));
+    assert_eq!(window_along(red_window(), &[Previous, Previous]), Err(1));
+    let host = Subject::<CoreRef<UiaNode>>::window(app.window());
+    assert_eq!(window_along(host, &[FirstChild]), window(colour, "Colour"));
+    hide(isize::from(red));
+    assert_eq!(
+        window_along(window_object(colour), &[Next]),
+        window(close, "Close"),
+        "over the hidden button"
+    );
+    let above = window_along(window_object(app.window()), &[Parent]);
+    let Ok((desktop, true, values)) = above else {
+        panic!("not a plain window: {above:?}");
+    };
+    assert_eq!(Some(isize::from(desktop)), desktop_window());
+    assert_eq!(values[1], role(Role::Window));
+    let past = window_along(window_object(app.window()), &[Parent, Parent]);
+    assert_eq!(past, Err(1));
+}
+
+/// A root whose `accParent` answers its parent window's client object, over its
+/// own window's object, has that object as its parent, whose own is the client
+/// (`NVDAObjects/IAccessible/__init__.py` 1245 to 1255); one whose `accParent`
+/// answers the client of a window that is not its window's parent has it.
+fn a_skipped_window_object() {
+    use StepMove::Parent;
+    let mut app = MockApp::start_client();
+    let above = app.thread_window();
+    app.apply(&format!("answer-acc-parent {above}"));
+    let root = || msaa_child(app.window(), 0);
+    let above_window = WindowHandle::new(above).expect("a window");
+    let reached = |moves| {
+        window_along(root(), moves)
+            .map(|(window, plain, values)| (window, plain, values[1].clone()))
+    };
+    let (handle, plain, not_put_back) = reached(&[Parent]).expect("a parent");
+    assert_eq!((handle, plain), (above_window, false));
+    assert_ne!(not_put_back, role(Role::Window));
+    place_under(isize::from(app.window()), above);
+    assert_eq!(
+        reached(&[Parent]),
+        Ok((app.window(), false, role(Role::Window)))
+    );
+    let (handle, plain, client) = reached(&[Parent, Parent]).expect("its parent");
+    assert_eq!((handle, plain, client), (above_window, false, not_put_back));
 }
 
 /// An `accNavigate` that answers a number names, for an object's sibling, a

@@ -193,8 +193,8 @@ fn a_step_into_a_window_reaches_its_apis_object() {
         (msaa, Some((Backend::Msaa, 1)), true, Into::Reached(1)),
         (uia, Some((Backend::Msaa, 1)), false, Into::Element),
         (uia, None, true, Into::Element),
-        (msaa, Some((Backend::Uia, 1)), false, Into::Client),
-        (msaa, None, false, Into::Client),
+        (msaa, Some((Backend::Uia, 1)), false, Into::Object),
+        (msaa, None, false, Into::Object),
         (msaa, Some((Backend::Uia, 1)), true, Into::Stop),
         (msaa, None, true, Into::Stop),
     ];

@@ -42,7 +42,7 @@ impl<P: Apis> Finder<'_, P> {
     /// 911 to 959). Its windows and unique ids are those held, as NVDA's are
     /// kept from when each object was made; NVDA asks an `IAccessible2`
     /// object itself for its window, where a node's is oleacc's answer.
-    fn equal(
+    pub(super) fn equal(
         &mut self,
         (one, window): (&MsaaObject<P>, WindowHandle),
         (other, other_window): (&MsaaObject<P>, WindowHandle),

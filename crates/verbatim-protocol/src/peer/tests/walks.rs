@@ -151,7 +151,8 @@ fn a_pause_below_its_walks_depth_is_refused() {
 }
 
 /// A path's answer is its last node, or the place of the relation that gave
-/// none, one of the path's.
+/// none or took the listener into a window read through MSAA, one of the
+/// path's.
 #[test]
 fn a_path_misses_only_at_one_of_its_relations() {
     let ask = || path(RawPath::of([PARENT, NEXT]));
@@ -164,6 +165,16 @@ fn a_path_misses_only_at_one_of_its_relations() {
     };
     assert_eq!(at.get(), 1);
     assert_eq!(missed(2).unwrap_err(), Malformed::Walk);
+    let window = WindowHandle::of::<51>();
+    let msaa = |at| {
+        let answer = ReaderPathAnswer::Msaa { at, window };
+        answer_to(ask(), done(Done::PathFrom(answer)))
+    };
+    let Ok(Ok(PathAnswer::Msaa { at, window: ended })) = msaa(1) else {
+        panic!("a window read through MSAA");
+    };
+    assert_eq!((at.get(), ended), (1, window));
+    assert_eq!(msaa(2).unwrap_err(), Malformed::Walk);
 }
 
 fn sent_id(number: u64) -> Id {

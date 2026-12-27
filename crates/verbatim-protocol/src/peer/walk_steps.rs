@@ -4,6 +4,7 @@
 
 use std::marker::PhantomData;
 
+use verbatim_model::WindowHandle;
 use verbatim_model::objects::Probe;
 
 use super::batch::{BatchStep, Conditioned, Done, Malformed, Op, Subject};
@@ -97,6 +98,10 @@ walks! {
             ReaderPathAnswer::Missed { at } => {
                 let at = PathPlace(within(at, relations)?);
                 Ok(PathAnswer::Missed { at })
+            }
+            ReaderPathAnswer::Msaa { at, window } => {
+                let at = PathPlace(within(at, relations)?);
+                Ok(PathAnswer::Msaa { at, window })
             }
         }
     };
@@ -270,6 +275,14 @@ pub enum PathAnswer<S> {
     Missed {
         /// Its place in the path.
         at: PathPlace,
+    },
+    /// A relation the listener took into a window read through MSAA, which it
+    /// does not read.
+    Msaa {
+        /// Its place in the path.
+        at: PathPlace,
+        /// The window.
+        window: WindowHandle,
     },
 }
 

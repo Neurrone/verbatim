@@ -1,6 +1,7 @@
 //! The steps that walk from a node, and what they answered, for the walk
 //! kinds' cells.
 
+use verbatim_model::WindowHandle;
 use verbatim_model::property::{PropertyId, PropertyValue};
 use verbatim_protocol::peer::PropertyReads;
 use verbatim_protocol::peer::batch::{BatchStep, Done, Op, ReadSet, StepOutcome, Subject};
@@ -56,6 +57,31 @@ pub fn element(outcome: &StepOutcome) -> ReaderRef<UiaNode> {
     }
 }
 
+/// The window of the node a path's step reached, whether that is the window as
+/// NVDA's plain `Window`, and what it read of it; or the place of the relation
+/// that gave no node.
+///
+/// # Panics
+///
+/// When the step did not answer a path, or a read failed.
+pub fn path_window(
+    outcome: &StepOutcome,
+) -> Result<(WindowHandle, bool, Vec<Option<PropertyValue>>), u8> {
+    match outcome {
+        StepOutcome::Done(Done::PathFrom(ReaderPathAnswer::Node(node))) => Ok((
+            node.node.window().expect("a node's window").handle,
+            matches!(node.node, ReaderNodeRef::Window(_)),
+            node.values.0.iter().map(read_value).collect(),
+        )),
+        StepOutcome::Done(Done::PathFrom(ReaderPathAnswer::Missed { at })) => Err(*at),
+        other @ (StepOutcome::Done(_)
+        | StepOutcome::Refused(_)
+        | StepOutcome::NotThere(_)
+        | StepOutcome::Failed(_)
+        | StepOutcome::Skipped) => panic!("not a path's answer: {other:?}"),
+    }
+}
+
 /// The name a path's step read of the node it reached, which may have
 /// none; or the place of the relation that gave no node.
 ///
@@ -70,7 +96,9 @@ pub fn path_name(outcome: &StepOutcome) -> Result<Option<PropertyValue>, u8> {
                 reads => panic!("not a name alone: {reads:?}"),
             }
         }
-        StepOutcome::Done(Done::PathFrom(ReaderPathAnswer::Missed { at })) => Err(*at),
+        StepOutcome::Done(Done::PathFrom(
+            ReaderPathAnswer::Missed { at } | ReaderPathAnswer::Msaa { at, .. },
+        )) => Err(*at),
         other @ (StepOutcome::Done(_)
         | StepOutcome::Refused(_)
         | StepOutcome::NotThere(_)

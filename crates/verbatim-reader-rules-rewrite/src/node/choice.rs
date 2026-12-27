@@ -81,16 +81,14 @@ pub(crate) enum Into<O> {
     Element,
     /// Nothing: the listener's walk stops at a window read through MSAA.
     Stop,
-    /// The window's client object, by the window's event ids.
-    Client,
+    /// The window's own MSAA object, by the window's event ids.
+    Object,
 }
 
 /// What a step into a window of API `api` reaches, from `reached`, the
 /// object the step reached with the API it was read through, `None` for a
 /// step by window: that object when it is in the window's API already, else
-/// the window's own element, or its client object
-/// (`NVDAObjects/IAccessible/__init__.py` 564 to 578, which gives it the
-/// event ids it was made by). The listener's walk stops at a window read
+/// the window's own element, or its own MSAA object, which the step says. The listener's walk stops at a window read
 /// through MSAA (ADR 0003, "A UI Automation focus read").
 pub(crate) fn into_window<O>(
     api: Api,
@@ -103,7 +101,7 @@ pub(crate) fn into_window<O>(
         | (Api::Of(Backend::Msaa), Some((Backend::Msaa, object))) => Into::Reached(object),
         (Api::Of(Backend::Uia), _) => Into::Element,
         (Api::Of(Backend::Msaa), _) if stops_at_msaa => Into::Stop,
-        (Api::Of(Backend::Msaa), _) => Into::Client,
+        (Api::Of(Backend::Msaa), _) => Into::Object,
     }
 }
 
