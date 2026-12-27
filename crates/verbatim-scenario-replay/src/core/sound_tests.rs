@@ -163,7 +163,7 @@ fn judged(it: Given, (recorded, then): (&[Given], Then), (done, with): (&[Given]
             Then::Ended => {}
         }
     });
-    core.shell.renderer = renderer(indication, with);
+    core.shell.facts.renderer = renderer(indication, with);
     let world = Rc::clone(core.world());
     let turns: Vec<usize> = {
         let world = world.borrow();
@@ -212,7 +212,7 @@ fn does(core: &mut Core, it: Given) {
             assert!(applied.is_ok(), "{applied:?}");
         }
         Cause::Span(content) => {
-            let said = said(&core.shell.renderer, content);
+            let said = said(&core.shell.facts.renderer, content);
             core.shell
                 .speech(ToSpeech::Say(Box::new(said)), &core.turns);
         }

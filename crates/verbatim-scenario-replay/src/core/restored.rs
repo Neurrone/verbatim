@@ -44,7 +44,14 @@ impl Core {
             };
         let saved = read.saved();
         let shell = &mut self.shell;
-        for child in read.children {
+        // Every part by name, so that a new one has a place here.
+        let RootState {
+            core: _,
+            children,
+            shell: facts,
+            table,
+        } = read;
+        for child in children {
             let pipe = ToChildPipe::from_next(child.log, child.next);
             shell.children.insert(child.generation, pipe, child.log);
             // The part does not say whether a closed child's exit was
@@ -53,10 +60,8 @@ impl Core {
                 let _ = shell.children.close(child.generation, |_| Some(()));
             }
         }
-        shell.ignored = read.shell.ignored;
-        shell.renderer = read.shell.renderer;
-        shell.table = read.table;
-        shell.recording = read.shell.recording;
+        shell.facts = facts;
+        shell.table = table;
         shell.world.borrow_mut().start_at(place);
         shell.begin(self.thread, place);
         self.state = match self.shell.restored(&saved) {

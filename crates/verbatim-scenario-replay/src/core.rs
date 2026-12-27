@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 use verbatim_core_rewrite::{Reducer, ToChild};
 use verbatim_core_shell_logic::Composing;
+use verbatim_core_shell_logic::checkpoint::ShellFacts;
 use verbatim_core_shell_logic::child::FromChild;
 use verbatim_core_shell_logic::recording::Recording;
 use verbatim_core_shell_logic::serve::Lost;
@@ -204,9 +205,11 @@ impl Core {
                 view: None,
                 table: TableGeneration::FIRST,
                 at: 0,
-                ignored,
-                renderer,
-                recording: Recording::Off,
+                facts: ShellFacts {
+                    recording: Recording::Off,
+                    ignored,
+                    renderer,
+                },
                 outbox: Vec::new(),
                 to_speech: Vec::new(),
                 spoken: Vec::new(),
@@ -389,7 +392,7 @@ impl Core {
             self.shell.wrong("Core started twice");
             return;
         };
-        self.shell.recording = Recording::launched(reducing.recording.clone(), ());
+        self.shell.facts.recording = Recording::launched(reducing.recording.clone(), ());
         // The start's own line gives its first time.
         let given = self.turns.given(reducing);
         let started = Turn::start(&mut self.turns, given);

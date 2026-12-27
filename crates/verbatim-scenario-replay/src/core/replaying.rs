@@ -11,6 +11,7 @@ use verbatim_core_rewrite::{
     ChildKind, Decision, DumpAnswer, Idleness, LaunchTicket, Reply, ToChild,
 };
 use verbatim_core_shell_logic::act::Acted;
+use verbatim_core_shell_logic::checkpoint::ShellFacts;
 use verbatim_core_shell_logic::child::child_log;
 use verbatim_core_shell_logic::effects;
 use verbatim_core_shell_logic::inbox::{LaunchedChild, Read};
@@ -63,14 +64,10 @@ pub(super) struct Replaying {
     pub(super) table: TableGeneration,
     /// The number of the line the turn under way began at.
     pub(super) at: u64,
-    /// The processes Core ignores, which it never opens, held from the
-    /// recording as its main thread held them.
-    pub(super) ignored: Ignored<ObjectId>,
-    /// What Core's words and sounds are rendered with, as its main thread read
-    /// it.
-    pub(super) renderer: Renderer,
-    /// Whether Core records.
-    pub(super) recording: Recording<(), ()>,
+    /// The facts a root part keeps whole: the processes Core ignores and what its
+    /// words and sounds are rendered with, as its main thread held and read them,
+    /// or as the part a replay starts at has them.
+    pub(super) facts: ShellFacts<ObjectId, (), ()>,
     /// The harness's ready event, which Core sets at readiness, and its
     /// shell's acts, its keys sent among them, each checked against Core's
     /// log where the shell makes it.
@@ -295,7 +292,7 @@ impl Outside for Replaying {
     }
 
     fn windows(&mut self) -> (&mut Self::Windows, &Ignored<ObjectId>) {
-        (&mut self.windows, &self.ignored)
+        (&mut self.windows, &self.facts.ignored)
     }
 
     fn show_menu(&mut self, at: MenuAt) -> Result<MenuPosted, Missed> {
@@ -397,7 +394,7 @@ impl Outside for Replaying {
     }
 
     fn renderer(&mut self) -> &mut Renderer {
-        &mut self.renderer
+        &mut self.facts.renderer
     }
 
     /// Each is held whole against its line.
@@ -484,7 +481,7 @@ impl Outside for Replaying {
     }
 
     fn recording(&mut self) -> &mut Recording<(), ()> {
-        &mut self.recording
+        &mut self.facts.recording
     }
 
     fn open_readers(&self) -> Vec<PeerGeneration> {
