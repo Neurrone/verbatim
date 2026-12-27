@@ -16,7 +16,7 @@
 //! The device. Everything is mixed in one format for the whole run
 //! ([`MIX`](crate::MIX)), which the device converts, and only the audio thread
 //! knows that there is a device. Its stream is one value that thread owns,
-//! `state::Stream`: closed, fresh, used, reopening, retrying or missing. One is
+//! `state::Stream`: closed, fresh, rested, used, reopening, retrying or missing. One is
 //! opened when a source wants to play, that is, when it is not paused and holds a
 //! part or a sound, and none is open, or the device asks for another: the default
 //! one has changed and is played on, or the chosen one has returned (`run.rs`,
@@ -26,7 +26,8 @@
 //! with no mark reached, and what stands in the lanes with it, so that nothing
 //! seems heard that was not and nothing is heard late; the next thing said tries
 //! again. One more try follows by itself, for the device alone, where it is to be
-//! kept awake (`state::Try`). A stream that fails while it plays is followed by
+//! kept awake (`state::Try`), and a stream opened for that and lost before it was
+//! given anything was one of the two. A stream that fails while it plays is followed by
 //! one more, opened when the device asks for another or 200 ms after, and what
 //! had not been heard goes on there (`recover.rs`). What is paused wants nothing,
 //! so it is kept through all of this. Silence never stands for the device. With

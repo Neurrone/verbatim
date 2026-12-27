@@ -7,11 +7,11 @@
 //! the default one in its place while it is not. On the chosen one no notice asks
 //! for another; what is played on the default one moves when that changes, and
 //! moves to the chosen one when it returns. Once the chosen one could not be
-//! opened, its loss and its return each ask for another ([`LastTry`]). NVDA counts every device's change of
-//! state and then asks Windows for the chosen one. Here only the chosen one's
-//! return and loss are counted, by the ID Windows' notice names, so the audio
-//! thread asks nothing until it opens another; its loss is a failure of its stream
-//! (Claude, 2026-12-27).
+//! opened, its loss and its return each ask for another ([`LastTry`]). NVDA counts
+//! every device's change of state and then asks Windows for the chosen one. Here
+//! only the chosen one's return and loss are counted, by the ID Windows' notice
+//! names, so the audio thread asks nothing until it opens another; its loss is a
+//! failure of its stream (Claude, 2026-12-27).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
