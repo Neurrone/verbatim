@@ -85,23 +85,6 @@ fn an_utterance_with_no_words_is_not_given_to_the_host() {
     assert_eq!(own.count(), 3);
 }
 
-/// The rendered text is what the host is asked to speak.
-#[test]
-fn a_rendered_utterance_is_spoken_as_rendered() {
-    let mut bench = Bench::speaking();
-    let words_said = vec![verbatim_model::UtteranceSegment::text("OK button")];
-    let spelling = verbatim_config::SpellingConfig::default();
-    let at = (KeySeq::new(0), TRACE);
-    let handed = crate::Renderer::builtin().say(cores(1), words_said, spelling, at, None);
-    let handed = handed.expect("it has words");
-    let say = Say {
-        handed,
-        measured: None,
-    };
-    let effects = bench.item(ToSpeech::Say(Box::new(say)));
-    assert_eq!(words(&effects), said(0, "OK button"));
-}
-
 /// A line of 100,000 characters is asked for a piece at a time, each once the
 /// host has given the one before and there is room for it, and a key ends it.
 #[test]

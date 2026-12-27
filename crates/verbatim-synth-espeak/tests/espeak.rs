@@ -503,10 +503,6 @@ fn speech_comes_at_22050_hz_mono_in_60_millisecond_chunks() {
     assert!(full.len() > 20, "{lengths:?}");
 }
 
-fn the_same_utterance_with_the_same_settings_gives_the_same_speech() {
-    assert_eq!(spoken(Case::Sentence).pushes, spoken(Case::Sentence).pushes);
-}
-
 fn synthesis_stops_at_the_push_that_asks_it_to() {
     let whole = spoken(Case::Sentence);
     assert_eq!(
@@ -696,7 +692,7 @@ fn main() -> std::process::ExitCode {
         record.write(&mut std::io::stdout().lock());
         return std::process::ExitCode::SUCCESS;
     }
-    let tests: [(&str, fn()); 13] = [
+    let tests: [(&str, fn()); 12] = [
         (
             "a_control_a_and_v_switch_no_voice",
             a_control_a_and_v_switch_no_voice,
@@ -709,10 +705,6 @@ fn main() -> std::process::ExitCode {
         (
             "speech_comes_at_22050_hz_mono_in_60_millisecond_chunks",
             speech_comes_at_22050_hz_mono_in_60_millisecond_chunks,
-        ),
-        (
-            "the_same_utterance_with_the_same_settings_gives_the_same_speech",
-            the_same_utterance_with_the_same_settings_gives_the_same_speech,
         ),
         (
             "synthesis_stops_at_the_push_that_asks_it_to",

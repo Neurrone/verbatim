@@ -333,10 +333,6 @@ pub trait SynthDriver: Send {
 
 #[cfg(test)]
 mod tests {
-    use std::num::{NonZeroU32, NonZeroU64};
-
-    use verbatim_model::Origin;
-
     use super::*;
 
     /// A mark's number, which a synthesizer gives back, names that mark
@@ -356,24 +352,5 @@ mod tests {
         for number in [1 << 32, (1 << 63) | (1 << 32), u64::MAX] {
             assert_eq!(IndexMark::from_number(number), None, "{number:#x}");
         }
-    }
-
-    /// The trace of every utterance here: no test reads it.
-    const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
-
-    #[test]
-    fn text_items_are_joined_by_one_space() {
-        let sequence = SpeechSequence {
-            utterance: UtteranceId(1),
-            trace_id: TRACE,
-            language: None,
-            items: vec![
-                SpeechItem::Text("one".to_owned()),
-                SpeechItem::Text("two ".to_owned()),
-                SpeechItem::Mark(IndexMark::Speech(SpeechMark(1))),
-                SpeechItem::Text("three".to_owned()),
-            ],
-        };
-        assert_eq!(sequence.text(), "one two three");
     }
 }

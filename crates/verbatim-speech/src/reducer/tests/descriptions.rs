@@ -1,5 +1,6 @@
 //! A character's delayed description: an utterance behind the character's own
-//! that begins with a break, by each thing that can come while it is silent.
+//! that begins with a break. A key or other speech that comes while it is silent
+//! does what it does to any speech, which the tests of `queue` hold.
 
 use super::device::pushed;
 use super::*;
@@ -58,19 +59,6 @@ fn a_break_after_a_word_keeps_no_silence_before_it() {
     }
 }
 
-/// The next key during the pause ends the description unheard, and what that
-/// key has said is asked for at once.
-#[test]
-fn a_key_during_the_pause_ends_the_description() {
-    let mut bench = silent();
-    bench.read(1, vec![pcm(1, 100, 100)]);
-    bench.started(1);
-    assert_eq!(controls(&bench.key(2)), [lowest(2)]);
-    assert_eq!(bench.ends(), [(2, false)]);
-    let next = bench.say_items(3, Some(2), vec![SpeechItem::Character('c')]);
-    assert_eq!(spoken(&next), [(2, vec![SpeechItem::Character('c')])]);
-}
-
 /// Shift during the pause holds it where it is, and the second Shift goes on
 /// from there: nothing is asked of the host again.
 #[test]
@@ -88,18 +76,6 @@ fn a_pause_of_speech_holds_the_descriptions_pause() {
     assert_eq!(spoken(&rest), []);
     bench.finished(1);
     assert_eq!(bench.ends(), [(2, true)]);
-}
-
-/// What is said during the pause with no key, as a focus change is, waits until
-/// the description is said (`speak`, `nvda/source/speech/manager.py`).
-#[test]
-fn speech_that_no_key_caused_waits_behind_the_description() {
-    let mut bench = silent();
-    bench.read(1, vec![pcm(1, 100, 100)]);
-    assert_eq!(bench.say(3, "OK button"), []);
-    let next = bench.read(1, vec![pcm(1, 300, 0), done(1)]);
-    assert_eq!(words(&next), said(2, "OK button"));
-    assert_eq!(controls(&next), []);
 }
 
 /// A host lost during the pause: the description is said again from its start,

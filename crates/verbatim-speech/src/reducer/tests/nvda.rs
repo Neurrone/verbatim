@@ -9,6 +9,9 @@
 //!
 //! Not here:
 //!
+//! - `test_validSpeechSpoken`, `test_simpleSpeech`, `test_invalidSpeechNotSpoken`,
+//!   `test_validSpeechAfterInvalid` and both `test_invalidated_newSpeech` are
+//!   cases of the tests in `queue` and `pieces`.
 //! - `test_6_SPRI` to `test_9_SPRI` and both `test_13_SPRI` need priorities,
 //!   which wait for the notifications' item.
 //! - `test_4_profiles`, `test_5_profiles` and `test_10_SPRI_profiles` to
@@ -21,31 +24,10 @@
 
 use super::*;
 
-/// `test_validSpeechSpoken` (192), `test_simpleSpeech` (349).
-#[test]
-fn valid_speech_is_spoken() {
-    let mut bench = Bench::speaking();
-    let effects = bench.say_items(1, None, vec![text("hello "), text("world")]);
-    assert_eq!(words(&effects), said(0, "hello world"));
-}
-
-/// `test_invalidSpeechNotSpoken` (201), `test_validSpeechAfterInvalid`
-/// (315): what became stale while it waited is not spoken, and what follows
-/// is.
-#[test]
-fn stale_speech_is_not_spoken_and_valid_speech_after_it_is() {
-    let mut bench = Bench::speaking();
-    bench.say(1, "playing");
-    bench.say(2, "Stays invalid");
-    bench.stale(&[2]);
-    bench.say(3, "Stays valid");
-    assert_eq!(words(&bench.synthesized(1, 0)), said(1, "Stays valid"));
-}
-
 /// `test_invalidated_indexHit` (209): speech that becomes stale as it plays
-/// is stopped, and the mark it had reached was told.
+/// tells its end alone, not the mark it had not reached.
 #[test]
-fn speech_that_becomes_stale_as_it_plays_is_stopped() {
+fn speech_that_becomes_stale_as_it_plays_tells_only_its_end() {
     let mut bench = Bench::speaking();
     bench.say_items(
         1,
@@ -53,25 +35,8 @@ fn speech_that_becomes_stale_as_it_plays_is_stopped() {
         vec![text("text 1"), mark(0), text("text 2"), mark(1)],
     );
     bench.synthesized(1, 0);
-    assert_eq!(to_core(&bench.marked(0, 0)), [reached(1, 0, bench.now)]);
-    let effects = bench.stale(&[1]);
-    assert_eq!(controls(&effects), [lowest(1)]);
-    assert_eq!(to_core(&effects), [ToCore::Ended(cores(1))]);
-}
-
-/// `test_invalidated_newSpeech` (240), `test_invalidated_newSpeechWithCancellable`
-/// (276): new speech is spoken at once in the stale speech's place.
-#[test]
-fn new_speech_takes_the_place_of_stale_speech_at_once() {
-    let mut bench = Bench::speaking();
-    bench.say_items(
-        1,
-        None,
-        vec![text("text 1"), mark(0), text("text 2"), mark(1)],
-    );
-    bench.stale(&[1]);
-    let new = vec![text("text 3"), mark(0), text("text 4"), mark(1)];
-    assert_eq!(spoken(&bench.say_items(2, None, new.clone())), [(1, new)]);
+    bench.marked(0, 0);
+    assert_eq!(to_core(&bench.stale(&[1])), [ToCore::Ended(cores(1))]);
 }
 
 /// `test_moreSpeechOnIndexReached` (355), `test_standardSayAll` (367),

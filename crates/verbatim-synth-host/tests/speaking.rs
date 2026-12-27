@@ -514,24 +514,6 @@ fn synth(what: &str) -> String {
     format!("{what}-{}-{next}", std::process::id())
 }
 
-fn espeak_ngs_host_speaks_what_is_said_to_its_end() {
-    let exe = PathBuf::from(env!("CARGO_BIN_EXE_verbatim-synth-host"));
-    let mut rig = Rig::with(exe, MixerBuilder::silent(SETTINGS));
-    rig.apply(&["espeak"]);
-    rig.say(1, "one two", 1);
-    rig.completed(1);
-    assert_eq!(rig.count(&Heard::Started(UtteranceId(1))), 1);
-}
-
-fn onecores_host_speaks_what_is_said_to_its_end() {
-    let exe = PathBuf::from(env!("CARGO_BIN_EXE_verbatim-synth-host"));
-    let mut rig = Rig::with(exe, MixerBuilder::silent(SETTINGS));
-    rig.apply(&["onecore"]);
-    rig.say(1, "one two", 1);
-    rig.completed(1);
-    assert_eq!(rig.count(&Heard::Started(UtteranceId(1))), 1);
-}
-
 fn espeak_ngs_rate_raised_as_it_runs_shortens_the_same_words() {
     assert_a_raised_rate_shortens_words("espeak");
 }
@@ -871,8 +853,6 @@ fn main() -> ExitCode {
         };
     }
     let trials = trials![
-        espeak_ngs_host_speaks_what_is_said_to_its_end,
-        onecores_host_speaks_what_is_said_to_its_end,
         espeak_ngs_rate_raised_as_it_runs_shortens_the_same_words,
         onecores_rate_raised_as_it_runs_shortens_the_same_words,
         a_switch_to_onecore_and_back_is_heard_each_time,

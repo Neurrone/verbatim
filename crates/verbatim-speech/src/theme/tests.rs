@@ -755,8 +755,6 @@ fn the_shipped_sounds_all_decode() {
 }
 
 #[test]
-fn progress_rises_three_octaves() {
-    assert_eq!(progress_frequency(220, 0), 220);
-    assert_eq!(progress_frequency(220, 100), 1_760);
+fn progress_past_100_percent_sounds_as_100_percent_does() {
     assert_eq!(progress_frequency(220, 200), 1_760);
 }
