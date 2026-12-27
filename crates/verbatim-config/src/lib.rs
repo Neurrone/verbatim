@@ -229,6 +229,27 @@ mod tests {
         assert!(!settings.uia.remote_operations);
     }
 
+    /// A value of the wrong type is told of at its own line, not at its
+    /// section's, since that one line of the log is all the user sees.
+    #[test]
+    fn a_value_of_the_wrong_type_is_told_of_at_its_own_line() {
+        for (section, key) in [
+            ("audio", "output_device"),
+            ("audio", "sound_volume"),
+            ("audio", "sound_volume_follows_voice"),
+            ("audio", "awake_seconds"),
+            ("audio", "white_noise_volume"),
+            ("theme", "id"),
+            ("theme", "sounds_during_say_all"),
+            ("theme", "speak_sounded_indications"),
+        ] {
+            let text = format!("[{section}]\n# A note.\n{key} = [1]\n");
+            let error = toml::from_str::<Settings>(&text).expect_err("a list is none of them");
+            let line = format!("at line 3, column {}\n", key.len() + 4);
+            assert!(error.to_string().contains(&line), "{key}: {error}");
+        }
+    }
+
     /// A value that is neither on nor off is an error, not the default.
     #[test]
     fn windows_crash_dumps_set_to_a_text_are_an_error() {

@@ -118,6 +118,8 @@
   letter or a digit is a character.
 - `AudioConfig`: the `[audio]` section, for the sounds Verbatim plays and the
   audio device.
+  `output_device`, `awake_seconds` and `white_noise_volume` are its
+  `PlayerConfig`, which the audio device and the audio thread are made from.
   `output_device`, an `OutputDevice`, is the device that speech and sounds are
   played on, as NVDA's "Audio output device": `default`, or the ID Windows gives
   an output device, such as

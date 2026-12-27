@@ -21,7 +21,7 @@
 //!
 //! Tier: vocabulary. The audio thread is the mixer's, and its delivery thread reports playback events; each thread that plays on a source has a lane of its own. Start reading at `mixer`, then [`AudioDevice`].
 //!
-//! - A pass of the audio thread makes no allocation, takes no lock and converts nothing; a test counts its allocations over 200 passes. Only where a stream opens or fails, on the recovery path, does that thread allocate.
+//! - A pass of the audio thread makes no allocation, takes no lock and converts nothing; a test counts its allocations over 200 passes. That thread allocates only as it makes its device, before its first pass, and where a stream opens or fails, on the recovery path.
 //! - Everything audible, speech and sounds alike, goes through the one mixer, but the white noise that may keep a device awake, which the device plays beside it ([`AudioDevice::noise`]), so each part and index mark is reported as heard whichever synthesizer made it.
 //! - Nothing is ever told as heard that was not: a stream is opened for what wants to play only once, and what one that does not open leaves unheard ends as failed, with no mark reached (`mixer`, "The device").
 //! - Only the audio thread waits for the device, and nothing waits for the audio thread without a bound but the drop of the [`Mixer`], which Core never drops before its process ends. No push into a lane waits: one that finds it full is refused.

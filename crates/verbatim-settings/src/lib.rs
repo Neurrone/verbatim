@@ -171,8 +171,8 @@ pub struct SpeechConfig {
     pub drop_stale_focus_speech: bool,
     /// NVDA's "Trim leading silence in speech audio", on by default: the
     /// silence a synthesizer starts each part of its speech with is not
-    /// played. It holds for a synthesizer as it is started
-    /// (`nvda/source/nvwave.py` 259 to 264).
+    /// played. A change holds from the next part asked for on, where NVDA's holds
+    /// from the next player it makes (`nvda/source/nvwave.py` 259 to 264).
     pub trim_leading_silence: bool,
     /// Per-synthesizer setting values, keyed by synthesizer id and then by
     /// setting id, so switching synths never loses the other synth's values.
@@ -246,7 +246,7 @@ impl Default for SpeechConfig {
 /// audio device. The volume of speech is each synthesizer's own setting, and
 /// there is no volume over both (Dickson, 2026-12-27).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, into = "WrittenAudio")]
+#[serde(from = "WrittenAudio", into = "WrittenAudio")]
 pub struct AudioConfig {
     /// The volume of sounds, in percent of how loud each is recorded.
     pub sound_volume: SoundVolume,
@@ -256,7 +256,6 @@ pub struct AudioConfig {
     /// `sound_volume`. [`SoundSettings::heard_at`] has the rule.
     pub sound_volume_follows_voice: bool,
     /// What the audio device and the audio thread are made from.
-    #[serde(flatten)]
     pub player: PlayerConfig,
 }
 
@@ -270,40 +269,79 @@ impl Default for AudioConfig {
     }
 }
 
-/// [`AudioConfig`] as the file has it written: the order of the keys is part of
-/// the format, and the output device stands before the volume of sounds, apart
-/// from the rest of [`PlayerConfig`].
-#[derive(Serialize)]
+/// The `[audio]` section as the file has it: its keys, in their order, each read
+/// where it stands, so that a value of the wrong type is told of at its own line,
+/// which serde's `flatten` would lose.
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
 struct WrittenAudio {
     output_device: OutputDevice,
     sound_volume: SoundVolume,
     sound_volume_follows_voice: bool,
-    #[serde(flatten)]
-    player: PlayerConfig,
+    awake_seconds: AwakeSeconds,
+    white_noise_volume: WhiteNoiseVolume,
+}
+
+impl Default for WrittenAudio {
+    fn default() -> Self {
+        AudioConfig::default().into()
+    }
 }
 
 impl From<AudioConfig> for WrittenAudio {
     fn from(audio: AudioConfig) -> Self {
+        let AudioConfig {
+            sound_volume,
+            sound_volume_follows_voice,
+            player:
+                PlayerConfig {
+                    output_device,
+                    awake_seconds,
+                    white_noise_volume,
+                },
+        } = audio;
         Self {
-            output_device: audio.player.output_device.clone(),
-            sound_volume: audio.sound_volume,
-            sound_volume_follows_voice: audio.sound_volume_follows_voice,
-            player: audio.player,
+            output_device,
+            sound_volume,
+            sound_volume_follows_voice,
+            awake_seconds,
+            white_noise_volume,
+        }
+    }
+}
+
+impl From<WrittenAudio> for AudioConfig {
+    fn from(written: WrittenAudio) -> Self {
+        let WrittenAudio {
+            output_device,
+            sound_volume,
+            sound_volume_follows_voice,
+            awake_seconds,
+            white_noise_volume,
+        } = written;
+        Self {
+            sound_volume,
+            sound_volume_follows_voice,
+            player: PlayerConfig {
+                output_device,
+                awake_seconds,
+                white_noise_volume,
+            },
         }
     }
 }
 
 /// What the audio device and the audio thread are made from, part of the
 /// `[audio]` section. It is given to them once, as Verbatim starts, and they
-/// never ask for it again. It goes to them whole, so that a setting added here is
-/// named only here and where it is used.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+/// never ask for it again. It goes to them whole, so a setting added here needs no
+/// line on the way: it is named in the section as the file has it
+/// (`WrittenAudio`, whose conversions do not compile without it), in
+/// [`nvda::SETTINGS`], in [`Settings::out_of_range`] where it is a number, and
+/// where it is used.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlayerConfig {
     /// The device that speech and sounds are played on, NVDA's "Audio output
     /// device" (`nvda/source/config/configSpec.py`, `outputDevice`).
-    /// `WrittenAudio` writes it, in its place in the file.
-    #[serde(skip_serializing)]
     pub output_device: OutputDevice,
     /// NVDA's "Time to keep audio device awake after speech"
     /// (`nvda/source/config/configSpec.py`, `audioAwakeTime`): how long after
@@ -382,12 +420,11 @@ pub type WhiteNoiseVolume = Bounded<0, 100>;
 /// `default` for the built-in default theme, plus the say-all and learning
 /// checkboxes, which are ordinary settings.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(from = "WrittenTheme", into = "WrittenTheme")]
 pub struct ThemeConfig {
     /// The theme's id.
     pub id: String,
     /// Say-all sounds, and speaking sounded indications.
-    #[serde(flatten)]
     pub options: ThemeOptions,
 }
 
@@ -401,6 +438,57 @@ impl Default for ThemeConfig {
         Self {
             id: Self::DEFAULT_ID.to_owned(),
             options: ThemeOptions::default(),
+        }
+    }
+}
+
+/// The `[theme]` section as the file has it, each key read where it stands, as
+/// [`WrittenAudio`]'s are.
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
+struct WrittenTheme {
+    id: String,
+    sounds_during_say_all: bool,
+    speak_sounded_indications: bool,
+}
+
+impl Default for WrittenTheme {
+    fn default() -> Self {
+        ThemeConfig::default().into()
+    }
+}
+
+impl From<ThemeConfig> for WrittenTheme {
+    fn from(theme: ThemeConfig) -> Self {
+        let ThemeConfig {
+            id,
+            options:
+                ThemeOptions {
+                    sounds_during_say_all,
+                    speak_sounded_indications,
+                },
+        } = theme;
+        Self {
+            id,
+            sounds_during_say_all,
+            speak_sounded_indications,
+        }
+    }
+}
+
+impl From<WrittenTheme> for ThemeConfig {
+    fn from(written: WrittenTheme) -> Self {
+        let WrittenTheme {
+            id,
+            sounds_during_say_all,
+            speak_sounded_indications,
+        } = written;
+        Self {
+            id,
+            options: ThemeOptions {
+                sounds_during_say_all,
+                speak_sounded_indications,
+            },
         }
     }
 }
@@ -444,8 +532,7 @@ pub struct Settings {
 /// Settings that go with the theme but are not part of it: ordinary
 /// settings that a configuration profile may change, like the theme's
 /// choice itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ThemeOptions {
     /// Whether sounds play during say-all.
     pub sounds_during_say_all: bool,
