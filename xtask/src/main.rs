@@ -67,8 +67,8 @@
 //! matches a GitHub Actions run's failed tests to the known failures. See
 //! `xtask/src/clean_targets.rs` and `xtask/src/flaky.rs`.
 //!
-//! `selfcheck` is the builder's self-check over the same change: the
-//! patterns the rules name that no Clippy lint catches, merge-conflict
+//! `selfcheck` is the builder's self-check: the repository checks, then, over
+//! the same change, the patterns the rules name that no Clippy lint catches, merge-conflict
 //! markers in every tracked file, and the builder's checklist to answer.
 //! See `xtask/src/selfcheck.rs`.
 //!

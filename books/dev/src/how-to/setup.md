@@ -172,14 +172,16 @@ a new one is missing there.
 
 `check` and `ci` print one line per step: its name, passed or failed,
 and its time. A failed step also prints the tests that failed, or else
-its first error with its file and line, and the path of its log: every
+its first error with its file and line, a failed repository check every
+finding, and the path of its log: every
 step writes its whole output to a file of its own in target\logs, named
 after the step and overwritten each run. Where the `GITHUB_ACTIONS`
 environment variable is set, as on GitHub's runners, a failed step's
-whole log is printed too.
+whole log is printed too, and a repository check's findings only there.
 
 A builder also runs `cargo xtask selfcheck` (`xtask/src/selfcheck.rs`)
-before handing a branch back. It reads the same change as `check`, with
+before handing a branch back. It first runs the repository checks, as
+`check` does, and a failed one fails it. It then reads the same change as `check`, with
 the same `--base`, but only the lines the change adds, and finds the
 patterns the repository's rules name that no Clippy lint catches. It
 prints one line per hit, with the file, the line and the pattern, and
@@ -348,8 +350,8 @@ thread of its own:
   a list to be rewritten fails. A
   genuinely new handle is added in the same commit, by
   `cargo xtask ownership --update-baseline`, with a `# reason` line
-  above its file's entry. `cargo xtask ownership` runs this check alone, and
-  passes once it has written the list.
+  above its file's entry. `cargo xtask ownership` runs this check and that of the
+  pure owners' names alone, and lets the first pass once it has written the list.
 - The length of Rust files (`xtask/src/file_length.rs`): no `.rs` file
   under `crates/` or `xtask/` is over 1,000 lines, tests included. The
   file's list of exceptions names what removes each, and one that no
