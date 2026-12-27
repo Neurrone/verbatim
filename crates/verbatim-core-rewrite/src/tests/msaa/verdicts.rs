@@ -3,9 +3,9 @@
 use std::time::Duration;
 
 use crate::tests::inputs::NodeRead;
-use verbatim_model::WindowHandle;
 use verbatim_model::objects::ProviderAnswer;
 use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{Backend, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::fixtures::{self, focus_subject};
 use verbatim_protocol::peer::walk_answers::{ReaderCrossingWalkAnswer, ReaderCrossingWalkEnd};
@@ -67,6 +67,7 @@ fn a_ui_automation_focus_is_judged_by_its_probe_whatever_stands() {
     told_of(&mut rig);
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
     provider(&mut rig, true, 0).nothing();
+    assert_eq!(standing(&mut rig), Some(Backend::Uia));
     uia_focus(&mut rig, 7, undecided(), Some(false));
     assert_eq!(rig.decided(), ["refused UiaWindow", "refused NotNative"]);
 }
@@ -207,6 +208,7 @@ fn a_verdict_that_ends_while_a_focus_is_read_leaves_its_judgement_as_it_arrived(
     provider(&mut rig, true, 0).nothing();
     // The focus comes inside the verdict's half second, and is read.
     rig.pass(Duration::from_millis(490)).nothing();
+    assert_eq!(standing(&mut rig), Some(Backend::Uia));
     let undecided = fixtures::window_of_class(WINDOW, UNDECIDED);
     assert_eq!(
         uia_tell(&mut rig, 7, undecided, Some(true)),
@@ -219,6 +221,8 @@ fn a_verdict_that_ends_while_a_focus_is_read_leaves_its_judgement_as_it_arrived(
         ["ask 40 Read"]
     );
     assert_eq!(finds(&mut rig, 7, WINDOW), committed("c7"));
+    // No time has passed since the wait, so the verdict ended during it.
+    assert_eq!(standing(&mut rig), None);
     assert_eq!(reacted(&mut rig), [gained(7, true)]);
     assert_eq!(rig.decided(), ["refused UiaWindow"]);
 }
@@ -232,6 +236,7 @@ fn a_verdict_that_ends_while_the_programs_focus_is_asked_leaves_its_judgement_as
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
     provider(&mut rig, true, 0).nothing();
     rig.pass(Duration::from_millis(480)).nothing();
+    assert_eq!(standing(&mut rig), Some(Backend::Uia));
     let undecided = fixtures::window_of_class(WINDOW, UNDECIDED);
     assert_eq!(
         uia_tell(&mut rig, 7, undecided, Some(true)),
@@ -246,6 +251,8 @@ fn a_verdict_that_ends_while_the_programs_focus_is_asked_leaves_its_judgement_as
     );
     rig.pass(Duration::from_millis(20)).nothing();
     assert_eq!(finds(&mut rig, 7, WINDOW), committed("c7"));
+    // No time has passed since the wait, so the verdict ended during it.
+    assert_eq!(standing(&mut rig), None);
     assert_eq!(reacted(&mut rig), [gained(7, true)]);
     assert_eq!(rig.decided(), ["refused UiaWindow"]);
 }
@@ -280,6 +287,11 @@ fn probed_walk(rig: &Rig, ancestors: Vec<NodeRead>, end: ReaderCrossingWalkEnd) 
         end,
         probes: vec![probe],
     })
+}
+
+/// The verdict on [`WINDOW`] that stands now, asked while no job waits.
+fn standing(rig: &mut Rig) -> Option<Backend> {
+    rig.read(|core| core.verdict_on(WindowHandle::of::<WINDOW>()))
 }
 
 /// An MSAA focus in [`WINDOW`], whose class decides nothing, is read with no
@@ -411,7 +423,7 @@ fn a_verdict_no_longer_standing_is_dropped_at_the_next_write() {
     rig.heard(ListenerTell::Uia { tell, checked }).nothing();
     assert_eq!(held(&mut rig), 1);
     let standing = rig.read(|core| core.verdict_on(WindowHandle::of::<{ WINDOW + 1 }>()));
-    assert_eq!(standing, Some(verbatim_model::Backend::Msaa));
+    assert_eq!(standing, Some(Backend::Msaa));
     assert_eq!(rig.decided(), ["refused NotNative"]);
 }
 
@@ -451,6 +463,7 @@ fn a_ui_automation_focus_whose_completion_fails_keeps_its_judgement_as_it_arrive
     assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
     provider(&mut rig, true, 0).nothing();
     rig.pass(Duration::from_millis(480)).nothing();
+    assert_eq!(standing(&mut rig), Some(Backend::Uia));
     let undecided = fixtures::window_of_class(WINDOW, UNDECIDED);
     assert_eq!(
         uia_tell(&mut rig, 7, undecided, Some(true)),
@@ -470,6 +483,8 @@ fn a_ui_automation_focus_whose_completion_fails_keeps_its_judgement_as_it_arrive
     let malformed = crate::tests::inputs::answered(Vec::new());
     assert_eq!(rig.answer(APP, malformed), ["ask 40 Read"]);
     assert_eq!(finds(&mut rig, 7, WINDOW), committed("c7"));
+    // No time has passed since the wait, so the verdict ended during it.
+    assert_eq!(standing(&mut rig), None);
     assert_eq!(
         rig.decided(),
         ["refused UiaWindow", "malformed 6 Some(StepCount)"]
@@ -572,6 +587,7 @@ fn a_ui_automation_focus_is_committed_by_its_own_probe_though_a_timed_out_one_st
     let ids = "EventIds { window: Some(WindowHandle(9)), object: -4, child: 0 }";
     let object = format!("Some(Identity(Object {{ ids: {ids}, held_child: Some(0) }}))");
     assert_eq!(accepted, format!("object {object}"));
+    assert_eq!(standing(&mut rig), Some(Backend::Msaa));
     assert_eq!(
         uia_tell(&mut rig, 7, undecided(), Some(true)),
         ["ask Listener Read Ancestors"]
