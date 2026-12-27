@@ -440,13 +440,14 @@ fn a_launch_with_no_folder_logs_to_its_own_standard_error() {
         assert!(given.contains(wanted), "{wanted}: {given}");
     }
     let logs = recording.join(verbatim_recording::copying::LOGS);
-    let (recorded, _) = load_recorded(&logs, LogId::Guardian).expect("its recording loads");
+    let (recorded, _) = load_recorded(&logs, LogId::Guardian)
+        .unwrap_or_else(|error| panic!("its recording: {error}: {given}"));
     let FramesLog::Loaded { log, .. } = recorded else {
-        panic!("its log: {recorded:?}");
+        panic!("its log: {recorded:?}: {given}");
     };
     let judged = judged::of(&log);
     let [leaves, stopped] = judged.as_slice() else {
-        panic!("why it leaves alone: {judged:#?}");
+        panic!("why it leaves alone: {judged:#?}: {given}");
     };
     let why = r#"leaves {"core_not_started":""#;
     assert!(

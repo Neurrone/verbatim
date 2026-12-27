@@ -20,6 +20,7 @@ The recording's folder holds a folder `logs`, with `<log>.frames` for each proce
 
 - **A frames file** begins with a mark, the start region's size, the ring's place it was copied from and the start region, all in one write, then holds the ring's bytes in order. A piece may end inside a frame.
 - **A rest** is saved by one function, on the parent's dump thread. It begins 1 MiB before the file's end, since a file's length can run ahead of its data, and reads the ring with the copier's checked read. It is written even when empty, because its end says where the ring ended, and gets its name only once whole. Its part is made before the ring is read, which tells the recording process, which [reads the files as they grow](recording.md#following-the-logs), to read no further.
+- **Each file has one writer at a time.** A frames file is its process's copier's while the process runs, and its parent's once it has ended. So the guardian, saving the rest of a dead Core whose copier had not made its file, or not written its start, makes that file of all the ring holds. It does not where the ring no longer holds its first frame, since what is left may begin inside one.
 - **The loader** lays the rest over the file and reads forward by each frame's length. A torn last frame is dropped. A gap between file and rest, a malformed frame, a number that does not follow the last, or a `gap` line ends the log there.
 - **A log is whole** only if its frames run unbroken, by the ring's own numbers, to a quit's `stopped` line or to the end its rest gives. A file's length proves nothing.
 
@@ -60,7 +61,7 @@ Core asks the guardian, which makes the folder and starts the recording process.
 
 1. Core's dump thread has Core's copier look once more, for at most 1 second (`COPIED_WITHIN`), so that Core's file is there however soon the stop comes after the start. It then saves Core's own rest, then every live reader's. A reader stopped before its copier made its file has no log, and the answer names it. Core's sound file, where the recording has a video, is closed meanwhile by its own writer.
 2. When each rest is written or has failed and the sound file is closed, Core says "Saving recording", tells each reader to stop, and sends the guardian `StopRecording`. Core's own thread waits for none of it.
-3. The guardian's dump thread saves the guardian's rest, then signals the recording process, which joins the video and seals. Core answers the client and says what came of it.
+3. The guardian's dump thread saves the guardian's rest, its copier having looked once more, then signals the recording process, which joins the video and seals. Core answers the client and says what came of it.
 
 A stop always ends the recording. A rest that cannot be saved holds nothing up: its log is cut where its file ends, and the answer names it. A stuck disk delays the answer and nothing else. A reader's copier may append past its rest, which is no part of the log; one that hung goes on writing to a deleted file, which fails nothing.
 
@@ -83,7 +84,7 @@ After any end of a child, clean or not, its parent saves its rest: Core a reader
 
 - **A reader waits for its copier as it ends**, at most 1 second (`COPIED_WITHIN`) and only while it records, once its work is over and its last line written, since nobody is left to save the ring of a crashed Core's reader. So a recording in which Core crashed replays as a whole (Dickson, 2026-12-21 and 2026-12-22).
 - **A reader killed or crashed whose Core died before it saved its rest** loses about 100 ms of lines, and its log is short.
-- **At a quit**, Core saves each reader's rest within the 2 seconds it already has (`EXIT_LIMIT`). The guardian saves Core's and its own, and waits at most 1 second for them, which can delay only a launch that replaces a running Verbatim.
+- **At a quit**, Core saves each reader's rest within the 2 seconds it already has (`EXIT_LIMIT`). The guardian saves Core's and its own, which its copier, still running, first looks once more for, for at most half a second (`COPIED_WITHIN`), so that its file is there however soon it leaves. It waits at most 1 second for them, which can delay only a launch that replaces a running Verbatim.
 - **The guardian's death** ends every process, and Windows' shutdown is the same. Each log loses about 100 ms, and the recording process seals the rest.
 - **The recording process's death** leaves the copying going on, and `--finalize` works afterwards, whatever the process had already saved into its database's part.
 - **A panicking copier** ends its process, or in the guardian its own thread, by the rules of [containment](containment.md); the parent saves the rest.
@@ -114,5 +115,6 @@ Core names a folder that the guardian writes into, which any program of the same
 ## Limits
 
 - **A Core that crashed cannot say what its sound file lacks.** The recording process names one that is missing. One that ended early or lost blocks, because its disk failed or fell behind, is said only in that Core's log file.
+- **A reader killed before its copier made its file has no log**, and the recording names it. Core does not make the file, as the guardian does for Core, because in a recording begun in mid-run that log would begin before Core's and hold messages that no log sent.
 - **A reader's `send` lost** at the two places named under "The files" is not noticed.
 - **A machine crash** loses what Windows had not yet put on the disk.

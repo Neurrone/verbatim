@@ -4,6 +4,9 @@
 //! of the ring that its parent saves ([`save_rest`]). The loader of both files
 //! is [`crate::load::load_frames`].
 //!
+//! A frames file has one writer at a time: its process's copier while the process
+//! runs, and its parent once it has ended ([`save_ended`]).
+//!
 //! No writer does anything for the copier: it reads the ring through a
 //! [`RingReader`], which holds no lock, and a piece reaches the file only
 //! after the check that no writer had begun to overwrite it. A ring that
@@ -337,6 +340,52 @@ fn look<W: Deref<Target: WordSource>>(
     Ok(())
 }
 
+/// Where in the ring the frames file `path` begins, and how many of the ring's bytes
+/// it holds; none where its start is not all written.
+fn begun(path: &Path) -> io::Result<Option<(u64, u64)>> {
+    let file = File::open(path)?;
+    let len = file.metadata()?.len();
+    let mut head = Vec::new();
+    file.take(u64::try_from(Head::BYTES).unwrap_or(u64::MAX))
+        .read_to_end(&mut head)?;
+    let head = Head::of(&head).map_err(io::Error::other)?;
+    Ok(head.and_then(|head| Some((head.at, len.checked_sub(head.ring_at())?))))
+}
+
+/// [`save_rest`] of a Core that has ended, for its guardian. Its frames file is the
+/// guardian's by then, so one its copier had not made, or not begun, is made here of
+/// all the ring holds.
+///
+/// Not for a reader: this file begins at its process's first line, and a reader's that
+/// begins before Core's holds messages that no log sent ([`crate::pairs`]).
+///
+/// # Errors
+///
+/// As [`save_rest`], or the file could not be made, or the ring no longer holds its
+/// first frame, and so not where a whole one begins.
+pub fn save_ended<W: Deref<Target: WordSource>>(
+    ring: &RingReader<W>,
+    logs: &Path,
+    log: LogId,
+) -> io::Result<()> {
+    let path = logs.join(frames_file(log));
+    let begun = match begun(&path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        begun => begun?,
+    };
+    if begun.is_none() {
+        let held = ring.read(0, u64::MAX);
+        if held.at > 0 {
+            let why = "the frames file lacks its start, and the ring its first frame";
+            return Err(io::Error::other(why));
+        }
+        let mut file = File::create(&path)?;
+        file.write_all(&file_of(&ring.start_region(), 0, &[]))?;
+        file.write_all(&held.bytes)?;
+    }
+    save_rest(ring, logs, log, Rest::Ended)
+}
+
 /// Saves the part of `ring` that `log`'s frames file in `logs` lacks, at the
 /// end `at`, over any rest saved at one before. It begins
 /// [`PIECE`] before the file's end. Where the ring overwrote bytes past that
@@ -354,14 +403,7 @@ pub fn save_rest<W: Deref<Target: WordSource>>(
     log: LogId,
     at: Rest,
 ) -> io::Result<()> {
-    let file = File::open(logs.join(frames_file(log)))?;
-    let len = file.metadata()?.len();
-    let mut head = Vec::new();
-    file.take(u64::try_from(Head::BYTES).unwrap_or(u64::MAX))
-        .read_to_end(&mut head)?;
-    let (began, copied) = Head::of(&head)
-        .map_err(io::Error::other)?
-        .and_then(|head| Some((head.at, len.checked_sub(head.ring_at())?)))
+    let (began, copied) = begun(&logs.join(frames_file(log)))?
         .ok_or_else(|| io::Error::other("the frames file lacks its start"))?;
     // Whole words: a write cut short may end inside one.
     let end = began.saturating_add(copied.saturating_sub(copied % 8));

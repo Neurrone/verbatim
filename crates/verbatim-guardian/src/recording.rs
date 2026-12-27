@@ -56,6 +56,11 @@ const fn ready_limit(level: RecordingLevel) -> Duration {
 /// recording going on instead.
 const STOP_LOOK_LIMIT: Duration = Duration::from_secs(1);
 
+/// How long the dump thread has the guardian's copier look once more before it saves
+/// the guardian's rest: half of what the guardian's exit waits for rests, so that a
+/// slow look leaves time for the rest.
+const COPIED_WITHIN: Duration = Duration::from_millis(500);
+
 /// The memory of the guardian's ring: half is panic slots.
 const RING_BYTES: usize = 1 << 20;
 
@@ -309,7 +314,7 @@ impl Recording {
         dumps.save_rest(LogId::Guardian, move || {
             let _told = told;
             let copier = copier.ok_or_else(|| io::Error::other("its copier could not start"))?;
-            (copier.copying()).save_rest(&logs, LogId::Guardian, Rest::Stopped)
+            copier.save_rest(COPIED_WITHIN, &logs, LogId::Guardian, Rest::Stopped)
         });
         let Some(asked) = asked else { return };
         let Some(process) = process else {
@@ -447,9 +452,9 @@ impl GuardianRecording {
     /// quit recording; none when it does not record.
     pub fn own_rest(&mut self) -> Option<impl FnOnce() -> io::Result<()> + Send + 'static + use<>> {
         let recording = self.held()?;
-        let copying = recording.copier.as_ref()?.copying();
+        let copier = recording.copier.take()?;
         let logs = recording.folder.join(LOGS);
-        Some(move || copying.save_rest(&logs, LogId::Guardian, Rest::Ended))
+        Some(move || copier.save_rest(COPIED_WITHIN, &logs, LogId::Guardian, Rest::Ended))
     }
 
     /// The recording process of one being made, by its handle and its `ready`, and

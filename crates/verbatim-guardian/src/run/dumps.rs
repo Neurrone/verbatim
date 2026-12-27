@@ -107,7 +107,7 @@ impl Guardian<'_> {
         }
         if let (Some(ring), Some(folder)) = (rest, self.options.recording.folder()) {
             let folder = folder.to_owned();
-            (self.dumps).save_rest(ring.log(), move || ring.save_rest(&folder));
+            (self.dumps).save_rest(ring.log(), move || ring.save_core(&folder));
         }
     }
 

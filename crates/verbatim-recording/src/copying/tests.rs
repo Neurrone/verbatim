@@ -16,7 +16,8 @@ use std::sync::{Arc, Mutex};
 use verbatim_test_temp::TempFolder;
 
 use super::{
-    Copying, Ended, PIECE, Rest, copy, copy_pieces, frames_file, look, rest_file, save_rest, stored,
+    Copying, Ended, PIECE, Rest, copy, copy_pieces, frames_file, look, rest_file, save_ended,
+    save_rest, stored,
 };
 use crate::load::{
     FramesLog, Log, LogReader, Numbered, Piece, load_frames, load_recorded, process_of,
@@ -413,6 +414,37 @@ fn a_rest_covers_what_its_file_lacks_and_no_length_is_believed() {
     let (log, short) = loaded(&file, None);
     assert_eq!(log, whole);
     assert!(short.unwrap().contains("were lost"));
+}
+
+/// A Core that died before its copier had made its file, or written its start, has its
+/// whole log in the recording. A ring that went round is not saved as a log: what it
+/// holds first may be the middle of a frame.
+#[test]
+fn a_core_that_died_before_its_copier_began_has_its_whole_log() {
+    let (memory, section) = recorded(4096);
+    let folder = TempFolder::new("copying-early");
+    let path = folder.join(frames_file(CORE));
+    for us in 0..8 {
+        memory.recorder.clock(us);
+    }
+    let start = copied(&section, Vec::new());
+    for unbegun in [None, Some(&start[..0]), Some(&start[..32])] {
+        if let Some(unbegun) = unbegun {
+            std::fs::write(&path, unbegun).unwrap();
+        }
+        save_ended(&reader(&section), &folder, CORE).unwrap();
+        let (FramesLog::Loaded { log, short }, end) = load_recorded(&folder, CORE).unwrap() else {
+            panic!("its start is in");
+        };
+        assert_eq!((short, end, log.lacks), (None, Some(Rest::Ended), None));
+        assert_eq!(log.lines, memory.log().unwrap().lines);
+    }
+    std::fs::remove_file(&path).unwrap();
+    for us in 0..4096 {
+        memory.recorder.clock(us);
+    }
+    assert!(save_ended(&reader(&section), &folder, CORE).is_err());
+    assert!(!path.exists(), "no file that is no log");
 }
 
 /// A log ends at a stop's rest, though its copier went on, its process ended and

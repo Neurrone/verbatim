@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use verbatim_control::client::Client;
 use verbatim_process::guardian::job::{Access, Child, ProcessHandle, children};
 use verbatim_recording::closes::closes;
-use verbatim_recording::copying::LOGS;
+use verbatim_recording::copying::{LOGS, frames_file};
 use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Exit, Kind, Over, Sent, Take, Typed};
 use verbatim_recording::load::{Ending, Folder, Log, Numbered};
@@ -382,22 +382,30 @@ fn a_start_with_another_synthesizer_is_said_once_and_replays_as_a_whole() {
 
 /// Core is killed in a recorded run just after it took a message from each of
 /// its readers: each reader's log goes on to its last line, though no Core was
-/// left to save it, and the recording replays.
+/// left to save it, and the recording replays. Core's own file is gone by then, as if
+/// Core had died before its copier made it: its guardian makes it of the ring.
 #[test]
 fn a_recording_whose_core_was_killed_just_after_its_readers_messages_is_whole() {
     on_own_desktop!();
     let names = Names::new("recorded-kill");
     let folder = recorded(&names, None, |guardian| {
-        let core = guardian.core_started();
+        let pid = guardian.core_started();
         guardian.expect_once("Core is ready");
-        readers_copied(&names.copies().join("recording"), core);
-        let core = ProcessHandle::open(core, Access::WatchAndEnd).expect("it opens");
+        copied(&names.copies().join("recording"), "core-");
+        readers_copied(&names.copies().join("recording"), pid);
+        let core = ProcessHandle::open(pid, Access::WatchAndEnd).expect("it opens");
         let client = Client::connect_pipe_named(&names.control);
         ask(
             &mut client.expect("Core's control pipe"),
             1,
             Instant::now() + bound(),
         );
+        let logs = names.copies().join("recording").join(LOGS);
+        let file = logs.join(frames_file(LogId::Core {
+            pid: NonZeroU32::new(pid).expect("a process id"),
+            generation: NonZeroU32::MIN,
+        }));
+        std::fs::remove_file(file).expect("Core's file goes");
         core.terminate(KILLED).expect("Core ends");
         guardian.core_started();
         // Core's own line, in no fixed order with the guardian's of its start.

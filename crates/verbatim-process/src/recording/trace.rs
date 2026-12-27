@@ -15,7 +15,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use verbatim_log::{self as log, Category};
-use verbatim_recording::copying::{LOGS, Rest, save_rest};
+use verbatim_recording::copying::{LOGS, Rest, save_ended, save_rest};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::ring::RingReader;
@@ -208,7 +208,17 @@ impl Traced {
         save_rest(&self.ring()?, &folder.join(LOGS), self.log(), Rest::Ended)
     }
 
-    /// The same, its recording stopped, which ends its log there.
+    /// The same of a Core, for its guardian, though its copier had not begun its file
+    /// ([`save_ended`]).
+    ///
+    /// # Errors
+    ///
+    /// The section cannot be mapped or holds no ring, or as [`save_ended`].
+    pub fn save_core(&self, folder: &Path) -> io::Result<()> {
+        save_ended(&self.ring()?, &folder.join(LOGS), self.log())
+    }
+
+    /// [`Self::save_rest`], its recording stopped, which ends its log there.
     ///
     /// # Errors
     ///

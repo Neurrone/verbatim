@@ -25,7 +25,7 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use verbatim_log::{self as log, Category};
-use verbatim_recording::copying::{Copying, Ended, copy, frames_file};
+use verbatim_recording::copying::{Copying, Ended, Rest, copy, frames_file};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::recorder::Recorder;
 use verbatim_recording::ring::RingReader;
@@ -137,11 +137,18 @@ impl<W: Deref<Target = [AtomicU64]> + Send + Sync + 'static> Copier<W> {
         self.ask.send(asker).is_ok() && looked.recv_timeout(bound).is_ok()
     }
 
-    /// The copying, for a process with no parent to save its ring's rest: the
-    /// guardian.
-    #[must_use]
-    pub fn copying(&self) -> Arc<Copying<W>> {
-        Arc::clone(&self.copying)
+    /// Saves the rest of its own ring in the folder `logs`, at the end `at`: for the
+    /// guardian, whose ring no parent saves. It first has the copier look once more, for
+    /// at most `bound`, since only the copier makes the file that the rest follows on
+    /// from, and it may not have begun it yet.
+    ///
+    /// # Errors
+    ///
+    /// As [`Copying::save_rest`].
+    pub fn save_rest(&self, bound: Duration, logs: &Path, log: LogId, at: Rest) -> io::Result<()> {
+        // Whatever came of it, what the file lacks is saved, or the save says why not.
+        let _looked = self.finish(bound);
+        self.copying.save_rest(logs, log, at)
     }
 
     /// Why the copying ended, or `None` while it goes on: a few loads, with no
@@ -162,9 +169,9 @@ impl<W> std::fmt::Debug for Copier<W> {
 mod tests {
     use std::num::NonZeroU32;
 
-    use verbatim_recording::copying::{Rest, rest_file, save_rest};
+    use verbatim_recording::copying::{rest_file, save_rest};
     use verbatim_recording::line::Json;
-    use verbatim_recording::load::{FramesLog, load_frames, start_points};
+    use verbatim_recording::load::{FramesLog, load_frames, load_recorded, start_points};
     use verbatim_recording::memory::Memory;
     use verbatim_recording::recorder::route::Route;
     use verbatim_recording::recorder::testing::TestLines as _;
@@ -216,6 +223,40 @@ mod tests {
         };
         assert_eq!(short, None);
         assert_eq!(log.lines, memory.log().unwrap().lines);
+    }
+
+    /// The guardian leaves before its copier has made its file: its lines are in the
+    /// recording all the same. This copier makes its file only once it was asked for a
+    /// look, so a save that does not ask first finds none.
+    #[test]
+    fn a_process_that_leaves_before_its_copier_began_has_its_lines_saved() {
+        let id = LogId::Guardian;
+        let folder = TempFolder::new("copier-late");
+        let section = Section::new(2 << 20).unwrap();
+        let (sink, store) = ring(section.map().unwrap(), SLOT_BYTES).unwrap();
+        let memory = Memory::teeing(id, Box::new(sink), Box::new(store)).unwrap();
+        let ring = RingReader::of(section.map().unwrap()).unwrap();
+        memory.recorder.clock(1);
+        let copying = Arc::new(Copying::from_newest(ring));
+        memory.recorder.clock(2);
+        let (ask, asked) = channel();
+        let shared = Arc::clone(&copying);
+        let path = folder.join(frames_file(id));
+        let thread = thread::spawn(move || {
+            let looking = asked.recv().ok();
+            let mut waits = Waits { asked, looking };
+            copy(shared, || File::create_new(&path), move || waits.wait())
+        });
+        let copier = Copier { copying, ask };
+        let saved = copier.save_rest(Duration::from_secs(10), &folder, id, Rest::Ended);
+        drop(copier);
+        assert_eq!(thread.join().unwrap(), None);
+        saved.unwrap();
+        let (FramesLog::Loaded { log, short }, end) = load_recorded(&folder, id).unwrap() else {
+            panic!("its start is in");
+        };
+        assert_eq!((short, end), (None, Some(Rest::Ended)));
+        assert_eq!(log.lines.last(), memory.log().unwrap().lines.last());
     }
 
     /// A process started into a recording in mid-run posts itself an item first,
