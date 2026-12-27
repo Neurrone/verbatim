@@ -14,7 +14,7 @@ A new worktree is set up by a script instead (["Worktrees"](#worktrees)). The `n
 
 The first build also needs CMake on `PATH`, Visual Studio's own copy or a standalone install, for two native libraries. Each is built once per version and architecture, and every later build and worktree reuses it:
 
-- eSpeak NG takes about a minute. It is kept in the main tree's `target/espeak-ng`, or under `VERBATIM_ESPEAK_DIR` when that is set (`crates/verbatim-synth-espeak/src/lib.rs`).
+- eSpeak NG takes about a minute. It is kept in the main tree's `target/espeak-ng`, or under `VERBATIM_ESPEAK_DIR` when that is set (`crates/verbatim-synth-espeak/build.rs`).
 - wxWidgets, for the GUI, takes about a minute and a half. Its source is downloaded and its hash checked, and on x64 it is built with Ninja when that is on `PATH`. It is kept in the main tree's `target/wxwidgets`, or under `VERBATIM_WX_DIR` (`crates/verbatim-gui/build/wx.rs`).
 
 `cargo xtask ci` also needs `cargo-hakari`, for the workspace-hack crate described next, and on Windows `cargo-nextest`, which runs the unit tests:
@@ -45,7 +45,7 @@ cargo hakari generate
 cargo hakari manage-deps
 ```
 
-The workspace's own crates are built with line tables only, and third-party crates with no debug information, so a backtrace may leave out a third-party crate's private function or give it another function's name (the root `Cargo.toml`, `[profile.dev.package."*"]`). Where that matters, or to step through code in a debugger, build with more:
+The workspace's own crates are built with line tables only, and third-party crates with no debug information, so in a backtrace a function compiled in a third-party crate has no file and line, a private one may show another function's name, and one inlined within that crate is missing (the root `Cargo.toml`, `[profile.dev.package."*"]`). Where that matters, or to step through code in a debugger, build with more:
 
 - `CARGO_PROFILE_DEV_DEBUG=full` in the environment gives our own crates full debug information.
 - `--config profile.dev.package.<crate>.debug=2` on the cargo command gives it to one third-party crate.
@@ -53,7 +53,7 @@ The workspace's own crates are built with line tables only, and third-party crat
 
 ### Which check to run
 
-- `cargo xtask check` is the quick local check of what a branch changed, run before the review and again before a landing pushes to `main`. Most runs take about a minute. It runs the repository checks, rustfmt and Clippy of the whole workspace, the tests of only the packages that hold or read a changed file, and the replay of the recordings when the change reaches it. It leaves the tests of packages that only depend on the change to GitHub. A change of build settings or third-party dependencies has it run the whole of `ci`. What it runs is in `xtask/src/check.rs`, and how it places each file in `xtask/src/reach.rs`.
+- `cargo xtask check` is the quick local check of what a branch changed, run before the review and again before a landing pushes to `main`. Most runs take about a minute. It runs the repository checks, and for a change of code also rustfmt and Clippy of the whole workspace, the tests of only the packages that hold or read a changed file, and the replay of the recordings when the change reaches it. It leaves the tests of packages that only depend on the change to GitHub. A change of build settings or third-party dependencies, or a file it cannot place, has it run the whole of `ci`. What it runs is in `xtask/src/check.rs`, and how it places each file in `xtask/src/reach.rs`.
 - `cargo xtask ci` is the full run, which GitHub Actions makes on every push. Its result is read before the next push.
 - `cargo xtask selfcheck` is run by a builder before handing a branch back. It takes a few seconds, runs the repository checks, and finds patterns in the added lines that the repository's rules name and no lint catches. An exact hit fails it and is fixed; a prompt is fixed or answered in the builder's report, and so is the checklist it ends with (`xtask/src/selfcheck.rs`).
 
@@ -71,7 +71,7 @@ A package whose code starts another package's program declares that program in i
 - `units`: the unit tests of the packages that declare no programs under `runs`.
 - `programs`: the build of the declared programs, the unit tests of the packages that declare them, the replay of every scenario's recording, and every package's doctests.
 
-The repository checks read the sources and documents, build nothing and run at once. Each names the file and line of what it finds:
+The repository checks read the sources and documents, build nothing and run at once:
 
 - the crate tiers (`xtask/src/tiers.rs`), in which every new crate is classed;
 - no fixed sleep or retry counter in test code (`waits.rs`);
@@ -139,7 +139,7 @@ Building in a worktree:
 
 Freeing disk space:
 
-- `cargo xtask clean-targets` deletes the `target` of every worktree whose work is on `main`, the main checkout's stale build output, and test folders over two days old in the system's temp folder and `target\tmp`. It deletes no worktree or branch, and `--dry-run` lists what it would delete. The rules are in `xtask/src/clean_targets.rs` and `xtask/src/clean_targets/main_tree.rs`.
+- `cargo xtask clean-targets` deletes the `target` of every worktree whose work is on `main` or whose branch no longer exists, the main checkout's stale build output, and test folders over two days old in the system's temp folder and `target\tmp`. It deletes no worktree or branch, and `--dry-run` lists what it would delete. The rules are in `xtask/src/clean_targets.rs` and `xtask/src/clean_targets/main_tree.rs`.
 - It counts an unlocked worktree with no commits yet as merged, so a builder keeps its worktree locked (`git worktree lock`) while it builds; Claude Code locks each agent's. After it, a new worktree gets no third-party builds copied until the main checkout builds again.
 - `cargo xtask clean-targets --unused` is for one worktree whose `target` has grown, such as after changes of dependencies, with nothing building or running there. Run in that worktree, it deletes only what `cargo xtask ci`, `cargo xtask` and `cargo verbatim-build` no longer use. It first builds whatever of theirs is stale, with `--dry-run` too. Anything else compiles again, once: a test of one package without `-p verbatim-test-features` beside it, Clippy of one package, an end-to-end scenario or a coverage run. So run it between pieces of work, not during one (`xtask/src/clean_targets/unused.rs`).
 - Git removes a worktree that has a submodule only with `git worktree remove --force`, which also deletes its `target`.
