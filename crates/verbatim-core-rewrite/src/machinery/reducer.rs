@@ -218,8 +218,8 @@ impl ReducerFacts {
     }
 }
 
-/// How many outposts with no program Core keeps ready (ADR 0001, "Spare
-/// outposts").
+/// How many outposts with no program Core keeps ready
+/// (`books/dev/src/explanation/design/focus-in-core.md`, "Spare outposts").
 const POOL: usize = 2;
 
 /// Whether Core has said it is ready.
