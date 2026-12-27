@@ -7,8 +7,7 @@ use verbatim_log::LineKind;
 use verbatim_test_log::{Line, logged};
 
 use crate::gui_core::{
-    Act, ModalPhase, exit_chosen, exit_only_chosen, log_native_modal, native_modal_returned,
-    native_modal_shown,
+    Act, ModalPhase, exit_chosen, log_native_modal, native_modal_returned, native_modal_shown,
 };
 use crate::lifecycle::OpenSettings;
 use crate::lifecycle::{Exit, Frame};
@@ -63,8 +62,12 @@ impl Act for Acts {
             .push("focus the message boxes".to_owned());
     }
 
-    fn raise(&self, event: GuiEvent) {
-        self.0.borrow_mut().push(format!("{event:?}"));
+    fn quit(&self) {
+        self.0.borrow_mut().push("quit".to_owned());
+    }
+
+    fn blocked(&self) {
+        self.0.borrow_mut().push("say why".to_owned());
     }
 }
 
@@ -80,14 +83,11 @@ fn exit_refused_under_a_message_box_focuses_the_box_before_saying_why() {
     let shown = lifecycle.message_box_shown();
     let acts = Acts::default();
     exit_chosen(lifecycle.request_exit(), &acts);
-    assert_eq!(
-        *acts.0.borrow(),
-        ["focus the message boxes", "BlockedByMessageBox"]
-    );
+    assert_eq!(*acts.0.borrow(), ["focus the message boxes", "say why"]);
     assert_eq!(lifecycle.message_box_closed(shown), Frame::Hide);
     let acts = Acts::default();
     exit_chosen(lifecycle.request_exit(), &acts);
-    assert_eq!(*acts.0.borrow(), ["QuitRequested"]);
+    assert_eq!(*acts.0.borrow(), ["quit"]);
 }
 
 /// Every native message box blocks Exit and the settings dialog while
@@ -131,46 +131,11 @@ fn the_last_box_to_return_over_the_bare_frame_hides_it() {
     );
 }
 
-/// Exit under the exit-only menu, allowed, calls the quit once, and
-/// raises no event, since that GUI has no channel for one.
+/// The menu holds Settings, then Exit.
 #[test]
-fn exit_under_the_exit_only_menu_posts_the_quit() {
-    let quits = std::cell::Cell::new(0);
-    exit_only_chosen(Lifecycle::new().request_exit(), &|| {
-        quits.set(quits.get() + 1);
-    });
-    assert_eq!(quits.get(), 1);
-}
-
-/// A refused Exit under the exit-only menu, which shows no box, posts
-/// no quit and is logged as a defect.
-#[test]
-fn a_blocked_exit_under_the_exit_only_menu_is_a_defect() {
-    let lifecycle = Lifecycle::new();
-    let _shown = lifecycle.message_box_shown();
-    let quits = std::cell::Cell::new(0);
-    let ((), lines) = logged(|| {
-        exit_only_chosen(lifecycle.request_exit(), &|| quits.set(quits.get() + 1));
-    });
-    assert_eq!(quits.get(), 0);
-    assert_eq!(
-        written(&lines),
-        ["defect: Exit was refused under a modal box in a GUI that shows none"]
-    );
-}
-
-/// The exit-only menu holds Exit alone; the full menu Settings, then
-/// Exit.
-#[test]
-fn the_exit_only_menu_holds_exit_alone() {
-    let choices = |items: Vec<ffi::MenuItem>| -> Vec<ffi::MenuChoice> {
-        items.into_iter().map(|item| item.choice).collect()
-    };
-    assert_eq!(choices(exit_only_items()), [ffi::MenuChoice::Exit]);
-    assert_eq!(
-        choices(full_items()),
-        [ffi::MenuChoice::Settings, ffi::MenuChoice::Exit]
-    );
+fn the_menu_holds_settings_then_exit() {
+    let choices: Vec<_> = menu_items().into_iter().map(|item| item.choice).collect();
+    assert_eq!(choices, [ffi::MenuChoice::Settings, ffi::MenuChoice::Exit]);
 }
 
 /// Once the loop has returned and dropped its channel, a show is

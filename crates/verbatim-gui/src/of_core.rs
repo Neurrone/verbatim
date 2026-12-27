@@ -1,0 +1,212 @@
+//! What the GUI does for Core: the menu's choices and the settings dialog, whose
+//! every ask is posted and whose every answer comes back as a message.
+
+use std::cell::RefCell;
+
+use verbatim_config::dialog::{FromDialog, PageId, ToDialog};
+use verbatim_config::pages::pages;
+use verbatim_log::{self as log, Category};
+
+use crate::bridge::ffi;
+use crate::dialog::{ControlAt, Dialog, Failure, Next, window};
+use crate::foreground;
+use crate::gui_core::{Act, GuiCore, Menu, refuse};
+use crate::lifecycle::OpenSettings;
+
+/// What the GUI's thread tells Core.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FromGui {
+    /// The user chose the menu's Exit.
+    Quit,
+    /// What the settings dialog says, or its menu item.
+    Dialog(FromDialog),
+    /// The settings dialog or Exit was refused, since a message box is up.
+    Blocked,
+}
+
+/// Takes what the GUI tells Core, on the GUI's thread: it only posts it.
+pub type TellCore = Box<dyn Fn(FromGui) + Send>;
+
+/// What only the GUI that runs for Core holds.
+pub(super) struct OfCore {
+    tell: TellCore,
+    /// No borrow is held across a call into C++ ([`GuiCore`]).
+    dialog: RefCell<Dialog>,
+}
+
+impl OfCore {
+    pub(super) const fn new(tell: TellCore) -> Self {
+        Self {
+            tell,
+            dialog: RefCell::new(Dialog::new()),
+        }
+    }
+
+    fn say(&self, said: Option<FromDialog>) {
+        if let Some(said) = said {
+            (self.tell)(FromGui::Dialog(said));
+        }
+    }
+
+    /// The menu's Settings item.
+    pub(super) fn ask_for_settings(&self) {
+        let page = PageId::settings();
+        self.say(Some(FromDialog::Open { page }));
+    }
+
+    /// The GUI shuts down, and its window with it. Core, which asked for that, is
+    /// told nothing.
+    pub(super) fn shut_down(&self) {
+        let _unsaid = self.dialog.borrow_mut().cancel();
+    }
+}
+
+/// Refusals and Exit, as the GUI that runs for Core carries them out.
+pub(super) struct Acting<'a> {
+    pub(super) core: &'a GuiCore,
+    pub(super) of_core: &'a OfCore,
+}
+
+impl Act for Acting<'_> {
+    fn focus_message_boxes(&self) {
+        self.core.focus_message_boxes();
+    }
+
+    fn quit(&self) {
+        (self.of_core.tell)(FromGui::Quit);
+    }
+
+    fn blocked(&self) {
+        (self.of_core.tell)(FromGui::Blocked);
+    }
+}
+
+impl GuiCore {
+    /// What only the GUI that runs for Core has. The old app's GUI opens another
+    /// window, which calls none of what needs it.
+    fn of_core(&self) -> Option<&OfCore> {
+        match &self.menu {
+            Menu::OfCore(of_core) => Some(of_core),
+            Menu::Full(_) => {
+                log::defect!(Category::Gui, "the old app's GUI has no dialog of Core's");
+                None
+            }
+        }
+    }
+
+    /// Takes all Core has `told` the settings dialog, in order, and says what is
+    /// to be shown in boxes once nothing else waits.
+    pub(super) fn dialog_told(&self, told: &[ToDialog]) -> Vec<Failure> {
+        let Some(of_core) = self.of_core().filter(|_| !told.is_empty()) else {
+            return Vec::new();
+        };
+        let taken = of_core.dialog.borrow_mut().take(told);
+        match taken.next {
+            Next::Stay => {}
+            Next::Post(said) => of_core.say(Some(said)),
+            Next::Close => self.gui.close_dialog(ffi::DialogKind::Settings),
+        }
+        self.gui.refresh_dialog();
+        // The newest page asked for. An answer after it shows the same window.
+        let asked = told.iter().rev().find_map(|told| match told {
+            ToDialog::Show { page, .. } => Some(page),
+            ToDialog::Answer { .. } => None,
+        });
+        if let Some(page) = asked {
+            self.show_settings(of_core, page, told);
+        }
+        taken.failures
+    }
+
+    /// Opens the settings dialog at `page`, with the newest of what Core `told`.
+    /// One that is open is focused and keeps its page, as NVDA's is
+    /// (`nvda/source/gui/__init__.py`, `popupSettingsDialog`).
+    fn show_settings(&self, of_core: &OfCore, page: &PageId, told: &[ToDialog]) {
+        let action = self.lifecycle.borrow_mut().request_settings();
+        match action {
+            OpenSettings::Ignore => {}
+            OpenSettings::Blocked => refuse(&Acting {
+                core: self,
+                of_core,
+            }),
+            OpenSettings::FocusExisting => self.focus_foreground(ffi::DialogKind::Settings),
+            OpenSettings::Create => {
+                let Some(ToDialog::Show { shown, .. } | ToDialog::Answer { shown, .. }) =
+                    told.last()
+                else {
+                    return;
+                };
+                let pages = pages();
+                of_core.dialog.borrow_mut().open(&pages, shown);
+                // Take the foreground before the dialog exists, so the
+                // process already owns it when the dialog asks for it.
+                self.pre_popup();
+                self.gui.open_pages_dialog(&window::dialog(&pages, page));
+                self.focus_foreground(ffi::DialogKind::Settings);
+            }
+        }
+    }
+
+    /// Tells the user of `failure` in a box, returning once it is closed.
+    pub(super) fn show_failure(&self, failure: &Failure) {
+        let (title, text, over) = window::failure_box(failure);
+        self.pre_popup();
+        self.gui.show_failure(&title, &text, over);
+    }
+
+    /// What each control of the settings dialog is to show.
+    pub(super) fn dialog_views(&self) -> Vec<ffi::ControlView> {
+        let views = self
+            .of_core()
+            .map(|of_core| of_core.dialog.borrow().views());
+        let views = views.unwrap_or_default();
+        views.into_iter().map(window::view).collect()
+    }
+
+    /// The user moved the widget of `control` to `position`.
+    pub(super) fn dialog_edited(&self, control: usize, position: i32) {
+        if let Some(of_core) = self.of_core() {
+            of_core
+                .dialog
+                .borrow_mut()
+                .edited(ControlAt(control), position);
+        }
+    }
+
+    /// The user pressed one of the settings dialog's buttons, or did what stands
+    /// for it.
+    pub(super) fn dialog_button(&self, button: ffi::DialogButton) {
+        let Some(of_core) = self.of_core() else {
+            return;
+        };
+        let said = {
+            let mut dialog = of_core.dialog.borrow_mut();
+            match button {
+                ffi::DialogButton::Ok => dialog.ok(),
+                ffi::DialogButton::Apply => dialog.apply(),
+                ffi::DialogButton::Cancel => dialog.cancel(),
+                // `cxx` requires the arm.
+                other => {
+                    log::defect!(
+                        Category::Gui,
+                        ?other,
+                        "a button the settings dialog has not"
+                    );
+                    None
+                }
+            }
+        };
+        let closes = matches!(said, Some(FromDialog::Cancel));
+        of_core.say(said);
+        if closes {
+            self.gui.close_dialog(ffi::DialogKind::Settings);
+        }
+    }
+
+    /// Raises every message box up and focuses the newest.
+    pub(super) fn focus_message_boxes(&self) {
+        if let Some(newest) = foreground::hwnd_of(self.gui.raise_message_boxes()) {
+            foreground::force_foreground(self.gui, newest);
+        }
+    }
+}

@@ -63,6 +63,7 @@ kinds! {
         Item::Stop(_),
         Item::Quit,
         Item::Dialog(_),
+        Item::BlockedByBox,
         Item::Saved { .. },
         Item::ErrorLogged { .. },
         Item::Recording(ToRecording::Guardian(_)),
@@ -122,6 +123,7 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
         Item::Control(crate::control::Control::Quit),
         Item::Quit,
         Item::Dialog(FromDialog::Cancel),
+        Item::BlockedByBox,
         Item::Saved {
             keeps: NonEmpty::one(ChangeNumber(std::num::NonZeroU64::MIN)),
             written: true,

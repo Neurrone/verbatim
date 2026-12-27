@@ -480,6 +480,14 @@ fn the_dialogs_items_are_the_reducers() {
         matches!(inputs.as_slice(), [Input::Dialog(FromDialog::Cancel)]),
         "{inputs:?}"
     );
+    let (inputs, _) = taken(Item::BlockedByBox);
+    assert!(
+        matches!(
+            inputs.as_slice(),
+            [Input::Say(verbatim_model::Message::DialogRequiresResponse)]
+        ),
+        "{inputs:?}"
+    );
     let waited = verbatim_protocol::peer::NonEmpty::one(ChangeNumber(std::num::NonZeroU64::MIN));
     let (inputs, _) = taken(Item::Saved {
         keeps: waited.clone(),

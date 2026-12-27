@@ -3,9 +3,9 @@
 // decision: which dialogs open, what a key does, what a setting change sets.
 // This file builds widgets from the page models Rust hands over (the shared
 // structs in crates/verbatim-gui/src/bridge.rs) and calls the opaque
-// GuiCore when the user acts on the menu, the tray icon or the frame, and
-// the opaque Pages, which only the old app's GUI holds, when the user acts
-// in the settings or list dialog.
+// GuiCore when the user acts on the menu, the tray icon, the frame or the
+// settings dialog, and the opaque Pages, which only the old app's GUI holds,
+// when the user acts in that app's settings or list dialog.
 //
 // Threading: everything here runs on the GUI thread, except
 // wake_event_loop, which any thread may call. It posts kWakeMessage to the
@@ -85,7 +85,7 @@ struct NativeQuestion {
     wxString title;
 };
 
-class SettingsDialogWindow;
+class CategoriesDialog;
 class ListDialogWindow;
 
 // The GUI's widgets, alive for one run of the event loop.
@@ -108,7 +108,8 @@ struct Shell {
     wxTaskBarIcon* tray = nullptr;
     // The menu Verbatim+V pops from the frame.
     wxMenu* menu = nullptr;
-    SettingsDialogWindow* settings = nullptr;
+    // The settings dialog, Core's or the old app's.
+    CategoriesDialog* settings = nullptr;
     ListDialogWindow* list = nullptr;
     // The Select Synthesizer dialog while it runs modally.
     wxDialog* modal = nullptr;
@@ -126,8 +127,8 @@ struct Shell {
 Shell* g_shell = nullptr;
 
 // The pages the open settings or list dialog calls, which GuiCore holds
-// for the old app's GUI alone; a call with no GUI running, or in the
-// exit-only GUI, is a logic bug, which must not leave Verbatim running.
+// for the old app's GUI alone; a call with no GUI running, or in the GUI
+// that runs for Core, is a logic bug, which must not leave Verbatim running.
 const Pages& OpenPages() {
     if (g_shell == nullptr) {
         std::abort();
@@ -1027,14 +1028,47 @@ private:
     bool rebuilding_ = false;
 };
 
+// Gives a window its MSAA description, which both readers say with it: a
+// page's or a group's as the focus enters it, a control's each time it is
+// focused. A page is a property page too, as NVDA's panels are
+// (settingsDialogs.py, SettingsPanelAccessible). Everything else falls back
+// to the standard window's own answers.
+class Described : public wxAccessible {
+public:
+    enum class What { Page, Control };
+
+    Described(wxWindow* window, const wxString& description, What what)
+        : wxAccessible(window), description_(description), what_(what) {}
+
+    wxAccStatus GetRole(int childId, wxAccRole* role) override {
+        if (childId != wxACC_SELF || what_ != What::Page) {
+            return wxACC_NOT_IMPLEMENTED;
+        }
+        *role = wxROLE_SYSTEM_PROPERTYPAGE;
+        return wxACC_OK;
+    }
+
+    wxAccStatus GetDescription(int childId, wxString* description) override {
+        if (childId != wxACC_SELF || description_.empty()) {
+            return wxACC_NOT_IMPLEMENTED;
+        }
+        *description = description_;
+        return wxACC_OK;
+    }
+
+private:
+    wxString description_;
+    What what_;
+};
+
 // Gives a slider its position as its MSAA value. A standard trackbar's
 // value is its position as a percentage of its range, which is the
 // position itself only for a range of 0 to 100; a line limit's range is 1
-// to 10,000, so 30 read as 0. Everything else falls back to the standard
-// trackbar's own answers.
-class SliderPositionAccessible : public wxAccessible {
+// to 10,000, so 30 read as 0.
+class SliderPositionAccessible : public Described {
 public:
-    explicit SliderPositionAccessible(wxSlider* slider) : wxAccessible(slider), slider_(slider) {}
+    explicit SliderPositionAccessible(wxSlider* slider, const wxString& description = wxString())
+        : Described(slider, description, What::Control), slider_(slider) {}
 
     wxAccStatus GetValue(int childId, wxString* value) override {
         if (childId != wxACC_SELF) {
@@ -1113,35 +1147,37 @@ private:
     wxCheckBox* speak_passwords_ = nullptr;
 };
 
-// The settings dialog, after NVDA's MultiCategorySettingsDialog: a category
-// list on the left swaps the category's page on the right, which is built
-// the first time it is shown; OK, Cancel, and Apply sit along the bottom.
-// The Speech and Theme pages apply settings live as they change: OK and
-// Apply keep them, Cancel undoes them. The Terminal page's wait for OK or
-// Apply, and Cancel drops them.
-class SettingsDialogWindow : public wxDialog {
-public:
-    SettingsDialogWindow(wxWindow* parent, const SettingsDialog& model)
-        : wxDialog(parent, wxID_ANY,
-                   model.categories.empty() ? wxString() : Text(model.categories[0].title),
-                   wxDefaultPosition, wxSize(880, 620),
-                   wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER) {
+// A dialog of categories, after NVDA's MultiCategorySettingsDialog: a
+// category list on the left swaps the category's page on the right, which is
+// built the first time it is shown; OK, Cancel, and Apply sit along the
+// bottom. What the pages hold and what the buttons do is a derived class's.
+// TODO(port): one class with PagesDialogWindow, once the old app's pages are
+// built from their descriptions (docs/roadmap/own-windows.md).
+class CategoriesDialog : public wxDialog {
+protected:
+    struct Category {
+        wxString name;
+        wxString title;
+        wxPanel* panel = nullptr;
+    };
+
+    CategoriesDialog(wxWindow* parent, const DialogFrame& words, std::vector<Category> categories)
+        : wxDialog(parent, wxID_ANY, wxString(), wxDefaultPosition, wxSize(880, 620),
+                   wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
+          categories_(std::move(categories)) {
         SetMinSize(wxSize(520, 360));
-        for (const Category& category : model.categories) {
-            pages_.push_back(Page{Text(category.name), Text(category.title), category.kind});
-        }
 
         auto* outer = new wxBoxSizer(wxVERTICAL);
         auto* content = new wxBoxSizer(wxHORIZONTAL);
 
         // The label comes before the list, so the list is named by it.
         auto* left = new wxBoxSizer(wxVERTICAL);
-        auto* label = new wxStaticText(this, wxID_ANY, Text(model.categories_label));
+        auto* label = new wxStaticText(this, wxID_ANY, Text(words.categories_label));
         list_ = new wxListCtrl(this, wxID_ANY, wxDefaultPosition, wxDefaultSize,
                                wxLC_REPORT | wxLC_SINGLE_SEL | wxLC_NO_HEADER);
         list_->InsertColumn(0, wxString(), wxLIST_FORMAT_LEFT, 200);
-        for (std::size_t index = 0; index < pages_.size(); ++index) {
-            list_->InsertItem(static_cast<long>(index), pages_[index].name);
+        for (std::size_t index = 0; index < categories_.size(); ++index) {
+            list_->InsertItem(static_cast<long>(index), categories_[index].name);
         }
         left->Add(label, 0, wxALL, 5);
         left->Add(list_, 1, wxEXPAND | wxALL, 5);
@@ -1154,9 +1190,9 @@ public:
         outer->Add(content, 1, wxEXPAND | wxALL, 0);
 
         auto* buttons = new wxStdDialogButtonSizer();
-        ok_ = new wxButton(this, wxID_OK, Text(model.ok));
-        cancel_ = new wxButton(this, wxID_CANCEL, Text(model.cancel));
-        apply_ = new wxButton(this, wxID_APPLY, Text(model.apply));
+        ok_ = new wxButton(this, wxID_OK, Text(words.ok));
+        cancel_ = new wxButton(this, wxID_CANCEL, Text(words.cancel));
+        apply_ = new wxButton(this, wxID_APPLY, Text(words.apply));
         buttons->AddButton(ok_);
         buttons->AddButton(cancel_);
         buttons->AddButton(apply_);
@@ -1166,16 +1202,11 @@ public:
         // Bound here, these run before wxDialog's own button handling,
         // which would only hide a modeless dialog. Escape and the close
         // box arrive as a click on Cancel.
-        Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-            if (Commit(true)) {
-                CloseDialog(DialogKind::Settings);
-            }
-        }, wxID_OK);
-        Bind(wxEVT_BUTTON, [](wxCommandEvent&) {
-            OpenPages().revert_settings();
-            CloseDialog(DialogKind::Settings);
-        }, wxID_CANCEL);
-        Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { Commit(false); }, wxID_APPLY);
+        Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnButton(DialogButton::Ok); }, wxID_OK);
+        Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnButton(DialogButton::Cancel); },
+             wxID_CANCEL);
+        Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { OnButton(DialogButton::Apply); },
+             wxID_APPLY);
         ok_->SetDefault();
         SetAffirmativeId(wxID_OK);
         SetEscapeId(wxID_CANCEL);
@@ -1190,35 +1221,51 @@ public:
         });
         // One hook for the whole dialog: it sees keys from every child,
         // including the controls inside the category pages.
-        Bind(wxEVT_CHAR_HOOK, &SettingsDialogWindow::OnCharHook, this);
-
-        ActivateCategory(0, true);
-        list_->SetFocus();
+        Bind(wxEVT_CHAR_HOOK, &CategoriesDialog::OnCharHook, this);
     }
 
-private:
-    struct Page {
-        wxString name;
-        wxString title;
-        CategoryKind kind;
-        wxPanel* panel = nullptr;
-    };
+    // Shows the category at `first`, with the focus in its page or on the
+    // list: the last a derived class's constructor does, since it builds a page.
+    void Start(std::size_t first, bool focus_page) {
+        ActivateCategory(first, true);
+        if (focus_page && first < categories_.size()) {
+            categories_[first].panel->SetFocus();
+        } else {
+            list_->SetFocus();
+        }
+    }
 
+    // The page of the category at `index`, a child of `parent`.
+    virtual wxPanel* BuildPage(std::size_t index, wxWindow* parent) = 0;
+
+    // One of the dialog's three buttons was activated.
+    virtual void OnButton(DialogButton button) = 0;
+
+    // What has the focus, of what only a derived class knows.
+    virtual SettingsFocus FocusInPages(const wxWindow*) const { return SettingsFocus::Other; }
+
+    // Does what only a derived class's pages can; false leaves the key to
+    // the focused control.
+    virtual bool ActInPages(SettingsKeyAction) { return false; }
+
+    wxListCtrl* list() const { return list_; }
+
+private:
     // Shows the category at `index`, building its page the first time,
     // and keeps the list selection and the title in step. `update_list` is
     // false when the list itself drove the change.
     void ActivateCategory(std::size_t index, bool update_list) {
-        if (index >= pages_.size()) {
+        if (index >= categories_.size()) {
             return;
         }
-        Page& page = pages_[index];
-        if (page.panel == nullptr) {
-            page.panel = BuildPage(page.kind);
-            container_sizer_->Add(page.panel, 1, wxEXPAND | wxALL, 0);
+        Category& category = categories_[index];
+        if (category.panel == nullptr) {
+            category.panel = BuildPage(index, container_);
+            container_sizer_->Add(category.panel, 1, wxEXPAND | wxALL, 0);
         }
-        for (std::size_t other = 0; other < pages_.size(); ++other) {
-            if (pages_[other].panel != nullptr) {
-                pages_[other].panel->Show(other == index);
+        for (std::size_t other = 0; other < categories_.size(); ++other) {
+            if (categories_[other].panel != nullptr) {
+                categories_[other].panel->Show(other == index);
             }
         }
         selected_ = index;
@@ -1227,48 +1274,9 @@ private:
                                 wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED,
                                 wxLIST_STATE_SELECTED | wxLIST_STATE_FOCUSED);
         }
-        SetTitle(page.title);
+        SetTitle(category.title);
         container_->Layout();
         Layout();
-    }
-
-    // OK or Apply: keeps the live changes. False when a theme could not be
-    // saved: that is shown in a message box over the dialog, as a
-    // synthesizer that could not start is, and the dialog stays open with
-    // the Theme page showing the changes that were not saved. The page is
-    // brought up to date unless OK is about to close the dialog.
-    bool Commit(bool closing) {
-        const SettingsCommit commit = OpenPages().commit_settings();
-        const bool saved = commit.error.empty();
-        if (!saved) {
-            {
-                const NativeModal box(Text(commit.error_title));
-                wxMessageBox(Text(commit.error), Text(commit.error_title),
-                             wxOK | wxICON_WARNING, this);
-            }
-            if (g_shell->shutting_down) {
-                return false;
-            }
-        }
-        if (theme_ != nullptr && !(saved && closing)) {
-            theme_->Committed();
-        }
-        return saved;
-    }
-
-    wxPanel* BuildPage(CategoryKind kind) {
-        if (kind == CategoryKind::Speech) {
-            speech_ = new SpeechPanel(container_, this);
-            return speech_;
-        }
-        if (kind == CategoryKind::Theme) {
-            theme_ = new ThemePanel(container_, this);
-            return theme_;
-        }
-        if (kind == CategoryKind::Terminal) {
-            return new TerminalPanel(container_);
-        }
-        return new wxPanel(container_);
     }
 
     SettingsFocus FocusOf(const wxWindow* focus) const {
@@ -1281,19 +1289,25 @@ private:
         if (focus == apply_) {
             return SettingsFocus::Apply;
         }
-        if (speech_ != nullptr && focus == speech_->change()) {
-            return SettingsFocus::ChangeSynthesizer;
-        }
-        if (speech_ != nullptr && focus == speech_->name()) {
-            return SettingsFocus::SynthesizerName;
-        }
-        if (theme_ != nullptr && focus == theme_->sound()) {
-            return SettingsFocus::SoundChoice;
-        }
-        if (dynamic_cast<const wxButton*>(focus) != nullptr) {
+        const SettingsFocus inside = FocusInPages(focus);
+        if (inside == SettingsFocus::Other && dynamic_cast<const wxButton*>(focus) != nullptr) {
             return SettingsFocus::OtherButton;
         }
-        return SettingsFocus::Other;
+        return inside;
+    }
+
+    // Shows the next or the previous category. The focus goes to the list
+    // first, and then into the new page unless the list had it, as NVDA's
+    // does (settingsDialogs.py, MultiCategorySettingsDialog.onCharHook).
+    void CycleCategory(bool forward) {
+        const bool list_had_focus = list_->HasFocus();
+        if (!list_had_focus) {
+            list_->SetFocus();
+        }
+        ActivateCategory(next_category(selected_, categories_.size(), forward), true);
+        if (!list_had_focus) {
+            categories_[selected_].panel->SetFocus();
+        }
     }
 
     // Asks Rust what the key does (crates/verbatim-gui/src/keys.rs) and
@@ -1327,30 +1341,23 @@ private:
             route_settings_key(key, event.ControlDown(), event.ShiftDown(), FocusOf(focus));
         if (action == SettingsKeyAction::NextCategory ||
             action == SettingsKeyAction::PreviousCategory) {
-            ActivateCategory(next_category(selected_, pages_.size(),
-                                           action == SettingsKeyAction::NextCategory),
-                             true);
-            list_->SetFocus();
+            CycleCategory(action == SettingsKeyAction::NextCategory);
         } else if (action == SettingsKeyAction::Ok) {
             ClickButton(ok_);
         } else if (action == SettingsKeyAction::Cancel) {
             ClickButton(cancel_);
         } else if (action == SettingsKeyAction::Apply) {
             ClickButton(apply_);
-        } else if (action == SettingsKeyAction::ChangeSynthesizer && speech_ != nullptr) {
-            ClickButton(speech_->change());
         } else if (action == SettingsKeyAction::ActivateFocused) {
             if (auto* button = dynamic_cast<wxButton*>(focus)) {
                 ClickButton(button);
             }
-        } else if (action == SettingsKeyAction::PlaySound && theme_ != nullptr) {
-            theme_->PlaySound();
-        } else {
+        } else if (!ActInPages(action)) {
             event.Skip();
         }
     }
 
-    std::vector<Page> pages_;
+    std::vector<Category> categories_;
     std::size_t selected_ = 0;
     wxListCtrl* list_ = nullptr;
     wxPanel* container_ = nullptr;
@@ -1358,10 +1365,230 @@ private:
     wxButton* ok_ = nullptr;
     wxButton* cancel_ = nullptr;
     wxButton* apply_ = nullptr;
-    SpeechPanel* speech_ = nullptr;
-    ThemePanel* theme_ = nullptr;
+};
 
+// A paragraph shown in a page and heard as the description of what it is
+// about. It is a multi-line field, since both readers take a dialog's static
+// text and single-line fields as the dialog's own text and would say it
+// twice, and Tab passes it by.
+class ShownText : public wxTextCtrl {
 public:
+    ShownText(wxWindow* parent, const wxString& text)
+        : wxTextCtrl(parent, wxID_ANY, text, wxDefaultPosition, wxDefaultSize,
+                     wxTE_MULTILINE | wxTE_READONLY | wxTE_NO_VSCROLL | wxBORDER_NONE) {
+        SetBackgroundColour(parent->GetBackgroundColour());
+        // Room for the text at the page's least width.
+        const int width = FromDIP(280);
+        const int lines = 1 + GetTextExtent(text).GetWidth() / width;
+        SetMinSize(wxSize(width, (lines + 1) * GetCharHeight()));
+    }
+
+    // wxWidgets asks this as Tab moves the focus; DisableFocusFromKeyboard
+    // alone does not keep Tab out of a native text field.
+    bool AcceptsFocusFromKeyboard() const override { return false; }
+};
+
+// A slider whose Up, Page Up and Home raise it, as NVDA's
+// (nvda/source/gui/nvdaControls.py, EnhancedInputSlider): a horizontal
+// trackbar's own lower it.
+class RisingSlider : public wxSlider {
+public:
+    RisingSlider(wxWindow* parent, int least, int most)
+        : wxSlider(parent, wxID_ANY, least, least, most) {
+        Bind(wxEVT_CHAR, &RisingSlider::OnKey, this);
+    }
+
+private:
+    void OnKey(wxKeyEvent& event) {
+        int value = GetValue();
+        switch (event.GetKeyCode()) {
+        case WXK_UP:
+            value += GetLineSize();
+            break;
+        case WXK_DOWN:
+            value -= GetLineSize();
+            break;
+        case WXK_PAGEUP:
+            value += GetPageSize();
+            break;
+        case WXK_PAGEDOWN:
+            value -= GetPageSize();
+            break;
+        case WXK_HOME:
+            value = GetMax();
+            break;
+        case WXK_END:
+            value = GetMin();
+            break;
+        default:
+            event.Skip();
+            return;
+        }
+        SetValue(wxMin(wxMax(value, GetMin()), GetMax()));
+        wxCommandEvent moved(wxEVT_SLIDER, GetId());
+        moved.SetEventObject(this);
+        moved.SetInt(GetValue());
+        ProcessWindowEvent(moved);
+        // Windows does not always tell of a value that was set, as NVDA found.
+        ::NotifyWinEvent(EVENT_OBJECT_VALUECHANGE, GetHWND(), OBJID_CLIENT, CHILDID_SELF);
+    }
+};
+
+// The settings dialog of Core's settings. Its pages are data Rust gives
+// (crates/verbatim-settings/src/pages.rs), and Rust holds each control's
+// state: a widget tells of a change, and then shows what Rust says.
+class PagesDialogWindow : public CategoriesDialog {
+public:
+    PagesDialogWindow(wxWindow* parent, const PagesDialog& model)
+        : CategoriesDialog(parent, model.frame, Categories(model)), pages_(model.pages) {
+        std::size_t first = 0;
+        for (const DialogPage& page : pages_) {
+            first_controls_.push_back(first);
+            first += page.controls.size();
+        }
+        widgets_.resize(first);
+        Start(model.first, model.focus_page);
+    }
+
+    // Has each widget that is built show what Rust says, touching only what
+    // differs, so that a focused one is not announced again.
+    void Refresh() {
+        const rust::Vec<ControlView> views = g_shell->core.dialog_views();
+        // None once the dialog's state has ended.
+        for (std::size_t index = 0; index < views.size() && index < widgets_.size(); ++index) {
+            wxWindow* widget = widgets_[index];
+            const ControlView& view = views[index];
+            if (widget == nullptr) {
+                continue;
+            }
+            if (view.has_position) {
+                Show(widget, view.position);
+            }
+            if (widget->IsThisEnabled() != view.available) {
+                EnableKeepingFocus(widget, view.available, list());
+            }
+        }
+    }
+
+private:
+    static std::vector<Category> Categories(const PagesDialog& model) {
+        std::vector<Category> categories;
+        for (const DialogPage& page : model.pages) {
+            categories.push_back(Category{Text(page.name), Text(page.title)});
+        }
+        return categories;
+    }
+
+    static void Show(wxWindow* widget, std::int32_t position) {
+        if (auto* check = dynamic_cast<wxCheckBox*>(widget)) {
+            if (check->GetValue() != (position != 0)) {
+                check->SetValue(position != 0);
+            }
+        } else if (auto* choice = dynamic_cast<wxChoice*>(widget)) {
+            if (choice->GetSelection() != position) {
+                choice->SetSelection(position);
+            }
+        } else if (auto* slider = dynamic_cast<wxSlider*>(widget)) {
+            if (slider->GetValue() != position) {
+                slider->SetValue(position);
+            }
+        }
+    }
+
+    // A page's kinds of control are a check box, a choice and a number. A
+    // group, which no page has yet, is a wxStaticBox with a Described of
+    // its paragraph, and its controls and the shown text are children of the
+    // box, not of the page: only so do both readers say the paragraph once as
+    // the focus enters the group.
+    wxPanel* BuildPage(std::size_t index, wxWindow* parent) override {
+        const DialogPage& page = pages_[index];
+        auto* panel = new wxPanel(parent);
+        wxString label = Text(page.name);
+        label.Replace("&", "&&");
+        panel->SetLabel(label);
+        const wxString about = Text(page.about);
+        panel->SetAccessible(new Described(panel, about, Described::What::Page));
+        auto* sizer = new wxBoxSizer(wxVERTICAL);
+        if (!about.empty()) {
+            sizer->Add(new ShownText(panel, about), 0, wxEXPAND | wxALL, 3);
+        }
+        for (std::size_t place = 0; place < page.controls.size(); ++place) {
+            const DialogControl& control = page.controls[place];
+            const std::size_t at = first_controls_[index] + place;
+            const wxString explains = Text(control.explains);
+            widgets_[at] = Build(panel, sizer, at, control, explains);
+            if (!explains.empty()) {
+                sizer->Add(new ShownText(panel, explains), 0, wxEXPAND | wxALL, 3);
+            }
+        }
+        panel->SetSizer(sizer);
+        Refresh();
+        return panel;
+    }
+
+    wxWindow* Build(wxPanel* panel, wxBoxSizer* sizer, std::size_t at,
+                    const DialogControl& control, const wxString& explains) {
+        if (control.kind == ControlKind::Toggle) {
+            auto* check = new wxCheckBox(panel, wxID_ANY, Text(control.label));
+            // A check box has no separate label to be named by; without
+            // a name it is announced by wxWidgets' default, "check".
+            check->SetName(Text(control.name));
+            check->SetAccessible(new Described(check, explains, Described::What::Control));
+            sizer->Add(check, 0, wxALL, 3);
+            check->Bind(wxEVT_CHECKBOX, [this, at](wxCommandEvent& event) {
+                Edited(at, event.IsChecked() ? 1 : 0);
+            });
+            return check;
+        }
+        sizer->Add(new wxStaticText(panel, wxID_ANY, Text(control.label)), 0, wxLEFT | wxTOP, 3);
+        if (control.kind == ControlKind::Choice) {
+            auto* choice = new wxChoice(panel, wxID_ANY);
+            SetChoice(choice, control.options, -1);
+            choice->SetAccessible(new Described(choice, explains, Described::What::Control));
+            sizer->Add(choice, 0, wxEXPAND | wxALL, 3);
+            choice->Bind(wxEVT_CHOICE, [this, at](wxCommandEvent& event) {
+                Edited(at, event.GetSelection());
+            });
+            return choice;
+        }
+        auto* slider = new RisingSlider(panel, control.least, control.most);
+        slider->SetAccessible(new SliderPositionAccessible(slider, explains));
+        sizer->Add(slider, 0, wxEXPAND | wxALL, 3);
+        slider->Bind(wxEVT_SLIDER, [this, at, slider](wxCommandEvent&) {
+            Edited(at, slider->GetValue());
+        });
+        return slider;
+    }
+
+    // One control's value can make another unavailable.
+    void Edited(std::size_t at, std::int32_t position) {
+        g_shell->core.dialog_edited(at, position);
+        Refresh();
+    }
+
+    void OnButton(DialogButton button) override { g_shell->core.dialog_button(button); }
+
+    rust::Vec<DialogPage> pages_;
+    // The place of each page's first control among all of them.
+    std::vector<std::size_t> first_controls_;
+    // Each control's widget, by its place among all the pages', once its page
+    // is built.
+    std::vector<wxWindow*> widgets_;
+};
+
+// The old app's settings dialog. The Speech and Theme pages apply settings
+// live as they change: OK and Apply keep them, Cancel undoes them. The
+// Terminal page's wait for OK or Apply, and Cancel drops them.
+class SettingsDialogWindow : public CategoriesDialog {
+public:
+    SettingsDialogWindow(wxWindow* parent, const SettingsDialog& model)
+        : CategoriesDialog(parent, model.frame, Categories(model)) {
+        for (const verbatim_gui::Category& category : model.categories) {
+            kinds_.push_back(category.kind);
+        }
+        Start(0, false);
+    }
+
     // The active synthesizer changed: the Speech page, if built, follows.
     void SynthesizerChanged() {
         if (speech_ != nullptr) {
@@ -1375,7 +1602,103 @@ public:
             speech_->SetControl(generation, index, value);
         }
     }
+
+private:
+    static std::vector<Category> Categories(const SettingsDialog& model) {
+        std::vector<Category> categories;
+        for (const verbatim_gui::Category& category : model.categories) {
+            categories.push_back(Category{Text(category.name), Text(category.title)});
+        }
+        return categories;
+    }
+
+    void OnButton(DialogButton button) override {
+        if (button == DialogButton::Apply) {
+            Commit(false);
+            return;
+        }
+        if (button == DialogButton::Cancel) {
+            OpenPages().revert_settings();
+        } else if (!Commit(true)) {
+            return;
+        }
+        CloseDialog(DialogKind::Settings);
+    }
+
+    // OK or Apply: keeps the live changes. False when a theme could not be
+    // saved: that is shown in a message box over the dialog, as a
+    // synthesizer that could not start is, and the dialog stays open with
+    // the Theme page showing the changes that were not saved. The page is
+    // brought up to date unless OK is about to close the dialog.
+    bool Commit(bool closing) {
+        const SettingsCommit commit = OpenPages().commit_settings();
+        const bool saved = commit.error.empty();
+        if (!saved) {
+            {
+                const NativeModal box(Text(commit.error_title));
+                wxMessageBox(Text(commit.error), Text(commit.error_title),
+                             wxOK | wxICON_WARNING, this);
+            }
+            if (g_shell->shutting_down) {
+                return false;
+            }
+        }
+        if (theme_ != nullptr && !(saved && closing)) {
+            theme_->Committed();
+        }
+        return saved;
+    }
+
+    wxPanel* BuildPage(std::size_t index, wxWindow* parent) override {
+        const CategoryKind kind = kinds_[index];
+        if (kind == CategoryKind::Speech) {
+            speech_ = new SpeechPanel(parent, this);
+            return speech_;
+        }
+        if (kind == CategoryKind::Theme) {
+            theme_ = new ThemePanel(parent, this);
+            return theme_;
+        }
+        if (kind == CategoryKind::Terminal) {
+            return new TerminalPanel(parent);
+        }
+        return new wxPanel(parent);
+    }
+
+    SettingsFocus FocusInPages(const wxWindow* focus) const override {
+        if (speech_ != nullptr && focus == speech_->change()) {
+            return SettingsFocus::ChangeSynthesizer;
+        }
+        if (speech_ != nullptr && focus == speech_->name()) {
+            return SettingsFocus::SynthesizerName;
+        }
+        if (theme_ != nullptr && focus == theme_->sound()) {
+            return SettingsFocus::SoundChoice;
+        }
+        return SettingsFocus::Other;
+    }
+
+    bool ActInPages(SettingsKeyAction action) override {
+        if (action == SettingsKeyAction::ChangeSynthesizer && speech_ != nullptr) {
+            ClickButton(speech_->change());
+            return true;
+        }
+        if (action == SettingsKeyAction::PlaySound && theme_ != nullptr) {
+            theme_->PlaySound();
+            return true;
+        }
+        return false;
+    }
+
+    std::vector<CategoryKind> kinds_;
+    SpeechPanel* speech_ = nullptr;
+    ThemePanel* theme_ = nullptr;
 };
+
+// The open settings dialog as one of `Window`'s, or null.
+template <typename Window> Window* OpenSettings() {
+    return g_shell == nullptr ? nullptr : dynamic_cast<Window*>(g_shell->settings);
+}
 
 // A list dialog: a label over a single-selection list, a row of buttons,
 // and Cancel. A button runs against the selected item; Enter or a double
@@ -1674,6 +1997,38 @@ bool pop_menu(PopAt at) {
     return g_shell->frame->PopupMenu(g_shell->menu);
 }
 
+void open_pages_dialog(const PagesDialog& dialog) {
+    if (g_shell == nullptr || g_shell->settings != nullptr) {
+        return;
+    }
+    g_shell->settings = new PagesDialogWindow(g_shell->frame, dialog);
+    g_shell->settings->Show(true);
+}
+
+void refresh_dialog() {
+    if (auto* window = OpenSettings<PagesDialogWindow>()) {
+        window->Refresh();
+    }
+}
+
+void close_dialog(DialogKind dialog) {
+    CloseDialog(dialog);
+}
+
+void show_failure(rust::Str title, rust::Str text, BoxOver over) {
+    if (g_shell == nullptr || g_shell->shutting_down) {
+        return;
+    }
+    wxWindow* parent = g_shell->frame;
+    if (over == BoxOver::Settings && g_shell->settings != nullptr) {
+        parent = g_shell->settings;
+    }
+    const wxString caption = wxString::FromUTF8(title.data(), title.size());
+    const NativeModal box(caption);
+    wxMessageBox(wxString::FromUTF8(text.data(), text.size()), caption, wxOK | wxICON_ERROR,
+                 parent);
+}
+
 void open_settings_dialog(const SettingsDialog& dialog) {
     if (g_shell == nullptr || g_shell->settings != nullptr) {
         return;
@@ -1716,8 +2071,8 @@ void synthesizer_switched(const SynthesizerSwitch& outcome) {
         g_shell->picker_status->SetLabel(wxEmptyString);
     }
     if (outcome.switched) {
-        if (g_shell->settings != nullptr) {
-            g_shell->settings->SynthesizerChanged();
+        if (auto* settings = OpenSettings<SettingsDialogWindow>()) {
+            settings->SynthesizerChanged();
         }
         if (picker != nullptr) {
             picker->EndModal(wxID_OK);
@@ -1754,10 +2109,9 @@ std::size_t raise_message_boxes() {
 }
 
 void set_speech_control(std::uint32_t generation, std::size_t control, std::int32_t value) {
-    if (g_shell == nullptr || g_shell->shutting_down || g_shell->settings == nullptr) {
-        return;
+    if (auto* settings = OpenSettings<SettingsDialogWindow>()) {
+        settings->SetSpeechControl(generation, control, value);
     }
-    g_shell->settings->SetSpeechControl(generation, control, value);
 }
 
 void shut_down() {

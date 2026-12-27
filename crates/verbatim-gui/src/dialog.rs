@@ -436,5 +436,7 @@ fn next(sent: &mut u64) -> ChangeNumber {
     ChangeNumber(NonZeroU64::new(*sent).unwrap_or(NonZeroU64::MIN))
 }
 
+pub(crate) mod window;
+
 #[cfg(test)]
 mod tests;

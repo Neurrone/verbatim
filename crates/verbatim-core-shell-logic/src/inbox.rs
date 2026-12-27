@@ -100,6 +100,8 @@ pub enum Item<P: Parts> {
     /// What the settings dialog says, posted from the GUI's thread.
     // TODO(port): its windows, which send it (docs/roadmap/gui.md).
     Dialog(FromDialog),
+    /// The GUI refused the settings dialog or Exit, since a message box is up.
+    BlockedByBox,
     /// The saver's word on a write that changes of the settings dialog waited
     /// for, posted from its thread.
     Saved {
@@ -143,6 +145,7 @@ impl<P: Parts> verbatim_windows_calls::api::HandOff for Item<P> {
             | Self::ReleaseHeldKeys(_)
             | Self::Quit
             | Self::Dialog(_)
+            | Self::BlockedByBox
             | Self::Saved { .. }
             | Self::ErrorLogged { .. }
             | Self::Recording(_) => verbatim_windows_calls::api::route::Route::CoreInbox,

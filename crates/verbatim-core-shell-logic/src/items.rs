@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use verbatim_core_rewrite::{ControlInput, HarnessNumber, Input, Leaving};
 use verbatim_input::{FromHook, ToHook};
+use verbatim_model::Message;
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_protocol::speech::{FromSpeech, SpeechAnswer};
@@ -111,6 +112,7 @@ fn item_taken<O: Outside, D: Steps>(
             exit(outside, by)
         }
         Item::Dialog(said) => vec![Input::Dialog(said)],
+        Item::BlockedByBox => vec![Input::Say(Message::DialogRequiresResponse)],
         Item::Saved { keeps, written } => vec![Input::Saved { keeps, written }],
         Item::Recording(told) => recording::take(outside, told, by),
         Item::ErrorLogged { line } => vec![Input::ErrorLogged(line)],

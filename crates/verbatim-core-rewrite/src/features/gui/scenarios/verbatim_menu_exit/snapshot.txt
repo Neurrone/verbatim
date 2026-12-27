@@ -7,7 +7,7 @@ say Text edit multi line alpha
 step 2: press verbatim+v
 say Verbatim menu
 
-step 3: press downarrow
+step 3: press uparrow
 say Exit x
 
 step 4: press enter

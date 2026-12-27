@@ -12,7 +12,8 @@ use verbatim_config::dialog::ToDialog;
 use crate::bridge::ffi;
 use crate::gui_core::{GuiCore, Menu};
 use crate::lifecycle::Lifecycle;
-use crate::{GuiError, Placement, exit_only_items, gui_thread, run_loop, shell_text};
+use crate::of_core::{OfCore, TellCore};
+use crate::{GuiError, Placement, gui_thread, run_loop, shell_text};
 
 /// A message on the GUI's own channel, which both menus have.
 #[derive(Debug)]
@@ -84,7 +85,7 @@ impl Ending {
     }
 }
 
-/// How the exit-only GUI's loop ended.
+/// How the loop of the GUI that runs for Core ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[must_use]
 pub enum LoopEnd {
@@ -94,8 +95,8 @@ pub enum LoopEnd {
     Unasked,
 }
 
-/// The rewrite's handle on the exit-only GUI, made before the GUI runs: it
-/// can only pop the menu, tell the settings dialog something or end the GUI. Cloneable and `Send`.
+/// Core's handle on its GUI, made before the GUI runs: it can only pop the
+/// menu, tell the settings dialog something or end the GUI. Cloneable and `Send`.
 #[derive(Clone, Debug)]
 pub struct MenuHandle {
     sender: Sender<GuiMessage>,
@@ -123,14 +124,11 @@ impl MenuHandle {
     }
 }
 
-/// The exit-only GUI, to run on the process's main thread.
+/// The GUI that runs for Core, to run on the process's main thread.
 #[derive(Debug)]
 pub struct MenuLoop {
     receiver: Receiver<GuiMessage>,
 }
-
-/// What the exit-only menu's Exit calls, on the GUI thread.
-pub type Quit = Box<dyn Fn() + Send>;
 
 /// The rewrite's GUI: its handle and its loop, both ends of its channel made
 /// before it runs, so a command posted before the loop runs is taken as it
@@ -142,22 +140,22 @@ pub fn menu() -> (MenuHandle, MenuLoop) {
 }
 
 impl MenuLoop {
-    /// Runs the exit-only GUI on the calling thread until its loop ends,
-    /// calling `quit` on this thread when Exit is chosen and allowed.
+    /// Runs the GUI on the calling thread until its loop ends, calling `tell`
+    /// on this thread with what the user asks of Core.
     ///
     /// # Errors
     ///
     /// Returns [`GuiError`] if wxWidgets fails to initialize, or if the GUI
     /// has already run in this process.
-    pub fn run(self, quit: Quit) -> Result<LoopEnd, GuiError> {
+    pub fn run(self, tell: TellCore) -> Result<LoopEnd, GuiError> {
         let gui = gui_thread()?;
         let core = GuiCore {
             gui,
             receiver: self.receiver,
-            menu: Menu::ExitOnly(quit),
+            menu: Menu::OfCore(OfCore::new(tell)),
             lifecycle: RefCell::new(Lifecycle::new()),
         };
-        let text = shell_text(exit_only_items());
+        let text = shell_text();
         run_loop(&core, &text)?;
         Ok(if core.lifecycle.borrow().shutting_down() {
             LoopEnd::Asked

@@ -11,17 +11,19 @@ use verbatim_model::Tenths;
 
 use crate::bridge::{GuiThread, ffi};
 use crate::lifecycle::{self, BoxShown, Exit, Frame, Lifecycle, OpenSettings, OpenShellList};
-use crate::menu_loop::{GuiMessage, Quit};
+use crate::menu_loop::GuiMessage;
+use crate::of_core::{Acting, OfCore};
 use crate::pages::{PageCommand, PageMessage, Pages};
 use crate::shell_items::{self, ShellAsk, ShellItemKind};
 use crate::{GuiEvent, Placement, foreground, hidden_frame, keys, plan, settings, tray, tray_list};
 
-/// Which menu the GUI shows, set once at its start.
+/// Whom the GUI runs for, set once at its start. Both have the same menu,
+/// Settings and Exit.
 pub(super) enum Menu {
-    /// The old app's: Settings and Exit, with the settings pages.
+    /// The old app, with its settings pages.
     Full(Box<Pages>),
-    /// The rewrite's: Exit alone, which calls this.
-    ExitOnly(Quit),
+    /// Core, with the settings dialog that asks it.
+    OfCore(OfCore),
 }
 
 /// The GUI's Rust half: the state behind the widgets, and the methods the
@@ -158,25 +160,28 @@ impl GuiCore {
     /// menus have first, so that a shutdown is carried out before any page
     /// command posted beside it, which the shut-down GUI then ignores; then
     /// the old app's pages'. The two keep no order between them otherwise.
+    ///
+    /// All that Core has told the settings dialog is taken together, so that
+    /// its window draws only the newest. A box that tells of a failure is
+    /// shown last, since its loop would keep whatever was read and not yet
+    /// acted on, a shutdown above all.
     pub(super) fn drain(&self) {
+        let mut told = Vec::new();
+        let mut failures = Vec::new();
         loop {
             match self.receiver.try_recv() {
                 Ok(GuiMessage::ShowMenu(at)) => {
+                    failures.extend(self.dialog_told(&std::mem::take(&mut told)));
                     self.show_menu(at);
                     continue;
                 }
-                // TODO(port): to the settings dialog's windows
-                // (docs/roadmap/gui.md). None sends Core anything yet, so
-                // nothing is told.
-                Ok(GuiMessage::Dialog(told)) => {
-                    verbatim_log::defect!(
-                        verbatim_log::Category::General,
-                        ?told,
-                        "the settings dialog has no window to show this in"
-                    );
+                Ok(GuiMessage::Dialog(one)) => {
+                    told.push(*one);
                     continue;
                 }
                 Ok(GuiMessage::Shutdown(token)) => {
+                    told.clear();
+                    failures.clear();
                     self.shut_down();
                     drop(token);
                     continue;
@@ -190,21 +195,25 @@ impl GuiCore {
                     Some(message) => self.page_message(pages, message),
                     None => break,
                 },
-                Menu::ExitOnly(_) => break,
+                Menu::OfCore(_) => break,
             }
+        }
+        failures.extend(self.dialog_told(&told));
+        for failure in &failures {
+            self.show_failure(failure);
         }
     }
 
     /// The old app's pages, which only the dialogs `Menu::Full` opens call
-    /// back into, so the exit-only GUI reaching here is a logic bug that
-    /// must not leave Verbatim running, as cxx aborts on a panic.
+    /// back into, so the GUI that runs for Core reaching here is a logic bug
+    /// that must not leave Verbatim running, as cxx aborts on a panic.
     pub(super) fn pages(&self) -> &Pages {
         match &self.menu {
             Menu::Full(pages) => pages,
-            Menu::ExitOnly(_) => {
+            Menu::OfCore(_) => {
                 log::defect!(
                     Category::Gui,
-                    "a page was called in the exit-only GUI, which opens none"
+                    "a page of the old app was called in the GUI that runs for Core"
                 );
                 std::process::abort()
             }
@@ -244,13 +253,22 @@ impl GuiCore {
                 let exit = self.lifecycle.borrow().request_exit();
                 exit_chosen(exit, &FullMenu { core: self, pages });
             }
-            (ffi::MenuChoice::Exit, Menu::ExitOnly(quit)) => {
+            (ffi::MenuChoice::Exit, Menu::OfCore(of_core)) => {
                 let exit = self.lifecycle.borrow().request_exit();
-                exit_only_chosen(exit, quit);
+                exit_chosen(
+                    exit,
+                    &Acting {
+                        core: self,
+                        of_core,
+                    },
+                );
             }
             (ffi::MenuChoice::Settings, Menu::Full(pages)) => self.open_settings(pages),
-            // The exit-only menu has no Settings item, and the C++ layer
-            // makes no other choice; `cxx` requires the arm.
+            (ffi::MenuChoice::Settings, Menu::OfCore(of_core)) => {
+                self.lifecycle.borrow_mut().settings_asked();
+                of_core.ask_for_settings();
+            }
+            // The C++ layer makes no other choice; `cxx` requires the arm.
             (choice, _) => {
                 log::defect!(Category::Gui, ?choice, "a choice the menu does not hold");
             }
@@ -261,7 +279,7 @@ impl GuiCore {
     /// frame, still hidden, when another process holds it. A menu or dialog
     /// popped from a background window gets neither the foreground nor the
     /// keyboard, so its owner, the frame, takes the foreground first.
-    fn pre_popup(&self) {
+    pub(super) fn pre_popup(&self) {
         // NVDA raises its frame only when another process is in front, and
         // never shows it (`gui/__init__.py` 186 to 188): a focus on it is
         // then an invisible object of unknown role, which Verbatim, like
@@ -415,7 +433,7 @@ impl GuiCore {
 
     /// Raises a dialog, takes the foreground for it, and focuses it, so its
     /// controls are read as they gain focus.
-    fn focus_foreground(&self, dialog: ffi::DialogKind) {
+    pub(super) fn focus_foreground(&self, dialog: ffi::DialogKind) {
         self.gui.raise_dialog(dialog);
         if let Some(hwnd) = foreground::hwnd_of(self.gui.dialog_handle(dialog)) {
             foreground::force_foreground(self.gui, hwnd);
@@ -427,8 +445,9 @@ impl GuiCore {
     /// loop.
     fn shut_down(&self) {
         self.lifecycle.borrow_mut().shut_down();
-        if let Menu::Full(pages) = &self.menu {
-            pages.list_buttons.borrow_mut().take();
+        match &self.menu {
+            Menu::Full(pages) => drop(pages.list_buttons.borrow_mut().take()),
+            Menu::OfCore(of_core) => of_core.shut_down(),
         }
         if let Some(hwnd) = foreground::hwnd_of(self.gui.frame_handle()) {
             hidden_frame::unmark(hwnd);
@@ -436,7 +455,7 @@ impl GuiCore {
         self.gui.shut_down();
     }
 
-    /// A dialog closed: only the old app's GUI opens one.
+    /// A dialog closed.
     pub(super) fn dialog_closed(&self, dialog: ffi::DialogKind) {
         let which = match dialog {
             ffi::DialogKind::Settings => {
@@ -516,14 +535,15 @@ pub(super) fn next_category(current: usize, count: usize, forward: bool) -> usiz
     plan::cycle_index(current, count, forward)
 }
 
-/// What the old app's GUI does when it acts on a refusal or the menu's
-/// Exit; the GUI's own core with its pages, or a test's recorder of the
-/// order.
+/// What a GUI does when it acts on a refusal or the menu's Exit; the GUI's own
+/// core with whom it runs for, or a test's recorder of the order.
 pub(super) trait Act {
     /// Raises every message box up and focuses the newest.
     fn focus_message_boxes(&self);
-    /// Raises `event` for the app.
-    fn raise(&self, event: GuiEvent);
+    /// Asks for Verbatim's exit.
+    fn quit(&self);
+    /// Has Verbatim say that a message box is in the way.
+    fn blocked(&self);
 }
 
 /// The old app's GUI: its core and its pages.
@@ -534,43 +554,30 @@ struct FullMenu<'a> {
 
 impl Act for FullMenu<'_> {
     fn focus_message_boxes(&self) {
-        let gui = self.core.gui;
-        if let Some(newest) = foreground::hwnd_of(gui.raise_message_boxes()) {
-            foreground::force_foreground(gui, newest);
-        }
+        self.core.focus_message_boxes();
     }
 
-    fn raise(&self, event: GuiEvent) {
-        self.pages.raise(event);
+    fn quit(&self) {
+        self.pages.raise(GuiEvent::QuitRequested);
+    }
+
+    fn blocked(&self) {
+        self.pages.raise(GuiEvent::BlockedByMessageBox);
     }
 }
 
 /// Refuses an action while a message box is up, as NVDA does: every box
 /// is raised and the newest focused, then Verbatim says why
 /// (`docs/parity/system.md`, "A settings file that fails to load").
-fn refuse(gui: &impl Act) {
+pub(super) fn refuse(gui: &impl Act) {
     gui.focus_message_boxes();
-    gui.raise(GuiEvent::BlockedByMessageBox);
+    gui.blocked();
 }
 
-/// Carries out the full menu's Exit as the lifecycle decided it.
+/// Carries out the menu's Exit as the lifecycle decided it.
 pub(super) fn exit_chosen(exit: Exit, gui: &impl Act) {
     match exit {
-        Exit::Quit => gui.raise(GuiEvent::QuitRequested),
+        Exit::Quit => gui.quit(),
         Exit::Blocked => refuse(gui),
-    }
-}
-
-/// Carries out the exit-only menu's Exit as the lifecycle decided it: the
-/// quit is posted. That GUI shows no modal box, so a refusal is a defect.
-pub(super) fn exit_only_chosen(exit: Exit, quit: &dyn Fn()) {
-    match exit {
-        Exit::Quit => quit(),
-        Exit::Blocked => {
-            log::defect!(
-                Category::Gui,
-                "Exit was refused under a modal box in a GUI that shows none"
-            );
-        }
     }
 }

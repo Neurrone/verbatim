@@ -12,7 +12,7 @@
 //! (ADR 0011, "Logging and latency"), holds the processes the
 //! end-to-end harness names in `VERBATIM_IGNORE_PIDS`, makes the GUI's
 //! channel, starts the settings' saver, spawns Core's thread, waits once for Core's inbox, and then
-//! runs the GUI, Verbatim's tray icon and exit-only menu, on this thread
+//! runs the GUI, Verbatim's tray icon, menu and settings dialog, on this thread
 //! for the process's life (ADR 0007, "The rewrite").
 
 // Unit tests may panic, index, cast and compute freely.
@@ -51,7 +51,7 @@ use verbatim_core_shell::speech::SpeechStart;
 use verbatim_core_shell::windows::{IgnoredProcesses, hold_ignored, system};
 use verbatim_core_shell::{Lost, core_exit};
 use verbatim_core_shell_logic::start::Reducing;
-use verbatim_gui::LoopEnd;
+use verbatim_gui::{FromGui, LoopEnd};
 use verbatim_live::Live;
 use verbatim_live::core_shell::door::guardian::{self as crash, park_forever};
 use verbatim_live::core_shell::door::guardian::{GuardianLink, error_reporting};
@@ -265,10 +265,14 @@ fn main() -> ExitCode {
     // Core's shell starts, or with the process when Core's thread fails
     // before it.
     let inbox = core_exit::inbox();
-    let quit = Box::new(move || {
-        inbox.send(Item::Quit);
+    let tell = Box::new(move |told| {
+        inbox.send(match told {
+            FromGui::Quit => Item::Quit,
+            FromGui::Dialog(said) => Item::Dialog(said),
+            FromGui::Blocked => Item::BlockedByBox,
+        });
     });
-    match menu_loop.run(quit) {
+    match menu_loop.run(tell) {
         // Core's thread is ending the process in its exit.
         Ok(LoopEnd::Asked) => park_forever(),
         Ok(LoopEnd::Unasked) => core_exit::release(Lost::GuiLoopEnded),

@@ -91,13 +91,24 @@ enum ShellList {
     Open,
 }
 
+/// The state of the settings dialog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Settings {
+    Closed,
+    /// The menu's item asked Core for it, whose answer opens it. The frame keeps
+    /// the foreground meanwhile, so that the program before it is not read again
+    /// between the menu and the dialog.
+    Asked,
+    Open,
+}
+
 /// Whether the GUI is running or shutting down, with what is open while it
 /// runs: shutdown closes everything, and nothing opens after it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stage {
     Running {
         menu_open: bool,
-        settings_open: bool,
+        settings: Settings,
         shell_list: ShellList,
     },
     ShuttingDown,
@@ -131,7 +142,7 @@ impl Lifecycle {
         Self {
             stage: Stage::Running {
                 menu_open: false,
-                settings_open: false,
+                settings: Settings::Closed,
                 shell_list: ShellList::Closed,
             },
             boxes: Rc::new(()),
@@ -169,15 +180,29 @@ impl Lifecycle {
         let box_up = self.box_up();
         match &mut self.stage {
             Stage::ShuttingDown => OpenSettings::Ignore,
-            Stage::Running { .. } if box_up => OpenSettings::Blocked,
-            Stage::Running {
-                settings_open: true,
-                ..
-            } => OpenSettings::FocusExisting,
-            Stage::Running { settings_open, .. } => {
-                *settings_open = true;
-                OpenSettings::Create
+            Stage::Running { settings, .. } if box_up => {
+                if *settings == Settings::Asked {
+                    *settings = Settings::Closed;
+                }
+                OpenSettings::Blocked
             }
+            Stage::Running { settings, .. } => match settings {
+                Settings::Open => OpenSettings::FocusExisting,
+                Settings::Closed | Settings::Asked => {
+                    *settings = Settings::Open;
+                    OpenSettings::Create
+                }
+            },
+        }
+    }
+
+    /// Records that Core was asked for the settings dialog, which its answer
+    /// requests.
+    pub(crate) fn settings_asked(&mut self) {
+        if let Stage::Running { settings, .. } = &mut self.stage
+            && *settings == Settings::Closed
+        {
+            *settings = Settings::Asked;
         }
     }
 
@@ -244,13 +269,13 @@ impl Lifecycle {
     /// Records that `dialog` closed, and says what to do with the frame.
     pub(crate) fn closed(&mut self, dialog: Dialog) -> Frame {
         if let Stage::Running {
-            settings_open,
+            settings,
             shell_list,
             ..
         } = &mut self.stage
         {
             match dialog {
-                Dialog::Settings => *settings_open = false,
+                Dialog::Settings => *settings = Settings::Closed,
                 Dialog::ShellList => *shell_list = ShellList::Closed,
             }
         }
@@ -263,9 +288,9 @@ impl Lifecycle {
         let open = match self.stage {
             Stage::Running {
                 menu_open,
-                settings_open,
+                settings,
                 shell_list,
-            } => menu_open || settings_open || shell_list == ShellList::Open,
+            } => menu_open || settings != Settings::Closed || shell_list == ShellList::Open,
             Stage::ShuttingDown => false,
         };
         if open || self.box_up() {
@@ -321,6 +346,24 @@ mod tests {
             Frame::Keep,
             "the menu closing must not hide the settings dialog's owner"
         );
+    }
+
+    /// Core answers after the menu has closed, and opens the dialog unless a box is
+    /// up by then.
+    #[test]
+    fn a_dialog_the_menu_asked_core_for_keeps_the_frame_until_the_answer() {
+        let mut lifecycle = Lifecycle::new();
+        assert!(lifecycle.request_menu());
+        lifecycle.settings_asked();
+        assert_eq!(lifecycle.menu_closed(), Frame::Keep);
+        assert_eq!(lifecycle.request_settings(), OpenSettings::Create);
+        lifecycle.settings_asked();
+        assert_eq!(lifecycle.request_settings(), OpenSettings::FocusExisting);
+        assert_eq!(lifecycle.closed(Dialog::Settings), Frame::Hide);
+        lifecycle.settings_asked();
+        let shown = lifecycle.message_box_shown();
+        assert_eq!(lifecycle.request_settings(), OpenSettings::Blocked);
+        assert_eq!(lifecycle.message_box_closed(shown), Frame::Hide);
     }
 
     #[test]

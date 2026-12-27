@@ -12,16 +12,17 @@ use verbatim_speech::{SettingDescriptor, SettingId, SettingValue, SynthId};
 use crate::speech_host::SynthChoice;
 
 use crate::bridge::ffi;
+use crate::dialog::window;
 use crate::plan::accessible_name;
 use crate::{Setting, SettingsAnswer, SpeechSettingsHost};
 
-/// The settings dialog's categories and buttons: Speech, Theme, and
+/// The old app's settings dialog's categories and buttons: Speech, Theme, and
 /// Terminal. The
 /// dialog is written over the list, so adding a category is a matter of
 /// adding it here and a page for its kind in C++.
 pub(crate) fn dialog() -> ffi::SettingsDialog {
     let category = |name: String, kind| ffi::Category {
-        title: verbatim_i18n::t!("settings-title-with-category", category = name.as_str()),
+        title: window::title(&name),
         name,
         kind,
     };
@@ -40,10 +41,7 @@ pub(crate) fn dialog() -> ffi::SettingsDialog {
                 ffi::CategoryKind::Terminal,
             ),
         ],
-        categories_label: verbatim_i18n::t!("settings-categories-label"),
-        ok: verbatim_i18n::t!("button-ok"),
-        cancel: verbatim_i18n::t!("button-cancel"),
-        apply: verbatim_i18n::t!("button-apply"),
+        frame: window::frame(),
     }
 }
 

@@ -1,4 +1,4 @@
-//! The exit-only GUI ended before it runs: a test binary of its own, since
+//! The GUI that runs for Core ended before it runs: a test binary of its own, since
 //! wxWidgets runs once per process.
 
 #![allow(
@@ -19,8 +19,8 @@ use verbatim_gui::{Ended, LoopEnd, menu};
 fn an_end_posted_before_the_gui_runs_ends_it_as_asked() {
     let (handle, menu_loop) = menu();
     let ending = handle.end();
-    let quit = Box::new(|| panic!("nothing chooses Exit"));
-    let ended = menu_loop.run(quit).expect("wxWidgets starts");
+    let tell = Box::new(|told| panic!("nothing asks Core for anything: {told:?}"));
+    let ended = menu_loop.run(tell).expect("wxWidgets starts");
     assert_eq!(ended, LoopEnd::Asked);
     assert_eq!(ending.wait(Instant::now()), Ended::Gone);
 }

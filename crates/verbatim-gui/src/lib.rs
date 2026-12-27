@@ -1,17 +1,20 @@
 //! GUI (decision D4).
 //!
-//! Verbatim's menu and, for the old app, its settings UI, built on
+//! Verbatim's menu and its settings dialog, built on
 //! wxWidgets through a small C++ layer (`cpp/gui.cpp`) that this crate's
 //! build script compiles and links against static wxWidgets. Rust keeps all
 //! the logic; the C++ layer only builds and wires widgets (see the `bridge`
 //! module). It runs on the process's main thread, with two entries:
 //!
-//! - [`menu`], the rewrite's: the exit-only menu, whose [`MenuHandle`] is
-//!   made before the GUI runs and can only show the menu, tell the settings
-//!   dialog what Core says or end the GUI, and whose [`MenuLoop::run`] runs the loop, calling the quit closure it is
-//!   given when Exit is chosen (ADR 0007, "The rewrite").
-//! - [`run_gui`], the old app's: the full menu, Settings and Exit, with the
-//!   settings pages and list dialogs, handing the app a [`GuiHandle`]
+//! - [`menu`], Core's, whose [`MenuHandle`] is made before the GUI runs and can only
+//!   show the menu, tell the settings dialog what Core says or end the GUI, and
+//!   whose [`MenuLoop::run`] runs the loop, telling Core through the closure it is
+//!   given what the user asks for ([`FromGui`]; ADR 0007, "The rewrite"). The
+//!   settings dialog is built from `verbatim_settings::pages`; the `dialog` module
+//!   holds its state.
+//! - [`run_gui`], the old app's: the same menu over its own settings dialog, whose
+//!   Speech, Theme and Terminal pages wait here for the steps that rebuild them
+//!   (docs/roadmap/gui.md, docs/roadmap/own-windows.md), with the settings pages and list dialogs, handing the app a [`GuiHandle`]
 //!   (through the `on_ready` callback) for posting commands back in. No
 //!   product code calls it.
 //!
@@ -25,8 +28,7 @@
 //! channel and acts on each message. What a request means for the menu, the
 //! dialogs, and the hidden frame is decided by the pure `lifecycle` state
 //! machine. Outbound, the Exit menu item does not tear down the process
-//! itself: the exit-only menu calls its quit closure, and the full menu
-//! sends [`GuiEvent::QuitRequested`]; the app orchestrates shutdown, which
+//! itself: Core is told [`FromGui::Quit`], and the old app is sent [`GuiEvent::QuitRequested`]; the app orchestrates shutdown, which
 //! comes back as [`MenuHandle::end`] or [`GuiCommand::Shutdown`].
 //!
 //! Tier: Windows-specific. The GUI runs on the process's main thread: wxWidgets objects live only there, and any thread posts to it through a handle. Start reading at `lib.rs`'s module list, then `lifecycle`, whose pure state machine decides what a request means for the menu, the dialogs and the hidden frame.
@@ -42,8 +44,8 @@
 //! shell extensions, text fields' input methods and other programs' global
 //! hook DLLs (`docs/design/security-model.md`, "Verbatim's own GUI"). These
 //! rules bind everything built on it. Four are not wholly built, as each
-//! says; the settings dialog and its pages are opened by nothing in the
-//! product yet.
+//! says; the pages of the old app's that three of them name are opened by
+//! nothing in the product.
 //!
 //! - wxWidgets is touched only on its own thread, because it is not
 //!   thread-safe: the `bridge` module's `GuiThread` token holds every call
@@ -51,7 +53,8 @@
 //! - No synchronous wait across threads, in either direction, because a
 //!   thread waiting on the GUI waits on the user. Hand-offs are posted, and
 //!   are bounded or coalesced. Not built: the GUI's channels have no bound
-//!   and coalesce nothing.
+//!   and coalesce only what Core tells the settings dialog, of which the newest
+//!   is drawn.
 //! - A real message loop, never a hand-rolled yield, because input methods
 //!   need one and a re-entered loop runs callbacks inside callbacks.
 //! - No network or file work on the GUI thread, since either can freeze it:
@@ -95,7 +98,6 @@
 #![allow(unsafe_code)]
 
 mod bridge;
-#[cfg_attr(not(test), expect(dead_code, reason = "its window comes next"))]
 mod dialog;
 #[cfg(test)]
 mod faults;
@@ -106,6 +108,7 @@ mod keys;
 mod lifecycle;
 mod list_dialog;
 mod menu_loop;
+mod of_core;
 mod pages;
 mod plan;
 mod settings;
@@ -139,7 +142,8 @@ use pages::{Hosts, PageCommand, PageMessage, Pages};
 pub(crate) use gui_core::GuiCore;
 use gui_core::Menu;
 use menu_loop::{EndToken, GuiMessage, post};
-pub use menu_loop::{Ended, Ending, LoopEnd, MenuHandle, MenuLoop, Posted, Quit, menu};
+pub use menu_loop::{Ended, Ending, LoopEnd, MenuHandle, MenuLoop, Posted, menu};
+pub use of_core::{FromGui, TellCore};
 
 /// Where Verbatim's menu pops: NVDA's two ways (`gui/__init__.py` 202 to
 /// 207 and 763 to 775).
@@ -281,39 +285,30 @@ fn gui_thread() -> Result<GuiThread, GuiError> {
     Ok(unsafe { GuiThread::new() })
 }
 
-/// The strings of the hidden frame, the tray icon and a menu of `items`.
+/// The strings of the hidden frame, the tray icon and the menu.
 /// The hidden main frame doubles as the dialog parent and the old app's
 /// single-instance rendezvous window, found by this title. It is never
 /// shown except around popups and never appears in the taskbar.
-fn shell_text(items: Vec<ffi::MenuItem>) -> ffi::ShellText {
+fn shell_text() -> ffi::ShellText {
     ffi::ShellText {
         title: verbatim_model::HIDDEN_FRAME_TITLE.to_owned(),
         tooltip: verbatim_i18n::t!("tray-tooltip"),
-        items,
+        items: menu_items(),
     }
 }
 
-/// The exit-only menu's items: Exit alone.
-fn exit_only_items() -> Vec<ffi::MenuItem> {
-    vec![exit_item()]
-}
-
-/// The old app's menu's items: Settings, then Exit, which the C++ layer
+/// The menu's items: Settings, then Exit, which the C++ layer
 /// puts a separator before.
-fn full_items() -> Vec<ffi::MenuItem> {
+fn menu_items() -> Vec<ffi::MenuItem> {
     let settings = ffi::MenuItem {
         choice: ffi::MenuChoice::Settings,
         label: verbatim_i18n::t!("menu-settings"),
     };
-    vec![settings, exit_item()]
-}
-
-/// The menu's Exit item.
-fn exit_item() -> ffi::MenuItem {
-    ffi::MenuItem {
+    let exit = ffi::MenuItem {
         choice: ffi::MenuChoice::Exit,
         label: verbatim_i18n::t!("menu-exit"),
-    }
+    };
+    vec![settings, exit]
 }
 
 /// Runs the event loop over `core`, blocking until it ends.
@@ -381,7 +376,7 @@ pub fn run_gui(
         menu: Menu::Full(Box::new(pages)),
         lifecycle: RefCell::new(Lifecycle::new()),
     };
-    run_loop(&core, &shell_text(full_items()))
+    run_loop(&core, &shell_text())
 }
 
 #[cfg(test)]

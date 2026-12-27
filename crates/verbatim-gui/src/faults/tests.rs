@@ -40,7 +40,9 @@ fn run_child(fault: GuiFault) -> ! {
     let _armed = arm(Fault::GuiFails, move |at: &GuiFault| *at == fault, 1);
     let (handle, menu_loop) = menu();
     let _ = handle.show(Placement::Pointer);
-    let ended = menu_loop.run(Box::new(|| panic!("nothing chooses Exit")));
+    let ended = menu_loop.run(Box::new(|told| {
+        panic!("nothing asks Core for anything: {told:?}")
+    }));
     panic!("the GUI's loop returned: {ended:?}");
 }
 

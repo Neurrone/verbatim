@@ -111,7 +111,31 @@ impl GuiThread {
         unsafe { ffi::pop_menu(at) }
     }
 
-    /// Builds and shows the settings dialog, whose pages call
+    /// Builds and shows the settings dialog, over the state `GuiCore` holds.
+    pub(crate) fn open_pages_dialog(self, dialog: &ffi::PagesDialog) {
+        // SAFETY: `self` shows this is the GUI thread.
+        unsafe { ffi::open_pages_dialog(dialog) }
+    }
+
+    /// Has the settings dialog's widgets show what its state says.
+    pub(crate) fn refresh_dialog(self) {
+        // SAFETY: `self` shows this is the GUI thread.
+        unsafe { ffi::refresh_dialog() }
+    }
+
+    /// Closes a dialog, if it is open.
+    pub(crate) fn close_dialog(self, dialog: ffi::DialogKind) {
+        // SAFETY: `self` shows this is the GUI thread.
+        unsafe { ffi::close_dialog(dialog) }
+    }
+
+    /// Shows an OK-only error box over a window, returning once it is closed.
+    pub(crate) fn show_failure(self, title: &str, text: &str, over: ffi::BoxOver) {
+        // SAFETY: `self` shows this is the GUI thread.
+        unsafe { ffi::show_failure(title, text, over) }
+    }
+
+    /// Builds and shows the old app's settings dialog, whose pages call
     /// [`GuiCore::pages`].
     pub(crate) fn open_settings_dialog(self, dialog: &ffi::SettingsDialog) {
         // SAFETY: `self` shows this is the GUI thread.
@@ -283,10 +307,8 @@ pub(crate) mod ffi {
         ShellList,
     }
 
-    /// The settings dialog's frame: its categories and buttons.
-    struct SettingsDialog {
-        /// The categories, in list order; the first is shown on opening.
-        categories: Vec<Category>,
+    /// The words of a dialog of categories beside its pages.
+    struct DialogFrame {
         /// The label above the category list, with its mnemonic.
         categories_label: String,
         /// The OK button's label.
@@ -295,6 +317,88 @@ pub(crate) mod ffi {
         cancel: String,
         /// The Apply button's label.
         apply: String,
+    }
+
+    /// The settings dialog as its pages describe it.
+    struct PagesDialog {
+        /// Its words beside the pages.
+        frame: DialogFrame,
+        /// The pages, in the list's order.
+        pages: Vec<DialogPage>,
+        /// The page it opens at.
+        first: usize,
+        /// Whether the focus goes into that page, and not to the list.
+        focus_page: bool,
+    }
+
+    /// A page of the settings dialog. A control goes by its place among all the
+    /// pages' controls, one page's after another's.
+    struct DialogPage {
+        /// Its name in the category list.
+        name: String,
+        /// The dialog's title while it is shown.
+        title: String,
+        /// The paragraph that introduces it, or empty.
+        about: String,
+        /// Its controls, in the order Tab reaches them.
+        controls: Vec<DialogControl>,
+    }
+
+    /// A control of a page.
+    struct DialogControl {
+        /// Its kind.
+        kind: ControlKind,
+        /// Its label, with its mnemonic.
+        label: String,
+        /// Its accessible name, for a check box, which has no separate label.
+        name: String,
+        /// What changing it does, or empty.
+        explains: String,
+        /// A combo box's options.
+        options: Vec<String>,
+        /// A slider's least value.
+        least: i32,
+        /// A slider's greatest value.
+        most: i32,
+    }
+
+    /// What a control of the settings dialog is to show.
+    struct ControlView {
+        /// Whether it has a value to show; it keeps the one it shows if not.
+        has_position: bool,
+        /// Its value: 1 or 0, an option's place or a slider's value.
+        position: i32,
+        /// Whether the user can change it.
+        available: bool,
+    }
+
+    /// A button of the settings dialog that ends or keeps what was changed.
+    #[derive(Debug)]
+    enum DialogButton {
+        /// OK.
+        Ok,
+        /// Cancel, which Escape and the close button stand for too.
+        Cancel,
+        /// Apply.
+        Apply,
+    }
+
+    /// The window a box is shown over.
+    #[derive(Debug)]
+    #[repr(u8)]
+    enum BoxOver {
+        /// The hidden frame.
+        Frame,
+        /// The settings dialog.
+        Settings,
+    }
+
+    /// The old app's settings dialog: its categories and buttons.
+    struct SettingsDialog {
+        /// The categories, in list order; the first is shown on opening.
+        categories: Vec<Category>,
+        /// Its words beside the pages.
+        frame: DialogFrame,
     }
 
     /// One settings category.
@@ -728,8 +832,16 @@ pub(crate) mod ffi {
         /// A dialog closed and was destroyed.
         fn dialog_closed(self: &GuiCore, dialog: DialogKind);
         /// The old app's pages, which only its settings and list dialogs
-        /// call; the exit-only GUI, which opens neither, aborts.
+        /// call; the GUI that runs for Core, which opens neither, aborts.
         fn pages(self: &GuiCore) -> &Pages;
+        /// What each control of the settings dialog is to show; none once its
+        /// state has ended.
+        fn dialog_views(self: &GuiCore) -> Vec<ControlView>;
+        /// The user moved the widget of the settings dialog's `control` to
+        /// `position`.
+        fn dialog_edited(self: &GuiCore, control: usize, position: i32);
+        /// One of the settings dialog's buttons was activated.
+        fn dialog_button(self: &GuiCore, button: DialogButton);
         /// A modal box shown and not yet returned, which the C++ layer's
         /// `NativeModal` guard holds while its box is up.
         type BoxShown;
@@ -882,8 +994,21 @@ pub(crate) mod ffi {
         /// it closes. True when it was shown.
         unsafe fn pop_menu(at: PopAt) -> bool;
 
-        /// Builds and shows the settings dialog, whose pages call the
-        /// GUI's `pages` while it is open.
+        /// Builds and shows the settings dialog, which calls the GUI's
+        /// `dialog_views`, `dialog_edited` and `dialog_button`.
+        unsafe fn open_pages_dialog(dialog: &PagesDialog);
+        /// Has the settings dialog's widgets show what `dialog_views` says,
+        /// touching only those that differ. Nothing happens when it is not
+        /// open.
+        unsafe fn refresh_dialog();
+        /// Closes a dialog, which is told to `dialog_closed`. Nothing happens
+        /// when it is not open.
+        unsafe fn close_dialog(dialog: DialogKind);
+        /// Shows an OK-only error box over a window, returning once it is
+        /// closed.
+        unsafe fn show_failure(title: &str, text: &str, over: BoxOver);
+        /// Builds and shows the old app's settings dialog, whose pages call
+        /// the GUI's `pages` while it is open.
         unsafe fn open_settings_dialog(dialog: &SettingsDialog);
         /// Builds and shows a list dialog, whose buttons call the GUI's
         /// `pages` while it is open.
