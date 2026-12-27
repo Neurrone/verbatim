@@ -38,8 +38,8 @@ use verbatim_windows_calls::api::uia::UiaPropertyId;
 use crate::answers::windows::CONSOLE_WINDOW_CLASS;
 use crate::arena::{Arena, HeldObject, Names, Node, NotHeld, Still, WindowNode};
 use crate::platform::{
-    Ancestor, Call, CallError, Condition, Field, GoneBy, PlainRead, Platform, Read, Runs, Value,
-    Windows, or_none,
+    Ancestor, Call, CallError, Condition, Field, GoneBy, PlainFacts, PlainRead, Platform, Read,
+    Runs, Value, Windows, or_none,
 };
 use crate::platform::{Apis, MsaaObject};
 use crate::values::{Object, own_window, uia};
@@ -100,7 +100,7 @@ pub(crate) enum Reached<P: Apis> {
 pub(crate) enum PlainNow {
     /// Its facts, read by the reach that found it, which a read in the same
     /// step takes rather than reading them again.
-    Read(crate::platform::PlainFacts),
+    Read(PlainFacts),
     /// Nothing: it was held, and a read reads it.
     Held,
 }
@@ -145,6 +145,40 @@ pub(crate) enum Parent<P: Apis> {
     Msaa(WindowHandle),
     /// This window, whose application is hung: only plain calls read it.
     Plain(WindowHandle),
+    /// This window, whose own MSAA object cannot be fetched: NVDA's plain
+    /// `Window` (`nvda/source/NVDAObjects/__init__.py` 262 to 270). Its
+    /// application is not hung, so a walk up takes it and goes on by window.
+    Unread(WindowHandle),
+}
+
+/// What a walk up takes.
+#[derive(Debug)]
+pub(crate) enum Taken<P: Apis> {
+    /// An object, in the API of its window.
+    Node(Node<P>),
+    /// A window whose own MSAA object cannot be fetched, as NVDA's plain
+    /// `Window`, with its facts.
+    Plain(NodeWindow, PlainFacts),
+}
+
+// Derived, it would ask a platform to be cloned.
+impl<P: Apis> Clone for Taken<P> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Node(node) => Self::Node(node.clone()),
+            Self::Plain(window, facts) => Self::Plain(window.clone(), facts.clone()),
+        }
+    }
+}
+
+impl<P: Apis> Taken<P> {
+    /// The window it is in, or is.
+    pub(crate) const fn window(&self) -> &NodeWindow {
+        match self {
+            Self::Node(node) => &node.window,
+            Self::Plain(window, _) => window,
+        }
+    }
 }
 
 /// The view of the elements that are windows (NVDA's `windowTreeWalker`).
@@ -453,13 +487,22 @@ impl<P: Apis> Finder<'_, P> {
     /// handle to a new one.
     pub(crate) fn client(&mut self, window: &WindowNode) -> Call<Node<P>> {
         self.still_at(&window.window, &window.class)?;
-        let ids = client_ids(window.window.handle);
-        let object = Object::Msaa(self.platform.object(ids)?);
-        Ok(Node::read(
-            object,
-            window.window.clone(),
-            window.class.clone(),
-        ))
+        let object = self.platform.object(client_ids(window.window.handle))?;
+        Ok(window.fetched(object))
+    }
+
+    /// [`Self::client`] for a walk up to start from, or the window as NVDA's
+    /// plain `Window` where its object cannot be fetched, as a step into it
+    /// takes it ([`Parent::Unread`]).
+    pub(crate) fn client_or_plain(&mut self, window: &WindowNode) -> Call<Taken<P>> {
+        self.still_at(&window.window, &window.class)?;
+        let object = self.platform.object(client_ids(window.window.handle));
+        let object = windows::given(object, "a walk's start not fetched: the window is plain")?;
+        if let Some(object) = object {
+            return Ok(Taken::Node(window.fetched(object)));
+        }
+        let (window, facts) = self.plain(window.window.handle)?;
+        Ok(Taken::Plain(window, facts))
     }
 
     /// The MSAA object `ids` names, redirected as `redirect` says.
@@ -578,7 +621,7 @@ impl<P: Apis> Finder<'_, P> {
 
     /// `window` as NVDA's plain `Window`: its place, served by no program;
     /// not there when no window has its handle.
-    pub(crate) fn plain(&mut self, window: WindowHandle) -> Call<(NodeWindow, PlainNow)> {
+    pub(crate) fn plain(&mut self, window: WindowHandle) -> Call<(NodeWindow, PlainFacts)> {
         match self.platform.plain(window)? {
             PlainRead::Gone => Err(CallError::Gone(GoneBy::Check)),
             PlainRead::Found(facts) => {
@@ -587,7 +630,7 @@ impl<P: Apis> Finder<'_, P> {
                     process: ServedBy::Plain,
                     ..window
                 };
-                Ok((window, PlainNow::Read(facts)))
+                Ok((window, facts))
             }
         }
     }
@@ -666,10 +709,24 @@ impl<P: Apis> Finder<'_, P> {
     /// A window's object that has gone is met by nothing, as a node released
     /// is not; a fetch that fails otherwise fails the walk, whatever it
     /// compared before.
-    pub(crate) fn met(&mut self, node: &Node<P>, until: &mut [Until<'_, P>]) -> Call<Option<u32>> {
+    /// A plain window is met by its handle, by a plain window alone.
+    pub(crate) fn met(
+        &mut self,
+        taken: &Taken<P>,
+        until: &mut [Until<'_, P>],
+    ) -> Call<Option<u32>> {
         if until.is_empty() {
             return Ok(None);
         }
+        let node = match taken {
+            Taken::Node(node) => node,
+            Taken::Plain(window, _) => {
+                let met = (0..).zip(until).find(
+                    |(_, known)| matches!(known, Until::Plain(held) if *held == window.handle),
+                );
+                return Ok(met.map(|(place, _)| place));
+            }
+        };
         let runtime_id = self.runtime_id(node.object());
         for (place, known) in (0..).zip(until.iter_mut()) {
             let met = match known {

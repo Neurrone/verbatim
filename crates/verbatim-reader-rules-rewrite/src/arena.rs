@@ -13,8 +13,8 @@ use verbatim_protocol::peer::{NodeApi, NodeWindow};
 use crate::crew::WorkerId;
 use crate::execute::SubtreeWalk;
 use crate::ids::KeptNode;
-use crate::platform::Apis;
 use crate::platform::UnopenedElement;
+use crate::platform::{Apis, MsaaObject};
 use crate::values::Object;
 
 /// An element its root keeps, as it lends it to a worker. A root opens and
@@ -166,6 +166,17 @@ pub(crate) struct WindowNode {
     /// Its class, part of what tells its window from a later one at its
     /// handle.
     pub(crate) class: String,
+}
+
+impl WindowNode {
+    /// It with `object`, its own, fetched.
+    pub(crate) fn fetched<P: Apis>(&self, object: MsaaObject<P>) -> Node<P> {
+        Node::read(
+            Object::Msaa(object),
+            self.window.clone(),
+            self.class.clone(),
+        )
+    }
 }
 
 /// What a worker keeps.

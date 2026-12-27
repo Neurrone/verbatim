@@ -12,7 +12,7 @@ use verbatim_model::objects::ProviderAnswer;
 use crate::tests::inputs::NodeRead;
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::{State, StateSet, WindowHandle};
+use verbatim_model::{Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
@@ -29,7 +29,7 @@ use super::inputs::{control, finds, focuses, hears, joined, reacted};
 use super::pump::{inside_the_focus, item, watched};
 use super::rig::Did;
 use super::rig::Rig;
-use crate::features::CandidateRead;
+use crate::features::{CandidateRead, EnteredRead};
 use crate::{Input, Peer};
 
 /// The window the tests' MSAA objects are in, whose class decides no API.
@@ -406,6 +406,36 @@ fn the_end_of_the_reader_that_keeps_an_msaa_ancestor_detaches_the_ancestry() {
         ["ended 40 6", "exited 6 Deliberate(PipeClosed)"]
     );
     assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
+}
+
+/// A plain window among a program's ancestors, whose own object its outpost
+/// could not fetch, is entered as any is and said by its title
+/// (`nvda/source/NVDAObjects/__init__.py` 262 to 270).
+#[test]
+fn a_plain_window_a_programs_walk_answers_is_said_by_its_title() {
+    let mut rig = Rig::listening_with(&[APP]);
+    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
+    let msaa = ReaderCrossingWalkEnd::Msaa(WindowHandle::of::<5>());
+    assert_eq!(hears(&mut rig, 1, 1, &[], msaa), ["ask 40 Read Ancestors"]);
+    let title = [
+        has(PropertyId::Name, PropertyValue::Text("Fruit".to_owned())),
+        has(PropertyId::Role, PropertyValue::Role(Role::Window)),
+    ];
+    let title = super::inputs::answers::<EnteredRead>(title);
+    let window = super::inputs::plain(fixtures::node_read(5, 5, title));
+    let above = super::inputs::walk(
+        vec![window, ancestor(6, 5, false)],
+        ReaderCrossingWalkEnd::Exhausted,
+    );
+    let did = answers(&mut rig, vec![Done::Read(as_found(control(1, 1))), above]);
+    let said = [
+        "ask 40 Follow",
+        "work FocusWindow(Foreground)",
+        "stop all speech",
+        "say Fruit Window",
+        "say c1",
+    ];
+    assert_eq!(did, said);
 }
 
 /// An MSAA focus's ancestors are kept by their nodes, as the completion's

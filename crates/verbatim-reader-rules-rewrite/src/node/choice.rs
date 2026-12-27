@@ -214,13 +214,12 @@ pub(crate) fn walk_step<N>(
     }
 }
 
-/// Where a walk ends whose read of the parent of its last node failed, `None`
-/// when it fails with the read: one that has taken a node, or whose last
-/// node is below its top-level window, goes on from `parent`, the parent
-/// window of the last node's window, as NVDA's chain goes on from the window
-/// when an object's parent cannot be read; with no parent window, it has
-/// none to go on from. Either end carries `why` the read had no answer.
-/// `parent` is read only for a walk that goes on.
+/// Where a walk ends whose step up from its last node failed with nothing to go
+/// on by, such as a time-out, `None` when it fails with the step: one that has
+/// taken a node, or whose last node is below its top-level window, ends naming
+/// `parent`, the parent window of the last node's window, `None` when that has
+/// none. Either end carries `why` the step had no answer. `parent` is read only
+/// for a walk that ends so.
 pub(crate) fn after_failed_parent<E>(
     taken: usize,
     (window, top): (WindowHandle, WindowHandle),

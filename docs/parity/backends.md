@@ -90,13 +90,16 @@ What users hear: a popup start followed in one flush by a popup end, a menu end 
 
 ### A parent that cannot be read
 
-Where an object's parent cannot be had from the application, NVDA goes on by window, to the parent window `GetAncestor(GA_PARENT)` gives (`nvda/source/NVDAObjects/window/__init__.py` 287 to 293). It does so when `accParent` fails or gives no `IAccessible` (`nvda/source/IAccessibleHandler/__init__.py` 472 to 490, `nvda/source/NVDAObjects/IAccessible/__init__.py` 1242 to 1261), and when UI Automation fails to give a parent or gives none (`nvda/source/NVDAObjects/UIA/__init__.py` 2136 to 2145). A window whose MSAA object cannot be fetched is a plain `Window` (`nvda/source/NVDAObjects/__init__.py` 262 to 270), said by its title when it has one, and the windows above it follow.
+Where an object's parent cannot be had from the application, NVDA goes on by window, to the parent window `GetAncestor(GA_PARENT)` gives (`nvda/source/NVDAObjects/window/__init__.py` 287 to 293): when `accParent` fails or gives no `IAccessible` (`nvda/source/IAccessibleHandler/__init__.py` 472 to 490, `nvda/source/NVDAObjects/IAccessible/__init__.py` 1242 to 1261), and when UI Automation fails to give a parent or gives none (`nvda/source/NVDAObjects/UIA/__init__.py` 2136 to 2145). A window whose MSAA object cannot be fetched is a plain `Window` (`nvda/source/NVDAObjects/__init__.py` 262 to 270), said by its title when it has one, and the windows above it follow.
 
-Verbatim, in the rewrite's readers (`Finder::above` and `Finder::step_up`, `crates/verbatim-reader-rules-rewrite/src/node/relations.rs`): an MSAA object whose parent is not an `IAccessible` goes on by window, as in NVDA. At the others the walk ends: a failed `accParent`, a failed or missing UI Automation parent, and a window whose MSAA object cannot be fetched.
+Verbatim's readers do the same (`Finder::above` and `Finder::step_up`, `crates/verbatim-reader-rules-rewrite/src/node/relations.rs`), with these differences:
 
-What users hear: in an application that answers so, fewer of the containers a focus enters than NVDA says, those above that place being left out. No capture shows it yet.
+- An application that does not answer in time is asked nothing more, so the walk ends there. NVDA takes UI Automation's time-out as any failure, and goes on by window. What users hear: the containers read before it, and not those above.
+- An MSAA parent that names no window is left out, and the walk goes on by window. NVDA first takes the window at the parent's location on the screen (`nvda/source/NVDAObjects/IAccessible/__init__.py` 813 to 819), so it can say that parent.
 
-**Pending**: a gap found on 2026-12-08, with no decision recorded; the UI Automation parent and the window's object added to it (Claude, 2026-12-27).
+No capture shows either.
+
+**Pending** (Claude, 2026-12-27).
 
 ### Which correction wins, and which hooks a refusal stops
 

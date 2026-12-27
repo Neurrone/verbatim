@@ -805,7 +805,7 @@ impl<P: Apis> Segment<'_, P> {
             Named::Plain(window) => self
                 .finder(platform)
                 .plain(window)
-                .map(|(window, now)| Reached::Plain(window, now)),
+                .map(|(window, facts)| Reached::Plain(window, PlainNow::Read(facts))),
         };
         Ok(vec![found?])
     }

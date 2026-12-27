@@ -62,7 +62,7 @@ fn a_walk_that_fails_at_its_first_parent_logs_the_failure_once() {
 
 /// An element that goes right after its cache is filled, as an edit whose flyout
 /// closes, is answered with what the cache holds: its role asks nothing of its
-/// parent, so only the walk fails.
+/// parent, and the walk goes on from its window's parent, here the desktop.
 #[test]
 fn an_element_gone_after_its_cache_fill_answers_its_role() {
     let mut reader = Reader::new();
@@ -87,12 +87,18 @@ fn an_element_gone_after_its_cache_fill_answers_its_role() {
         &[NATIVE_WINDOW],
         Err::<Option<ObjectId>, _>(CallError::Gone(GoneBy::Check)),
     );
+    script.ancestor(NOTEPAD_TOP, Ancestor::Parent, Some(DESKTOP));
+    script.desktop(Some(DESKTOP));
     let steps = vec![
         read(focus_subject(), vec![PropertyId::Role]),
         up_from(read_first(), WalkStop::default(), &[]),
     ];
     let outcomes = reader.ask(steps);
-    let [StepOutcome::Done(Done::Read(answered)), walked] = outcomes.as_slice() else {
+    let [
+        StepOutcome::Done(Done::Read(answered)),
+        StepOutcome::Done(Done::Ancestors(walked)),
+    ] = outcomes.as_slice()
+    else {
         panic!("{outcomes:?}");
     };
     let role = answered
@@ -104,7 +110,7 @@ fn an_element_gone_after_its_cache_fill_answers_its_role() {
         role.map(|read| &read.value),
         Some(&Ok(Some(PropertyValue::Role(Role::EditableText))))
     );
-    assert_eq!(format!("{walked:?}"), "NotThere(Object)");
+    assert_eq!((walked.nodes.len(), walked.end), (0, WalkEnd::Exhausted));
 }
 
 /// A read of the focus with its ancestors: the document's name and role,

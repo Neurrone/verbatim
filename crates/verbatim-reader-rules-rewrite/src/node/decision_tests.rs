@@ -348,12 +348,11 @@ fn a_walk_ends_at_a_hung_window_and_the_listeners_at_an_msaa_one() {
     assert_eq!(stopped, WalkStep::<&str>::End(WalkEnd::Msaa(OTHER)));
 }
 
-/// A parent that cannot be read ends the walk where the chain goes on
-/// from the window above, as NVDA's goes on from a window when an
-/// object's parent fails, unless the subject itself is at its top-level
-/// window with nothing taken, when the read's failure is the walk's.
+/// A step up not answered in time ends the walk, naming the window above,
+/// unless the subject itself is at its top-level window with nothing taken,
+/// when the step's failure is the walk's.
 #[test]
-fn a_failed_parent_read_goes_on_from_the_window_above() {
+fn a_step_up_not_answered_in_time_ends_the_walk_naming_the_window_above() {
     let why = NoAnswer::Failed(AppFailure::TimedOut);
     let above = || Ok::<_, Infallible>(Some(TOP));
     let on = Ok(Some(WalkEnd::ParentFailed {

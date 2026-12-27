@@ -27,7 +27,7 @@ use verbatim_windows_calls::api::uia::TreeStep;
 use super::record::{Record, WalkReads};
 use super::{Answered, OWN_WINDOW, Segment, UNSUPPORTED, Unanswered, missed};
 use crate::arena::{Held, HeldObject, Node};
-use crate::node::{Crossing, Finder, Reached, Relative, WalkStep};
+use crate::node::{Crossing, Finder, PlainNow, Reached, Relative, Taken, WalkStep};
 use crate::platform::{Apis, Call, CallError, CallErrorExt as _, Condition, Platform};
 use crate::run::Found;
 use crate::values::Object;
@@ -125,10 +125,10 @@ impl<P: Apis> Segment<'_, P> {
             Relative::Node(node) => node,
             Relative::Window(window) => {
                 let window = self.finder(platform).plain(window);
-                let Some((window, now)) = given(window, "a path's window has gone")? else {
+                let Some((window, facts)) = given(window, "a path's window has gone")? else {
                     return missed(last);
                 };
-                let plain = Reached::Plain(window, now);
+                let plain = Reached::Plain(window, PlainNow::Read(facts));
                 let node = self.read(platform, plain, reads.always(), found)?;
                 return Ok(Done::PathFrom(ReaderPathAnswer::Node(node)));
             }
@@ -137,6 +137,7 @@ impl<P: Apis> Segment<'_, P> {
             }
         };
         let mut met = WindowsMet::default();
+        let node = Taken::Node(node);
         let record = Record::read(platform, &node, &reads, &mut met)?;
         let node = self.answer_record(platform, node, record, &reads, &mut met, found)?;
         Ok(Done::PathFrom(ReaderPathAnswer::Node(node)))
@@ -158,7 +159,7 @@ impl<P: Apis> Segment<'_, P> {
         let named = given(named, "a controller-for relation names nothing")?;
         let mut nodes = Vec::new();
         let mut met = WindowsMet::default();
-        for node in named.into_iter().flatten() {
+        for node in named.into_iter().flatten().map(Taken::Node) {
             let record = Record::read(platform, &node, &reads, &mut met)?;
             let node = self.answer_record(platform, node, record, &reads, &mut met, found)?;
             nodes.push(of_uia(node)?);
@@ -187,8 +188,11 @@ impl<P: Apis> Segment<'_, P> {
         } else {
             &OWN_WINDOW
         };
-        let start = match self.one_reached(platform, walk.start(), cache)? {
-            Reached::Fetched(start) => start,
+        let (start, from) = match self.one_reached(platform, walk.start(), cache)? {
+            Reached::Fetched(start) => {
+                let from = start.window.process;
+                (Taken::Node(start), from)
+            }
             // A plain window's parents are windows, which Core reads.
             Reached::Plain(window, _) => {
                 let mut finder = self.finder(platform);
@@ -201,15 +205,18 @@ impl<P: Apis> Segment<'_, P> {
                     probes: Vec::new(),
                 }));
             }
-            reached @ (Reached::Node(_) | Reached::Window(_)) => {
-                let mut start = self.fetch(platform, reached)?;
+            Reached::Node(mut start) => {
                 if *include_start {
                     start.refresh(|element| platform.refresh(element, &reads.cache))?;
                 }
-                start
+                let from = start.window.process;
+                (Taken::Node(start), from)
+            }
+            Reached::Window(window) => {
+                let start = self.finder(platform).client_or_plain(&window)?;
+                (start, window.window.process)
             }
         };
-        let from = start.window.process;
         let mut crossing = self.crossing(batch.verdicts());
         let mut before = self.finder(platform).until(&stop.before)?;
         let mut nodes = Vec::new();
@@ -370,6 +377,8 @@ impl<P: Apis> Segment<'_, P> {
             if walk.open.len() > Depth::MAX.get() {
                 break PartEnd::Stopped(StopWhy::TooDeep);
             }
+            let under = node.clone();
+            let node = Taken::Node(node);
             let record = Record::read(platform, &node, &walk.reads, &mut met);
             let Some(mut record) = given(record, "a walk's child gone as it was read")? else {
                 continue;
@@ -385,7 +394,7 @@ impl<P: Apis> Segment<'_, P> {
                 Some(_) | None => false,
             };
             let answered =
-                self.answer_record(platform, node.clone(), record, &walk.reads, &mut met, found)?;
+                self.answer_record(platform, node, record, &walk.reads, &mut met, found)?;
             nodes.push(TreeNode {
                 node: answered,
                 parent,
@@ -393,7 +402,7 @@ impl<P: Apis> Segment<'_, P> {
             let place = walk.count()?;
             let deepest = walk.levels.depth().map(Depth::get);
             if enters && deepest.is_none_or(|depth| walk.open.len() < depth) {
-                walk.open.push(Level::under(node, Some(place)));
+                walk.open.push(Level::under(under, Some(place)));
             }
             if pauses {
                 break PartEnd::Paused(PauseWhy::Matched);
@@ -441,15 +450,20 @@ impl<P: Apis> Segment<'_, P> {
     fn answer_record(
         &mut self,
         platform: &mut Platform<P>,
-        node: Node<P>,
+        node: Taken<P>,
         record: Record,
         reads: &WalkReads,
         met: &mut WindowsMet,
         found: &mut Found,
     ) -> Answered<ReaderNodeAnswer<NodeRef>> {
         let values = record.answer(platform, &node, reads, met)?;
-        let window = node.window.clone();
-        Ok(self.answer_node(HeldObject::Node(node), window, values, found))
+        Ok(match node {
+            Taken::Node(node) => {
+                let window = node.window.clone();
+                self.answer_node(HeldObject::Node(node), window, values, found)
+            }
+            Taken::Plain(window, _) => self.read_plain(window, values, found),
+        })
     }
 }
 

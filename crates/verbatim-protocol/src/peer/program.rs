@@ -120,7 +120,8 @@ pub enum ServedBy {
     /// or one that has ended: no reader serves a request on the node.
     Unreadable,
     /// No program serves it: a window read as NVDA's plain `Window`, from
-    /// Windows' facts alone, by the focus listener's plain slot.
+    /// Windows' facts alone, by the focus listener's plain slot, or by an
+    /// outpost that could not fetch the window's own object.
     /// Whether it is the desktop's is its class's,
     /// `#32769`, which its read gives.
     Plain,

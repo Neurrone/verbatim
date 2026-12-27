@@ -110,7 +110,8 @@ pub enum ReaderPathAnswer<R: Slot> {
 /// An [`Ancestors::Raw`](super::walk::Ancestors::Raw)'s answer.
 #[derive(Debug, Serialize, Deserialize, NamesIds)]
 pub struct ReaderCrossingWalkAnswer {
-    /// The nodes, nearest first.
+    /// The nodes, nearest first: a window whose own MSAA object could not be
+    /// fetched among them, as NVDA's plain `Window`.
     pub nodes: Vec<ReaderNodeAnswer<NodeRef>>,
     /// Where the walk ended.
     pub end: ReaderCrossingWalkEnd,
@@ -163,13 +164,14 @@ crossing_end! {
         /// At a window below the process boundary: the chain goes on by plain
         /// windows.
         ProcessBoundary,
-        /// At a parent read that has no answer, so; the chain goes on from
-        /// this window's object, `None` when the walk found no window to go
-        /// on from.
+        /// At a step up that has no answer, so, where the walk does not go on
+        /// by window: the application did not answer in time, or the window
+        /// above went as it was read. It names the window above the last
+        /// node's, `None` when there is none.
         ParentFailed {
-            /// Why the parent read has no answer.
+            /// Why the step has no answer.
             why: NoAnswer,
-            /// The window to go on from.
+            /// The window above.
             from: Option<WindowHandle>,
         },
         /// At a plain window, whose parents Core reads by window: the chain

@@ -14,6 +14,7 @@ use verbatim_protocol::peer::AppFailure;
 use verbatim_protocol::peer::walk::StepMove;
 use verbatim_windows_calls::api::msaa::NavDir;
 use verbatim_windows_calls::api::uia::UiaPropertyId;
+use verbatim_windows_calls::gone::RPC_E_CALL_CANCELED;
 
 use super::choice::Api;
 use super::{Crossing, Finder, Parent, ROLE_WINDOW, Relative, client_ids};
@@ -55,7 +56,9 @@ impl<P: Apis> Parent<P> {
         match self {
             Self::Node(node) => Some(Relative::Node(node)),
             Self::Top => None,
-            Self::Desktop(window) | Self::Plain(window) => Some(Relative::Window(window)),
+            Self::Desktop(window) | Self::Plain(window) | Self::Unread(window) => {
+                Some(Relative::Window(window))
+            }
             Self::Msaa(window) => Some(Relative::Msaa(window)),
         }
     }
@@ -77,10 +80,13 @@ pub(super) const fn navigation(step: StepMove) -> Option<NavDir> {
 /// # Errors
 ///
 /// A refused call, which ends the step, a defect, a replay's miss, and a call
-/// that timed out, whose application answers no later one either.
-fn given<T>(call: Call<T>, taken: &'static str) -> Call<Option<T>> {
+/// the application did not answer in time, since it answers no later one
+/// either: UI Automation's time-out, and a call cancelled as its worker was
+/// given up, which is how an MSAA call that hangs ends.
+pub(super) fn given<T>(call: Call<T>, taken: &'static str) -> Call<Option<T>> {
     match call {
         Ok(answer) => Ok(Some(answer)),
+        Err(error) if error.code() == Some(RPC_E_CALL_CANCELED) => Err(error),
         Err(
             error @ (CallError::Gone(_)
             | CallError::Failed(AppFailure::Unreadable | AppFailure::Code(_))),

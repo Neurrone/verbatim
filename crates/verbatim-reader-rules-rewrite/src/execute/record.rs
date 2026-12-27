@@ -11,7 +11,8 @@ use verbatim_protocol::peer::{AppFailure, Matcher, NodeApi, NodeRef, PropertyRea
 use verbatim_windows_calls::api::uia::UiaPropertyId;
 
 use super::Answered;
-use crate::arena::{self, Node};
+use crate::arena;
+use crate::node::Taken;
 use crate::platform::{Apis, Call, Platform};
 use crate::values::{self, Source, WindowsMet, cache_for};
 
@@ -62,22 +63,42 @@ impl Record {
     /// `node`, its `always` set read.
     pub(crate) fn read<P: Apis>(
         platform: &mut Platform<P>,
-        node: &Node<P>,
+        node: &Taken<P>,
         reads: &WalkReads,
         met: &mut WindowsMet,
     ) -> Call<Self> {
-        let source = Source::Object(node.object(), &reads.reads.always);
         Ok(Self {
-            api: arena::api(node),
-            values: values::read_among(platform, node.window.handle, source, met)?,
+            api: match node {
+                Taken::Node(node) => arena::api(node),
+                Taken::Plain(..) => NodeApi::Window,
+            },
+            values: Self::values(platform, node, &reads.reads.always, met)?,
         })
+    }
+
+    /// `set` read of `node`, a plain window's from its facts.
+    fn values<P: Apis>(
+        platform: &mut Platform<P>,
+        node: &Taken<P>,
+        set: &ReadSet<NodeRef>,
+        met: &mut WindowsMet,
+    ) -> Call<PropertyReads> {
+        match node {
+            Taken::Node(node) => {
+                let source = Source::Object(node.object(), set);
+                values::read_among(platform, node.window.handle, source, met)
+            }
+            Taken::Plain(window, facts) => {
+                values::read_plain(platform, window.handle, facts, set.commons())
+            }
+        }
     }
 
     /// Reads of `set` what has not been read yet.
     fn add<P: Apis>(
         &mut self,
         platform: &mut Platform<P>,
-        node: &Node<P>,
+        node: &Taken<P>,
         set: &ReadSet<NodeRef>,
         met: &mut WindowsMet,
     ) -> Call<()> {
@@ -85,8 +106,7 @@ impl Record {
         missing.retain(|id| self.values.answer(*id).is_none());
         if !missing.is_empty() {
             let missing = ReadSet::of(&missing);
-            let source = Source::Object(node.object(), &missing);
-            let read = values::read_among(platform, node.window.handle, source, met)?;
+            let read = Self::values(platform, node, &missing, met)?;
             self.values.0.extend(read.0);
         }
         Ok(())
@@ -97,7 +117,7 @@ impl Record {
     pub(crate) fn holds<P: Apis>(
         &mut self,
         platform: &mut Platform<P>,
-        node: &Node<P>,
+        node: &Taken<P>,
         matcher: &Matcher,
         met: &mut WindowsMet,
     ) -> Answered<bool> {
@@ -117,7 +137,7 @@ impl Record {
     pub(crate) fn answer<P: Apis>(
         mut self,
         platform: &mut Platform<P>,
-        node: &Node<P>,
+        node: &Taken<P>,
         reads: &WalkReads,
         met: &mut WindowsMet,
     ) -> Answered<PropertyReads> {
