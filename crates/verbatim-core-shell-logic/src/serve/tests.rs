@@ -83,6 +83,8 @@ struct Recording {
     wakes: Vec<Input>,
     /// Whether what it saw includes each view published.
     publishes: bool,
+    /// When each wait was to end by itself, the first first.
+    dues: Vec<Option<Wake>>,
 }
 
 impl super::sealed::Sealed for Recording {}
@@ -163,8 +165,9 @@ impl Shell for Recording {
 impl Waits for Recording {
     fn between<D: Steps>(&mut self, _: &D) {}
 
-    fn wait(&mut self, _due: Option<Wake>) -> std::io::Result<Untaken<Woke>> {
+    fn wait(&mut self, due: Option<Wake>) -> std::io::Result<Untaken<Woke>> {
         self.seen.push(Seen::Waited);
+        self.dues.push(due);
         self.wakes
             .pop()
             .map(came)
@@ -296,6 +299,20 @@ fn the_listeners_launch_is_applied_before_the_first_wait() {
         "{:?}",
         shell.seen
     );
+}
+
+/// Core's first wait ends by itself when the reducer it started is first due,
+/// so that a child that never answers is noticed with nothing else to wake
+/// Core.
+#[test]
+fn the_first_wait_ends_when_the_reducer_is_first_due() {
+    let mut reducer = turns::a_reducer();
+    let mut shell = Recording::default();
+    let ended = started(|turn| serve(&mut reducer, &mut shell, turn));
+    assert!(matches!(ended, Ended::WaitFailed(_)), "{ended:?}");
+    let due = reducer.next_due();
+    assert!(due.is_some());
+    assert_eq!(shell.dues, [due]);
 }
 
 /// A script whose first step sends a request with a window, which the

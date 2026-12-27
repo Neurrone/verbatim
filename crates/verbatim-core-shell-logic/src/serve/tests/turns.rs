@@ -88,7 +88,7 @@ impl Steps for Noted {
     }
 }
 
-fn a_reducer() -> Reducer {
+pub(super) fn a_reducer() -> Reducer {
     Reducer::new(
         Time(1_000),
         verbatim_config::Settings::default(),
