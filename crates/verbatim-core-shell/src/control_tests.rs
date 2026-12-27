@@ -379,6 +379,7 @@ fn an_outposts_end_reaches_an_event_subscriber() {
         .apply(
             Effect::OutpostEnded(program, end),
             crate::tests::now(),
+            None,
             &by(),
             &mut inline,
         )
@@ -639,7 +640,7 @@ fn an_error_logged_plays_the_error_sound_on_cores_thread() {
     let plays = |effect: &Effect| matches!(effect, Effect::Play(Earcon::Error, _));
     for effect in effects.into_iter().filter(plays) {
         shell
-            .apply(effect, crate::tests::now(), &by(), &mut Vec::new())
+            .apply(effect, crate::tests::now(), None, &by(), &mut Vec::new())
             .expect("Core goes on");
     }
     assert_eq!(*noted.lock().expect("noted"), ["play Error listener-1.1:7"]);
@@ -704,7 +705,7 @@ fn a_line_written_making_an_effect_shows_its_trace() {
     for effect in effects {
         let ((), lines) = logged(|| {
             shell
-                .apply(effect, crate::tests::now(), &by(), &mut Vec::new())
+                .apply(effect, crate::tests::now(), None, &by(), &mut Vec::new())
                 .expect("Core goes on");
         });
         let traces: Vec<_> = lines.iter().map(|line| line.trace).collect();

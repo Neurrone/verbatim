@@ -13,7 +13,7 @@ use verbatim_model::synth::{
 };
 use verbatim_model::{ShownValue, TraceId};
 use verbatim_protocol::peer::{EventKind, RequestNumber};
-use verbatim_settings::ConfigValue;
+use verbatim_settings::{ConfigValue, SoundVolume};
 
 use super::{Settings, Wrote};
 use crate::machinery::commands::Pressed;
@@ -190,6 +190,10 @@ impl SpeechSettings {
     }
 }
 
+/// The setting that is a synthesizer's volume, by the name every synthesizer
+/// gives it (NVDA's `VolumeSetting`, `nvda/source/synthDriverHandler.py` 179).
+const VOLUME: &str = "volume";
+
 impl Runs {
     fn answered(&self, id: &SettingId) -> Option<&RingSetting> {
         self.answered.iter().find(|setting| setting.which() == id)
@@ -243,6 +247,33 @@ impl crate::Core {
                 let settings = runs.answered.iter();
                 settings.map(|setting| runs.as_wanted(setting)).collect()
             }
+        }
+    }
+}
+
+impl crate::Core {
+    /// The running synthesizer's volume, which sounds may follow
+    /// (`verbatim_settings::SoundSettings::heard_at`): none while none runs yet,
+    /// or where it has no such setting, as NVDA has none then
+    /// (`nvda/source/nvwave.py` 461 to 465).
+    ///
+    /// It is the one last asked, as [`ring_settings`](Self::ring_settings)
+    /// gives it, not the one last answered: NVDA's ring sets the synthesizer's
+    /// volume at once, and speech gives the host the new value before the words
+    /// said after it, so a sound among them is as loud as they are. One that
+    /// speech answers it did not take is the answered one again from then.
+    ///
+    /// One that a restart dropped is not told, so sounds follow the older value
+    /// until the next answer.
+    #[must_use]
+    pub fn voice_volume(&self) -> Option<SoundVolume> {
+        let SpeechSettings::Runs(runs) = &self.reducer.speech_settings else {
+            return None;
+        };
+        let volume = runs.answered.iter().find(|it| it.which().0 == VOLUME)?;
+        match runs.as_wanted(volume) {
+            RingSetting::Number { value, .. } => Some(SoundVolume::new(value.into())),
+            RingSetting::Choice { .. } | RingSetting::Switch { .. } => None,
         }
     }
 }

@@ -174,6 +174,10 @@ pub const SETTINGS: &[(&str, Against)] = &[
     ("speech.synth_settings", Against::Own),
     ("audio.output_device", same("audio.outputDevice")),
     ("audio.sound_volume", same("audio.soundVolume")),
+    (
+        "audio.sound_volume_follows_voice",
+        same("audio.soundVolumeFollowsVoice"),
+    ),
     ("audio.awake_seconds", same("audio.audioAwakeTime")),
     (
         "reader.speak_typed_characters",

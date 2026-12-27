@@ -38,7 +38,7 @@ fn say(id: CallerUtteranceId, text: &str, began: Began) -> Effect {
 fn apply(shell: &mut CoreShell<NoWindows, Noting>, effect: Effect) {
     let mut inline = Vec::new();
     let now = crate::tests::now();
-    let applied = shell.apply(effect, now, &by(), &mut inline);
+    let applied = shell.apply(effect, now, None, &by(), &mut inline);
     applied.expect("Core goes on");
     assert!(inline.is_empty(), "{inline:?}");
 }
@@ -209,7 +209,7 @@ fn an_entrys_start_reaches_an_event_subscriber() {
         );
         let mut inline = Vec::new();
         shell
-            .apply(effect, crate::tests::now(), &by(), &mut inline)
+            .apply(effect, crate::tests::now(), None, &by(), &mut inline)
             .expect("Core goes on");
         assert!(inline.is_empty());
         assert_eq!(

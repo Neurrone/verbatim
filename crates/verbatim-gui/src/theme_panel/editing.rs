@@ -157,9 +157,11 @@ impl ThemePanel {
     }
 
     /// The sound volume slider moved: the new volume applies at once, and
-    /// a short sample plays at it.
+    /// a short sample plays as sounds then do: at it, unless they follow the
+    /// voice.
     pub(crate) fn set_volume(&mut self, volume: i32) {
-        self.settings.volume = verbatim_config::SoundVolume::new(volume.clamp(0, 100).into());
+        self.settings.sounds.volume =
+            verbatim_config::SoundVolume::new(volume.clamp(0, 100).into());
         self.host.set_settings(self.settings);
         let theme = self.current().theme;
         match Sound::tone(SAMPLE_TONE.frequency_hz, SAMPLE_TONE.duration_ms) {
@@ -168,7 +170,8 @@ impl ThemePanel {
                 verbatim_config::sound_gain(
                     &theme,
                     &IndicationSetting::default(),
-                    self.settings.volume,
+                    self.settings.sounds,
+                    self.host.voice_volume(),
                 ),
             ),
             Err(error) => log::warning!(

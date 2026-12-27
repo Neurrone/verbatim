@@ -33,8 +33,8 @@ use std::sync::Arc;
 use verbatim_audio::Sound;
 use verbatim_config::themes::{self, LoadedTheme, ThemeError};
 use verbatim_config::{
-    Indication, IndicationCategory, IndicationSetting, Presentation, SoundSource, SoundVolume,
-    Theme, ThemeOptions, Tone,
+    Indication, IndicationCategory, IndicationSetting, Presentation, SoundSettings, SoundSource,
+    SoundVolume, Theme, ThemeOptions, Tone,
 };
 use verbatim_i18n::messages::{self, ThemeLabels};
 use verbatim_log::{self as log, Category};
@@ -51,8 +51,8 @@ use list::{Configured, ThemeList};
 pub struct PageSettings {
     /// Those that go with the theme.
     pub options: ThemeOptions,
-    /// The volume of sounds, of the `[audio]` section.
-    pub volume: SoundVolume,
+    /// How loud sounds are, of the `[audio]` section.
+    pub sounds: SoundSettings,
 }
 
 /// What the Theme page needs from the rest of Verbatim: where themes live,
@@ -73,6 +73,9 @@ pub trait ThemeHost: Send + Sync {
     /// Saves `id` as the configuration's theme, and `settings`; a failed
     /// write is the saver's to report.
     fn persist(&self, id: &str, settings: PageSettings);
+    /// The running synthesizer's volume as Core knows it now, by which sounds
+    /// may play: none where none runs, or it has no volume.
+    fn voice_volume(&self) -> Option<SoundVolume>;
     /// Plays `sound` at once at `gain`, 1.0 for as recorded.
     fn play(&self, sound: &Sound, gain: f32);
     /// The trace of something the user asks of the panel.
@@ -227,7 +230,7 @@ impl ThemePanel {
             description_label: labels.description.clone(),
             description: self.description(&current),
             volume_label: labels.sound_volume.clone(),
-            volume: i32::from(self.settings.volume.get()),
+            volume: i32::from(self.settings.sounds.volume.get()),
             say_all_name: accessible_name(&labels.sounds_during_say_all),
             say_all_label: labels.sounds_during_say_all.clone(),
             say_all: self.settings.options.sounds_during_say_all,

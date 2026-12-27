@@ -90,6 +90,18 @@ Verbatim plays on the same device in each case, and goes on from where it stoppe
 
 **Pending** (Claude, 2026-12-27).
 
+### Sounds that follow the voice's volume
+
+With "Volume of NVDA sounds follows voice volume" on, NVDA reads the synthesizer's volume as each sound is played (`_setVolumeFromConfig`, `nvwave.py` 456 to 466). The start sound is played before a synthesizer is loaded and the exit sound of a quit after it is ended, so both keep the sounds' own volume (`core.py` 737 to 741, 1128 and 1138 to 1145).
+
+Verbatim does the same with "sound volume follows voice", but for three cases:
+
+- a sound within an utterance is as loud as the volume was when the utterance was given to speech, not when its place is reached. The ring's keys cut speech, so the two differ only for an utterance given between the key and its command;
+- Verbatim goes on while its synthesizer starts, where NVDA waits for it. An error sound in that time keeps the sounds' own volume;
+- a restart of a crashed synthesizer may drop the volume that it crashed with. Sounds keep to that volume until the next change of a setting of the voice, though the voice is back at the synthesizer's own. In NVDA such a crash ends NVDA.
+
+**Pending** (Claude, 2026-12-27).
+
 ### The audio device kept awake
 
 NVDA keeps the device awake after speech with a second player of silence (`SilencePlayer`, `nvdaHelper/local/wasapi.cpp` 723 to 836). When the default device changes in that time, or the chosen one returns, the player goes on in the new one (`feed`, 375 to 402), which is then awake before anything is said on it.

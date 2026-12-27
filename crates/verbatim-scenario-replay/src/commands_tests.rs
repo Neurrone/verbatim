@@ -7,7 +7,7 @@ use std::rc::Rc;
 use serde_json::json;
 use verbatim_audio::Sound;
 use verbatim_config::{
-    Indication, IndicationSetting, Presentation, SoundSource, SoundVolume, Theme, ThemeOptions,
+    Indication, IndicationSetting, Presentation, SoundSettings, SoundSource, Theme, ThemeOptions,
 };
 use verbatim_core_shell_logic::speech::UNPLAYED;
 use verbatim_model::{
@@ -61,7 +61,12 @@ fn log(steps: &[Step]) -> Vec<String> {
         theme.indications.insert(sounded, sounds.clone());
     }
     let sound = |_: &str| Some(Sound::tone(440, 1));
-    let theme = ActiveTheme::new(theme, sound, ThemeOptions::default(), SoundVolume::new(100));
+    let theme = ActiveTheme::new(
+        theme,
+        sound,
+        ThemeOptions::default(),
+        SoundSettings::default(),
+    );
     let mut renderer = Renderer::new(theme, None);
     let trace: TraceId = "core-1:1".parse().unwrap();
 
@@ -81,7 +86,7 @@ fn log(steps: &[Step]) -> Vec<String> {
                     UtteranceSegment::text(WORDS),
                 ];
                 let id = UtteranceId(id).caller().unwrap();
-                let handed = renderer.say(id, segments, (KeySeq::new(1), trace));
+                let handed = renderer.say(id, segments, (KeySeq::new(1), trace), None);
                 let content = ToSpeech::Say(Box::new(Say {
                     handed,
                     measured: None,
@@ -113,7 +118,7 @@ fn log(steps: &[Step]) -> Vec<String> {
                 .observe(|| Recorded::of(what, &json!({"utterance": id})).map(Observed::Speech)),
             Started => assert!(
                 renderer
-                    .event(Earcon::Start, trace, &events)
+                    .event(Earcon::Start, trace, None, &events)
                     .sound
                     .is_some()
             ),

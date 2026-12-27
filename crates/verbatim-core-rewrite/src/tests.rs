@@ -50,6 +50,7 @@ mod suggestions;
 mod synth_settings_ring;
 mod things;
 mod traces;
+mod voice_volume;
 
 use verbatim_model::Pid;
 use verbatim_protocol::peer::{ProcessRun, fixtures};

@@ -189,7 +189,7 @@ fn now() -> Time {
 fn apply(shell: &mut CoreShell<Hung, Detached>, effect: Effect) -> Vec<Input> {
     let mut inline = Vec::new();
     shell
-        .apply(effect, now(), &by(), &mut inline)
+        .apply(effect, now(), None, &by(), &mut inline)
         .expect("Core goes on");
     inline
 }
@@ -212,6 +212,10 @@ impl verbatim_core_shell::Steps for NoKeys {
     }
 
     fn hook_view(&self) -> Option<verbatim_model::HookForeground> {
+        None
+    }
+
+    fn voice_volume(&self) -> Option<verbatim_config::SoundVolume> {
         None
     }
 

@@ -159,7 +159,7 @@ fn asking(request: RequestNumber, synths: &[&str]) -> ToSpeech {
 /// Core's utterance `id` of `text`, on the trace 17 and measured from a key.
 fn say(id: CallerUtteranceId, text: &str) -> ToSpeech {
     let words = vec![UtteranceSegment::text(text)];
-    let handed = Renderer::builtin().say(id, words, (KeySeq::new(1), trace(17)));
+    let handed = Renderer::builtin().say(id, words, (KeySeq::new(1), trace(17)), None);
     let cause = Cause::new(trace(17), Began::Key(Time(5_000_000)), Time(5_000_100));
     let ran = (Time(5_000_100), Time(5_000_100));
     let unsaid =
@@ -289,7 +289,7 @@ fn exits_by_sound(frames: usize) -> Renderer {
     let mono = verbatim_audio::PcmFormat::mono(verbatim_audio::MIX.sample_rate);
     let sound = |_: &str| Some(verbatim_audio::Sound::from_pcm(mono, vec![LOUD; frames]));
     let options = verbatim_config::ThemeOptions::default();
-    let volume = verbatim_config::SoundVolume::new(100);
+    let volume = verbatim_config::SoundSettings::default();
     Renderer::new(ActiveTheme::new(theme, sound, options, volume), None)
 }
 
@@ -303,11 +303,11 @@ fn an_exit_waits_for_its_sounds_end_which_plays_at_its_lines_volume() {
     let memory = memory();
     let mut rig = Rig::start(memory.recorder, Some(wav.clone()));
     let (_client, frames) = subscribed(&rig.pipe);
-    let earlier = exits_by_sound(480).event(Earcon::Exit, TRACE, &by());
+    let earlier = exits_by_sound(480).event(Earcon::Exit, TRACE, None, &by());
     let mut renderer = exits_by_sound(SOUND_FRAMES);
     // Its own number, which the earlier one has not.
-    let _ = renderer.event(Earcon::Exit, TRACE, &by());
-    let exit = renderer.event(Earcon::Exit, TRACE, &by());
+    let _ = renderer.event(Earcon::Exit, TRACE, None, &by());
+    let exit = renderer.event(Earcon::Exit, TRACE, None, &by());
     let (earlier, exit) = (earlier.sound.expect("one"), exit.sound.expect("one"));
     let gain = f64::from(exit.cue().gain);
     assert!(gain < 0.9, "it is quieter than its file: {gain}");
@@ -393,7 +393,9 @@ fn an_events_sound_the_mixer_refuses_is_told_and_not_waited_for() {
         .start()
         .expect("a mixer");
     drop(std::mem::replace(&mut rig.speech._mixer, stopped));
-    let sound = exits_by_sound(480).event(Earcon::Exit, TRACE, &by()).sound;
+    let sound = exits_by_sound(480)
+        .event(Earcon::Exit, TRACE, None, &by())
+        .sound;
     let sound = sound.expect("a sound");
     // Told of its end, though it is not waited for.
     let (told, ended) = channel();
@@ -426,7 +428,9 @@ fn an_exit_waits_for_its_words_end() {
     let memory = memory();
     let mut rig = Rig::start(memory.recorder, None);
     rig.apply(&["espeak"]);
-    let words = Renderer::builtin().event(Earcon::Exit, TRACE, &by()).words;
+    let words = Renderer::builtin()
+        .event(Earcon::Exit, TRACE, None, &by())
+        .words;
     let words = words.expect("the exit's words");
     rig.speech.await_events();
     rig.speech.hand(

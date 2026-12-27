@@ -102,11 +102,16 @@
   `{0.0.0.00000000}.{2f3b1c8e-0d4a-4b7e-9a61-5c0e7d1f2a34}`. While the ID names
   no device that is there, the default one is played on, with no warning. It is
   read as Verbatim starts.
-  `sound_volume`, a `SoundVolume`, is their volume relative to speech, from
-  0 to 100, 100 by default. Speech has no volume here: each synthesizer has
+  `sound_volume`, a `SoundVolume`, is the sounds' volume, from 0 to 100
+  percent of how loud each is recorded, 100 by default. Speech has no volume here: each synthesizer has
   its own, among its settings, and no volume is over both. A `sound_volume`
   in `[theme]` is ignored without a warning, like any key no field names, and
   the next save leaves it out.
+  `sound_volume_follows_voice`, off by default, is NVDA's "Volume of NVDA
+  sounds follows voice volume": sounds are as loud as the running
+  synthesizer's volume says, and `sound_volume` counts only while there is
+  none to follow: before a synthesizer runs, with one that has no volume, and
+  for the exit sound.
   `awake_seconds`, an `AwakeSeconds`, is how long the audio device is kept
   awake after the last sound, from 0 to 3600 seconds, 30 by default, as NVDA's
   "Time to keep audio device awake after speech"; with 0 it never is. It is

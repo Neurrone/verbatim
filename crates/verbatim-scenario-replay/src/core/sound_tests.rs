@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use verbatim_audio::Sound;
 use verbatim_config::{
-    Indication, IndicationSetting, Presentation, SoundSource, SoundVolume, Theme, ThemeOptions,
+    Indication, IndicationSetting, Presentation, SoundSettings, SoundSource, Theme, ThemeOptions,
 };
 use verbatim_core_rewrite::Effect;
 use verbatim_core_shell_logic::outside::Outside as _;
@@ -94,7 +94,12 @@ fn renderer(indication: Indication, by: By) -> Renderer {
     }
     let sound = |_: &str| Some(Sound::tone(by.tone, 1));
     Renderer::new(
-        ActiveTheme::new(theme, sound, ThemeOptions::default(), SoundVolume::new(100)),
+        ActiveTheme::new(
+            theme,
+            sound,
+            ThemeOptions::default(),
+            SoundSettings::default(),
+        ),
         None,
     )
 }
@@ -114,7 +119,7 @@ const fn unmeasured(handed: verbatim_speech::Handed) -> Say {
 fn said(renderer: &Renderer, content: SegmentContent) -> Say {
     let segments = vec![UtteranceSegment::new(content), UtteranceSegment::text("it")];
     let key = KeySeq::new(1);
-    unmeasured(renderer.say(CallerUtteranceId::FIRST, segments, (key, trace())))
+    unmeasured(renderer.say(CallerUtteranceId::FIRST, segments, (key, trace()), None))
 }
 
 /// The verdict on a replay that reports `done`, rendered by `with`, over a
@@ -129,7 +134,10 @@ fn judged(it: Given, recorded: &[Given], (done, with): (&[Given], By)) -> Verdic
         recorder.input();
         for each in of {
             let words = match each.cause() {
-                Cause::Event(earcon) => renderer.event(earcon, trace(), &by).words.map(unmeasured),
+                Cause::Event(earcon) => renderer
+                    .event(earcon, trace(), None, &by)
+                    .words
+                    .map(unmeasured),
                 Cause::Span(content) => Some(said(&renderer, content)),
             };
             if let Some(words) = words {
@@ -177,7 +185,7 @@ fn does(core: &mut Core, it: Given) {
             let play = Effect::Play(earcon, trace());
             let applied = core
                 .shell
-                .apply(play, Time(0), &core.turns, &mut Vec::new());
+                .apply(play, Time(0), None, &core.turns, &mut Vec::new());
             assert!(applied.is_ok(), "{applied:?}");
         }
         Cause::Span(content) => {

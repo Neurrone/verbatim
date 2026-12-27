@@ -61,6 +61,10 @@ impl Steps for Noted {
         self.reducer.hook_view()
     }
 
+    fn voice_volume(&self) -> Option<verbatim_config::SoundVolume> {
+        self.reducer.voice_volume()
+    }
+
     fn key(&self, hooked: &HookedKey) -> Vec<Input> {
         Steps::key(&self.reducer, hooked)
     }

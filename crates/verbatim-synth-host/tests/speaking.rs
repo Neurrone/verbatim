@@ -417,6 +417,7 @@ impl Rig {
             UtteranceId(id).caller().expect("an id of Core's"),
             vec![UtteranceSegment::text(text)],
             (KeySeq::new(key), TRACE),
+            None,
         );
         self.post(ToSpeech::Say(Box::new(Say {
             handed,

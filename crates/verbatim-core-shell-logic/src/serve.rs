@@ -10,6 +10,7 @@ use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::panic::AssertUnwindSafe;
 
+use verbatim_config::SoundVolume;
 use verbatim_core_rewrite::commands;
 use verbatim_core_rewrite::{
     Committed, Effect, Exit, Input, QueueReport, Reducer, Saved, Spent, Status, Stepped, Unsaved,
@@ -55,6 +56,10 @@ pub trait Steps {
     /// [`Steps::next_due`] is.
     fn hook_view(&self) -> Option<HookForeground>;
 
+    /// The running synthesizer's volume, which the sounds of a step's effects
+    /// may follow, read the same way: none where there is none.
+    fn voice_volume(&self) -> Option<SoundVolume>;
+
     /// What a key the keyboard hook decided comes to in inputs, its gesture
     /// resolved against the records as they are now, when the key is taken
     /// to be stepped next (ADR 0003, "Keys and commands").
@@ -93,6 +98,10 @@ impl Steps for Reducer {
 
     fn hook_view(&self) -> Option<HookForeground> {
         Self::hook_view(self)
+    }
+
+    fn voice_volume(&self) -> Option<SoundVolume> {
+        self.core().voice_volume()
     }
 
     fn key(&self, hooked: &HookedKey) -> Vec<Input> {
@@ -137,7 +146,8 @@ pub trait Shell: sealed::Sealed {
     fn publish(&mut self, view: Option<HookForeground>, by: &impl Hands);
 
     /// Applies one effect of the step made at `now`, what it hands on to
-    /// other threads by `by`, the step's turn. An effect whose result
+    /// other threads by `by`, the step's turn. `voice` is the synthesizer's
+    /// volume after the step ([`Steps::voice_volume`]). An effect whose result
     /// is known at once puts its input on `inline`, to be stepped after the
     /// rest of its list.
     ///
@@ -148,6 +158,7 @@ pub trait Shell: sealed::Sealed {
         &mut self,
         effect: Effect,
         now: Time,
+        voice: Option<SoundVolume>,
         by: &impl Sends,
         inline: &mut Vec<Input>,
     ) -> Result<(), Self::Exited>;
@@ -192,10 +203,11 @@ impl<O: Outside> Shell for O {
         &mut self,
         effect: Effect,
         now: Time,
+        voice: Option<SoundVolume>,
         by: &impl Sends,
         inline: &mut Vec<Input>,
     ) -> Result<(), O::Exited> {
-        effects::apply(self, effect, now, by, inline)
+        effects::apply(self, effect, now, voice, by, inline)
     }
 
     fn take<D: Steps>(
@@ -528,9 +540,10 @@ where
         let (stepped, now) = reducer.step(input, turn)?;
         let (effects, end) = stepped.into_parts();
         shell.publish(reducer.hook_view(), &*turn);
+        let voice = reducer.voice_volume();
         let mut inline = Vec::new();
         for effect in effects {
-            shell.apply(effect, now, &*turn, &mut inline)?;
+            shell.apply(effect, now, voice, &*turn, &mut inline)?;
         }
         if let Some(exit) = end {
             return Err(exit.into());

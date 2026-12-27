@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use verbatim_audio::Sound;
-use verbatim_config::Indication;
+use verbatim_config::{Indication, SoundVolume};
 use verbatim_i18n::{
     FluentLanguageLoader, cell_column, cell_row, character_description, character_name,
     format_text, level, message_text, negated_state_name, phrase_text, position_in_set, role_name,
@@ -48,12 +48,14 @@ impl ActiveTheme {
         &self,
         utterance: &Utterance,
         id: UtteranceId,
+        voice: Option<SoundVolume>,
         loader: &FluentLanguageLoader,
     ) -> SpeechSequence {
         let mut out = Output {
             sounds: !utterance.say_all || self.options().sounds_during_say_all,
             items: Vec::new(),
             parts: Vec::new(),
+            voice,
             loader,
         };
         for segment in &utterance.segments {
@@ -97,6 +99,8 @@ struct Output<'a> {
     /// Whether indications may play their sounds: not while say-all reads
     /// with "play sounds during say all" off.
     sounds: bool,
+    /// The synthesizer's volume, which sounds may follow.
+    voice: Option<SoundVolume>,
     /// The words' language.
     loader: &'a FluentLanguageLoader,
 }
@@ -153,7 +157,7 @@ impl Output<'_> {
         let Some(own) = spoken_form(content, language, self.loader) else {
             return;
         };
-        let decision = active.decide(indication, self.sounds);
+        let decision = active.decide(indication, self.sounds, self.voice);
         // An error's or a link's sound marks where it starts, not where it
         // ends.
         let ending = matches!(
@@ -183,7 +187,7 @@ impl Output<'_> {
     /// if any), preceded by its sound when it plays one, and as it is
     /// otherwise. The letter itself is content, so it is always spoken.
     fn capital(&mut self, active: &ActiveTheme, letter: String) {
-        let decision = active.decide(Indication::Capital, self.sounds);
+        let decision = active.decide(Indication::Capital, self.sounds, self.voice);
         if let Some((_, sound)) = decision.sound {
             self.sound(Indication::Capital, sound, decision.gain);
         }

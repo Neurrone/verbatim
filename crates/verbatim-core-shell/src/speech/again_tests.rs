@@ -72,7 +72,7 @@ fn run() -> Log {
         mark,
         UtteranceSegment::text("after"),
     ];
-    let handed = Renderer::builtin().say(next(), marked, (KeySeq::new(1), trace(17)));
+    let handed = Renderer::builtin().say(next(), marked, (KeySeq::new(1), trace(17)), None);
     let measured = None;
     let marked = ToSpeech::Say(Box::new(Say { handed, measured }));
     for waits in [marked, say(next(), "second"), say(next(), "third")] {
@@ -99,7 +99,7 @@ fn run() -> Log {
     started(spoken);
     let fresh = |id, text: &str| {
         let words = vec![UtteranceSegment::text(text)];
-        let handed = Renderer::builtin().say(id, words, (KeySeq::new(3), trace(18)));
+        let handed = Renderer::builtin().say(id, words, (KeySeq::new(3), trace(18)), None);
         ToSpeech::Say(Box::new(Say {
             handed,
             measured: None,
@@ -143,7 +143,9 @@ fn run() -> Log {
     ended(&mut rig);
 
     rig.speech.await_events();
-    let sound = exits_by_sound(4_800).event(Earcon::Exit, TRACE, &by).sound;
+    let sound = exits_by_sound(4_800)
+        .event(Earcon::Exit, TRACE, None, &by)
+        .sound;
     rig.speech.play(&sound.expect("a sound"));
     assert!(rig.speech.heard(crate::tests::instant() + BOUND));
     memory.log().expect("the loader takes it")

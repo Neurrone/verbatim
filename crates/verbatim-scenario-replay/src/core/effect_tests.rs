@@ -21,7 +21,7 @@ use super::{Core, State, Stopped};
 /// Applies `effect` to `core` as a step of its loop would.
 fn apply(core: &mut Core, effect: Effect) -> (Result<(), Stopped>, Vec<Input>) {
     let mut inline = Vec::new();
-    let applied = core.shell.apply(effect, Time(0), &by(), &mut inline);
+    let applied = core.shell.apply(effect, Time(0), None, &by(), &mut inline);
     (applied, inline)
 }
 

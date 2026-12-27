@@ -12,7 +12,9 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize, Serializer};
 use verbatim_config::themes::{self, LoadedTheme};
-use verbatim_config::{AudioConfig, ConfigStore, Indication, Settings, SoundVolume, ThemeOptions};
+use verbatim_config::{
+    AudioConfig, ConfigStore, Indication, Settings, SoundSettings, SoundVolume, ThemeOptions,
+};
 use verbatim_i18n::{FluentLanguageLoader, Language};
 use verbatim_log::{self as log, Category};
 use verbatim_model::{
@@ -31,6 +33,9 @@ const LOCALE_DIR: &str = "locale";
 
 /// The theme and the language that Core's words are rendered with, and the
 /// number of the next utterance that Core does not number itself.
+///
+/// It does not hold the volume of the voice, which its sounds may follow: Core
+/// has that one, and gives it with each thing to render.
 pub struct Renderer {
     theme: ActiveTheme,
     loader: FluentLanguageLoader,
@@ -172,7 +177,7 @@ impl Renderer {
     pub fn builtin() -> Self {
         let LoadedTheme { theme, .. } = LoadedTheme::builtin();
         let (options, audio) = (ThemeOptions::default(), AudioConfig::default());
-        let theme = ActiveTheme::new(theme, |_| None, options, audio.sound_volume);
+        let theme = ActiveTheme::new(theme, |_| None, options, audio.sounds());
         Self::new(theme, None)
     }
 
@@ -240,7 +245,7 @@ impl Renderer {
             &loaded,
             &sounds,
             settings.theme.options,
-            settings.audio.sound_volume,
+            settings.audio.sounds(),
         );
         Self::new(theme, language)
     }
@@ -262,36 +267,51 @@ impl Renderer {
         self.theme = theme;
     }
 
-    /// Changes the settings that go with the theme, and its sounds' volume.
-    pub fn set_options(&mut self, options: ThemeOptions, volume: SoundVolume) {
+    /// Changes the settings that go with the theme, and those of how loud its
+    /// sounds are.
+    pub fn set_options(&mut self, options: ThemeOptions, volume: SoundSettings) {
         self.theme = self.theme.with_options(options, volume);
     }
 
     /// Core's utterance `id` of `segments`, said on `trace` while `key` was the
     /// newest key press. It waits behind what is said, as NVDA's speech does
     /// unless it is cancelled, and is no say-all's: Core's say-all speaks plain
-    /// text, which no theme gives a sound.
+    /// text, which no theme gives a sound. `voice` is the synthesizer's volume
+    /// as it is said, here and below: none where no synthesizer runs, or the
+    /// running one has no volume.
     #[must_use]
     pub fn say(
         &self,
         id: CallerUtteranceId,
         segments: Vec<UtteranceSegment>,
         (key, trace): (KeySeq, TraceId),
+        voice: Option<SoundVolume>,
     ) -> Handed {
-        self.handed(id.id(), queued(segments, trace), Some(key))
+        self.handed(id.id(), queued(segments, trace), Some(key), voice)
     }
 
     /// `utterance`, which its caller does not number, caused by the key press
     /// `key` if one caused it.
-    pub fn speak(&mut self, utterance: Utterance, key: Option<KeySeq>) -> Handed {
+    pub fn speak(
+        &mut self,
+        utterance: Utterance,
+        key: Option<KeySeq>,
+        voice: Option<SoundVolume>,
+    ) -> Handed {
         let id = self.mint();
-        self.handed(id, utterance, key)
+        self.handed(id, utterance, key, voice)
     }
 
     /// `earcon` as the theme reports it, on `trace`, its line written by `by`:
     /// its words' own line follows as they are said.
-    pub fn event(&mut self, earcon: Earcon, trace: TraceId, by: &impl Hands) -> Event {
-        let (sound, words) = self.theme.earcon(earcon, &self.loader);
+    pub fn event(
+        &mut self,
+        earcon: Earcon,
+        trace: TraceId,
+        voice: Option<SoundVolume>,
+        by: &impl Hands,
+    ) -> Event {
+        let (sound, words) = self.theme.earcon(earcon, voice, &self.loader);
         let indication = Indication::of_earcon(earcon);
         let sound = sound.map(|(sound, gain)| EventSound {
             id: self.mint(),
@@ -309,19 +329,32 @@ impl Renderer {
             trace,
             sound: sound.as_ref(),
         });
-        let words =
-            words.map(|words| self.speak(queued(vec![UtteranceSegment::text(words)], trace), None));
+        let words = words.map(|words| {
+            let words = queued(vec![UtteranceSegment::text(words)], trace);
+            self.speak(words, None, voice)
+        });
         Event { sound, words }
     }
 
     /// The sequence of `utterance`, numbered `id`.
-    pub(crate) fn flatten(&self, utterance: &Utterance, id: UtteranceId) -> SpeechSequence {
-        self.theme.flatten(utterance, id, &self.loader)
+    pub(crate) fn flatten(
+        &self,
+        utterance: &Utterance,
+        id: UtteranceId,
+        voice: Option<SoundVolume>,
+    ) -> SpeechSequence {
+        self.theme.flatten(utterance, id, voice, &self.loader)
     }
 
-    fn handed(&self, id: UtteranceId, utterance: Utterance, key: Option<KeySeq>) -> Handed {
+    fn handed(
+        &self,
+        id: UtteranceId,
+        utterance: Utterance,
+        key: Option<KeySeq>,
+        voice: Option<SoundVolume>,
+    ) -> Handed {
         Handed {
-            sequence: self.flatten(&utterance, id),
+            sequence: self.flatten(&utterance, id, voice),
             utterance,
             key,
         }

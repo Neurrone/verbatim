@@ -78,6 +78,10 @@ impl Steps for Quietly {
         None
     }
 
+    fn voice_volume(&self) -> Option<verbatim_config::SoundVolume> {
+        None
+    }
+
     fn key(&self, hooked: &verbatim_input::HookedKey) -> Vec<Input> {
         panic!("this test takes no key: {hooked:?}")
     }
@@ -135,7 +139,7 @@ fn a_root_part_is_written_at_half_the_window_at_a_quiet_turn_alone() {
                 "theme": {
                     "theme": null,
                     "options": verbatim_config::ThemeOptions::default(),
-                    "volume": 100,
+                    "volume": verbatim_config::SoundSettings::default(),
                     "sounds": {},
                 },
                 "language": null,
@@ -235,6 +239,10 @@ impl Steps for Failing {
 
     fn hook_view(&self) -> Option<verbatim_model::HookForeground> {
         self.reducer.hook_view()
+    }
+
+    fn voice_volume(&self) -> Option<verbatim_config::SoundVolume> {
+        self.reducer.voice_volume()
     }
 
     fn key(&self, hooked: &verbatim_input::HookedKey) -> Vec<Input> {

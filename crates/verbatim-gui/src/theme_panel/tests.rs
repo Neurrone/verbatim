@@ -3,7 +3,6 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use verbatim_config::AudioConfig;
 use verbatim_model::{Role, SegmentContent, UtteranceSegment};
 
 use super::preview::preview_of;
@@ -35,6 +34,9 @@ struct FakeHost {
     activated: Mutex<Vec<(Theme, PageSettings)>>,
     settings: Mutex<Vec<PageSettings>>,
     played: AtomicU32,
+    /// The gain of each sound played.
+    gains: Mutex<Vec<f32>>,
+    voice_volume: Mutex<Option<SoundVolume>>,
     spoken: Mutex<Vec<Utterance>>,
     events: Mutex<Vec<Earcon>>,
     /// The folder of the test's own both folders are in.
@@ -45,7 +47,7 @@ struct FakeHost {
 fn unchanged() -> PageSettings {
     PageSettings {
         options: ThemeOptions::default(),
-        volume: AudioConfig::default().sound_volume,
+        sounds: SoundSettings::default(),
     }
 }
 
@@ -63,6 +65,8 @@ impl FakeHost {
             activated: Mutex::new(Vec::new()),
             settings: Mutex::new(Vec::new()),
             played: AtomicU32::new(0),
+            gains: Mutex::new(Vec::new()),
+            voice_volume: Mutex::new(None),
             spoken: Mutex::new(Vec::new()),
             events: Mutex::new(Vec::new()),
             _root: root,
@@ -113,7 +117,11 @@ impl ThemeHost for FakeHost {
     fn persist(&self, id: &str, settings: PageSettings) {
         *self.configured.lock().unwrap() = (id.to_owned(), settings);
     }
-    fn play(&self, _sound: &Sound, _gain: f32) {
+    fn voice_volume(&self) -> Option<SoundVolume> {
+        *self.voice_volume.lock().unwrap()
+    }
+    fn play(&self, _sound: &Sound, gain: f32) {
+        self.gains.lock().unwrap().push(gain);
         self.played.fetch_add(1, Ordering::Relaxed);
     }
     fn speak(&self, utterance: Utterance) {
@@ -290,7 +298,7 @@ fn apply_saves_the_theme_and_the_choice_and_cancel_restores_them() {
     assert_eq!(panel.apply(), Ok(()));
     let (id, settings) = host.configured();
     assert_eq!(id, "mine");
-    assert_eq!(settings.volume.get(), 40);
+    assert_eq!(settings.sounds.volume.get(), 40);
     let saved = themes::find_theme(&mut Disk, &host.themes_dir, "mine").unwrap();
     assert_eq!(saved.theme.setting(LINK).report, Presentation::Off);
 
@@ -302,8 +310,31 @@ fn apply_saves_the_theme_and_the_choice_and_cancel_restores_them() {
     let (active, settings) = host.last_activated();
     assert_eq!(active.id, "mine");
     assert!(settings.options.sounds_during_say_all);
-    assert_eq!(settings.volume.get(), 40);
+    assert_eq!(settings.sounds.volume.get(), 40);
     assert_eq!(panel.page().themes[1], "Mine");
+}
+
+/// The slider's sample and an indication's sound play as loud as the voice
+/// where sounds follow it, and as the slider says where they do not, or the
+/// voice has no volume.
+#[test]
+fn previews_follow_the_voice_as_sounds_do() {
+    for (follows_voice, voice, heard) in [
+        (true, Some(30), 30.0),
+        (true, None, 70.0),
+        (false, Some(30), 70.0),
+    ] {
+        let host = FakeHost::new("follows");
+        *host.voice_volume.lock().unwrap() = voice.map(SoundVolume::new);
+        host.configured.lock().unwrap().1.sounds.follows_voice = follows_voice;
+        let mut panel = with_user_theme(&host);
+        panel.set_volume(70);
+        panel.select(Some(catalogue_index(Indication::Start)));
+        panel.play_sound();
+        let gains = host.gains.lock().unwrap();
+        let percent: Vec<f32> = gains.iter().map(|gain| (gain * 100.0).round()).collect();
+        assert_eq!(percent, [heard; 2], "{follows_voice} {voice:?}");
+    }
 }
 
 /// A configured theme that is not installed is listed as such after
@@ -329,7 +360,7 @@ fn a_configured_theme_not_installed_is_listed_and_kept_until_another_is_chosen()
     assert_eq!(panel.apply(), Ok(()));
     let (id, settings) = host.configured();
     assert_eq!(id, "gone", "the configured theme is kept");
-    assert_eq!(settings.volume.get(), 40);
+    assert_eq!(settings.sounds.volume.get(), 40);
     assert_eq!(panel.page().selected, 1);
 
     panel.choose(0);

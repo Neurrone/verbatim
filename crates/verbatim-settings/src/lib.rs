@@ -189,8 +189,13 @@ pub struct AudioConfig {
     /// The device that speech and sounds are played on, NVDA's "Audio output
     /// device" (`nvda/source/config/configSpec.py`, `outputDevice`).
     pub output_device: OutputDevice,
-    /// The volume of sounds relative to speech.
+    /// The volume of sounds, in percent of how loud each is recorded.
     pub sound_volume: SoundVolume,
+    /// NVDA's "Volume of NVDA sounds follows voice volume"
+    /// (`nvda/source/config/configSpec.py`, `soundVolumeFollowsVoice`): sounds
+    /// are as loud as the running synthesizer's volume says, in place of
+    /// `sound_volume`. [`SoundSettings::heard_at`] has the rule.
+    pub sound_volume_follows_voice: bool,
     /// NVDA's "Time to keep audio device awake after speech"
     /// (`nvda/source/config/configSpec.py`, `audioAwakeTime`): how long after
     /// the last sound the audio device is kept awake, in seconds, so that one
@@ -204,12 +209,52 @@ impl Default for AudioConfig {
         Self {
             output_device: OutputDevice::Default,
             sound_volume: SoundVolume::new(100),
+            sound_volume_follows_voice: false,
             awake_seconds: AwakeSeconds::new(30),
         }
     }
 }
 
-/// The volume of sounds relative to speech, in percent.
+impl AudioConfig {
+    /// The two of them that say how loud a sound is.
+    #[must_use]
+    pub const fn sounds(&self) -> SoundSettings {
+        SoundSettings {
+            volume: self.sound_volume,
+            follows_voice: self.sound_volume_follows_voice,
+        }
+    }
+}
+
+/// What the `[audio]` section says of how loud Verbatim's sounds are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SoundSettings {
+    /// [`AudioConfig::sound_volume`].
+    pub volume: SoundVolume,
+    /// [`AudioConfig::sound_volume_follows_voice`].
+    pub follows_voice: bool,
+}
+
+impl SoundSettings {
+    /// The volume a sound is heard at while the synthesizer's volume is
+    /// `voice`: that one where sounds follow it, and their own where they do
+    /// not, or where there is none to follow, no synthesizer running yet or
+    /// the running one having no such setting. It is NVDA's
+    /// `_setVolumeFromConfig` (`nvda/source/nvwave.py` 456 to 466).
+    #[must_use]
+    pub fn heard_at(self, voice: Option<SoundVolume>) -> SoundVolume {
+        voice.filter(|_| self.follows_voice).unwrap_or(self.volume)
+    }
+}
+
+impl Default for SoundSettings {
+    fn default() -> Self {
+        AudioConfig::default().sounds()
+    }
+}
+
+/// A volume in percent: of sounds, or of the voice they follow.
 pub type SoundVolume = Bounded<0, 100>;
 
 /// How long the audio device is kept awake after the last sound, in seconds.

@@ -35,7 +35,7 @@ Only a system out of memory refuses a post. One of Core's thread's, a launch's o
 - **The keyboard hook** posts a key that cuts speech, and Shift pressed alone, which pauses.
 - **The reducer** tells Core of each mark reached, the end of each utterance, and which synthesizer runs or that none started. It tells the control plane of speech started, ended and paused, and of each finished latency record, which the control plane keeps and answers for.
 
-An utterance reaches speech rendered: its words, pitch, marks and sounds were decided on Core's thread by the `Renderer`. The sound of an event outside any utterance, such as the start sound, never reaches the reducer. Core's thread plays it on a lane of its own, so no cut touches it.
+An utterance reaches speech rendered: its words, pitch, marks and sounds were decided on Core's thread by the `Renderer`. How loud a sound is, one function decides there (`sound_gain`, `verbatim-config`): it takes the theme's gains, the `[audio]` settings and the synthesizer's volume, which the `Renderer` does not hold but is given with each thing to render, read from Core's records after the step that said it. The sound of an event outside any utterance, such as the start sound, never reaches the reducer. Core's thread plays it on a lane of its own, so no cut touches it.
 
 ## The queue
 

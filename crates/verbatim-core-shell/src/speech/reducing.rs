@@ -690,6 +690,7 @@ mod tests {
             UtteranceId(1).caller().unwrap(),
             vec![UtteranceSegment::text("one")],
             (KeySeq::new(1), "core-1:1".parse().unwrap()),
+            None,
         );
         let say = ToSpeech::Say(Box::new(Say {
             handed,

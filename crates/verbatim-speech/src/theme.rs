@@ -21,8 +21,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use verbatim_audio::{AudioError, Sound, SoundId};
 use verbatim_config::themes::LoadedTheme;
 use verbatim_config::{
-    Indication, IndicationSetting, Presentation, SoundSource, SoundVolume, Theme, ThemeOptions,
-    ThemeProblem, sound_gain,
+    Indication, IndicationSetting, Presentation, SoundSettings, SoundSource, SoundVolume, Theme,
+    ThemeOptions, ThemeProblem, sound_gain,
 };
 use verbatim_i18n::FluentLanguageLoader;
 use verbatim_log::{self as log, Category};
@@ -38,14 +38,14 @@ pub const CAPITAL_PITCH_OFFSET: i32 = 30;
 
 /// A theme ready to present with: every indication's setting resolved
 /// against the default theme, its sounds decoded, the settings that go
-/// with it, and the volume its sounds play at.
+/// with it, and those of how loud its sounds are.
 #[derive(Clone, Debug)]
 pub struct ActiveTheme {
     theme: Theme,
     settings: HashMap<Indication, IndicationSetting>,
     sounds: HashMap<SoundSource, Arc<Sound>>,
     options: ThemeOptions,
-    volume: SoundVolume,
+    volume: SoundSettings,
     problems: Vec<ThemeProblem>,
 }
 
@@ -60,7 +60,7 @@ impl ActiveTheme {
         theme: Theme,
         mut sound_file: impl FnMut(&str) -> Option<Result<Sound, AudioError>>,
         options: ThemeOptions,
-        volume: SoundVolume,
+        volume: SoundSettings,
     ) -> Self {
         let settings: HashMap<Indication, IndicationSetting> = Indication::catalogue()
             .into_iter()
@@ -124,7 +124,7 @@ impl ActiveTheme {
         loaded: &LoadedTheme,
         sounds_dir: &Path,
         options: ThemeOptions,
-        volume: SoundVolume,
+        volume: SoundSettings,
     ) -> Self {
         let sound_file =
             |file: &str| loaded.read_sound(files, sounds_dir, file, Sound::from_wav_file);
@@ -143,10 +143,10 @@ impl ActiveTheme {
         self.options
     }
 
-    /// The same theme with other settings and its sounds at `volume`, keeping
-    /// its decoded sounds.
+    /// The same theme with other settings and its sounds as loud as `volume`
+    /// says, keeping its decoded sounds.
     #[must_use]
-    pub fn with_options(&self, options: ThemeOptions, volume: SoundVolume) -> Self {
+    pub fn with_options(&self, options: ThemeOptions, volume: SoundSettings) -> Self {
         Self {
             options,
             volume,
@@ -166,14 +166,20 @@ impl ActiveTheme {
     /// is one whose sound plays when the settings ask for sounded
     /// indications to be spoken too. With `sounds` false (say-all reading
     /// while "play sounds during say all" is off), no sound plays, so an
-    /// indication set to sound alone is spoken instead.
-    fn decide(&self, indication: Indication, sounds: bool) -> Decision<'_> {
+    /// indication set to sound alone is spoken instead. `voice` is the
+    /// synthesizer's volume.
+    fn decide(
+        &self,
+        indication: Indication,
+        sounds: bool,
+        voice: Option<SoundVolume>,
+    ) -> Decision<'_> {
         let setting = self.setting(indication);
         let sound = (sounds && setting.report.sounds())
             .then_some(setting.sound.as_ref())
             .flatten()
             .and_then(|source| self.sounds.get_key_value(source));
-        let gain = sound_gain(&self.theme, &setting, self.volume);
+        let gain = sound_gain(&self.theme, &setting, self.volume, voice);
         Decision {
             setting,
             sound,
@@ -203,14 +209,16 @@ impl ActiveTheme {
     /// The sound and words of an event the theme reports at once
     /// (`Renderer::event`): the sound, with its gain, to play
     /// now, and the words to speak, each `None` when the theme says not
-    /// to. A progress tone rises in pitch with the percentage.
+    /// to. A progress tone rises in pitch with the percentage. `voice` is the
+    /// synthesizer's volume.
     pub(crate) fn earcon(
         &self,
         earcon: Earcon,
+        voice: Option<SoundVolume>,
         loader: &FluentLanguageLoader,
     ) -> (Option<(Arc<Sound>, f32)>, Option<String>) {
         let indication = Indication::of_earcon(earcon);
-        let decision = self.decide(indication, true);
+        let decision = self.decide(indication, true, voice);
         let sound = decision
             .sound
             .and_then(|(source, sound)| match (earcon, source) {
@@ -272,13 +280,14 @@ impl Decision<'_> {
 }
 
 /// The theme as a saved state holds it: the theme, none for the built-in one,
-/// its settings, its sounds' volume, and which file each sound it has is. A tone is made again.
+/// its settings, those of how loud its sounds are, and which file each sound it
+/// has is. A tone is made again.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SavedTheme<T> {
     theme: Option<T>,
     options: ThemeOptions,
-    volume: SoundVolume,
+    volume: SoundSettings,
     sounds: BTreeMap<String, SoundId>,
 }
 

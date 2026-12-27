@@ -42,8 +42,8 @@ pub use verbatim_model::{
     KeyboardLayout, OutputDevice, ReaderSettings, SayAllUnit, TypingEcho, VerbatimKeys,
 };
 pub use verbatim_settings::{
-    AudioConfig, AwakeSeconds, ConfigValue, E2E_RATE, KeyboardConfig, Settings, SoundVolume,
-    SpeechConfig, ThemeConfig, ThemeOptions, UiaConfig,
+    AudioConfig, AwakeSeconds, ConfigValue, E2E_RATE, KeyboardConfig, Settings, SoundSettings,
+    SoundVolume, SpeechConfig, ThemeConfig, ThemeOptions, UiaConfig,
 };
 
 mod files;

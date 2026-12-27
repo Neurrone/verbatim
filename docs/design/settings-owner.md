@@ -120,8 +120,8 @@ Rows naming speech, the hook or the theme are the speech half's, as "The apply s
 | Fact | Owner | Writers | Readers |
 |---|---|---|---|
 | Every setting in effect: the base (the whole file), the profiles, triggers, choice and hold | Core, `core.settings` | jobs in turn: `Cx::set_setting`, and the job of each `SpeechApplied` and theme `Worked` | `Core::setting`, `Core::stack`; `Settings::file` for `Effect::Save` |
-| The running synthesizer and its settings, as speech last answered | Core's reducer, `Runs::answered` | the first `SpeechApplied`; the job of each later one | Core's `Ready`, whether one runs; `Core::ring_settings` |
-| The values asked and not answered, with the newest request's number | Core's reducer, `Runs::asked` | `Cx::ask_speech_setting`; the job of the newest answer, which ends them | `Core::ring_settings`; the answer's job |
+| The running synthesizer and its settings, as speech last answered | Core's reducer, `Runs::answered` | the first `SpeechApplied`; the job of each later one | Core's `Ready`, whether one runs; `Core::ring_settings`; `Core::voice_volume`, for the sounds that follow the voice |
+| The values asked and not answered, with the newest request's number | Core's reducer, `Runs::asked` | `Cx::ask_speech_setting`; the job of the newest answer, which ends them | `Core::ring_settings`; `Core::voice_volume`; the answer's job |
 | What the running host runs, with its descriptors | the speech reducer, `Running` | a request; the host's `SettingApplied` answers | a restarted host; Core, by `SpeechApplied` |
 | The ring's position | Core, `core.features.synth_settings_ring` | the ring's next and previous | the ring's commands |
 | The keyboard settings the hook decides with | the hook thread | at start; later Core's post | the hook |
@@ -239,7 +239,7 @@ Limits:
 
 - A change to a speech setting is lost where Core dies, or quits, before the answer's job has run. That is after the way to the host and back, the host's start if it is down, the speech it has still to finish, and the jobs ahead in Core's queue. NVDA keeps such a change at a clean quit ([the parity entry](../parity/speech-audio.md)).
 - Any change is lost where Core dies within one write's time of its save; the old file is whole.
-- A speech value that a restart dropped is told to Core only by the answer to a request. Until the next one, next and previous say the older value.
+- A speech value that a restart dropped is told to Core only by the answer to a request. Until the next one, next and previous say the older value, and sounds that follow the voice keep to an older volume.
 - A voice OneCore no longer has is accepted, since its driver checks one against the list it read at its start and asks Windows for it only at the next words: it is saved, and words fail until another voice is asked for or a host starts again, which refuses it.
 - A value a host accepts and then crashes at as it speaks is saved too, and given again at each start.
 - A hand edit while Verbatim runs is overwritten by the next write. Unknown keys are dropped at the next save: there is no schema version.

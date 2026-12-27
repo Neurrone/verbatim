@@ -57,10 +57,22 @@ pub(crate) struct Noting {
     pub(crate) ready: Option<Utf16>,
     pub(crate) recording: Recording<(), ()>,
     ignored: Ignored<()>,
-    renderer: Renderer,
+    pub(crate) renderer: Renderer,
+    pub(crate) given: Given,
+    /// The gain of each sound played or said, in order.
+    pub(crate) gains: Vec<f64>,
     seen: Seen,
     windows: Codes,
     acts: Recorded<Acts>,
+}
+
+/// How a test gives an outside its items and effects.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Given {
+    /// One at a time, so none steps or publishes.
+    Singly,
+    /// By Core's loop, each step's effects after it.
+    InSteps,
 }
 
 /// What an outside was asked, in order.
@@ -117,6 +129,8 @@ impl Noting {
             recording: Recording::Off,
             ignored: Ignored::none(),
             renderer: Renderer::builtin(),
+            given: Given::Singly,
+            gains: Vec::new(),
             windows: Codes {
                 code,
                 hung: false,
@@ -198,7 +212,7 @@ impl Windows for Codes {
     }
 
     fn open_run(&mut self, _: ProcessRun) -> Result<RunOpened, Infallible> {
-        panic!("no item asks")
+        Ok(RunOpened::Refused)
     }
 
     fn exit_code(&mut self, pid: Pid) -> Result<ExitRead, Infallible> {
@@ -218,11 +232,12 @@ impl Outside for Noting {
     type Exited = Exit;
 
     fn stepped(&mut self) {
-        panic!("no item or effect is a step")
+        assert_eq!(self.given, Given::InSteps, "no item or effect is a step");
     }
 
     fn published(&self) -> Option<HookForeground> {
-        panic!("no item or effect publishes")
+        assert_eq!(self.given, Given::InSteps, "no item or effect publishes");
+        None
     }
 
     fn publish(&mut self, _: Option<HookForeground>, _: Acted) {
@@ -329,6 +344,11 @@ impl Outside for Noting {
 
     fn say(&mut self, said: Say, _: &impl Hands) {
         self.see(said.handed.id());
+        let said = serde_json::to_value(&said.handed).expect("plain data");
+        let items = said.pointer("/sequence/items").and_then(|it| it.as_array());
+        let gain = |item: &serde_json::Value| item.pointer("/Sound/gain")?.as_f64();
+        self.gains
+            .extend(items.into_iter().flatten().filter_map(gain));
     }
 
     fn save(&mut self, settings: verbatim_config::Settings, _: Acted) {
@@ -349,6 +369,7 @@ impl Outside for Noting {
 
     fn play(&mut self, sound: EventSound) {
         self.see(sound.indication());
+        self.gains.push(sound.cue().gain.into());
     }
 
     fn end_child(&mut self, _: PeerGeneration, why: EndWhy, _: Acted) {

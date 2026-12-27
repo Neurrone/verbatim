@@ -89,7 +89,8 @@ fn an_utterance_with_no_words_is_not_given_to_the_host() {
 fn a_rendered_utterance_is_spoken_as_rendered() {
     let mut bench = Bench::speaking();
     let words_said = vec![verbatim_model::UtteranceSegment::text("OK button")];
-    let handed = crate::Renderer::builtin().say(cores(1), words_said, (KeySeq::new(0), TRACE));
+    let handed =
+        crate::Renderer::builtin().say(cores(1), words_said, (KeySeq::new(0), TRACE), None);
     let say = Say {
         handed,
         measured: None,

@@ -28,7 +28,7 @@ const THREAD: &str = "verbatim-settings-saver";
 #[derive(Debug)]
 enum Message {
     /// Write this, unless a newer one waits.
-    Save(Settings),
+    Save(Box<Settings>),
     /// Answer once everything posted before was taken, and its newest written.
     Finish(Sender<()>),
 }
@@ -84,7 +84,7 @@ impl Saver {
 
     /// Hands it the whole settings file to write.
     pub fn save(&self, settings: Settings) {
-        self.post(Message::Save(settings));
+        self.post(Message::Save(Box::new(settings)));
     }
 
     /// Asks it to say once all that was posted before is dealt with.
@@ -136,7 +136,7 @@ fn run<D: Disk>(
         }
         // Not tried again: the next change writes the whole file.
         if let Some(settings) = newest {
-            let _ = lines.send(FileAct::Save(standing.write(&mut disk, root, settings)));
+            let _ = lines.send(FileAct::Save(standing.write(&mut disk, root, *settings)));
         }
         for done in finished {
             // Core's exit no longer waits for one past its bound.
