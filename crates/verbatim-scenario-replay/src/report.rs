@@ -114,3 +114,24 @@ pub fn verdict(replayed: &Replayed) -> Verdict {
         Verdict::Same
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn what_is_said_has_its_language_and_no_marks() {
+        let items = json!([{"Text": "a"}, {"Mark": {"Speech": 7}}, {"Pitch": 30}]);
+        let say = |language| {
+            let content = json!({"Say": {"sequence": {"items": items, "language": language}}});
+            said(&Spoken::Say(1, content))
+        };
+        let words = r#"the utterance "a", {"Pitch":30}"#;
+        assert_eq!(say(None), Some(words.to_owned()));
+        let french = format!(r#"{words}, in the language "fr""#);
+        assert_eq!(say(Some("fr")), Some(french));
+        assert_eq!(said(&Spoken::StopAll), None);
+    }
+}
