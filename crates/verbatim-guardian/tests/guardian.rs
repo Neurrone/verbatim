@@ -460,9 +460,11 @@ impl Guardian {
     }
 
     /// Waits for the exit of `recorder`, this launch's recording process over
-    /// `folder`. A failure's log says how far it was: with no line that the
-    /// recording is finished, it had not seen the stop or the guardian's end; with
-    /// one, it was sealing the folder, whose last file is `recorder.jsonl`.
+    /// `folder`. A failure's log says how far it was: with no line that it is
+    /// ready, it never began to record; with none that the recording is finished,
+    /// it had not seen the stop or the guardian's end; with one, it was waiting for
+    /// the run's processes to end or sealing the folder, whose last file is
+    /// `recorder.jsonl`. One that was killed writes neither line.
     #[track_caller]
     fn recorder_exited(&self, recorder: &ProcessHandle, folder: &Path) {
         held::exits_or("the recording process", recorder, || {
