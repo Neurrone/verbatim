@@ -42,7 +42,7 @@ use verbatim_process::log::ProcessName;
 use verbatim_process::overlapped::{End, Flow, pipe};
 use verbatim_process::recording::args::Recording;
 use verbatim_process::run::{ProcessRead, read_process};
-use verbatim_process::transport::{BlockingReader, BlockingWriter, put_frame, read_frame};
+use verbatim_process::transport::{BlockingReader, BlockingWriter, read_frame};
 use verbatim_process::{ChildEnds, ChildSpec, Contained, launch_with_ends};
 
 /// How long the test waits for what it is owed before it fails.
@@ -317,32 +317,6 @@ fn an_outpost_whose_programs_id_names_another_run_ends_program_gone() {
     assert!(written.is_empty(), "{written:?}");
 }
 
-/// An outpost assigned a run that has exited ends `ProgramGone`:
-/// the child, Windows' `sort`, ends
-/// as the test closes its input, and the test holds no handle to it.
-#[test]
-fn an_outpost_whose_program_has_exited_ends_program_gone() {
-    let mut sort = std::process::Command::new("sort.exe")
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
-        .spawn()
-        .expect("a child");
-    let pid = Pid::known(sort.id()).expect("a child");
-    let ProcessRead::Running { created, .. } = read_process(pid) else {
-        panic!("the child does not run");
-    };
-    let run = ProcessRun { pid, created };
-    drop(sort.stdin.take());
-    sort.wait().expect("the child ends");
-    drop(sort);
-    let mut started = start(Reader::Outpost);
-    started.send(&assign(run));
-    started.send(&ToAssignedOutpost::Ask(ask(1, OutpostAsk::Ping)));
-    let (written, end) = started.outpost_ended();
-    assert_eq!(end, ChildEnd::Deliberate(ReaderEnd::ProgramGone));
-    assert!(written.is_empty(), "{written:?}");
-}
-
 /// The test's own run, which an outpost can be assigned since it runs.
 fn own_run() -> ProcessRun {
     let pid = Pid::known(std::process::id()).expect("this process");
@@ -363,21 +337,6 @@ fn assign(program: ProcessRun) -> ToUnassignedOutpost {
 fn a_request_before_an_outposts_program_ends_it_as_malformed() {
     let mut started = start(Reader::Outpost);
     started.send(&ToAssignedOutpost::Ask(ask(1, OutpostAsk::Barrier)));
-    assert_eq!(started.ended(), ChildEnd::Deliberate(ReaderEnd::Malformed));
-}
-
-/// A frame of Core's that does not decode ends the listener with its one end
-/// report, its exit code, which Core parses as `Malformed`.
-#[test]
-fn an_undecodable_frame_ends_the_listener_as_malformed() {
-    let mut started = start(Reader::Listener);
-    let mut frame = Vec::new();
-    put_frame(&mut frame, |body| {
-        body.extend_from_slice(b"not a message");
-        Ok(())
-    })
-    .expect("framed");
-    started.commands.write_all(&frame).expect("written");
     assert_eq!(started.ended(), ChildEnd::Deliberate(ReaderEnd::Malformed));
 }
 

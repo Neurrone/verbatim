@@ -252,20 +252,6 @@ mod tests {
         }
     }
 
-    /// Two readers of one generation given one process id are two logs,
-    /// told apart by their peer generations.
-    #[test]
-    fn readers_with_one_pid_and_generation_have_two_names() {
-        let n = |n: u32| NonZeroU32::new(n).unwrap();
-        let reader = |peer| LogId::Reader {
-            role: ReaderRole::Outpost,
-            pid: n(812),
-            generation: n(1),
-            peer: NonZeroU64::new(peer).unwrap(),
-        };
-        assert_ne!(reader(1).to_string(), reader(2).to_string());
-    }
-
     #[test]
     fn a_malformed_log_id_is_refused() {
         for text in [

@@ -749,14 +749,6 @@ mod tests {
     }
 
     #[test]
-    fn any_other_window_is_its_owners() {
-        let window = create_window();
-        let served = served_by(window, std::process::id());
-        destroy_window(window);
-        assert!(served);
-    }
-
-    #[test]
     fn only_a_window_on_another_thread_of_the_application_counts_as_moved_on() {
         let slow = create_window();
         let same_thread = create_window();

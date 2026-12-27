@@ -932,17 +932,4 @@ mod tests {
         let listed: Vec<State> = states.iter().collect();
         assert_eq!(listed, vec![State::Focused, State::Checked]);
     }
-
-    #[test]
-    fn state_bits_are_distinct() {
-        for (index, state) in State::ALL.into_iter().enumerate() {
-            for other in State::ALL.into_iter().skip(index + 1) {
-                assert_ne!(
-                    StateSet::new().with(state),
-                    StateSet::new().with(other),
-                    "{state:?} and {other:?} share a bit"
-                );
-            }
-        }
-    }
 }

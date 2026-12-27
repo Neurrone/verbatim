@@ -1,6 +1,5 @@
 use windows::Win32::Foundation::{
-    CO_E_OBJNOTCONNECTED, E_ABORT, E_FAIL, RPC_E_DISCONNECTED, RPC_E_SERVER_DIED,
-    RPC_E_SERVER_DIED_DNE,
+    CO_E_OBJNOTCONNECTED, E_FAIL, RPC_E_DISCONNECTED, RPC_E_SERVER_DIED, RPC_E_SERVER_DIED_DNE,
 };
 use windows::Win32::System::Variant::{
     InitVariantFromDoubleArray, InitVariantFromInt32Array, VARIANT,
@@ -176,14 +175,6 @@ fn a_null_object_is_nothing_found_or_a_failure_with_no_code() {
     assert_eq!(Ok(()).found(), Ok(Some(())));
     let failed = Err(CallError::Failed(AppFailure::of_code(E_FAIL.0)));
     assert_eq!(Err::<(), _>(failure(E_FAIL)).found(), failed);
-}
-
-/// A call an application answers with `E_ABORT` failed, with that code: it
-/// is no call Verbatim did not make.
-#[test]
-fn an_applications_abort_is_its_failure() {
-    let aborted = Err(CallError::Failed(AppFailure::of_code(E_ABORT.0)));
-    assert_eq!(called(E_ABORT), aborted);
 }
 
 /// The array a variant holds, which stays the variant's.

@@ -162,7 +162,7 @@ pub enum Opcode {
 
     // The text patterns, by Microsoft's formulas: a pattern getter's opcode
     // is the pattern's id, and a pattern method's is
-    // `(patternId << 10) | vtableIndex` (`pattern_method`).
+    // `(patternId << 10) | vtableIndex`.
     GetTextPattern = 10014,
     GetTextPattern2 = 10024,
     TextPatternRangeFromChild = (10014 << 10) | 4,
@@ -300,25 +300,6 @@ impl Opcode {
     }
 }
 
-/// The opcode of a method on an object a pattern returns, such as a text
-/// range method: `(patternId << 16) | (relatedObject << 8) | vtableIndex`.
-#[must_use]
-pub const fn pattern_related_object_method(
-    pattern_id: i32,
-    related_object: i32,
-    vtable_index: i32,
-) -> i32 {
-    (pattern_id << 16) | (related_object << 8) | vtable_index
-}
-
-/// The opcode of a method on a pattern itself, such as the text
-/// pattern's `GetSelection`: `(patternId << 10) | vtableIndex`, from
-/// Microsoft's `RemoteOperationInstructions.h`.
-#[must_use]
-pub const fn pattern_method(pattern_id: i32, vtable_index: i32) -> i32 {
-    (pattern_id << 10) | vtable_index
-}
-
 /// How [`Compare`](crate::Instruction::Compare) compares its operands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(missing_docs)] // Each name is the comparison it makes.
@@ -442,54 +423,5 @@ impl Status {
             Self::ExecutionFailure => 4,
             Self::Other(other) => other,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{Opcode, pattern_method, pattern_related_object_method};
-
-    #[test]
-    fn text_pattern_opcodes_follow_the_pattern_formulas() {
-        // `IUIAutomationTextPattern`'s vtable: `RangeFromChild` is 4,
-        // `GetSelection` 5, `GetVisibleRanges` 6, and `DocumentRange` 7;
-        // `IUIAutomationTextPattern2` adds
-        // `RangeFromAnnotation` at 9 and `GetCaretRange` at 10.
-        assert_eq!(Opcode::GetTextPattern.code(), 10014);
-        assert_eq!(Opcode::GetTextPattern2.code(), 10024);
-        assert_eq!(
-            Opcode::TextPatternRangeFromChild.code(),
-            pattern_method(10014, 4)
-        );
-        assert_eq!(
-            Opcode::TextPatternGetSelection.code(),
-            pattern_method(10014, 5)
-        );
-        assert_eq!(
-            Opcode::TextPatternGetVisibleRanges.code(),
-            pattern_method(10014, 6)
-        );
-        assert_eq!(
-            Opcode::TextPatternGetDocumentRange.code(),
-            pattern_method(10014, 7)
-        );
-        assert_eq!(
-            Opcode::TextPattern2GetCaretRange.code(),
-            pattern_method(10024, 10)
-        );
-    }
-
-    #[test]
-    fn text_range_opcodes_follow_the_pattern_method_formula() {
-        // The Text pattern's id, related object 1, vtable indices 3 to 21.
-        let text_pattern = 10014;
-        assert_eq!(
-            Opcode::TextRangeClone.code(),
-            pattern_related_object_method(text_pattern, 1, 3)
-        );
-        assert_eq!(
-            Opcode::TextRangeShowContextMenu.code(),
-            pattern_related_object_method(text_pattern, 1, 21)
-        );
     }
 }

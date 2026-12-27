@@ -56,10 +56,7 @@ mod operation;
 pub use builder::{Builder, Index, Numeric, Ordered, Reg, kind};
 pub use error::{Error, Failure};
 pub use instruction::{Instruction, OperandId, TypeTest};
-pub use opcode::{
-    Comparison, NavigationDirection, Opcode, PointProperty, RectProperty, Status, pattern_method,
-    pattern_related_object_method,
-};
+pub use opcode::{Comparison, NavigationDirection, Opcode, PointProperty, RectProperty, Status};
 pub use operation::{
     Import, Operation, Outcome, ProgramCache, Read, StrRead, Value, counting, work,
 };

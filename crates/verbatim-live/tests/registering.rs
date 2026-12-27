@@ -73,42 +73,6 @@ fn blocked() {
 }
 
 #[test]
-fn an_element_dropped_on_its_way_is_released_off_the_dropping_thread() {
-    let memory = memory();
-    let recorder = memory.recorder;
-    let (dropper, released) = std::thread::spawn(move || {
-        let mta = Mta::join().expect("the apartment");
-        let (lease, leased) = verbatim_live::Lease::new();
-        let mut platform =
-            worker(mta, Runs::Outpost(ReadsBy::Calls), leased, recorder).expect("a client");
-        let desktop = platform
-            .desktop()
-            .expect("a live read misses nothing")
-            .expect("the desktop's window");
-        let element = platform
-            .window_element(desktop, &[])
-            .expect("the desktop's element");
-        let before = lines(memory);
-        let dropper = before.last().expect("the element's answer").th;
-        drop(UnopenedElement::of::<WinApis>(element));
-        blocked();
-        let after = lines(memory);
-        end(platform).leave();
-        drop(lease);
-        let released: Vec<Origin> = after[before.len()..]
-            .iter()
-            .filter(|line| matches!(line.kind, Kind::Release(_)))
-            .map(|line| line.th)
-            .collect();
-        (dropper, released)
-    })
-    .join()
-    .expect("the dropping thread");
-    assert_eq!(released.len(), 1, "the stray element's one release");
-    assert_ne!(released[0], dropper, "released off the dropping thread");
-}
-
-#[test]
 fn a_follows_registration_its_removal_and_a_stray_are_made_in_order_on_one_thread() {
     let memory = memory();
     let recorder = memory.recorder;

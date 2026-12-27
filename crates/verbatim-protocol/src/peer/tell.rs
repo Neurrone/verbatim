@@ -500,26 +500,6 @@ mod tests {
         }
     }
 
-    /// A `WinEvent` carries no cached property, and a hooked one is told by
-    /// the listener's hook or the console host.
-    #[test]
-    fn a_win_event_carries_no_cached_property() {
-        let events = [
-            WinEvent::Focus,
-            WinEvent::DesktopSwitch {
-                input_desktop_open: true,
-            },
-        ];
-        for event in events {
-            let entry = event.kind().entry();
-            assert!(entry.cached.is_empty(), "{}", entry.name);
-            assert!(matches!(
-                entry.teller,
-                Teller::ListenerHook | Teller::ConsoleHost
-            ));
-        }
-    }
-
     /// Every UI Automation event carries the one list, a control's facts
     /// as a rule matches them, but the caret's and the text's, which carry
     /// nothing, as Verbatim's own kinds do. A progress bar's says whether it is

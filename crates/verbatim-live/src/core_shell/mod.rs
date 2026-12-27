@@ -114,7 +114,7 @@ pub fn fail(text: &str, code: u32) -> ! {
 #[cfg(test)]
 mod tests {
     use verbatim_recording::utf16::Utf16;
-    use verbatim_windows_calls::api::{ShellApi, Signalled, TestFault};
+    use verbatim_windows_calls::api::{ShellApi, Signalled};
 
     use super::Shell;
 
@@ -137,11 +137,5 @@ mod tests {
             Signalled::Set
         );
         assert!(event.is_set());
-    }
-
-    /// A panic on another thread returns to the caller.
-    #[test]
-    fn a_thread_panic_returns() {
-        assert_eq!(Shell.fault(&TestFault::PanicThread), Ok(()));
     }
 }

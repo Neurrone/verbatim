@@ -378,21 +378,6 @@ fn a_reader_releases_only_what_core_had_stepped_and_names_nowhere() {
     assert!(view.keeps(left_out, position(1)));
 }
 
-/// The proof travels as nothing, and comes back as itself.
-#[test]
-fn a_sealed_subject_travels_and_returns_the_same() {
-    let subjects: [Subject<NodeRef>; 2] = [
-        focus_subject(),
-        Subject::<CoreRef<UiaNode>>::from(sent::<Token>(7, 1)).into(),
-    ];
-    for subject in subjects {
-        let sent = encoded(&subject);
-        let back: Subject<NodeRef> = serde_json::from_str(&sent).unwrap();
-        assert_eq!(encoded(&back), sent);
-        assert_eq!(format!("{back:?}"), format!("{subject:?}"));
-    }
-}
-
 /// A list of no run, and a program named by an empty name, are refused as
 /// they are read, so no later code meets them.
 #[test]

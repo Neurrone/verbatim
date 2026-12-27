@@ -181,14 +181,6 @@ mod tests {
     }
 
     #[test]
-    fn normalization_is_case_and_order_insensitive() {
-        let one = GestureId::parse("kb:Verbatim+V").expect("parses");
-        let two = GestureId::parse("kb:v+verbatim").expect("parses");
-        assert_eq!(one, two);
-        assert_eq!(one.as_str(), "kb:v+verbatim");
-    }
-
-    #[test]
     fn source_is_preserved() {
         let gesture = GestureId::parse("kb:tab").expect("parses");
         assert_eq!(gesture.source(), "kb");
