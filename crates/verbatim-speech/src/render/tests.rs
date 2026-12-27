@@ -16,7 +16,7 @@ use verbatim_windows_calls::start::FileRead;
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::*;
-use crate::reducer::{Say, ToSpeech};
+use crate::reducer::{FromCore, Say};
 
 const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
 
@@ -79,7 +79,7 @@ fn said(renderer: &Renderer) -> (String, serde_json::Value) {
     let handed = renderer.say(CallerUtteranceId::FIRST, segments, rendering, said);
     let handed = handed.expect("it has words");
     let text = handed.sequence.text();
-    let said = ToSpeech::Say(Box::new(Say {
+    let said = FromCore::Say(Box::new(Say {
         handed,
         measured: None,
     }));
@@ -311,7 +311,7 @@ fn an_utterances_line_holds_what_it_is_measured_from() {
         let segments = vec![UtteranceSegment::text("words")];
         let said = (KeySeq::new(3), TRACE);
         let handed = Handed::fixture(CallerUtteranceId::FIRST, segments, said);
-        let said = ToSpeech::Say(Box::new(Say { handed, measured }));
+        let said = FromCore::Say(Box::new(Say { handed, measured }));
         serde_json::to_value(said).expect("plain data")
     };
     let of_key = line(Some(Measured { path, last_key }));

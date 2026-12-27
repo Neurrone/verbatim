@@ -80,7 +80,7 @@ fn run() -> Log {
     ];
     let handed = Handed::fixture(next(), marked, (KeySeq::new(1), trace(17)));
     let measured = None;
-    let marked = ToSpeech::Say(Box::new(Say { handed, measured }));
+    let marked = FromCore::Say(Box::new(Say { handed, measured }));
     for waits in [marked, say(next(), "second"), say(next(), "third")] {
         rig.speech.hand(waits, &by);
     }
@@ -113,7 +113,7 @@ fn run() -> Log {
     let fresh = |id, text: &str| {
         let words = vec![UtteranceSegment::text(text)];
         let handed = Handed::fixture(id, words, (KeySeq::new(3), trace(18)));
-        ToSpeech::Say(Box::new(Say {
+        FromCore::Say(Box::new(Say {
             handed,
             measured: None,
         }))
@@ -130,7 +130,7 @@ fn run() -> Log {
     ended(&mut rig);
 
     let mut paused = say(next(), "paused");
-    if let ToSpeech::Say(said) = &mut paused {
+    if let FromCore::Say(said) = &mut paused {
         assert!(said.measured.take().is_some());
     }
     // A key's older than the one that cut ends it at once.
@@ -143,10 +143,13 @@ fn run() -> Log {
     hook(&rig, 5, ToSpeech::TogglePause);
     let stale = next();
     rig.speech.hand(fresh(stale, "stale"), &by);
-    rig.speech
-        .hand(ToSpeech::DropStaleSpeech(vec![stale.id()]), &by);
+    rig.speech.hand(
+        FromCore::Asked(SpeechAsk::DropStaleSpeech(vec![stale.id()])),
+        &by,
+    );
     ended(&mut rig);
-    rig.speech.hand(ToSpeech::StopAllSpeech, &by);
+    rig.speech
+        .hand(FromCore::Asked(SpeechAsk::StopAllSpeech), &by);
     ended(&mut rig);
     let host = HostNumber(2);
     let why = "on purpose";

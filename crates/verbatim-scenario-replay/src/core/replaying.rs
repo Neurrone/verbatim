@@ -25,9 +25,10 @@ use verbatim_input::{TableGeneration, ToHook};
 use verbatim_model::{HookForeground, Pid, TraceId};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
+use verbatim_protocol::speech::SpeechAsk;
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, Places, ThreadNo};
 use verbatim_recording::line::{Kind, Sent};
-use verbatim_speech::reducer::ToSpeech;
+use verbatim_speech::reducer::{FromCore, Say, ToSpeech};
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{
@@ -189,9 +190,11 @@ impl Replaying {
         self.world.borrow().wrong(what);
     }
 
-    /// Core's command to speech, made now, held against its thread's next line.
+    /// What Core asks of speech, made now, held against its thread's next line.
     /// Its content is written by the type the live shell posts.
-    fn handed(&mut self, command: ToSpeech) {
+    fn asks(&mut self, ask: SpeechAsk) {
+        self.spoken.push((self.at, Spoken::Asked(ask.clone())));
+        let command = ToSpeech::Core(FromCore::Asked(ask));
         match serde_json::to_value(&command) {
             Ok(content) => {
                 let mut world = self.world.borrow_mut();
@@ -202,9 +205,11 @@ impl Replaying {
         }
     }
 
-    /// The utterance `id`, which `said` hands to speech, held against its line:
-    /// its words, its voice, its sounds, and what its latency is measured from.
-    fn says(&mut self, id: u64, said: ToSpeech) {
+    /// The utterance `said`, handed to speech, held against its line: its words,
+    /// its voice, its sounds, and what its latency is measured from.
+    fn says(&mut self, said: Box<Say>) {
+        let id = said.handed.id().0;
+        let said = ToSpeech::Core(FromCore::Say(said));
         match serde_json::to_value(&said) {
             Ok(content) => {
                 let sent = self.world.borrow_mut().says(id, &content);
@@ -398,34 +403,11 @@ impl Outside for Replaying {
     }
 
     /// Each is held whole against its line.
-    fn speech(&mut self, told: ToSpeech, _: &impl Hands) -> Judged {
-        let kept = match &told {
-            ToSpeech::Say(said) => {
-                let id = said.handed.id().0;
-                self.says(id, told);
-                return Judged::Here;
-            }
-            ToSpeech::StopAllSpeech => Some(Spoken::StopAll),
-            ToSpeech::DropStaleSpeech(ids) => {
-                Some(Spoken::DropStale(ids.iter().map(|each| each.0).collect()))
-            }
-            ToSpeech::ApplySpeech { .. }
-            // Never handed here: each is posted on `Route::SpeechInbox`, from
-            // outside a turn, which the replay takes from its line. One handed
-            // here all the same would be a miss, since `handed` looks for a line
-            // of `Route::ToSpeech`.
-            | ToSpeech::Launched(_)
-            | ToSpeech::LaunchFailed { .. }
-            | ToSpeech::Exited { .. }
-            | ToSpeech::Quitting
-            | ToSpeech::KeyPressed(_)
-            | ToSpeech::TogglePause
-            | ToSpeech::Played(_)
-            | ToSpeech::Read { .. }
-            | ToSpeech::Lost { .. } => None,
-        };
-        self.handed(told);
-        self.spoken.extend(kept.map(|spoken| (self.at, spoken)));
+    fn speech(&mut self, told: FromCore, _: &impl Hands) -> Judged {
+        match told {
+            FromCore::Say(said) => self.says(said),
+            FromCore::Asked(ask) => self.asks(ask),
+        }
         Judged::Here
     }
 

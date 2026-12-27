@@ -13,7 +13,7 @@ use verbatim_model::{HookForeground, Pid, TraceId};
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_protocol::peer::recording::FromGuardian;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
-use verbatim_speech::reducer::ToSpeech;
+use verbatim_speech::reducer::FromCore;
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::{
     Hands, Injected, MenuAt, MenuPosted, Sends, ShellApi, Signalled, TestFault, Witnessed,
@@ -192,7 +192,7 @@ pub trait Outside {
     /// Hands `told` to speech. Of an utterance, the control plane is posted the
     /// speech frame first: what is posted to the plane after this, by any thread
     /// that follows it, is behind the frame.
-    fn speech(&mut self, told: ToSpeech, by: &impl Hands) -> Self::Judged;
+    fn speech(&mut self, told: FromCore, by: &impl Hands) -> Self::Judged;
 
     /// Plays an event's sound, whose line is written.
     fn play(&mut self, sound: EventSound) -> Self::Judged;

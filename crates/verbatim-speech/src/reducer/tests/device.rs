@@ -42,7 +42,7 @@ fn a_loss_of_what_was_let_go_of_ends_nothing() {
     bench.say(2, "Bananas");
     assert_eq!(bench.output_lost(0), []);
     bench.synthesized(1, 1);
-    bench.item(ToSpeech::DropStaleSpeech(vec![UtteranceId(2)]));
+    bench.stale(&[2]);
     bench.ended.clear();
     bench.say(3, "Cherries");
     assert_eq!(bench.output_lost(1), []);

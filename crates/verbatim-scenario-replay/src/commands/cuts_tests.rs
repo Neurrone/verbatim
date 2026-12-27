@@ -14,6 +14,9 @@ use verbatim_recording::recorder::{Recorder, Stamp, Stamped};
 use verbatim_recording::threads;
 use verbatim_windows_calls::api::route::Route;
 
+use verbatim_protocol::speech::SpeechAsk;
+use verbatim_speech::reducer::FromCore;
+
 use super::*;
 
 /// A line of the log.
@@ -103,7 +106,10 @@ fn log(steps: &[Step]) -> verbatim_recording::load::Log {
                     on(
                         &core,
                         Box::new(move |recorder| {
-                            let sent = recorder.send(Route::ToSpeech, ToSpeech::StopAllSpeech);
+                            let sent = recorder.send(
+                                Route::ToSpeech,
+                                ToSpeech::Core(FromCore::Asked(SpeechAsk::StopAllSpeech)),
+                            );
                             give.send(sent).unwrap();
                         }),
                     );

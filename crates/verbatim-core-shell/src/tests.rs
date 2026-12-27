@@ -37,7 +37,7 @@ use verbatim_protocol::peer::{
     FromListener, ListenerTell, PeerGeneration, ProcessRun, RequestNumber, Time, fixtures,
 };
 use verbatim_recording::recorder::{Carrier, Recorder, unrecorded};
-use verbatim_speech::reducer::ToSpeech;
+use verbatim_speech::reducer::FromCore;
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_test_log::{Line, logged};
 use verbatim_windows_calls::api::carrier::AfterTurns;
@@ -466,7 +466,7 @@ impl Outside for Commits {
         &mut self.renderer
     }
 
-    fn speech(&mut self, _: ToSpeech, _: &impl Hands) {}
+    fn speech(&mut self, _: FromCore, _: &impl Hands) {}
 
     fn save(&mut self, _: verbatim_config::Settings, _: Acted) {}
 

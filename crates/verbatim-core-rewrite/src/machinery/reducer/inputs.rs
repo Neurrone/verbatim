@@ -6,14 +6,13 @@ use verbatim_input::RaisedGesture;
 #[cfg(test)]
 use verbatim_model::act::Act;
 use verbatim_model::stroke::{SentTransition, Stroke};
-use verbatim_model::synth::SynthRequest;
-use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, Pid, TraceId, UtteranceId, WindowHandle};
+use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, Pid, TraceId, WindowHandle};
 use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_protocol::peer::{
     FromListener, FromOutpost, NonEmpty, PeerGeneration, ProcessRun, RequestNumber,
 };
-use verbatim_protocol::speech::SpeechAnswer;
+use verbatim_protocol::speech::{SpeechAnswer, SpeechAsk};
 
 use verbatim_settings::Rendering;
 
@@ -158,23 +157,8 @@ pub enum Effect {
     /// utterance's speech frame, so one is posted ahead of whatever a later
     /// effect posts.
     Say(Saying),
-    /// Core's first effect, and one at each change of a speech setting: have
-    /// speech run the first of some synthesizers, or the next that starts, with
-    /// the settings it names, which are always all Core has. The newest is
-    /// answered by one [`SpeechAnswer::SpeechApplied`].
-    ApplySpeech {
-        /// The number its answer repeats.
-        request: RequestNumber,
-        /// The synthesizers in order, with their settings.
-        asked: SynthRequest,
-    },
-    /// Stop all speech, as NVDA's `speech.cancelSpeech` does.
-    StopAllSpeech,
-    /// Drop these focus utterances, each where the speech process still
-    /// holds it, as NVDA's speech manager drops cancelled speech
-    /// (`speech/manager.py` 565 to 580): their subject is no longer current.
-    /// An id it no longer holds is ignored.
-    DropStaleSpeech(Vec<UtteranceId>),
+    /// Ask this of speech. Core's first effect is its ask for a synthesizer.
+    Speech(SpeechAsk),
     /// Send the program these keys, in order, with one `SendInput`.
     SendKeys(Vec<SentTransition>),
     /// Release each of these keys that Windows still has down, in order,
@@ -368,9 +352,7 @@ impl Effect {
             | Self::OutpostEnded(..)
             | Self::Answer(_)
             | Self::ShowMenu
-            | Self::StopAllSpeech
-            | Self::DropStaleSpeech(_)
-            | Self::ApplySpeech { .. }
+            | Self::Speech(_)
             | Self::SendKeys(_)
             | Self::ReleaseAtExit(_)
             | Self::Reminded
@@ -405,9 +387,7 @@ impl Effect {
             | Self::Open(..)
             | Self::EndChild(..)
             | Self::Say(_)
-            | Self::ApplySpeech { .. }
-            | Self::StopAllSpeech
-            | Self::DropStaleSpeech(_)
+            | Self::Speech(_)
             | Self::Check(_)
             | Self::AbandonWork(_)
             | Self::Ready
@@ -432,6 +412,7 @@ mod tests {
     use verbatim_model::act::Act;
     use verbatim_protocol::peer::fixtures::TRACE;
     use verbatim_protocol::peer::{RequestNumber, Time};
+    use verbatim_protocol::speech::SpeechAsk;
 
     use super::Effect;
     use crate::machinery::commands::Chord;
@@ -454,7 +435,7 @@ mod tests {
                 None,
             ))),
             work(ShellWork::ReadClipboard),
-            Effect::StopAllSpeech,
+            Effect::Speech(SpeechAsk::StopAllSpeech),
         ];
         let made: Vec<Act> = effects.iter().filter_map(Effect::act).collect();
         assert_eq!(made, Act::ALL);

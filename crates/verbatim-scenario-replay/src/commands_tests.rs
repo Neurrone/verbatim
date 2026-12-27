@@ -18,7 +18,7 @@ use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _, carrier};
 use verbatim_speech::hosting::ToHost;
-use verbatim_speech::reducer::{OutputGeneration, Say, ToSpeech};
+use verbatim_speech::reducer::{FromCore, OutputGeneration, Say, ToSpeech};
 use verbatim_speech::{ActiveTheme, IndexMark, Renderer, SpeechItem, SpeechSequence};
 use verbatim_windows_calls::api::route::Route;
 
@@ -94,11 +94,13 @@ fn recorded(steps: &[Step]) -> Log {
                 let said = (KeySeq::new(1), trace);
                 let handed = renderer.say(id, segments, Rendering::fixture(), said);
                 let handed = handed.unwrap();
-                let content = ToSpeech::Say(Box::new(Say {
+                let content = FromCore::Say(Box::new(Say {
                     handed,
                     measured: None,
                 }));
-                let _ = memory.recorder.send(Route::ToSpeech, content);
+                let _ = memory
+                    .recorder
+                    .send(Route::ToSpeech, ToSpeech::Core(content));
             }
             Given(id) => {
                 parts += 1;

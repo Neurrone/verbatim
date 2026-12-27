@@ -26,9 +26,9 @@ use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
-use verbatim_protocol::speech::FromSpeech;
+use verbatim_protocol::speech::{FromSpeech, SpeechAsk};
 use verbatim_speech::EventSound;
-use verbatim_speech::reducer::ToSpeech;
+use verbatim_speech::reducer::FromCore;
 use verbatim_test_log::logged;
 
 use crate::control::MENU_ENDED;
@@ -318,8 +318,8 @@ impl Noting {
 impl Devices for Noting {
     type MenuEnding = ();
 
-    fn speak(&mut self, item: ToSpeech, _: &impl Hands) {
-        let (Some(plane), ToSpeech::Say(said)) = (&self.plane, &item) else {
+    fn speak(&mut self, item: FromCore, _: &impl Hands) {
+        let (Some(plane), FromCore::Say(said)) = (&self.plane, &item) else {
             panic!("no test has it do this: {item:?}");
         };
         let _ = plane.post(Broadcast::speech_started(said.handed.id(), Time(0)));
@@ -631,7 +631,7 @@ fn a_steps_stale_speech_is_dropped_by_speech() {
     let stale = verbatim_model::CallerUtteranceId::FIRST.id();
     let applied = crate::tests::started(memory.recorder, |turn| {
         let mut inline = Vec::new();
-        let effect = Effect::DropStaleSpeech(vec![stale]);
+        let effect = Effect::Speech(SpeechAsk::DropStaleSpeech(vec![stale]));
         shell.apply(effect, crate::tests::now(), &turn, &mut inline)
     });
     assert!(applied.is_ok());

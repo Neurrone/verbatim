@@ -453,7 +453,7 @@ fn starts(recorder: &'static Recorder) {
         verbatim_config::Rendering::fixture(),
         &Carrier::<carrier::Start>::of(recorder),
     );
-    let words = verbatim_speech::reducer::ToSpeech::Say(Box::new(verbatim_speech::reducer::Say {
+    let words = verbatim_speech::reducer::FromCore::Say(Box::new(verbatim_speech::reducer::Say {
         handed: start.words.unwrap(),
         measured: None,
     }));

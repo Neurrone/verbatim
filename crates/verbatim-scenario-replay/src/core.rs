@@ -18,6 +18,7 @@ use verbatim_core_shell_logic::start::{Ignored, KeysStart, Reducing};
 use verbatim_core_shell_logic::{items, serve};
 use verbatim_input::{KeyDecider, TableGeneration};
 use verbatim_protocol::peer::PeerGeneration;
+use verbatim_protocol::speech::SpeechAsk;
 use verbatim_recording::ids::{LogId, PipePlace, ThreadNo};
 use verbatim_recording::line::{CoreStop, Kind, Over, Profile, Take};
 use verbatim_recording::threads;
@@ -110,7 +111,7 @@ impl std::convert::From<verbatim_core_rewrite::Exit> for Stopped {
     }
 }
 
-/// Something heard of Core, or that its speech effects did, in order, as the checks
+/// Something heard of Core, or asked of speech by it, in order, as the checks
 /// ([`crate::checks`]) compare them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Spoken {
@@ -119,10 +120,8 @@ pub enum Spoken {
     /// An event's sound played: which, how loud and its number, as its line
     /// writes it.
     Sound(serde_json::Value),
-    /// All speech stopped.
-    StopAll,
-    /// Stale utterances dropped.
-    DropStale(Vec<u64>),
+    /// What Core asked of speech.
+    Asked(SpeechAsk),
 }
 
 /// Core, replayed: its reducer, and its shell's replayed half, which the
@@ -274,7 +273,7 @@ impl Core {
         self.shell.finished.answered()
     }
 
-    /// What Core said, stopped and dropped, in order, each with the
+    /// What Core said, played and asked of speech, in order, each with the
     /// number of the line its turn began at, taken.
     pub fn spoken(&mut self) -> Vec<(u64, Spoken)> {
         std::mem::take(&mut self.shell.spoken)

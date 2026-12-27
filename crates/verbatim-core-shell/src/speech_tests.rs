@@ -17,7 +17,7 @@ use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, SpeechMark, TraceId, Utt
 use verbatim_protocol::cause::{Began, Cause, SeenKey};
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::peer::fixtures::{TRACE, request};
-use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechProgress};
+use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechAsk, SpeechProgress};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::testing::{TestLines, by};
 use verbatim_recording::recorder::{Recorder, unrecorded};
@@ -158,23 +158,23 @@ impl Rig {
 }
 
 /// What asks speech for the first of `synths` that can start.
-pub(crate) fn asking(request: RequestNumber, synths: &[&str]) -> ToSpeech {
+pub(crate) fn asking(request: RequestNumber, synths: &[&str]) -> FromCore {
     let mut wanted = synths.iter().map(|synth| Wanted {
         synthesizer: SynthId::new(*synth),
         settings: Vec::new(),
     });
-    ToSpeech::ApplySpeech {
+    FromCore::Asked(SpeechAsk::ApplySpeech {
         request,
         asked: SynthRequest {
             first: wanted.next().expect("a synthesizer"),
             fallbacks: wanted.collect(),
             whole: verbatim_config::Settings::default().speech.whole(),
         },
-    }
+    })
 }
 
 /// Core's utterance `id` of `text`, on the trace 17 and measured from a key.
-fn say(id: CallerUtteranceId, text: &str) -> ToSpeech {
+fn say(id: CallerUtteranceId, text: &str) -> FromCore {
     let words = vec![UtteranceSegment::text(text)];
     let handed = Handed::fixture(id, words, (KeySeq::new(1), trace(17)));
     let cause = Cause::new(trace(17), Began::Key(Time(5_000_000)), Time(5_000_100));
@@ -185,7 +185,7 @@ fn say(id: CallerUtteranceId, text: &str) -> ToSpeech {
         path: unsaid.said(Time(5_000_200)),
         last_key: SeenKey::Pressed(Time(5_000_000)),
     };
-    ToSpeech::Say(Box::new(Say {
+    FromCore::Say(Box::new(Say {
         handed,
         measured: Some(measured),
     }))
@@ -418,7 +418,7 @@ fn says_its_exit(memory: &Memory, rig: &mut Rig) -> usize {
     let measured = None;
     rig.speech.await_events();
     rig.speech
-        .hand(ToSpeech::Say(Box::new(Say { handed, measured })), &by());
+        .hand(FromCore::Say(Box::new(Say { handed, measured })), &by());
     assert!(rig.heard());
     let lines = lines(memory);
     let (what, last) = lines.last().expect("the end's line");
@@ -699,7 +699,7 @@ fn an_input_taken_after_the_timer_was_due_says_so() {
         let (observed, told) = (Lines(Carrier::of(memory.recorder)), Noted::default());
         let mut shell = Telling(&observed, &told);
         let mut reducer = SpeechReducer::new();
-        let asked = Untaken::items([by.send(asking(request(1), &["espeak"]))]);
+        let asked = Untaken::items([by.send(ToSpeech::Core(asking(request(1), &["espeak"])))]);
         let Ok(()) = speech::turn(&mut reducer, &mut shell, &mut At(1), asked);
         let due = reducer.wake().expect("a launch is waited for").0;
         let (at, woken) = match after {

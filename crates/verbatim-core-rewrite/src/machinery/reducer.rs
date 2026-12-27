@@ -28,6 +28,7 @@ use verbatim_protocol::peer::Backwards;
 use verbatim_protocol::peer::{
     NonEmpty, PeerGeneration, ProcessKey, ProcessRun, ServedBy, Time, Unanswered,
 };
+use verbatim_protocol::speech::SpeechAsk;
 
 #[cfg(any(test, feature = "sim"))]
 use super::kinds::Kind;
@@ -346,7 +347,7 @@ impl Shared {
             self.effects.push(Effect::ReleaseAtExit(released));
         }
         if leaving == Leaving::Quit {
-            self.effects.push(Effect::StopAllSpeech);
+            self.effects.push(Effect::Speech(SpeechAsk::StopAllSpeech));
         }
         // The farewell begins a trace of its own.
         let trace = self.own_cause().trace();
@@ -400,10 +401,10 @@ impl Reducer {
             #[cfg(feature = "sim")]
             calls: 0,
         };
-        shared.effects.push(Effect::ApplySpeech {
+        shared.effects.push(Effect::Speech(SpeechAsk::ApplySpeech {
             request: SPEECH_REQUEST,
             asked: shared.core.settings.speech_wanted(None),
-        });
+        }));
         let started = shared.own_cause().trace();
         let start = shared.sounded(Earcon::Start, started);
         shared.effects.push(Effect::Play(start));

@@ -30,7 +30,7 @@ fn an_end_is_told_to_the_plane_then_to_who_said_it() {
     let own = UtteranceId::PIPELINE_FIRST;
     bench.say(1, "one");
     bench.say(own.0, "exiting");
-    let effects = bench.item(ToSpeech::StopAllSpeech);
+    let effects = bench.asked(SpeechAsk::StopAllSpeech);
     let ends: Vec<_> = effects
         .iter()
         .filter(|effect| {

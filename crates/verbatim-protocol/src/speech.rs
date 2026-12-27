@@ -1,12 +1,35 @@
-//! The messages between Core's thread and speech's, each declared once: what
-//! speech tells Core, from speech's reducer to Core's. Each is written to the
-//! recording under its variant's name, wherever it is on its way.
+//! The messages between Core's thread and speech's, each declared once, from the
+//! one's reducer to the other's: what speech tells Core, and what Core asks of
+//! speech beside what it says. Each is written to the recording under its
+//! variant's name, wherever it is on its way.
 
 use serde::{Deserialize, Serialize};
-use verbatim_model::synth::{RunningSynth, Unstarted};
-use verbatim_model::{CallerUtteranceId, SpeechMark};
+use verbatim_model::synth::{RunningSynth, SynthRequest, Unstarted};
+use verbatim_model::{CallerUtteranceId, SpeechMark, UtteranceId};
 
 use crate::peer::{RequestNumber, Time};
+
+/// What Core asks of speech, beside the utterances it says.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SpeechAsk {
+    /// Core's first ask, and one at each change of a speech setting: run the first
+    /// of some synthesizers, or the next that starts, with the settings it names,
+    /// which are always all Core has. Speech finds what differs. The newest is
+    /// answered by one [`SpeechAnswer::SpeechApplied`]; one not yet answered as a
+    /// newer comes gets no answer.
+    ApplySpeech {
+        /// The number its answer repeats.
+        request: RequestNumber,
+        /// The synthesizers in order, with their settings.
+        asked: SynthRequest,
+    },
+    /// Everything said ends, as by NVDA's `speech.cancelSpeech`.
+    StopAllSpeech,
+    /// These focus utterances end, each that speech still holds, as NVDA's speech
+    /// manager drops cancelled speech (`speech/manager.py` 565 to 580): their
+    /// subject is no longer current. An id it no longer holds is ignored.
+    DropStaleSpeech(Vec<UtteranceId>),
+}
 
 /// What speech tells Core.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

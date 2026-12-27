@@ -28,7 +28,7 @@ use verbatim_model::{
     UtteranceEnding, UtteranceId,
 };
 use verbatim_protocol::peer::{RequestNumber, Time};
-use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechProgress};
+use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechAsk, SpeechProgress};
 
 use super::*;
 use crate::driver::{IndexMark, SoundCue, SpeechItem, SpeechSequence};
@@ -190,6 +190,10 @@ impl Bench {
         self.step(Input::Item(item))
     }
 
+    fn asked(&mut self, ask: SpeechAsk) -> Vec<Effect> {
+        self.item(ToSpeech::Core(FromCore::Asked(ask)))
+    }
+
     fn output_lost(&mut self, through: u32) -> Vec<Effect> {
         let through = part(through);
         self.item(ToSpeech::Played(Played::Lost { through }))
@@ -208,7 +212,7 @@ impl Bench {
         let mut synthesizers = synthesizers.into_iter();
         let mut whole = SpeechConfig::default().whole();
         whole.trim_leading_silence = trims;
-        self.item(ToSpeech::ApplySpeech {
+        self.asked(SpeechAsk::ApplySpeech {
             request: RequestNumber(NonZeroU64::new(number).expect("a number")),
             asked: SynthRequest {
                 first: synthesizers.next().expect("a synthesizer"),
@@ -283,7 +287,8 @@ impl Bench {
                 items,
             },
         };
-        self.item(ToSpeech::Say(Box::new(Say { handed, measured })))
+        let said = Box::new(Say { handed, measured });
+        self.item(ToSpeech::Core(FromCore::Say(said)))
     }
 
     fn say(&mut self, id: u64, words: &str) -> Vec<Effect> {
@@ -335,7 +340,7 @@ impl Bench {
 
     fn stale(&mut self, ids: &[u64]) -> Vec<Effect> {
         let ids = ids.iter().copied().map(UtteranceId).collect();
-        self.item(ToSpeech::DropStaleSpeech(ids))
+        self.asked(SpeechAsk::DropStaleSpeech(ids))
     }
 
     fn later(&mut self, us: u64) {

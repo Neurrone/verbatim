@@ -19,7 +19,7 @@ use verbatim_protocol::peer::{
     ProgramOf, PropertySet as _, RequestNumber, ServedBy, ToAssignedOutpost, ToListener,
     ToUnassignedOutpost,
 };
-use verbatim_protocol::speech::SpeechAnswer;
+use verbatim_protocol::speech::{SpeechAnswer, SpeechAsk};
 
 use super::inputs::{reasons, vitals, watched};
 use super::rig::{Did, Rig, Synthesizer, number, stray};
@@ -42,7 +42,7 @@ impl Rig {
             Effect::Open(generation, run) => self.open(generation, run),
             Effect::EndChild(peer, why) => format!("end {} {why:?}", self.name(peer)),
             Effect::Watch(runs) => format!("watch {}", watched(&runs)),
-            Effect::StopAllSpeech => "stop all speech".to_owned(),
+            Effect::Speech(SpeechAsk::StopAllSpeech) => "stop all speech".to_owned(),
             Effect::Ready => "ready".to_owned(),
             Effect::Answer(answer) => {
                 let said = format!("answer {}", answer.shown());
@@ -73,8 +73,8 @@ impl Rig {
                 self.started.push(started);
                 return None;
             }
-            Effect::DropStaleSpeech(utterances) => dropped_stale(&utterances),
-            Effect::ApplySpeech { request, asked } => {
+            Effect::Speech(SpeechAsk::DropStaleSpeech(utterances)) => dropped_stale(&utterances),
+            Effect::Speech(SpeechAsk::ApplySpeech { request, asked }) => {
                 let (applied, first) = applied(asked);
                 if self.synthesizer == Synthesizer::RunsAtOnce {
                     self.shell.push_back(runs(request, &first.synthesizer.0));

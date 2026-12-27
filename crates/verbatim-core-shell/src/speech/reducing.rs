@@ -553,8 +553,9 @@ mod tests {
     use verbatim_model::{KeySeq, UtteranceSegment};
     use verbatim_process::overlapped::{End, Flow, pipe};
     use verbatim_protocol::peer::RequestNumber;
+    use verbatim_protocol::speech::SpeechAsk;
     use verbatim_speech::hosting::{FromHost, HostDescription};
-    use verbatim_speech::reducer::Say;
+    use verbatim_speech::reducer::{FromCore, Say};
     use verbatim_windows_calls::api::{At, Opened};
 
     use super::*;
@@ -668,7 +669,7 @@ mod tests {
         };
         let given = |item| Untaken::items([by().send(item)]);
         let synthesizer = SynthId::new("scripted");
-        let apply = ToSpeech::ApplySpeech {
+        let apply = SpeechAsk::ApplySpeech {
             request: RequestNumber(NonZeroU64::MIN),
             asked: SynthRequest {
                 first: Wanted {
@@ -679,7 +680,11 @@ mod tests {
                 whole: Settings::default().speech.whole(),
             },
         };
-        step(&mut shell, &mut reducer, given(apply));
+        step(
+            &mut shell,
+            &mut reducer,
+            given(ToSpeech::Core(FromCore::Asked(apply))),
+        );
 
         let host = HostNumber(1);
         let (commands, _host_reads) = pipe(Flow::Outbound, 0, End::Synchronous).unwrap();
@@ -706,11 +711,11 @@ mod tests {
             vec![UtteranceSegment::text("one")],
             (KeySeq::new(1), "core-1:1".parse().unwrap()),
         );
-        let say = ToSpeech::Say(Box::new(Say {
+        let say = FromCore::Say(Box::new(Say {
             handed,
             measured: None,
         }));
-        step(&mut shell, &mut reducer, given(say));
+        step(&mut shell, &mut reducer, given(ToSpeech::Core(say)));
 
         let hung = reducer.wake().expect("the host owes the words");
         answer(FromHost::Failed(OutputGeneration(1), "why".to_owned()));

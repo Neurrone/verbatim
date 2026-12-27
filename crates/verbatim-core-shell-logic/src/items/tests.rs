@@ -14,7 +14,7 @@ use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_recording::recorder::testing::by;
 use verbatim_recording::recorder::unrecorded;
-use verbatim_speech::reducer::ToSpeech;
+use verbatim_speech::reducer::FromCore;
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::desk::{Desk, Process, Window};
 use verbatim_windows_calls::api::{
@@ -347,10 +347,10 @@ impl Outside for Noting {
         &mut self.renderer
     }
 
-    fn speech(&mut self, told: ToSpeech, _: &impl Hands) {
-        let ToSpeech::Say(said) = told else {
-            self.see(told);
-            return;
+    fn speech(&mut self, told: FromCore, _: &impl Hands) {
+        let said = match told {
+            FromCore::Say(said) => said,
+            FromCore::Asked(ask) => return self.see(ask),
         };
         self.see(said.handed.id());
         let said = serde_json::to_value(&said.handed).expect("plain data");

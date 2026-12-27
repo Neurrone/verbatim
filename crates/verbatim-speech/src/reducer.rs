@@ -46,12 +46,12 @@ use serde::{Deserialize, Serialize};
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::{KeySeq, UtteranceEnding};
 use verbatim_protocol::peer::Time;
-use verbatim_protocol::speech::SpeechProgress;
+use verbatim_protocol::speech::{SpeechAsk, SpeechProgress};
 
 pub use feeding::LARGEST_READ;
 pub use messages::{
-    Carried, Chunk, Control, Effect, FromHost, HostDescription, HostNumber, Input, Measured,
-    Played, Record, Say, ToHost, ToHosts, ToPlane, ToSpeech,
+    Carried, Chunk, Control, Effect, FromCore, FromHost, HostDescription, HostNumber, Input,
+    Measured, Played, Record, Say, ToHost, ToHosts, ToPlane, ToSpeech,
 };
 pub use saved::Unsaved;
 pub use verbatim_audio::{OutputGeneration, RoomNumber};
@@ -220,10 +220,8 @@ impl Step<'_> {
 
     fn take_item(&mut self, item: ToSpeech) {
         match item {
-            ToSpeech::Say(say) => self.say(*say),
-            ToSpeech::ApplySpeech { request, asked } => self.apply(request, asked),
-            ToSpeech::StopAllSpeech => self.stop(&UtteranceEnding::Cancelled),
-            ToSpeech::DropStaleSpeech(stale) => self.drop_stale(&stale),
+            ToSpeech::Core(FromCore::Say(say)) => self.say(*say),
+            ToSpeech::Core(FromCore::Asked(ask)) => self.take_ask(ask),
             ToSpeech::Launched(host) => self.launched(host),
             ToSpeech::LaunchFailed { host, why } => self.launch_failed(host, &why),
             ToSpeech::Exited { host, code } => self.exited(host, code),
@@ -241,6 +239,14 @@ impl Step<'_> {
             ToSpeech::Played(played) => self.take_played(played),
             ToSpeech::Read { host, frames } => self.take_read(host, frames),
             ToSpeech::Lost { host, why } => self.lose(host, &why),
+        }
+    }
+
+    fn take_ask(&mut self, ask: SpeechAsk) {
+        match ask {
+            SpeechAsk::ApplySpeech { request, asked } => self.apply(request, asked),
+            SpeechAsk::StopAllSpeech => self.stop(&UtteranceEnding::Cancelled),
+            SpeechAsk::DropStaleSpeech(stale) => self.drop_stale(&stale),
         }
     }
 

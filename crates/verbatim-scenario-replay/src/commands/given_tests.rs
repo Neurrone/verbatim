@@ -349,7 +349,12 @@ fn a_line_that_does_not_read_is_found() {
 #[test]
 fn a_message_of_no_use_here_is_passed_over() {
     let steps = [
-        Handed(Route::ToSpeech, r#"{"ApplySpeech": {"request": 1}}"#),
+        Handed(
+            Route::ToSpeech,
+            r#"{"ApplySpeech": {"request": 1, "asked": {
+                "first": {"synthesizer": "espeak", "settings": []},
+                "fallbacks": [], "trim_leading_silence": true}}}"#,
+        ),
         Handed(Route::ToSpeech, r#""StopAllSpeech""#),
         Handed(Route::ToSpeech, r#"{"DropStaleSpeech": [1]}"#),
         Handed(Route::SpeechToHost, r#"{"Host": [1, {"Cancel": 1}]}"#),

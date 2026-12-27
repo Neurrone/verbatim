@@ -458,6 +458,8 @@ mod tests {
 
     use verbatim_recording::ids::LogId;
 
+    use verbatim_protocol::speech::SpeechAsk;
+
     use super::{Replayed, Restores, restored_alike};
     use crate::core::Spoken;
     use crate::judge::{Judge, Lack};
@@ -469,7 +471,7 @@ mod tests {
     fn replayed() -> Replayed {
         Replayed {
             spoken_at: vec![0],
-            spoken: vec![Spoken::StopAll],
+            spoken: vec![Spoken::Asked(SpeechAsk::StopAllSpeech)],
             recorded: Vec::new(),
             judge: Judge::default(),
             answered: Vec::new(),

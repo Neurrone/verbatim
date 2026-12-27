@@ -13,6 +13,7 @@ use verbatim_protocol::peer::{
     Cancel, CancelReason, Follow, ListenerAsk, NodeRef, PeerGeneration, ServedBy, Unanswered,
     WINDOW,
 };
+use verbatim_protocol::speech::SpeechAsk;
 
 use super::decisions::{Decision, Defect, NotKept};
 use super::inputs::{Effect, Saying};
@@ -198,13 +199,14 @@ impl Shared {
     /// Stops all speech, and stops say-all, as NVDA's `cancelSpeech` stops
     /// it (`speech/speech.py` 217 to 222).
     pub(in crate::machinery) fn stop_all_speech(&mut self) {
-        self.effects.push(Effect::StopAllSpeech);
+        self.effects.push(Effect::Speech(SpeechAsk::StopAllSpeech));
         self.core.features.say_all.stop();
     }
 
     /// Drops the stale focus utterances `expired`.
     pub(in crate::machinery) fn drop_stale_speech(&mut self, expired: Vec<UtteranceId>) {
-        self.effects.push(Effect::DropStaleSpeech(expired));
+        self.effects
+            .push(Effect::Speech(SpeechAsk::DropStaleSpeech(expired)));
     }
 
     /// Queues `job`, a job of Core's own, which begins its own trace.

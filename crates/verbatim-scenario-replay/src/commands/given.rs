@@ -329,9 +329,7 @@ impl Reading {
         if route == Route::ToSpeech {
             match serde_json::from_str(item)? {
                 Told::Say { sequence } => self.say(sequence),
-                Told::ApplySpeech(IgnoredAny)
-                | Told::StopAllSpeech
-                | Told::DropStaleSpeech(IgnoredAny) => {}
+                Told::Asked(_) => {}
             }
         } else if route == Route::SpeechToHost {
             match serde_json::from_str(item)? {

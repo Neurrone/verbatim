@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use verbatim_model::synth::{RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId};
 use verbatim_model::{ShownValue, TraceId};
 use verbatim_protocol::peer::RequestNumber;
+use verbatim_protocol::speech::SpeechAsk;
 use verbatim_settings::{ConfigValue, Rendering, SoundVolume, SpellingConfig};
 
 use super::{Settings, Wrote};
@@ -387,7 +388,8 @@ impl Shared {
         let running = Some((&runs.synthesizer, &steps));
         let asked = self.core.settings.speech_wanted(running);
         runs.asked = Some(Asked { request, steps });
-        self.effects.push(Effect::ApplySpeech { request, asked });
+        let ask = SpeechAsk::ApplySpeech { request, asked };
+        self.effects.push(Effect::Speech(ask));
     }
 
     /// Takes the answer to Core's first request, that `running` runs. Nothing

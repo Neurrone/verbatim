@@ -10,6 +10,7 @@ use verbatim_input::RaisedGesture;
 use verbatim_model::objects::FollowGroup;
 use verbatim_model::{Earcon, GestureId, KeySeq, Origin, SpeechMark, TraceId};
 use verbatim_protocol::peer::{EventKind, Time, fixtures};
+use verbatim_protocol::speech::SpeechAsk;
 
 use super::APP;
 use super::drain::{accepts, ids, reads, win};
@@ -336,7 +337,7 @@ fn started() -> Reducer {
 #[test]
 fn the_synthesizer_is_asked_for_first_and_then_the_start_sound() {
     let effects = started().step(Input::Time, Time(0)).into_effects();
-    let [Effect::ApplySpeech { .. }, first, ..] = &effects[..] else {
+    let [Effect::Speech(SpeechAsk::ApplySpeech { .. }), first, ..] = &effects[..] else {
         panic!("{effects:?}");
     };
     let started = matches!(first, Effect::Play(start)

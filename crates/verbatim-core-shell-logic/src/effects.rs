@@ -6,7 +6,7 @@ use verbatim_input::{HookTable, ToHook};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, Time};
 use verbatim_speech::Event;
-use verbatim_speech::reducer::{Measured, Say, ToSpeech};
+use verbatim_speech::reducer::{FromCore, Measured, Say};
 use verbatim_windows_calls::api::{Hands, MenuAt, Sends, ShellApi as _};
 use verbatim_windows_calls::json::Body;
 
@@ -70,7 +70,7 @@ fn report<O: Outside>(outside: &mut O, sounded: Sounded, by: &impl Hands) {
 
 /// Hands `said` to speech.
 fn say<O: Outside>(outside: &mut O, said: Say, by: &impl Hands) {
-    outside.speech(ToSpeech::Say(Box::new(said)), by);
+    outside.speech(FromCore::Say(Box::new(said)), by);
 }
 
 /// Tells the keyboard hook `told`, whose line is written first.
@@ -161,11 +161,8 @@ fn applied<O: Outside>(
                 say(outside, Say { handed, measured }, by);
             }
         }
-        Effect::StopAllSpeech => {
-            outside.speech(ToSpeech::StopAllSpeech, by);
-        }
-        Effect::DropStaleSpeech(ids) => {
-            outside.speech(ToSpeech::DropStaleSpeech(ids), by);
+        Effect::Speech(ask) => {
+            outside.speech(FromCore::Asked(ask), by);
         }
         Effect::Play(sounded) => report(outside, sounded, by),
         Effect::Answer(answer) => answer.give(),
@@ -211,9 +208,6 @@ fn applied<O: Outside>(
         Effect::Gesture(_, raised) => tell(outside, Told::Gesture(raised)),
         Effect::OutpostEnded(program, end) => tell(outside, Told::OutpostEnded(program, end)),
         Effect::Started(started) => tell(outside, Told::Started(started)),
-        Effect::ApplySpeech { request, asked } => {
-            outside.speech(ToSpeech::ApplySpeech { request, asked }, by);
-        }
     }
     Ok(())
 }

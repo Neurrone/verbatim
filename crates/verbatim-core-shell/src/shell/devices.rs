@@ -18,7 +18,7 @@ use verbatim_model::{HookForeground, UtteranceId};
 use verbatim_recording::line::PartName;
 use verbatim_recording::recorder::{Carrier, Hands, Recorder, carrier};
 use verbatim_speech::EventSound;
-use verbatim_speech::reducer::ToSpeech;
+use verbatim_speech::reducer::FromCore;
 use verbatim_windows_calls::api::{Held, MenuApi, MenuAt, MenuEnded, MenuPosted, Recorded};
 
 use super::to_core::{Inboxes, Item};
@@ -36,7 +36,7 @@ pub trait Devices {
 
     /// Carries out one of Core's speech effects, in a turn, by which, as
     /// `by`, it writes the line of what it hands to speech.
-    fn speak(&mut self, item: ToSpeech, by: &impl Hands);
+    fn speak(&mut self, item: FromCore, by: &impl Hands);
 
     /// Takes what is asked of a synthesizer host's process, or came of it.
     fn host(&mut self, item: HostItem);
@@ -293,7 +293,7 @@ impl Attached {
 impl Devices for Attached {
     type MenuEnding = MenuEnding;
 
-    fn speak(&mut self, item: ToSpeech, by: &impl Hands) {
+    fn speak(&mut self, item: FromCore, by: &impl Hands) {
         self.speech.hand(item, by);
     }
 
@@ -412,7 +412,7 @@ impl Detached {
 impl Devices for Detached {
     type MenuEnding = MenuEnding;
 
-    fn speak(&mut self, item: ToSpeech, _: &impl Hands) {
+    fn speak(&mut self, item: FromCore, _: &impl Hands) {
         log::debug!(
             Category::Speech,
             ?item,

@@ -10,8 +10,8 @@ use verbatim_core_rewrite::Path;
 use verbatim_model::{KeySeq, SpeechMark, TraceId, UtteranceEnding, UtteranceId};
 use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::latency::LatencyRecord;
-use verbatim_protocol::peer::{RequestNumber, Time};
-use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechProgress};
+use verbatim_protocol::peer::Time;
+use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechAsk, SpeechProgress};
 use verbatim_recording::recorder::HandOff;
 use verbatim_recording::recorder::route::Route;
 
@@ -19,7 +19,7 @@ use crate::driver::SoundCue;
 use crate::hosting::{self, Samples};
 pub use crate::hosting::{HostDescription, ToHost};
 use crate::render::Handed;
-use verbatim_model::synth::{SettingId, SynthId, SynthRequest, Unstarted};
+use verbatim_model::synth::{SettingId, SynthId, Unstarted};
 
 /// The number of a host the reducer asked for, never reused. Its process is
 /// Core's shell's, its pipe the reducer's shell's.
@@ -40,21 +40,6 @@ pub enum Input {
 /// `take` names, or the `take` itself, holds it whole and is read back as it.
 #[derive(Debug, Serialize, Deserialize)]
 pub enum ToSpeech {
-    /// Core's shell says something.
-    Say(Box<Say>),
-    /// Core says all it wants of the synthesizer: first, to have one started,
-    /// and then at each change. The reducer finds what differs.
-    ApplySpeech {
-        /// The number its answer names. A newer request takes the place of
-        /// one not yet answered, which gets no answer.
-        request: RequestNumber,
-        /// The synthesizers in order, with their settings.
-        asked: SynthRequest,
-    },
-    /// Everything said ends.
-    StopAllSpeech,
-    /// These utterances are stale, and end.
-    DropStaleSpeech(Vec<UtteranceId>),
     /// Core's shell launched a host. The pipe's ends are the reducer's
     /// shell's.
     Launched(HostNumber),
@@ -98,15 +83,29 @@ pub enum ToSpeech {
         /// Why.
         why: String,
     },
+    /// What Core's shell hands on in a turn of Core's thread, whose line is its
+    /// own.
+    #[serde(untagged)]
+    Core(FromCore),
+}
+
+/// What Core's shell hands speech in a turn of Core's thread, all of
+/// [`Route::ToSpeech`]. The rest of [`ToSpeech`] is posted from outside one.
+#[derive(Debug, Serialize, Deserialize)]
+pub enum FromCore {
+    /// Something is said.
+    Say(Box<Say>),
+    /// Core asks something of speech, whose line is its own. The variant above,
+    /// and those of [`ToSpeech`], may not have the name of one of its, which could
+    /// be read back as that one.
+    #[serde(untagged)]
+    Asked(SpeechAsk),
 }
 
 impl HandOff for ToSpeech {
     fn route(&self) -> Route {
         match self {
-            Self::Say(_)
-            | Self::ApplySpeech { .. }
-            | Self::StopAllSpeech
-            | Self::DropStaleSpeech(_) => Route::ToSpeech,
+            Self::Core(_) => Route::ToSpeech,
             Self::Launched(_)
             | Self::LaunchFailed { .. }
             | Self::Exited { .. }
@@ -362,4 +361,64 @@ pub enum ToPlane {
         /// Why.
         why: String,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZeroU64;
+
+    use verbatim_config::SpeechConfig;
+    use verbatim_model::UtteranceId;
+    use verbatim_model::synth::{SynthId, SynthRequest, Wanted};
+    use verbatim_protocol::peer::RequestNumber;
+    use verbatim_protocol::speech::SpeechAsk;
+
+    use super::{FromCore, ToSpeech};
+
+    /// An example of each kind of ask, which is every kind or does not compile.
+    macro_rules! each {
+        ($($kind:pat => $example:expr),+ $(,)?) => {{
+            const fn is_a_kind(ask: &SpeechAsk) {
+                match ask {
+                    $($kind)|+ => {}
+                }
+            }
+            [$({
+                let example = $example;
+                is_a_kind(&example);
+                assert!(matches!(example, $kind), "{example:?}");
+                example
+            }),+]
+        }};
+    }
+
+    /// No other message of speech's has the name of an ask in a form that fits the
+    /// ask, or the ask's line would be read back as that message.
+    #[test]
+    fn each_ask_is_read_back_as_itself() {
+        let asks = each! {
+            SpeechAsk::ApplySpeech { .. } => SpeechAsk::ApplySpeech {
+                request: RequestNumber(NonZeroU64::MIN),
+                asked: SynthRequest {
+                    first: Wanted {
+                        synthesizer: SynthId::new("espeak"),
+                        settings: Vec::new(),
+                    },
+                    fallbacks: Vec::new(),
+                    whole: SpeechConfig::default().whole(),
+                },
+            },
+            SpeechAsk::StopAllSpeech => SpeechAsk::StopAllSpeech,
+            SpeechAsk::DropStaleSpeech(_) => SpeechAsk::DropStaleSpeech(vec![UtteranceId(1)]),
+        };
+        for ask in asks {
+            let line = serde_json::to_string(&ToSpeech::Core(FromCore::Asked(ask.clone())));
+            let line = line.expect("plain data");
+            let read = serde_json::from_str(&line).expect("an item of speech's");
+            assert!(
+                matches!(&read, ToSpeech::Core(FromCore::Asked(back)) if *back == ask),
+                "{line} is read back as {read:?}"
+            );
+        }
+    }
 }

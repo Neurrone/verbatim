@@ -78,7 +78,7 @@ fn describe(spoken: &Spoken, kept: impl Fn(&serde_json::Value) -> bool, digits: 
                 .collect();
             format!("the utterance {}", items.join(", "))
         }
-        Spoken::StopAll | Spoken::DropStale(_) => format!("{spoken:?}"),
+        Spoken::Asked(_) => format!("{spoken:?}"),
     }
 }
 
@@ -131,6 +131,8 @@ pub fn verdict(replayed: &Replayed) -> Verdict {
 mod tests {
     use serde_json::json;
 
+    use verbatim_protocol::speech::SpeechAsk;
+
     use super::*;
 
     #[test]
@@ -144,7 +146,7 @@ mod tests {
         assert_eq!(say(None), Some(words.to_owned()));
         let french = format!(r#"{words}, in the language "fr""#);
         assert_eq!(say(Some("fr")), Some(french));
-        assert_eq!(said(&Spoken::StopAll, SHORT), None);
+        assert_eq!(said(&Spoken::Asked(SpeechAsk::StopAllSpeech), SHORT), None);
     }
 
     #[test]

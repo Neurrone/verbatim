@@ -71,9 +71,12 @@ pub(crate) fn started<R>(body: impl FnOnce(Turn<'_, LiveTurns<Still>>) -> R) -> 
     body(turn)
 }
 
-/// The kind of `effect`, as it is shown.
+/// The kind of `effect`, as it is shown; of what is asked of speech, the ask's.
 fn kind(effect: &Effect) -> String {
-    let shown = format!("{effect:?}");
+    let shown = match effect {
+        Effect::Speech(ask) => format!("{ask:?}"),
+        effect => format!("{effect:?}"),
+    };
     let kind = shown.chars().take_while(|c| c.is_alphanumeric());
     kind.collect()
 }

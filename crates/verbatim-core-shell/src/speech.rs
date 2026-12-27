@@ -37,7 +37,7 @@ use verbatim_recording::extra;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::recorder::{Carrier, Hands, carrier};
 use verbatim_speech::EventSound;
-use verbatim_speech::reducer::{SpeechReducer, ToSpeech};
+use verbatim_speech::reducer::{FromCore, SpeechReducer, ToSpeech};
 
 use crate::harness::Audio;
 use crate::shell::{Inboxes, ToCore};
@@ -118,7 +118,8 @@ impl std::fmt::Debug for Speech {
 
 impl Speech {
     /// Starts the mixer and speech's thread, which wait for nothing: no
-    /// synthesizer is asked for until Core's [`ToSpeech::ApplySpeech`], and no
+    /// synthesizer is asked for until Core's
+    /// [`SpeechAsk::ApplySpeech`](verbatim_protocol::speech::SpeechAsk::ApplySpeech), and no
     /// audio device is opened until something is to be heard. What speech
     /// reaches is told to `inboxes`.
     ///
@@ -233,11 +234,11 @@ impl Speech {
     }
 
     /// Hands speech `item`, one of Core's effects, its line written by `by`.
-    pub fn hand(&mut self, item: ToSpeech, by: &impl Hands) {
-        if let ToSpeech::Say(said) = &item {
+    pub fn hand(&mut self, item: FromCore, by: &impl Hands) {
+        if let FromCore::Say(said) = &item {
             self.awaits(said.handed.id());
         }
-        post(&self.posts, ForSpeech::cores(by.send(item)));
+        post(&self.posts, ForSpeech::cores(by.send(ToSpeech::Core(item))));
     }
 
     /// Plays an event's sound at once, over any speech, which no cut of speech

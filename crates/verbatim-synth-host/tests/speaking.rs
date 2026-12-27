@@ -39,13 +39,13 @@ use verbatim_model::{KeySeq, Origin, TraceId, UtteranceEnding, UtteranceId, Utte
 use verbatim_process::event::{Event, wait_any};
 use verbatim_process::port_queue::Poster;
 use verbatim_protocol::peer::RequestNumber;
-use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechProgress};
+use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechAsk, SpeechProgress};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Carrier, Stamped, carrier};
 use verbatim_scenario_replay::speech::replay_alone;
 use verbatim_settings::{PlayerConfig, SpeechConfig};
-use verbatim_speech::reducer::{HostNumber, Say, SpeechReducer, ToHosts, ToSpeech};
+use verbatim_speech::reducer::{FromCore, HostNumber, Say, SpeechReducer, ToHosts, ToSpeech};
 use verbatim_speech::{
     SettingDescriptor, SettingId, SettingValue, SpeechSequence, SynthDriver, SynthError, SynthId,
     SynthSink,
@@ -404,12 +404,17 @@ impl Rig {
             .expect("posted");
     }
 
+    /// Posts what Core hands on.
+    fn hand(&self, item: FromCore) {
+        self.post(ToSpeech::Core(item));
+    }
+
     /// Has the first of `synths` that can start run, and waits for it.
     fn apply(&mut self, synths: &[&str]) {
-        self.post(ToSpeech::ApplySpeech {
+        self.hand(FromCore::Asked(SpeechAsk::ApplySpeech {
             request: RequestNumber(NonZeroU64::MIN),
             asked: starting(synths),
-        });
+        }));
         let last = SynthId::new(*synths.last().expect("a synthesizer"));
         self.until(&Heard::Applied(last));
     }
@@ -420,7 +425,7 @@ impl Rig {
             vec![UtteranceSegment::text(text)],
             (KeySeq::new(key), TRACE),
         );
-        self.post(ToSpeech::Say(Box::new(Say {
+        self.hand(FromCore::Say(Box::new(Say {
             handed,
             measured: None,
         })));
@@ -534,7 +539,7 @@ fn assert_a_raised_rate_shortens_words(synth: &str) {
     rig.completed(1);
     let before: u32 = sounded.try_iter().sum();
     let rate = (SettingId::new("rate"), SettingValue::Number(100));
-    rig.post(ToSpeech::ApplySpeech {
+    rig.hand(FromCore::Asked(SpeechAsk::ApplySpeech {
         request: RequestNumber(NonZeroU64::new(2).expect("a number")),
         asked: SynthRequest {
             first: Wanted {
@@ -543,7 +548,7 @@ fn assert_a_raised_rate_shortens_words(synth: &str) {
             },
             ..starting(&[synth])
         },
-    });
+    }));
     rig.say(2, WORDS, 1);
     rig.until(&Heard::Applied(SynthId::new(synth)));
     rig.completed(2);
@@ -565,10 +570,10 @@ fn a_switch_to_onecore_and_back_is_heard_each_time() {
         ["espeak", "onecore"],
     ];
     for (id, synths) in (1..).zip(turns) {
-        rig.post(ToSpeech::ApplySpeech {
+        rig.hand(FromCore::Asked(SpeechAsk::ApplySpeech {
             request: RequestNumber(NonZeroU64::new(id).expect("a number")),
             asked: starting(&synths),
-        });
+        }));
         // Said before the new one runs, it waits for that.
         rig.say(id, "one two", 1);
         rig.until(&Heard::Applied(SynthId::new(synths[0])));
@@ -591,10 +596,10 @@ fn a_host_that_dies_or_hangs_as_it_starts_is_given_up_for_the_next() {
 fn no_host_launched_is_no_speech() {
     let exe = PathBuf::from("no-such-host.exe");
     let mut rig = Rig::with(exe, MixerBuilder::silent(&PlayerConfig::default()));
-    rig.post(ToSpeech::ApplySpeech {
+    rig.hand(FromCore::Asked(SpeechAsk::ApplySpeech {
         request: RequestNumber(NonZeroU64::MIN),
         asked: starting(&["one", "two"]),
-    });
+    }));
     rig.until(&Heard::NoSpeech(2, true));
     assert!(rig.wrote("LaunchFailed"));
 }

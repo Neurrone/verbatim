@@ -19,7 +19,7 @@ use verbatim_log::{Category, SpanKind};
 use verbatim_model::{HookForeground, Pid, TraceId};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
-use verbatim_speech::reducer::ToSpeech;
+use verbatim_speech::reducer::FromCore;
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::{
     Hands, MenuAt, MenuPosted, ProcessObjects, Recorded, Sends, ShellApi as _, Signalled, TestFault,
@@ -158,8 +158,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     /// An utterance's frame first: speech's threads post its start and its end,
     /// which may come before this returns. A plane gone means the process is
     /// ending.
-    fn speech(&mut self, told: ToSpeech, by: &impl Hands) {
-        if let ToSpeech::Say(said) = &told {
+    fn speech(&mut self, told: FromCore, by: &impl Hands) {
+        if let FromCore::Say(said) = &told {
             let _ = self.frames.post(crate::control::speech_frame(said));
         }
         self.devices.speak(told, by);
