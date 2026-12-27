@@ -23,7 +23,6 @@ use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::machinery::queue::{Entry, Front, SharedTurn, Task, Turn, Waiting, Waits};
 #[cfg(feature = "sim")]
 use crate::machinery::reads::Reads;
-use crate::machinery::settings::MultiPressTimeout;
 use crate::machinery::started::Started;
 use crate::machinery::thing::{Reader, Thing};
 use crate::machinery::tickets::{Timed, after};
@@ -136,7 +135,7 @@ impl Shared {
         // run a script from within itself (`scriptHandler.py` 275 to 278);
         // built with the first command that pumps.
         if next.arrival.kind == Kind::Command {
-            let timeout = self.core.setting::<MultiPressTimeout>();
+            let timeout = self.core.settings.multi_press_timeout();
             self.core
                 .presses
                 .started(next.arrival.job.command(), self.core.now, timeout);

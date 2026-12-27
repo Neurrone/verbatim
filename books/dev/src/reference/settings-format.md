@@ -84,12 +84,17 @@
   output", with Verbatim+5.
 - `KeyboardConfig`, `KeyboardLayout` — the active gesture-binding layout
   (`desktop`, the default, or `laptop`), the `keyboard` section, with
+  how soon a press counts with the one before it, and
   NVDA's two speech interrupt settings, both `true` by default:
   `speech_interrupt_for_characters` (a typed character, or Shift, cuts
-  speech off) and `speech_interrupt_for_enter` (Enter cuts speech off),
-  which the app maps to `verbatim-input`'s `DecisionConfig`. Exposed
+  speech off) and `speech_interrupt_for_enter` (Enter cuts speech off).
+  `multi_press_timeout_ms`, a `MultiPressMs`, is NVDA's "Multiple key press
+  timeout", from 100 to 20000 milliseconds and 500 by default: a command that
+  differs by how often it is pressed counts presses by it, and a Verbatim key
+  tapped twice within it goes to Windows. The hook gets these in
+  `verbatim-input`'s `DecisionConfig`. Exposed
   only in `settings.toml`: the settings dialog's Keyboard panel is built in
-  [the GUI phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/gui.md), and the controls for these three in
+  [the GUI phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/gui.md), and the controls for these four in
   [the keys phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/keys.md). The layout chooses the gestures of the commands whose
   gestures differ by it, and the default keys of `verbatim_keys`.
 - `UiaConfig` — the `uia` section, developer settings for the UIA client:

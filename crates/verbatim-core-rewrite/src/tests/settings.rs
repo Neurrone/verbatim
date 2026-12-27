@@ -26,8 +26,8 @@ use super::rig::Rig;
 use crate::commands::{Pressed, Resolved, SayAllAtPress, SayAllMode, SkimReading};
 use crate::features::editable_text;
 use crate::machinery::settings::{
-    AllowSkimReadingInSayAll, AppName, Executable, FollowCaret, Hold, MultiPressTimeout, Profile,
-    ProfileName, Settings, SpeakTypedWords, Trigger,
+    AllowSkimReadingInSayAll, AppName, Executable, FollowCaret, Hold, Profile, ProfileName,
+    Settings, SpeakTypedWords, Trigger,
 };
 use crate::{Core, Input, Peer};
 
@@ -724,23 +724,10 @@ fn the_hold_takes_whether_say_all_reads_from_its_record() {
 }
 
 #[test]
-fn a_press_is_counted_again_within_the_multi_press_timeout_of_the_profile() {
-    let mut rig = with_programs(&[(
-        "notepad",
-        Profile::default().with::<MultiPressTimeout>(Duration::from_millis(900)),
-    )]);
-    assert_eq!(
-        commit(&mut rig, 1, &[NOTEPAD]),
-        [
-            "ask Listener Read Ancestors",
-            "ask 40 Read",
-            "ask 40 Follow",
-            "work FocusWindow(Foreground)",
-            "stop all speech",
-            "say c1"
-        ]
-    );
-    assert_eq!(layers(&mut rig), stack(&["notepad"]));
+fn a_press_is_counted_again_within_the_multi_press_timeout_of_the_file() {
+    let mut file = SettingsFile::default();
+    file.keyboard.multi_press_timeout_ms = verbatim_settings::MultiPressMs::new(900);
+    let mut rig = Rig::starting_from(file).pool_up("apply speech espeak, onecore");
     let count = |rig: &mut Rig| rig.read(|core: &mut Core| core.press_count());
     assert_eq!(
         super::commands::counted(&mut rig, &super::commands::COUNTED[0]),

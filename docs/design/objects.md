@@ -287,7 +287,7 @@ The Skype and iTunes parent fix (`IAccessible/__init__.py` 1245 to 1255) is `Fin
 | `ReportTables` | `documentFormatting.reportTables` (267) | on | likewise |
 | `ReportTableCellCoords` | `documentFormatting.reportTableCellCoords` (271) | on | likewise |
 
-A key with no file field takes its default, as `MultiPressTimeout` does (`machinery/settings.rs` 101 to 104 and 128 to 129). The file's two fields follow `follow_caret` (`crates/verbatim-model/src/settings.rs` 117 to 120). The toggles write through `Settings::set_setting` (566), as NVDA writes `config.conf`.
+A key with no file field takes its default, as `AllowSkimReadingInSayAll` does (`machinery/settings.rs` 101 to 104 and 128 to 129). The file's two fields follow `follow_caret` (`crates/verbatim-model/src/settings.rs` 117 to 120). The toggles write through `Settings::set_setting` (566), as NVDA writes `config.conf`.
 
 ## Facts
 

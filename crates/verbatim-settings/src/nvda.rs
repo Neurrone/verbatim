@@ -189,6 +189,10 @@ pub const SETTINGS: &[(&str, Against)] = &[
         "keyboard.speech_interrupt_for_enter",
         same("keyboard.speechInterruptForEnter"),
     ),
+    (
+        "keyboard.multi_press_timeout_ms",
+        same("keyboard.multiPressTimeout"),
+    ),
     ("uia.remote_operations", Against::Own),
     (
         "speech.synthesizer",

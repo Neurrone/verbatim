@@ -20,7 +20,7 @@ use crate::machinery::keys::UnsentKeys;
 use crate::machinery::links::{Links, Peers};
 use crate::machinery::queue::Queue;
 use crate::machinery::reducer::{ReducerFacts, ReducerStart, Verdicts};
-use crate::machinery::settings::{MultiPressTimeout, Settings};
+use crate::machinery::settings::Settings;
 use crate::machinery::speech::Utterances;
 use crate::machinery::tickets::Timers;
 
@@ -155,7 +155,7 @@ impl Core {
     /// `getLastScriptRepeatCount` (`scriptHandler.py` 304 to 311).
     #[must_use]
     pub fn press_count(&self) -> u32 {
-        let timeout = self.setting::<MultiPressTimeout>();
+        let timeout = self.settings.multi_press_timeout();
         self.presses.count(self.now, timeout)
     }
 

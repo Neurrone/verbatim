@@ -167,8 +167,8 @@ pub struct KeysStart {
 }
 
 impl KeysStart {
-    /// The hook as `settings` configure it: the Verbatim modifier keys,
-    /// and NVDA's two speech interrupt settings; and its first table, of
+    /// The hook as `settings` configure it: the Verbatim modifier keys, NVDA's
+    /// two speech interrupt settings and its multi-press time; and its first table, of
     /// every command Core has, by the settings' keyboard layout.
     #[must_use]
     pub fn new(settings: &Settings) -> Self {
@@ -179,7 +179,7 @@ impl KeysStart {
                 share_modifier: settings.verbatim_keys.share_modifier,
                 interrupt_for_characters: keyboard.speech_interrupt_for_characters,
                 interrupt_for_enter: keyboard.speech_interrupt_for_enter,
-                ..DecisionConfig::default()
+                multi_press_timeout: keyboard.multi_press_timeout(),
             },
             table: HookTable::first(hook_gestures(settings)),
         }

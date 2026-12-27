@@ -26,10 +26,10 @@ Core's is the only copy that is judged or saved. These parts were given values o
 - **The speech reducer** holds what its host runs, what its next host is given, and whether leading silence is trimmed. Each `ApplySpeech` changes them.
 - **The renderer**, on Core's thread, holds the theme (`ActiveTheme`, `crates/verbatim-speech/src/theme.rs`) and the language, and no setting. How characters are said, the options that go with the theme and how loud sounds are come from Core with each thing said or played, in its `Rendering` (`Core::rendering`), so a change of one in Core's records is heard from the next. `Renderer::switch` changes the theme, but nothing calls it yet.
 - **The audio thread** holds the output device, how long the device is kept awake and the white noise (`PlayerConfig`, `crates/verbatim-settings/src/lib.rs`). It never asks for them again.
-- **The hook's thread** holds the Verbatim keys and what a typed character or Enter does to speech (`DecisionConfig`, `crates/verbatim-input/src/state/decision.rs`). The keyboard layout decides its table of keys and, while the user has chosen no Verbatim keys, those too (`KeysStart::new`, `crates/verbatim-core-shell-logic/src/start.rs`).
+- **The hook's thread** holds the Verbatim keys, what a typed character or Enter does to speech and the time within which a second press counts (`DecisionConfig`, `crates/verbatim-input/src/state/decision.rs`). The keyboard layout decides its table of keys and, while the user has chosen no Verbatim keys, those too (`KeysStart::new`, `crates/verbatim-core-shell-logic/src/start.rs`).
 - **Core's process and those it launches** have the log level from their start, and Core's process `windows_crash_dumps`; the readers have `windows_crash_dumps` too, and the outposts `remote_operations`.
 
-One fact is held twice: the time within which a second press counts. Core's `MultiPressTimeout` and the hook's `multi_press_timeout` each start at 500 ms, and the file has no key for it yet. Core's other settings with no key in the file are declared beside it (`unfiled`, `machinery/settings.rs`).
+Core's settings with no key in the file are declared by `unfiled` (`machinery/settings.rs`).
 
 ## The apply step
 

@@ -478,8 +478,8 @@ fn the_ignored_pids_are_read_from_the_harnesss_variable() {
 }
 
 /// The keyboard hook starts with the settings' Verbatim keys, the keyboard
-/// layout's default ones while none is chosen, whether it shares them, and NVDA's
-/// two speech interrupt settings.
+/// layout's default ones while none is chosen, whether it shares them, NVDA's
+/// two speech interrupt settings, and the multi-press time.
 #[test]
 fn the_hook_starts_with_the_settings_keys_and_interrupts() {
     use verbatim_config::KeysChoice;
@@ -495,7 +495,12 @@ fn the_hook_starts_with_the_settings_keys_and_interrupts() {
     settings.keyboard.speech_interrupt_for_enter = false;
     settings.keyboard.speech_interrupt_for_characters = true;
     settings.verbatim_keys.share_modifier = true;
+    settings.keyboard.multi_press_timeout_ms = verbatim_config::MultiPressMs::new(900);
     let config = started(&settings);
+    assert_eq!(
+        config.multi_press_timeout,
+        std::time::Duration::from_millis(900)
+    );
     assert_eq!(
         (
             config.share_modifier,

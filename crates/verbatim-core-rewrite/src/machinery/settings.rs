@@ -147,9 +147,6 @@ settings! {
         ReportBackgroundProgressBars, report_background_progress_bars: bool;
     }
     unfiled {
-        /// How long after a command its next press counts as pressed again
-        /// (`keyboard.multiPressTimeout`, `config/configSpec.py` 214: 500 ms).
-        MultiPressTimeout, multi_press_timeout: Duration = Duration::from_millis(500);
         /// Whether say-all goes on after a command that moves the caret
         /// (`keyboard.allowSkimReadingInSayAll`, `config/configSpec.py` 211: off).
         AllowSkimReadingInSayAll, allow_skim_reading: SkimReading = SkimReading::Off;
@@ -160,44 +157,27 @@ settings! {
     }
 }
 
-/// The default of a setting no file holds, for the check against NVDA's.
+/// Each setting no file holds yet, by its key: how it stands to NVDA's, and
+/// whether what it says is on by default. One left out does not compile.
 #[cfg(test)]
-pub(crate) enum Held {
-    /// As NVDA writes it, in lower case.
-    Text(String),
-    /// Whether what NVDA's setting reports is reported, however it says how.
-    On(bool),
-}
-
-/// Each setting no file holds yet, by its key: how it stands to NVDA's, and its
-/// default. One left out does not compile.
-#[cfg(test)]
-pub(crate) fn unfiled() -> Vec<(String, Against, Held)> {
+pub(crate) fn unfiled() -> Vec<(String, Against, bool)> {
     let Unfiled {
-        multi_press_timeout,
         allow_skim_reading,
         report_formats,
     } = Unfiled::default();
     let same = |name| Against::Nvda(Nvda::same(name));
     let skims = matches!(allow_skim_reading, SkimReading::On);
-    let mut unfiled = vec![
-        (
-            "multi_press_timeout".to_owned(),
-            same("keyboard.multiPressTimeout"),
-            Held::Text(multi_press_timeout.as_millis().to_string()),
-        ),
-        (
-            "allow_skim_reading".to_owned(),
-            same("keyboard.allowSkimReadingInSayAll"),
-            Held::On(skims),
-        ),
-    ];
+    let mut unfiled = vec![(
+        "allow_skim_reading".to_owned(),
+        same("keyboard.allowSkimReadingInSayAll"),
+        skims,
+    )];
     unfiled.extend(FormatAttribute::ALL.map(|attribute| {
-        let held = Held::On(report_formats.contains(attribute));
+        let on = report_formats.contains(attribute);
         (
             format!("report_formats {attribute:?}"),
             format(attribute),
-            held,
+            on,
         )
     }));
     unfiled
@@ -530,6 +510,15 @@ impl Settings {
             fallbacks: others.into_iter().map(own).collect(),
             whole: self.file().speech.whole(),
         }
+    }
+
+    /// How soon a press counts with the one before it. The hook's double tap
+    /// is counted by the same of the file.
+    // TODO(port): NVDA's profiles hold it, so a profile's comes back with the
+    // rest of `[keyboard]`, for the hook and Core together
+    // (docs/roadmap/profiles.md).
+    pub(crate) fn multi_press_timeout(&self) -> Duration {
+        self.file().keyboard.multi_press_timeout()
     }
 
     /// Whether a focus's announcement is dropped once the focus has left it.

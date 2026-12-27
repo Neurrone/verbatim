@@ -18,7 +18,7 @@ use verbatim_settings::nvda::{Against, Nvda, Ours, SETTINGS, Values};
 use verbatim_settings::{KeysChoice, LevelSetting, Settings, SpellingConfig};
 
 use crate::features;
-use crate::machinery::settings::{Held, unfiled};
+use crate::machinery::settings::unfiled;
 
 const ITEMS: &str = include_str!("../../../../docs/porting/port-list/items.tsv");
 
@@ -498,7 +498,7 @@ fn wrong_command(name: &str, gestures: [&[&str]; 2], against: Against, items: &s
 /// What fails of the settings no file holds yet.
 fn wrong_unfiled(items: &str) -> Vec<String> {
     let mut wrong = Vec::new();
-    for (name, against, held) in unfiled() {
+    for (name, against, on) in unfiled() {
         let Against::Nvda(nvda) = against else {
             continue;
         };
@@ -506,13 +506,8 @@ fn wrong_unfiled(items: &str) -> Vec<String> {
             wrong.push(format!("{name}: NVDA has no setting {}", nvda.name));
             continue;
         };
-        let (same, ours) = match held {
-            Held::Text(text) => (text == default, text),
-            Held::On(on) => {
-                let nvdas = !matches!(default.as_str(), "false" | "0");
-                (on == nvdas, on.to_string())
-            }
-        };
+        let nvdas = !matches!(default.as_str(), "false" | "0");
+        let (same, ours) = (on == nvdas, on.to_string());
         let says = format!("its default is {ours}, and NVDA's {default}");
         let differs = (!same).then_some((Difference::Default(ours), says));
         let differences: Vec<_> = differs.into_iter().collect();
@@ -591,6 +586,17 @@ fn a_setting_that_differs_fails_the_check() {
             "audio.sound_volume: it takes Numbers(0, 100), and NVDA Numbers(0, 200)",
         ),
         (
+            "integer(default=500, min=100, max=20000)",
+            "integer(default=400, min=100, max=20000)",
+            "keyboard.multi_press_timeout_ms: its default is 500, and NVDA's 400",
+        ),
+        (
+            "integer(default=500, min=100, max=20000)",
+            "integer(default=500, min=100, max=30000)",
+            "keyboard.multi_press_timeout_ms: it takes Numbers(100, 20000), \
+             and NVDA Numbers(100, 30000)",
+        ),
+        (
             "speakTypedWords\t206\t\tinteger(default=0,min=0,max=2)",
             "speakTypedWords\t206\t\tinteger(default=0,min=0,max=3)",
             "reader.speak_typed_words: it takes Each({\"0\", \"1\", \"2\"}), and NVDA Numbers(0, 3)",
@@ -612,13 +618,13 @@ fn a_setting_that_differs_fails_the_check() {
             [says]
         );
     }
-    let timeout = changed(
-        "integer(default=500, min=100, max=20000)",
-        "integer(default=400)",
+    let skims = changed(
+        "\tkeyboard.allowSkimReadingInSayAll\t211\t\tboolean(default=False)",
+        "\tkeyboard.allowSkimReadingInSayAll\t211\t\tboolean(default=True)",
     );
     assert_eq!(
-        wrong_unfiled(&timeout),
-        ["multi_press_timeout: its default is 500, and NVDA's 400"]
+        wrong_unfiled(&skims),
+        ["allow_skim_reading: its default is false, and NVDA's true"]
     );
 }
 

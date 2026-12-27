@@ -282,6 +282,7 @@ pub const NO_CONTROL: &[(&str, Without)] = {
         ("keyboard.layout", KEYBOARD),
         ("keyboard.speech_interrupt_for_characters", KEYBOARD),
         ("keyboard.speech_interrupt_for_enter", KEYBOARD),
+        ("keyboard.multi_press_timeout_ms", KEYBOARD),
         ("uia.remote_operations", DEVELOPERS),
         ("speech.synthesizer", SPEECH),
         ("speech.drop_stale_focus_speech", EVERYDAY),

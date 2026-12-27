@@ -37,6 +37,7 @@ pub mod pages;
 mod read;
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 pub use verbatim_log::LevelSetting;
@@ -82,6 +83,23 @@ pub struct KeyboardConfig {
     /// NVDA's "Speech interrupt for Enter key", on by default: Enter cuts
     /// speech off. Off, Enter leaves speech alone.
     pub speech_interrupt_for_enter: bool,
+    /// NVDA's "Multiple key press timeout"
+    /// (`nvda/source/config/configSpec.py`, `multiPressTimeout`), in
+    /// milliseconds: how soon a press counts with the one before it, for a
+    /// command that differs by how often it is pressed and for the double tap
+    /// that passes a Verbatim key on.
+    pub multi_press_timeout_ms: MultiPressMs,
+}
+
+/// How soon a press counts with the one before it, in milliseconds.
+pub type MultiPressMs = Bounded<100, 20_000>;
+
+impl KeyboardConfig {
+    /// How soon a press counts with the one before it.
+    #[must_use]
+    pub fn multi_press_timeout(&self) -> Duration {
+        Duration::from_millis(self.multi_press_timeout_ms.get().unsigned_abs().into())
+    }
 }
 
 impl Default for KeyboardConfig {
@@ -90,6 +108,7 @@ impl Default for KeyboardConfig {
             layout: KeyboardLayout::Desktop,
             speech_interrupt_for_characters: true,
             speech_interrupt_for_enter: true,
+            multi_press_timeout_ms: MultiPressMs::new(500),
         }
     }
 }
@@ -643,6 +662,10 @@ impl Settings {
             judged(&setting, spelling.capital_pitch_change)
         });
         let sections = [
+            judged(
+                "keyboard.multi_press_timeout_ms",
+                self.keyboard.multi_press_timeout_ms,
+            ),
             judged("audio.sound_volume", audio.sound_volume),
             judged("audio.awake_seconds", audio.player.awake_seconds),
             judged("audio.white_noise_volume", audio.player.white_noise_volume),

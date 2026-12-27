@@ -11,6 +11,7 @@ share_modifier = false
 layout = "desktop"
 speech_interrupt_for_characters = true
 speech_interrupt_for_enter = true
+multi_press_timeout_ms = 500
 
 [uia]
 remote_operations = true
