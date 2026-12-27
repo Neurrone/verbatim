@@ -1,6 +1,5 @@
 //! A console the tests start: `conhost.exe` running the crate's own client,
-//! `verbatim-console-client`, in a hidden console window, optionally with a
-//! hidden window of the client's own on another thread, for the tests of a
+//! `verbatim-console-client`, in a hidden console window, for the tests of a
 //! console window's provider process in `verbatim-win32` and
 //! `verbatim-core-shell`. A dev-dependency only, so the
 //! crates it serves are built once for their tests and their builds alike.
@@ -56,9 +55,9 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, EVENT_OBJECT_NAMECHANGE, FindWindowW, GetWindowTextW,
-    GetWindowThreadProcessId, MSG, MsgWaitForMultipleObjects, OBJID_WINDOW, PM_REMOVE,
-    PeekMessageW, QS_ALLINPUT, SW_HIDE, WINEVENT_OUTOFCONTEXT,
+    DispatchMessageW, EVENT_OBJECT_NAMECHANGE, GetWindowTextW, GetWindowThreadProcessId, MSG,
+    MsgWaitForMultipleObjects, OBJID_WINDOW, PM_REMOVE, PeekMessageW, QS_ALLINPUT, SW_HIDE,
+    WINEVENT_OUTOFCONTEXT,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 
@@ -147,14 +146,11 @@ fn window_station_name() -> String {
     String::from_utf16_lossy(&name[..length])
 }
 
-/// Makes a desktop, starts a console on it with `launch` from a new
+/// Makes a desktop, starts a console on it from a new
 /// thread of that desktop, and runs `test` with the console on that
 /// thread, so the window, `WinEvent` and UIA calls it makes see the
 /// console's desktop; a panic in either is raised again here.
-fn on_desktop<R: Send>(
-    launch: impl FnOnce(&[u16]) -> Console + Send,
-    test: impl FnOnce(&Console) -> R + Send,
-) -> R {
+fn on_desktop<R: Send>(test: impl FnOnce(&Console) -> R + Send) -> R {
     let desktop = Desktop::new();
     // The handle as a number, since a handle is not `Send`.
     let handle = desktop.handle.0 as isize;
@@ -167,7 +163,7 @@ fn on_desktop<R: Send>(
                 // windows or hooks yet.
                 unsafe { SetThreadDesktop(HDESK(handle as *mut _)) }
                     .expect("the test's thread moves to the console's desktop");
-                let console = launch(path);
+                let console = Console::launch(path);
                 test(&console)
             })
             .join()
@@ -296,11 +292,6 @@ pub struct Console {
     /// The console's client, which Windows names as its window's owner
     /// (`GetWindowThreadProcessId`).
     pub client: u32,
-    /// A hidden window of the console's client, made on a thread of its
-    /// own, another thread than the one Windows names as the console
-    /// window's ([`Console::with_client_window`]); 0 for a
-    /// console started with [`Console::with`].
-    pub client_window: isize,
     _job: OwnedHandle,
 }
 
@@ -316,39 +307,12 @@ impl Console {
     /// When the console cannot be started, its client has not set its
     /// title within ten seconds, or `test` panics.
     pub fn with<R: Send>(test: impl FnOnce(&Self) -> R + Send) -> R {
-        on_desktop(|desktop| Self::launch(desktop, None), test)
-    }
-
-    /// Runs `test` as [`Console::with`] does, the console's client having
-    /// a hidden top-level window of its own, made before the client
-    /// sets the console's title, so the window exists once the title is
-    /// seen and is found by its own title.
-    ///
-    /// # Panics
-    ///
-    /// As [`Console::with`], and when the client's window is not found.
-    pub fn with_client_window<R: Send>(test: impl FnOnce(&Self) -> R + Send) -> R {
-        on_desktop(
-            |desktop| {
-                let marker = format!("verbatim-console-client-window-{}", std::process::id());
-                let mut console = Self::launch(desktop, Some(&marker));
-                let marker = HSTRING::from(marker);
-                // SAFETY: no class, a nul-terminated title; answers an
-                // error when no top-level window of this thread's desktop
-                // has it.
-                let window = unsafe { FindWindowW(PCWSTR::null(), &marker) }
-                    .expect("the client's window was made before the title was set");
-                console.client_window = window.0 as isize;
-                console
-            },
-            test,
-        )
+        on_desktop(test)
     }
 
     /// Starts the console on the desktop named `desktop`, nul-terminated,
-    /// which this thread is on, its client making a hidden window titled
-    /// `window`, when given, before it sets the console window's title.
-    fn launch(desktop: &[u16], window: Option<&str>) -> Self {
+    /// which this thread is on.
+    fn launch(desktop: &[u16]) -> Self {
         let title = format!("verbatim-console-test-{}", std::process::id());
         TITLE.with(|cell| cell.borrow_mut().clone_from(&title));
         RENAMED.with(|renamed| renamed.set(0));
@@ -369,13 +333,10 @@ impl Console {
             )
         }
         .expect("the job's limit");
-        let mut command: Vec<u16> = format!(
-            "conhost.exe \"{CLIENT}\" {title} {}",
-            window.unwrap_or_default()
-        )
-        .encode_utf16()
-        .chain(Some(0))
-        .collect();
+        let mut command: Vec<u16> = format!("conhost.exe \"{CLIENT}\" {title}")
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
         let mut desktop_path = desktop.to_vec();
         let startup = STARTUPINFOW {
             cb: u32::try_from(size_of::<STARTUPINFOW>()).unwrap_or(0),
@@ -465,7 +426,6 @@ impl Console {
             host: info.dwProcessId,
             window,
             client,
-            client_window: 0,
             _job: job,
         }
     }

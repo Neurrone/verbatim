@@ -1,4 +1,4 @@
-//! A property's value, an answer's values, and why an answer does not parse.
+//! A property's value.
 
 use std::collections::BTreeMap;
 
@@ -6,7 +6,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use super::{PropertyId, ValueKind};
+use super::ValueKind;
 use crate::objects::{HeldIds, Probe, RuntimeId};
 use crate::{CellPosition, LiveSetting, Pid, Rect, Role, StateSet, TableCounts, WindowHandle};
 
@@ -166,64 +166,3 @@ impl PropertyValue {
         }
     }
 }
-
-/// One property as an answer gives it: its value, or `None` when the
-/// object has none.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PropertyAnswer {
-    /// The property.
-    pub id: PropertyId,
-    /// Its value, `None` when the object has none.
-    pub value: Option<PropertyValue>,
-}
-
-/// The properties a reader read, as they travel: each property the read
-/// named, once.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct PropertyValues(pub Vec<PropertyAnswer>);
-
-impl PropertyValues {
-    /// The answer for `id`, `None` when the read did not name it.
-    #[must_use]
-    pub fn answer(&self, id: PropertyId) -> Option<&PropertyAnswer> {
-        self.0.iter().find(|answer| answer.id == id)
-    }
-}
-
-/// Why [`PropertyValues`] are not the answer to a set's read: the reader
-/// broke the protocol.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SetMismatch {
-    /// A property of the set has no answer.
-    Missing(PropertyId),
-    /// A property has more than one answer.
-    Repeated(PropertyId),
-    /// A property the set does not name was answered.
-    Unasked(PropertyId),
-    /// A property's value is not of its declared type.
-    WrongKind {
-        /// The property.
-        id: PropertyId,
-        /// The type its value had.
-        found: ValueKind,
-    },
-}
-
-impl fmt::Display for SetMismatch {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Missing(id) => write!(formatter, "no answer for {}", id.entry().name),
-            Self::Repeated(id) => write!(formatter, "two answers for {}", id.entry().name),
-            Self::Unasked(id) => write!(formatter, "an answer for {}, not asked", id.entry().name),
-            Self::WrongKind { id, found } => write!(
-                formatter,
-                "{} answered as {found:?}, declared {:?}",
-                id.entry().name,
-                id.entry().kind
-            ),
-        }
-    }
-}
-
-impl std::error::Error for SetMismatch {}

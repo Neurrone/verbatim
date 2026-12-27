@@ -1,7 +1,6 @@
 //! The registering thread's life, the groups, and the plan of a move.
 
 use verbatim_win32::threads::MayBlock;
-use verbatim_windows_calls::failure::{AppFailure, CallError};
 
 use super::follower::plan_move;
 use super::subscription::Holders;
@@ -165,26 +164,6 @@ fn a_move_is_skipped_only_for_a_later_move_of_its_own_registration() {
     assert!(superseded(&[], 1).is_none());
 }
 
-/// A key takes a second registration while open, and opens anew once
-/// closed, alone or with every key. That the close ends what each made
-/// is the real-API matrix's `ask Follow` cells' to show.
-#[test]
-fn a_key_opens_again_while_open_and_once_closed() {
-    use super::Registration;
-    const KEY: u64 = 0x6b65_7965_6400_0001;
-    let closing = MayBlock::spawn("closing", |may_block| {
-        let open = || Registration::open(KEY, Vec::new(), Scope::Nothing, Group::Base);
-        open().expect("opened");
-        open().expect("a second under the same key");
-        Registration::close_key(KEY, may_block);
-        open().expect("opened again once closed");
-        Registration::close_every_key(may_block);
-        open().expect("opened again once every key was closed");
-        Registration::close_key(KEY, may_block);
-    });
-    closing.expect("a thread").join().expect("the closes");
-}
-
 /// What a thread's drop of it says: the thread's name.
 struct Named(std::sync::mpsc::Sender<String>);
 
@@ -195,54 +174,14 @@ impl Drop for Named {
     }
 }
 
-/// A keyed open made without waiting prepares what it registers on the
-/// registering thread, which also releases what it held, and answers
-/// its reply once; a queued close and release are made there too.
+/// A queued release is made on the registering thread.
 #[test]
-fn a_keyed_open_is_prepared_and_answered_on_the_registering_thread() {
-    use super::{Keyed, Registration, Reply};
-    const KEY: u64 = 0x6b65_7965_6400_0002;
+fn a_queued_release_is_made_on_the_registering_thread() {
     let (named, dropped) = std::sync::mpsc::channel();
-    let held = Named(named.clone());
-    let (answered, answers) = std::sync::mpsc::channel();
-    let reply = Reply::new(move |result| {
-        let _ = answered.send(result.is_ok());
-    });
-    Registration::open_answering(
-        KEY,
-        move |_, _| {
-            drop(held);
-            let parts = Vec::new();
-            let (scope, group) = (Scope::Nothing, Group::Base);
-            Ok(vec![Keyed {
-                parts,
-                scope,
-                group,
-            }])
-        },
-        reply,
-    );
-    assert_eq!(answers.recv(), Ok(true));
-    assert_eq!(answers.recv().ok(), None, "answered once");
-    Registration::close_key_queued(KEY);
     let named = Named(named);
-    Registration::release_queued(Box::new(move |_: &MayBlock| drop(named)));
-    let threads: Vec<String> = dropped.iter().take(2).collect();
-    assert_eq!(threads, [verbatim_recording::threads::REGISTRATIONS; 2]);
-}
-
-/// A reply dropped unanswered, as when the registering thread ends
-/// before it, answers that the registration failed, with `E_FAIL`.
-#[test]
-fn a_reply_dropped_unanswered_answers_a_failed_registration() {
-    let (answered, answers) = std::sync::mpsc::channel();
-    drop(super::Reply::new(move |result| {
-        let _ = answered.send(result);
-    }));
+    super::Registration::release_queued(Box::new(move |_: &MayBlock| drop(named)));
     assert_eq!(
-        answers.recv(),
-        Ok(Err(CallError::Failed(AppFailure::of_code(
-            windows::Win32::Foundation::E_FAIL.0
-        ))))
+        dropped.recv().as_deref(),
+        Ok(verbatim_recording::threads::REGISTRATIONS)
     );
 }

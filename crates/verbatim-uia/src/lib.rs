@@ -16,9 +16,8 @@
 //!   desktop-wide subscriptions, with the global focus handler on the same
 //!   client ([`Subscription::Focus`]), and an outpost's focus-following
 //!   subscription.
-//! - [`raw_probe`] — the arbitration probe, one window message rather
-//!   than a UIA connection, its outcome read by [`raw_probe_verdict`]; the
-//!   readers send it raw ([`raw_probe_parts`]) for the reader rules to
+//! - [`raw_probe_parts`] — the arbitration probe, one window message rather
+//!   than a UIA connection, its answer raw, for the reader rules to
 //!   judge (blocking; run it only on a deadline-guarded worker).
 //! - [`ById`], filled by an [`IdRequest`]: every cached read of an element,
 //!   by the ids its request held: the only cached reads in the workspace. A
@@ -41,7 +40,7 @@
 //!
 //! - The two UIA timeouts are settings of the process, not of a client, so UIA's first-time setup sets them once, and every client and the provider probe wait for it; each bounds one request into a provider, and an operation of many requests is bounded by the deadline of the program it runs in (`verbatim_model::limits`).
 //! - The coclass is `CUIAutomation8`, as NVDA creates, and every client turns on event coalescing and connection recovery and tells UIA's proxies never to raise the events Verbatim subscribes to from an application's `WinEvent`s, as NVDA's `ignoreWinEventsMap` does.
-//! - `raw_probe` sends the one `WM_GETOBJECT` message and makes no UIA connection, so it answers correctly where a connection would meet another process's queued remote operation; it blocks, so it is called only from deadline-guarded threads.
+//! - `raw_probe_parts` sends the one `WM_GETOBJECT` message and makes no UIA connection, so it answers correctly where a connection would meet another process's queued remote operation; it blocks, so it is called only from deadline-guarded threads.
 //! - Every call that reaches the application is counted where it is made, in `verbatim_win32::calls`' per-thread count; the calls that connect to a window by its handle also count as connections, which the focus listener keeps at zero.
 //! - A cached read of an id its request did not hold is refused with no read made ([`CachedRead::NotRequested`]), because UI Automation raises and reports an error for one, which cost a quarter of a processor in a terminal flood.
 
@@ -97,11 +96,9 @@ pub use element::{ElementExt, WalkerExt, children_in_range, elements_of, element
 pub use focus::FocusCallback;
 pub use group::{FocusHandle, HandlerGroup};
 pub use mta::{Apartment, InMta};
-pub use probe::{
-    RawProbe, UIA_RAW_PROBE_TIMEOUT_MS, raw_probe, raw_probe_parts, raw_probe_verdict,
-};
+pub use probe::{UIA_RAW_PROBE_TIMEOUT_MS, raw_probe_parts};
 pub use subscribe::{
-    ActiveTextPositionCallback, ElementCallback, EventCallback, Group, Keyed, NotificationCallback,
-    Part, PropertyCallback, PropertyValueCallback, Registration, Reply, Scope, StructureCallback,
-    Subscription, Work, followed_properties, start_registering_thread,
+    ActiveTextPositionCallback, ElementCallback, EventCallback, Group, NotificationCallback, Part,
+    PropertyCallback, PropertyValueCallback, Registration, Scope, StructureCallback, Subscription,
+    Work, followed_properties, start_registering_thread,
 };

@@ -171,12 +171,6 @@ pub fn minimize_all_limit(timeout: std::time::Duration) -> std::time::Duration {
 /// `verbatim-agent capture-desktop` with it (`crate::capture`).
 pub const AGENT_SELF: &str = "<verbatim-agent>";
 
-/// The environment variable that names, to the Verbatim under test, the
-/// processes it ignores entirely ([`Request::LaunchVerbatim`](request::Request::LaunchVerbatim)): their pids, separated by commas. The same
-/// name as `verbatim_process::held::IGNORE_PIDS_ENV`, which this crate
-/// does not depend on.
-pub const IGNORE_PIDS_ENV: &str = "VERBATIM_IGNORE_PIDS";
-
 /// The default TCP port the agent listens on.
 ///
 /// Deliberately not a port in the 47000s: on a real development machine, a

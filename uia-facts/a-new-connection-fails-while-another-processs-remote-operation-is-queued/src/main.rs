@@ -79,7 +79,7 @@ use uia_facts_support::role::{self, Role};
 use uia_facts_support::stats::summary_ms;
 use uia_facts_support::uia::{self, Shared, Timed};
 use uia_facts_support::{exit_now, now_us, rop};
-use verbatim_uia::RawProbe;
+use verbatim_windows_calls::api::uia::{Probed, probed};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
@@ -605,7 +605,7 @@ fn spared(report: &mut Report) {
         let mut scene = Scene::new();
         let hwnd = scene.provider.hwnd(0);
         let (answered, _, _) = during(&mut scene, true, true, move || {
-            verbatim_uia::raw_probe(hwnd) == Ok(RawProbe::Provider)
+            probed(verbatim_uia::raw_probe_parts(hwnd)) == Probed::Provider
         });
         raw.push(answered);
 

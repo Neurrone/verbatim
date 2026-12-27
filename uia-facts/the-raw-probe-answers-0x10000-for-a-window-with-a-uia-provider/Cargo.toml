@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 uia-facts-support.workspace = true
 verbatim-uia.workspace = true
+verbatim-windows-calls.workspace = true
 windows.workspace = true
 
 [lints]

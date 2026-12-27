@@ -794,6 +794,11 @@ mod tests {
             provider(ProbeRaw::Answered(0)),
             Ok(ProviderAnswer::NoProvider)
         );
+        // A File Explorer child window's answer, 0xffffffff80040201.
+        assert_eq!(
+            provider(ProbeRaw::Answered(-0x7ffb_fdff)),
+            Ok(ProviderAnswer::NoProvider)
+        );
         assert_eq!(
             provider(ProbeRaw::Failed(ERROR_TIMEOUT)),
             Ok(ProviderAnswer::TimedOut)

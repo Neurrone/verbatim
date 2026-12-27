@@ -118,8 +118,7 @@ impl From<ThreadId> for u32 {
 /// variant of its own.
 ///
 /// Window handles are the one identity that means the same thing in every
-/// process, so they are how windows are compared across outposts (node ids
-/// are per outpost).
+/// process, so they are how windows are compared across outposts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "u64", into = "u64")]
 pub struct WindowHandle(NonZeroU64);

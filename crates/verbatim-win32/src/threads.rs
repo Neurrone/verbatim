@@ -21,9 +21,9 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninit
 /// (`verbatim_reader_rules_rewrite::platform::UnopenedElement::open`),
 /// whose last release can call into its application,
 /// `verbatim_process::Contained::kill`, which waits for a process to end,
-/// and the waiting closes of a UI Automation registration
-/// (`verbatim_uia::Registration::close`, `close_key`, `close_every_key`),
-/// which wait for its calls into applications; a registration's drop closes it without
+/// and the waiting close of a UI Automation registration
+/// (`verbatim_uia::Registration::close`),
+/// which waits for its calls into applications; a registration's drop closes it without
 /// waiting. One does not ask for one: the drop of an application's COM
 /// object held some other way, which only a debug build catches, by ending
 /// the process on a thread marked as one that must stay responsive

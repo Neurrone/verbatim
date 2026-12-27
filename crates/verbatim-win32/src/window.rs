@@ -22,9 +22,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, s, w};
 
-use crate::provider::{served_by, serving};
-use crate::window_facts::{Owner, SystemReads};
-use verbatim_model::window::Same;
+use crate::provider::served_by;
+use crate::window_facts::Owner;
 use verbatim_model::{Pid, ThreadId};
 
 /// The `HWND` for a handle value, the form this crate's callers pass
@@ -516,46 +515,6 @@ pub fn gui_thread(of: GuiOf) -> Option<GuiThread> {
     })
 }
 
-/// Whether the window in front belongs to the same application as `handle`
-/// but another UI thread: the user has moved on from `handle` to a window
-/// that could answer reads a slow `handle` is holding up, in its outpost's
-/// worker or in its application's reading thread in the focus listener.
-/// NVDA's watchdog asks whether the user has moved on from the window it is
-/// waiting on (`_shouldRecoverAfterMinTimeout`), because its one core thread
-/// serves every application; an outpost, or a reading thread, serves one,
-/// so only that application's other threads are held up. The application
-/// is the window's provider process ([`serving`]), so a console
-/// window is its console host's, never its client's. `false` when either
-/// window's owner or provider cannot be told, so a console window whose
-/// host cannot be read ([`serving`] answers `UnreadConsole`) is never moved
-/// on from, nor moved on to. Console
-/// host's Find, Properties and Defaults windows are on the console
-/// window's real thread, which `GetWindowThreadProcessId` reports as the
-/// client's for the console window, so with one of them in front a slow
-/// read of the console window is abandoned, as NVDA's watchdog abandons
-/// it. Local calls only.
-#[must_use]
-pub fn front_is_another_thread_of_its_application(handle: isize) -> bool {
-    focus_window().is_some_and(|front| is_another_thread_of_its_application(handle, front))
-}
-
-/// Whether `other` is served by the same process as `handle`, by
-/// [`serving`], on another UI thread than `handle`'s: with `other`
-/// the window in front, as [`front_is_another_thread_of_its_application`]
-/// reads it or a caller's own reader of it gives it, whether the user has
-/// moved on from `handle`. `false` when either window's owner or provider
-/// cannot be told. The providers are read only for windows on different
-/// threads: `GetClassNameW` and `GetWindowThreadProcessId` for each, and
-/// for a console window its client's `OpenProcess`,
-/// `NtQueryInformationProcess` and `CloseHandle`.
-#[must_use]
-pub fn is_another_thread_of_its_application(handle: isize, other: isize) -> bool {
-    let threads = window_thread(handle).zip(window_thread(other));
-    threads.is_some_and(|(thread, other_thread)| thread != other_thread)
-        && serving(&SystemReads, handle, None).same_process(serving(&SystemReads, other, None))
-            == Same::Yes
-}
-
 /// The thread and process that own `handle`, `None` for an invalid window:
 /// crate-private, so that the process serving a window is read only by
 /// its one rule ([`serving`]) and a window's thread by
@@ -628,9 +587,6 @@ pub fn input_desktop_opens() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc;
-    use std::thread;
-
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, HWND_MESSAGE, WINDOW_EX_STYLE, WS_OVERLAPPED,
     };
@@ -745,65 +701,6 @@ mod tests {
             };
             assert_eq!(consoles(console.host), [console.window]);
             assert_eq!(consoles(client), Vec::<isize>::new());
-        });
-    }
-
-    #[test]
-    fn only_a_window_on_another_thread_of_the_application_counts_as_moved_on() {
-        let slow = create_window();
-        let same_thread = create_window();
-        let (created, receive) = mpsc::channel();
-        let (finish, finished) = mpsc::channel::<()>();
-        let other_thread = thread::spawn(move || {
-            let window = create_window();
-            created.send(window).expect("hand over the window");
-            finished.recv().expect("wait for the checks");
-            destroy_window(window);
-        });
-        let other = receive.recv().expect("the window of the other thread");
-
-        assert!(is_another_thread_of_its_application(slow, other));
-        assert!(!is_another_thread_of_its_application(slow, same_thread));
-        assert!(!is_another_thread_of_its_application(slow, slow));
-        assert!(
-            !is_another_thread_of_its_application(slow, 0),
-            "a window whose owner cannot be told never counts"
-        );
-
-        finish.send(()).expect("release the other thread");
-        other_thread.join().expect("the other thread ends");
-        destroy_window(same_thread);
-        destroy_window(slow);
-    }
-
-    #[test]
-    fn a_console_window_and_its_clients_own_window_are_not_one_application() {
-        verbatim_test_console::Console::with_client_window(|console| {
-            let (console_thread, client) = {
-                let owner = window_owner(console.window).expect("its owner");
-                (owner.thread(), owner.process())
-            };
-            let (window_thread, window_owner_pid) = {
-                let owner = window_owner(console.client_window).expect("its owner");
-                (owner.thread(), owner.process())
-            };
-            assert_eq!(
-                window_owner_pid, client,
-                "Windows names the client as both windows' owner"
-            );
-            assert_ne!(
-                window_thread, console_thread,
-                "the client's window is on another thread than the console window's"
-            );
-
-            assert!(
-                !is_another_thread_of_its_application(console.client_window, console.window),
-                "a console window in front is its console host's"
-            );
-            assert!(
-                !is_another_thread_of_its_application(console.window, console.client_window),
-                "a console window being read is its console host's"
-            );
         });
     }
 }

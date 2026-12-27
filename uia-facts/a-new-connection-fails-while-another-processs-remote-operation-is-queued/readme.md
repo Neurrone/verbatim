@@ -77,7 +77,7 @@ The provider program P has windows 0 and 2 on UI thread 0 and window 1 on UI thr
 The default run checks what Verbatim relies on:
 
 - `collision`: B's `ElementFromHandleBuildCache` and B's `UiaHasServerSideProvider` of window 0, each in a trial of its own, and each with nothing queued, the control. The answer is classified by its provider description, by Verbatim's proxy rule (`verbatim_uia::served_only_by_uia_proxies`).
-- `spared`: during the queued operation, each in a trial of its own: B's name read of an element it holds; A's own lookup and probe; B's remote operation, its first into P, reading window 0's name; B's `AccessibleObjectFromWindow` and its name, through UIA's bridge; B's raw probe (`verbatim_uia::raw_probe`); B's raw-view walk up from window 2, made window 0's child, into window 0.
+- `spared`: during the queued operation, each in a trial of its own: B's name read of an element it holds; A's own lookup and probe; B's remote operation, its first into P, reading window 0's name; B's `AccessibleObjectFromWindow` and its name, through UIA's bridge; B's raw probe (`verbatim_uia::raw_probe_parts`); B's raw-view walk up from window 2, made window 0's child, into window 0.
 
 The other cases run only when named, their claims kept here and in the documents:
 

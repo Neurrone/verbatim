@@ -1,11 +1,11 @@
 //! The registering thread: what it is sent, what it serves, and what it keeps
 //! when it ends.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use verbatim_log::{self as log, Category};
 use verbatim_win32::held_locks::CheckedLock;
@@ -21,7 +21,6 @@ use windows_core::Interface;
 
 use super::follower::{Follower, describe};
 use super::handler::Handler;
-use super::registration::{Keyed, NEXT_ID};
 use super::subscription::{Group, Holders, Part, Scope, Subscription};
 use crate::client::Uia;
 
@@ -194,40 +193,6 @@ pub(super) fn ended() -> CallError {
     failure(Api::Uia, E_FAIL.0)
 }
 
-/// The answer to a keyed open made without waiting
-/// ([`Registration::open_answering`](super::registration::Registration::open_answering)): given once, with the registration's
-/// result, or, dropped unanswered, as when the registering thread ends
-/// before it, with the error that the thread ended, so a registration has
-/// one answer path.
-pub struct Reply {
-    answer: Option<Box<dyn FnOnce(Call<()>) + Send>>,
-}
-
-impl Reply {
-    /// A reply that gives its answer to `answer`, on whichever thread
-    /// answers: it must not block.
-    pub fn new(answer: impl FnOnce(Call<()>) + Send + 'static) -> Self {
-        Self {
-            answer: Some(Box::new(answer)),
-        }
-    }
-
-    /// Answers it.
-    pub(super) fn answer(mut self, result: Call<()>) {
-        if let Some(answer) = self.answer.take() {
-            answer(result);
-        }
-    }
-}
-
-impl Drop for Reply {
-    fn drop(&mut self) {
-        if let Some(answer) = self.answer.take() {
-            answer(Err(ended()));
-        }
-    }
-}
-
 /// What the registering thread is asked to do, each for one registration
 /// but [`Command::End`].
 pub(super) enum Command {
@@ -246,19 +211,6 @@ pub(super) enum Command {
     Settle { id: u64, done: mpsc::Sender<()> },
     /// Remove what registration `id` registered, and reply.
     Close { id: u64, done: mpsc::Sender<()> },
-    /// Set up, under the caller's registration `key`, each registration
-    /// `prepare` gives, on this thread, until one fails, and reply.
-    Open {
-        key: u64,
-        prepare: Prepare,
-        reply: Reply,
-    },
-    /// Remove what the caller's registration `key` registered, or every
-    /// keyed one's for `None`, and reply, if asked to.
-    CloseKeyed {
-        key: Option<u64>,
-        done: Option<mpsc::Sender<()>>,
-    },
     /// Run this on this thread, which may block: a release of objects, or a
     /// reader's registrations ([`Registration::run_queued`](super::registration::Registration::run_queued)).
     Run(Work),
@@ -274,7 +226,7 @@ impl Command {
             | Self::Retarget { id, .. }
             | Self::Settle { id, .. }
             | Self::Close { id, .. } => Some(*id),
-            Self::Open { .. } | Self::CloseKeyed { .. } | Self::Run(_) | Self::End => None,
+            Self::Run(_) | Self::End => None,
         }
     }
 }
@@ -294,8 +246,6 @@ pub(super) fn superseded<'a>(
                 Command::Start { .. }
                 | Command::Settle { .. }
                 | Command::Close { .. }
-                | Command::Open { .. }
-                | Command::CloseKeyed { .. }
                 | Command::Run(_)
                 | Command::End => None,
             };
@@ -378,8 +328,6 @@ fn serve(
     // failed, still live on the client until `RemoveAllEventHandlers`.
     let mut unremoved: Vec<Follower> = Vec::new();
     let mut queue: VecDeque<Command> = VecDeque::new();
-    // The registrations opened by the caller's key, with their ids.
-    let mut keys: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
     'serving: while let Ok(command) = received.recv() {
         queue.push_back(command);
         loop {
@@ -432,32 +380,7 @@ fn serve(
                     close(&client, id, &mut followers, &mut unremoved);
                     let _ = done.send(());
                 }
-                Command::Open {
-                    key,
-                    prepare,
-                    reply,
-                } => {
-                    let held = (&mut followers, &mut unremoved);
-                    reply.answer(open_prepared(
-                        &client,
-                        &mut keys,
-                        (key, prepare, &mta, may_block),
-                        held,
-                    ));
-                }
                 Command::Run(work) => work(may_block),
-                Command::CloseKeyed { key, done } => {
-                    let ids: Vec<u64> = match key {
-                        Some(key) => keys.remove(&key).unwrap_or_default(),
-                        None => std::mem::take(&mut keys).into_values().flatten().collect(),
-                    };
-                    for id in ids {
-                        close(&client, id, &mut followers, &mut unremoved);
-                    }
-                    if let Some(done) = done {
-                        let _ = done.send(());
-                    }
-                }
                 Command::End => break 'serving,
             }
         }
@@ -588,7 +511,7 @@ fn start(
 }
 
 /// The registering thread's client, and its proof of the apartment the
-/// client joined it to, which a keyed open's objects are of.
+/// client joined it to.
 fn joined() -> windows::core::Result<(Client, Mta)> {
     let uia = Uia::new()?;
     let client = uia.client().cast()?;
@@ -603,74 +526,9 @@ fn joined() -> windows::core::Result<(Client, Mta)> {
     }
 }
 
-/// What a keyed open registers, made on the registering thread.
-type Prepare = Box<dyn FnOnce(&Mta, &MayBlock) -> Call<Vec<Keyed>> + Send>;
-
 /// What runs on the registering thread, which may block: a release of
 /// objects, or a reader's registrations.
 pub type Work = Box<dyn FnOnce(&MayBlock) + Send>;
-
-/// Opens each registration `prepare` gives, run here, under the caller's
-/// `key`, until one fails.
-fn open_prepared(
-    client: &Client,
-    keys: &mut BTreeMap<u64, Vec<u64>>,
-    (key, prepare, mta, may_block): (u64, Prepare, &Mta, &MayBlock),
-    (followers, unremoved): (&mut Vec<Follower>, &mut Vec<Follower>),
-) -> Call<()> {
-    let started = Instant::now();
-    let opened = prepare(mta, may_block).and_then(|keyed| {
-        keyed.into_iter().try_for_each(|keyed| {
-            let held = (&mut *followers, &mut *unremoved);
-            open(client, keys, key, keyed, held)
-        })
-    });
-    let elapsed_ms = started.elapsed().as_millis();
-    if let Err(error) = &opened {
-        log::handled!(
-            Category::Uia,
-            key,
-            ?error,
-            elapsed_ms,
-            "a keyed UIA registration failed"
-        );
-    } else {
-        log::debug!(Category::Uia, key, elapsed_ms, "a keyed UIA registration");
-    }
-    opened
-}
-
-/// Opens a registration of `keyed` ([`start`]) under the caller's `key`,
-/// keeping its id among the key's in `keys`.
-pub(super) fn open(
-    client: &Client,
-    keys: &mut BTreeMap<u64, Vec<u64>>,
-    key: u64,
-    keyed: Keyed,
-    held: (&mut Vec<Follower>, &mut Vec<Follower>),
-) -> Call<()> {
-    let Keyed {
-        parts,
-        scope,
-        group,
-    } = keyed;
-    let target = Target {
-        scope,
-        group,
-        also: Vec::new(),
-    };
-    log::debug!(
-        Category::Uia,
-        key,
-        to = describe(&target.scope),
-        "a keyed UIA registration opens"
-    );
-    let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let failed_reads = Arc::new(AtomicU32::new(0));
-    start(client, (id, parts, &target), &failed_reads, held)?;
-    keys.entry(key).or_default().push(id);
-    Ok(())
-}
 
 /// Closes registration `id`, if `followers` holds it, keeping what of it
 /// is still live after a failed removal in `unremoved`.

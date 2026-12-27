@@ -31,10 +31,8 @@
 //! that part's properties prefetched and the callback reads them without a
 //! cross-process call. UIA calls the handlers on threads of its own.
 //!
-//! A registration is held either by the value the caller keeps
-//! ([`Registration::with_parts`]), which closes it when dropped, or by the
-//! registering thread under the caller's key ([`Registration::open`]),
-//! which only a close by that key, or by every key, ends.
+//! A registration is held by the value the caller keeps
+//! ([`Registration::with_parts`]), which closes it when dropped.
 //!
 //! Moving a registration ([`Registration::retarget`],
 //! [`Registration::retarget_to`]) is made on the registering thread, so the
@@ -92,10 +90,10 @@ use windows::Win32::UI::Accessibility::{
 };
 
 pub(crate) use handler::add_to_group;
-pub use registration::{Keyed, Registration};
+pub use registration::Registration;
 pub use subscription::{Group, Part, Scope, Subscription, followed_properties};
 pub(crate) use thread::end_registering_thread;
-pub use thread::{Reply, Work, start_registering_thread};
+pub use thread::{Work, start_registering_thread};
 
 /// Invoked on a UIA callback thread for a property change, with the cached
 /// element and the changed property id.

@@ -41,3 +41,20 @@ impl std::fmt::Display for BadPids {
 }
 
 impl std::error::Error for BadPids {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_list_of_pids_parses_and_refuses_one_that_names_no_process() {
+        assert_eq!(
+            parse_pids(" 12, 345 "),
+            Ok(vec![Pid::of::<12>(), Pid::of::<345>()])
+        );
+        assert_eq!(parse_pids(""), Ok(Vec::new()));
+        assert_eq!(parse_pids("12,x"), Err(BadPids("x".to_owned())));
+        assert_eq!(parse_pids("12,,345"), Err(BadPids(String::new())));
+        assert_eq!(parse_pids("0"), Err(BadPids("0".to_owned())));
+    }
+}

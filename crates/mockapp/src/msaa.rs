@@ -7,7 +7,7 @@
 //! for application use per the MSAA object-identifier convention) so
 //! `NotifyWinEvent` can address any node directly without needing per-node
 //! `HWND`s. Deliberately does not answer `WM_GETOBJECT` for the UIA root
-//! object id, so [`verbatim_uia::raw_probe`] finds no provider and the
+//! object id, so [`verbatim_uia::raw_probe_parts`] finds no provider and the
 //! window arbitrates to MSAA.
 //!
 //! A node whose fixture gives it an `ia2` has `IAccessible2` too ([`ia2`]).

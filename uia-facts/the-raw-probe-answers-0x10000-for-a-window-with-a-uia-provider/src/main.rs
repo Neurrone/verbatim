@@ -1,7 +1,7 @@
 //! The raw probe answers 0x10000 for a window with a UIA provider
 //! (`uia-facts/the-raw-probe-answers-0x10000-for-a-window-with-a-uia-provider/readme.md`).
 //!
-//! - `targets`: Verbatim's raw probe (`verbatim_uia::raw_probe`) and
+//! - `targets`: Verbatim's raw probe (`verbatim_uia::raw_probe_parts`) and
 //!   `UiaHasServerSideProvider` on each named target, each with its
 //!   expected answer: the provider program's UIA window, its window with
 //!   its own `IAccessible` and no UIA provider, and its plain Win32
@@ -35,6 +35,7 @@ use uia_facts_support::provider::Provider;
 use uia_facts_support::report::{Report, deterministic, runs};
 use uia_facts_support::role::{self, Role};
 use uia_facts_support::{exit_now, uia};
+use verbatim_windows_calls::api::uia::{Probed, probed};
 use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_NULL};
 
@@ -59,17 +60,12 @@ fn main() {
 
 /// Both probes of window `hwnd`: the raw probe's answer and UIA's.
 fn probes(hwnd: isize) -> String {
-    let raw = match verbatim_uia::raw_probe(hwnd) {
-        Ok(verbatim_uia::RawProbe::Provider) => "0x10000".to_owned(),
-        Ok(verbatim_uia::RawProbe::Answered(answer)) => format!("{answer:#x}"),
+    let raw = match probed(verbatim_uia::raw_probe_parts(hwnd)) {
+        Probed::Provider => "0x10000".to_owned(),
+        Probed::Answered(answer) => format!("{answer:#x}"),
         // Windows refuses a window of a higher integrity level.
-        Ok(verbatim_uia::RawProbe::Failed(code)) if code == ERROR_ACCESS_DENIED.0 => {
-            "AccessDenied".to_owned()
-        }
-        Ok(other @ (verbatim_uia::RawProbe::TimedOut | verbatim_uia::RawProbe::Failed(_))) => {
-            format!("{other:?}")
-        }
-        Err(error) => format!("{error:?}"),
+        Probed::Failed(code) if code == ERROR_ACCESS_DENIED.0 => "AccessDenied".to_owned(),
+        other @ (Probed::TimedOut | Probed::Gone | Probed::Failed(_)) => format!("{other:?}"),
     };
     format!("raw {raw}, UIA {}", uia::has_server_side_provider(hwnd))
 }

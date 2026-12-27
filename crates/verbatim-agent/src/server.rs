@@ -16,8 +16,10 @@ use std::io;
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
+use verbatim_model::pids::IGNORE_PIDS_ENV;
+
 use crate::protocol::{
-    AGENT_PROTOCOL_VERSION, AGENT_SELF, Frame, IGNORE_PIDS_ENV, KillOutcome, ReplyPayload, Request,
+    AGENT_PROTOCOL_VERSION, AGENT_SELF, Frame, KillOutcome, ReplyPayload, Request,
 };
 use crate::{desktop, diagnostics, events, files, jobs, process, runner_load, session, wait_chain};
 pub use connection::serve;

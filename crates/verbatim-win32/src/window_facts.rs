@@ -3,7 +3,6 @@
 //! rule is pure over [`WindowReads`], so every case is a test here;
 //! [`SystemReads`] makes the reads.
 
-use verbatim_model::window::{Same, ServingProcess};
 use verbatim_model::{Pid, ThreadId};
 
 use crate::window::window_class_name;
@@ -104,7 +103,8 @@ pub enum Raised {
 }
 
 /// The process serving a window, as far as it can be read. It cannot be
-/// compared: [`Self::same_process`] is the rule, the model's.
+/// compared: [`ServingProcess::same_process`](verbatim_model::window::ServingProcess::same_process)
+/// is the rule.
 #[derive(Clone, Copy, Debug)]
 pub enum Serving {
     /// The process that serves the window's UIA.
@@ -116,26 +116,6 @@ pub enum Serving {
 }
 
 impl Serving {
-    /// Whether `self` and `other` name the same process: unknown when
-    /// either is not a process.
-    #[must_use]
-    pub const fn same_process(self, other: Self) -> Same {
-        match (self.window(), other.window()) {
-            (Some(one), Some(another)) => one.same_process(another),
-            (None, _) | (_, None) => Same::Unknown,
-        }
-    }
-
-    /// The process serving a window that is there, `None` for no window.
-    #[must_use]
-    pub const fn window(self) -> Option<ServingProcess> {
-        match self {
-            Self::Process(pid) => Some(ServingProcess::Process(pid)),
-            Self::UnreadConsole => Some(ServingProcess::UnreadConsole),
-            Self::NoWindow => None,
-        }
-    }
-
     /// The process serving the window when it was read: `None` for a
     /// console window whose host could not be read and for no window.
     #[must_use]

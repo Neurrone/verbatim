@@ -1,4 +1,4 @@
-//! Nodes of the normalized tree: backends, roles, states, and snapshots.
+//! Nodes of the normalized tree: backends, roles, states, and a node's place.
 
 use serde::{Deserialize, Serialize};
 
@@ -697,9 +697,11 @@ impl FromIterator<State> for StateSet {
 /// A node's bounding rectangle in screen coordinates, as Windows reports
 /// them: origin at the top-left of the primary monitor, y growing downward.
 ///
-/// Carried on snapshots (inside [`NodeDetails`]) and on utterances (inside
-/// `UtteranceSource`) so presentation themes can position audio by where a
-/// control sits on screen (decision D12; the positional sound phase uses it).
+/// Carried on utterances (inside [`UtteranceSource`](crate::UtteranceSource))
+/// so presentation themes can position audio by where a
+/// control sits on screen (decision D12; the positional sound phase uses it),
+/// and in a read's answer as the value of the property
+/// [`Rect`](crate::property::PropertyId::Rect).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Rect {
     /// Screen x of the left edge, in pixels.
@@ -742,145 +744,6 @@ pub struct TableCounts {
     /// How many columns, 0 when not reported.
     pub columns: u32,
 }
-
-/// The optional per-node properties beyond name, role, value, and states —
-/// grouped so [`NodeSnapshot`] literals name one field and so later
-/// milestones grow this struct instead of the snapshot itself.
-///
-/// Everything here defaults to "not reported": backends fill in what they
-/// can (UIA from cached properties, MSAA from its per-property calls), and
-/// absence never suppresses an announcement — the reducer simply says less.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each flag is a fact of its own that one reader sets, left out of the message when false"
-)]
-pub struct NodeDetails {
-    /// Accessible description, when it adds information beyond the name
-    /// (UIA `FullDescription`/`HelpText`, MSAA `accDescription`).
-    pub description: Option<String>,
-    /// The keyboard shortcut the node advertises (UIA access and
-    /// accelerator keys, MSAA `accKeyboardShortcut`).
-    pub keyboard_shortcut: Option<String>,
-    /// One-based position within the containing set, when the backend
-    /// reports it (UIA `PositionInSet`; IA2 `groupPosition` later).
-    pub position_in_set: Option<u32>,
-    /// Size of the containing set, reported alongside
-    /// [`position_in_set`](Self::position_in_set).
-    pub set_size: Option<u32>,
-    /// One-based nesting level (tree items, headings), when reported.
-    pub level: Option<u32>,
-    /// Bounding rectangle in screen coordinates, when reported.
-    pub rect: Option<Rect>,
-    /// Whether the node is the client area of a top-level window that has
-    /// a system menu (MSAA: the client object of a window with the
-    /// `WS_SYSMENU` style). Such a client reads as a pane, yet it stands
-    /// for its window: entered as a focus ancestor, it is presented, by its
-    /// title, as the window is (`docs/parity/focus-context.md`, "Top-level windows in
-    /// the ancestry").
-    pub top_level_client: bool,
-    /// The node's own UI Automation class name (`ClassName`), carried only
-    /// on the snapshot of a UI Automation focus, a menu opening's or the
-    /// outpost's own read of the focus, whose rules for an application's
-    /// elements Core matches it with (decision D6), and on each UI
-    /// Automation ancestor of a focus, by which Core presents a slider that
-    /// focuses its thumb; `None` on every other snapshot, and left out of
-    /// the message, so that they carry no string.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub class_name: Option<String>,
-    /// Where the node is in a grid, when it is a grid's cell (UIA's
-    /// `GridItem` pattern), read only for a node read alone, never among
-    /// many, and only when the theme reports cell coordinates
-    /// (`docs/parity/focus-announcement.md`, "Table cell coordinates"). Left
-    /// out of the message when `None`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cell: Option<CellPosition>,
-    /// The row and column counts of a table, read only for Report Current
-    /// Object's live read, and from the node's own Grid
-    /// pattern (`docs/parity/focus-announcement.md`, "Table cell
-    /// coordinates"). Left out of the message when `None`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub table_counts: Option<TableCounts>,
-    /// The UI Automation `AutomationId` of the node's raw-view parent,
-    /// carried only on the snapshot of a UI Automation focus, as
-    /// [`class_name`](Self::class_name) is, for Core's rules for an
-    /// application's elements (decision D6); `None` on every other snapshot,
-    /// and when the parent has none or was not read.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parent_automation_id: Option<String>,
-    /// The window the node is, when it is one: a window read from the
-    /// system's own window data, a UI Automation element that is its
-    /// window's own, or an MSAA window or client object. `None` on every
-    /// other node; never the nearest window of a node inside one. Core
-    /// takes two nodes with the same window as one container, whichever
-    /// outposts read them. Left out of the message when `None`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub window: Option<crate::WindowHandle>,
-    /// Whether the node is a window above the process boundary described
-    /// from Windows' own state, with no call into the application that
-    /// serves it: a stand-in for whatever object that application's own
-    /// API gives the window, so it is the same object as any node of its
-    /// window. Set only by the
-    /// outpost's description of such a window; `false` on every other node,
-    /// a plain window below the boundary included. Left out of the message
-    /// when `false`.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub above_boundary: bool,
-    /// Whether the node is the desktop window, which Core names itself, as
-    /// NVDA's `Desktop` object is named by NVDA and not by its window text.
-    /// Set only where a dead
-    /// element's Parent reaches the desktop; left out of the message when
-    /// `false`.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub desktop_window: bool,
-    /// Whether UI Automation does not count the node both a control and a
-    /// content element, which makes NVDA take a UI Automation object for
-    /// layout whatever its role (`presentationType`,
-    /// `NVDAObjects/UIA/__init__.py` 2121 to 2128), so Core does not
-    /// present it as focus context. Set only on a UI Automation ancestor
-    /// of a focus, which the reader reports whatever it is; `false` on
-    /// every other node. Left out of the message when `false`.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub uia_layout: bool,
-    /// Whether the node has a description that is not blank, whatever the
-    /// theme reports, which NVDA's layout judgment reads whatever its
-    /// setting (`presentationType`, `NVDAObjects/__init__.py` 947 to 948),
-    /// so Core presents an unnamed grouping, window or property page that
-    /// has one as focus context with descriptions off. Set only on a UI
-    /// Automation ancestor of a focus; `false` on every other node. Left
-    /// out of the message when `false`.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub described: bool,
-}
-
-/// Everything the reducer needs to announce one node, captured in one place.
-///
-/// Snapshots are produced by outposts (from cached backend properties, never
-/// by blocking calls on event threads) and consumed by the reducer, which
-/// composes announcements from name, role, value, and states.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NodeSnapshot {
-    /// Outpost-stable identity of the node.
-    pub id: NodeId,
-    /// The API of the window this snapshot was read through, by Core's
-    /// verdict, which Core's rules for an application's elements match, as
-    /// NVDA's app modules match an object's API class (decision D1).
-    pub backend: Backend,
-    /// Normalized role.
-    pub role: Role,
-    /// Accessible name, if the node has one.
-    #[serde(deserialize_with = "crate::required::present")]
-    pub name: Option<String>,
-    /// Current value — slider position, combo selection, text content.
-    #[serde(deserialize_with = "crate::required::present")]
-    pub value: Option<String>,
-    /// Current states.
-    pub states: StateSet,
-    /// The optional properties beyond the core four.
-    pub details: NodeDetails,
-}
-
-use crate::NodeId;
 
 #[cfg(test)]
 mod tests {

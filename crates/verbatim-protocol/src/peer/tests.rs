@@ -5,6 +5,7 @@ mod identity;
 mod messages;
 mod plans;
 mod references;
+mod set;
 mod steps;
 mod typed;
 mod walks;

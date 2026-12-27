@@ -13,7 +13,6 @@ use serde::{Deserialize, Serialize};
 use verbatim_names_ids::NamesIds;
 
 use super::failure::NoAnswer;
-use super::identity::Identity;
 use super::ids::names_no_ids;
 use super::message::{Time, Worked};
 use super::program::ProcessKey;
@@ -145,12 +144,6 @@ pub struct WinEventTell {
 }
 
 impl WinEventTell {
-    /// Which object it names.
-    #[must_use]
-    pub const fn identity(&self) -> Identity {
-        Identity::object(self.ids)
-    }
-
     /// The event's key, `None` for one never merged.
     #[must_use]
     pub fn merge_key(&self) -> Option<MergeKey> {
@@ -629,21 +622,6 @@ mod tests {
         assert_eq!(
             (terminal.kind(), terminal.program()),
             (EventKind::TerminalChanged, run)
-        );
-    }
-
-    /// A `WinEvent` names its object by its ids.
-    #[test]
-    fn a_win_event_names_its_object() {
-        let ids = MsaaIds {
-            window: WindowHandle::of::<5>(),
-            object: -4,
-            child: 2,
-        };
-        let tell = super::super::fixtures::win(WinEvent::Alert, ids);
-        assert_eq!(
-            format!("{:?}", tell.identity()),
-            format!("{:?}", Identity::object(ids))
         );
     }
 

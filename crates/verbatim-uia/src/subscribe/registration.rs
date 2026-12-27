@@ -6,16 +6,14 @@ use std::time::Instant;
 
 use verbatim_log::{self as log, Category};
 use verbatim_win32::held_locks::CheckedLock;
-use verbatim_win32::threads::{MayBlock, Mta};
+use verbatim_win32::threads::MayBlock;
 use verbatim_windows_calls::failure::Call;
 use windows::Win32::UI::Accessibility::IUIAutomationElement;
 use windows::core::AgileReference;
 
 use super::follower::describe;
 use super::subscription::{Group, Part, Scope};
-use super::thread::{
-    Command, REGISTERING, REGISTRAR, Reply, Slot, Target, Work, ended, send_to_registrar,
-};
+use super::thread::{Command, REGISTERING, Target, Work, ended, send_to_registrar};
 
 /// A live subscription: one or more [`Part`]s registered together as one
 /// event handler group, by the process's registering thread. Dropping it
@@ -32,7 +30,7 @@ pub struct Registration {
 }
 
 /// The id the next registration is given.
-pub(super) static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 impl Registration {
     /// Subscribes to every one of `parts` over `scope`, each with its own
@@ -228,111 +226,6 @@ impl Registration {
         self.commands.lock()
     }
 
-    /// Subscribes to every one of `parts` over `scope`, its elements given
-    /// `group`, as [`with_parts`](Self::with_parts) and
-    /// [`retarget_to`](Self::retarget_to) do, as the caller's registration
-    /// `key`, and returns once registered, as `with_parts` does: the waiting
-    /// form of [`open_answering`](Self::open_answering), which says what a
-    /// key is.
-    ///
-    /// # Errors
-    ///
-    /// As [`with_parts`](Self::with_parts).
-    pub fn open(key: u64, parts: Vec<Part>, scope: Scope, group: Group) -> Call<()> {
-        let (ready_tx, ready) = mpsc::channel();
-        let reply = Reply::new(move |result| {
-            let _ = ready_tx.send(result);
-        });
-        let keyed = Keyed {
-            parts,
-            scope,
-            group,
-        };
-        Self::open_answering(key, move |_, _| Ok(vec![keyed]), reply);
-        // The reply answers once, even unmade.
-        ready.recv().unwrap_or_else(|mpsc::RecvError| Err(ended()))
-    }
-
-    /// Subscribes as the caller's registration `key`, held by the
-    /// registering thread rather than by a value the caller keeps, without
-    /// waiting: so the caller's thread never waits on a call into an
-    /// application, and another thread closes it by its key
-    /// ([`close_key`](Self::close_key)). The registering thread runs
-    /// `prepare` on itself, after everything asked of it before, which says
-    /// what to register: each of its [`Keyed`] is registered as
-    /// [`with_parts`](Self::with_parts) and
-    /// [`retarget_to`](Self::retarget_to) register, in order, until one
-    /// fails. `prepare` holds the objects it registers on until it runs, so
-    /// that they are released on the registering thread, never on the
-    /// caller's. The thread then answers `reply`, once: with the first
-    /// failure, or success. Opening a key open already adds these
-    /// registrations under it, ended with the others by its key, as a
-    /// follow of several elements registers each.
-    ///
-    /// When the registering thread does not run and cannot be started, or
-    /// has ended, `reply` is answered with why, and `prepare` is never run
-    /// or released, since its objects may not be released on this thread.
-    pub fn open_answering(
-        key: u64,
-        prepare: impl FnOnce(&Mta, &MayBlock) -> Call<Vec<Keyed>> + Send + 'static,
-        reply: Reply,
-    ) {
-        let command = Command::Open {
-            key,
-            prepare: Box::new(prepare),
-            reply,
-        };
-        if let Err((error, command)) = send_to_registrar(command) {
-            // A reader's shell starts the thread before its root asks
-            // anything, so a reader comes here only once the thread has
-            // ended; the objects are leaked rather than released here.
-            log::warning!(Category::Uia, key, %error,
-                "a keyed UIA registration was not sent; its objects are kept unreleased");
-            if let Command::Open { prepare, reply, .. } = *command {
-                std::mem::forget(prepare);
-                reply.answer(Err(error));
-            }
-        }
-    }
-
-    /// Ends the caller's registration `key`, as [`close`](Self::close)
-    /// ends a registration, and returns once that is done (on the
-    /// registering thread itself, without waiting, as `close` does). A key
-    /// not open, or the registering thread not running, is nothing to do.
-    /// It waits on applications, so it asks for the thread's [`MayBlock`].
-    pub fn close_key(key: u64, _may_block: &MayBlock) {
-        Self::close_keyed(Some(key), true);
-    }
-
-    /// Ends the caller's registration `key` as
-    /// [`close_key`](Self::close_key) does, without waiting: the
-    /// registering thread ends it after everything asked of it before.
-    pub fn close_key_queued(key: u64) {
-        Self::close_keyed(Some(key), false);
-    }
-
-    /// Ends every registration opened by key ([`open`](Self::open)), and
-    /// returns once each removal is made, a call into an application, so it
-    /// asks for the thread's [`MayBlock`].
-    pub fn close_every_key(_may_block: &MayBlock) {
-        Self::close_keyed(None, true);
-    }
-
-    fn close_keyed(key: Option<u64>, waits: bool) {
-        let commands = match &*REGISTRAR.lock() {
-            Slot::Started(running) if !running.join.is_finished() => running.commands.clone(),
-            Slot::Idle | Slot::Started(_) | Slot::Ending => return,
-        };
-        let (done_tx, done_rx) = mpsc::channel();
-        let done = waits.then_some(done_tx);
-        let sent = commands.send(Command::CloseKeyed { key, done });
-        drop(commands);
-        if waits && sent.is_ok() && !REGISTERING.with(std::cell::Cell::get) {
-            // A disconnection means the thread ended, removing everything.
-            let _ = done_rx.recv();
-        }
-    }
-
     /// Has the registering thread run `release`, which releases objects,
     /// after everything asked of it before, without waiting: for objects of
     /// the apartment that a thread which must stay responsive holds, since
@@ -365,17 +258,6 @@ impl Registration {
                 error
             })
     }
-}
-
-/// One registration of a keyed open ([`Registration::open_answering`]):
-/// its parts, over its scope, its elements given its group.
-pub struct Keyed {
-    /// What it listens for.
-    pub parts: Vec<Part>,
-    /// Where.
-    pub scope: Scope,
-    /// The group its elements are given.
-    pub group: Group,
 }
 
 impl Drop for Registration {

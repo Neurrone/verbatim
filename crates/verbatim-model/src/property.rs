@@ -4,15 +4,10 @@
 //! is the readers' (`verbatim-reader-rules-rewrite`'s `api_reads`), which
 //! the compiler holds to agree with this table's `apis`.
 //!
-//! A read names a set of properties fixed at compile time: a struct that
-//! [`property_set!`](crate::property_set) declares, with one typed field
-//! per property of the set. The reader is sent the set's
-//! [`PropertySet::PROPERTIES`], builds its cache request from them, and
-//! answers [`PropertyValues`], which Core parses once, at the boundary,
-//! into the set's struct ([`PropertySet::parse`]), so a rule reads only the
-//! fields its read asked for and the compiler checks it. Extensions name
-//! entries of the same table at run time ([`PropertyId::named`]) and read
-//! [`PropertyValues`] as they are.
+//! A read names a set of properties fixed at compile time, a struct with one
+//! typed field per property, which `verbatim-protocol`'s `property_set!`
+//! declares from the types in [`props`]. Extensions name entries of the same
+//! table at run time ([`PropertyId::named`]).
 
 mod table;
 mod value;
@@ -22,9 +17,7 @@ use serde::{Deserialize, Serialize};
 pub use crate::objects::RuntimeId;
 
 pub use table::{PROPERTIES, PropertyId, props};
-pub use value::{
-    Attribute, Attributes, Number, PropertyAnswer, PropertyValue, PropertyValues, SetMismatch,
-};
+pub use value::{Attribute, Attributes, Number, PropertyValue};
 
 impl PropertyId {
     /// The property whose entry is named `name`, as an extension names it
@@ -267,156 +260,6 @@ pub trait Property {
 /// A property UI Automation reads from its cache, as [`PropertyApis`] says of
 /// its line of the table, which alone implements this.
 pub trait CachedProperty: Property {}
-
-/// A set of properties fixed at compile time, declared with
-/// [`property_set!`](crate::property_set): a struct with one field per
-/// property, each `None` when the object has no value for it.
-pub trait PropertySet: Sized {
-    /// The set's properties, in the order of its fields.
-    const PROPERTIES: &'static [PropertyId];
-
-    /// The answer to a read of this set, parsed once: every property of
-    /// the set answered exactly once, with a value of its type, and
-    /// nothing else.
-    ///
-    /// # Errors
-    ///
-    /// [`SetMismatch`] when `values` are not that answer.
-    fn parse(values: PropertyValues) -> Result<Self, SetMismatch>;
-
-    /// The set's values as they travel.
-    fn into_values(self) -> PropertyValues;
-}
-
-/// Checks that `values` answer exactly `properties`, each once and of its
-/// declared type, and returns them in the order of `properties`.
-///
-/// # Errors
-///
-/// [`SetMismatch`] when they do not.
-pub fn answers_in_order(
-    properties: &[PropertyId],
-    values: PropertyValues,
-) -> Result<Vec<Option<PropertyValue>>, SetMismatch> {
-    let mut slots: Vec<Option<Option<PropertyValue>>> = vec![None; properties.len()];
-    for answer in values.0 {
-        let place = properties
-            .iter()
-            .position(|id| *id == answer.id)
-            .ok_or(SetMismatch::Unasked(answer.id))?;
-        if let Some(value) = &answer.value {
-            let declared = answer.id.entry().kind;
-            if value.kind() != declared {
-                return Err(SetMismatch::WrongKind {
-                    id: answer.id,
-                    found: value.kind(),
-                });
-            }
-        }
-        let slot = slots
-            .get_mut(place)
-            .ok_or(SetMismatch::Unasked(answer.id))?;
-        if slot.is_some() {
-            return Err(SetMismatch::Repeated(answer.id));
-        }
-        *slot = Some(answer.value);
-    }
-    properties
-        .iter()
-        .zip(slots)
-        .map(|(id, slot)| slot.ok_or(SetMismatch::Missing(*id)))
-        .collect()
-}
-
-/// Declares a set of properties fixed at compile time: a struct with one
-/// field per property, typed by the property's value, and its
-/// [`PropertySet`] implementation.
-///
-/// ```
-/// use verbatim_model::property::{PropertySet, props};
-///
-/// verbatim_model::property_set! {
-///     /// What a rule reads.
-///     pub struct Named {
-///         name: props::Name,
-///         role: props::Role,
-///     }
-/// }
-///
-/// assert_eq!(Named::PROPERTIES.len(), 2);
-/// ```
-#[macro_export]
-macro_rules! property_set {
-    (
-        $(#[$doc:meta])*
-        $vis:vis struct $set:ident {
-            $( $(#[$field_doc:meta])* $field:ident : $property:ty ),+ $(,)?
-        }
-    ) => {
-        $(#[$doc])*
-        #[derive(Clone, Debug, PartialEq)]
-        $vis struct $set {
-            $(
-                $(#[$field_doc])*
-                pub $field: ::core::option::Option<
-                    <$property as $crate::property::Property>::Value
-                >,
-            )+
-        }
-
-        impl $crate::property::PropertySet for $set {
-            const PROPERTIES: &'static [$crate::property::PropertyId] = &[
-                $( <$property as $crate::property::Property>::ID ),+
-            ];
-
-            fn parse(
-                values: $crate::property::PropertyValues,
-            ) -> ::core::result::Result<Self, $crate::property::SetMismatch> {
-                let mut answers =
-                    $crate::property::answers_in_order(Self::PROPERTIES, values)?.into_iter();
-                ::core::result::Result::Ok(Self {
-                    $(
-                        $field: match answers.next() {
-                            ::core::option::Option::Some(::core::option::Option::Some(value)) => {
-                                let found = value.kind();
-                                ::core::option::Option::Some(
-                                    <$property as $crate::property::Property>::take(value)
-                                        .ok_or($crate::property::SetMismatch::WrongKind {
-                                            id: <$property as $crate::property::Property>::ID,
-                                            found,
-                                        })?,
-                                )
-                            }
-                            ::core::option::Option::Some(::core::option::Option::None) => {
-                                ::core::option::Option::None
-                            }
-                            ::core::option::Option::None => {
-                                return ::core::result::Result::Err(
-                                    $crate::property::SetMismatch::Missing(
-                                        <$property as $crate::property::Property>::ID,
-                                    ),
-                                );
-                            }
-                        },
-                    )+
-                })
-            }
-
-            fn into_values(self) -> $crate::property::PropertyValues {
-                $crate::property::PropertyValues(::std::vec![
-                    $(
-                        $crate::property::PropertyAnswer {
-                            id: <$property as $crate::property::Property>::ID,
-                            value: self.$field.map(
-                                <$property as $crate::property::Property>::give,
-                            ),
-                        }
-                    ),+
-                ])
-            }
-        }
-    };
-}
 
 #[cfg(test)]
 mod tests;

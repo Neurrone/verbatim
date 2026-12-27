@@ -6,7 +6,7 @@
 use verbatim_model::Pid;
 use verbatim_protocol::peer::ProcessRun;
 use verbatim_reader_rules_rewrite::answers::windows as rules;
-pub use verbatim_reader_rules_rewrite::answers::windows::{Exit, Opening, RunState};
+pub use verbatim_reader_rules_rewrite::answers::windows::{Exit, RunState};
 use verbatim_win32::process::{Live, QueryHandle};
 
 /// What Windows says of a process.
@@ -35,16 +35,6 @@ pub enum ProcessRead {
 pub fn run_state(run: ProcessRun) -> RunState<QueryHandle> {
     match rules::run_state(&mut Live, run) {
         Ok(state) => state,
-        Err(never) => match never {},
-    }
-}
-
-/// Opens process `pid` for limited query and to be waited on, its failure
-/// read by its code, unrecorded. Local.
-#[must_use]
-pub fn open(pid: Pid) -> Opening<QueryHandle> {
-    match rules::opening(&mut Live, pid) {
-        Ok(opening) => opening,
         Err(never) => match never {},
     }
 }

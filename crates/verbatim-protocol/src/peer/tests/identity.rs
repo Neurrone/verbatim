@@ -5,7 +5,7 @@ use verbatim_model::WindowHandle;
 use verbatim_model::objects::{ElementKey, EventIds, HeldIds, MsaaIds, RuntimeId};
 use verbatim_model::property::{PropertyId, PropertyValue};
 
-use super::{Named, NamedFields, answer_to, name};
+use super::{Named, answer_to, name};
 use crate::peer::batch::{Done, Malformed, StepOutcome};
 use crate::peer::fixtures::{focus_subject, msaa_node, node, node_read, request, result, sent};
 use crate::peer::set::{PropertySet, property_set, props};
@@ -407,18 +407,6 @@ fn a_node_read_without_its_identity_is_malformed() {
             Malformed::Properties
         );
     }
-}
-
-#[test]
-fn a_set_answered_twice_for_one_property_is_refused() {
-    let mut values = name("Save");
-    values.0.extend(name("Open").0);
-    assert_eq!(
-        Named::parse(values).err(),
-        Some(crate::peer::set::SetMismatch::Repeated(PropertyId::Name))
-    );
-    let built = Named::new(NamedFields { name: Ok(None) });
-    assert_eq!(built.name(), Ok(None));
 }
 
 /// A property whose read failed keeps its failure through the set's parse,

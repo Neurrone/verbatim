@@ -8,6 +8,7 @@ use std::os::windows::process::CommandExt as _;
 use std::path::PathBuf;
 use std::process::{Child, Command};
 
+use verbatim_model::pids::IGNORE_PIDS_ENV;
 use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Threading::{
     CREATE_NO_WINDOW, EVENT_MODIFY_STATE, OpenEventW, SetEvent,
@@ -15,7 +16,7 @@ use windows::Win32::System::Threading::{
 use windows::core::HSTRING;
 
 use super::launching::launch;
-use crate::protocol::{EventOutcome, IGNORE_PIDS_ENV};
+use crate::protocol::EventOutcome;
 
 /// Names the child's [`Role`]; unset in the test run.
 const ROLE: &str = "VERBATIM_AGENT_TEST_CHILD";

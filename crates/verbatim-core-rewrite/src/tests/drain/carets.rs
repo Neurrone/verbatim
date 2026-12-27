@@ -576,7 +576,7 @@ fn a_last_focus_is_a_menu_only_as_an_msaa_object() {
         .nothing();
         rig.read(|core| core.queue.last_focus().is_menu())
     };
-    let msaa = || fixtures::win(verbatim_protocol::peer::WinEvent::Focus, client(1)).identity();
+    let msaa = || verbatim_protocol::peer::Identity::object(client(1));
     let element = || {
         let of_listener = verbatim_protocol::peer::PeerGeneration(fixtures::request(2));
         fixtures::held(of_listener, fixtures::told(3)).identity()

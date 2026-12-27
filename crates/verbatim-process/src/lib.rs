@@ -29,9 +29,8 @@
 //! Verbatim and the test agent check before starting.
 //!
 //! What every end of Core's children shares lives here too: the launch arguments
-//! ([`arguments`]), the processes held open by handle ([`held`]), a
-//! child's start and end ([`child`]), and the alarm a thread waits on
-//! ([`alarm`]).
+//! ([`arguments`]), a child's start and end ([`child`]), and the alarm a
+//! thread waits on ([`alarm`]).
 //!
 //! The [`panics`] module holds each process's one panic hook and its one
 //! catch, `catching`, which marks the thread while an edge's body runs.
@@ -82,7 +81,6 @@ pub mod crash;
 pub mod error_reporting;
 pub mod event;
 pub mod guardian;
-pub mod held;
 mod inherited;
 pub mod instance;
 mod launch;
