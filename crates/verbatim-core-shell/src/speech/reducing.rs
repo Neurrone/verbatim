@@ -17,12 +17,13 @@
 //!   `speech` line. Its state is in a checkpoint, at Core's word.
 //! - A post that the port refuses, as only a system out of memory has it do,
 //!   ends Core by a panic ([`post`]), which the guardian starts again.
-//! - The port ends at Core's exit, once its last sound was heard
+//! - The port ends at Core's exit, once its last sound or words were heard
 //!   ([`ForSpeech::over`]), or once every poster has gone, which only a test and
 //!   the process's end do. A read then still in flight leaks its slot.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::convert::Infallible;
+use std::fmt;
 use std::io;
 use std::num::NonZeroU64;
 use std::sync::mpsc::Sender;
@@ -78,8 +79,18 @@ enum Beside {
     Ends(HostNumber, HostEnds),
     /// How the sound ended.
     SoundEnded(UtteranceId, UtteranceEnding),
-    /// Where Core's exit waits.
-    Quitting(Sender<UtteranceId>),
+    /// What tells Core's exit.
+    Quitting(ToldEnds),
+}
+
+/// Tells Core's exit of the end of each utterance that is not Core's, and of
+/// each sound outside one.
+struct ToldEnds(Box<dyn Fn(UtteranceId) + Send>);
+
+impl fmt::Debug for ToldEnds {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("ToldEnds")
+    }
 }
 
 impl ForSpeech {
@@ -123,10 +134,15 @@ impl ForSpeech {
     }
 
     /// Core quits. From then on each ending of an utterance that is not
-    /// Core's, and of a sound outside one, is sent on `told`.
+    /// Core's, and of a sound outside one, is given to `told`, on speech's
+    /// thread.
     #[must_use]
-    pub fn quitting(told: Sender<UtteranceId>, by: &Carrier<carrier::Inbox>) -> Self {
+    pub fn quitting(
+        told: impl Fn(UtteranceId) + Send + 'static,
+        by: &Carrier<carrier::Inbox>,
+    ) -> Self {
         let item = by.send(ToSpeech::Quitting);
+        let told = ToldEnds(Box::new(told));
         Self(Posted::Item(item, Beside::Quitting(told)))
     }
 
@@ -276,7 +292,8 @@ struct SpeechShell {
     control: PartControl,
     told: Box<dyn Told>,
     part: Carrier<carrier::Part>,
-    quitting: Option<Sender<UtteranceId>>,
+    /// What Core's exit is told by, once Core quits.
+    quitting: Option<ToldEnds>,
     /// What Core's exit waits on once it ended the thread.
     over: Option<Sender<Infallible>>,
     /// The indication of each sound outside an utterance whose end is to come,
@@ -512,9 +529,8 @@ impl speech::Outside for SpeechShell {
     }
 
     fn ended(&mut self, ended: UtteranceId) {
-        if let Some(quitting) = &self.quitting {
-            // Core's thread waits no more only as the process ends.
-            let _ = quitting.send(ended);
+        if let Some(ToldEnds(tell)) = &self.quitting {
+            tell(ended);
         }
     }
 
@@ -731,7 +747,8 @@ mod tests {
             shell.keep(beside);
             let Ok(()) = speech::turn(&mut reducer, shell, &mut At(1), Untaken::items([item]));
         };
-        given(&mut shell, ForSpeech::quitting(told, &by()));
+        let tell = move |ended| told.send(ended).unwrap();
+        given(&mut shell, ForSpeech::quitting(tell, &by()));
         let id = |number| UtteranceId(UtteranceId::PIPELINE_FIRST.0 + number);
         for (number, ending) in [
             (1, UtteranceEnding::Failed("there is no device".to_owned())),

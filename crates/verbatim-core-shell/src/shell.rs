@@ -70,7 +70,7 @@ pub use inbox::Stop;
 
 use children::ProgramWatch;
 pub use children::Watched;
-pub use devices::{Attached, Detached, Devices, Heard, MenuEnding};
+pub use devices::{Attached, Detached, Devices, MenuEnding};
 pub use dumping::{Dumps, NOTHING_TRACED};
 #[cfg(test)]
 pub(crate) use start::test_pipe;
@@ -452,6 +452,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             Ok(woken) => return Ok(Some(woken)),
             Err(Aside::KeyRecords) => self.devices.drain_keys(),
             Err(Aside::Host(item)) => self.devices.host(item),
+            Err(Aside::EventEnded(ended)) => self.devices.event_ended(ended),
             Err(Aside::Failed(error)) => return Err(error),
         }
         Ok(None)

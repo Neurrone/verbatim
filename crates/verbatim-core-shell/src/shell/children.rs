@@ -27,7 +27,7 @@ use verbatim_windows_calls::api::{HandOff, MenuEnded, Signalled};
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
 
-use super::devices::{Devices, Heard};
+use super::devices::Devices;
 use super::dumping::{Dumping, DumpsFinished, DumpsTo, Ended};
 use super::to_core::{
     Aside, Exit, Item, ToCore, Woken, Writer, WritingEnd, decode_of, pipe_places, write,
@@ -213,13 +213,11 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         end_at_quit(dumped)
     }
 
-    /// Asks the GUI to end and plays the exit sound, unless Core is replaced;
-    /// then waits for the GUI's end, the readers' exits and the sound's end,
-    /// each until `deadline` ([`EXIT_LIMIT`] says how). The sound last: it
-    /// takes over half of that time, and more on a slow device, while the
-    /// readers' exits come in the first of it, and what each lacks in the
-    /// recording is saved as its exit is taken. Speech's thread ends once the
-    /// sound was heard. Then the last audio passes
+    /// Asks the GUI to end and plays the exit sound or says the exit's words,
+    /// unless Core is replaced; then waits for the GUI's end, and for the
+    /// readers' exits and the end of the sound or words together, each until
+    /// `deadline` ([`EXIT_LIMIT`] says how). Speech's thread ends once the sound
+    /// or words were heard. Then the last audio passes
     /// are written to Core's log: the sound's end brings those before it
     /// there, but a Core that is replaced plays none, and one not heard by
     /// the deadline has not ended. The settings' saver, asked first to finish
@@ -245,11 +243,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             }
         }
         self.await_exits(deadline, after);
-        if self.devices.heard(deadline) == Heard::NotHeard {
-            log::warning!(
-                Category::Processes,
-                bound = ?EXIT_LIMIT, "the exit sound was not heard by its bound"
-            );
+        if !self.devices.awaits_events() {
+            self.devices.end_speech(deadline);
         }
         if let Some(passes) = self.devices.passes() {
             #[expect(
@@ -272,28 +267,31 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         }
     }
 
-    /// Waits, until `deadline`, for the exits of the readers whose pipes
-    /// Core's quit closed, and records each as it comes, so that a
-    /// recording holds every reader's exit code.
+    /// Waits, until `deadline`, for the end of the exit's sound or words, and for
+    /// the exits of the readers whose pipes Core's quit closed, and records each
+    /// exit as it comes, so that a recording holds every reader's exit code. What
+    /// is asked of a synthesizer's host, or came of it, is done meanwhile, since
+    /// the words may wait for one that starts.
     /// Anything else Core's inbox brings now is too late to step, and is
     /// taken and dropped; a reader still running at the deadline is left to its
     /// guardian, as before (ADR 0010, "The guardian").
     pub(super) fn await_exits(&mut self, deadline: Instant, after: &AfterTurns) {
         loop {
-            let awaiting = self.table.awaiting();
+            let (exits, events) = (self.table.awaiting(), self.devices.awaits_events());
+            let awaiting = exits || events;
             #[expect(
                 clippy::disallowed_methods,
                 reason = "what is left of the exit's bound, after Core's last step"
             )]
             let left = deadline.saturating_duration_since(Instant::now());
-            // With no exit left to come, only what waits on the port is taken.
+            // With nothing left to come, only what waits on the port is taken.
             let within = if awaiting { left } else { Duration::ZERO };
             let woke = match self.port.port().wait(Some(within)) {
                 Ok(woke) => woke,
                 Err(error) => {
                     log::warning!(
                         Category::Processes,
-                        %error, "Core's wait for its readers' exits failed"
+                        %error, "Core's wait at its exit failed"
                     );
                     return;
                 }
@@ -301,13 +299,22 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             match woke {
                 Woke::Item(item) => self.drop_item(item, after),
                 Woke::Due if !awaiting => return,
-                // An exit that came before the deadline is found first, though
-                // Core looks after it.
+                // What came before the deadline is found first, though Core
+                // looks after it.
                 Woke::Due if left.is_zero() => {
-                    log::warning!(
-                        Category::Processes,
-                        bound = ?EXIT_LIMIT, "a reader had not exited by Core's exit bound"
-                    );
+                    if exits {
+                        log::warning!(
+                            Category::Processes,
+                            bound = ?EXIT_LIMIT, "a reader had not exited by Core's exit bound"
+                        );
+                    }
+                    if events {
+                        log::warning!(
+                            Category::Processes,
+                            bound = ?EXIT_LIMIT,
+                            "the exit's sound or words were not heard to their end by its bound"
+                        );
+                    }
                     return;
                 }
                 Woke::Due | Woke::Io(_) => {}
@@ -327,8 +334,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                     let Ok(()) = items::at_exit(self, item);
                 }
             }
-            // The exit's words may still need a host.
             Err(Aside::Host(item)) => self.devices.host(item),
+            Err(Aside::EventEnded(ended)) => self.devices.event_ended(ended),
             Err(Aside::KeyRecords | Aside::Failed(_)) => {}
         }
     }

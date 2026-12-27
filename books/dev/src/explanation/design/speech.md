@@ -77,7 +77,7 @@ A synthesizer runs in a process of its own, so its crash or hang ends no more th
 - A host lost or too slow at a setting is given up for the next synthesizer. The last one is started again without that setting and those after it, since speech with default settings is better than none.
 - A value left out before, as below, is not given.
 - One given up before it was ready is left to finish starting and is then closed, or ended after a minute. Nothing changes over to it by itself.
-- With none left, the reducer tells Core, which ends, and the guardian starts Core again until its breaker stops it.
+- With none left, the reducer tells Core, which ends, and the guardian starts Core again until its breaker stops it. All that waits, and all that is said after, ends as failed, so nothing waits for words that no one will say.
 - Core asks for no change until the answer, so nothing waits in speech. The keys of the settings ring say and do nothing until then. A request that came all the same would change nothing and is logged as a defect.
 
 **A running host ends** when its pipe ends or fails, it answers out of turn, or it is hung. Hung means it has owed an answer for `HANG_TIMEOUT` with a read of its pipe in flight. While the reducer holds back its read, no clock runs, so a host is not blamed for waiting. A completed read is taken before the clock is judged.
@@ -110,7 +110,7 @@ Nothing waits for a synthesizer but Core's report that it is ready, which the en
 
 ## Quit, idle and latency
 
-- **Quit.** Core posts that it quits, then plays the exit sound or says the exit's words, and waits for that one's end within `EXIT_LIMIT`. The end of an earlier sound is no answer. Then it ends speech's thread and waits for its last recorded line.
+- **Quit.** Core posts that it quits, then plays the exit sound or says the exit's words, and waits for that one's end within `EXIT_LIMIT`. Speech's thread posts each end to Core's inbox, so this wait is also the one for the readers' exits, and it goes on serving the synthesizer's hosts: words that wait for a host that is starting are said once it is up. The end of an earlier sound is no answer. Then Core ends speech's thread and waits for its last recorded line.
 - **Idle.** Core's thread posts each utterance's frame to the control plane before it gives speech the utterance, and answers "idle" by the same inbox. So the answer never overtakes a frame.
 - **Latency.** The records in progress are the reducer's, without a lock ([ADR 0011](../../reference/adr/0011-logging-and-latency.md)). A finished record is posted ahead of the frame of the event that finished it.
 
@@ -150,7 +150,6 @@ The hosts and the audio thread are not run again: what they told speech is taken
 
 ## Limits
 
-- An exit's words are lost where no host runs as they are said, and Core then waits its whole exit limit for them, since a host asked for then may never be launched. Rare and bounded (Claude, 2026-12-24).
 - A cut inside a sentence, where 1,000 characters hold no better place, is heard as a sentence's end.
 - The reducer learns that a part ended a little after it did. A valid part that began in that time is said again from its start when something behind it is dropped.
 - A loop inside a step of the reducer is not judged a hang ([ADR 0010](../../reference/adr/0010-the-guardian.md)).

@@ -47,6 +47,11 @@ impl ToOthers {
     pub const fn new(core: OutsideInbox, hosts: HostInbox, plane: PlaneInbox) -> Self {
         Self { core, hosts, plane }
     }
+
+    /// Core's exit, which waits for it, of the end of an event's sound or words.
+    pub(super) fn event_ended(&self, ended: UtteranceId) {
+        self.core.post(shell::ToCore::EventEnded(ended));
+    }
 }
 
 impl std::fmt::Debug for ToOthers {

@@ -18,9 +18,9 @@ use crate::outside::{Defect, Outside, Told};
 use crate::recording;
 use crate::serve::{Steps, Taken};
 
-/// How long Core waits at its exit, from the exit's start: for the exit
-/// sound and its readers' exits, until the one deadline the exit computes,
-/// and for the GUI's end, which the GUI bounds by this limit from its own
+/// How long Core waits at its exit, from the exit's start: for the exit's
+/// sound or words and its readers' exits, until the one deadline the exit
+/// computes, and for the GUI's end, which the GUI bounds by this limit from its own
 /// asking, made at the exit's start, since the bound is a recorded call's
 /// argument. The old app's bound for the exit sound, inside the guardian's
 /// 15-second exiting limit.

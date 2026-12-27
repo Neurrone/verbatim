@@ -11,7 +11,7 @@ use verbatim_live::core_shell::door::link::{
     Arrived, Decode, PipeWriter, Poster, Unposted, Unsent, decode, framed,
 };
 use verbatim_log::{self as log, Category};
-use verbatim_model::Pid;
+use verbatim_model::{Pid, UtteranceId};
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_recording::ids::{Dir, PipeId, Places};
 use verbatim_recording::recorder::{Carrier, Hands, Recorder, Sends, Stamped, carrier};
@@ -77,6 +77,10 @@ pub enum ToCore {
     /// What is asked of a synthesizer host's process, or came of it. Core's
     /// reducer never sees it, so it takes no turn and has no line.
     Host(HostItem),
+    /// The sound or words of an event ended, which only Core's exit waits for and
+    /// is told of. Core's reducer never sees it, so it takes no turn and has no
+    /// line.
+    EventEnded(UtteranceId),
     /// The shell I/O thread's wait failed, and nothing reads the children's
     /// pipes: Core's wait fails with it, so that both failed waits end the
     /// process on one path (ADR 0010, "The guardian").
@@ -102,6 +106,7 @@ impl ToCore {
             Self::Hooked(told) => told.map(Woken::Hooked),
             Self::KeyRecords => return Err(Aside::KeyRecords),
             Self::Host(item) => return Err(Aside::Host(item)),
+            Self::EventEnded(ended) => return Err(Aside::EventEnded(ended)),
             Self::IoFailed(error) | Self::PlaneFailed(error) => return Err(Aside::Failed(error)),
         })
     }
@@ -114,6 +119,8 @@ pub(super) enum Aside {
     KeyRecords,
     /// [`ToCore::Host`].
     Host(HostItem),
+    /// [`ToCore::EventEnded`].
+    EventEnded(UtteranceId),
     /// [`ToCore::IoFailed`] or [`ToCore::PlaneFailed`].
     Failed(std::io::Error),
 }

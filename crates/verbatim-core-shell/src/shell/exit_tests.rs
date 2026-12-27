@@ -14,6 +14,7 @@ use verbatim_windows_calls::api::route::Route;
 
 use super::tests::detached_into;
 use super::{Item, ToCore};
+use crate::speech::children::HostItem;
 
 /// What the hook posts Core of Enter, pressed as Core quits, and of its release.
 fn enter() -> [FromHook; 2] {
@@ -74,6 +75,41 @@ fn takes_all(leaving: Leaving) {
         let told = serde_json::to_string(&told).expect("the hook's word");
         assert_eq!((*at, item.text()), (place, told.as_str()));
     }
+}
+
+/// What came of a synthesizer's host is carried out though no reader's exit is
+/// awaited, since the exit's words may wait for that host; and the exit ends as
+/// they do, not at its bound.
+#[test]
+fn a_host_is_served_until_the_exits_words_end() {
+    use verbatim_speech::reducer::{HostNumber, ToHosts};
+    let (mut shell, asked, noted) = super::control_tests::awaiting_shell();
+    assert!(!shell.table.awaiting(), "no reader's exit is awaited");
+    let inbox = shell.inbox.outside();
+    let words = verbatim_model::UtteranceId::PIPELINE_FIRST;
+    let others = std::thread::spawn(move || {
+        // Each comes only once Core waits, a host's first.
+        let host = HostItem::asked(ToHosts::ClosePipe(HostNumber(7)));
+        for told in [ToCore::Host(host), ToCore::EventEnded(words)] {
+            if asked.recv().is_err() {
+                return;
+            }
+            inbox.post(told);
+        }
+    });
+    let after = crate::tests::after_turns(shell.recorder);
+    let trace = verbatim_protocol::peer::fixtures::TRACE;
+    let bound = crate::tests::instant() + std::time::Duration::from_secs(20);
+    shell.wind_down(Exit::asked(Leaving::Quit, trace), bound, &after);
+    assert!(crate::tests::instant() < bound, "it ends at the words' end");
+    let noted = noted.lock().expect("noted").clone();
+    let asked = &noted[noted.len() - 4..];
+    assert_eq!(asked[0], "host HostItem(Asked(ClosePipe(HostNumber(7))))");
+    assert_eq!(asked[1], format!("event {words:?} ended"));
+    assert_eq!(asked[2..], ["end speech", "passes"]);
+    // Its devices, and with them what the thread waits on, go first.
+    drop(shell);
+    others.join().expect("the thread ends");
 }
 
 /// A key pressed as Core quits.

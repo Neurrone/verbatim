@@ -162,7 +162,7 @@ fn run() -> Log {
         .event(Earcon::Exit, TRACE, None, &by)
         .sound;
     rig.speech.play(&sound.expect("a sound"));
-    assert!(rig.speech.heard(crate::tests::instant() + BOUND));
+    assert!(rig.heard());
     memory.log().expect("the loader takes it")
 }
 

@@ -120,6 +120,14 @@ Verbatim does the same with `[audio] sound_volume_follows_voice`, but for four c
 
 **Approved** (Dickson, 2026-12-27).
 
+### An exit sound that is missing
+
+With no `exit.wav`, NVDA exits at once and says nothing: opening the file fails (`playWaveFile`, `nvwave.py` 93) and the error is swallowed (`core.py` 1138 to 1145).
+
+Verbatim says "Exiting Verbatim", as it says the words of any indication whose sound is missing, and exits once they are heard, or after 2 seconds at the most. Where no synthesizer could start, it exits at once.
+
+**Pending** (Claude, 2026-12-27).
+
 ### The audio device kept awake
 
 NVDA keeps the device awake after speech with a second player of silence, or of white noise (`SilencePlayer`, `nvdaHelper/local/wasapi.cpp` 723 to 836). It looks at its device at least every 200 ms, so it goes on in another within that of any loss (`feed`, 375 to 402). While none opens it tries again and again until the time is over (`run`, 798 to 818).

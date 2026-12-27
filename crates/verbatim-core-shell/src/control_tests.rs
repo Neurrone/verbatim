@@ -371,9 +371,12 @@ pub(super) struct Noting(
 );
 
 /// What the exit sound of [`Noting`] does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug)]
 enum ExitSound {
     Heard,
+    /// It is waited for until its end is told. Each time Core asks whether to
+    /// wait, that is told here.
+    Awaited(std::sync::mpsc::Sender<()>),
     /// It is waited for until its bound, as on a device that plays slowly.
     NotHeard,
     Panics,
@@ -441,7 +444,7 @@ impl Devices for Noting {
     fn play(&mut self, sound: EventSound) {
         self.note(format!("play {:?} {}", sound.indication(), sound.trace()));
         let exits = sound.indication() == verbatim_config::Indication::Exit;
-        let panics = exits && self.2 == ExitSound::Panics;
+        let panics = exits && matches!(self.2, ExitSound::Panics);
         assert!(!panics, "the test's panic as Core leaves");
     }
 
@@ -455,18 +458,25 @@ impl Devices for Noting {
         self.note("await events".to_owned());
     }
 
-    fn heard(&mut self, until: std::time::Instant) -> crate::shell::Heard {
-        match self.2 {
-            ExitSound::Heard | ExitSound::Panics => crate::shell::Heard::Heard,
-            ExitSound::NotHeard => {
-                // The answer of a sound whose end does not come.
-                let (_unanswered, answer) = std::sync::mpsc::channel::<()>();
-                let left = until.saturating_duration_since(crate::tests::instant());
-                let heard = answer.recv_timeout(left);
-                assert_eq!(heard, Err(std::sync::mpsc::RecvTimeoutError::Timeout));
-                crate::shell::Heard::NotHeard
+    fn awaits_events(&self) -> bool {
+        match &self.2 {
+            ExitSound::Heard | ExitSound::Panics => false,
+            ExitSound::Awaited(asked) => {
+                // Refused once the test has told the end.
+                let _ = asked.send(());
+                true
             }
+            ExitSound::NotHeard => true,
         }
+    }
+
+    fn event_ended(&mut self, ended: verbatim_model::UtteranceId) {
+        self.note(format!("event {ended:?} ended"));
+        self.2 = ExitSound::Heard;
+    }
+
+    fn end_speech(&mut self, _: std::time::Instant) {
+        self.note("end speech".to_owned());
     }
 
     fn record_sound(&self, path: std::path::PathBuf) {
@@ -518,6 +528,18 @@ pub(super) fn starting_shell() -> (CoreShell<NoWindows, Noting>, String) {
 pub(super) fn unheard_shell() -> CoreShell<NoWindows, Noting> {
     let (shell, _, _) = sounding_shell(ExitSound::NotHeard);
     shell
+}
+
+/// A shell whose exit waits until it is told that its sound or words ended, what
+/// is told each time it asks whether to, and what its devices were asked.
+pub(super) fn awaiting_shell() -> (
+    CoreShell<NoWindows, Noting>,
+    std::sync::mpsc::Receiver<()>,
+    Noted,
+) {
+    let (tell, asked) = std::sync::mpsc::channel();
+    let (shell, _, noted) = sounding_shell(ExitSound::Awaited(tell));
+    (shell, asked, noted)
 }
 
 /// [`noted_shell`], its exit sound as `sound` says.

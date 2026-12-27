@@ -109,6 +109,7 @@ impl Rig {
         loop {
             match self.next() {
                 ToCore::Host(item) => self.speech.host(item),
+                ToCore::EventEnded(ended) => self.speech.event_ended(ended),
                 ToCore::Item(item) => return TestLines::take(unrecorded(), item),
                 other @ (ToCore::Arrived(_)
                 | ToCore::Hooked(_)
@@ -127,6 +128,25 @@ impl Rig {
             Woke::Item(item) => item,
             other @ (Woke::Io(_) | Woke::Due) => panic!("nothing came: {other:?}"),
         }
+    }
+
+    /// Waits for each event since [`Speech::await_events`] as Core's exit does,
+    /// and then ends speech: whether each ended within the bound.
+    fn heard(&mut self) -> bool {
+        let until = crate::tests::instant() + BOUND;
+        while self.speech.awaits_events() {
+            let left = until.saturating_duration_since(crate::tests::instant());
+            match self.port.wait(Some(left)).expect("a wait") {
+                Woke::Item(ToCore::Host(item)) => self.speech.host(item),
+                Woke::Item(ToCore::EventEnded(ended)) => self.speech.event_ended(ended),
+                Woke::Item(ToCore::Item(item)) => drop(TestLines::take(unrecorded(), item)),
+                Woke::Due if left.is_zero() => return false,
+                Woke::Due => {}
+                other @ (Woke::Item(_) | Woke::Io(_)) => panic!("{other:?}"),
+            }
+        }
+        self.speech.end(until);
+        true
     }
 
     /// Has the first of `synths` that can start run: which it is.
@@ -320,7 +340,7 @@ fn an_exit_waits_for_its_sounds_end_which_plays_at_its_lines_volume() {
     rig.speech.play(&earlier);
     rig.speech.await_events();
     rig.speech.play(&exit);
-    assert!(rig.speech.heard(crate::tests::instant() + BOUND));
+    assert!(rig.heard());
 
     let (closed, file) = channel();
     let closed: verbatim_audio::SoundClosed = Box::new(move |ending| {
@@ -417,20 +437,12 @@ fn an_events_sound_the_mixer_refuses_is_told_and_not_waited_for() {
     let sound = sound.expect("a sound");
     // Told of its end, though it is not waited for.
     let (told, ended) = channel();
-    let quitting = rig
-        .speech
-        .posts
-        .send(ForSpeech::quitting(told, &Carrier::of(memory.recorder)));
-    quitting.expect("posted");
-    rig.speech.leaving = Some(Leaving {
-        ended: channel().1,
-        awaited: BTreeSet::new(),
-    });
+    let tell = move |ended| told.send(ended).expect("the test waits");
+    let quitting = ForSpeech::quitting(tell, &Carrier::of(memory.recorder));
+    rig.speech.posts.send(quitting).expect("posted");
+    rig.speech.leaving = Some(BTreeSet::new());
     rig.speech.play(&sound);
-    assert!(
-        rig.speech.heard(crate::tests::instant()),
-        "it is not waited for"
-    );
+    assert!(!rig.speech.awaits_events(), "it is not waited for");
     assert_eq!(ended.recv_timeout(BOUND), Ok(sound.id()));
     let unplayed = json!({
         "utterance": sound.id(),
@@ -440,28 +452,74 @@ fn an_events_sound_the_mixer_refuses_is_told_and_not_waited_for() {
     assert_eq!(lines(&memory), [("unplayed".to_owned(), unplayed)]);
 }
 
+/// Has Core's exit say its words, and holds that it waits until they are heard to
+/// their end: how many hosts `memory` says were started for it.
+fn says_its_exit(memory: &Memory, rig: &mut Rig) -> usize {
+    let words = Renderer::builtin()
+        .event(Earcon::Exit, TRACE, None, &by())
+        .words;
+    let handed = words.expect("the exit's words");
+    let measured = None;
+    rig.speech.await_events();
+    rig.speech
+        .hand(ToSpeech::Say(Box::new(Say { handed, measured })), &by());
+    assert!(rig.heard());
+    let lines = lines(memory);
+    let (what, last) = lines.last().expect("the end's line");
+    assert_eq!(what, "end", "{lines:?}");
+    assert_eq!(last["ending"], json!("Completed"), "{lines:?}");
+    let hosts = lines.iter().filter(|(what, _)| what == "host_started");
+    hosts.count()
+}
+
 /// An event's words are waited for until they have been heard.
 #[test]
 fn an_exit_waits_for_its_words_end() {
     let memory = memory();
     let mut rig = Rig::start(memory.recorder, None);
     rig.apply(&["espeak"]);
-    let words = Renderer::builtin()
-        .event(Earcon::Exit, TRACE, None, &by())
-        .words;
-    let words = words.expect("the exit's words");
+    assert_eq!(says_its_exit(&memory, &mut rig), 1);
+}
+
+/// Words said before their synthesizer's host is even launched, as with no exit
+/// sound at a quit just after the start, are heard to their end.
+#[test]
+fn an_exits_words_wait_for_a_host_that_still_starts() {
+    let memory = memory();
+    let mut rig = Rig::start(memory.recorder, None);
+    rig.speech.hand(asking(request(1), &["espeak"]), &by());
+    assert_eq!(says_its_exit(&memory, &mut rig), 1);
+}
+
+/// So are words said as the host has just ended, for which another is started.
+#[test]
+fn an_exits_words_wait_for_a_host_that_starts_again() {
+    let memory = memory();
+    let mut rig = Rig::start(memory.recorder, None);
+    rig.apply(&["espeak"]);
+    let (host, why) = (HostNumber(1), "on purpose");
+    rig.speech
+        .host(HostItem::asked(ToHosts::EndChild { host, why }));
+    assert_eq!(says_its_exit(&memory, &mut rig), 2);
+}
+
+/// An exit reported by nothing leaves nothing to wait for.
+#[test]
+fn an_exit_that_is_not_reported_is_not_waited_for() {
+    let mut theme = Theme::new("silent", "Silent");
+    let setting = IndicationSetting {
+        report: Presentation::Off,
+        ..IndicationSetting::default()
+    };
+    theme.indications.insert(Indication::Exit, setting);
+    let options = verbatim_config::ThemeOptions::default();
+    let volume = verbatim_config::SoundSettings::default();
+    let theme = ActiveTheme::new(theme, |_| None, options, volume);
+    let exit = Renderer::new(theme, None).event(Earcon::Exit, TRACE, None, &by());
+    assert!(exit.sound.is_none() && exit.words.is_none(), "{exit:?}");
+    let mut rig = Rig::start(unrecorded(), None);
     rig.speech.await_events();
-    rig.speech.hand(
-        ToSpeech::Say(Box::new(Say {
-            handed: words,
-            measured: None,
-        })),
-        &by(),
-    );
-    assert!(rig.speech.heard(crate::tests::instant() + BOUND));
-    let lines = lines(&memory);
-    let last = lines.last().map(|(what, _)| what.as_str());
-    assert_eq!(last, Some("end"), "{lines:?}");
+    assert!(!rig.speech.awaits_events());
 }
 
 /// Everything told of the plane, in order, as its `Debug` text.
@@ -757,6 +815,7 @@ fn what_speech_tells_core_is_an_item_of_its_inbox() {
             ToCore::Host(item) => format!("{item:?}"),
             other @ (ToCore::Arrived(_)
             | ToCore::Hooked(_)
+            | ToCore::EventEnded(_)
             | ToCore::KeyRecords
             | ToCore::IoFailed(_)
             | ToCore::PlaneFailed(_)) => {

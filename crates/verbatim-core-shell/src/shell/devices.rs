@@ -15,7 +15,7 @@ use verbatim_input_windows::{
 };
 use verbatim_live::core_shell::door::guardian::StampReader;
 use verbatim_log::{self as log, Category};
-use verbatim_model::HookForeground;
+use verbatim_model::{HookForeground, UtteranceId};
 use verbatim_recording::line::PartName;
 use verbatim_recording::recorder::{Carrier, Hands, Recorder, carrier};
 use verbatim_speech::EventSound;
@@ -28,16 +28,6 @@ use crate::keys::KeysStart;
 use crate::menu::{Gui, GuiEnding};
 use crate::speech::children::HostItem;
 use crate::speech::{Speech, SpeechStart};
-
-/// Whether the events waited for were heard to its end by the exit's deadline.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[must_use]
-pub enum Heard {
-    /// It was.
-    Heard,
-    /// The deadline came first: a stalled device, or a lane that refused it.
-    NotHeard,
-}
 
 /// The keyboard hook and speech, as Core's shell holds them: [`Attached`]
 /// in Verbatim, and none in a test of the shell's other work.
@@ -84,13 +74,19 @@ pub trait Devices {
     /// Has each of [`Devices::parts`] written, of the root part numbered `root`.
     fn checkpoint(&self, root: NonZeroU64);
 
-    /// Has every event reported from now on be waited for by
-    /// [`Devices::heard`].
+    /// Has every event reported from now on be one that Core's exit waits for,
+    /// while [`Devices::awaits_events`].
     fn await_events(&mut self);
 
-    /// Waits until each of those events has been heard, or `until`. Once they
-    /// were, speech ends.
-    fn heard(&mut self, until: Instant) -> Heard;
+    /// Whether the sound or words of one of those events have not ended.
+    fn awaits_events(&self) -> bool;
+
+    /// Takes the end of an event's sound or words, as Core's inbox brought it.
+    fn event_ended(&mut self, ended: UtteranceId);
+
+    /// Ends speech, once none of those events is awaited, waiting for that until
+    /// `until`.
+    fn end_speech(&mut self, until: Instant);
 
     /// Records what is played from now on to `path`, a new sound file.
     fn record_sound(&self, path: PathBuf);
@@ -333,12 +329,16 @@ impl Devices for Attached {
         self.speech.await_events();
     }
 
-    fn heard(&mut self, until: Instant) -> Heard {
-        if self.speech.heard(until) {
-            Heard::Heard
-        } else {
-            Heard::NotHeard
-        }
+    fn awaits_events(&self) -> bool {
+        self.speech.awaits_events()
+    }
+
+    fn event_ended(&mut self, ended: UtteranceId) {
+        self.speech.event_ended(ended);
+    }
+
+    fn end_speech(&mut self, until: Instant) {
+        self.speech.end(until);
     }
 
     fn record_sound(&self, path: PathBuf) {
@@ -450,9 +450,13 @@ impl Devices for Detached {
 
     fn await_events(&mut self) {}
 
-    fn heard(&mut self, _: Instant) -> Heard {
-        Heard::Heard
+    fn awaits_events(&self) -> bool {
+        false
     }
+
+    fn event_ended(&mut self, _: UtteranceId) {}
+
+    fn end_speech(&mut self, _: Instant) {}
 
     /// With no speech, nothing is played.
     fn record_sound(&self, _: PathBuf) {}

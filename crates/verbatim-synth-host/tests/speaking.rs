@@ -826,9 +826,9 @@ fn the_end_of_a_sound_is_told_to_who_waits_to_quit() {
     let sound = |number| UtteranceId(UtteranceId::PIPELINE_FIRST.0 + number);
     (rig.sounds)(ended(sound(1)));
     let (told, waits) = channel();
-    rig.speech
-        .send(ForSpeech::quitting(told, &rig.by()))
-        .expect("posted");
+    let tell = move |ended| told.send(ended).expect("the test waits");
+    let quitting = ForSpeech::quitting(tell, &rig.by());
+    rig.speech.send(quitting).expect("posted");
     rig.apply(&[&synth("good")]);
     rig.say(1, "one", 1);
     rig.completed(1);

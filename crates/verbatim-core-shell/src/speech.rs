@@ -21,7 +21,7 @@ use std::io;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{
@@ -122,17 +122,9 @@ pub struct Speech {
     lines: Lines,
     /// What tells speech what no turn of Core's hands it.
     by: Carrier<carrier::Inbox>,
-    /// What Core's exit waits for, from the time it asks to.
-    leaving: Option<Leaving>,
-}
-
-/// What is to be heard before Core exits.
-struct Leaving {
-    /// Each ending of an utterance that is not Core's and of a sound outside
-    /// one, from [`ForSpeech::quitting`] on.
-    ended: Receiver<UtteranceId>,
-    /// The ones waited for, so that the end of an earlier one is no answer.
-    awaited: BTreeSet<UtteranceId>,
+    /// The events' sounds and words that Core's exit waits for, from the time it
+    /// asks to: by their ids, so that the end of an earlier one is no answer.
+    leaving: Option<BTreeSet<UtteranceId>>,
 }
 
 impl std::fmt::Debug for Speech {
@@ -291,23 +283,37 @@ impl Speech {
         if let Some(leaving) = &mut self.leaving
             && id.caller().is_none()
         {
-            leaving.awaited.insert(id);
+            leaving.insert(id);
         }
     }
 
-    /// Has every event reported from now on be waited for by [`Self::heard`].
+    /// Has every event reported from now on be one that Core's exit
+    /// [awaits](Self::awaits_events), the end of each posted to Core's inbox.
     pub fn await_events(&mut self) {
-        let (told, ended) = channel();
-        post(&self.posts, ForSpeech::quitting(told, &self.by));
-        self.leaving = Some(Leaving {
-            ended,
-            awaited: BTreeSet::new(),
-        });
+        let told = self.told.clone();
+        let quitting = ForSpeech::quitting(move |ended| told.event_ended(ended), &self.by);
+        post(&self.posts, quitting);
+        self.leaving = Some(BTreeSet::new());
     }
 
-    /// Waits until every event reported since [`Self::await_events`] has
-    /// ended, or `until`; whether they all have. Then speech's thread ends, so
-    /// that the recording says that it did nothing after its last line.
+    /// Whether an event reported since [`Self::await_events`] has not ended.
+    #[must_use]
+    pub fn awaits_events(&self) -> bool {
+        self.leaving
+            .as_ref()
+            .is_some_and(|awaited| !awaited.is_empty())
+    }
+
+    /// Takes the end of an event, as Core's inbox brought it.
+    pub fn event_ended(&mut self, ended: UtteranceId) {
+        if let Some(awaited) = &mut self.leaving {
+            awaited.remove(&ended);
+        }
+    }
+
+    /// Ends speech's thread at Core's exit, once nothing is awaited, so that the
+    /// recording says that it did nothing after its last line; and waits for
+    /// that line until `until`.
     ///
     /// Limit: a stuck speech thread uses up all that is left until `until`, and
     /// the last audio passes, which are written after this, may then not be.
@@ -315,19 +321,7 @@ impl Speech {
         clippy::disallowed_methods,
         reason = "what is left of the exit's bound, after Core's last step"
     )]
-    pub fn heard(&mut self, until: Instant) -> bool {
-        let Some(mut leaving) = self.leaving.take() else {
-            return true;
-        };
-        while !leaving.awaited.is_empty() {
-            let left = until.saturating_duration_since(Instant::now());
-            match leaving.ended.recv_timeout(left) {
-                Ok(ended) => {
-                    leaving.awaited.remove(&ended);
-                }
-                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => return false,
-            }
-        }
+    pub fn end(&self, until: Instant) {
         let (written, over) = channel();
         // Refused only where the thread has ended or Windows is out of memory.
         let _ = self.posts.send(ForSpeech::over(written));
@@ -338,7 +332,6 @@ impl Speech {
                 "speech's thread had not ended by the exit's bound"
             );
         }
-        true
     }
 }
 
