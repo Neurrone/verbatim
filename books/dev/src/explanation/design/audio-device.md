@@ -56,6 +56,10 @@ A failed wait of the audio thread or the delivery thread, which only a broken ha
 - **The chosen device lost as it plays** is waited for the whole 200 ms, though a new default is named sooner: it may only be changing its format, and another default says nothing of that (Claude, 2026-12-27).
 - **A chosen device that is there and refuses a stream**, as while another program holds it alone, is an open that fails. The default one is not tried, as in NVDA (283 to 299).
 
+## Its settings
+
+The audio thread is made with three values, the device, the awake time and the white noise's volume; once they can change while Verbatim runs, Core is to send it all three in one message, and it applies what differs, as speech does with its own ([Speech](speech.md)).
+
 ## Keeping the device awake
 
 Some devices, wireless ones above all, sleep when nothing plays and lose the start of what comes next. So the stream stays started for `awake_seconds` of `[audio]` after the last sound, 30 by default and at most an hour, as NVDA's "Time to keep audio device awake after speech". With 0 it stops as soon as it has nothing to play.

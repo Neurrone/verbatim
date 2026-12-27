@@ -18,13 +18,30 @@ Verbatim:
 
 - skips any refused setting, logging it, and starts the synthesizer with its own value;
 - when the configured synthesizer cannot start, tries the other registered synthesizers, eSpeak NG first, and does not start when none can, having no silent synthesizer;
-- counts a synthesizer as unable to start when it has not started with its saved settings within a limit, where NVDA waits for as long as it takes: the synthesizers tried as Verbatim starts share 5 seconds, and the last one left has 7 of its own, so one hung synthesizer does not keep Verbatim silent; a slow one is given up too, and the other is used until Verbatim starts again (Claude, 2026-12-23);
-- counts it as unable to start too when its host crashes or hangs on a saved setting, at a start and, once Verbatim can change synthesizer while it runs, at a switch, where the previous synthesizer stays; at a start the last one left is kept instead, speaking without that setting and those after it (Claude, 2026-12-23);
+- counts a synthesizer as unable to start when it has not started with its saved settings within a limit, where NVDA waits for as long as it takes: each has 5 seconds from when it is tried, and the last one left has 7, at a start and at a switch alike, so one hung synthesizer does not keep Verbatim silent; a slow one is given up too, and the other is used until Verbatim starts again or the user chooses another (Claude, 2026-12-27);
+- counts it as unable to start too when its host crashes or hangs on a saved setting, at a start and at a switch; the last one left is kept instead, speaking without that setting and those after it (Claude, 2026-12-23);
+- at a switch, ends the old synthesizer before it starts the new one, and starts the old one again if the new one fails, as NVDA does (529 to 533 and 548 to 558); a saved value it is then lost at is left out, as at a start. **Approved** (Dickson, 2026-12-27). Nothing asks for a switch until [the Select Synthesizer dialog](../roadmap/gui.md) is built;
 - says once, when it starts with another synthesizer than the configured one, "Windows OneCore voices could not be started. Using eSpeak NG.", in the voice that did start, after the recording's announcement and before the first focus where that synthesizer has started by then, else behind what waits, the first focus among it, where NVDA says nothing and only logs it (`setSynth`, 539 and 551 to 559); a configured name that no synthesizer has is said as it is written. **Approved** (Dickson, 2026-12-23; that the words may come after the first focus, 2026-12-24);
-- does not write a corrected voice back: a value the synthesizer refused is logged, and the settings file keeps what the user wrote. So it is with a value changed while Verbatim runs and refused, where NVDA's ring writes the voice that runs into the configuration (`synthSettingsRing.py` 92 to 98). That extension is **Approved** (Dickson, 2026-12-27). The synthesizer cannot be changed while Verbatim runs until [the speech reducer's phase](../roadmap/speech-reducer.md) builds it;
+- does not write a corrected voice back: a value the synthesizer refused is logged, and the settings file keeps what the user wrote. So it is with a value changed while Verbatim runs and refused, where NVDA's ring writes the voice that runs into the configuration (`synthSettingsRing.py` 92 to 98). That extension is **Approved** (Dickson, 2026-12-27).;
 - uses the synthesizer's own default voice; where that OneCore voice cannot be read or is not installed, one of Windows' language and country, then of its language, then any, as NVDA's OneCore driver chooses every default (`_getDefaultVoice`, `synthDrivers/oneCore.py` 605 to 639), but without looking first for one of the reader's own language when that is set to another than Windows'. That last difference is **Pending** (Claude, 2026-12-25).
 
 **Approved** (Dickson, 2026-12-24).
+
+### A value the synthesizer crashed at
+
+NVDA runs its synthesizers' engines in its own process, so a value that crashes one ends NVDA.
+
+Verbatim drops a new value that two hosts are lost at, and one the synthesizer refuses, and puts back the last value that ran. Chosen again at once, a dropped value is said, as "Rate 75", and skipped: the voice stays as it was until a different value is chosen for that setting.
+
+**Approved** (Dickson, 2026-12-27).
+
+### The settings ring while a synthesizer loads
+
+NVDA's main thread waits as a synthesizer loads, so a key of the ring pressed meanwhile acts after it.
+
+Verbatim says and does nothing for such a key, and the ring does not move. "No settings" is said only of a synthesizer that has none, as in NVDA.
+
+**Approved** (Dickson, 2026-12-27).
 
 ### The synthesizer before one is chosen
 
@@ -62,7 +79,7 @@ Verbatim keeps the value it was given: "Pitch 55" or "Pitch 45".
 
 NVDA's ring writes a changed value into its configuration in memory at once (`synthSettingsRing.py` 63 to 65), and saves that as it exits.
 
-Verbatim saves a change once the synthesizer's host has answered that it runs. One made just before a quit is lost where that answer has not been taken: usually a moment, but longer while the host starts or finishes the words it is saying.
+Verbatim saves a change once the synthesizer's host has answered that it runs. One made just before a quit is lost where that answer has not been taken: usually a moment, but longer while the host starts or finishes the words it is saying. A change not yet answered when a switch of synthesizer begins is lost in the same way.
 
 **Approved** (Dickson, 2026-12-27).
 
@@ -142,7 +159,7 @@ Verbatim reads at most 64 KB of UTF-8 of one line, or of any other unit of text 
 
 NVDA's Select Synthesizer dialog's OK calls `setSynth` on the GUI thread (`SynthesizerSelectionDialog.onOk`, `gui/settingsDialogs.py` 1293 to 1313), which starts the new synthesizer and sets the configured one before it returns (`synthDriverHandler.py` 504 to 547), so the settings dialog's OK and Cancel can never be pressed while a switch is under way.
 
-Verbatim: the switch does not block the GUI thread, since a synthesizer host can take its time limit to start, so the settings dialog can be closed meanwhile, and the switch's outcome decides what is saved: OK or Apply saves the synthesizer the switch ended with; Cancel restores the previous synthesizer's committed values when the switch fails, while a synthesizer that started keeps the values it started with. This describes the settings dialog as it returns: Verbatim cannot change or save a speech setting, or change the synthesizer, while it runs, until [the speech reducer's phase](../roadmap/speech-reducer.md) builds it again.
+Verbatim: the switch does not block the GUI thread, since a synthesizer host can take its time limit to start, so the settings dialog can be closed meanwhile, and the switch's outcome decides what is saved: OK or Apply saves the synthesizer the switch ended with; Cancel restores the previous synthesizer's committed values when the switch fails, while a synthesizer that started keeps the values it started with. This describes the settings dialog as it returns, with [the GUI phase](../roadmap/gui.md): until then only the settings ring changes a speech setting, and nothing changes the synthesizer while Verbatim runs.
 
 **Approved** (Dickson, 2026-12-24).
 

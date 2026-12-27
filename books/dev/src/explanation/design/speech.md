@@ -31,9 +31,9 @@ Only a system out of memory refuses a post. One of Core's thread's, a launch's o
 
 `ToSpeech` and `Effect` in [`messages.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-speech/src/reducer/messages.rs) declare them all. What each side decides:
 
-- **Core** says utterances, stops all speech, names stale utterances, and as it starts lists the synthesizers to try, each with its final settings. Later it asks for changed settings of the one that runs. Core merges the profiles and chooses the fallbacks by what it lists. The reducer knows no profile and is never asked for one.
+- **Core** says utterances, stops all speech, names stale utterances, and says what synthesizer it wants in one message, `ApplySpeech`, as it starts and at every change. The message is always whole: the synthesizers in order, each with every value Core has for it, and whether leading silence is left out. A setting it does not name is to have the synthesizer's own value, since Core learns which settings there are only from speech's first answer. The one that runs comes first, so that a change of a setting never starts another; only a switch will put another first. Core merges the profiles and chooses the fallbacks by what it lists. The reducer knows no profile and is never asked for one.
 - **The keyboard hook** posts a key that cuts speech, and Shift pressed alone, which pauses.
-- **The reducer** tells Core of each mark reached, the end of each utterance, and which synthesizer runs or that none started. It tells the control plane of speech started, ended and paused, and of each finished latency record, which the control plane keeps and answers for.
+- **The reducer** tells Core of each mark reached, the end of each utterance, and which synthesizer runs, with all its values, or that none started. It tells the control plane of speech started, ended and paused, and of each finished latency record, which the control plane keeps and answers for.
 
 An utterance reaches speech rendered: its words, pitch, marks and sounds were decided on Core's thread by the `Renderer`. How loud a sound is, one function decides there (`sound_gain`, `verbatim-config`): it takes the theme's gains, the `[audio]` settings and the synthesizer's volume, which the `Renderer` does not hold but is given with each thing to render, read from Core's records after the step that said it. The sound of an event outside any utterance, such as the start sound, never reaches the reducer. Core's thread plays it on a lane of its own, so no cut touches it.
 
@@ -70,13 +70,15 @@ The lane to the audio thread never answers and never makes the reducer wait. Wha
 
 A synthesizer runs in a process of its own, so its crash or hang ends no more than one part of what is said ([`hosts.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-speech/src/reducer/hosts.rs)).
 
-**The first start** tries Core's list in order. A host is launched, says it is ready, and answers each saved setting before it is given any words.
+**A start**, Core's or a switch's, tries Core's list in order. A host is launched, says it is ready, and answers each saved setting before it is given any words.
 
-- All but the last share one limit (`SYNTHS_START_LIMIT`), and the last has its own (`LAST_SYNTH_START_LIMIT`), so one hung synthesizer does not keep Verbatim silent.
+- Each has its own time, from when it is tried (`SYNTH_START_LIMIT`), and the last a longer one (`LAST_SYNTH_START_LIMIT`), so one hung synthesizer does not keep Verbatim silent, nor use up the time of the next.
 - A setting refused is logged, and the synthesizer keeps its own value.
 - A host lost or too slow at a setting is given up for the next synthesizer. The last one is started again without that setting and those after it, since speech with default settings is better than none.
+- A value left out before, as below, is not given.
 - One given up before it was ready is left to finish starting and is then closed, or ended after a minute. Nothing changes over to it by itself.
 - With none left, the reducer tells Core, which ends, and the guardian starts Core again until its breaker stops it.
+- Core asks for no change until the answer, so nothing waits in speech. The keys of the settings ring say and do nothing until then. A request that came all the same would change nothing and is logged as a defect.
 
 **A running host ends** when its pipe ends or fails, it answers out of turn, or it is hung. Hung means it has owed an answer for `HANG_TIMEOUT` with a read of its pipe in flight. While the reducer holds back its read, no clock runs, so a host is not blamed for waiting. A completed read is taken before the clock is judged.
 
@@ -85,12 +87,16 @@ A synthesizer runs in a process of its own, so its crash or hang ends no more th
 - The next host is started only when there is something to say, with the values the last one ran. If that fails, the utterance it was started for ends as failed, and the next one tries again. No other synthesizer is tried.
 - A restart lost at a setting that has run costs that value alone. One too slow costs it nothing, since a busy machine is no fault of a setting (Claude, 2026-12-23). So an engine that dies at every setting still ends up speaking. A value just asked for has a rule of its own, below.
 
-**A changed setting** ([`changing.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-speech/src/reducer/hosts/changing.rs)) comes in a later request, which names the running synthesizer and the values to change.
+**A changed setting** ([`changing.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-speech/src/reducer/hosts/changing.rs)) comes in a later request with the running synthesizer first. The reducer goes through that synthesizer's settings in its own order, voice first, as NVDA's `loadSettings` does (`nvda/source/synthDriverHandler.py` 386 to 415).
 
-- A value that differs is held as the next host's and given to the one that runs, ahead of all words not yet given to it: those already waiting are said with the new value too. One a setting cannot have is logged and not given.
+- A value that differs from the one held, or from the synthesizer's own where the request does not name it, is held as the next host's and given to the one that runs, ahead of all words not yet given to it: those already waiting are said with the new value too. One a setting cannot have is logged and not given. Trimming that differs is used from the next part on.
 - Only the newest request is answered, with all that runs, those of the requests it replaced included. That is once a host that has started owes no setting: at once where nothing differs, and after the part it is speaking, if any, where something does.
 - With no host up, none is started for a value alone. The next words start it, and the request is answered then.
-- A new value, one that no host has answered for, is dropped at its second failure: a host that dies, hangs or is too slow at it. The next host is given it again after the first, since that may not be the value's fault. So it is too where the first host given it was one starting again (Claude, 2026-12-27). The next answer says what runs in its place. A dropped value comes back only when it is asked for again.
+- A new value, one that no host has answered for, is dropped at its second failure: a host that dies, hangs or is too slow at it. The next host is given it again after the first, since that may not be the value's fault. So it is too where the first host given it was one starting again (Claude, 2026-12-27). A value the host refuses, or answers with another in its place, is dropped at once.
+- A new value keeps beside it the last one a host ran, which is held again, and given to the host, as soon as the new one is dropped. With the rate at 70, a step to 75 that loses two hosts leaves the voice at 70. A value that had already run and then fails gives way to the synthesizer's own.
+- A dropped value is remembered as left out (`State::left_out`, at most one for each setting of each synthesizer), since Core may name it at every later change. It is neither given nor logged again until a different value has been asked for that setting (Dickson, 2026-12-27): chosen again at once, it is said and skipped. A value put back is not a choice, and neither a host's restart nor a switch away and back forgets what was left out. The end of speech's thread does.
+
+**A switch** is a request with another synthesizer first. The reducer ends everything said and waiting, closes the old host's pipe, and starts the list, in which the old synthesizer comes next: it is started again if the new one fails, as in NVDA (`nvda/source/synthDriverHandler.py` 529 to 558). No second host is kept alive meanwhile (Dickson, 2026-12-27). What is said after the request waits for the one that starts. An old host still being launched has no pipe yet, so it is let go of as one given up. Nothing in Core asks for a switch yet: that comes with the Select Synthesizer dialog ([the roadmap](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/gui.md)).
 
 **A host exits** when its pipe is closed; Core's shell ends one that has not exited within a second. Its pipe's memory is kept until the read in flight has completed.
 
@@ -129,6 +135,7 @@ NVDA does the same unless it is said. The reducer's cases are in [`reducer/tests
 - **Shift, then a focus change.** The pause is heard, then only the new focus.
 - **A pause during which the host crashes.** Nothing is heard until Shift, and then speech goes on.
 - **A host crashes as a line is synthesized.** The line is heard again from its last mark or piece. In NVDA an engine's crash ends NVDA.
+- **A step of the rate crashes two hosts.** The words for it end unsaid, and what is said next is heard at the rate before the step. In NVDA the crash ends NVDA.
 - **OneCore is too slow at the start.** What waited is heard in eSpeak NG, with the words that say so. NVDA waits, and falls back without a word (`nvda/source/synthDriverHandler.py` 504 to 579).
 
 ## Recording and replay
@@ -147,4 +154,5 @@ The hosts and the audio thread are not run again: what they told speech is taken
 - A cut inside a sentence, where 1,000 characters hold no better place, is heard as a sentence's end.
 - The reducer learns that a part ended a little after it did. A valid part that began in that time is said again from its start when something behind it is dropped.
 - A loop inside a step of the reducer is not judged a hang ([ADR 0010](../../reference/adr/0010-the-guardian.md)).
-- No command changes a speech setting yet, and the synthesizer cannot be changed while Verbatim runs. [The speech reducer's phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/speech-reducer.md) builds both in its second part.
+- Nothing asks for another synthesizer while one runs, though the reducer can change to it.
+- The synthesizer's own values are those its host told before it was given any. A driver whose voice changed another setting's value would have that put back at the next request. None does.
