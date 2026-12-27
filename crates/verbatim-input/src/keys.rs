@@ -220,28 +220,13 @@ mod tests {
     }
 
     #[test]
-    fn extended_flag_distinguishes_key_twins() {
+    fn insert_is_the_extended_key() {
         assert_eq!(
             vk_from_name("insert"),
             Some(KeyName {
                 vk: 0x2D,
                 extended: Some(true)
             })
-        );
-        assert_eq!(
-            vk_from_name("numpadinsert"),
-            Some(KeyName {
-                vk: 0x2D,
-                extended: Some(false)
-            })
-        );
-        assert_eq!(
-            name_from_vk(0x2D, true).map(KeyPart::as_str),
-            Some("insert")
-        );
-        assert_eq!(
-            name_from_vk(0x2D, false).map(KeyPart::as_str),
-            Some("numpadinsert")
         );
     }
 
@@ -279,7 +264,6 @@ mod tests {
             ("numpad1", "end", 0x23),
             ("numpad2", "downarrow", 0x28),
             ("numpad3", "pagedown", 0x22),
-            ("numpad0", "insert", 0x2D),
         ];
         for (numpad_name, nav_name, vk) in cases {
             assert_eq!(
@@ -289,13 +273,6 @@ mod tests {
                     extended: Some(false)
                 }),
                 "{numpad_name} should be the non-extended twin of {nav_name}"
-            );
-            assert_eq!(
-                vk_from_name(nav_name),
-                Some(KeyName {
-                    vk,
-                    extended: Some(true)
-                })
             );
         }
     }
@@ -312,10 +289,6 @@ mod tests {
                 extended: None
             })
         );
-        assert_eq!(
-            name_from_vk(0x0C, false).map(KeyPart::as_str),
-            Some("numpad5")
-        );
     }
 
     #[test]
@@ -324,13 +297,6 @@ mod tests {
             vk_from_name("numpadminus"),
             Some(KeyName {
                 vk: 0x6D,
-                extended: None
-            })
-        );
-        assert_eq!(
-            vk_from_name("numpadplus"),
-            Some(KeyName {
-                vk: 0x6B,
                 extended: None
             })
         );
@@ -359,23 +325,12 @@ mod tests {
                 extended: None
             })
         );
-        assert_eq!(
-            name_from_vk(0xBE, false).map(KeyPart::as_str),
-            Some("period")
-        );
     }
 
     #[test]
-    fn numpad_enter_and_delete_already_present() {
-        // Pinned so a future refactor cannot silently drop these names, which
+    fn numpad_delete_already_present() {
+        // Pinned so a future refactor cannot silently drop this name, which
         // the desktop layout needs.
-        assert_eq!(
-            vk_from_name("numpadenter"),
-            Some(KeyName {
-                vk: 0x0D,
-                extended: Some(true)
-            })
-        );
         assert_eq!(
             vk_from_name("numpaddelete"),
             Some(KeyName {

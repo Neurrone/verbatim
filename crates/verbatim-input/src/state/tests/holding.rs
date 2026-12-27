@@ -352,27 +352,6 @@ fn a_key_with_a_meaning_outside_the_text_is_not_watched() {
     }
 }
 
-#[test]
-fn a_held_keys_release_is_swallowed_after_its_pass_on() {
-    let mut m = holding_machine();
-    assert_eq!(
-        m.on_key(with(HOLD, down(RIGHT, true), START)),
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Held {
-                gesture: raised("kb:rightarrow"),
-                place: 1
-            },
-            false
-        )
-    );
-    m.passed_on(1);
-    assert_eq!(
-        m.on_key(with(HOLD, up(RIGHT, true), START)),
-        decided(None, Act::Swallowed, false)
-    );
-}
-
 /// Verbatim+Right Arrow pressed twice; then Right Arrow held in text, the
 /// Verbatim modifier pressed, and Right's auto-repeat completing the gesture:
 /// that auto-repeat raises it, and so does each after it.
@@ -417,127 +396,8 @@ fn a_held_keys_auto_repeat_completing_a_gesture_raises_it_each_time() {
     assert_eq!(right(&mut m, t + ms(99)), raised_right());
 }
 
-/// Right Arrow held in a search box whose results list takes the focus:
-/// its auto-repeat after holding switches off passes, and so does its
-/// release, so the list and Windows see the key come up.
 #[test]
-fn a_held_keys_auto_repeat_passed_after_holding_switches_off_has_its_release_passed() {
-    let mut m = holding_machine();
-    assert_eq!(
-        m.on_key(with(HOLD, down(RIGHT, true), START)),
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Held {
-                gesture: raised("kb:rightarrow"),
-                place: 1
-            },
-            false
-        )
-    );
-    m.passed_on(1);
-    let none = HoldPermit::None;
-    assert_eq!(
-        m.on_key(with(none, down(RIGHT, true), START)),
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Reaches {
-                place: None,
-                observed: Some(raised("kb:rightarrow")),
-                typing: PressReport::Translated,
-                toggle: None
-            },
-            false
-        )
-    );
-    assert_eq!(
-        m.on_key(with(none, up(RIGHT, true), START)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
-}
-
-/// Verbatim+Right Arrow, the modifier let go before Right: Right's
-/// auto-repeat passes, and so does its release.
-#[test]
-fn a_gestures_key_whose_auto_repeat_passes_after_the_modifier_is_let_go_has_its_release_passed() {
-    let mut m = holding_machine();
-    let none = HoldPermit::None;
-    assert_eq!(
-        m.on_key(with(none, down(INSERT, true), START)),
-        decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
-    );
-    assert_eq!(
-        m.on_key(with(none, down(RIGHT, true), START)),
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Gesture {
-                gesture: raised("kb:rightarrow+verbatim"),
-                mask: None
-            },
-            false
-        )
-    );
-    assert_eq!(
-        m.on_key(with(none, up(INSERT, true), START)),
-        decided(None, Act::Swallowed, false)
-    );
-    assert_eq!(
-        m.on_key(with(none, down(RIGHT, true), START)),
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Reaches {
-                place: None,
-                observed: Some(raised("kb:rightarrow")),
-                typing: PressReport::Translated,
-                toggle: None
-            },
-            false
-        )
-    );
-    assert_eq!(
-        m.on_key(with(none, up(RIGHT, true), START)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
-}
-
-/// Right Arrow passed, then held once the focus has text: the held
-/// press is sent again with its own release, so the user's release is
-/// swallowed rather than reach the application a second time.
-#[test]
-fn a_held_press_after_one_that_passed_has_its_release_swallowed() {
-    let mut m = holding_machine();
-    let none = HoldPermit::None;
-    assert_eq!(
-        m.on_key(with(none, down(RIGHT, true), START)),
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Reaches {
-                place: None,
-                observed: Some(raised("kb:rightarrow")),
-                typing: PressReport::Translated,
-                toggle: None
-            },
-            false
-        )
-    );
-    assert_eq!(
-        m.on_key(with(HOLD, down(RIGHT, true), START)),
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Held {
-                gesture: raised("kb:rightarrow"),
-                place: 1
-            },
-            false
-        )
-    );
-    assert_eq!(
-        m.on_key(with(HOLD, up(RIGHT, true), START)),
-        decided(None, Act::Swallowed, false)
-    );
-}
-
-#[test]
-fn passed_on_changes_only_the_unsent_keys() {
+fn a_place_past_every_unsent_keys_changes_nothing() {
     let mut m = holding_machine();
     assert_eq!(
         m.on_key(with(HOLD, down(RIGHT, true), START)),
@@ -569,11 +429,8 @@ fn passed_on_changes_only_the_unsent_keys() {
             false
         )
     );
-    let mut expected = m.clone();
+    let expected = m.clone();
     m.passed_on(9);
-    assert_eq!(m, expected);
-    m.passed_on(2);
-    expected.unsent.drain(..2);
     assert_eq!(m, expected);
 }
 

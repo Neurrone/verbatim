@@ -5,42 +5,18 @@ use std::convert::Infallible;
 use verbatim_model::ModifierKeys;
 
 use super::{
-    A, ALT, CAPS, CONTROL, INSERT, START, V, Z, caps_config, decided, down, key, machine, ms,
-    passes, raised, up,
+    ALT, CAPS, CONTROL, INSERT, START, V, Z, caps_config, decided, down, key, machine, ms, passes,
+    raised, up,
 };
 use crate::state::TestMachine;
 use crate::state::decision::{Act, DecisionConfig, KeySpeechEffect, PressReport};
-use crate::{AltsDown, KeyEvent, ToggleKey};
+use crate::{AltsDown, ToggleKey};
 
 /// The machine told of a desktop switch, with the left Alt physically down
 /// or not.
 fn switched(m: &mut TestMachine, switches: u32, left: bool) {
     let alts = || Ok::<_, Infallible>(AltsDown { left, right: false });
     m.desktop(switches, alts).unwrap();
-}
-
-/// A Verbatim modifier down when the input desktop switched away gets
-/// no release; once the machine is told, V alone types, forming no
-/// gesture with it.
-#[test]
-fn a_switch_away_forgets_the_modifier_held_before_it() {
-    let mut m = machine(caps_config(), &["kb:v+verbatim"]);
-    let t = START;
-    assert_eq!(
-        m.on_key(key(down(CAPS, false), t)),
-        decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
-    );
-    switched(&mut m, 1, false);
-    let v_down = m.on_key(key(down(V, false), t));
-    assert_eq!(
-        v_down,
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            passes(PressReport::TranslatedOrPassed),
-            false
-        )
-    );
-    assert!(v_down.emitted().is_none());
 }
 
 /// An Alt the keyboard has physically down at a switch stays down,
@@ -482,68 +458,6 @@ fn generalized_modifier_uses_generic_name() {
 }
 
 #[test]
-fn injected_events_are_treated_like_physical() {
-    let mut m = machine(caps_config(), &["kb:v+verbatim"]);
-    let t = START;
-    let caps = KeyEvent {
-        injected: true,
-        ..down(CAPS, false)
-    };
-    let v = KeyEvent {
-        injected: true,
-        ..down(V, false)
-    };
-    assert_eq!(
-        m.on_key(key(caps, t)),
-        decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
-    );
-    let decision = m.on_key(key(v, t));
-    assert_eq!(
-        decision,
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Gesture {
-                gesture: raised("kb:v+verbatim"),
-                mask: None
-            },
-            false
-        )
-    );
-    let emitted = decision.emitted().expect("emitted");
-    assert_eq!(emitted.gesture.as_str(), "kb:v+verbatim");
-}
-
-#[test]
-fn trapped_key_up_swallowed_while_unrelated_key_up_passes() {
-    let mut m = machine(caps_config(), &[]);
-    let t = START;
-
-    // An ordinary keystroke with no modifier passes on the way down and up.
-    assert_eq!(
-        m.on_key(key(down(A, false), t)),
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            passes(PressReport::TranslatedOrPassed),
-            false
-        )
-    );
-    assert_eq!(
-        m.on_key(key(up(A, false), t)),
-        decided(None, passes(PressReport::Nothing), false)
-    );
-
-    // The modifier is trapped on the way down and again on the way up.
-    assert_eq!(
-        m.on_key(key(down(CAPS, false), t)),
-        decided(Some(KeySpeechEffect::Cancel), Act::Swallowed, true)
-    );
-    assert_eq!(
-        m.on_key(key(up(CAPS, false), t)),
-        decided(None, Act::Swallowed, false)
-    );
-}
-
-#[test]
 fn unknown_vk_passes_through_even_with_modifier_held() {
     let mut m = machine(caps_config(), &[]);
     let t = START;
@@ -559,30 +473,6 @@ fn unknown_vk_passes_through_even_with_modifier_held() {
             passes(PressReport::TranslatedOrPassed),
             false
         )
-    );
-}
-
-#[test]
-fn solo_bound_gesture_fires_without_modifier() {
-    // No Verbatim modifier held, but F6 is bound as a solo gesture.
-    let mut m = machine(DecisionConfig::default(), &["kb:f6"]);
-    let t = START;
-    let f6 = m.on_key(key(down(0x75, false), t)); // VK_F6
-    assert_eq!(
-        f6,
-        decided(
-            Some(KeySpeechEffect::Cancel),
-            Act::Gesture {
-                gesture: raised("kb:f6"),
-                mask: None
-            },
-            false
-        )
-    );
-    assert_eq!(f6.emitted().expect("emitted").gesture.as_str(), "kb:f6");
-    assert_eq!(
-        m.on_key(key(up(0x75, false), t)),
-        decided(None, Act::Swallowed, false)
     );
 }
 

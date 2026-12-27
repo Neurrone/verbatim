@@ -30,16 +30,6 @@ impl ToggleKey {
         }
     }
 
-    /// Its virtual-key code.
-    #[must_use]
-    pub fn vk(self) -> u16 {
-        match self {
-            Self::CapsLock => 0x14,
-            Self::NumLock => 0x90,
-            Self::ScrollLock => 0x91,
-        }
-    }
-
     /// The gesture that reports it reached the operating system: its key
     /// alone, which is never bound, since a bound key would not reach the
     /// operating system.
@@ -47,10 +37,7 @@ impl ToggleKey {
     /// # Panics
     ///
     /// Never: the three identifiers are fixed and well-formed.
-    #[expect(
-        clippy::expect_used,
-        reason = "fixed literals; each is parsed by each_toggle_key_round_trips_through_its_code_and_gesture"
-    )]
+    #[expect(clippy::expect_used, reason = "fixed, well-formed literals")]
     #[must_use]
     pub fn gesture(self) -> GestureId {
         let name = match self {
@@ -69,22 +56,5 @@ impl ToggleKey {
             Self::NumLock => LockKey::NumLock,
             Self::ScrollLock => LockKey::ScrollLock,
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_toggle_key_round_trips_through_its_code() {
-        for key in [
-            ToggleKey::CapsLock,
-            ToggleKey::NumLock,
-            ToggleKey::ScrollLock,
-        ] {
-            assert_eq!(ToggleKey::from_vk(key.vk()), Some(key));
-        }
-        assert_eq!(ToggleKey::from_vk(0x41), None);
     }
 }
