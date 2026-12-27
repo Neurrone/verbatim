@@ -19,7 +19,7 @@ use verbatim_windows_calls::api::route::Route;
 use super::Core;
 use super::stop_tests::{first_table, running_from};
 use crate::judge::{Judge, Note};
-use crate::keys::tests::caps;
+use crate::keys::tests::insert;
 
 const MENU: &str = "kb:v+verbatim";
 
@@ -42,19 +42,19 @@ fn table(recorder: &'static Recorder, generation: TableGeneration, gestures: Ges
     recorder.send(Route::CoreToHook, serde_json::json!({ "HookTable": table }));
 }
 
-/// Caps Lock's press, then V's, decided with table `generation`: swallowed for
+/// Insert's press, then V's, decided with table `generation`: swallowed for
 /// the menu, or passed.
-fn caps_and_v(recorder: &'static Recorder, generation: u32, swallowed: bool) {
+fn insert_and_v(recorder: &'static Recorder, generation: u32, swallowed: bool) {
     let keys = Carrier::<carrier::Keys>::of(recorder);
-    let caps_lock = serde_json::json!({"decision": "swallow", "act": "swallowed"});
+    let modifier = serde_json::json!({"decision": "swallow", "act": "swallowed"});
     let v = if swallowed {
         serde_json::json!({"decision": "swallow", "act": "gesture"})
     } else {
         serde_json::json!({"decision": "pass", "act": "reaches"})
     };
-    for (seq, vk, decided) in [(1, 0x14, caps_lock), (2, 0x56, v)] {
-        let mut record = caps(seq, CoreReading::Waiting, &decided);
-        record.vk = vk;
+    for (seq, (vk, flags), decided) in [(1, (0x2D, 1), modifier), (2, (0x56, 0), v)] {
+        let mut record = insert(seq, CoreReading::Waiting, &decided);
+        (record.vk, record.flags) = (vk, flags);
         let mut read: serde_json::Value = serde_json::from_str(record.read.text()).unwrap();
         read["table"] = generation.into();
         record.read = Json::of(&read).unwrap();
@@ -99,7 +99,7 @@ fn a_recording_from_before_a_command_replays_with_a_note_naming_it() {
         table(recorder, TableGeneration::FIRST, without_menu());
         let keys = Carrier::<carrier::Keys>::of(recorder);
         let decided = serde_json::json!({"decision": "swallow", "act": "swallowed"});
-        keys.key(|| Ok(caps(1, CoreReading::Waiting, &decided)));
+        keys.key(|| Ok(insert(1, CoreReading::Waiting, &decided)));
     };
     let (_core, judge) = replayed(write, None);
     let judge = judge.borrow();
@@ -122,7 +122,7 @@ fn a_recording_from_before_a_command_replays_with_a_note_naming_it() {
 fn a_recording_from_before_a_command_fails_where_it_presses_its_key() {
     let write = |recorder| {
         table(recorder, TableGeneration::FIRST, without_menu());
-        caps_and_v(recorder, 1, false);
+        insert_and_v(recorder, 1, false);
     };
     let (_core, judge) = replayed(write, None);
     let judge = judge.borrow();
@@ -150,7 +150,7 @@ fn a_key_is_decided_by_the_table_its_line_names() {
         let write = move |recorder| {
             first_table(recorder);
             table(recorder, second, without_menu());
-            caps_and_v(recorder, generation, swallowed);
+            insert_and_v(recorder, generation, swallowed);
         };
         let (_core, judge) = replayed(write, Some(without_menu()));
         let judge = judge.borrow();

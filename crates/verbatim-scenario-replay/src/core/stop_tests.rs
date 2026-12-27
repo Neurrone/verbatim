@@ -604,7 +604,8 @@ fn core_goes_on_from_the_recorded_key_past_a_listed_miss() {
     use verbatim_recording::recorder::{Carrier, KeyLines as _, Stamp, Stamped, carrier};
     use verbatim_windows_calls::api::Recorded;
     let swallowed = serde_json::json!({"decision": "swallow", "act": "swallowed"});
-    let records = [1, 2].map(|seq| crate::keys::tests::caps(seq, CoreReading::Waiting, &swallowed));
+    let records =
+        [1, 2].map(|seq| crate::keys::tests::insert(seq, CoreReading::Waiting, &swallowed));
     let mut keys = crate::keys::tests::keys_as(&Settings::default());
     let decided = [&records[0], &records[1]].map(|record| {
         keys.decide(record).unwrap();

@@ -15,19 +15,28 @@
 //! - [`nvda::SETTINGS`] says how every key stands to NVDA's settings; a key
 //!   left out of it fails the check that Core's tests make of it.
 //! - A key a file lacks reads as its default; a key no field names is ignored.
-//! - The reader settings' and the Verbatim keys' types are `verbatim-model`'s,
-//!   and the log level's is `verbatim-log`'s, since other processes use them.
+//! - The Verbatim keys are the user's own or the keyboard layout's default
+//!   ([`KeysChoice`]), never none: a file that turns all three off has the
+//!   default, and [`FileRead`] says so for a warning.
+//! - The reader settings' type and the set of keys the hook acts on,
+//!   `ModifierKeys`, are `verbatim-model`'s, and the log level's is
+//!   `verbatim-log`'s, since other processes use them.
 
 #![forbid(unsafe_code)]
 
+mod keys;
 pub mod nvda;
+mod read;
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 pub use verbatim_log::LevelSetting;
 use verbatim_model::synth::SettingValue;
-use verbatim_model::{Bounded, KeyboardLayout, OutputDevice, ReaderSettings, VerbatimKeys};
+use verbatim_model::{Bounded, KeyboardLayout, OutputDevice, ReaderSettings};
+
+pub use crate::keys::{KeysChoice, VerbatimKeys};
+pub use crate::read::FileRead;
 
 /// Keyboard configuration within `settings.toml`. Exposed only in the file;
 /// a GUI choice arrives with M8.1's gesture-remapping work.
@@ -342,9 +351,9 @@ impl Default for ThemeConfig {
     }
 }
 
-/// The contents of `settings.toml`.
+/// The contents of `settings.toml`. A read of the file is a [`FileRead`].
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(from = "read::Written")]
 pub struct Settings {
     /// Requested UI and speech language, a BCP 47 tag such as `de`; `None`
     /// is embedded English.

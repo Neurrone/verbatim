@@ -56,6 +56,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use verbatim_input::{
     DecisionConfig, GestureMap, HoldPermit, KeyEvent, KeyInput, KeyUse, TestMachine, Verdict,
 };
+use verbatim_model::{KeyboardLayout, ModifierKeys};
 
 /// The keys of the alphabet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -190,10 +191,18 @@ struct World {
     trail: Vec<Step>,
 }
 
+/// The laptop layout's configuration, where Caps Lock is a Verbatim key too.
+fn laptop() -> DecisionConfig {
+    DecisionConfig {
+        keys: ModifierKeys::of_layout(KeyboardLayout::Laptop),
+        ..DecisionConfig::default()
+    }
+}
+
 impl World {
     fn new(map: GestureMap, permit: HoldPermit) -> Self {
         Self {
-            machine: TestMachine::new(DecisionConfig::default(), map),
+            machine: TestMachine::new(laptop(), map),
             now: 1_000_000_000,
             permit,
             user_down: BTreeSet::new(),

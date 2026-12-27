@@ -5,9 +5,9 @@
 
 use std::num::NonZeroU32;
 
-use verbatim_config::Settings;
 #[cfg(doc)]
 use verbatim_config::{ConfigValue, Loaded};
+use verbatim_config::{FileRead, Settings};
 use verbatim_core_rewrite::commands::hook_gestures;
 use verbatim_core_rewrite::{Integrity, Reducer};
 use verbatim_input::{DecisionConfig, HookTable};
@@ -86,8 +86,19 @@ impl Reducing {
 /// Warns of each number of the settings file beyond its setting's range, which
 /// is read as the nearer end of it ([`Settings::out_of_range`]), and of each
 /// beyond what a synthesizer's setting can take, which Core leaves out
-/// ([`ConfigValue::taken`]), so that the synthesizer keeps its own value.
-pub fn warn_of_numbers(settings: &Settings) {
+/// ([`ConfigValue::taken`]), so that the synthesizer keeps its own value; and of
+/// a file that turns every Verbatim key off.
+pub fn warn_of_values(read: &FileRead) {
+    let FileRead {
+        settings,
+        no_verbatim_key,
+    } = read;
+    if *no_verbatim_key {
+        verbatim_log::warning!(
+            Category::Processes,
+            "the settings file turns every Verbatim key off; the keyboard layout's default ones are used"
+        );
+    }
     for number in settings.out_of_range() {
         verbatim_log::warning!(
             Category::Processes,
@@ -160,7 +171,8 @@ impl KeysStart {
         let keyboard = &settings.keyboard;
         Self {
             config: DecisionConfig {
-                keys: settings.verbatim_keys,
+                keys: settings.verbatim_keys.keys.in_layout(keyboard.layout),
+                share_modifier: settings.verbatim_keys.share_modifier,
                 interrupt_for_characters: keyboard.speech_interrupt_for_characters,
                 interrupt_for_enter: keyboard.speech_interrupt_for_enter,
                 ..DecisionConfig::default()
@@ -276,17 +288,17 @@ pub fn ignored_pids<C>(start: &CoreStart<C>) -> Result<Vec<Pid>, BadPids> {
 mod tests {
     use verbatim_windows_calls::utf16::Utf16;
 
-    use super::{BadReadyName, ready_name, warn_of_numbers};
-    use verbatim_config::{Loaded, Settings};
+    use super::{BadReadyName, ready_name, warn_of_values};
+    use verbatim_config::{FileRead, Loaded};
     use verbatim_core_rewrite::{Effect, Input, Integrity};
     use verbatim_model::synth::{SettingId, SettingValue, SynthId, SynthRequest, Wanted};
     use verbatim_protocol::peer::{ProcessRun, Time};
 
-    /// The settings of the file `text`.
-    fn file(text: &str) -> Settings {
+    /// What the file `text` reads as.
+    fn file(text: &str) -> FileRead {
         let read = Ok(text.as_bytes().to_vec());
         match Loaded::of(std::path::Path::new("root"), read) {
-            Loaded::File(settings) => settings,
+            Loaded::File(read) => read,
             other => panic!("{other:?}"),
         }
     }
@@ -305,7 +317,7 @@ mod tests {
             recording: None,
         };
         let generation = std::num::NonZeroU32::MIN;
-        let settings = file(text);
+        let settings = file(text).settings;
         let Ok(mut reducer) = crate::serve::tests::started(|mut turn| {
             reducing.reducer(&mut turn, generation, settings)
         });
@@ -351,7 +363,7 @@ mod tests {
         assert_eq!(taken.first(), Some(&first));
         let named = taken.iter().map(|one| one.synthesizer.0.as_str());
         assert_eq!(named.collect::<Vec<_>>(), ["absent", "espeak", "onecore"]);
-        assert!(file("").speech.drop_stale_focus_speech);
+        assert!(file("").settings.speech.drop_stale_focus_speech);
     }
 
     /// A number the settings file holds beyond what a synthesizer's setting
@@ -364,8 +376,27 @@ mod tests {
         let own = [(SettingId::new("rate"), SettingValue::Number(i32::MIN))];
         let espeak = taken.first().map(|one| one.settings.clone());
         assert_eq!(espeak, Some(own.into_iter().collect()));
-        let ((), log) = verbatim_test_log::logged(|| warn_of_numbers(&file(text)));
+        let ((), log) = verbatim_test_log::logged(|| warn_of_values(&file(text)));
         assert_eq!(log.len(), 1, "{log:?}");
+    }
+
+    /// A file that turns every Verbatim key off, a missing one counted as the
+    /// layout has it, is warned of once; one that leaves any is not.
+    #[test]
+    fn a_file_with_no_verbatim_key_is_warned_of() {
+        for (keys, warned) in [
+            (
+                "caps_lock = false\ninsert = false\nnumpad_insert = false\n",
+                1,
+            ),
+            ("insert = false\nnumpad_insert = false\n", 1),
+            ("caps_lock = false\n", 0),
+            ("", 0),
+        ] {
+            let read = file(&format!("[verbatim_keys]\n{keys}"));
+            let ((), log) = verbatim_test_log::logged(|| warn_of_values(&read));
+            assert_eq!(log.len(), warned, "{keys}: {log:?}");
+        }
     }
 
     /// Each number of a section beyond its range is warned of by its key, and
@@ -377,9 +408,10 @@ mod tests {
                     [audio]\nsound_volume = 300\nawake_seconds = 3601\n\
                     white_noise_volume = 101\n[reader]\n\
                     terminal_full_lines = 0\nfollow_caret = false\n";
-        let settings = file(text);
+        let read = file(text);
+        let ((), log) = verbatim_test_log::logged(|| warn_of_values(&read));
+        let settings = read.settings;
         assert!(!settings.reader.follow_caret);
-        let ((), log) = verbatim_test_log::logged(|| warn_of_numbers(&settings));
         let fields = log.iter().map(|line| format!("{line:?}"));
         let fields: Vec<_> = fields.collect();
         assert_eq!(fields.len(), 5, "{fields:?}");

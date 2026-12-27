@@ -2,10 +2,11 @@
 
 use std::convert::Infallible;
 
-use verbatim_model::VerbatimKeys;
+use verbatim_model::ModifierKeys;
 
 use super::{
-    A, ALT, CAPS, CONTROL, INSERT, START, V, Z, decided, down, key, machine, ms, passes, raised, up,
+    A, ALT, CAPS, CONTROL, INSERT, START, V, Z, caps_config, decided, down, key, machine, ms,
+    passes, raised, up,
 };
 use crate::state::TestMachine;
 use crate::state::decision::{Act, DecisionConfig, KeySpeechEffect, PressReport};
@@ -23,7 +24,7 @@ fn switched(m: &mut TestMachine, switches: u32, left: bool) {
 /// gesture with it.
 #[test]
 fn a_switch_away_forgets_the_modifier_held_before_it() {
-    let mut m = machine(DecisionConfig::default(), &["kb:v+verbatim"]);
+    let mut m = machine(caps_config(), &["kb:v+verbatim"]);
     let t = START;
     assert_eq!(
         m.on_key(key(down(CAPS, false), t)),
@@ -70,7 +71,7 @@ fn a_switch_keeps_the_alt_physically_down() {
 
 #[test]
 fn caps_then_v_emits_and_swallows_all_four_transitions() {
-    let mut m = machine(DecisionConfig::default(), &["kb:v+verbatim"]);
+    let mut m = machine(caps_config(), &["kb:v+verbatim"]);
     let t = START;
 
     let caps_down = m.on_key(key(down(CAPS, false), t));
@@ -107,7 +108,7 @@ fn caps_then_v_emits_and_swallows_all_four_transitions() {
 
 #[test]
 fn double_tap_within_timeout_toggles_caps_lock_through() {
-    let mut m = machine(DecisionConfig::default(), &[]);
+    let mut m = machine(caps_config(), &[]);
     let t = START;
 
     // First tap acts as the modifier and is swallowed.
@@ -150,11 +151,8 @@ fn double_tap_within_timeout_toggles_caps_lock_through() {
     // Verbatim, which decides whether it reaches the operating system.
     let mut m = machine(
         DecisionConfig {
-            keys: VerbatimKeys {
-                share_modifier: true,
-                ..VerbatimKeys::default()
-            },
-            ..DecisionConfig::default()
+            share_modifier: true,
+            ..caps_config()
         },
         &[],
     );
@@ -184,7 +182,7 @@ fn double_tap_within_timeout_toggles_caps_lock_through() {
 
 #[test]
 fn tap_then_wait_past_timeout_acts_as_modifier_again() {
-    let mut m = machine(DecisionConfig::default(), &["kb:v+verbatim"]);
+    let mut m = machine(caps_config(), &["kb:v+verbatim"]);
     let t = START;
 
     assert_eq!(
@@ -222,7 +220,7 @@ fn tap_then_wait_past_timeout_acts_as_modifier_again() {
 
 #[test]
 fn triple_tap_second_passes_and_third_is_modifier() {
-    let mut m = machine(DecisionConfig::default(), &[]);
+    let mut m = machine(caps_config(), &[]);
     let t = START;
 
     assert_eq!(
@@ -317,10 +315,7 @@ fn numpad_insert_acts_as_modifier_and_is_distinct() {
     // It is told apart from the extended Insert: with only that one a
     // modifier, the numpad Insert passes and V is an ordinary key.
     let config = DecisionConfig {
-        keys: VerbatimKeys {
-            numpad_insert: false,
-            ..VerbatimKeys::default()
-        },
+        keys: ModifierKeys::new(false, true, false).unwrap(),
         ..DecisionConfig::default()
     };
     let mut m = machine(config, &["kb:v+verbatim"]);
@@ -347,11 +342,7 @@ fn numpad_insert_acts_as_modifier_and_is_distinct() {
 #[test]
 fn insert_disabled_when_only_numpad_configured() {
     let config = DecisionConfig {
-        keys: VerbatimKeys {
-            caps_lock: false,
-            insert: false,
-            ..VerbatimKeys::default()
-        },
+        keys: ModifierKeys::new(false, false, true).unwrap(),
         ..DecisionConfig::default()
     };
     let mut m = machine(config, &["kb:v+verbatim"]);
@@ -383,7 +374,7 @@ fn verbatim_plus_unbound_key_passes_through_bare() {
     // NVDA behavior: the modifier stays swallowed, but an unbound
     // companion key reaches the application as a bare keypress, so an
     // unrecognized chord is not eaten.
-    let mut m = machine(DecisionConfig::default(), &["kb:v+verbatim"]);
+    let mut m = machine(caps_config(), &["kb:v+verbatim"]);
     let t = START;
     assert_eq!(
         m.on_key(key(down(CAPS, false), t)),
@@ -433,7 +424,7 @@ fn verbatim_plus_unbound_key_passes_through_bare() {
 
 #[test]
 fn control_verbatim_key_builds_normalized_chord() {
-    let mut m = machine(DecisionConfig::default(), &["kb:control+v+verbatim"]);
+    let mut m = machine(caps_config(), &["kb:control+v+verbatim"]);
     let t = START;
     // Control alone passes through and is tracked as a held modifier.
     assert_eq!(
@@ -469,7 +460,7 @@ fn control_verbatim_key_builds_normalized_chord() {
 #[test]
 fn generalized_modifier_uses_generic_name() {
     // A right-control variant must generalize to `control`.
-    let mut m = machine(DecisionConfig::default(), &["kb:control+v+verbatim"]);
+    let mut m = machine(caps_config(), &["kb:control+v+verbatim"]);
     let t = START;
     assert_eq!(
         m.on_key(key(down(0xA3, false), t)),
@@ -492,7 +483,7 @@ fn generalized_modifier_uses_generic_name() {
 
 #[test]
 fn injected_events_are_treated_like_physical() {
-    let mut m = machine(DecisionConfig::default(), &["kb:v+verbatim"]);
+    let mut m = machine(caps_config(), &["kb:v+verbatim"]);
     let t = START;
     let caps = KeyEvent {
         injected: true,
@@ -524,7 +515,7 @@ fn injected_events_are_treated_like_physical() {
 
 #[test]
 fn trapped_key_up_swallowed_while_unrelated_key_up_passes() {
-    let mut m = machine(DecisionConfig::default(), &[]);
+    let mut m = machine(caps_config(), &[]);
     let t = START;
 
     // An ordinary keystroke with no modifier passes on the way down and up.
@@ -554,7 +545,7 @@ fn trapped_key_up_swallowed_while_unrelated_key_up_passes() {
 
 #[test]
 fn unknown_vk_passes_through_even_with_modifier_held() {
-    let mut m = machine(DecisionConfig::default(), &[]);
+    let mut m = machine(caps_config(), &[]);
     let t = START;
     assert_eq!(
         m.on_key(key(down(CAPS, false), t)),
@@ -598,7 +589,7 @@ fn solo_bound_gesture_fires_without_modifier() {
 #[test]
 fn modifier_only_gesture_can_be_bound() {
     // Binding the modifier alone still emits while swallowing.
-    let mut m = machine(DecisionConfig::default(), &["kb:verbatim"]);
+    let mut m = machine(caps_config(), &["kb:verbatim"]);
     let t = START;
     let caps = m.on_key(key(down(CAPS, false), t));
     assert_eq!(
@@ -625,11 +616,8 @@ fn share_mode_passes_modifier_transitions_but_chords_still_fire() {
     // unbound companion key passes so that reader can form the chord,
     // and bound Verbatim chords still fire and are swallowed.
     let config = DecisionConfig {
-        keys: VerbatimKeys {
-            share_modifier: true,
-            ..VerbatimKeys::default()
-        },
-        ..DecisionConfig::default()
+        share_modifier: true,
+        ..caps_config()
     };
     let mut m = machine(config, &["kb:v+verbatim"]);
     let t = START;
@@ -693,7 +681,7 @@ fn share_mode_passes_modifier_transitions_but_chords_still_fire() {
 
 #[test]
 fn auto_repeat_of_modifier_does_not_break_chords() {
-    let mut m = machine(DecisionConfig::default(), &["kb:v+verbatim"]);
+    let mut m = machine(caps_config(), &["kb:v+verbatim"]);
     let t = START;
     // Caps auto-repeats (repeated down with no up).
     assert_eq!(
@@ -727,7 +715,7 @@ fn auto_repeat_of_modifier_does_not_break_chords() {
 /// during the hand-over or after it, forms a chord with it.
 #[test]
 fn a_double_tapped_modifier_held_down_forms_no_chord() {
-    let mut m = machine(DecisionConfig::default(), &["kb:v+verbatim"]);
+    let mut m = machine(caps_config(), &["kb:v+verbatim"]);
     let t = START;
     assert_eq!(
         m.on_key(key(down(CAPS, false), t)),

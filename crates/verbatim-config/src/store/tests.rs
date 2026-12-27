@@ -57,7 +57,7 @@ fn a_save_flushes_the_temporary_file_before_it_replaces_the_target() {
 #[test]
 fn the_first_act_writes_only_a_missing_file() {
     let mut disk = ScriptedDisk::default();
-    let loaded = Loaded::File(Settings::default());
+    let loaded = Loaded::File(Settings::default().into());
     let (standing, did) = first_act(&mut disk, root(), &loaded);
     assert_eq!(disk.calls(), ["make themes"]);
     assert_eq!(standing, Standing::Replaceable);

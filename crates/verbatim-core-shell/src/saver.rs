@@ -177,7 +177,7 @@ pub(crate) mod tests {
         let text = disk.text(&root().join(ConfigStore::SETTINGS_FILE));
         let read = Ok(text.expect("a file").into_bytes());
         match Loaded::of(&root(), read) {
-            Loaded::File(settings) => settings,
+            Loaded::File(read) => read.settings,
             other => panic!("{other:?}"),
         }
     }
@@ -191,7 +191,7 @@ pub(crate) mod tests {
     }
 
     fn file() -> Loaded {
-        Loaded::File(Settings::default())
+        Loaded::File(Settings::default().into())
     }
 
     /// A post never waits for a write under way; those that come meanwhile are

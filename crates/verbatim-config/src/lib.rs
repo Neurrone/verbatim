@@ -39,12 +39,12 @@
 
 pub use verbatim_log::{Level, LevelSetting};
 pub use verbatim_model::{
-    KeyboardLayout, OutputDevice, ReaderSettings, SayAllUnit, TypingEcho, VerbatimKeys,
+    KeyboardLayout, ModifierKeys, OutputDevice, ReaderSettings, SayAllUnit, TypingEcho,
 };
 pub use verbatim_settings::{
-    AudioConfig, AwakeSeconds, ConfigValue, E2E_RATE, KeyboardConfig, PitchChange, Settings,
-    SoundSettings, SoundVolume, SpeechConfig, SpellingConfig, ThemeConfig, ThemeOptions, UiaConfig,
-    WhiteNoiseVolume, nvda,
+    AudioConfig, AwakeSeconds, ConfigValue, E2E_RATE, FileRead, KeyboardConfig, KeysChoice,
+    PitchChange, Settings, SoundSettings, SoundVolume, SpeechConfig, SpellingConfig, ThemeConfig,
+    ThemeOptions, UiaConfig, VerbatimKeys, WhiteNoiseVolume, nvda,
 };
 
 mod files;
@@ -107,7 +107,7 @@ mod tests {
     #[track_caller]
     fn read(root: &Path) -> Settings {
         match load(root) {
-            Loaded::File(settings) => settings,
+            Loaded::File(read) => read.settings,
             other => panic!("{other:?}"),
         }
     }
@@ -130,7 +130,8 @@ mod tests {
             windows_crash_dumps: true,
             ..Settings::default()
         };
-        settings.verbatim_keys.numpad_insert = false;
+        settings.verbatim_keys.keys =
+            KeysChoice::Chosen(ModifierKeys::new(true, true, false).expect("two keys"));
         settings.keyboard.layout = KeyboardLayout::Laptop;
         settings.keyboard.speech_interrupt_for_enter = false;
         settings.speech.synthesizer = Some("onecore".into());
@@ -317,6 +318,79 @@ mod tests {
             let saved = fs::read_to_string(root.join(ConfigStore::SETTINGS_FILE)).expect("reads");
             let saved: toml::Table = saved.parse().expect("TOML");
             assert_eq!(saved["audio"]["output_device"].as_str(), Some(written));
+        }
+    }
+
+    /// The file's three Verbatim keys: none given is the layout's default, which a
+    /// save leaves unwritten; any given is the user's choice, a missing one as the
+    /// file's layout has it; and all three off is the default, told of, with every
+    /// other setting kept.
+    #[test]
+    fn the_verbatim_keys_are_chosen_or_the_layouts_default() {
+        let root = temp_root("verbatim-keys");
+        let (off, on) = (Some(false), Some(true));
+        let default = (KeysChoice::OfLayout, false);
+        let none = (KeysChoice::OfLayout, true);
+        let chosen = |caps_lock, insert, numpad_insert| {
+            let keys = ModifierKeys::new(caps_lock, insert, numpad_insert);
+            (KeysChoice::Chosen(keys.expect("a key")), false)
+        };
+        for (written, desktop, laptop) in [
+            ([None, None, None], default, default),
+            ([off, off, off], none, none),
+            (
+                [on, on, on],
+                chosen(true, true, true),
+                chosen(true, true, true),
+            ),
+            (
+                [off, on, on],
+                chosen(false, true, true),
+                chosen(false, true, true),
+            ),
+            (
+                [off, on, off],
+                chosen(false, true, false),
+                chosen(false, true, false),
+            ),
+            (
+                [on, None, None],
+                chosen(true, true, true),
+                chosen(true, true, true),
+            ),
+            (
+                [None, off, None],
+                chosen(false, false, true),
+                chosen(true, false, true),
+            ),
+            ([None, off, off], none, chosen(true, false, false)),
+        ] {
+            for (layout, (keys, no_key)) in [("desktop", desktop), ("laptop", laptop)] {
+                let names = ["caps_lock", "insert", "numpad_insert"];
+                let lines = names
+                    .iter()
+                    .zip(written)
+                    .filter_map(|(name, value)| value.map(|value| format!("{name} = {value}\n")));
+                let text = format!(
+                    "[verbatim_keys]\n{}share_modifier = true\n[keyboard]\nlayout = \"{layout}\"\n\
+                     [reader]\nfollow_caret = false\n",
+                    lines.collect::<String>()
+                );
+                fs::write(root.join(ConfigStore::SETTINGS_FILE), &text).expect("writes");
+                let Loaded::File(read) = load(&root) else {
+                    panic!("{text}");
+                };
+                assert_eq!(read.no_verbatim_key, no_key, "{text}");
+                assert_eq!(read.settings.verbatim_keys.keys, keys, "{text}");
+                assert!(read.settings.verbatim_keys.share_modifier);
+                assert!(!read.settings.reader.follow_caret);
+                save(&mut RealDisk, &root, &read.settings).expect("saves");
+                let saved = fs::read_to_string(root.join(ConfigStore::SETTINGS_FILE));
+                let saved: toml::Table = saved.expect("reads").parse().expect("TOML");
+                let is_written = names.map(|name| saved["verbatim_keys"].get(name).is_some());
+                assert_eq!(is_written, [keys != KeysChoice::OfLayout; 3], "{saved}");
+                assert_eq!(super::tests::read(&root), read.settings);
+            }
         }
     }
 

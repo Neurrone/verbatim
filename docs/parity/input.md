@@ -6,11 +6,9 @@ Deliberate differences in the Verbatim modifier, gestures and typed-character ec
 
 NVDA's default modifiers are the two Insert keys, and its menu is on NVDA+N ([Keyboard input](../nvda/input.md)).
 
-Verbatim speaks NVDA's English role and state names, messages and setting labels and binds NVDA's desktop and laptop layouts wherever it implements the same command, but Caps Lock is a Verbatim key by default, with the two Insert keys, and Verbatim's menu is on Verbatim+V.
+Verbatim speaks NVDA's English role and state names, messages and setting labels and binds NVDA's desktop and laptop layouts wherever it implements the same command, but Caps Lock is a Verbatim key by default in the laptop layout, with the two Insert keys (Dickson, 2026-12-27), and Verbatim's menu is on Verbatim+V.
 
 **Approved**.
-
-NVDA's settings dialog asks for at least one modifier key, and its file takes no value for none (`gui/settingsDialogs.py` 2183; `keyboard.NVDAModifierKeys`, 1 to 7, `config/configSpec.py` 201). Verbatim's file can turn all three keys off, and then no Verbatim key works. **Pending** (Claude, 2026-12-27).
 
 ### Typed-character echo
 

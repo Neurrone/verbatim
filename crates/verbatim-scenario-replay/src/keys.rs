@@ -301,7 +301,7 @@ fn same<T: PartialEq + std::fmt::Debug>(
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use verbatim_config::Settings;
+    use verbatim_config::{KeysChoice, ModifierKeys, Settings};
     use verbatim_core_shell_logic::start::KeysStart;
     use verbatim_input::{FromHook, GestureMap};
     use verbatim_recording::line::Json;
@@ -326,16 +326,16 @@ pub(crate) mod tests {
         )
     }
 
-    /// Caps Lock's press, numbered `seq`, as the hook recorded it: its
+    /// Insert's press, numbered `seq`, as the hook recorded it: its
     /// decision `decided`, and what it read of Core's thread, `core`.
-    pub(crate) fn caps(seq: u64, core: CoreReading, decided: &serde_json::Value) -> KeyRecord {
+    pub(crate) fn insert(seq: u64, core: CoreReading, decided: &serde_json::Value) -> KeyRecord {
         KeyRecord {
             seq: Some(seq),
             arrived: 1,
             message: 0x100,
-            vk: 0x14,
-            scan: 0x3A,
-            flags: 0,
+            vk: 0x2D,
+            scan: 0x52,
+            flags: 1,
             time: 0,
             extra: 0,
             decision: Json::of(decided).unwrap(),
@@ -357,16 +357,16 @@ pub(crate) mod tests {
         let swallowed = serde_json::json!({"decision": "swallow", "act": "swallowed"});
         let passed = serde_json::json!({"decision": "pass", "act": "reaches"});
         assert_eq!(
-            keys.decide(&caps(1, CoreReading::Waiting, &swallowed)),
+            keys.decide(&insert(1, CoreReading::Waiting, &swallowed)),
             Ok(())
         );
         let past = CoreReading::Busy {
             since: NonZeroU64::new(100).unwrap(),
             counter: 100 + 2 * FREQUENCY.get(),
         };
-        assert_eq!(keys.decide(&caps(2, past, &passed)), Ok(()));
+        assert_eq!(keys.decide(&insert(2, past, &passed)), Ok(()));
         assert!(
-            keys.decide(&caps(3, CoreReading::Waiting, &passed))
+            keys.decide(&insert(3, CoreReading::Waiting, &passed))
                 .is_err()
         );
     }
@@ -380,7 +380,7 @@ pub(crate) mod tests {
         let undecided = serde_json::json!({"decision": "undecided"});
         let swallowed = serde_json::json!({"decision": "swallow", "act": "swallowed"});
         let given = |message: usize, extra: usize, decided: &serde_json::Value, debug| {
-            let mut record = caps(1, CoreReading::Waiting, decided);
+            let mut record = insert(1, CoreReading::Waiting, decided);
             (record.message, record.extra) = (message, extra);
             let mut keys = keys_as(&Settings::default());
             keys.debug_build = debug;
@@ -407,15 +407,16 @@ pub(crate) mod tests {
         assert!(keys_as(&Settings::default()).decide(&record).is_err());
     }
 
-    /// The hook decides by the settings Core read: with no Verbatim key set, the
-    /// recorded swallowing of Caps Lock is not what it decides.
+    /// The hook decides by the settings Core read: with Caps Lock the
+    /// only Verbatim key, the recorded swallowing of Insert is not what it decides.
     #[test]
     fn a_key_is_decided_by_the_recorded_settings() {
         let mut settings = Settings::default();
-        settings.verbatim_keys.caps_lock = false;
+        let caps_lock = ModifierKeys::new(true, false, false).unwrap();
+        settings.verbatim_keys.keys = KeysChoice::Chosen(caps_lock);
         let mut keys = keys_as(&settings);
         let swallowed = serde_json::json!({"decision": "swallow", "act": "swallowed"});
-        let decided = keys.decide(&caps(1, CoreReading::Waiting, &swallowed));
+        let decided = keys.decide(&insert(1, CoreReading::Waiting, &swallowed));
         assert!(
             decided.as_ref().is_err_and(|why| why.contains("decided")),
             "{decided:?}"
@@ -427,7 +428,7 @@ pub(crate) mod tests {
     #[test]
     fn a_read_the_decision_does_not_make_is_listed() {
         let swallowed = serde_json::json!({"decision": "swallow", "act": "swallowed"});
-        let mut record = caps(1, CoreReading::Waiting, &swallowed);
+        let mut record = insert(1, CoreReading::Waiting, &swallowed);
         let mut read: serde_json::Value = serde_json::from_str(record.read.text()).unwrap();
         read["window"] = serde_json::json!(4242);
         record.read = Json::of(&read).unwrap();
@@ -478,7 +479,7 @@ pub(crate) mod tests {
         let swallowed = serde_json::json!({"decision": "swallow", "act": "swallowed"});
         let decide = || {
             let mut keys = keys_as(&Settings::default());
-            keys.decide(&caps(1, CoreReading::Waiting, &swallowed))
+            keys.decide(&insert(1, CoreReading::Waiting, &swallowed))
                 .unwrap();
             let decided = keys.hooked.front().unwrap().key.clone();
             (Hook::Decided(Box::new(keys)), decided)
@@ -513,8 +514,8 @@ pub(crate) mod tests {
         let table = (first, Uses::new());
         let mut keys = Keys::over(KeyDecider::new(config), table, (FREQUENCY, true));
         let passed = serde_json::json!({"decision": "pass", "act": "reaches"});
-        let mut record = caps(1, CoreReading::Waiting, &passed);
-        (record.vk, record.scan) = (0x41, 0x1E);
+        let mut record = insert(1, CoreReading::Waiting, &passed);
+        (record.vk, record.scan, record.flags) = (0x41, 0x1E, 0);
         assert_eq!(keys.decide(&record), Ok(()));
         let given = &keys.hooked.front().unwrap().key;
         let mut told = serde_json::to_value(given).unwrap();

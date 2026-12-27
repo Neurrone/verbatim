@@ -762,7 +762,7 @@ impl DecisionMachine {
         // transitions go down the hook chain instead, for the screen reader
         // hooked behind Verbatim to see and swallow in its turn.
         if role == KeyRole::Modifier {
-            if self.config.keys.share_modifier {
+            if self.config.share_modifier {
                 return Pressed::Shared;
             }
             return Pressed::Swallow;
@@ -770,7 +770,7 @@ impl DecisionMachine {
         // A double tap passes the modifier key to the operating system; in
         // share mode the screen reader behind Verbatim decides that press's
         // fate as much as any other.
-        if hands_to_os && self.config.keys.share_modifier {
+        if hands_to_os && self.config.share_modifier {
             return Pressed::Shared;
         }
         watched.map_or(Pressed::Pass, |watched| Pressed::Watched(gesture, watched))
@@ -800,9 +800,9 @@ impl DecisionMachine {
 
     /// Whether the given key is configured to act as the Verbatim modifier.
     fn is_verbatim_modifier(&self, vk: u16, extended: bool) -> bool {
-        (self.config.keys.caps_lock && vk == VK_CAPITAL)
-            || (self.config.keys.insert && vk == VK_INSERT && extended)
-            || (self.config.keys.numpad_insert && vk == VK_INSERT && !extended)
+        (self.config.keys.caps_lock() && vk == VK_CAPITAL)
+            || (self.config.keys.insert() && vk == VK_INSERT && extended)
+            || (self.config.keys.numpad_insert() && vk == VK_INSERT && !extended)
     }
 
     /// The gesture `event`'s key completes with the modifiers down, whatever is

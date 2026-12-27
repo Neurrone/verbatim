@@ -103,8 +103,8 @@ const ESPEAK_ID: &str = "espeak";
 
 #[cfg(test)]
 mod tests {
-    use verbatim_config::Loaded;
     use verbatim_config::themes::find_theme;
+    use verbatim_config::{FileRead, Loaded};
     use verbatim_recording::files::Disk;
     use verbatim_scenario::scenario::Scenario;
 
@@ -127,7 +127,7 @@ mod tests {
         write_settings(&dir, &Settings::for_e2e("capture")).expect("writes fixed settings");
 
         let read = Loaded::of(&dir, fs::read(dir.join(ConfigStore::SETTINGS_FILE)));
-        let Loaded::File(settings) = read else {
+        let Loaded::File(FileRead { settings, .. }) = read else {
             panic!("reloads what write_settings wrote: {read:?}");
         };
         assert_eq!(settings, Settings::for_e2e("capture"));

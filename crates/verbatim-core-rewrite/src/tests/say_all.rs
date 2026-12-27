@@ -339,8 +339,10 @@ fn a_key_pressed_with_a_modifier_pressed_in_say_all_is_stamped_in_it() {
 
 /// What a press of Insert comes to in share mode, as the hook decides it.
 fn shared_modifier(rig: &Rig) -> Resolved {
-    let mut config = DecisionConfig::default();
-    config.keys.share_modifier = true;
+    let config = DecisionConfig {
+        share_modifier: true,
+        ..DecisionConfig::default()
+    };
     let event = KeyEvent {
         vk: 0x2D,
         scan_code: 0,

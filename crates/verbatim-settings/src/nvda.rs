@@ -39,6 +39,8 @@ pub enum Ours {
     /// A setting's default, as Verbatim's file writes it; for settings that are
     /// bits of one number of NVDA's, that number.
     Default(&'static str),
+    /// The default in the laptop layout, where the keyboard layout decides one.
+    LaptopDefault(&'static str),
     /// The least and the most a setting takes, as NVDA writes it.
     Range(i64, i64),
     /// A command's gestures, written as the command's own are.
@@ -140,12 +142,12 @@ const MANY: &str = "__many__";
 const TYPING_ECHO: Values = Values::Words(&[("off", "0"), ("edit_controls", "1"), ("always", "2")]);
 
 /// One of NVDA's modifier keys (`NVDAKey`, `nvda/source/config/configFlags.py`
-/// 29 to 40). Verbatim's default is all three, and it takes none.
+/// 29 to 40). By default Caps Lock is one too in the laptop layout.
 const fn modifier(bit: i64) -> Against {
     Against::Nvda(
         Nvda::matched("keyboard.NVDAModifierKeys", Values::Bit(bit)).differs(
             "docs/parity/input.md#spoken-vocabulary-and-key-layouts",
-            &[Ours::Default("7"), Ours::Range(0, 7)],
+            &[Ours::LaptopDefault("7")],
         ),
     )
 }

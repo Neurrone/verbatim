@@ -842,7 +842,7 @@ fn an_exit_waits_for_the_settings_until_its_bound() {
     const RENAME: &str = "rename settings.toml.tmp settings.toml";
     let mut shell = super::control_tests::unheard_shell();
     let disk = verbatim_config::ScriptedDisk::default();
-    let loaded = verbatim_config::Loaded::File(verbatim_config::Settings::default());
+    let loaded = verbatim_config::Loaded::File(verbatim_config::Settings::default().into());
     let started = crate::saver::Saver::start(disk.clone(), "root".into(), loaded, shell.recorder);
     shell.saver = started.unwrap();
     disk.hold(RENAME);

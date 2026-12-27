@@ -203,7 +203,9 @@ fn main() -> ExitCode {
     };
     let record = sound_file(arguments.generation, &arguments.recording);
     let ready = ReadyEvent::parse(read.variable(harness::READY_EVENT));
-    verbatim_core_shell_logic::start::warn_of_numbers(&settings);
+    if let Loaded::File(read) = &loaded {
+        verbatim_core_shell_logic::start::warn_of_values(read);
+    }
     let speech = SpeechStart::new(&folder, audio_settings(&settings), (audio, record));
     let renderer = renderer(&settings, &folder, recorder);
     let saver = match Saver::start(RealDisk, folder, loaded, recorder) {

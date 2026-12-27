@@ -80,8 +80,8 @@ pub use gesture::{GestureId, GestureParseError, KeyPart};
 pub use key_seq::KeySeq;
 pub use limits::{HANDLING_DEADLINE, READER_CALL_LIMIT};
 pub use settings::{
-    Bounded, DEFAULT_TERMINAL_LINES, KeyboardLayout, MAX_TERMINAL_LINES, OutputDevice,
-    ReaderSettings, SayAllUnit, TerminalLines, TypingEcho, VerbatimKeys,
+    Bounded, DEFAULT_TERMINAL_LINES, KeyboardLayout, MAX_TERMINAL_LINES, ModifierKeys,
+    OutputDevice, ReaderSettings, SayAllUnit, TerminalLines, TypingEcho,
 };
 pub use shell::{ShellCandidate, ShellCandidates, ShellItem, ShellItemKind};
 pub use speech::{

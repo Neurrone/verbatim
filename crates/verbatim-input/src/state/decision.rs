@@ -4,7 +4,8 @@
 use std::time::Duration;
 
 use verbatim_model::{
-    CoreResponsiveness, FocusTextKind, GestureId, HookForeground, VerbatimKeys, WindowHandle,
+    CoreResponsiveness, FocusTextKind, GestureId, HookForeground, KeyboardLayout, ModifierKeys,
+    WindowHandle,
 };
 
 use super::VK_RETURN;
@@ -17,9 +18,10 @@ pub const DEFAULT_MULTI_PRESS_TIMEOUT: Duration = Duration::from_millis(500);
 /// timeout that governs the double-tap passthrough.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DecisionConfig {
-    /// The keys that act as the Verbatim modifier, and whether its own
-    /// transitions pass down the hook chain.
-    pub keys: VerbatimKeys,
+    /// The keys that act as the Verbatim modifier.
+    pub keys: ModifierKeys,
+    /// Whether the modifier's own transitions pass down the hook chain.
+    pub share_modifier: bool,
     /// How quickly a lone Verbatim-modifier tap must be repeated to pass the
     /// key through to the operating system (double-tap passthrough).
     pub multi_press_timeout: Duration,
@@ -34,7 +36,8 @@ pub struct DecisionConfig {
 impl Default for DecisionConfig {
     fn default() -> Self {
         Self {
-            keys: VerbatimKeys::default(),
+            keys: ModifierKeys::of_layout(KeyboardLayout::Desktop),
+            share_modifier: false,
             multi_press_timeout: DEFAULT_MULTI_PRESS_TIMEOUT,
             interrupt_for_characters: true,
             interrupt_for_enter: true,
@@ -331,7 +334,7 @@ pub enum Act {
     },
     /// The Verbatim modifier key's own transition, held or double-tapped,
     /// passed in share mode for the screen reader hooked behind Verbatim
-    /// (the `share_modifier` of [`VerbatimKeys`]),
+    /// ([`DecisionConfig::share_modifier`]),
     /// now or once deferred. That reader decides whether the key reaches
     /// the operating system, so whether a lock key used this way changes
     /// state is not known here, and nothing is reported.

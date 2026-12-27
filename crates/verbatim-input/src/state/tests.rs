@@ -6,7 +6,7 @@ mod masking;
 mod modifiers;
 mod speech;
 
-use verbatim_model::FocusTextKind;
+use verbatim_model::{FocusTextKind, KeyboardLayout, ModifierKeys};
 
 use super::*;
 
@@ -95,6 +95,15 @@ fn machine(config: DecisionConfig, ids: &[&str]) -> TestMachine {
     TestMachine::new(config, map_of(ids))
 }
 
+/// The default configuration but that Caps Lock acts as the Verbatim key too, as
+/// in the laptop layout.
+fn caps_config() -> DecisionConfig {
+    DecisionConfig {
+        keys: ModifierKeys::of_layout(KeyboardLayout::Laptop),
+        ..DecisionConfig::default()
+    }
+}
+
 fn down(vk: u16, extended: bool) -> KeyEvent {
     KeyEvent::new(vk, extended, true)
 }
@@ -119,14 +128,14 @@ const X: u16 = 0x58;
 const ESCAPE: u16 = 0x1B;
 
 /// A machine binding Verbatim+Right Arrow, holding Right Arrow and
-/// observing Escape.
+/// observing Escape, Caps Lock a Verbatim key.
 fn holding_machine() -> TestMachine {
     let map = GestureMap::of(&[
         ("kb:rightarrow+verbatim", KeyUse::Swallowed),
         ("kb:escape", KeyUse::Observed),
         ("kb:rightarrow", KeyUse::Held),
     ]);
-    TestMachine::new(DecisionConfig::default(), map)
+    TestMachine::new(caps_config(), map)
 }
 
 /// The user's `event` at `now`, with `permit`.

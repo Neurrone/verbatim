@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Serialize, Serializer};
 use verbatim_log::Category;
-use verbatim_settings::Settings;
+use verbatim_settings::{FileRead, Settings};
 
 use crate::ConfigStore;
 
@@ -23,8 +23,8 @@ pub mod scripted;
 /// What Core's one read of `settings.toml` gave.
 #[derive(Debug)]
 pub enum Loaded {
-    /// The file's settings.
-    File(Settings),
+    /// The file's settings, and what of it they do not hold.
+    File(FileRead),
     /// There is no file.
     Missing,
     /// It is there and cannot be used.
@@ -45,7 +45,7 @@ impl Loaded {
         });
         match text {
             Ok(text) => match toml::from_str(&text) {
-                Ok(settings) => Self::File(settings),
+                Ok(read) => Self::File(read),
                 Err(error) => Self::Unreadable(LoadError::Parse(path, error)),
             },
             Err(error) if error.kind() == io::ErrorKind::NotFound => Self::Missing,
@@ -57,7 +57,7 @@ impl Loaded {
     #[must_use]
     pub fn settings(&self) -> Settings {
         match self {
-            Self::File(settings) => settings.clone(),
+            Self::File(read) => read.settings.clone(),
             Self::Missing | Self::Unreadable(_) => Settings::default(),
         }
     }

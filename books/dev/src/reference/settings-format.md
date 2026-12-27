@@ -18,6 +18,15 @@
   `verbatim-log`: `log_level` is `"disabled"`, `"info"`, the
   default, `"debug_warning"`, `"input_output"` or `"debug"`. Any other text is
   kept as it was written, and Core warns of it and logs at `info`.
+- `verbatim_keys`: the keys that act as the Verbatim key. `caps_lock`, `insert`
+  (the Insert key apart from the numpad) and `numpad_insert` are each `true` or
+  `false`, and left out until chosen. With none of the three given, the default
+  of the keyboard layout holds: both Insert keys, and Caps Lock too in the
+  laptop layout. With any given, they are the user's choice in every layout, and
+  one left out is as the default of the file's layout has it. If that leaves no
+  key, the layout's default is used, Core warns in the log, and the next save
+  leaves the three out. `share_modifier`, `false` by default, passes the Verbatim
+  key's own presses on, for another screen reader running behind Verbatim.
 - `windows_crash_dumps`: `true` lets Windows Error Reporting handle a Core
   or a reader that fails fast, an end no code of Verbatim's can see, so
   that Windows keeps its own crash dump of it where the machine is set to

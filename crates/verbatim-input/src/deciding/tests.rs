@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 
-use verbatim_model::FocusTextKind;
+use verbatim_model::{FocusTextKind, KeyboardLayout, ModifierKeys};
 
 use super::*;
 use crate::extra::{FAULT_TAG, OWN_INPUT_TAG, passed_on_info};
@@ -109,8 +109,12 @@ fn table() -> HookTable {
     ]))
 }
 
+/// A decider in the laptop layout, where Caps Lock is a Verbatim key.
 fn decider() -> KeyDecider {
-    KeyDecider::new(DecisionConfig::default())
+    KeyDecider::new(DecisionConfig {
+        keys: ModifierKeys::of_layout(KeyboardLayout::Laptop),
+        ..DecisionConfig::default()
+    })
 }
 
 /// Core's view of window 7, whose keys may be held, its focus in `text`.

@@ -42,7 +42,7 @@ fn loaded(contents: Option<Vec<u8>>) -> Loaded {
 /// Whether the settings file has `saved`, or else what it has.
 fn has(saved: &Saved, file: &Loaded) -> Result<(), String> {
     match file {
-        Loaded::File(settings) => match saved.found(settings) {
+        Loaded::File(read) => match saved.found(&read.settings) {
             Some(value) if value == *saved.value() => Ok(()),
             Some(value) => Err(format!("it has {value}")),
             None => Err("it has none".to_owned()),
@@ -113,10 +113,10 @@ mod tests {
     /// Saves eSpeak NG's `rate` in `folder` as Verbatim does.
     fn save(folder: &Path, rate: i32) {
         let text = format!("[speech.synth_settings.espeak]\nrate = {rate}\n");
-        let Loaded::File(settings) = loaded(Some(text.into_bytes())) else {
+        let Loaded::File(read) = loaded(Some(text.into_bytes())) else {
             panic!("{rate} is a rate");
         };
-        verbatim_config::save(&mut RealDisk, folder, &settings).expect("saves");
+        verbatim_config::save(&mut RealDisk, folder, &read.settings).expect("saves");
     }
 
     /// The step before saves 90, late: only after this step's look, and the save

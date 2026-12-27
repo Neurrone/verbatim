@@ -727,26 +727,46 @@ fn the_ignored_pids_are_read_from_the_harnesss_variable() {
     assert!(ignored_pids(&start(Some("twelve"))).is_err());
 }
 
-/// The keyboard hook starts with the settings' Verbatim keys and NVDA's
+/// The keyboard hook starts with the settings' Verbatim keys, the keyboard
+/// layout's default ones while none is chosen, whether it shares them, and NVDA's
 /// two speech interrupt settings.
 #[test]
 fn the_hook_starts_with_the_settings_keys_and_interrupts() {
+    use verbatim_config::{KeyboardLayout, KeysChoice, ModifierKeys};
     use verbatim_recording::recorder::{Carrier, Recorder, carrier};
 
     use crate::start::KeysStart;
+    let started = |settings: &verbatim_config::Settings| {
+        let off = Carrier::<carrier::Start>::of(&Recorder::Off);
+        KeysStart::new(settings).tell(&off).0
+    };
     let mut settings = verbatim_config::Settings::default();
     settings.keyboard.speech_interrupt_for_enter = false;
     settings.keyboard.speech_interrupt_for_characters = true;
-    let off = Carrier::<carrier::Start>::of(&Recorder::Off);
-    let (config, _table) = KeysStart::new(&settings).tell(&off);
+    settings.verbatim_keys.share_modifier = true;
+    let config = started(&settings);
     assert_eq!(
         (
-            config.keys,
+            config.share_modifier,
             config.interrupt_for_characters,
             config.interrupt_for_enter
         ),
-        (settings.verbatim_keys, true, false)
+        (true, true, false)
     );
+    let caps_lock = ModifierKeys::new(true, false, false).unwrap();
+    for (layout, default) in [
+        (
+            KeyboardLayout::Desktop,
+            ModifierKeys::new(false, true, true),
+        ),
+        (KeyboardLayout::Laptop, ModifierKeys::new(true, true, true)),
+    ] {
+        settings.keyboard.layout = layout;
+        settings.verbatim_keys.keys = KeysChoice::OfLayout;
+        assert_eq!(Some(started(&settings).keys), default, "{layout:?}");
+        settings.verbatim_keys.keys = KeysChoice::Chosen(caps_lock);
+        assert_eq!(started(&settings).keys, caps_lock, "{layout:?}");
+    }
 }
 
 /// The hook's first table is written whole, as generation 1 with every gesture

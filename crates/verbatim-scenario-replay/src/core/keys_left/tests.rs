@@ -11,13 +11,13 @@ use verbatim_windows_calls::api::route::Route;
 
 use crate::core::stop_tests::running_to;
 use crate::judge::Note;
-use crate::keys::tests::caps;
+use crate::keys::tests::insert;
 
 /// Writes the line of a press numbered `seq`, which the hook received at
 /// `arrived` and gave Core.
 fn key(recorder: &'static Recorder, seq: u64, arrived: u64) {
     let swallowed = serde_json::json!({"decision": "swallow", "act": "swallowed"});
-    let mut record = caps(seq, CoreReading::Waiting, &swallowed);
+    let mut record = insert(seq, CoreReading::Waiting, &swallowed);
     record.arrived = arrived;
     Carrier::<carrier::Keys>::of(recorder).key(|| Ok(record));
 }

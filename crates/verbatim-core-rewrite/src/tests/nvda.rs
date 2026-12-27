@@ -13,8 +13,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
+use verbatim_model::{KeyboardLayout, ModifierKeys};
 use verbatim_settings::nvda::{Against, Nvda, Ours, SETTINGS, Values};
-use verbatim_settings::{LevelSetting, Settings, SpellingConfig};
+use verbatim_settings::{KeysChoice, LevelSetting, Settings, SpellingConfig};
 
 use crate::features;
 use crate::machinery::settings::{Held, unfiled};
@@ -229,6 +230,8 @@ fn range(settings: &Settings, key: &str, default: &Value, values: Values) -> Res
 enum Difference {
     /// Its default, as [`Ours::Default`] writes it.
     Default(String),
+    /// Its default in the laptop layout, as [`Ours::LaptopDefault`] writes it.
+    LaptopDefault(String),
     /// What it takes.
     Range(Range),
     /// Its keys in the keyboard layout named.
@@ -241,7 +244,8 @@ impl Difference {
     /// Whether it is what `ours` states.
     fn is(&self, ours: &Ours) -> bool {
         match (self, ours) {
-            (Self::Default(found), Ours::Default(stated)) => found == stated,
+            (Self::Default(found), Ours::Default(stated))
+            | (Self::LaptopDefault(found), Ours::LaptopDefault(stated)) => found == stated,
             (Self::Range(found), Ours::Range(least, most)) => {
                 *found == Range::Numbers(*least, *most)
             }
@@ -305,6 +309,31 @@ fn is_an_entry(entry: &str) -> Result<(), String> {
     found.then_some(()).ok_or_else(missing)
 }
 
+/// A key of Verbatim's that is a bit of one number of NVDA's, and the bit.
+type Bit<'a> = (&'a str, i64);
+
+/// NVDA's number that `bits` make up while `settings` act in `layout`.
+fn number(settings: &Settings, bits: &[Bit<'_>], layout: KeyboardLayout) -> i64 {
+    let mut acting = settings.clone();
+    let keys = &mut acting.verbatim_keys.keys;
+    *keys = KeysChoice::Chosen(keys.in_layout(layout));
+    let file = serde_json::to_value(acting).expect("settings are JSON");
+    let set =
+        |key: &str| file.pointer(&format!("/{}", key.replace('.', "/"))) == Some(&true.into());
+    let set = bits.iter().filter(|(key, _)| set(key));
+    set.map(|(_, bit)| bit).sum()
+}
+
+/// Whether a file that writes each of `bits` as `written` has it is read so.
+fn takes(settings: &Settings, bits: &[Bit<'_>], written: i64) -> bool {
+    let read = bits
+        .iter()
+        .try_fold(settings.clone(), |settings, (key, bit)| {
+            with(&settings, key, (written & bit != 0).into())
+        });
+    read.is_ok_and(|read| number(&read, bits, KeyboardLayout::Desktop) == written)
+}
+
 /// What fails of `settings`, its keys declared by `declared`, against `items`.
 /// One synthesizer has its settings for characters written, by NVDA's name for
 /// each synthesizer.
@@ -326,7 +355,7 @@ fn wrong_settings(settings: &Settings, declared: &[(&str, Against)], items: &str
     let mut wrong: Vec<_> = undeclared
         .map(|key| format!("{key}: neither compared with NVDA's nor said to be Verbatim's own"))
         .collect();
-    let mut bits: BTreeMap<&str, (Nvda, i64, i64)> = BTreeMap::new();
+    let mut bits: BTreeMap<&str, (Nvda, Vec<Bit>)> = BTreeMap::new();
     for (key, against) in declared {
         let Some(default) = held.get(*key) else {
             wrong.push(format!("{key}: no such setting"));
@@ -336,13 +365,8 @@ fn wrong_settings(settings: &Settings, declared: &[(&str, Against)], items: &str
             continue;
         };
         if let Values::Bit(bit) = nvda.values {
-            let (_, set, all) = bits.entry(nvda.name).or_insert((*nvda, 0, 0));
-            *set += if *default == Value::Bool(true) {
-                bit
-            } else {
-                0
-            };
-            *all += bit;
+            let (_, held) = bits.entry(nvda.name).or_insert((*nvda, Vec::new()));
+            held.push((key, bit));
             continue;
         }
         let Some((nvdas_default, nvdas_range)) = nvdas(items, nvda.name) else {
@@ -371,19 +395,29 @@ fn wrong_settings(settings: &Settings, declared: &[(&str, Against)], items: &str
         }
         wrong.extend(judged(key, nvda, &differences));
     }
-    for (name, (nvda, set, all)) in bits {
+    for (name, (nvda, held)) in bits {
         let Some((default, range)) = nvdas(items, name) else {
             wrong.push(format!("NVDA has no setting {name}"));
             continue;
         };
         let mut differences = Vec::new();
-        if set.to_string() != default {
-            let says = format!("the default is {set}, and NVDA's {default}");
-            differences.push((Difference::Default(set.to_string()), says));
+        let [desktop, laptop] = [KeyboardLayout::Desktop, KeyboardLayout::Laptop]
+            .map(|layout| number(settings, &held, layout).to_string());
+        if desktop != default {
+            let says = format!("the default is {desktop}, and NVDA's {default}");
+            differences.push((Difference::Default(desktop), says));
         }
-        let ours = Range::Numbers(0, all);
+        if laptop != default {
+            let says =
+                format!("the default in the laptop layout is {laptop}, and NVDA's {default}");
+            differences.push((Difference::LaptopDefault(laptop), says));
+        }
+        let all: i64 = held.iter().map(|(_, bit)| bit).sum();
+        let taken = (0..=all).filter(|written| takes(settings, &held, *written));
+        let (least, most) = taken.fold((all, 0), |(least, most), it| (least.min(it), most.max(it)));
+        let ours = Range::Numbers(least, most);
         if !ours.is(&range) {
-            let says = format!("it takes 0 to {all}, and NVDA {range:?}");
+            let says = format!("it takes {least} to {most}, and NVDA {range:?}");
             differences.push((Difference::Range(ours), says));
         }
         wrong.extend(judged(name, &nvda, &differences));
@@ -663,7 +697,7 @@ fn a_setting_declared_wrongly_fails_the_check() {
     assert!(
         wrong
             .iter()
-            .any(|it| it.contains("the default is 1, and NVDA's 6")),
+            .any(|it| it.contains("the default is 0, and NVDA's 6")),
         "{wrong:?}"
     );
     assert!(
@@ -677,7 +711,8 @@ fn a_setting_declared_wrongly_fails_the_check() {
 fn a_difference_other_than_the_one_stated_fails_the_check() {
     const ENTRY: &str = "docs/parity/input.md#spoken-vocabulary-and-key-layouts";
     let mut settings = Settings::default();
-    settings.verbatim_keys.insert = false;
+    let numpad = ModifierKeys::new(false, false, true).unwrap();
+    settings.verbatim_keys.keys = KeysChoice::Chosen(numpad);
     settings.locale = Some("de".to_owned());
     let language = "docs/parity/system.md#the-language-before-one-is-chosen";
     assert_eq!(
@@ -688,10 +723,15 @@ fn a_difference_other_than_the_one_stated_fails_the_check() {
             ),
             "locale: states Default(\"null\"), and does not differ so".to_owned(),
             format!(
-                "keyboard.NVDAModifierKeys: the default is 3, and NVDA's 6, \
+                "keyboard.NVDAModifierKeys: the default is 2, and NVDA's 6, \
                  which is not stated with {ENTRY}"
             ),
-            "keyboard.NVDAModifierKeys: states Default(\"7\"), and does not differ so".to_owned(),
+            format!(
+                "keyboard.NVDAModifierKeys: the default in the laptop layout is 2, and NVDA's 6, \
+                 which is not stated with {ENTRY}"
+            ),
+            "keyboard.NVDAModifierKeys: states LaptopDefault(\"7\"), and does not differ so"
+                .to_owned(),
         ]
     );
     let volume = Nvda::same("audio.soundVolume").differs(ENTRY, &[Ours::Range(0, 90)]);

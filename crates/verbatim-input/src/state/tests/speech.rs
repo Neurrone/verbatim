@@ -1,8 +1,8 @@
 //! Which keys cancel speech, and which are reported as typing.
 
 use super::{
-    A, ALT, CAPS, CONTROL, INSERT, LEFT_SHIFT, LEFT_WINDOWS, START, V, decided, down, key, machine,
-    ms, passes, raised, up,
+    A, ALT, CAPS, CONTROL, INSERT, LEFT_SHIFT, LEFT_WINDOWS, START, V, caps_config, decided, down,
+    key, machine, ms, passes, raised, up,
 };
 use crate::map::{GestureMap, KeyUse};
 use crate::state::TestMachine;
@@ -14,7 +14,7 @@ use crate::state::decision::{Act, DecisionConfig, KeyInput, KeySpeechEffect, Pre
 /// key handed to Windows by a double tap.
 #[test]
 fn a_press_says_whether_its_key_is_a_modifier() {
-    let mut m = machine(DecisionConfig::default(), &["kb:v+verbatim"]);
+    let mut m = machine(caps_config(), &["kb:v+verbatim"]);
     let t = START;
     let modifiers = [
         (CAPS, false),
@@ -52,15 +52,15 @@ fn a_press_says_whether_its_key_is_a_modifier() {
         m.on_key(key(up(CAPS, false), t + ms(40))),
         decided(None, passes(PressReport::Nothing), false)
     );
-    let mut config = DecisionConfig::default();
-    config.keys.share_modifier = true;
+    let mut config = caps_config();
+    config.share_modifier = true;
     let mut shared = machine(config, &[]);
     assert!(shared.on_key(key(down(INSERT, true), t)).modifier);
 }
 
 #[test]
 fn every_key_press_cancels_speech_bound_or_not() {
-    let mut m = machine(DecisionConfig::default(), &["kb:v+verbatim"]);
+    let mut m = machine(caps_config(), &["kb:v+verbatim"]);
     let t = START;
     // A typed letter, a lone Control, the Verbatim modifier, and a bound
     // gesture all cancel; releases do nothing.

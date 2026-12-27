@@ -2,9 +2,6 @@ log_level = "info"
 windows_crash_dumps = false
 
 [verbatim_keys]
-caps_lock = true
-insert = true
-numpad_insert = true
 share_modifier = false
 
 [keyboard]

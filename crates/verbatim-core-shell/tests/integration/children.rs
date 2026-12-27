@@ -149,7 +149,7 @@ fn shell(launcher: Launcher, ignored: IgnoredProcesses, hung: bool) -> CoreShell
     let saver = verbatim_core_shell::saver::Saver::start(
         verbatim_config::ScriptedDisk::default(),
         std::path::PathBuf::new(),
-        verbatim_config::Loaded::File(verbatim_config::Settings::default()),
+        verbatim_config::Loaded::File(verbatim_config::Settings::default().into()),
         verbatim_recording::recorder::unrecorded(),
     )
     .unwrap();

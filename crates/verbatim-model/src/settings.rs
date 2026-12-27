@@ -13,41 +13,60 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Which keys act as the Verbatim modifier, as NVDA's setting of its
-/// modifier keys does. The
-/// default adds Caps Lock to NVDA's two Insert keys, a deliberate
-/// difference (`docs/parity/input.md`, "Spoken vocabulary and key layouts").
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent per-key toggles plus one behavior flag, not a state machine"
-)]
-pub struct VerbatimKeys {
-    /// Caps lock acts as the Verbatim key.
-    pub caps_lock: bool,
-    /// The extended (navigation-cluster) insert key acts as the Verbatim key.
-    pub insert: bool,
-    /// The numpad insert key acts as the Verbatim key.
-    pub numpad_insert: bool,
-    /// Passes the Verbatim key's own transitions down the hook chain instead
-    /// of swallowing them, so another screen reader running behind Verbatim
-    /// (for example NVDA sharing the same modifier) sees the modifier held
-    /// and can run its own commands for chords Verbatim leaves unbound.
-    /// Only enable while such a screen reader is running: with nothing
-    /// behind Verbatim to swallow the key, caps lock reaches the OS and
-    /// toggles on every use.
-    pub share_modifier: bool,
+/// The keys that act as the Verbatim modifier: at least one of the three, as
+/// NVDA's setting of its modifier keys takes (`nvda/source/config/configSpec.py`
+/// 201), since with none no command of Verbatim's could be given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ModifierKeys {
+    caps_lock: bool,
+    insert: bool,
+    numpad_insert: bool,
 }
 
-impl Default for VerbatimKeys {
-    fn default() -> Self {
+impl ModifierKeys {
+    /// Those of Caps Lock, the Insert key apart from the numpad and the numpad's
+    /// that are given as `true`: none where no key is.
+    #[must_use]
+    pub const fn new(caps_lock: bool, insert: bool, numpad_insert: bool) -> Option<Self> {
+        if caps_lock || insert || numpad_insert {
+            Some(Self {
+                caps_lock,
+                insert,
+                numpad_insert,
+            })
+        } else {
+            None
+        }
+    }
+
+    /// The default ones of `layout`: both Insert keys, NVDA's default, and Caps
+    /// Lock too in the laptop layout (`docs/parity/input.md`, "Spoken vocabulary
+    /// and key layouts").
+    #[must_use]
+    pub const fn of_layout(layout: KeyboardLayout) -> Self {
         Self {
-            caps_lock: true,
+            caps_lock: matches!(layout, KeyboardLayout::Laptop),
             insert: true,
             numpad_insert: true,
-            share_modifier: false,
         }
+    }
+
+    /// Whether Caps Lock is one.
+    #[must_use]
+    pub const fn caps_lock(self) -> bool {
+        self.caps_lock
+    }
+
+    /// Whether the Insert key apart from the numpad, an extended key, is one.
+    #[must_use]
+    pub const fn insert(self) -> bool {
+        self.insert
+    }
+
+    /// Whether the numpad's Insert key is one.
+    #[must_use]
+    pub const fn numpad_insert(self) -> bool {
+        self.numpad_insert
     }
 }
 
