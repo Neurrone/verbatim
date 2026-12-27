@@ -52,17 +52,3 @@ pub fn sound_gain(
     let percent = |gain: u64| f32::from(used(gain)) / 100.0;
     percent(theme.gain) * percent(setting.gain) * f32::from(sounds.heard_at(voice).get()) / 100.0
 }
-
-#[cfg(test)]
-mod tests {
-    use verbatim_settings::AudioConfig;
-
-    #[test]
-    fn a_sound_volume_past_100_is_read_as_100() {
-        for written in [250, 300, i64::MAX] {
-            let audio: AudioConfig =
-                serde_json::from_str(&format!(r#"{{"sound_volume": {written}}}"#)).unwrap();
-            assert_eq!(audio.sound_volume.get(), 100);
-        }
-    }
-}

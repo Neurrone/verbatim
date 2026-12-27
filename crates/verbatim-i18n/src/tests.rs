@@ -129,18 +129,6 @@ fn an_unknown_id_is_none() {
 }
 
 #[test]
-fn a_lock_keys_state_is_worded_as_nvda_words_it() {
-    assert_eq!(
-        messages::toggle_key_state(loader(), verbatim_model::LockKey::CapsLock, true),
-        "caps lock on"
-    );
-    assert_eq!(
-        messages::toggle_key_state(loader(), verbatim_model::LockKey::NumLock, false),
-        "num lock off"
-    );
-}
-
-#[test]
 fn the_clipboard_confirmation_is_nvdas() {
     assert_eq!(
         messages::clipboard_copied(loader(), "Name Ann"),

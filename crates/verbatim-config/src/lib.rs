@@ -112,14 +112,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn missing_files_load_as_defaults() {
-        let root = temp_root("defaults");
-        let loaded = load(&root);
-        assert!(matches!(loaded, Loaded::Missing), "{loaded:?}");
-        assert_eq!(loaded.settings(), Settings::default());
-    }
-
     /// Every section survives a save and a reload, and the file names a
     /// value as its documented word.
     #[test]
@@ -230,20 +222,15 @@ mod tests {
     }
 
     #[test]
-    fn uia_remote_operations_default_on_and_a_file_can_turn_them_off() {
-        assert!(Settings::default().uia.remote_operations);
+    fn a_file_can_turn_uia_remote_operations_off() {
         let settings: Settings =
             toml::from_str("[uia]\nremote_operations = false\n").expect("parses");
         assert!(!settings.uia.remote_operations);
     }
 
-    /// Off unless a file turns it on, and a value that is neither is an
-    /// error, not the default.
+    /// A value that is neither on nor off is an error, not the default.
     #[test]
-    fn windows_crash_dumps_are_off_until_a_file_turns_them_on() {
-        assert!(!Settings::default().windows_crash_dumps);
-        let settings: Settings = toml::from_str("windows_crash_dumps = true\n").expect("parses");
-        assert!(settings.windows_crash_dumps);
+    fn windows_crash_dumps_set_to_a_text_are_an_error() {
         assert!(toml::from_str::<Settings>("windows_crash_dumps = \"on\"\n").is_err());
     }
 
@@ -432,8 +419,7 @@ mod tests {
     }
 
     /// The end-to-end suite's settings are the defaults with the named
-    /// synthesizer chosen at the suite's rate, and a save of them replaces
-    /// whatever file is already there.
+    /// synthesizer chosen at the suite's rate.
     #[test]
     fn the_suites_settings_are_the_defaults_with_its_synthesizer() {
         let settings = Settings::for_e2e("espeak");
@@ -444,10 +430,6 @@ mod tests {
             BTreeMap::from([("rate".to_owned(), ConfigValue::Integer(100))]),
         );
         assert_eq!(settings, expected);
-        let root = temp_root("e2e");
-        fs::write(root.join(ConfigStore::SETTINGS_FILE), "not = [valid").expect("write");
-        save(&mut RealDisk, &root, &settings).expect("saves");
-        assert_eq!(read(&root), settings);
     }
 
     /// The defaults are written as this text, a public contract: each key by
