@@ -218,12 +218,14 @@ fn named<'a>(found: &'a [Found], name: &str) -> Result<&'a Found, String> {
 
 /// Replays the recordings `names` names, or every scenario's, by `checks`: one
 /// here, and several [`apart()`], with a total last. Whether all passed. Of every
-/// scenario's, says how long each took, which `cargo xtask ci` shows.
+/// scenario's, says how long each took, which `cargo xtask ci` shows. One asked for
+/// by name that awaits its recording could not be replayed, and fails.
 fn replay_all(found: &[Found], names: &[String], checks: Checks) -> Result<bool, String> {
     let every = names.is_empty();
     let chosen = chosen(found, names)?;
+    let failed = if every { "" } else { "FAILED " };
     for (name, why) in &chosen.awaiting {
-        println!("{name}: awaiting its recording: {why}");
+        println!("{failed}{name}: awaiting its recording: {why}");
     }
     if let ([_], [recording]) = (names, chosen.replay.as_slice()) {
         return Ok(replay_one(recording, checks));
@@ -237,12 +239,8 @@ fn replay_all(found: &[Found], names: &[String], checks: Checks) -> Result<bool,
             println!("replay time: {name}: {took} ms of {limit} ms");
         }
     })?;
-    let (total, awaiting) = (chosen.replay.len(), chosen.awaiting.len());
-    let alike = total.saturating_sub(unlike);
-    println!(
-        "Recordings replayed: {total}. Alike: {alike}. Not: {unlike}. Scenarios awaiting a recording: {awaiting}."
-    );
-    Ok(unlike == 0)
+    println!("{}", chosen.total(unlike));
+    Ok(chosen.passed(unlike, every))
 }
 
 /// Replays each of `recordings` by `checks`, [`apart()`], and gives `each` its name,
@@ -545,46 +543,86 @@ struct Chosen<'a> {
     awaiting: Vec<(String, String)>,
 }
 
-/// The scenarios named, or every one; a name that is a database's or a
-/// folder's path opens the recording there.
-fn chosen<'a>(found: &'a [Found], names: &[String]) -> Result<Chosen<'a>, String> {
-    let recording = |found: &Found| found.folder().join(verbatim_recording_db::DATABASE);
-    if names.is_empty() {
-        let scenarios: Vec<(&Found, PathBuf, bool)> = found
-            .iter()
-            .map(|found| {
-                let path = recording(found);
-                let recorded = path.exists();
-                (found, path, recorded)
-            })
-            .collect();
-        let awaiting: Vec<_> = AWAITING.lines().filter_map(awaited).collect();
-        return every(scenarios, &awaiting);
+impl Chosen<'_> {
+    /// The total of a run whose replays failed for `unlike` of its recordings.
+    fn total(&self, unlike: usize) -> String {
+        let (total, awaiting) = (self.replay.len(), self.awaiting.len());
+        let alike = total.saturating_sub(unlike);
+        format!(
+            "Recordings replayed: {total}. Alike: {alike}. Not: {unlike}. Scenarios awaiting a recording: {awaiting}."
+        )
     }
-    let replay = names
-        .iter()
-        .map(|name| {
-            let path = Path::new(name);
-            if path.is_file() || path.is_dir() {
-                return Ok(Recorded::Opened(path.to_path_buf()));
-            }
-            let found = named(found, name)?;
-            if is_dumped(found) {
-                return Err(format!(
-                    "{name} has no recording to replay: its check dump runs Verbatim traced; \
-                     name the folder of a dump it made"
-                ));
-            }
-            Ok(Recorded::Scenario {
-                found,
-                path: recording(found),
-            })
-        })
-        .collect::<Result<_, String>>()?;
-    Ok(Chosen {
-        replay,
+
+    /// Whether that run passed: of `every` scenario, one awaiting its recording fails
+    /// nothing, and one asked for by name does.
+    const fn passed(&self, unlike: usize, every: bool) -> bool {
+        unlike == 0 && (every || self.awaiting.is_empty())
+    }
+}
+
+/// The scenarios named ([`by_name`]), or every one ([`every`]).
+fn chosen<'a>(found: &'a [Found], names: &[String]) -> Result<Chosen<'a>, String> {
+    let awaiting: Vec<_> = AWAITING.lines().filter_map(awaited).collect();
+    if !names.is_empty() {
+        return by_name(found, names, &awaiting);
+    }
+    let scenarios = found.iter().map(|found| {
+        let path = recording_of(found);
+        let recorded = path.exists();
+        (found, path, recorded)
+    });
+    every(scenarios.collect(), &awaiting)
+}
+
+/// Where the recording of the scenario `found` is, if it has one.
+fn recording_of(found: &Found) -> PathBuf {
+    found.folder().join(verbatim_recording_db::DATABASE)
+}
+
+/// The scenarios `names` names, each with a recording to replay or on the awaiting
+/// list `awaiting`; a name that is a database's or a folder's path opens the
+/// recording there.
+fn by_name<'a>(
+    found: &'a [Found],
+    names: &[String],
+    awaiting: &[(&str, &str)],
+) -> Result<Chosen<'a>, String> {
+    let mut chosen = Chosen {
+        replay: Vec::new(),
         awaiting: Vec::new(),
-    })
+    };
+    for name in names {
+        let path = Path::new(name);
+        if path.is_file() || path.is_dir() {
+            chosen.replay.push(Recorded::Opened(path.to_path_buf()));
+            continue;
+        }
+        let found = named(found, name)?;
+        if is_dumped(found) {
+            return Err(format!(
+                "{name} has no recording to replay: its check dump runs Verbatim traced; \
+                 name the folder of a dump it made"
+            ));
+        }
+        let path = recording_of(found);
+        if path.exists() {
+            chosen.replay.push(Recorded::Scenario { found, path });
+        } else if let Some((_, why)) = awaiting.iter().find(|(each, _)| each == name) {
+            chosen.awaiting.push((name.clone(), (*why).to_owned()));
+        } else {
+            return Err(unrecorded(name));
+        }
+    }
+    Ok(chosen)
+}
+
+/// That the scenario `name` has no recording and is not on the awaiting list.
+fn unrecorded(name: &str) -> String {
+    format!(
+        "{name} has no recording and is not awaiting one: record it with \
+         cargo xtask e2e {name} --keep-recording, or add it to awaiting-recording.txt with \
+         its reason"
+    )
 }
 
 /// Whether the scenario `found` ends `check dump`, and so runs Verbatim traced,
@@ -640,11 +678,7 @@ fn every<'a>(
         match (recorded, listed) {
             (true, None) => chosen.replay.push(Recorded::Scenario { found, path }),
             (false, Some((_, why))) => chosen.awaiting.push((name.clone(), (*why).to_owned())),
-            (false, None) => problems.push(format!(
-                "{name} has no recording and is not awaiting one: record it with \
-                 cargo xtask e2e {name} --keep-recording, or add it to awaiting-recording.txt with \
-                 its reason"
-            )),
+            (false, None) => problems.push(unrecorded(name)),
             (true, Some(_)) => problems.push(format!(
                 "{name} has a recording but is listed as awaiting one: delete its line in \
                  awaiting-recording.txt"
@@ -669,6 +703,7 @@ mod tests {
     use verbatim_scenario_replay::checks::Restores;
     use verbatim_scenario_replay::dump::{NotRun, PassedOver, WhyNotRun, WhyPassedOver};
     use verbatim_scenario_replay::whole::{Checked, Checks, DumpChecked, Listed};
+    use verbatim_test_temp::TempFolder;
 
     /// The scenarios of [`super::every`]'s cases: `recorded` and `waiting`.
     fn found() -> [Found; 2] {
@@ -761,6 +796,30 @@ mod tests {
         assert!(unknown.contains("gone is awaiting"), "{unknown}");
         let unexplained = super::every(scenarios(), &[("waiting", "")]).unwrap_err();
         assert!(unexplained.contains("no reason"), "{unexplained}");
+    }
+
+    /// Of the scenarios asked for by name, one awaiting its recording is counted as
+    /// that and not as replayed, and fails; one with none off the list is refused.
+    #[test]
+    fn a_named_scenario_awaiting_its_recording_is_not_counted_as_replayed() {
+        let beside = TempFolder::new("by-name");
+        let found = found().map(|found| Found {
+            beside: beside.path().to_path_buf(),
+            ..found
+        });
+        let recording = super::recording_of(&found[0]);
+        std::fs::create_dir_all(found[0].folder()).unwrap();
+        std::fs::write(recording, "").unwrap();
+        let names = ["recorded", "waiting"].map(str::to_owned);
+        let chosen = super::by_name(&found, &names, &[WAITING]).unwrap();
+        assert_eq!(
+            chosen.total(0),
+            "Recordings replayed: 1. Alike: 1. Not: 0. Scenarios awaiting a recording: 1."
+        );
+        assert_eq!(chosen.awaiting[0].1, "not recorded");
+        assert!(chosen.passed(0, true) && !chosen.passed(0, false));
+        let refused = super::by_name(&found, &names, &[]).unwrap_err();
+        assert!(refused.contains("waiting has no recording"), "{refused}");
     }
 
     /// A reader the replay did not run fails a dump the rest of which passes,
