@@ -1,0 +1,14 @@
+# NVDA's speech for delayed_descriptions.
+
+step 1: press rightarrow
+say B
+say Bravo
+
+step 2: press rightarrow
+say comma
+
+step 3: press leftarrow, then press home
+cut B
+cut Bravo
+say a
+say Alfa

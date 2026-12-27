@@ -1,0 +1,14 @@
+# Delayed character descriptions, on, over a capital, a comma, which has none,
+# and a small letter: each heard whole after its pause, and one cut in its pause by
+# the next key.
+setting reader.delayed_character_descriptions true
+fixture text-box text="aB,"
+
+body
+press rightarrow
+  until caret 1
+press rightarrow
+  until caret 2
+press leftarrow
+  then press home
+  until caret 0
