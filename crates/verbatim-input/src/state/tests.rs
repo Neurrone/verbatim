@@ -1,6 +1,7 @@
 //! The decision machine's tests over scripted key streams and scripted time.
 
 mod bypass;
+mod changed_rules;
 mod holding;
 mod masking;
 mod modifiers;

@@ -10,6 +10,14 @@ Verbatim speaks NVDA's English role and state names, messages and setting labels
 
 **Approved**.
 
+### A Verbatim key held as the keyboard settings change
+
+NVDA asks its settings whether a key is an NVDA key at every press and for every modifier held (`isNVDAModifierKey`, `keyboardHandler.py` 136 to 152, called at 551 and 588). So where Caps Lock is held as the NVDA key while the settings stop it being one, a repeat of it passes and toggles it, its release is swallowed (411 to 413), and a key pressed with it completes no NVDA gesture.
+
+In Verbatim a key keeps the part it had as it went down until it comes up: Caps Lock held as the Verbatim key toggles nothing, and a key pressed with it is still a Verbatim gesture, by the new settings' commands. A Caps Lock held as an ordinary key as it becomes a Verbatim key stays ordinary likewise. No key is thus half one thing and half another. What users hear is the same but for the state of Caps Lock, which NVDA says as the repeat toggles it. No page changes a keyboard setting while Verbatim runs yet ([the GUI phase](../roadmap/gui.md)).
+
+**Pending** (Claude, 2026-12-28).
+
 ### Typed-character echo
 
 NVDA's `speakTypedCharacters` (`speech/speech.py` 1449 to 1472) takes each character as the application receives it, from inside the application, ends a typed word at any character that is not a letter, mark or number, and drops one UTF-16 unit for Backspace; it forgets the word when a terminal shows new lines of output (`NVDAObjects/behaviors.py` 568).

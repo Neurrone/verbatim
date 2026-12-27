@@ -33,6 +33,39 @@ While any key held back has not yet reached the application, the machine defers 
 
 Verbatim's own commands never reach the application, so the hook reports them at once, and they join Core's event queue in order with the keys, as NVDA runs scripts in the order queued. A key or command joining the queue behind a caret key marks that key silent: a key not yet at its turn is sent with no read, and a key whose caret wait runs has its pass's request withdrawn and the wait ended, and says nothing, as NVDA's caret script stops waiting and says nothing once another script is queued (`nvda/source/editableText.py` 94 to 95 and 166 to 167). The guard for elevated windows and the lock keys are the exceptions to the deferral. Caps Lock, Num Lock and Scroll Lock pass at once, because Verbatim announces a lock key's new state from Windows' own state 30 ms after the press, which a deferred key would not yet have changed, and Windows turns a numpad key into an arrow or a digit by Num Lock's state before the hook sees it, so numpad 4 pressed behind a deferred Num Lock would arrive as Left Arrow. The consequence is in "Limitations".
 
+### Keys held as the rules change
+
+Core can give the hook other rules while a key is down: other Verbatim keys, another layout's gestures, another setting of typing's (`HookRules`, `crates/verbatim-input/src/map.rs`). The hook decides each transition by the one table it loaded as the key arrived, and:
+
+- **A key's part is fixed as it goes down** (`Part`, `crates/verbatim-input/src/state/key_down.rs`): whether it is a Verbatim key is asked of the table only for a key that is not down, and of the key's own record till it comes up. So no key is a Verbatim key for its press and an ordinary one for its release or for a key pressed with it. NVDA asks again at each key ([the parity entry](https://github.com/Neurrone/verbatim/blob/main/docs/parity/input.md), "A Verbatim key held as the keyboard settings change").
+- **What a gesture does is the table's at each press**, repeats included, and so are sharing the Verbatim key, the time of a double tap and what typing does to speech.
+- **A release reads no table.** It goes where the key's presses went.
+- **Keys held or deferred wait by place**, and nothing about them is judged again.
+- **A tap hands over only a key that is a Verbatim key as it goes down again.**
+
+What each key that was down before a change does after it:
+
+| Key, down before the change | Change | Repeat | Release | Next press |
+|---|---|---|---|---|
+| Caps Lock acting as the Verbatim key | It stops being one | Swallowed, still the Verbatim key | Swallowed | Passes and toggles, and its new state is said |
+| Down Arrow pressed with that Caps Lock | The same | `verbatim+downarrow` in the new table: its command runs, or it passes as an unbound chord | Goes where its presses went | Down Arrow alone, once Caps Lock is up |
+| Caps Lock as an ordinary key, already toggled | It becomes a Verbatim key | Passes, still ordinary | Passes | Swallowed: the Verbatim key |
+| Caps Lock, down after a double tap | It stops being a Verbatim key | Passes | Passes | Passes, ordinary |
+| Caps Lock, tapped once and up | It stops being a Verbatim key | None | None | Passes, ordinary, and hands nothing over |
+| Caps Lock, tapped once and up | The multi-press time | None | None | Judged by the new time from the old release, as in NVDA |
+| The Verbatim key | Sharing it is turned on | Passes down the hook chain | Swallowed; after such a repeat, passes | Passes down the chain |
+| The Verbatim key, shared | Sharing it is turned off | Swallowed | Passes, since its press did | Swallowed |
+| A held caret key | Any that leaves its command | Held again, with a place of its own | Swallowed, since Core sends it with the stroke | Held |
+| A held caret key | Its command is gone | Passes, deferred while a key waits | Swallowed; after such a repeat, deferred or passed | Passes |
+| A deferred key | Any | Deferred again while a key waits | Deferred while a key waits | By the new table |
+| A bound gesture's key, still bound | Any | Raised again | Swallowed | Raised |
+| A bound gesture's key, bound no more | The layout | Passes bare, as in NVDA | Swallowed; after such a repeat, passes | By the new table |
+| A key bound only by the new table | The layout | Swallowed, and raised | Passes, since its first press did | Swallowed, and raised |
+| A typed character | Typing's interrupt | Cuts speech or not by the new setting | Nothing | By the new setting |
+| Shift | Typing's interrupt | Never pauses again while held | Nothing | By the new setting |
+
+A key around a stuck Core has its part taken the same way. A switch of desktop forgets every key down, their parts among them, since their releases never come.
+
 ### Elevated windows
 
 Verbatim runs without the uiAccess privilege, and Windows drops input it sends to a window of higher integrity without an error, so a key held for such a window would be lost. While the foreground window's process has higher integrity than Verbatim's, or its integrity cannot be read, the hook therefore holds and defers nothing. Core's shell reads a program's integrity as it opens the program's outpost, and Core's own once at its start; after every step it publishes whether keys may be held for the window of NVDA's foreground object, judged from the level of the program serving that window, kept while the program's outpost ends and runs again, in a lock-free view the hook applies only while the window it names is still in front (`crates/verbatim-input-windows/src/lib.rs`). This is a temporary guard, removed when uiAccess is built ([the installed copy phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/installed-copy.md)). The live case is not checked, since no elevated window can be opened without a UAC prompt.
@@ -65,6 +98,8 @@ If Core ends by a panic on any of its threads but the keyboard hook's, or by a f
 - A key auto-repeating is held press by press, so the application receives separate presses rather than repeats.
 - Verbatim's own commands pressed behind a caret key mark it silent and run at their turn, at once, so a reading command may read the line before the key's move, as NVDA's capture does.
 - The lock keys pass at once while keys are held back, so a letter typed before Caps Lock and deferred behind a held key reaches the application after Caps Lock and is typed in the other case; a numpad key pressed behind a held key and before Num Lock likewise arrives as Windows translated it when it was pressed.
+- A Verbatim key whose release the hook never sees, as numpad Insert's when Num Lock changes while it is down, keeps its part until it is next released, also after a change that takes the part from it.
+- A repeat of a command's key that the new layout has no command for reaches the application, as in NVDA.
 - The view lags Core's records by up to one step, and its window and its focus can come from different moments: while the commit's read of the window in front is out, the view names the old window with the new focus, and when the user switches back before that read answers, the window then in front with the focus committed before. Keys are then held and judged by a focus of another window, as NVDA's script, bound to its committed focus, runs while the key goes to the window really in front; none is lost.
 - Where the window in front and the focus are served by different processes, a UWP frame or Start's search results, the program serving the window decides whether keys are held, not the focus's.
 - A switch away before Core's first foreground write is taken by the hook only at its first key after the first view is published, since until then it reads no count.

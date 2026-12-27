@@ -194,15 +194,26 @@ impl Keys {
                 .map_err(|error| format!("its read: {error}")),
             frequency: self.frequency,
         };
+        let gesture = |decider: &KeyDecider, table| {
+            let (table, _) = self.tables.get(&table)?;
+            decider.machine().gesture_of(event, &table.rules)
+        };
+        // A release's is asked before its key's record goes with it.
+        let released = match &reads.read {
+            Ok(read) if !event.pressed => gesture(&self.decider, read.table),
+            Ok(_) | Err(_) => None,
+        };
         let decided = match self.decider.decide((event, record.extra), &reads)? {
             Decided::PassedOn => return same("decided", &recorded, &DecidedAs::PassedOn),
             Decided::Key(decided) => decided,
         };
         let key = decided.key.get();
         let table = decided.read.table;
-        let rules = self.tables.get(&table).map(|(table, _)| &table.rules);
-        let machine = self.decider.machine();
-        let gesture = rules.and_then(|rules| machine.gesture_of(event, rules));
+        let gesture = if event.pressed {
+            gesture(&self.decider, table)
+        } else {
+            released
+        };
         let pressed = (gesture, table);
         let given = decided.for_core().map(|key| Given {
             key,
@@ -534,6 +545,29 @@ pub(crate) mod tests {
             why.ends_with("in table 1 it has observed, recorded no use"),
             "{why}"
         );
+    }
+
+    /// A release decided otherwise is named by the part its key had as it went down,
+    /// though the table it is decided with gives it another.
+    #[test]
+    fn a_release_decided_otherwise_is_named_by_its_press() {
+        let swallowed = serde_json::json!({"decision": "swallow", "act": "swallowed"});
+        let mut keys = keys_as(&Settings::default());
+        let press = insert(1, CoreReading::Waiting, &swallowed);
+        assert_eq!(keys.decide(&press), Ok(()));
+        let mut rules = HookRules::of_test(GestureMap::of(&[]));
+        rules.config.keys = ModifierKeys::new(true, false, false).unwrap();
+        let generation = TableGeneration::FIRST.next();
+        keys.publish(HookTable { generation, rules }, Uses::new());
+        let passed = serde_json::json!({"decision": "pass", "act": "reaches"});
+        let mut release = insert(1, CoreReading::Waiting, &passed);
+        release.message = 0x101;
+        let mut read: serde_json::Value = serde_json::from_str(release.read.text()).unwrap();
+        read["table"] = 2.into();
+        release.read = Json::of(&read).unwrap();
+        release.speech = Json::of(&serde_json::Value::Null).unwrap();
+        let why = keys.decide(&release).unwrap_err();
+        assert!(why.starts_with("kb:verbatim: decided"), "{why}");
     }
 
     /// The `key` lines of a recorded right arrow, which Core sent on, and
