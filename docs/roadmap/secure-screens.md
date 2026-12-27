@@ -14,7 +14,7 @@ Waiting for Dickson: the lock and logon screens' placement and the secure-deskto
 - [ ] The UIAccess measurement first (B1), then the lock and secure-screen rules (B3 to B8), with the secure instance's menu and dialogs as an allowlist, no file choice, and the toolkit's dialogs routed to the log (G1, G2, G4); tested by a list of every window and command the secure instance can reach equalling the allowlist, and by each of NVDA's secure-screen advisories as a scenario.
 - [ ] The administrator's copy for secure screens follows no links (X13), tested with a planted junction.
 - [ ] The secure instance's children started without SYSTEM (B10), tested by reading their tokens.
-- [ ] "Secure Desktop" said when Windows switches to it (B11; `nvda/source/winAPI/secureDesktop.py:53`); until then a switch is silent apart from the cut.
+- [x] "Secure Desktop" said when Windows switches to it (B11; `nvda/source/winAPI/secureDesktop.py:53`), after speech is cut. Built (`crates/verbatim-core-rewrite/src/machinery/desktop.rs`); its difference from NVDA is in [focus events](../parity/focus-events.md), "The secure desktop".
 - [ ] The secure instance's own screen curtain.
 
 ### Lock and logon screens

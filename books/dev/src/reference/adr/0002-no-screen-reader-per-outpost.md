@@ -33,7 +33,7 @@ Weighed and rejected:
 
 ### What an outpost keeps for Core
 
-A reader keeps nothing for Core between requests but held objects, the requests waiting in an outpost's table and a terminal's "changed" flag, and judges nothing about them: each request carries what it needs and gets one answer ([ADR 0003](0003-readers-tell-core-asks.md), "Readers tell, Core asks"). Reason: an interaction's progress then lives in one place, Core's, and an outpost's ending or its worker's abandonment loses nothing Core has to reconcile. A design that needs the outpost to remember something for Core between two requests says why one request cannot carry it.
+A reader keeps nothing for Core between requests but held objects, the requests it has not answered and the check thread's short cache of probes, and judges nothing about them; an outpost tells every change of a terminal and keeps no flag of it: each request carries what it needs and gets one answer ([ADR 0003](0003-readers-tell-core-asks.md), "Readers tell, Core asks"). Reason: an interaction's progress then lives in one place, Core's, and an outpost's ending or its worker's abandonment loses nothing Core has to reconcile. A design that needs the outpost to remember something for Core between two requests says why one request cannot carry it.
 
 A reader decides nothing about what to read: it drops an event only by NVDA's local checks that cannot hang, and every call into an application is made for a request from Core ([ADR 0003](0003-readers-tell-core-asks.md)), so that Core never has to ask a reader again in order to judge a report.
 
