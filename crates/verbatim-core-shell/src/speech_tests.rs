@@ -14,7 +14,9 @@ use verbatim_core_rewrite::SpeechProgress;
 use verbatim_core_shell_logic::speech;
 use verbatim_live::core_shell::door::link::{RootPort, Woke};
 use verbatim_model::synth::{RunningSynth, SettingId, SynthId, Unstarted, Wanted};
-use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, SpeechMark, TraceId, UtteranceSegment};
+use verbatim_model::{
+    CallerUtteranceId, Earcon, KeySeq, OutputDevice, SpeechMark, TraceId, UtteranceSegment,
+};
 use verbatim_protocol::cause::{Began, Cause, SeenKey};
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::peer::fixtures::{TRACE, request};
@@ -360,6 +362,17 @@ fn the_device_is_kept_awake_for_the_settings_seconds() {
     assert_eq!(awake(&settings), Duration::from_secs(30));
     settings.audio.awake_seconds = verbatim_config::AwakeSeconds::new(0);
     assert_eq!(awake(&settings), Duration::ZERO);
+}
+
+/// The audio thread is made with the settings file's own output device, the default
+/// one unless another is chosen.
+#[test]
+fn the_device_played_on_is_the_settings_own() {
+    let mut settings = Settings::default();
+    assert_eq!(audio_settings(&settings).output, OutputDevice::Default);
+    let chosen = OutputDevice::Chosen("{0.0.0.00000000}.{none}".to_owned());
+    settings.audio.output_device = chosen.clone();
+    assert_eq!(audio_settings(&settings).output, chosen);
 }
 
 /// An event's sound that the mixer refuses is told as a fault, by the number its

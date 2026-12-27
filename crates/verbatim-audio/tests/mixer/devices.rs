@@ -89,7 +89,7 @@ fn the_audio_threads_start_runs_on_it_before_its_device_is_made() {
     let made = told.clone();
     let here = || std::thread::current().id();
     let device = ManualDevice::default();
-    let mut builder = MixerBuilder::new(Box::new(device.clone()), PCM, NEVER_AWAKE, move || {
+    let mut builder = MixerBuilder::new(Box::new(device.clone()), PCM, NEVER_AWAKE, move |_| {
         made.send(("made", here())).expect("the test waits");
         Box::new(device)
     });
@@ -170,7 +170,7 @@ fn a_device_reopened_between_polls_is_not_given_again_what_it_played() {
     // both at its next poll.
     harness.device.between_passes(|state| {
         state.queued -= 4;
-        harness.device.changed.store(true, Ordering::SeqCst);
+        harness.device.notices.default_changed();
     });
     harness
         .device

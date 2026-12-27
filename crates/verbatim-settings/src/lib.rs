@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 pub use verbatim_log::LevelSetting;
 use verbatim_model::synth::SettingValue;
-use verbatim_model::{Bounded, KeyboardLayout, ReaderSettings, VerbatimKeys};
+use verbatim_model::{Bounded, KeyboardLayout, OutputDevice, ReaderSettings, VerbatimKeys};
 
 /// Keyboard configuration within `settings.toml`. Exposed only in the file;
 /// a GUI choice arrives with M8.1's gesture-remapping work.
@@ -177,9 +177,12 @@ impl Default for SpeechConfig {
 /// The `[audio]` section of `settings.toml`: the sounds Verbatim plays, and the
 /// audio device. The volume of speech is each synthesizer's own setting, and
 /// there is no volume over both (Dickson, 2026-12-27).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AudioConfig {
+    /// The device that speech and sounds are played on, NVDA's "Audio output
+    /// device" (`nvda/source/config/configSpec.py`, `outputDevice`).
+    pub output_device: OutputDevice,
     /// The volume of sounds relative to speech.
     pub sound_volume: SoundVolume,
     /// NVDA's "Time to keep audio device awake after speech"
@@ -193,6 +196,7 @@ pub struct AudioConfig {
 impl Default for AudioConfig {
     fn default() -> Self {
         Self {
+            output_device: OutputDevice::Default,
             sound_volume: SoundVolume::new(100),
             awake_seconds: AwakeSeconds::new(30),
         }

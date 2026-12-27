@@ -34,21 +34,21 @@ use std::time::{Duration, Instant};
 use evidence::{Calls, Logged, busy, difference, now};
 use verbatim_audio::{AudioSettings, MIX, MixerBuilder, OutputGeneration, Sound};
 use verbatim_audio_wasapi::{WasapiDevice, WasapiEvents};
-use verbatim_model::UtteranceId;
+use verbatim_model::{OutputDevice, UtteranceId};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Media::Audio::{
     AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
     AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_LOOPBACK,
     AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, AUDIOCLIENT_ACTIVATION_PARAMS,
     AUDIOCLIENT_ACTIVATION_PARAMS_0, AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
-    AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS, ActivateAudioInterfaceAsync,
-    IActivateAudioInterfaceCompletionHandler, IAudioCaptureClient, IAudioClient,
+    AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS, ActivateAudioInterfaceAsync, DEVICE_STATE_ACTIVE,
+    IActivateAudioInterfaceCompletionHandler, IAudioCaptureClient, IAudioClient, IMMDevice,
     IMMDeviceEnumerator, MMDeviceEnumerator, PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
     VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, WAVEFORMATEX, eConsole, eRender,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::Win32::System::Com::{
-    BLOB, CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+    BLOB, CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
 };
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
 use windows::Win32::System::Variant::VT_BLOB;
@@ -60,6 +60,13 @@ const SOUND: usize = 1_920;
 /// How many frames of silence stand between two sounds: 100 ms, by which the
 /// mixer has stopped its stream.
 const PAUSE: usize = 4_800;
+
+/// The volume of a sound that only tells which device plays, about 52 dB below the
+/// loudest there is.
+const QUIET: f32 = 0.1;
+
+/// An ID of the form Windows gives an output device, which none has.
+const NO_DEVICE: &str = "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000000}";
 
 /// Less than this is silence, and as good as no difference: a thirtieth of the
 /// sound's level, which is far above what Windows' conversions add.
@@ -164,15 +171,10 @@ impl Capture {
         }
     }
 
-    /// A capture of all that the default device plays, every program's sound.
-    fn of_the_device() -> Self {
-        // SAFETY: plain COM calls on this thread, which has joined COM.
-        let client = unsafe {
-            let devices: IMMDeviceEnumerator =
-                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).unwrap();
-            let device = devices.GetDefaultAudioEndpoint(eRender, eConsole).unwrap();
-            device.Activate(CLSCTX_ALL, None).unwrap()
-        };
+    /// A capture of all that `device` plays, every program's sound.
+    fn of_all_on(device: &IMMDevice) -> Self {
+        // SAFETY: a plain COM call on this thread, which has joined COM.
+        let client = unsafe { device.Activate(CLSCTX_ALL, None) }.unwrap();
         let convert = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
         Self::of(client, convert)
     }
@@ -344,22 +346,117 @@ fn a_sound_on_a_device_kept_awake_is_heard_from_its_first_frame() {
     sounds_after_pauses_are_heard_whole(Duration::from_secs(30));
 }
 
-/// Four sounds with a pause before each, on a device kept awake for `awake`.
-fn sounds_after_pauses_are_heard_whole(awake: Duration) {
-    let settings = AudioSettings { awake };
-    let calls = Calls::default();
+/// A mixer that plays on `output`, kept awake for `awake`, and what it calls in
+/// `calls`.
+fn mixer(output: OutputDevice, awake: Duration, calls: &Calls) -> MixerBuilder {
+    let settings = AudioSettings { output, awake };
     let events = WasapiEvents::new().unwrap();
     let (made_with, log) = (events.clone(), calls.clone());
-    let mut builder = MixerBuilder::new(Box::new(events), MIX, settings, move || {
-        let device = WasapiDevice::new(&made_with, verbatim_recording::recorder::unrecorded());
+    MixerBuilder::new(Box::new(events), MIX, settings, move |output| {
+        let recorder = verbatim_recording::recorder::unrecorded();
+        let device = WasapiDevice::new(&made_with, output, recorder);
         Box::new(Logged::new(device, log))
-    });
+    })
+}
+
+/// The devices sound can be played on now, and the default one of them.
+fn outputs() -> (Vec<IMMDevice>, IMMDevice) {
+    // SAFETY: plain COM calls on this thread, which joins COM.
+    unsafe {
+        CoInitializeEx(None, COINIT_MULTITHREADED).unwrap();
+        let devices: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).unwrap();
+        let active = devices
+            .EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)
+            .unwrap();
+        let active = (0..active.GetCount().unwrap())
+            .map(|index| active.Item(index).unwrap())
+            .collect();
+        (
+            active,
+            devices.GetDefaultAudioEndpoint(eRender, eConsole).unwrap(),
+        )
+    }
+}
+
+/// The ID Windows gives `device`.
+fn id(device: &IMMDevice) -> String {
+    // SAFETY: Windows allocates the text, which is freed once it is copied.
+    unsafe {
+        let text = device.GetId().unwrap();
+        let id = text.to_string().unwrap();
+        CoTaskMemFree(Some(text.as_ptr().cast()));
+        id
+    }
+}
+
+/// One quiet sound is played with `output` chosen, and is captured whole from `on`.
+/// `not_on`, when given, plays none of it.
+fn a_sound_is_heard_on(output: &str, on: &IMMDevice, not_on: Option<&IMMDevice>) {
+    let calls = Calls::default();
+    let chosen = OutputDevice::Chosen(output.to_owned());
+    let mut builder = mixer(chosen, Duration::ZERO, &calls);
+    let source = builder.source(Box::new(|_ended| {}));
+    let mut lane = builder.lane(source);
+    let _mixer = builder.start().unwrap();
+    let mut other = not_on.map(Capture::of_all_on);
+    let mut capture = Capture::of_all_on(on);
+    let start = now();
+    let sound = sound(1);
+    let stereo = sound.iter().flat_map(|sample| [*sample; 2]).collect();
+    let stereo = Sound::from_pcm(MIX, stereo).unwrap();
+    lane.play(UtteranceId(1), &stereo, QUIET).unwrap();
+    let given: Vec<f32> = sound
+        .iter()
+        .map(|sample| f32::from(*sample) / 32_768.0 * QUIET)
+        .collect();
+    let heard = heard(&mut capture);
+    assert_eq!(
+        difference(&heard, &given, SILENT),
+        None,
+        "{}",
+        calls.told(start)
+    );
+    if let Some(other) = &mut other {
+        other.drain();
+        let some = &given[..64];
+        let there = other.left.windows(some.len()).any(|heard| {
+            let same = |(heard, given): (&f32, &f32)| (heard - given).abs() < SILENT;
+            heard.iter().zip(some).all(same)
+        });
+        assert!(!there, "the other device played it too");
+    }
+}
+
+/// With a device other than the default one chosen, sound is played on it and not on
+/// the default one.
+#[test]
+#[ignore = "needs two sound devices (Claude, 2026-12-27): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
+fn a_chosen_device_is_the_one_played_on() {
+    let (outputs, default) = outputs();
+    let chosen = outputs.iter().find(|device| id(device) != id(&default));
+    let chosen = chosen.expect("a second sound device");
+    a_sound_is_heard_on(&id(chosen), chosen, Some(&default));
+}
+
+/// An ID that no device has: the default device is played on in its place.
+#[test]
+#[ignore = "needs a sound device (Claude, 2026-12-27): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
+fn with_the_chosen_device_not_there_the_default_one_is_played_on() {
+    let (_, default) = outputs();
+    a_sound_is_heard_on(NO_DEVICE, &default, None);
+}
+
+/// Four sounds with a pause before each, on a device kept awake for `awake`.
+fn sounds_after_pauses_are_heard_whole(awake: Duration) {
+    let calls = Calls::default();
+    let mut builder = mixer(OutputDevice::Default, awake, &calls);
     let (mut speech, control) = builder.parts(Box::new(|_played| {}));
     let source = builder.source(Box::new(|_ended| {}));
     let mut lane = builder.lane(source);
     let _mixer = builder.start().unwrap();
     let mut capture = Capture::start();
-    let mut whole = Capture::of_the_device();
+    let mut whole = Capture::of_all_on(&outputs().1);
     for number in 0..=3 {
         // Nothing is captured before the first stream is open.
         if number > 0 {

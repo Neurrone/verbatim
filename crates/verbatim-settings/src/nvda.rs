@@ -168,6 +168,7 @@ pub const SETTINGS: &[(&str, Against)] = &[
     // What a synthesizer's own settings are is the synthesizer's to say, not
     // this file's, so the check does not reach them.
     ("speech.synth_settings", Against::Own),
+    ("audio.output_device", same("audio.outputDevice")),
     ("audio.sound_volume", same("audio.soundVolume")),
     ("audio.awake_seconds", same("audio.audioAwakeTime")),
     (

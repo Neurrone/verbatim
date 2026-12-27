@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 use verbatim_log::{self as log, Category};
 use verbatim_model::Tenths;
 
+use crate::OpenedOn;
+
 /// The stream the mixer plays through. An open one holds the frames of its
 /// buffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,7 +24,7 @@ pub(crate) enum Stream {
     /// Has played a frame, or has ended a pass with nothing wanting to play.
     Used(NonZeroU32),
     /// The last one failed while it played: another is opened, once, when the
-    /// default device changes or at `due`, whichever is first.
+    /// device asks for another or at `due`, whichever is first.
     Reopening {
         /// [`REOPEN_WAIT`](super::recover::REOPEN_WAIT) after it failed.
         due: Instant,
@@ -50,8 +52,8 @@ impl Stream {
 /// What became of a stream, as it is logged and recorded.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Change {
-    /// One opened, its buffer of this many frames.
-    Opened(NonZeroU32),
+    /// One opened, its buffer of this many frames, on this device.
+    Opened(NonZeroU32, OpenedOn),
     /// It was let go of, for this reason; what is held goes on in the next.
     Closed(String),
     /// It failed before it had played, for this reason: what was held is lost.
@@ -64,7 +66,7 @@ impl Change {
     /// Its name and content in the recording's `device` line.
     pub(crate) fn recorded(&self) -> (&'static str, Value) {
         match self {
-            Self::Opened(buffer) => ("opened", json!({ "buffer": buffer })),
+            Self::Opened(buffer, on) => ("opened", json!({ "buffer": buffer, "on": on.name() })),
             Self::Closed(why) => ("closed", json!({ "why": why })),
             Self::Unplayed(why) => ("closed unplayed", json!({ "why": why })),
             Self::NotOpened(why) => ("open failed", json!({ "why": why })),
@@ -95,9 +97,10 @@ impl DeviceReport {
     /// another, without end.
     pub(crate) fn log(&self) {
         match self {
-            Self::Changed(Change::Opened(buffer)) => log::info!(
+            Self::Changed(Change::Opened(buffer, on)) => log::info!(
                 Category::Audio,
                 buffer_frames = buffer,
+                on = on.name(),
                 "the audio device opened"
             ),
             Self::Changed(Change::Closed(why)) => log::info!(

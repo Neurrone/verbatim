@@ -11,11 +11,11 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{
-    AudioDevice, AudioError, AudioSettings, AudioTap, ClockReading, DeviceEvents, Lane, Mixer,
-    MixerBuilder, OutputGeneration, PartControl, PartLane, PassRecorder, PcmFormat, Played,
-    RoomNumber, SoundEnded, SoundRecorder, Until, Waker,
+    AudioDevice, AudioError, AudioSettings, AudioTap, ClockReading, DeviceEvents, Lane, LastOpen,
+    Mixer, MixerBuilder, OpenedOn, OutputGeneration, OutputNotices, PartControl, PartLane,
+    PassRecorder, PcmFormat, Played, RoomNumber, SoundEnded, SoundRecorder, Until, Waker,
 };
-use verbatim_model::{SpeechMark, UtteranceEnding, UtteranceId};
+use verbatim_model::{OutputDevice, SpeechMark, UtteranceEnding, UtteranceId};
 
 use crate::sounds::{assert_frames, level};
 
@@ -75,6 +75,13 @@ pub(super) const PCM: PcmFormat = PcmFormat::mono(NonZeroU32::new(1_000).unwrap(
 const BUFFER: NonZeroU32 = NonZeroU32::new(10).unwrap();
 
 pub(super) const WAIT: Duration = Duration::from_secs(5);
+
+/// The ID of the device that [`ManualDevice::choosing`] chooses.
+const CHOSEN: &str = "headphones";
+
+fn chosen() -> OutputDevice {
+    OutputDevice::Chosen(CHOSEN.to_owned())
+}
 
 /// What an open that has begun does.
 #[derive(Default)]
@@ -142,8 +149,13 @@ impl DeviceState {
 #[derive(Clone, Default)]
 pub(super) struct ManualDevice {
     pub(super) state: Arc<(Mutex<DeviceState>, Condvar)>,
-    /// The default device has changed since the last open.
-    pub(super) changed: Arc<AtomicBool>,
+    /// The output device chosen.
+    pub(super) output: OutputDevice,
+    /// What the system has told of the devices.
+    pub(super) notices: Arc<OutputNotices>,
+    /// The chosen device is there.
+    pub(super) chosen_there: Arc<AtomicBool>,
+    pub(super) last_open: Arc<Mutex<LastOpen>>,
     /// The next poll fails, as a device that was unplugged does.
     pub(super) fail: Arc<AtomicBool>,
     /// The next write fails, as a device invalidated under it does.
@@ -186,7 +198,43 @@ impl ManualDevice {
     /// The default device changes, and the mixer is woken, as Windows' callback
     /// wakes it.
     pub(super) fn change_default(&self) {
-        self.changed.store(true, Ordering::SeqCst);
+        self.notices.default_changed();
+        self.play(0);
+    }
+
+    /// A device for the chosen one, [`CHOSEN`], which is there or not.
+    pub(super) fn choosing(there: bool) -> Self {
+        Self {
+            notices: Arc::new(OutputNotices::new(chosen())),
+            output: chosen(),
+            chosen_there: Arc::new(AtomicBool::new(there)),
+            clockless: true,
+            ..Self::default()
+        }
+    }
+
+    /// The settings that choose this device, kept awake for `awake`.
+    pub(super) fn settings(&self, awake: Duration) -> AudioSettings {
+        AudioSettings {
+            output: self.output.clone(),
+            awake,
+        }
+    }
+
+    /// The chosen device is unplugged: it is there no more. A stream on it fails at
+    /// the mixer's next look, and the mixer is not woken.
+    pub(super) fn take_chosen(&self) {
+        self.chosen_there.store(false, Ordering::SeqCst);
+        if self.opened_on() == OpenedOn::Chosen {
+            self.fail.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// The chosen device is plugged in, and Windows' callback tells of it, waking
+    /// the mixer.
+    pub(super) fn return_chosen(&self) {
+        self.chosen_there.store(true, Ordering::SeqCst);
+        assert!(self.notices.available(CHOSEN));
         self.play(0);
     }
 
@@ -364,7 +412,8 @@ impl DeviceEvents for ManualDevice {
 
 impl AudioDevice for ManualDevice {
     fn open(&mut self) -> Result<NonZeroU32, AudioError> {
-        self.changed.store(false, Ordering::SeqCst);
+        let there = self.chosen_there.load(Ordering::SeqCst);
+        *self.last_open.lock().unwrap() = self.notices.choose(|_| there.then_some(())).0;
         {
             let (state, condvar) = &*self.state;
             let mut state = state.lock().unwrap();
@@ -446,7 +495,12 @@ impl AudioDevice for ManualDevice {
     }
 
     fn needs_reopen(&self) -> bool {
-        self.changed.load(Ordering::SeqCst)
+        self.notices
+            .asks_for_another(*self.last_open.lock().unwrap())
+    }
+
+    fn opened_on(&self) -> OpenedOn {
+        self.last_open.lock().unwrap().on()
     }
 
     fn clock_position(&mut self) -> Option<ClockReading> {
@@ -583,11 +637,13 @@ pub(super) fn harness_on(device: ManualDevice, tap: Option<Box<dyn AudioTap>>) -
 
 /// A harness whose device is kept awake for `awake`.
 pub(super) fn harness_awake(device: ManualDevice, awake: Duration) -> Harness {
-    harness_of(device, None, None, AudioSettings { awake })
+    let settings = device.settings(awake);
+    harness_of(device, None, None, settings)
 }
 
 /// The device stops once it has nothing to play.
 pub(super) const NEVER_AWAKE: AudioSettings = AudioSettings {
+    output: OutputDevice::Default,
     awake: Duration::ZERO,
 };
 
@@ -597,7 +653,8 @@ pub(super) fn harness_recorded(
     tap: Option<Box<dyn AudioTap>>,
     recorder: Option<&'static verbatim_recording::recorder::Recorder>,
 ) -> Harness {
-    harness_of(device, tap, recorder, NEVER_AWAKE)
+    let settings = device.settings(Duration::ZERO);
+    harness_of(device, tap, recorder, settings)
 }
 
 /// A harness whose mixer has `settings`.
@@ -608,7 +665,8 @@ pub(super) fn harness_of(
     settings: AudioSettings,
 ) -> Harness {
     let made = device.clone();
-    let mut builder = MixerBuilder::new(Box::new(device.clone()), PCM, settings, move || {
+    let mut builder = MixerBuilder::new(Box::new(device.clone()), PCM, settings, move |output| {
+        assert_eq!(output, made.output, "it is made for the settings' device");
         Box::new(made)
     });
     let passes = recorder.and_then(|recorder| {

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use rtrb::Producer;
 
 use super::state::DeviceReport;
-use crate::{AudioDevice, AudioError, ClockReading, Signal, Until};
+use crate::{AudioDevice, AudioError, ClockReading, OpenedOn, Signal, Until};
 
 /// How long a call into the device may take before it is told: less than the
 /// device's queue lasts ([`DEVICE_QUEUE_MS`](crate::DEVICE_QUEUE_MS)), so a call
@@ -102,6 +102,10 @@ impl AudioDevice for Timed {
 
     fn needs_reopen(&self) -> bool {
         self.device.needs_reopen()
+    }
+
+    fn opened_on(&self) -> OpenedOn {
+        self.device.opened_on()
     }
 
     fn clock_position(&mut self) -> Option<ClockReading> {

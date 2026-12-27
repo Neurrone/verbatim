@@ -15,7 +15,7 @@ use std::num::NonZeroU32;
 use std::time::{Duration, Instant};
 
 use rtrb::RingBuffer;
-use verbatim_model::Tenths;
+use verbatim_model::{OutputDevice, Tenths};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 
@@ -46,6 +46,7 @@ enum Sound {
 
 /// As Verbatim's own by default, so that a cut has the device kept awake.
 const SETTINGS: AudioSettings = AudioSettings {
+    output: OutputDevice::Default,
     awake: Duration::from_secs(30),
 };
 
@@ -97,7 +98,7 @@ fn a_late_pass_fills_the_devices_queue_again() {
 /// The time of each pass that mixes and writes a whole device queue.
 fn whole_queues(sound: Sound) -> Vec<Duration> {
     let events = SilentWake::default();
-    let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, SETTINGS, move || {
+    let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, SETTINGS, move |_| {
         Box::new(Drained)
     });
     let (mut lane, _control) = builder.parts(Box::new(|_| {}));
@@ -111,7 +112,7 @@ fn whole_queues(sound: Sound) -> Vec<Duration> {
         tap,
         ..
     } = builder;
-    let (mut audio, _listeners) = audio_loop(&shared, SETTINGS, sources, out, &delivery, tap);
+    let (mut audio, _listeners) = audio_loop(&shared, SETTINGS.awake, sources, out, &delivery, tap);
     let memory = Memory::start(LogId::Core {
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
@@ -163,7 +164,7 @@ fn whole_queues(sound: Sound) -> Vec<Duration> {
 fn a_cut_fits() {
     const PARTS: u32 = 32;
     let events = SilentWake::default();
-    let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, SETTINGS, move || {
+    let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, SETTINGS, move |_| {
         Box::new(Drained)
     });
     let (mut lane, control) = builder.parts(Box::new(|_| {}));
@@ -175,7 +176,7 @@ fn a_cut_fits() {
         tap,
         ..
     } = builder;
-    let (mut audio, _listeners) = audio_loop(&shared, SETTINGS, sources, out, &delivery, tap);
+    let (mut audio, _listeners) = audio_loop(&shared, SETTINGS.awake, sources, out, &delivery, tap);
     let (reports, _reported) = RingBuffer::new(REPORTS);
     let mut device = Timed::new(Box::new(Drained), reports, delivery);
     recover::open(&mut audio, &mut device);

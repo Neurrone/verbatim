@@ -1,18 +1,19 @@
 //! The WASAPI output device (decisions D5 and D17).
 //!
-//! An event-driven shared-mode stream on the system's default render device, in
-//! the mixer's format ([`MIX`]), which Windows converts for the device: it
-//! inserts a channel matrixer and a sample rate converter between any
-//! uncompressed format and the engine's. The buffer it asks for is
-//! `DEVICE_QUEUE_MS` long, whose docs say why; the mixer counts underruns to
-//! check that it is not too short.
+//! An event-driven shared-mode stream on the output device chosen, or on the
+//! system's default one while that is not there, in the mixer's format ([`MIX`]),
+//! which Windows converts for the device: it inserts a channel matrixer and a
+//! sample rate converter between any uncompressed format and the engine's. The
+//! buffer it asks for is `DEVICE_QUEUE_MS` long, whose docs say why; the mixer
+//! counts underruns to check that it is not too short.
 //!
 //! The device registers once, on the audio thread at its first open, for
-//! Windows' endpoint notifications, and keeps one: how often the default render
-//! device has changed ([`Defaults`]), which it compares with the count its stream
-//! was opened at. A device that arrives is found by the next open. When a stream
-//! is opened, and what becomes of speech where none can be, is the mixer's
-//! (`verbatim-audio`, "The device").
+//! Windows' endpoint notifications, and keeps two ([`Notices`]): how often the
+//! default render device has changed, and how often the chosen one has returned,
+//! which it compares with the counts its stream was opened at. Which of them ask
+//! for another stream is `verbatim-audio`'s rule (`OutputNotices`). Any other
+//! device that arrives is found by the next open. When a stream is opened, and what becomes
+//! of speech where none can be, is the mixer's (`verbatim-audio`, "The device").
 //!
 //! Tier: Windows-specific. The WASAPI implementation of `verbatim-audio`'s `AudioDevice` seam (decisions D5 and D17), a separate crate so the mixer and everything coded against it carries no Windows dependency. Start reading at `mixer(recorder)` and `WasapiDevice`.
 //!
@@ -21,7 +22,7 @@
 //! - Windows is told, as each stream opens, not to lower Verbatim during a call in another program (`never_lowered`).
 //! - The stream's own running state and the mixer's `Device` record of what it asked are two facts, and neither judges the other's.
 //! - `WasapiEvents::signal` makes auto-reset events, whose set stays until the next wait takes it, so no wake is lost; a wait Windows answers `WAIT_FAILED` is an `AudioError::Device`, never taken for a wake; when Windows cannot make an event the mixer does not build, so no thread waits on a lock in its place.
-//! - The default device's change wakes the audio thread, which may be waiting for it with no stream open (`Stream::Reopening`).
+//! - The default device's change and the chosen one's return wake the audio thread, which may be waiting for one with no stream open (`Stream::Reopening`).
 //! - The mixer reopens with its shared state unlocked, so speech is never held up behind the device.
 
 // Unit tests may panic, index, cast and compute freely.
@@ -50,22 +51,25 @@ use std::marker::PhantomData;
 use std::num::NonZeroU32;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use verbatim_log::{self as log, Category};
 use verbatim_recording::recorder::{Carrier, Observed, Recorder, SpeechLines as _, carrier};
 
 use verbatim_audio::{
-    AudioDevice, AudioError, AudioSettings, ClockReading, DEVICE_QUEUE_MS, DeviceEvents, MIX,
-    MixerBuilder, Signal, Until, Waker,
+    AudioDevice, AudioError, AudioSettings, ClockReading, DEVICE_QUEUE_MS, DeviceEvents, LastOpen,
+    MIX, MixerBuilder, OpenedOn, OutputNotices, Signal, Until, Waker,
 };
-use windows::Win32::Foundation::{HANDLE, RPC_E_CHANGED_MODE, WAIT_EVENT, WAIT_FAILED};
+use verbatim_model::OutputDevice;
+use windows::Win32::Foundation::{
+    ERROR_NOT_FOUND, HANDLE, RPC_E_CHANGED_MODE, WAIT_EVENT, WAIT_FAILED,
+};
 use windows::Win32::Media::Audio::{
     AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
-    AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioClient,
-    IAudioClock, IAudioRenderClient, IAudioSessionControl2, IAudioSessionManager2, IMMDevice,
-    IMMDeviceEnumerator, IMMNotificationClient, MMDeviceEnumerator, WAVEFORMATEX,
-    WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0, eConsole, eRender,
+    AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+    DEVICE_STATE_ACTIVE, IAudioClient, IAudioClock, IAudioRenderClient, IAudioSessionControl2,
+    IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, IMMEndpoint, IMMNotificationClient,
+    MMDeviceEnumerator, WAVEFORMATEX, WAVEFORMATEXTENSIBLE, WAVEFORMATEXTENSIBLE_0, eConsole,
+    eRender,
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
@@ -74,7 +78,7 @@ use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerforma
 use windows::Win32::System::Threading::{
     CreateEventW, INFINITE, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
 };
-use windows::core::{GUID, HRESULT, Interface as _, PCWSTR};
+use windows::core::{GUID, HRESULT, HSTRING, Interface as _, PCWSTR};
 
 use watcher::DeviceWatcher;
 
@@ -158,28 +162,34 @@ mod watcher {
 
     use std::sync::Arc;
 
-    use super::Defaults;
+    use super::Notices;
     use windows::Win32::Foundation::PROPERTYKEY;
     use windows::Win32::Media::Audio::{
-        DEVICE_STATE, EDataFlow, ERole, IMMNotificationClient, IMMNotificationClient_Impl,
-        eConsole, eRender,
+        DEVICE_STATE, DEVICE_STATE_ACTIVE, EDataFlow, ERole, IMMNotificationClient,
+        IMMNotificationClient_Impl, eConsole, eRender,
     };
     use windows::core::PCWSTR;
     use windows_core::implement;
 
-    /// Counts the default render device's changes, of all that Windows tells of
-    /// its endpoints.
+    /// Counts the default render device's changes and the chosen one's returns, of
+    /// all that Windows tells of its endpoints.
     #[implement(IMMNotificationClient)]
     pub(super) struct DeviceWatcher {
-        pub(super) defaults: Arc<Defaults>,
+        pub(super) notices: Arc<Notices>,
     }
 
     impl IMMNotificationClient_Impl for DeviceWatcher_Impl {
         fn OnDeviceStateChanged(
             &self,
-            _device: &PCWSTR,
-            _state: DEVICE_STATE,
+            device: &PCWSTR,
+            state: DEVICE_STATE,
         ) -> windows::core::Result<()> {
+            if state == DEVICE_STATE_ACTIVE && !device.is_null() {
+                // SAFETY: Windows gives the device's ID, which ends in a zero and
+                // lasts as long as this call.
+                let id = unsafe { device.to_string() }?;
+                self.notices.available(&id);
+            }
             Ok(())
         }
 
@@ -198,7 +208,7 @@ mod watcher {
             _device: &PCWSTR,
         ) -> windows::core::Result<()> {
             if flow == eRender && role == eConsole {
-                self.defaults.changed();
+                self.notices.default_changed();
             }
             Ok(())
         }
@@ -213,29 +223,39 @@ mod watcher {
     }
 }
 
-/// How often the default render device has changed: raised on Windows' thread,
-/// read on the audio thread.
-struct Defaults {
-    changes: AtomicU64,
+/// The device chosen and the notices that may ask for another stream: raised on
+/// Windows' thread, read on the audio thread.
+struct Notices {
+    counts: OutputNotices,
     waker: Waker,
-    /// What writes each change to the process's recording.
+    /// What writes each notice to the process's recording.
     lines: Carrier<carrier::Speech>,
 }
 
-impl Defaults {
-    /// Counts a change, then wakes the audio thread, whose next pass finds it.
-    fn changed(&self) {
-        // Written on Windows' thread, which may take the recorder's lock, and
-        // says how long after a stream failed the next default was named.
-        self.lines.observe(|| {
-            verbatim_recording::line::Recorded::of("default changed", &()).map(Observed::Device)
-        });
-        self.changes.fetch_add(1, Ordering::AcqRel);
-        (self.waker)();
+impl Notices {
+    /// Counts a new default device, then wakes the audio thread, whose next pass
+    /// finds it.
+    fn default_changed(&self) {
+        self.counts.default_changed();
+        self.told("default changed");
     }
 
-    fn count(&self) -> u64 {
-        self.changes.load(Ordering::Acquire)
+    /// The device `id` can be played on now: counts it if it is the chosen one, then
+    /// wakes the audio thread. It is told of a device that is plugged in, switched on
+    /// or enabled.
+    fn available(&self, id: &str) {
+        if self.counts.available(id) {
+            self.told("chosen returned");
+        }
+    }
+
+    /// Records the notice `what`, on Windows' thread, which may take the
+    /// recorder's lock: it says how long after a stream failed the notice came.
+    /// Then wakes the audio thread.
+    fn told(&self, what: &'static str) {
+        self.lines
+            .observe(|| verbatim_recording::line::Recorded::of(what, &()).map(Observed::Device));
+        (self.waker)();
     }
 }
 
@@ -319,6 +339,25 @@ fn never_lowered(device: &IMMDevice) -> windows::core::Result<()> {
     unsafe { session.SetDuckingPreference(true) }
 }
 
+/// The device of the ID `id`, if sound can be played on it now: it is plugged in
+/// and enabled, and is an output device (NVDA's `getPreferredDevice`,
+/// `nvda/nvdaHelper/local/wasapi.cpp` 526 to 565).
+fn there(enumerator: &IMMDeviceEnumerator, id: &str) -> windows::core::Result<IMMDevice> {
+    let none = || Err(ERROR_NOT_FOUND.into());
+    // SAFETY: a plain COM call on an object this thread owns; the ID outlives it.
+    let device = unsafe { enumerator.GetDevice(&HSTRING::from(id)) }?;
+    // SAFETY: as above.
+    if unsafe { device.GetState() }? != DEVICE_STATE_ACTIVE {
+        return none();
+    }
+    let endpoint: IMMEndpoint = device.cast()?;
+    // SAFETY: as above.
+    if unsafe { endpoint.GetDataFlow() }? != eRender {
+        return none();
+    }
+    Ok(device)
+}
+
 /// An open shared-mode stream.
 struct Stream {
     client: IAudioClient,
@@ -345,7 +384,9 @@ pub fn mixer(
 ) -> Result<MixerBuilder, AudioError> {
     let events = WasapiEvents::new()?;
     let device = events.clone();
-    let make = move || -> Box<dyn AudioDevice> { Box::new(WasapiDevice::new(&device, recorder)) };
+    let make = move |output| -> Box<dyn AudioDevice> {
+        Box::new(WasapiDevice::new(&device, output, recorder))
+    };
     Ok(MixerBuilder::new(Box::new(events), MIX, settings, make))
 }
 
@@ -391,9 +432,8 @@ pub struct WasapiDevice {
     /// The notification client, once registered with `enumerator`.
     watcher: Option<IMMNotificationClient>,
     stream: Option<Stream>,
-    defaults: Arc<Defaults>,
-    /// The default device's changes when the last open began.
-    opened_at: u64,
+    notices: Arc<Notices>,
+    last_open: LastOpen,
     events: WasapiEvents,
     lowering: Lowering,
     /// Bound to the thread that made it, the mixer's audio thread.
@@ -401,20 +441,21 @@ pub struct WasapiDevice {
 }
 
 impl WasapiDevice {
-    /// A device that opens the default render endpoint when the mixer asks,
-    /// woken by `events`' waker, the default device's changes written to `recorder`.
+    /// A device that opens `output`, or the default one while that is not there,
+    /// when the mixer asks, woken by `events`' waker, the notices it counts written
+    /// to `recorder`.
     #[must_use]
-    pub fn new(events: &WasapiEvents, recorder: &'static Recorder) -> Self {
+    pub fn new(events: &WasapiEvents, output: OutputDevice, recorder: &'static Recorder) -> Self {
         Self {
             enumerator: None,
             watcher: None,
             stream: None,
-            defaults: Arc::new(Defaults {
-                changes: AtomicU64::new(0),
+            notices: Arc::new(Notices {
+                counts: OutputNotices::new(output),
                 waker: waker(&events.wake),
                 lines: Carrier::of(recorder),
             }),
-            opened_at: 0,
+            last_open: LastOpen::default(),
             events: events.clone(),
             lowering: Lowering::NotAsked,
             _audio_thread: PhantomData,
@@ -441,7 +482,7 @@ impl WasapiDevice {
             unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
                 .map_err(|error| device_error("create device enumerator", &error))?;
         let watcher: IMMNotificationClient = DeviceWatcher {
-            defaults: Arc::clone(&self.defaults),
+            notices: Arc::clone(&self.notices),
         }
         .into();
         // SAFETY: the watcher is kept alive in `self` for as long as the
@@ -451,7 +492,7 @@ impl WasapiDevice {
             Err(error) => {
                 log::warning!(
                     Category::Audio,
-                    %error, "the default audio device's changes will not be followed; another is opened only when this one fails"
+                    %error, "changes of the audio devices will not be followed; another is opened only when this one fails"
                 );
             }
         }
@@ -459,8 +500,10 @@ impl WasapiDevice {
         Ok(enumerator)
     }
 
-    /// Opens a shared-mode stream on the current default render device, with the
-    /// frames its buffer holds beside the silent one ([`Playback`]).
+    /// Opens a shared-mode stream on the chosen render device if it is there, else
+    /// on the current default one, with the frames its buffer holds beside the
+    /// silent one ([`Playback`]). A chosen one that is there and refuses is not
+    /// replaced by the default one, as in NVDA.
     ///
     /// A failure may clear with no notification from Windows, so none is waited
     /// for: an active device refuses a stream while another program holds it in
@@ -472,9 +515,14 @@ impl WasapiDevice {
     fn open_stream(&mut self) -> Result<(Stream, NonZeroU32), AudioError> {
         let enumerator = self.enumerator()?;
         // The COM calls below are plain calls on objects this thread owns.
-        // SAFETY: as above.
-        let device = unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }
-            .map_err(|error| device_error("find the default render device", &error))?;
+        let (last_open, chosen) = self.notices.counts.choose(|id| there(&enumerator, id).ok());
+        self.last_open = last_open;
+        let device = match chosen {
+            Some(device) => device,
+            // SAFETY: a plain COM call on an object this thread owns.
+            None => unsafe { enumerator.GetDefaultAudioEndpoint(eRender, eConsole) }
+                .map_err(|error| device_error("find the default render device", &error))?,
+        };
         // SAFETY: as above.
         let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }
             .map_err(|error| device_error("activate audio client", &error))?;
@@ -634,8 +682,6 @@ impl AudioDevice for WasapiDevice {
     fn open(&mut self) -> Result<NonZeroU32, AudioError> {
         self.stop();
         self.stream = None;
-        // Read first: a change while this runs asks for another.
-        self.opened_at = self.defaults.count();
         let (stream, buffer) = self.open_stream()?;
         self.stream = Some(stream);
         Ok(buffer)
@@ -752,12 +798,20 @@ impl AudioDevice for WasapiDevice {
     }
 
     fn needs_reopen(&self) -> bool {
-        self.defaults.count() != self.opened_at
+        self.notices.counts.asks_for_another(self.last_open)
+    }
+
+    fn opened_on(&self) -> OpenedOn {
+        self.last_open.on()
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use windows::Win32::Media::Audio::{
+        DEVICE_STATE_DISABLED, DEVICE_STATE_NOTPRESENT, DEVICE_STATE_UNPLUGGED, eCapture,
+    };
+
     use super::*;
 
     /// The default device's change asks for one more open, until that begins, and
@@ -767,18 +821,94 @@ mod tests {
     fn a_change_of_the_default_device_asks_for_one_open_and_wakes() {
         let events = WasapiEvents::new().expect("an event");
         let recorder = verbatim_recording::recorder::unrecorded();
-        let mut device = WasapiDevice::new(&events, recorder);
+        let mut device = WasapiDevice::new(&events, OutputDevice::Default, recorder);
         assert!(!device.needs_reopen());
-        device.defaults.changed();
-        device.defaults.changed();
+        device.notices.default_changed();
+        device.notices.default_changed();
         assert!(device.needs_reopen());
         // SAFETY: waiting on an event this test owns.
         let woken = unsafe { WaitForSingleObject(events.wake.raw(), 0) };
         assert_eq!(woken, windows::Win32::Foundation::WAIT_OBJECT_0);
         let _ = device.open();
         assert!(!device.needs_reopen(), "answered, whether or not it opened");
-        device.defaults.changed();
+        device.notices.default_changed();
         assert!(device.needs_reopen());
+    }
+
+    /// Windows' notice that a device can be played on asks for another stream, and
+    /// ends the audio thread's wait, only if it is the chosen one, in whose place the
+    /// default one was opened. A notice that it is gone does neither.
+    #[test]
+    fn only_the_chosen_devices_return_asks_for_one_open_and_wakes() {
+        const CHOSEN: &str = "{0.0.0.00000000}.{00000000-0000-0000-0000-000000000000}";
+        const OTHER: &str = "{0.0.0.00000000}.{11111111-1111-1111-1111-111111111111}";
+        let events = WasapiEvents::new().expect("an event");
+        let recorder = verbatim_recording::recorder::unrecorded();
+        let chosen = OutputDevice::Chosen(CHOSEN.to_owned());
+        let mut device = WasapiDevice::new(&events, chosen, recorder);
+        // Whether it opened does not matter.
+        let _ = device.open();
+        assert_eq!(device.opened_on(), OpenedOn::InPlaceOfChosen);
+        let watcher: IMMNotificationClient = DeviceWatcher {
+            notices: Arc::clone(&device.notices),
+        }
+        .into();
+        let woken = |id: &str, state| {
+            // SAFETY: a call on the test's own object, whose text outlives it.
+            unsafe { watcher.OnDeviceStateChanged(&HSTRING::from(id), state) }.expect("told");
+            // SAFETY: waiting on an event this test owns.
+            let result = unsafe { WaitForSingleObject(events.wake.raw(), 0) };
+            result == windows::Win32::Foundation::WAIT_OBJECT_0
+        };
+        for (id, state) in [
+            (OTHER, DEVICE_STATE_ACTIVE),
+            (CHOSEN, DEVICE_STATE_UNPLUGGED),
+            (CHOSEN, DEVICE_STATE_NOTPRESENT),
+            (CHOSEN, DEVICE_STATE_DISABLED),
+        ] {
+            assert!(!woken(id, state), "{id} {state:?}");
+            assert!(!device.needs_reopen(), "{id} {state:?}");
+        }
+        assert!(woken(CHOSEN, DEVICE_STATE_ACTIVE));
+        assert!(device.needs_reopen());
+        let _ = device.open();
+        assert!(!device.needs_reopen(), "answered, whether or not it opened");
+    }
+
+    /// Windows finds a device by its ID in any letter case; a recording device, and
+    /// one this machine has had and has no more, is not one to play on. Nothing is
+    /// played.
+    #[test]
+    #[ignore = "needs a sound device (Claude, 2026-12-27): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
+    fn only_an_output_device_that_is_there_is_found_by_its_id() {
+        let events = WasapiEvents::new().expect("an event");
+        let recorder = verbatim_recording::recorder::unrecorded();
+        let mut device = WasapiDevice::new(&events, OutputDevice::Default, recorder);
+        let devices = device.enumerator().expect("an enumerator");
+        let id = |endpoint: &IMMDevice| {
+            // SAFETY: a plain COM call on this thread, which has joined COM.
+            let id = unsafe { endpoint.GetId() }.expect("an ID");
+            // SAFETY: Windows' own text, left to the process's end.
+            unsafe { id.to_string() }.expect("a text")
+        };
+        let found = |flow| {
+            // SAFETY: as above.
+            let endpoint = unsafe { devices.GetDefaultAudioEndpoint(flow, eConsole) }.ok()?;
+            let id = id(&endpoint);
+            let cases = [id.clone(), id.to_uppercase(), id.to_lowercase()];
+            Some(cases.map(|id| there(&devices, &id).is_ok()))
+        };
+        assert_eq!(found(eRender), Some([true; 3]));
+        assert_ne!(found(eCapture), Some([true; 3]));
+        // SAFETY: as above.
+        let gone = unsafe { devices.EnumAudioEndpoints(eRender, DEVICE_STATE_NOTPRESENT) };
+        let gone = gone.expect("the devices");
+        // SAFETY: as above.
+        for index in 0..unsafe { gone.GetCount() }.expect("a count") {
+            // SAFETY: as above.
+            let id = id(&unsafe { gone.Item(index) }.expect("a device"));
+            assert!(there(&devices, &id).is_err(), "{id}");
+        }
     }
 
     /// A refusal by Windows is logged, and no other until Windows has accepted.
@@ -812,7 +942,7 @@ mod tests {
     fn opening_a_stream_opts_out_of_being_lowered_in_a_call() {
         let events = WasapiEvents::new().expect("an event");
         let recorder = verbatim_recording::recorder::unrecorded();
-        let mut device = WasapiDevice::new(&events, recorder);
+        let mut device = WasapiDevice::new(&events, OutputDevice::Default, recorder);
         assert_eq!(device.lowering, Lowering::NotAsked);
         let buffer = device.open().expect("a sound device");
         assert_eq!(device.lowering, Lowering::OptedOut);

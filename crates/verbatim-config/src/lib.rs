@@ -38,7 +38,9 @@
 )]
 
 pub use verbatim_log::{Level, LevelSetting};
-pub use verbatim_model::{KeyboardLayout, ReaderSettings, SayAllUnit, TypingEcho, VerbatimKeys};
+pub use verbatim_model::{
+    KeyboardLayout, OutputDevice, ReaderSettings, SayAllUnit, TypingEcho, VerbatimKeys,
+};
 pub use verbatim_settings::{
     AudioConfig, AwakeSeconds, ConfigValue, E2E_RATE, KeyboardConfig, Settings, SoundVolume,
     SpeechConfig, ThemeConfig, ThemeOptions, UiaConfig,
@@ -143,6 +145,7 @@ mod tests {
         settings.reader.speak_typed_words = TypingEcho::EditControls;
         settings.reader.say_all_unit = SayAllUnit::Line;
         settings.reader.follow_caret = false;
+        settings.audio.output_device = OutputDevice::Chosen("{0.0.0.00000000}.{none}".to_owned());
         settings.audio.sound_volume = SoundVolume::new(40);
         settings.audio.awake_seconds = AwakeSeconds::new(0);
         settings.theme.id = "calm".to_owned();
@@ -277,6 +280,32 @@ mod tests {
             let saved: toml::Table = saved.parse().expect("TOML");
             assert!(saved["theme"].get("sound_volume").is_none(), "{saved}");
             assert_eq!(saved["audio"]["sound_volume"], toml::Value::Integer(100));
+        }
+    }
+
+    /// The output device is the default one unless the file names another, which is
+    /// taken and saved as written whether or not it names a device.
+    #[test]
+    fn any_text_is_an_output_device() {
+        let root = temp_root("output-device");
+        assert_eq!(
+            Settings::default().audio.output_device,
+            OutputDevice::Default
+        );
+        for written in ["default", "", "Default", "{0.0.0.00000000}.{none}"] {
+            let text = format!("[audio]\noutput_device = \"{written}\"\nsound_volume = 40\n");
+            fs::write(root.join(ConfigStore::SETTINGS_FILE), text).expect("writes");
+            let settings = read(&root);
+            let device = match written {
+                "default" => OutputDevice::Default,
+                id => OutputDevice::Chosen(id.to_owned()),
+            };
+            assert_eq!(settings.audio.output_device, device);
+            assert_eq!(settings.audio.sound_volume.get(), 40);
+            save(&mut RealDisk, &root, &settings).expect("saves");
+            let saved = fs::read_to_string(root.join(ConfigStore::SETTINGS_FILE)).expect("reads");
+            let saved: toml::Table = saved.parse().expect("TOML");
+            assert_eq!(saved["audio"]["output_device"].as_str(), Some(written));
         }
     }
 

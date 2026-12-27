@@ -36,7 +36,9 @@ use verbatim_core_shell::speech::children::{HostChildren, HostInbox, HostItem};
 use verbatim_core_shell::speech::reducing::{self, ForSpeech};
 use verbatim_core_shell::speech::telling::Told;
 use verbatim_model::synth::Wanted;
-use verbatim_model::{KeySeq, Origin, TraceId, UtteranceEnding, UtteranceId, UtteranceSegment};
+use verbatim_model::{
+    KeySeq, Origin, OutputDevice, TraceId, UtteranceEnding, UtteranceId, UtteranceSegment,
+};
 use verbatim_process::event::{Event, wait_any};
 use verbatim_process::port_queue::Poster;
 use verbatim_protocol::peer::RequestNumber;
@@ -62,6 +64,7 @@ const BOUND: Duration = Duration::from_secs(20);
 
 /// The audio device is kept awake as by default.
 const SETTINGS: AudioSettings = AudioSettings {
+    output: OutputDevice::Default,
     awake: Duration::from_secs(30),
 };
 
@@ -228,7 +231,7 @@ impl AudioDevice for Unplugged {
 fn unplugged(is_there: bool) -> (MixerBuilder, Arc<AtomicBool>) {
     let there = Arc::new(AtomicBool::new(is_there));
     let (wake, at) = (SilentWake::default(), Arc::clone(&there));
-    let mixer = MixerBuilder::new(Box::new(wake.clone()), MIX, SETTINGS, move || {
+    let mixer = MixerBuilder::new(Box::new(wake.clone()), MIX, SETTINGS, move |_| {
         Box::new(Unplugged {
             device: SilentDevice::waking(wake),
             there: at,

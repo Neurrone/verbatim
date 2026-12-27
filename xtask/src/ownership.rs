@@ -98,7 +98,7 @@ const CHECKED: [Checked; 5] = [
 ];
 
 /// What the audio thread's pass may `use`.
-const AUDIO_ALLOWED: [&str; 18] = [
+const AUDIO_ALLOWED: [&str; 17] = [
     "std::collections::VecDeque",
     "std::sync::Arc",
     "std::sync::atomic",
@@ -115,7 +115,6 @@ const AUDIO_ALLOWED: [&str; 18] = [
     "super::source_capacity",
     // The device seam.
     "crate::AudioDevice",
-    "crate::AudioSettings",
     "crate::Until",
     "crate::AudioError",
     "crate::AudioTap",

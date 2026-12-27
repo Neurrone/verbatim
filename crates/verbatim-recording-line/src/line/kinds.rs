@@ -117,8 +117,8 @@ kinds! {
     /// An utterance's start, mark, end or cut, as the speech side reports
     /// it.
     Speech(Recorded) = "speech", "sp";
-    /// The audio device: a stream opened, closed or not opened, or the
-    /// default device changed.
+    /// The audio device: a stream opened, closed or not opened, or a
+    /// notice of Windows' that may open another.
     Device(Recorded) = "device", "dv";
     /// An audio pass that wrote frames or found an underrun.
     Pass(Pass) = "pass", "ps";

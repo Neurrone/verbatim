@@ -21,6 +21,7 @@ drop_stale_focus_speech = true
 [speech.synth_settings]
 
 [audio]
+output_device = "default"
 sound_volume = 100
 awake_seconds = 30
 

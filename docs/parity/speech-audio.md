@@ -82,11 +82,19 @@ Verbatim:
 
 **Approved** (Dickson, 2026-12-24): these differences, of which the first words after a loss heard with no key first, the first after a device arrives, and a pause that a loss does not end, are faults of NVDA's not ported. [The audio device](../../books/dev/src/explanation/design/audio-device.md), "Where it differs from NVDA", gives each with NVDA's lines.
 
+### The chosen output device lost or returned
+
+While the device chosen as "Audio output device" is not there, NVDA plays on the default one. As it next feeds audio after a device's state has changed, it looks for the chosen one and opens it if it is back (`open`, 266 to 280, and `didPreferredDeviceBecomeAvailable`, 567 to 580, `nvdaHelper/local/wasapi.cpp`). It looks for a loss as it next feeds, up to 200 ms after, and opens another at once. In both it loses what it had queued, up to 400 ms, and tells its marks.
+
+Verbatim plays on the same device in each case, and goes on from where it stopped, as "An audio device lost or missing" says of a new default. When the chosen device is lost as it plays, Verbatim always waits 200 ms before it opens another.
+
+**Pending** (Claude, 2026-12-27).
+
 ### The audio device kept awake
 
-NVDA keeps the device awake after speech with a second player of silence (`SilencePlayer`, `nvdaHelper/local/wasapi.cpp` 723 to 836). When the default device changes in that time, the player goes on in the new one (`feed`, 375 to 402), which is then awake before anything is said on it.
+NVDA keeps the device awake after speech with a second player of silence (`SilencePlayer`, `nvdaHelper/local/wasapi.cpp` 723 to 836). When the default device changes in that time, or the chosen one returns, the player goes on in the new one (`feed`, 375 to 402), which is then awake before anything is said on it.
 
-Verbatim keeps its one stream started for the same time. A new default device is opened only for the next thing said, so one that sleeps may lose the start of that.
+Verbatim keeps its one stream started for the same time. A new default device, or the chosen one returned, is opened only for the next thing said, so one that sleeps may lose the start of that.
 
 **Pending** (Claude, 2026-12-27).
 

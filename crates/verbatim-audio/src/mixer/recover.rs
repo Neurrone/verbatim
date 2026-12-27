@@ -13,19 +13,19 @@ use super::timed::Timed;
 use crate::{AudioDevice, AudioError, Until};
 
 /// How long after a stream failed while it played another is opened, unless the
-/// default device changes first: NVDA's longest look, half its 400 ms buffer
+/// device asks for another first ([`AudioDevice::needs_reopen`]): NVDA's longest look, half its 400 ms buffer
 /// waited for before it asks the device again (`nvda/nvdaHelper/local/wasapi.cpp`,
 /// 409 to 415). Windows may tell of a lost device before it has named the next
 /// default, and a device reconfigured in place refuses a stream for some 60 ms.
 pub(crate) const REOPEN_WAIT: Duration = Duration::from_millis(200);
 
 /// Opens a stream, for what is held now, letting go of an open one first, since
-/// the default device has changed. If none opens, all that wants to play is lost,
+/// the device asks for another. If none opens, all that wants to play is lost,
 /// and nothing opens another until something more is given.
 pub(crate) fn open(audio: &mut AudioLoop, device: &mut Timed) {
     if audio.stream.buffer().is_some() {
         close(audio, device);
-        let why = "the default output device changed".to_owned();
+        let why = "another output device is to be played on".to_owned();
         changed(audio, device, Change::Closed(why));
     }
     match device.open() {
@@ -94,7 +94,7 @@ fn opened(audio: &mut AudioLoop, device: &mut Timed, buffer: NonZeroU32) {
     audio.queue.keep_nothing_for_the_tap();
     audio.queue.tap_pending.reserve(samples);
     audio.stream = Stream::Fresh(buffer);
-    changed(audio, device, Change::Opened(buffer));
+    changed(audio, device, Change::Opened(buffer, device.opened_on()));
 }
 
 /// All that the sources not paused hold is lost, and what stands in their lanes
@@ -183,6 +183,7 @@ mod tests {
     use super::*;
     use crate::{AudioSettings, DeviceEvents, MIX, SilentDevice, SilentWake};
     use rtrb::{Consumer, RingBuffer};
+    use verbatim_model::OutputDevice;
 
     /// What a test sees and says of its device.
     #[derive(Default)]
@@ -240,6 +241,7 @@ mod tests {
 
     /// The device stops once it has nothing to play.
     const SETTINGS: AudioSettings = AudioSettings {
+        output: OutputDevice::Default,
         awake: Duration::ZERO,
     };
 
@@ -247,7 +249,7 @@ mod tests {
         /// One whose stream has been used.
         fn new() -> Self {
             let events = SilentWake::default();
-            let make = || -> Box<dyn AudioDevice> { Box::new(SilentDevice::new()) };
+            let make = |_| -> Box<dyn AudioDevice> { Box::new(SilentDevice::new()) };
             let mut builder = MixerBuilder::new(Box::new(events.clone()), MIX, SETTINGS, make);
             let (mut lane, control) = builder.parts(Box::new(|_| {}));
             let (out, ring) = RingBuffer::new(OUTBOUND);
@@ -256,7 +258,8 @@ mod tests {
             let MixerBuilder {
                 shared, sources, ..
             } = builder;
-            let (audio, _listeners) = audio_loop(&shared, SETTINGS, sources, out, &delivery, None);
+            let (audio, _listeners) =
+                audio_loop(&shared, SETTINGS.awake, sources, out, &delivery, None);
             let told = Arc::new(Told::default());
             let counted = Box::new(Counted(SilentDevice::new(), Arc::clone(&told)));
             lane.register(SPOKEN).unwrap();

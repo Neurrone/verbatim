@@ -281,7 +281,7 @@ fn parts_go_on_where_they_stopped_on_the_stream_after_one_that_failed() {
     parts.device.settle();
     parts.device.between_passes(|_| {
         parts.device.fail.store(true, Ordering::SeqCst);
-        parts.device.changed.store(true, Ordering::SeqCst);
+        parts.device.notices.default_changed();
     });
     let told = parts.play_until(room(1));
     assert_eq!(told, [finished(1), room(1)]);

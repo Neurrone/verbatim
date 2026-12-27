@@ -7,15 +7,16 @@
 # --update-baseline`, with a `# reason` line above its file's entry saying why
 # the hand-off cannot be removed.
 
-# reason: how often the default device has changed, raised on Windows' thread,
-# which may not wait, and read by the audio thread, whose pass may not lock.
-crates/verbatim-audio-wasapi/src/lib.rs: Defaults.changes
 crates/verbatim-audio/src/lib.rs: CondvarSignal.set
 crates/verbatim-audio/src/mixer/mod.rs: Shared.shutdown, Shared.underruns
 # reason: what the audio thread drops and whether it holds speech, stored by the
 # speech reducer's thread and read at each pass, which may not lock: a record in
 # the lane would be taken only behind all that a cut is to drop.
 crates/verbatim-audio/src/mixer/part_lane.rs: Controls.dropped, Controls.lowest, Controls.paused
+# reason: how often the default device has changed and the chosen one returned,
+# raised on Windows' thread, which may not wait, and read by the audio thread,
+# whose pass may not lock.
+crates/verbatim-audio/src/output.rs: OutputNotices.defaults, OutputNotices.returns
 crates/verbatim-audio/src/silent.rs: SilentWake.0
 crates/verbatim-audio/src/sound.rs: Sound.converted
 # reason: whether the tap is on, set by Core's thread and loaded by the audio

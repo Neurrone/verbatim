@@ -23,7 +23,7 @@ use super::part_lane::Controls;
 use super::records::{Outbound, Record};
 use super::state::Stream;
 use super::store::SourceState;
-use crate::{AudioDevice, AudioError, AudioSettings, AudioTap, Signal, Until};
+use crate::{AudioDevice, AudioError, AudioTap, Signal, Until};
 
 /// How much audio must be ready before a device that plays nothing, stopped or
 /// awake, is given it, unless the part whose audio plays next is already
@@ -38,7 +38,7 @@ const START_MS: u32 = 10;
 const PLAYING_WAIT: Duration = Duration::from_millis(100);
 
 /// The audio thread's wait while the device is stopped: until a producer, a cut,
-/// a pause or the default device's change wakes it, so idle the thread does not
+/// a pause or a notice of the output devices wakes it, so idle the thread does not
 /// wake to look. Awake, it waits as well for the awake time's end, and for nothing
 /// else.
 const IDLE_WAIT: Duration = Duration::MAX;
@@ -50,7 +50,7 @@ pub(crate) enum Pass {
     /// Recovers the open stream, which failed with the error.
     Failed(AudioError),
     /// Opens a stream, since something wants to play and none is open on the
-    /// default device.
+    /// device to play on.
     Open,
     /// Stops: the mixer is being dropped.
     Shutdown,
@@ -171,7 +171,9 @@ impl Queue {
 /// The audio thread's state, which nothing else reads or writes.
 pub(crate) struct AudioLoop {
     pub(crate) shared: Arc<Shared>,
-    pub(crate) settings: AudioSettings,
+    /// How long the device is kept awake once nothing is left to play
+    /// ([`AudioSettings::awake`](crate::AudioSettings::awake)).
+    pub(crate) awake: Duration,
     pub(crate) sources: Vec<SourceRun>,
     pub(crate) out: Producer<Outbound>,
     /// The delivery thread's event.
@@ -291,7 +293,7 @@ impl AudioLoop {
         ran: bool,
         at: Instant,
     ) -> Result<(), AudioError> {
-        let awake = self.settings.awake;
+        let awake = self.awake;
         match self.queue.device {
             Device::Awake { until, .. } if at >= until => {
                 device.stop();
@@ -325,7 +327,7 @@ impl AudioLoop {
     }
 
     /// Whether another stream is to be opened now, `at`, where `changed` says
-    /// that the default device has changed since the last was. Only for what
+    /// that the device asks for another ([`AudioDevice::needs_reopen`]). Only for what
     /// wants to play: an open stream is kept while nothing does, and one that
     /// failed is then waited for no longer.
     fn should_open(&mut self, changed: bool, at: Instant) -> bool {

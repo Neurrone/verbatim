@@ -8,7 +8,8 @@
 //! settings (milestone M4 item 9) are here too: whether new output is
 //! reported, and the flood policy's two limits. The keyboard's settings,
 //! which the hook reads, are here too, so the configuration and the hook
-//! share one declaration of each.
+//! share one declaration of each, and so is the output device, which the
+//! configuration and the audio thread share.
 
 use serde::{Deserialize, Serialize};
 
@@ -46,6 +47,44 @@ impl Default for VerbatimKeys {
             insert: true,
             numpad_insert: true,
             share_modifier: false,
+        }
+    }
+}
+
+/// The audio device that speech and sounds are played on, written as NVDA's
+/// `outputDevice` (`nvda/source/config/configSpec.py` 63): `default`, or the ID
+/// Windows gives an audio endpoint. An ID that names no device is no error: the
+/// default device is played on for as long as it names none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum OutputDevice {
+    /// Whichever device is Windows' default one, now and once that changes.
+    #[default]
+    Default,
+    /// The one of this ID, wherever it is there.
+    Chosen(String),
+}
+
+impl OutputDevice {
+    /// How the file writes the default device.
+    const DEFAULT: &str = "default";
+}
+
+impl From<String> for OutputDevice {
+    fn from(written: String) -> Self {
+        if written == Self::DEFAULT {
+            Self::Default
+        } else {
+            Self::Chosen(written)
+        }
+    }
+}
+
+impl From<OutputDevice> for String {
+    fn from(device: OutputDevice) -> Self {
+        match device {
+            OutputDevice::Default => OutputDevice::DEFAULT.to_owned(),
+            OutputDevice::Chosen(id) => id,
         }
     }
 }

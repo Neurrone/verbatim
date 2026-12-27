@@ -104,8 +104,8 @@ mod tests {
     use verbatim_test_log::{kinds, logged};
 
     use super::*;
-    use crate::AudioError;
     use crate::mixer::state::Change;
+    use crate::{AudioError, OpenedOn};
 
     /// An event whose wait fails.
     struct Failing;
@@ -136,7 +136,7 @@ mod tests {
         let (audio, ring) = RingBuffer::<Outbound>::new(4);
         let (mut reports, device) = RingBuffer::new(8);
         for report in [
-            DeviceReport::Changed(Change::Opened(NonZeroU32::MIN)),
+            DeviceReport::Changed(Change::Opened(NonZeroU32::MIN, OpenedOn::Default)),
             DeviceReport::Changed(Change::Closed("unplugged".to_owned())),
             DeviceReport::Changed(Change::Unplayed("invalidated".to_owned())),
             DeviceReport::Stalled {

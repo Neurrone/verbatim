@@ -53,6 +53,7 @@
 mod convert;
 mod mixer;
 mod numbers;
+mod output;
 mod silent;
 mod sound;
 mod wav;
@@ -62,11 +63,14 @@ use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
+use verbatim_model::OutputDevice;
+
 pub use mixer::{
     AudioTap, Lane, Mixer, MixerBuilder, NotPushed, OutputGeneration, PartControl, PartLane,
     PassRecorder, Played, PlayedListener, RING, RoomNumber, SoundEnded, SoundListener, SourceKey,
     records_of,
 };
+pub use output::{LastOpen, OpenedOn, OutputNotices};
 pub use silent::{SilentDevice, SilentWake};
 pub use sound::{Sound, SoundId};
 pub use wav::{SoundClosed, SoundRecorder};
@@ -130,8 +134,10 @@ pub const MIX: PcmFormat = PcmFormat {
 pub const DEVICE_QUEUE_MS: u32 = 80;
 
 /// What the audio thread is made with and never asks again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AudioSettings {
+    /// The device it plays on, which its [`AudioDevice`] is made for.
+    pub output: OutputDevice,
     /// How long the device is kept awake once nothing is left to play: its
     /// stream stays started and is given nothing. Zero stops it at once.
     pub awake: Duration,
@@ -264,8 +270,8 @@ pub trait DeviceEvents: Send + Sync {
 /// [`write`](Self::write), and learns how far playback has got from how
 /// many of the frames it wrote are no longer queued.
 pub trait AudioDevice {
-    /// Opens a stream in the mixer's format on the default device, letting go of
-    /// the one before, and returns how many frames its buffer holds. Nothing is
+    /// Opens a stream in the mixer's format on the device it was made for, or on the
+    /// default one while that is not there, letting go of the one before, and returns how many frames its buffer holds. Nothing is
     /// queued after opening, and playback is stopped. The audio thread opens one
     /// only when something wants to play, and never again for the same.
     ///
@@ -309,12 +315,21 @@ pub trait AudioDevice {
     /// thread panics, so that Core is started again.
     fn wait(&mut self, until: Until, timeout: Duration) -> Result<(), AudioError>;
 
-    /// Whether the system's default output device has changed since the last
-    /// [`open`](Self::open) began, so that another should be opened for what
-    /// plays. A change ends any [`wait`](Self::wait) by the waker, since the
-    /// mixer may be waiting for it with no stream open. `false` by default.
+    /// Whether another stream should be opened for what plays, since the device
+    /// to play on may be another than at the last [`open`](Self::open): the
+    /// default device has changed and that was opened, or the chosen one has
+    /// returned ([`OutputNotices::asks_for_another`]). Such a notice ends any
+    /// [`wait`](Self::wait) by the waker, since the mixer may be waiting for it
+    /// with no stream open. `false` by default.
     fn needs_reopen(&self) -> bool {
         false
+    }
+
+    /// Which device the last [`open`](Self::open) that succeeded was on, for the
+    /// log and the recording alone. By default the default one, for a device that
+    /// is the only one.
+    fn opened_on(&self) -> OpenedOn {
+        OpenedOn::Default
     }
 
     /// Where the device's own clock has got to, while it plays, for a

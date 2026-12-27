@@ -18,13 +18,14 @@
 //! knows that there is a device. Its stream is one value that thread owns,
 //! `state::Stream`: closed, fresh, used or reopening. One is opened when a source
 //! wants to play, that is, when it is not paused and holds a part or a
-//! sound, and none is open, or the default device has changed since it was
+//! sound, and none is open, or the device asks for another: the default one
+//! has changed and is played on, or the chosen one has returned
 //! (`run.rs`, `should_open`); never while idle, nor at the start. An open is tried
 //! once: when it fails, or its stream does before it has played a frame, all that
 //! wanted to play is lost, with no mark reached, and what stands in the
 //! lanes with it, so that nothing seems heard that was not and nothing is heard
 //! late; the next thing said tries again. A stream that fails while it plays is
-//! followed by one more, opened when the default device changes or 200 ms after,
+//! followed by one more, opened when the device asks for another or 200 ms after,
 //! and what had not been heard goes on there (`recover.rs`). What is paused wants
 //! nothing, so it is kept through all of this. Silence never stands for the
 //! device. With nothing left to play the stream stays

@@ -6,6 +6,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use verbatim_audio::{ClockReading, Played, Until};
+use verbatim_model::OutputDevice;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 
@@ -20,9 +21,9 @@ const LONG: Duration = Duration::from_hours(1);
 /// Over before a test has done anything else.
 const SHORT: Duration = Duration::from_millis(1);
 
-/// A device whose part 1 was heard whole, and which has nothing to play since.
-fn quiet(awake: Duration) -> Harness {
-    let mut harness = harness_awake(clockless(), awake);
+/// `device`, whose part 1 was heard whole, and which has nothing to play since.
+fn quiet(device: ManualDevice, awake: Duration) -> Harness {
+    let mut harness = harness_awake(device, awake);
     harness.say(1, 10);
     harness.play(10);
     assert_eq!([harness.next(), harness.next()], [started(1), finished(1)]);
@@ -32,14 +33,24 @@ fn quiet(awake: Duration) -> Harness {
 
 /// A device kept awake.
 fn awake() -> Harness {
-    let harness = quiet(LONG);
+    awake_on(clockless())
+}
+
+/// `device` kept awake.
+pub(super) fn awake_on(device: ManualDevice) -> Harness {
+    let harness = quiet(device, LONG);
     assert_eq!((harness.playing(), harness.stops()), (true, 0));
     harness
 }
 
 /// A device that has fallen asleep.
 fn asleep() -> Harness {
-    let harness = quiet(SHORT);
+    asleep_on(clockless())
+}
+
+/// `device` once it has fallen asleep.
+pub(super) fn asleep_on(device: ManualDevice) -> Harness {
+    let harness = quiet(device, SHORT);
     harness
         .device
         .wait_until("it stops once its time is over", |state| {
@@ -52,7 +63,12 @@ fn asleep() -> Harness {
 /// Four frames of part 1's twenty have played, a mark at their end, on a device
 /// that is kept awake once they all have.
 fn running() -> Harness {
-    let mut harness = harness_awake(clockless(), LONG);
+    running_on(clockless())
+}
+
+/// The same on `device`.
+pub(super) fn running_on(device: ManualDevice) -> Harness {
+    let mut harness = harness_awake(device, LONG);
     harness.register(1);
     harness.audio(1, 20, 1_000);
     harness.mark(1, 1);
@@ -64,7 +80,7 @@ fn running() -> Harness {
 }
 
 /// The rest of [`running`]'s part is heard, and the device is awake after it.
-fn the_rest_is_heard(harness: &mut Harness) {
+pub(super) fn the_rest_is_heard(harness: &mut Harness) {
     harness.play(16);
     assert_eq!(
         [harness.next(), harness.next()],
@@ -75,7 +91,7 @@ fn the_rest_is_heard(harness: &mut Harness) {
 }
 
 impl Harness {
-    fn playing(&self) -> bool {
+    pub(super) fn playing(&self) -> bool {
         self.device.state.0.lock().unwrap().stream == Stream::Started
     }
 
@@ -127,7 +143,10 @@ fn a_device_falls_asleep_once_when_its_time_is_over() {
             generation: std::num::NonZeroU32::MIN,
         })
         .unwrap();
-        let settings = verbatim_audio::AudioSettings { awake };
+        let settings = verbatim_audio::AudioSettings {
+            output: OutputDevice::Default,
+            awake,
+        };
         let mut harness = harness_of(clockless(), None, Some(memory.recorder), settings);
         harness.say(1, 10);
         harness.play(10);
@@ -303,19 +322,25 @@ fn a_loss_in_each_state() {
     assert_eq!(harness.device.opens(), 2);
 
     for mut harness in [awake(), asleep()] {
-        let waits = usize::try_from(harness.device.waits()).unwrap();
         harness.device.fail.store(true, Ordering::SeqCst);
-        harness.is_heard(2);
+        is_heard_with_no_wait_to_open(&mut harness);
         assert_eq!(harness.device.opens(), 2);
-        let state = harness.device.state.0.lock().unwrap();
-        let reopening = |(until, limit): &&(Until, Duration)| {
-            *until == Until::Woken && !limit.is_zero() && *limit <= Duration::from_millis(200)
-        };
-        // One that sleeps again at once has waits as short as its time.
-        let waited = state.wait_limits[waits..].iter().filter(reopening);
-        let waited: Vec<_> = waited.filter(|(_, limit)| *limit > SHORT).collect();
-        assert_eq!(waited, Vec::<&(Until, Duration)>::new());
     }
+}
+
+/// Part 2 is heard whole, and the audio thread has not waited for a time to open a
+/// stream for it.
+pub(super) fn is_heard_with_no_wait_to_open(harness: &mut Harness) {
+    let waits = usize::try_from(harness.device.waits()).unwrap();
+    harness.is_heard(2);
+    let state = harness.device.state.0.lock().unwrap();
+    let reopening = |(until, limit): &&(Until, Duration)| {
+        *until == Until::Woken && !limit.is_zero() && *limit <= Duration::from_millis(200)
+    };
+    // One that sleeps again at once has waits as short as its time.
+    let waited = state.wait_limits[waits..].iter().filter(reopening);
+    let waited: Vec<_> = waited.filter(|(_, limit)| *limit > SHORT).collect();
+    assert_eq!(waited, Vec::<&(Until, Duration)>::new());
 }
 
 /// A new default takes over from a device that plays; one that is awake goes on

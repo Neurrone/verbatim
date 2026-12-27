@@ -21,6 +21,7 @@
 
 mod absent;
 mod awake;
+mod chosen;
 mod devices;
 mod parts;
 mod rig;
@@ -239,7 +240,8 @@ fn the_devices_opening_and_each_pass_that_wrote_are_recorded() {
         first,
         &(
             "device",
-            r#"{"what":"opened","item":{"at":7,"state":{"buffer":10}}}"#.to_owned()
+            r#"{"what":"opened","item":{"at":7,"state":{"buffer":10,"on":"the default device"}}}"#
+                .to_owned()
         )
     );
     let mut frames = 0;

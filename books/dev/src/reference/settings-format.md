@@ -92,6 +92,12 @@
   section: a value a synthesizer refuses is logged, and the file keeps it.
 - `AudioConfig`: the `[audio]` section, for the sounds Verbatim plays and the
   audio device.
+  `output_device`, an `OutputDevice`, is the device that speech and sounds are
+  played on, as NVDA's "Audio output device": `default`, or the ID Windows gives
+  an output device, such as
+  `{0.0.0.00000000}.{2f3b1c8e-0d4a-4b7e-9a61-5c0e7d1f2a34}`. While the ID names
+  no device that is there, the default one is played on, with no warning. It is
+  read as Verbatim starts.
   `sound_volume`, a `SoundVolume`, is their volume relative to speech, from
   0 to 100, 100 by default. Speech has no volume here: each synthesizer has
   its own, among its settings, and no volume is over both. A `sound_volume`
