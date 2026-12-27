@@ -8,6 +8,16 @@ Rules: [Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md),
 
 - [ ] Before any other work here starts: Dickson rules on each difference from NVDA still marked **Pending** in [alerts](../parity/alerts.md), [backends](../parity/backends.md) and [changes-and-selection](../parity/changes-and-selection.md), shown to him with what each reader says (Dickson, 2026-12-27).
 
+### One place for each fact
+
+So that a new fact read from an application changes few files. The first two come before the corrections are moved, the rest after them:
+
+- [ ] The reader rules' `WindowFacts` becomes `WindowNow`, the one description of a window as read, holding the protocol's own type for each fact.
+- [ ] One file for each fact with a rule of its own in `verbatim-reader-rules-rewrite`: a row declares a property, and a rule's file holds its reads for each API and its tests. The compiler refuses a rule that leaves an API out by oversight, and only a row can make a rule's id.
+- [ ] A table of plain property reads for each API in the real-API matrix, in place of a file for each, and mockapp's plain answers from its fixture, typed by the property's row. Each cell keeps a named test. Tests of the matrix that repeat another's check merge then.
+- [ ] One macro writes what `verbatim-live` only passes on to Windows' APIs.
+- [ ] What every event carries (its time and trace) is one value, and so is the head of every request (its number, trace and deadline).
+
 ### Rules for corrections
 
 Built first, so that this phase's corrections for applications and UI frameworks are written once, as built-in extensions. The format and its meaning are in [the rules of extensions](../design/extension-rules.md); NVDA's corrections written in it, none of them tried in its program, are in [their own folder](../porting/rules/readme.md).
