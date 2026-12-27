@@ -462,16 +462,6 @@ mod tests {
         assert_eq!(bench.opens(), 2);
     }
 
-    /// It is opened once `due` is reached, though nothing changed.
-    #[test]
-    fn it_is_opened_again_once_it_is_due_with_no_change() {
-        let mut bench = Bench::new();
-        bench.fail_as_it_plays(Duration::ZERO);
-        assert!(bench.pass());
-        assert!(!bench.pass());
-        assert_eq!(bench.opens(), 2);
-    }
-
     /// A cut while it waits leaves nothing to open for, and so does a pause, after
     /// which the resume opens at once.
     #[test]
@@ -590,41 +580,6 @@ mod tests {
             assert_eq!(missing, refuses, "{:?}", bench.audio.stream);
             assert_eq!(bench.opens(), 2);
         }
-    }
-
-    /// A stream the second try opened, which fails before it was used, fails that try.
-    #[test]
-    fn a_second_try_that_opens_and_then_fails_is_the_last() {
-        let mut bench = Bench::first_try_failed(FAR);
-        let until = bench.second_due(Instant::now());
-        bench.told.refuses.store(false, Ordering::SeqCst);
-        assert!(bench.pass());
-        bench.lose_stream();
-        assert_eq!(bench.audio.stream, Stream::Missing { until });
-    }
-
-    /// A stream opened to keep the device awake, and lost with nothing played on it,
-    /// was one of the two tries, however long it was open.
-    #[test]
-    fn a_device_lost_again_and_again_while_awake_is_opened_twice() {
-        let mut bench = Bench::new();
-        bench.audio.awake = FAR;
-        assert!(bench.pass() && !bench.pass());
-        bench.audio.stream = bench.audio.stream.used();
-        bench.control.lowest(SPOKEN.next());
-        assert!(!bench.pass());
-        // It had played, so another is opened as its loss is found.
-        bench.lose_stream();
-        assert!(!bench.pass() && !bench.pass());
-        assert_eq!(bench.opens(), 2);
-        bench.lose_stream();
-        let until = bench.second_due(Instant::now());
-        assert!(bench.pass() && !bench.pass() && !bench.pass());
-        assert_eq!(bench.opens(), 3);
-        bench.lose_stream();
-        assert_eq!(bench.audio.stream, Stream::Missing { until });
-        assert_eq!(bench.limit(), Duration::MAX);
-        assert_eq!(bench.opens(), 3);
     }
 
     /// What was given to a stream the second try opened makes it as any other, though

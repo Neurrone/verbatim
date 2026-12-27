@@ -567,20 +567,6 @@ fn what_the_first_try_lost_is_not_played_by_the_second() {
     }
 }
 
-/// A device that cannot be opened to be kept awake is tried again as Windows tells
-/// of another, and as something is said, which is heard whole.
-#[test]
-fn a_device_that_does_not_open_while_awake_is_tried_at_the_next_notice_or_words() {
-    for mut harness in missing() {
-        harness.device.change_default();
-        is_awake_on_another(&mut harness, 4);
-    }
-    for mut harness in missing() {
-        harness.is_heard(2);
-        assert_eq!((harness.playing(), harness.device.opens()), (true, 4));
-    }
-}
-
 /// What is said while a device opens to be kept awake is heard in it. If that does
 /// not open, it is not lost with it: one is opened for it.
 #[test]

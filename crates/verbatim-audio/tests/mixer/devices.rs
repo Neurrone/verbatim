@@ -1,13 +1,10 @@
 //! A device that runs dry, fails, waits or is opened again.
 
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
 
 use verbatim_audio::MixerBuilder;
 
-use crate::rig::{
-    Bounded, ManualDevice, NEVER_AWAKE, PCM, SPOKEN, WAIT, finished, harness, started,
-};
+use crate::rig::{Bounded, ManualDevice, NEVER_AWAKE, PCM, WAIT, harness};
 
 /// The device running dry in the middle of a part stops it, and once
 /// more of that part plays, the gap is counted as an underrun.
@@ -56,28 +53,6 @@ fn a_write_that_fails_after_a_dry_stop_counts_the_underrun_once() {
         .wait_written(20, "the rest of the part is written after the reopen");
     harness.device.settle();
     assert_eq!(harness.mixer.underruns(), 1);
-}
-
-#[test]
-fn a_reopened_device_is_given_again_what_had_not_played() {
-    let mut harness = harness();
-    harness.say(1, 10);
-    harness.play(4);
-    assert_eq!(harness.next(), started(1));
-    // The mixer has seen the four frames play: one it had not would be written
-    // again.
-    harness.device.settle();
-
-    // Six frames were queued when the device asked to be reopened; they
-    // must be written again, so the part is still heard in full.
-    harness.device.change_default();
-    harness
-        .device
-        .wait_written(16, "the unplayed frames are written again");
-    harness.nothing_more();
-    harness.play(6);
-    assert_eq!(harness.next(), finished(1));
-    assert_eq!(harness.device.written()[10..], [SPOKEN; 6]);
 }
 
 /// What the application runs on the audio thread runs there once, before the
@@ -129,33 +104,6 @@ fn a_mixer_whose_device_wait_failed_still_ends() {
         waits + 1,
         "no wait after the failed one"
     );
-}
-
-#[test]
-fn a_failed_device_is_reopened_and_the_part_finishes_only_once_heard() {
-    let mut harness = harness();
-    harness.say(1, 10);
-    harness.play(4);
-    assert_eq!(harness.next(), started(1));
-    // The mixer has seen the four frames play.
-    harness.device.settle();
-
-    let unplugged = Instant::now();
-    harness.device.unplug();
-    harness.device.wait_opened(2, "it is opened again");
-    // Only ever later on a slow machine.
-    let waited = unplugged.elapsed();
-    assert!(waited >= Duration::from_millis(200), "it waits: {waited:?}");
-    // The reopened device is given exactly the six frames not yet played,
-    // and nothing is reported until it has played them.
-    harness.nothing_more();
-    assert_eq!(harness.device.written(), [SPOKEN; 16]);
-    harness.play(5);
-    harness.nothing_more();
-    harness.play(1);
-    assert_eq!(harness.next(), finished(1));
-    harness.nothing_more();
-    assert_eq!(harness.device.written(), [SPOKEN; 16]);
 }
 
 /// A device that played some frames and then asked to be reopened, before

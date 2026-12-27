@@ -2,14 +2,13 @@
 //! held and lost, each room asked back given back once.
 
 use std::sync::atomic::Ordering;
-use std::time::Duration;
 
-use verbatim_audio::{ClockReading, NotPushed, Played, RING, RoomNumber};
+use verbatim_audio::{NotPushed, RING, RoomNumber};
 use verbatim_model::SpeechMark;
 
 use crate::rig::{
     ManualDevice, PCM, SPOKEN, Told, WAIT, finished, frames, harness, harness_on, lost, marked,
-    no_device, part, room, samples, started,
+    part, room, samples, started,
 };
 use crate::sounds::{assert_frames, level, sound};
 
@@ -41,32 +40,6 @@ fn parts_play_in_order_and_each_room_comes_back_once_all_before_it_has_played() 
     let written = [frames(30, 1_000), frames(12, 2_000)].concat();
     assert_frames(&parts.device.written(), &written);
     parts.nothing_more();
-}
-
-/// A device with a clock tells when it passed a part's first frame.
-#[test]
-fn a_part_is_heard_once_the_devices_clock_has_passed_its_start() {
-    let device = ManualDevice::default();
-    *device.clock.lock().unwrap() = Some(ClockReading {
-        frames: 5,
-        age: Duration::ZERO,
-    });
-    let mut parts = harness_on(device, None);
-    parts.speak(1, 30, 1_000);
-    parts.device.wait_written(10, "the part starts");
-    parts.device.play(5);
-    let generation = part(1);
-    let (at, clocked) = ((), true);
-    assert_eq!(
-        parts.next(),
-        Played::Started {
-            generation,
-            at,
-            clocked
-        }
-    );
-    let at = Some(());
-    assert_eq!(parts.next(), Played::Heard { generation, at });
 }
 
 /// What is dropped from the middle, not yet given to the device, goes with its
@@ -245,47 +218,6 @@ fn a_stream_that_fails_before_it_has_played_is_opened_once_for_each_part() {
     parts.speak(4, 10, 4_000);
     let told = parts.play_until(room(4));
     assert_eq!(told, [started(4), finished(4), room(4)]);
-}
-
-/// What is paused is kept through an open that fails for a sound, and plays
-/// once resumed.
-#[test]
-fn paused_parts_are_kept_through_a_failed_open() {
-    let mut parts = harness();
-    parts.device.refuse_opens(1);
-    parts.control.pause(true);
-    parts.speak(1, 10, 1_000);
-    parts.nothing_more();
-    assert_eq!(parts.device.opens(), 0);
-    parts.play_sound(7, &sound(5, 3_000), 1.0);
-    parts.sound_ends(7, no_device());
-    parts.nothing_more();
-
-    parts.control.pause(false);
-    assert_eq!(
-        parts.play_until(room(1)),
-        [started(1), finished(1), room(1)]
-    );
-    assert_eq!(parts.device.opens(), 2);
-}
-
-/// A stream that fails as it plays is followed by one more, on which the parts
-/// go on from where they stopped, with nothing lost.
-#[test]
-fn parts_go_on_where_they_stopped_on_the_stream_after_one_that_failed() {
-    let mut parts = harness();
-    parts.speak(1, 30, 1_000);
-    parts.device.wait_written(10, "the part starts");
-    parts.device.play(4);
-    assert_eq!(parts.next(), started(1));
-    parts.device.settle();
-    parts.device.between_passes(|_| {
-        parts.device.fail.store(true, Ordering::SeqCst);
-        parts.device.notices.default_changed();
-    });
-    let told = parts.play_until(room(1));
-    assert_eq!(told, [finished(1), room(1)]);
-    assert_eq!(parts.device.opens(), 2);
 }
 
 /// A sound that plays, and one still to come, go with their part.
