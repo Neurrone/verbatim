@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::Value;
-use verbatim_core_shell_logic::speech::UNPLAYED;
+use verbatim_core_shell_logic::speech::{CUT, END, FAILED, SOUND, START, UNPLAYED};
 use verbatim_model::UtteranceId;
 use verbatim_recording::line::{Kind, Line, Sent};
 use verbatim_speech::SpeechSequence;
@@ -88,13 +88,13 @@ pub(crate) fn unlike(process: &Process) -> Vec<String> {
                 | Told::DropStaleSpeech(IgnoredAny) => {}
             })
         } else if let Kind::Speech(speech) = &line.kind
-            && ["start", "end", "cut", "failed"].contains(&&*speech.what)
+            && [START, END, CUT, FAILED].contains(&&*speech.what)
         {
             serde_json::from_str(speech.item.text()).map(|of: OfUtterance| {
                 let Some(at) = places.get(&of.utterance).copied() else {
                     return;
                 };
-                if speech.what == "start" {
+                if speech.what == START {
                     heard.insert(at);
                 } else if let Some((_, ended)) = handed.get_mut(at) {
                     *ended = true;
@@ -165,7 +165,7 @@ fn unplayed(process: &Process) -> Vec<String> {
             }
         };
         let played = if let Kind::Speech(speech) = &next.kind
-            && speech.what == "sound"
+            && speech.what == SOUND
         {
             match serde_json::from_str::<Sounded>(speech.item.text()) {
                 Ok(sounded) => sounded.indication == sounding.indication,

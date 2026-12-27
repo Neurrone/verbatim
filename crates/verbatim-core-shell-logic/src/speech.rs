@@ -150,7 +150,7 @@ fn core<O: Outside>(outside: &mut O, told: ToCore, by: &impl Hands) {
 fn line(told: &ToPlane) -> Result<Recorded, serde_json::Error> {
     match told {
         ToPlane::Started { utterance, at, .. } => {
-            Recorded::of("start", &json!({"utterance": utterance, "at": at.0}))
+            Recorded::of(START, &json!({"utterance": utterance, "at": at.0}))
         }
         ToPlane::Ended {
             utterance,
@@ -159,9 +159,9 @@ fn line(told: &ToPlane) -> Result<Recorded, serde_json::Error> {
             ..
         } => {
             let what = match ending {
-                UtteranceEnding::Completed => "end",
-                UtteranceEnding::Cancelled => "cut",
-                UtteranceEnding::Failed(_) => "failed",
+                UtteranceEnding::Completed => END,
+                UtteranceEnding::Cancelled => CUT,
+                UtteranceEnding::Failed(_) => FAILED,
             };
             let line = json!({"utterance": utterance, "ending": ending, "at": at.0});
             Recorded::of(what, &line)
@@ -187,6 +187,30 @@ fn line(told: &ToPlane) -> Result<Recorded, serde_json::Error> {
 /// time the reducer's timer was due, which had not been stepped: its content is
 /// that time.
 pub const OVERDUE: &str = "overdue";
+
+/// What the `speech` line says that tells that an utterance began to be heard.
+pub const START: &str = "start";
+
+/// What the `speech` line says that tells that an utterance was heard to its end.
+pub const END: &str = "end";
+
+/// What the `speech` line says that tells that an utterance was cut off.
+pub const CUT: &str = "cut";
+
+/// What the `speech` line says that tells that an utterance failed.
+pub const FAILED: &str = "failed";
+
+/// What the `speech` line says that tells that the mixer took an event's sound,
+/// which only Core's shell says.
+pub const SOUND: &str = "sound";
+
+/// What the `speech` line says that tells that a synthesizer host's process
+/// started, which only Core's shell says.
+pub const HOST_STARTED: &str = "host_started";
+
+/// What the `speech` line says that tells that a synthesizer host's process ended,
+/// which only Core's shell says.
+pub const HOST_ENDED: &str = "host_ended";
 
 /// What the `speech` line says that tells that a sound was not played, which only
 /// the mixer says.

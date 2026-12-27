@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use std::fmt::{self, Display};
 
 use serde::Deserialize;
+use verbatim_core_shell_logic::speech::{CUT, END, FAILED, SOUND};
 use verbatim_model::UtteranceEnding;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Kind, Recorded};
@@ -286,7 +287,7 @@ fn said(folder: &Folder) -> Result<Vec<(u64, Said)>, Unheard> {
                 why: error.to_string(),
             };
             match &*speech.what {
-                "end" | "cut" | "failed" => {
+                END | CUT | FAILED => {
                     let Ended {
                         utterance,
                         ending: ended,
@@ -298,7 +299,7 @@ fn said(folder: &Folder) -> Result<Vec<(u64, Said)>, Unheard> {
                         *ending = Some(ended);
                     }
                 }
-                "sound" => {
+                SOUND => {
                     let Sounded { indication, at } = item(speech).map_err(unread)?;
                     said.push((at, Said::Sound(indication)));
                 }

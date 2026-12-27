@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 use verbatim_core_shell_logic::not_ended::{Child, NotEnded};
+use verbatim_core_shell_logic::speech;
 use verbatim_live::core_shell::door::hosts::{ChildEnds, ChildSpec, Contained, ExitRead, launch};
 use verbatim_live::core_shell::door::launch::{End, Flow, pipe};
 use verbatim_live::core_shell::door::link::Poster;
@@ -177,7 +178,7 @@ impl HostChildren {
             ends,
         } = launched;
         let line = json!({"synth": synthesizer, "pid": contained.pid, "host": host});
-        self.line("host_started", &line);
+        self.line(speech::HOST_STARTED, &line);
         self.held.insert(
             host,
             Held {
@@ -261,7 +262,7 @@ impl HostChildren {
         let pid = held.contained.pid;
         let line =
             json!({"synth": held.synthesizer, "pid": pid, "host": host, "code": code, "why": why});
-        self.line("host_ended", &line);
+        self.line(speech::HOST_ENDED, &line);
         self.tell(ToSpeech::Exited { host, code });
     }
 

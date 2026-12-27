@@ -106,7 +106,7 @@ impl Lines {
     /// Tells that the mixer took an event's sound, of `indication`, at `at`.
     pub(super) fn sound(&self, indication: &str, at: ToldAt, to: &dyn Told) {
         let line = json!({"indication": indication, "at": at.micros()});
-        self.observe(|| Recorded::of("sound", &line));
+        self.observe(|| Recorded::of(speech::SOUND, &line));
         to.broadcast(Broadcast::sound(indication.to_owned(), at));
     }
 }

@@ -9,7 +9,9 @@ use std::num::{NonZeroU32, NonZeroU64};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use verbatim_core_shell_logic::not_ended::{Child, NotEnded};
-use verbatim_core_shell_logic::speech::{AUDIO_DROPPED, DroppedAudio, UNPLAYED};
+use verbatim_core_shell_logic::speech::{
+    AUDIO_DROPPED, DroppedAudio, HOST_ENDED, HOST_STARTED, UNPLAYED,
+};
 use verbatim_model::UtteranceId;
 use verbatim_protocol::peer::end::{CoreEnd, CoreExit};
 use verbatim_recording::date::civil;
@@ -270,12 +272,12 @@ fn of_speech(speech: &Recorded, core: &str) -> Read {
                 Some(format!("{of}, {}, {long}", counted(pieces, "piece"))),
             )
         }
-        "host_started" => {
+        HOST_STARTED => {
             let Host { synth, pid, host } = read(speech)?;
             let what = format!("{core} started synthesizer host {}, for {synth}", host.0);
             Told::once(what, Some(format!("Process {pid}")))
         }
-        "host_ended" => {
+        HOST_ENDED => {
             let Host { synth, pid, host } = read(speech)?;
             let HostEnd { code, why } = read(speech)?;
             let code = code.map_or_else(

@@ -119,7 +119,7 @@ fn log(steps: &[Step]) -> Process {
                 at: Time(1),
             }),
             Heard(id) => Carrier::<carrier::Speech>::of(recorder)
-                .observe(|| Recorded::of("end", &json!({"utterance": id})).map(Observed::Speech)),
+                .observe(|| Recorded::of(END, &json!({"utterance": id})).map(Observed::Speech)),
             Handed(route, item) => {
                 let item: Value = serde_json::from_str(item).unwrap();
                 let sent = recorder.send(route, item);
@@ -317,9 +317,9 @@ fn a_line_that_does_not_read_is_found() {
         Handed(Route::SpeechInbox, r#"{"Played": {"Mark": {"mark": 1}}}"#),
         Handed(Route::SpeechInbox, r#"{"Played": {"Reached": {}}}"#),
         Handed(Route::SpeechInbox, r#"{"Playing": {}}"#),
-        Wrote("end", r#"{"id": 1}"#),
-        Wrote("cut", r#"{"utterance": "one"}"#),
-        Wrote("failed", "null"),
+        Wrote(END, r#"{"id": 1}"#),
+        Wrote(CUT, r#"{"utterance": "one"}"#),
+        Wrote(FAILED, "null"),
     ];
     let mut missed = Vec::new();
     for step in wrong {

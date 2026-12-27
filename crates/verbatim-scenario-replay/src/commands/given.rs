@@ -12,13 +12,16 @@
 //!   parts may be missing.
 //! - **A line that does not read** is found, and never passed over: each message is
 //!   read as one of those its route carries, by name, so that a name or a content
-//!   that changed cannot make the check do less.
+//!   that changed cannot make the check do less. Of the `speech` lines, those that
+//!   tell of an utterance's end are read, by the names their writer has for them,
+//!   and one of any other name is passed over.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use serde::Deserialize;
 use serde::de::IgnoredAny;
+use verbatim_core_shell_logic::speech::{CUT, END, FAILED};
 use verbatim_model::{SpeechMark, TraceId, UtteranceId};
 use verbatim_recording::line::{Kind, Recorded, Sent, Take};
 use verbatim_speech::hosting::ToHost;
@@ -353,9 +356,9 @@ impl Reading {
 
     /// Speech wrote `speech` of what it did.
     fn observed(&mut self, speech: &Recorded) -> Result<(), serde_json::Error> {
-        if ["end", "cut", "failed"].contains(&&*speech.what) {
+        if [END, CUT, FAILED].contains(&&*speech.what) {
             let ended: OfUtterance = serde_json::from_str(speech.item.text())?;
-            self.ended(ended.utterance, speech.what == "end");
+            self.ended(ended.utterance, speech.what == END);
         }
         Ok(())
     }

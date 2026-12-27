@@ -10,7 +10,7 @@ use verbatim_config::{
     Indication, IndicationSetting, Presentation, SoundSettings, SoundSource, SpellingConfig, Theme,
     ThemeOptions,
 };
-use verbatim_core_shell_logic::speech::UNPLAYED;
+use verbatim_core_shell_logic::speech::{CUT, END, FAILED, SOUND, START, UNPLAYED};
 use verbatim_model::{
     Earcon, KeySeq, Role, SegmentContent, TraceId, UtteranceId, UtteranceSegment,
 };
@@ -139,7 +139,7 @@ fn recorded(steps: &[Step]) -> Log {
             ),
             Played(indication) => {
                 let played = json!({"indication": indication});
-                lines.observe(|| Recorded::of("sound", &played).map(Observed::Speech));
+                lines.observe(|| Recorded::of(SOUND, &played).map(Observed::Speech));
             }
             Unplayed(number) => {
                 let unplayed = json!({
@@ -166,27 +166,27 @@ fn recorded(steps: &[Step]) -> Log {
 /// from a synthesizer.
 #[test]
 fn an_utterance_with_no_end_or_no_synthesizer_is_noticed() {
-    let first = [Said(1), Said(2), Given(1), Was("start", 1)];
+    let first = [Said(1), Said(2), Given(1), Was(START, 1)];
     let after = |then: &[Step]| log(&[&first, then].concat());
     // The second is given again, as to a host started after the first ended.
     let sound: [&[Step]; 3] = [
         &[
-            Was("end", 1),
+            Was(END, 1),
             Given(2),
             Dropped,
             Given(2),
-            Was("start", 2),
-            Was("failed", 2),
+            Was(START, 2),
+            Was(FAILED, 2),
         ],
-        &[Was("cut", 1), Was("cut", 2)],
+        &[Was(CUT, 1), Was(CUT, 2)],
         &[],
     ];
     for then in sound {
         assert_eq!(after(then), Vec::<String>::new());
     }
     let differing: [(&str, &[Step]); 2] = [
-        ("1 never ended", &[Given(2), Was("start", 2)]),
-        ("2 was heard, but", &[Was("end", 1), Was("end", 2)]),
+        ("1 never ended", &[Given(2), Was(START, 2)]),
+        ("2 was heard, but", &[Was(END, 1), Was(END, 2)]),
     ];
     for (what, then) in differing {
         let found = after(then);
@@ -205,7 +205,7 @@ fn a_sound_reported_and_not_played_is_noticed() {
         &[Started, Played("start"), Started, Unplayed(1), Said(1)],
         &[Started, Said(1), Unplayed(0)],
         &[Said(1), Started],
-        &[Started, Played("start"), Was("cut", 1)],
+        &[Started, Played("start"), Was(CUT, 1)],
     ];
     for steps in sound {
         assert_eq!(log(steps), Vec::<String>::new());
@@ -234,11 +234,11 @@ fn a_line_that_does_not_read_is_found_once() {
         r#"{"Sound": {"sound": {"id": 1, "indication": "start"}}}"#,
     );
     let wrong: [&[Step]; 12] = [
-        &[Wrote("start", r#"{"id": 1}"#)],
-        &[Wrote("start", r#"{"utterance": "one"}"#)],
-        &[Wrote("end", r#"{"id": 1}"#)],
-        &[Wrote("cut", "null")],
-        &[Wrote("failed", "[]")],
+        &[Wrote(START, r#"{"id": 1}"#)],
+        &[Wrote(START, r#"{"utterance": "one"}"#)],
+        &[Wrote(END, r#"{"id": 1}"#)],
+        &[Wrote(CUT, "null")],
+        &[Wrote(FAILED, "[]")],
         &[Wrote(UNPLAYED, r#"{"id": 1}"#)],
         &[Handed(Route::ToSpeech, r#"{"Say": {"utterance": {}}}"#)],
         &[Handed(Route::ToSpeech, r#"{"Speak": {}}"#)],
@@ -251,7 +251,7 @@ fn a_line_that_does_not_read_is_found_once() {
             Handed(Route::CoreSound, r#"{"Sound": {"sound": {"id": 1}}}"#),
             Said(1),
         ],
-        &[Wrote("sound", r#"{"which": "start"}"#)],
+        &[Wrote(SOUND, r#"{"which": "start"}"#)],
     ];
     let mut missed = Vec::new();
     for steps in wrong {
@@ -261,7 +261,7 @@ fn a_line_that_does_not_read_is_found_once() {
         let item: Value = serde_json::from_str(item).unwrap();
         // What was played is read only of the line after an event's.
         let steps = [&[EVENT][..], steps].concat();
-        let steps = if matches!(steps[1], Wrote("sound", _)) {
+        let steps = if matches!(steps[1], Wrote(SOUND, _)) {
             &steps[..]
         } else {
             &steps[1..]
@@ -290,7 +290,7 @@ fn a_line_that_does_not_read_is_found_once() {
 fn a_line_before_what_a_log_lacks_is_read() {
     let mut log = recorded(&[
         Handed(Route::ToSpeech, r#"{"Speak": {}}"#),
-        Wrote("end", r#"{"id": 1}"#),
+        Wrote(END, r#"{"id": 1}"#),
     ]);
     let last = log.lines.last().unwrap().n;
     log.lacks = Some(Lacks {
