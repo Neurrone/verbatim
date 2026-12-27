@@ -7,6 +7,7 @@
 use std::num::NonZeroU32;
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, OwnedHandle};
 use std::path::Path;
+use std::time::Instant;
 
 use serde_json::Value;
 use verbatim_model::CORE_ACTIVITY_LIMIT;
@@ -21,12 +22,13 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use super::held::Held;
 use super::recorded::{copied, loaded, recording};
-use super::{Guardian, InjectedFault, Names, bound, inject, quit, window_of};
+use super::{Guardian, InjectedFault, Names, inject, quit, window_of};
 
 /// The guardian's lines of its judging in the recording sealed in `folder` by
-/// `recorder`, which it waits for: [`of`].
-pub fn sealed(recorder: &ProcessHandle, folder: &Path) -> Vec<String> {
-    assert!(recorder.wait_exit(bound()).expect("the wait"), "it stays");
+/// `recorder`, `guardian`'s, which it waits for: [`of`].
+#[track_caller]
+pub fn sealed(guardian: &Guardian, recorder: &ProcessHandle, folder: &Path) -> Vec<String> {
+    guardian.recorder_exited(recorder, folder);
     in_folder(folder)
 }
 
@@ -99,7 +101,7 @@ fn a_third_crash_is_recorded_with_its_count() {
     }
     assert_eq!(guardian.exited(), 0);
     assert_eq!(
-        sealed(&recorder, &folder),
+        sealed(&guardian, &recorder, &folder),
         [
             crash_line(1, 1, "restart"),
             crash_line(2, 2, "restart"),
@@ -117,6 +119,11 @@ fn a_third_crash_is_recorded_with_its_count() {
 /// so it reads the stamp again, and judges Core, before it is woken for that word.
 /// Core's thread is parked in the turn, so its word is given for it, by its own
 /// event.
+///
+/// The hold has the second between two reads to come in, which nothing here can
+/// make certain: every read is due a second after the one before, and in between
+/// the guardian waits for nothing a test could keep from it. A hold that came too
+/// late fails as that, its log's times showing whether the fourth read was early.
 #[test]
 fn a_core_stuck_as_it_says_it_is_quitting_does_not_come_back() {
     on_own_desktop!();
@@ -127,16 +134,22 @@ fn a_core_stuck_as_it_says_it_is_quitting_does_not_come_back() {
     let core = ProcessHandle::open(pid, Access::Watch).expect("Core opens");
     inject(&names, InjectedFault::Hang);
     guardian.expect("reads: 3");
+    let third = Instant::now();
     let held = Held::thread(guardian.child.id(), "verbatim-guardian");
+    let after = third.elapsed();
     let ended = core.wait_exit(CORE_ACTIVITY_LIMIT).expect("the wait");
-    assert!(!ended, "the fourth read came before the guardian was held");
+    assert!(
+        !ended,
+        "the fourth read came before the guardian was held, {after:.2?} after the third's line was read; the log:\n{}",
+        guardian.log_now()
+    );
     set(&exiting);
     let Opened::Connected(_program) = pipe::open(&names.instance_pipe()) else {
         panic!("the instance pipe opens");
     };
     drop(held);
     assert_eq!(guardian.exited(), 0);
-    let lines = sealed(&recorder, &folder);
+    let lines = sealed(&guardian, &recorder, &folder);
     turn_of(&lines, 1);
     let ended = r#"end 1 {"ended":{"hung":"in_a_turn"},"asked":{"stop":"exit"},"session":"going","counted":null,"then":"exit"}"#;
     assert_eq!(lines[3..], [ended, r#"leaves "core_ended""#, "stopped"]);
@@ -231,7 +244,7 @@ fn what_windows_tells_the_guardian_is_recorded() {
     }
     assert_eq!(guardian.exited(), 0);
     assert_eq!(
-        sealed(&recorder, &folder),
+        sealed(&guardian, &recorder, &folder),
         [
             r#"told "session_may_end""#.to_owned(),
             r#"told "session_goes_on""#.to_owned(),
@@ -254,5 +267,5 @@ pub fn quits(
 ) -> Vec<String> {
     quit(names);
     assert_eq!(guardian.exited(), 0);
-    sealed(recorder, folder)
+    sealed(guardian, recorder, folder)
 }

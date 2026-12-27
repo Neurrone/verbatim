@@ -15,7 +15,7 @@ use verbatim_recording::line::Kind;
 use verbatim_recording::load::{FramesLog, load_recorded};
 
 use super::copies::{copied_alone, copied_without_readers, synthesizer_host};
-use super::held::Held;
+use super::held::{self, Held};
 use super::recorded::recording;
 use super::{
     GUARDIAN, Guardian, Names, bound, core, find_window, given_to, judged, pid_of, quit, window_of,
@@ -149,7 +149,7 @@ impl Boxed {
         let text = String::from_utf16_lossy(&text[..length.0.cast_unsigned()]);
         // SAFETY: a message with no pointer to the box.
         unsafe { PostMessageW(Some(shown), WM_CLOSE, WPARAM(0), LPARAM(0)) }.expect("it is closed");
-        assert!(process.wait_exit(bound()).expect("the wait"), "it stays");
+        held::exits("the launch", process);
         (text, given_to(&mut self.0))
     }
 }
@@ -381,8 +381,8 @@ fn the_end_of_the_session_writes_the_guardian_s_last_lines() {
     assert!(took < Duration::from_secs(5), "{took:?}");
     // The guardian's job ends Core and its host after the guardian's own
     // exit, and their copies cannot be removed while they run.
-    assert!(core.wait_exit(bound()).expect("the wait"), "Core stays");
-    assert!(host.wait_exit(bound()).expect("the wait"), "its host stays");
+    held::exits("Core", &core);
+    held::exits("the synthesizer's host", &host);
     let log = guardian.whole_log();
     // Core may write on until the guardian's job ends it.
     let guardians = |line: &&String| line.contains(" guardian ");

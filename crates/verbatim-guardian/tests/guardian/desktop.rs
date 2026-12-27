@@ -80,7 +80,7 @@ const CHILD_BOUND: Duration = Duration::from_secs(10);
 /// short of [`CHILD_BOUND`] by the time a failing child takes to end its
 /// guardian and say why, so that a wait that runs out fails the child with
 /// what it waited for rather than the backstop with no reason.
-const CHILD_WAITS: Duration = Duration::from_secs(9);
+pub const CHILD_WAITS: Duration = Duration::from_secs(9);
 
 /// In the child, when its waits end: [`CHILD_WAITS`] after its start.
 static DEADLINE: OnceLock<Instant> = OnceLock::new();

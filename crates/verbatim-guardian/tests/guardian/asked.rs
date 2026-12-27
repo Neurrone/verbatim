@@ -163,9 +163,10 @@ pub(super) fn recorder(guardian: &mut Guardian) -> ProcessHandle {
     ProcessHandle::open(pid_of(&line), Access::Watch).expect("it opens")
 }
 
-/// The recording process sealed what it recorded.
-pub(super) fn seals(recorder: &ProcessHandle, folder: &Path) -> Folder {
-    assert!(recorder.wait_exit(bound()).expect("the wait"), "it stays");
+/// The recording process, `guardian`'s, sealed what it recorded.
+#[track_caller]
+pub(super) fn seals(guardian: &Guardian, recorder: &ProcessHandle, folder: &Path) -> Folder {
+    guardian.recorder_exited(recorder, folder);
     loaded(folder)
 }
 
@@ -276,7 +277,7 @@ fn a_quit_saves_a_recording_first() {
     let saved = folder.join(DATABASE).exists();
     assert!(saved, "it was said before it was so");
     assert_eq!(guardian.exited(), 0);
-    let whole = seals(&sealing, &folder);
+    let whole = seals(&guardian, &sealing, &folder);
     assert_eq!(
         cuts(&whole),
         Vec::<String>::new(),
@@ -377,7 +378,7 @@ fn a_crash_leaves_a_recording_running_and_a_stop_begun_ends_it() {
     drop(held);
     let started = guardian.expect("Core is starting");
     assert!(started.contains("generation: DoesNotRecord"), "{started}");
-    let mut whole = seals(&sealing, &folder);
+    let mut whole = seals(&guardian, &sealing, &folder);
     of(&whole, &format!("core-{first}-1"));
     assert_eq!(of(&whole, &format!("core-{second}-2")).ending, RAN_ON);
     // The first Core's log has no start point where it was killed.
@@ -468,7 +469,7 @@ fn a_recording_process_killed_as_it_follows_loses_nothing() {
     let part = folder.join(DATABASE_PART);
     asker.works(20);
     kill(following.pid().expect("its id"));
-    assert!(following.wait_exit(bound()).expect("the wait"), "it stays");
+    guardian.recorder_exited(&following, &folder);
     assert!(part.exists(), "it had begun its database");
     asker.works(5);
     assert!(!finalized(&folder), "its processes run");
@@ -508,7 +509,7 @@ fn a_second_exit_quits_while_the_recording_is_saved() {
     assert_eq!(said.recv(), Err(RecvError), "nothing more is said");
     assert!(!folder.join(DATABASE).exists());
     drop(held);
-    seals(&sealing, &folder);
+    seals(&guardian, &sealing, &folder);
 }
 
 /// Whether the finalize command seals `folder`.
@@ -531,7 +532,8 @@ fn a_start_is_withdrawn_with_the_core_that_asked_for_it() {
     let names = Names::new("asked-withdrawn");
     let mut guardian = Guardian::start(&names, &[], Some("recorder:hold"));
     let (mut asker, core) = Asker::of(&mut guardian, &names, 1);
-    let start = Asker::start_of(&asker.folder("first"));
+    let first = asker.folder("first");
+    let start = Asker::start_of(&first);
     asker.client.send(start).expect("the start is sent");
     let made = recorder(&mut guardian);
     // A connection is served one request at a time.
@@ -541,7 +543,7 @@ fn a_start_is_withdrawn_with_the_core_that_asked_for_it() {
     assert_eq!(asker.refused(Asker::start_of(&second)), RECORDING_STARTS);
     assert_eq!(asker.refused(Request::StopRecording), RECORDING_STARTS);
     kill(core);
-    assert!(made.wait_exit(bound()).expect("the wait"), "it stays");
+    guardian.recorder_exited(&made, &first);
     let started = guardian.expect("Core is starting");
     assert!(started.contains("generation: DoesNotRecord"), "{started}");
     // Said after the late line, where there is one, so that is read by then.

@@ -118,7 +118,7 @@ pub fn ends_recorded(
     quit(names);
     assert_eq!(guardian.exited(), 0);
     // It seals the folder once the guardian has ended.
-    assert!(recorder.wait_exit(bound()).expect("the wait"), "it stays");
+    guardian.recorder_exited(&recorder, &folder);
     (folder, guardian.whole_log().to_vec())
 }
 
@@ -497,7 +497,7 @@ fn a_recorded_run_whose_guardian_was_killed_is_sealed_with_its_logs_cut() {
     guardian.expect_once("Core is ready");
     readers_copied(&folder, core);
     guardian.child.kill().expect("the guardian ends");
-    assert!(recorder.wait_exit(bound()).expect("the wait"), "it stays");
+    guardian.recorder_exited(&recorder, &folder);
     let whole = loaded(&folder);
     let cuts = cuts(&whole);
     let is_cut = |log: &Log| {

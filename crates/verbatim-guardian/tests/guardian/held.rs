@@ -1,9 +1,11 @@
 //! A process held still, so that a test decides what happens before its
-//! next step.
+//! next step; and the wait for a process's exit, whose failure says what the
+//! process was doing.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use verbatim_process::guardian::job::ProcessHandle;
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_INVALID_PARAMETER, FILETIME, HANDLE, HLOCAL, LocalFree, WAIT_OBJECT_0,
 };
@@ -17,6 +19,39 @@ use windows::Win32::System::Threading::{
     THREAD_QUERY_LIMITED_INFORMATION, THREAD_SUSPEND_RESUME, THREAD_SYNCHRONIZE,
     WaitForSingleObject,
 };
+
+use super::{bound, desktop};
+
+/// Waits for the exit of `process`, `name` in a failure ([`exits_or`]).
+#[track_caller]
+pub fn exits(name: &str, process: &ProcessHandle) {
+    exits_or(name, process, String::new);
+}
+
+/// Waits for the exit of `process`, `name` in a failure, which says how long the
+/// wait had, since a test's waits share one time and the ones before may have
+/// left it little, what the process was doing as it ran out, and `more`.
+#[track_caller]
+pub fn exits_or(name: &str, process: &ProcessHandle, more: impl FnOnce() -> String) {
+    let within = bound();
+    if process.wait_exit(within).expect("the wait") {
+        return;
+    }
+    let pid = process.pid().expect("its id");
+    let of = match desktop::deadline() {
+        Some(_) => format!(
+            "what was left of the {:?} that all waits of a test share",
+            desktop::CHILD_WAITS
+        ),
+        None => "a wait's bound".to_owned(),
+    };
+    panic!(
+        "{name} (process {pid}) did not exit within {within:.2?}, {of}; {}; its threads: {:?}{}",
+        ending(pid),
+        thread_names(pid),
+        more()
+    );
+}
 
 /// A process whose threads are suspended until this is dropped, each by its
 /// id.
@@ -69,7 +104,7 @@ pub fn base_priority(pid: u32, name: &str) -> i32 {
 
 /// The threads process `pid` has, by name, for a failed wait to say: a process
 /// that is only being ended by Windows has one or none.
-pub fn thread_names(pid: u32) -> Vec<String> {
+fn thread_names(pid: u32) -> Vec<String> {
     let threads = threads_of(pid).into_iter();
     threads.map(|id| name_of(id).unwrap_or_default()).collect()
 }
@@ -77,10 +112,14 @@ pub fn thread_names(pid: u32) -> Vec<String> {
 /// Whether process `pid`'s own code has ended, for a failed wait to say. Windows
 /// sets a process's exit time as its last thread begins to exit, and signals the
 /// process once it has taken the rest of it down, in which none of its code runs.
-pub fn ending(pid: u32) -> String {
+fn ending(pid: u32) -> String {
     // SAFETY: opening a process by its id.
     let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) };
-    let process = process.expect("the process opens");
+    // A launch that lets no one open it is one a test waits for.
+    let process = match process {
+        Ok(process) => process,
+        Err(error) => return format!("whether its own code still runs is unread ({error})"),
+    };
     let mut times = [FILETIME::default(); 4];
     let [created, exited, kernel, user] = &mut times;
     // SAFETY: a handle opened to be asked this, and four local out-parameters.

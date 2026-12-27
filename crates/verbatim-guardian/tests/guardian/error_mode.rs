@@ -17,7 +17,7 @@ use windows::Win32::System::Diagnostics::Debug::SEM_NOGPFAULTERRORBOX;
 use super::asked::{recorder, seals};
 use super::copies::copied;
 use super::low::launched;
-use super::{Guardian, Names, pid_of, quit};
+use super::{Guardian, Names, held, pid_of, quit};
 
 #[link(name = "ntdll")]
 unsafe extern "system" {
@@ -94,8 +94,9 @@ fn started_whole(guardian: &mut Guardian, cores: usize) {
 
 /// Asserts that `process` has ended, and kept its end from Windows Error
 /// Reporting.
+#[track_caller]
 pub fn assert_ended_unreported(process: &ProcessHandle) {
-    assert!(process.wait_exit(super::bound()).expect("the wait"));
+    held::exits("the process", process);
     assert!(
         keeps_reports_away(process),
         "the process ended with Windows Error Reporting on"
@@ -136,11 +137,17 @@ fn kept_to_the_end(test: &str, settings: &str) -> [bool; 4] {
     let outpost = watched(launched(&mut guardian, OUTPOST));
     quit(&names);
     assert_eq!(guardian.exited(), 0);
-    let kept = [own, core, listener, outpost].map(|process| {
-        assert!(process.wait_exit(super::bound()).expect("the wait"));
+    let kept = [
+        ("the guardian", own),
+        ("Core", core),
+        ("the listener", listener),
+        ("the outpost", outpost),
+    ]
+    .map(|(name, process)| {
+        held::exits(name, &process);
         keeps_reports_away(&process)
     });
-    let left = left_to_windows(&seals(&recorder, &recording));
+    let left = left_to_windows(&seals(&guardian, &recorder, &recording));
     assert_eq!(left, [!kept[2], !kept[3]], "what the readers' starts say");
     kept
 }

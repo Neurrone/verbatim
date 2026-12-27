@@ -61,7 +61,7 @@ fn a_launch_replaces_a_running_verbatim_with_no_exit_sound() {
         .replace(r#"{"stop":"exit"}"#, r#"{"stop":"restart"}"#)
         .replace(r#""then":"exit""#, r#""then":"restart""#);
     let leaves = r#"leaves "launch_takes_over""#;
-    let lines = judged::sealed(&recorder, &folder);
+    let lines = judged::sealed(&old, &recorder, &folder);
     assert_eq!(lines, [ANSWERED, &replaced, leaves, "stopped"]);
     let second = new.core_started();
     assert_ne!(first, second);
@@ -231,7 +231,7 @@ fn a_squatter_on_the_instance_pipe_is_ended() {
     assert_eq!(launch.exited(), 0);
     // Its job ended it with its Core, and its copy cannot be removed while
     // it runs.
-    assert!(squatters_host.wait_exit(bound()).expect("the wait"));
+    held::exits("the squatter's synthesizer host", &squatters_host);
     drop(squatter);
 }
 

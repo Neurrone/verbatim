@@ -445,22 +445,44 @@ impl Guardian {
     }
 
     /// Waits for the guardian's exit, giving its code.
+    #[track_caller]
     fn exited(&mut self) -> u32 {
         let process =
             ProcessHandle::open(self.child.id(), Access::Watch).expect("the guardian opens");
-        if !process.wait_exit(bound()).expect("the wait") {
+        held::exits_or("the guardian", &process, || {
             self.log.extend(self.lines.try_iter());
-            panic!(
-                "the guardian did not exit within the bound; {}; its threads: {:?}; the log:\n{}",
-                held::ending(self.child.id()),
-                held::thread_names(self.child.id()),
-                self.log.join("\n")
-            );
-        }
+            format!("; the log:\n{}", self.log.join("\n"))
+        });
         match process.exit() {
             ExitRead::Exited(code) => code,
             other => panic!("the guardian's exit: {other:?}"),
         }
+    }
+
+    /// Waits for the exit of `recorder`, this launch's recording process over
+    /// `folder`. A failure's log says how far it was: with no line that the
+    /// recording is finished, it had not seen the stop or the guardian's end; with
+    /// one, it was sealing the folder, whose last file is `recorder.jsonl`.
+    #[track_caller]
+    fn recorder_exited(&self, recorder: &ProcessHandle, folder: &Path) {
+        held::exits_or("the recording process", recorder, || {
+            let account = match folder.join("recorder.jsonl").try_exists() {
+                Ok(true) => "is there".to_owned(),
+                Ok(false) => "is not there".to_owned(),
+                Err(error) => format!("could not be looked for ({error})"),
+            };
+            format!(
+                "; its recorder.jsonl {account}; the log:\n{}",
+                self.log_now()
+            )
+        });
+    }
+
+    /// The launch's log as its file is now, for a failure to say: what the
+    /// recording process writes after the guardian's exit is only there.
+    fn log_now(&self) -> String {
+        std::fs::read_to_string(self.logs.join(VERBATIM_LOG))
+            .unwrap_or_else(|error| format!("it could not be read: {error}"))
     }
 }
 
