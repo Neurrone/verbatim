@@ -35,6 +35,10 @@ pub struct Scenario {
     /// The theme Verbatim runs with, the folder of this name beside it: `theme
     /// <name>`; none for the default theme.
     pub theme: Option<String>,
+    /// The settings the readers start with that are not a run's own: `setting
+    /// <path> <value>`, by Verbatim's name and value, which NVDA is given by its
+    /// own.
+    pub settings: Vec<Saved>,
     /// Its fixtures, in the order they run.
     pub fixtures: Vec<Fixture>,
     /// Its steps, of which there is at least one.
@@ -441,6 +445,7 @@ impl Scenario {
             reference: Reference::Nvda,
             start: Start::BeforeBody,
             theme: None,
+            settings: Vec::new(),
             fixtures: Vec::new(),
             steps: Vec::new(),
             check: None,
@@ -491,6 +496,11 @@ impl Scenario {
             return Err(
                 "NVDA has no themes, so a scenario with a theme says reference none".to_owned(),
             );
+        }
+        if scenario.reference == Reference::Nvda
+            && let Some(why) = scenario.settings.iter().find_map(|set| set.nvda().err())
+        {
+            return Err(format!("{why}, so its scenario says reference none"));
         }
         scenario.closes_no_notepad()?;
         scenario.starts_and_quits_in_its_place()?;
@@ -837,6 +847,16 @@ impl Scenario {
                 return Err(format!("{rest:?} is not the name of a theme beside it"));
             }
             "theme" => self.theme = Some(rest.to_owned()),
+            "setting" => {
+                let set = Saved::parse(rest)?;
+                if set.path() == "theme.id" {
+                    return Err("a theme is named by the field theme".to_owned());
+                }
+                if self.settings.iter().any(|old| old.path() == set.path()) {
+                    return Err("this setting comes once".to_owned());
+                }
+                self.settings.push(set);
+            }
             "fixture" => {
                 let fixture = Fixture::parse(rest)?;
                 if self.fixtures.iter().any(|old| old.name() == fixture.name()) {

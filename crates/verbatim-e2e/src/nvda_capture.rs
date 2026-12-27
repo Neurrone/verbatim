@@ -19,7 +19,6 @@ use verbatim_scenario::scenario::{Action, Evidence, Keys, Step};
 use verbatim_scenario::speech::Line;
 
 const PLUGIN: &str = include_str!("../nvda/verbatimCapture.py");
-const SETTINGS: &str = include_str!("../nvda/nvda.ini");
 
 /// How long NVDA may take to start, and to do what was queued.
 const LIMIT: Duration = Duration::from_secs(60);
@@ -322,7 +321,8 @@ fn argument(path: &Path) -> io::Result<String> {
 }
 
 impl Nvda {
-    /// Starts the installed NVDA on a new configuration in `folder`, its
+    /// Starts the installed NVDA on a new configuration in `folder`, with the
+    /// settings file `settings`, its
     /// slave started by `launch` with its arguments, and waits until it has
     /// reported the focus. `launch` starts the slave in a job the run's
     /// cleanup ends ([`crate::scenario::ScenarioRun::launch_unwindowed`]),
@@ -335,12 +335,13 @@ impl Nvda {
     /// Returns an error when it does not start.
     pub(crate) fn start(
         folder: &Path,
+        settings: &str,
         launch: impl FnOnce(&str, &[String]) -> io::Result<()>,
         timeline: Timeline,
     ) -> io::Result<Self> {
         let plugins = folder.join(r"scratchpad\globalPlugins");
         fs::create_dir_all(&plugins)?;
-        fs::write(folder.join("nvda.ini"), SETTINGS)?;
+        fs::write(folder.join("nvda.ini"), settings)?;
         fs::write(plugins.join("verbatimCapture.py"), PLUGIN)?;
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let port = listener.local_addr()?.port();
@@ -594,7 +595,7 @@ mod tests {
     /// reference runs and Verbatim's speak at one.
     #[test]
     fn nvdas_runs_speak_at_verbatims_rate() {
-        let rates: Vec<&str> = SETTINGS
+        let rates: Vec<&str> = crate::nvda_settings::SETTINGS
             .lines()
             .filter_map(|line| line.trim().strip_prefix("rate = "))
             .collect();

@@ -11,6 +11,7 @@
 //! - A `Scenario` holds only what is valid: every step has its evidence, and `front` names a fixture the scenario has.
 //! - `start-reader`, `quit-reader` and `until exit` are refused out of their place.
 //! - A step `until saved` names a setting and a value of its kind, as the settings' own types read them (`scenario::Saved`), and NVDA saves none as it changes, so its scenario says `reference none`.
+//! - A field `setting` has both readers start with a setting, named the same way; in a scenario NVDA runs, NVDA has it too (`verbatim_config::nvda::given`).
 //! - A `start body` scenario says `reference none` and opens at most one fixture, a text box, the one its reader starts on.
 //! - A scenario with a `theme` says `reference none`; the theme is the folder of that name beside it, checked with its files.
 //! - What a run said is held to its snapshot by one comparison, `held::Held`, which the live run (`verbatim-e2e`) and a recording of one (`verbatim-scenario-replay`) both use: a step's speech whole, on a world every step before it met too.

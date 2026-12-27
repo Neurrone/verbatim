@@ -71,6 +71,7 @@ pub mod nvda;
 mod nvda_capture;
 pub mod nvda_pin;
 pub mod nvda_run;
+mod nvda_settings;
 pub mod registry;
 pub mod run_recording;
 pub mod run_summary;

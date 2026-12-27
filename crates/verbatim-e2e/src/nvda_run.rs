@@ -18,6 +18,7 @@ use verbatim_scenario::speech::{self, Both, Steps};
 
 use crate::cut_short::RunLock;
 use crate::nvda_capture::{self, Nvda};
+use crate::nvda_settings;
 use crate::scenario::{ScenarioRun, workspace_root};
 use crate::speech::{FrameSource, RequestSink, SpeechCollector};
 use crate::timeline::Timeline;
@@ -252,6 +253,7 @@ fn ran(found: &'static Found, scenario: &mut ScenarioRun, dir: &Path) -> io::Res
     let timeline = scenario.timeline().clone();
     let nvda = Nvda::start(
         &dir.join("nvda"),
+        &nvda_settings::file(&found.scenario.settings)?,
         |command, args| {
             let slave = scenario.launch_unwindowed(command, args)?;
             // Checked on every run, since cleanup ends NVDA only through

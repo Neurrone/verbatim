@@ -567,3 +567,50 @@ fn space_in_folder_options_follows_a_focus_waited_for() {
         "step 2: press space: Space and Enter in File Explorer Options come after a step until focus"
     );
 }
+
+/// A setting is named as the settings file has it, once, and NVDA has it too in
+/// a scenario it runs.
+#[test]
+fn a_setting_is_one_of_the_files_and_of_nvdas_where_nvda_runs() {
+    const DESCRIBES: &str = "setting reader.delayed_character_descriptions true";
+    let parsed = |head: &str| {
+        let body = "fixture text-box text=a\nbody\npress end\n  until caret 1";
+        Scenario::parse("x", &format!("{head}\n{body}"))
+    };
+    let head = format!("{DESCRIBES}\nsetting audio.sound_volume 40");
+    let scenario = parsed(&head).expect("parses");
+    let shown: Vec<_> = scenario.settings.iter().map(Saved::to_string).collect();
+    assert_eq!(
+        shown,
+        [
+            "reader.delayed_character_descriptions true",
+            "audio.sound_volume 40"
+        ]
+    );
+    let alone = "setting reader.terminal_full_lines 3";
+    parsed(&format!("reference none terminals\n{alone}")).expect("parses");
+    for (head, why) in [
+        (
+            "setting reader.descriptions true",
+            "line 1: reader.descriptions is no setting of the settings file",
+        ),
+        (
+            "setting reader.delayed_character_descriptions 1",
+            "line 1: reader.delayed_character_descriptions 1: invalid type: integer `1`, expected a boolean",
+        ),
+        (
+            "setting theme.id loud",
+            "line 1: a theme is named by the field theme",
+        ),
+        (
+            &format!("{DESCRIBES}\n{DESCRIBES}"),
+            "line 2: this setting comes once",
+        ),
+        (
+            alone,
+            "NVDA has no setting that is Verbatim's reader.terminal_full_lines, so its scenario says reference none",
+        ),
+    ] {
+        assert_eq!(parsed(head), Err(why.to_owned()), "{head}");
+    }
+}

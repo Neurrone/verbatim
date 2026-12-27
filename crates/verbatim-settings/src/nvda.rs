@@ -86,6 +86,55 @@ impl Nvda {
     }
 }
 
+/// Verbatim's setting `path` at `value`, as its file writes it, as NVDA's own:
+/// the setting's sections and key with dots between, and the value.
+/// `speech.spelling.espeak.capital_pitch_change` is of the synthesizer the path
+/// names.
+///
+/// # Errors
+///
+/// NVDA has no such setting or no such value, or its setting is one number that
+/// several of Verbatim's make up.
+pub fn given(path: &str, value: &str) -> Result<(String, String), String> {
+    let none = || format!("NVDA has no setting that is Verbatim's {path}");
+    let named = |pattern: &str| {
+        let (mut names, mut many) = (path.split('.'), None);
+        let same = pattern.split('.').all(|part| match names.next() {
+            Some(name) if part == MANY => {
+                many = Some(name);
+                true
+            }
+            name => name == Some(part),
+        });
+        (same && names.next().is_none()).then_some(many)
+    };
+    let mut settings = SETTINGS.iter();
+    let (many, against) = settings
+        .find_map(|(pattern, against)| Some((named(pattern)?, against)))
+        .ok_or_else(none)?;
+    let Against::Nvda(nvda) = against else {
+        return Err(none());
+    };
+    let value = match nvda.values {
+        Values::Same => value,
+        Values::Words(words) => words
+            .iter()
+            .find_map(|(ours, theirs)| (*ours == value).then_some(*theirs))
+            .ok_or_else(|| format!("NVDA has no {path} that is Verbatim's {value}"))?,
+        Values::Bit(_) => {
+            return Err(format!(
+                "NVDA's {} is one number, which {path} is a part of",
+                nvda.name
+            ));
+        }
+    };
+    let name = nvda.name.replace(MANY, many.unwrap_or(MANY));
+    Ok((name, value.to_owned()))
+}
+
+/// Stands in a path for a synthesizer's name, as in NVDA's own list.
+const MANY: &str = "__many__";
+
 /// NVDA's "Speak typed characters" and "Speak typed words" choices
 /// (`TypingEcho`, `nvda/source/config/configFlags.py` 55 to 65).
 const TYPING_ECHO: Values = Values::Words(&[("off", "0"), ("edit_controls", "1"), ("always", "2")]);
@@ -241,3 +290,61 @@ pub const SETTINGS: &[(&str, Against)] = &[
     ("theme.sounds_during_say_all", Against::Own),
     ("theme.speak_sounded_indications", Against::Own),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A setting and its value are given to NVDA by its own names, and what it
+    /// has none of is refused.
+    #[test]
+    fn a_setting_is_given_to_nvda_by_its_own_name_and_value() {
+        for (path, value, name, theirs) in [
+            (
+                "reader.delayed_character_descriptions",
+                "true",
+                "speech.delayedCharacterDescriptions",
+                "true",
+            ),
+            (
+                "speech.spelling.espeak.capital_pitch_change",
+                "-20",
+                "speech.espeak.capPitchChange",
+                "-20",
+            ),
+            (
+                "reader.speak_typed_words",
+                "always",
+                "keyboard.speakTypedWords",
+                "2",
+            ),
+        ] {
+            let given = given(path, value).expect(path);
+            assert_eq!(given, (name.to_owned(), theirs.to_owned()));
+        }
+        for (path, value, why) in [
+            (
+                "reader.terminal_full_lines",
+                "3",
+                "NVDA has no setting that is Verbatim's reader.terminal_full_lines",
+            ),
+            (
+                "reader.follow",
+                "true",
+                "NVDA has no setting that is Verbatim's reader.follow",
+            ),
+            (
+                "reader.speak_typed_words",
+                "seldom",
+                "NVDA has no reader.speak_typed_words that is Verbatim's seldom",
+            ),
+            (
+                "verbatim_keys.insert",
+                "false",
+                "NVDA's keyboard.NVDAModifierKeys is one number, which verbatim_keys.insert is a part of",
+            ),
+        ] {
+            assert_eq!(given(path, value), Err(why.to_owned()), "{path}");
+        }
+    }
+}

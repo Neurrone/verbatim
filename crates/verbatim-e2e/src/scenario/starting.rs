@@ -15,6 +15,7 @@ use verbatim_control::client::{Client as ControlClient, ok_or_error};
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
 use verbatim_log::{NoSelection, Selection, VERBATIM_LOG};
 use verbatim_process::recording::trace::TEST_RING_BYTES;
+use verbatim_scenario::scenario::Saved;
 
 use super::collected::crash_dumps;
 use super::documents::{
@@ -209,13 +210,20 @@ impl ScenarioRun {
     /// its starting state, an earlier run's leftovers cannot be cleaned up,
     /// the recording cannot start, or Verbatim does not become ready.
     pub fn launch_with(
-        theme: Option<&Path>,
+        (theme, set): (Option<&Path>, &[Saved]),
         before: Option<Opened>,
         lines: Option<Selection>,
         keeping: Keeping,
         run_lock: &mut RunLock,
     ) -> io::Result<Self> {
-        Self::start(theme, before, &REWRITE, (lines, keeping), None, run_lock)
+        Self::start(
+            (theme, set),
+            before,
+            &REWRITE,
+            (lines, keeping),
+            None,
+            run_lock,
+        )
     }
 
     /// [`ScenarioRun::launch_with`] for NVDA's reference run ([`crate::nvda_run`]),
@@ -230,7 +238,7 @@ impl ScenarioRun {
         run_lock: &mut RunLock,
     ) -> io::Result<Self> {
         Self::start(
-            None,
+            (None, &[]),
             before,
             &REWRITE,
             (None, Keeping::AsAsked),
@@ -247,7 +255,7 @@ impl ScenarioRun {
     /// [`ScenarioRun::launch_with`], or a run against another reader when
     /// `other` connects to its speech.
     fn start(
-        theme: Option<&Path>,
+        (theme, set): (Option<&Path>, &[Saved]),
         before: Option<Opened>,
         images: &'static Images,
         (lines, keeping): (Option<Selection>, Keeping),
@@ -310,7 +318,7 @@ impl ScenarioRun {
                 .parent()
                 .ok_or_else(|| io::Error::other("verbatim.exe path has no parent directory"))?;
             let stage_dir = stage_binaries(source_dir, images)?;
-            write_settings(&stage_dir, &run_settings(theme))?;
+            write_settings(&stage_dir, &run_settings(theme, set)?)?;
             stage_theme(&stage_dir, theme)?;
             (stage_dir.join(images.launched), stage_dir)
         };
@@ -325,7 +333,7 @@ impl ScenarioRun {
         let stderr_path = verbatim_stderr_log_path(&launch_dir)?;
 
         if remote {
-            write_remote_settings(&mut agent, &run_dir, theme)?;
+            write_remote_settings(&mut agent, &run_dir, theme, set)?;
         }
         // Leftovers are closed first, while a window of theirs is still where
         // it was, not minimized.

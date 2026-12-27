@@ -1,9 +1,9 @@
-//! A setting at a value, as a step `until saved` names it.
+//! A setting at a value, as a `setting` field and a step `until saved` name it.
 
 use std::fmt;
 
 use serde_json::Value;
-use verbatim_config::Settings;
+use verbatim_config::{Settings, nvda};
 
 use crate::text;
 
@@ -37,7 +37,7 @@ impl Saved {
             path: path.to_owned(),
             value,
         };
-        let settings = saved.settings()?;
+        let settings = saved.set_in(&Settings::default())?;
         match saved.found(&settings) {
             Some(value) if value == saved.value => Ok(saved),
             Some(value) => Err(format!("{path} takes {} as {value}", saved.value)),
@@ -45,11 +45,35 @@ impl Saved {
         }
     }
 
-    /// The default settings but for this one, as the settings' types read it:
-    /// a name they do not have is left out.
-    fn settings(&self) -> Result<Settings, String> {
+    /// The path of its key.
+    #[must_use]
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    /// The same as NVDA's own: its setting's sections and key, with dots
+    /// between, and the value.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error where NVDA has none like it ([`nvda::given`]).
+    pub fn nvda(&self) -> Result<(String, String), String> {
+        let value = match self.value.as_str() {
+            Some(text) => text.to_owned(),
+            None => self.value.to_string(),
+        };
+        nvda::given(&self.path, &value)
+    }
+
+    /// `settings` but for this one, as the settings' types read it: a name they
+    /// do not have is left out.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error where the value is not of the setting's kind.
+    pub fn set_in(&self, settings: &Settings) -> Result<Settings, String> {
         let wrong = |error: &dyn fmt::Display| format!("{self}: {error}");
-        let mut all = serde_json::to_value(Settings::default()).map_err(|error| wrong(&error))?;
+        let mut all = serde_json::to_value(settings).map_err(|error| wrong(&error))?;
         let mut at = &mut all;
         for name in self.path.split('.') {
             if at.is_null() {
@@ -132,9 +156,12 @@ mod tests {
     fn a_value_is_found_in_settings() {
         let rate = Saved::parse("speech.synth_settings.espeak.rate 95").expect("a rate");
         assert_eq!(rate.found(&Settings::default()), None);
-        let settings = rate.settings().expect("settings");
+        let settings = rate.set_in(&Settings::default()).expect("settings");
         assert_eq!(rate.found(&settings), Some(Value::from(95)));
         let trims = Saved::parse("speech.trim_leading_silence false").expect("a switch");
         assert_eq!(trims.found(&settings), Some(Value::Bool(true)));
+        let both = trims.set_in(&settings).expect("settings");
+        assert_eq!(rate.found(&both), Some(Value::from(95)));
+        assert_eq!(trims.found(&both), Some(Value::Bool(false)));
     }
 }

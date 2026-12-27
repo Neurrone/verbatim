@@ -25,6 +25,10 @@ After a run, `cargo xtask scenario accept <name>` writes the scenario's snapshot
 
 A scenario runs with the default theme unless its file says `theme <name>`, above its fixtures: the theme in the folder of that name beside it, `<name>/theme.toml` with any sound files of its own. A sound that the folder lacks is looked for among the shared [sounds](https://github.com/Neurrone/verbatim/blob/main/sounds/readme.md), and one that is nowhere is spoken instead. NVDA has no themes, so such a scenario also says `reference none <reason>`, has no `nvda.txt`, and `cargo xtask scenario nvda` leaves it out. In its snapshot a sound among words stands where it plays, as `sound: role-button`; the file and the volume are held by the replay of its recording, which reads the theme from the recording.
 
+### Running a scenario with a setting
+
+`setting <path> <value>`, above the fixtures, has the reader start with a setting other than a run's own, as `setting reader.delayed_character_descriptions true`: the names in [the settings file](../reference/settings-format.md) with dots between, and its value. NVDA starts with its own setting and value for the same, by `nvda::SETTINGS` (`crates/verbatim-settings/src/nvda.rs`), and a scenario with a setting NVDA lacks says `reference none <reason>`.
+
 To run against an agent of your own:
 
 ```

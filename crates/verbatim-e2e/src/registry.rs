@@ -281,7 +281,14 @@ fn run(def: &ScenarioDef) {
         .and_then(|before| {
             let theme = def.found.theme();
             let theme = theme.as_deref();
-            ScenarioRun::launch_with(theme, before, def.lines(), def.keeping(), &mut run_lock)
+            let set = &def.found.scenario.settings;
+            ScenarioRun::launch_with(
+                (theme, set),
+                before,
+                def.lines(),
+                def.keeping(),
+                &mut run_lock,
+            )
         });
     let mut scenario = started.unwrap_or_else(|error| {
         record_launch_evidence(&dir, &error);

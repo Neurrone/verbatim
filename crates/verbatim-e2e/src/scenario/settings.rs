@@ -4,18 +4,22 @@ use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use verbatim_config::{ConfigStore, RealDisk, Settings};
+use verbatim_scenario::scenario::Saved;
 
 use crate::agent_client::AgentClient;
 
 /// The settings a run writes: [`Settings::for_e2e`] selecting eSpeak NG
-/// ([`ESPEAK_ID`]), and the theme in the folder `theme`, if the scenario has
-/// one, by its folder's name.
-pub(super) fn run_settings(theme: Option<&Path>) -> Settings {
+/// ([`ESPEAK_ID`]), the theme in the folder `theme`, if the scenario has
+/// one, by its folder's name, and the settings `set` by the scenario.
+pub(super) fn run_settings(theme: Option<&Path>, set: &[Saved]) -> io::Result<Settings> {
     let mut settings = Settings::for_e2e(ESPEAK_ID);
     if let Some(id) = theme.and_then(Path::file_name) {
         settings.theme.id = id.to_string_lossy().into_owned();
     }
-    settings
+    for one in set {
+        settings = one.set_in(&settings).map_err(io::Error::other)?;
+    }
+    Ok(settings)
 }
 
 /// The files of the theme in the folder `theme`, each by its path under
@@ -57,9 +61,10 @@ pub(super) fn write_remote_settings(
     agent: &mut AgentClient,
     exe_dir: &str,
     theme: Option<&Path>,
+    set: &[Saved],
 ) -> io::Result<()> {
     let local = verbatim_test_temp::TempFolder::create("e2e-settings")?;
-    write_settings(&local, &run_settings(theme))?;
+    write_settings(&local, &run_settings(theme, set)?)?;
     let contents = fs::read(local.join(ConfigStore::SETTINGS_FILE))?;
     local.remove()?;
     agent.write_file(
@@ -101,6 +106,7 @@ mod tests {
     use verbatim_config::Loaded;
     use verbatim_config::themes::find_theme;
     use verbatim_recording::files::Disk;
+    use verbatim_scenario::scenario::Scenario;
 
     use super::*;
     use crate::scenario::tests::temp_dir;
@@ -133,12 +139,19 @@ mod tests {
 
     #[test]
     fn a_run_has_its_scenario_s_theme_alone_and_the_next_run_has_none_of_it() {
-        assert_eq!(run_settings(None), Settings::for_e2e(ESPEAK_ID));
+        let run = |theme, set: &[Saved]| run_settings(theme, set).expect("settings");
+        let mut plain = Settings::for_e2e(ESPEAK_ID);
+        assert_eq!(run(None, &[]), plain);
+        let text =
+            "setting reader.delayed_character_descriptions true\nbody\ntype a\n  until handled";
+        let set = Scenario::parse("describes", text).expect("parses").settings;
+        plain.reader.delayed_character_descriptions = true;
+        assert_eq!(run(None, &set), plain);
         let beside = temp_dir("a-theme");
         let theme = beside.join("loud");
         fs::create_dir(&theme).expect("a theme's folder");
         fs::write(theme.join("theme.toml"), "id = \"loud\"").expect("a manifest");
-        let settings = run_settings(Some(&theme));
+        let settings = run(Some(&theme), &[]);
 
         let stage = temp_dir("a-stage");
         let themes = stage.join(ConfigStore::THEMES_DIR);
