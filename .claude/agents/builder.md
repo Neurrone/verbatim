@@ -11,10 +11,10 @@ You are a subagent of Verbatim's main session, working from its brief. In your f
 - Before you change a function, know what relies on it: its callers, the tests that pin its behaviour, and the rules the brief names. Leave for later only what cannot change your design: other items, how a test rig is built, documents to update.
 - Do one item, then read for the next; never read for every item first. Read a file whole only when your step changes most of it.
 - Make one file's changes in one edit. Change a type across many files by changing it and working through the compiler's errors in one pass.
-- When your context nears 220,000 tokens, commit what builds, write what remains in your report, and stop: a session's ten largest contexts were a quarter of its context cost.
-- A review's suggested fix is a hint. Reproduce the finding, choose the remedy yourself and test it, because fixes taken unchecked caused must-fix faults.
+- When your context nears 220,000 tokens, commit what builds, write what remains in your report, and stop, because every later request pays for all of it.
+- A review's suggested fix is a hint. Reproduce the finding, choose the remedy yourself and test it.
 
-While building, run Clippy and the tests of the crates you touch (`-p`, never the workspace). Add `-p verbatim-test-features`, which shares the whole workspace's build: Core's tests then built in 0.3 s instead of 41.
+While building, run Clippy and the tests of the crates you touch (`-p`, never the workspace). Add `-p verbatim-test-features`, which shares the whole workspace's build, so little is compiled again.
 
 When the build is complete, before its review, commit and run these, and fix or answer every hit in your report:
 

@@ -9,7 +9,7 @@ What the main session does around `CLAUDE.md`'s "How work is done". Read [the br
 
 ## Who does what
 
-The main session decides, writes briefs, reads reports, lands the work and waits for GitHub. Subagents research NVDA, build, test, review and commit. The main session runs no cargo build or test except the landing's `cargo xtask check`, reads no source at length, and does not re-run what a subagent reported, because past sessions spent their tokens there.
+The main session decides, writes briefs, reads reports, lands the work and waits for GitHub. Subagents research NVDA, build and test where the piece is large enough to repay an agent's start-up reading, and review. What takes a handful of tool calls, such as a search or a few edits to documents or settings, the main session does and commits itself. The main session runs no cargo build or test except the landing's `cargo xtask check`, reads no source at length, and does not re-run what a subagent reported, because each of its turns pays for the whole conversation again.
 
 - `builder` builds, studies and designs; `reviewer` reviews. Both run on Opus.
 - Started with `model: sonnet` instead (Dickson, 2026-12-19 and 2026-12-27): large mechanical changes (renames, moving facts between files, repointing citations), a straight transcription of NVDA's source through the porting guide, and making recordings again with their comparison to main's, where a difference the brief does not list goes to the reviewer.
@@ -20,7 +20,7 @@ Read a parity entry, or a section of `docs/nvda/` or `docs/design/`, with `pytho
 
 - Before design, write down every item the request names (a phase's in its phase file's order), the behaviour at the end, the applications and backends covered, what will be heard or asserted that is not today, and what is out.
 - Deliver that scope, neither widened nor narrowed. Where the request reads two ways, state the reading taken and ask Dickson. Where it does not fit one session, propose the split.
-- Work found along the way, such as an older fault, is recorded where it belongs and started only once Dickson has seen its likely cost beside what a user would notice: one rare repeated title took a quarter of a session.
+- Work found along the way, such as an older fault, is recorded where it belongs and started only once Dickson has seen its likely cost beside what a user would notice.
 
 ## Order the work
 
@@ -30,9 +30,9 @@ Read a parity entry, or a section of `docs/nvda/` or `docs/design/`, with `pytho
 
 ## Design
 
-- First ask whether the thing is needed, with evidence such as a search for what would use it. "Not needed yet" is a complete result, and the design stops there; for an item Dickson named, it goes to him: two designs that nothing used cost nearly 2% of a session.
+- First ask whether the thing is needed, with evidence such as a search for what would use it. "Not needed yet" is a complete result, and the design stops there; for an item Dickson named, it goes to him.
 - NVDA's behaviour is established next. A research subagent gets [the porting guide's tracing page](../../../docs/porting/research.md) and returns the causal path and its classification, not file contents. The work is placed by [the map](../../../docs/porting/map.md).
-- Dickson's choices that shape a design are settled before it is written: two asked for afterwards cost two redesigns.
+- Dickson's choices that shape a design are settled before it is written, since one settled later means a redesign.
 - A design costs each operation it adds or touches: which process makes each call into the application, which calls one UIA remote operation batches, what comes from the event's cache, what it adds to wake-ups and locks in the listener, the outpost and Core, and, for a new event, its registration and what every occurrence costs, spoken or not. A measurement worse than that costing is a defect to find the cause of.
 - An expectation comes from NVDA's speech or source, or is marked as Verbatim's own with its ruling, never from Verbatim's current output. Speech a change alters is first heard from NVDA's own runs of the scenario (`cargo xtask scenario nvda <name>`); where those differ because the application varied, NVDA's source decides and the test says so.
 - A judge that does not exist yet is built first, and shown to fail on a wrong case.
