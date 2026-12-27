@@ -166,8 +166,13 @@ fn opened(audio: &mut AudioLoop, device: &mut Timed, buffer: NonZeroU32, this: T
 /// The loss is told once, when the lanes hold no more of it: speech says more as soon
 /// as it knows, and that is to have a try of its own. The rooms are given back in
 /// each round, since the ring may need the space. With the outbound ring full the
-/// rounds end early: what still stands in the lanes has its own try, and a loss of it
-/// is told with this one.
+/// rounds end early: what still stands in the lanes has its own try, and if that fails
+/// before this loss was told, one telling is for both.
+///
+/// Limit: a loss the full ring kept untold until an open for a sound alone fails is told
+/// in that open's first round, and what is said on it before the last round is lost with
+/// no try of its own. It takes a delivery thread that stalled until then (Claude,
+/// 2026-12-27).
 fn lose(audio: &mut AudioLoop, device: &mut Timed) {
     let mut queued = 0;
     loop {
