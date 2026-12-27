@@ -153,7 +153,7 @@ fn a_switch_writes_no_step_and_no_try() {
     let did = tries(&mut rig, 1, &[("rate", "75")]);
     let asked = "apply speech espeak pitch Number(55) rate Number(75), onecore";
     assert_eq!(did, [asked]);
-    let unanswered = last(&mut rig);
+    let unanswered = last(&rig);
     assert_eq!(keeps(&mut rig, 2, &[]), ["save for 2"]);
     rig.saved.clear();
     assert_eq!(chooses(&mut rig, 3, "onecore"), SWITCH);
@@ -239,7 +239,7 @@ fn a_page_asked_for_in_a_switch_shows_once_a_synthesizer_runs() {
 #[test]
 fn a_choice_that_cannot_be_taken_switches_nothing() {
     let mut rig = runs(None, &[], &AT_START);
-    let before = last(&mut rig);
+    let before = last(&rig);
     let refused = "dialog answer 1, not allowed speech.synthesizer";
     for value in [text("sapi5"), Integer(1)] {
         assert_eq!(keeps(&mut rig, 1, &[(CHOICE, value)]), [refused]);
@@ -253,7 +253,7 @@ fn a_choice_that_cannot_be_taken_switches_nothing() {
         "refused change 1: not allowed speech.synthesizer",
     ];
     assert_eq!(rig.decided(), logged);
-    assert_eq!(last(&mut rig), before);
+    assert_eq!(last(&rig), before);
 
     let mut rig = starting(None, &[]);
     let did = chooses(&mut rig, 1, "onecore");
