@@ -1294,12 +1294,17 @@ public:
         BuildOwn(page);
         page->GetSizer()->Replace(old, own_);
         own_->MoveAfterInTabOrder(old);
+        // That is wxWidgets' order alone. Windows', which object navigation goes by,
+        // has a new window last.
+        ::SetWindowPos(own_->GetHWND(), old->GetHWND(), 0, 0, 0, 0,
+                       SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         Refresh();
         wxWindow* first = own_widgets_.empty() ? list() : own_widgets_.front();
         if (had_focus) {
             first->SetFocus();
         } else if (had_last) {
-            WXSetPendingFocus(first);
+            // Not the dialog's own, as Start says.
+            wxTopLevelWindow::WXSetPendingFocus(first);
         }
         old->Destroy();
         page->Layout();
@@ -1453,12 +1458,12 @@ private:
     }
 
     // A read-only field that names what is chosen, and beside it the button that
-    // opens where it is changed.
+    // opens where it is changed. The group they are in is all that names the field,
+    // as in NVDA.
     wxWindow* BuildNamed(wxWindow* parent, wxSizer* sizer, const DialogControl& control,
                          std::size_t at) {
         auto* row = new wxBoxSizer(wxHORIZONTAL);
         auto* field = new NameField(parent);
-        field->SetName(Text(control.name));
         auto* button = new wxButton(parent, wxID_ANY, Text(control.button));
         row->Add(field, 1, wxALL, 5);
         row->Add(button, 0, wxALL, 5);
@@ -1520,8 +1525,11 @@ private:
                 typed->SetSelection(-1, -1);
                 event.Skip();
             });
-            typed->Bind(wxEVT_SPINCTRL,
-                        [edited](wxSpinEvent& event) { edited(event.GetPosition()); });
+            // Told as the text changes, by a key typed or by an arrow. wxEVT_SPINCTRL
+            // comes for a typed number only as the focus leaves, which Enter and
+            // Control+S do not wait for.
+            typed->Bind(wxEVT_TEXT,
+                        [edited, typed](wxCommandEvent&) { edited(typed->GetValue()); });
             return typed;
         }
         // Rust names no other kind: a logic bug, which must not leave

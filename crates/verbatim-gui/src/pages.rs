@@ -49,7 +49,6 @@ pub(crate) type OnReady = Box<dyn FnOnce(GuiHandle) + Send>;
 
 /// The hosts the settings pages and list dialogs are built on.
 pub(crate) struct Hosts {
-    /// What the Speech page reads and changes.
     /// What the Theme page reads and changes.
     pub(crate) theme: Arc<dyn ThemeHost>,
     /// What the Terminal page reads and changes.

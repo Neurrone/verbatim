@@ -120,6 +120,11 @@ impl GuiCore {
         };
         let taken = of_core.dialog.borrow_mut().take(told);
         let mut later: Vec<Later> = taken.failures.into_iter().map(Later::Tell).collect();
+        // First, so that the focus goes to no control of the old synthesizer's, and
+        // none of them is heard as one of the new one's.
+        if taken.own_anew {
+            self.gui.rebuild_own_controls();
+        }
         match taken.next {
             Next::Stay => {}
             Next::Applied => self.gui.focus_categories(),
@@ -129,9 +134,6 @@ impl GuiCore {
         }
         if taken.select_closes {
             self.gui.close_dialog(ffi::DialogKind::Select);
-        }
-        if taken.own_anew {
-            self.gui.rebuild_own_controls();
         }
         self.gui.refresh_dialog();
         // An answer after a page was asked for shows the same window.

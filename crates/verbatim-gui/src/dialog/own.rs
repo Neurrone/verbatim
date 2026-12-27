@@ -17,14 +17,18 @@ pub(super) struct Tried {
     value: ConfigValue,
 }
 
-/// The name of a setting whose label is no message of Verbatim's: its id.
+/// The label of the control of `descriptor`: its message's words, or its id where its
+/// key names no message. As NVDA's, one shown before its control ends in a colon, and
+/// a check box's does not (`nvda/source/gui/settingsDialogs.py`, `AutoSettingsMixin`).
 fn label(descriptor: &SettingDescriptor) -> Words {
-    let key = descriptor.label_key();
-    if verbatim_i18n::loader().has(key) {
-        Words::Message(key.to_owned().into())
-    } else {
-        Words::Text(descriptor.id().to_string())
-    }
+    let words = verbatim_i18n::message(descriptor.label_key());
+    let words = words.unwrap_or_else(|| descriptor.id().to_string());
+    Words::Text(match descriptor {
+        SettingDescriptor::Numeric { .. } | SettingDescriptor::Choice { .. } => {
+            format!("{words}:")
+        }
+        SettingDescriptor::Toggle { .. } => words,
+    })
 }
 
 /// A control for each setting `running` describes, in its order.
@@ -75,11 +79,12 @@ fn values(running: &RunningSynth) -> Vec<(SettingAt, ConfigValue)> {
 /// The controls of `running`, showing its values.
 pub(super) fn of(running: &RunningSynth) -> Vec<Held<Tried>> {
     for descriptor in &running.settings {
-        if let Words::Text(id) = label(descriptor) {
+        let key = descriptor.label_key();
+        if !verbatim_i18n::loader().has(key) {
             log::warning!(
                 Category::Synthesizers,
-                setting = id,
-                key = descriptor.label_key(),
+                setting = %descriptor.id(),
+                key,
                 "a synthesizer's setting names no label message; it is shown by its id"
             );
         }
@@ -127,17 +132,22 @@ impl Held<Tried> {
     }
 
     /// The user moved its widget to `position`: the change to try, numbered by
-    /// `number`; none where it shows that value already, as at the end of a slider an
-    /// arrow is held at.
+    /// `number`; none while a try of that value is waited for, as at the end of a slider
+    /// an arrow is held at. A value that was answered is tried again, since the ring
+    /// may have changed it, of which the dialog is not told.
     pub(super) fn tries(
         &mut self,
         position: i32,
         number: impl FnOnce() -> ChangeNumber,
     ) -> Option<(ChangeNumber, Change)> {
-        if self.position(self.value()) == Some(position) {
+        let value = self.value_at(position)?;
+        if self
+            .change
+            .as_ref()
+            .is_some_and(|tried| tried.value == value)
+        {
             return None;
         }
-        let value = self.value_at(position)?;
         let number = number();
         self.change = Some(Tried {
             number,

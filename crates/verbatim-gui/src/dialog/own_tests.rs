@@ -119,6 +119,18 @@ fn an_arrow_held_on_a_slider_sends_each_value_once() {
     assert_eq!(rate(&dialog), Some(100));
 }
 
+/// The ring lowers a rate the slider still shows at its end, of which the dialog is
+/// not told: a key there has the end tried again, as NVDA's slider sets it at each.
+#[test]
+fn a_value_that_was_answered_is_tried_again() {
+    let mut dialog = open();
+    let first = number(dialog.tried(0, 100));
+    let _ = dialog.take(&[answer(first, shown(ids::ESPEAK, Some(100)))]);
+    let again = number(dialog.tried(0, 100));
+    assert!(again > first);
+    assert_eq!(dialog.tried(0, 100), None, "that one is waited for");
+}
+
 /// Sequence 3: speech runs 72 for a try of 75. The keep's answer, which comes first,
 /// leaves the control at 75, and the try's puts it at 72; taken together, in either
 /// order of what they say, the newest shown is what the control has.
@@ -272,8 +284,10 @@ fn a_setting_with_no_label_is_called_by_its_id() {
     let warned = [verbatim_log::LineKind::Warning];
     assert_eq!(verbatim_test_log::kinds(&lines), warned);
     let labels: Vec<_> = dialog.own_controls().map(|one| one.label.clone()).collect();
-    let inflection = Words::Message("setting-inflection".into());
-    assert_eq!(labels, [Words::Text("rate".to_owned()), inflection]);
+    assert_eq!(
+        labels,
+        ["rate:", "&Inflection:"].map(|label| Words::Text(label.to_owned()))
+    );
 }
 
 /// Each kind of setting has NVDA's control of it, with its ends and steps, and is
@@ -313,7 +327,12 @@ fn each_kind_of_setting_has_its_control() {
     };
     assert_eq!((rate.least, rate.most), (0, 100));
     assert_eq!((rate.step, rate.large_step), (1, 10));
-    assert_eq!(boost.name, "Rate boost");
+    let names = [rate, boost, voices].map(|control| control.name.as_str());
+    assert_eq!(
+        names,
+        ["Rate:", "Rate boost", "Voice:"],
+        "the colons are NVDA's"
+    );
     assert_eq!(voices.options, ["Microsoft hazel", "Microsoft david"]);
     let positions = |dialog: &Dialog| -> Vec<_> {
         let views = dialog.own_views().into_iter();

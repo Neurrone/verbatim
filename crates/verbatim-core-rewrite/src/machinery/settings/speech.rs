@@ -420,7 +420,8 @@ impl RingSetting {
 }
 
 /// The settings `running` tells, and each it tells no value for that it can
-/// have, which is left out.
+/// have, which is left out. A limit: so is a choice whose value is not among its
+/// options, which NVDA shows with nothing chosen; no synthesizer of today's has one.
 fn settings_of(running: &RunningSynth) -> (Vec<RingSetting>, Vec<Decision>) {
     let mut settings = Vec::new();
     let mut unusable = Vec::new();
