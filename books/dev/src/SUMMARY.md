@@ -57,6 +57,7 @@
   - [Holding caret keys as NVDA does](explanation/design/key-holding.md)
   - [Classic edit text](explanation/design/classic-edit.md)
   - [Containment](explanation/design/containment.md)
+  - [Text read with its controls and formatting](explanation/design/text-with-formatting.md)
   - [Speech](explanation/design/speech.md)
   - [The audio device](explanation/design/audio-device.md)
   - [Recording and replay](explanation/design/recording.md)

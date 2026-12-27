@@ -1,7 +1,7 @@
 //! The program that reads one range of a text with its controls and formatting:
 //! the walk the readers make by calls (`verbatim-reader-rules-rewrite`,
 //! `execute/formatted/walk.rs` and `stretch.rs`), as one loop with a stack of
-//! its own (`docs/design/rewrite/text-with-formatting.md`, "The remote
+//! its own (`books/dev/src/explanation/design/text-with-formatting.md`, "The remote
 //! program").
 //!
 //! It charges itself for what each pass executes, and stops before one that

@@ -1,6 +1,6 @@
 //! The read of a text's controls and formatting by a remote program: what a
 //! program is asked, and the join of its runs into the list the calls make
-//! (`docs/design/rewrite/text-with-formatting.md`, "The remote program"). A
+//! (`books/dev/src/explanation/design/text-with-formatting.md`, "The remote program"). A
 //! run that stops short answers where it was, which the next one takes up; a unit
 //! whose run fails, or reads nothing, is read by calls from its start.
 

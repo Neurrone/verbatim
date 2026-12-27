@@ -64,7 +64,7 @@ Each NVDA operation, its method and what it sends. A method that sends adds its 
 | `info.compareEndPoints(other, which)`, `info.start <= other.start` | `info.compare_end_points(t, &other, which)`: the order's handle | none when both endpoints are held positions on one anchor; otherwise `ComparePoints` |
 | `info.isCollapsed` | `info.is_collapsed(t)` | as `compare_end_points`, start to end |
 | `info.text` | `info.text(t)` | none when the range lies in a chunk the batch reads (below); otherwise `ReadRange` |
-| `info.getTextWithFields(formatConfig)` | the chunk `expand` or `move_end` read, with its controls and formatting | `ReadTextWithFormatting`, the formatting asked chosen from the settings ([its design](text-with-formatting.md)) |
+| `info.getTextWithFields(formatConfig)` | the chunk `expand` or `move_end` read, with its controls and formatting | `ReadTextWithFormatting`, the formatting asked chosen from the settings ([how it works](../../../books/dev/src/explanation/design/text-with-formatting.md)) |
 | `info.updateCaret()` | `info.update_caret(t)` | `Select` of the start, two equal points |
 | `info.updateSelection()` | `info.update_selection(t)` | `Select` |
 | `info.find(text, caseSensitive, reverse)` | `info.find(t, ..)` | `FindText` |
@@ -181,7 +181,7 @@ Each object's text is answered by one source in its reader, a `TextSource` (toda
 - The anchors an extension's text call returns are held by that call's job and released when the call ends, as any object a `Wants` read returns (books/dev/src/reference/adr/0007-the-rewrite.md, "Where state lives"). A range an extension keeps past its call is moved into its lane's record, which holds a bounded number per instance, the bound decided with the extension interface. So an add-on that reads the line at each caret move holds no anchor between moves.
 - A range is two points held by the guest, so NVDA's `collapse`, `copy` and `setEndPoint` cost no call. One request holds several steps, and a step can start from a point an earlier one answered.
 - Selecting is the one write, `updateCaret` when both points are equal and `updateSelection` otherwise. The install dialog shows it as "moves the caret in it".
-- NVDA's add-ons read the formatting of a range. `ReadRangeWithFormatting` gives it, with browse mode ([text read with its controls and formatting](text-with-formatting.md)); until then it is read by units.
+- NVDA's add-ons read the formatting of a range. `ReadRangeWithFormatting` gives it, with browse mode ([text read with its controls and formatting](../../../books/dev/src/explanation/design/text-with-formatting.md)); until then it is read by units. An extension gets the same flat list as Core, and the SDK's view of it as a tree, written as the SDK's own code. A control's start gives a node handle and its properties, corrected by default and raw on request, and the formatting is a record whose fields are each absent or present.
 - They also use a case-insensitive `FindText`, which is NVDA's default (`textInfos/__init__.py` 582) and needs an addition, Dickson's. Table, row, column, cell, story, reading chunk and offset units are not offered.
 - The guest-side form of the operations, and how many ranges a lane keeps, are part of the extension interface, a public contract, Dickson's in the extensions phase; it lowers through the same model code as Core's `TextInfo`.
 
@@ -189,7 +189,7 @@ Each object's text is answered by one source in its reader, a `TextSource` (toda
 
 The prototype (the skeleton phase): `TextInfo` with `make_text_info`, `copy`, `collapse`, `set_end_point`, `expand`, `move_`, `move_end`, `compare_end_points`, `is_collapsed`, `text` and `update_caret`; the review position's lowering; `HeldRange` and `Column` in the navigator and say-all records; the UI Automation source by plain calls and remote programs, with the console's range rules; and the steps `Caret`, `ReadText`, `ReadRange`, `Move`, `Select`, and `ComparePoints` with `PointOf::ChunkEnd`.
 
-The product phase: the edit control's, Scintilla's, the object model's, IAccessible2's and the basic text's sources; `update_selection`, `CompareSelection` and the selection's reads; `MoveBySentence`; `point_at_start` with `Locate` for the location commands; `Visible`, `FindText` and `ReadColours` for the terminal; formatting read in review and say-all through `ReadTextWithFormatting` (`text-with-formatting.md` beside this file), with NVDA's formatting memory (below).
+The product phase: the edit control's, Scintilla's, the object model's, IAccessible2's and the basic text's sources; `update_selection`, `CompareSelection` and the selection's reads; `MoveBySentence`; `point_at_start` with `Locate` for the location commands; `Visible`, `FindText` and `ReadColours` for the terminal; formatting read in review and say-all through `ReadTextWithFormatting` ([how it works](../../../books/dev/src/explanation/design/text-with-formatting.md)), with NVDA's formatting memory, which is kept in the record of the object whose text it is ([the text phase](../../roadmap/text.md#text-with-controls-and-formatting)).
 
 Later phases, each deciding its step when it ports the NVDA code that needs it, Dickson's then: control fields and table units (the browse and office phases); the object at a range's start, NVDA's `NVDAObjectAtStart`, for document and screen review; a range from a screen point, for the mouse; the case-insensitive `FindText`, for browse mode's find. For the object at a range's start, the children of the first character's range are asked for before its enclosing element, and a single child is the answer; without this, review and the mouse name the paragraph and not the picture or check box in Word and Edge (`nvda/source/NVDAObjects/UIA/__init__.py:553`).
 
@@ -239,7 +239,7 @@ Decisions made outside Core: the reader resolves each point and orders two point
 
 Each prototype sequence speaks what NVDA's code above speaks, through the same reads in fewer requests, and keeps today's rulings (the review columns, "Bottom", "Top", "Left" and "Right" at the edges, and the review following the caret as the outpost finds it), except:
 
-- Formatting: NVDA's `speakTextInfo` speaks the fields its default formatting settings enable; the prototype reports no formatting (below), so the claim holds where the slice's scenarios carry none.
+- Formatting: NVDA's `speakTextInfo` speaks the fields its default formatting settings enable; the prototype reports no formatting, so the claim holds where the slice's scenarios carry none.
 
 The scenarios of the slice's caret key, review key and say-all (the skeleton phase's) check it: Verbatim's replay of its recordings of them against NVDA's speech in their live reference runs.
 
@@ -268,7 +268,6 @@ The steps the interface uses, against today's (legacy:old/verbatim-model-old/src
 
 ## Open
 
-- Where NVDA's formatting memory lives, its per-object `SpeakTextInfoState` (`speech/speech.py` 1494 to 1523), decided with formatting in review and say-all in the product phase; the prototype reports no formatting.
 - Whether `ReadText`'s `movement` and `whole` fields stay, decided by the terminal design.
 
 ## Options weighed, for the ADR

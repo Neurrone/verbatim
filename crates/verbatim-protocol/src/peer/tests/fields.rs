@@ -131,7 +131,8 @@ fn answered(done: Done) -> Result<FormattedChunks<Named>, Malformed> {
     answer_to(ask(), result(request(3), StepOutcome::Done(done))).map(Result::unwrap)
 }
 
-/// Each case the design's "How each case is represented" lists.
+/// Each case that `books/dev/src/explanation/design/text-with-formatting.md`,
+/// "How each case is represented", lists.
 #[test]
 fn each_case_of_a_text_decodes() {
     let cases: Vec<(&str, &str, Vec<Sent>, bool)> = vec![

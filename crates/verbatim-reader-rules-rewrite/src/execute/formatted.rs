@@ -5,7 +5,7 @@
 //! ([`stretch`]), into one list ([`list`]). A remote program reads the
 //! same in few runs, whose pieces make the same list ([`runs`]). A failure, or half the request's
 //! time gone, leaves the rest of the unit as the plain text already read
-//! (`docs/design/rewrite/text-with-formatting.md`).
+//! (`books/dev/src/explanation/design/text-with-formatting.md`).
 
 mod attributes;
 mod list;

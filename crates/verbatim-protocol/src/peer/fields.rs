@@ -2,7 +2,7 @@
 //! `getTextWithFields` (`textInfos/__init__.py` 449), as a flat list in reading
 //! order, in a message and as Core holds it. The list is checked once, as it
 //! is made or decoded, so that whoever holds one can walk it without testing
-//! its balance (`docs/design/rewrite/text-with-formatting.md`).
+//! its balance (`books/dev/src/explanation/design/text-with-formatting.md`).
 
 use serde::{Deserialize, Serialize};
 use verbatim_model::{Format, MAX_CHUNK_BYTES};

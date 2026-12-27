@@ -401,7 +401,7 @@ property_set! {
 
 property_set! {
     /// What a UI Automation text's step asks of each control in it: the common
-    /// set of `docs/design/rewrite/text-with-formatting.md`, "What is asked,
+    /// set of `books/dev/src/explanation/design/text-with-formatting.md`, "What is asked,
     /// exactly", which is all that speech, braille and an extension's rule may
     /// name, so that loading a rule changes no recorded call. Its window's
     /// class, control id and parent's class are in it, since the control's

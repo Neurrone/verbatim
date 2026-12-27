@@ -134,9 +134,7 @@ captures and troubleshooting.
   - The rewrite's designs still being built, described in
     [rewrite/readme.md](design/rewrite/readme.md):
     [rewrite/text-interface.md](design/rewrite/text-interface.md), the
-    text interface over the batch's text steps, and
-    [rewrite/text-with-formatting.md](design/rewrite/text-with-formatting.md),
-    text read with its controls and formatting.
+    text interface over the batch's text steps.
   - [extensions.md](design/extensions.md), the extension system, and
     [extension-rules.md](design/extension-rules.md), its rules, with
     [the rules for NVDA's corrections](porting/rules/readme.md).

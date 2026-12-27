@@ -1,5 +1,5 @@
 //! How UI Automation runs what a program that reads text with its controls
-//! and formatting is made of (`docs/design/rewrite/text-with-formatting.md`,
+//! and formatting is made of (`books/dev/src/explanation/design/text-with-formatting.md`,
 //! "The remote program"): one part a test, each a small program run in
 //! mockapp over the page of `fixtures/page.json`, whose elements follow Edge's
 //! (`crates/mockapp/src/uia/text.rs`); and that lines asked past a text's last
