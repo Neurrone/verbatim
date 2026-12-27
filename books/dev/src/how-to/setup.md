@@ -245,7 +245,7 @@ recording.
 rustfmt and the workspace-hack checks run only on Windows, since they read
 source and metadata the same way on every host. On Linux xtask builds only
 its portable part, so `ci`, `docs`, `map`, `parity`, `scenario replay`,
-`recording print`, `recording open`, `e2e-plan`, `coverage` and
+`recording` with each of its verbs, `e2e-plan`, `coverage` and
 `ownership` are its only commands there (`scenario replay` runs the
 `verbatim-scenario-replay` binary, so xtask itself builds no Core); the
 documentation-only `docs` job runs on Linux for that reason, as it builds
