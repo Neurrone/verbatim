@@ -30,12 +30,10 @@ use verbatim_model::property::{NodeDetail, NodeDetailSet};
 use verbatim_model::{FormatAttribute, FormatSet};
 use verbatim_settings::ThemeConfig;
 
-pub use indication::{Indication, IndicationCategory};
-pub use options::{ReportedDetails, sound_gain};
+pub use indication::*;
+pub use options::*;
 use presentation::default_gain;
-pub use presentation::{
-    DEFAULT_GAIN, IndicationSetting, MAX_GAIN, Presentation, SoundSource, Tone, VoiceStyle,
-};
+pub use presentation::*;
 
 /// A theme: how every indication of the catalogue is reported.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

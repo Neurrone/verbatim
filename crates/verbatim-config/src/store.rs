@@ -18,7 +18,9 @@ use verbatim_settings::{FileRead, Settings};
 use crate::ConfigStore;
 
 #[cfg(any(test, feature = "fixtures"))]
-pub mod scripted;
+mod scripted;
+#[cfg(any(test, feature = "fixtures"))]
+pub use scripted::ScriptedDisk;
 
 /// What Core's one read of `settings.toml` gave.
 #[derive(Debug)]

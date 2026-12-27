@@ -66,38 +66,21 @@ mod trace;
 mod tree;
 pub mod window;
 
-pub use calls::{CallCounts, CallKind};
-pub use core_thread::{CORE_ACTIVITY_LIMIT, CoreReading, CoreResponsiveness, CoreThread};
-pub use event::{
-    ActionName, Earcon, FocusTextKind, HookForeground, LiveSetting, LockKey, NotificationKind,
-    NotificationProcessing, Percent, Pid, Script, ThreadId, WindowHandle,
-};
-pub use format::{
-    Alignment, BulletStyle, Colour, Comment, Emphasis, FontSize, Format, FormatAttribute,
-    FormatSet, HeadingLevel, Indents, LineStyle, Revision, TextPosition,
-};
-pub use gesture::{GestureId, GestureParseError, KeyPart};
-pub use key_seq::KeySeq;
-pub use limits::{HANDLING_DEADLINE, READER_CALL_LIMIT};
-pub use settings::{
-    Bounded, DEFAULT_TERMINAL_LINES, KeyboardLayout, MAX_TERMINAL_LINES, ModifierKeys,
-    OutputDevice, ReaderSettings, SayAllUnit, TerminalLines, TypingEcho,
-};
-pub use shell::{ShellCandidate, ShellCandidates, ShellItem, ShellItemKind};
-pub use speech::{
-    CallerUtteranceId, LAST_SYNTH_START_LIMIT, Landmark, Message, Phrase, SYNTH_START_LIMIT,
-    SegmentContent, SelectionText, ShownValue, SpeechMark, SpeechPriority, TextFormat, Utterance,
-    UtteranceEnding, UtteranceId, UtteranceSegment, UtteranceSource,
-};
-pub use tenths::Tenths;
-pub use terminal::{TerminalColourRun, TerminalText};
-pub use text::{
-    CaretKey, CaretMotion, Compared, EditSelection, MAX_CHUNK_BYTES, MAX_RANGE_BYTES,
-    MAX_READ_AHEAD_TEXT, MAX_SELECTION_TEXT_BYTES, NewSelection, Order, SelectedText,
-    SelectionChange, SelectionDifference, TextMovement, TextUnit, had_effect,
-};
-pub use trace::{NoTrace, Origin, ReaderGeneration, TraceId, TraceIds};
-pub use tree::{Backend, CellPosition, Rect, Role, State, StateSet, TableCounts};
+pub use calls::*;
+pub use core_thread::*;
+pub use event::*;
+pub use format::*;
+pub use gesture::*;
+pub use key_seq::*;
+pub use limits::*;
+pub use settings::*;
+pub use shell::*;
+pub use speech::*;
+pub use tenths::*;
+pub use terminal::*;
+pub use text::*;
+pub use trace::*;
+pub use tree::*;
 
 /// Name of the window property `verbatim-gui` stamps on Core's hidden 1x1
 /// main frame: set (`SetPropW`) at the frame's creation and cleared

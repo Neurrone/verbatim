@@ -36,38 +36,20 @@ pub mod window;
 #[cfg(test)]
 mod tests;
 
-pub use failure::{Failure, NoAnswer, NotRead, StepFailed, Unanswered};
-pub use identity::Identity;
-pub use ids::{Id, Keeper, NamesIds, PeerGeneration, SeenRef, UndecodedFrame, WorkerId};
+pub use failure::*;
+pub use identity::*;
+pub use ids::*;
+pub use message::*;
+pub use position::*;
+pub use program::*;
+pub use properties::*;
+pub use reference::*;
+pub use tell::*;
+pub use verbatim_windows_calls::failure::{AppFailure, FailureCode, NAMED, NotAFailure};
+
+// The rest of these modules is named by its module alone.
 pub use matcher::Matcher;
-pub use message::{
-    Answer, Ask, Assignment, Backwards, Cancel, CancelReason, Follow, FromListener, FromOutpost,
-    Handled, HeldView, ListenerAsk, ListenerResult, Outcome, OutpostAsk, OutpostResult,
-    RequestNumber, Spent, Time, ToAssignedOutpost, ToListener, ToUnassignedOutpost, Worked,
-    WorkedOverflows,
-};
 pub use plan::{Answers, Asks, Handle, Misread, NoPlace, Plan};
-pub use position::{Counted, Position, WINDOW};
-pub use program::{
-    AppName, Executable, NodeWindow, NonEmpty, ProcessKey, ProcessRun, Program, ProgramOf, ServedBy,
-};
-pub use properties::{
-    CachedId, CommonProperty, Ia2Property, MsaaProperty, NodeApi, NotOfApi, ReadSet, UiaProperty,
-};
 pub use read::{Cached, PropertyRead, PropertyReads, Reading, SetMismatch};
-pub use reference::{
-    ActionNodeRef, Addressed, Anchor, Baseline, CoreRef, FormattedTextNodeRef, HeldObjects,
-    Holding, Ia2Node, IntoCore, KeptRef, MsaaNodeRef, NodeRef, Object, PlainMsaaNode, PlainWindow,
-    ReaderActionNodeRef, ReaderFormattedTextNodeRef, ReaderMsaaNodeRef, ReaderNodeRef, ReaderRef,
-    ReaderTextNodeRef, Reference, RestoredObject, RestoredObjects, Taken, TextNodeRef, Token,
-    UiaNode,
-};
 pub use set::{PropertySet, property_set, props};
 pub use subject::{Earlier, Named, Slot, Subject, SubjectSeal};
-pub use tell::{
-    Changed, Checked, EventKind, EventThread, HungTell, Kept, ListenerTell, Merge, MergeKey,
-    Merged, OutpostTell, ReaderChecked, ReaderKept, ReaderOutpostTell, ReaderTerminalTell,
-    ReaderTold, ReaderUiaFocusTell, ReaderUiaTell, StateBy, Teller, TerminalTell, Told, UiaEvent,
-    UiaFocusTell, UiaTell, WinEvent, WinEventTell,
-};
-pub use verbatim_windows_calls::failure::{AppFailure, FailureCode, NAMED, NotAFailure};

@@ -37,15 +37,7 @@
     )
 )]
 
-pub use verbatim_log::{Level, LevelSetting};
-pub use verbatim_model::{
-    KeyboardLayout, ModifierKeys, OutputDevice, ReaderSettings, SayAllUnit, TypingEcho,
-};
-pub use verbatim_settings::{
-    AudioConfig, AwakeSeconds, ConfigValue, E2E_RATE, FileRead, KeyboardConfig, KeysChoice,
-    PitchChange, PlayerConfig, Rendering, Settings, SoundSettings, SoundVolume, SpeechConfig,
-    SpellingConfig, ThemeConfig, ThemeOptions, UiaConfig, VerbatimKeys, WhiteNoiseVolume, nvda,
-};
+pub use verbatim_settings::*;
 
 mod files;
 mod package;
@@ -53,17 +45,8 @@ mod store;
 mod theme;
 pub mod themes;
 
-#[cfg(any(test, feature = "fixtures"))]
-pub use store::scripted::ScriptedDisk;
-pub use store::{
-    Disk, FirstAct, LoadError, Loaded, RealDisk, SaveError, Standing, Write, Written, first_act,
-    save,
-};
-pub use theme::{
-    DEFAULT_GAIN, Indication, IndicationCategory, IndicationSetting, MAX_GAIN, Presentation,
-    ReportedDetails, SoundSource, Theme, ThemeProblem, Tone, VoiceStyle, is_plain_file_name,
-    sound_gain,
-};
+pub use store::*;
+pub use theme::*;
 
 /// The names of what sits beside the executable.
 #[derive(Debug)]
@@ -84,6 +67,8 @@ impl ConfigStore {
 
 #[cfg(test)]
 mod tests {
+    use verbatim_log::Level;
+    use verbatim_model::{KeyboardLayout, ModifierKeys, OutputDevice, SayAllUnit, TypingEcho};
     use verbatim_test_temp::TempFolder;
 
     use std::collections::BTreeMap;

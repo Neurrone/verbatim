@@ -482,7 +482,8 @@ fn the_ignored_pids_are_read_from_the_harnesss_variable() {
 /// two speech interrupt settings.
 #[test]
 fn the_hook_starts_with_the_settings_keys_and_interrupts() {
-    use verbatim_config::{KeyboardLayout, KeysChoice, ModifierKeys};
+    use verbatim_config::KeysChoice;
+    use verbatim_model::{KeyboardLayout, ModifierKeys};
     use verbatim_recording::recorder::{Carrier, Recorder, carrier};
 
     use crate::start::KeysStart;

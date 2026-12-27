@@ -62,43 +62,43 @@ struct Checked {
 const CHECKED: [Checked; 5] = [
     Checked {
         path: "crates/verbatim-input-windows/src/hook.rs",
-        allowed: &HOOK_ALLOWED,
-        forbidden: &[&HOOK_FORBIDDEN, &HOOK_LOOP_FORBIDDEN, &LOG_CALLS],
+        allowed: HOOK_ALLOWED,
+        forbidden: &[HOOK_FORBIDDEN, HOOK_LOOP_FORBIDDEN, LOG_CALLS],
         skip_tests: true,
         within: None,
     },
     Checked {
         path: "crates/verbatim-input-windows/src/typed.rs",
-        allowed: &HOOK_ALLOWED,
-        forbidden: &[&HOOK_FORBIDDEN, &HOOK_LOOP_FORBIDDEN, &LOG_CALLS],
+        allowed: HOOK_ALLOWED,
+        forbidden: &[HOOK_FORBIDDEN, HOOK_LOOP_FORBIDDEN, LOG_CALLS],
         skip_tests: true,
         within: None,
     },
     Checked {
         path: "crates/verbatim-input-windows/src/ports.rs",
-        allowed: &HOOK_ALLOWED,
-        forbidden: &[&HOOK_FORBIDDEN, &HOOK_LOOP_FORBIDDEN, &LOG_CALLS],
+        allowed: HOOK_ALLOWED,
+        forbidden: &[HOOK_FORBIDDEN, HOOK_LOOP_FORBIDDEN, LOG_CALLS],
         skip_tests: true,
         within: None,
     },
     Checked {
         path: "crates/verbatim-input-windows/src/lib.rs",
         allowed: &[],
-        forbidden: &[&HOOK_FORBIDDEN, &["GetMessageW"]],
+        forbidden: &[HOOK_FORBIDDEN, &["GetMessageW"]],
         skip_tests: true,
         within: Some("hook_thread"),
     },
     Checked {
         path: "crates/verbatim-audio/src/mixer/run.rs",
-        allowed: &AUDIO_ALLOWED,
-        forbidden: &[&AUDIO_FORBIDDEN, &LOG_CALLS],
+        allowed: AUDIO_ALLOWED,
+        forbidden: &[AUDIO_FORBIDDEN, LOG_CALLS],
         skip_tests: false,
         within: None,
     },
 ];
 
 /// What the audio thread's pass may `use`.
-const AUDIO_ALLOWED: [&str; 18] = [
+const AUDIO_ALLOWED: &[&str] = &[
     "std::collections::VecDeque",
     "std::sync::Arc",
     "std::sync::atomic",
@@ -124,7 +124,7 @@ const AUDIO_ALLOWED: [&str; 18] = [
 
 /// The crates that write the log, and the calls of the one every process
 /// uses (`crates/verbatim-log`), named however the crate is imported.
-const LOG_CALLS: [&str; 11] = [
+const LOG_CALLS: &[&str] = &[
     "tracing",
     "verbatim_log",
     "defect!",
@@ -141,7 +141,7 @@ const LOG_CALLS: [&str; 11] = [
 /// What the audio thread's pass may not name: identifiers, matched whole,
 /// macros, matched as the word followed by `!`, and paths, matched as
 /// written.
-const AUDIO_FORBIDDEN: [&str; 20] = [
+const AUDIO_FORBIDDEN: &[&str] = &[
     "Mutex",
     "RwLock",
     "Condvar",
@@ -165,7 +165,7 @@ const AUDIO_FORBIDDEN: [&str; 20] = [
 ];
 
 /// What the hook thread's modules may `use`.
-const HOOK_ALLOWED: [&str; 20] = [
+const HOOK_ALLOWED: &[&str] = &[
     "std::cell",
     "std::collections",
     // Types of a value alone, which the reads of a key's decision give
@@ -209,7 +209,7 @@ const HOOK_ALLOWED: [&str; 20] = [
 /// number it mints is a key's. The start-up in `lib.rs`, around the one
 /// loop in `hook.rs`, may also not name `GetMessageW`, since its one loop
 /// is `hook.rs`'s.
-const HOOK_FORBIDDEN: [&str; 22] = [
+const HOOK_FORBIDDEN: &[&str] = &[
     "Mutex",
     "RwLock",
     "Condvar",
@@ -239,7 +239,7 @@ const HOOK_FORBIDDEN: [&str; 22] = [
 /// though its start-up may: it reports its readiness or its error on a
 /// channel and logs a failure to make the text services' profile manager,
 /// each once, before the loop takes a key.
-const HOOK_LOOP_FORBIDDEN: [&str; 2] = ["mpsc", "std::io"];
+const HOOK_LOOP_FORBIDDEN: &[&str] = &["mpsc", "std::io"];
 
 /// Runs the check from the workspace root `root`, returning the findings
 /// as the error.
@@ -459,8 +459,8 @@ mod tests {
     /// A module checked by the hook rule.
     const HOOK: Checked = Checked {
         path: "hook.rs",
-        allowed: &HOOK_ALLOWED,
-        forbidden: &[&HOOK_FORBIDDEN, &HOOK_LOOP_FORBIDDEN, &LOG_CALLS],
+        allowed: HOOK_ALLOWED,
+        forbidden: &[HOOK_FORBIDDEN, HOOK_LOOP_FORBIDDEN, LOG_CALLS],
         skip_tests: true,
         within: None,
     };
@@ -469,7 +469,7 @@ mod tests {
     const HOOK_START: Checked = Checked {
         path: "lib.rs",
         allowed: &[],
-        forbidden: &[&HOOK_FORBIDDEN, &["GetMessageW"]],
+        forbidden: &[HOOK_FORBIDDEN, &["GetMessageW"]],
         skip_tests: true,
         within: Some("start_up"),
     };
@@ -579,8 +579,8 @@ fn after() { GetMessageW(); }
     /// The audio thread's pass.
     const AUDIO: Checked = Checked {
         path: "run.rs",
-        allowed: &AUDIO_ALLOWED,
-        forbidden: &[&AUDIO_FORBIDDEN, &LOG_CALLS],
+        allowed: AUDIO_ALLOWED,
+        forbidden: &[AUDIO_FORBIDDEN, LOG_CALLS],
         skip_tests: false,
         within: None,
     };

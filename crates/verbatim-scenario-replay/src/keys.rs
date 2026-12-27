@@ -301,9 +301,10 @@ fn same<T: PartialEq + std::fmt::Debug>(
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use verbatim_config::{KeysChoice, ModifierKeys, Settings};
+    use verbatim_config::{KeysChoice, Settings};
     use verbatim_core_shell_logic::start::KeysStart;
     use verbatim_input::{FromHook, GestureMap};
+    use verbatim_model::ModifierKeys;
     use verbatim_recording::line::Json;
     use verbatim_recording::recorder::{Carrier, Recorder, carrier};
 

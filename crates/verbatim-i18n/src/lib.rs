@@ -51,14 +51,10 @@ pub use i18n_embed::fluent::FluentLanguageLoader;
 #[doc(hidden)]
 pub use i18n_embed_fl::fl;
 
-pub use format::{earcon_text, format_text, theme_problem_text};
-pub use locale::{Language, LocaleError, loader, new_loader};
-pub use names::{
-    capital_letter, cell_column, cell_row, character_description, character_name,
-    indication_category_name, indication_name, level, negated_state_name, position_in_set,
-    presentation_name, role_name, state_name, theme_default_description, theme_default_name,
-};
-pub use phrases::{message_text, phrase_text, typing_echo_name};
+pub use format::*;
+pub use locale::*;
+pub use names::*;
+pub use phrases::*;
 
 /// The message `id` from the shared [`loader`], with Fluent arguments after
 /// it (`t!("tray-list-gone", name = name)`). It expands to `fl!`, which
