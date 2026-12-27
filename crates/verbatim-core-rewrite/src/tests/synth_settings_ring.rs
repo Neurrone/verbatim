@@ -7,6 +7,7 @@ use super::rig::{Did, Rig};
 use super::speech_settings::{
     AT_START, Pairs, answer, answered, but, last, runs, saved, section, starting,
 };
+use super::switching::{chooses, now_runs};
 use crate::commands::{
     Gate, Help, Layer, Remap, RemapTo, Resolved, Session, Sleep, UserMap, resolve_in,
 };
@@ -211,14 +212,56 @@ fn every_command_is_silent_until_a_synthesizer_runs() {
     assert_eq!(run(&mut none, Next), ["say NoSettings"]);
 }
 
-/// Where the synthesizer has no such setting, the ring is at its rate, or else
-/// at its first.
+/// [`AT_START`] but for the settings `ids`.
+fn without(ids: &[&str]) -> Vec<(&'static str, &'static str)> {
+    let kept = AT_START.into_iter().filter(|(id, _)| !ids.contains(id));
+    kept.collect()
+}
+
+/// eSpeak NG runs, with the ring at its rate boost, and `OneCore` is chosen in
+/// change 1.
+fn switching_at_the_rate_boost() -> Rig {
+    let mut rig = runs(None, &[], &AT_START);
+    moves(&mut rig, Next, "rate-boost", "Switch(false)");
+    let did = chooses(&mut rig, 1, "onecore");
+    assert_eq!(did, ["apply speech onecore, espeak"]);
+    rig
+}
+
+/// A switch to a synthesizer without the ring's setting puts the ring at the start,
+/// saying nothing, and there it stays once one with that setting runs again.
 #[test]
-fn a_setting_the_synthesizer_lacks_is_read_as_the_start() {
-    let without = |ids: &[&str]| {
-        let kept = AT_START.into_iter().filter(|(id, _)| !ids.contains(id));
-        kept.collect::<Vec<_>>()
-    };
+fn a_switch_to_a_synthesizer_without_the_setting_moves_the_ring_to_the_start() {
+    let mut rig = switching_at_the_rate_boost();
+    let did = now_runs(&mut rig, "onecore", &without(&["rate-boost"]));
+    assert_eq!(did, ["save for 1"]);
+    assert_eq!(rig.decided(), ["unusable rate-boost None"]);
+    let did = chooses(&mut rig, 2, "espeak");
+    assert_eq!(did, ["apply speech espeak, onecore"]);
+    assert_eq!(now_runs(&mut rig, "espeak", &AT_START), ["save for 2"]);
+    steps(&mut rig, Increase, ("rate", "Number(55)"), "Number(55)");
+}
+
+/// A switch to one that has the ring's setting, and one that fails, leave the ring
+/// where it is.
+#[test]
+fn a_switch_that_leaves_the_setting_leaves_the_ring() {
+    let mut rig = switching_at_the_rate_boost();
+    assert_eq!(now_runs(&mut rig, "onecore", &AT_START), ["save for 1"]);
+    moves(&mut rig, Next, "pitch", "Number(50)");
+
+    let mut rig = switching_at_the_rate_boost();
+    let failed = "dialog answer 1, could not use speech.synthesizer Text(\"onecore\")";
+    assert_eq!(now_runs(&mut rig, "espeak", &AT_START), [failed]);
+    rig.decided();
+    let asked = ("rate-boost", "Toggle(true)");
+    steps(&mut rig, Increase, asked, "Switch(true)");
+}
+
+/// Where the synthesizer has no such setting, the ring goes to its rate, or else
+/// to its first.
+#[test]
+fn a_setting_the_synthesizer_lacks_puts_the_ring_at_the_start() {
     let begins = |values: &Pairs<'_>| {
         let mut rig = runs(None, &[], values);
         rig.decided();
@@ -236,4 +279,9 @@ fn a_setting_the_synthesizer_lacks_is_read_as_the_start() {
     answered(&mut rig, of, &without(&["rate-boost"])).nothing();
     rig.decided();
     steps(&mut rig, Increase, ("rate", "Number(55)"), "Number(55)");
+    // One that has it again leaves the ring where it went.
+    let of = last(&rig);
+    let did = answered(&mut rig, of, &but(&[("rate", "55")]));
+    assert_eq!(did, ["save"]);
+    steps(&mut rig, Increase, ("rate", "Number(60)"), "Number(60)");
 }

@@ -149,8 +149,8 @@ pub const COMMANDS: &[Command] = &[
     ),
 ];
 
-/// The ring's record: which setting it is at, the rate at first
-/// (`_get_initialSettingsRingSetting`, `synthDriverHandler.py` 417 to 428).
+/// The ring's record: which setting it is at, one of those the synthesizer that
+/// runs has, if it has any.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct SynthSettingsRing {
     at: SettingId,
@@ -171,17 +171,29 @@ fn rate() -> SettingId {
 }
 
 impl SynthSettingsRing {
-    /// Its place among `settings`: that of its setting, or else the start,
-    /// which is the rate, or else the first, as where the synthesizer has
-    /// changed to one without it (`updateSupportedSettings`,
-    /// `synthSettingsRing.py` 190 to 239). None where there are no settings.
-    // TODO(port): a change of synthesizer that lacks it sets it back to the
-    // start, and says so where a ring command made the change; nothing changes
-    // the synthesizer yet.
+    /// The synthesizer that runs has `settings` from now on. The ring stays at its
+    /// setting, or goes to the start where that is none of them: the rate, or else
+    /// the first (`updateSupportedSettings`, `synthSettingsRing.py` 197 to 242;
+    /// `_get_initialSettingsRingSetting`, `synthDriverHandler.py` 417 to 430). It
+    /// does not go back once a later synthesizer has the setting it left.
+    ///
+    /// NVDA says the new place where a script made the change. None of Verbatim's
+    /// does: the ring's change only the setting it is at, and no answer to a
+    /// change says that this one is gone.
+    pub(crate) fn runs_with(&mut self, settings: &[RingSetting]) {
+        if self.place(settings).is_none() {
+            let has = |id: &SettingId| settings.iter().any(|setting| setting.which() == id);
+            let first = settings.first().map(|setting| setting.which().clone());
+            let start = Some(rate()).filter(has).or(first);
+            self.at = start.unwrap_or_else(rate);
+        }
+    }
+
+    /// Its place among `settings`, those of the synthesizer that runs; none where
+    /// there are none.
     fn place(&self, settings: &[RingSetting]) -> Option<usize> {
-        let place = |id: &SettingId| settings.iter().position(|setting| setting.which() == id);
-        let start = || (!settings.is_empty()).then_some(0);
-        place(&self.at).or_else(|| place(&rate())).or_else(start)
+        let mut settings = settings.iter();
+        settings.position(|setting| *setting.which() == self.at)
     }
 }
 

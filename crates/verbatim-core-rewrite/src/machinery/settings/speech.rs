@@ -746,6 +746,7 @@ impl Shared {
     /// what was before, and what of `running` cannot be used.
     fn now_runs(&mut self, running: RunningSynth) -> (SpeechSettings, Vec<Decision>) {
         let (answered, unusable) = settings_of(&running);
+        self.core.features.synth_settings_ring.runs_with(&answered);
         let runs = SpeechSettings::Runs(Runs {
             synthesizer: running.synthesizer,
             answered,
@@ -831,6 +832,7 @@ impl Shared {
         }
         let (owed, claims) = runs.over.take();
         let (answered, mut logged) = settings_of(&running);
+        self.core.features.synth_settings_ring.runs_with(&answered);
         runs.answered = answered;
         let mut taken = Vec::new();
         let mut tries = BTreeMap::new();
