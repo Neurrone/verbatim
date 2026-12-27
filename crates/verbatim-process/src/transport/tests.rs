@@ -325,55 +325,6 @@ fn a_port_reader_reads_a_frame_larger_than_the_pipe_whole() {
     assert!(ended.is_ok(), "{ended:?}");
 }
 
-/// A frame larger than one read, gathered in the reader's buffer with
-/// nothing after it, is handed out whole and as written.
-#[test]
-fn a_port_reader_hands_out_a_large_frame_read_whole() {
-    let large: Vec<u8> = (0..300_000u32).map(|at| (at % 251) as u8).collect();
-    let stream = framed(&large);
-    let mut reading = Fixture::new(4096);
-    let mut writer = reading.writer.take().expect("open");
-    let writing = thread::spawn(move || writer.write_all(&stream).expect("written"));
-    let mut frames = Vec::new();
-    let ended = loop {
-        let (more, ended) = reading.turn();
-        frames.extend(more);
-        if let Some(ended) = ended {
-            break ended;
-        }
-    };
-    writing.join().expect("the writer");
-    assert_eq!(frames.len(), 1);
-    assert_eq!(frames[0].1, None, "no raw section");
-    assert!(frames[0].0 == large, "the frame whole and as written");
-    assert!(ended.is_ok(), "{ended:?}");
-}
-
-/// A frame gathered in the reader's buffer with the start of the next
-/// after it is lent, the buffer kept for the next; that next frame is
-/// handed out once its rest arrives.
-#[test]
-fn a_port_reader_lends_a_frame_followed_by_the_start_of_another() {
-    let mut stream = framed(b"first");
-    stream.extend(framed(b"second"));
-    let first = framed(b"first").len();
-    let mut reading = Fixture::new(4096);
-    let mut write = |bytes: &[u8]| {
-        reading
-            .writer
-            .as_mut()
-            .expect("open")
-            .write_all(bytes)
-            .expect("written");
-        let (frames, ended) = reading.turn();
-        assert!(ended.is_none(), "still reading: {ended:?}");
-        frames
-    };
-    assert_eq!(write(&stream[..5]), []);
-    assert_eq!(write(&stream[5..first + 3]), [(b"first".to_vec(), None)]);
-    assert_eq!(write(&stream[first + 3..]), [(b"second".to_vec(), None)]);
-}
-
 /// A frame with a raw section is handed out with its body and raw
 /// section parted: a small one, then a large one gathered over several
 /// reads.

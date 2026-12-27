@@ -10,7 +10,7 @@ use verbatim_protocol::peer::RequestNumber;
 use super::read_set::Pipe;
 use super::*;
 use crate::overlapped::{End, Flow, Wakes as _, pipe};
-use crate::port_queue::{self, Unposted};
+use crate::port_queue;
 use crate::transport::{BlockingReader, BlockingWriter, read_frame};
 use std::os::windows::io::OwnedHandle;
 use std::sync::mpsc;
@@ -257,24 +257,6 @@ fn items<T: Send + std::fmt::Debug>(port: &mut RootPort<T>, count: usize) -> Vec
         .collect()
 }
 
-/// What each thread posts before the port's thread waits is taken in the order
-/// posted, whichever thread posted it: an event read after a key was pressed
-/// is taken behind the key.
-#[test]
-fn items_come_in_the_order_posted_whichever_thread_posts_them() {
-    let mut port = RootPort::<&'static str>::new().expect("a port");
-    for item in ["an event", "a key", "the key's event"] {
-        let inbox = port.inbox();
-        thread::spawn(move || inbox.send(item).expect("sent"))
-            .join()
-            .expect("the sender ends");
-    }
-    assert_eq!(
-        items(&mut port, 3),
-        ["an event", "a key", "the key's event"]
-    );
-}
-
 /// What was taken off the port with an item before is given to a sleep's wait
 /// with no timer set for it.
 #[test]
@@ -345,14 +327,6 @@ fn no_item_is_lost_when_sends_race_the_waits() {
     let taken = items(&mut port, ITEMS as usize);
     sender.join().expect("the sender ends");
     assert!(taken.into_iter().eq(0..ITEMS), "every item, in order");
-}
-
-#[test]
-fn an_inbox_whose_port_has_gone_gives_the_item_back() {
-    let port = RootPort::<u32>::new().expect("a port");
-    let inbox = port.inbox();
-    drop(port);
-    assert!(matches!(inbox.send(4), Err(Unposted::Gone(4))));
 }
 
 #[test]

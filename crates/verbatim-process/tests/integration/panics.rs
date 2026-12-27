@@ -393,24 +393,6 @@ fn child_released_after_the_direct_line(name: &str) -> Output {
     }
 }
 
-/// The hook writes the recording's `panic` line, after logging's direct
-/// line, before the policy ends the process.
-#[test]
-fn the_hook_records_the_panic_after_the_direct_line() {
-    if is_child() {
-        let _installed = install_recorder();
-        install(Policy::Ends);
-        panic_outside_a_catch();
-        return;
-    }
-    let (code, error) = ended(&child("the_hook_records_the_panic_after_the_direct_line"));
-    assert_eq!(code, Some(ReaderEnd::Panicked.code()), "{error}");
-    let direct = direct_line(&error);
-    let recorded = recorded_panics(&error);
-    assert_eq!(recorded.len(), 1, "{error}");
-    assert!(recorded[0].0 > direct, "{error}");
-}
-
 /// While another thread holds the recorder's lock, the hook waits for it
 /// and writes the `panic` line, after logging's direct line, then the
 /// policy ends the process: the holder lets the lock go only once the

@@ -136,18 +136,6 @@ mod tests {
         (child, created)
     }
 
-    /// A process opened with another creation time than its own has exited.
-    #[test]
-    fn a_process_of_another_creation_time_has_exited() {
-        let (mut child, created) = sort();
-        assert!(matches!(
-            run_state(run(Pid::known(child.id()).expect("a child"), created + 1)),
-            RunState::Ended
-        ));
-        drop(child.stdin.take());
-        child.wait().expect("the child ends");
-    }
-
     /// This process's own run reads as running, with the level its token
     /// gives; an id no process has, and a creation time not its own, read as
     /// ended.

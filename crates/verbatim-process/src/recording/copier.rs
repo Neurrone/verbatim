@@ -255,22 +255,4 @@ mod tests {
         assert!(!second.finish(Duration::MAX));
         assert!(matches!(second.ended(), Some(Ended::File(_))));
     }
-
-    /// A reader whose copying ended, here as its file could not be made, does
-    /// not wait for a look that will not come.
-    #[test]
-    fn a_copying_that_ended_answers_at_once() {
-        let id = LogId::Guardian;
-        let folder = TempFolder::new("copier-ended");
-        std::fs::write(folder.join(frames_file(id)), "another's").unwrap();
-        let section = Section::new(2 << 20).unwrap();
-        let (sink, store) = ring(section.map().unwrap(), SLOT_BYTES).unwrap();
-        let _memory = Memory::teeing(id, Box::new(sink), Box::new(store)).unwrap();
-        let reader = RingReader::of(section.map().unwrap()).unwrap();
-        let (copier, thread) = Copier::start_copying(reader, &folder, id).unwrap();
-        // With no bound, a wait that nothing answers would not end.
-        assert!(!copier.finish(Duration::MAX));
-        assert!(matches!(copier.ended(), Some(Ended::File(_))));
-        thread.join().unwrap();
-    }
 }

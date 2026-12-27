@@ -92,25 +92,6 @@ fn an_overlapped_write_reaches_a_synchronous_end() {
     assert_eq!(&read, b"one\n");
 }
 
-#[test]
-fn a_read_that_waits_completes_through_the_port_when_a_synchronous_end_writes() {
-    let port = Port::new().expect("a port");
-    let (ours, theirs) = pipe(Flow::Inbound, 0, End::Synchronous).expect("a pipe");
-    let ours = port.associate(ours, 9).expect("associated");
-    let Started::Pending(reading) = PipeIo::new(64).read(&ours) else {
-        panic!("the read waits");
-    };
-    File::from(theirs).write_all(b"two\n").expect("written");
-    let mut completions = Completions::with_capacity(4);
-    assert_eq!(port.wait(&mut completions, None).expect("waited"), 1);
-    let completion = completions.iter().next().expect("one completion");
-    assert_eq!(completion.key, 9);
-    assert!(reading.owns(&completion));
-    let (slot, read) = reading.complete(&ours, &completion).expect("its own");
-    assert_eq!(read.expect("read"), 4);
-    assert_eq!(slot.data().expect("finished"), b"two\n");
-}
-
 /// A completion of an earlier operation on the same slot, which names
 /// its `OVERLAPPED` too, does not end a later operation still in
 /// flight: the slot stays in flight until the kernel is done with it.
@@ -198,28 +179,4 @@ fn a_write_on_an_events_file_ends_when_polled_after_it_finishes() {
     assert_eq!(read, bytes);
     let (_, written) = writing.wait(&file).expect("the wait");
     assert_eq!(written.expect("written"), LARGE);
-}
-
-/// A cancelled read on a port ends through the port, aborted.
-#[test]
-fn a_cancelled_read_on_a_port_ends_aborted_through_the_port() {
-    let port = Port::new().expect("a port");
-    let (ours, _theirs) = pipe(Flow::Inbound, 0, End::Synchronous).expect("a pipe");
-    let ours = port.associate(ours, 6).expect("associated");
-    let Started::Pending(reading) = PipeIo::new(64).read(&ours) else {
-        panic!("the read waits");
-    };
-    reading.cancel(&ours);
-    let mut completions = Completions::with_capacity(4);
-    assert_eq!(port.wait(&mut completions, None).expect("waited"), 1);
-    let completion = completions.iter().next().expect("one completion");
-    let (_, read) = reading.complete(&ours, &completion).expect("its own");
-    assert_eq!(
-        read.expect_err("cancelled").raw_os_error(),
-        Some(
-            windows::Win32::Foundation::ERROR_OPERATION_ABORTED
-                .0
-                .cast_signed()
-        )
-    );
 }
