@@ -31,6 +31,7 @@
 //! - What Core says and plays is rendered again, by the live renderer over the recorded theme and language, and compared whole with its lines (`report::verdict`): any word or sound missing, added, doubled, out of order or another fails, named.
 //! - Speech's thread runs again by the body its live one runs (`verbatim_core_shell_logic::speech`, over `speech.rs`), the synthesizers' hosts and the audio thread being its recorded inputs. It takes what the replayed Core gave it, and the replayed Core takes what it tells. From a root part of Core's it starts at its own part, which comes later: Core takes what it sent before that part from the recording, and the rest from the replayed reducer. What no replayed code makes of speech is `speech.rs`'s to say, and what no step can tell is held as a part loads (`commands`).
 //! - What is not replayed, and so not compared, is in the explanation of the recording (`books/dev/src/explanation/design/recording.md`, "What is compared, and what is not"); `debugging` tells in plain words what a recording holds of it.
+//! - `compare` tells how what two recordings say differs, by the same reading of a recording's speech that a replay is held to (`recorded_speech`). It is for a person, and judges no replay.
 
 // Unit tests may panic, index, cast and compute freely.
 #![cfg_attr(

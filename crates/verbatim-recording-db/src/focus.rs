@@ -54,26 +54,19 @@ fn told(row: &Row<'_>) -> rusqlite::Result<String> {
         "Focus" => "MSAA or IAccessible2 focus",
         _ => "UI Automation focus",
     };
-    let mut said = format!("{} ms: {what}", row.get::<_, u64>("after")? / 1000);
-    if let Some(name) = text("name")? {
-        said += &format!(", {name:?}");
-    }
-    if let Some(role) = text("role")? {
-        said += &format!(", {role}");
-    }
+    let mut said = vec![format!("{} ms: {what}", row.get::<_, u64>("after")? / 1000)];
+    said.extend(text("name")?.map(|name| format!("{name:?}")));
+    said.extend(text("role")?);
     let image = text("image")?.unwrap_or_else(|| "a program not recorded".to_owned());
-    said += &format!(", in {}", image.rsplit('\\').next().unwrap_or(&image));
-    if let Some(pid) = number("pid")? {
-        said += &format!(", process {pid}");
-    }
-    said += &format!(", window {}", row.get::<_, i64>("window")?);
-    if let Some(class) = text("class")? {
-        said += &format!(" of class {class}");
-    }
-    if let (Some(object), Some(child)) = (number("object")?, number("child")?) {
-        said += &format!(", object {object}, child {child}");
-    }
-    Ok(said)
+    let program = image.rsplit('\\').next().unwrap_or(&image);
+    said.push(format!("in {program}"));
+    said.extend(number("pid")?.map(|pid| format!("process {pid}")));
+    let class = text("class")?.map(|class| format!(" of class {class}"));
+    let window = row.get::<_, i64>("window")?;
+    said.push(format!("window {window}{}", class.unwrap_or_default()));
+    said.extend(number("object")?.map(|object| format!("object {object}")));
+    said.extend(number("child")?.map(|child| format!("child {child}")));
+    Ok(said.join(", "))
 }
 
 /// The events of one recording, a line each.
