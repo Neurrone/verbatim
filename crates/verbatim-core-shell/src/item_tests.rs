@@ -3,6 +3,9 @@
 use super::control_tests::unstarted;
 use super::{Item, Stop};
 use verbatim_core_shell_logic::recording::ToRecording;
+use verbatim_model::{CallerUtteranceId, SpeechMark};
+use verbatim_protocol::peer::Time;
+use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechProgress};
 
 /// What the replay reads of an item's live parts, as its own `Parts` says
 /// (`verbatim-scenario-replay`'s `core/read_back.rs`).
@@ -18,9 +21,10 @@ impl verbatim_core_shell_logic::inbox::Parts for Line {
 }
 
 /// Sorts every kind of item: those no test makes by itself, since their live parts
-/// come from a real child, thread or speech, and those the test below makes one of.
-/// Each kind of [`ToRecording`] stands by its name, since one that an item has too
-/// would be read back as that item, which only an example shows.
+/// come from a real child or thread, and those the test below makes one of.
+/// Each kind of [`FromSpeech`] and [`ToRecording`] stands by its name, since one that
+/// an item or the other has too could be read back as that one, which only an example
+/// shows.
 macro_rules! kinds {
     (in a run { $($run:pat),+ $(,)? } made here { $($here:pat),+ $(,)? }) => {
         /// The kinds made here.
@@ -41,7 +45,6 @@ kinds! {
         Item::Launched(..),
         Item::LaunchFailed(_),
         Item::Exited(_),
-        Item::Spoke(_),
         Item::ReleaseHeldKeys(_),
     }
     made here {
@@ -51,8 +54,10 @@ kinds! {
         Item::Unwaited(_),
         Item::Unjoined(_),
         Item::Hooked,
-        Item::SpeechApplied { .. },
-        Item::NoSpeech(_),
+        Item::Speech(FromSpeech::NoSpeech(_)),
+        Item::Speech(FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Mark { .. }))),
+        Item::Speech(FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Ended { .. }))),
+        Item::Speech(FromSpeech::Answer(SpeechAnswer::SpeechApplied { .. })),
         Item::Control(_),
         Item::Stop(_),
         Item::Quit,
@@ -83,7 +88,7 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
         Item::Unwaited(generation),
         Item::Unjoined(generation),
         Item::Hooked,
-        Item::SpeechApplied {
+        Item::Speech(FromSpeech::Answer(SpeechAnswer::SpeechApplied {
             request: verbatim_protocol::peer::fixtures::request(1),
             running: verbatim_model::synth::RunningSynth {
                 synthesizer: verbatim_model::synth::SynthId::new("espeak"),
@@ -96,8 +101,20 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
                     verbatim_model::synth::SettingValue::Number(50),
                 )],
             },
-        },
-        Item::NoSpeech(vec![unstarted()]),
+        })),
+        Item::Speech(FromSpeech::NoSpeech(vec![unstarted()])),
+        Item::Speech(FromSpeech::Answer(SpeechAnswer::Spoke(
+            SpeechProgress::Mark {
+                utterance: CallerUtteranceId::FIRST,
+                mark: SpeechMark(3),
+                reached: Time(7),
+            },
+        ))),
+        Item::Speech(FromSpeech::Answer(SpeechAnswer::Spoke(
+            SpeechProgress::Ended {
+                utterance: CallerUtteranceId::FIRST,
+            },
+        ))),
         Item::Stop(Stop::Replaced),
         Item::Control(crate::control::Control::Quit),
         Item::Quit,

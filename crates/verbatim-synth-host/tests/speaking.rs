@@ -30,7 +30,6 @@ use verbatim_audio::{
 };
 use verbatim_control::plane::Broadcast;
 use verbatim_control::protocol::LatencyRecord;
-use verbatim_core_rewrite::SpeechProgress;
 use verbatim_core_shell::shell::Item;
 use verbatim_core_shell::speech::children::{HostChildren, HostInbox, HostItem};
 use verbatim_core_shell::speech::reducing::{self, ForSpeech};
@@ -40,6 +39,7 @@ use verbatim_model::{KeySeq, Origin, TraceId, UtteranceEnding, UtteranceId, Utte
 use verbatim_process::event::{Event, wait_any};
 use verbatim_process::port_queue::Poster;
 use verbatim_protocol::peer::RequestNumber;
+use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechProgress};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Carrier, Stamped, carrier};
@@ -278,13 +278,19 @@ struct Teller {
 impl Told for Teller {
     fn core(&self, told: Stamped<Item>) {
         let _ = self.heard.send(match told.item() {
-            Item::SpeechApplied { running, .. } => Heard::Applied(running.synthesizer.clone()),
-            Item::NoSpeech(tried) => Heard::NoSpeech(
+            Item::Speech(FromSpeech::Answer(SpeechAnswer::SpeechApplied { running, .. })) => {
+                Heard::Applied(running.synthesizer.clone())
+            }
+            Item::Speech(FromSpeech::NoSpeech(tried)) => Heard::NoSpeech(
                 tried.len(),
                 tried.iter().all(|one| one.why.starts_with("launch ")),
             ),
-            Item::Spoke(SpeechProgress::Ended { utterance }) => Heard::Ended(*utterance),
-            Item::Spoke(SpeechProgress::Mark { .. }) => return,
+            Item::Speech(FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Ended {
+                utterance,
+            }))) => Heard::Ended(utterance.id()),
+            Item::Speech(FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Mark {
+                ..
+            }))) => return,
             other => panic!("speech told Core {other:?}"),
         });
     }

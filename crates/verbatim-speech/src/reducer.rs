@@ -46,11 +46,12 @@ use serde::{Deserialize, Serialize};
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::{KeySeq, UtteranceEnding};
 use verbatim_protocol::peer::Time;
+use verbatim_protocol::speech::SpeechProgress;
 
 pub use feeding::LARGEST_READ;
 pub use messages::{
     Carried, Chunk, Control, Effect, FromHost, HostDescription, HostNumber, Input, Measured,
-    Played, Record, Say, ToCore, ToHost, ToHosts, ToPlane, ToSpeech,
+    Played, Record, Say, ToHost, ToHosts, ToPlane, ToSpeech,
 };
 pub use saved::Unsaved;
 pub use verbatim_audio::{OutputGeneration, RoomNumber};
@@ -298,7 +299,7 @@ impl Step<'_> {
             at,
         }));
         self.give(match utterance.caller() {
-            Some(cores) => Effect::Core(ToCore::Ended(cores)),
+            Some(cores) => Effect::spoke(SpeechProgress::Ended { utterance: cores }),
             None => Effect::Told(utterance),
         });
     }

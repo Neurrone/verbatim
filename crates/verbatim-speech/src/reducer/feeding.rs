@@ -10,8 +10,9 @@ use verbatim_audio::{MIX, OutputGeneration, RING, RoomNumber, records_of};
 use verbatim_log::{self as log, Category, SpanKind};
 use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::Time;
+use verbatim_protocol::speech::SpeechProgress;
 
-use super::messages::{Chunk, Effect, Played, Record, ToCore, ToPlane};
+use super::messages::{Chunk, Effect, Played, Record, ToPlane};
 use super::utterance::Started;
 use super::{Pause, State, Step, after, no_device};
 
@@ -240,7 +241,7 @@ impl Step<'_> {
                 {
                     on.utterance.reached_mark(mark);
                     if let Some(utterance) = on.utterance.id().caller() {
-                        self.give(Effect::Core(ToCore::Mark {
+                        self.give(Effect::spoke(SpeechProgress::Mark {
                             utterance,
                             mark,
                             reached: at,
@@ -315,7 +316,7 @@ impl Step<'_> {
                 if let Some(utterance) = on.utterance.id().caller()
                     && let Some(mark) = on.utterance.last_mark_unreached()
                 {
-                    self.give(Effect::Core(ToCore::Mark {
+                    self.give(Effect::spoke(SpeechProgress::Mark {
                         utterance,
                         mark,
                         reached: at,

@@ -53,7 +53,7 @@ pub use decisions::{
     Decision, Defect, Dropped, NoDialogText, NoObject, NotKept, PlanFault, Refusal, Severity,
     WatchEnd,
 };
-pub use inputs::{Effect, Input, Saying, Sounded, SpeechProgress, Unopened};
+pub use inputs::{Effect, Input, Saying, Sounded, Unopened};
 use launches::EndedBy;
 pub use quiet::{Busy, NotQuiet, Quiet, Restored};
 pub use reports::Dump;
@@ -659,8 +659,7 @@ impl Shared {
             Input::Checked(hung, in_use) => self.checked(hung, in_use),
             Input::Worked(answered) => self.worked(answered),
             Input::Time => {}
-            Input::SpeechProgress(progress) => self.speech_progress(&progress),
-            Input::SpeechApplied { request, running } => self.speech_applied(request, running),
+            Input::Speech(answer) => self.speech_told(answer),
             Input::HarnessKey(number) => self.harness_key(number),
             Input::Control(input) => self.control(input),
             // One sound, and nothing that can log an error, so that an

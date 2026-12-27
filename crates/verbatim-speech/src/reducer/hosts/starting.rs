@@ -11,10 +11,9 @@ use verbatim_model::synth::{
 };
 use verbatim_model::{LAST_SYNTH_START_LIMIT, SYNTH_START_LIMIT, UtteranceEnding};
 use verbatim_protocol::peer::RequestNumber;
+use verbatim_protocol::speech::FromSpeech;
 
-use super::super::messages::{
-    Effect, HostDescription, HostNumber, ToCore, ToHost, ToHosts, ToPlane,
-};
+use super::super::messages::{Effect, HostDescription, HostNumber, ToHost, ToHosts, ToPlane};
 use super::super::non_empty::NonEmpty;
 use super::super::{Step, after};
 use super::changing::Held;
@@ -111,7 +110,7 @@ impl Step<'_> {
     ) {
         let Some(trying) = left.pop_front() else {
             self.state.synth = Synth::Failed;
-            return self.give(Effect::Core(ToCore::NoSpeech(tried)));
+            return self.give(Effect::Core(FromSpeech::NoSpeech(tried)));
         };
         let limit = if left.is_empty() {
             LAST_SYNTH_START_LIMIT

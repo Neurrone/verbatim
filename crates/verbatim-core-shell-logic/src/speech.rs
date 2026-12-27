@@ -11,14 +11,14 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use verbatim_core_rewrite::SpeechProgress;
 use verbatim_log::{self as log, Category};
 use verbatim_model::{UtteranceEnding, UtteranceId};
 use verbatim_protocol::peer::Time;
+use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechProgress};
 use verbatim_recording_line::line::Recorded;
 use verbatim_speech::hosting::ToHost;
 use verbatim_speech::reducer::{
-    Control, Effect, HostNumber, Input, Record, SpeechReducer, ToCore, ToHosts, ToPlane, ToSpeech,
+    Control, Effect, HostNumber, Input, Record, SpeechReducer, ToHosts, ToPlane, ToSpeech,
 };
 use verbatim_windows_calls::api::{Hands, Opened, Stamped, Turn, Turns, Untaken};
 
@@ -121,29 +121,18 @@ pub fn carry_out(outside: &mut impl Outside, effect: Effect, by: &impl Hands) {
 }
 
 /// Tells Core `told`, a mark after its line, in the turn `by`.
-fn core<O: Outside>(outside: &mut O, told: ToCore, by: &impl Hands) {
-    let item = match told {
-        ToCore::Mark {
-            utterance,
-            mark,
-            reached,
-        } => {
-            log::debug!(Category::Speech, utterance = %utterance.id(), mark = mark.0, "a mark was reached");
-            let line = json!({"utterance": utterance, "mark": mark, "at": reached.0});
-            outside.observe(|| Recorded::of("mark", &line));
-            Item::Spoke(SpeechProgress::Mark {
-                utterance: utterance.id(),
-                mark,
-                reached,
-            })
-        }
-        ToCore::Ended(utterance) => Item::Spoke(SpeechProgress::Ended {
-            utterance: utterance.id(),
-        }),
-        ToCore::SpeechApplied { request, running } => Item::SpeechApplied { request, running },
-        ToCore::NoSpeech(tried) => Item::NoSpeech(tried),
-    };
-    outside.core(by.send(item));
+fn core(outside: &mut impl Outside, told: FromSpeech, by: &impl Hands) {
+    if let FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Mark {
+        utterance,
+        mark,
+        reached,
+    })) = &told
+    {
+        log::debug!(Category::Speech, utterance = %utterance, mark = mark.0, "a mark was reached");
+        let line = json!({"utterance": utterance, "mark": mark, "at": reached.0});
+        outside.observe(|| Recorded::of("mark", &line));
+    }
+    outside.core(by.send(Item::Speech(told)));
 }
 
 /// The `speech` line of what the plane is told.

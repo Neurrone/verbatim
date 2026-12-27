@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use crate::tests::inputs::NodeRead;
 use verbatim_model::objects::MsaaIds;
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::{Role, UtteranceId, WindowHandle};
+use verbatim_model::{Role, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_settings::SpeechConfig;
@@ -24,8 +24,7 @@ use super::rig::Did;
 use super::rig::Rig;
 use crate::probe::{self, EntryScript};
 use crate::{
-    AncestorNode, Cx, Decision, Ended, Entered, FocusHandle, Gained, Input, NotKept, On, Peer,
-    SpeechProgress, Verdict,
+    AncestorNode, Cx, Decision, Ended, Entered, FocusHandle, Gained, NotKept, On, Peer, Verdict,
 };
 
 /// What the probe's entry does of each focus and ancestor entered: keeps
@@ -75,8 +74,7 @@ fn announcing(rig: Rig) -> Rig {
 /// The speech root ends `utterance`.
 #[track_caller]
 pub(super) fn ends(rig: &mut Rig, utterance: u64) -> Did {
-    let utterance = UtteranceId(utterance);
-    rig.step(Input::SpeechProgress(SpeechProgress::Ended { utterance }))
+    rig.step(super::inputs::utterance_ended(utterance))
 }
 
 /// How many focus utterances Core keeps a subject of, and how many

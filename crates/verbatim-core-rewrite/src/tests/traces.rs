@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use verbatim_input::RaisedGesture;
 use verbatim_model::objects::FollowGroup;
-use verbatim_model::{Earcon, GestureId, KeySeq, Origin, SpeechMark, TraceId, UtteranceId};
+use verbatim_model::{Earcon, GestureId, KeySeq, Origin, SpeechMark, TraceId};
 use verbatim_protocol::peer::{EventKind, Time, fixtures};
 
 use super::APP;
@@ -22,7 +22,7 @@ use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::Job;
 use crate::{
     Clipboard, ControlInput, Cx, Decision, Effect, GaveUp, Input, KeySpeech, Peer, Press, Reducer,
-    ReducerStart, Reply, Sounded, Speech, SpeechProgress,
+    ReducerStart, Reply, Sounded, Speech,
 };
 
 /// Core, as the rig's guardian ran it.
@@ -321,11 +321,7 @@ fn a_marks_job_names_the_trace_its_utterance_was_said_on() {
             .keep(|core, marks| core.features.probe.keep_call(Some(marks)));
     });
     assert_eq!(did, ["say text"]);
-    let did = rig.step(Input::SpeechProgress(SpeechProgress::Mark {
-        utterance: UtteranceId(1),
-        mark: SpeechMark::FIRST,
-        reached: rig.now,
-    }));
+    let did = rig.step(super::inputs::mark_reached(1, SpeechMark::FIRST, rig.now));
     assert_eq!(rig.pumped(did), ["say at mark"]);
     goes_on(&rig);
 }

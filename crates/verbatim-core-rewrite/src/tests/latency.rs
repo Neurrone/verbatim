@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use verbatim_model::{SpeechMark, UtteranceId};
+use verbatim_model::SpeechMark;
 use verbatim_protocol::cause::{Began, Check};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::{
@@ -19,7 +19,7 @@ use super::rig::{Did, Rig};
 use crate::commands::Resolved;
 use crate::machinery::tickets::after;
 use crate::probe::{self, Job};
-use crate::{Asks, Cx, Defect, Ended, Input, Path, SpeechProgress, Verdict};
+use crate::{Asks, Cx, Defect, Ended, Input, Path, Verdict};
 
 /// The path of the utterance said `nth`, completed as if said at the rig's
 /// time.
@@ -304,11 +304,7 @@ fn a_marks_result_begins_a_trace_from_the_mark() {
     assert_eq!(did, ["say text"]);
     wait(&mut rig, 300);
     let reached = Time(rig.now.0 - 100);
-    let did = rig.step(Input::SpeechProgress(SpeechProgress::Mark {
-        utterance: UtteranceId(1),
-        mark: SpeechMark::FIRST,
-        reached,
-    }));
+    let did = rig.step(super::inputs::mark_reached(1, SpeechMark::FIRST, reached));
     let did = rig.pumped(did);
     assert_eq!(did, ["say at mark"]);
     let marked = path(&rig, 1);

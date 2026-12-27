@@ -10,7 +10,6 @@ use verbatim_config::{Indication, IndicationSetting, Presentation, Rendering, So
 use verbatim_control::client::Client;
 use verbatim_control::plane::{Answer, Broadcast, ControlPlane, CoreStatus, Forwarded};
 use verbatim_control::protocol::{Frame, LatencyRecord, ReplyPayload, Request};
-use verbatim_core_rewrite::SpeechProgress;
 use verbatim_core_shell_logic::speech;
 use verbatim_live::core_shell::door::link::{RootPort, Woke};
 use verbatim_model::synth::{RunningSynth, SettingId, SynthId, SynthRequest, Unstarted, Wanted};
@@ -18,6 +17,7 @@ use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, SpeechMark, TraceId, Utt
 use verbatim_protocol::cause::{Began, Cause, SeenKey};
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::peer::fixtures::{TRACE, request};
+use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechProgress};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::testing::{TestLines, by};
 use verbatim_recording::recorder::{Recorder, unrecorded};
@@ -149,7 +149,8 @@ impl Rig {
     fn apply(&mut self, synths: &[&str]) -> SynthId {
         self.speech.hand(asking(request(1), synths), &by());
         let told = self.item();
-        let Item::SpeechApplied { running, .. } = told else {
+        let Item::Speech(FromSpeech::Answer(SpeechAnswer::SpeechApplied { running, .. })) = told
+        else {
             panic!("no synthesizer runs: {told:?}");
         };
         running.synthesizer
@@ -244,9 +245,10 @@ fn a_synthesizer_that_starts_speaks_and_core_the_plane_and_the_recording_are_tol
     rig.speech
         .hand(say(CallerUtteranceId::FIRST, "hello"), &by());
     let told = rig.item();
-    let ended = SpeechProgress::Ended { utterance: CORES };
+    let utterance = CallerUtteranceId::FIRST;
+    let ended = SpeechAnswer::Spoke(SpeechProgress::Ended { utterance });
     assert!(
-        matches!(&told, Item::Spoke(progress) if *progress == ended),
+        matches!(&told, Item::Speech(FromSpeech::Answer(answer)) if *answer == ended),
         "{told:?}"
     );
     let started = frames.recv_timeout(BOUND).expect("its start");
@@ -540,11 +542,11 @@ fn what_speech_tells_is_logged() {
             }),
             &told,
         );
-        let mark = verbatim_speech::reducer::ToCore::Mark {
+        let mark = FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Mark {
             utterance: CallerUtteranceId::FIRST,
             mark: SpeechMark(3),
             reached: at,
-        };
+        }));
         tell(&lines, Effect::Core(mark), &told);
         tell(
             &lines,
@@ -595,11 +597,11 @@ fn what_speech_tells_is_written_as_speech_lines() {
         }),
         &told,
     );
-    let mark = verbatim_speech::reducer::ToCore::Mark {
+    let mark = FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Mark {
         utterance: CallerUtteranceId::FIRST,
         mark: SpeechMark(3),
         reached: at,
-    };
+    }));
     tell(&lines, Effect::Core(mark), &told);
     for ending in [
         UtteranceEnding::Completed,
@@ -726,7 +728,6 @@ fn an_input_taken_after_the_timer_was_due_says_so() {
 /// takes, in order, and what it asks of a host Core's thread.
 #[test]
 fn what_speech_tells_core_is_an_item_of_its_inbox() {
-    use verbatim_speech::reducer::ToCore as ToldCore;
     let mut rig = Rig::start(unrecorded(), None);
     let running = RunningSynth {
         synthesizer: SynthId::new("espeak"),
@@ -736,17 +737,18 @@ fn what_speech_tells_core_is_an_item_of_its_inbox() {
     let utterance = CallerUtteranceId::FIRST;
     let told = &rig.speech.told;
     let core = |what| tell(&rig.speech.lines, Effect::Core(what), told);
-    core(ToldCore::Mark {
+    let spoke = |progress| core(FromSpeech::Answer(SpeechAnswer::Spoke(progress)));
+    spoke(SpeechProgress::Mark {
         utterance,
         mark: SpeechMark(3),
         reached: Time(5),
     });
-    core(ToldCore::Ended(utterance));
-    core(ToldCore::SpeechApplied {
+    spoke(SpeechProgress::Ended { utterance });
+    core(FromSpeech::Answer(SpeechAnswer::SpeechApplied {
         request: request(1),
         running,
-    });
-    core(ToldCore::NoSpeech(Vec::new()));
+    }));
+    core(FromSpeech::NoSpeech(Vec::new()));
     told.hosts(ToHosts::ClosePipe(HostNumber(7)));
     let mut items = Vec::new();
     for _ in 0..5 {
@@ -764,10 +766,10 @@ fn what_speech_tells_core_is_an_item_of_its_inbox() {
         });
     }
     let expected = [
-        "Spoke(Mark { utterance: UtteranceId(1), mark: SpeechMark(3), reached: Time(5) })",
-        "Spoke(Ended { utterance: UtteranceId(1) })",
-        "SpeechApplied { request: RequestNumber(1), running: RunningSynth { synthesizer: SynthId(\"espeak\"), settings: [], values: [] } }",
-        "NoSpeech([])",
+        "Speech(Answer(Spoke(Mark { utterance: CallerUtteranceId(1), mark: SpeechMark(3), reached: Time(5) })))",
+        "Speech(Answer(Spoke(Ended { utterance: CallerUtteranceId(1) })))",
+        "Speech(Answer(SpeechApplied { request: RequestNumber(1), running: RunningSynth { synthesizer: SynthId(\"espeak\"), settings: [], values: [] } }))",
+        "Speech(NoSpeech([]))",
         "HostItem(Asked(ClosePipe(HostNumber(7))))",
     ];
     assert_eq!(items, expected);

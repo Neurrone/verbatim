@@ -85,7 +85,9 @@ fn a_switch_that_fails_starts_the_one_before_again() {
     let runs = [("rate", 70), ("pitch", 50)];
     let effects = bench.read(3, vec![applied(&runs)]);
     let answered = to_core(&effects).into_iter().find_map(|to| match to {
-        ToCore::SpeechApplied { running, .. } => Some(running.synthesizer.0),
+        FromSpeech::Answer(SpeechAnswer::SpeechApplied { running, .. }) => {
+            Some(running.synthesizer.0)
+        }
         _ => None,
     });
     assert_eq!(answered.as_deref(), Some("espeak"));
@@ -172,7 +174,7 @@ fn a_switch_in_which_all_fail_is_no_speech() {
     switch(&mut bench, 2);
     launch_fails(&mut bench, 2);
     let effects = launch_fails(&mut bench, 3);
-    let [ToCore::NoSpeech(tried)] = &to_core(&effects)[..] else {
+    let [FromSpeech::NoSpeech(tried)] = &to_core(&effects)[..] else {
         panic!("{effects:?}");
     };
     let tried: Vec<_> = tried.iter().map(|one| one.synthesizer.0.as_str()).collect();

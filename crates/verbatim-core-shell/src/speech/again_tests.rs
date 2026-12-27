@@ -50,7 +50,12 @@ fn run() -> Log {
     let ended = |rig: &mut Rig| {
         let told = rig.item();
         assert!(
-            matches!(told, Item::Spoke(SpeechProgress::Ended { .. })),
+            matches!(
+                told,
+                Item::Speech(FromSpeech::Answer(SpeechAnswer::Spoke(
+                    SpeechProgress::Ended { .. }
+                )))
+            ),
             "{told:?}"
         );
     };
@@ -81,13 +86,20 @@ fn run() -> Log {
     }
     rig.speech
         .hand(asking(request(1), &["absent", "espeak"]), &by);
-    assert!(matches!(rig.item(), Item::SpeechApplied { .. }));
+    assert!(matches!(
+        rig.item(),
+        Item::Speech(FromSpeech::Answer(SpeechAnswer::SpeechApplied { .. }))
+    ));
     // In any order, which is the replay's to hold.
     let (mut marks, mut ends) = (0, 0);
     while ends < 3 {
         match rig.item() {
-            Item::Spoke(SpeechProgress::Mark { .. }) => marks += 1,
-            Item::Spoke(SpeechProgress::Ended { .. }) => ends += 1,
+            Item::Speech(FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Mark {
+                ..
+            }))) => marks += 1,
+            Item::Speech(FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Ended {
+                ..
+            }))) => ends += 1,
             other => panic!("neither a mark nor an end: {other:?}"),
         }
     }

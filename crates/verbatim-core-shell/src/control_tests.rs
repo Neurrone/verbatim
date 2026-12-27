@@ -26,6 +26,7 @@ use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, Time};
+use verbatim_protocol::speech::FromSpeech;
 use verbatim_speech::EventSound;
 use verbatim_speech::reducer::ToSpeech;
 use verbatim_test_log::logged;
@@ -775,7 +776,7 @@ fn no_synthesizer_ends_core_with_its_own_end() {
     shell
         .inbox
         .outside()
-        .send(Item::NoSpeech(vec![unstarted()]));
+        .send(Item::Speech(FromSpeech::NoSpeech(vec![unstarted()])));
     let due = Time(crate::tests::now().0 + u64::try_from(BOUND.as_micros()).expect("fits"));
     let woken = shell.wait(Some(Wake::Timer(due))).expect("the wait");
     let woken = the_item(woken);

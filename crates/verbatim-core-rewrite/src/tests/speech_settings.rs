@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use verbatim_model::synth::{RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId};
+use verbatim_protocol::speech::SpeechAnswer;
 use verbatim_settings::{ConfigValue, PitchChange, SpeechConfig, SpellingConfig};
 
 use super::rig::{Did, Rig, Synthesizer, number};
@@ -108,10 +109,10 @@ pub(super) fn runs(chosen: Option<&str>, saved: &Pairs<'_>, values: &Pairs<'_>) 
 
 /// Speech's answer to the request `of`.
 pub(super) fn answer(rig: &mut Rig, of: u64, values: &Pairs<'_>) -> Did {
-    rig.step(Input::SpeechApplied {
+    rig.step(Input::Speech(SpeechAnswer::SpeechApplied {
         request: verbatim_protocol::peer::fixtures::request(of),
         running: running("espeak", values),
-    })
+    }))
 }
 
 /// The same to a later request, whose job runs in the queue's next round.
@@ -617,10 +618,10 @@ fn what_is_said_has_the_running_synthesizer_s_settings_for_characters() {
         rig.synthesizer = Synthesizer::Awaited;
         let mut rig = rig.pool_up("apply speech onecore, espeak");
         assert_eq!(says(&mut rig), at(10));
-        rig.step(Input::SpeechApplied {
+        rig.step(Input::Speech(SpeechAnswer::SpeechApplied {
             request: verbatim_protocol::peer::fixtures::request(1),
             running: running(runs, &AT_START),
-        })
+        }))
         .nothing();
         assert_eq!(says(&mut rig), expected, "{runs}");
     }

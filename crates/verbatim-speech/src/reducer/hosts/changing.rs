@@ -10,11 +10,12 @@ use verbatim_model::synth::{
     RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId, Values, WholeSpeech,
 };
 use verbatim_protocol::peer::RequestNumber;
+use verbatim_protocol::speech::{FromSpeech, SpeechAnswer};
 
 use serde::{Deserialize, Serialize};
 
 use super::super::Step;
-use super::super::messages::{Effect, ToCore, ToHost};
+use super::super::messages::{Effect, ToHost};
 use super::starting::{LetGo, log_left_out};
 use super::{Applying, Host, Owed, Running, StartingLink, Synth, Up, value_of};
 
@@ -308,7 +309,8 @@ impl Step<'_> {
                 settings: running.settings.clone(),
                 values: running.values.values(),
             };
-            self.give(Effect::Core(ToCore::SpeechApplied { request, running }));
+            let answer = SpeechAnswer::SpeechApplied { request, running };
+            self.give(Effect::Core(FromSpeech::Answer(answer)));
         }
     }
 }

@@ -3,10 +3,11 @@
 
 use std::time::Duration;
 
-use verbatim_core_rewrite::{ControlInput, HarnessNumber, Input, Leaving, SpeechProgress};
+use verbatim_core_rewrite::{ControlInput, HarnessNumber, Input, Leaving};
 use verbatim_input::{FromHook, ToHook};
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
+use verbatim_protocol::speech::{FromSpeech, SpeechAnswer};
 use verbatim_windows_calls::api::{Hands, MenuAt, Sends};
 
 use crate::Windows as _;
@@ -87,11 +88,8 @@ fn item_taken<O: Outside, D: Steps>(
             effects::end_child(outside, generation, EndWhy::Unwanted, by);
             Vec::new()
         }
-        Item::Spoke(progress) => spoke(outside, progress, by),
-        Item::SpeechApplied { request, running } => {
-            vec![Input::SpeechApplied { request, running }]
-        }
-        Item::NoSpeech(tried) => return Ok(Taken::NoSpeech(tried)),
+        Item::Speech(FromSpeech::Answer(answer)) => answered(outside, answer, by),
+        Item::Speech(FromSpeech::NoSpeech(tried)) => return Ok(Taken::NoSpeech(tried)),
         Item::Hooked => vec![Input::Hooked],
         Item::Control(control) => controlled(outside, control, reducer, by)?,
         // A replaced Core leaves with no exit sound
@@ -230,10 +228,10 @@ fn controlled<O: Outside, D: Steps>(
 #[cfg(test)]
 pub(crate) mod tests;
 
-/// Takes what speech reached, and quits behind the last words of a quit.
-fn spoke<O: Outside>(outside: &mut O, progress: SpeechProgress, by: &impl Sends) -> Vec<Input> {
-    let last = recording::spoken(outside, &progress);
-    let mut inputs = vec![Input::SpeechProgress(progress)];
+/// Takes what speech told, and quits behind the last words of a quit.
+fn answered<O: Outside>(outside: &mut O, answer: SpeechAnswer, by: &impl Sends) -> Vec<Input> {
+    let last = recording::spoken(outside, &answer);
+    let mut inputs = vec![Input::Speech(answer)];
     if last {
         inputs.extend(quit(outside, Leaving::Quit, by));
     }

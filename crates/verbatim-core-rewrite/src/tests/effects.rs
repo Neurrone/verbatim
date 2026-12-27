@@ -19,6 +19,7 @@ use verbatim_protocol::peer::{
     ProgramOf, PropertySet as _, RequestNumber, ServedBy, ToAssignedOutpost, ToListener,
     ToUnassignedOutpost,
 };
+use verbatim_protocol::speech::SpeechAnswer;
 
 use super::inputs::{reasons, vitals, watched};
 use super::rig::{Did, Rig, Synthesizer, number, stray};
@@ -423,14 +424,12 @@ impl Rig {
 
 /// Speech's answer to `request`: `synthesizer` runs.
 pub(super) fn runs(request: RequestNumber, synthesizer: &str) -> Input {
-    Input::SpeechApplied {
-        request,
-        running: RunningSynth {
-            synthesizer: SynthId::new(synthesizer),
-            settings: Vec::new(),
-            values: Vec::new(),
-        },
-    }
+    let running = RunningSynth {
+        synthesizer: SynthId::new(synthesizer),
+        settings: Vec::new(),
+        values: Vec::new(),
+    };
+    Input::Speech(SpeechAnswer::SpeechApplied { request, running })
 }
 
 /// The synthesizers asked for, in order, each with its settings, and the first.

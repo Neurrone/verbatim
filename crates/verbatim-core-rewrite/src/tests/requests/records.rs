@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use verbatim_model::objects::FollowGroup;
-use verbatim_model::{HANDLING_DEADLINE, SpeechMark, UtteranceId};
+use verbatim_model::{HANDLING_DEADLINE, SpeechMark};
 use verbatim_protocol::peer::batch::Malformed;
 use verbatim_protocol::peer::fixtures::{self, focus_subject};
 use verbatim_protocol::peer::{EventKind, Outcome, Plan, RequestNumber, Unanswered, step};
@@ -14,8 +14,9 @@ use crate::probe::{self, Nothing, Woke};
 use crate::tests::APP;
 use crate::tests::effects::at;
 use crate::tests::inputs::{activated, ids};
+use crate::tests::inputs::{mark_reached, utterance_ended};
 use crate::tests::rig::Rig;
-use crate::{Cx, Decision, Input, Speech, SpeechProgress, WatchEnd};
+use crate::{Cx, Decision, Input, Speech, WatchEnd};
 
 #[test]
 fn a_records_request_wakes_it_with_each_ending() {
@@ -198,15 +199,9 @@ fn a_dropped_marks_ticket_removes_its_record() {
         ["say text"]
     );
     assert_eq!(rig.reducer.dump().utterances(), 0);
-    let utterance = UtteranceId(1);
-    rig.step(Input::SpeechProgress(SpeechProgress::Mark {
-        utterance,
-        mark: SpeechMark::FIRST,
-        reached: rig.now,
-    }))
-    .nothing();
-    rig.step(Input::SpeechProgress(SpeechProgress::Ended { utterance }))
+    rig.step(mark_reached(1, SpeechMark::FIRST, rig.now))
         .nothing();
+    rig.step(utterance_ended(1)).nothing();
     assert_eq!(rig.woke(), []);
     assert_eq!(rig.reducer.dump().utterances(), 0);
 }

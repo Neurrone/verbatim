@@ -1,14 +1,13 @@
 //! What each request and answer about a recording comes to in each state, over
 //! an outside that notes what it is asked.
 
-use verbatim_core_rewrite::{
-    ChildKind, Effect, Input, LaunchTicket, Span, Speech, SpeechProgress, ToChild,
-};
+use verbatim_core_rewrite::{ChildKind, Effect, Input, LaunchTicket, Span, Speech, ToChild};
 use verbatim_model::{Message, Pid, UtteranceId};
 use verbatim_protocol::peer::recording::{
     FromGuardian, Named, ShortLog, Started, Stopped, ToReader, VideoOf,
 };
 use verbatim_protocol::peer::{Time, ToAssignedOutpost, ToListener, ToUnassignedOutpost};
+use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechProgress};
 use verbatim_recording::recorder::testing::by;
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -451,8 +450,9 @@ fn a_quit_ends_with_its_last_words_or_its_time() {
     let mut outside = Noting::new(ExitRead::Code(0), false);
     outside.recording = quitting();
     let spoken = |outside: &mut Noting, number| {
-        let utterance = UtteranceId(number);
-        let ended = Item::Spoke(SpeechProgress::Ended { utterance });
+        let utterance = UtteranceId(number).caller().expect("one of Core's");
+        let ended = SpeechAnswer::Spoke(SpeechProgress::Ended { utterance });
+        let ended = Item::Speech(FromSpeech::Answer(ended));
         let taken = crate::items::take(outside, Waking::Item(ended), &reducer(), &by());
         let Ok(Taken::Inputs(inputs)) = taken else {
             panic!("no thread is lost");

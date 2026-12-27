@@ -3,18 +3,19 @@
 
 use std::sync::mpsc::channel;
 
-use verbatim_model::WindowHandle;
 use verbatim_model::objects::{HeldIds, MsaaIds, Probe, ProviderAnswer};
 use verbatim_model::property::{PropertyId, PropertyValue};
+use verbatim_model::{CallerUtteranceId, SpeechMark, UtteranceId, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, ReaderCaretAt, Results, StepOutcome, Subject, Vitals};
 use verbatim_protocol::peer::walk_answers::{ReaderCrossingWalkEnd, ReaderPathAnswer};
 use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{
     Baseline, CoreRef, EventKind, FromListener, Id, ListenerTell, NodeWindow, NonEmpty, Outcome,
     PeerGeneration, ProcessKey, ProcessRun, PropertyRead, PropertyReads, ReaderChecked,
-    ReaderMsaaNodeRef, ReaderNodeRef, ReaderOutpostTell, ReaderRef, Reading, RequestNumber,
+    ReaderMsaaNodeRef, ReaderNodeRef, ReaderOutpostTell, ReaderRef, Reading, RequestNumber, Time,
     fixtures, step,
 };
+use verbatim_protocol::speech::{SpeechAnswer, SpeechProgress};
 
 use super::effects::{Reply, Said, at, plan};
 use super::rig::{Did, Rig, stray};
@@ -23,6 +24,27 @@ use crate::features::{DescriptionRead, NameRead, StatesRead, ValueRead};
 use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::{Focused, Job};
 use crate::{AppOutpost, Cx, GaveUp, InUse, Input, Peer};
+
+/// Speech's end of Core's utterance `utterance`.
+pub(super) fn utterance_ended(utterance: u64) -> Input {
+    let utterance = cores(utterance);
+    Input::Speech(SpeechAnswer::Spoke(SpeechProgress::Ended { utterance }))
+}
+
+/// Playback's reaching, at `reached`, of `mark` in Core's utterance `utterance`.
+pub(super) fn mark_reached(utterance: u64, mark: SpeechMark, reached: Time) -> Input {
+    let utterance = cores(utterance);
+    Input::Speech(SpeechAnswer::Spoke(SpeechProgress::Mark {
+        utterance,
+        mark,
+        reached,
+    }))
+}
+
+/// Core's utterance `id`.
+fn cores(id: u64) -> CallerUtteranceId {
+    UtteranceId(id).caller().expect("one of Core's")
+}
 
 impl Rig {
     /// Runs a probe that never waits.

@@ -9,9 +9,9 @@ use verbatim_protocol::peer::{
     Answer, EventKind, FromListener, FromOutpost, IntoCore, ListenerTell, PeerGeneration,
     ProcessKey, ProcessRun, ReaderOutpostTell, RequestNumber, ToListener, WinEvent, WinEventTell,
 };
+use verbatim_protocol::speech::{SpeechAnswer, SpeechProgress};
 
 use super::decisions::{Decision, Defect, Refusal};
-use super::inputs::SpeechProgress;
 use super::launches::{EndedBy, ending};
 use super::requests::NotTaken;
 use super::{SILENT_FOR, Shared};
@@ -199,14 +199,25 @@ impl Shared {
         self.kill(listener);
     }
 
+    /// Takes what speech told.
+    pub(super) fn speech_told(&mut self, answer: SpeechAnswer) {
+        match answer {
+            SpeechAnswer::Spoke(progress) => self.speech_progress(&progress),
+            SpeechAnswer::SpeechApplied { request, running } => {
+                self.speech_applied(request, running);
+            }
+        }
+    }
+
     /// Takes what speech reached.
-    pub(super) fn speech_progress(&mut self, progress: &SpeechProgress) {
+    fn speech_progress(&mut self, progress: &SpeechProgress) {
         match *progress {
             SpeechProgress::Mark {
                 utterance,
                 mark,
                 reached,
             } => {
+                let utterance = utterance.id();
                 let mut cause = None;
                 while let Some((job, said)) = self.core.utterances.reached(utterance, mark) {
                     let cause =
@@ -215,14 +226,14 @@ impl Shared {
                 }
             }
             // The jobs of the marks it reached stay in the queue.
-            SpeechProgress::Ended { utterance } => self.core.utterances.ended(utterance),
+            SpeechProgress::Ended { utterance } => self.core.utterances.ended(utterance.id()),
         }
     }
 
     /// Takes the answer to `request`, that `running` runs: the first at once,
     /// since Core's readiness waits for it and no job turns on it, and a later
     /// one in its job's turn.
-    pub(super) fn speech_applied(&mut self, request: RequestNumber, running: RunningSynth) {
+    fn speech_applied(&mut self, request: RequestNumber, running: RunningSynth) {
         match self.core.reducer.speech_settings {
             SpeechSettings::Starting(first) if first == request => {}
             SpeechSettings::Starting(_) => return self.log_own(Decision::Late(request)),

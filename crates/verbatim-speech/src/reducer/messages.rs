@@ -7,12 +7,11 @@ use std::ops::Range;
 use serde::{Deserialize, Serialize};
 use verbatim_audio::{OutputGeneration, RoomNumber};
 use verbatim_core_rewrite::Path;
-use verbatim_model::{
-    CallerUtteranceId, KeySeq, SpeechMark, TraceId, UtteranceEnding, UtteranceId,
-};
+use verbatim_model::{KeySeq, SpeechMark, TraceId, UtteranceEnding, UtteranceId};
 use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::latency::LatencyRecord;
 use verbatim_protocol::peer::{RequestNumber, Time};
+use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechProgress};
 use verbatim_recording::recorder::HandOff;
 use verbatim_recording::recorder::route::Route;
 
@@ -20,7 +19,7 @@ use crate::driver::SoundCue;
 use crate::hosting::{self, Samples};
 pub use crate::hosting::{HostDescription, ToHost};
 use crate::render::Handed;
-use verbatim_model::synth::{RunningSynth, SettingId, SynthId, SynthRequest, Unstarted};
+use verbatim_model::synth::{SettingId, SynthId, SynthRequest, Unstarted};
 
 /// The number of a host the reducer asked for, never reused. Its process is
 /// Core's shell's, its pipe the reducer's shell's.
@@ -149,7 +148,7 @@ pub type Played = verbatim_audio::Played<Time>;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub enum Effect {
     /// Post this to Core's inbox.
-    Core(ToCore),
+    Core(FromSpeech),
     /// Post this to Core's shell.
     Hosts(ToHosts),
     /// Write this to a host.
@@ -183,6 +182,11 @@ impl HandOff for Carried<'_> {
 }
 
 impl Effect {
+    /// Core told what speech reached of an utterance of its.
+    pub(super) const fn spoke(progress: SpeechProgress) -> Self {
+        Self::Core(FromSpeech::Answer(SpeechAnswer::Spoke(progress)))
+    }
+
     /// It as its `send` line holds it; none for what Core is told, whose line
     /// is that of Core's own item, and for what the plane is told, whose is a
     /// `speech` line.
@@ -199,31 +203,6 @@ impl Effect {
             route,
         })
     }
-}
-
-/// What Core is told.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub enum ToCore {
-    /// Playback reached a mark of an utterance's.
-    Mark {
-        /// The utterance.
-        utterance: CallerUtteranceId,
-        /// The mark.
-        mark: SpeechMark,
-        /// When.
-        reached: Time,
-    },
-    /// An utterance ended, however it did.
-    Ended(CallerUtteranceId),
-    /// The answer to [`ToSpeech::ApplySpeech`].
-    SpeechApplied {
-        /// Its number.
-        request: RequestNumber,
-        /// The synthesizer that runs.
-        running: RunningSynth,
-    },
-    /// None of the synthesizers started: these were tried.
-    NoSpeech(Vec<Unstarted>),
 }
 
 /// What Core's shell does for a host.

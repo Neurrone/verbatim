@@ -38,7 +38,7 @@ fn speech_that_becomes_stale_as_it_plays_tells_only_its_end() {
     );
     bench.synthesized(1, 0);
     bench.marked(0, 0);
-    assert_eq!(to_core(&bench.stale(&[1])), [ToCore::Ended(cores(1))]);
+    assert_eq!(to_core(&bench.stale(&[1])), [ended(1)]);
 }
 
 /// `test_moreSpeechOnIndexReached` (355), `test_standardSayAll` (367),

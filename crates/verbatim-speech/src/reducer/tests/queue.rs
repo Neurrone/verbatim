@@ -15,7 +15,7 @@ fn each_utterance_is_handed_on_once_and_completes_once_played() {
         trace: TRACE,
         at: bench.now,
     })));
-    assert_eq!(to_core(&bench.finished(0)), [ToCore::Ended(cores(1))]);
+    assert_eq!(to_core(&bench.finished(0)), [ended(1)]);
     assert_eq!(bench.finished(0), [], "a late one of a part no longer held");
     assert_eq!(bench.marked(0, 0), []);
     bench.finished(1);
@@ -43,7 +43,7 @@ fn an_end_is_told_to_the_plane_then_to_who_said_it() {
     assert!(
         matches!(ends[..], [
             Effect::Plane(ToPlane::Ended { .. }),
-            Effect::Core(ToCore::Ended(_)),
+            Effect::Core(FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Ended { .. }))),
             Effect::Plane(ToPlane::Ended { .. }),
             Effect::Told(told),
         ] if *told == own),
@@ -71,7 +71,10 @@ fn what_speech_reached_of_an_utterance_not_cores_is_not_told_to_core() {
         bench.finished(0);
         assert_eq!(bench.ends(), [(id, true)]);
         let core = |effect: &&Effect| {
-            matches!(effect, Effect::Core(ToCore::Mark { .. } | ToCore::Ended(_)))
+            matches!(
+                effect,
+                Effect::Core(FromSpeech::Answer(SpeechAnswer::Spoke(_)))
+            )
         };
         assert_eq!(
             bench.all.iter().filter(core).count(),
@@ -280,16 +283,16 @@ fn marks_are_told_in_order_and_a_cut_utterance_tells_only_its_end() {
     assert_eq!(spoken(&effects), [(0, items())], "one part, marks and all");
     bench.synthesized(1, 0);
     assert_eq!(to_core(&bench.marked(0, 0)), [reached(1, 0, bench.now)]);
-    let ends = [reached(1, 2, bench.now), ToCore::Ended(cores(1))];
+    let ends = [reached(1, 2, bench.now), ended(1)];
     assert_eq!(to_core(&bench.finished(0)), ends);
 
     bench.say_items(2, None, items());
     bench.synthesized(1, 1);
     bench.marked(1, 2);
-    assert_eq!(to_core(&bench.finished(1)), [ToCore::Ended(cores(2))]);
+    assert_eq!(to_core(&bench.finished(1)), [ended(2)]);
 
     bench.say_items(3, None, items());
-    assert_eq!(to_core(&bench.key(1)), [ToCore::Ended(cores(3))]);
+    assert_eq!(to_core(&bench.key(1)), [ended(3)]);
     assert_eq!(to_core(&bench.marked(2, 0)), [], "a mark after its end");
 }
 
@@ -385,7 +388,7 @@ fn an_utterance_dropped_by_mistake_ends_with_a_defect() {
     bench.say(2, "two");
     drop(bench.reducer.state.queue.pop_back());
     let (effects, lines) = verbatim_test_log::logged(|| bench.step(Input::Timer));
-    assert_eq!(to_core(&effects), [ToCore::Ended(cores(2))]);
+    assert_eq!(to_core(&effects), [ended(2)]);
     let defects = lines
         .iter()
         .filter(|line| line.kind == verbatim_log::LineKind::Defect);

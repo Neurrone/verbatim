@@ -23,12 +23,13 @@
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use verbatim_core_rewrite::{Input, Leaving, Speech, SpeechProgress, ToChild};
+use verbatim_core_rewrite::{Input, Leaving, Speech, ToChild};
 use verbatim_model::{Message, SegmentContent, UtteranceId};
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_protocol::peer::recording::{
     FromGuardian, Named, RecordingLevel, ShortLog, Started, Stopped, ToGuardian, ToReader, VideoOf,
 };
+use verbatim_protocol::speech::{SpeechAnswer, SpeechProgress};
 use verbatim_windows_calls::api::{Hands, Sends};
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -350,13 +351,15 @@ pub(crate) fn saying(outside: &mut impl Outside, utterance: UtteranceId, speech:
     }
 }
 
-/// Whether `progress` is the end of the last words of a quit: spoken, or cut by a key as
+/// Whether `answer` is the end of the last words of a quit: spoken, or cut by a key as
 /// any others may be.
-pub(crate) fn spoken(outside: &mut impl Outside, progress: &SpeechProgress) -> bool {
+pub(crate) fn spoken(outside: &mut impl Outside, answer: &SpeechAnswer) -> bool {
     matches!(
-        (outside.recording(), progress),
-        (Recording::Quitting(LastWords::Said(last)), SpeechProgress::Ended { utterance })
-            if last == utterance
+        (outside.recording(), answer),
+        (
+            Recording::Quitting(LastWords::Said(last)),
+            SpeechAnswer::Spoke(SpeechProgress::Ended { utterance }),
+        ) if *last == utterance.id()
     )
 }
 

@@ -6,7 +6,7 @@ use crate::commands::{Pressed, Refused, Resolved};
 use std::time::Duration;
 
 use verbatim_model::objects::FollowGroup;
-use verbatim_model::{KeySeq, SegmentContent, SpeechMark, State, UtteranceId};
+use verbatim_model::{KeySeq, SegmentContent, SpeechMark, State};
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::fixtures::focus_subject;
 use verbatim_protocol::peer::{Outcome, RequestNumber, step};
@@ -19,7 +19,7 @@ use super::rig::Did;
 use super::rig::Rig;
 use super::{APP, OTHER};
 use crate::probe::{self, Job, Nothing, Woke};
-use crate::{Core, Cx, Effect, Input, Peer, Span, Speech, SpeechProgress, Ticket, Unkept};
+use crate::{Core, Cx, Effect, Input, Peer, Span, Speech, Ticket, Unkept};
 
 /// What a result comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,20 +77,18 @@ fn awaits(rig: &mut Rig, of: Of, place: usize, then: fn() -> Job) -> RequestNumb
 /// Speech reaches mark `mark` of the utterance `utterance`.
 #[track_caller]
 fn marks(rig: &mut Rig, utterance: u64, mark: u32) -> Did {
-    let utterance = UtteranceId(utterance);
-    let did = rig.step(Input::SpeechProgress(SpeechProgress::Mark {
+    let did = rig.step(super::inputs::mark_reached(
         utterance,
-        mark: SpeechMark(mark),
-        reached: rig.now,
-    }));
+        SpeechMark(mark),
+        rig.now,
+    ));
     rig.pumped(did)
 }
 
 /// The utterance `utterance` ends.
 #[track_caller]
 fn ends(rig: &mut Rig, utterance: u64) {
-    let utterance = UtteranceId(utterance);
-    rig.step(Input::SpeechProgress(SpeechProgress::Ended { utterance }))
+    rig.step(super::inputs::utterance_ended(utterance))
         .nothing();
 }
 

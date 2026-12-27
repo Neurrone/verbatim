@@ -12,18 +12,20 @@ fn end_child(effects: &[Effect]) -> Vec<u64> {
 
 fn running(effects: &[Effect]) -> Option<(String, Values)> {
     to_core(effects).into_iter().find_map(|to| match to {
-        ToCore::SpeechApplied { running, .. } => Some((running.synthesizer.0, running.values)),
-        ToCore::Mark { .. } | ToCore::Ended(_) | ToCore::NoSpeech(_) => None,
+        FromSpeech::Answer(SpeechAnswer::SpeechApplied { running, .. }) => {
+            Some((running.synthesizer.0, running.values))
+        }
+        FromSpeech::Answer(SpeechAnswer::Spoke(_)) | FromSpeech::NoSpeech(_) => None,
     })
 }
 
 fn tried(effects: &[Effect]) -> Option<Vec<(String, String)>> {
     to_core(effects).into_iter().find_map(|to| match to {
-        ToCore::NoSpeech(tried) => {
+        FromSpeech::NoSpeech(tried) => {
             let tried = tried.into_iter();
             Some(tried.map(|one| (one.synthesizer.0, one.step)).collect())
         }
-        ToCore::Mark { .. } | ToCore::Ended(_) | ToCore::SpeechApplied { .. } => None,
+        FromSpeech::Answer(_) => None,
     })
 }
 
@@ -101,7 +103,12 @@ fn a_start_gives_the_saved_settings_and_answers_with_what_runs() {
     // synthesizer runs.
     let named = Effect::Plane(ToPlane::Synthesizer(SynthId::new("espeak")));
     let named = effects.iter().position(|effect| *effect == named);
-    let core = |effect: &Effect| matches!(effect, Effect::Core(ToCore::SpeechApplied { .. }));
+    let core = |effect: &Effect| {
+        matches!(
+            effect,
+            Effect::Core(FromSpeech::Answer(SpeechAnswer::SpeechApplied { .. }))
+        )
+    };
     let core = effects.iter().position(core);
     assert!(named.is_some() && named < core, "{effects:?}");
     assert_eq!(words(&effects), said(0, "early"));

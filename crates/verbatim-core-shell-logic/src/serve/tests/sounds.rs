@@ -13,6 +13,7 @@ use verbatim_model::synth::{RunningSynth, SettingDescriptor, SettingId, SettingV
 use verbatim_model::{Earcon, Message};
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::peer::fixtures::request;
+use verbatim_protocol::speech::SpeechAnswer;
 use verbatim_recording::recorder::testing::by;
 use verbatim_speech::{ActiveTheme, Renderer};
 
@@ -48,14 +49,14 @@ fn applied(of: RequestNumber, synthesizer: &str, volume: Option<i32>) -> Input {
         (setting, SettingValue::Number(volume))
     });
     let values = volume.iter().map(|(of, at)| (of.id().clone(), at.clone()));
-    Input::SpeechApplied {
+    Input::Speech(SpeechAnswer::SpeechApplied {
         request: of,
         running: RunningSynth {
             synthesizer: SynthId::new(synthesizer),
             values: values.collect(),
             settings: volume.into_iter().map(|(setting, _)| setting).collect(),
         },
-    }
+    })
 }
 
 /// The ring's step of the volume to `to`, and words with a sound among them.

@@ -4,7 +4,7 @@
 //! Core's own, its focus text from the committed focus while it is watched,
 //! and the switches away Core handled.
 
-use verbatim_model::{FocusTextKind, HookForeground, KeySeq, Role, UtteranceId, WindowHandle};
+use verbatim_model::{FocusTextKind, HookForeground, KeySeq, Role, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{ListenerTell, PropertyReads, WinEvent, fixtures};
@@ -16,7 +16,7 @@ use super::rig::Rig;
 use super::{APP, INTEGRITY};
 use crate::machinery::work::FocusWindowRead;
 use crate::probe::Job;
-use crate::{Cx, Input, Integrity, KeyState, Peer, SpeechProgress};
+use crate::{Cx, Input, Integrity, KeyState, Peer};
 
 /// Core's own level, and a program's, when each is medium.
 const MEDIUM: Integrity = Integrity::Level(INTEGRITY);
@@ -149,10 +149,7 @@ fn a_switch_away_counts_with_the_dropping_of_the_held_keys() {
         assert_eq!(pumped, [super::drain::reads(&[1])]);
         let said = super::drain::accepts(&mut rig, &[1]);
         assert_eq!(said, super::drain::SWITCHED);
-        let ended = SpeechProgress::Ended {
-            utterance: UtteranceId(2),
-        };
-        rig.step(Input::SpeechProgress(ended)).nothing();
+        rig.step(super::inputs::utterance_ended(2)).nothing();
     }
 }
 

@@ -23,7 +23,7 @@ use crate::machinery::settings::{Profile, ProfileName, Trigger};
 use crate::tests::control::await_idle;
 use crate::tests::drain::win;
 use crate::tests::effects::Reply as Said;
-use crate::tests::inputs::{caret_read, first, registered};
+use crate::tests::inputs::{caret_read, first, mark_reached, registered};
 use crate::tests::peers::{opening, starts};
 use crate::tests::pool::pooled;
 use crate::tests::rig::Rig;
@@ -32,7 +32,7 @@ use crate::tests::speech_settings;
 use crate::tests::{APP, rig};
 use crate::{
     Answered, Cx, HeldRange, Idleness, Input, KeySpeech, Peer, Press, Pressed, Restoring, Speech,
-    SpeechProgress, TextPos, probe,
+    TextPos, probe,
 };
 
 /// The rig `make` makes, twice: the first kept, the second given the
@@ -271,14 +271,7 @@ fn an_utterance_sent_with_a_mark() {
         rig
     };
     let (mut kept, mut restored) = twins(make, &[r#""Plain""#]);
-    let reached = |rig: &mut Rig| {
-        let mark = SpeechProgress::Mark {
-            utterance: UtteranceId(1),
-            mark: SpeechMark(1),
-            reached: rig.now,
-        };
-        rig.step(Input::SpeechProgress(mark))
-    };
+    let reached = |rig: &mut Rig| rig.step(mark_reached(1, SpeechMark(1), rig.now));
     alike(reached(&mut kept), reached(&mut restored)).clear();
     let shown = alike(kept.pass(PUMP_MAX_DELAY), restored.pass(PUMP_MAX_DELAY));
     assert_eq!(shown, ["show menu"]);

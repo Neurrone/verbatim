@@ -30,8 +30,10 @@ pub(super) fn set(host: u64, id: &str, value: i32) -> (u64, String, SettingValue
 /// Each request answered in `effects`, with the values that run.
 pub(super) fn answers(effects: &[Effect]) -> Vec<(RequestNumber, Values)> {
     let answers = to_core(effects).into_iter().filter_map(|to| match to {
-        ToCore::SpeechApplied { request, running } => Some((request, running.values)),
-        ToCore::Mark { .. } | ToCore::Ended(_) | ToCore::NoSpeech(_) => None,
+        FromSpeech::Answer(SpeechAnswer::SpeechApplied { request, running }) => {
+            Some((request, running.values))
+        }
+        FromSpeech::Answer(SpeechAnswer::Spoke(_)) | FromSpeech::NoSpeech(_) => None,
     });
     answers.collect()
 }
@@ -105,10 +107,10 @@ fn a_value_is_given_before_the_next_words_and_answered_once_it_runs() {
     let runs = [("rate", 55), ("pitch", 50)];
     let effects = bench.read(1, vec![applied(&runs)]);
     let [
-        ToCore::SpeechApplied {
+        FromSpeech::Answer(SpeechAnswer::SpeechApplied {
             request: of,
             running,
-        },
+        }),
     ] = &to_core(&effects)[..]
     else {
         panic!("{effects:?}");
@@ -524,6 +526,6 @@ fn a_request_with_no_synthesizer_running_is_a_defect() {
     let why = "none".to_owned();
     let host = HostNumber(1);
     let effects = failed.item(ToSpeech::LaunchFailed { host, why });
-    assert!(matches!(to_core(&effects)[..], [ToCore::NoSpeech(_)]));
+    assert!(matches!(to_core(&effects)[..], [FromSpeech::NoSpeech(_)]));
     refused(&mut failed);
 }

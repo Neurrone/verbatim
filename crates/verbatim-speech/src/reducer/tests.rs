@@ -28,6 +28,7 @@ use verbatim_model::{
     UtteranceEnding, UtteranceId,
 };
 use verbatim_protocol::peer::{RequestNumber, Time};
+use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechProgress};
 
 use super::*;
 use crate::driver::{IndexMark, SoundCue, SpeechItem, SpeechSequence};
@@ -396,7 +397,7 @@ fn controls(effects: &[Effect]) -> Vec<Control> {
     controls.collect()
 }
 
-fn to_core(effects: &[Effect]) -> Vec<ToCore> {
+fn to_core(effects: &[Effect]) -> Vec<FromSpeech> {
     let core = effects.iter().filter_map(|effect| match effect {
         Effect::Core(core) => Some(core.clone()),
         _ => None,
@@ -424,12 +425,19 @@ fn cores(id: u64) -> CallerUtteranceId {
     UtteranceId(id).caller().expect("one of Core's")
 }
 
-fn reached(id: u64, mark: u32, at: Time) -> ToCore {
-    ToCore::Mark {
-        utterance: cores(id),
-        mark: SpeechMark(mark),
+fn reached(id: u64, mark: u32, at: Time) -> FromSpeech {
+    let utterance = cores(id);
+    let mark = SpeechMark(mark);
+    FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Mark {
+        utterance,
+        mark,
         reached: at,
-    }
+    }))
+}
+
+fn ended(id: u64) -> FromSpeech {
+    let utterance = cores(id);
+    FromSpeech::Answer(SpeechAnswer::Spoke(SpeechProgress::Ended { utterance }))
 }
 
 fn dropped(range: std::ops::Range<u32>) -> Control {

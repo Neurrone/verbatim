@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use verbatim_control_protocol::{AncestryEntry, AskedOf, AskedRequest, CommittedFocus, HeldIds};
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::{HANDLING_DEADLINE, Role, State, StateSet, UtteranceId, WindowHandle};
+use verbatim_model::{HANDLING_DEADLINE, Role, State, StateSet, WindowHandle};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::{
     AppName, EventKind, NodeApi, Outcome, ProcessKey, Program, ProgramOf, RequestNumber, ServedBy,
@@ -22,8 +22,7 @@ use crate::machinery::reducer::SILENT_FOR;
 use crate::probe;
 use crate::{
     Answered, AppOutpost, ControlInput, Cx, HarnessNumber, Idleness, Input, Leaving, Peer,
-    PointerMove, PointerMoved, Reply, ScreenPoint, ScreenRect, Shell, Speech, SpeechProgress,
-    WorkDone,
+    PointerMove, PointerMoved, Reply, ScreenPoint, ScreenRect, Shell, Speech, WorkDone,
 };
 
 /// A wait for idleness, and where its answer arrives.
@@ -613,11 +612,8 @@ fn an_utterance_not_ended_keeps_idle_back() {
     assert_eq!(said, ["say text"]);
     let (input, answers) = await_idle(None, LONG);
     rig.step(input).nothing();
-    let ended = SpeechProgress::Ended {
-        utterance: UtteranceId(1),
-    };
     assert_eq!(
-        rig.step(Input::SpeechProgress(ended)),
+        rig.step(super::inputs::utterance_ended(1)),
         ["ask Listener Barrier", "ask 40 Barrier"]
     );
     assert_eq!(answered(&answers), None);

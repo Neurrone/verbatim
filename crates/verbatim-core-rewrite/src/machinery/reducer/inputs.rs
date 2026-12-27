@@ -6,15 +6,14 @@ use verbatim_input::RaisedGesture;
 #[cfg(test)]
 use verbatim_model::act::Act;
 use verbatim_model::stroke::{SentTransition, Stroke};
-use verbatim_model::synth::{RunningSynth, SynthRequest};
-use verbatim_model::{
-    CallerUtteranceId, Earcon, KeySeq, Pid, SpeechMark, TraceId, UtteranceId, WindowHandle,
-};
+use verbatim_model::synth::SynthRequest;
+use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, Pid, TraceId, UtteranceId, WindowHandle};
 use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_protocol::peer::{
-    FromListener, FromOutpost, NonEmpty, PeerGeneration, ProcessRun, RequestNumber, Time,
+    FromListener, FromOutpost, NonEmpty, PeerGeneration, ProcessRun, RequestNumber,
 };
+use verbatim_protocol::speech::SpeechAnswer;
 
 use verbatim_settings::Rendering;
 
@@ -86,17 +85,8 @@ pub enum Input {
     Worked(WorkAnswered),
     /// The reducer's next wake, [`Reducer::next_due`](super::Reducer::next_due), came.
     Time,
-    /// What speech reached, posted by the speech root.
-    SpeechProgress(SpeechProgress),
-    /// The answer to the newest [`Effect::ApplySpeech`]: the synthesizer that
-    /// runs, with its settings. Where none could start, no input comes: Core's
-    /// shell ends Core.
-    SpeechApplied {
-        /// The request it answers.
-        request: RequestNumber,
-        /// What runs.
-        running: RunningSynth,
-    },
+    /// What speech told, posted by its thread.
+    Speech(SpeechAnswer),
     /// The harness's key of this number reached Core, after every
     /// transition of its stroke.
     HarnessKey(HarnessNumber),
@@ -144,27 +134,6 @@ pub enum Unopened {
     Failed,
 }
 
-/// What speech reached, in order with the utterances Core said.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum SpeechProgress {
-    /// Speech reached a mark.
-    Mark {
-        /// The utterance.
-        utterance: UtteranceId,
-        /// The mark, as it went out in the utterance.
-        mark: SpeechMark,
-        /// When speech reached it, which begins the trace of what its job
-        /// says (ADR 0011, "Logging and latency").
-        reached: Time,
-    },
-    /// An utterance was spoken to its end or dropped, once for every
-    /// utterance.
-    Ended {
-        /// The utterance.
-        utterance: UtteranceId,
-    },
-}
-
 /// What the reducer has Core's shell do, in order.
 #[derive(Debug)]
 pub enum Effect {
@@ -192,7 +161,7 @@ pub enum Effect {
     /// Core's first effect, and one at each change of a speech setting: have
     /// speech run the first of some synthesizers, or the next that starts, with
     /// the settings it names, which are always all Core has. The newest is
-    /// answered by one [`Input::SpeechApplied`].
+    /// answered by one [`SpeechAnswer::SpeechApplied`].
     ApplySpeech {
         /// The number its answer repeats.
         request: RequestNumber,

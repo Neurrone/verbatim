@@ -3,7 +3,7 @@
 //! `_caretScriptPostMovedHelper` end (`editableText.py` 165 to 192).
 
 use std::time::Duration;
-use verbatim_model::{Format, FormatSet, Role, TextUnit, UtteranceId};
+use verbatim_model::{Format, FormatSet, Role, TextUnit};
 use verbatim_protocol::peer::EventKind;
 
 use verbatim_protocol::peer::batch::{
@@ -15,14 +15,14 @@ use verbatim_protocol::peer::{AppFailure, Failure, Outcome, fixtures};
 use verbatim_protocol::peer::{ListenerTell, NodeApi, PropertyReads, ReaderUiaFocusTell};
 
 use super::APP;
-use super::inputs::{says, unheld};
+use super::inputs::{says, unheld, utterance_ended};
 use super::rig::{Did, Rig};
 use super::settings::{caret, line, listed, spoken};
+use crate::Input;
 use crate::commands::{Pressed, Resolved, SayAllAtPress};
 use crate::features::editable_text;
 use crate::machinery::queue::last_focus::{CaretTarget, LastQueuedFocus, QueuedObject};
 use crate::objects::behaviours::ClassRead;
-use crate::{Input, SpeechProgress};
 
 /// A focused edit field, control 1 in window 1, committed by a focus the
 /// listener told, its speech spoken: its foreground steps wrote the
@@ -37,10 +37,7 @@ pub(super) fn edit_field_in(rig: Rig) -> Rig {
     let read = super::behaviours::control(1, Role::Document, "RichEditD2DPT", Some(true));
     let (mut rig, _) = super::behaviours::commits_in(rig, read, Vec::new(), "c1 Document alpha");
     rig.goes_to(&[1]);
-    let spoken = SpeechProgress::Ended {
-        utterance: UtteranceId(1),
-    };
-    rig.step(Input::SpeechProgress(spoken)).nothing();
+    rig.step(utterance_ended(1)).nothing();
     rig
 }
 
@@ -209,10 +206,7 @@ pub(super) fn classic_edit(ia2: bool) -> Rig {
     let text = if ia2 { "" } else { " alpha" };
     assert_eq!(did, object_committed(&format!("c20 EditableText{text}")));
     rig.goes_to(&[WINDOW]);
-    let spoken = SpeechProgress::Ended {
-        utterance: UtteranceId(1),
-    };
-    rig.step(Input::SpeechProgress(spoken)).nothing();
+    rig.step(utterance_ended(1)).nothing();
     rig
 }
 
