@@ -392,7 +392,10 @@ fn the_messages_owed_and_core_ready() {
         rig.change(commit).nothing();
         rig
     };
-    let (mut kept, mut restored) = twins(unanswered, &[r#""speech_settings":{"Starting":1}"#]);
+    let (mut kept, mut restored) = twins(
+        unanswered,
+        &[r#""speech_settings":{"Starting":{"request":1,"open":null}}"#],
+    );
     let answer = || crate::tests::effects::runs(fixtures::request(1), "espeak");
     let did = alike(kept.step(answer()), restored.step(answer()));
     assert_eq!(did, ["ready"]);

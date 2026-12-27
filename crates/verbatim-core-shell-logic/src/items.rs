@@ -110,6 +110,8 @@ fn item_taken<O: Outside, D: Steps>(
             outside.tell(Told::ExitChosen);
             exit(outside, by)
         }
+        Item::Dialog(said) => vec![Input::Dialog(said)],
+        Item::Saved { keeps, written } => vec![Input::Saved { keeps, written }],
         Item::Recording(told) => recording::take(outside, told, by),
         Item::ErrorLogged { line } => vec![Input::ErrorLogged(line)],
         Item::ReleaseHeldKeys(lost) => return Ok(Taken::Release(outside.lost(lost)?)),

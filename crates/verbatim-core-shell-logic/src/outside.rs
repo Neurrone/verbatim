@@ -4,6 +4,7 @@
 //! is written twice.
 
 use verbatim_config::Settings;
+use verbatim_config::dialog::{ChangeNumber, ToDialog};
 use verbatim_core_rewrite::{
     ChildKind, Decision, DumpAnswer, Exit, Idleness, LaunchTicket, Reply, Started, ToChild,
 };
@@ -109,6 +110,13 @@ pub trait Outside {
     /// The recording holds no such post.
     fn show_menu(&mut self, at: MenuAt) -> Result<MenuPosted, Self::Miss>;
 
+    /// Has the GUI's thread told what Core tells the settings dialog.
+    ///
+    /// # Errors
+    ///
+    /// The recording holds no such post.
+    fn tell_dialog(&mut self, told: &ToDialog) -> Result<MenuPosted, Self::Miss>;
+
     /// The ticket of the launch an item names.
     ///
     /// # Errors
@@ -184,7 +192,8 @@ pub trait Outside {
     fn end_child(&mut self, generation: PeerGeneration, why: EndWhy, line: Acted) -> Self::Judged;
 
     /// Hands `settings`, the whole settings file, to the thread that writes it.
-    fn save(&mut self, settings: Settings, line: Acted) -> Self::Judged;
+    fn save(&mut self, settings: Settings, keep: Option<ChangeNumber>, line: Acted)
+    -> Self::Judged;
 
     /// What renders all that Core says and plays.
     fn renderer(&mut self) -> &mut Renderer;
@@ -340,6 +349,8 @@ pub enum Told {
     ReadySet(Utf16, Signalled),
     /// What became of the menu a command asked for.
     MenuShown(MenuPosted),
+    /// What became of what the settings dialog was told.
+    DialogTold(MenuPosted),
     /// What Windows took of the keys sent.
     KeysSent(Injected),
     /// What Windows took of the keys released at Core's exit.

@@ -235,8 +235,8 @@ impl Shared {
     /// one in its job's turn.
     fn speech_applied(&mut self, request: RequestNumber, running: RunningSynth) {
         match self.core.reducer.speech_settings {
-            SpeechSettings::Starting(first) if first == request => {}
-            SpeechSettings::Starting(_) => return self.log_own(Decision::Late(request)),
+            SpeechSettings::Starting { request: first, .. } if first == request => {}
+            SpeechSettings::Starting { .. } => return self.log_own(Decision::Late(request)),
             SpeechSettings::Runs(_) => {
                 return self.queue(speech::Job { request, running }.into());
             }

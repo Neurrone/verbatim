@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use verbatim_model::Pid;
 use verbatim_model::stroke::{SentTransition, Stroke};
+use verbatim_settings::dialog::ToDialog;
 
 use std::sync::Arc;
 
@@ -292,14 +293,16 @@ objects! {
 }
 
 api! {
-    /// Core's posts to the GUI's thread, which pops Verbatim's menu and
-    /// ends it: each a call whose answer Core's shell acts on, so that the
+    /// Core's posts to the GUI's thread, which pops Verbatim's menu, has
+    /// the settings dialog show what Core says, and ends: each a call whose answer Core's shell acts on, so that the
     /// replay checks it where it is made and answers it from the log. The
     /// GUI's own drawing is not replayed. Its end and the wait for it read,
     /// since they come after Core's last step.
     pub trait MenuApi, calls MenuCall, kinds MenuKind, in Menu, open, over MenuObjects {
         /// Asks the GUI to pop the menu, as `at` says.
         Show => fn show(at: P<MenuAt>) -> P<MenuPosted>, acts;
+        /// Tells the settings dialog `told`.
+        Tell => fn tell(told: P<ToDialog>) -> P<MenuPosted>, acts;
         /// Asks the GUI to end, its end to be waited for up to `within`
         /// from now: the end asked for, which [`MenuApi::ended`] waits on,
         /// so that no wait is made for an end not asked. A GUI already gone

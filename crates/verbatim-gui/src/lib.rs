@@ -7,8 +7,8 @@
 //! module). It runs on the process's main thread, with two entries:
 //!
 //! - [`menu`], the rewrite's: the exit-only menu, whose [`MenuHandle`] is
-//!   made before the GUI runs and can only show the menu or end the GUI, and
-//!   whose [`MenuLoop::run`] runs the loop, calling the quit closure it is
+//!   made before the GUI runs and can only show the menu, tell the settings
+//!   dialog what Core says or end the GUI, and whose [`MenuLoop::run`] runs the loop, calling the quit closure it is
 //!   given when Exit is chosen (ADR 0007, "The rewrite").
 //! - [`run_gui`], the old app's: the full menu, Settings and Exit, with the
 //!   settings pages and list dialogs, handing the app a [`GuiHandle`]

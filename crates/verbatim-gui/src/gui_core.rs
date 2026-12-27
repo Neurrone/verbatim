@@ -165,6 +165,17 @@ impl GuiCore {
                     self.show_menu(at);
                     continue;
                 }
+                // TODO(port): to the settings dialog's windows
+                // (docs/roadmap/gui.md). None sends Core anything yet, so
+                // nothing is told.
+                Ok(GuiMessage::Dialog(told)) => {
+                    verbatim_log::defect!(
+                        verbatim_log::Category::General,
+                        ?told,
+                        "the settings dialog has no window to show this in"
+                    );
+                    continue;
+                }
                 Ok(GuiMessage::Shutdown(token)) => {
                     self.shut_down();
                     drop(token);

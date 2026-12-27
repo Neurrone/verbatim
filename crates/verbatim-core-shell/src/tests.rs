@@ -5,6 +5,7 @@
 use std::collections::VecDeque;
 use std::convert::Infallible;
 
+use verbatim_config::dialog::{ChangeNumber, ToDialog};
 use verbatim_core_rewrite::Exit;
 use verbatim_core_rewrite::commands::hook_gestures;
 use verbatim_core_rewrite::commands::{Refused, Resolved};
@@ -402,6 +403,10 @@ impl Outside for Commits {
         panic!("no menu is asked for: {at:?}")
     }
 
+    fn tell_dialog(&mut self, told: &ToDialog) -> Result<MenuPosted, Infallible> {
+        panic!("the settings dialog is told nothing: {told:?}")
+    }
+
     fn ticket(&mut self, named: LaunchTicket) -> Result<LaunchTicket, Exit> {
         Ok(named)
     }
@@ -468,7 +473,7 @@ impl Outside for Commits {
 
     fn speech(&mut self, _: FromCore, _: &impl Hands) {}
 
-    fn save(&mut self, _: verbatim_config::Settings, _: Acted) {}
+    fn save(&mut self, _: verbatim_config::Settings, _: Option<ChangeNumber>, _: Acted) {}
 
     fn play(&mut self, _: EventSound) {}
 

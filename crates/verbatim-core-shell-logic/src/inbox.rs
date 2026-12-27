@@ -7,10 +7,11 @@ use std::fmt::Debug;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use verbatim_config::dialog::{ChangeNumber, FromDialog};
 use verbatim_core_rewrite::{ChildKind, HarnessNumber};
 use verbatim_input::FromHook;
 use verbatim_model::TraceId;
-use verbatim_protocol::peer::{PeerGeneration, ProcessRun, UndecodedFrame};
+use verbatim_protocol::peer::{NonEmpty, PeerGeneration, ProcessRun, UndecodedFrame};
 use verbatim_protocol::speech::FromSpeech;
 use verbatim_windows_calls::utf16::Utf16;
 
@@ -96,6 +97,17 @@ pub enum Item<P: Parts> {
     /// The menu's Exit was chosen, posted from the GUI's thread: Verbatim
     /// quits.
     Quit,
+    /// What the settings dialog says, posted from the GUI's thread.
+    // TODO(port): its windows, which send it (docs/roadmap/gui.md).
+    Dialog(FromDialog),
+    /// The saver's word on a write that changes of the settings dialog waited
+    /// for, posted from its thread.
+    Saved {
+        /// The changes, all that the write covered.
+        keeps: NonEmpty<ChangeNumber>,
+        /// Whether the file was written.
+        written: bool,
+    },
     /// An error was logged on some thread of Core's process, for which the
     /// reducer plays the error sound, as NVDA plays it for a logged error.
     ErrorLogged {
@@ -130,6 +142,8 @@ impl<P: Parts> verbatim_windows_calls::api::HandOff for Item<P> {
             | Self::Stop(_)
             | Self::ReleaseHeldKeys(_)
             | Self::Quit
+            | Self::Dialog(_)
+            | Self::Saved { .. }
             | Self::ErrorLogged { .. }
             | Self::Recording(_) => verbatim_windows_calls::api::route::Route::CoreInbox,
         }

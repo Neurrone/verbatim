@@ -5,6 +5,7 @@
 use std::thread::{JoinHandle, ThreadId};
 use std::time::Duration;
 
+use verbatim_config::dialog::ToDialog;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Carrier, Stamp, Stamped, testing::by};
@@ -397,6 +398,10 @@ impl Devices for Noting {
 
     fn show_menu(&mut self, at: MenuAt) -> MenuPosted {
         panic!("no test shows the menu: {at:?}");
+    }
+
+    fn tell_dialog(&mut self, told: &ToDialog) -> MenuPosted {
+        panic!("no test tells the settings dialog: {told:?}");
     }
 
     fn end_menu(&mut self, _: std::time::Duration) {

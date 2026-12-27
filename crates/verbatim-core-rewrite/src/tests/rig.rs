@@ -157,6 +157,8 @@ pub(super) struct Rig {
     pub(super) played: Vec<TraceId>,
     /// Each settings file Core had saved, in order.
     pub(super) saved: Vec<verbatim_settings::Settings>,
+    /// What the settings dialog was last told to show.
+    pub(super) dialog: Option<verbatim_settings::dialog::Shown>,
     /// Each entry Core said started, in order.
     pub(super) started: Vec<crate::Started>,
     /// Each gesture's line with its trace, in order.
@@ -380,6 +382,7 @@ impl Rig {
             logged: Vec::new(),
             played: Vec::new(),
             saved: Vec::new(),
+            dialog: None,
             started: Vec::new(),
             gestures: Vec::new(),
             sent_on: Vec::new(),

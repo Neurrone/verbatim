@@ -14,6 +14,9 @@
 //!   ([`Bounded`]).
 //! - [`nvda::SETTINGS`] says how every key stands to NVDA's settings; a key
 //!   left out of it fails the check that Core's tests make of it.
+//! - A setting is read and changed by its name through [`Settings::shown`] and
+//!   [`Settings::with`] alone, for the settings dialog, whose messages with Core
+//!   are [`dialog`]'s.
 //! - A key a file lacks reads as its default; a key no field names is ignored.
 //! - The Verbatim keys are the user's own or the keyboard layout's default
 //!   ([`KeysChoice`]), never none: a file that turns all three off has the
@@ -24,7 +27,9 @@
 
 #![forbid(unsafe_code)]
 
+pub mod dialog;
 mod keys;
+mod named;
 pub mod nvda;
 mod read;
 
@@ -36,6 +41,7 @@ use verbatim_model::synth::{SettingValue, WholeSpeech};
 use verbatim_model::{Bounded, KeyboardLayout, OutputDevice, ReaderSettings};
 
 pub use crate::keys::{KeysChoice, VerbatimKeys};
+pub use crate::named::Judge;
 pub use crate::read::FileRead;
 
 /// Keyboard configuration within `settings.toml`. Exposed only in the file;
@@ -123,7 +129,7 @@ impl Settings {
 /// One persisted setting value; the TOML-facing analog of the speech
 /// crate's setting values (an integer for sliders, a string for choices, a
 /// boolean for toggles).
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ConfigValue {
     /// A toggle value.

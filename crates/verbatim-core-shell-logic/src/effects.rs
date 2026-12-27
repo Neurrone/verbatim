@@ -200,9 +200,13 @@ fn applied<O: Outside>(
             };
             hook(outside, ToHook::HookTable(table), by);
         }
-        Effect::Save(settings) => {
+        Effect::Save { settings, keep } => {
             let line = act::saving(&settings, by);
-            outside.save(*settings, line);
+            outside.save(*settings, keep, line);
+        }
+        Effect::Dialog(told) => {
+            let posted = outside.tell_dialog(&told)?;
+            outside.tell(Told::DialogTold(posted));
         }
         Effect::Log(_, decision) => tell(outside, Told::Decided(decision)),
         Effect::Gesture(_, raised) => tell(outside, Told::Gesture(raised)),

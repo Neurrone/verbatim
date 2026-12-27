@@ -15,6 +15,7 @@ use verbatim_protocol::peer::{
 use verbatim_protocol::speech::{SpeechAnswer, SpeechAsk};
 
 use verbatim_settings::Rendering;
+use verbatim_settings::dialog::{ChangeNumber, FromDialog, ToDialog};
 
 use super::Leaving;
 use super::check::InUse;
@@ -86,6 +87,16 @@ pub enum Input {
     Time,
     /// What speech told, posted by its thread.
     Speech(SpeechAnswer),
+    /// What the settings dialog says.
+    Dialog(FromDialog),
+    /// The saver's word on a write that changes of the dialog waited for: all of
+    /// them, by [`Effect::Save`]'s `keep`, and whether the file was written.
+    Saved {
+        /// The changes, each answered now.
+        keeps: NonEmpty<ChangeNumber>,
+        /// Whether the file holds them.
+        written: bool,
+    },
     /// The harness's key of this number reached Core, after every
     /// transition of its stroke.
     HarnessKey(HarnessNumber),
@@ -206,8 +217,17 @@ pub enum Effect {
     // TODO(port): sent when extensions or the user's map change the commands,
     // and when a command changes the keyboard layout (docs/roadmap/keys.md).
     KeyTable(verbatim_input::GestureMap),
-    /// Save the settings file as this, whole.
-    Save(Box<verbatim_settings::Settings>),
+    /// Save the settings file.
+    Save {
+        /// All of it, as it is to be.
+        settings: Box<verbatim_settings::Settings>,
+        /// The change of the settings dialog that is answered once this, or a
+        /// newer save in its place, is written or has failed
+        /// ([`Input::Saved`]), if one waits for it.
+        keep: Option<ChangeNumber>,
+    },
+    /// Tell the settings dialog this.
+    Dialog(Box<ToDialog>),
     /// What the shell asked to be reminded of by [`Input::Remind`] is due.
     Reminded,
     /// Play this sound.
@@ -357,7 +377,8 @@ impl Effect {
             | Self::ReleaseAtExit(_)
             | Self::Reminded
             | Self::KeyTable(_)
-            | Self::Save(_)
+            | Self::Save { .. }
+            | Self::Dialog(_)
             | Self::Press(_)
             | Self::AbandonWork(_) => None,
         }
@@ -379,7 +400,8 @@ impl Effect {
             // A message to a reader runs in the batch; whether a window is hung
             // is read, which changes nothing; a child Core starts and ends is one
             // of Verbatim's own processes; a program's exit is waited on, which
-            // changes nothing; a popped menu is Verbatim's own window.
+            // changes nothing; a popped menu and the settings dialog are
+            // Verbatim's own windows.
             Self::Send(..)
             | Self::Watch(_)
             | Self::ClosePipe(_)
@@ -396,7 +418,8 @@ impl Effect {
             | Self::Answer(_)
             | Self::ShowMenu
             | Self::KeyTable(_)
-            | Self::Save(_)
+            | Self::Save { .. }
+            | Self::Dialog(_)
             | Self::Reminded
             | Self::Play(_)
             | Self::Gesture(..)

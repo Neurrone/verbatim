@@ -30,7 +30,7 @@ use crate::machinery::queue::{Entry, Running};
 use crate::machinery::started::About;
 use crate::machinery::{applications, desktop, drain, events as handling, message, peers};
 use crate::objects::{behaviours, uia};
-use crate::settings::speech;
+use crate::settings::{dialog, speech};
 
 property_set! {
     /// What Core keeps of the focus and of each ancestor it enters, in the
@@ -682,6 +682,8 @@ pub enum Job {
     Message(message::Job),
     /// Speech's answer to a changed setting.
     SpeechAnswered(speech::Job),
+    /// What the settings dialog says.
+    Dialog(dialog::Job),
 }
 
 impl Job {
@@ -698,7 +700,8 @@ impl Job {
             | Self::Pump(_)
             | Self::Desktop(_)
             | Self::Message(_)
-            | Self::SpeechAnswered(_) => false,
+            | Self::SpeechAnswered(_)
+            | Self::Dialog(_) => false,
         }
     }
 
@@ -720,7 +723,8 @@ impl Job {
             | Self::Pump(_)
             | Self::Desktop(_)
             | Self::Message(_)
-            | Self::SpeechAnswered(_) => None,
+            | Self::SpeechAnswered(_)
+            | Self::Dialog(_) => None,
         }
     }
 }
@@ -829,6 +833,7 @@ entries!(
     Pump,
     Message,
     SpeechAnswered,
+    Dialog,
     Desktop
 );
 

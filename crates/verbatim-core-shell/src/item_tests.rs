@@ -2,9 +2,10 @@
 
 use super::control_tests::unstarted;
 use super::{Item, Stop};
+use verbatim_config::dialog::{ChangeNumber, FromDialog};
 use verbatim_core_shell_logic::recording::ToRecording;
 use verbatim_model::{CallerUtteranceId, SpeechMark};
-use verbatim_protocol::peer::Time;
+use verbatim_protocol::peer::{NonEmpty, Time};
 use verbatim_protocol::speech::{FromSpeech, SpeechAnswer, SpeechProgress};
 
 /// What the replay reads of an item's live parts, as its own `Parts` says
@@ -61,6 +62,8 @@ kinds! {
         Item::Control(_),
         Item::Stop(_),
         Item::Quit,
+        Item::Dialog(_),
+        Item::Saved { .. },
         Item::ErrorLogged { .. },
         Item::Recording(ToRecording::Guardian(_)),
         Item::Recording(ToRecording::RestsSaved(_)),
@@ -118,6 +121,11 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
         Item::Stop(Stop::Replaced),
         Item::Control(crate::control::Control::Quit),
         Item::Quit,
+        Item::Dialog(FromDialog::Cancel),
+        Item::Saved {
+            keeps: NonEmpty::one(ChangeNumber(std::num::NonZeroU64::MIN)),
+            written: true,
+        },
         Item::Recording(ToRecording::Guardian(
             verbatim_protocol::peer::recording::Started::Refused("why".to_owned()).into(),
         )),

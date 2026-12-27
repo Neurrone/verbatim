@@ -6,6 +6,7 @@
 use std::convert::Infallible;
 use std::time::{Duration, Instant};
 
+use verbatim_config::dialog::ToDialog;
 use verbatim_gui::{Ended, Ending, MenuHandle, Placement, Posted};
 use verbatim_windows_calls::api::{MenuApi, MenuAt, MenuEnded, MenuObjects, MenuPosted, Misses};
 
@@ -55,6 +56,10 @@ impl MenuApi for Gui {
             MenuAt::Pointer => Placement::Pointer,
         };
         Ok(posted(self.menu.show(at)))
+    }
+
+    fn tell(&mut self, told: &ToDialog) -> Result<MenuPosted, Infallible> {
+        Ok(posted(self.menu.tell(told.clone())))
     }
 
     fn end(&mut self, within: &Duration) -> Result<GuiEnding, Infallible> {

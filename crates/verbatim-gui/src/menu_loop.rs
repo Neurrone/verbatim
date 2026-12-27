@@ -7,6 +7,8 @@ use std::time::Instant;
 
 use crossbeam_channel::{Receiver, RecvTimeoutError, SendError, Sender, bounded, unbounded};
 
+use verbatim_config::dialog::ToDialog;
+
 use crate::bridge::ffi;
 use crate::gui_core::{GuiCore, Menu};
 use crate::lifecycle::Lifecycle;
@@ -17,6 +19,8 @@ use crate::{GuiError, Placement, exit_only_items, gui_thread, run_loop, shell_te
 pub(super) enum GuiMessage {
     /// Pop the menu, as this says.
     ShowMenu(Placement),
+    /// What Core tells the settings dialog.
+    Dialog(Box<ToDialog>),
     /// Shut the GUI down; the token is dropped once the shutdown has
     /// removed the tray icon and ended the nested loops.
     Shutdown(EndToken),
@@ -91,7 +95,7 @@ pub enum LoopEnd {
 }
 
 /// The rewrite's handle on the exit-only GUI, made before the GUI runs: it
-/// can only pop the menu or end the GUI. Cloneable and `Send`.
+/// can only pop the menu, tell the settings dialog something or end the GUI. Cloneable and `Send`.
 #[derive(Clone, Debug)]
 pub struct MenuHandle {
     sender: Sender<GuiMessage>,
@@ -101,6 +105,11 @@ impl MenuHandle {
     /// Asks the GUI to pop the menu, as `at` says.
     pub fn show(&self, at: Placement) -> Posted {
         post(&self.sender, GuiMessage::ShowMenu(at))
+    }
+
+    /// Tells the settings dialog `told`.
+    pub fn tell(&self, told: ToDialog) -> Posted {
+        post(&self.sender, GuiMessage::Dialog(Box::new(told)))
     }
 
     /// Asks the GUI to shut down: its tray icon removed, its nested loops

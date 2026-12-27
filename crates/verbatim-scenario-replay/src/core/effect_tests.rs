@@ -1,6 +1,7 @@
 //! What a replayed Core's effects do where its recording lacks a call, and
 //! on the paths only a defect of Core's takes.
 
+use verbatim_config::dialog::{ChangeNumber, Shown, ToDialog};
 use verbatim_core_rewrite::{Decision, Defect, Effect, Input, LaunchTicket, ToChild, probe, sim};
 use verbatim_core_shell_logic::serve::Shell as _;
 use verbatim_protocol::peer::Time;
@@ -24,9 +25,19 @@ fn apply(core: &mut Core, effect: Effect) -> (Result<(), Stopped>, Vec<Input>) {
 #[test]
 fn an_act_the_recording_lacks_stops_core() {
     let mut went_on = Vec::new();
+    let answered = ToDialog::Answer {
+        number: ChangeNumber(std::num::NonZeroU64::MIN),
+        shown: Shown {
+            values: Vec::new(),
+            choices: Vec::new(),
+            synthesizer: None,
+        },
+        problems: Vec::new(),
+    };
     for (effect, call) in [
         (Effect::Ready, "Ready"),
         (Effect::ShowMenu, "CentreOfDesktop"),
+        (Effect::Dialog(Box::new(answered)), "Answer"),
         (Effect::SendKeys(Vec::new()), "SendKeys"),
         (Effect::ReleaseAtExit(Vec::new()), "ReleaseAtExit"),
     ] {

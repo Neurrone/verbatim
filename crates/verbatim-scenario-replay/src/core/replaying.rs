@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
+use verbatim_config::dialog::{ChangeNumber, ToDialog};
 use verbatim_core_rewrite::Exit;
 use verbatim_core_rewrite::{
     ChildKind, Decision, DumpAnswer, Idleness, LaunchTicket, Reply, ToChild,
@@ -304,6 +305,10 @@ impl Outside for Replaying {
         self.menu.show(&at)
     }
 
+    fn tell_dialog(&mut self, told: &ToDialog) -> Result<MenuPosted, Missed> {
+        self.menu.tell(told)
+    }
+
     fn ticket(&mut self, named: PeerGeneration) -> Result<LaunchTicket, Stopped> {
         self.tickets.remove(&named).ok_or_else(|| {
             self.wrong(format_args!(
@@ -413,7 +418,12 @@ impl Outside for Replaying {
 
     /// Held whole against its line; the saver, which touches the disk, is not
     /// replayed.
-    fn save(&mut self, _: verbatim_config::Settings, line: Acted) -> Judged {
+    fn save(
+        &mut self,
+        _: verbatim_config::Settings,
+        _: Option<ChangeNumber>,
+        line: Acted,
+    ) -> Judged {
         Judged::ByItsLine(line)
     }
 
@@ -520,6 +530,7 @@ impl Outside for Replaying {
             | Told::Ready
             | Told::ReadySet(..)
             | Told::MenuShown(_)
+            | Told::DialogTold(_)
             | Told::KeysSent(_)
             | Told::KeysReleased { .. } => {}
         }

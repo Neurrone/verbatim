@@ -269,7 +269,10 @@ fn saves(recorded: Vec<serde_json::Value>, saves: usize) -> (usize, usize, bool)
     };
     listed_of(records, |core| {
         for _ in 0..saves {
-            let save = Effect::Save(Box::new(german()));
+            let save = Effect::Save {
+                settings: Box::new(german()),
+                keep: None,
+            };
             let applied = core
                 .shell
                 .apply(save, Time(0), &core.turns, &mut Vec::new());

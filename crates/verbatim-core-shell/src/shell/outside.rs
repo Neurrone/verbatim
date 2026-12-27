@@ -4,6 +4,8 @@
 
 use std::convert::Infallible;
 
+use verbatim_config::Settings;
+use verbatim_config::dialog::{ChangeNumber, ToDialog};
 use verbatim_control::plane::{Broadcast, Responder};
 use verbatim_core_rewrite::Exit;
 use verbatim_core_rewrite::{ChildKind, DumpAnswer, Idleness, LaunchTicket, Reply, ToChild};
@@ -32,6 +34,7 @@ use super::to_core::{Item, Live};
 use super::{CoreShell, Devices, sending};
 use crate::harness::Acts;
 use crate::launch::Resources;
+use crate::saver::Waits;
 use crate::windows::Windows;
 use crate::{Lost, Steps};
 
@@ -84,6 +87,10 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
 
     fn show_menu(&mut self, at: MenuAt) -> Result<MenuPosted, Infallible> {
         Ok(self.devices.show_menu(at))
+    }
+
+    fn tell_dialog(&mut self, told: &ToDialog) -> Result<MenuPosted, Infallible> {
+        Ok(self.devices.tell_dialog(told))
     }
 
     fn ticket(&mut self, named: LaunchTicket) -> Result<LaunchTicket, Exit> {
@@ -165,8 +172,12 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.devices.speak(told, by);
     }
 
-    fn save(&mut self, settings: verbatim_config::Settings, _: Acted) {
-        self.saver.save(settings);
+    fn save(&mut self, settings: Settings, keep: Option<ChangeNumber>, _: Acted) {
+        let waits = keep.map(|keep| Waits {
+            keep,
+            core: self.inbox.outside(),
+        });
+        self.saver.save(settings, waits);
     }
 
     fn play(&mut self, sound: EventSound) {
@@ -250,10 +261,14 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
             Told::Opened(generation, run, opened) => log_opened(generation, run, opened),
             Told::Ready => verbatim_log::info!(Category::Processes, "Core is ready"),
             Told::ReadySet(name, set) => log_ready_set(&name.lossy(), &set),
-            Told::MenuShown(MenuPosted::Taken) => {}
+            Told::MenuShown(MenuPosted::Taken) | Told::DialogTold(MenuPosted::Taken) => {}
             Told::MenuShown(MenuPosted::Ended) => verbatim_log::handled!(
                 Category::Processes,
                 "Verbatim's menu was asked for after the GUI ended"
+            ),
+            Told::DialogTold(MenuPosted::Ended) => verbatim_log::handled!(
+                Category::Processes,
+                "the settings dialog was told something after the GUI ended"
             ),
             Told::KeysSent(sent) => sending::log_sent(sent),
             Told::KeysReleased { named, released } => sending::log_released(named, released),

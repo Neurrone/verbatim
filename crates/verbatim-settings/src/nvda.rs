@@ -2,6 +2,8 @@
 //! Core's (`tests::nvda` of `verbatim-core-rewrite`) checks against NVDA's
 //! list at the pinned commit, `docs/porting/port-list/items.tsv`.
 
+use crate::named::Place;
+
 /// How a setting or a command of Verbatim's stands to NVDA's.
 #[derive(Clone, Copy, Debug)]
 pub enum Against {
@@ -99,21 +101,7 @@ impl Nvda {
 /// several of Verbatim's make up.
 pub fn given(path: &str, value: &str) -> Result<(String, String), String> {
     let none = || format!("NVDA has no setting that is Verbatim's {path}");
-    let named = |pattern: &str| {
-        let (mut names, mut many) = (path.split('.'), None);
-        let same = pattern.split('.').all(|part| match names.next() {
-            Some(name) if part == MANY => {
-                many = Some(name);
-                true
-            }
-            name => name == Some(part),
-        });
-        (same && names.next().is_none()).then_some(many)
-    };
-    let mut settings = SETTINGS.iter();
-    let (many, against) = settings
-        .find_map(|(pattern, against)| Some((named(pattern)?, against)))
-        .ok_or_else(none)?;
+    let Place { against, many, .. } = Place::of(path).ok_or_else(none)?;
     let Against::Nvda(nvda) = against else {
         return Err(none());
     };
@@ -135,7 +123,7 @@ pub fn given(path: &str, value: &str) -> Result<(String, String), String> {
 }
 
 /// Stands in a path for a synthesizer's name, as in NVDA's own list.
-const MANY: &str = "__many__";
+pub(crate) const MANY: &str = "__many__";
 
 /// NVDA's "Speak typed characters" and "Speak typed words" choices
 /// (`TypingEcho`, `nvda/source/config/configFlags.py` 55 to 65).

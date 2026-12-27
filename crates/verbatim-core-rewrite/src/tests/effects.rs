@@ -21,6 +21,8 @@ use verbatim_protocol::peer::{
 };
 use verbatim_protocol::speech::{SpeechAnswer, SpeechAsk};
 
+use verbatim_settings::dialog::{ChangeNumber, Problem, ToDialog};
+
 use super::inputs::{reasons, vitals, watched};
 use super::rig::{Did, Rig, Synthesizer, number, stray};
 use super::{APP, CHILD, INTEGRITY, OTHER, OWN};
@@ -61,9 +63,31 @@ impl Rig {
                 return None;
             }
             Effect::KeyTable(gestures) => format!("key table {gestures:?}"),
-            Effect::Save(file) => {
-                self.saved.push(*file);
-                "save".to_owned()
+            Effect::Save { settings, keep } => {
+                self.saved.push(*settings);
+                match keep {
+                    None => "save".to_owned(),
+                    Some(ChangeNumber(number)) => format!("save for {number}"),
+                }
+            }
+            Effect::Dialog(told) => {
+                let told = match *told {
+                    ToDialog::Show { page, shown } => {
+                        self.dialog = Some(shown);
+                        format!("show {}", page.name)
+                    }
+                    ToDialog::Answer {
+                        number: ChangeNumber(number),
+                        shown,
+                        problems,
+                    } => {
+                        self.dialog = Some(shown);
+                        let problems = problems.iter().map(problem);
+                        let told = std::iter::once(format!("answer {number}")).chain(problems);
+                        told.collect::<Vec<_>>().join(", ")
+                    }
+                };
+                format!("dialog {told}")
             }
             Effect::OutpostEnded(run, end) => {
                 self.outposts_ended.push((run, end));
@@ -503,6 +527,11 @@ pub(super) fn decision(decision: &Decision) -> String {
         Decision::NoCellTable(why) => format!("no cell table {why:?}"),
         Decision::NoSelectedCount(why) => format!("no selected count {why:?}"),
         Decision::DialogTextCut(why) => format!("dialog text cut {why:?}"),
+        Decision::ChangeRefused(ChangeNumber(number), problems) => {
+            let problems: Vec<String> = problems.iter().map(problem).collect();
+            format!("refused change {number}: {}", problems.join(", "))
+        }
+        Decision::MisroutedSetting(setting, how) => format!("misrouted {} {how:?}", setting.name),
         Decision::UnusableSetting(setting, value) => format!("unusable {setting} {value:?}"),
         Decision::SettingNotTaken {
             synthesizer,
@@ -735,5 +764,16 @@ impl fmt::Display for Asked {
             Self::Ping => formatter.write_str("Ping"),
             Self::Registration | Self::Barrier => formatter.write_str("Barrier"),
         }
+    }
+}
+
+/// What went wrong with a change, and with which setting.
+fn problem(problem: &Problem) -> String {
+    match problem {
+        Problem::NoSuchSetting(at) => format!("no such setting {}", at.name),
+        Problem::NotAllowed(at) => format!("not allowed {}", at.name),
+        Problem::NotRunning(at) => format!("not running {}", at.name),
+        Problem::CouldNotUse(change) => format!("could not use {}", change.setting.name),
+        Problem::NotSaved => "not saved".to_owned(),
     }
 }

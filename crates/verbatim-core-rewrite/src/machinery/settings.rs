@@ -20,18 +20,23 @@ use verbatim_model::synth::{SettingId, SynthId, SynthRequest, Wanted, ids};
 use verbatim_model::{ReaderSettings, SayAllUnit, TerminalLines, TypingEcho};
 pub(crate) use verbatim_protocol::peer::{AppName, Executable};
 use verbatim_settings::Settings as SettingsFile;
+use verbatim_settings::dialog::ChangeNumber;
 #[cfg(test)]
 use verbatim_settings::nvda::{Against, Nvda};
 
 use super::commands::{Pressed, SayAllAtPress, SkimReading};
 use super::cx::Cx;
-use super::reducer::Effect;
+use super::reducer::{Effect, Shared};
 use crate::core::NotSend;
 
 pub use speech::RingSetting;
 use speech::Steps;
 
+pub(crate) mod dialog;
 pub(crate) mod speech;
+
+/// The synthesizers that come with Verbatim, in the order they are tried.
+const INSTALLED: [&str; 2] = [ids::ESPEAK, ids::ONECORE];
 
 /// A setting's key, declared once by `settings!`.
 pub trait Setting {
@@ -43,13 +48,14 @@ pub trait Setting {
     fn slot(profile: &mut Profile) -> &mut Option<Self::Value>;
     /// Its value in the base, which has one for every key.
     fn of_base(base: &Base) -> Self::Value;
-    /// Its place in the base, to write.
-    fn slot_of_base(base: &mut Base) -> &mut Self::Value;
 }
 
 /// A [`Setting`] the settings file has a field for, which alone a command may
 /// write: no save would hold another, so such a write does not compile.
-pub trait Filed: Setting {}
+pub trait Filed: Setting {
+    /// Its place in the file, to write.
+    fn slot_of_file(file: &mut SettingsFile) -> &mut Self::Value;
+}
 
 /// Declares each key as a type with its value, [`Profile`], which holds one
 /// optional value for each, and [`Unfiled`]. The keys of `file` are the
@@ -61,9 +67,13 @@ macro_rules! settings {
         file { $( $(#[$doc:meta])* $key:ident, $field:ident: $ty:ty; )* }
         unfiled { $( $(#[$udoc:meta])* $ukey:ident, $ufield:ident: $uty:ty = $default:expr; )* }
     ) => {
-        $( settings!(@key [$(#[$doc])*] $key, $field: $ty, file.reader); )*
-        $( impl Filed for $key {} )*
-        $( settings!(@key [$(#[$udoc])*] $ukey, $ufield: $uty, unfiled); )*
+        $( settings!(@key [$(#[$doc])*] $key, $field: $ty, [.file().reader]); )*
+        $( impl Filed for $key {
+            fn slot_of_file(file: &mut SettingsFile) -> &mut $ty {
+                &mut file.reader.$field
+            }
+        } )*
+        $( settings!(@key [$(#[$udoc])*] $ukey, $ufield: $uty, [.unfiled()]); )*
 
         /// One profile's values: each key it sets, and `None` for each it
         /// leaves to the layers under it.
@@ -89,7 +99,7 @@ macro_rules! settings {
         // The file's section named whole, so that a field it gains has a key.
         const _: fn(ReaderSettings) = |ReaderSettings { $( $field: _, )* }| ();
     };
-    (@key [$(#[$doc:meta])*] $key:ident, $field:ident: $ty:ty, $($place:ident).+) => {
+    (@key [$(#[$doc:meta])*] $key:ident, $field:ident: $ty:ty, [$($place:tt)+]) => {
         $(#[$doc])*
         #[derive(Debug)]
         pub enum $key {}
@@ -103,10 +113,7 @@ macro_rules! settings {
                 &mut profile.$field
             }
             fn of_base(base: &Base) -> $ty {
-                base.$($place).+.$field
-            }
-            fn slot_of_base(base: &mut Base) -> &mut $ty {
-                &mut base.$($place).+.$field
+                base $($place)+.$field
             }
         }
     };
@@ -233,12 +240,51 @@ const fn format(attribute: FormatAttribute) -> Against {
     }))
 }
 
-/// The base of the stack: the whole settings file, the sections no key names
-/// among it, kept as they were loaded so that a save writes them back.
-#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct Base {
-    file: SettingsFile,
-    unfiled: Unfiled,
+pub use base::Base;
+
+/// The base, whose file only [`Base::replace_file`] changes.
+mod base {
+    use super::{SettingsFile, Unfiled};
+
+    /// The base of the stack: the whole settings file, the sections no key names
+    /// among it, kept as they were loaded so that a save writes them back.
+    #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+    pub struct Base {
+        file: SettingsFile,
+        unfiled: Unfiled,
+    }
+
+    impl Base {
+        pub(super) fn new(file: SettingsFile) -> Self {
+            Self {
+                file,
+                unfiled: Unfiled::default(),
+            }
+        }
+
+        pub(super) const fn file(&self) -> &SettingsFile {
+            &self.file
+        }
+
+        pub(super) const fn unfiled(&self) -> &Unfiled {
+            &self.unfiled
+        }
+
+        /// Puts `file` in the place of the settings file, for a command and for
+        /// the settings dialog alike: the one way it changes. Saving it is its
+        /// caller's.
+        pub(in crate::machinery::settings) fn replace_file(&mut self, file: SettingsFile) {
+            self.file = file;
+        }
+
+        /// The same base, its file setting `S` to `value`.
+        #[cfg(test)]
+        #[must_use]
+        pub(crate) fn with<S: super::Filed>(mut self, value: S::Value) -> Self {
+            *S::slot_of_file(&mut self.file) = value;
+            self
+        }
+    }
 }
 
 /// What a write of a setting changed.
@@ -424,10 +470,7 @@ impl Settings {
     /// The settings of `file`, with no profile.
     pub(crate) fn new(file: SettingsFile) -> Self {
         Self {
-            base: Base {
-                file,
-                unfiled: Unfiled::default(),
-            },
+            base: Base::new(file),
             profiles: Profiles::default(),
             apps: BTreeMap::new(),
             say_all: None,
@@ -439,7 +482,7 @@ impl Settings {
 
     /// The whole settings file as it is now, the base: what a save writes.
     pub(crate) const fn file(&self) -> &SettingsFile {
-        &self.base.file
+        self.base.file()
     }
 
     /// The synthesizer the user chose, or eSpeak NG.
@@ -480,11 +523,7 @@ impl Settings {
         let chosen = self.first_synthesizer();
         let first = runs.map_or_else(|| chosen.clone(), |(running, _)| running.clone());
         let mut others: Vec<SynthId> = Vec::new();
-        for id in [
-            chosen,
-            SynthId::new(ids::ESPEAK),
-            SynthId::new(ids::ONECORE),
-        ] {
+        for id in std::iter::once(chosen).chain(INSTALLED.map(SynthId::new)) {
             if id != first && !others.contains(&id) {
                 others.push(id);
             }
@@ -498,7 +537,7 @@ impl Settings {
 
     /// Whether a focus's announcement is dropped once the focus has left it.
     pub(crate) const fn drops_stale_speech(&self) -> bool {
-        self.base.file.speech.drop_stale_focus_speech
+        self.base.file().speech.drop_stale_focus_speech
     }
 
     /// Adds the profile `name` with `values`, entered by each of
@@ -625,7 +664,9 @@ impl Settings {
         #[expect(clippy::map_identity, reason = "the map shortens the borrow")]
         let top = self.keys(say_all, ancestry.map(|name| name)).next();
         let Some(key) = top else {
-            *S::slot_of_base(&mut self.base) = value;
+            let mut file = self.file().clone();
+            *S::slot_of_file(&mut file) = value;
+            self.base.replace_file(file);
             return Wrote::Base;
         };
         *S::slot(self.profiles.get_mut(key)) = Some(value);
@@ -730,16 +771,22 @@ impl crate::Core {
     }
 }
 
+impl Shared {
+    /// Has the settings file saved as it is now. `keep` is the dialog's change
+    /// that waits for it, if one does.
+    fn save(&mut self, keep: Option<ChangeNumber>) {
+        let settings = Box::new(self.core.settings.file().clone());
+        self.effects.push(Effect::Save { settings, keep });
+    }
+}
+
 impl Cx {
     /// Writes `value` of `S` into the top of the profile stack, unless the
     /// stack already gives it, and has the settings file saved when it changed
     /// the base. Only a command writes, so it takes the command's press.
     pub fn set_setting<S: Filed>(&mut self, value: S::Value, _press: &Pressed) {
         self.with(true, |shared| match shared.core.set_setting::<S>(value) {
-            Wrote::Base => {
-                let file = shared.core.settings.file().clone();
-                shared.effects.push(Effect::Save(Box::new(file)));
-            }
+            Wrote::Base => shared.save(None),
             Wrote::Profile(_) | Wrote::Unchanged => {}
         });
     }

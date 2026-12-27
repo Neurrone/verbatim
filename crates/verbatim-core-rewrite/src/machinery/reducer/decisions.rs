@@ -17,6 +17,8 @@ use crate::machinery::acceptance::WhyNot;
 use crate::machinery::events::{Outcome as Ran, Start};
 use crate::machinery::failure::GaveUp;
 use crate::machinery::kinds::Teller;
+use verbatim_settings::dialog::{ChangeNumber, How, Problem, SettingAt};
+
 use crate::machinery::links::Peer;
 use crate::machinery::queue::WaitPoint;
 use crate::machinery::what::On;
@@ -155,6 +157,10 @@ pub enum Decision {
     /// have it, or a command asked for it: the setting is left out, or not
     /// asked. A defect.
     UnusableSetting(SettingId, Option<SettingValue>),
+    /// A change of the settings dialog was refused, for these reasons.
+    ChangeRefused(ChangeNumber, Vec<Problem>),
+    /// The settings dialog asked this of a setting for which no control asks it.
+    MisroutedSetting(SettingAt, How),
     /// A defect of Core's own.
     Defect(Defect),
 }
@@ -180,7 +186,7 @@ impl Decision {
     #[must_use]
     pub const fn severity(&self) -> Severity {
         match self {
-            Self::Defect(_) | Self::Malformed(..) | Self::UnusableSetting(..) => Severity::Defect,
+            Self::Defect(_) | Self::Malformed(..) | Self::UnusableSetting(..) | Self::MisroutedSetting(..) => Severity::Defect,
             Self::ManyHeld(..) => Severity::Warning,
             Self::Ended(..) | Self::Exited(..) => Severity::Info,
             Self::NotOpened(..)
@@ -193,6 +199,7 @@ impl Decision {
             | Self::NoCellTable(_)
             | Self::NoSelectedCount(_)
             | Self::SettingNotTaken { .. }
+            | Self::ChangeRefused(..)
             | Self::DialogTextCut(_)
             | Self::DialogTextTooLong
             | Self::WatchEnded(_, WatchEnd::Refused | WatchEnd::Unanswered(_))

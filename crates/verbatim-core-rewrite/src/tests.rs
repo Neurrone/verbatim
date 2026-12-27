@@ -41,6 +41,7 @@ mod rig_checks;
 mod saved;
 mod say_all;
 mod settings;
+mod settings_dialog;
 mod sleep;
 mod speech_settings;
 mod stale_speech;

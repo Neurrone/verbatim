@@ -1,0 +1,166 @@
+//! The messages between the settings dialog and Core, declared here once: Core,
+//! the recording and the GUI carry the same values whole.
+//!
+//! The dialog never waits for Core. It posts a [`FromDialog`], and Core's
+//! [`ToDialog`] comes back when it is ready: an [`Open`](FromDialog::Open) is
+//! answered by [`ToDialog::Show`], a [`Change`](FromDialog::Change) by one
+//! [`ToDialog::Answer`] of its number, and [`Cancel`](FromDialog::Cancel) by
+//! nothing.
+
+use std::borrow::Cow;
+use std::num::NonZeroU64;
+
+use serde::{Deserialize, Serialize};
+use verbatim_model::synth::RunningSynth;
+
+use crate::ConfigValue;
+
+/// What the GUI's thread tells Core.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FromDialog {
+    /// The user asks for this page.
+    Open {
+        /// The page.
+        page: PageId,
+    },
+    /// The user changed settings, or presses OK or Apply.
+    Change {
+        /// Its number, which its answer repeats.
+        number: ChangeNumber,
+        /// The settings with their new values. A keep names those never sent,
+        /// which may be none.
+        changes: Vec<Change>,
+        /// What is asked of them.
+        how: How,
+    },
+    /// The dialog closes without keeping what was tried.
+    Cancel,
+}
+
+/// What Core tells the GUI's thread.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ToDialog {
+    /// Open the window at this page, or bring it there.
+    Show {
+        /// The page asked for.
+        page: PageId,
+        /// What it shows.
+        shown: Shown,
+    },
+    /// What became of a change.
+    Answer {
+        /// The change's number.
+        number: ChangeNumber,
+        /// What every open window is to show now.
+        shown: Shown,
+        /// What went wrong: nothing where there is none.
+        problems: Vec<Problem>,
+    },
+}
+
+/// The number of one [`FromDialog::Change`], which the GUI's thread counts up
+/// over all its windows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ChangeNumber(pub NonZeroU64);
+
+/// What a change asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum How {
+    /// Have it heard, until it is kept or the dialog is cancelled.
+    Try,
+    /// Keep it, with all that was tried, and save the settings file.
+    Keep,
+}
+
+/// A setting with the value it is to have.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Change {
+    /// The setting.
+    pub setting: SettingAt,
+    /// Its value.
+    pub value: ConfigValue,
+}
+
+/// A setting by its name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettingAt {
+    /// Whose it is.
+    pub owner: Owner,
+    /// Its name: for one of Verbatim's own, its path in the settings file, such
+    /// as `reader.follow_caret`. It is compared whole and never split at its dots,
+    /// since a synthesizer's id in it may have one.
+    pub name: String,
+}
+
+/// A page of a window.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PageId {
+    /// Whose it is.
+    pub owner: Owner,
+    /// Its name.
+    pub name: String,
+}
+
+/// Whose a setting or a page is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Owner {
+    /// Verbatim's own.
+    Verbatim,
+    /// This extension's.
+    Extension(ExtensionId),
+}
+
+/// An extension by its id.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ExtensionId(pub String);
+
+/// What the windows show, whole, so that moving between pages asks nothing.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shown {
+    /// Each setting's value, but for the synthesizer's own settings, which
+    /// `synthesizer` has, and a key the file leaves out, such as `locale`.
+    pub values: Vec<(SettingAt, ConfigValue)>,
+    /// The lists that only Core knows.
+    pub choices: Vec<(SettingAt, Vec<Choice>)>,
+    /// The synthesizer that runs, each of its settings at the value commands
+    /// read; none while none runs yet.
+    pub synthesizer: Option<RunningSynth>,
+}
+
+/// One of a list.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Choice {
+    /// The setting's value that chooses it.
+    pub value: String,
+    /// What it is called.
+    pub label: Words,
+}
+
+/// What a window says of something.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Words {
+    /// The message of this id among Verbatim's own.
+    Message(Cow<'static, str>),
+    /// These words as they are.
+    Text(String),
+}
+
+/// What went wrong with a change.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Problem {
+    /// There is no such setting.
+    NoSuchSetting(SettingAt),
+    /// The setting cannot have the value.
+    NotAllowed(SettingAt),
+    /// The setting cannot be changed now.
+    NotRunning(SettingAt),
+    /// A synthesizer or an audio device could not be used.
+    ///
+    /// **Provisional:** that it carries the whole change, so that what tells of
+    /// it can name what was chosen after its window has closed.
+    CouldNotUse(Change),
+    /// The settings file could not be written. What was kept is in use.
+    NotSaved,
+}

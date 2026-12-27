@@ -660,7 +660,10 @@ fn an_exit_waits_for_the_settings_until_its_bound() {
     let started = crate::saver::Saver::start(disk.clone(), "root".into(), loaded, shell.recorder);
     shell.saver = started.unwrap();
     disk.hold(RENAME);
-    let save = verbatim_core_rewrite::Effect::Save(Box::default());
+    let save = verbatim_core_rewrite::Effect::Save {
+        settings: Box::default(),
+        keep: None,
+    };
     let now = verbatim_protocol::peer::Time(0);
     let applied = crate::tests::started(shell.recorder, |turn| {
         verbatim_core_shell_logic::effects::apply(&mut shell, save, now, &turn, &mut Vec::new())
@@ -676,6 +679,35 @@ fn an_exit_waits_for_the_settings_until_its_bound() {
     disk.release();
     let late = "the settings were not saved by the exit's bound";
     assert_eq!(log.iter().filter(|line| line.message == late).count(), 1);
+}
+
+/// A save that a change of the settings dialog waits for comes back to Core's
+/// inbox with the change's number once it is written.
+#[test]
+fn a_save_the_dialog_waits_for_comes_back_with_its_number() {
+    let (mut shell, _noted) = super::control_tests::noted_shell();
+    let keep = verbatim_config::dialog::ChangeNumber(std::num::NonZeroU64::MIN);
+    let save = verbatim_core_rewrite::Effect::Save {
+        settings: Box::default(),
+        keep: Some(keep),
+    };
+    let now = verbatim_protocol::peer::Time(0);
+    let applied = crate::tests::started(shell.recorder, |turn| {
+        verbatim_core_shell_logic::effects::apply(&mut shell, save, now, &turn, &mut Vec::new())
+    });
+    assert!(applied.is_ok(), "a save ends nothing");
+    let reducer = super::control_tests::reducer();
+    let taken = super::control_tests::taken(&mut shell, &reducer);
+    let [
+        verbatim_core_rewrite::Input::Saved {
+            keeps,
+            written: true,
+        },
+    ] = &taken[..]
+    else {
+        panic!("{taken:?}");
+    };
+    assert_eq!(*keeps, verbatim_protocol::peer::NonEmpty::one(keep));
 }
 
 /// A recording's stop has the hook's keys and the audio passes so far written.

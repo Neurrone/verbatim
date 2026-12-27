@@ -27,7 +27,7 @@ use crate::commands::{Pressed, Resolved, SayAllAtPress, SayAllMode, SkimReading}
 use crate::features::editable_text;
 use crate::machinery::settings::{
     AllowSkimReadingInSayAll, AppName, Executable, FollowCaret, Hold, MultiPressTimeout, Profile,
-    ProfileName, Setting as _, Settings, SpeakTypedWords, Trigger,
+    ProfileName, Settings, SpeakTypedWords, Trigger,
 };
 use crate::{Core, Input, Peer};
 
@@ -330,8 +330,7 @@ fn a_write_goes_to_the_top_and_copies_no_value_a_lower_layer_gives() {
         cx.set_setting::<SpeakTypedWords>(TypingEcho::Always, &Pressed::fixture());
     });
     assert_eq!(written, ["save"]);
-    let mut base = base;
-    *SpeakTypedWords::slot_of_base(&mut base) = TypingEcho::Always;
+    let base = base.with::<SpeakTypedWords>(TypingEcho::Always);
     assert_eq!(values(&mut rig), (base, profiles, TypingEcho::Always));
 }
 

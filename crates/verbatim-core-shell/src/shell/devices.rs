@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{PassRecorder, SoundClosed};
+use verbatim_config::dialog::ToDialog;
 use verbatim_core_rewrite::commands::hook_gestures;
 use verbatim_gui::MenuHandle;
 use verbatim_input::{HookTable, TableGeneration, ToHook};
@@ -94,6 +95,9 @@ pub trait Devices {
     /// Asks the GUI to pop Verbatim's menu, as `at` says.
     fn show_menu(&mut self, at: MenuAt) -> MenuPosted;
 
+    /// Tells the settings dialog `told`.
+    fn tell_dialog(&mut self, told: &ToDialog) -> MenuPosted;
+
     /// Asks the GUI to end, its end to be waited for up to `within` by
     /// [`Devices::menu_ended`], which takes the end this gives.
     fn end_menu(&mut self, within: Duration) -> Self::MenuEnding;
@@ -110,6 +114,14 @@ impl Menu {
     /// The GUI behind `menu`, its calls recorded to `recorder`.
     fn new(menu: MenuHandle, recorder: &'static Recorder) -> Self {
         Self(Recorded::new(Gui::new(menu), recorder))
+    }
+
+    fn tell(&mut self, told: &ToDialog) -> MenuPosted {
+        let result = self.0.tell(told);
+        match result {
+            Ok(answer) => answer,
+            Err(never) => match never {},
+        }
     }
 
     fn show(&mut self, at: MenuAt) -> MenuPosted {
@@ -365,6 +377,10 @@ impl Devices for Attached {
         self.menu.show(at)
     }
 
+    fn tell_dialog(&mut self, told: &ToDialog) -> MenuPosted {
+        self.menu.tell(told)
+    }
+
     fn end_menu(&mut self, within: Duration) -> MenuEnding {
         self.menu.end(within)
     }
@@ -477,6 +493,10 @@ impl Devices for Detached {
 
     fn show_menu(&mut self, at: MenuAt) -> MenuPosted {
         self.menu.show(at)
+    }
+
+    fn tell_dialog(&mut self, told: &ToDialog) -> MenuPosted {
+        self.menu.tell(told)
     }
 
     fn end_menu(&mut self, within: Duration) -> MenuEnding {

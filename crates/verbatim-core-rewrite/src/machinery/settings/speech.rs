@@ -14,6 +14,7 @@ use verbatim_model::synth::{RunningSynth, SettingDescriptor, SettingId, SettingV
 use verbatim_model::{ShownValue, TraceId};
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::speech::SpeechAsk;
+use verbatim_settings::dialog::{PageId, ToDialog};
 use verbatim_settings::{ConfigValue, Rendering, SoundVolume, SpellingConfig};
 
 use super::{Settings, Wrote};
@@ -26,8 +27,14 @@ use crate::machinery::started::About;
 /// Speech's synthesizer, as Core knows it.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) enum SpeechSettings {
-    /// Core's first request, of this number, is out: nothing has run yet.
-    Starting(RequestNumber),
+    /// Core's first request is out: nothing has run yet.
+    Starting {
+        /// Its number.
+        request: RequestNumber,
+        /// The page of the settings dialog last asked for meanwhile, which shows
+        /// once a synthesizer runs, so that no window opens without its controls.
+        open: Option<PageId>,
+    },
     /// A synthesizer runs.
     Runs(Runs),
 }
@@ -97,10 +104,14 @@ pub enum RingSetting {
     Number {
         /// Which setting.
         id: SettingId,
+        /// The message that labels its control.
+        label_key: String,
         /// Its lowest value.
         min: i32,
         /// Its highest value.
         max: i32,
+        /// NVDA's `minStep`, by which a slider moves at the least.
+        small_step: i32,
         /// NVDA's `normalStep`, by which the ring moves.
         step: i32,
         /// NVDA's `largeStep`, twice which the ring's larger step moves.
@@ -112,6 +123,8 @@ pub enum RingSetting {
     Choice {
         /// Which setting.
         id: SettingId,
+        /// The message that labels its control.
+        label_key: String,
         /// Each option's id with its display name.
         options: Vec<(String, String)>,
         /// The place of its value among them.
@@ -121,6 +134,8 @@ pub enum RingSetting {
     Switch {
         /// Which setting.
         id: SettingId,
+        /// The message that labels its control.
+        label_key: String,
         /// Its value.
         on: bool,
     },
@@ -133,23 +148,78 @@ impl RingSetting {
         let setting = match descriptor.clone() {
             SettingDescriptor::Numeric {
                 id,
+                label_key,
                 min,
                 max,
+                small_step,
                 normal_step,
                 large_step,
-                ..
             } => Self::Number {
                 id,
+                label_key,
                 min,
                 max,
+                small_step,
                 step: normal_step,
                 large_step,
                 value: min,
             },
-            SettingDescriptor::Choice { id, options, .. } => Self::Choice { id, options, at: 0 },
-            SettingDescriptor::Toggle { id, .. } => Self::Switch { id, on: false },
+            SettingDescriptor::Choice {
+                id,
+                label_key,
+                options,
+            } => Self::Choice {
+                id,
+                label_key,
+                options,
+                at: 0,
+            },
+            SettingDescriptor::Toggle { id, label_key } => Self::Switch {
+                id,
+                label_key,
+                on: false,
+            },
         };
         setting.holding(value)
+    }
+
+    /// It as speech described it.
+    fn descriptor(self) -> SettingDescriptor {
+        match self {
+            Self::Number {
+                id,
+                label_key,
+                min,
+                max,
+                small_step,
+                step,
+                large_step,
+                value: _,
+            } => SettingDescriptor::Numeric {
+                id,
+                label_key,
+                min,
+                max,
+                small_step,
+                normal_step: step,
+                large_step,
+            },
+            Self::Choice {
+                id,
+                label_key,
+                options,
+                at: _,
+            } => SettingDescriptor::Choice {
+                id,
+                label_key,
+                options,
+            },
+            Self::Switch {
+                id,
+                label_key,
+                on: _,
+            } => SettingDescriptor::Toggle { id, label_key },
+        }
     }
 
     /// It at `asked` instead; none where it cannot have that value.
@@ -242,6 +312,21 @@ impl Runs {
         let wanted = asked.and_then(|steps| setting.clone().holding(&steps.newest));
         wanted.unwrap_or_else(|| setting.clone())
     }
+
+    /// The synthesizer with its settings, each at the value asked of it.
+    pub(super) fn shown(&self) -> RunningSynth {
+        let wanted = self.answered.iter().map(|setting| self.as_wanted(setting));
+        let described = wanted.map(|setting| {
+            let value = (setting.which().clone(), setting.value());
+            (setting.descriptor(), value)
+        });
+        let (settings, values) = described.unzip();
+        RunningSynth {
+            synthesizer: self.synthesizer.clone(),
+            settings,
+            values,
+        }
+    }
 }
 
 impl Settings {
@@ -253,17 +338,17 @@ impl Settings {
         synthesizer: &SynthId,
         values: impl IntoIterator<Item = (SettingId, SettingValue)>,
     ) -> Wrote {
-        let sections = &mut self.base.file.speech.synth_settings;
-        let mut wrote = Wrote::Unchanged;
+        let mut file = self.file().clone();
         for (id, value) in values {
-            let value = ConfigValue::from(value);
+            let sections = &mut file.speech.synth_settings;
             let section = sections.entry(synthesizer.0.clone()).or_default();
-            if section.get(&id.0) != Some(&value) {
-                section.insert(id.0, value);
-                wrote = Wrote::Base;
-            }
+            section.insert(id.0, ConfigValue::from(value));
         }
-        wrote
+        if file == *self.file() {
+            return Wrote::Unchanged;
+        }
+        self.base.replace_file(file);
+        Wrote::Base
     }
 }
 
@@ -294,7 +379,9 @@ impl crate::Core {
     fn spelling(&self) -> SpellingConfig {
         let speech = &self.settings.file().speech;
         match &self.reducer.speech_settings {
-            SpeechSettings::Starting(_) => speech.spelling_of(&self.settings.first_synthesizer().0),
+            SpeechSettings::Starting { .. } => {
+                speech.spelling_of(&self.settings.first_synthesizer().0)
+            }
             SpeechSettings::Runs(runs) => speech.spelling_of(&runs.synthesizer.0),
         }
     }
@@ -309,7 +396,7 @@ impl crate::Core {
     #[must_use]
     pub fn ring_settings(&self) -> Option<Vec<RingSetting>> {
         match &self.reducer.speech_settings {
-            SpeechSettings::Starting(_) => None,
+            SpeechSettings::Starting { .. } => None,
             SpeechSettings::Runs(runs) => {
                 let settings = runs.answered.iter();
                 Some(settings.map(|setting| runs.as_wanted(setting)).collect())
@@ -394,15 +481,25 @@ impl Shared {
 
     /// Takes the answer to Core's first request, that `running` runs. Nothing
     /// is saved by it: a value it lacks was dropped as the synthesizer started.
+    /// The page that waited for it shows.
     pub(in crate::machinery) fn speech_runs(&mut self, running: RunningSynth) {
         let (answered, unusable) = settings_of(&running);
         let logged = unusable.into_iter().map(|each| Effect::Log(None, each));
         self.effects.extend(logged);
-        self.core.reducer.speech_settings = SpeechSettings::Runs(Runs {
+        let runs = SpeechSettings::Runs(Runs {
             synthesizer: running.synthesizer,
             answered,
             asked: None,
         });
+        match std::mem::replace(&mut self.core.reducer.speech_settings, runs) {
+            SpeechSettings::Starting {
+                open: Some(page), ..
+            } => {
+                let shown = self.core.shown();
+                self.tell_dialog(ToDialog::Show { page, shown });
+            }
+            SpeechSettings::Starting { open: None, .. } | SpeechSettings::Runs(_) => {}
+        }
     }
 
     /// Takes a later answer, in its job's turn, and saves each value that runs
@@ -436,8 +533,7 @@ impl Shared {
         }
         let wrote = self.core.settings.write_speech(&runs.synthesizer, taken);
         if wrote == Wrote::Base {
-            let file = self.core.settings.file().clone();
-            self.effects.push(Effect::Save(Box::new(file)));
+            self.save(None);
         }
         for decision in logged {
             self.log_of(trace, decision);

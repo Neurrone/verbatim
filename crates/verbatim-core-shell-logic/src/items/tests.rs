@@ -3,6 +3,7 @@
 
 use std::convert::Infallible;
 
+use verbatim_config::dialog::{ChangeNumber, ToDialog};
 use verbatim_core_rewrite::{
     ChildKind, DumpAnswer, Idleness, Input, LaunchTicket, Leaving, Reply, ToChild,
 };
@@ -284,6 +285,11 @@ impl Outside for Noting {
         Ok(MenuPosted::Taken)
     }
 
+    fn tell_dialog(&mut self, told: &ToDialog) -> Result<MenuPosted, Infallible> {
+        self.see(told);
+        Ok(MenuPosted::Taken)
+    }
+
     fn ticket(&mut self, named: LaunchTicket) -> Result<LaunchTicket, Exit> {
         Ok(named)
     }
@@ -360,8 +366,8 @@ impl Outside for Noting {
             .extend(items.into_iter().flatten().filter_map(gain));
     }
 
-    fn save(&mut self, settings: verbatim_config::Settings, _: Acted) {
-        self.see(format_args!("save {settings:?}"));
+    fn save(&mut self, settings: verbatim_config::Settings, keep: Option<ChangeNumber>, _: Acted) {
+        self.see(format_args!("save {settings:?} for {keep:?}"));
     }
 
     fn play(&mut self, sound: EventSound) {

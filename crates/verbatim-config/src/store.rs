@@ -287,6 +287,14 @@ pub struct Write {
     pub came_to: Written,
 }
 
+impl Write {
+    /// Whether the file holds the settings now.
+    #[must_use]
+    pub const fn is_whole(&self) -> bool {
+        matches!(self.came_to, Written::Whole { .. })
+    }
+}
+
 /// An error as it says itself.
 fn as_said<E: std::fmt::Display, S: Serializer>(error: &E, to: S) -> Result<S::Ok, S::Error> {
     to.collect_str(error)

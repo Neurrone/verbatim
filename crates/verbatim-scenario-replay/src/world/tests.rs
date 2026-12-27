@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::convert::Infallible;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
+use verbatim_config::dialog::ToDialog;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Parts as _, carrier};
 use verbatim_windows_calls::api::route::Route;
@@ -355,6 +356,10 @@ fn a_clone_whose_copy_the_ring_lost_replays_by_its_object() {
 
 impl MenuApi for Fake {
     fn show(&mut self, _: &MenuAt) -> Result<MenuPosted, Infallible> {
+        Ok(MenuPosted::Taken)
+    }
+
+    fn tell(&mut self, _: &ToDialog) -> Result<MenuPosted, Infallible> {
         Ok(MenuPosted::Taken)
     }
 

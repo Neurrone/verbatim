@@ -38,6 +38,7 @@ use super::pump::Urgency;
 use super::queue::Jobs;
 #[cfg(any(test, feature = "sim"))]
 use super::queue::{Arrival, Awaiting};
+use super::settings::dialog;
 use super::settings::speech::SpeechSettings;
 use super::tickets::{Notice, Timers, Wake, after};
 use super::{applications, message};
@@ -248,7 +249,10 @@ impl ReducerFacts {
                 hooked: false,
                 registered: false,
             },
-            speech_settings: SpeechSettings::Starting(SPEECH_REQUEST),
+            speech_settings: SpeechSettings::Starting {
+                request: SPEECH_REQUEST,
+                open: None,
+            },
             lifetime: Lifetime::Running,
             owed: announcement
                 .map(SegmentContent::Message)
@@ -661,6 +665,8 @@ impl Shared {
             Input::Worked(answered) => self.worked(answered),
             Input::Time => {}
             Input::Speech(answer) => self.speech_told(answer),
+            Input::Dialog(said) => self.queue(dialog::Job(said).into()),
+            Input::Saved { keeps, written } => self.saved(keeps, written),
             Input::HarnessKey(number) => self.harness_key(number),
             Input::Control(input) => self.control(input),
             // One sound, and nothing that can log an error, so that an
