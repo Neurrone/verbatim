@@ -10,7 +10,8 @@
 //!
 //! - The first argument is the page to open: `settings`, as the menu's item does,
 //!   `general`, `speech` or `audio`, or `synthesizer` for Select Synthesizer.
-//! - The second is what each change comes to: `taken`, the default, `refused`,
+//! - The second is what each change comes to: `taken`, the default, by which another
+//!   synthesizer runs with its first values, `refused`,
 //!   `unsaved`, or `unstarted`, as of a synthesizer that does not start.
 //!
 //! The program ends as the settings dialog is cancelled. Select Synthesizer tells
@@ -45,24 +46,22 @@ enum Outcome {
     Unstarted,
 }
 
-/// Each control's first value: a check box checked, a list's second option, a
-/// slider at its end.
-fn shown() -> Shown {
-    let windows = windows(&SynthId::new(ids::ESPEAK));
+/// Each control's first value while `synthesizer` runs: a check box checked, a list's
+/// second option, a slider at its end.
+fn shown(synthesizer: &SynthId) -> Shown {
+    let windows = windows(synthesizer);
     let controls = windows.iter().flat_map(Page::controls);
     let values = controls.map(|control| {
         let value = match &control.kind {
             Kind::Check => ConfigValue::Flag(true),
             Kind::Choice(options) => ConfigValue::Text(options.get(1).unwrap().value.clone()),
-            Kind::ListOfCore | Kind::Named { .. } => ConfigValue::Text(ids::ESPEAK.to_owned()),
+            Kind::ListOfCore | Kind::Named { .. } => ConfigValue::Text(synthesizer.0.clone()),
             Kind::Number { most, .. } | Kind::Typed { most, .. } => {
                 ConfigValue::Integer((*most).into())
             }
         };
         (control.setting.clone(), value)
     });
-    let voices = ["English (Great Britain)", "French (France)"];
-    let voices = voices.map(|voice| (voice.to_owned(), voice.to_owned()));
     let synthesizers = ids::ALL.map(|id| Choice {
         value: id.to_owned(),
         label: Words::Message(ids::message(id).unwrap().into()),
@@ -70,25 +69,47 @@ fn shown() -> Shown {
     Shown {
         values: values.collect(),
         choices: vec![(SettingAt::synthesizer(), synthesizers.into())],
-        synthesizer: Some(RunningSynth {
-            synthesizer: SynthId::new(ids::ESPEAK),
-            settings: vec![
-                SettingDescriptor::Choice {
-                    id: SettingId::new("voice"),
-                    label_key: "setting-voice".to_owned(),
-                    options: voices.to_vec(),
-                },
-                SettingDescriptor::standard_numeric("rate", "setting-rate"),
-            ],
-            values: vec![
-                (
-                    SettingId::new("voice"),
-                    SettingValue::Choice(voices[0].0.clone()),
-                ),
-                (SettingId::new("rate"), SettingValue::Number(50)),
-            ],
-        }),
+        synthesizer: Some(running(synthesizer)),
     }
+}
+
+/// `synthesizer` as it starts: that of Windows with other voices, and with a
+/// check box of its own.
+fn running(synthesizer: &SynthId) -> RunningSynth {
+    let onecore = synthesizer.0 == ids::ONECORE;
+    let voices = if onecore {
+        ["Microsoft David", "Microsoft Hazel"]
+    } else {
+        ["English (Great Britain)", "French (France)"]
+    };
+    let voices = voices.map(|voice| (voice.to_owned(), voice.to_owned()));
+    let mut running = RunningSynth {
+        synthesizer: synthesizer.clone(),
+        settings: vec![
+            SettingDescriptor::Choice {
+                id: SettingId::new("voice"),
+                label_key: "setting-voice".to_owned(),
+                options: voices.to_vec(),
+            },
+            SettingDescriptor::standard_numeric("rate", "setting-rate"),
+        ],
+        values: vec![
+            (
+                SettingId::new("voice"),
+                SettingValue::Choice(voices[0].0.clone()),
+            ),
+            (SettingId::new("rate"), SettingValue::Number(50)),
+        ],
+    };
+    if onecore {
+        let boost = SettingId::new("rate-boost");
+        running.settings.push(SettingDescriptor::Toggle {
+            id: boost.clone(),
+            label_key: "setting-rate-boost".to_owned(),
+        });
+        running.values.push((boost, SettingValue::Toggle(false)));
+    }
+    running
 }
 
 /// What the change of `changes` comes to: `values` as they are after it, and what
@@ -103,6 +124,10 @@ fn answer(outcome: Outcome, changes: Vec<Change>, values: &mut Shown) -> Vec<Pro
         Outcome::Taken | Outcome::Unsaved => {}
     }
     for Change { setting, value } in changes {
+        if let (true, ConfigValue::Text(chosen)) = (setting == SettingAt::synthesizer(), &value) {
+            *values = shown(&SynthId::new(chosen));
+            continue;
+        }
         let running = values.synthesizer.as_mut().unwrap();
         if let Some(id) = setting.among(&running.synthesizer) {
             let mut own = running.values.iter_mut();
@@ -136,7 +161,7 @@ fn main() {
         Some(other) => return eprintln!("no change comes to {other}"),
     };
     let (core, gui) = menu();
-    let values = RefCell::new(shown());
+    let values = RefCell::new(shown(&SynthId::new(ids::ESPEAK)));
     let shown = values.borrow().clone();
     let _ = core.tell(Box::new(ToDialog::Show { page, shown }));
     let tell = Box::new(move |said| match said {
