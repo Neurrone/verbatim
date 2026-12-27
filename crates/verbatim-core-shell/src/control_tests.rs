@@ -2,7 +2,7 @@
 //! a request forwarded to Core's thread, taken between two steps, and
 //! answered through its token.
 
-use std::thread::JoinHandle;
+use std::thread::{JoinHandle, ThreadId};
 use std::time::Duration;
 
 use verbatim_recording::ids::LogId;
@@ -283,20 +283,22 @@ fn an_outposts_end_reaches_an_event_subscriber() {
 /// What Core's shell asked of the devices, in order.
 pub(super) type Noted = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
 
-/// The keyboard hook and speech, of which the hook's key records and the start
-/// of an utterance alone are told; anything else asked of them panics, but for a
+/// The keyboard hook and speech, of which the hook's key records, its stop and the
+/// start of an utterance alone are told; anything else asked of them panics, but for a
 /// recording's passes, of which there are none. With a channel a dump's answer is
 /// told on, the drain of the key records waits a second for it, and notes whether
 /// it came; with the plane's inbox, each utterance starts as they are handed it.
 ///
 /// It is a stand-in for these tests alone. The real records are those of an
-/// installed keyboard hook, which takes the desktop's keys:
+/// installed keyboard hook, which takes the desktop's keys, and only an installed
+/// one has anything to stop:
 ///
 /// - `a_dump_asked_drains_the_hooks_ring_before_its_thread_starts`,
 /// - `a_lost_gui_loop_has_the_key_records_written`,
 /// - `the_key_records_are_written_before_a_keys_take`,
 /// - `half_full_key_records_are_written_and_bring_no_turn`,
-/// - `a_recordings_stop_asks_for_the_keys_and_the_passes_so_far`.
+/// - `a_recordings_stop_asks_for_the_keys_and_the_passes_so_far`,
+/// - `a_quit_stops_the_keyboard_hook`.
 ///
 /// An utterance really starts in a synthesizer's host, a process of its own, and
 /// never as it is handed on, which is the case of
@@ -352,7 +354,7 @@ impl Devices for Noting {
     }
 
     fn stop_keys(&mut self) {
-        panic!("no test stops the hook");
+        self.note("stop keys".to_owned());
     }
 
     fn play(&mut self, sound: EventSound) {
@@ -462,9 +464,11 @@ pub(super) fn unheard_shell() -> (CoreShell<System, Attached>, Guard) {
     (shell, armed_at_exit(Fault::SoundNeverEnds))
 }
 
-/// Has the exit sound meet `fault`, once.
+/// Has the exit sound that this thread's Core plays meet `fault`, once.
 fn armed_at_exit(fault: Fault) -> Guard {
-    arm(fault, |indication: &String| indication == EXIT, 1)
+    let thread = std::thread::current().id();
+    let exits = move |(on, indication): &(ThreadId, String)| *on == thread && indication == EXIT;
+    arm(fault, exits, 1)
 }
 
 /// `DumpRecorder` drains the keyboard hook's key records before its dump
@@ -774,6 +778,20 @@ fn no_synthesizer_ends_core_with_its_own_end() {
         crate::shell::why_ended(crate::Ended::NoSpeech(tried)),
         verbatim_protocol::peer::end::CoreEnd::NoSpeech
     );
+}
+
+/// A quit stops the keyboard hook before it is stepped. The act's line is written
+/// ahead of the act, and so shows nothing of it.
+#[test]
+fn a_quit_stops_the_keyboard_hook() {
+    let (mut shell, noted) = noted_shell();
+    let quit = super::Woken::Item(Item::Stop(Stop::Quit));
+    let taken = shell.take(quit, &reducer(), &by());
+    assert!(
+        matches!(&taken, Ok(Taken::Inputs(inputs)) if matches!(inputs.as_slice(), [Input::Quit(_)])),
+        "{taken:?}"
+    );
+    assert_eq!(*noted.lock().expect("noted"), ["stop keys"]);
 }
 
 /// The hook's key records are written before a key it posted is given to its

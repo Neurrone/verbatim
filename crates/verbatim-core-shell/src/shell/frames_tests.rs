@@ -163,13 +163,13 @@ fn an_idle_answer_follows_the_frame_of_all_said_before_it() {
     }
     // What `Effect::Answer` does for an idle wait.
     reply.answer(Idleness::Idle);
-    // Each utterance's frame, but for its start's, then the answer.
+    // Each utterance's frame, then the answer.
     let mut said = Vec::new();
     let answered = loop {
         let frame = sent.recv_timeout(BOUND).expect("a frame in time");
         if let Frame::SpeechQueued { text, .. } = frame {
             said.push(text);
-        } else if !matches!(frame, Frame::SpeechStarted { .. }) {
+        } else {
             break frame;
         }
     };

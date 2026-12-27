@@ -345,9 +345,10 @@ impl Speech {
 #[cfg(test)]
 fn never_ends(indication: &String) -> bool {
     use verbatim_faults::{Fault, hit};
-    let panics = hit(Fault::SoundPanics, indication);
+    let sound = (std::thread::current().id(), indication.clone());
+    let panics = hit(Fault::SoundPanics, &sound);
     assert!(!panics, "the sound's panic point, {indication}");
-    hit(Fault::SoundNeverEnds, indication)
+    hit(Fault::SoundNeverEnds, &sound)
 }
 
 /// Never outside tests.

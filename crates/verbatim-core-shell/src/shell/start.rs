@@ -40,8 +40,8 @@ pub struct RunStart {
 }
 
 /// What Core's shell starts from ([`CoreShell::start`](super::CoreShell::start)),
-/// each named where it is made, but for the guardian's watch, Windows and the
-/// devices, whose types a test chooses.
+/// each named where it is made, but for the guardian's watch, which Core's thread
+/// makes of its link, and Windows and the devices, whose types a test chooses.
 #[derive(Debug)]
 pub struct ShellStart {
     /// What each launch is given.

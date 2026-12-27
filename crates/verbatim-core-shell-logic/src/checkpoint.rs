@@ -136,3 +136,38 @@ pub fn root_state<P: Serialize, R: Serialize>(
     verbatim_windows_calls::json::Json::of(&RootState { core, shell })
         .map_err(Unwritten::Unwritable)
 }
+
+#[cfg(test)]
+mod tests {
+    use verbatim_core_rewrite::Saved;
+    use verbatim_input::TableGeneration;
+    use verbatim_speech::Renderer;
+
+    use super::{ShellFacts, Unwritten, root_state};
+    use crate::start::Ignored;
+
+    /// A saved form that is no JSON is told as Core's own defect, and one that is
+    /// makes the part.
+    #[test]
+    fn a_saved_form_that_is_no_json_writes_no_root_part() {
+        let ignored = Ignored::<()>::none();
+        let renderer = Renderer::builtin();
+        let written = |saved: &str| {
+            let facts = ShellFacts {
+                children: Vec::new(),
+                recording: &(),
+                ignored: &ignored,
+                renderer: &renderer,
+                table: TableGeneration::FIRST,
+            };
+            root_state(&Saved::from_text(saved.to_owned()), facts)
+        };
+        let unwritten = written("not JSON");
+        assert!(
+            matches!(unwritten, Err(Unwritten::NotJson(_))),
+            "{unwritten:?}"
+        );
+        let made = written("{}");
+        assert!(made.is_ok(), "{made:?}");
+    }
+}
