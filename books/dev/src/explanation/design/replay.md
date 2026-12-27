@@ -28,16 +28,16 @@ A thread's inputs are opened one at a time through its one `Turns` value. Openin
 
 The replay runs none of these:
 
-- **Every wait**, which is the source of wake-ups, and what a completed write came to.
+- **Every wait**, which is the source of wake-ups, and what became of Core's writes. A reader's write that failed is an input, with its line.
 - **The carrying out of an effect**: writing to a pipe, starting or ending a process, giving the keyboard hook its view, playing a sound. That it was asked for is a line, and is compared.
 - **On Core's thread**: writing checkpoints and the hook's records between turns, and what the thread that starts Core hands it.
 - **On the keyboard hook's thread**: everything but the decision of a key.
 - **The threads that only bring something in**: Core's pipe reads, control requests and waits for exits, the synthesizers' hosts, the audio thread, and Windows' delivery of a callback.
 - **On a reader's main thread**: cancelling an abandoned worker's calls, whose answers are recorded, and reading Core's pipe to its end once the root steps no more.
-- **A worker's failure to start**, which is Windows' and is recorded as its one word, and its end as a reader ends cleanly, which has no line because the worker's channel only closes.
+- **A worker's failure to start**, which is Windows' and is recorded as its one word, and its end as a reader ends cleanly. Nothing asks it to end there, since its channel only closes, so only its `over` line tells of it.
 - **The guardian**, which takes no recorded input.
 
-**A new live-only write does not compile.** The recorder's own writes are private. Inside a turn, code writes by the `Turn` it is lent; outside one, only by a `Carrier` of a closed list. Each kind on the list writes its own lines only, and its docs say who holds it and how the replay treats those lines ([`carrier.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-windows-calls/src/api/carrier.rs)). So whoever adds a kind has to answer that question.
+**A new live-only write does not compile.** The recorder's own writes are private. Inside a turn, code writes by the `Turn` it is lent; outside one, only by a `Carrier` of a closed list or, once its thread's loop is over, by what the end of its turns gives. Each kind on the list writes its own lines only, and its docs say who holds it and how the replay treats those lines ([`carrier.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-windows-calls/src/api/carrier.rs)). So whoever adds a kind has to answer that question.
 
 ## A thread's log
 
@@ -72,11 +72,11 @@ A line that the replay never used is a miss where the thread next asks, at its n
 Each process is judged by its own log, and a thread's replay stops at its last line (Dickson, 2026-12-22). A dump's cut, a kill, a crash, a power loss and a quit under a running callback all look alike there, and nothing asks which it was. A thread that ended its loop wrote `over`, so anything more that its replay does comes before that line, and is a miss.
 
 - **A turn that stops is judged only on what it finished.** The stop drops the reducer with its open pipes and owed replies, which the live process never dropped, so what those drops tell is neither an answer nor a defect.
-- **Whether a live turn panicked is the recording's to say.** The panic may have been in code that only the live run has, so what the replay does past it is a note, up to the catch, where the thread goes on. A panic that only the replay has is a miss.
+- **Whether a live turn panicked is the recording's to say.** The panic may have been in code that only the live run has, so what the replay does past it is a note, up to the catch, where the thread goes on. A panic that only the replay has is a miss, or a note past the thread's last line.
 
 ## Hand-offs
 
-- **The receiver's log says what it took** (Dickson, 2026-12-22). It is given the replayed sender's version where there is one, and else the recorded content. Where a sender's turn was run and made nothing, its unused `send` line is a miss.
+- **The receiver's log says what it took** (Dickson, 2026-12-22). It is given the replayed sender's version where there is one, and else the recorded content. Where a sender's turn was run and made nothing, its unused `send` line is a miss. What a worker or the registration thread took, and its replayed root never asked, is a miss too, and is not run.
 - **A hand-off's route is on its `send` line**, and its type names it, so a type with no route cannot be handed on. One on another route than the next line's is a miss, and one with other content a departure. A job names its worker in its route, so two jobs given the wrong way round are a miss.
 - **What Core does outside its thread is a hand-off too**, written just before the act, though no thread takes it. So a launch too many is a miss.
 - **A message is matched by its place on its pipe**, and any other hand-off by its line's number. Nothing is searched for by content.
@@ -96,7 +96,7 @@ The readers' shared bodies are plain functions on concrete types, with no more s
 
 ## What may go unnoticed
 
-[`removed.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-guardian/tests/guardian/removed.rs) takes lines, one at a time, out of the logs of real runs, as if each had never been written. Each time the log must be refused, or the replay must find something else. The few kinds that may go unnoticed are its list `MAY_GO`, each with why nothing depends on it. The test cannot show a fact that no line ever held.
+[`removed.rs`](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-guardian/tests/guardian/removed.rs) takes lines, one at a time, out of the logs of real runs, as if each had never been written. Each time the log must be refused, or the replay must find something else. The few kinds that may go unnoticed are its list `MAY_GO`, each with why nothing depends on it. The test cannot show a fact that no line ever held, and it tries only the kinds of line that its runs hold. The others, such as a key's `take` and a failed wait, are held by unit tests alone.
 
 ## What stays unprotected
 
@@ -107,7 +107,7 @@ The readers' shared bodies are plain functions on concrete types, with no more s
 - **A carrier made by code that was given the recorder.** The types say what a carrier may write, not who holds it.
 - **The raw clock** in Core's shell and `verbatim-live`: a lint, not a type.
 - **Raw Windows calls in the crates that Core's shell uses beside `verbatim-live`**, for audio, the control pipe, the GUI and the hook, which `DOORS` in `xtask/src/tiers.rs` names.
-- **A field that is skipped with a default.** The compiler says nothing, and no check holds that every hand-off reads back whole.
+- **A field that is skipped with a default.** The compiler says nothing. No check holds that every hand-off reads back whole: one reads back what a reader's threads hand its root in a real dump (`items_read_back`), and a unit test most items of Core's inbox, and neither sees a field that was never written.
 - **A caller that swallows a miss.** The cursor has listed it already.
 
 ## Limits
@@ -117,5 +117,5 @@ The readers' shared bodies are plain functions on concrete types, with no more s
 - **A message whose sender's whole log has no `send` of it** is taken all the same in a dump. Nothing lists it if the replayed sender makes none and none follows on its pipe.
 - **A reader's frame that Core cannot decode** is recorded as text, so any bytes that are not UTF-8 are replaced.
 - **A run under a fault that ends Core as it leaves** (`core:crash-at-exit`, `core:fast-fail-at-exit`) does not replay: the fault's own call is a miss.
-- **A sound log may be refused**, rarely: a sealed one of a process that another program ended with exit code 0, which reads as a quit with no line of it.
+- **A log with nothing wrong may be refused**, rarely: a sealed one of a process that another program ended with exit code 0, which reads as a quit with no line of it.
 - **A build that adds, drops or changes a call or a clock read** misses on an older recording, and that thread's replay stops there until the scenario is recorded again.
