@@ -28,11 +28,11 @@ say Volume of Verbatim sounds slider 100
 step 8: press downarrow
 say 99
 
-step 9: press shift+tab
-say Volume of Verbatim sounds follows voice volume check box not checked
-
-step 10: press verbatim+control+g
+step 9: press verbatim+control+g
 nothing
+
+step 10: press shift+tab
+say Volume of Verbatim sounds follows voice volume check box not checked
 
 step 11: quit-reader
 sound exit

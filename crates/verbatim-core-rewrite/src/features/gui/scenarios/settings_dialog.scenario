@@ -1,15 +1,16 @@
 # The settings dialog, opened by the General page's key with the focus in the page: a
-# check box, a choice with its explanation and a slider, the key of a page while the
-# dialog is open, which leaves it at its page, and the Audio page's paragraph, said as
-# Control+Tab enters the page and not again within it. Verbatim then quits with the
-# dialog open.
+# check box, a choice with its explanation and a slider, the Audio page's paragraph, said
+# as Control+Tab enters the page and not again within it, and the key of the General
+# page while the dialog is open at the Audio page, where Shift+Tab then still moves.
+# Verbatim then quits with the dialog open.
 #
 # What it leaves out, since what is said there differs from run to run as the events
 # fall: opening by the menu's item and Apply, which focus the list of pages, whose
 # item is said once or twice ("Duplicate focus suppression" in
-# docs/parity/focus-events.md); closing by Enter or Escape, after which the text box's
+# docs/parity/focus-events.md), and closing by Enter or Escape, after which the text box's
 # title is said or not ("The text box's title said before its text as it comes forward"
-# in docs/flaky-tests.md); and Alt+Tab, whose switcher says "unknown" or nothing, until
+# in docs/flaky-tests.md). So it saves nothing, since every way to save does one or the
+# other. It leaves out Alt+Tab too, whose switcher says "unknown" or nothing, until
 # the shell's staging windows are silent (docs/roadmap/windows-builtins.md).
 reference none Verbatim's own dialog, which NVDA has with other pages and words
 start body
@@ -32,10 +33,10 @@ press tab
   until focus Volume of Verbatim sounds
 press downarrow
   until handled
-press shift+tab
-  until focus Volume of Verbatim sounds follows voice volume
 press verbatim+control+g
   until handled
+press shift+tab
+  until focus Volume of Verbatim sounds follows voice volume
 quit-reader
   until exit
 check exit-code 0

@@ -6,7 +6,7 @@ Design for the item of that name under "Rules for corrections" in [events and ob
 
 - **The check is not needed before the rules are judged.** Without it a control marked `allow-repeat` is never a repeat, which is exactly what NVDA does. The matcher can be built without it.
 - **Neither this check nor NVDA's Explorer rule is built,** as [the parity ledger](../parity/focus-events.md) says under "Duplicate focus suppression". A unit test pins today's behaviour (`a_focus_redirected_to_the_child_last_accepted_is_no_repeat`, `tests/msaa/repeats.rs`). If Explorer still raises two focuses, Verbatim says the item twice where NVDA says it once.
-- **No recording shows a case.** None of the 14 has an item accepted twice at the same ids. The rewrite's own settings dialog has two, heard in live runs of 2026-12-28 and left out of its scenario for that reason ([the parity ledger](../parity/focus-events.md), "Duplicate focus suppression").
+- **No recording shows a case.** None of the 16 has an item accepted twice at the same ids. The rewrite's own settings dialog has two, heard in live runs of 2026-12-28 and left out of its scenario for that reason ([the parity ledger](../parity/focus-events.md), "Duplicate focus suppression").
 - **It does not change the Notepad case.** See "Notepad's text said twice".
 - **ADR 0004's mechanism does not fit the rewrite.** It has the outpost compare against values Core names. No such request exists, and one is not needed. This design compares in Core, at the focus's own turn.
 
@@ -96,11 +96,11 @@ NVDA lifts the test in five places. Four are MSAA: Outlook's message list, calen
 
 ## Sequences
 
-"Item" is an MSAA list item held by a child id above 0. The NVDA column follows from its source; none of these is captured.
+"Item" is an MSAA list item held by a child id above 0. The NVDA column follows from its source; only the settings dialog's eight of eight was heard live.
 
 | Sequence | NVDA | Verbatim today | With the check |
 | --- | --- | --- | --- |
-| Item, then the same item by its list's own focus, no key | twice; desktop item once | twice | once |
+| Item, then the same item by its list's own focus, no key | twice; desktop item once; once when it takes both in one pump, as in eight of eight in Verbatim's settings dialog | twice | once |
 | Both in one drain | once | once | once |
 | Item, a key, then an item at the same ids | twice; desktop item once | twice | twice |
 | Item deleted with no key, the next item takes its ids | both; desktop: first only | both | both, unless all six values are the same |
@@ -164,7 +164,7 @@ Unit tests in `tests/msaa/repeats.rs`, one for each row above but the first-drai
 
 One test in the protocol's `identity.rs` tests for the new comparison of an item's ids.
 
-**Recordings:** none of the 14 changes, in speech or in requests. The items they accept are the desktop's Firefox item at startup, two tree items in `folder_options`, and the menu item in `verbatim_menu_exit`, each once. The tree items in the Explorer and Open dialog scenarios are refused as not focused.
+**Recordings:** none of the 16 changes, in speech or in requests. The items they accept are the desktop's Firefox item at startup, two tree items in `folder_options`, and the menu item in `verbatim_menu_exit`, each once. The tree items in the Explorer and Open dialog scenarios, and the items of the list of pages in `settings_dialog`, are refused as not focused.
 
 **Scenario:** none shows it. One is worth having only if a live run does: arrows on the desktop's icons, and a return to the desktop from another window, with NVDA beside. I did not check whether the scenario format can bring the desktop forward.
 
@@ -187,7 +187,7 @@ My estimate is 100 to 130 lines of code and 150 to 200 of tests. NVDA's is about
 
 ## For Dickson
 
-1. **When to build it.** Recommended: take it off the list of what must exist before the rules, and first run the desktop live with NVDA beside. Build it at once if an item is said twice, otherwise with the first dialog of Verbatim's own that has a list.
+1. **When to build it.** Recommended: now. Verbatim's own settings dialog says its list's item twice, as Apply is kept and as the menu's item opens it.
 2. **Where it compares.** Your ruling of 2026-11-18 puts it inside the duplicate test. Recommended: at the focus's turn, in Core. The rule and the speech stay as you ruled.
 3. **What `allow-repeat` means in MSAA**, part of the published rule format. Recommended: never a repeat, as NVDA.
 

@@ -100,9 +100,9 @@ Verbatim's Audio page begins with a paragraph, shown on the page and said once a
 
 ### The logging level's page and when it takes effect
 
-NVDA has "Logging level:" in the "General" group of its Privacy and Security panel (`gui/settingsDialogs.py` 6522 to 6527), and a level saved there is used at once (`onSave`, 6568 to 6588). It also offers "debug (unredacted)", after a warning.
+NVDA has "Logging level:" in the "General" group of its Privacy and Security panel (`gui/settingsDialogs.py` 6522 to 6527), and a level saved there is used at once (`onSave`, 6568 to 6588). Choosing a level more detailed than info asks first, as OK or Apply is pressed, in a box titled "Warning": "Setting the logging level above info may record sensitive information such as typed input, speech output, or other private data in the log. Only enable higher logging levels temporarily while troubleshooting. Do you want to continue?" No keeps the level that was in use (`_confirmLogLevelChange`, 6430 to 6463; `onSave`, 6568 to 6588). NVDA also offers "debug (unredacted)", with a stronger warning.
 
-Verbatim has it on the General page, after the start and exit sounds, since it has no Privacy and Security page yet, and a new level is used at the next start. The control says so each time it is focused: "Logging level: combo box info collapsed The logging level takes effect the next time Verbatim starts. Alt+ o". Verbatim has no unredacted level.
+Verbatim has it on the General page, after the start and exit sounds, since it has no Privacy and Security page yet, and a new level is used at the next start. The control says so each time it is focused: "Logging level: combo box info collapsed The logging level takes effect the next time Verbatim starts. Alt+ o". Verbatim has no unredacted level, and does not ask before a more detailed one. The question is to be built, as NVDA has it (Claude, 2026-12-28).
 
 **Pending** (Claude, 2026-12-28).
 
@@ -116,7 +116,7 @@ Verbatim's OK and Apply write the file too. When that fails, the changes are in 
 
 ### A setting a command changes while the dialog is open
 
-NVDA's OK and Apply write every control of each panel that was opened, changed or not (`_saveAllPanels`, `gui/settingsDialogs.py` 767 to 769; `AudioPanel.onSave`, 3791 to 3822), so a value that a command changed after its panel was built goes back to what the control shows.
+NVDA's OK and Apply write most controls of each panel that was opened, changed or not, those of the General and Audio panels among them (`GeneralSettingsPanel.onSave`, 1066 to 1075; `_saveAllPanels`, `gui/settingsDialogs.py` 767 to 769; `AudioPanel.onSave`, 3791 to 3822), so a value that a command changed after its panel was built goes back to what the control shows. The logging level is written only when the user chose another (`PrivacyAndSecuritySettingsPanel.onSave`, 6568 to 6588).
 
 Verbatim sends only what the user changed in the dialog, so a value that a command changed meanwhile stays.
 
