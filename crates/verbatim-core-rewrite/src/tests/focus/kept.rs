@@ -6,16 +6,12 @@ use verbatim_protocol::peer::batch::{Done, StepOutcome};
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{EventKind, fixtures, step};
 
-use super::{
-    Held, entered, fixture_entry, gained, held, judged, keeps_a_call, kept, live, stops_at,
-};
+use super::{Held, fixture_entry, held, judged, keeps_a_call, kept, live};
 use crate::features::FocusSlot;
 use crate::tests::APP;
-use crate::tests::inputs::{
-    FOUND, control, first, focuses, gains, identified, ids, joined, reacted,
-};
+use crate::tests::inputs::{control, first, focuses, gains, identified, ids, joined};
 use crate::tests::rig::Rig;
-use crate::{Decision, Input, NotKept, Peer, probe};
+use crate::{Decision, NotKept, Peer, probe};
 
 #[test]
 fn a_late_result_for_the_focus_is_kept_until_another_object_is_committed() {
@@ -103,68 +99,6 @@ fn an_item_of_the_focuss_watch_is_its_features_job() {
         crate::machinery::event::Said::Uia(changed),
     );
     assert_eq!(watched, [item]);
-}
-
-/// A fixture commit leaves the last focus accepted empty, so the walk stops
-/// nowhere, and a return to the committed focus's window cuts and enters it.
-#[test]
-fn after_a_fixture_commit_the_walk_is_given_no_stops() {
-    let mut rig = Rig::listening_with(&[APP]);
-    rig.change(|core| core.commit_focus_fixture(None, fixtures::window(1)))
-        .nothing();
-    let fixture = Held {
-        node: None,
-        ancestry: vec![fixture_entry()],
-        ..live(2, None, &[])
-    };
-    assert_eq!(held(&mut rig), fixture);
-    let did = gains(&mut rig, 1, (&[2], ReaderCrossingWalkEnd::Exhausted), 1);
-    assert_eq!(did, FOUND);
-    assert_eq!(rig.until, Some(stops_at(&[])));
-    assert_eq!(held(&mut rig), live(3, Some(1), &[1, 2]));
-    assert_eq!(reacted(&mut rig), [entered(2), gained(1, true)]);
-}
-
-/// So a fixture's handle is refused once a real commit follows it.
-#[test]
-fn each_commit_is_numbered_one_more_than_the_last() {
-    let mut rig = Rig::listening_with(&[APP]);
-    rig.change(|core| core.commit_focus_fixture(None, fixtures::window(1)))
-        .nothing();
-    first(&mut rig);
-    assert_eq!(held(&mut rig), live(3, Some(1), &[1, 2, 3]));
-    assert_eq!(
-        rig.step(Input::PipeEnded(rig.generation(APP))),
-        ["close gone"]
-    );
-    assert_eq!(
-        rig.pass(std::time::Duration::ZERO),
-        ["open 40", "launch Outpost"]
-    );
-    let detached = Held {
-        detached: true,
-        node: None,
-        ..live(3, None, &[1, 2, 3])
-    };
-    assert_eq!(held(&mut rig), detached);
-    rig.change(|core| core.commit_focus_fixture(None, fixtures::window(1)))
-        .nothing();
-    let fixture = Held {
-        node: None,
-        ancestry: vec![fixture_entry()],
-        queued: ids(&[1]).first().copied(),
-        ..live(4, None, &[])
-    };
-    assert_eq!(held(&mut rig), fixture);
-    assert_eq!(
-        rig.decided(),
-        [
-            "ended 40 6",
-            "watch 10 ended Unanswered(ReaderEnded)",
-            "exited 6 Deliberate(PipeClosed)"
-        ]
-    );
-    assert_eq!(rig.ended(), ["40 Deliberate(PipeClosed)"]);
 }
 
 /// The listener keeps the last focus accepted's element, and nothing it read

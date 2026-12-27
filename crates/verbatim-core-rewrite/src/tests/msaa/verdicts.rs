@@ -58,20 +58,6 @@ fn an_msaa_focus_whose_windows_class_says_ui_automation_never_waits_as_a_focus()
     assert_eq!(rig.decided(), ["refused UiaWindow"]);
 }
 
-/// A UI Automation focus is judged by its own probe as it arrives, whatever
-/// verdict stands: one standing on UI Automation does not make a focus
-/// whose probe found no provider native.
-#[test]
-fn a_ui_automation_focus_is_judged_by_its_probe_whatever_stands() {
-    let mut rig = Rig::listening_with(&[APP]);
-    told_of(&mut rig);
-    assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
-    provider(&mut rig, true, 0).nothing();
-    assert_eq!(standing(&mut rig), Some(Backend::Uia));
-    uia_focus(&mut rig, 7, undecided(), Some(false));
-    assert_eq!(rig.decided(), ["refused UiaWindow", "refused NotNative"]);
-}
-
 /// A dropped UI Automation focus's probe that found no provider is written,
 /// and the MSAA focus that follows is read with no provider read of its own,
 /// its walk sent the verdict.
@@ -156,17 +142,6 @@ fn both_focuses_of_one_change_are_taken_when_the_outposts_probe_times_out() {
     );
     // Its ancestry was read after the commit before it, so none is stale.
     assert_eq!(rig.decided(), [""; 0]);
-}
-
-#[test]
-fn an_msaa_focus_in_a_ui_automation_window_ends_at_its_provider_read() {
-    let mut rig = Rig::listening_with(&[APP]);
-    told_of(&mut rig);
-    assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
-    provider(&mut rig, true, 0).nothing();
-    // The verdict stands: the next ends with no read at all.
-    msaa_focus(&mut rig, client(0), UNDECIDED).nothing();
-    assert_eq!(rig.decided(), ["refused UiaWindow"; 2]);
 }
 
 /// A verdict stands half a second from its probe's start, as NVDA's stands

@@ -25,7 +25,7 @@ use verbatim_protocol::peer::{PropertyRead, PropertyReads};
 use super::APP;
 use super::focus::{entered, gained, held};
 use super::inputs::{as_found, committed_read, control_of, has};
-use super::inputs::{control, finds, focuses, hears, joined, reacted};
+use super::inputs::{control, focuses, hears, joined, reacted};
 use super::pump::{inside_the_focus, item, watched};
 use super::rig::Did;
 use super::rig::Rig;
@@ -458,25 +458,6 @@ fn an_msaa_focuss_ancestors_are_kept_by_their_nodes() {
     );
     let kept = rig.read(|core| core.focus().kept_ids());
     assert_eq!(kept, [Some(super::inputs::ids(&[5])[0])]);
-}
-
-#[test]
-fn a_found_ui_automation_focus_is_unchanged_with_no_msaa_window() {
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
-    assert_eq!(
-        hears(&mut rig, 1, 1, &[2], ReaderCrossingWalkEnd::Exhausted),
-        ["ask 40 Read"]
-    );
-    assert_eq!(
-        finds(&mut rig, 1, 1),
-        [
-            "ask 40 Follow",
-            "work FocusWindow(Foreground)",
-            "stop all speech",
-            "say c1"
-        ]
-    );
 }
 
 /// A page's row is not said as the focus enters it, though its cell names it

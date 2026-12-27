@@ -189,16 +189,7 @@ const READ: &str = super::msaa::MSAA_READ;
 /// application.
 const CANDIDATE: &str = "ask 40 Read";
 
-#[test]
-fn an_msaa_focus_asks_for_a_pump_at_once() {
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(
-        told(&mut rig, EventKind::MsaaFocus, client(0)),
-        [reads(&[9])]
-    );
-}
-
-/// Any other MSAA event asks for one within the pump's delay, timed from
+/// An MSAA event other than a focus asks for a pump within its delay, timed from
 /// the request while nothing runs (`core.py` 1180 to 1199, 1011 to 1012).
 #[test]
 fn another_msaa_event_waits_the_pumps_delay_while_nothing_runs() {

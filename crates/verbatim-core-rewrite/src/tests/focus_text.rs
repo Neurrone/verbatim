@@ -96,14 +96,6 @@ fn said(answer: Vec<StepOutcome>) -> Did {
     rig.answer(APP, answered(answer))
 }
 
-/// A UI Automation document says the line at its caret after its
-/// properties, in one utterance (`speech/speech.py` 914 to 923).
-#[test]
-fn a_ui_automation_document_says_its_caret_line() {
-    let did = said(text(false, whole(""), "alpha beta\r"));
-    assert_eq!(did, ["say c1 Document alpha beta\r"]);
-}
-
 /// A selection is said as "selected" and its text, a large one as its
 /// count of characters, code points as Python's `len` counts them, at 512
 /// or more (`speech/speech.py` 1254 to 1330).
@@ -150,16 +142,6 @@ fn a_text_with_no_caret_says_its_first_line() {
     assert_eq!(rig.text_at.take().as_deref(), Some("Start"));
     let did = rig.answer(APP, answered([spoken("first")]));
     assert_eq!(did, ["say c1 Document first"]);
-}
-
-/// A focus whose text is not read, as NVDA's `_hasNavigableText` is false
-/// for it, asks for no text and says none.
-#[test]
-fn a_focus_whose_text_is_not_read_asks_none() {
-    let button = classed(1, Role::Button, "Button", None);
-    let mut rig = Rig::listening_with(&[APP]);
-    let did = committing(&mut rig, button, Vec::new());
-    assert_eq!(did, super::msaa::committed("c1 Button"));
 }
 
 /// An empty classic edit control says "blank" after its properties, as

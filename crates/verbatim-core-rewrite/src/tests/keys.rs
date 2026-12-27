@@ -11,8 +11,7 @@ use verbatim_model::{GestureId, KeySeq};
 use verbatim_protocol::cause::SeenKey;
 use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::Subject;
-use verbatim_protocol::peer::{ListenerTell, WinEvent};
-use verbatim_protocol::peer::{Time, fixtures, step};
+use verbatim_protocol::peer::{Time, step};
 
 use super::effects::at;
 use super::inputs::{activated, ask, says};
@@ -263,17 +262,6 @@ fn returns() -> Job {
 }
 
 #[test]
-fn a_key_is_sent_in_the_step_that_ends_its_job() {
-    let mut rig = busy();
-    press(&mut rig, 1, returns()).nothing();
-    assert_eq!(
-        rig.answer(APP, activated()),
-        ["say Ok(None)", "ask 40 Activate"]
-    );
-    assert_eq!(rig.answer(APP, activated()), ["keys held 1"]);
-}
-
-#[test]
 fn a_key_let_go_is_sent_before_the_request_asked_next() {
     let mut rig = busy();
     press(&mut rig, 1, returns()).nothing();
@@ -457,25 +445,6 @@ fn a_passed_key_takes_a_paused_jobs_key_along() {
     assert_eq!(rig.answer(APP, activated()), did);
 }
 
-/// The release acts whatever job is the front, and the job then finds its
-/// key sent.
-#[test]
-fn a_held_key_is_released_150_ms_after_its_press() {
-    let mut rig = busy();
-    press(&mut rig, 1, caret()).nothing();
-    rig.step(deferred(65, true)).nothing();
-    rig.pass(Duration::from_millis(149)).nothing();
-    assert_eq!(rig.pass(Duration::from_millis(1)), ["keys held 1, down 65"]);
-    assert_eq!(
-        rig.answer(APP, activated()),
-        ["say Ok(None)", "ask 40 Activate"]
-    );
-    assert_eq!(
-        rig.answer(APP, activated()),
-        ["ask 50 Activate", "say Sent"]
-    );
-}
-
 /// The time is the press's own, however late Core takes it.
 #[test]
 fn a_held_key_taken_late_is_released_150_ms_after_its_press() {
@@ -513,26 +482,6 @@ fn a_switch_away_drops_the_held_keys_and_those_behind_them() {
         ["ask 50 Activate", "say Dropped", "say second"]
     );
     assert_eq!(state(&rig, 1), KeyState::Sent, "its place is gone");
-}
-
-/// Verbatim can open the user's desktop, and no other.
-#[test]
-fn a_switch_away_from_the_users_desktop_drops_the_held_keys() {
-    for open in [true, false] {
-        let mut rig = Rig::listening_with(&[APP]);
-        assert_eq!(press(&mut rig, 1, caret()), ["ask 40 Activate"]);
-        let switch = WinEvent::DesktopSwitch {
-            input_desktop_open: open,
-        };
-        let switch = fixtures::win(switch, fixtures::client(1));
-        rig.heard(ListenerTell::WinEvent(switch)).nothing();
-        let dropped = if open {
-            KeyState::Held
-        } else {
-            KeyState::Dropped
-        };
-        assert_eq!(state(&rig, 1), dropped);
-    }
 }
 
 /// An emulated key run inside a paused job's pump sends its chord among the

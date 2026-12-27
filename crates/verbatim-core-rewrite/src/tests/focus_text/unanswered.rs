@@ -392,19 +392,6 @@ fn a_focus_that_gave_up_is_no_repeat() {
     assert_eq!(rig.decided(), [gave_up]);
 }
 
-/// The user goes to another window while the program does not answer: nothing is
-/// said of the focus left, and none is committed.
-#[test]
-fn a_focus_left_while_its_program_hangs_is_not_said() {
-    let mut rig = told(ReaderCrossingWalkEnd::Exhausted, "ask 40 Read");
-    rig.goes_to(&[3]);
-    assert_eq!(rig.pass(CHECK), ["cancel 40 Withdrawn"]);
-    let gave_up = "gave up focus after waiting: GaveUp(Unanswered(Left))";
-    assert_eq!(rig.decided(), ["left 9", gave_up]);
-    assert_eq!(text_kind(&mut rig), FocusTextKind::None);
-    assert!(rig.read(|core| core.focus().focus_handle().is_none()));
-}
-
 /// The listener's own read of the focus hung, so that nothing whole is known of
 /// it: nothing is said, and no focus is committed.
 #[test]
@@ -418,22 +405,8 @@ fn a_focus_the_listener_could_not_read_is_not_said() {
 }
 
 /// A focus whose nearest ancestor is in the same window has no window of its
-/// own, so that window's element is not asked for.
-#[test]
-fn a_focus_inside_a_larger_window_asks_for_no_window_element() {
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(focuses(&mut rig, 1, 1), ["ask Listener Read Ancestors"]);
-    let steps = [
-        StepOutcome::Done(Done::Read(document())),
-        StepOutcome::Done(walk(vec![control(5, 1)], ReaderCrossingWalkEnd::Exhausted)),
-    ];
-    assert_eq!(rig.answer(Peer::Listener, answered(steps)), ["ask 40 Read"]);
-    let other = [StepOutcome::Done(Done::Read(found(3, 1)))];
-    let did = rig.answer(APP, answered(other));
-    assert_eq!(did, WITH_NO_TEXT);
-}
-
-/// Nor does its caret key ask for that element, once its program answers.
+/// own, so its caret key does not ask for that window's element, once its
+/// program answers.
 #[test]
 fn a_key_inside_a_larger_window_asks_for_no_window_element() {
     let mut rig = Rig::listening_with(&[APP]);

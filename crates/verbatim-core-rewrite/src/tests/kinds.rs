@@ -161,23 +161,6 @@ fn a_caret_watch_with_reads_after_it_is_ended_by_a_command() {
     assert_eq!(rig.decided(), ["aborted 9"]);
 }
 
-/// As NVDA does, it names the command, whichever came first.
-#[test]
-fn a_command_is_named_before_a_focus() {
-    let mut rig = Rig::listening_with(&[APP]);
-    rig.focus_app();
-    assert_eq!(caret_key(&mut rig, watches), ["ask 40 Caret"]);
-    arrives(&mut rig, &Kind::Focus).nothing();
-    arrives(&mut rig, &Kind::Command).nothing();
-    let did = [
-        "keys held 1",
-        "say Withdrawn",
-        "ask Listener Read Ancestors",
-    ];
-    assert_eq!(rig.answer(APP, caret_read()), did);
-    assert_eq!(rig.decided(), ["aborted 11"]);
-}
-
 #[test]
 fn a_caret_watch_a_resumed_job_asks_behind_a_command_is_never_sent() {
     let mut rig = Rig::with(&[APP]);

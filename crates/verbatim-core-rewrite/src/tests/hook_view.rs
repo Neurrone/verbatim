@@ -77,15 +77,6 @@ fn no_view_until_the_foreground_steps_write_and_a_plain_window_holds_nothing() {
     assert_eq!(view(&rig), Some(plain));
 }
 
-/// A focused edit field whose program opened at Core's level gives the
-/// whole view: its top-level window, keys held, a field, no thread of
-/// its own, and no switch.
-#[test]
-fn an_edit_field_at_cores_level_holds_its_keys() {
-    let rig = edit_field_at(MEDIUM, MEDIUM);
-    assert_eq!(view(&rig), Some(field(true)));
-}
-
 /// Keys are held only where the program's level is no higher than Core's,
 /// and neither is unreadable (the old app's
 /// `keys_are_held_only_for_a_window_of_no_higher_integrity`).

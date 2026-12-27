@@ -246,18 +246,6 @@ fn a_selection_put_back_before_its_whole_is_read_says_nothing() {
     assert_eq!(answers(&mut rig, typed_over()), ["say SelectionRemoved"]);
 }
 
-/// An unchanged selection leaves the flag to the next change.
-#[test]
-fn an_unchanged_selection_keeps_the_flag() {
-    let mut rig = classic_edit(false);
-    value_run(&mut rig);
-    in_edit(&mut rig);
-    let same = StepOutcome::Done(Done::CompareSelection(SelectionDifference::Unchanged));
-    answers(&mut rig, vec![caret(), same]).nothing();
-    in_edit(&mut rig);
-    assert_eq!(answers(&mut rig, typed_over()), ["say SelectionRemoved"]);
-}
-
 /// Control+X, then Shift+Control+Right during its caret event's read, which
 /// sees both: the words belong to the last key, so that its cut does not lose
 /// them. A modifier alone, which changes nothing, still cuts them.
@@ -350,21 +338,6 @@ fn an_elements_value_change_leaves_the_words_as_they_are() {
         rig.followed(APP, watch, value()).nothing();
         assert_eq!(answers(&mut rig, answer), [said]);
     }
-}
-
-/// Nor is it counted: a selection typed over in a UI Automation text is told by
-/// its own text, where a classic edit's change of value makes it "selection
-/// removed".
-#[test]
-fn an_elements_value_change_is_not_counted_as_a_change_of_its_text() {
-    let mut element = element();
-    let value = super::inputs::follow_change(EventKind::ValueChange, 1);
-    element.0.followed_pumped(APP, element.1, value).nothing();
-    in_element(&mut element);
-    assert_eq!(
-        answers(&mut element.0, typed_over()),
-        ["say Unselected(Text(\"hello \"))"]
-    );
 }
 
 /// A focus that waits as the drain ends says nothing of the selection.

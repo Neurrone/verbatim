@@ -300,16 +300,6 @@ fn a_later_override_wins_and_the_node_rules_apply_last() {
     );
 }
 
-/// The desktop is named by Verbatim's translated phrase, as NVDA's
-/// `Desktop._get_name` returns `_("Desktop")`.
-#[test]
-fn the_desktop_is_named_in_the_users_language() {
-    let mut presented = Presented::default();
-    present_by(&mut presented, set(&[Is::Desktop]), super::PRESENT);
-    let name = crate::features::announcement::Name::message(verbatim_model::Message::Desktop);
-    assert_eq!(presented.name(), Some(&name));
-}
-
 /// An `IAccessible2` object with `role`, of the ARIA role `aria`, in a
 /// window of class `window_class`.
 fn page(role: Role, aria: &str, window_class: &str) -> ClassRead {

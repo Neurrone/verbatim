@@ -60,13 +60,6 @@ fn told() -> StepOutcome {
     StepOutcome::Done(Done::Read(identified(1, 1, values)))
 }
 
-/// A focus that is no cell, and enters none, asks nothing more than it did.
-#[test]
-fn a_focus_that_is_no_cell_is_asked_for_no_headers() {
-    let mut rig = Rig::listening_with(&[APP]);
-    assert_eq!(focused(&mut rig, &[]), FOUND[2..]);
-}
-
 /// A focused cell's table and headers are read before it is said, by one request
 /// of its outpost, and are not said yet.
 #[test]

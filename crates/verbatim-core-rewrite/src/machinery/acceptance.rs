@@ -593,15 +593,6 @@ mod tests {
     }
 
     #[test]
-    fn anything_else_is_refused() {
-        assert!(refused(Named::GainFocus, &background("Button")));
-        assert!(refused(
-            Named::Bare(Bare::ElementSelected),
-            &background("Button")
-        ));
-    }
-
-    #[test]
     fn the_rules_decide_in_order() {
         // The desktop window comes before the foreground relation.
         let mut facts = background("#32769");

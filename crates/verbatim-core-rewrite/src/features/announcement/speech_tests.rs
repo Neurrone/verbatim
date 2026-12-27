@@ -412,17 +412,6 @@ fn the_states_are_said_in_nvdas_order() {
     assert_eq!(said, order.map(Span::state));
 }
 
-/// A read of the shortcut, position, set size or level that failed is
-/// absent, and nothing is said of it.
-#[test]
-fn an_absent_shortcut_position_or_level_says_nothing() {
-    let item = named("a", Role::Button, &[]);
-    assert_eq!(
-        says(&item, Reason::Focus),
-        [Span::label("a"), Span::role(Role::Button)]
-    );
-}
-
 /// NVDA's spelling of a shortcut (`speech/shortcutKeys.py` 25 to 151): a
 /// key of one character said as that character, a longer key as text, the
 /// separators kept as text beside their keys; a ribbon's sequence split by

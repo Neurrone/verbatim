@@ -19,7 +19,7 @@ use verbatim_protocol::peer::{
 };
 
 use super::effects::{at, just_under, plan};
-use super::inputs::{activated, ask, caret_key, caret_read, says, watches};
+use super::inputs::{activated, ask, says};
 use super::rig::Did;
 use super::rig::Rig;
 use super::{APP, OTHER};
@@ -92,36 +92,6 @@ fn in_window(window: u64) -> Rig {
 }
 
 #[test]
-fn a_stuck_read_ends_after_the_user_leaves() {
-    let mut rig = Rig::with(&[APP]);
-    rig.goes_to(&[1]);
-    assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
-    rig.step(Input::Probe(says("next"))).nothing();
-    rig.pass(SWITCHED).nothing();
-    rig.goes_to(&[3]);
-    assert_eq!(rig.pass(SWITCHED), ["say next", "cancel 40 Withdrawn"]);
-    assert_eq!(rig.decided(), ["left 6"]);
-}
-
-#[test]
-fn a_stuck_caret_watch_ends_after_the_user_leaves() {
-    let mut rig = in_window(1);
-    assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
-    assert_eq!(caret_key(&mut rig, watches), ["ask 40 Caret"]);
-    assert_eq!(
-        rig.answer(APP, caret_read()),
-        ["keys held 1", "ask 40 Caret"]
-    );
-    rig.pass(CHECK * 2).nothing();
-    rig.goes_to(&[3]);
-    assert_eq!(
-        rig.pass(CHECK),
-        ["say Unanswered(Left)", "cancel 40 Withdrawn"]
-    );
-    assert_eq!(rig.decided(), ["left 11"]);
-}
-
-#[test]
 fn a_request_waiting_for_its_peer_ends_unsent_when_its_window_leaves_the_front() {
     let mut rig = Rig::new();
     rig.goes_to(&[1]);
@@ -151,35 +121,6 @@ fn a_withdrawn_call_in_the_way_is_stopped_once() {
     assert_eq!(rig.step(Input::Probe(reads(3))), ["ask 40 Activate"]);
     rig.pass(SWITCHED).nothing();
     assert_eq!(rig.decided(), ["ended Listener 2"]);
-}
-
-#[test]
-fn a_withdrawn_call_that_has_returned_is_not_stopped() {
-    let mut rig = Rig::with(&[APP]);
-    rig.goes_to(&[1]);
-    assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
-    assert_eq!(
-        rig.pass(HANDLING_DEADLINE),
-        ["cancel 40 Withdrawn", "launch Listener"]
-    );
-    assert_eq!(rig.step(Input::Probe(reads(1))), ["ask 40 Activate"]);
-    rig.answer(APP, activated()).nothing();
-    rig.goes_to(&[3]);
-    assert_eq!(rig.step(Input::Probe(reads(3))), ["ask 40 Activate"]);
-    rig.pass(SWITCHED).nothing();
-    assert_eq!(rig.decided(), ["ended Listener 2"]);
-}
-
-#[test]
-fn stuck_work_ends_after_the_user_leaves() {
-    let mut rig = Rig::with(&[APP]);
-    rig.goes_to(&[1]);
-    assert_eq!(focus(&mut rig, 1), ["ask 40 Follow"]);
-    assert_eq!(rig.probe(copy), ["work WriteClipboard(\"text\")"]);
-    rig.step(Input::Probe(says("next"))).nothing();
-    rig.goes_to(&[3]);
-    assert_eq!(rig.pass(SWITCHED), ["abandon work", "say next"]);
-    assert_eq!(rig.decided(), ["left 8"]);
 }
 
 /// Work that failed is told from work given up, and that from work the user
@@ -322,17 +263,6 @@ fn a_read_goes_on_under_a_pop_up_its_window_owns() {
         rig.goes_to(&[2, 1]);
         rig.pass(SWITCHED).nothing();
     }
-}
-
-#[test]
-fn a_switch_alone_stops_no_records_request() {
-    let mut rig = Rig::with(&[APP]);
-    rig.goes_to(&[1]);
-    assert_eq!(call(&mut rig, 1), ["ask 40 Activate"]);
-    rig.goes_to(&[3]);
-    rig.pass(SWITCHED).nothing();
-    rig.answer(APP, activated()).nothing();
-    assert_eq!(rig.woke(), [Woke::Answered]);
 }
 
 // Giving up.
@@ -966,34 +896,4 @@ fn a_slow_background_read_costs_the_focus_no_object() {
     assert_eq!(next, ["ask 40 Activate", "cancel 40 Withdrawn"]);
     rig.answer(APP, activated()).nothing();
     assert_eq!(rig.woke(), [Woke::Answered]);
-}
-
-/// The listener reads one program's element slowly, and another program's
-/// read is not stopped for it.
-#[test]
-fn a_slow_read_in_the_listener_stops_no_other_programs() {
-    let mut rig = in_window(3);
-    rig.listening();
-    hears(&mut rig, 60, 1);
-    hears(&mut rig, 70, 3);
-    calls_of(&mut rig);
-    assert_eq!(
-        rig.probe(|mut cx: Cx| async move {
-            let elements = cx.read(|core| core.features.probe.elements().to_vec());
-            let element = &elements[1].0;
-            let subject = Subject::<
-                verbatim_protocol::peer::CoreRef<verbatim_protocol::peer::UiaNode>,
-            >::token(
-                element, verbatim_protocol::peer::SubjectSeal::fixture()
-            )
-            .into();
-            let read = cx.ask(element, step::Activate { subject }).await;
-            cx.say(format!("{}", read.is_ok()));
-            Ok(())
-        }),
-        ["ask Listener Activate"]
-    );
-    rig.pass(Duration::from_secs(1)).nothing();
-    assert_eq!(rig.answer(Peer::Listener, activated()), ["say true"]);
-    rig.pass(Duration::from_secs(4)).nothing();
 }

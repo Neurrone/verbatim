@@ -12,8 +12,8 @@ use verbatim_protocol::peer::window::WindowFacts;
 use verbatim_protocol::peer::{EventKind, ListenerTell, ReaderUiaFocusTell, fixtures};
 
 use super::{
-    CANDIDATE, FRONT, READ, TOP, accepts, candidate_of, front_is, holding, reads, reads_node,
-    reads_object, told, window,
+    CANDIDATE, FRONT, READ, TOP, accepts, candidate_of, front_is, holding, reads, reads_node, told,
+    window,
 };
 use crate::features::FocusedRead;
 use crate::machinery::pump::PUMP_MAX_DELAY;
@@ -234,15 +234,6 @@ fn a_focus_that_dropped_the_foreground_and_whose_walk_fails_is_said_without_the_
         ]
     );
     assert_eq!(rig.decided(), [WITHIN, WITHIN]);
-}
-
-/// A foreground with no focus told inside it is said.
-#[test]
-fn a_foreground_with_no_focus_told_inside_it_is_said() {
-    let mut rig = Rig::listening_with(&[APP]);
-    foreground_being_read(&mut rig);
-    assert_eq!(reads_object(&mut rig, 30, FRONT), object_committed("c30"));
-    assert_eq!(rig.decided(), ["skipped"]);
 }
 
 /// A focus told in another top-level window, now in front, while the

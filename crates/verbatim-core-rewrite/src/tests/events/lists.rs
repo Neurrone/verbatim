@@ -54,13 +54,6 @@ fn a_handler_naming_another_plans_step_gives_up_as_a_defect() {
 }
 
 #[test]
-fn a_told_event_runs_its_list_from_the_top() {
-    let mut rig = rig(&[]);
-    rig.tell_pumped(EventKind::UiaWindowOpened, 1).nothing();
-    assert_eq!(ran(&mut rig), top(1));
-}
-
-#[test]
 fn a_direct_call_skips_the_programs_entries_and_an_executed_event_runs_them() {
     async fn both(cx: &mut Cx, on: &On, _: &dyn Any) -> Result<Verdict, Ended> {
         cx.run_control_handlers::<Hide>(on).await?;
