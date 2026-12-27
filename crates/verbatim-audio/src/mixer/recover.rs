@@ -582,6 +582,26 @@ mod tests {
         }
     }
 
+    /// A stream the second try opened, and lost before it played, whether it had
+    /// rested or not, was the last, and the awake time keeps its end.
+    #[test]
+    fn a_stream_lost_unplayed_leaves_the_awake_time_its_end() {
+        for rested in [false, true] {
+            let mut bench = Bench::first_try_failed(FAR);
+            let until = bench.second_due(Instant::now());
+            bench.told.refuses.store(false, Ordering::SeqCst);
+            assert!(bench.pass());
+            if rested {
+                assert!(!bench.pass());
+            }
+            let stream = bench.audio.stream;
+            assert_eq!(matches!(stream, Stream::Rested(..)), rested, "{stream:?}");
+            bench.lose_stream();
+            let missing = Stream::Missing { until };
+            assert_eq!(bench.audio.stream, missing, "rested: {rested}");
+        }
+    }
+
     /// What was given to a stream the second try opened makes it as any other, though
     /// it was cut before any of it played: lost then, another is opened at once.
     #[test]
