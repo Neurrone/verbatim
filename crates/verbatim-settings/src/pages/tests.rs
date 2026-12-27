@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use super::*;
 use crate::dialog::{Change, Problem};
@@ -63,7 +63,7 @@ fn the_settings_take_every_value_of_a_control_and_none_beyond() {
 #[test]
 fn a_page_is_found_by_its_name_and_holds_what_its_controls_need() {
     let pages = pages();
-    let names: HashSet<&str> = pages.iter().map(|page| page.id.name.as_str()).collect();
+    let names: BTreeSet<&str> = pages.iter().map(|page| page.id.name.as_str()).collect();
     assert_eq!(names.len(), pages.len());
     assert!(!names.contains(PageId::settings().name.as_str()));
     for page in &pages {
