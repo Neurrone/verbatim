@@ -59,18 +59,20 @@ fn begun(folder: &Path, log: &str) -> bool {
     })
 }
 
-/// Waits until the copier of each reader that Core `core` runs has begun its file in
-/// `folder`. A stop waits for Core's own copier alone, and names a reader whose copier
-/// had not, and one whose process is gone by then has no file, so a test that counts on
-/// the readers' logs waits for this before it stops, quits or ends one.
+/// Waits until Core `core` runs a reader, and the copier of each that it runs has begun
+/// its file in `folder`. Core has its readers launched on a thread of their own, so with
+/// its GUI up, or ready, it may run none yet. A stop waits for Core's own copier alone,
+/// and names a reader whose copier had not, and one whose process is gone by then has no
+/// file, so a test that counts on the readers' logs waits for this before it stops, quits
+/// or ends one.
 pub fn readers_copied(folder: &Path, core: u32) {
     let core = ProcessHandle::open(core, Access::Watch).expect("Core opens");
     waits("a reader's file", || {
         let started = children(&core).expect("Core's processes");
-        started.into_iter().all(|child| {
+        let readers = started.into_iter().filter_map(|child| {
             // One not opened, or with no image, has ended.
             let Child::Watched { pid, process } = child else {
-                return true;
+                return None;
             };
             let image = process.image().unwrap_or_default();
             let role = if image.ends_with(LISTENER) {
@@ -78,10 +80,12 @@ pub fn readers_copied(folder: &Path, core: u32) {
             } else if image.ends_with(OUTPOST) {
                 "outpost"
             } else {
-                return true;
+                return None;
             };
-            begun(folder, &format!("{role}-{pid}-"))
-        })
+            Some(begun(folder, &format!("{role}-{pid}-")))
+        });
+        let begun: Vec<bool> = readers.collect();
+        !begun.is_empty() && begun.into_iter().all(|begun| begun)
     });
 }
 
