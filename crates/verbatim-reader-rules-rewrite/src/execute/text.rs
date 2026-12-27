@@ -237,9 +237,9 @@ impl<P: Apis> Segment<'_, P> {
             Op::Move(step) => step.subject.named(),
             Op::ComparePoints(step) => step.subject.named(),
             Op::CompareSelection(step) => step.subject.named(),
-            // TODO(port): the steps of the sentence, search,
-            // location and terminal colour features (the product phase), and
-            // the default action (the commands phase).
+            // TODO(port): the sentence steps (the text phase), the location
+            // steps and the default action (the review phase), and the search
+            // and terminal colour steps (the terminals phase).
             Op::Read(_)
             | Op::Test(_)
             | Op::PathFrom(_)

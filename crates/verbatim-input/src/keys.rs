@@ -268,7 +268,7 @@ mod tests {
     #[test]
     fn numpad_digits_share_vks_with_navigation_cluster_twins() {
         // With Num Lock off, the physical numpad digit reports the same vk as
-        // its navigation-cluster counterpart, non-extended — the M3 desktop
+        // its navigation-cluster counterpart, non-extended — the desktop
         // layout's review-cursor keys.
         let cases = [
             ("numpad7", "home", 0x24),
@@ -367,9 +367,8 @@ mod tests {
 
     #[test]
     fn numpad_enter_and_delete_already_present() {
-        // Pinned so a future refactor cannot silently drop these M3-required
-        // names; both existed before M3 and are re-checked here alongside
-        // the new additions.
+        // Pinned so a future refactor cannot silently drop these names, which
+        // the desktop layout needs.
         assert_eq!(
             vk_from_name("numpadenter"),
             Some(KeyName {

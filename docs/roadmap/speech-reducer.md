@@ -31,7 +31,7 @@ The phase is built in two parts, the first before the skeleton is resumed.
 - [x] `previousSynthSetting`: Moves to the previous available setting in the synth settings ring. `nvda/source/globalCommands.py:608`.
 - [x] `toggleDelayedCharacterDescriptions`: Toggles on and off delayed descriptions for characters on cursor movement. `nvda/source/globalCommands.py:1368`.
 - [ ] Setting `speech.synth`, `string(default=auto)`. `nvda/source/config/configSpec.py:36`. port: synthesizer choice. Legacy: "Synthesizer switching". Generated.
-- [x] Setting `speech.delayedCharacterDescriptions`, `boolean(default=false)`. `nvda/source/config/configSpec.py:49`. port: the settings package (M4.3's): delayed character descriptions; its settings-file key is `delayed_character_descriptions`, of `[reader]`. Generated.
+- [x] Setting `speech.delayedCharacterDescriptions`, `boolean(default=false)`. `nvda/source/config/configSpec.py:49`. port: the settings package: delayed character descriptions; its settings-file key is `delayed_character_descriptions`, of `[reader]`. Generated.
 - [x] Setting `speech.trimLeadingSilence`, `boolean(default=true)`. `nvda/source/config/configSpec.py:51`. port: speech and audio pipeline; its settings-file key is `trim_leading_silence`, of `[speech]`. Generated.
 - [ ] Setting `speech.sayAllReadingUnit`, `featureFlag(optionsEnum="SayAllReadingUnitFlag", behaviorOfDefault="sentence")`. `nvda/source/config/configSpec.py:53`. port: say all settings. Legacy: "Say all settings". Generated.
 - [x] Setting `speech/__many__.capPitchChange`, `integer(default=30,min=-100,max=100)`. `nvda/source/config/configSpec.py:56`. port: capitals and spelling; its settings-file key is `capital_pitch_change`, of `[speech.spelling.<synthesizer>]`. Generated.

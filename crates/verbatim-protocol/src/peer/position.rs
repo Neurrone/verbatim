@@ -15,7 +15,7 @@ use super::message::Handled;
 pub struct Position(pub NonZeroU64);
 
 /// How many of its messages beyond the last `handled` it received a reader
-/// may have on its way. Set by the flood measurement of the product phase.
+/// may have on its way. The resilience phase's flood measurement will set it.
 pub const WINDOW: u64 = 64;
 
 /// One end's count of a reader's messages.

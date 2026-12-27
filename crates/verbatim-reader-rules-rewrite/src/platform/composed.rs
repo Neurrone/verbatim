@@ -179,7 +179,7 @@ impl ReadsBy {
 
 /// The calls a reader makes, composed over its APIs. A worker owns one;
 /// every answer is read when its call is made.
-// TODO(port): the default action (the commands phase).
+// TODO(port): the default action (the review phase).
 pub struct Platform<A: Apis> {
     /// Its APIs behind its gate, which asks the worker's charge before each
     /// counted call and counts each it lets through.

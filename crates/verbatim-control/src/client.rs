@@ -189,7 +189,7 @@ impl Client {
     /// Wraps an already-connected `TcpStream` and completes the `Hello`
     /// handshake, instead of dialing a fresh connection. The seam a
     /// tunneled connection needs: the same socket first speaks a
-    /// different protocol (the M2 agent's, to reach `OpenControlTunnel`),
+    /// different protocol (the test agent's, to reach `OpenControlTunnel`),
     /// and only after that handoff does it start speaking the control
     /// protocol from this constructor onward, with no reconnect.
     ///

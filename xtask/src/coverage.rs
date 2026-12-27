@@ -304,7 +304,7 @@ fn folder_of(root: &Path, name: &str) -> Result<String, String> {
 
 /// Whether crate `name`'s `src` folder defines any function, so that its
 /// unit tests have lines to measure; a skeleton, such as the extension
-/// API's before M5, has none.
+/// API's before the extension host phase, has none.
 fn has_functions(root: &Path, name: &str) -> Result<bool, String> {
     let mut files = Vec::new();
     crate::waits::collect_rust_files(&root.join(folder_of(root, name)?).join("src"), &mut files)?;

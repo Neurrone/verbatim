@@ -1,4 +1,4 @@
-//! Safe wrappers over UIA's text pattern (milestone M4): a pattern's
+//! Safe wrappers over UIA's text pattern: a pattern's
 //! selection, caret, and document range, and a text range's moves, reads,
 //! and comparisons, each method holding one documented `unsafe` call and
 //! counting the cross-process call it makes, as [`crate::ElementExt`] does

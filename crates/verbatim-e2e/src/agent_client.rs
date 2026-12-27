@@ -74,7 +74,7 @@ pub struct Launched {
     pub foreground_allowed: bool,
 }
 
-/// A connection to the M2 agent, past its `Hello` handshake.
+/// A connection to the test agent, past its `Hello` handshake.
 pub struct AgentClient {
     stream: TcpStream,
     reader: MessageReader<BufReader<TcpStream>>,

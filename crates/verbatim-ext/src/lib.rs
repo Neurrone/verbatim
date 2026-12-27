@@ -5,7 +5,8 @@
 //! deny-by-default and derived from a component's imports, never declared.
 //! The runtime stays behind this crate's seam so it remains replaceable.
 //!
-//! Skeleton only in M0.
+//! Skeleton only: the extension host phase replaces it
+//! (`docs/roadmap/extension-host.md`).
 
 // This crate is deleted in the rewrite's deletion order, so its
 // violations of the panic-free lints are not fixed.

@@ -116,8 +116,8 @@ const fn is_default_gain(gain: &u64) -> bool {
 
 /// A voice style a theme defines, applied to the words of indications that
 /// name it: changes relative to the configured voice, from -100 to 100.
-/// Only the pitch is applied so far; rate and volume are kept for when the
-/// speech sequence can carry them (milestone M11).
+/// Only the pitch is applied so far; rate and volume are kept for the audio
+/// themes phase, since the speech sequence cannot carry them yet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct VoiceStyle {

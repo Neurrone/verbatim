@@ -84,7 +84,7 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 - [ ] `IAccessible.event_caret`. `nvda/source/NVDAObjects/IAccessible/__init__.py:2068`.
 - [ ] `Edit.event_caret`: speaks the caret's movement. `nvda/source/NVDAObjects/window/edit.py:1068`. Legacy: "Caret keys".
 - [ ] `Edit.event_valueChange`: speaks a changed value. `nvda/source/NVDAObjects/window/edit.py:1083`. Legacy: "Value changes and sliders".
-- [ ] Setting `documentNavigation.wordSegmentationStandard`, `featureFlag(optionsEnum="WordNavigationUnitFlag", behaviorOfDefault="Auto")`. `nvda/source/config/configSpec.py:291`. port: the settings package (M4.3's): word segmentation standard. Generated. Under Dickson's ruling ([Text and documents](../parity/text.md), "Text is segmented by Unicode's rules") Verbatim's own words always follow `verbatim-text`'s ICU rules, jieba for Chinese, so the setting keeps Automatic, Chinese and Unicode, and NVDA's Uniscribe choice is dropped (2026-12-19).
+- [ ] Setting `documentNavigation.wordSegmentationStandard`, `featureFlag(optionsEnum="WordNavigationUnitFlag", behaviorOfDefault="Auto")`. `nvda/source/config/configSpec.py:291`. port: the settings package: word segmentation standard. Generated. Under Dickson's ruling ([Text and documents](../parity/text.md), "Text is segmented by Unicode's rules") Verbatim's own words always follow `verbatim-text`'s ICU rules, jieba for Chinese, so the setting keeps Automatic, Chinese and Unicode, and NVDA's Uniscribe choice is dropped (2026-12-19).
 
 ### Verbatim's work
 

@@ -1,4 +1,4 @@
-//! The text protocol (milestone M4): how an outpost sends text to Core and
+//! The text protocol: how an outpost sends text to Core and
 //! how Core asks an outpost to read text, select, or move the caret.
 //!
 //! The rules the types follow:
@@ -43,7 +43,7 @@ pub const MAX_READ_AHEAD_TEXT: usize = 32 * 1024;
 
 /// A text unit, of the units NVDA's text ranges move and expand by
 /// (`nvda/source/textInfos/__init__.py` 311 to 326, its document being
-/// NVDA's story), as far as M4 uses them.
+/// NVDA's story), those Verbatim uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TextUnit {
     /// One character: a grapheme cluster, whatever the provider's own

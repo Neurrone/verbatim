@@ -62,13 +62,11 @@ fn english_message_ids() -> Vec<&'static str> {
         .collect()
 }
 
-/// The pseudo-locale test required from M1 (roadmap, localization
-/// track): every message resolves through a generated pseudo-locale,
-/// proving no string bypasses the loader and every id is translatable.
-/// Each resolves to exactly its English text, as the embedded English
-/// resolves it, inside the pseudo-locale's brackets: no argument is
-/// dropped, no isolation mark added, and no message takes another's
-/// text.
+/// The pseudo-locale test: every message resolves through a generated
+/// pseudo-locale, proving no string bypasses the loader and every id is
+/// translatable. Each resolves to exactly its English text, as the embedded
+/// English resolves it, inside the pseudo-locale's brackets: no argument is
+/// dropped, no isolation mark added, and no message takes another's text.
 #[test]
 fn pseudo_locale_covers_every_message() {
     let ids = english_message_ids();

@@ -165,11 +165,11 @@ Each object's text is answered by one source in its reader, a `TextSource` (toda
 | UI Automation's text pattern, by plain calls | the outpost's UI Automation source | `UIATextInfo` (`NVDAObjects/UIA/__init__.py` 92 to 1141) | skeleton |
 | UI Automation's text pattern, by remote programs | the same steps, a run of fusable steps run as one program by `crates/verbatim-uia-rops` (books/dev/src/reference/adr/0007-the-rewrite.md, "The processes") | none: NVDA makes each call | skeleton |
 | The console host and Windows Terminal | the UI Automation source with NVDA's console range rules (`NVDAObjects/UIA/winConsoleUIA.py` 39, 130 and 450) | `ConsoleUIATextInfo`, `_WinTerminalUIATextInfo` | skeleton |
-| Edit and rich edit controls' window messages | the edit control's source | `EditTextInfo` (`NVDAObjects/window/edit.py` 166 to 668) | built for an `Edit` control's caret, selection, line, word, character, document and range (`crates/verbatim-reader-rules-rewrite/src/edit.rs`); product for moves, selecting, formatting and rich edit controls |
-| Scintilla's window messages; a rich edit control's object model | sources of their own; the object model's handle a `Backing::ObjectModel` element | `ScintillaTextInfo`, `ITextDocumentTextInfo` | product |
-| IAccessible2's text interface | a source over `IAccessibleText`, by offsets | `IA2TextTextInfo` (`NVDAObjects/IAccessible/__init__.py` 233 to 512) | product |
-| An object with no text interface, MSAA or UI Automation | a source over the object's basic text, its name, value and description, by offsets | `NVDAObjectTextInfo` (`NVDAObjects/__init__.py` 54 to 79) | product |
-| The terminal's own model in Core | not a text source: it serves the terminal's output reads only, and review and the caret in a terminal go through the provider's steps as in NVDA | `Terminal`, `LiveText` | product, the terminal design |
+| Edit and rich edit controls' window messages | the edit control's source | `EditTextInfo` (`NVDAObjects/window/edit.py` 166 to 668) | built for an `Edit` control's caret, selection, line, word, character, document and range (`crates/verbatim-reader-rules-rewrite/src/edit.rs`); the text phase for moves, selecting, formatting and rich edit controls |
+| Scintilla's window messages; a rich edit control's object model | sources of their own; the object model's handle a `Backing::ObjectModel` element | `ScintillaTextInfo`, `ITextDocumentTextInfo` | text |
+| IAccessible2's text interface | a source over `IAccessibleText`, by offsets | `IA2TextTextInfo` (`NVDAObjects/IAccessible/__init__.py` 233 to 512) | events and objects |
+| An object with no text interface, MSAA or UI Automation | a source over the object's basic text, its name, value and description, by offsets | `NVDAObjectTextInfo` (`NVDAObjects/__init__.py` 54 to 79) | focus |
+| The terminal's own model in Core | not a text source: it serves the terminal's output reads only, and review and the caret in a terminal go through the provider's steps as in NVDA | `Terminal`, `LiveText` | terminals |
 
 - An object with no text interface is answered by the outpost, as any text is, replacing today's flat text that Core answers itself, so Core has one path for every review press. It changes nothing users hear: the text is NVDA's basic text, as today's.
 - Which source answers an object is the outpost's, from the element's own interfaces, in NVDA's default order: a text pattern, the edit control's messages by window class, `IAccessibleText`, otherwise the basic text. It is not a judgement of a fact Core owns: the backend of each window is Core's choice already, carried by how the node was minted, and the outpost reports the source's kind in the focus read for Core's rules, such as whether the text has sentences. An application module that gives an object another source is the office phase's text provider hook ([the office phase](../../roadmap/office-second-set.md)).
@@ -185,11 +185,20 @@ Each object's text is answered by one source in its reader, a `TextSource` (toda
 - They also use a case-insensitive `FindText`, which is NVDA's default (`textInfos/__init__.py` 582) and needs an addition, Dickson's. Table, row, column, cell, story, reading chunk and offset units are not offered.
 - The guest-side form of the operations, and how many ranges a lane keeps, are part of the extension interface, a public contract, Dickson's in the extensions phase; it lowers through the same model code as Core's `TextInfo`.
 
-## What the prototype needs, and what the product phase adds
+## What the prototype needs, and what the later phases add
 
 The prototype (the skeleton phase): `TextInfo` with `make_text_info`, `copy`, `collapse`, `set_end_point`, `expand`, `move_`, `move_end`, `compare_end_points`, `is_collapsed`, `text` and `update_caret`; the review position's lowering; `HeldRange` and `Column` in the navigator and say-all records; the UI Automation source by plain calls and remote programs, with the console's range rules; and the steps `Caret`, `ReadText`, `ReadRange`, `Move`, `Select`, and `ComparePoints` with `PointOf::ChunkEnd`.
 
-The product phase: the edit control's, Scintilla's, the object model's, IAccessible2's and the basic text's sources; `update_selection`, `CompareSelection` and the selection's reads; `MoveBySentence`; `point_at_start` with `Locate` for the location commands; `Visible`, `FindText` and `ReadColours` for the terminal; formatting read in review and say-all through `ReadTextWithFormatting` ([how it works](../../../books/dev/src/explanation/design/text-with-formatting.md)), with NVDA's formatting memory, which is kept in the record of the object whose text it is ([the text phase](../../roadmap/text.md#text-with-controls-and-formatting)).
+Built since: the edit control's source, as [Backends](#backends) says, `CompareSelection` and the selection's reads.
+
+The phases that port the NVDA code each is for:
+
+- [Events and objects](../../roadmap/events-objects.md): IAccessible2's source.
+- [Text](../../roadmap/text.md): Scintilla's and the object model's sources, and `MoveBySentence`.
+- [Focus](../../roadmap/focus.md): the basic text's source.
+- [Review](../../roadmap/review.md): `update_selection` for the copy commands, and `point_at_start` with `Locate` for the location commands.
+- [Terminals](../../roadmap/terminals.md): `Visible`, `FindText` and `ReadColours`.
+- Text and review: formatting read in review and say-all through `ReadTextWithFormatting` ([how it works](../../../books/dev/src/explanation/design/text-with-formatting.md)), with NVDA's formatting memory, which is kept in the record of the object whose text it is ([the text phase](../../roadmap/text.md#text-with-controls-and-formatting)).
 
 Later phases, each deciding its step when it ports the NVDA code that needs it, Dickson's then: control fields and table units (the browse and office phases); the object at a range's start, NVDA's `NVDAObjectAtStart`, for document and screen review; a range from a screen point, for the mouse; the case-insensitive `FindText`, for browse mode's find. For the object at a range's start, the children of the first character's range are asked for before its enclosing element, and a single child is the answer; without this, review and the mouse name the paragraph and not the picture or check box in Word and Edge (`nvda/source/NVDAObjects/UIA/__init__.py:553`).
 

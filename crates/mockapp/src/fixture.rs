@@ -380,7 +380,7 @@ pub(crate) struct FixtureNode {
     /// Where it is in a grid (UIA `GridItem`).
     pub(crate) cell: Option<FixtureCell>,
     /// The node's text, served through UIA's text pattern, or for the MSAA
-    /// backend by a real Win32 edit control (milestone M4).
+    /// backend by a real Win32 edit control.
     pub(crate) text: Option<String>,
     /// Where the node lies in the text of the node above it that has one, a
     /// start and an end UTF-16 offset: an element in the text, such as a

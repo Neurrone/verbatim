@@ -125,9 +125,9 @@ pub enum SpeechPriority {
 ///
 /// Spans stay typed all the way to the presentation stage at the end of the
 /// speech pipeline, where a theme flattens them — to plain words in the
-/// default theme, or (milestone M11) to earcons and voice changes keyed by
-/// exactly these span kinds. The reducer never pre-flattens: a control's
-/// label travels as [`Label`](Self::Label), never as anonymous text.
+/// default theme, or (the audio themes phase) to earcons and voice changes
+/// keyed by exactly these span kinds. The reducer never pre-flattens: a
+/// control's label travels as [`Label`](Self::Label), never as anonymous text.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SegmentContent {
     /// Literal text with no more specific meaning: typed characters, a
@@ -209,8 +209,8 @@ pub enum SegmentContent {
     /// wording ("selected hello").
     Phrase(Phrase),
     /// A change of formatting at this point of text being read: a spelling
-    /// or grammar error starting or ending, or a font or color (milestone
-    /// M4). How it is reported, if at all, is the theme's indication for it
+    /// or grammar error starting or ending, or a font or color. How
+    /// it is reported, if at all, is the theme's indication for it
     /// (`verbatim_config::Indication`).
     Format(TextFormat),
 }
@@ -542,8 +542,8 @@ pub enum Message {
     /// status bar information".
     NoStatusBarInformation,
     /// "Report status bar" outside a terminal Core reads — NVDA's "No
-    /// status line found". Provisional until the general status bar of
-    /// milestone M5.
+    /// status line found". Provisional until the review phase reads
+    /// every application's status bar.
     NoStatusLineFound,
     /// A command of the synthesizer settings ring found no setting: NVDA's
     /// "No settings".
@@ -627,10 +627,10 @@ impl UtteranceSegment {
 /// The node an utterance describes, carried alongside its segments.
 ///
 /// This exists for presentation themes (decision D12): an earcon theme keys
-/// sounds off the source node's role, and a positional-audio theme (milestone
-/// M11, in the audio-themes add-on tradition) pans them by its screen
-/// rectangle. Core-originated speech with no source node — the startup
-/// announcement, the spoken time — carries none.
+/// sounds off the source node's role, and a positional-audio theme (the
+/// positional sound phase, in the audio-themes add-on tradition) pans them by
+/// its screen rectangle. Core-originated speech with no source node — the
+/// startup announcement, the spoken time — carries none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UtteranceSource {
     /// The described node's role.

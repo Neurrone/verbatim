@@ -694,7 +694,7 @@ impl FromIterator<State> for StateSet {
 ///
 /// Carried on snapshots (inside [`NodeDetails`]) and on utterances (inside
 /// `UtteranceSource`) so presentation themes can position audio by where a
-/// control sits on screen (decision D12; milestone M11 consumes it).
+/// control sits on screen (decision D12; the positional sound phase uses it).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Rect {
     /// Screen x of the left edge, in pixels.

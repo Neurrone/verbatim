@@ -1,4 +1,4 @@
-//! UIA's text pattern over a fixture node's `text` (milestone M4):
+//! UIA's text pattern over a fixture node's `text`:
 //! `ITextProvider2` and `ITextRangeProvider`, so a client reads, moves
 //! through, and selects scripted text cross-process as it does a real
 //! application's.

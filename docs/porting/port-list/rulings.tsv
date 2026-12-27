@@ -17,7 +17,7 @@ app module	appModules/__init__.py	executable springtoolsuite4	third-party-builti
 app module	appModules/__init__.py	executable ssms	office-second-set		
 app module	appModules/__init__.py	executable sts	third-party-builtins	extension	a focus veto
 app module	appModules/__init__.py	executable teamtalk3	third-party-builtins	extension	
-app module	appModules/__init__.py	executable textinputhost	windows-builtins	extension	after the product phase's input method candidate support
+app module	appModules/__init__.py	executable textinputhost	windows-builtins	extension	after the input composition phase's candidate support
 app module	appModules/__init__.py	executable totalcmd64	third-party-builtins	extension	an `on-focus` hook
 app module	appModules/__init__.py	executable zend-eclipse-php	third-party-builtins	extension	a focus veto
 app module	appModules/__init__.py	executable zendstudio	third-party-builtins	extension	a focus veto
@@ -75,7 +75,7 @@ app module	appModules/voiceaccess.py	voiceaccess	windows-builtins	extension	a `b
 app module	appModules/webconferenceplugin.py	webconferenceplugin	third-party-builtins	extension	a node rule
 app module	appModules/whatsapp_root.py	whatsapp_root	browse-documents	extension	browse mode off by default; a manifest declaration
 app module	appModules/winamp.py	winamp	office-second-set	extension	
-app module	appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py	windowsinternal_composableshell_experiences_textinput_inputapp	windows-builtins	extension	after the product phase's input method candidate support
+app module	appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py	windowsinternal_composableshell_experiences_textinput_inputapp	windows-builtins	extension	after the input composition phase's candidate support
 app module	appModules/winword.py	winword	office-word-outlook	extension	`application-gained` and `application-lost`
 app module	appModules/wwahost.py	wwahost	windows-builtins	core	application identity, which extensions build on
 app module	appModules/zoom.py	zoom	third-party-builtins	extension	
@@ -391,7 +391,7 @@ class	appModules/logonui.py	XPPasswordField	secure-screens	core	logon screen; tr
 class	appModules/mirc.py	Input	display-model	extension	chat output read through the display model
 class	appModules/mmc.py	MMCTable	third-party-builtins	extension	node rules
 class	appModules/mmc.py	MMCTableCell	third-party-builtins	extension	node rules
-class	appModules/mmc.py	toolTipWithEmptyName	display-model	extension	in the `mmc` module of the extensions phase
+class	appModules/mmc.py	toolTipWithEmptyName	display-model	extension	in the `mmc` module of the third-party built-ins phase
 class	appModules/notepadPlusPlus.py	NppEdit	office-second-set	extension	
 class	appModules/notepadPlusPlus.py	ScintillaTextInfoNpp83	office-second-set	extension	
 class	appModules/nvda.py	NvdaDialog	own-windows		
@@ -453,7 +453,7 @@ class	appModules/taskmgr.py	BrokenUIAChild	windows-builtins	extension	node rules
 class	appModules/teams.py	PopOverMenu	third-party-builtins	out	classic Teams, whose end of availability was 2025-07-01 (https://learn.microsoft.com/microsoftteams/teams-classic-client-end-of-availability); new Teams is ms-teams.exe, read as a WebView2 host
 class	appModules/totalcmd.py	TCList	third-party-builtins	extension	an `on-focus` hook
 class	appModules/utorrent.py	DuplicateFocusListView	third-party-builtins	extension	a focus veto
-class	appModules/utorrent.py	TorrentContentsListItem	display-model	extension	in the `utorrent` module of the extensions phase
+class	appModules/utorrent.py	TorrentContentsListItem	display-model	extension	in the `utorrent` module of the third-party built-ins phase
 class	appModules/vipmud.py	MudText	third-party-builtins	extension	a following `on-event` and commands
 class	appModules/winamp.py	winampMainWindow	office-second-set	extension	
 class	appModules/winamp.py	winampPlaylistEditor	office-second-set	extension	
@@ -844,7 +844,7 @@ class choice	appModules/mirc.py	AppModule.chooseNVDAObjectOverlayClasses: insert
 class choice	appModules/mirc.py	AppModule.chooseNVDAObjectOverlayClasses: remove StaticText	display-model	extension	chat output read through the display model
 class choice	appModules/mmc.py	AppModule.chooseNVDAObjectOverlayClasses: insert MMCTable	third-party-builtins	extension	node rules
 class choice	appModules/mmc.py	AppModule.chooseNVDAObjectOverlayClasses: insert MMCTableCell	third-party-builtins	extension	node rules
-class choice	appModules/mmc.py	AppModule.chooseNVDAObjectOverlayClasses: insert toolTipWithEmptyName	display-model	extension	in the `mmc` module of the extensions phase
+class choice	appModules/mmc.py	AppModule.chooseNVDAObjectOverlayClasses: insert toolTipWithEmptyName	display-model	extension	in the `mmc` module of the third-party built-ins phase
 class choice	appModules/notepadPlusPlus.py	AppModule.chooseNVDAObjectOverlayClasses: insert NppEdit	office-second-set	extension	
 class choice	appModules/notepadPlusPlus.py	NppEdit._get_TextInfo: choose InputCompositionTextInfo	office-second-set	extension	
 class choice	appModules/notepadPlusPlus.py	NppEdit._get_TextInfo: choose ScintillaTextInfoNpp83	office-second-set	extension	
@@ -917,7 +917,7 @@ class choice	appModules/ttermpro.py	AppModule.chooseNVDAObjectOverlayClasses: in
 class choice	appModules/ttermpro.py	AppModule.chooseNVDAObjectOverlayClasses: insert Terminal	display-model	extension	terminal read through the display model
 class choice	appModules/ttermpro.py	AppModule.chooseNVDAObjectOverlayClasses: remove DisplayModelEditableText	display-model	extension	terminal read through the display model
 class choice	appModules/utorrent.py	AppModule.chooseNVDAObjectOverlayClasses: insert DuplicateFocusListView	third-party-builtins	extension	a focus veto
-class choice	appModules/utorrent.py	AppModule.chooseNVDAObjectOverlayClasses: insert TorrentContentsListItem	display-model	extension	in the `utorrent` module of the extensions phase
+class choice	appModules/utorrent.py	AppModule.chooseNVDAObjectOverlayClasses: insert TorrentContentsListItem	display-model	extension	in the `utorrent` module of the third-party built-ins phase
 class choice	appModules/vipmud.py	AppModule.chooseNVDAObjectOverlayClasses: insert MudText	third-party-builtins	extension	a following `on-event` and commands
 class choice	appModules/webconferenceplugin.py	AppModule.chooseNVDAObjectOverlayClasses: remove ProgressBar	third-party-builtins	extension	a node rule
 class choice	appModules/winamp.py	AppModule.chooseNVDAObjectOverlayClasses: insert winampMainWindow	office-second-set	extension	
@@ -925,8 +925,8 @@ class choice	appModules/winamp.py	AppModule.chooseNVDAObjectOverlayClasses: inse
 class choice	appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py	AppModule.chooseNVDAObjectOverlayClasses: insert ImeCandidateItem	windows-builtins	extension	
 class choice	appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py	AppModule.chooseNVDAObjectOverlayClasses: insert ImeCandidateUI	windows-builtins	extension	`on-event` on `shown` and `focus-entered`
 class choice	appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py	AppModule.chooseNVDAObjectOverlayClasses: insert NavigationMenuItem	windows-builtins	extension	
-class choice	appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py	AppModule.chooseNVDAObjectOverlayClasses: remove EditableTextWithAutoSelectDetection	windows-builtins	extension	after the product phase's input method candidate support
-class choice	appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py	AppModule.chooseNVDAObjectOverlayClasses: remove XamlEditableText	windows-builtins	extension	after the product phase's input method candidate support
+class choice	appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py	AppModule.chooseNVDAObjectOverlayClasses: remove EditableTextWithAutoSelectDetection	windows-builtins	extension	after the input composition phase's candidate support
+class choice	appModules/windowsinternal_composableshell_experiences_textinput_inputapp.py	AppModule.chooseNVDAObjectOverlayClasses: remove XamlEditableText	windows-builtins	extension	after the input composition phase's candidate support
 class choice	appModules/winword.py	AppModule.chooseNVDAObjectOverlayClasses: insert WinwordWordDocument	office-word-outlook		
 class choice	compoundDocuments.py	CompoundDocument.TextInfo: choose TreeCompoundTextInfo	ia2-helper	core	compound documents in browsers
 class choice	virtualBuffers/MSHTML.py	MSHTML.TextInfo: choose MSHTMLTextInfo	browse-documents	core	MSHTML engine (docs/roadmap.md, "Out of scope")
@@ -1581,7 +1581,7 @@ event handler	appModules/logonui.py	LogonDialog.event_gainFocus	secure-screens	c
 event handler	appModules/mirc.py	Input.event_gainFocus	display-model	extension	chat output read through the display model
 event handler	appModules/mirc.py	Input.event_loseFocus	display-model	extension	chat output read through the display model
 event handler	appModules/mmc.py	MMCTableCell.event_selection	third-party-builtins	extension	node rules
-event handler	appModules/mmc.py	toolTipWithEmptyName.event_show	display-model	extension	in the `mmc` module of the extensions phase
+event handler	appModules/mmc.py	toolTipWithEmptyName.event_show	display-model	extension	in the `mmc` module of the third-party built-ins phase
 event handler	appModules/mplayerc.py	AppModule.event_NVDAObject_init	third-party-builtins	extension	a node rule
 event handler	appModules/notepad.py	AppModule.event_NVDAObject_init	windows-builtins	extension	an `on-event` hook, `status-bar`, a node rule
 event handler	appModules/notepad.py	AppModule.event_UIA_elementSelected	windows-builtins	extension	an `on-event` hook, `status-bar`, a node rule

@@ -25,7 +25,7 @@ use crate::protocol::{
 /// reported [`KillOutcome::AlreadyExited`] when the child itself had already
 /// exited, even if something it started was still running. Two distinct "already gone" cases are both reported
 /// as [`KillOutcome::AlreadyExited`] rather than an error — the tolerance
-/// the M2 harness needs when a test's own cleanup races the target's
+/// the harness needs when a test's own cleanup races the target's
 /// normal exit: a pid that cannot be opened at all, and a pid that opens
 /// fine but has already exited (Windows keeps a process object, and its
 /// pid, alive as a zombie for a short window after exit as long as a

@@ -383,7 +383,7 @@ where
     /// Core makes its own commands from each key, so the only reports it
     /// is told is a harness's numbered stroke's end, behind everything the
     /// stroke caused.
-    /// Typed text comes to Core with typing echo in the product phase.
+    /// Typed text comes to Core with typing echo in the keys phase.
     fn report(&mut self, report: KeyReport) {
         match report {
             KeyReport::Handled(number) => {

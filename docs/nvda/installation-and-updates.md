@@ -2,7 +2,7 @@
 
 The deployment machinery: how NVDA installs, runs portably, updates
 itself, and repairs the system's accessibility plumbing. Reference
-for Verbatim's installation phase.
+for Verbatim's installed copy phase.
 
 ## One binary, three modes
 

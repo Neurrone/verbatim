@@ -125,8 +125,8 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   An extension rule's matcher, which the extensions phase builds, tests
   windows and events too ([extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extensions.md)).
 - **Menu slot** — the one waiting entry of Core's event queue for MSAA
-  menu start, menu end, popup start, popup end and switch end, which keeps
-  the newest ([the limiter](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-rewrite/src/handlers/iaccessible_handler/ordered_win_event_limiter.rs)).
+  menu start, menu end, popup start and popup end, which keeps the newest
+  of them, whichever application raised it ([the limiter](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-core-rewrite/src/handlers/iaccessible_handler/ordered_win_event_limiter.rs)).
 - **Message position** — a message's place in the count of those a reader has
   sent Core. Core's held view, which names the ids Core holds, says up to
   which position Core has handled them, so the reader releases only objects
@@ -249,8 +249,8 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
 - **Worker** — a reader's thread that makes calls into applications, one job
   at a time. An outpost has one; the listener has two for each application
   it hears through UI Automation, one for its events' calls and one for
-  Core's reads, and one more for reads that call Windows alone. Core's stop of a request the user has left abandons and
-  replaces it.
+  Core's reads, and one more for reads that call Windows alone. Core's stop
+  of a request the user has left abandons and replaces it.
   [verbatim-reader-rules-rewrite](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-reader-rules-rewrite/src/lib.rs).
 - **Utterance** — the structured unit of speech (a sequence of spans
   plus source metadata) emitted by the reducer (D12).

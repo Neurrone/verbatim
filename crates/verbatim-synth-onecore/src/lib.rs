@@ -1,9 +1,8 @@
 //! `OneCore` synth driver (decisions D12, D17 and D18).
 //!
 //! Streams PCM from `WinRT`'s `Windows.Media.SpeechSynthesis` via windows-rs,
-//! behind the shared [`SynthDriver`] contract. This is the first voice
-//! Verbatim speaks with (milestone M1); eSpeak NG joins in M3 as the
-//! latency-budget reference synth.
+//! behind the shared [`SynthDriver`] contract. Verbatim's default
+//! synthesizer is eSpeak NG (`verbatim-synth-espeak`), not this one.
 //!
 //! Threading: the driver is built and driven entirely on the synthesizer host's
 //! one thread, so it blocks freely on the `WinRT` async operations rather

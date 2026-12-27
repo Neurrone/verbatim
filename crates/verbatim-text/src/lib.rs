@@ -1,4 +1,4 @@
-//! Text segmentation for Verbatim's text model (milestone M4).
+//! Text segmentation for Verbatim's text model.
 //!
 //! A vocabulary crate of original code: the rules are Unicode's (UAX 29 for
 //! characters, words, and sentences; UAX 11 for terminal cell widths), as

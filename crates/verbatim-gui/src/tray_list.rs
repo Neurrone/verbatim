@@ -1,9 +1,9 @@
 //! The system tray and taskbar items dialog, replicating NVDA's systrayList
-//! add-on (roadmap, milestone M3): a label over a single-selection list of
-//! item names with four buttons — Left Click, Left Double Click, Right
-//! Click, and Cancel — where each click action closes the dialog, asks
-//! where the selected item is now, moves the pointer to the center of its
-//! screen rectangle, and injects the matching mouse events.
+//! add-on: a label over a single-selection list of item names with four
+//! buttons — Left Click, Left Double Click, Right Click, and Cancel — where
+//! each click action closes the dialog, asks where the selected item is now,
+//! moves the pointer to the center of its screen rectangle, and injects the
+//! matching mouse events.
 //!
 //! Asking where the item is at the click is where Verbatim differs from the
 //! add-on, which clicks the rectangle recorded when the list was made: icons

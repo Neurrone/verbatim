@@ -246,11 +246,9 @@ fn notify(hwnd: HWND, event: u32, index: usize) {
     }
 }
 
-/// The inverse of `verbatim_ia2::map::role_from_msaa`, restricted to roles
-/// that map cleanly in both directions. A fixture author who picks
-/// [`Role::Pane`] or [`Role::MenuBar`] gets [`Role::Unknown`] back on read,
-/// because `verbatim_ia2`'s forward table does not cover those MSAA roles
-/// yet (M1 scope); that mirrors the client stack, not a mockapp gap.
+/// The MSAA role a fixture's role is served as, for the roles listed here.
+/// Any other, [`Role::Pane`] and [`Role::MenuBar`] among them, is served as
+/// no role, 0.
 fn role_to_msaa(role: Role) -> u32 {
     use windows::Win32::UI::Accessibility::{
         ROLE_SYSTEM_ALERT, ROLE_SYSTEM_CHECKBUTTON, ROLE_SYSTEM_COMBOBOX, ROLE_SYSTEM_DIALOG,
@@ -290,8 +288,7 @@ fn role_to_msaa(role: Role) -> u32 {
         Role::ToolTip => ROLE_SYSTEM_TOOLTIP,
         Role::HelpBalloon => ROLE_SYSTEM_HELPBALLOON,
         Role::Alert => ROLE_SYSTEM_ALERT,
-        // These roles have no MSAA counterpart in the current
-        // `verbatim_ia2` forward map.
+        // Served as no role.
         Role::Pane
         | Role::MenuBar
         | Role::ToggleButton

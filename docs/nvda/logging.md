@@ -2,7 +2,7 @@
 
 NVDA's logging (`source/logHandler.py`, viewer in
 `source/gui/logViewer.py`) is Python's `logging` with screen-reader
-specifics layered on. Reference for the installation phase.
+specifics layered on. Reference for the logging phase.
 
 ## Levels and categories
 

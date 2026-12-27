@@ -1,18 +1,18 @@
 //! A reusable list dialog: a title, a static label above a single-selection
 //! list box, and a configurable row of buttons plus Cancel.
 //!
-//! The M3 systrayList replica presents through this component, and M7's
-//! elements list will present through the same one. Callers describe the
-//! dialog as data (a [`ListDialogSpec`]): items are display strings whose
-//! index doubles as the opaque payload key (callers keep their own side
-//! table when an item carries more than its string), and each button is a
-//! resolved label plus an activation callback returning a
+//! The systrayList replica presents through this component, and the browse
+//! mode phase's elements list will present through the same one. Callers
+//! describe the dialog as data (a [`ListDialogSpec`]): items are display
+//! strings whose index doubles as the opaque payload key (callers keep their
+//! own side table when an item carries more than its string), and each button
+//! is a resolved label plus an activation callback returning a
 //! [`ButtonVerdict`]. The C++ layer builds and wires the widgets from the
 //! model [`ListDialogSpec::split`] produces, so every list-shaped dialog
 //! behaves identically: Escape and window close dismiss, Enter or a double
-//! click on a list item triggers the default button, and a button
-//! activation only ever runs against a selected item. The callbacks stay
-//! in Rust, in the [`ListDialogButtons`] half.
+//! click on a list item triggers the default button, and a button activation
+//! only ever runs against a selected item. The callbacks stay in Rust, in the
+//! [`ListDialogButtons`] half.
 
 use std::rc::Rc;
 
@@ -29,7 +29,7 @@ pub(crate) enum ButtonVerdict {
         not(test),
         expect(
             dead_code,
-            reason = "every systrayList button closes; M7's elements list will keep its dialog open"
+            reason = "every systrayList button closes; the elements list will keep its dialog open"
         )
     )]
     KeepOpen,

@@ -1,7 +1,7 @@
 //! [`ScenarioRun`]: the lifecycle owner for one live, agent-driven Verbatim run.
 //!
 //! A scenario launches Verbatim (and, on request, target applications)
-//! through the M2 agent, drives it, and cleans up what it opened. Every
+//! through the test agent, drives it, and cleans up what it opened. Every
 //! scenario starts from the same desktop: every window minimized, as the
 //! taskbar's Show Desktop leaves it, whether or not the run is recorded.
 //! Cleanup ([`ScenarioRun::clean_up`]) closes the windows the scenario opened
@@ -255,8 +255,8 @@ struct Launched {
     also_exit: Vec<u32>,
 }
 
-/// Owns the lifecycle of one live Verbatim instance driven through the M2
-/// agent.
+/// Owns the lifecycle of one live Verbatim instance driven through the
+/// test agent.
 pub struct ScenarioRun {
     agent: AgentClient,
     /// What the scenario runs against: the Verbatim it launched, or NVDA.

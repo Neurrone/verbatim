@@ -25,7 +25,7 @@
 //!   client's only way in from the suite.
 //!
 //! [`protocol`] is the wire vocabulary; [`server::serve`] runs the TCP
-//! accept loop. The crate is a lib, so tests (here and in the M2 E2E
+//! accept loop. The crate is a lib, so tests (here and in the end-to-end
 //! suite) can drive an agent in-process, plus a thin `verbatim-agent.exe`
 //! binary that the suite's runs start.
 //!

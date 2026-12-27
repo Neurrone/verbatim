@@ -1,4 +1,4 @@
-//! A real Win32 edit control for the MSAA backend (milestone M4): the
+//! A real Win32 edit control for the MSAA backend: the
 //! first fixture node with `text` becomes an `EDIT` child window ([`EditKind`])
 //! of the host window, holding that text, so a client reads it through the
 //! edit control's own window messages, as Verbatim reads the edit fields of

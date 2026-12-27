@@ -17,7 +17,7 @@ Verbatim:
 
 NVDA's menu's Exit, with `askToExit` on, its default (`config/configSpec.py` 26), shows its Exit dialog, and NVDA exits only from that dialog; with it off, Exit exits at once (`gui/__init__.py` 331 to 340).
 
-Verbatim's Exit, in the rewrite's exit-only menu as in the old app's, cuts speech, plays the exit sound and exits at once, with no Exit dialog. The Exit dialog and `askToExit` are the product phase's items.
+Verbatim's Exit, in the rewrite's exit-only menu as in the old app's, cuts speech, plays the exit sound and exits at once, with no Exit dialog. The Exit dialog and `askToExit` are items of [the phase of Verbatim's own windows](../roadmap/own-windows.md).
 
 **Pending** (Claude, 2026-12-10).
 
@@ -33,7 +33,7 @@ Verbatim plays the error sound, in every build, for every error logged on any th
 
 NVDA's session query reads a failure or an unknown state as unlocked (`winAPI/sessionTracking.py` 167 to 182).
 
-Verbatim counts an unknown state as locked, a security mitigation ([the security model](../design/security-model.md), B3). Nothing is judged below the lock screen until the installation phase's UIAccess, so nothing spoken differs yet.
+Verbatim counts an unknown state as locked, a security mitigation ([the security model](../design/security-model.md), B3). Nothing is judged below the lock screen until the installed copy phase's UIAccess, so nothing spoken differs yet.
 
 **Pending**: who approved it is not recorded.
 

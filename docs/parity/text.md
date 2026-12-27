@@ -8,7 +8,7 @@ NVDA reads a rich edit control through its object model whenever it can get that
 
 Verbatim does not read a rich edit control's text yet. What users hear: on focus, its name, role and states with neither its text nor its value, and nothing for a caret key, where NVDA speaks the text. The [text phase](../roadmap/text.md#nvdas-text-and-editing) first reads it through window messages, whose paragraph is the line as shown, as in a plain edit control: after Control+Up or Control+Down Arrow Verbatim will then speak the wrapped line where NVDA speaks the paragraph, and its sentences will stop at a wrapped line's end.
 
-**Pending**: until the product phase reads rich edit controls through their object model.
+**Pending**: until the text phase reads rich edit controls through their object model.
 
 The end-to-end steps that declare a difference against this entry show the differences recorded in the entries below.
 

@@ -1,11 +1,8 @@
-//! The reader settings Core's reducer reads (milestone M4): typing echo,
-//! whether the review cursor follows the caret, and say-all's reading
-//! unit. They are NVDA's settings with NVDA's defaults; `verbatim-config`
-//! stores them, and the shell hands them to the reducer as
-//! `Input::Settings`. The reducer changes some of them itself when the
-//! user toggles one with a key (Verbatim+2, 3, 5, and 6), and reports the new
-//! values as `Effect::SettingsChanged` for the shell to save. The terminal
-//! settings (milestone M4 item 9) are here too: whether new output is
+//! The reader settings Core's reducer reads: typing echo, whether the review
+//! cursor follows the caret, and say-all's reading unit. They are NVDA's
+//! settings with NVDA's defaults; `verbatim-config` gives them their place in
+//! the settings file, and Core's `machinery/settings.rs` holds, reads and
+//! changes them. The terminal settings are here too: whether new output is
 //! reported, and the flood policy's two limits. The keyboard's settings,
 //! which the hook reads, are here too, so the configuration and the hook
 //! share one declaration of each, and so is the output device, which the

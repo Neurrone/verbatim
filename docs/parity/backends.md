@@ -78,16 +78,6 @@ Verbatim matches NVDA: Core's drain ports the run, and any accepted event that i
 
 What users hear: focus A, then a state change in the same foreground application, then focus B, within one pump: "A, B", as NVDA.
 
-### MSAA menu events in one flush
-
-NVDA's limiter keeps its newest menu event in one slot for all four of its menu events, menu start and end and popup start and end (`MENU_EVENTIDS`, `orderedWinEventLimiter.py` 12 to 17; `_lastMenuEvent`, 76 to 78), and its one limiter covers every application.
-
-Verbatim: an outpost's intake keeps a batch's newest popup start, per application.
-
-What users hear: a popup start followed in one flush by a popup end, a menu end or a menu start of any application, or by another application's popup start, is announced by Verbatim and not by NVDA, whose slot keeps only the later event (`IAccessibleHandler/__init__.py` 1093 to 1103). Each needs two menu events within one flush, so they are rare.
-
-**Approved**.
-
 ### A parent that cannot be read
 
 Where an object's parent cannot be had from the application, NVDA goes on by window, to the parent window `GetAncestor(GA_PARENT)` gives (`nvda/source/NVDAObjects/window/__init__.py` 287 to 293): when `accParent` fails or gives no `IAccessible` (`nvda/source/IAccessibleHandler/__init__.py` 472 to 490, `nvda/source/NVDAObjects/IAccessible/__init__.py` 1242 to 1261), and when UI Automation fails to give a parent or gives none (`nvda/source/NVDAObjects/UIA/__init__.py` 2136 to 2145). A window whose MSAA object cannot be fetched is a plain `Window` (`nvda/source/NVDAObjects/__init__.py` 262 to 270), said by its title when it has one, and the windows above it follow.

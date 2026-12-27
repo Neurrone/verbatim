@@ -88,8 +88,7 @@ pub struct PropertyApis {
     pub uia: Option<UiaBy>,
     /// MSAA reads it.
     pub msaa: bool,
-    /// `IAccessible2` reads it. None does until `IAccessible2` is read
-    /// (milestone M7).
+    /// `IAccessible2` reads it.
     pub ia2: bool,
 }
 

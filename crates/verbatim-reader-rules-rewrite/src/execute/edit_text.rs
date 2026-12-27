@@ -126,8 +126,9 @@ impl<P: Apis> Segment<'_, P> {
                 Raw::CompareSelection(edit_difference(text, new, old, step.whole)?)
             }
             // TODO(port): moving a point and selecting, the review commands'
-            // build; the rest are the product phase's, or steps `text_node`
-            // refused.
+            // build; sentences and formatting, the text phase; locations, the
+            // review phase; search and colours, the terminals phase. The rest
+            // are steps `text_node` refused.
             Op::Move(_)
             | Op::Select(_)
             | Op::Visible(_)
@@ -281,7 +282,7 @@ fn unit_offsets<P: Apis>(
         TextUnit::Line | TextUnit::Paragraph => text.line_offsets(offset)?,
         TextUnit::Document => (0, text.length()?),
         // TODO(port): NVDA's sentence over the paragraph
-        // (`textInfos/offsets.py` 555 onward), the product phase's; its
+        // (`textInfos/offsets.py` 555 onward), the text phase's; its
         // offsets have no page unit.
         TextUnit::Sentence | TextUnit::Page => return Err(UNSUPPORTED),
     })

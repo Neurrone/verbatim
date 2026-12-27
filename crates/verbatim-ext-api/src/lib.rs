@@ -5,7 +5,8 @@
 //! extensions build against. The API grows only by porting real app modules
 //! and add-ons: no host-API additions without a consumer.
 //!
-//! Skeleton only in M0; v0 of the API lands with milestone M5.
+//! Skeleton only: the API comes with the extension host phase
+//! (`docs/roadmap/extension-host.md`).
 
 #![forbid(unsafe_code)]
 #![cfg_attr(

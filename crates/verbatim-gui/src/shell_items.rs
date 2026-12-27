@@ -1,6 +1,6 @@
 //! The system tray icons and taskbar buttons the systrayList replica
-//! dialog lists (roadmap, milestone M3), and which button an item chosen
-//! from an earlier list is when it is clicked ([`refind`]).
+//! dialog lists, and which button an item chosen from an earlier list is
+//! when it is clicked ([`refind`]).
 //!
 //! The GUI makes no UIA connection into the shell's windows: it asks its
 //! [`ShellItemsHost`], which the app implements by sending File Explorer's

@@ -35,7 +35,7 @@
 //!   multithreaded apartment, which only a thread in it opens, with its
 //!   proof `verbatim_win32::threads::Mta`.
 //! - [`text`] â€” the same kind of wrappers over the text pattern and its
-//!   ranges (milestone M4), which the outpost's text protocol reads with.
+//!   ranges, which the outpost's text protocol reads with.
 //!
 //! Tier: Windows-specific. It runs inside the outposts and the focus listener. Each thread that talks to UIA owns one `Uia` client of the multithreaded apartment, and event callbacks arrive on dedicated multithreaded-apartment threads apart from the threads that make calls. Start reading at `lib.rs`'s module list, then `by_id.rs` and `Registration`.
 //!
