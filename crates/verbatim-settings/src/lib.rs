@@ -17,7 +17,7 @@
 //! - A setting is read and changed by its name through [`Settings::shown`] and
 //!   [`Settings::with`] alone, for the settings dialog, whose messages with Core
 //!   are [`dialog`]'s.
-//! - Each key is on one page of the dialog ([`pages::pages`]) or in
+//! - Each key is on one page of the windows ([`pages::windows`]) or in
 //!   [`pages::NO_CONTROL`] with the reason, which a test holds.
 //! - A key a file lacks reads as its default; a key no field names is ignored.
 //! - The Verbatim keys are the user's own or the keyboard layout's default

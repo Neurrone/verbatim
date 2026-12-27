@@ -45,8 +45,8 @@ fn not_allowed(name: &str) -> Problem {
 fn the_setting_of_each_control_is_shown_and_no_other() {
     let shown = Settings::default().shown("espeak");
     let mut names: Vec<String> = shown.iter().map(|(at, _)| at.name.clone()).collect();
-    let pages = pages().into_iter();
-    let controls = pages.flat_map(|page| page.controls);
+    let windows = windows().into_iter();
+    let controls = windows.flat_map(|page| page.controls);
     let mut expected: Vec<String> = controls.map(|control| control.setting.name).collect();
     names.sort();
     expected.sort();

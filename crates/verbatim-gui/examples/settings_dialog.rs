@@ -26,7 +26,7 @@ use verbatim_config::ConfigValue;
 use verbatim_config::dialog::{
     Change, Choice, FromDialog, PageId, Problem, SettingAt, Shown, ToDialog, Words,
 };
-use verbatim_config::pages::{Kind, pages, select_synthesizer};
+use verbatim_config::pages::{Kind, windows};
 use verbatim_gui::{FromGui, menu};
 use verbatim_model::synth::{RunningSynth, SynthId, ids};
 
@@ -42,8 +42,7 @@ enum Outcome {
 /// Each control's first value: a check box checked, a list's second option, a
 /// slider at its end.
 fn shown() -> Shown {
-    let windows = pages().into_iter().chain([select_synthesizer()]);
-    let controls = windows.flat_map(|page| page.controls);
+    let controls = windows().into_iter().flat_map(|page| page.controls);
     let values = controls.map(|control| {
         let value = match control.kind {
             Kind::Check => ConfigValue::Flag(true),

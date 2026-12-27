@@ -8,7 +8,7 @@ use verbatim_model::synth::SynthId;
 
 use crate::dialog::{Change, Owner, Problem, SettingAt};
 use crate::nvda::{Against, MANY, SETTINGS};
-use crate::pages::pages;
+use crate::pages::windows;
 use crate::{ConfigValue, KeysChoice, Settings};
 
 /// The key of the synthesizers' own settings, whose names go on from it.
@@ -204,15 +204,14 @@ impl Settings {
         }
     }
 
-    /// The value [in use](Self::in_use) of each setting that has a control on one of
-    /// the dialog's [`pages`], and of no other: a setting is shown by getting its
-    /// control.
+    /// The value [in use](Self::in_use) of each setting that has a control in one of
+    /// the [`windows`], and of no other: a setting is shown by getting its control.
     #[must_use]
     pub fn shown(&self, synthesizer: &str) -> Vec<(SettingAt, ConfigValue)> {
-        let pages = pages();
+        let windows = windows();
         let mut shown = self.in_use(synthesizer);
         shown.retain(|(setting, _)| {
-            let mut controls = pages.iter().flat_map(|page| &page.controls);
+            let mut controls = windows.iter().flat_map(|page| &page.controls);
             controls.any(|control| control.setting == *setting)
         });
         shown

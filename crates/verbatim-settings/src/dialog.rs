@@ -122,8 +122,8 @@ pub struct ExtensionId(pub String);
 /// What the windows show, whole, so that moving between pages asks nothing.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Shown {
-    /// The value of each setting that has a control on one of the
-    /// [`pages`](crate::pages::pages), but for the synthesizer's own settings,
+    /// The value of each setting that has a control in one of the
+    /// [`windows`](crate::pages::windows), but for the synthesizer's own settings,
     /// which `synthesizer` has.
     pub values: Vec<(SettingAt, ConfigValue)>,
     /// The lists that only Core knows.

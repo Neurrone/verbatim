@@ -6,8 +6,7 @@ use crate::nvda::SETTINGS;
 use crate::{ConfigValue, Settings};
 
 fn controls() -> impl Iterator<Item = Control> {
-    let windows = pages().into_iter().chain([select_synthesizer()]);
-    windows.flat_map(|page| page.controls)
+    windows().into_iter().flat_map(|page| page.controls)
 }
 
 /// What the settings make of `control` at `value`.
@@ -77,8 +76,7 @@ fn only_a_log_level_more_detailed_than_info_is_asked_about() {
 /// control goes off only by a check box of its own page.
 #[test]
 fn a_page_is_found_by_its_name_and_holds_what_its_controls_need() {
-    let mut pages = pages();
-    pages.push(select_synthesizer());
+    let pages = windows();
     let names: BTreeSet<&str> = pages.iter().map(|page| page.id.name.as_str()).collect();
     assert_eq!(names.len(), pages.len());
     assert!(!names.contains(PageId::settings().name.as_str()));

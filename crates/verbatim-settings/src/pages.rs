@@ -271,6 +271,15 @@ pub fn select_synthesizer() -> Page {
     }
 }
 
+/// Every window made of pages, whose controls are all that shows a setting: the
+/// settings dialog's [`pages`], then [`select_synthesizer`].
+#[must_use]
+pub fn windows() -> Vec<Page> {
+    let mut windows = pages();
+    windows.push(select_synthesizer());
+    windows
+}
+
 const FOLLOWS_VOICE: &str = "audio.sound_volume_follows_voice";
 
 /// Why a setting is on no page.
