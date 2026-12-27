@@ -20,6 +20,8 @@ The design principles of `CLAUDE.md` (one owner per fact, a lifecycle as one enu
 
 ## Shared shapes
 
+Built, given here for the sketches below: `Ticket` and `Due` (`machinery/tickets.rs`), `Generation` and `AsOf` (`machinery/as_of.rs`) and `LastReported` (`features/announcement.rs`). Planned: `Window` and `Debounce`.
+
 ```rust
 struct Ticket { of: Awaited, .. }                           // a request, a watch, a time or an utterance's marks, inside the variant that waits for it; dropping it cancels it
 struct Due { timer: TimerNumber }                           // the reducer's own one-shot timer, and another process's; dropping it cancels the timer
@@ -34,15 +36,14 @@ A node's states keep only independent facts: one optional check state and one op
 
 ## Core: the focus
 
-Built as `core.focus` ([`machinery/focus/record.rs`](../../crates/verbatim-core-rewrite/src/machinery/focus/record.rs)): the committed focus with its ancestry, each entry's behaviours (`Composed`), what was last said of it (`Reported`), the review position, and the last focus accepted. Focus speech's subjects are each utterance's record in `core.utterances` (`machinery/speech.rs`). Planned:
+Built as `core.focus` ([`machinery/focus/record.rs`](../../crates/verbatim-core-rewrite/src/machinery/focus/record.rs)): the committed focus with its ancestry, each entry's behaviours (`Composed`), what was last said of it (`Reported`) and the review position. The last queued focus is the queue's ("Core: the queue"). Focus speech's subjects are each utterance's record in `core.utterances` (`machinery/speech.rs`). Planned:
 
 - The sleeping focus of the secure desktop, which keeps the ancestry held, with its nodes or detached, to restore.
-- The last queued focus, the queue's arrival bookkeeping ("Core: the queue"), written by the reducer as each focus tell arrives, as NVDA writes its `lastQueuedFocusObject`; the committed focus keeps no copy of it ([the focus idioms](idioms-focus.md)).
 - `Column`, `ReviewMode` and `Rebuild` beside the review position, with the line keys, the review modes and the miss build; the navigator apart from the focus and the had-focus mark, shaped by [the product phase](../roadmap/focus.md), "Focus and announcements".
 
 ## Core: feature records
 
-Built: say-all (`features/say_all.rs`), the profiles (`core.settings`, [`machinery/settings.rs`](../../crates/verbatim-core-rewrite/src/machinery/settings.rs)) and the press tally (`core.presses`, [`machinery/commands.rs`](../../crates/verbatim-core-rewrite/src/machinery/commands.rs)). Planned:
+Built: say-all (`features/say_all.rs`), the synthesizer settings ring (`features/synth_settings_ring.rs`), the tree level last said (`features/announcement.rs`), the settings file's read (`Loaded`, `crates/verbatim-config/src/store.rs`), the profiles (`core.settings`, [`machinery/settings.rs`](../../crates/verbatim-core-rewrite/src/machinery/settings.rs)) and the press tally (`core.presses`, [`machinery/commands.rs`](../../crates/verbatim-core-rewrite/src/machinery/commands.rs)). Planned:
 
 - Say-all's reading adds `caret: Follows` and `held: Held` to `Running`, and `Idle(LastRun)`:
   ```rust
@@ -56,7 +57,6 @@ Built: say-all (`features/say_all.rs`), the profiles (`core.settings`, [`machine
 - Menus: `None | Noted { prev_focus }`.
 - The typed word: `Empty | Word(NonEmptyString)`; typed-character suppression is a `Window<NonZeroU32>`.
 - The terminal flood policy has no record: it is a function of one read's output, and the held typing's 300 ms is a due in the terminal's reading state.
-- Settings: the file parses into `enum Loaded { File(Settings), Missing, Unreadable(LoadError) }`; a key absent from the file is the schema's stated default ([`store.rs`](../../crates/verbatim-config/src/store.rs)).
 - Extensions:
   ```rust
   enum Extension {
@@ -94,7 +94,7 @@ struct Application {
 }
 ```
 
-- Hung windows: `enum Hung { Responding, Stalled { windows: NonEmpty<WindowHandle>, since: Instant, check: Ticket, sound: Sound } }` with `enum Sound { Owed, Played }`.
+- Hung windows: `enum Hung { Responding, Stalled { windows: NonEmpty<WindowHandle>, since: Instant, check: Ticket, sound: Sound } }` with `enum Sound { Owed, Played }`. A hung-window tell's job writes it, and it alone judges the stall: the readers report each event dropped for a hung window and keep no mark.
 - The terminal monitor, a record of `Core`'s beside the applications', written only by its handler. It owns every terminal's model until that terminal ends, the focused terminal's reading state, and the keys that reached the program with their times. Jobs tell it focus changes and a terminal's end; the reducer tells it each key as it sends or passes it.
   ```rust
   enum Reading {
@@ -128,11 +128,9 @@ struct Application {
 
 ## Core: records outside `Application`
 
-Built: the unsent keys (`UnsentKeys`, `machinery/keys.rs`). Planned:
+Built: the unsent keys (`UnsentKeys`, `machinery/keys.rs`), NVDA's foreground object (`Foreground`, `machinery/foreground.rs`), the return to the user's desktop (`DesktopReturn`, `machinery/desktop.rs`), the integrity levels, Core's own in `ReducerFacts` (`machinery/reducer.rs`) and each program's beside whether Core serves it (`machinery/links/serving.rs`), and the hook's view, derived from Core's records after every step and published whole (`Reducer::hook_view`). Planned:
 
 ```rust
-enum ForegroundObject { Unset, Object { identity: Option<Identity>, window: NodeWindow } }   // NVDA's foreground object, written by the commit's foreground steps
-enum InputDesktop { User, Other { return_check: Ticket } }
 enum Lock { Unlocked, Locked { since: Instant, saved: Navigator } }   // the navigator saved at the lock, restored at the unlock
 enum Link { Off, Connecting { attempts: NonZeroU32, retry: Ticket }, Connected { id: ConnId, role: Role }, CertificateRefused { fingerprint: Fingerprint } }
 enum Role { Leader { control: Control, muted: Muted }, Follower }   // Remote: the leader's choices inside Role::Leader
@@ -140,36 +138,30 @@ enum Control { Local, Remote }
 ```
 
 - The reducer judges whether a queued focus is below the lock screen, and so not the last queued focus, by the newest lock state told, waiting or applied, since `Lock` changes only in turn.
-- Core's own integrity level is read once at start. A program's level is read once per outpost by Core's shell and held in the program's record of whether Core serves it, which outlives the outpost; the hook view's integrity part is derived from the foreground and that record at the end of every step.
-- The mouse: `LastReported<ScreenPoint>`. The hook view: derived from Core's records, an application's `sleep` to be among them, after every step and published whole.
+- The mouse: `LastReported<ScreenPoint>`.
+- The hook's view is to be derived from an application's `sleep` too.
 
 ## Core: the queue
 
-Built in [`machinery/queue.rs`](../../crates/verbatim-core-rewrite/src/machinery/queue.rs). Planned: a menu slot, `enum MenuSlot { Empty, Held(Job) }`, and the last queued focus, `enum LastQueuedFocus { None, Told { token: CoreRef<Token>, place: Place, role: Role, since: Fence }, Object { identity: Option<Identity> } }`, written at arrival, the one record besides the waiting jobs the reducer writes in `Queue` out of turn.
+Built in [`machinery/queue.rs`](../../crates/verbatim-core-rewrite/src/machinery/queue.rs), with the last queued focus (`LastQueuedFocus`, `machinery/queue/last_focus.rs`) and the MSAA events no pump has sorted, NVDA's one menu slot among them (`Limiter`, `handlers/iaccessible_handler/ordered_win_event_limiter.rs`).
 
 ## Core's process: its other reducers
 
 - The hook machine: `enum Sticky { Off, Latched, Locked }`; `enum PassThrough { Off, Next(NonZeroU32) }`. It decides a key's effect on speech as the key arrives, without input help or sleep mode, which only Core sees; that is right only while neither is built, so whichever is built first settles how the hook takes them into account.
-- The GUI: `enum Gui { Running { menu: Up, settings: Open, shell_list: ShellList, boxes: Vec<BoxId> }, ShuttingDown }`; `shell_list` is the list dialog's window and chosen row, told to Core when the user chooses.
+- The GUI: what is open is built as `Lifecycle` ([`lifecycle.rs`](../../crates/verbatim-gui/src/lifecycle.rs)). Planned: its shell list holds the list dialog's window and chosen row, told to Core when the user chooses.
 - The overlay: a rectangle per context.
 - The updater: `enum Updater { Waiting { next: Due }, Checking { job: JobId }, Downloading { job: JobId, version: Version }, Ready { file: PathBuf }, Failed { error: UpdateError, next: Due } }`.
 
 ## The listener
 
-Its built state is [the listener's guide](../../crates/verbatim-listener-logic-rewrite/src/lib.rs). Planned for `ListenedApp`, one per process: `target: Waitable(handle) | Unwaitable { created }`; two `WorkerSlot`s, `Idle(gen) | Busy { gen, job, since } | Abandoned { gen, since, replacement }`; custom property ids `Resolved(PropertyId) | Unavailable(RegisterError)`, so UI Automation's id 0 never stands in.
+Its built state is [the listener's guide](../../crates/verbatim-listener-logic-rewrite/src/lib.rs). Planned: custom property ids `Resolved(PropertyId) | Unavailable(RegisterError)`, so UI Automation's id 0 never stands in.
 
 ## An outpost
 
+Built: its program and its requests ([`verbatim-outpost-logic-rewrite`](../../crates/verbatim-outpost-logic-rewrite/src/lib.rs)), and, shared with the listener in [`verbatim-reader-rules-rewrite`](../../crates/verbatim-reader-rules-rewrite/src/lib.rs), its workers (`Crew`), the objects Core holds with what backs each (`Ids`), and what a worker keeps of them (`Arena`). Planned:
+
 - The reducer's life: `enum Life { Serving, Releasing { until: Due }, Stopping { reason: StopReason } }`.
-- `Request`: its states are in [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md).
-- An element:
-  ```rust
-  enum Element { Live { node, runtime_id, window, route, backing: Backing, sent: Sent, text: Text }, Lost { node } }
-  enum Sent { NotYet, At(Position) }
-  enum Text { NotText, Unread, Read(TextObjects) }
-  ```
-  A `Lost` element has no backing, so no job can name its dead arena.
-- `Backing: Worker { slot, arena_id } | Helper { helper_gen, id } | ObjectModel { source, id }`.
+- Two more kinds of backing: `Helper { helper_gen, id } | ObjectModel { source, id }`.
 - The injection helper: `HelperSlot: NotWanted | Loading { job } | Ready(HelperGen) | Refused(InjectError)`.
 - Step answers name every miss ([Asking the readers](readers.md)).
 
@@ -192,7 +184,7 @@ Each is kept by an owner's end, an id checked on arrival, or one in-turn transit
 
 - A request in flight names a live peer generation: the peer's end answers each ticket `ReaderEnded`. It stays because a request has two owners, the asker and the peer.
 - Every id a record names belongs to its peer's current generation; an ask naming an ended one is answered "not there". It stays because records outlive the peer generations whose ids they name.
-- A running outpost request's slot and generation are the slot's `Busy` generation, by the completion's stamp. It stays because a worker's completion crosses threads.
+- A reader's completion is taken only from the worker a slot holds now, by the worker's id, which is never used twice. It stays because a worker's completion crosses threads.
 
 ## Not yet shaped
 

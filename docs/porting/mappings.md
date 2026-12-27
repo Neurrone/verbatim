@@ -217,7 +217,7 @@ NVDA's calls against the form Verbatim writes them in. Every form is a design na
 | NVDA | Verbatim |
 |---|---|
 | `api.getFocusObject()` | the committed focus, `core.focus()`, read through `cx.read`; its node only as a `FocusNode` |
-| `eventHandler.lastQueuedFocusObject` | the last queued focus or the last focus accepted, as the rule needs ([idioms](idioms-focus.md#last-queued-focus-against-the-focus-executed)) |
+| `eventHandler.lastQueuedFocusObject` | the last queued focus, judged through `LastQueuedFocus`'s methods ([idioms](idioms-focus.md#last-queued-focus-against-the-focus-executed)) |
 | `api.getForegroundObject()` | `Foreground`, read through `cx.read` |
 | `winUser.getForegroundWindow()` | the event's `WindowFacts.foreground`, `None` for 0 ([idioms](idioms-focus.md#live-system-read-at-judgement-time)) |
 | `api.getNavigatorObject()`, `api.setNavigatorObject()` | the navigator record, read through `cx.read`, changed through its transition in `cx.change` |
