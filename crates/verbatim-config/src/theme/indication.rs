@@ -347,6 +347,7 @@ impl Indication {
             | SegmentContent::Value(_)
             | SegmentContent::Message(_)
             | SegmentContent::Character(_)
+            | SegmentContent::ShortcutKey(_)
             | SegmentContent::CharacterDescription(_)
             | SegmentContent::Mark(_)
             | SegmentContent::Phrase(_) => return None,

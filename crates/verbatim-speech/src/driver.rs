@@ -65,7 +65,7 @@ impl IndexMark {
 pub enum SpeechItem {
     /// Text to speak.
     Text(String),
-    /// One character to speak as a character, in a synthesizer's spelling mode:
+    /// One letter or digit to speak as a character, in a synthesizer's spelling mode:
     /// one that has none, or none worth hearing, speaks it as text. It is one
     /// item, not NVDA's pair of commands, so that no mode can be left on.
     Character(char),

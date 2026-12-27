@@ -14,6 +14,8 @@ use verbatim_protocol::peer::{
     FromListener, FromOutpost, NonEmpty, PeerGeneration, ProcessRun, RequestNumber, Time,
 };
 
+use verbatim_settings::SpellingConfig;
+
 use super::Leaving;
 use super::check::InUse;
 use super::decisions::Decision;
@@ -183,10 +185,19 @@ pub enum Effect {
     EndChild(PeerGeneration, EndWhy),
     /// Speak, with what the saying job hands speech: its cause, times and
     /// figures, which Core's shell completes as it applies this
-    /// (ADR 0011, "Logging and latency"), and the last key Core took. As it
+    /// (ADR 0011, "Logging and latency"), and the last key Core took. How the
+    /// synthesizer says characters goes with it, so that whoever puts the
+    /// speech into words keeps no copy of those settings. As it
     /// applies this, Core's shell posts the control plane the utterance's
     /// speech frame, so one is posted ahead of whatever a later effect posts.
-    Say(CallerUtteranceId, KeySeq, Speech, Unsaid, SeenKey),
+    Say(
+        CallerUtteranceId,
+        KeySeq,
+        Speech,
+        SpellingConfig,
+        Unsaid,
+        SeenKey,
+    ),
     /// Core's first effect: have speech run the first of some synthesizers
     /// that starts, with its settings. Sent again, it names the one that runs,
     /// with the setting just asked. The newest is answered by one

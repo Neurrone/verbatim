@@ -1,0 +1,264 @@
+//! How a character is said, and a capital told of. The cases named after
+//! NVDA's are ported from `nvda/tests/unit/test_speech.py`:
+//! `Test_getSpellingSpeechAddCharMode` (36 to 129) and
+//! `Test_getSpellingCharAddCapNotification` (131 to 262).
+//! Copyright (C) 2021-2024 NV Access Limited, Cyrille Bougot, Leonard de Ruijter.
+
+use verbatim_config::PitchChange;
+use verbatim_model::{Phrase, SelectionText, SpeechMark};
+
+use super::*;
+
+/// A capital's pitch changed by `pitch`, with "cap" said or not.
+fn told(pitch: i64, say_cap: bool) -> SpellingConfig {
+    SpellingConfig {
+        capital_pitch_change: PitchChange::new(pitch),
+        say_cap_for_capitals: say_cap,
+        ..SpellingConfig::default()
+    }
+}
+
+/// The same, with no spelling mode.
+fn as_text(spelling: SpellingConfig) -> SpellingConfig {
+    SpellingConfig {
+        use_spelling_functionality: false,
+        ..spelling
+    }
+}
+
+fn character(text: &str) -> SegmentContent {
+    SegmentContent::Character(text.to_owned())
+}
+
+/// The [`shape`] of what `renderer` makes of `contents`.
+fn said(
+    renderer: &Renderer,
+    spelling: SpellingConfig,
+    contents: impl IntoIterator<Item = SegmentContent>,
+) -> Vec<String> {
+    let segments = contents.into_iter().map(UtteranceSegment::new).collect();
+    shape(&renderer.flatten(&utterance_of(segments), UtteranceId(1), spelling, None))
+}
+
+/// The capital A, told of as `spelling` says.
+fn capital_a(spelling: SpellingConfig) -> Vec<String> {
+    said(&plain(), spelling, [character("A")])
+}
+
+/// The built-in theme but for its capital indication.
+fn capitals_by(setting: IndicationSetting) -> Renderer {
+    let mut theme = Theme::builtin_default();
+    theme.indications.insert(Indication::Capital, setting);
+    presenter_of(theme, ThemeOptions::default())
+}
+
+/// `test_noNotifications`, `test_pitchNotifications`, `test_capNotifications`
+/// and `test_allNotifications`, with "cap" at the changed pitch, and a change
+/// that lowers the pitch.
+#[test]
+fn a_capital_s_pitch_is_changed_by_the_amount_and_cap_is_said_within_it() {
+    assert_eq!(capital_a(told(0, false)), ["character A"]);
+    assert_eq!(
+        capital_a(told(30, false)),
+        ["pitch 30", "character A", "pitch 0"]
+    );
+    assert_eq!(
+        capital_a(told(-20, false)),
+        ["pitch -20", "character A", "pitch 0"]
+    );
+    assert_eq!(capital_a(told(0, true)), ["cap ", "character A"]);
+    assert_eq!(
+        capital_a(told(30, true)),
+        ["pitch 30", "cap ", "character A", "pitch 0"]
+    );
+    assert_eq!(
+        said(&plain(), told(30, true), [character("a")]),
+        ["character a"]
+    );
+}
+
+/// A change beyond NVDA's range is read as its nearer end.
+#[test]
+fn a_pitch_change_out_of_range_is_the_nearer_end_of_it() {
+    assert_eq!(capital_a(told(101, false))[0], "pitch 100");
+    assert_eq!(capital_a(told(i64::MIN, false))[0], "pitch -100");
+}
+
+/// `test_beepNotifications`: the theme's sound is NVDA's beep. It comes alone,
+/// or with what speech tells.
+#[test]
+fn a_theme_says_whether_a_capital_is_told_of_by_a_sound_by_speech_or_by_neither() {
+    let sound = "sound: capital";
+    for (report, says) in [
+        (Presentation::Sound, vec![sound, "character A"]),
+        (
+            Presentation::SpeechAndSound,
+            vec![sound, "pitch 30", "cap ", "character A", "pitch 0"],
+        ),
+        (Presentation::Off, vec!["character A"]),
+    ] {
+        let renderer = capitals_by(setting(report, Some("capital.wav")));
+        assert_eq!(said(&renderer, told(30, true), [character("A")]), says);
+    }
+}
+
+/// A theme's own words for a capital are said in place of "cap", and whether or
+/// not that is said.
+#[test]
+fn a_theme_s_words_for_a_capital_are_said_in_place_of_cap() {
+    let renderer = capitals_by(IndicationSetting {
+        report: Presentation::Speech,
+        words: Some("big".to_owned()),
+        ..IndicationSetting::default()
+    });
+    for say_cap in [true, false] {
+        assert_eq!(
+            said(&renderer, told(30, say_cap), [character("A")]),
+            ["pitch 30", "big ", "character A", "pitch 0"]
+        );
+    }
+}
+
+/// `test_symbolNamesAtStartAndEnd` and `test_manySymbolNamesInARow`: a character is one to the synthesizer, and a
+/// symbol's name is not. The space that parts them is in the text.
+#[test]
+fn a_character_is_one_to_the_synthesizer_and_a_symbol_s_name_is_text() {
+    let line = |text: &str| -> Vec<_> {
+        text.chars()
+            .map(|one| character(&one.to_string()))
+            .collect()
+    };
+    let spelling = SpellingConfig::default();
+    assert_eq!(
+        said(&plain(), spelling, line(",ho,")),
+        ["comma ", "character h", " ", "character o", " comma"]
+    );
+    assert_eq!(
+        said(&plain(), spelling, line("a,,b")),
+        ["character a", " comma comma ", "character b"]
+    );
+}
+
+/// Only a letter or a digit is a character item. The rest are text: an emoji
+/// would be said by the first word of its name alone.
+#[test]
+fn only_a_letter_or_a_digit_is_a_character_to_the_synthesizer() {
+    let spelling = SpellingConfig::default();
+    for one in ['a', '7', '٣', 'ª', '中', '한'] {
+        let item = [format!("character {one}")];
+        assert_eq!(
+            said(&plain(), spelling, [character(&one.to_string())]),
+            item
+        );
+        let key = SegmentContent::ShortcutKey(one);
+        assert_eq!(said(&plain(), spelling, [key]), item);
+    }
+    for one in ['😀', '❤', '👍', '①', '『', '\u{301}', '\u{200D}'] {
+        let text = [one.to_string()];
+        assert_eq!(
+            said(&plain(), spelling, [character(&one.to_string())]),
+            text
+        );
+        let key = SegmentContent::ShortcutKey(one);
+        assert_eq!(said(&plain(), spelling, [key]), text);
+    }
+    assert_eq!(
+        said(&plain(), spelling, [character("²")]),
+        ["superscript 2"]
+    );
+}
+
+/// `useSpellingFunctionality` off: every character is text, as it was said.
+#[test]
+fn without_the_spelling_functionality_a_character_is_text() {
+    let spelling = as_text(told(30, true));
+    assert_eq!(
+        said(&plain(), spelling, [character("A")]),
+        ["pitch 30", "cap A", "pitch 0"]
+    );
+    assert_eq!(
+        said(&plain(), spelling, [character(","), character("x")]),
+        ["comma x"]
+    );
+}
+
+/// A character selected is told of as a capital, and is text (`useCharMode`,
+/// `nvda/source/speech/speech.py` 1390 to 1412).
+#[test]
+fn a_selected_character_is_text_and_a_capital_among_them_is_told_of() {
+    let selected = |text: &str, spelling| {
+        let text = SelectionText::Character(text.to_owned());
+        let content = SegmentContent::Phrase(Phrase::Selected(text));
+        said(&plain(), spelling, [content])
+    };
+    assert_eq!(
+        selected("A", told(30, true)),
+        ["pitch 30", "cap A", "pitch 0", "selected"]
+    );
+    assert_eq!(selected("A", told(0, false)), ["A selected"]);
+    assert_eq!(selected("a", told(30, true)), ["a selected"]);
+}
+
+/// A shortcut's key is a character to the synthesizer, and its capital is told
+/// of by nothing.
+#[test]
+fn a_shortcut_s_key_is_a_character_and_never_told_of_as_a_capital() {
+    let shortcut = |key| {
+        [
+            SegmentContent::Shortcut("Alt+".to_owned()),
+            SegmentContent::ShortcutKey(key),
+            SegmentContent::Shortcut("  Ctrl+".to_owned()),
+            SegmentContent::ShortcutKey(','),
+        ]
+    };
+    let renderer = capitals_by(setting(Presentation::SpeechAndSound, Some("capital.wav")));
+    assert_eq!(
+        said(&renderer, told(30, true), shortcut('F')),
+        ["Alt+ ", "character F", "  Ctrl+ comma"]
+    );
+    assert_eq!(
+        said(&renderer, as_text(told(30, true)), shortcut('F')),
+        ["Alt+ F   Ctrl+ comma"]
+    );
+}
+
+/// Text that ends in a space, as a ribbon's shortcut has it, gets no second one
+/// before a key.
+#[test]
+fn one_space_parts_a_character_from_the_text_beside_it() {
+    let shortcut = [
+        SegmentContent::Shortcut("Alt, ".to_owned()),
+        SegmentContent::ShortcutKey('F'),
+        SegmentContent::Shortcut(", ".to_owned()),
+        SegmentContent::ShortcutKey('L'),
+    ];
+    assert_eq!(
+        said(&plain(), SpellingConfig::default(), shortcut),
+        ["Alt, ", "character F", " , ", "character L"]
+    );
+}
+
+/// Whether a character is an item of its own or text, the same words are
+/// reported, a mark and a pitch change beside them or not.
+#[test]
+fn the_words_reported_are_the_same_with_and_without_a_character_s_item() {
+    let segments = [
+        SegmentContent::Text("one".to_owned()),
+        character("a"),
+        character("B"),
+        character(","),
+        SegmentContent::Mark(SpeechMark(1)),
+        character("c"),
+        SegmentContent::Text("two".to_owned()),
+        SegmentContent::ShortcutKey('F'),
+    ];
+    let utterance = utterance_of(segments.map(UtteranceSegment::new).into());
+    let spelling = told(30, true);
+    let text = |spelling| {
+        let sequence = plain().flatten(&utterance, UtteranceId(1), spelling, None);
+        assert!(sequence.has_text());
+        sequence.text()
+    };
+    assert_eq!(text(spelling), "one a cap B comma c two F");
+    assert_eq!(text(as_text(spelling)), text(spelling));
+}

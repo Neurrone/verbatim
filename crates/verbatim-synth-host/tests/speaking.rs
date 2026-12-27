@@ -416,6 +416,7 @@ impl Rig {
         let handed = self.renderer.say(
             UtteranceId(id).caller().expect("an id of Core's"),
             vec![UtteranceSegment::text(text)],
+            verbatim_config::SpellingConfig::default(),
             (KeySeq::new(key), TRACE),
             None,
         );

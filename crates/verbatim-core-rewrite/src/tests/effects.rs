@@ -80,7 +80,8 @@ impl Rig {
                 }
                 applied
             }
-            Effect::Say(_, latest_key, speech, unsaid, last_key) => {
+            Effect::Say(_, latest_key, speech, spelling, unsaid, last_key) => {
+                self.spelling = Some(spelling);
                 self.latest_key = latest_key;
                 self.last_key = last_key;
                 self.unsaid.push(unsaid);
@@ -579,6 +580,7 @@ pub(super) fn text(speech: &Speech) -> String {
             | SegmentContent::SpelledCapital(text)
             | SegmentContent::Character(text)
             | SegmentContent::CharacterDescription(text) => text.clone(),
+            SegmentContent::ShortcutKey(key) => key.to_string(),
             SegmentContent::Phrase(phrase) => format!("{phrase:?}"),
             SegmentContent::Message(message) => format!("{message:?}"),
             SegmentContent::Role(role) => format!("{role:?}"),

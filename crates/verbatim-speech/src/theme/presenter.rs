@@ -3,16 +3,16 @@
 use std::sync::Arc;
 
 use verbatim_audio::Sound;
-use verbatim_config::{Indication, SoundVolume};
+use verbatim_config::{Indication, SoundVolume, SpellingConfig};
 use verbatim_i18n::{
-    FluentLanguageLoader, cell_column, cell_row, character_description, character_name,
-    format_text, level, message_text, negated_state_name, phrase_text, position_in_set, role_name,
-    state_name,
+    FluentLanguageLoader, capital_letter, cell_column, cell_row, character_description,
+    character_name, format_text, level, message_text, negated_state_name, phrase_text,
+    position_in_set, role_name, state_name,
 };
 use verbatim_model::{Phrase, SegmentContent, SelectionText, TextFormat, Utterance, UtteranceId};
-use verbatim_text::{composed, is_capital};
+use verbatim_text::{composed, is_capital, is_letter_or_digit};
 
-use super::{ActiveTheme, CAPITAL_PITCH_OFFSET};
+use super::ActiveTheme;
 use crate::driver::{IndexMark, SoundCue, SpeechItem, SpeechSequence};
 
 impl ActiveTheme {
@@ -27,20 +27,20 @@ impl ActiveTheme {
     /// nothing without a set size); a level becomes the localized "level 3".
     /// The words are joined with single spaces. Every span that is an
     /// indication is reported as the theme says: off, its words, a sound item
-    /// where it stands followed by its words, or the sound alone. A capital
-    /// letter spoken on its own is raised in pitch by `CAPITAL_PITCH_OFFSET`
-    /// (30) when the capital indication is spoken, as NVDA raises it by
-    /// default, and preceded by its sound when it plays one. A character spoken
-    /// on its own is spoken by its name from the character table of its
+    /// where it stands followed by its words, or the sound alone. A character
+    /// spoken on its own is spoken by its name from the character table of its
     /// segment's language ("comma"), or, with no name, as itself; its
-    /// description replaces it where one is asked for and the table has one. An
-    /// index mark becomes a mark item where it stands.
+    /// description replaces it where one is asked for and the table has one. A
+    /// capital letter is told of as [`Output::capital`] says, but for a
+    /// shortcut's key. An index mark becomes a mark item where it stands.
     ///
-    /// The sequence is text items, or none when nothing is spoken; a sound
-    /// item before the words of an indication that plays one; a raised
-    /// capital is a text item between two pitch changes, the second back to
-    /// the configured pitch, as is the words of an indication spoken in a
-    /// voice style that changes the pitch; an index mark is a mark item.
+    /// The sequence is text items, or none when nothing is spoken; a
+    /// character item for a character spoken as itself, unless `spelling` or
+    /// its place has it said as text; a sound item before the words of an
+    /// indication that plays one; a raised capital stands between two pitch
+    /// changes, the second back to the configured pitch, as do the words of an
+    /// indication spoken in a voice style that changes the pitch; an index mark
+    /// is a mark item.
     /// The language tag is taken from the first segment that overrides it,
     /// if any.
     #[must_use]
@@ -48,6 +48,7 @@ impl ActiveTheme {
         &self,
         utterance: &Utterance,
         id: UtteranceId,
+        spelling: SpellingConfig,
         voice: Option<SoundVolume>,
         loader: &FluentLanguageLoader,
     ) -> SpeechSequence {
@@ -55,17 +56,23 @@ impl ActiveTheme {
             sounds: !utterance.say_all || self.options().sounds_during_say_all,
             items: Vec::new(),
             parts: Vec::new(),
+            spelling,
             voice,
             loader,
         };
         for segment in &utterance.segments {
             let language = segment.language.as_deref();
-            if let Some(capital) = capital_of(&segment.content, language, loader) {
-                out.capital(self, capital);
+            if let Some((letter, case)) = letter_of(&segment.content, language, loader) {
+                match case {
+                    Case::Capital => out.capital(self, letter, Mode::Character),
+                    Case::Other => out.letter(letter, Mode::Character),
+                }
             } else if let Some((before, letter, after)) = selected_capital(&segment.content, loader)
             {
+                // `useCharMode=False`, `nvda/source/speech/speech.py` 1390 to
+                // 1412.
                 out.words(before);
-                out.capital(self, letter);
+                out.capital(self, letter, Mode::Text);
                 out.words(after);
             } else if let SegmentContent::Mark(mark) = &segment.content {
                 out.flush();
@@ -99,6 +106,7 @@ struct Output<'a> {
     /// Whether indications may play their sounds: not while say-all reads
     /// with "play sounds during say all" off.
     sounds: bool,
+    spelling: SpellingConfig,
     /// The synthesizer's volume, which sounds may follow.
     voice: Option<SoundVolume>,
     /// The words' language.
@@ -106,12 +114,51 @@ struct Output<'a> {
 }
 
 impl Output<'_> {
-    /// Ends a run of spoken groups as one text item.
+    /// Ends a run of spoken groups as one text item. The space that parts them
+    /// from a character item before them is in it, since a character has none,
+    /// unless they begin with one.
     fn flush(&mut self) {
-        let text = self.parts.join(" ");
+        let mut text = self.parts.join(" ");
         self.parts.clear();
         if !text.is_empty() {
+            if self.after_a_character() && !text.starts_with(char::is_whitespace) {
+                text.insert(0, ' ');
+            }
             self.items.push(SpeechItem::Text(text));
+        }
+    }
+
+    fn after_a_character(&self) -> bool {
+        matches!(self.items.last(), Some(SpeechItem::Character(_)))
+    }
+
+    /// Speaks `letter`, a character's name or itself: as a character item where
+    /// it is one letter or digit, `mode` allows it and the user has not turned
+    /// it off (`_getSpellingSpeechAddCharMode`, `nvda/source/speech/speech.py`
+    /// 367 to 386), and as text otherwise. NVDA has any one character said so.
+    /// Here an emoji would lose all but the first word of its name, which NVDA
+    /// takes from its own list and Verbatim leaves to the synthesizer. The
+    /// space before a character item is in the text beside it.
+    fn letter(&mut self, letter: String, mode: Mode) {
+        let mut characters = letter.chars();
+        match (characters.next(), characters.next(), mode) {
+            (Some(one), None, Mode::Character)
+                if self.spelling.use_spelling_functionality && is_letter_or_digit(one) =>
+            {
+                if self.parts.is_empty() {
+                    if self.after_a_character() {
+                        self.items.push(SpeechItem::Text(" ".to_owned()));
+                    }
+                } else {
+                    let last = self.parts.last_mut();
+                    if let Some(last) = last.filter(|last| !last.ends_with(char::is_whitespace)) {
+                        last.push(' ');
+                    }
+                    self.flush();
+                }
+                self.items.push(SpeechItem::Character(one));
+            }
+            _ => self.parts.push(letter),
         }
     }
 
@@ -132,14 +179,16 @@ impl Output<'_> {
         }));
     }
 
-    /// Speaks `text` with the pitch changed by `pitch`, or as it is for 0.
-    fn pitched(&mut self, pitch: i32, text: String) {
+    /// Speaks what `say` adds with the pitch changed by `pitch`, or as it is
+    /// for 0.
+    fn pitched(&mut self, pitch: i32, say: impl FnOnce(&mut Self)) {
         if pitch == 0 {
-            self.parts.push(text);
+            say(self);
         } else {
             self.flush();
             self.items.push(SpeechItem::Pitch(pitch));
-            self.items.push(SpeechItem::Text(text));
+            say(self);
+            self.flush();
             self.items.push(SpeechItem::Pitch(0));
         }
     }
@@ -178,31 +227,57 @@ impl Output<'_> {
                 carries_content(indication),
             )
         {
-            self.pitched(active.voice_pitch(&decision.setting), words);
+            self.pitched(active.voice_pitch(&decision.setting), |out| {
+                out.words(words);
+            });
         }
     }
 
-    /// Speaks a capital letter spoken on its own, as the capital indication
-    /// says: raised in pitch when it is spoken (after its replacement words,
-    /// if any), preceded by its sound when it plays one, and as it is
-    /// otherwise. The letter itself is content, so it is always spoken.
-    fn capital(&mut self, active: &ActiveTheme, letter: String) {
+    /// Speaks a capital letter spoken on its own. The theme's capital
+    /// indication says whether speech tells of it, a sound before it does, or
+    /// nothing does; the letter itself is content, so it is always spoken.
+    /// Where speech does, the letter's pitch is changed by the user's amount,
+    /// and it follows the theme's own words for a capital, or else "cap" where
+    /// the user has that said, both at the changed pitch
+    /// (`_getSpellingCharAddCapNotification`,
+    /// `nvda/source/speech/speech.py` 389 to 434).
+    fn capital(&mut self, active: &ActiveTheme, letter: String, mode: Mode) {
         let decision = active.decide(Indication::Capital, self.sounds, self.voice);
         if let Some((_, sound)) = decision.sound {
             self.sound(Indication::Capital, sound, decision.gain);
         }
-        if decision.speaks(decision.sound.is_some()) {
-            if let Some(words) = &decision.setting.words {
-                self.parts.push(words.clone());
-            }
-            self.flush();
-            self.items.push(SpeechItem::Pitch(CAPITAL_PITCH_OFFSET));
-            self.items.push(SpeechItem::Text(letter));
-            self.items.push(SpeechItem::Pitch(0));
-        } else {
-            self.parts.push(letter);
+        if !decision.speaks(decision.sound.is_some()) {
+            return self.letter(letter, mode);
         }
+        let (before, after) = match &decision.setting.words {
+            Some(words) => (words.clone(), String::new()),
+            None if self.spelling.say_cap_for_capitals => {
+                around(&capital_letter(self.loader, PLACE)).unwrap_or_default()
+            }
+            None => Default::default(),
+        };
+        let pitch = self.spelling.capital_pitch_change.get().into();
+        self.pitched(pitch, |out| {
+            out.words(before);
+            out.letter(letter, mode);
+            out.words(after);
+        });
     }
+}
+
+/// Whether a character's place has it said in the synthesizer's spelling mode,
+/// where it has one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mode {
+    Character,
+    Text,
+}
+
+/// Whether a character is told of as a capital.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Case {
+    Capital,
+    Other,
 }
 
 /// The words for an indication: its own, or the replacement words, which
@@ -271,30 +346,37 @@ fn selected_capital(
         return None;
     }
     let message = phrase_text(loader, &of(SelectionText::Text(PLACE.to_owned())));
-    let (before, after) = message.split_once(PLACE)?;
-    let words = |words: &str| words.trim().to_owned();
-    Some((words(before), composed(letter).into_owned(), words(after)))
+    let (before, after) = around(&message)?;
+    Some((before, composed(letter).into_owned(), after))
 }
 
-/// The capital letter a span speaks on its own, if it is one: a spelled
-/// capital, a capital character with no name of its own, or a capital's
-/// description (the description is what is spoken). A character is judged
-/// and spoken in its composed form, so "E" with a combining acute accent is
-/// the capital "É" (`verbatim_text::is_capital`).
-fn capital_of(
+/// The words of `message` before and after [`PLACE`], without the spaces beside
+/// it.
+fn around(message: &str) -> Option<(String, String)> {
+    let (before, after) = message.split_once(PLACE)?;
+    Some((before.trim().to_owned(), after.trim().to_owned()))
+}
+
+/// What a span that is one character says, and whether it is told of as a
+/// capital: a capital character with no name of its own is, and a capital's
+/// description (the description is what is spoken), and a shortcut's key never
+/// (`nvda/source/speech/shortcutKeys.py` 86 to 105, `_getKeySpeech`). A
+/// character is judged and spoken in its composed form, so "E" with a combining
+/// acute accent is the capital "É" (`verbatim_text::is_capital`).
+fn letter_of(
     content: &SegmentContent,
     language: Option<&str>,
     loader: &FluentLanguageLoader,
-) -> Option<String> {
-    match content {
-        SegmentContent::SpelledCapital(text) => Some(text.clone()),
-        SegmentContent::Character(text) if character_name(loader, text, language).is_none() => {
-            is_capital(text).then(|| composed(text).into_owned())
+) -> Option<(String, Case)> {
+    let case = match content {
+        SegmentContent::SpelledCapital(text) => return Some((text.clone(), Case::Capital)),
+        SegmentContent::Character(text) => {
+            let named = character_name(loader, text, language).is_some();
+            let capital = is_capital(text) && !named;
+            if capital { Case::Capital } else { Case::Other }
         }
-        SegmentContent::CharacterDescription(text) if is_capital(text) => Some(
-            character_description(loader, text, language)
-                .unwrap_or_else(|| composed(text).into_owned()),
-        ),
+        SegmentContent::CharacterDescription(text) if is_capital(text) => Case::Capital,
+        SegmentContent::CharacterDescription(_) | SegmentContent::ShortcutKey(_) => Case::Other,
         SegmentContent::Text(_)
         | SegmentContent::Label(_)
         | SegmentContent::Value(_)
@@ -308,12 +390,12 @@ fn capital_of(
         | SegmentContent::Row(_)
         | SegmentContent::Column(_)
         | SegmentContent::Message(_)
-        | SegmentContent::Character(_)
-        | SegmentContent::CharacterDescription(_)
         | SegmentContent::Mark(_)
         | SegmentContent::Phrase(_)
-        | SegmentContent::Format(_) => None,
-    }
+        | SegmentContent::Format(_) => return None,
+    };
+    let words = spoken_form(content, language, loader)?;
+    Some((composed(&words).into_owned(), case))
 }
 
 /// The plain spoken form of one span, or `None` for spans with nothing to
@@ -382,6 +464,10 @@ fn words_of(
         }
         SegmentContent::Character(text) => character_name(loader, text, language)
             .or_else(|| (!text.is_empty()).then(|| text.clone())),
+        SegmentContent::ShortcutKey(key) => {
+            let key = key.to_string();
+            Some(character_name(loader, &key, language).unwrap_or(key))
+        }
         SegmentContent::CharacterDescription(text) => character_description(loader, text, language)
             .or_else(|| character_name(loader, text, language))
             .or_else(|| (!text.is_empty()).then(|| text.clone())),

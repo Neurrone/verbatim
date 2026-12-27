@@ -6,7 +6,9 @@ use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use serde_json::json;
-use verbatim_config::{Indication, IndicationSetting, Presentation, SoundSource, Theme};
+use verbatim_config::{
+    Indication, IndicationSetting, Presentation, SoundSource, SpellingConfig, Theme,
+};
 use verbatim_control::client::Client;
 use verbatim_control::plane::{Answer, Broadcast, ControlPlane, CoreStatus, Forwarded};
 use verbatim_control::protocol::{Frame, LatencyRecord, ReplyPayload, Request};
@@ -159,7 +161,13 @@ fn asking(request: RequestNumber, synths: &[&str]) -> ToSpeech {
 /// Core's utterance `id` of `text`, on the trace 17 and measured from a key.
 fn say(id: CallerUtteranceId, text: &str) -> ToSpeech {
     let words = vec![UtteranceSegment::text(text)];
-    let handed = Renderer::builtin().say(id, words, (KeySeq::new(1), trace(17)), None);
+    let handed = Renderer::builtin().say(
+        id,
+        words,
+        SpellingConfig::default(),
+        (KeySeq::new(1), trace(17)),
+        None,
+    );
     let cause = Cause::new(trace(17), Began::Key(Time(5_000_000)), Time(5_000_100));
     let ran = (Time(5_000_100), Time(5_000_100));
     let unsaid =

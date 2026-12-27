@@ -144,12 +144,12 @@ fn applied<O: Outside>(
         // Every `Work` is answered at once.
         Effect::AbandonWork(_) => {}
         // Stamped by the step's own time, so that no clock is read for it.
-        Effect::Say(id, key, speech, unsaid, last_key) => {
+        Effect::Say(id, key, speech, spelling, unsaid, last_key) => {
             let path = unsaid.said(now);
             let said = (key, path.cause().trace());
             recording::saying(outside, id.id(), &speech);
             let segments = speech.segments().to_vec();
-            let handed = outside.renderer().say(id, segments, said, voice);
+            let handed = outside.renderer().say(id, segments, spelling, said, voice);
             let measured = Some(Measured { path, last_key });
             outside.say(Say { handed, measured }, by);
         }
@@ -243,7 +243,7 @@ pub(crate) fn end_child(
 pub const fn trace_of(effect: &Effect) -> Option<TraceId> {
     match effect {
         Effect::Log(trace, _) | Effect::Gesture(trace, _) => *trace,
-        Effect::Say(_, _, _, unsaid, _) => Some(unsaid.trace()),
+        Effect::Say(_, _, _, _, unsaid, _) => Some(unsaid.trace()),
         Effect::Work(work) => Some(work.trace()),
         Effect::Started(started) => Some(started.trace()),
         Effect::Play(_, trace) => Some(*trace),

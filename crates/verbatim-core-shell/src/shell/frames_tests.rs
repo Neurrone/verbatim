@@ -5,9 +5,10 @@
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
+use verbatim_config::SpellingConfig;
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
-use verbatim_core_rewrite::{ControlInput, Effect, Idleness, Input, Unsaid};
+use verbatim_core_rewrite::{ControlInput, Effect, Idleness, Input, Span, Unsaid};
 use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, Pid, TraceId, UtteranceId};
 use verbatim_protocol::cause::{Began, Cause, SeenKey};
 use verbatim_protocol::peer::Time;
@@ -32,7 +33,8 @@ fn say(id: CallerUtteranceId, text: &str, began: Began) -> Effect {
     let cause = Cause::new(trace(), began, Time(5_000_100));
     let ran = (Time(5_000_100), Time(5_000_100));
     let unsaid = Unsaid::fixture(cause, ran, (0, 0, (0, 0, 0)), (0, 0), [0; 4]);
-    Effect::Say(id, KeySeq::new(1), text.into(), unsaid, SeenKey::NoneYet)
+    let (key, spelling) = (KeySeq::new(1), SpellingConfig::default());
+    Effect::Say(id, key, text.into(), spelling, unsaid, SeenKey::NoneYet)
 }
 
 fn apply(shell: &mut CoreShell<NoWindows, Noting>, effect: Effect) {
@@ -114,6 +116,28 @@ fn an_utterances_frame_comes_before_its_start_with_its_keys_time() {
         (None, Some(None))
     );
     assert_eq!(next(&sent), (words, None));
+}
+
+/// Core's settings for characters reach what is said with its words.
+#[test]
+fn what_is_said_is_worded_by_the_settings_core_gives_with_it() {
+    let (mut shell, client) = heard();
+    let sent = sent(client);
+    let began = Began::Core(PRESSED);
+    let Effect::Say(id, key, _, spelling, unsaid, last) = say(CallerUtteranceId::FIRST, "", began)
+    else {
+        panic!("a thing said");
+    };
+    let spelling = SpellingConfig {
+        say_cap_for_capitals: true,
+        ..spelling
+    };
+    let capital = vec![Span::character('A')].into();
+    apply(
+        &mut shell,
+        Effect::Say(id, key, capital, spelling, unsaid, last),
+    );
+    assert_eq!(next(&sent), (id.id(), Some(("cap A".to_owned(), None))));
 }
 
 /// A client answered that Core is idle has been sent the frame of every

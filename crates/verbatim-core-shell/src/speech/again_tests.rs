@@ -2,6 +2,7 @@
 //! eSpeak NG's real host and the mixer, from its start and from a checkpoint in
 //! the middle; and each way that recording can be broken, which the replay tells.
 
+use verbatim_config::SpellingConfig;
 use verbatim_model::SegmentContent;
 use verbatim_recording::line::{Checkpoint, Json, Kind, Part, PartName, Recorded, Sent, Take};
 use verbatim_recording::load::{Log, Numbered};
@@ -72,7 +73,13 @@ fn run() -> Log {
         mark,
         UtteranceSegment::text("after"),
     ];
-    let handed = Renderer::builtin().say(next(), marked, (KeySeq::new(1), trace(17)), None);
+    let handed = Renderer::builtin().say(
+        next(),
+        marked,
+        SpellingConfig::default(),
+        (KeySeq::new(1), trace(17)),
+        None,
+    );
     let measured = None;
     let marked = ToSpeech::Say(Box::new(Say { handed, measured }));
     for waits in [marked, say(next(), "second"), say(next(), "third")] {
@@ -99,7 +106,13 @@ fn run() -> Log {
     started(spoken);
     let fresh = |id, text: &str| {
         let words = vec![UtteranceSegment::text(text)];
-        let handed = Renderer::builtin().say(id, words, (KeySeq::new(3), trace(18)), None);
+        let handed = Renderer::builtin().say(
+            id,
+            words,
+            SpellingConfig::default(),
+            (KeySeq::new(3), trace(18)),
+            None,
+        );
         ToSpeech::Say(Box::new(Say {
             handed,
             measured: None,

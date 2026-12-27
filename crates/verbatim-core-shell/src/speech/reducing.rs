@@ -689,6 +689,7 @@ mod tests {
         let handed = verbatim_speech::Renderer::builtin().say(
             UtteranceId(1).caller().unwrap(),
             vec![UtteranceSegment::text("one")],
+            verbatim_config::SpellingConfig::default(),
             (KeySeq::new(1), "core-1:1".parse().unwrap()),
             None,
         );

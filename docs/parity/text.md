@@ -182,9 +182,19 @@ What users hear: selecting text with Shift and the arrows is silent in NVDA. Ver
 
 NVDA spells the character at the caret normalized to its compatibility form and says so, by default (`unicodeNormalization` and `reportNormalizedForCharacterNavigation`, `config/configSpec.py` 40 and 41; `_getSpellingSpeechWithoutCharMode`, `speech/speech.py` 487 to 549): "é" written as "e" and a combining accent is "é normalized", and "①" is "1 normalized".
 
-Verbatim spells a character written as several code points as the one it normalizes to, raised when it is a capital, and says only "é". One written as a single code point is given to the synthesizer as it is, so "①" is said as the synthesizer says it. Both NVDA settings are on the roadmap ([speech text processing](../roadmap/speech-text.md)).
+Verbatim spells a character written as several code points as the one it normalizes to, raised when it is a capital, and says only "é". One written as a single code point is given to the synthesizer as it is, so "ª" is "superscript a" with eSpeak NG, and "①" is not heard, as the next entry says. Both NVDA settings are on the roadmap ([speech text processing](../roadmap/speech-text.md)).
 
 **Pending** (Claude, 2026-12-27), temporary: until those settings are built.
+
+### A character that is neither a letter nor a digit, and has no name
+
+NVDA has any single character that its symbol list does not name spelt by a synthesizer with a spelling mode, as eSpeak NG has (`_getSpellingSpeechAddCharMode`, `speech/speech.py` 367 to 386).
+
+Verbatim has only a letter or a digit spelt, and gives any other character as text: eSpeak NG's spelling mode says only the first word of an emoji's name, "grinning" for "grinning face". NVDA is spared that by removing eSpeak NG's emoji names from its build and naming emoji itself.
+
+What users hear with eSpeak NG at a character that neither reader names: an ideograph and a Hangul syllable are spelt in both. At "『", "symbol 3 0 0 E" in NVDA and nothing in Verbatim. The same goes for "①", which NVDA normalizes first, and for a zero-width joiner on its own. A combining accent on its own is named by eSpeak NG either way.
+
+**Pending** (Claude, 2026-12-27).
 
 ### A line break reached by a character key
 

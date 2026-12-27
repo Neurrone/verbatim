@@ -135,6 +135,7 @@ impl Shared {
             utterance,
             turn.latest_key,
             speech,
+            self.core.spelling(),
             turn.unsaid(),
             self.core.queue.last_key(),
         ));

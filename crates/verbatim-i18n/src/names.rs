@@ -23,6 +23,12 @@ pub fn character_name(
     lookup(loader, &format!("character-name-{code:04x}"), language)
 }
 
+/// `letter`, a capital, with the word that tells it is one: "cap A".
+#[must_use]
+pub fn capital_letter(loader: &FluentLanguageLoader, letter: &str) -> String {
+    i18n_embed_fl::fl!(loader, "capital-letter", letter = letter)
+}
+
 /// The description a character is spoken by when it is asked for twice
 /// ("Alfa" for a), from the character table of `language`; a capital
 /// letter has its small letter's description, by the language's casing:

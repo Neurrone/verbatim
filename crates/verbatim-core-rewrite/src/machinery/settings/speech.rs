@@ -13,7 +13,7 @@ use verbatim_model::synth::{
 };
 use verbatim_model::{ShownValue, TraceId};
 use verbatim_protocol::peer::{EventKind, RequestNumber};
-use verbatim_settings::{ConfigValue, SoundVolume};
+use verbatim_settings::{ConfigValue, SoundVolume, SpellingConfig};
 
 use super::{Settings, Wrote};
 use crate::machinery::commands::Pressed;
@@ -232,6 +232,16 @@ impl Settings {
 }
 
 impl crate::Core {
+    /// How the running synthesizer says characters: before one runs, the first
+    /// listed one, which is the one asked for first.
+    pub(in crate::machinery) fn spelling(&self) -> SpellingConfig {
+        let speech = &self.settings.file().speech;
+        match &self.reducer.speech_settings {
+            SpeechSettings::Starting(_) => speech.spelling_of(&self.settings.first_synthesizer().0),
+            SpeechSettings::Runs(runs) => speech.spelling_of(&runs.synthesizer.0),
+        }
+    }
+
     /// The running synthesizer's settings, in its own order, each at the value
     /// last asked of it, or else the one speech last answered. There is none
     /// while no synthesizer runs yet.

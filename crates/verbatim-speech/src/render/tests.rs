@@ -6,7 +6,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::path::Path;
 
 use verbatim_audio::SoundId;
-use verbatim_config::{Presentation, SoundSource, SoundVolume, Theme};
+use verbatim_config::{Presentation, SoundSource, SoundVolume, SpellingConfig, Theme};
 use verbatim_model::{Message, Origin, Role, SegmentContent, TextFormat};
 use verbatim_recording::files::Disk;
 use verbatim_recording::recorder::testing::by;
@@ -72,12 +72,8 @@ fn said(renderer: &Renderer) -> (String, serde_json::Value) {
         UtteranceSegment::new(SegmentContent::Role(Role::List)),
         UtteranceSegment::new(SegmentContent::Format(TextFormat::SpellingError)),
     ];
-    let handed = renderer.say(
-        CallerUtteranceId::FIRST,
-        segments,
-        (KeySeq::new(3), TRACE),
-        None,
-    );
+    let (spelling, said) = (SpellingConfig::default(), (KeySeq::new(3), TRACE));
+    let handed = renderer.say(CallerUtteranceId::FIRST, segments, spelling, said, None);
     let text = handed.sequence.text();
     let said = ToSpeech::Say(Box::new(Say {
         handed,
@@ -133,6 +129,7 @@ fn sounds_follow_the_voices_volume_where_it_has_one() {
         let said = renderer.say(
             CallerUtteranceId::FIRST,
             segments,
+            SpellingConfig::default(),
             (KeySeq::new(3), TRACE),
             voice,
         );
@@ -279,7 +276,13 @@ fn an_utterances_line_holds_what_it_is_measured_from() {
     let line = |measured| {
         let segments = vec![UtteranceSegment::text("words")];
         let said = (KeySeq::new(3), TRACE);
-        let handed = Renderer::builtin().say(CallerUtteranceId::FIRST, segments, said, None);
+        let handed = Renderer::builtin().say(
+            CallerUtteranceId::FIRST,
+            segments,
+            SpellingConfig::default(),
+            said,
+            None,
+        );
         let said = ToSpeech::Say(Box::new(Say { handed, measured }));
         serde_json::to_value(said).expect("plain data")
     };

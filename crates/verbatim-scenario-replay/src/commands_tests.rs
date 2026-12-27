@@ -7,7 +7,8 @@ use std::rc::Rc;
 use serde_json::json;
 use verbatim_audio::Sound;
 use verbatim_config::{
-    Indication, IndicationSetting, Presentation, SoundSettings, SoundSource, Theme, ThemeOptions,
+    Indication, IndicationSetting, Presentation, SoundSettings, SoundSource, SpellingConfig, Theme,
+    ThemeOptions,
 };
 use verbatim_core_shell_logic::speech::UNPLAYED;
 use verbatim_model::{
@@ -86,7 +87,8 @@ fn log(steps: &[Step]) -> Vec<String> {
                     UtteranceSegment::text(WORDS),
                 ];
                 let id = UtteranceId(id).caller().unwrap();
-                let handed = renderer.say(id, segments, (KeySeq::new(1), trace), None);
+                let said = (KeySeq::new(1), trace);
+                let handed = renderer.say(id, segments, SpellingConfig::default(), said, None);
                 let content = ToSpeech::Say(Box::new(Say {
                     handed,
                     measured: None,

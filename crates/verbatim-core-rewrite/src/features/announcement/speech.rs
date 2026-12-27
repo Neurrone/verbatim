@@ -471,7 +471,7 @@ const fn nvda_order(state: State) -> u8 {
 #[derive(Debug, PartialEq, Eq)]
 enum Piece {
     Text(String),
-    Key(String),
+    Key(char),
 }
 
 /// NVDA's `getKeyboardShortcutsSpeech` (`speech/shortcutKeys.py` 25 to
@@ -497,7 +497,7 @@ fn shortcut_spans(shortcuts: &str) -> Vec<Span> {
         .into_iter()
         .map(|piece| match piece {
             Piece::Text(text) => Span::shortcut(text),
-            Piece::Key(key) => Span::character(key),
+            Piece::Key(key) => Span::shortcut_key(key),
         })
         .collect()
 }
@@ -531,10 +531,10 @@ fn shortcut_pieces(shortcut: &str) -> Vec<Piece> {
 /// character is said as that character, by its symbol's name where it has
 /// one, and a longer key as text.
 fn key_piece(key: &str) -> Piece {
-    if key.chars().count() == 1 {
-        Piece::Key(key.to_owned())
-    } else {
-        Piece::Text(key.to_owned())
+    let mut characters = key.chars();
+    match (characters.next(), characters.next()) {
+        (Some(key), None) => Piece::Key(key),
+        _ => Piece::Text(key.to_owned()),
     }
 }
 

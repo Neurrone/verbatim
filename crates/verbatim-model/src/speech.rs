@@ -182,6 +182,10 @@ pub enum SegmentContent {
     /// "space"), raised in pitch when it is a capital letter, and as itself
     /// otherwise.
     Character(String),
+    /// A key of a keyboard shortcut that is one character: said as
+    /// [`Character`](Self::Character) is, but never told of as a capital
+    /// (`nvda/source/speech/shortcutKeys.py` 86 to 105, `_getKeySpeech`).
+    ShortcutKey(char),
     /// One character's description from the character table of the
     /// segment's language ("Alpha" for a), spoken when the current
     /// character is asked for twice or a word is spelled with

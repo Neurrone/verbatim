@@ -180,7 +180,7 @@ fn the_properties_are_said_in_nvdas_order() {
         Span::state(State::Disabled),
         Span::description("Opens it"),
         Span::shortcut("Alt+"),
-        Span::character("O"),
+        Span::shortcut_key('O'),
         Span::position(2, Some(5)),
     ];
     assert_eq!(says(&item, Reason::Focus), said);
@@ -234,7 +234,7 @@ fn focus_entered_leaves_out_the_value_the_shortcut_and_the_level() {
         Span::label("Items"),
         Span::role(Role::List),
         Span::shortcut("Alt+"),
-        Span::character("I"),
+        Span::shortcut_key('I'),
     ];
     assert_eq!(says(&list, Reason::FocusEntered), said);
 }
@@ -430,31 +430,31 @@ fn an_absent_shortcut_position_or_level_says_nothing() {
 #[test]
 fn a_shortcut_is_said_key_by_key_as_nvda_spells_it() {
     let text = Span::shortcut;
-    let key = Span::character;
-    assert_eq!(shortcut_spans("Alt+n"), [text("Alt+"), key("n")]);
+    let key = Span::shortcut_key;
+    assert_eq!(shortcut_spans("Alt+n"), [text("Alt+"), key('n')]);
     assert_eq!(
         shortcut_spans("Control+Shift+F1"),
         [text("Control+Shift+F1")]
     );
-    assert_eq!(shortcut_spans("NVDA + R"), [text("NVDA + "), key("R")]);
-    assert_eq!(shortcut_spans("Ctrl++"), [text("Ctrl+"), key("+")]);
-    assert_eq!(shortcut_spans("F"), [key("F")]);
+    assert_eq!(shortcut_spans("NVDA + R"), [text("NVDA + "), key('R')]);
+    assert_eq!(shortcut_spans("Ctrl++"), [text("Ctrl+"), key('+')]);
+    assert_eq!(shortcut_spans("F"), [key('F')]);
     assert_eq!(shortcut_spans("Home"), [text("Home")]);
     assert_eq!(
         shortcut_spans("Alt, F, L, Y 1"),
         [
             text("Alt, "),
-            key("F"),
+            key('F'),
             text(", "),
-            key("L"),
+            key('L'),
             text(", "),
-            key("Y"),
+            key('Y'),
             text(" "),
-            key("1"),
+            key('1'),
         ]
     );
     assert_eq!(
         shortcut_spans("Alt+n  Control+O"),
-        [text("Alt+"), key("n"), text("  Control+"), key("O")]
+        [text("Alt+"), key('n'), text("  Control+"), key('O')]
     );
 }

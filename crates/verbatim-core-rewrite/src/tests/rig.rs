@@ -145,6 +145,8 @@ pub(super) struct Rig {
     pub(super) latest_key: KeySeq,
     /// Its last key, as the latency line times it.
     pub(super) last_key: SeenKey,
+    /// How it has characters said.
+    pub(super) spelling: Option<verbatim_settings::SpellingConfig>,
     /// What each utterance's saying job handed speech, in order.
     pub(super) unsaid: Vec<crate::Unsaid>,
     /// Each decision logged with its trace, in order.
@@ -361,6 +363,7 @@ impl Rig {
             stalled: false,
             latest_key: KeySeq::NONE_YET,
             last_key: SeenKey::NoneYet,
+            spelling: None,
             unsaid: Vec::new(),
             logged: Vec::new(),
             played: Vec::new(),

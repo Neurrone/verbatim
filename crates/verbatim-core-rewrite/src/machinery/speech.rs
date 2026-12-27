@@ -90,6 +90,12 @@ impl Span {
         Self::new(SegmentContent::Character(character.into()))
     }
 
+    /// A key of a shortcut that is one character, by its name if it has one.
+    #[must_use]
+    pub const fn shortcut_key(key: char) -> Self {
+        Self::new(SegmentContent::ShortcutKey(key))
+    }
+
     /// A phrase of Verbatim's own, such as "blank" for an empty line. `msg!`
     /// replaces this once it is built.
     #[must_use]
@@ -151,6 +157,7 @@ impl Speech {
             | SegmentContent::Column(_)
             | SegmentContent::Message(_)
             | SegmentContent::SpelledCapital(_)
+            | SegmentContent::ShortcutKey(_)
             | SegmentContent::CharacterDescription(_)
             | SegmentContent::Mark(_)
             | SegmentContent::Phrase(_)

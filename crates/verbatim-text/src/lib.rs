@@ -224,6 +224,15 @@ pub fn is_letter_mark_or_number(c: char) -> bool {
     word.contains(CodePointMapData::<GeneralCategory>::new().get(c))
 }
 
+/// Whether `c` is a letter or a decimal digit by its Unicode general category.
+/// So "ª" and an ideograph are, and "²", "①", a mark on its own and an emoji
+/// are not.
+#[must_use]
+pub fn is_letter_or_digit(c: char) -> bool {
+    let category = CodePointMapData::<GeneralCategory>::new().get(c);
+    category == GeneralCategory::DecimalNumber || GeneralCategoryGroup::Letter.contains(category)
+}
+
 /// Whether `c` is a separator by its Unicode general category: a space, a
 /// line separator or a paragraph separator.
 #[must_use]
@@ -868,6 +877,18 @@ mod tests {
         }
         for grapheme in [" ", ",", "\t", "-", "😀", ""] {
             assert!(!is_word_grapheme(grapheme), "{grapheme:?}");
+        }
+    }
+
+    #[test]
+    fn a_letter_or_a_digit_is_one_by_its_general_category() {
+        for c in ['a', 'É', '7', '٣', 'ª', 'ʰ', '中', '한', 'あ'] {
+            assert!(is_letter_or_digit(c), "{c:?}");
+        }
+        for c in [
+            '①', '²', '½', 'Ⅳ', 'Ⓐ', '\u{301}', '\u{200D}', '『', '™', '😀', '❤', '👍', ',', ' ',
+        ] {
+            assert!(!is_letter_or_digit(c), "{c:?}");
         }
     }
 

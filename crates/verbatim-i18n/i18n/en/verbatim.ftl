@@ -378,6 +378,8 @@ message-selection-removed = selection removed
 
 ## Reader messages with values in them. Wording matches NVDA's.
 
+# A capital letter said on its own, where the user has "cap" said for one.
+capital-letter = cap { $letter }
 phrase-selected = { $text } selected
 phrase-unselected = { $text } unselected
 phrase-selected-instead = { $text } selected instead

@@ -38,10 +38,13 @@ use std::ops::ControlFlow;
 use std::process::{Command, Stdio};
 
 use verbatim_audio::PcmFormat;
-use verbatim_model::{Origin, SpeechMark, TraceId, UtteranceId};
+use verbatim_config::SpellingConfig;
+use verbatim_model::{
+    KeySeq, Origin, SegmentContent, SpeechMark, TraceId, UtteranceId, UtteranceSegment,
+};
 use verbatim_speech::{
-    IndexMark, SettingId, SettingValue, SpeechItem, SpeechSequence, SynthDriver, SynthError,
-    SynthSink,
+    IndexMark, Renderer, SettingId, SettingValue, SpeechItem, SpeechSequence, SynthDriver,
+    SynthError, SynthSink,
 };
 
 /// The trace of every utterance here: no test reads it.
@@ -98,6 +101,11 @@ enum Case {
     RaisedCharacterB,
     /// The SSML of the letter B as a character, given as plain text.
     CharacterBMarkupAsText,
+    /// The grinning face emoji under the caret, as Core's renderer hands it to
+    /// the synthesizer.
+    EmojiUnderTheCaret,
+    /// The words of eSpeak NG's name for that emoji.
+    EmojiSNameAsWords,
     /// The sentence with a mark before it, one where its second half
     /// starts, as say-all's second line starts within a sentence, and one
     /// after it.
@@ -119,7 +127,7 @@ enum Case {
 }
 
 impl Case {
-    const ALL: [Self; 18] = [
+    const ALL: [Self; 20] = [
         Self::Sentence,
         Self::SentenceStoppedAtTheFirstPush,
         Self::SentenceAtRate100,
@@ -131,6 +139,8 @@ impl Case {
         Self::CharacterB,
         Self::RaisedCharacterB,
         Self::CharacterBMarkupAsText,
+        Self::EmojiUnderTheCaret,
+        Self::EmojiSNameAsWords,
         Self::SentenceWithMarks,
         Self::TwoSentences,
         Self::MarkAfterAFullStop,
@@ -192,6 +202,8 @@ impl Case {
                 synth,
                 text("<say-as interpret-as=\"characters\">B</say-as>"),
             ),
+            Self::EmojiUnderTheCaret => speak(synth, under_the_caret("😀")),
+            Self::EmojiSNameAsWords => speak(synth, text("grinning face")),
             Self::SentenceWithMarks => speak(
                 synth,
                 vec![
@@ -376,6 +388,19 @@ fn speak(synth: &mut EspeakSynth, items: Vec<SpeechItem>) -> Record {
     record
 }
 
+/// What Core's renderer makes of `character`, read under the caret.
+fn under_the_caret(character: &str) -> Vec<SpeechItem> {
+    let segment = UtteranceSegment::new(SegmentContent::Character(character.to_owned()));
+    let handed = Renderer::builtin().say(
+        UtteranceId(1).caller().expect("an id of Core's"),
+        vec![segment],
+        SpellingConfig::default(),
+        (KeySeq::new(1), TRACE),
+        None,
+    );
+    handed.into_sequence().items
+}
+
 fn new_driver() -> EspeakSynth {
     EspeakSynth::new().expect("eSpeak NG starts with its built data")
 }
@@ -512,6 +537,19 @@ fn a_character_is_spoken_in_the_spelling_mode_and_a_raised_one_raised() {
     }
 }
 
+/// An emoji under the caret is said by its whole name: in its spelling mode
+/// eSpeak NG says only the first word, "grinning".
+fn an_emoji_under_the_caret_is_said_by_its_whole_name() {
+    let emoji = spoken(Case::EmojiUnderTheCaret).samples();
+    let name = spoken(Case::EmojiSNameAsWords).samples();
+    assert!(
+        emoji == name,
+        "the emoji is {} samples and its name {}",
+        emoji.len(),
+        name.len()
+    );
+}
+
 /// A sentence with a mark where its second half starts is spoken in one
 /// synthesis, as NVDA's driver speaks it: its audio is the unmarked
 /// sentence's, sample for sample, which a synthesis divided at the mark is
@@ -600,7 +638,7 @@ fn main() -> std::process::ExitCode {
         record.write(&mut std::io::stdout().lock());
         return std::process::ExitCode::SUCCESS;
     }
-    let tests: [(&str, fn()); 11] = [
+    let tests: [(&str, fn()); 12] = [
         (
             "a_control_a_and_v_switch_no_voice",
             a_control_a_and_v_switch_no_voice,
@@ -633,6 +671,10 @@ fn main() -> std::process::ExitCode {
         (
             "a_character_is_spoken_in_the_spelling_mode_and_a_raised_one_raised",
             a_character_is_spoken_in_the_spelling_mode_and_a_raised_one_raised,
+        ),
+        (
+            "an_emoji_under_the_caret_is_said_by_its_whole_name",
+            an_emoji_under_the_caret_is_said_by_its_whole_name,
         ),
         (
             "a_sentence_with_marks_is_one_synthesis_with_each_mark_at_its_sample",

@@ -6,7 +6,8 @@ use std::rc::Rc;
 
 use verbatim_audio::Sound;
 use verbatim_config::{
-    Indication, IndicationSetting, Presentation, SoundSettings, SoundSource, Theme, ThemeOptions,
+    Indication, IndicationSetting, Presentation, SoundSettings, SoundSource, SpellingConfig, Theme,
+    ThemeOptions,
 };
 use verbatim_core_rewrite::Effect;
 use verbatim_core_shell_logic::outside::Outside as _;
@@ -118,8 +119,8 @@ const fn unmeasured(handed: verbatim_speech::Handed) -> Say {
 
 fn said(renderer: &Renderer, content: SegmentContent) -> Say {
     let segments = vec![UtteranceSegment::new(content), UtteranceSegment::text("it")];
-    let key = KeySeq::new(1);
-    unmeasured(renderer.say(CallerUtteranceId::FIRST, segments, (key, trace()), None))
+    let (spelling, said) = (SpellingConfig::default(), (KeySeq::new(1), trace()));
+    unmeasured(renderer.say(CallerUtteranceId::FIRST, segments, spelling, said, None))
 }
 
 /// The verdict on a replay that reports `done`, rendered by `with`, over a

@@ -6,7 +6,7 @@ fn pitch(offset: i32) -> SpeechItem {
     SpeechItem::Pitch(offset)
 }
 
-/// Marks and pitch changes reach the host in one `Speak`, and a sound as the
+/// Marks, pitch changes and characters reach the host in one `Speak`, and a sound as the
 /// mark of its place, which the host never sees as a sound.
 #[test]
 fn a_part_holds_its_marks_pitch_changes_and_the_places_of_its_sounds() {
@@ -16,7 +16,8 @@ fn a_part_holds_its_marks_pitch_changes_and_the_places_of_its_sounds() {
         text("one "),
         SpeechItem::Sound(sound()),
         pitch(30),
-        text("A"),
+        text("cap "),
+        SpeechItem::Character('A'),
         pitch(0),
         mark(1),
     ];
@@ -89,8 +90,9 @@ fn an_utterance_with_no_words_is_not_given_to_the_host() {
 fn a_rendered_utterance_is_spoken_as_rendered() {
     let mut bench = Bench::speaking();
     let words_said = vec![verbatim_model::UtteranceSegment::text("OK button")];
-    let handed =
-        crate::Renderer::builtin().say(cores(1), words_said, (KeySeq::new(0), TRACE), None);
+    let spelling = verbatim_config::SpellingConfig::default();
+    let at = (KeySeq::new(0), TRACE);
+    let handed = crate::Renderer::builtin().say(cores(1), words_said, spelling, at, None);
     let say = Say {
         handed,
         measured: None,
@@ -140,6 +142,31 @@ fn whole(items: Vec<SpeechItem>) -> Vec<Vec<SpeechItem>> {
     assert_eq!(bench.ends(), [(1, true)]);
     assert_eq!(bench.reducer.state.unreturned.records(), 0);
     pieces
+}
+
+/// A character counts as one of a piece's characters, and is given whole on
+/// either side of a cut.
+#[test]
+fn a_character_is_given_once_whichever_side_of_a_cut_it_is_on() {
+    let long = "b".repeat(1_000);
+    let letter = || SpeechItem::Character('C');
+    for before in [999, 1_000] {
+        let items = vec![text(&long[..before]), pitch(30), letter(), text(&long)];
+        let mut first = vec![text(&long[..before])];
+        let mut second = vec![pitch(30)];
+        let of = if before == 999 {
+            &mut first
+        } else {
+            &mut second
+        };
+        if before == 999 {
+            of.push(pitch(30));
+        }
+        of.push(letter());
+        second.push(text(&long[..1_999 - before]));
+        let pieces = whole(items);
+        assert_eq!(pieces[..2], [first, second], "{before}");
+    }
 }
 
 /// A mark, a sound or a pitch change at a cut goes with the piece after it;

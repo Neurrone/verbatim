@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use verbatim_model::synth::{RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId};
-use verbatim_settings::{ConfigValue, SpeechConfig};
+use verbatim_settings::{ConfigValue, PitchChange, SpeechConfig, SpellingConfig};
 
 use super::rig::{Did, Rig, Synthesizer, number};
 use crate::commands::Pressed;
@@ -430,4 +430,44 @@ fn core_asks_for_speech_that_keeps_its_leading_silence_where_the_file_says() {
         ..SpeechConfig::default()
     };
     Rig::starting_pooled(speech).pool_up("apply speech espeak, onecore, not trimmed");
+}
+
+/// Each thing said has the characters' settings of the synthesizer that runs:
+/// before one does, those of the first asked for, and after another is fallen
+/// back to, that one's. One with none in the file has NVDA's defaults.
+#[test]
+fn what_is_said_has_the_running_synthesizer_s_settings_for_characters() {
+    let at = |pitch| SpellingConfig {
+        capital_pitch_change: PitchChange::new(pitch),
+        ..SpellingConfig::default()
+    };
+    let of = |synth: &str, pitch| (synth.to_owned(), at(pitch));
+    let says = |rig: &mut Rig| {
+        assert_eq!(rig.does(|cx| cx.say("said")).said(), ["say said"]);
+        rig.spelling.take().expect("something was said")
+    };
+    for (espeaks, runs, expected) in [
+        (Some(20), "espeak", at(20)),
+        (Some(20), "onecore", at(10)),
+        (None, "espeak", SpellingConfig::default()),
+    ] {
+        let speech = SpeechConfig {
+            synthesizer: Some("onecore".to_owned()),
+            spelling: [of("onecore", 10)]
+                .into_iter()
+                .chain(espeaks.map(|pitch| of("espeak", pitch)))
+                .collect(),
+            ..SpeechConfig::default()
+        };
+        let mut rig = Rig::starting_pooled(speech);
+        rig.synthesizer = Synthesizer::Awaited;
+        let mut rig = rig.pool_up("apply speech onecore, espeak");
+        assert_eq!(says(&mut rig), at(10));
+        rig.step(Input::SpeechApplied {
+            request: verbatim_protocol::peer::fixtures::request(1),
+            running: running(runs, &AT_START),
+        })
+        .nothing();
+        assert_eq!(says(&mut rig), expected, "{runs}");
+    }
 }

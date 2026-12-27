@@ -16,7 +16,9 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 cmake = "0.1"
 
 [dev-dependencies]
+verbatim-config.workspace = true
 verbatim-model.workspace = true
+verbatim-speech = { workspace = true, features = ["test-support"] }
 libtest-mimic.workspace = true
 
 [lints]

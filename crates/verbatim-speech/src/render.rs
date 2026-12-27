@@ -13,7 +13,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize, Serializer};
 use verbatim_config::themes::{self, LoadedTheme};
 use verbatim_config::{
-    AudioConfig, ConfigStore, Indication, Settings, SoundSettings, SoundVolume, ThemeOptions,
+    AudioConfig, ConfigStore, Indication, Settings, SoundSettings, SoundVolume, SpellingConfig,
+    ThemeOptions,
 };
 use verbatim_i18n::{FluentLanguageLoader, Language};
 use verbatim_log::{self as log, Category};
@@ -87,6 +88,14 @@ impl Handed {
     #[must_use]
     pub fn text(&self) -> String {
         self.sequence.text()
+    }
+
+    /// What the synthesizer is given, for a test that speaks it with a real
+    /// one: only a dev-dependency turns the `test-support` feature on.
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub fn into_sequence(self) -> SpeechSequence {
+        self.sequence
     }
 }
 
@@ -276,22 +285,25 @@ impl Renderer {
     /// Core's utterance `id` of `segments`, said on `trace` while `key` was the
     /// newest key press. It waits behind what is said, as NVDA's speech does
     /// unless it is cancelled, and is no say-all's: Core's say-all speaks plain
-    /// text, which no theme gives a sound. `voice` is the synthesizer's volume
-    /// as it is said, here and below: none where no synthesizer runs, or the
-    /// running one has no volume.
+    /// text, which no theme gives a sound. Its characters are said as
+    /// `spelling` says, which is Core's to know, since it knows which
+    /// synthesizer runs. `voice` is the synthesizer's volume as it is said, here
+    /// and below: none where no synthesizer runs, or the running one has no
+    /// volume.
     #[must_use]
     pub fn say(
         &self,
         id: CallerUtteranceId,
         segments: Vec<UtteranceSegment>,
+        spelling: SpellingConfig,
         (key, trace): (KeySeq, TraceId),
         voice: Option<SoundVolume>,
     ) -> Handed {
-        self.handed(id.id(), queued(segments, trace), Some(key), voice)
+        self.handed(id.id(), queued(segments, trace), spelling, Some(key), voice)
     }
 
     /// `utterance`, which its caller does not number, caused by the key press
-    /// `key` if one caused it.
+    /// `key` if one caused it. It is an event's words, which spell nothing.
     pub fn speak(
         &mut self,
         utterance: Utterance,
@@ -299,7 +311,7 @@ impl Renderer {
         voice: Option<SoundVolume>,
     ) -> Handed {
         let id = self.mint();
-        self.handed(id, utterance, key, voice)
+        self.handed(id, utterance, SpellingConfig::default(), key, voice)
     }
 
     /// `earcon` as the theme reports it, on `trace`, its line written by `by`:
@@ -336,25 +348,29 @@ impl Renderer {
         Event { sound, words }
     }
 
-    /// The sequence of `utterance`, numbered `id`.
+    /// The sequence of `utterance`, numbered `id`, its characters said as
+    /// `spelling` says.
     pub(crate) fn flatten(
         &self,
         utterance: &Utterance,
         id: UtteranceId,
+        spelling: SpellingConfig,
         voice: Option<SoundVolume>,
     ) -> SpeechSequence {
-        self.theme.flatten(utterance, id, voice, &self.loader)
+        self.theme
+            .flatten(utterance, id, spelling, voice, &self.loader)
     }
 
     fn handed(
         &self,
         id: UtteranceId,
         utterance: Utterance,
+        spelling: SpellingConfig,
         key: Option<KeySeq>,
         voice: Option<SoundVolume>,
     ) -> Handed {
         Handed {
-            sequence: self.flatten(&utterance, id, voice),
+            sequence: self.flatten(&utterance, id, spelling, voice),
             utterance,
             key,
         }

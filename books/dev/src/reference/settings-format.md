@@ -103,7 +103,7 @@
   has its own words for a capital. A theme that does not have speech tell of
   capitals has neither. `use_spelling_functionality`, on by default, tells a
   synthesizer that has a spelling mode, which eSpeak NG alone does, that a
-  character is one.
+  letter or a digit is a character.
 - `AudioConfig`: the `[audio]` section, for the sounds Verbatim plays and the
   audio device.
   `output_device`, an `OutputDevice`, is the device that speech and sounds are

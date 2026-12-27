@@ -18,11 +18,15 @@ For the silent re-take in a live outpost: **Pending** (Claude, 2026-11-27). Afte
 
 ### Capitals when spelling
 
-NVDA by default raises the pitch of a capital letter only for a synthesizer that supports pitch commands, and gives any other no pitch change ([Speech](../nvda/speech.md), "Capitals when spelling"; `PitchCommand` in `speech/speech.py`).
+NVDA marks a capital with three settings for each synthesizer: a pitch change, 30 by default, a beep (2,000 Hz for 50 ms), off by default, and "cap" before the letter, off by default (`_getSpellingCharAddCapNotification`, `speech/speech.py` 389 to 434; `config/configSpec.py` 56 to 58).
 
-Verbatim: spelling and reading a single character speak an uppercase letter with the pitch raised by 30 and then restored, for every synthesizer; a synthesizer that cannot change pitch within one synthesis is given the change as a pitch setting between separate synthesis calls, which can leave a short pause.
+Verbatim has the pitch change and "cap" as settings for each synthesizer, with NVDA's defaults and range, and with no theme chosen "B" and "cap B" are heard as in NVDA. The theme's `capital` indication decides the rest, for every synthesizer:
 
-**Pending**: built with no recorded decision.
+- The beep is the theme's sound for a capital (1,760 Hz for 40 ms unless the theme names another), not a setting: NVDA's beep with its pitch change is a theme that reports capitals by both sound and speech.
+- A theme that reports capitals by sound alone, or not at all, has neither the pitch change nor "cap", whatever the settings say.
+- A theme's own words for a capital are said in place of "cap", at the changed pitch, whether or not "cap" is turned on.
+
+**Pending** (Claude, 2026-12-27).
 
 ### Tree views with their own check boxes
 
