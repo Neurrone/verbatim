@@ -917,15 +917,9 @@ fn exited<W: Windows<Miss = std::convert::Infallible>, D: super::Devices>(
     [commands, messages]
 }
 
-/// The folder above this test that holds the readers' executables, built
-/// first with `cargo build -p verbatim-reader-windows --bins`.
+/// The folder above this test that holds the readers' executables.
 pub(super) fn readers() -> std::path::PathBuf {
-    let test = std::env::current_exe().expect("the test's own path");
-    let folder = test
-        .ancestors()
-        .find(|folder| folder.join("verbatim-outpost-rewrite.exe").is_file())
-        .expect("the readers are built: `cargo build -p verbatim-reader-windows --bins`");
-    folder.to_path_buf()
+    crate::tests::folder_of("verbatim-outpost-rewrite.exe")
 }
 
 /// The inputs the shell gives until one is wanted, which `wanted` takes.

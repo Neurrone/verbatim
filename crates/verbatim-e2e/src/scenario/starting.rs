@@ -302,7 +302,7 @@ impl ScenarioRun {
         }
         if !remote && !verbatim_exe.is_file() {
             return Err(io::Error::other(format!(
-                "{} not found at {} (set {VERBATIM_EXE_ENV} to override its folder, or {REMOTE_ENV} if it lives on the agent's machine)",
+                "{} not found at {}: run `cargo verbatim-build` first (or set {VERBATIM_EXE_ENV} to override its folder, or {REMOTE_ENV} if it lives on the agent's machine)",
                 images.launched,
                 verbatim_exe.display()
             )));

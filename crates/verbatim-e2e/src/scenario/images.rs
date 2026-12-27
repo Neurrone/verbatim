@@ -291,7 +291,7 @@ fn copy_into_stage(source_dir: &Path, stage_dir: &Path, images: &Images) -> io::
         let source = source_dir.join(name);
         if !source.is_file() {
             return Err(io::Error::other(format!(
-                "{name} not found at {} (set {VERBATIM_EXE_ENV} to override its directory, or {REMOTE_ENV} if it lives on the agent's machine)",
+                "{name} not found at {}: `cargo verbatim-build` builds the guardian, Core, the readers and the synthesizer host (or set {VERBATIM_EXE_ENV} to override its directory, or {REMOTE_ENV} if it lives on the agent's machine)",
                 source.display()
             )));
         }

@@ -73,10 +73,7 @@ impl Rig {
     /// Speech that plays silently and records to `record`, its hosts run from
     /// where this build's executables are.
     fn start(recorder: &'static Recorder, record: Option<PathBuf>) -> Self {
-        let test = std::env::current_exe().expect("this test");
-        let mut folders = test.ancestors();
-        let built = folders.find(|folder| folder.join(SYNTH_HOST_EXE).exists());
-        let built = built.expect("the synthesizer host is built");
+        let built = crate::tests::folder_of(SYNTH_HOST_EXE);
         let port = RootPort::<ToCore>::new().expect("Core's port");
         let core = CoreInbox::new(port.inbox(), recorder);
         let pipe = crate::shell::test_pipe();
@@ -94,7 +91,7 @@ impl Rig {
         let unhooked = crate::harness::Keyboard::Unhooked;
         let plane = ControlPlane::start_on(&pipe, unhooked, Box::new(status)).expect("the plane");
         let start = SpeechStart::new(
-            built,
+            &built,
             audio_settings(&Settings::default()),
             (Audio::Silent, record),
         );

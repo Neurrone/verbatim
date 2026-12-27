@@ -5,7 +5,7 @@
 //! opened, or not, inline; a program's run watched for its exit; and a
 //! request whose window is hung refused unwritten.
 //! The readers' executables must be built first:
-//! `cargo build -p verbatim-reader-windows --bins`.
+//! `cargo verbatim-build`.
 
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;
@@ -98,7 +98,7 @@ fn readers() -> PathBuf {
         .find(|folder| folder.join("verbatim-listener-rewrite.exe").is_file())
     else {
         panic!(
-            "no verbatim-listener-rewrite.exe above {}: run `cargo build -p verbatim-reader-windows --bins` first",
+            "no verbatim-listener-rewrite.exe above {}: run `cargo verbatim-build` first",
             test.display()
         )
     };

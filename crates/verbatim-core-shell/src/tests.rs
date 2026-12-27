@@ -226,6 +226,20 @@ fn a_call_another_thread_made_first_is_logged() {
     assert_eq!(logged, ["a line"]);
 }
 
+/// The folder above this test that holds `program`, the build's own, one of
+/// those `cargo verbatim-build` builds.
+pub(crate) fn folder_of(program: &str) -> std::path::PathBuf {
+    let test = std::env::current_exe().expect("the test's own path");
+    let mut folders = test.ancestors();
+    let Some(folder) = folders.find(|folder| folder.join(program).is_file()) else {
+        panic!(
+            "no {program} above {}: run `cargo verbatim-build` first",
+            test.display()
+        )
+    };
+    folder.to_path_buf()
+}
+
 /// The time now, on the run's clock.
 pub(crate) fn now() -> Time {
     Time(verbatim_process::clock::now_us())

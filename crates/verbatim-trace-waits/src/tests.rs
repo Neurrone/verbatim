@@ -292,7 +292,7 @@ fn frame(address: u64, base: u64, path: &str) -> String {
 /// export is known, which may be another function's name. The export is of a
 /// program of ours copied without its PDB, because a system DLL on Windows
 /// on Arm is an ARM64X image, which `DbgHelp` does not load without its PDB.
-/// Run `cargo build -p verbatim-synth-host` first.
+/// Run `cargo verbatim-build` first.
 #[test]
 fn a_frame_named_only_from_an_export_says_so() {
     let _dbghelp = symbols::DBGHELP
@@ -305,7 +305,7 @@ fn a_frame_named_only_from_an_export_says_so() {
         .find(|host| host.exists())
         .unwrap_or_else(|| {
             panic!(
-                "no verbatim-synth-host.exe above {}: run `cargo build -p verbatim-synth-host` first",
+                "no verbatim-synth-host.exe above {}: run `cargo verbatim-build` first",
                 program.display()
             )
         });
