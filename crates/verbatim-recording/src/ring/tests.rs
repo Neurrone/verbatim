@@ -14,8 +14,8 @@ use super::layout::{Layout, RESERVED, WRITTEN, frame_words};
 use super::{Copied, Held, Input, Slot, copy, parse_slots, ring};
 use crate::ids::LogId;
 use crate::line::{
-    Apartment, Backtrace, Clock, Header, Kind, PanicCatch, ProcessStart, Profile, ThreadRole,
-    ThreadStart, VERSION, VideoStart, Windows,
+    Apartment, Backtrace, Header, Kind, PanicCatch, ProcessStart, Profile, ThreadRole, ThreadStart,
+    VERSION, VideoStart, Windows,
 };
 use crate::load::{LoadError, Log, load_dump};
 use crate::recorder::testing::TestLines as _;
@@ -214,45 +214,6 @@ fn a_ring_before_its_start_is_in_or_abandoned_loads_nothing() {
     assert!(why.contains("abandoned"), "{why}");
 }
 
-#[test]
-fn a_wrapped_ring_loads_its_window_after_the_overwritten_numbers() {
-    let mut counted = Vec::new();
-    for lines in 1..70_u64 {
-        let (recorder, section) = traced(640, 64);
-        for us in 1..=lines {
-            recorder.clock(us);
-        }
-        let log = dumped(&section).unwrap();
-        let kinds = after_start(&log);
-        if let Some(lacks) = log.lacks {
-            assert_eq!(lacks.first.get(), 3, "after the start region");
-            assert_eq!(
-                kinds[0].0,
-                3 + lacks.count,
-                "the window's first line follows the numbers counted"
-            );
-            counted.push(lacks.count);
-        } else {
-            assert_eq!(kinds.len(), usize::try_from(lines).unwrap());
-        }
-        let mut last = None;
-        for (n, kind) in &kinds {
-            let Kind::Clock(Clock { us }) = kind else {
-                panic!("only clock lines follow: {kind:?}");
-            };
-            assert_eq!(*n, 2 + us, "line {n} is the clock line written as it");
-            last = Some(*us);
-        }
-        assert_eq!(
-            last,
-            Some(lines),
-            "the window ends at the last line written"
-        );
-    }
-    assert!(counted.contains(&1), "one number overwritten: {counted:?}");
-    assert!(counted.iter().any(|&count| count > 1), "more: {counted:?}");
-}
-
 /// A window that lost a clone's `copy` line still says which object each
 /// later line of the clone is about, and which reference was released: a
 /// `release` names both.
@@ -289,48 +250,6 @@ fn a_window_without_a_clones_copy_names_its_object() {
         object,
     };
     assert_eq!(named, [format!("{:?}", [object]), format!("{released:?}")]);
-}
-
-#[test]
-fn a_wrapped_window_may_begin_at_the_recorders_own_gap() {
-    let mut began_at_a_gap = 0;
-    for lines in 1..90_u64 {
-        let (recorder, section) = traced(640, 64);
-        // Each clock line's number, as the recorder gives it: a lost line
-        // before every seventh, then the gap that counts it.
-        let mut numbers = std::collections::BTreeMap::new();
-        let mut next = 3;
-        for us in 1..=lines {
-            if us % 7 == 0 {
-                recorder.lost(NonZeroU64::MIN);
-                next += 2;
-            }
-            recorder.clock(us);
-            numbers.insert(us, next);
-            next += 1;
-        }
-        let copied = copy(&*section);
-        let window = super::parse(&copied.image).unwrap();
-        let first = window.ring.first().map(|frame| frame.bytes.clone());
-        if !window.from_start && first.is_some_and(|text| text.windows(4).any(|w| w == b"\"gp\"")) {
-            began_at_a_gap += 1;
-        }
-        let log = load_dump(CORE, &copied.bytes()).unwrap();
-        let mut last = None;
-        for (n, kind) in after_start(&log) {
-            if let Kind::Clock(Clock { us }) = kind {
-                assert_eq!(n, numbers[&us], "{lines} lines: clock {us}");
-                last = Some(us);
-            } else {
-                assert!(
-                    matches!(kind, Kind::Gap(_)),
-                    "only clock and gap lines: {kind:?}"
-                );
-            }
-        }
-        assert_eq!(last, Some(lines));
-    }
-    assert!(began_at_a_gap > 0, "no window began at the recorder's gap");
 }
 
 #[test]

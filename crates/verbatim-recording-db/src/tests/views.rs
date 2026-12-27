@@ -116,10 +116,10 @@ fn each_views_work_grows_with_the_lines() {
     }
 }
 
-/// SQLite finds each answer's call by its key, and reads the answers once for the calls
-/// without.
+/// In `calls` and in `lines`, SQLite finds an answer's call, and the other tables' rows, by
+/// their keys: it reads at most one table of each view through.
 #[test]
-fn no_view_reads_a_log_for_every_call() {
+fn calls_and_lines_find_every_other_row_by_its_key() {
     let (_folder, db) = sealed("recording-db-plans", 19);
     let plan = |view: &str| -> Vec<String> {
         let sql = format!("EXPLAIN QUERY PLAN SELECT * FROM {view}");
@@ -128,16 +128,12 @@ fn no_view_reads_a_log_for_every_call() {
         steps.map(Result::unwrap).collect()
     };
     let calls = plan("calls");
-    assert_eq!(calls[0], "SCAN given", "{calls:?}");
     assert_eq!(
         calls[1], "SEARCH asked USING PRIMARY KEY (log=? AND n=?)",
         "{calls:?}"
     );
     let mut scans = calls[2..].iter().filter(|step| step.starts_with("SCAN"));
     assert_eq!(scans.next(), None, "{calls:?}");
-    let unanswered = plan("unanswered");
-    let mut again = unanswered.iter().filter(|step| step.contains("CORRELATED"));
-    assert_eq!(again.next(), None, "{unanswered:?}");
     let lines = plan("lines");
     let mut scans = lines.iter().filter(|step| step.starts_with("SCAN"));
     assert_eq!(

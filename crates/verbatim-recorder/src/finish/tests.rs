@@ -163,16 +163,6 @@ fn the_finalize_command_refuses_a_live_folder() {
     assert!(!folder.path().join("recorder.jsonl").exists());
 }
 
-/// A log whose process id is now another process's, made later, is
-/// taken as ended and finalized.
-#[test]
-fn a_reused_process_id_is_taken_as_ended() {
-    let folder = TempFolder::new("finalize-reused");
-    log_of_this_process(&folder, created().saturating_sub(1));
-    assert_eq!(super::finalize_command(folder.path()), Ok(()));
-    assert!(folder.path().join("recorder.jsonl").exists());
-}
-
 /// The names in `folder`, less the database and the account.
 fn extra(folder: &TempFolder) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(folder.path())

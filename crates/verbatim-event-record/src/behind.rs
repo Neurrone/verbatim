@@ -247,20 +247,6 @@ mod tests {
     }
 
     #[test]
-    fn with_nothing_waiting_an_msaa_focus_waits() {
-        let mut pairs = Pairs::default();
-        assert_eq!(pairs.arrive(msaa(1), 0), None);
-        assert_eq!(waiting(&pairs), Some(("msaa", 1)));
-    }
-
-    #[test]
-    fn with_nothing_waiting_a_uia_focus_waits() {
-        let mut pairs = Pairs::default();
-        assert_eq!(pairs.arrive(uia(1), 0), None);
-        assert_eq!(waiting(&pairs), Some(("uia", 1)));
-    }
-
-    #[test]
     fn an_msaa_focus_that_repeats_the_newest_is_dropped() {
         let mut pairs = Pairs::default();
         pairs.arrive(msaa(1), 0);

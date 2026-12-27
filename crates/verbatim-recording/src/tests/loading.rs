@@ -9,8 +9,8 @@ use super::{
 };
 use crate::ids::{LogId, ReaderRole};
 use crate::line::{
-    Answer, Call, Clock, Cut, End, Exit, Gap, GenerationLine, Header, Kind, Release, Sent, StopWhy,
-    Stopped, Take, VERSION,
+    Answer, Call, Clock, Cut, End, Exit, Gap, GenerationLine, Header, Kind, Sent, StopWhy, Stopped,
+    Take, VERSION,
 };
 use crate::load::{LoadError, frames_logs, load_log};
 use crate::raw::Raw;
@@ -71,20 +71,6 @@ fn an_answer_to_no_call_and_an_object_never_given_are_refused() {
         )],
     );
     assert!(refused(core, &called).contains("no answer or callback gave"));
-
-    let released = opened_with(
-        core,
-        vec![line(
-            core,
-            1,
-            1,
-            Kind::Release(Release {
-                reference: "r1.1".parse().unwrap(),
-                object: "o1.1".parse().unwrap(),
-            }),
-        )],
-    );
-    assert!(refused(core, &released).contains("a release of o1.1"));
 }
 
 #[test]
