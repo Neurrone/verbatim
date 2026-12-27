@@ -6,6 +6,8 @@ Rules: [Focus in Core](../../books/dev/src/explanation/design/focus-in-core.md),
 
 ## The work
 
+- [ ] Before any other work here starts: Dickson rules on each difference from NVDA still marked **Pending** in [alerts](../parity/alerts.md), [backends](../parity/backends.md) and [changes-and-selection](../parity/changes-and-selection.md), shown to him with what each reader says (Dickson, 2026-12-27).
+
 ### Rules for corrections
 
 Built first, so that this phase's corrections for applications and UI frameworks are written once, as built-in extensions. The format and its meaning are in [the rules of extensions](../design/extension-rules.md); NVDA's corrections written in it, none of them tried in its program, are in [their own folder](../porting/rules/readme.md).

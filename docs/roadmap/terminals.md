@@ -13,6 +13,8 @@ Waiting for Dickson:
 
 ## The work
 
+- [ ] Before any other work here starts: Dickson rules on each difference from NVDA still marked **Pending** in [terminals](../parity/terminals.md), shown to him with what each reader says (Dickson, 2026-12-27).
+
 ### NVDA's terminals
 
 - [ ] Class `EnhancedLegacyWinConsole`: a legacy console with enhanced typed character support. `nvda/source/NVDAObjects/IAccessible/winConsole.py:15`. Typed characters are said at once and not held for the text to change, since a legacy console tells of new text late; without this, typing is echoed late (`nvda/source/NVDAObjects/IAccessible/winConsole.py:23`).

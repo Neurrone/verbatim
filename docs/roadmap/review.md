@@ -6,6 +6,8 @@ Rules: NVDA's behaviour in [review modes](../nvda/review-modes.md) and [speech](
 
 ## The work
 
+- [ ] Before any other work here starts: Dickson rules on each difference from NVDA still marked **Pending** in [review](../parity/review.md), shown to him with what each reader says (Dickson, 2026-12-27).
+
 ### The shared questions
 
 What NVDA's features ask of a control or a text, each question written once and used by every command that asks it. This comes before the commands below, which use most of them. A question tells of a miss and leaves what is said of it to its caller.

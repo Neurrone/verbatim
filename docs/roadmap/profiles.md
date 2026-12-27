@@ -8,6 +8,8 @@ Designs: the layering, the triggers, and a switch applied in order with speech, 
 
 ## The work
 
+- [ ] Before any other work here starts: Dickson rules on each difference from NVDA still marked **Pending** in [system](../parity/system.md) on configuration profiles, shown to him with what each reader says (Dickson, 2026-12-27).
+
 ### Own work
 
 - [x] Configuration profiles' stack in Core: the user's chosen profile, say-all's trigger and each program's on the focus ancestry, read through at each setting's read (`crates/verbatim-core-rewrite/src/machinery/settings.rs`, `stack` and `get`).

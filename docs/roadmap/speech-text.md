@@ -10,6 +10,8 @@ Waiting for Dickson: which process runs symbol processing, dictionaries and lang
 
 ## The work
 
+- [ ] Before any other work here starts: Dickson rules on each difference from NVDA still marked **Pending** in [speech-audio](../parity/speech-audio.md), shown to him with what each reader says (Dickson, 2026-12-27).
+
 ### Own work
 
 - [ ] Automatic language switching with a setting to turn it off; terminal output switches language only where the terminal reports a language per line (decided 2026-10-07).

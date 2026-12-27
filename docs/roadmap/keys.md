@@ -8,6 +8,8 @@ Decided: the integrity guard on held keys stays for standard users, since a stan
 
 ## The work
 
+- [ ] Before any other work here starts: Dickson rules on each difference from NVDA still marked **Pending** in [input](../parity/input.md), shown to him with what each reader says (Dickson, 2026-12-27).
+
 ### NVDA's keys and typing
 
 - [ ] `toggleKeyboardLayout`: Toggles between desktop and laptop keyboard layout. `nvda/source/globalCommands.py:621`. Legacy: "Laptop layout" (the layout itself; no toggle command).

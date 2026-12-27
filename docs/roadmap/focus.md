@@ -6,6 +6,8 @@ Rules: [ADR 0001](../../books/dev/src/reference/adr/0001-focus.md), [ADR 0004](.
 
 ## The work
 
+- [ ] Before any other work here starts: Dickson rules on each difference from NVDA still marked **Pending** in [focus-announcement](../parity/focus-announcement.md) and [focus-events](../parity/focus-events.md), shown to him with what each reader says (Dickson, 2026-12-27).
+
 ### One walk for an MSAA focus
 
 - [x] An MSAA focus keeps its two walks: one to find the focused state on an ancestor, only when the object itself is not focused (`crates/verbatim-core-rewrite/src/machinery/focus/candidate.rs`), and one at the focus job's turn to read what is announced. Joining them would save nothing seen: in the 20 recordings the first walk ran 26 times, found no focused ancestor each time and so refused its focus, which is read no further. Joined, each focus would also be announced from states read before its turn, and each refused one would be read in full (Claude, 2026-12-25).

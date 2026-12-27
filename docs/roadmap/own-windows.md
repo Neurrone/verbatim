@@ -6,6 +6,8 @@ Rules: [the settings design](../design/settings-owner.md) and [the parity ledger
 
 ## The work
 
+- [ ] Before any other work here starts: Dickson rules on each difference from NVDA still marked **Pending** in [system](../parity/system.md), but for those on configuration profiles, which wait for [their phase](profiles.md), shown to him with what each reader says (Dickson, 2026-12-27).
+
 ### NVDA's menu, settings and exit
 
 - [ ] `quit`: Quits NVDA!. `nvda/source/globalCommands.py:2620`. Legacy: "Starting and exiting".

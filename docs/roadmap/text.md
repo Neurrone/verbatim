@@ -6,6 +6,8 @@ Rules: [the text interface](../design/rewrite/text-interface.md) and [classic ed
 
 ## The work
 
+- [ ] Before any other work here starts: Dickson rules on each difference from NVDA still marked **Pending** in [text](../parity/text.md), shown to him with what each reader says (Dickson, 2026-12-27).
+
 ### Native lists, trees and tables
 
 - [ ] Class `ListViewWindowStyle`: the list view's window style flags. `nvda/source/NVDAObjects/IAccessible/sysListView32.py:71`.
