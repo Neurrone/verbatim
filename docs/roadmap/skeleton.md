@@ -5,7 +5,7 @@ A narrow slice that shows whether the rewrite meets its goals, and the foundatio
 ## Rules that apply
 
 - [The porting guide](../porting/readme.md) and [the state plan](../porting/state.md), before porting or shaping a record.
-- [The rewrite's design](../../books/dev/src/reference/adr/0007-the-rewrite.md) and [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md).
+- [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md).
 - [ADR 0002](../../books/dev/src/reference/adr/0002-no-screen-reader-per-outpost.md), [ADR 0003](../../books/dev/src/reference/adr/0003-readers-tell-core-asks.md) and [ADR 0006](../../books/dev/src/reference/adr/0006-one-owner-per-fact.md), as ADR 0007 amends them.
 - [The testing standard](../../books/dev/src/reference/testing.md), for every test.
 

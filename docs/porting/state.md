@@ -6,11 +6,11 @@ Part of [the porting guide](readme.md). The records the rewrite plans, process b
 
 The design principles of `CLAUDE.md` (one owner per fact, a lifecycle as one enum, a miss as a variant) apply to every record. Beside them:
 
-- A job reads and changes Core's state only through `cx.read` and `cx.change`. Only the running job writes Core's records; out of turn only the reducer writes, and only its own: tickets, timers, peer links and generations, the window verdicts (`core.verdicts`), and the queue's arrival bookkeeping, the unsent keys among them ([ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md)).
+- A job reads and changes Core's state only through `cx.read` and `cx.change`. Only the running job writes Core's records; out of turn only the reducer writes, and only its own: tickets, timers, peer links and generations, the window verdicts (`core.verdicts`), and the queue's arrival bookkeeping, the unsent keys among them ([ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), "Values that go stale across a wait").
 - An answer to a record's request, a watched event, a due and a speech mark are late results: each becomes the job it was given, at the back of the queue, and its ticket is in the record (Claude, 2026-12-05). Leaving the variant that holds the ticket removes the job too, so a job that runs is still wanted. A tell, a key and a foreground or lock change are entries, applied in turn.
 - Two monitors are the exception: the terminal monitor, which owns every terminal's model, and, from the extensions phase, an extension instance's call lane. Each is the only writer of its own state, out of turn, through its handler; jobs read it and tell it something only with `core.tell(monitor, input)`. A new monitor is a ruling of Dickson's.
 - Each owner's record puts its lifecycle outermost, and each variant holds the fields valid in it, so leaving a variant drops everything in it (Claude, 2026-12-03).
-- A request in flight lives in the variant that awaits it, as its `Ticket`, whose drop cancels the request at its peer. Who may own a request is ADR 0007's "Who owns a request"; the request's lifecycle is Core's one mechanism, in `machinery/`.
+- A request in flight lives in the variant that awaits it, as its `Ticket`, whose drop cancels the request at its peer. Who may own a request is in [Asking the readers](readers.md#who-owns-a-request); the request's lifecycle is Core's one mechanism, in `machinery/`.
 - A due's `Ticket` lives inside the variant that waits for it, made by `cx.queue_after(delay, job)`; dropping it cancels the timer, and the reducer alone judges that it fired.
 - A fact both committed and in flight keeps its in-flight version in the queue, read by predicate, as NVDA's `isPendingEvents` reads its queue; a record never keeps an observed copy beside the committed one.
 - A fact about a control of the focus ancestry is a field of one of its behaviours' facts in its ancestry entry (`Composed`): true of that control only, while it is in the ancestry. The ticket of a late result about the focused control is in the committed focus too, so the next focus cancels it.
@@ -106,7 +106,7 @@ struct Application {
   }
   enum Told { Nothing, Since(Position) }
   ```
-  The shape of `Owed` is open (ADR 0007, "Limits"); write it as `TODO(port)` until it is decided.
+  The shape of `Owed` is open; write it as `TODO(port)` until it is decided.
 - A classic progress bar: `struct Bar { reported: LastReported<Percent> }`; its value change is a queued tell whose job reads the bar at its turn.
 - The browse document, provisional until its design, its lifecycle nested so its variants do not multiply (11 nested against 48 flat):
   ```rust

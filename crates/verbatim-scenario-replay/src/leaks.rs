@@ -1,5 +1,5 @@
 //! The leak check: told what Core holds, a reader keeps those objects and no
-//! others (ADR 0007, "The invariants the whole-run checks hold"), in its table of
+//! others (one of the invariants of `verbatim_core_rewrite::sim`), in its table of
 //! the ids Core may hold and with its workers, which hold the objects
 //! themselves. An object a reader keeps for nobody is never released in the
 //! application it is of, and one it let go of while Core holds it answers nothing

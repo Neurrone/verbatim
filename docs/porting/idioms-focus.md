@@ -141,7 +141,7 @@ if committed_app != read_app {
 ### Time-window suppression
 
 - NVDA: compares `time.time()` with a remembered time to drop a repeat or treat an event as caused by NVDA's own action. `browseMode.py:2373`; `NVDAObjects/UIA/__init__.py:1641` and 2823; `NVDAObjects/UIA/VisualStudio.py:64` to 72; `appModules/soffice.py:455` and 466; `speech/speech.py:1420`; `braille/input/inputHandler.py:434`; `braille/brailleHandler.py:905`.
-- Verbatim: judge against the time NVDA takes: the tell's arrival stamp where NVDA judges on its event thread (async rule 8), `Core::now` at the job's run where NVDA judges on its main thread, and the `clock()` import in a guest. The window is a `Window<T>`, written in turn at the job's run (Claude, 2026-12-03, choosing by NVDA's thread for each check).
+- Verbatim: judge against the time NVDA takes: the tell's arrival stamp where NVDA judges on its event thread, `Core::now` at the job's run where NVDA judges on its main thread, and the `clock()` import in a guest. The window is a `Window<T>`, written in turn at the job's run (Claude, 2026-12-03, choosing by NVDA's thread for each check).
 - Trap: judging by run time where NVDA judges at arrival changes the outcome under load; a window kept in a reader and in Core is two copies.
 
 ```rust

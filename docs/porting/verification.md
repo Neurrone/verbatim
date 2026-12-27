@@ -1,6 +1,6 @@
 # Tests, scenarios and recordings
 
-Part of [the porting guide](readme.md). What a ported behaviour carries to prove it. [The testing standard](../../books/dev/src/reference/testing.md) governs every test; the decisions are [the rewrite's design](../../books/dev/src/reference/adr/0007-the-rewrite.md)'s "Verification, end to end", and their reasons ADR 0007's "Verification" and [ADR 0008](../../books/dev/src/reference/adr/0008-verification-without-recordings-of-nvda.md).
+Part of [the porting guide](readme.md). What a ported behaviour carries to prove it. [The testing standard](../../books/dev/src/reference/testing.md) governs every test; the decisions and their reasons are in [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), "Verification", and [ADR 0008](../../books/dev/src/reference/adr/0008-verification-without-recordings-of-nvda.md).
 
 ## Each layer covers one kind of fact
 
@@ -16,7 +16,7 @@ Assert each fact once, at the cheapest layer that runs the real code and can cat
 
 - Record tests beside the code, built from the record's one `fixture`, never a struct literal. Tests drive whole jobs, not their stages.
 - At least one scenario in the folder's `scenarios/` for each sequence the item changes, in [the scenario format](../../books/dev/src/explanation/design/e2e.md).
-- NVDA's speech from a live NVDA run of the scenario, taken before the expectation is written, in the batch's NVDA runs, with Verbatim not running ([the design](../../books/dev/src/reference/adr/0007-the-rewrite.md)).
+- NVDA's speech from a live NVDA run of the scenario, taken before the expectation is written, in the batch's NVDA runs, with Verbatim not running.
 - Verbatim's snapshot, its own expected speech, stored beside NVDA's. Each difference between the two is explained by a parity ledger entry, pending until Dickson approves it (CLAUDE.md, "Who decides").
 - A real-API matrix cell, supported, planned or not applicable, for every step, read, event and action the item adds, for each backend; a remote-program kind it adds gets a contract-suite case.
 - Every setting, command and key binding it reads, with NVDA's name, default, range and keys at the pinned commit, and none that nothing reads yet; a difference has its parity entry.
@@ -31,4 +31,4 @@ Assert each fact once, at the cheapest layer that runs the real code and can cat
 - A miss is a read or an action of Verbatim's that the recording has no answer for, because Verbatim's code now asks something its recorded run did not ask. If NVDA's code does not make it there, correct yours; otherwise the scenario is recorded again, as [the recording's page](../../books/dev/src/explanation/design/recording.md) says under "What a changed build is tested on". Never edit the recording, the replay or the world crate to get past it. One before step 1 fails nothing.
 - `the run stopped` gives a panic's message. If it names something the replay does not handle, report that too.
 
-A live run's checks, and what to do when one fails, are in [the design](../../books/dev/src/reference/adr/0007-the-rewrite.md); a failure is never rerun on chance.
+What a live run checks is in [the end-to-end suite](../../books/dev/src/explanation/design/e2e.md), and how to read a failure in [its guide](../../books/dev/src/how-to/e2e.md#reading-a-failure). A live run whose replay does not equal its speech shows a defect in the replay or the recording, or a timing between Verbatim's processes that the replay does not reproduce. It is investigated from the run's logs to its root cause and fixed before anything else (Claude, 2026-12-03); a failure is never rerun on chance.

@@ -4,7 +4,7 @@ Part of [the porting guide](readme.md). Where each NVDA module's behaviour lives
 
 ## The layout
 
-- Crates stay split by process and tier; the readers are split by accessibility API, as NVDA's `NVDAObjects/UIA` and `NVDAObjects/IAccessible` are ([the rewrite's design](../../books/dev/src/reference/adr/0007-the-rewrite.md), "Source organization").
+- Crates stay split by process and tier; the readers are split by accessibility API, as NVDA's `NVDAObjects/UIA` and `NVDAObjects/IAccessible` are ([ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), "How the source is organized").
 - Core's source (`crates/verbatim-core-rewrite/src`) is four folders, and a module's folder follows from the NVDA file it ports:
   - `features/`: what users meet, one `features/<area>` module per feature, named after the NVDA module it ports, with its `scenarios/`.
   - `machinery/`: NVDA's API-free core that each feature stands on (`eventHandler.py`, `api.py`, `scriptHandler.py`, `inputCore.py`: the focus record and its job, the event lists' running, command resolution and the press count), and Verbatim's own reducer, queue, kinds of job, tickets, peer and application records and held views. It holds no feature's own logic: what a control says, and what a command does, is in its feature.
@@ -21,7 +21,7 @@ Part of [the porting guide](readme.md). Where each NVDA module's behaviour lives
 
 ## The map
 
-The homes the rewrite's design and the source organization study name, and the ones that follow from the same rule (Claude, 2026-12-03, marked "rule" in the last column). An area whose phase design is still open says so; the port list places every remaining item.
+The homes ADR 0007 and the source organization study name, and the ones that follow from the same rule (Claude, 2026-12-03, marked "rule" in the last column). An area whose phase design is still open says so; the port list places every remaining item.
 
 | NVDA module | Verbatim's home | Source |
 |---|---|---|
@@ -83,4 +83,10 @@ GPL-tier feature code is written so a reviewer can hold it beside NVDA's file an
 
 ## Measuring a change
 
-A change is measured by its outside touches and its spread (the homes it touches against the files NVDA touches for the same behaviour). Outside touches, what is allowed and listed apart, what is not counted, and the limits per size are defined once, in [the design's measures](../../books/dev/src/reference/adr/0007-the-rewrite.md). A message type is a contract touch too, a reviewed decision. [Markers and the per-item record](markers.md) says where the figures are written.
+A change is measured by its outside touches and its spread (the homes it touches against the files NVDA touches for the same behaviour). Both figures were chosen in [ADR 0007](../../books/dev/src/reference/adr/0007-the-rewrite.md), "How the source is organized". Outside touches are the files an item edits outside its home, the folder its port-list entry names:
+
+- Allowed, and listed apart: the item's lines in `features.rs`; a new property's line in the property table, its parse in each backend and its matrix cells; and the contract touches, each a reviewed decision: a batch step, a message type or an extension import.
+- Not counted: its checkbox in its phase file, and the documents CLAUDE.md requires.
+- Every other one counts: none for a small feature (under 50 of NVDA's lines), at most 1 for a medium one (50 to 300) and at most 3 for a large one.
+
+[Markers and the per-item record](markers.md) says where the figures are written.
