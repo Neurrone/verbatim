@@ -285,7 +285,7 @@ impl Outside for Noting {
         Ok(MenuPosted::Taken)
     }
 
-    fn tell_dialog(&mut self, told: &ToDialog) -> Result<MenuPosted, Infallible> {
+    fn tell_dialog(&mut self, told: Box<ToDialog>) -> Result<MenuPosted, Infallible> {
         self.see(told);
         Ok(MenuPosted::Taken)
     }

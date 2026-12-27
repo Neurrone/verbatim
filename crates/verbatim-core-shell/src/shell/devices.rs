@@ -96,7 +96,7 @@ pub trait Devices {
     fn show_menu(&mut self, at: MenuAt) -> MenuPosted;
 
     /// Tells the settings dialog `told`.
-    fn tell_dialog(&mut self, told: &ToDialog) -> MenuPosted;
+    fn tell_dialog(&mut self, told: Box<ToDialog>) -> MenuPosted;
 
     /// Asks the GUI to end, its end to be waited for up to `within` by
     /// [`Devices::menu_ended`], which takes the end this gives.
@@ -116,8 +116,8 @@ impl Menu {
         Self(Recorded::new(Gui::new(menu), recorder))
     }
 
-    fn tell(&mut self, told: &ToDialog) -> MenuPosted {
-        let result = self.0.tell(told);
+    fn tell(&mut self, told: ToDialog) -> MenuPosted {
+        let result = self.0.tell(&Box::new(told));
         match result {
             Ok(answer) => answer,
             Err(never) => match never {},
@@ -377,8 +377,8 @@ impl Devices for Attached {
         self.menu.show(at)
     }
 
-    fn tell_dialog(&mut self, told: &ToDialog) -> MenuPosted {
-        self.menu.tell(told)
+    fn tell_dialog(&mut self, told: Box<ToDialog>) -> MenuPosted {
+        self.menu.tell(*told)
     }
 
     fn end_menu(&mut self, within: Duration) -> MenuEnding {
@@ -495,8 +495,8 @@ impl Devices for Detached {
         self.menu.show(at)
     }
 
-    fn tell_dialog(&mut self, told: &ToDialog) -> MenuPosted {
-        self.menu.tell(told)
+    fn tell_dialog(&mut self, told: Box<ToDialog>) -> MenuPosted {
+        self.menu.tell(*told)
     }
 
     fn end_menu(&mut self, within: Duration) -> MenuEnding {

@@ -58,7 +58,7 @@ impl MenuApi for Gui {
         Ok(posted(self.menu.show(at)))
     }
 
-    fn tell(&mut self, told: &ToDialog) -> Result<MenuPosted, Infallible> {
+    fn tell(&mut self, told: &Box<ToDialog>) -> Result<MenuPosted, Infallible> {
         Ok(posted(self.menu.tell(told.clone())))
     }
 
@@ -110,7 +110,7 @@ mod tests {
         drop(gone);
         let mut gui = Recorded::new(Gui::new(menu), memory.recorder);
         assert_eq!(gui.show(&MenuAt::Pointer), Ok(MenuPosted::Ended));
-        let told = ToDialog::Answer {
+        let told = Box::new(ToDialog::Answer {
             number: ChangeNumber(std::num::NonZeroU64::MIN),
             shown: Shown {
                 values: Vec::new(),
@@ -118,7 +118,7 @@ mod tests {
                 synthesizer: None,
             },
             problems: Vec::new(),
-        };
+        });
         assert_eq!(gui.tell(&told), Ok(MenuPosted::Ended));
         let Ok(ending) = gui.end(&Duration::from_secs(2));
         assert_eq!(gui.ended(&ending), Ok(MenuEnded::Gone));

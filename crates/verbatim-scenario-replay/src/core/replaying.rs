@@ -305,8 +305,8 @@ impl Outside for Replaying {
         self.menu.show(&at)
     }
 
-    fn tell_dialog(&mut self, told: &ToDialog) -> Result<MenuPosted, Missed> {
-        self.menu.tell(told)
+    fn tell_dialog(&mut self, told: Box<ToDialog>) -> Result<MenuPosted, Missed> {
+        self.menu.tell(&told)
     }
 
     fn ticket(&mut self, named: PeerGeneration) -> Result<LaunchTicket, Stopped> {

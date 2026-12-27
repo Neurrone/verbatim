@@ -108,8 +108,8 @@ impl MenuHandle {
     }
 
     /// Tells the settings dialog `told`.
-    pub fn tell(&self, told: ToDialog) -> Posted {
-        post(&self.sender, GuiMessage::Dialog(Box::new(told)))
+    pub fn tell(&self, told: Box<ToDialog>) -> Posted {
+        post(&self.sender, GuiMessage::Dialog(told))
     }
 
     /// Asks the GUI to shut down: its tray icon removed, its nested loops

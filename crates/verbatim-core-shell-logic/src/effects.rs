@@ -205,7 +205,7 @@ fn applied<O: Outside>(
             outside.save(*settings, keep, line);
         }
         Effect::Dialog(told) => {
-            let posted = outside.tell_dialog(&told)?;
+            let posted = outside.tell_dialog(told)?;
             outside.tell(Told::DialogTold(posted));
         }
         Effect::Log(_, decision) => tell(outside, Told::Decided(decision)),

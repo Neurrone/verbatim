@@ -89,7 +89,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         Ok(self.devices.show_menu(at))
     }
 
-    fn tell_dialog(&mut self, told: &ToDialog) -> Result<MenuPosted, Infallible> {
+    fn tell_dialog(&mut self, told: Box<ToDialog>) -> Result<MenuPosted, Infallible> {
         Ok(self.devices.tell_dialog(told))
     }
 

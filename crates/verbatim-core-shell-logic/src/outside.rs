@@ -115,7 +115,7 @@ pub trait Outside {
     /// # Errors
     ///
     /// The recording holds no such post.
-    fn tell_dialog(&mut self, told: &ToDialog) -> Result<MenuPosted, Self::Miss>;
+    fn tell_dialog(&mut self, told: Box<ToDialog>) -> Result<MenuPosted, Self::Miss>;
 
     /// The ticket of the launch an item names.
     ///

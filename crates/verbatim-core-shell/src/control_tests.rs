@@ -400,7 +400,7 @@ impl Devices for Noting {
         panic!("no test shows the menu: {at:?}");
     }
 
-    fn tell_dialog(&mut self, told: &ToDialog) -> MenuPosted {
+    fn tell_dialog(&mut self, told: Box<ToDialog>) -> MenuPosted {
         panic!("no test tells the settings dialog: {told:?}");
     }
 

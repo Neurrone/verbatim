@@ -359,7 +359,7 @@ impl MenuApi for Fake {
         Ok(MenuPosted::Taken)
     }
 
-    fn tell(&mut self, _: &ToDialog) -> Result<MenuPosted, Infallible> {
+    fn tell(&mut self, _: &Box<ToDialog>) -> Result<MenuPosted, Infallible> {
         Ok(MenuPosted::Taken)
     }
 

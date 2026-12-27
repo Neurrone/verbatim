@@ -403,7 +403,7 @@ impl Outside for Commits {
         panic!("no menu is asked for: {at:?}")
     }
 
-    fn tell_dialog(&mut self, told: &ToDialog) -> Result<MenuPosted, Infallible> {
+    fn tell_dialog(&mut self, told: Box<ToDialog>) -> Result<MenuPosted, Infallible> {
         panic!("the settings dialog is told nothing: {told:?}")
     }
 

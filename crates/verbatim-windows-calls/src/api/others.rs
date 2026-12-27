@@ -301,8 +301,9 @@ api! {
     pub trait MenuApi, calls MenuCall, kinds MenuKind, in Menu, open, over MenuObjects {
         /// Asks the GUI to pop the menu, as `at` says.
         Show => fn show(at: P<MenuAt>) -> P<MenuPosted>, acts;
-        /// Tells the settings dialog `told`.
-        Tell => fn tell(told: P<ToDialog>) -> P<MenuPosted>, acts;
+        /// Tells the settings dialog `told`, boxed so that a line of a loaded
+        /// recording stays small.
+        Tell => fn tell(told: P<Box<ToDialog>>) -> P<MenuPosted>, acts;
         /// Asks the GUI to end, its end to be waited for up to `within`
         /// from now: the end asked for, which [`MenuApi::ended`] waits on,
         /// so that no wait is made for an end not asked. A GUI already gone
