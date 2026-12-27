@@ -120,7 +120,9 @@ pub enum Integrity {
     Unreadable,
 }
 
-/// How the reducer judges that a peer lives.
+/// How the reducer judges that a peer lives. A time that came is stepped
+/// before a message that waits, so a peer can be judged dead while its answer
+/// is still unread in its pipe, an accepted limit.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(super) enum Life {
     /// It was heard from; it is probed once this comes.
@@ -650,7 +652,8 @@ impl Links {
 
     /// The generations to be told what Core holds: those whose whole window
     /// Core has stepped since it last wrote to them, and the listener once it
-    /// asked elements Core let go of.
+    /// asked elements Core let go of. A whole window, since that is the simplest
+    /// rule that leaves no reader waiting; an earlier one needs a measurement.
     pub(super) fn unacknowledged(&mut self, window: u64) -> Vec<PeerGeneration> {
         let children = self.all_mut();
         let full = children.filter_map(|child| {

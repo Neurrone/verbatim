@@ -342,7 +342,8 @@ impl<E: Debug, M: Role<E>> Crew<E, M> {
     }
 
     /// Whether it has work that a `Barrier` waits for: a job begun, or one
-    /// waiting that does more than release. A cancelled request's is none.
+    /// waiting that does more than release. A cancelled request's is none, and
+    /// an event still inside a Windows callback is not known of here.
     #[must_use]
     pub fn unfinished(&self) -> bool {
         self.posts.values().any(|post| {

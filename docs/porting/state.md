@@ -1,6 +1,6 @@
 # The state plan
 
-Part of [the porting guide](readme.md). The records the rewrite plans, process by process, with their Rust shapes, so a porter uses the planned record instead of inventing one (Claude, 2026-12-03). A planned shape changes here first, by a reviewed edit, and then in code. A built record's shape is its module's, and this page only names where it is. Every fact's owner, writers and readers are in [the fact tables](../design/rewrite/facts.md); a record added here gets its row there.
+Part of [the porting guide](readme.md). The records the rewrite plans, process by process, with their Rust shapes, so a porter uses the planned record instead of inventing one (Claude, 2026-12-03). A planned shape changes here first, by a reviewed edit, and then in code. A built record's shape is its module's, and this page only names where it is. A planned fact's owner and writers are stated here, a built one's in its record's module; a record added here states them.
 
 ## The rules
 
@@ -95,7 +95,7 @@ struct Application {
 ```
 
 - Hung windows: `enum Hung { Responding, Stalled { windows: NonEmpty<WindowHandle>, since: Instant, check: Ticket, sound: Sound } }` with `enum Sound { Owed, Played }`.
-- The terminal monitor, a record of `Core`'s beside the applications', written only by its handler. It owns every terminal's model until that terminal ends, and the focused terminal's reading state:
+- The terminal monitor, a record of `Core`'s beside the applications', written only by its handler. It owns every terminal's model until that terminal ends, the focused terminal's reading state, and the keys that reached the program with their times. Jobs tell it focus changes and a terminal's end; the reducer tells it each key as it sends or passes it.
   ```rust
   enum Reading {
       Baselining { read: Ticket, follow: Ticket },
@@ -139,8 +139,9 @@ enum Role { Leader { control: Control, muted: Muted }, Follower }   // Remote: t
 enum Control { Local, Remote }
 ```
 
+- The reducer judges whether a queued focus is below the lock screen, and so not the last queued focus, by the newest lock state told, waiting or applied, since `Lock` changes only in turn.
 - Core's own integrity level is read once at start. A program's level is read once per outpost by Core's shell and held in the program's record of whether Core serves it, which outlives the outpost; the hook view's integrity part is derived from the foreground and that record at the end of every step.
-- The mouse: `LastReported<ScreenPoint>`. The hook view: derived from Core's records after every step and published whole.
+- The mouse: `LastReported<ScreenPoint>`. The hook view: derived from Core's records, an application's `sleep` to be among them, after every step and published whole.
 
 ## Core: the queue
 
@@ -148,7 +149,7 @@ Built in [`machinery/queue.rs`](../../crates/verbatim-core-rewrite/src/machinery
 
 ## Core's process: its other reducers
 
-- The hook machine: `enum Sticky { Off, Latched, Locked }`; `enum PassThrough { Off, Next(NonZeroU32) }`.
+- The hook machine: `enum Sticky { Off, Latched, Locked }`; `enum PassThrough { Off, Next(NonZeroU32) }`. It decides a key's effect on speech as the key arrives, without input help or sleep mode, which only Core sees; that is right only while neither is built, so whichever is built first settles how the hook takes them into account.
 - The GUI: `enum Gui { Running { menu: Up, settings: Open, shell_list: ShellList, boxes: Vec<BoxId> }, ShuttingDown }`; `shell_list` is the list dialog's window and chosen row, told to Core when the user chooses.
 - The overlay: a rectangle per context.
 - The updater: `enum Updater { Waiting { next: Due }, Checking { job: JobId }, Downloading { job: JobId, version: Version }, Ready { file: PathBuf }, Failed { error: UpdateError, next: Due } }`.

@@ -388,7 +388,7 @@ Staying (Dickson, 2026-12-25) serves the first focus of an application that has 
 
 **The messages** (new kinds in Core's protocol, so each goes to Dickson, field by field, before the build):
 
-- `Instance { module, version, application }`, a standing request, is exactly one instance. After a trap or a reload Core opens a new one. It ends once: `Trapped`, `OverCompute`, `OverMemory`, `Stuck` or `Cancelled`. So a crash, a reload, a disable and the application's exit all reach the instance the same way.
+- `Instance { module, version, application }`, a standing request, is exactly one instance. After a trap or a reload Core opens a new one. It ends once: `Trapped`, `OverCompute`, `OverMemory`, `Stuck` or `Cancelled`. `Stuck` is a lane that has not returned from a cancelled call within a grace: the host judges it, by the lane's call state and its own clock, and abandons the lane. So a crash, a reload, a disable and the application's exit all reach the instance the same way.
 - `Call { instance, hook, event, args }`, a standing request. Its items are effects and wanted reads (`Wants`), and its final answer is the hook's. The host writes all that one run of the guest produces at once, so Core never acts on part of a run.
 - `Resume { call, results }` answers a `Wants`.
 

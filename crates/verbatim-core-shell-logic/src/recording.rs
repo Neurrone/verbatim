@@ -1,7 +1,8 @@
 //! Whether this Core records, in one value ([`Recording`]), and what each
 //! request and answer about it comes to, live and replayed
 //! (`books/dev/src/explanation/design/copying-the-ring.md`).
-//! Nothing here is stepped.
+//! Core's shell holds the value, on Core's thread, and only the functions here
+//! move it from one state to another. Nothing here is stepped.
 //!
 //! A start asks the guardian first, which makes the folder. Core then begins
 //! its own copying before it tells any reader, so that no reader's log holds a

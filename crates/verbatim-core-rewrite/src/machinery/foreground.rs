@@ -4,7 +4,8 @@
 //! is the one module that reaches its fields: it is judged by
 //! [`Foreground::is`], and hands out only the copies of its window's handle and
 //! server that the hook's view is derived from ([`Foreground::in_front`]), so
-//! no job keeps it.
+//! no job keeps it. It is not which window is in front: that fact is Windows',
+//! asked for when it is needed, and Core keeps no copy of it.
 
 use verbatim_model::WindowHandle;
 use verbatim_model::objects::EventIds;
