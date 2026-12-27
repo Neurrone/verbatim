@@ -24,6 +24,25 @@ fn heard(spoken: &[Spoken]) -> Vec<&Spoken> {
 /// What is heard of `spoken`: a sound by its indication, which it is and how
 /// loud, and an utterance's words, sounds and pitch where each stands.
 fn described(spoken: &Spoken) -> String {
+    describe(spoken, |_| true)
+}
+
+/// [`described`], for a comparison of two runs: without the marks, whose numbers are
+/// one run's, and with the language, where it has one. None for what is not heard.
+pub(crate) fn said(spoken: &Spoken) -> Option<String> {
+    let text = heard(std::slice::from_ref(spoken)).pop()?;
+    let text = describe(text, |item| item.get("Mark").is_none());
+    let Spoken::Say(_, content) = spoken else {
+        return Some(text);
+    };
+    match content.pointer("/Say/sequence/language") {
+        None | Some(serde_json::Value::Null) => Some(text),
+        Some(language) => Some(format!("{text}, in the language {language}")),
+    }
+}
+
+/// [`described`], of an utterance only the items that are `kept`.
+fn describe(spoken: &Spoken, kept: impl Fn(&serde_json::Value) -> bool) -> String {
     let sound = |cue: &serde_json::Value| {
         let of = |field| cue.get(field).unwrap_or(&serde_json::Value::Null);
         let (which, sound, gain) = (of("indication"), of("sound"), of("gain"));
@@ -39,7 +58,12 @@ fn described(spoken: &Spoken) -> String {
         Spoken::Say(_, content) => {
             let items = content.pointer("/Say/sequence/items");
             let items = items.and_then(serde_json::Value::as_array);
-            let items: Vec<String> = items.into_iter().flatten().map(item).collect();
+            let items: Vec<String> = items
+                .into_iter()
+                .flatten()
+                .filter(|item| kept(item))
+                .map(item)
+                .collect();
             format!("the utterance {}", items.join(", "))
         }
         Spoken::StopAll | Spoken::DropStale(_) => format!("{spoken:?}"),

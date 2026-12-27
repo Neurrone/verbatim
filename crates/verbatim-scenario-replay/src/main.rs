@@ -27,6 +27,10 @@
 //! replays the dump in `<folder>` so and fails too where the replay shows less
 //! than such a scenario asks (`DumpChecked::unshown`).
 //!
+//! `--compare <old> <new>`, which `cargo xtask recording compare` runs, says how what
+//! the recordings at two paths say differs, and fails where any do
+//! ([`verbatim_scenario_replay::compare`]). It replays nothing.
+//!
 //! `--keep <name> <folder> [--into <folder>]`, which `cargo xtask e2e <name>
 //! --keep-recording` runs, keeps the run recorded in `<folder>` as the
 //! scenario's recording where nothing refuses it
@@ -66,6 +70,7 @@ use verbatim_recording::load::Folder;
 use verbatim_scenario::files::{self, Found};
 use verbatim_scenario::scenario::Check;
 use verbatim_scenario_replay::checks::Restores;
+use verbatim_scenario_replay::compare::compare;
 use verbatim_scenario_replay::debugging::told;
 use verbatim_scenario_replay::heard::held_to;
 use verbatim_scenario_replay::keep::{Build, Candidate, awaited, no_longer_awaiting, refusals};
@@ -114,6 +119,12 @@ fn run(arguments: &[String], checks: Checks) -> Result<bool, String> {
             return Err("--check-dump takes a dump's folder".to_owned());
         };
         return Ok(dump_replayed(folder, Path::new(folder), Asks::Shown));
+    }
+    if let [first, old, new] = arguments
+        && first == "--compare"
+    {
+        let (old, new) = (Path::new(old), Path::new(new));
+        return compare(old, new, &mut std::io::stdout().lock()).map_err(|error| error.to_string());
     }
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let found = files::walk(&root).map_err(|problems| problems.join("\n"))?;
@@ -206,8 +217,8 @@ fn named<'a>(found: &'a [Found], name: &str) -> Result<&'a Found, String> {
 }
 
 /// Replays the recordings `names` names, or every scenario's, by `checks`: one
-/// here, and several [`apart()`]. Whether all passed. Of every scenario's, says how
-/// long each took, which `cargo xtask ci` shows.
+/// here, and several [`apart()`], with a total last. Whether all passed. Of every
+/// scenario's, says how long each took, which `cargo xtask ci` shows.
 fn replay_all(found: &[Found], names: &[String], checks: Checks) -> Result<bool, String> {
     let every = names.is_empty();
     let chosen = chosen(found, names)?;
@@ -217,16 +228,21 @@ fn replay_all(found: &[Found], names: &[String], checks: Checks) -> Result<bool,
     if let ([_], [recording]) = (names, chosen.replay.as_slice()) {
         return Ok(replay_one(recording, checks));
     }
-    let mut passed = true;
+    let mut unlike = 0_usize;
     replay_apart(&chosen.replay, checks, |name, ended, took| {
         print!("{}", ended.said);
-        passed &= ended.passed;
+        unlike = unlike.saturating_add(usize::from(!ended.passed));
         if every {
             let (took, limit) = (took.as_millis(), LIMIT.as_millis());
             println!("replay time: {name}: {took} ms of {limit} ms");
         }
     })?;
-    Ok(passed)
+    let (total, awaiting) = (chosen.replay.len(), chosen.awaiting.len());
+    let alike = total.saturating_sub(unlike);
+    println!(
+        "Recordings replayed: {total}. Alike: {alike}. Not: {unlike}. Scenarios awaiting a recording: {awaiting}."
+    );
+    Ok(unlike == 0)
 }
 
 /// Replays each of `recordings` by `checks`, [`apart()`], and gives `each` its name,

@@ -56,6 +56,7 @@ pub mod alone;
 mod caught;
 pub mod checks;
 mod commands;
+pub mod compare;
 pub mod core;
 pub mod debugging;
 pub mod dump;
@@ -364,6 +365,7 @@ impl Replay {
                 .get(process)
                 .is_some_and(|world| world.borrow().runs_line(place))
         });
+        let recorded = recorded.into_iter().map(|(_, spoken)| spoken).collect();
         let answered = std::mem::take(&mut self.answered);
         let (spoken_at, spoken) = self.core.spoken().into_iter().unzip();
         let judge = std::mem::take(&mut *self.judge.borrow_mut());
@@ -696,12 +698,15 @@ fn receive_of(processes: &[Rc<Process>], at: PipePlace) -> Option<(usize, &str)>
     Some((place, receive.item.text()))
 }
 
-/// What the recording's Core said, as its thread's `Say` hand-offs wrote
+/// What the recording's Core said and when, as its thread's `Say` hand-offs wrote
 /// it, in the turns the replay runs, as `runs` says by a process's index and
 /// a line's place: from a root part of Core's, what was said in the turns
 /// before it is not the replay's to say again (a dump of a run that spoke,
 /// replayed from its checkpoint, was once held to its whole window's speech).
-fn recorded_speech(processes: &[Rc<Process>], runs: impl Fn(usize, usize) -> bool) -> Vec<Spoken> {
+fn recorded_speech(
+    processes: &[Rc<Process>],
+    runs: impl Fn(usize, usize) -> bool,
+) -> Vec<(u64, Spoken)> {
     let mut spoken = Vec::new();
     for (index, process) in processes.iter().enumerate() {
         let LogId::Core { .. } = process.id else {
@@ -715,11 +720,10 @@ fn recorded_speech(processes: &[Rc<Process>], runs: impl Fn(usize, usize) -> boo
             continue;
         };
         for place in thread.lines.iter().filter(|place| runs(index, **place)) {
-            let Some(text) = process
-                .lines
-                .get(*place)
-                .and_then(|line| recording::hand_of(&line.kind))
-            else {
+            let Some(line) = process.lines.get(*place) else {
+                continue;
+            };
+            let Some(text) = recording::hand_of(&line.kind) else {
                 continue;
             };
             let Ok(sent) = serde_json::from_str::<serde_json::Value>(text) else {
@@ -727,11 +731,11 @@ fn recorded_speech(processes: &[Rc<Process>], runs: impl Fn(usize, usize) -> boo
             };
             let id = sent.pointer(world::SPOKEN);
             if let Some(id) = id.and_then(serde_json::Value::as_u64) {
-                spoken.push(Spoken::Say(id, sent));
+                spoken.push((line.t, Spoken::Say(id, sent)));
             } else if let Some(sound) = sent.pointer("/Sound/sound")
                 && !sound.is_null()
             {
-                spoken.push(Spoken::Sound(sound.clone()));
+                spoken.push((line.t, Spoken::Sound(sound.clone())));
             }
         }
     }

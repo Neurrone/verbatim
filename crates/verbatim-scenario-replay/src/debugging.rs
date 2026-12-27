@@ -26,8 +26,7 @@ use verbatim_windows_calls::api::{Call, Injected, ShellCall, route::Route};
 /// where they hold nothing.
 pub fn told<'a>(logs: impl Iterator<Item = &'a Log>) -> Vec<String> {
     let logs: Vec<&Log> = logs.collect();
-    let start = logs.iter().flat_map(|log| &log.lines);
-    let start = start.map(|line| line.line.t).min().unwrap_or(0);
+    let start = began(logs.iter().copied());
     let gathered = gathered(logs.into_iter().flat_map(happened).collect());
     if gathered.is_empty() {
         return vec!["For debugging, not compared: nothing to list.".to_owned()];
@@ -38,6 +37,12 @@ pub fn told<'a>(logs: impl Iterator<Item = &'a Log>) -> Vec<String> {
     );
     let lines = gathered.iter().map(|each| each.told(start));
     std::iter::once(heading).chain(lines).collect()
+}
+
+/// When the recording whose logs are `logs` began: its first line's time.
+pub(crate) fn began<'a>(logs: impl IntoIterator<Item = &'a Log>) -> u64 {
+    let lines = logs.into_iter().flat_map(|log| &log.lines);
+    lines.map(|line| line.line.t).min().unwrap_or(0)
 }
 
 /// The time `at`, in microseconds since 1970, as a date and a time to the second.

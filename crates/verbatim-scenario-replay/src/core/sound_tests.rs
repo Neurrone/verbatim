@@ -165,6 +165,7 @@ fn judged(it: Given, recorded: &[Given], (done, with): (&[Given], By)) -> Verdic
     world.borrow_mut().enter(thread, turns[1]);
     let processes = [Rc::clone(world.borrow().process())];
     let recorded = crate::recorded_speech(&processes, |_, _| true);
+    let recorded = recorded.into_iter().map(|(_, spoken)| spoken).collect();
     let (spoken_at, spoken) = core.spoken().into_iter().unzip();
     let judge = std::mem::take(&mut *judge.borrow_mut());
     verdict(&Replayed {

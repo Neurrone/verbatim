@@ -248,6 +248,10 @@ fn main() -> ExitCode {
         {
             replay::run("verbatim-recording-db", &args[1..])
         }
+        Some("recording") if args.get(1).is_some_and(|verb| verb == "compare") => {
+            let compare = std::iter::once("--compare".to_owned()).chain(args[2..].iter().cloned());
+            replay::run("verbatim-scenario-replay", &compare.collect::<Vec<_>>())
+        }
         Some("recording") if args.get(1).is_some_and(|verb| verb == "open") => {
             replay::run("verbatim-scenario-replay", &args[2..])
         }
@@ -326,6 +330,9 @@ fn usage() {
     );
     eprintln!(
         "  recording batches  the ten batches of UI Automation calls that the outposts made for one input each and that a remote program would have shortened most, over all the recordings given (cargo xtask recording batches <recording.sqlite or its folder>...)"
+    );
+    eprintln!(
+        "  recording compare  how what two recordings say differs, or those of the same paths in two folders, and how many are alike; it fails where any differ (cargo xtask recording compare <old> <new>)"
     );
     eprintln!(
         "  recording open  say which extra files a sealed recording has, as recording print does, and what it holds for debugging, then replay it as scenario replay does, for as long as it takes (cargo xtask recording open <recording.sqlite or its folder, or a dump's folder> [--checks]); to look inside it see books/dev/src/how-to/recordings.md"

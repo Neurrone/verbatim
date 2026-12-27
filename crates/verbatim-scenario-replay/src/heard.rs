@@ -126,7 +126,7 @@ pub fn held_to(
 }
 
 /// The token of the one run that made `markers`.
-fn token(markers: &[PlacedMarker]) -> Result<String, Unheard> {
+pub(crate) fn token(markers: &[PlacedMarker]) -> Result<String, Unheard> {
     let first = &markers.first().ok_or(Unheard::Unmarked)?.marker.run;
     match markers.iter().find(|placed| placed.marker.run != *first) {
         Some(other) => Err(Unheard::TwoRuns(first.clone(), other.marker.run.clone())),
