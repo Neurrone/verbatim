@@ -103,10 +103,10 @@
   no device that is there, the default one is played on, with no warning. It is
   read as Verbatim starts.
   `sound_volume`, a `SoundVolume`, is the sounds' volume, from 0 to 100
-  percent of how loud each is recorded, 100 by default. Speech has no volume here: each synthesizer has
-  its own, among its settings, and no volume is over both. A `sound_volume`
-  in `[theme]` is ignored without a warning, like any key no field names, and
-  the next save leaves it out.
+  percent of how loud each is recorded, 100 by default. Speech has no volume
+  here: each synthesizer has its own, among its settings, and no volume is over
+  both. A `sound_volume` in `[theme]` is ignored without a warning, like any key
+  no field names, and the next save leaves it out.
   `sound_volume_follows_voice`, off by default, is NVDA's "Volume of NVDA
   sounds follows voice volume": sounds are as loud as the running
   synthesizer's volume says, and `sound_volume` counts only while there is
