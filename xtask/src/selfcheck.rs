@@ -75,11 +75,6 @@
 //!   submodule is not checked out. A design of
 //!   work not yet built, under `docs/design/`, names what it plans, so its
 //!   symbols are not read.
-//! - A citation of a crate to be deleted: a name of a crate that the
-//!   roadmap's "Replaced and removed" list deletes, read from that list
-//!   ([`doomed_crates`]), anywhere in an added line, outside that crate's
-//!   own folder, the roadmap and the designs under
-//!   `docs/design/`, which say what their builds replace.
 //! - A hand-written `unsafe impl Send` or `unsafe impl Sync`, in any Rust
 //!   code, tests included: whether a plain owned type could carry the value
 //!   instead is the builder's answer.
@@ -101,8 +96,8 @@ use crate::docs;
 use crate::tiers;
 use crate::waits;
 
-use change::{changed_lines, diff_arguments, doomed_crates, merge_markers, read_tracked};
-use prose::{Reads, doomed_cited, doomed_detail, doomed_exempt, identifiers, prose_hits};
+use change::{changed_lines, diff_arguments, merge_markers, read_tracked};
+use prose::{Reads, identifiers, prose_hits};
 use rust::{LineFacts, comment_prose, rust_line, snapshot_line, speech_calls};
 
 /// The builder's checklist, printed at the end of every run: the classes of
@@ -117,12 +112,6 @@ pub const CHECKLIST: &[&str] = &[
     "Each test named in a brief or a document can run and pass on the code as it is.",
 ];
 
-/// The roadmap file holding the list of what the rewrite deletes.
-const ROADMAP: &str = "docs/roadmap/skeleton.md";
-
-/// The heading of that list.
-const REMOVED_HEADING: &str = "### Replaced and removed";
-
 /// The folder of the end-to-end scenarios whose expectations are read.
 const E2E_SCENARIOS: &str = "crates/verbatim-e2e/src/scenarios/";
 
@@ -133,7 +122,7 @@ const NVDA_SPEECH: &str = "nvda.txt";
 const SNAPSHOT: &str = "snapshot.txt";
 
 /// The folder of the designs of work not yet built, whose documents name
-/// the symbols they plan and the code their builds replace.
+/// the symbols they plan.
 const DESIGNS: &str = "docs/design/";
 
 /// The folder holding experiments' evidence.
@@ -184,7 +173,6 @@ enum Pattern {
     Default,
     UncapturedSpeech,
     UnknownSymbol,
-    DoomedCrate,
     UnsafeSendSync,
 }
 
@@ -217,7 +205,6 @@ impl Pattern {
             Self::Default => "default that may stand for a missing value",
             Self::UncapturedSpeech => "expected speech found in no NVDA capture",
             Self::UnknownSymbol => "backticked symbol found nowhere",
-            Self::DoomedCrate => "citation of a crate to be deleted",
             Self::UnsafeSendSync => "hand-written unsafe impl of Send or Sync",
         }
     }
@@ -260,8 +247,6 @@ struct Corpus {
     identifiers: HashSet<String>,
     /// The text of every `nvda.txt` and every file under `experiments/`.
     captures: String,
-    /// The crates the roadmap deletes.
-    doomed: Vec<String>,
 }
 
 impl Corpus {
@@ -347,9 +332,6 @@ fn hits(root: &Path, base: &str) -> Result<Vec<Hit>, String> {
 
     let mut corpus = Corpus::default();
     let mut hits = read_tracked(root, &tracked, &mut corpus)?;
-    let roadmap =
-        fs::read_to_string(root.join(ROADMAP)).map_err(|error| format!("{ROADMAP}: {error}"))?;
-    corpus.doomed = doomed_crates(&roadmap)?;
 
     let tracked: HashSet<&str> = tracked.into_iter().collect();
     let mut texts = Vec::new();
@@ -438,7 +420,6 @@ fn file_hits(
 ) -> Vec<Hit> {
     let path = Path::new(file);
     let extension = path.extension().and_then(|extension| extension.to_str());
-    let cites_doomed = !doomed_exempt(file, &corpus.doomed);
     let whole_test = waits::is_test_file(path);
     let (lines, judge): (String, Box<Judge<'_>>) = match extension {
         Some("rs") => {
@@ -457,7 +438,7 @@ fn file_hits(
                         speech_call: speech.get(index).copied().unwrap_or(false),
                         prose: prose.get(index).copied().unwrap_or(false),
                     };
-                    rust_line(raw, facts, cites_doomed, corpus)
+                    rust_line(raw, facts, corpus)
                 }),
             )
         }
@@ -468,17 +449,7 @@ fn file_hits(
             };
             (
                 docs::without_fences(text),
-                Box::new(move |_, line| {
-                    let mut found = prose_hits(line, reads, corpus);
-                    if cites_doomed {
-                        found.extend(
-                            doomed_cited(line, &corpus.doomed)
-                                .into_iter()
-                                .map(|name| (Pattern::DoomedCrate, doomed_detail(name))),
-                        );
-                    }
-                    found
-                }),
+                Box::new(move |_, line| prose_hits(line, reads, corpus)),
             )
         }
         _ if path.file_name().is_some_and(|name| name == SNAPSHOT) => (

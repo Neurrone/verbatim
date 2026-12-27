@@ -1,8 +1,6 @@
 //! The rules on a line of Rust.
 
-use super::prose::{
-    Reads, catch_all_error_arm, doomed_cited, doomed_detail, prose_hits, string_fragments,
-};
+use super::prose::{Reads, catch_all_error_arm, prose_hits, string_fragments};
 use super::{Corpus, DEFAULTS, Pattern};
 use crate::{docs, waits};
 
@@ -99,14 +97,8 @@ pub(super) fn speech_calls(text: &str) -> Vec<bool> {
     marks
 }
 
-/// The hits of one line of Rust, as `facts` describe it, read for
-/// citations of the crates to be deleted when `cites_doomed`.
-pub(super) fn rust_line(
-    raw: &str,
-    facts: LineFacts,
-    cites_doomed: bool,
-    corpus: &Corpus,
-) -> Vec<(Pattern, String)> {
+/// The hits of one line of Rust, as `facts` describe it.
+pub(super) fn rust_line(raw: &str, facts: LineFacts, corpus: &Corpus) -> Vec<(Pattern, String)> {
     let in_test = facts.in_test;
     let mut hits = Vec::new();
     let code = waits::strip_comments(raw);
@@ -123,11 +115,6 @@ pub(super) fn rust_line(
                 call.trim_matches(['.', '('])
             ),
         ));
-    }
-    if cites_doomed {
-        for name in doomed_cited(&format!("{bare} {comment}"), &corpus.doomed) {
-            hits.push((Pattern::DoomedCrate, doomed_detail(name)));
-        }
     }
     if let Some(marker) = unsafe_send_sync(&bare) {
         hits.push((

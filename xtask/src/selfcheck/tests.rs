@@ -11,7 +11,6 @@ fn corpus(files: &[&str], known: &[&str], captures: &str) -> Corpus {
         files: files.iter().map(|file| (*file).to_owned()).collect(),
         identifiers: known.iter().map(|name| (*name).to_owned()).collect(),
         captures: captures.to_owned(),
-        doomed: vec!["verbatim-gone".to_owned(), "verbatim-gone-logic".to_owned()],
     }
 }
 
@@ -199,27 +198,6 @@ fn an_arrow_in_prose_is_exact_and_one_in_code_is_not() {
 }
 
 #[test]
-fn a_citation_of_a_crate_to_be_deleted_is_a_prompt_outside_its_own_files() {
-    let corpus = corpus(&["crates/verbatim-gone/src/lib.rs"], &[], "");
-    let document = "As `crates/verbatim-gone` does.\nAs verbatim-gone-logic does.\nAs verbatim-gone-rewrite does.\n";
-    assert_eq!(
-        patterns("docs/x.md", document, &corpus),
-        [(1, Pattern::DoomedCrate), (2, Pattern::DoomedCrate)]
-    );
-    let source = "use verbatim_gone::Thing;\n";
-    assert_eq!(
-        patterns("crates/new/src/lib.rs", source, &corpus),
-        [(1, Pattern::DoomedCrate)]
-    );
-    assert_eq!(
-        patterns("crates/verbatim-gone/src/lib.rs", source, &corpus),
-        []
-    );
-    assert_eq!(patterns("docs/roadmap/skeleton.md", document, &corpus), []);
-    assert_eq!(patterns("docs/design/x.md", document, &corpus), []);
-}
-
-#[test]
 fn expected_speech_is_a_prompt_unless_a_capture_holds_it() {
     let corpus = corpus(&[], &[], "say alpha 2 of 4\n");
     let snapshot = "step 1: press downarrow\nsay alpha 2 of 4\nsay gamma 9 of 9\n";
@@ -281,21 +259,6 @@ fn the_changed_lines_are_read_from_a_diff_without_context() {
     );
 }
 
-#[test]
-fn the_crates_to_be_deleted_are_read_from_the_roadmaps_list() {
-    let roadmap = "## Phase\n\n### Replaced and removed\n\nIntro.\n\n- [ ] `crates/verbatim-old` (today's): replaced by the new one; deleted in order.\n- [ ] `crates/verbatim-a` and `crates/verbatim-a-logic`: replaced; deleted.\n- [ ] `crates/verbatim-kept`'s part (`crates/verbatim-kept/src/x.rs`): rewritten with the shells.\n- [ ] The registry (`crates/verbatim-e2e/src/registry.rs`): deleted when `crates/verbatim-e2e`'s scenarios move.\n- [ ] `crates/verbatim-ext`: replaced whole by the new design.\n\n### Next\n\n- [ ] `crates/verbatim-later`: deleted.\n";
-    assert_eq!(
-        doomed_crates(roadmap).expect("the list is there"),
-        [
-            "verbatim-old",
-            "verbatim-a",
-            "verbatim-a-logic",
-            "verbatim-ext"
-        ]
-    );
-    assert!(doomed_crates("## Nothing here\n").is_err());
-}
-
 /// The added lines are found whatever prefixes the user's git
 /// configuration gives a diff.
 #[test]
@@ -335,21 +298,6 @@ fn a_hand_written_unsafe_impl_of_send_or_sync_is_a_prompt() {
         ]
     );
     assert!(!Pattern::UnsafeSendSync.exact());
-}
-
-/// The roadmap's own list reads, and every crate it still deletes
-/// exists, so the list has not gone stale.
-#[test]
-fn the_roadmaps_list_names_only_crates_that_exist() {
-    let root = crate::workspace_root();
-    let roadmap = fs::read_to_string(root.join(ROADMAP)).expect("the roadmap");
-    let doomed = doomed_crates(&roadmap).expect("the list is there");
-    for name in &doomed {
-        assert!(
-            root.join("crates").join(name).is_dir(),
-            "{name} is listed for deletion but is gone"
-        );
-    }
 }
 
 /// The checklist is printed after the hits and the count, every item of

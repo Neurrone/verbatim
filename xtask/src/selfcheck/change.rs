@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::prose::{add_python_identifiers, identifiers};
-use super::{Corpus, EXPERIMENTS, Hit, NVDA_SPEECH, Pattern, REMOVED_HEADING, ROADMAP, is_source};
+use super::{Corpus, EXPERIMENTS, Hit, NVDA_SPEECH, Pattern, is_source};
 use crate::check;
 
 /// Reads every file of `tracked` into `corpus`, and NVDA's source's
@@ -128,71 +128,6 @@ pub(super) fn changed_lines(diff: &str) -> Changed {
         }
     }
     Changed { added, removed }
-}
-
-/// The crates the roadmap's "Replaced and removed" list deletes: each
-/// crate whose folder, `crates/<name>` and nothing below it, is a code
-/// span of an item's subject (its text before the first colon outside
-/// brackets and code spans) in an item that says it is deleted or
-/// replaced whole.
-pub(super) fn doomed_crates(roadmap: &str) -> Result<Vec<String>, String> {
-    let start = roadmap
-        .find(REMOVED_HEADING)
-        .ok_or_else(|| format!("{ROADMAP} has no {REMOVED_HEADING:?}"))?;
-    let section = &roadmap[start + REMOVED_HEADING.len()..];
-    let section = section.find("\n#").map_or(section, |end| &section[..end]);
-    let mut crates = Vec::new();
-    for line in section.lines() {
-        let Some(item) = line
-            .strip_prefix("- [ ] ")
-            .or_else(|| line.strip_prefix("- [x] "))
-        else {
-            continue;
-        };
-        if !(item.contains("delete") || item.contains("replaced whole")) {
-            continue;
-        }
-        for span in code_spans(subject(item)) {
-            if let Some(name) = span
-                .strip_prefix("crates/")
-                .or_else(|| span.strip_prefix("old/"))
-                && !name.is_empty()
-                && !name.contains('/')
-                && !crates.iter().any(|known| known == name)
-            {
-                crates.push(name.to_owned());
-            }
-        }
-    }
-    Ok(crates)
-}
-
-/// An item's subject: its text before the first `: ` outside brackets and
-/// code spans.
-fn subject(item: &str) -> &str {
-    let mut depth = 0_i32;
-    let mut in_code = false;
-    for (at, character) in item.char_indices() {
-        match character {
-            '`' => in_code = !in_code,
-            '(' if !in_code => depth += 1,
-            ')' if !in_code => depth -= 1,
-            ':' if !in_code && depth == 0 && item[at + 1..].starts_with(' ') => {
-                return &item[..at];
-            }
-            _ => {}
-        }
-    }
-    item
-}
-
-/// The code spans of one line, each the text between a run of backticks
-/// and the next run of the same length.
-fn code_spans(line: &str) -> Vec<&str> {
-    span_ranges(line)
-        .into_iter()
-        .map(|(start, end)| &line[start..end])
-        .collect()
 }
 
 /// The byte ranges of the code spans of `line`, without their backticks.

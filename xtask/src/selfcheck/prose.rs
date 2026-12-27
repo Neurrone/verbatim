@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 
 use super::change::{outside_spans, span_ranges};
-use super::{AMENDED, ASCII_ARROWS, Corpus, DESIGNS, EXTENSIONS, Pattern};
+use super::{AMENDED, ASCII_ARROWS, Corpus, EXTENSIONS, Pattern};
 use crate::docs;
 
 /// Which of the patterns that only some prose is read for a line of
@@ -79,46 +79,6 @@ pub(super) fn catch_all_error_arm(code: &str) -> Option<String> {
         }
     }
     None
-}
-
-/// Whether `file` may name the crates to be deleted: a file of one of them,
-/// the roadmap, which lists them, or a design, which
-/// says what its build replaces.
-pub(super) fn doomed_exempt(file: &str, doomed: &[String]) -> bool {
-    file.starts_with("docs/roadmap")
-        || file.starts_with(DESIGNS)
-        || doomed.iter().any(|name| {
-            crate::waits::CRATE_FOLDERS
-                .iter()
-                .any(|folder| file.starts_with(&format!("{folder}/{name}/")))
-        })
-}
-
-/// The crates of `doomed` that `text` names, as a folder, a package or a
-/// Rust path, and not as the start of a longer name.
-pub(super) fn doomed_cited<'a>(text: &str, doomed: &'a [String]) -> Vec<&'a str> {
-    let is_name =
-        |character: char| character.is_alphanumeric() || character == '_' || character == '-';
-    doomed
-        .iter()
-        .filter(|name| {
-            let snake = name.replace('-', "_");
-            [name.as_str(), snake.as_str()].iter().any(|form| {
-                text.match_indices(form).any(|(at, _)| {
-                    let before = text[..at].chars().next_back();
-                    let after = text[at + form.len()..].chars().next();
-                    !before.is_some_and(is_name) && !after.is_some_and(is_name)
-                })
-            })
-        })
-        .map(String::as_str)
-        .collect()
-}
-
-pub(super) fn doomed_detail(name: &str) -> String {
-    format!(
-        "`{name}`: the roadmap's \"Replaced and removed\" deletes it, so cite Microsoft's documentation, NVDA or the parity entry"
-    )
 }
 
 /// The literal text of each string on a line of code, cut at format

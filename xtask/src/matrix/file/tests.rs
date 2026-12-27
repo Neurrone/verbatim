@@ -84,14 +84,14 @@ fn a_cell_that_is_no_kind_of_cell_fails_the_check() {
     let broken = with_line(
         FILE,
         "  uia: supported uia::step_read",
-        "  uia: plan skeleton",
+        "  uia: plan browse",
     );
     let at = line_of(FILE, "  uia: supported uia::step_read");
     assert_eq!(
         check_with_phases(&broken),
         vec![
             format!(
-                "matrix.txt:{at}: the `uia` cell `plan skeleton` is none of `supported <module>`, `supported contract`, `planned <phase>` and `not applicable, <reason>`"
+                "matrix.txt:{at}: the `uia` cell `plan browse` is none of `supported <module>`, `supported contract`, `planned <phase>` and `not applicable, <reason>`"
             ),
             "matrix.txt: no row `step Read`".to_owned(),
         ]
@@ -103,14 +103,14 @@ fn a_cell_in_another_columns_place_fails_the_check() {
     let broken = with_line(
         FILE,
         "  uia-remote: supported contract",
-        "  msaa: planned skeleton",
+        "  msaa: planned browse",
     );
     let at = line_of(FILE, "  uia-remote: supported contract");
     assert_eq!(
         check_with_phases(&broken),
         vec![
             format!(
-                "matrix.txt:{at}: row `step Caret` has `msaa: planned skeleton` where its `uia-remote` cell goes"
+                "matrix.txt:{at}: row `step Caret` has `msaa: planned browse` where its `uia-remote` cell goes"
             ),
             "matrix.txt: no row `step Caret`".to_owned(),
         ]
@@ -347,7 +347,7 @@ fn a_planned_program_names_an_open_item_of_its_phase() {
     // No such item, and one that is done.
     for (phase, item) in [
         ("terminals", "No such item"),
-        ("skeleton", "The matrix's file, its build check"),
+        ("logging-tools", "User-facing log levels"),
     ] {
         assert_eq!(
             with_find_text_remote(&format!("planned {phase}: {item}")),

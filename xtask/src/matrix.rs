@@ -724,7 +724,7 @@ fn contract() {}
         let planned = [remote(
             "ComparePoints",
             Status::Planned {
-                phase: "skeleton".to_owned(),
+                phase: "browse".to_owned(),
                 item: None,
             },
         )];
