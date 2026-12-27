@@ -7,16 +7,16 @@
 //! is on exactly one page or in [`NO_CONTROL`], and that the settings take every
 //! value a control gives and none beyond a number's ends. That something reads
 //! the setting is for the review of a page.
-// TODO(port): the other kinds of control, a group of controls with a paragraph of
-// its own, and a synthesizer's own settings, each with the first page that has one
-// (docs/roadmap/gui.md).
+// TODO(port): the other kinds of control, and a paragraph of a group's own, each
+// with the first page that has one (docs/roadmap/gui.md).
 
 use std::borrow::Cow;
 
 use verbatim_log::Level;
+use verbatim_model::synth::SynthId;
 
 use crate::dialog::{Choice, Owner, PageId, SettingAt, Words};
-use crate::{ConfigValue, SoundVolume};
+use crate::{ConfigValue, PitchChange, SoundVolume};
 
 /// A page of the settings dialog.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,8 +28,36 @@ pub struct Page {
     /// A paragraph that introduces it, shown first and said once as the user
     /// enters the page.
     pub about: Option<Words>,
-    /// Its controls, in the order Tab reaches them.
-    pub controls: Vec<Control>,
+    /// What it holds, in the order Tab reaches it.
+    pub parts: Vec<Part>,
+}
+
+/// What stands at one place of a page.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// Controls one after another.
+    Controls(Vec<Control>),
+    /// A box around controls that belong together.
+    Group {
+        /// Its title.
+        title: Words,
+        /// Its controls, in the order Tab reaches them.
+        controls: Vec<Control>,
+    },
+    /// The settings of its own that the running synthesizer describes
+    /// ([`Shown::synthesizer`](crate::dialog::Shown::synthesizer)), each tried as it
+    /// is changed.
+    OfSynthesizer,
+}
+
+impl Page {
+    /// Every control it names itself, in the order Tab reaches them.
+    pub fn controls(&self) -> impl Iterator<Item = &Control> {
+        self.parts.iter().flat_map(|part| match part {
+            Part::Controls(controls) | Part::Group { controls, .. } => controls.as_slice(),
+            Part::OfSynthesizer => &[],
+        })
+    }
 }
 
 /// A control of a page.
@@ -74,8 +102,27 @@ pub enum Kind {
     /// One of a list that only Core knows, which it shows
     /// ([`Shown::choices`](crate::dialog::Shown::choices)).
     ListOfCore,
-    /// A number from the least to the most.
+    /// The one chosen of a list that only Core knows, by its label, which cannot be
+    /// changed here: Enter on it, or the button beside it, opens a page that can.
+    Named {
+        /// The button's label, with its mnemonic.
+        change: Words,
+        /// The page it opens.
+        enter: PageId,
+    },
+    /// A number from the least to the most, on a slider.
     Number {
+        /// The least.
+        least: i32,
+        /// The most.
+        most: i32,
+        /// How far an arrow key moves it.
+        step: i32,
+        /// How far Page Up and Page Down move it.
+        large_step: i32,
+    },
+    /// A number from the least to the most, in a field it is typed in.
+    Typed {
         /// The least.
         least: i32,
         /// The most.
@@ -106,6 +153,12 @@ impl PageId {
     #[must_use]
     pub fn general() -> Self {
         Self::own("general")
+    }
+
+    /// The Speech page.
+    #[must_use]
+    pub fn speech() -> Self {
+        Self::own("speech")
     }
 
     /// The Audio page.
@@ -180,10 +233,70 @@ fn choice<T: Copy>(
     Control::new(setting, label, Kind::Choice(options.collect()))
 }
 
-/// A number between the ends of its setting's type.
+/// A number between the ends of its setting's type, moved as NVDA's sliders are that
+/// name no steps of their own.
 fn number(setting: &str, label: &'static str, (least, most): (i16, i16)) -> Control {
     let (least, most) = (least.into(), most.into());
-    Control::new(setting, label, Kind::Number { least, most })
+    Control::new(
+        setting,
+        label,
+        Kind::Number {
+            least,
+            most,
+            step: 1,
+            large_step: 10,
+        },
+    )
+}
+
+/// The Speech page, whose controls and their order are NVDA's
+/// (`nvda/source/gui/settingsDialogs.py`, `SpeechSettingsPanel.makeSettings` and
+/// `VoiceSettingsPanel.makeSettings`). How characters are spelled is a setting of
+/// each synthesizer's, here of `running`.
+fn speech(SynthId(running): &SynthId) -> Page {
+    let synthesizer = Control::new(
+        "speech.synthesizer",
+        "speech-synthesizer-group",
+        Kind::Named {
+            change: message("speech-change-synth"),
+            enter: PageId::synthesizer(),
+        },
+    );
+    let spelling = |end: &str| format!("speech.spelling.{running}.{end}");
+    let pitch = Kind::Typed {
+        least: PitchChange::LEAST.into(),
+        most: PitchChange::MOST.into(),
+    };
+    let controls = vec![
+        check(
+            "reader.delayed_character_descriptions",
+            "speech-delayed-descriptions",
+        ),
+        Control::new(
+            &spelling("capital_pitch_change"),
+            "speech-capital-pitch-change",
+            pitch,
+        ),
+        check(&spelling("say_cap_for_capitals"), "speech-say-cap"),
+        check(
+            &spelling("use_spelling_functionality"),
+            "speech-use-spelling",
+        ),
+    ];
+    let parts = vec![
+        Part::Group {
+            title: message("speech-synthesizer-group"),
+            controls: vec![synthesizer],
+        },
+        Part::OfSynthesizer,
+        Part::Controls(controls),
+    ];
+    Page {
+        id: PageId::speech(),
+        title: message("settings-category-speech"),
+        about: None,
+        parts,
+    }
 }
 
 /// A log level and its label, in NVDA's words and order
@@ -223,15 +336,16 @@ fn more_detailed_levels() -> Question {
     }
 }
 
-/// The pages of the settings dialog, in the order of its list.
+/// The pages of the settings dialog, in the order of its list, while `running` is the
+/// synthesizer in use.
 #[must_use]
-pub fn pages() -> Vec<Page> {
+pub fn pages(running: &SynthId) -> Vec<Page> {
     vec![
         Page {
             id: PageId::general(),
             title: message("settings-category-general"),
             about: None,
-            controls: vec![
+            parts: vec![Part::Controls(vec![
                 check(
                     "general.play_start_and_exit_sounds",
                     "general-start-and-exit-sounds",
@@ -239,13 +353,14 @@ pub fn pages() -> Vec<Page> {
                 choice("log_level", "general-log-level", &Level::ALL, level)
                     .explained("general-log-level-explained")
                     .asking(more_detailed_levels()),
-            ],
+            ])],
         },
+        speech(running),
         Page {
             id: PageId::audio(),
             title: message("settings-category-audio"),
             about: Some(message("audio-about")),
-            controls: vec![
+            parts: vec![Part::Controls(vec![
                 check(FOLLOWS_VOICE, "audio-sound-volume-follows-voice"),
                 number(
                     "audio.sound_volume",
@@ -253,7 +368,7 @@ pub fn pages() -> Vec<Page> {
                     (SoundVolume::LEAST, SoundVolume::MOST),
                 )
                 .off_while(FOLLOWS_VOICE),
-            ],
+            ])],
         },
     ]
 }
@@ -267,15 +382,16 @@ pub fn select_synthesizer() -> Page {
         id: PageId::synthesizer(),
         title: message("select-synth-title"),
         about: None,
-        controls: vec![list],
+        parts: vec![Part::Controls(vec![list])],
     }
 }
 
 /// Every window made of pages, whose controls are all that shows a setting: the
-/// settings dialog's [`pages`], then [`select_synthesizer`].
+/// settings dialog's [`pages`] while `running` is the synthesizer in use, then
+/// [`select_synthesizer`].
 #[must_use]
-pub fn windows() -> Vec<Page> {
-    let mut windows = pages();
+pub fn windows(running: &SynthId) -> Vec<Page> {
+    let mut windows = pages(running);
     windows.push(select_synthesizer());
     windows
 }
@@ -296,7 +412,6 @@ pub enum Without {
 pub const NO_CONTROL: &[(&str, Without)] = {
     use Without::{Always, Until};
     const KEYBOARD: Without = Until("the Keyboard page (docs/roadmap/gui.md)");
-    const SPEECH: Without = Until("the Speech page (docs/roadmap/gui.md)");
     const DEVICE: Without = Until("the Audio page's device (docs/roadmap/gui.md)");
     const TYPING: Without = Until("typed characters and words (docs/roadmap/keys.md)");
     const SAY_ALL: Without = Until("say-all (docs/roadmap/review.md)");
@@ -317,12 +432,9 @@ pub const NO_CONTROL: &[(&str, Without)] = {
         ("uia.remote_operations", DEVELOPERS),
         ("speech.drop_stale_focus_speech", EVERYDAY),
         ("speech.trim_leading_silence", EVERYDAY),
-        ("speech.synth_settings", SPEECH),
-        ("speech.spelling.__many__.capital_pitch_change", SPEECH),
-        ("speech.spelling.__many__.say_cap_for_capitals", SPEECH),
         (
-            "speech.spelling.__many__.use_spelling_functionality",
-            SPEECH,
+            "speech.synth_settings",
+            Always("the Speech page shows them as the running synthesizer describes them"),
         ),
         ("audio.output_device", DEVICE),
         ("audio.awake_seconds", DEVICE),
@@ -333,7 +445,6 @@ pub const NO_CONTROL: &[(&str, Without)] = {
         ("reader.speak_typed_characters", TYPING),
         ("reader.speak_typed_words", TYPING),
         ("reader.follow_caret", EVERYDAY),
-        ("reader.delayed_character_descriptions", SPEECH),
         ("reader.say_all_unit", SAY_ALL),
         ("reader.keep_display_on", SAY_ALL),
         ("reader.speak_terminal_passwords", TERMINALS),

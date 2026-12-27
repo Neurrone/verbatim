@@ -130,6 +130,9 @@ impl GuiCore {
         if taken.select_closes {
             self.gui.close_dialog(ffi::DialogKind::Select);
         }
+        if taken.own_anew {
+            self.gui.rebuild_own_controls();
+        }
         self.gui.refresh_dialog();
         // An answer after a page was asked for shows the same window.
         let shown = told.last().map(|told| match told {
@@ -170,6 +173,13 @@ impl GuiCore {
     /// One that is open is focused and keeps its page, as NVDA's is
     /// (`nvda/source/gui/__init__.py`, `popupSettingsDialog`).
     fn show_settings(&self, of_core: &OfCore, page: &PageId, shown: &Shown) {
+        let Some(running) = &shown.synthesizer else {
+            log::defect!(
+                Category::Gui,
+                "Core shows the settings dialog while no synthesizer runs"
+            );
+            return;
+        };
         let action = self.lifecycle.borrow_mut().request_settings();
         match action {
             OpenSettings::Ignore => {}
@@ -179,7 +189,7 @@ impl GuiCore {
             }),
             OpenSettings::FocusExisting => self.focus_foreground(ffi::DialogKind::Settings),
             OpenSettings::Create => {
-                let pages = pages();
+                let pages = pages(&running.synthesizer);
                 of_core.dialog.borrow_mut().open(&pages, shown);
                 // Take the foreground before the dialog exists, so the
                 // process already owns it when the dialog asks for it.
@@ -238,6 +248,41 @@ impl GuiCore {
                 .dialog
                 .borrow_mut()
                 .edited(ControlAt(control), position);
+        }
+    }
+
+    /// The controls of the synthesizer's own settings, for a page that is built or
+    /// whose synthesizer changed.
+    pub(super) fn own_controls(&self) -> Vec<ffi::DialogControl> {
+        let Some(of_core) = self.of_core() else {
+            return Vec::new();
+        };
+        let dialog = of_core.dialog.borrow();
+        let controls = dialog.own_controls();
+        controls.map(|one| window::control(one, &[])).collect()
+    }
+
+    /// What each of them is to show.
+    pub(super) fn own_views(&self) -> Vec<ffi::ControlView> {
+        let of_core = self.of_core();
+        let views = of_core.map(|of_core| of_core.dialog.borrow().own_views());
+        let views = views.unwrap_or_default();
+        views.into_iter().map(window::view).collect()
+    }
+
+    /// The user moved the widget at `place` among them to `position`.
+    pub(super) fn own_edited(&self, place: usize, position: i32) {
+        if let Some(of_core) = self.of_core() {
+            let said = of_core.dialog.borrow_mut().tried(place, position);
+            of_core.say(said);
+        }
+    }
+
+    /// The user asks for the page that `control` opens.
+    pub(super) fn dialog_entered(&self, control: usize) {
+        if let Some(of_core) = self.of_core() {
+            let said = of_core.dialog.borrow().enters(ControlAt(control));
+            of_core.say(said);
         }
     }
 
@@ -333,6 +378,8 @@ mod tests {
     use verbatim_config::ConfigValue;
     use verbatim_config::dialog::{Change, ChangeNumber, Problem, SettingAt};
 
+    use verbatim_model::synth::{RunningSynth, SynthId};
+
     use super::*;
     use crate::dialog::Asker;
     use crate::gui_thread::GuiThread;
@@ -354,6 +401,15 @@ mod tests {
         (gui, heard)
     }
 
+    /// A synthesizer that runs and has no settings.
+    fn espeak() -> RunningSynth {
+        RunningSynth {
+            synthesizer: SynthId::new("espeak"),
+            settings: Vec::new(),
+            values: Vec::new(),
+        }
+    }
+
     /// Core is sent a keep only once the question before it is answered, which with
     /// no window is No, and OK is pressed again for a level chosen while a keep was
     /// out.
@@ -368,7 +424,10 @@ mod tests {
         let Menu::OfCore(of_core) = &gui.menu else {
             panic!("it runs for Core");
         };
-        of_core.dialog.borrow_mut().open(&pages(), &shown);
+        of_core
+            .dialog
+            .borrow_mut()
+            .open(&pages(&SynthId::new("espeak")), &shown);
         // The General page's sounds and its log level, at debug.
         let (sounds, level) = (0, 1);
         let kept = || match heard.try_recv() {
@@ -412,7 +471,7 @@ mod tests {
             shown: Shown {
                 values: Vec::new(),
                 choices: Vec::new(),
-                synthesizer: None,
+                synthesizer: Some(espeak()),
             },
         };
         assert_eq!(gui.dialog_told(&[shows]), []);
@@ -429,7 +488,7 @@ mod tests {
         let shown = Shown {
             values: Vec::new(),
             choices: Vec::new(),
-            synthesizer: None,
+            synthesizer: Some(espeak()),
         };
         let failed = ToDialog::Answer {
             number: ChangeNumber(NonZeroU64::MIN),

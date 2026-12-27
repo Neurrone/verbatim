@@ -170,7 +170,30 @@ pub(crate) mod ffi {
         title: String,
         /// The paragraph that introduces it, or empty.
         about: String,
-        /// Its controls, in the order Tab reaches them.
+        /// What it holds, in the order Tab reaches it.
+        parts: Vec<DialogPart>,
+    }
+
+    /// What a part of a page is.
+    #[derive(Debug)]
+    #[repr(u8)]
+    enum PartKind {
+        /// Controls one after another.
+        Controls,
+        /// Controls in a box with a title.
+        Group,
+        /// The place of the synthesizer's own settings, whose controls
+        /// `own_controls` gives.
+        OfSynthesizer,
+    }
+
+    /// A part of a page.
+    struct DialogPart {
+        /// What it is.
+        kind: PartKind,
+        /// A group's title, or empty.
+        title: String,
+        /// Its controls.
         controls: Vec<DialogControl>,
     }
 
@@ -180,16 +203,22 @@ pub(crate) mod ffi {
         kind: ControlKind,
         /// Its label, with its mnemonic.
         label: String,
-        /// Its accessible name, for a check box, which has no separate label.
+        /// Its accessible name, for one that has no separate label.
         name: String,
         /// What changing it does, or empty.
         explains: String,
-        /// A combo box's options.
+        /// A combo box's options, or what a field that names one of them can name.
         options: Vec<String>,
-        /// A slider's least value.
+        /// The label of the button beside such a field, with its mnemonic, or empty.
+        button: String,
+        /// A number's least value.
         least: i32,
-        /// A slider's greatest value.
+        /// A number's greatest value.
         most: i32,
+        /// A slider's arrow-key step.
+        step: i32,
+        /// A slider's Page Up and Page Down step.
+        large_step: i32,
     }
 
     /// What a control of the settings dialog is to show.
@@ -516,6 +545,10 @@ pub(crate) mod ffi {
         Choice,
         /// A check box.
         Toggle,
+        /// A read-only field that names what is chosen, and a button beside it.
+        Named,
+        /// A field a number is typed in.
+        Typed,
     }
 
     /// One generated setting control. Which fields apply depends on
@@ -710,6 +743,14 @@ pub(crate) mod ffi {
         /// The user moved the widget of the settings dialog's `control` to
         /// `position`.
         fn dialog_edited(self: &GuiCore, control: usize, position: i32);
+        /// The user asks for the page the settings dialog's `control` opens.
+        fn dialog_entered(self: &GuiCore, control: usize);
+        /// The controls of the running synthesizer's own settings.
+        fn own_controls(self: &GuiCore) -> Vec<DialogControl>;
+        /// What each of them is to show; none once the dialog's state has ended.
+        fn own_views(self: &GuiCore) -> Vec<ControlView>;
+        /// The user moved the widget of the one at `place` to `position`.
+        fn own_edited(self: &GuiCore, place: usize, position: i32);
         /// One of the settings dialog's buttons was activated.
         fn dialog_button(self: &GuiCore, button: DialogButton);
         /// What Select Synthesizer is to show.
@@ -880,6 +921,10 @@ pub(crate) mod ffi {
         /// and those of Select Synthesizer what `select_view` does, touching only
         /// those that differ. Nothing happens for one that is not open.
         unsafe fn refresh_dialog();
+        /// Has the settings dialog make the controls of the synthesizer's own
+        /// settings anew from `own_controls`, with the focus on the first where it
+        /// was on one of them. Nothing happens where their page is not built.
+        unsafe fn rebuild_own_controls();
         /// Focuses the settings dialog's list of categories. Nothing happens
         /// when it is not open.
         unsafe fn focus_categories();

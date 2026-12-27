@@ -155,7 +155,7 @@ fn a_window_opened_again_in_a_switch_waits_for_it() {
 #[test]
 fn both_windows_wait_each_for_its_own_answer() {
     let mut dialog = open();
-    dialog.open(&pages(), &shown("espeak", true));
+    dialog.open(&pages(&SynthId::new("espeak")), &shown("espeak", true));
     dialog.select_edited(1);
     let switch = chooses(dialog.select_ok(), "onecore");
     let Some(Asked::Keep(FromDialog::Change { number, .. })) = dialog.ok() else {
@@ -166,7 +166,7 @@ fn both_windows_wait_each_for_its_own_answer() {
     let taken = dialog.take(&[answer(number, shown("onecore", false), &[])]);
     assert_eq!((taken.next, taken.select_closes), (Next::Close, false));
     assert_eq!(dialog.select_view(), Some(view(1, true)));
-    dialog.open(&pages(), &shown("onecore", false));
+    dialog.open(&pages(&SynthId::new("espeak")), &shown("onecore", false));
     assert_eq!(dialog.cancel(), Some(FromDialog::Cancel));
     let taken = dialog.take(&[answer(switch, shown("onecore", true), &[])]);
     assert_eq!((taken.next, taken.select_closes), (Next::Stay, true));

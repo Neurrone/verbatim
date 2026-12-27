@@ -31,6 +31,7 @@
 #include <wx/evtloop.h>
 #include <wx/filedlg.h>
 #include <wx/listctrl.h>
+#include <wx/spinctrl.h>
 #include <wx/taskbar.h>
 #include <wx/textdlg.h>
 #include <wx/treectrl.h>
@@ -43,6 +44,7 @@
 #include <cstdint>
 #include <cwchar>
 #include <exception>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -1444,6 +1446,21 @@ private:
     }
 };
 
+// A read-only field of one line that Tab reaches, for a name the user can read
+// but not type. It is multi-line to Windows, as NVDA's is (settingsDialogs.py,
+// SpeechSettingsPanel.makeSettings, ExpandoTextCtrl), so that no reader takes it
+// for the dialog's own text (ShownText).
+class NameField : public wxTextCtrl {
+public:
+    explicit NameField(wxWindow* parent)
+        : wxTextCtrl(parent, wxID_ANY, wxString(), wxDefaultPosition,
+                     wxSize(parent->FromDIP(250), -1),
+                     wxTE_MULTILINE | wxTE_READONLY | wxTE_NO_VSCROLL) {
+        const int height = GetSizeFromTextSize(-1, GetCharHeight()).GetHeight();
+        SetMinSize(wxSize(FromDIP(250), height));
+    }
+};
+
 // The settings dialog of Core's settings. Its pages are data Rust gives
 // (crates/verbatim-settings/src/pages.rs), and Rust holds each control's
 // state: a widget tells of a change, and then shows what Rust says.
@@ -1454,7 +1471,9 @@ public:
         std::size_t first = 0;
         for (const DialogPage& page : pages_) {
             first_controls_.push_back(first);
-            first += page.controls.size();
+            for (const DialogPart& part : page.parts) {
+                first += part.controls.size();
+            }
         }
         widgets_.resize(first);
         Start(model.first, model.focus_page);
@@ -1466,10 +1485,56 @@ public:
     // Has each widget that is built show what Rust says, touching only what
     // differs, so that a focused one is not announced again.
     void Refresh() {
-        const rust::Vec<ControlView> views = g_shell->core.dialog_views();
-        // None once the dialog's state has ended.
-        for (std::size_t index = 0; index < views.size() && index < widgets_.size(); ++index) {
-            wxWindow* widget = widgets_[index];
+        ShowViews(widgets_, g_shell->core.dialog_views());
+        if (own_ != nullptr) {
+            ShowViews(own_widgets_, g_shell->core.own_views());
+        }
+    }
+
+    // Another synthesizer runs: makes the controls of its own settings in place of
+    // the old one's, with the focus on the first where it was on one of those. No
+    // other control is touched.
+    void RebuildOwn() {
+        if (own_ == nullptr) {
+            return;
+        }
+        wxPanel* const old = own_;
+        wxWindow* const focus = wxWindow::FindFocus();
+        const bool had_focus = focus != nullptr && old->IsDescendant(focus);
+        // What an activation of the dialog restores the focus to.
+        const bool had_last = m_winLastFocused && old->IsDescendant(m_winLastFocused);
+        wxWindow* const page = old->GetParent();
+        // From here the old controls' events, which one that closes may still
+        // send, are not heard.
+        BuildOwn(page);
+        page->GetSizer()->Replace(old, own_);
+        own_->MoveAfterInTabOrder(old);
+        Refresh();
+        wxWindow* first = own_widgets_.empty() ? list() : own_widgets_.front();
+        if (had_focus) {
+            first->SetFocus();
+        } else if (had_last) {
+            WXSetPendingFocus(first);
+        }
+        old->Destroy();
+        page->Layout();
+    }
+
+private:
+    using OnEdit = std::function<void(std::int32_t)>;
+
+    // A field that names what is chosen, with what it can name.
+    struct Named {
+        wxTextCtrl* field;
+        wxButton* button;
+        std::vector<wxString> names;
+    };
+
+    // Has each of `widgets` that is built show its view.
+    void ShowViews(const std::vector<wxWindow*>& widgets, const rust::Vec<ControlView>& views) {
+        // No views once the dialog's state has ended.
+        for (std::size_t index = 0; index < views.size() && index < widgets.size(); ++index) {
+            wxWindow* widget = widgets[index];
             const ControlView& view = views[index];
             if (widget == nullptr) {
                 continue;
@@ -1483,7 +1548,6 @@ public:
         }
     }
 
-private:
     static std::vector<Category> Categories(const PagesDialog& model) {
         std::vector<Category> categories;
         for (const DialogPage& page : model.pages) {
@@ -1492,7 +1556,7 @@ private:
         return categories;
     }
 
-    static void Show(wxWindow* widget, std::int32_t position) {
+    void Show(wxWindow* widget, std::int32_t position) const {
         if (auto* check = dynamic_cast<wxCheckBox*>(widget)) {
             if (check->GetValue() != (position != 0)) {
                 check->SetValue(position != 0);
@@ -1505,14 +1569,33 @@ private:
             if (slider->GetValue() != position) {
                 slider->SetValue(position);
             }
+        } else if (auto* typed = dynamic_cast<wxSpinCtrl*>(widget)) {
+            if (typed->GetValue() != position) {
+                typed->SetValue(position);
+            }
+        } else if (const Named* named = NamedOf(widget)) {
+            const auto place = static_cast<std::size_t>(position);
+            if (place < named->names.size() && named->field->GetValue() != named->names[place]) {
+                named->field->ChangeValue(named->names[place]);
+            }
         }
     }
 
-    // A page's kinds of control are a check box, a choice and a number. A
-    // group, which no page has yet, is a wxStaticBox with a Described of
-    // its paragraph, and its controls and the shown text are children of the
-    // box, not of the page: only so do both readers say the paragraph once as
-    // the focus enters the group.
+    // The naming field that `window` is, or whose button it is.
+    const Named* NamedOf(const wxWindow* window) const {
+        for (const Named& named : named_) {
+            if (window == named.field || window == named.button) {
+                return &named;
+            }
+        }
+        return nullptr;
+    }
+
+    // A group's controls are children of its box, not of the page, as NVDA's
+    // are. One with a paragraph of its own, which no page has yet, is a
+    // wxStaticBox with a Described of it, and the shown text is a child of the
+    // box too: only so do both readers say the paragraph once as the focus enters
+    // the group.
     wxPanel* BuildPage(std::size_t index, wxWindow* parent) override {
         const DialogPage& page = pages_[index];
         auto* panel = new wxPanel(parent);
@@ -1522,60 +1605,163 @@ private:
         const wxString about = Text(page.about);
         panel->SetAccessible(new Described(panel, about, Described::What::Page));
         auto* sizer = new wxBoxSizer(wxVERTICAL);
+        panel->SetSizer(sizer);
         if (!about.empty()) {
             sizer->Add(new ShownText(panel, about), 0, wxEXPAND | wxALL, 3);
         }
-        for (std::size_t place = 0; place < page.controls.size(); ++place) {
-            const DialogControl& control = page.controls[place];
-            const std::size_t at = first_controls_[index] + place;
-            const wxString explains = Text(control.explains);
-            widgets_[at] = Build(panel, sizer, at, control, explains);
-            if (!explains.empty()) {
-                sizer->Add(new ShownText(panel, explains), 0, wxEXPAND | wxALL, 3);
+        std::size_t at = first_controls_[index];
+        for (const DialogPart& part : page.parts) {
+            if (part.kind == PartKind::OfSynthesizer) {
+                BuildOwn(panel);
+                sizer->Add(own_, 0, wxEXPAND);
+                continue;
+            }
+            wxWindow* holder = panel;
+            wxSizer* held = sizer;
+            if (part.kind == PartKind::Group) {
+                auto* group = new wxStaticBoxSizer(wxVERTICAL, panel, Text(part.title));
+                sizer->Add(group, 0, wxEXPAND | wxALL, 5);
+                holder = group->GetStaticBox();
+                held = group;
+            }
+            for (const DialogControl& control : part.controls) {
+                widgets_[at] = BuildWithText(holder, held, control, at);
+                ++at;
             }
         }
-        panel->SetSizer(sizer);
         Refresh();
         return panel;
     }
 
-    wxWindow* Build(wxPanel* panel, wxBoxSizer* sizer, std::size_t at,
-                    const DialogControl& control, const wxString& explains) {
+    // Builds the page's `control` at `at` among all, and what explains it.
+    wxWindow* BuildWithText(wxWindow* parent, wxSizer* sizer, const DialogControl& control,
+                            std::size_t at) {
+        if (control.kind == ControlKind::Named) {
+            return BuildNamed(parent, sizer, control, at);
+        }
+        wxWindow* widget = Build(parent, sizer, control,
+                                 [this, at](std::int32_t position) { Edited(at, position); });
+        if (!control.explains.empty()) {
+            sizer->Add(new ShownText(parent, Text(control.explains)), 0, wxEXPAND | wxALL, 3);
+        }
+        return widget;
+    }
+
+    // Makes the controls of the synthesizer's own settings, in a panel that is
+    // replaced whole.
+    void BuildOwn(wxWindow* parent) {
+        auto* panel = new wxPanel(parent);
+        auto* sizer = new wxBoxSizer(wxVERTICAL);
+        panel->SetSizer(sizer);
+        own_ = panel;
+        own_widgets_.clear();
+        const rust::Vec<DialogControl> controls = g_shell->core.own_controls();
+        for (std::size_t place = 0; place < controls.size(); ++place) {
+            const OnEdit edited = [this, panel, place](std::int32_t position) {
+                if (panel == own_) {
+                    g_shell->core.own_edited(place, position);
+                    Refresh();
+                }
+            };
+            own_widgets_.push_back(Build(panel, sizer, controls[place], edited));
+        }
+    }
+
+    // A read-only field that names what is chosen, and beside it the button that
+    // opens where it is changed.
+    wxWindow* BuildNamed(wxWindow* parent, wxSizer* sizer, const DialogControl& control,
+                         std::size_t at) {
+        auto* row = new wxBoxSizer(wxHORIZONTAL);
+        auto* field = new NameField(parent);
+        field->SetName(Text(control.name));
+        auto* button = new wxButton(parent, wxID_ANY, Text(control.button));
+        row->Add(field, 1, wxALL, 5);
+        row->Add(button, 0, wxALL, 5);
+        sizer->Add(row, 0, wxEXPAND);
+        button->Bind(wxEVT_BUTTON,
+                     [at](wxCommandEvent&) { g_shell->core.dialog_entered(at); });
+        Named named{field, button, {}};
+        for (const rust::String& name : control.options) {
+            named.names.push_back(Text(name));
+        }
+        named_.push_back(std::move(named));
+        return field;
+    }
+
+    wxWindow* Build(wxWindow* parent, wxSizer* sizer, const DialogControl& control,
+                    const OnEdit& edited) {
+        const wxString explains = Text(control.explains);
         if (control.kind == ControlKind::Toggle) {
-            auto* check = new wxCheckBox(panel, wxID_ANY, Text(control.label));
+            auto* check = new wxCheckBox(parent, wxID_ANY, Text(control.label));
             // A check box has no separate label to be named by; without
             // a name it is announced by wxWidgets' default, "check".
             check->SetName(Text(control.name));
             check->SetAccessible(new Described(check, explains, Described::What::Control));
             sizer->Add(check, 0, wxALL, 3);
-            check->Bind(wxEVT_CHECKBOX, [this, at](wxCommandEvent& event) {
-                Edited(at, event.IsChecked() ? 1 : 0);
+            check->Bind(wxEVT_CHECKBOX, [edited](wxCommandEvent& event) {
+                edited(event.IsChecked() ? 1 : 0);
             });
             return check;
         }
-        sizer->Add(new wxStaticText(panel, wxID_ANY, Text(control.label)), 0, wxLEFT | wxTOP, 3);
+        sizer->Add(new wxStaticText(parent, wxID_ANY, Text(control.label)), 0, wxLEFT | wxTOP, 3);
         if (control.kind == ControlKind::Choice) {
-            auto* choice = new wxChoice(panel, wxID_ANY);
+            auto* choice = new wxChoice(parent, wxID_ANY);
             SetChoice(choice, control.options, -1);
+            // Thawing does not resize it to what it was filled with.
+            choice->SetSize(choice->GetSize());
             choice->SetAccessible(new Described(choice, explains, Described::What::Control));
             sizer->Add(choice, 0, wxEXPAND | wxALL, 3);
-            choice->Bind(wxEVT_CHOICE, [this, at](wxCommandEvent& event) {
-                Edited(at, event.GetSelection());
-            });
+            choice->Bind(wxEVT_CHOICE,
+                         [edited](wxCommandEvent& event) { edited(event.GetSelection()); });
             return choice;
         }
         if (control.kind == ControlKind::Slider) {
-            auto* slider = new RisingSlider(panel, control.least, control.most);
+            auto* slider = new RisingSlider(parent, control.least, control.most);
+            slider->SetLineSize(control.step);
+            slider->SetPageSize(control.large_step);
             slider->SetAccessible(new SliderPositionAccessible(slider, explains));
             sizer->Add(slider, 0, wxEXPAND | wxALL, 3);
-            slider->Bind(wxEVT_SLIDER, [this, at, slider](wxCommandEvent&) {
-                Edited(at, slider->GetValue());
-            });
+            slider->Bind(wxEVT_SLIDER,
+                         [edited, slider](wxCommandEvent&) { edited(slider->GetValue()); });
             return slider;
+        }
+        if (control.kind == ControlKind::Typed) {
+            auto* typed = new wxSpinCtrl(parent, wxID_ANY);
+            typed->SetRange(control.least, control.most);
+            sizer->Add(typed, 0, wxALL, 3);
+            // All of it is selected as the focus comes, so that typing replaces it,
+            // as in NVDA's (nvdaControls.py, SelectOnFocusSpinCtrl).
+            typed->Bind(wxEVT_SET_FOCUS, [typed](wxFocusEvent& event) {
+                typed->SetSelection(-1, -1);
+                event.Skip();
+            });
+            typed->Bind(wxEVT_SPINCTRL,
+                        [edited](wxSpinEvent& event) { edited(event.GetPosition()); });
+            return typed;
         }
         // Rust names no other kind: a logic bug, which must not leave
         // Verbatim running.
         std::abort();
+    }
+
+    // Enter on the field that names the synthesizer presses its button, as
+    // NVDA's does (settingsDialogs.py, _enterTriggersOnChangeSynth).
+    SettingsFocus FocusInPages(const wxWindow* focus) const override {
+        const Named* named = NamedOf(focus);
+        if (named == nullptr) {
+            return SettingsFocus::Other;
+        }
+        return focus == named->button ? SettingsFocus::ChangeSynthesizer
+                                      : SettingsFocus::SynthesizerName;
+    }
+
+    bool ActInPages(SettingsKeyAction action) override {
+        const Named* named = NamedOf(wxWindow::FindFocus());
+        if (action != SettingsKeyAction::ChangeSynthesizer || named == nullptr) {
+            return false;
+        }
+        ClickButton(named->button);
+        return true;
     }
 
     // One control's value can make another unavailable.
@@ -1592,6 +1778,11 @@ private:
     // Each control's widget, by its place among all the pages', once its page
     // is built.
     std::vector<wxWindow*> widgets_;
+    std::vector<Named> named_;
+    // The panel of the synthesizer's own settings once their page is built, and
+    // each one's widget.
+    wxPanel* own_ = nullptr;
+    std::vector<wxWindow*> own_widgets_;
 };
 
 // Select Synthesizer: one list, whose state Rust holds as it does the settings
@@ -2105,6 +2296,12 @@ void refresh_dialog() {
     }
     if (g_shell != nullptr && g_shell->select != nullptr) {
         g_shell->select->Refresh();
+    }
+}
+
+void rebuild_own_controls() {
+    if (auto* window = OpenSettings<PagesDialogWindow>()) {
+        window->RebuildOwn();
     }
 }
 

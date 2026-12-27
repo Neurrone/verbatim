@@ -45,11 +45,13 @@ fn not_allowed(name: &str) -> Problem {
 fn the_setting_of_each_control_is_shown_and_no_other() {
     let shown = Settings::default().shown("espeak");
     let mut names: Vec<String> = shown.iter().map(|(at, _)| at.name.clone()).collect();
-    let windows = windows().into_iter();
-    let controls = windows.flat_map(|page| page.controls);
-    let mut expected: Vec<String> = controls.map(|control| control.setting.name).collect();
+    let windows = windows(&SynthId::new("espeak"));
+    let controls = windows.iter().flat_map(Page::controls);
+    let mut expected: Vec<String> = controls.map(|one| one.setting.name.clone()).collect();
     names.sort();
     expected.sort();
+    // Two windows show the synthesizer in use.
+    expected.dedup();
     assert_eq!(names, expected);
     let in_use = Settings::default().in_use("espeak");
     assert!(shown.iter().all(|one| in_use.contains(one)), "{shown:?}");
@@ -247,9 +249,24 @@ fn a_message_reads_back_as_it_was_written() {
 #[test]
 fn a_synthesizers_own_setting_is_found_among_its_own() {
     let rate = SettingAt::own("speech.synth_settings.my.synth.rate");
-    assert_eq!(rate.among(&SynthId::new("my.synth")), Some("rate"));
+    let synthesizer = SynthId::new("my.synth");
+    let made = SettingAt::of_synthesizer(&synthesizer, &SettingId::new("rate"));
+    assert_eq!(made, rate);
+    assert_eq!(rate.among(&synthesizer), Some("rate"));
     assert_eq!(rate.among(&SynthId::new("my.syn")), None);
     assert_eq!(rate.among(&SynthId::new("espeak")), None);
     let other = SettingAt::own("speech.synthesizer");
     assert_eq!(other.among(&SynthId::new("espeak")), None);
+}
+
+/// A setting the file has for each synthesizer is another's by that one's id, and
+/// no other setting is.
+#[test]
+fn a_setting_of_each_synthesizer_is_moved_to_another() {
+    let of = |id: &str| SettingAt::own(format!("speech.spelling.{id}.say_cap_for_capitals"));
+    let to = SynthId::new("onecore");
+    assert_eq!(of("my.synth").moved_to(&to), Some(of("onecore")));
+    assert_eq!(SettingAt::own("log_level").moved_to(&to), None);
+    let rate = SettingAt::of_synthesizer(&to, &SettingId::new("rate"));
+    assert_eq!(rate.moved_to(&to), None);
 }

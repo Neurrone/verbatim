@@ -4,11 +4,11 @@
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use verbatim_log::LevelSetting;
-use verbatim_model::synth::SynthId;
+use verbatim_model::synth::{SettingId, SynthId};
 
 use crate::dialog::{Change, Owner, Problem, SettingAt};
 use crate::nvda::{Against, MANY, SETTINGS};
-use crate::pages::windows;
+use crate::pages::{Page, windows};
 use crate::{ConfigValue, KeysChoice, Settings};
 
 /// The key of the synthesizers' own settings, whose names go on from it.
@@ -99,6 +99,26 @@ impl SettingAt {
     #[must_use]
     pub fn output_device() -> Self {
         Self::own("audio.output_device")
+    }
+
+    /// The setting `id` of `synthesizer`'s own, which [`among`](Self::among) finds.
+    #[must_use]
+    pub fn of_synthesizer(synthesizer: &SynthId, id: &SettingId) -> Self {
+        Self::own(format!("{OF_SYNTHESIZERS}.{synthesizer}.{id}"))
+    }
+
+    /// Whether the settings file has a value of it for each synthesizer.
+    #[must_use]
+    pub fn is_of_each_synthesizer(&self) -> bool {
+        self.owner == Owner::Verbatim && self.place().is_some_and(|place| place.many.is_some())
+    }
+
+    /// The same setting of `synthesizer`, where it is one the settings file has for
+    /// each of them; none for any other.
+    #[must_use]
+    pub fn moved_to(&self, SynthId(synthesizer): &SynthId) -> Option<Self> {
+        let place = self.place().filter(|_| self.is_of_each_synthesizer())?;
+        Some(Self::own(place.key.replace(MANY, synthesizer)))
     }
 
     /// Its name among the settings of `synthesizer`; none where it is not one of
@@ -208,10 +228,10 @@ impl Settings {
     /// the [`windows`], and of no other: a setting is shown by getting its control.
     #[must_use]
     pub fn shown(&self, synthesizer: &str) -> Vec<(SettingAt, ConfigValue)> {
-        let windows = windows();
+        let windows = windows(&SynthId::new(synthesizer));
         let mut shown = self.in_use(synthesizer);
         shown.retain(|(setting, _)| {
-            let mut controls = windows.iter().flat_map(|page| &page.controls);
+            let mut controls = windows.iter().flat_map(Page::controls);
             controls.any(|control| control.setting == *setting)
         });
         shown

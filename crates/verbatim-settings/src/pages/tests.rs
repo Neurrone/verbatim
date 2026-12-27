@@ -2,11 +2,20 @@ use std::collections::BTreeSet;
 
 use super::*;
 use crate::dialog::{Change, Problem};
-use crate::nvda::SETTINGS;
+use crate::nvda::{MANY, SETTINGS};
 use crate::{ConfigValue, Settings};
 
+/// Every window, with the settings of each synthesizer by their keys.
+fn every_window() -> Vec<Page> {
+    windows(&SynthId::new(MANY))
+}
+
+/// Every control that changes its setting.
 fn controls() -> impl Iterator<Item = Control> {
-    windows().into_iter().flat_map(|page| page.controls)
+    let windows = every_window();
+    let controls = windows.iter().flat_map(Page::controls).cloned();
+    let changing = controls.filter(|control| !matches!(control.kind, Kind::Named { .. }));
+    changing.collect::<Vec<_>>().into_iter()
 }
 
 /// What the settings make of `control` at `value`.
@@ -44,8 +53,8 @@ fn the_settings_take_every_value_of_a_control_and_none_beyond() {
                 values.map(ConfigValue::Text).for_each(taken);
             }
             // Core judges what its own list has (its `tests/switching.rs`).
-            Kind::ListOfCore => {}
-            Kind::Number { least, most } => {
+            Kind::ListOfCore | Kind::Named { .. } => {}
+            Kind::Number { least, most, .. } | Kind::Typed { least, most } => {
                 [*least, *most]
                     .map(|end| ConfigValue::Integer(end.into()))
                     .into_iter()
@@ -76,18 +85,30 @@ fn only_a_log_level_more_detailed_than_info_is_asked_about() {
 /// control goes off only by a check box of its own page.
 #[test]
 fn a_page_is_found_by_its_name_and_holds_what_its_controls_need() {
-    let pages = windows();
+    let pages = every_window();
     let names: BTreeSet<&str> = pages.iter().map(|page| page.id.name.as_str()).collect();
     assert_eq!(names.len(), pages.len());
     assert!(!names.contains(PageId::settings().name.as_str()));
     for page in &pages {
-        for off in page
-            .controls
-            .iter()
-            .filter_map(|one| one.off_while.as_ref())
-        {
-            let by = page.controls.iter().find(|one| one.setting == *off);
+        for off in page.controls().filter_map(|one| one.off_while.as_ref()) {
+            let by = page.controls().find(|one| one.setting == *off);
             assert_eq!(by.map(|one| &one.kind), Some(&Kind::Check), "{off:?}");
         }
+    }
+}
+
+/// A page that is entered from another is a window's, and the setting it is entered
+/// for is one that window changes.
+#[test]
+fn what_a_named_control_opens_can_change_it() {
+    let windows = every_window();
+    for control in windows.iter().flat_map(Page::controls) {
+        let Kind::Named { enter, .. } = &control.kind else {
+            continue;
+        };
+        let opened = windows.iter().find(|page| page.id == *enter);
+        let mut controls = opened.expect("it is a window's").controls();
+        let changes = controls.any(|one| one.setting == control.setting);
+        assert!(changes, "{control:?}");
     }
 }

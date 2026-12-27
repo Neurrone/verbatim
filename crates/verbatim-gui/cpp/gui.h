@@ -36,6 +36,7 @@ bool pop_menu(PopAt at);
 void open_pages_dialog(const PagesDialog& dialog);
 void open_select_dialog(const SelectDialog& dialog);
 void refresh_dialog();
+void rebuild_own_controls();
 void focus_categories();
 void close_dialog(DialogKind dialog);
 void show_failure(const FailureBox& failure);

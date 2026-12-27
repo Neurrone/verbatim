@@ -65,10 +65,14 @@ audio-about = These settings are for the sounds Verbatim plays. The volume of sp
 audio-sound-volume-follows-voice = Volume of Verbatim sounds follows voice volume
 audio-sound-volume = Volume of Verbatim sounds
 
-## The Speech settings page and the Select Synthesizer dialog.
+## The Speech settings page, its controls in NVDA's words, and Select Synthesizer.
 
 speech-synthesizer-group = Synthesizer
 speech-change-synth = C&hange...
+speech-delayed-descriptions = &Delayed descriptions for characters on cursor movement
+speech-capital-pitch-change = Capital pitch change percentage
+speech-say-cap = Say &cap before capitals
+speech-use-spelling = Use &spelling functionality if supported
 
 ## The Theme settings page. The
 ## dialog's own Categories and Apply take C and A, so the page avoids them.

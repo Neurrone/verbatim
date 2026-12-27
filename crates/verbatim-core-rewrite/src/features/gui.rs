@@ -24,6 +24,8 @@ pub enum Script {
     ShowGui,
     /// `script_activateGeneralSettingsDialog`.
     ActivateGeneralSettingsDialog,
+    /// `script_activateVoiceDialog`.
+    ActivateVoiceDialog,
     /// `script_activateAudioSettingsDialog`.
     ActivateAudioSettingsDialog,
     /// `script_activateSynthesizerDialog`.
@@ -42,6 +44,9 @@ impl Script {
             Self::ActivateGeneralSettingsDialog => Against::Nvda(Nvda::same(
                 "GlobalCommands.script_activateGeneralSettingsDialog",
             )),
+            Self::ActivateVoiceDialog => {
+                Against::Nvda(Nvda::same("GlobalCommands.script_activateVoiceDialog"))
+            }
             Self::ActivateAudioSettingsDialog => Against::Nvda(Nvda::same(
                 "GlobalCommands.script_activateAudioSettingsDialog",
             )),
@@ -66,6 +71,14 @@ pub const COMMANDS: &[Command] = &[
             open_page(cx, PageId::general())
         }),
         (&["kb:control+g+verbatim"], KeyUse::Swallowed),
+        Flags::DEFAULT,
+    ),
+    Command::new(
+        CommandName::Gui(Script::ActivateVoiceDialog),
+        Scope::Global("activate speech settings dialog", |cx, _press| {
+            open_page(cx, PageId::speech())
+        }),
+        (&["kb:control+v+verbatim"], KeyUse::Swallowed),
         Flags::DEFAULT,
     ),
     Command::new(

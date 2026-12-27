@@ -9,7 +9,7 @@
 //! ```
 //!
 //! - The first argument is the page to open: `settings`, as the menu's item does,
-//!   `general` or `audio`, or `synthesizer` for Select Synthesizer.
+//!   `general`, `speech` or `audio`, or `synthesizer` for Select Synthesizer.
 //! - The second is what each change comes to: `taken`, the default, `refused`,
 //!   `unsaved`, or `unstarted`, as of a synthesizer that does not start.
 //!
@@ -30,9 +30,11 @@ use verbatim_config::ConfigValue;
 use verbatim_config::dialog::{
     Change, Choice, FromDialog, PageId, Problem, SettingAt, Shown, ToDialog, Words,
 };
-use verbatim_config::pages::{Kind, windows};
+use verbatim_config::pages::{Kind, Page, windows};
 use verbatim_gui::{FromGui, menu};
-use verbatim_model::synth::{RunningSynth, SynthId, ids};
+use verbatim_model::synth::{
+    RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId, ids,
+};
 
 /// What becomes of each change.
 #[derive(Clone, Copy)]
@@ -46,16 +48,21 @@ enum Outcome {
 /// Each control's first value: a check box checked, a list's second option, a
 /// slider at its end.
 fn shown() -> Shown {
-    let controls = windows().into_iter().flat_map(|page| page.controls);
+    let windows = windows(&SynthId::new(ids::ESPEAK));
+    let controls = windows.iter().flat_map(Page::controls);
     let values = controls.map(|control| {
-        let value = match control.kind {
+        let value = match &control.kind {
             Kind::Check => ConfigValue::Flag(true),
-            Kind::Choice(options) => ConfigValue::Text(options.into_iter().nth(1).unwrap().value),
-            Kind::ListOfCore => ConfigValue::Text(ids::ESPEAK.to_owned()),
-            Kind::Number { most, .. } => ConfigValue::Integer(most.into()),
+            Kind::Choice(options) => ConfigValue::Text(options.get(1).unwrap().value.clone()),
+            Kind::ListOfCore | Kind::Named { .. } => ConfigValue::Text(ids::ESPEAK.to_owned()),
+            Kind::Number { most, .. } | Kind::Typed { most, .. } => {
+                ConfigValue::Integer((*most).into())
+            }
         };
-        (control.setting, value)
+        (control.setting.clone(), value)
     });
+    let voices = ["English (Great Britain)", "French (France)"];
+    let voices = voices.map(|voice| (voice.to_owned(), voice.to_owned()));
     let synthesizers = ids::ALL.map(|id| Choice {
         value: id.to_owned(),
         label: Words::Message(ids::message(id).unwrap().into()),
@@ -65,8 +72,21 @@ fn shown() -> Shown {
         choices: vec![(SettingAt::synthesizer(), synthesizers.into())],
         synthesizer: Some(RunningSynth {
             synthesizer: SynthId::new(ids::ESPEAK),
-            settings: Vec::new(),
-            values: Vec::new(),
+            settings: vec![
+                SettingDescriptor::Choice {
+                    id: SettingId::new("voice"),
+                    label_key: "setting-voice".to_owned(),
+                    options: voices.to_vec(),
+                },
+                SettingDescriptor::standard_numeric("rate", "setting-rate"),
+            ],
+            values: vec![
+                (
+                    SettingId::new("voice"),
+                    SettingValue::Choice(voices[0].0.clone()),
+                ),
+                (SettingId::new("rate"), SettingValue::Number(50)),
+            ],
         }),
     }
 }
@@ -83,6 +103,12 @@ fn answer(outcome: Outcome, changes: Vec<Change>, values: &mut Shown) -> Vec<Pro
         Outcome::Taken | Outcome::Unsaved => {}
     }
     for Change { setting, value } in changes {
+        let running = values.synthesizer.as_mut().unwrap();
+        if let Some(id) = setting.among(&running.synthesizer) {
+            let mut own = running.values.iter_mut();
+            own.find(|(of, _)| of.0 == id).unwrap().1 = value.taken().unwrap();
+            continue;
+        }
         let mut held = values.values.iter_mut();
         held.find(|(of, _)| *of == setting).unwrap().1 = value;
     }
@@ -97,6 +123,7 @@ fn main() {
     let page = match arguments.next().as_deref() {
         Some("settings") | None => PageId::settings(),
         Some("general") => PageId::general(),
+        Some("speech") => PageId::speech(),
         Some("audio") => PageId::audio(),
         Some("synthesizer") => PageId::synthesizer(),
         Some(other) => return eprintln!("no page is named {other}"),

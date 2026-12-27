@@ -89,6 +89,13 @@ impl GuiThread {
         unsafe { ffi::refresh_dialog() }
     }
 
+    /// Has the Speech page, if it is built, make the controls of the synthesizer's
+    /// own settings anew.
+    pub(crate) fn rebuild_own_controls(self) {
+        // SAFETY: `self` shows this is the GUI thread.
+        unsafe { ffi::rebuild_own_controls() }
+    }
+
     /// Focuses the settings dialog's list of categories.
     pub(crate) fn focus_categories(self) {
         // SAFETY: `self` shows this is the GUI thread.

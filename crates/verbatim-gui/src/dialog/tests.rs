@@ -5,7 +5,8 @@ use std::borrow::Cow;
 
 use verbatim_config::Settings;
 use verbatim_config::dialog::{ExtensionId, Owner};
-use verbatim_config::pages::pages;
+use verbatim_config::pages::{Part, pages};
+use verbatim_model::synth::SynthId;
 
 use super::*;
 
@@ -34,8 +35,8 @@ fn change(name: &str, value: &ConfigValue) -> Change {
 
 /// A control of Verbatim's pages by its setting's name.
 fn at(name: &str) -> ControlAt {
-    let pages = pages();
-    let mut controls = pages.iter().flat_map(|page| &page.controls);
+    let pages = pages(&SynthId::new("espeak"));
+    let mut controls = pages.iter().flat_map(Page::controls);
     let place = controls.position(|control| control.setting == SettingAt::own(name));
     ControlAt(place.expect("a page has it"))
 }
@@ -43,7 +44,7 @@ fn at(name: &str) -> ControlAt {
 /// The dialog with a window of Verbatim's pages, showing the defaults.
 fn open() -> Dialog {
     let mut dialog = Dialog::new();
-    dialog.open(&pages(), &shown(&[]));
+    dialog.open(&pages(&SynthId::new("espeak")), &shown(&[]));
     dialog
 }
 
@@ -75,6 +76,7 @@ fn answer(number: ChangeNumber, shown: Shown, problems: &[Problem]) -> ToDialog 
 fn quiet(next: Next) -> Taken {
     Taken {
         next,
+        own_anew: false,
         select_closes: false,
         shows: None,
         shows_select: false,
@@ -275,7 +277,7 @@ fn nothing_is_sent_after_cancel() {
     assert_eq!(dialog.ok(), None);
     assert_eq!(dialog.apply(), None);
     assert_eq!(dialog.cancel(), None);
-    dialog.open(&pages(), &shown(&[]));
+    dialog.open(&pages(&SynthId::new("espeak")), &shown(&[]));
     assert_eq!(view(&dialog, SOUNDS).position, Some(1));
 }
 
@@ -290,7 +292,7 @@ fn the_answer_of_a_closed_window_does_nothing_to_the_next() {
     let refusal = Problem::NotAllowed(SettingAt::own(SOUNDS));
     let refused = answer(old, shown(&[]), &[refusal]);
     assert_eq!(dialog.take(&[refused]), quiet(Next::Stay));
-    dialog.open(&pages(), &shown(&[]));
+    dialog.open(&pages(&SynthId::new("espeak")), &shown(&[]));
     dialog.edited(at(VOLUME), 40);
     let (new, _) = keep(dialog.ok());
     assert!(new > old);
@@ -320,12 +322,13 @@ fn another_owners_setting_is_its_own_and_goes_with_its_owner() {
         owner: Owner::Extension(ExtensionId("sample".to_owned())),
         name: SOUNDS.to_owned(),
     };
-    let mut all = pages();
+    let mut all = pages(&SynthId::new("espeak"));
     let mut page = all[0].clone();
-    page.controls.truncate(1);
-    page.controls[0].setting = setting.clone();
+    let mut control = page.controls().next().expect("it has one").clone();
+    control.setting = setting.clone();
+    page.parts = vec![Part::Controls(vec![control])];
     all.push(page);
-    let last = ControlAt(all.iter().map(|page| page.controls.len()).sum::<usize>() - 1);
+    let last = ControlAt(all.iter().flat_map(Page::controls).count() - 1);
     let mut with = shown(&[]);
     with.values.push((setting.clone(), OFF));
     let mut dialog = Dialog::new();
@@ -411,7 +414,10 @@ fn a_level_put_back_or_no_more_detailed_than_info_is_not_asked_about() {
     assert_eq!(keep(dialog.ok()).1, [change(LEVEL, &level("info"))]);
 
     let mut dialog = Dialog::new();
-    dialog.open(&pages(), &shown(&[(LEVEL, level("debug"))]));
+    dialog.open(
+        &pages(&SynthId::new("espeak")),
+        &shown(&[(LEVEL, level("debug"))]),
+    );
     dialog.edited(at(LEVEL), INPUT_OUTPUT);
     let _question = first(dialog.apply());
     dialog.edited(at(LEVEL), DEBUG);

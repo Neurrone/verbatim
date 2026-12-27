@@ -7,8 +7,14 @@
 //! - A value its control asks about first ([`Question`]) is sent only once the user
 //!   has said yes to it. A no leaves it in the control, neither sent nor in the way
 //!   of closing, and the next OK or Apply asks again.
+//! - A setting of the running synthesizer's own is sent as it is changed, to be
+//!   heard, and never in a keep: Core keeps what was tried ([`own`]). When another
+//!   synthesizer runs, only these controls are made anew, and those whose setting
+//!   each synthesizer has its own value of are the new one's. Every other keeps its
+//!   change.
 //! - One keep is out at a time. OK closes the window once a keep is answered as
-//!   good and no control was changed since; otherwise it sends one more.
+//!   good and no control was changed since, nor anything tried; otherwise it sends one
+//!   more.
 //! - The window's state ends before any widget does, so that nothing is sent
 //!   after [`FromDialog::Cancel`], whatever a control that is being destroyed
 //!   tells.
@@ -26,6 +32,8 @@ use verbatim_config::dialog::{
 use verbatim_config::pages::{Control, Kind, Page, Question};
 use verbatim_log::{self as log, Category};
 use verbatim_model::synth::ids;
+
+use own::Tried;
 
 /// A control's place among all of the dialog's, the pages' one after the other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,6 +88,8 @@ pub(crate) struct SelectView {
 #[derive(Debug)]
 struct Window {
     controls: Vec<Held>,
+    /// Those of the running synthesizer's own settings.
+    own: Vec<Held<Tried>>,
     stage: Stage,
 }
 
@@ -89,7 +99,12 @@ enum Stage {
     /// None is.
     Open,
     /// The keep of this number is.
-    Keeping { number: ChangeNumber, then: Then },
+    Keeping {
+        number: ChangeNumber,
+        then: Then,
+        /// Whether something was tried since, which the keep does not have.
+        tried_since: bool,
+    },
 }
 
 /// What the window does once a keep is answered as good.
@@ -168,6 +183,8 @@ pub(crate) struct ToAsk {
 pub(crate) struct Taken {
     /// What becomes of the window.
     pub(crate) next: Next,
+    /// Whether the controls of the synthesizer's own settings were made anew.
+    pub(crate) own_anew: bool,
     /// Whether Select Synthesizer closes: its state has ended.
     pub(crate) select_closes: bool,
     /// The page of the settings dialog to show, the newest asked for.
@@ -219,12 +236,16 @@ pub(crate) enum Asker {
     Closed,
 }
 
-/// What `control` has to choose from: nothing where it is no list.
-pub(crate) fn options<'a>(control: &'a Control, shown: &'a Shown) -> &'a [Choice] {
+/// The lists that only Core knows, as it shows them.
+pub(crate) type Lists = [(SettingAt, Vec<Choice>)];
+
+/// What `control` has to choose from, of Core's `lists` where it is one of them:
+/// nothing where it is no list.
+pub(crate) fn options<'a>(control: &'a Control, lists: &'a Lists) -> &'a [Choice] {
     match &control.kind {
         Kind::Choice(options) => options,
-        Kind::ListOfCore => {
-            let mut lists = shown.choices.iter();
+        Kind::ListOfCore | Kind::Named { .. } => {
+            let mut lists = lists.iter();
             let of = lists.find(|(setting, _)| *setting == control.setting);
             if of.is_none() {
                 log::defect!(
@@ -235,7 +256,7 @@ pub(crate) fn options<'a>(control: &'a Control, shown: &'a Shown) -> &'a [Choice
             }
             of.map_or(&[], |(_, options)| options)
         }
-        Kind::Check | Kind::Number { .. } => &[],
+        Kind::Check | Kind::Number { .. } | Kind::Typed { .. } => &[],
     }
 }
 
@@ -244,21 +265,32 @@ pub(crate) fn options<'a>(control: &'a Control, shown: &'a Shown) -> &'a [Choice
 fn position(kind: &Kind, options: &[Choice], value: &ConfigValue) -> Option<i32> {
     match (kind, value) {
         (Kind::Check, ConfigValue::Flag(on)) => Some(i32::from(*on)),
-        (Kind::Choice(_) | Kind::ListOfCore, ConfigValue::Text(chosen)) => options
-            .iter()
-            .position(|option| option.value == *chosen)
-            .and_then(|place| i32::try_from(place).ok()),
-        (Kind::Number { least, most }, ConfigValue::Integer(number)) => i32::try_from(*number)
+        (Kind::Choice(_) | Kind::ListOfCore | Kind::Named { .. }, ConfigValue::Text(chosen)) => {
+            options
+                .iter()
+                .position(|option| option.value == *chosen)
+                .and_then(|place| i32::try_from(place).ok())
+        }
+        (
+            Kind::Number { least, most, .. } | Kind::Typed { least, most },
+            ConfigValue::Integer(number),
+        ) => i32::try_from(*number)
             .ok()
             .filter(|number| (*least..=*most).contains(number)),
         (
-            Kind::Check | Kind::Choice(_) | Kind::ListOfCore | Kind::Number { .. },
+            Kind::Check
+            | Kind::Choice(_)
+            | Kind::ListOfCore
+            | Kind::Named { .. }
+            | Kind::Number { .. }
+            | Kind::Typed { .. },
             ConfigValue::Flag(_) | ConfigValue::Text(_) | ConfigValue::Integer(_),
         ) => None,
     }
 }
 
-/// The value a widget of `kind` at `position` has: [`position`] the other way.
+/// The value a widget of `kind` at `position` has: [`position`] the other way. The
+/// user cannot move one that only names what is chosen.
 fn value(kind: &Kind, options: &[Choice], position: i32) -> Option<ConfigValue> {
     match kind {
         Kind::Check => match position {
@@ -269,23 +301,30 @@ fn value(kind: &Kind, options: &[Choice], position: i32) -> Option<ConfigValue> 
         Kind::Choice(_) | Kind::ListOfCore => options
             .get(usize::try_from(position).ok()?)
             .map(|option| ConfigValue::Text(option.value.clone())),
-        Kind::Number { least, most } => (*least..=*most)
+        Kind::Named { .. } => None,
+        Kind::Number { least, most, .. } | Kind::Typed { least, most } => (*least..=*most)
             .contains(&position)
             .then(|| ConfigValue::Integer(position.into())),
     }
 }
 
 impl<C> Held<C> {
-    /// `control` with what Core has `shown` of it.
-    fn new(control: &Control, shown: &Shown) -> Self {
+    /// `control`, whose list is among `lists` where Core has it, with its value among
+    /// `values`.
+    fn new(control: &Control, lists: &Lists, values: &[(SettingAt, ConfigValue)]) -> Self {
         let mut held = Self {
             control: control.clone(),
-            options: options(control, shown).to_vec(),
+            options: options(control, lists).to_vec(),
             core: None,
             change: None,
         };
-        held.show(shown);
+        held.show(values);
         held
+    }
+
+    /// `control` with what Core has `shown` of it.
+    fn shown(control: &Control, shown: &Shown) -> Self {
+        Self::new(control, &shown.choices, &shown.values)
     }
 
     /// The place its widget is to be at, to show `value`.
@@ -293,12 +332,10 @@ impl<C> Held<C> {
         position(&self.control.kind, &self.options, value?)
     }
 
-    /// The user moved its widget to `position`, whose value is its change as `made`
-    /// has it.
-    fn edit(&mut self, position: i32, made: impl FnOnce(ConfigValue) -> C) {
-        if let Some(value) = value(&self.control.kind, &self.options, position) {
-            self.change = Some(made(value));
-        } else {
+    /// The value its widget has at `position`.
+    fn value_at(&self, position: i32) -> Option<ConfigValue> {
+        let value = value(&self.control.kind, &self.options, position);
+        if value.is_none() {
             log::defect!(
                 Category::Gui,
                 setting = ?self.control.setting,
@@ -306,15 +343,23 @@ impl<C> Held<C> {
                 "a window told of a value its control does not have"
             );
         }
+        value
     }
 
-    /// Takes the value `shown` has for it as Core's.
-    fn show(&mut self, shown: &Shown) {
+    /// The user moved its widget to `position`, whose value is its change as `made`
+    /// has it.
+    fn edit(&mut self, position: i32, made: impl FnOnce(ConfigValue) -> C) {
+        if let Some(value) = self.value_at(position) {
+            self.change = Some(made(value));
+        }
+    }
+
+    /// Takes the value it has among `values` as Core's.
+    fn show(&mut self, values: &[(SettingAt, ConfigValue)]) {
         let Self {
             control, options, ..
         } = self;
-        let value = shown
-            .values
+        let value = values
             .iter()
             .find(|(setting, _)| *setting == control.setting)
             .map(|(_, value)| value);
@@ -367,6 +412,28 @@ impl Held<ConfigValue> {
 }
 
 impl Window {
+    /// The user moved the control at `place` among the synthesizer's own settings.
+    fn tries(&mut self, place: usize, position: i32, sent: &mut u64) -> Option<FromDialog> {
+        let Some(held) = self.own.get_mut(place) else {
+            log::defect!(
+                Category::Gui,
+                place,
+                position,
+                "the settings dialog's window told of a setting the synthesizer does not have"
+            );
+            return None;
+        };
+        let (number, change) = held.tries(position, || next(sent))?;
+        if let Stage::Keeping { tried_since, .. } = &mut self.stage {
+            *tried_since = true;
+        }
+        Some(FromDialog::Change {
+            number,
+            changes: vec![change],
+            how: How::Try,
+        })
+    }
+
     fn held(&self, setting: &SettingAt) -> Option<&Held> {
         self.controls
             .iter()
@@ -408,7 +475,11 @@ impl Window {
                 held.change = Some(Waiting::Sent(number, value.clone()));
             }
         }
-        self.stage = Stage::Keeping { number, then };
+        self.stage = Stage::Keeping {
+            number,
+            then,
+            tried_since: false,
+        };
         FromDialog::Change {
             number,
             changes,
@@ -457,16 +528,42 @@ impl Window {
         Some(Failure::NotTaken(named, Asker::Settings))
     }
 
-    /// Takes what Core shows, once it has `answered` every change up to a number.
-    fn show(&mut self, shown: &Shown, answered: Option<ChangeNumber>) {
+    /// Takes what Core shows, once it has `answered` every change up to a number:
+    /// whether the controls of the synthesizer's own settings were made anew.
+    fn show(&mut self, shown: &Shown, answered: Option<ChangeNumber>) -> bool {
         for held in &mut self.controls {
-            held.show(shown);
-            if let Some(Waiting::Sent(number, _)) = &held.change
+            if let Some(Waiting::Sent(number, value)) = &held.change
                 && answered >= Some(*number)
             {
+                held.core = Some(value.clone());
                 held.change = None;
             }
+            let setting = &held.control.setting;
+            match &shown.synthesizer {
+                // In a switch Core shows the settings of the one on its way, and these
+                // stay until one runs.
+                None if setting.is_of_each_synthesizer() => continue,
+                None => {}
+                Some(running) => {
+                    let now = setting.moved_to(&running.synthesizer);
+                    if let Some(now) = now.filter(|now| now != setting) {
+                        let control = Control {
+                            setting: now,
+                            ..held.control.clone()
+                        };
+                        *held = Held::shown(&control, shown);
+                    }
+                }
+            }
+            held.show(&shown.values);
         }
+        if let Some(running) = &shown.synthesizer {
+            return own::show(&mut self.own, running, answered);
+        }
+        for held in &mut self.own {
+            held.settle(answered);
+        }
+        false
     }
 }
 
@@ -474,20 +571,20 @@ impl Select {
     /// The window opens with what Core has `shown`: at the synthesizer that runs, or
     /// at the one on its way.
     fn new(page: &Page, shown: &Shown) -> Option<Self> {
-        let list = page.controls.first()?;
+        let list = page.controls().next()?;
         let switch = match shown.synthesizer {
             Some(_) => Switch::No,
             None => Switch::AskedBefore,
         };
         Some(Self {
-            list: Held::new(list, shown),
+            list: Held::shown(list, shown),
             switch,
         })
     }
 
     /// Takes what Core shows.
     fn show(&mut self, shown: &Shown) {
-        self.list.show(shown);
+        self.list.show(&shown.values);
         if self.switch == Switch::AskedBefore && shown.synthesizer.is_some() {
             self.switch = Switch::No;
         }
@@ -537,9 +634,12 @@ impl Dialog {
 
     /// A window of `pages` opens with what Core has `shown`.
     pub(crate) fn open(&mut self, pages: &[Page], shown: &Shown) {
-        let controls = pages.iter().flat_map(|page| &page.controls);
+        let controls = pages.iter().flat_map(Page::controls);
         self.window = Some(Window {
-            controls: controls.map(|control| Held::new(control, shown)).collect(),
+            controls: controls
+                .map(|control| Held::shown(control, shown))
+                .collect(),
+            own: shown.synthesizer.as_ref().map_or_else(Vec::new, own::of),
             stage: Stage::Open,
         });
     }
@@ -617,6 +717,46 @@ impl Dialog {
             let views = window.controls.iter().map(|held| window.view(held));
             views.collect()
         })
+    }
+
+    /// The controls of the synthesizer's own settings; none where no window is open.
+    pub(crate) fn own_controls(&self) -> impl Iterator<Item = &Control> {
+        let own = self.window.iter().flat_map(|window| &window.own);
+        own.map(|held| &held.control)
+    }
+
+    /// What the widget of each of them is to show, in their order.
+    pub(crate) fn own_views(&self) -> Vec<View> {
+        let own = self.window.iter().flat_map(|window| &window.own);
+        let views = own.map(|held| {
+            let value = held.value();
+            View {
+                position: held.position(value),
+                available: value.is_some(),
+            }
+        });
+        views.collect()
+    }
+
+    /// The user moved the widget at `place` among the synthesizer's own settings to
+    /// `position`: the try to send.
+    pub(crate) fn tried(&mut self, place: usize, position: i32) -> Option<FromDialog> {
+        self.window.as_mut()?.tries(place, position, &mut self.sent)
+    }
+
+    /// The user asks for the page that `control` opens.
+    pub(crate) fn enters(&self, ControlAt(control): ControlAt) -> Option<FromDialog> {
+        let held = self.window.as_ref()?.controls.get(control)?;
+        match &held.control.kind {
+            Kind::Named { enter, .. } => Some(FromDialog::Open {
+                page: enter.clone(),
+            }),
+            Kind::Check
+            | Kind::Choice(_)
+            | Kind::ListOfCore
+            | Kind::Number { .. }
+            | Kind::Typed { .. } => None,
+        }
     }
 
     /// The user moved the widget of `control` to `position`. A widget that tells of
@@ -700,6 +840,7 @@ impl Dialog {
     pub(crate) fn take(&mut self, told: &[ToDialog]) -> Taken {
         let mut taken = Taken {
             next: Next::Stay,
+            own_anew: false,
             select_closes: false,
             shows: None,
             shows_select: false,
@@ -731,7 +872,7 @@ impl Dialog {
             }
         }
         if let (Some(window), Some(shown)) = (&mut self.window, newest) {
-            window.show(shown, answered);
+            taken.own_anew = window.show(shown, answered);
         }
         if let (Some(select), Some(shown)) = (&mut self.select, newest) {
             select.show(shown);
@@ -753,10 +894,14 @@ impl Dialog {
             return;
         }
         let waiting = self.window.as_mut().and_then(|window| match window.stage {
-            Stage::Keeping { number: out, then } if out == number => Some((window, then)),
+            Stage::Keeping {
+                number: out,
+                then,
+                tried_since,
+            } if out == number => Some((window, then, tried_since)),
             Stage::Keeping { .. } | Stage::Open => None,
         });
-        let Some((window, then)) = waiting else {
+        let Some((window, then, tried_since)) = waiting else {
             // Of a window that has closed, only a synthesizer that did not start and a
             // failed save are still news.
             let failures = problems.iter().filter_map(|problem| match problem {
@@ -775,7 +920,7 @@ impl Dialog {
         taken.next = match then {
             Then::Stay => Next::Applied,
             Then::Close if window.to_ask(then).is_some() => Next::PressOk,
-            Then::Close if window.controls.iter().any(Held::to_send) => {
+            Then::Close if tried_since || window.controls.iter().any(Held::to_send) => {
                 Next::Post(window.keep(next(&mut self.sent), Then::Close))
             }
             Then::Close => {
@@ -792,8 +937,11 @@ fn next(sent: &mut u64) -> ChangeNumber {
     ChangeNumber(NonZeroU64::new(*sent).unwrap_or(NonZeroU64::MIN))
 }
 
+mod own;
 pub(crate) mod window;
 
+#[cfg(test)]
+mod own_tests;
 #[cfg(test)]
 mod select_tests;
 #[cfg(test)]
