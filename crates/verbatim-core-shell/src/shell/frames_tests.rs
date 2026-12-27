@@ -14,8 +14,8 @@ use verbatim_protocol::cause::{Began, Cause, SeenKey};
 use verbatim_protocol::peer::Time;
 use verbatim_recording::recorder::testing::by;
 
-use super::CoreShell;
-use super::control_tests::{Noting, reducer, shell, starting_shell, taken};
+use super::control_tests::{reducer, shell, starting_shell, taken};
+use super::{CoreShell, Devices};
 use crate::Shell as _;
 use crate::windows::System;
 
@@ -38,7 +38,7 @@ fn say(id: CallerUtteranceId, text: &str, began: Began) -> Effect {
     Effect::Say(id, key, text.into(), spelling, unsaid, SeenKey::NoneYet)
 }
 
-fn apply(shell: &mut CoreShell<System, Noting>, effect: Effect) {
+fn apply<D: Devices>(shell: &mut CoreShell<System, D>, effect: Effect) {
     let mut inline = Vec::new();
     let now = crate::tests::now();
     let applied = shell.apply(effect, now, None, &by(), &mut inline);
@@ -46,15 +46,13 @@ fn apply(shell: &mut CoreShell<System, Noting>, effect: Effect) {
     assert!(inline.is_empty(), "{inline:?}");
 }
 
-/// A shell whose devices start each utterance as they are handed it, and a
-/// client subscribed to speech.
-fn heard() -> (CoreShell<System, Noting>, Client) {
-    let (shell, pipe) = starting_shell();
-    let mut client = Client::connect_pipe_named(&pipe).expect("the client connects");
+/// A client of the shell serving `pipe`, subscribed to speech.
+fn heard(pipe: &str) -> Client {
+    let mut client = Client::connect_pipe_named(pipe).expect("the client connects");
     client
         .request(Request::SubscribeSpeech)
         .expect("subscribed");
-    (shell, client)
+    client
 }
 
 /// What `client` is sent from now on, read on a thread of its own, so that a
@@ -97,8 +95,8 @@ fn next(sent: &Receiver<Frame>) -> (UtteranceId, Option<(String, Option<Time>)>)
 /// event's words among it, has none.
 #[test]
 fn an_utterances_frame_comes_before_its_start_with_its_keys_time() {
-    let (mut shell, client) = heard();
-    let sent = sent(client);
+    let (mut shell, pipe) = starting_shell();
+    let sent = sent(heard(&pipe));
     // Its theme has no sound file, so an event's words are said.
     shell.renderer = verbatim_speech::Renderer::builtin();
     let first = CallerUtteranceId::FIRST;
@@ -122,8 +120,8 @@ fn an_utterances_frame_comes_before_its_start_with_its_keys_time() {
 /// Core's settings for characters reach what is said with its words.
 #[test]
 fn what_is_said_is_worded_by_the_settings_core_gives_with_it() {
-    let (mut shell, client) = heard();
-    let sent = sent(client);
+    let (mut shell, pipe) = shell();
+    let sent = sent(heard(&pipe));
     let began = Began::Core(PRESSED);
     let Effect::Say(id, key, _, spelling, unsaid, last) = say(CallerUtteranceId::FIRST, "", began)
     else {
@@ -145,7 +143,8 @@ fn what_is_said_is_worded_by_the_settings_core_gives_with_it() {
 /// utterance said before the answer.
 #[test]
 fn an_idle_answer_follows_the_frame_of_all_said_before_it() {
-    let (mut shell, mut client) = heard();
+    let (mut shell, pipe) = shell();
+    let mut client = heard(&pipe);
     let waits = Request::AwaitIdle {
         after_input: None,
         timeout_us: 250_000,

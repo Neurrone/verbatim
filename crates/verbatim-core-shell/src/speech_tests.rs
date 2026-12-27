@@ -164,7 +164,8 @@ impl Rig {
     }
 }
 
-fn asking(request: RequestNumber, synths: &[&str]) -> ToSpeech {
+/// What asks speech for the first of `synths` that can start.
+pub(crate) fn asking(request: RequestNumber, synths: &[&str]) -> ToSpeech {
     let mut wanted = synths.iter().map(|synth| Wanted {
         synthesizer: SynthId::new(*synth),
         settings: Vec::new(),
@@ -223,7 +224,7 @@ fn subscribed(pipe: &str) -> (Client, Receiver<Frame>) {
 }
 
 /// Each `speech` line in `memory`: what it says and its item.
-fn lines(memory: &Memory) -> Vec<(String, serde_json::Value)> {
+pub(crate) fn lines(memory: &Memory) -> Vec<(String, serde_json::Value)> {
     let written = memory.written().expect("a log").into_iter();
     let speech = written.filter(|(kind, _)| *kind == "speech");
     speech

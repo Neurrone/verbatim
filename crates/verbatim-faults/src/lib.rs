@@ -93,6 +93,14 @@ pub enum Fault {
     /// (`verbatim-core-shell`'s `shell::checkpoint`). Subject: the id of Core's
     /// thread, a `ThreadId`.
     RootPartUnwritten,
+    /// A panic as an event's sound is given to the mixer, as a defect there does
+    /// (`verbatim-core-shell`'s `speech::Speech::play`). Subject: the name of
+    /// the sound's indication, a `String`.
+    SoundPanics,
+    /// An event's sound has no end, as on a device that stalls as it plays: the
+    /// mixer has it nowhere, and nothing tells of it (`verbatim-core-shell`'s
+    /// `speech::Speech::play`). Subject: as [`Fault::SoundPanics`]'s.
+    SoundNeverEnds,
 }
 
 /// Whether a subject is the one a test names: false for a subject of

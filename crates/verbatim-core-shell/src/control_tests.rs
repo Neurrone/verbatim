@@ -5,6 +5,8 @@
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use verbatim_recording::ids::LogId;
+use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::{Carrier, Stamp, Stamped, testing::by};
 use verbatim_windows_calls::api::{Hands, LiveTurns, MenuAt, MenuEnded, MenuPosted, Turn};
 
@@ -17,8 +19,8 @@ use verbatim_core_rewrite::{
     self as core, ControlInput, Decision, Effect, HarnessNumber, Idleness, Input, LaunchTicket,
     Reducer, ReducerStart, StartWindow, ToChild, Wake, probe,
 };
+use verbatim_faults::{Fault, Guard, arm};
 use verbatim_input::RaisedGesture;
-use verbatim_model::synth::SynthRequest;
 use verbatim_model::{GestureId, Pid, TraceId};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::fixtures::request;
@@ -29,12 +31,17 @@ use verbatim_speech::reducer::ToSpeech;
 use verbatim_test_log::logged;
 
 use crate::control::MENU_ENDED;
+use crate::harness::Audio;
 use crate::shell::{
-    CoreShell, Detached, Devices, Dumps, Inboxes, Item, ShellStart, Stop, Unstarted, Watched,
-    test_pipe,
+    Attached, AttachedStart, CoreShell, Detached, Devices, Dumps, Inboxes, Item, ShellStart, Stop,
+    Unstarted, Watched, test_pipe,
 };
+use crate::speech::SpeechStart;
 use crate::windows::{System, system};
 use crate::{Shell, Taken, Waits};
+
+/// The exit sound's name.
+const EXIT: &str = "exit";
 
 /// How long a test waits for what it is owed before it fails.
 const BOUND: Duration = Duration::from_secs(10);
@@ -276,33 +283,33 @@ fn an_outposts_end_reaches_an_event_subscriber() {
 /// What Core's shell asked of the devices, in order.
 pub(super) type Noted = std::sync::Arc<std::sync::Mutex<Vec<String>>>;
 
-/// Devices that note what Core's shell asks of them, whose menu takes every
-/// post, and that do nothing else; with a channel a dump's answer is told
-/// on, their drain of the hook's key records waits a second for it, and notes
-/// whether it came; whose exit sound does what [`ExitSound`] says; and with the plane's inbox, each
-/// utterance starts as they are handed it, as on speech's own threads.
-pub(super) struct Noting(
-    Noted,
-    Option<std::sync::mpsc::Receiver<()>>,
-    ExitSound,
-    Option<PlaneInbox>,
-);
-
-/// What the exit sound of [`Noting`] does.
-#[derive(Debug)]
-enum ExitSound {
-    Heard,
-    /// It is waited for until its end is told. Each time Core asks whether to
-    /// wait, that is told here.
-    Awaited(std::sync::mpsc::Sender<()>),
-    /// It is waited for until its bound, as on a device that plays slowly.
-    NotHeard,
-    Panics,
+/// The keyboard hook and speech, of which the hook's key records and the start
+/// of an utterance alone are told; anything else asked of them panics, but for a
+/// recording's passes, of which there are none. With a channel a dump's answer is
+/// told on, the drain of the key records waits a second for it, and notes whether
+/// it came; with the plane's inbox, each utterance starts as they are handed it.
+///
+/// It is a stand-in for these tests alone. The real records are those of an
+/// installed keyboard hook, which takes the desktop's keys:
+///
+/// - `a_dump_asked_drains_the_hooks_ring_before_its_thread_starts`,
+/// - `a_lost_gui_loop_has_the_key_records_written`,
+/// - `the_key_records_are_written_before_a_keys_take`,
+/// - `half_full_key_records_are_written_and_bring_no_turn`,
+/// - `a_recordings_stop_asks_for_the_keys_and_the_passes_so_far`.
+///
+/// An utterance really starts in a synthesizer's host, a process of its own, and
+/// never as it is handed on, which is the case of
+/// `an_utterances_frame_comes_before_its_start_with_its_keys_time`.
+pub(super) struct Noting {
+    noted: Noted,
+    dumped: Option<std::sync::mpsc::Receiver<()>>,
+    plane: Option<PlaneInbox>,
 }
 
 impl Noting {
     fn note(&self, what: String) {
-        self.0.lock().expect("noted").push(what);
+        self.noted.lock().expect("noted").push(what);
     }
 }
 
@@ -310,95 +317,74 @@ impl Devices for Noting {
     type MenuEnding = ();
 
     fn speak(&mut self, item: ToSpeech, _: &impl Hands) {
-        if let (Some(plane), ToSpeech::Say(said)) = (&self.3, &item) {
-            let _ = plane.post(Broadcast::speech_started(said.handed.id(), Time(0)));
-        }
-        if let ToSpeech::ApplySpeech { asked, .. } = &item {
-            let SynthRequest { fallbacks, .. } = asked;
-            self.note(format!("apply speech of 1 and {}", fallbacks.len()));
-        }
+        let (Some(plane), ToSpeech::Say(said)) = (&self.plane, &item) else {
+            panic!("no test has it do this: {item:?}");
+        };
+        let _ = plane.post(Broadcast::speech_started(said.handed.id(), Time(0)));
     }
 
     fn host(&mut self, item: crate::speech::children::HostItem) {
-        self.note(format!("host {item:?}"));
+        panic!("no test has a host: {item:?}");
     }
 
     fn drain_keys(&mut self) {
         let answered = self
-            .1
+            .dumped
             .as_ref()
             .map(|told| told.recv_timeout(Duration::from_secs(1)).is_ok());
         self.note(format!("drain keys; a dump answered first: {answered:?}"));
     }
 
-    /// Always another view than Core's before its first foreground, so that
-    /// each step's is published and noted.
     fn published(&self) -> Option<verbatim_model::HookForeground> {
-        Some(verbatim_model::HookForeground {
-            window: verbatim_model::WindowHandle::of::<1>(),
-            holds_keys: false,
-            focus_text: verbatim_model::FocusTextKind::None,
-            keyboard_thread: None,
-            desktop_switches: 0,
-        })
+        panic!("no test publishes a view");
     }
 
     fn publish(&self, view: Option<verbatim_model::HookForeground>) {
-        self.note(format!("publish {view:?}"));
+        panic!("no test publishes a view: {view:?}");
     }
 
     fn table_generation(&self) -> verbatim_input::TableGeneration {
-        verbatim_input::TableGeneration::FIRST
+        panic!("no test asks for the table");
     }
 
     fn publish_table(&self, table: verbatim_input::HookTable) {
-        self.note(format!("table {}", table.generation));
+        panic!("no test publishes a table: {table:?}");
     }
 
     fn stop_keys(&mut self) {
-        self.note("stop keys".to_owned());
+        panic!("no test stops the hook");
     }
 
     fn play(&mut self, sound: EventSound) {
-        self.note(format!("play {:?} {}", sound.indication(), sound.trace()));
-        let exits = sound.indication() == verbatim_config::Indication::Exit;
-        let panics = exits && matches!(self.2, ExitSound::Panics);
-        assert!(!panics, "the test's panic as Core leaves");
+        panic!("no test plays a sound: {sound:?}");
     }
 
     fn parts(&self) -> Vec<verbatim_recording::line::PartName> {
-        Vec::new()
+        panic!("no test writes a checkpoint");
     }
 
-    fn checkpoint(&self, _: std::num::NonZeroU64) {}
+    fn checkpoint(&self, _: std::num::NonZeroU64) {
+        panic!("no test writes a checkpoint");
+    }
 
     fn await_events(&mut self) {
-        self.note("await events".to_owned());
+        panic!("no test leaves");
     }
 
     fn awaits_events(&self) -> bool {
-        match &self.2 {
-            ExitSound::Heard | ExitSound::Panics => false,
-            ExitSound::Awaited(asked) => {
-                // Refused once the test has told the end.
-                let _ = asked.send(());
-                true
-            }
-            ExitSound::NotHeard => true,
-        }
+        panic!("no test leaves");
     }
 
     fn event_ended(&mut self, ended: verbatim_model::UtteranceId) {
-        self.note(format!("event {ended:?} ended"));
-        self.2 = ExitSound::Heard;
+        panic!("no test leaves: {ended:?}");
     }
 
     fn end_speech(&mut self, _: std::time::Instant) {
-        self.note("end speech".to_owned());
+        panic!("no test leaves");
     }
 
     fn record_sound(&self, path: std::path::PathBuf) {
-        self.note(format!("record sound to {}", path.display()));
+        panic!("no test records sound: {}", path.display());
     }
 
     fn close_sound(&self, closed: verbatim_audio::SoundClosed) {
@@ -411,62 +397,74 @@ impl Devices for Noting {
     }
 
     fn show_menu(&mut self, at: MenuAt) -> MenuPosted {
-        self.note(format!("show menu {at:?}"));
-        MenuPosted::Taken
+        panic!("no test shows the menu: {at:?}");
     }
 
     fn end_menu(&mut self, _: std::time::Duration) {
-        self.note("end menu".to_owned());
+        panic!("no test leaves");
     }
 
     fn menu_ended(&mut self, (): ()) -> MenuEnded {
-        MenuEnded::Gone
+        panic!("no test leaves");
     }
 }
 
-/// A shell with devices that note what they are asked, serving a pipe of
-/// the test's own, that pipe's name and what the devices noted.
-pub(super) fn noted_shell() -> (CoreShell<System, Noting>, String, Noted) {
-    sounding_shell(ExitSound::Heard)
+/// A shell with devices that note what they are asked, and what they noted.
+pub(super) fn noted_shell() -> (CoreShell<System, Noting>, Noted) {
+    let noted = Noted::default();
+    let devices = Noting {
+        noted: std::sync::Arc::clone(&noted),
+        dumped: None,
+        plane: None,
+    };
+    let shell = start_with(ShellStart::of_test(), |_| Ok(devices)).expect("the shell starts");
+    (shell, noted)
 }
 
 /// A shell whose devices start each utterance as they are handed it, and its
 /// pipe's name.
 pub(super) fn starting_shell() -> (CoreShell<System, Noting>, String) {
-    let pipe = test_pipe();
-    let noted = Noted::default();
     let shell = start_with(ShellStart::of_test(), |inboxes| {
-        let plane = Some(inboxes.plane.clone());
-        Ok(Noting(noted, None, ExitSound::Heard, plane))
+        Ok(Noting {
+            noted: Noted::default(),
+            dumped: None,
+            plane: Some(inboxes.plane.clone()),
+        })
     });
-    (shell.expect("the shell starts"), pipe)
+    (shell.expect("the shell starts"), test_pipe())
 }
 
-/// A shell whose exit sound is not heard by its bound.
-pub(super) fn unheard_shell() -> CoreShell<System, Noting> {
-    let (shell, _, _) = sounding_shell(ExitSound::NotHeard);
-    shell
+/// A shell of `start` with the devices of Verbatim, its audio silent and its
+/// keyboard hook not installed, and the GUI's loop, not run: what is posted to it
+/// is taken while the loop is held.
+pub(super) fn attached(start: ShellStart) -> (CoreShell<System, Attached>, verbatim_gui::MenuLoop) {
+    let settings = verbatim_config::Settings::default();
+    let (menu, menu_loop) = verbatim_gui::menu();
+    let audio = crate::speech::audio_settings(&settings);
+    let folder = super::tests::readers();
+    let devices = AttachedStart {
+        keys: crate::keys::KeysStart::new(&settings),
+        keyboard: start.keyboard,
+        core_thread: Watched::unwatched().1,
+        speech: SpeechStart::new(&folder, audio, (Audio::Silent, None)),
+        menu,
+    };
+    let before = Carrier::of(start.recorder);
+    let shell = start_with(start, |inboxes| Attached::start(devices, inboxes, &before));
+    (shell.expect("the shell starts"), menu_loop)
 }
 
-/// A shell whose exit waits until it is told that its sound or words ended, what
-/// is told each time it asks whether to, and what its devices were asked.
-pub(super) fn awaiting_shell() -> (
-    CoreShell<System, Noting>,
-    std::sync::mpsc::Receiver<()>,
-    Noted,
-) {
-    let (tell, asked) = std::sync::mpsc::channel();
-    let (shell, _, noted) = sounding_shell(ExitSound::Awaited(tell));
-    (shell, asked, noted)
+/// [`attached`], its GUI's loop ended and its exit sound never to end, for as long
+/// as the guard is held.
+pub(super) fn unheard_shell() -> (CoreShell<System, Attached>, Guard) {
+    let (shell, menu_loop) = attached(ShellStart::of_test());
+    drop(menu_loop);
+    (shell, armed_at_exit(Fault::SoundNeverEnds))
 }
 
-/// [`noted_shell`], its exit sound as `sound` says.
-fn sounding_shell(sound: ExitSound) -> (CoreShell<System, Noting>, String, Noted) {
-    let noted = Noted::default();
-    let devices = Noting(std::sync::Arc::clone(&noted), None, sound, None);
-    let pipe = test_pipe();
-    let shell = start_with(ShellStart::of_test(), |_| Ok(devices)).expect("the shell starts");
-    (shell, pipe, noted)
+/// Has the exit sound meet `fault`, once.
+fn armed_at_exit(fault: Fault) -> Guard {
+    arm(fault, |indication: &String| indication == EXIT, 1)
 }
 
 /// `DumpRecorder` drains the keyboard hook's key records before its dump
@@ -489,12 +487,11 @@ fn a_dump_asked_drains_the_hooks_ring_before_its_thread_starts() {
     };
     let (tell, told) = std::sync::mpsc::channel();
     let noted = Noted::default();
-    let devices = Noting(
-        std::sync::Arc::clone(&noted),
-        Some(told),
-        ExitSound::Heard,
-        None,
-    );
+    let devices = Noting {
+        noted: std::sync::Arc::clone(&noted),
+        dumped: Some(told),
+        plane: None,
+    };
     let pipe = test_pipe();
     let start = ShellStart {
         dumps: Dumps::of(folder.to_path_buf(), None, Some(own)),
@@ -529,47 +526,102 @@ fn a_dump_asked_drains_the_hooks_ring_before_its_thread_starts() {
     );
 }
 
-/// Core's shell publishes the hook's view to its devices after each step
-/// and before the step's effects. With no foreground object yet each view is
-/// none, so this shows the order alone;
-/// `a_caret_key_in_an_edit_field_core_committed_is_held` shows that the view is
-/// the one its own step left. Core's first step also plays the
-/// start sound; the open of its own program and the answer to the job's work,
-/// both made inline, are stepped last, and the job shows the menu in the step
-/// of its answer.
+/// The lines of a Core that says what its devices do.
+fn memory() -> Memory {
+    let one = std::num::NonZeroU32::MIN;
+    let core = LogId::Core {
+        pid: one,
+        generation: one,
+    };
+    Memory::start(core).expect("a memory recorder")
+}
+
+/// What the lines of `memory` say Core's thread did of the hook, speech, the sounds
+/// and the menu, in order.
+fn did(memory: &Memory) -> Vec<String> {
+    let mut did = Vec::new();
+    for (kind, text) in memory.written().expect("the lines") {
+        let line: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+        let hand = &line["hand"];
+        let sound = &hand["item"]["Sound"];
+        match (kind, hand["route"].as_str()) {
+            ("typed", _) => did.push(text),
+            ("send", Some("core_sound")) => {
+                let (earcon, trace) = (&sound["earcon"], &sound["trace"]);
+                did.push(format!("play {earcon} {trace}"));
+            }
+            ("send", Some("core_to_hook" | "to_speech")) => did.push(match &hand["item"] {
+                serde_json::Value::String(act) => act.clone(),
+                act => act.as_object().expect("an act").keys().cloned().collect(),
+            }),
+            _ => {}
+        }
+    }
+    did
+}
+
+/// [`attached`], its lines written to the log given with it.
+pub(super) fn recorded() -> (CoreShell<System, Attached>, verbatim_gui::MenuLoop, Memory) {
+    let memory = memory();
+    let (shell, menu_loop) = attached(ShellStart {
+        recorder: memory.recorder,
+        ..ShellStart::of_test()
+    });
+    (shell, menu_loop, memory)
+}
+
+/// Core's shell publishes the hook's view to its devices after each step that
+/// changed it and before the step's effects: here the view of a field committed
+/// before the shell's first step, which plays the error sound. That the view is
+/// the one its own step left,
+/// `a_caret_key_in_an_edit_field_core_committed_is_held` shows.
 #[test]
-fn each_steps_view_is_published_to_the_devices_before_its_effects() {
-    let (mut shell, _pipe, noted) = noted_shell();
-    let mut reducer = reducer();
+fn a_steps_view_is_published_to_the_devices_before_its_effects() {
+    let (mut shell, _menu_loop, memory) = recorded();
+    let (mut reducer, view) = crate::tests::committed();
     let line = Some("listener-1.1:7".parse().expect("a trace id"));
-    shell.inbox.outside().send(Item::ErrorLogged { line });
-    let mut inputs = taken(&mut shell, &reducer);
-    inputs.push(Input::Probe(probe::Job::new(
-        "shows the menu",
-        |mut cx| async move {
-            let read = cx.blocking(core::Shell::focus_window(StartWindow::Focus));
-            read.await.expect("Windows answers");
-            cx.show_menu();
-            Ok(())
-        },
-    )));
-    crate::tests::started(verbatim_recording::recorder::unrecorded(), |mut turn| {
+    let inputs = vec![Input::ErrorLogged(line)];
+    crate::tests::started(memory.recorder, |mut turn| {
         crate::steps(&mut reducer, &mut shell, &mut turn, inputs)
     })
     .expect("Core goes on");
-    assert_eq!(reducer.hook_view(), None);
-    let noted = noted.lock().expect("noted");
-    let noted_steps = [
-        "publish None",
-        "apply speech of 1 and 1",
-        "play Start core-1:1",
-        "play Error listener-1.1:7",
-        "publish None",
-        "publish None",
-        "publish None",
-        "show menu CentreOfDesktop",
-    ];
-    assert_eq!(*noted, noted_steps);
+    assert_eq!(shell.devices.published(), Some(view));
+    assert_eq!(
+        did(&memory),
+        ["HookTable", "HookView", r#"play "Error" "listener-1.1:7""#]
+    );
+}
+
+/// Core's first step plays the start sound. The answer to a job's work, made
+/// inline, is stepped after it, and the job shows the menu, in the middle of the
+/// desktop, in the step of its answer.
+#[test]
+fn a_job_shows_the_menu_once_its_work_is_answered() {
+    let (mut shell, _menu_loop, memory) = recorded();
+    let shows = probe::Job::new("shows the menu", |mut cx| async move {
+        let read = cx.blocking(core::Shell::focus_window(StartWindow::Focus));
+        read.await.expect("Windows answers");
+        cx.show_menu();
+        Ok(())
+    });
+    crate::tests::started(memory.recorder, |mut turn| {
+        crate::steps(
+            &mut reducer(),
+            &mut shell,
+            &mut turn,
+            vec![Input::Probe(shows)],
+        )
+    })
+    .expect("Core goes on");
+    assert_eq!(
+        did(&memory),
+        [
+            "HookTable",
+            "ApplySpeech",
+            r#"play "Start" "core-1:1""#,
+            r#"["menu show","centre_of_desktop"]"#
+        ]
+    );
 }
 
 /// What the shell writes as it makes an effect shows the effect's trace: a
@@ -617,15 +669,20 @@ fn a_line_written_making_an_effect_shows_its_trace() {
 /// answered `Ok` once the GUI takes the post.
 #[test]
 fn open_menu_pops_the_menu_at_the_pointer_and_is_answered_ok() {
-    let (mut shell, pipe, noted) = noted_shell();
+    let (mut shell, _menu_loop, memory) = recorded();
     let reducer = reducer();
-    let client = ask(&pipe, Request::OpenMenu);
+    let client = ask(&test_pipe(), Request::OpenMenu);
+    // The first is that no hook is to be waited for.
+    assert!(matches!(
+        taken(&mut shell, &reducer).as_slice(),
+        [Input::Hooked]
+    ));
     assert!(taken(&mut shell, &reducer).is_empty());
     let Frame::Reply { payload, .. } = client.join().expect("the client") else {
         panic!("a reply");
     };
     assert_eq!(payload, ReplyPayload::Ok);
-    assert_eq!(*noted.lock().expect("noted"), ["show menu Pointer"]);
+    assert_eq!(did(&memory), ["HookTable", r#"["menu show","pointer"]"#]);
 }
 
 /// `OpenMenu` once the GUI's loop has ended is answered with the error
@@ -647,7 +704,7 @@ fn open_menu_after_the_gui_has_ended_is_answered_with_an_error() {
 /// as a panic's, on Core's restart path.
 #[test]
 fn a_lost_gui_loop_ends_core_with_its_own_reason() {
-    let (mut shell, _pipe, noted) = noted_shell();
+    let (mut shell, _pipe) = shell();
     let reducer = reducer();
     shell
         .inbox
@@ -660,11 +717,6 @@ fn a_lost_gui_loop_ends_core_with_its_own_reason() {
         panic!("the loop's loss is taken between turns");
     };
     assert_eq!(lost, crate::Lost::GuiLoopEnded);
-    // What the keyboard hook recorded is written while Core still can.
-    assert_eq!(
-        *noted.lock().expect("noted"),
-        ["drain keys; a dump answered first: None"]
-    );
     let ended = crate::Ended::Released(lost);
     let lines = crate::tests::defect_lines(|| {
         assert_eq!(
@@ -675,6 +727,20 @@ fn a_lost_gui_loop_ends_core_with_its_own_reason() {
     assert_eq!(
         lines,
         ["the GUI's loop ended without being asked; the process ends"]
+    );
+}
+
+/// What the keyboard hook recorded is written as Core learns that the GUI's loop
+/// is lost, while Core still can.
+#[test]
+fn a_lost_gui_loop_has_the_key_records_written() {
+    let (mut shell, noted) = noted_shell();
+    let lost = super::Woken::Item(Item::ReleaseHeldKeys(crate::Lost::GuiLoopEnded));
+    let taken = shell.take(lost, &reducer(), &by());
+    assert!(matches!(taken, Ok(Taken::Release(_))), "{taken:?}");
+    assert_eq!(
+        *noted.lock().expect("noted"),
+        ["drain keys; a dump answered first: None"]
     );
 }
 
@@ -714,7 +780,7 @@ fn no_synthesizer_ends_core_with_its_own_end() {
 /// turn, so that the key's `key` line comes before its `take`.
 #[test]
 fn the_key_records_are_written_before_a_keys_take() {
-    let (mut shell, _pipe, noted) = noted_shell();
+    let (mut shell, noted) = noted_shell();
     let key = verbatim_input::FromHook::Handled(1);
     let told = verbatim_recording::recorder::carrier::HookStamp.stamp(7, 0, key);
     shell
@@ -737,7 +803,7 @@ fn the_key_records_are_written_before_a_keys_take() {
 /// write them, and brings Core's thread no turn: its wait goes on to its timer.
 #[test]
 fn half_full_key_records_are_written_and_bring_no_turn() {
-    let (mut shell, _pipe, noted) = noted_shell();
+    let (mut shell, noted) = noted_shell();
     shell.inbox.outside().post(crate::shell::ToCore::KeyRecords);
     let woken = shell.wait(Some(Wake::Timer(Time(0)))).expect("the wait");
     let opened = crate::tests::opened(verbatim_recording::recorder::unrecorded(), woken);
@@ -756,28 +822,26 @@ fn half_full_key_records_are_written_and_bring_no_turn() {
 /// live child's open pipe is dropped on the way.
 #[test]
 fn a_panic_as_core_leaves_ends_it_as_one_in_its_loop_does() {
-    let noted = Noted::default();
-    let devices = Noting(std::sync::Arc::clone(&noted), None, ExitSound::Panics, None);
-    let mut shell = start_with(ShellStart::of_test(), |_| Ok(devices)).expect("the shell starts");
+    let (mut shell, menu_loop, memory) = recorded();
+    drop(menu_loop);
+    let _fault = armed_at_exit(Fault::SoundPanics);
     shell.inbox.outside().send(Item::Stop(Stop::Quit));
-    let before = Carrier::of(verbatim_recording::recorder::unrecorded());
+    let before = Carrier::of(memory.recorder);
     let mut turns = LiveTurns::of_thread(verbatim_live::System, before).expect("the one");
     let Ok(((), start)) = Turn::start(&mut turns, Stamped::made(Stamp::Off, ()));
     let (ended, _held) = crate::serve_to_end(reducer(), &mut shell, start);
     let ended = ended.leaving(turns, |asked, after| shell.leave(asked, &after));
     assert!(matches!(ended, crate::Ended::Panicked(_)), "{ended:?}");
-    let noted = noted.lock().expect("noted");
-    let asked = noted.iter().filter(|what| !what.starts_with("publish"));
-    let asked: Vec<&str> = asked.map(String::as_str).collect();
     assert_eq!(
-        asked,
+        did(&memory),
         [
-            "apply speech of 1 and 1",
-            "play Start core-1:1",
-            "stop keys",
-            "end menu",
-            "await events",
-            "play Exit core-1:4"
+            "HookTable",
+            "ApplySpeech",
+            r#"play "Start" "core-1:1""#,
+            "StopKeys",
+            "StopAllSpeech",
+            r#"["menu end",{"secs":2,"nanos":0}]"#,
+            r#"play "Exit" "core-1:4""#
         ]
     );
 }

@@ -263,7 +263,12 @@ impl Speech {
         let (id, cue) = (sound.id(), sound.cue());
         let sounding = ForSpeech::sounding(id, cue.indication.clone());
         post(&self.posts, sounding);
-        match self.sounds.play(id, &cue.sound, cue.gain) {
+        let played = if never_ends(&cue.indication) {
+            Ok(())
+        } else {
+            self.sounds.play(id, &cue.sound, cue.gain)
+        };
+        match played {
             Ok(()) => {
                 self.awaits(id);
                 (self.lines).sound(&cue.indication, clock::ToldAt::now(), &self.told);
@@ -335,6 +340,22 @@ impl Speech {
     }
 }
 
+/// Whether the sound of `indication` is to have no end, as a test armed it;
+/// panics where one armed that. Never outside tests.
+#[cfg(test)]
+fn never_ends(indication: &String) -> bool {
+    use verbatim_faults::{Fault, hit};
+    let panics = hit(Fault::SoundPanics, indication);
+    assert!(!panics, "the sound's panic point, {indication}");
+    hit(Fault::SoundNeverEnds, indication)
+}
+
+/// Never outside tests.
+#[cfg(not(test))]
+const fn never_ends(_: &str) -> bool {
+    false
+}
+
 /// When `at`, a time of the mixer's, was on the run's clock. One that
 /// cannot be placed is a defect, stamped as it is told.
 fn placed(at: Instant, what: &'static str) -> Time {
@@ -354,4 +375,4 @@ fn placed(at: Instant, what: &'static str) -> Time {
 
 #[cfg(test)]
 #[path = "speech_tests.rs"]
-mod tests;
+pub(crate) mod tests;

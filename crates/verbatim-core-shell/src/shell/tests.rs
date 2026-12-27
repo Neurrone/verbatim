@@ -610,15 +610,17 @@ fn an_exit_held_before_the_quit_is_kept() {
 /// the recording lacks of its log can be saved.
 #[test]
 fn an_exit_is_taken_though_the_exit_sound_outlasts_the_bound() {
-    let mut shell = super::control_tests::unheard_shell();
+    let (mut shell, _fault) = super::control_tests::unheard_shell();
     let _pipes = exited(&mut shell);
     let bound = crate::tests::instant() + std::time::Duration::from_millis(100);
     let quit = verbatim_core_rewrite::Leaving::Quit;
     let trace = verbatim_protocol::peer::fixtures::TRACE;
     let after = crate::tests::after_turns(shell.recorder);
     let asked = verbatim_core_rewrite::Exit::asked(quit, trace);
-    shell.wind_down(asked, bound, &after);
+    let ((), log) = verbatim_test_log::logged(|| shell.wind_down(asked, bound, &after));
     assert!(!shell.table.awaiting(), "the exit settled its child");
+    let unheard = "the exit's sound or words were not heard to their end by its bound";
+    assert_eq!(log.iter().filter(|line| line.message == unheard).count(), 1);
 }
 
 /// A table of keys a step gives the hook is published as the generation after
@@ -656,7 +658,7 @@ fn a_steps_table_of_keys_is_put_in_force() {
 #[test]
 fn an_exit_waits_for_the_settings_until_its_bound() {
     const RENAME: &str = "rename settings.toml.tmp settings.toml";
-    let mut shell = super::control_tests::unheard_shell();
+    let (mut shell, _fault) = super::control_tests::unheard_shell();
     let disk = verbatim_config::ScriptedDisk::default();
     let loaded = verbatim_config::Loaded::File(verbatim_config::Settings::default().into());
     let started = crate::saver::Saver::start(disk.clone(), "root".into(), loaded, shell.recorder);
@@ -690,7 +692,7 @@ fn an_exit_waits_for_the_settings_until_its_bound() {
 /// A recording's stop has the hook's keys and the audio passes so far written.
 #[test]
 fn a_recordings_stop_asks_for_the_keys_and_the_passes_so_far() {
-    let (mut shell, _, noted) = super::control_tests::noted_shell();
+    let (mut shell, noted) = super::control_tests::noted_shell();
     let folder = verbatim_windows_calls::utf16::Utf16::of_path(std::path::Path::new("none"));
     shell.save(&folder.expect("a path"), None);
     let noted = noted.lock().expect("noted");

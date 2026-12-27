@@ -293,7 +293,7 @@ pub(crate) fn opened<T: serde::Serialize>(
     }
 }
 
-/// The parts of what the gap test's Core takes, its launches answered with
+/// The parts of what [`committed`]'s Core takes, its launches answered with
 /// no process behind them.
 #[derive(Debug)]
 enum Rigged {}
@@ -306,12 +306,14 @@ impl Parts for Rigged {
     type Reply = ();
 }
 
-/// Core's children and Windows as the gap test meets them: each launch
+/// Core's children and Windows as [`committed`] meets them: each launch
 /// answered as Core next wakes, a ping or a `Barrier` answered by itself so,
 /// each other request noted for the test to answer, and each published view
 /// stored through the hook's own publisher. It stands for the real shell in
-/// `a_caret_key_in_an_edit_field_core_committed_is_held` alone, since that one's
-/// children are readers of applications on the desktop, in processes of their own.
+/// [`committed`] alone, for `a_caret_key_in_an_edit_field_core_committed_is_held`
+/// and `a_steps_view_is_published_to_the_devices_before_its_effects`, whose focus
+/// comes from readers in processes of their own, over applications on the
+/// desktop.
 struct Commits {
     publisher: ViewPublisher,
     windows: Reads,
@@ -577,7 +579,7 @@ impl Commits {
     }
 }
 
-/// Core's own process in the gap test.
+/// Core's own process in [`committed`].
 const OWN: ProcessRun = ProcessRun {
     pid: Pid::of::<4>(),
     created: 1,
@@ -586,15 +588,10 @@ const OWN: ProcessRun = ProcessRun {
 /// Core's integrity level, and the application's.
 const CORES_LEVEL: u32 = 0x2000;
 
-/// The gap that let every caret key pass unheld: Core's records, stepped
-/// through Core's own loop, must reach the hook's view. The real reducer
-/// commits a focused edit field whose program opened at Core's level,
-/// each input taken and stepped by `serve::turn`, its view stored through the hook's
-/// publisher; then the hook's decision machine, deciding Down with the
-/// permit the hook makes from that view and the view's window in front,
-/// holds it.
-#[test]
-fn a_caret_key_in_an_edit_field_core_committed_is_held() {
+/// A real reducer that has committed a focused edit field whose program opened at
+/// Core's level, each input taken and stepped by `serve::turn`, and the view it
+/// left the hook, stored through the hook's publisher.
+pub(crate) fn committed() -> (Reducer, HookForeground) {
     let (writer, reader) = ForegroundView::new();
     let mut world = Commits {
         publisher: writer,
@@ -655,7 +652,17 @@ fn a_caret_key_in_an_edit_field_core_committed_is_held() {
         fixtures::answered_as_read(found),
     ));
     wake(&mut reducer, &mut world, app, FromChild::Outpost(found));
-    let published = reader.get().expect("Core published a view");
+    (reducer, reader.get().expect("Core published a view"))
+}
+
+/// The gap that let every caret key pass unheld: Core's records, stepped
+/// through Core's own loop, must reach the hook's view ([`committed`]). The
+/// hook's decision machine, deciding Down with the
+/// permit the hook makes from that view and the view's window in front,
+/// holds it.
+#[test]
+fn a_caret_key_in_an_edit_field_core_committed_is_held() {
+    let (_reducer, published) = committed();
     let permit = HoldPermit::gate(Some(published), false).map_or(HoldPermit::None, |view| {
         HoldPermit::for_window(view, published.window, 0x28, || Ok::<_, Infallible>(false)).unwrap()
     });
