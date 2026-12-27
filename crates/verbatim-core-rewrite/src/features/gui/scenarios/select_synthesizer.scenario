@@ -1,0 +1,23 @@
+# Select Synthesizer, opened by its key over the settings dialog: Windows OneCore voices
+# chosen in place of eSpeak NG, which speaks from there on, as the window closes back to
+# the settings dialog. Verbatim then quits with the settings dialog open.
+reference none Verbatim's own window, whose list NVDA has with other synthesizers
+start body
+fixture text-box text="alpha"
+
+body
+start-reader
+  until handled
+press verbatim+control+g
+  until focus Play sounds when starting or exiting Verbatim
+press verbatim+control+s
+  until focus Synthesizer:
+press downarrow
+  until handled
+press enter
+  until focus Play sounds when starting or exiting Verbatim
+press tab
+  until focus Logging level:
+quit-reader
+  until exit
+check exit-code 0
