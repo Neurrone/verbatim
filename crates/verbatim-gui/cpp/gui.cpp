@@ -1234,11 +1234,11 @@ protected:
     // and then the page. So the control is named as the one it had last.
     void Start(std::size_t first, bool focus_page) {
         ActivateCategory(first, true);
-        if (focus_page && first < categories_.size()) {
-            WXSetPendingFocus(categories_[first].panel);
-        } else {
-            WXSetPendingFocus(list_);
-        }
+        const bool in_page = focus_page && first < categories_.size();
+        // wxDialog's own only tells its Tab navigation; the window it derives
+        // from is what an activation restores the focus by.
+        wxTopLevelWindow::WXSetPendingFocus(
+            in_page ? static_cast<wxWindow*>(categories_[first].panel) : list_);
     }
 
     // The page of the category at `index`, a child of `parent`.
