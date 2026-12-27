@@ -55,7 +55,7 @@ How each works is [Recording and replay](../../explanation/design/recording.md),
 - **No zip**: a recording is a folder until the user-facing design. (Claude, 2026-12-09)
 - **Extension hosts** record into their own subfolder, with each module's bytes. (2026-12-09)
 - **The speech reducer is re-run**, and the replayed Core hears of its speech from it. The synthesizers' hosts and the audio thread are not: what they told speech is taken from the recording, since a synthesizer's audio and a device's timing are nothing a replay can make again. (Claude, 2026-12-24)
-- **No compatibility for old recordings**: a format change ships a one-way converter run once over the corpus. (2026-12-09)
+- **No compatibility for old recordings.** A format change converts the committed ones where every new value can be worked out from the old recording, since a value made up would have a replay test what never happened; else they are made again. The converter is not committed when the recordings are fixed in the same commit. (2026-12-27)
 
 ## Limits
 

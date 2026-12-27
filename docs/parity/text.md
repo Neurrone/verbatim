@@ -184,7 +184,7 @@ NVDA spells the character at the caret normalized to its compatibility form and 
 
 Verbatim spells a character written as several code points as the one it normalizes to, raised when it is a capital, and says only "é". One written as a single code point is given to the synthesizer as it is, so "ª" is "superscript a" with eSpeak NG, and "①" is not heard, as the next entry says. Both NVDA settings are on the roadmap ([speech text processing](../roadmap/speech-text.md)).
 
-**Pending** (Claude, 2026-12-27), temporary: until those settings are built.
+**Approved** (Dickson, 2026-12-27), temporary: until those settings are built.
 
 ### A character that is neither a letter nor a digit, and has no name
 
@@ -194,7 +194,7 @@ Verbatim has only a letter or a digit spelt, and gives any other character as te
 
 What users hear with eSpeak NG at a character that neither reader names: an ideograph and a Hangul syllable are spelt in both. At "『", "symbol 3 0 0 E" in NVDA and nothing in Verbatim. The same goes for "①", which NVDA normalizes first, and for a zero-width joiner on its own. A combining accent on its own is named by eSpeak NG either way.
 
-**Pending** (Claude, 2026-12-27).
+**Approved** (Dickson, 2026-12-27).
 
 ### A line break reached by a character key
 

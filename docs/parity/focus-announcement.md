@@ -52,7 +52,7 @@ Verbatim, in the rewrite's Core, does as NVDA, reading each entered dialog's tex
 
 A window read through MSAA that is a child of a UI Automation element is entered at its client object, as an MSAA parent's child window is in both readers. NVDA enters it at its window object (`NVDAObjects/IAccessible/__init__.py` 572 to 575) and goes down through its title bar, menus, scroll bars and client, each asked of the application. The text is the same, but for two of NVDA's rules that compare a text with the control beside it (`NVDAObjects/behaviors.py` 150 to 177): a text that is the next control's name, and a text after a grouping, are left out by Verbatim there and said by NVDA, which sees two windows. By the code of both; no recording holds such a dialog.
 
-**Pending** (Claude, 2026-12-27).
+**Approved** (Dickson, 2026-12-27): a dialog's text is found by the same rules whether it is read through UI Automation or MSAA.
 
 ### A value that is not a finite number
 

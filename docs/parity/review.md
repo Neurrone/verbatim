@@ -26,7 +26,7 @@ Verbatim has the pitch change and "cap" as settings for each synthesizer, with N
 - A theme that reports capitals by sound alone, or not at all, has neither the pitch change nor "cap", whatever the settings say.
 - A theme's own words for a capital are said in place of "cap", at the changed pitch, whether or not "cap" is turned on.
 
-**Pending** (Claude, 2026-12-27).
+**Approved** (Dickson, 2026-12-27).
 
 ### Tree views with their own check boxes
 

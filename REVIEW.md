@@ -42,6 +42,7 @@ The reviewer gets the diff, the item it implements, its design if it has one, an
 - A test that accepts two outcomes, waits on time rather than evidence, runs a copy of Verbatim's own code, or passes when the behaviour it names is removed (`books/dev/src/reference/testing.md`). A check or tool is held to the same: it has been seen failing on the fault it is for.
 - An expectation or a test weakened during the build, or a call-count test left unchanged by a change to the calls it counts.
 - A test tool that can produce a sequence no recording shows, or cannot produce one that real use makes.
+- A replay that no longer compares something the replayed code decides, or that fails on what other code did, which is kept for debugging only.
 
 **A port of NVDA behaviour** is treated as subtly wrong despite its passing tests, and the reviewer also looks for:
 
