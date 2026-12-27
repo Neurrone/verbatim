@@ -1,9 +1,10 @@
 //! What the hook does with the keys: [`GestureMap`], the use of each gesture
 //! that has one, [`HookTable`], one such map with its generation, and
-//! [`ToHook`], all that Core tells the hook. Core
-//! makes every table from its commands, each of which states its keys' use,
-//! and the hook decides each key whole with the table in force as the key
-//! came. A gesture with no use is no command's, and its key passes.
+//! [`ToHook`], what Core tells the hook in its turns, and the line of the table
+//! it is installed with. Core makes every table from its commands, each of which
+//! states its keys' use, and the hook decides each key whole with the table in
+//! force as the key came. A gesture with no use is no command's, and its key
+//! passes.
 
 use std::collections::BTreeMap;
 use std::fmt;

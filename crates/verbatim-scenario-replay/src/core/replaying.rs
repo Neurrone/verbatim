@@ -413,7 +413,10 @@ impl Outside for Replaying {
                 Some(Spoken::DropStale(ids.iter().map(|each| each.0).collect()))
             }
             ToSpeech::ApplySpeech { .. }
-            // Told by others than Core's thread, so its log holds no such line.
+            // Never handed here: each is posted on `Route::SpeechInbox`, from
+            // outside a turn, which the replay takes from its line. One handed
+            // here all the same would be a miss, since `handed` looks for a line
+            // of `Route::ToSpeech`.
             | ToSpeech::Launched(_)
             | ToSpeech::LaunchFailed { .. }
             | ToSpeech::Exited { .. }

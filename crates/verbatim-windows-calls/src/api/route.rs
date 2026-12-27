@@ -37,8 +37,9 @@ pub enum Route {
     /// That Windows would not end a child of Core's, which no line takes and Core
     /// decides nothing by: it is there for whoever reads the recording.
     ChildNotEnded,
-    /// The view Core gives the keyboard hook, or its stop, which no line takes:
-    /// the hook reads the newest view at each key, and the key's line holds it.
+    /// The view or the table of keys Core gives the keyboard hook, or its stop,
+    /// which no line takes: the hook reads the newest of each at each key, and
+    /// the key's line holds the view.
     CoreToHook,
     /// A program whose exit Core has watched for, or watches for no more, which no
     /// line takes: the exit is an item of Core's inbox.

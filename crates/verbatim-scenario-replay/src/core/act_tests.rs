@@ -1,6 +1,6 @@
 //! What Core does outside its thread, held against its own lines: a launch, an
 //! end of a child, a close of its pipe, a program watched and no longer watched,
-//! the keyboard hook's view and stop, and the settings file saved.
+//! the keyboard hook's view, table and stop, and the settings file saved.
 
 use std::num::NonZeroU64;
 use std::rc::Rc;
