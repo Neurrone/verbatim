@@ -144,7 +144,6 @@ mod typed;
 
 pub use ports::{KeyPorts, RecordsHalfFull};
 
-use std::cell::RefCell;
 use std::io;
 use std::marker::PhantomData;
 use std::sync::{Arc, mpsc};
@@ -243,7 +242,7 @@ impl TableInForce {
         let table = Arc::new(Self(ArcSwap::from_pointee(first)));
         let publisher = TablePublisher {
             table: Arc::clone(&table),
-            replaced: RefCell::default(),
+            replaced: Vec::new(),
             _confined: PhantomData,
         };
         (publisher, table)
@@ -263,7 +262,7 @@ impl TableInForce {
 pub struct TablePublisher {
     table: Arc<TableInForce>,
     /// The tables replaced that a reader may still hold.
-    replaced: RefCell<Vec<Arc<HookTable>>>,
+    replaced: Vec<Arc<HookTable>>,
     /// Keeps it on its thread.
     _confined: PhantomData<*const ()>,
 }
@@ -283,10 +282,9 @@ impl TablePublisher {
     /// within Windows' time limit. A count of 1 says that no reader holds it: a swap
     /// returns only once each reader still loading what it replaced has a count of its
     /// own, and after it none can load that table again.
-    pub fn set(&self, table: HookTable) {
-        let mut replaced = self.replaced.borrow_mut();
-        replaced.push(self.table.0.swap(Arc::new(table)));
-        replaced.retain(|table| Arc::strong_count(table) > 1);
+    pub fn set(&mut self, table: HookTable) {
+        self.replaced.push(self.table.0.swap(Arc::new(table)));
+        self.replaced.retain(|table| Arc::strong_count(table) > 1);
     }
 }
 

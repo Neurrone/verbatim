@@ -199,10 +199,8 @@ impl Keys {
             decider.machine().gesture_of(event, &table.rules)
         };
         // A release's is asked before its key's record goes with it.
-        let released = match &reads.read {
-            Ok(read) if !event.pressed => gesture(&self.decider, read.table),
-            Ok(_) | Err(_) => None,
-        };
+        let read = reads.read.as_ref().ok().filter(|_| !event.pressed);
+        let released = read.and_then(|read| gesture(&self.decider, read.table));
         let decided = match self.decider.decide((event, record.extra), &reads)? {
             Decided::PassedOn => return same("decided", &recorded, &DecidedAs::PassedOn),
             Decided::Key(decided) => decided,

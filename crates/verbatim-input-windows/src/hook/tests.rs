@@ -732,7 +732,7 @@ fn each_verdict_is_carried_out() {
 fn a_table_published_decides_the_hooks_next_key() {
     let table =
         |uses: &[(&str, KeyUse)]| HookTable::first(HookRules::of_test(GestureMap::of(uses)));
-    let (publisher, in_force) = TableInForce::new(table(&[("kb:x", KeyUse::Swallowed)]));
+    let (mut publisher, in_force) = TableInForce::new(table(&[("kb:x", KeyUse::Swallowed)]));
     let mut state = HookState::new(
         KeyDecider::fresh(),
         (
@@ -769,7 +769,7 @@ fn a_table_published_decides_the_hooks_next_key() {
 #[test]
 fn a_replaced_table_is_freed_by_its_publisher_alone() {
     let table = || HookTable::first(HookRules::of_test(GestureMap::of(&[])));
-    let (publisher, in_force) = TableInForce::new(table());
+    let (mut publisher, in_force) = TableInForce::new(table());
     let held = in_force.get();
     let first = Arc::downgrade(&held);
     publisher.set(table());
