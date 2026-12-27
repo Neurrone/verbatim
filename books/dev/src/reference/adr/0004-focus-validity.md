@@ -23,9 +23,9 @@ The readers report facts and judge nothing. An outpost answers whether it skippe
 - The duplicate test. For a plain object, held by child id 0, a later focus with the same window, object and child ids is a duplicate with no read, as NVDA's test. For an item, held by a child id above 0, NVDA's test never finds a duplicate, as child ids are positions. Verbatim adds the identity check there. A later MSAA focus is a duplicate when all of these hold:
   - no key and no failed try has come since;
   - it reaches the last focus's ids;
-  - it reads as Core's record of what was spoken, compared in this order and stopping at the first difference: states, role, position in the set and the set's size where the control gives them with no walk, name, value.
+  - it reads as Core's record of what the committed focus last read as: states, role, position in the set and the set's size where the control gives them with no walk, name, value.
 
-  The outpost makes the comparison against the values Core names and answers "the same" as a fact; Core makes it the duplicate. A pending judgement makes no identity read.
+  Core compares at the focus's own turn, with the read made there, so no reader compares and no request is added. The pending judgement does not make it.
 - A caret key confirms an unconfirmed MSAA focus raised before its bound with a read of the focus's facts alone, stored on the waiting candidate, so each is read at most once; it counts only if the read finds it focused. A menu start behind the key is confirmed for its role, as NVDA's wait pumps and its pump queues a menu popup start (Claude, 2026-11-18).
 - The check after a menu, popup or switcher closes with no focus reads the application's current focus and is judged by the same definition: NVDA's MSAA duplicate test and the focused state.
 - A candidate on the desktop window's own object is refused unread, since no reader reads the desktop's process; NVDA reads it and refuses it as never focused, so the speech is the same.
@@ -49,10 +49,10 @@ The readers report facts and judge nothing. An outpost answers whether it skippe
 
 Not built. Extensions correct which focuses count by rules, never by code (Dickson, 2026-12-24); [the rules of extensions](https://github.com/Neurrone/verbatim/blob/main/docs/design/extension-rules.md), "Refusing a focus", has the facts and actions named here. Once they are built:
 
-- **The definition has these rows, in this order:** a `refuse` that names only what the event carries; where the event comes from, lifted by `accept`; the read; `use-inner-window`, which puts a control inside the window in the candidate's place; every other `refuse`; the focused state, lifted by `trust-focus`; and the duplicate test, changed by `allow-repeat`.
+- **The definition has these rows, in this order:** a `refuse` that names only what the event carries; where the event comes from, lifted by `accept`; the read; `use-inner-window`, which puts a control inside the window in the candidate's place; every other `refuse`; the focused state, lifted by `trust-focus`; and the duplicate test, lifted by `allow-repeat`.
 - **An MSAA candidate's one read also carries what the rules need.** Core first tests the rules on what the event carries. For those still possible it adds the ancestor, child, attributes, window focus, focus inside the object or current focus's states they name, each a step that runs only if an earlier step finds the role and states the rule asks for. So there is no second request and no new waiting state, and a caret key's confirming read is that same request.
 - **A UI Automation candidate still needs no read,** so a rule there names only what the event carries.
-- **`allow-repeat` widens the identity check.** For a control so marked, the same ids no longer make a duplicate, child id 0 included; the check for items does. In UI Automation it lifts the test of runtime ids.
+- **`allow-repeat` lifts the duplicate test.** A focus on a control so marked is never a duplicate, in either interface, as in NVDA (Dickson, 2026-12-28).
 
 ## Options weighed
 
@@ -65,7 +65,7 @@ Not built. Extensions correct which focuses count by rules, never by code (Dicks
 - **For a stale MSAA focus behind a caret key: count it on the tell's facts, never count it, or confirm it with a read.** Confirming was chosen, as NVDA counts only a focus its reads pass. Counting on the tell's facts silenced keys over focuses NVDA refuses; never counting spoke keys NVDA silences.
 - **Confirming for every user of the pending judgement.** Rejected: caret events, alerts and menu openings make no read, as NVDA does not pump for them.
 - **A guard against a list item said twice, by ids alone.** It refused a later focus at the redirected child's ids until another focus was spoken. Rejected for the identity check: it held only where a run spoke the focus, so other paths said the item twice, and it would silence a different item that took the same position.
-- **The identity check as a separate guard, or inside the duplicate test.** Inside the duplicate test, so there is one test of whether a focus is the one spoken, extending only the branch NVDA leaves open.
+- **The identity check inside the drain's duplicate test, or at the focus's own turn.** At its turn: what was spoken is on record only once the first focus is committed, which a drain can come before, and the read made there has every value compared, where the drain would need one more request.
 - **The identity check applied to the pending judgement.** Rejected, to match NVDA, which queues both focuses of a split pair; behind a caret key the check never holds anyway, since the key moves the fence.
 - **The position compared only when position reporting is on.** Rejected: a setting decides what is spoken, never which focuses are.
 - **Comparing against a second read of the old object.** Rejected. NVDA once compared its new focus object with the old one and removed the check, because reading the old object again found its position's new occupant, so a deleted item's replacement went unspoken. Verbatim compares with its own record of what it said, which no later read changes.
@@ -82,7 +82,7 @@ All dated 2026-11-18 unless marked.
 - Caret events, alerts and UI Automation menu openings do not count an unconfirmed MSAA focus and make no read.
 - A list item whose focus events split is said once, where NVDA says it twice.
 - A failed try ends the identity check's fence, so the mouse return to a list after a click whose read failed is spoken.
-- The identity check, compared in the order states, role, position and set size, name, value; placed inside the duplicate test.
+- The identity check compares states, role, position and set size, name and value; it is compared at the focus's own turn, in Core (2026-12-28).
 - Position and set size are read whatever the position-reporting setting.
 - After Delete on the desktop the next item is read; File Explorer's ids-only rule is removed.
 - A menu start takes no list redirect.
@@ -91,9 +91,10 @@ All dated 2026-11-18 unless marked.
 
 ## Limits
 
-- A different item at a reused position that reads exactly as the one spoken, with the same position and set size, is not spoken where NVDA speaks it. Only an identical item deleted and another added at once can do this. For a tree view item, or a list item outside a list view, the position is not compared, so an identical item at the deleted one's position is not spoken either.
+- A different item at a reused position that reads exactly as the one spoken, with the same position and set size, is not spoken where NVDA speaks it. Only an identical item deleted and another added at once can do this. A list item outside a list view gives no position, so an identical item at the deleted one's position is not spoken either.
 - A stale candidate refused between a split pair clears the fence, so the item is said twice.
-- A click whose candidate is refused with no read keeps the fence, so the return to the list is not spoken where NVDA speaks it.
+- A click whose candidate is refused with no read, and which brings no other window to the front, keeps the fence, so the return to the list is not spoken where NVDA speaks it.
+- A key that comes after an item's first focus was raised, but before Core queued it, does not count as between the two, so the item is spoken once, after the key (Claude, 2026-12-28).
 - Startup, or the return after a desktop switch, following a run says the item twice, as NVDA does.
 - With no backend verdict yet for a UI Automation focus's window, the verdict refuses nothing and the focus counts as pending.
 - NVDA queues a foreground only if its object can be made, so a foreground whose object is already gone counts as pending here and not there.

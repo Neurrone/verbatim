@@ -148,9 +148,6 @@ captures and troubleshooting.
   - [interrupting-announcements.md](design/interrupting-announcements.md) —
     review, navigation and say-all: an announcement said at once while
     say-all reads, which then goes on; not reviewed.
-  - [repeated-focus.md](design/repeated-focus.md) — events and objects:
-    when a second focus on the same control goes unsaid, with what NVDA
-    drops; not reviewed.
   - [settings-owner.md](design/settings-owner.md) — the GUI phase and configuration profiles: who
     owns the settings, which parts hold values of them, how a change is
     applied and then saved, and what of that is not built.

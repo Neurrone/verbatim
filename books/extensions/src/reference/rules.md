@@ -83,7 +83,7 @@ With `applications = "any"`, every rule must name a class, framework, automation
 - `silent`, only when the focus moves: it moves, and new containers are announced, but not the control itself. `silent-in-speech` still shows it in braille.
 - `accept`: take it although Verbatim would leave it out for where it comes from, such as a program not in front.
 - `trust-focus`: skip checking that the control says it is focused.
-- `allow-repeat`: the same control reported again is no repeat, unless no key came and it reads the same.
+- `allow-repeat`: the same control reported again is never a repeat.
 
 **On a control, one or more:**
 
