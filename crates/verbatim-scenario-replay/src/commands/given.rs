@@ -26,6 +26,7 @@ use verbatim_speech::reducer::{Control, OutputGeneration, Played, ToSpeech};
 use verbatim_speech::{IndexMark, SpeechItem, SpeechSequence};
 use verbatim_windows_calls::api::route::Route;
 
+use super::{OfUtterance, Told, unread};
 use crate::recording::Process;
 
 /// The most of a stretch that is named.
@@ -236,15 +237,6 @@ impl Said {
     }
 }
 
-/// What Core tells speech, by the names of [`ToSpeech`]: only what is said is read.
-#[derive(Deserialize)]
-enum Told {
-    Say { sequence: SpeechSequence },
-    ApplySpeech(IgnoredAny),
-    StopAllSpeech,
-    DropStaleSpeech(IgnoredAny),
-}
-
 /// What speech's thread does for a host, by the names of
 /// [`Effect`](verbatim_speech::reducer::Effect).
 #[derive(Deserialize)]
@@ -258,12 +250,6 @@ enum ForHost {
 enum ForAudio {
     Control(Control),
     Lane(IgnoredAny),
-}
-
-/// What an "end", "cut" or "failed" line of speech's names.
-#[derive(Deserialize)]
-struct Ended {
-    utterance: UtteranceId,
 }
 
 /// What Core said and the hosts were given of it, as a log is read in its order.
@@ -368,7 +354,7 @@ impl Reading {
     /// Speech wrote `speech` of what it did.
     fn observed(&mut self, speech: &Recorded) -> Result<(), serde_json::Error> {
         if ["end", "cut", "failed"].contains(&&*speech.what) {
-            let ended: Ended = serde_json::from_str(speech.item.text())?;
+            let ended: OfUtterance = serde_json::from_str(speech.item.text())?;
             self.ended(ended.utterance, speech.what == "end");
         }
         Ok(())
@@ -398,9 +384,7 @@ pub(super) fn unlike(process: &Process) -> Vec<String> {
             continue;
         };
         if let Err(error) = read {
-            reading.found.push(format!(
-                "line {number} does not read as what it names: {error}"
-            ));
+            reading.found.push(unread(number, &error));
         }
     }
     reading.found

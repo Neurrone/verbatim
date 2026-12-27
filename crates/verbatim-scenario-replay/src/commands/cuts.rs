@@ -1,16 +1,18 @@
 //! What the keyboard hook posted to speech, held against what it told Core of the
 //! same key: a cut or a pause that never reached speech is replayed as one that
 //! did not. The key's line says what became of the post, for whoever reads why;
-//! nothing here judges by it.
+//! nothing here judges by it. A post that does not read is found, and never passed
+//! over: one of no interest here is known by its name.
 
 use verbatim_input::{FromHook, KeySpeechEffect};
 use verbatim_recording::line::{Kind, Line, Origin, Take};
 use verbatim_speech::reducer::ToSpeech;
 
+use super::unread;
 use crate::recording::{Process, Role};
 
 /// Each key with an effect on speech that Core took and speech did not, in the
-/// hook's order, which both keep.
+/// hook's order, which both keep; and each post of the hook's that does not read.
 ///
 /// The hook posts to speech before it posts to Core, and speech takes in the
 /// order posted. So a key waits still, and is passed over, only where speech took
@@ -26,13 +28,27 @@ pub(super) fn lost(process: &Process) -> Vec<String> {
     };
     let of = |thread| {
         let places = process.threads.get(&thread).map(|thread| &thread.lines);
-        let line = |place: &usize| Some((*place, process.lines.get(*place)?));
+        let line = |place: &usize| {
+            Some((
+                *place,
+                *process.numbers.get(*place)?,
+                process.lines.get(*place)?,
+            ))
+        };
         places.into_iter().flatten().filter_map(line)
     };
-    let mut posted = of(speech).filter_map(|(_, line)| posted(line)).peekable();
+    let mut found = Vec::new();
+    let mut posts = Vec::new();
+    for (_, number, line) in of(speech) {
+        match posted(line) {
+            Ok(post) => posts.extend(post),
+            Err(error) => found.push(unread(number, &error)),
+        }
+    }
+    let mut posted = posts.into_iter().peekable();
     // The latest line of another thread's that speech took, by its place; past
     // the log's last where its loop ended.
-    let passed = of(speech).filter_map(|(_, line)| {
+    let passed = of(speech).filter_map(|(_, _, line)| {
         if let Kind::Take(Take::Line(sent)) = &line.kind {
             let place = process.place(sent.get())?;
             let sender = process.lines.get(place)?.th;
@@ -45,13 +61,17 @@ pub(super) fn lost(process: &Process) -> Vec<String> {
     let window = process.window_start().unwrap_or_default();
     let window = process.lines.get(window).map(|line| (window, line.t));
 
-    let mut found = Vec::new();
-    for (place, line) in of(core) {
+    for (place, number, line) in of(core) {
         let Kind::Take(Take::Key { item, .. }) = &line.kind else {
             continue;
         };
-        let Ok(FromHook::Key(key)) = serde_json::from_str(item.text()) else {
-            continue;
+        let key = match serde_json::from_str(item.text()) {
+            Ok(FromHook::Key(key)) => key,
+            Ok(FromHook::Handled(_) | FromHook::WakeRefused { .. }) => continue,
+            Err(error) => {
+                found.push(unread(number, &error));
+                continue;
+            }
         };
         let Some(effect) = key.decision().speech else {
             continue;
@@ -77,16 +97,18 @@ pub(super) fn lost(process: &Process) -> Vec<String> {
 }
 
 /// The hook's post that `line` takes, by its key's number and its effect.
-fn posted(line: &Line) -> Option<(u64, KeySpeechEffect)> {
+fn posted(line: &Line) -> Result<Option<(u64, KeySpeechEffect)>, serde_json::Error> {
     let Kind::Take(Take::Key { seq, item, .. }) = &line.kind else {
-        return None;
+        return Ok(None);
     };
-    let item = serde_json::from_str(item.text()).ok()?;
-    if matches!(item, ToSpeech::KeyPressed(key) if key.get() == *seq) {
-        Some((*seq, KeySpeechEffect::Cancel))
-    } else {
-        matches!(item, ToSpeech::TogglePause).then_some((*seq, KeySpeechEffect::TogglePause))
-    }
+    let item = serde_json::from_str(item.text())?;
+    Ok(
+        if matches!(item, ToSpeech::KeyPressed(key) if key.get() == *seq) {
+            Some((*seq, KeySpeechEffect::Cancel))
+        } else {
+            matches!(item, ToSpeech::TogglePause).then_some((*seq, KeySpeechEffect::TogglePause))
+        },
+    )
 }
 
 #[cfg(test)]

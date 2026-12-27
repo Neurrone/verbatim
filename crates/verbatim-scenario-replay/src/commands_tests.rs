@@ -4,7 +4,7 @@
 use std::num::NonZeroU32;
 use std::rc::Rc;
 
-use serde_json::json;
+use serde_json::{Value, json};
 use verbatim_audio::Sound;
 use verbatim_config::{
     Indication, IndicationSetting, Presentation, SoundSettings, SoundSource, SpellingConfig, Theme,
@@ -15,7 +15,8 @@ use verbatim_model::{
     Earcon, KeySeq, Role, SegmentContent, TraceId, UtteranceId, UtteranceSegment,
 };
 use verbatim_recording::ids::LogId;
-use verbatim_recording::line::{Json, Recorded};
+use verbatim_recording::line::{Json, Kind, Recorded, Sent};
+use verbatim_recording::load::{Lacks, Log};
 use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Observed, SpeechLines as _, carrier};
@@ -45,13 +46,24 @@ enum Step {
     Played(&'static str),
     /// The sound of the event of this number, from the first, was not played.
     Unplayed(u64),
+    /// Core's thread handed this on by this route.
+    Handed(Route, &'static str),
+    /// Speech wrote this of what it did, with this content.
+    Wrote(&'static str, &'static str),
 }
-use Step::{Dropped, Given, Played, Said, Started, Unplayed, Was};
+use Step::{Dropped, Given, Handed, Played, Said, Started, Unplayed, Was, Wrote};
 
 const WORDS: &str = "Save";
 
 /// The misses of a part whose Core's log is `steps`.
 fn log(steps: &[Step]) -> Vec<String> {
+    let mut judge = Judge::default();
+    lost(&[Rc::new(Process::of(recorded(steps)))], &mut judge);
+    judge.misses
+}
+
+/// Core's log of `steps`.
+fn recorded(steps: &[Step]) -> Log {
     let sounds = IndicationSetting {
         report: Presentation::Sound,
         sound: Some(SoundSource::File("it.wav".to_owned())),
@@ -137,12 +149,17 @@ fn log(steps: &[Step]) -> Vec<String> {
                 });
                 lines.observe(|| Recorded::of(UNPLAYED, &unplayed).map(Observed::Speech));
             }
+            Handed(route, item) => {
+                let item: Value = serde_json::from_str(item).unwrap();
+                let _ = memory.recorder.send(route, item);
+            }
+            Wrote(what, item) => {
+                let item: Value = serde_json::from_str(item).unwrap();
+                lines.observe(|| Recorded::of(what, &item).map(Observed::Speech));
+            }
         }
     }
-    let log = memory.log().unwrap();
-    let mut judge = Judge::default();
-    lost(&[Rc::new(Process::of(log))], &mut judge);
-    judge.misses
+    memory.log().unwrap()
 }
 
 /// An utterance ends before a later one is heard, and one with words is heard only
@@ -206,4 +223,95 @@ fn a_sound_reported_and_not_played_is_noticed() {
             "{found:?}"
         );
     }
+}
+
+/// A line read here whose content is not what it names is found, by its number and
+/// once, though another check reads it too.
+#[test]
+fn a_line_that_does_not_read_is_found_once() {
+    const EVENT: Step = Handed(
+        Route::CoreSound,
+        r#"{"Sound": {"sound": {"id": 1, "indication": "start"}}}"#,
+    );
+    let wrong: [&[Step]; 12] = [
+        &[Wrote("start", r#"{"id": 1}"#)],
+        &[Wrote("start", r#"{"utterance": "one"}"#)],
+        &[Wrote("end", r#"{"id": 1}"#)],
+        &[Wrote("cut", "null")],
+        &[Wrote("failed", "[]")],
+        &[Wrote(UNPLAYED, r#"{"id": 1}"#)],
+        &[Handed(Route::ToSpeech, r#"{"Say": {"utterance": {}}}"#)],
+        &[Handed(Route::ToSpeech, r#"{"Speak": {}}"#)],
+        &[Handed(Route::CoreSound, r#"{"Sounded": {}}"#), Said(1)],
+        &[
+            Handed(Route::CoreSound, r#"{"Sound": {"cue": null}}"#),
+            Said(1),
+        ],
+        &[
+            Handed(Route::CoreSound, r#"{"Sound": {"sound": {"id": 1}}}"#),
+            Said(1),
+        ],
+        &[Wrote("sound", r#"{"which": "start"}"#)],
+    ];
+    let mut missed = Vec::new();
+    for steps in wrong {
+        let (Handed(_, item) | Wrote(_, item)) = steps[0] else {
+            unreachable!("each begins with one of these");
+        };
+        let item: Value = serde_json::from_str(item).unwrap();
+        // What was played is read only of the line after an event's.
+        let steps = [&[EVENT][..], steps].concat();
+        let steps = if matches!(steps[1], Wrote("sound", _)) {
+            &steps[..]
+        } else {
+            &steps[1..]
+        };
+        let process = Process::of(recorded(steps));
+        let at = process.lines.iter().position(|line| {
+            let text = match &line.kind {
+                Kind::Send(Sent::Hand { item, .. }) => item.text(),
+                Kind::Speech(speech) => speech.item.text(),
+                _ => return false,
+            };
+            serde_json::from_str::<Value>(text).unwrap() == item
+        });
+        let line = format!("line {} does not read", process.numbers[at.unwrap()]);
+        let found = super::unlike(&process);
+        if !matches!(found.as_slice(), [only] if only.starts_with(&line)) {
+            missed.push(format!("{item}: {found:?}"));
+        }
+    }
+    assert_eq!(missed, Vec::<String>::new());
+}
+
+/// A log's first lines, which it holds though it lacks what came after them, are
+/// read for what they name as well.
+#[test]
+fn a_line_before_what_a_log_lacks_is_read() {
+    let mut log = recorded(&[
+        Handed(Route::ToSpeech, r#"{"Speak": {}}"#),
+        Wrote("end", r#"{"id": 1}"#),
+    ]);
+    let last = log.lines.last().unwrap().n;
+    log.lacks = Some(Lacks {
+        first: last.checked_add(1).unwrap(),
+        count: 1,
+    });
+    let found = super::unlike(&Process::of(log));
+    assert!(
+        found.len() == 2 && found.iter().all(|found| found.contains("does not read")),
+        "{found:?}"
+    );
+}
+
+/// What says nothing of an utterance, and an event with no sound, are passed over.
+#[test]
+fn a_line_of_no_use_here_is_passed_over() {
+    let steps = [
+        Handed(Route::ToSpeech, r#""StopAllSpeech""#),
+        Handed(Route::ToSpeech, r#"{"DropStaleSpeech": [1]}"#),
+        Handed(Route::CoreSound, r#"{"Sound": {"sound": null}}"#),
+        Wrote("paused", r#"{"paused": true}"#),
+    ];
+    assert_eq!(log(&steps), Vec::<String>::new());
 }

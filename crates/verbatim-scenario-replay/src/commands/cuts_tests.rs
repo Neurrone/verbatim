@@ -4,7 +4,7 @@
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::mpsc::{Sender, channel};
 
-use serde_json::json;
+use serde_json::{Value, json};
 use verbatim_model::KeySeq;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::load::Lacks;
@@ -27,8 +27,10 @@ enum Step {
     Key(u64, Option<KeySpeechEffect>),
     /// Core gave speech something, which it took.
     Given,
+    /// The thread of this role took this post of the hook's, of key 1.
+    Took(Role, &'static str),
 }
-use Step::{Cut, Given, Key, Paused};
+use Step::{Cut, Given, Key, Paused, Took};
 
 const CUTS: Option<KeySpeechEffect> = Some(KeySpeechEffect::Cancel);
 const PAUSES: Option<KeySpeechEffect> = Some(KeySpeechEffect::TogglePause);
@@ -69,7 +71,7 @@ fn log(steps: &[Step]) -> verbatim_recording::load::Log {
             let stamp = Stamp::Key { seq, place: 0 };
             Box::new(move |recorder| drop(recorder.take(Stamped::made(stamp, item))))
         };
-        on(&speech, Box::new(Recorder::input));
+        on(&speech, Box::new(|recorder| recorder.clock(0)));
         for step in steps {
             match *step {
                 Cut(seq) => on(&speech, hooked(seq, ToSpeech::KeyPressed(KeySeq::new(seq)))),
@@ -85,6 +87,15 @@ fn log(steps: &[Step]) -> verbatim_recording::load::Log {
                     on(
                         &core,
                         Box::new(move |recorder| drop(recorder.take(Stamped::made(stamp, key)))),
+                    );
+                }
+                Took(role, item) => {
+                    let item: Value = serde_json::from_str(item).unwrap();
+                    let stamp = Stamp::Key { seq: 1, place: 0 };
+                    let thread = if role == Role::Core { &core } else { &speech };
+                    on(
+                        thread,
+                        Box::new(move |recorder| drop(recorder.take(Stamped::made(stamp, item)))),
                     );
                 }
                 Given => {
@@ -166,4 +177,47 @@ fn a_cut_or_pause_that_speech_never_took_is_found() {
         line.line.t = line.line.t.saturating_add(1_000);
     }
     assert_eq!(lost(&Process::of(begun)), Vec::<String>::new());
+}
+
+/// A post of the hook's that does not read is found, by its line's number.
+#[test]
+fn a_post_that_does_not_read_is_found() {
+    let wrong = [
+        Took(Role::Core, r#"{"key": {"seq": 1}}"#),
+        Took(Role::Core, r#"{"pressed": 1}"#),
+        Took(Role::Speech, r#"{"KeyPressed": "one"}"#),
+        Took(Role::Speech, r#""Pause""#),
+    ];
+    let mut missed = Vec::new();
+    for step in wrong {
+        let Took(_, item) = step else {
+            unreachable!("each is one of these");
+        };
+        let item: Value = serde_json::from_str(item).unwrap();
+        // One of each thread's, so that the log holds both.
+        let process = Process::of(log(&[Cut(1), Key(1, CUTS), step]));
+        let at = process.lines.iter().position(|line| {
+            matches!(&line.kind, Kind::Take(Take::Key { item: took, .. })
+                if serde_json::from_str::<Value>(took.text()).unwrap() == item)
+        });
+        let line = format!("line {} does not read", process.numbers[at.unwrap()]);
+        let found = lost(&process);
+        if !matches!(found.as_slice(), [only] if only.starts_with(&line)) {
+            missed.push(format!("{item}: {found:?}"));
+        }
+    }
+    assert_eq!(missed, Vec::<String>::new());
+}
+
+/// A post of the hook's that is no cut or pause is passed over by its name.
+#[test]
+fn a_post_of_no_use_here_is_passed_over() {
+    let steps = [
+        Cut(1),
+        Key(1, CUTS),
+        Took(Role::Core, r#"{"handled": 1}"#),
+        Took(Role::Core, r#"{"wake_refused": {"os_error": null}}"#),
+        Took(Role::Speech, r#""StopAllSpeech""#),
+    ];
+    assert_eq!(lost(&Process::of(log(&steps))), Vec::<String>::new());
 }
