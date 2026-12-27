@@ -62,7 +62,8 @@ impl UtteranceId {
 /// Core: from 1, always below [`UtteranceId::PIPELINE_FIRST`], where the
 /// pipeline's own ids begin. Only [`CallerUtteranceId::FIRST`],
 /// [`CallerUtteranceId::next`] and [`UtteranceId::caller`] make one, so no
-/// id of the pipeline's can be named as a caller's.
+/// id of the pipeline's can be named as a caller's. Reading one back from a
+/// recording does not check it.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
 )]

@@ -1,6 +1,6 @@
 [package]
 name = "verbatim-protocol"
-description = "The messages between Verbatim's processes: Core's with its readers, the steps a batch is made of, the references they name, and a cause's provenance"
+description = "The messages between Verbatim's processes, and between Core's thread and speech's: Core's with its readers, the steps a batch is made of, the references they name, and a cause's provenance"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

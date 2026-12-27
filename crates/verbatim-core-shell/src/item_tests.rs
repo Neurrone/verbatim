@@ -23,8 +23,8 @@ impl verbatim_core_shell_logic::inbox::Parts for Line {
 /// Sorts every kind of item: those no test makes by itself, since their live parts
 /// come from a real child or thread, and those the test below makes one of.
 /// Each kind of [`FromSpeech`] and [`ToRecording`] stands by its name, since one that
-/// an item or the other has too could be read back as that one, which only an example
-/// shows.
+/// an item or the other has too could be read back as that one. An example shows it
+/// only where its content fits both.
 macro_rules! kinds {
     (in a run { $($run:pat),+ $(,)? } made here { $($here:pat),+ $(,)? }) => {
         /// The kinds made here.

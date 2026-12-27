@@ -1,7 +1,7 @@
 //! The messages between Core's thread and speech's, each declared once, from the
 //! one's reducer to the other's: what speech tells Core, and what Core asks of
-//! speech beside what it says. Each is written to the recording under its
-//! variant's name, wherever it is on its way.
+//! speech beside what it says. Each is written to the recording as an item of the
+//! inbox it goes to, under its own variant's name: the types that wrap it add none.
 
 use serde::{Deserialize, Serialize};
 use verbatim_model::synth::{RunningSynth, SynthRequest, Unstarted};

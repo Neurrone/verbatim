@@ -63,9 +63,9 @@ impl MayFlush {
     }
 }
 
-/// What a drain chose but a focus, each given its kind here, since a
-/// job does not know its kind (ADR 0007, "The rewrite"). A
-/// focus joins by [`Shared::join_focus`].
+/// What a drain chose but a focus. An event comes with its kind, since a job
+/// does not know its kind (ADR 0007, "The rewrite"), and a desktop switch gets
+/// its own as it joins. A focus joins by [`Shared::join_focus`].
 #[derive(Debug)]
 pub(super) enum Drained {
     /// A desktop switch's job, joined at the front.
