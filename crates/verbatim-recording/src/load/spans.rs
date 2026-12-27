@@ -1,4 +1,4 @@
-//! Each thread's lines held to its spans (`docs/design/complete-recordings.md`,
+//! Each thread's lines held to its spans (`books/dev/src/explanation/design/replay.md`,
 //! "Spans"): an opener begins each and one line closes it, callbacks lie
 //! inside their calls, and nothing but its thread's end follows an `over`.
 //! A log may end inside a span. A span begun before the lines the log holds,

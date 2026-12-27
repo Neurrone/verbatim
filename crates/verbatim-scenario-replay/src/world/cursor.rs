@@ -1,5 +1,5 @@
 //! The one way from replayed code to a recorded line
-//! (`docs/design/complete-recordings.md`, "The types"). A [`Cursor`] stands in
+//! (`books/dev/src/explanation/design/replay.md`, "The cursor"). A [`Cursor`] stands in
 //! one thread's log and gives its next line, as the kind its caller asks for.
 //! It has no peek, no index and no way to another thread's lines.
 //!

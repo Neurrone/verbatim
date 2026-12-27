@@ -1,6 +1,6 @@
 //! The lines that begin and close a thread's spans, as the recorder writes
 //! them, and the loader's rules of them
-//! (`docs/design/complete-recordings.md`, "Spans").
+//! (`books/dev/src/explanation/design/replay.md`, "Spans").
 
 use std::convert::Infallible;
 use std::panic::{AssertUnwindSafe, catch_unwind};

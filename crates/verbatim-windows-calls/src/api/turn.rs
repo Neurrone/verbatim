@@ -1,5 +1,5 @@
 //! A recorded thread's turns, live and replayed
-//! (`docs/design/replay-by-types.md`, "The turn"): one [`Turns`] for each
+//! (`books/dev/src/explanation/design/replay.md`, "Turns and time"): one [`Turns`] for each
 //! thread opens each input it is woken with, which writes the input's
 //! line, and gives a [`Turn`], the one way its loop reads the clock. A
 //! wait gives an [`Untaken`], whose content only a [`Turns`] opens, so a

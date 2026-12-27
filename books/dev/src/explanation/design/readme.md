@@ -16,4 +16,5 @@ Records of work still being designed or built are kept in the repository and are
 - [Speech](speech.md) — how what Core says is queued, cut, synthesized in another process and played, what speech's thread decides, and the sequences it must not break.
 - [The audio device](audio-device.md) — what happens to speech and sounds when the device goes, comes back, changes or cannot be opened, as NVDA has it.
 - [Recording and replay](recording.md) — how Verbatim records every value that reaches it from outside and replays its own code over the recording, with its decisions in [ADR 0009](../../reference/adr/0009-recording-and-replay.md).
+- [How a recording is replayed](replay.md) — the code that the live run and the replay share, how a thread's log is read line by line, what a new call, message or thread needs, and what stays unprotected.
 - [The end-to-end suite](e2e.md) — how scenarios run against real applications, how a step ends, the files a scenario keeps and the real-API matrix.

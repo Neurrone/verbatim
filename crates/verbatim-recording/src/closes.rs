@@ -1,6 +1,6 @@
 //! What each of a log's threads ended with, in words, for the tests of a real
 //! run: the lines that end its loop or its root, and its panics
-//! (`docs/design/complete-recordings.md`, "Spans").
+//! (`books/dev/src/explanation/design/replay.md`, "Spans").
 
 use std::collections::BTreeMap;
 

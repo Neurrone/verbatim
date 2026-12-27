@@ -61,6 +61,7 @@
   - [Speech](explanation/design/speech.md)
   - [The audio device](explanation/design/audio-device.md)
   - [Recording and replay](explanation/design/recording.md)
+  - [How a recording is replayed](explanation/design/replay.md)
   - [The ring, checkpoints and dumps](explanation/design/dumps.md)
   - [Copying the ring to files](explanation/design/copying-the-ring.md)
   - [The end-to-end suite](explanation/design/e2e.md)

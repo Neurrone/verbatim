@@ -1,5 +1,5 @@
 //! The routes a hand-off between threads travels
-//! (`docs/design/replay-by-types.md`, "Routes and delivery"): every item
+//! (`books/dev/src/explanation/design/replay.md`, "Hand-offs"): every item
 //! handed on in a `send` line, stamped by the hook or read from a pipe is a
 //! [`HandOff`], which names its route, so a type with none is not handed on.
 

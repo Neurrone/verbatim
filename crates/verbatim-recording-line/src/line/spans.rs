@@ -1,5 +1,5 @@
 //! The lines that begin and end a thread's spans where no item, message or
-//! callback says so (`docs/design/complete-recordings.md`, "Spans").
+//! callback says so (`books/dev/src/explanation/design/replay.md`, "Spans").
 
 use std::num::{NonZeroU32, NonZeroU64};
 

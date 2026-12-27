@@ -52,7 +52,7 @@ Core asks the guardian, which makes the folder and starts the recording process.
 
 - **Copying begins at the newest frame.** The process posts itself an item behind all that waits, and taking it makes a checkpoint due, which an idle process writes at once. The log is recorded in full before that, but replays only from there; a stop that comes sooner says so.
 - **An item from before the start** that is taken after the checkpoint would have no content in the recording. So a take of an item older than the file's first line makes one more checkpoint due.
-- **A thread's turn that began before the start** is no place to start a replay, by the spans of [complete recordings](https://github.com/Neurrone/verbatim/blob/main/docs/design/complete-recordings.md).
+- **A thread's turn that began before the start** is no place to start a replay, by the rules of [a thread's spans](replay.md#spans).
 - **A reader that was starting** as the recording began or ended is told once it reports in, since Core compares what it was launched with against now.
 - **A file that cannot be made** is found after the start was answered, since the copier's own thread makes it. The process runs on, named as not recorded at the stop.
 

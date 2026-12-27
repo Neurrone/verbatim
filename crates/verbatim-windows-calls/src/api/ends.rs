@@ -1,5 +1,5 @@
 //! How a thread's spans begin and end where no item or message says so
-//! (`docs/design/complete-recordings.md`, "Spans"): what ends a root with
+//! (`books/dev/src/explanation/design/replay.md`, "Spans"): what ends a root with
 //! no input, why a loop is over, and why nothing was read.
 
 use std::io;

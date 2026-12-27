@@ -1,5 +1,5 @@
 //! The closed list of what writes a recording's hand-offs outside a turn
-//! (`docs/design/replay-by-types.md`, "What stops a new live-only write"):
+//! (`books/dev/src/explanation/design/replay.md`, "What only the live run has"):
 //! a [`Carrier`] of one of the kinds declared here, each of which says who
 //! holds it and how the replay treats its lines. Whatever a turn hands on, it
 //! hands on by its [`Turn`](super::Turn).

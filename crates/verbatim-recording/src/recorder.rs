@@ -105,8 +105,7 @@ pub enum Registered {
 }
 
 /// A process's recorder. It writes a hand-off, an input or an observation
-/// only for a turn or a [`Carrier`] (`docs/design/replay-by-types.md`, "What
-/// stops a new live-only write"), so nothing else that holds it, such as a
+/// only for a turn or a [`Carrier`] (`books/dev/src/explanation/design/replay.md`, "What only the live run has"), so nothing else that holds it, such as a
 /// thread's wait, writes one. A kind of carrier writes no other kind's lines.
 #[derive(Clone)]
 pub enum Recorder {

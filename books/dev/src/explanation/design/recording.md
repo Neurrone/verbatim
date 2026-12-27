@@ -70,7 +70,7 @@ Core, speech's thread, the readers and the keyboard hook's decisions run again, 
 
 A thread that misses is run no further, while the others go on. At the end of a thread's log its replay stops with a note, since a process may end at any line.
 
-Each Core of a recording, as after a restart, is replayed by itself with its readers. A recording begun in mid-run, or a dump, starts at a checkpoint. [One route for every input](https://github.com/Neurrone/verbatim/blob/main/docs/design/replay-by-types.md) and [complete recordings](https://github.com/Neurrone/verbatim/blob/main/docs/design/complete-recordings.md) have the detail.
+Each Core of a recording, as after a restart, is replayed by itself with its readers. A recording begun in mid-run, or a dump, starts at a checkpoint. [How a recording is replayed](replay.md) has the detail.
 
 ### What is compared, and what is not
 

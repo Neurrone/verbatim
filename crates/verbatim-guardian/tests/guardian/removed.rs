@@ -1,5 +1,5 @@
-//! The removal test of `docs/design/complete-recordings.md` (its fourth
-//! step): each line of a real run's logs, taken out as if it had never been
+//! The removal test (`books/dev/src/explanation/design/replay.md`,
+//! "What may go unnoticed"): each line of a real run's logs, taken out as if it had never been
 //! written, is noticed. The log is refused, its replay misses, departs or says
 //! something else, or it says that the recording ends where it did not say so
 //! before. A line that nothing notices is one the replay goes on from by a
@@ -141,8 +141,20 @@ const fn begins(kind: &Kind) -> bool {
 /// Whether a line is one of an entry's of [`MAY_GO`].
 type Is = fn(&Of) -> bool;
 
-/// The lines that may go unnoticed, each by why nothing depends on it
-/// (`docs/design/complete-recordings.md`, "Lines that may go unnoticed").
+/// The lines that may go unnoticed (`books/dev/src/explanation/design/replay.md`,
+/// "What may go unnoticed"), since nothing the replay or the loader does depends on
+/// one:
+///
+/// - A loop's end, or the end of Windows' last callback on a thread: without it, the
+///   recording ends there. A scenario's recording is kept only with speech's
+///   (`Refusal::SpeechUnended`).
+/// - The first opener of a thread begun before its log: what it opened then reads as
+///   begun before the log too, and is not run.
+/// - The `take` of a last hand-off, or the `receive` of a last message: it reads as
+///   waiting still, as the log of a thread that ended first holds it. A reader whose
+///   Core died may read its last ask and then the pipe's end, and answer nothing.
+/// - A failed write: the reader ends by the pipe's end, which comes next, alike.
+/// - A panic as a process crashes: the recording ends there with it or without it.
 const MAY_GO: [(&str, Is); 12] = [
     ("a reference's copy or release", |of| {
         matches!(of.kind(), Kind::Copy(_) | Kind::Release(_))

@@ -143,11 +143,6 @@ captures and troubleshooting.
     architectural mitigations for each class, the gaps in today's code,
     and a comparison with NVDA and other screen readers; published once
     Dickson has vetted it.
-  - [complete-recordings.md](design/complete-recordings.md) — the skeleton
-    phase: every fact the replay needs read from one named line, the spans
-    of a thread's log, and the one cursor that reads them.
-  - [replay-by-types.md](design/replay-by-types.md) — the skeleton phase: one
-    route for every input, live and replayed, and the steps that build it.
   - [objects.md](design/objects.md) — Core's objects and navigator:
     the batch steps object navigation needs, and the full tree and simple
     review, whose every object Core judges.

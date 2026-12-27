@@ -13,8 +13,8 @@
 //! line: a frame of Core's as its `receive` line, a thread's item or the
 //! root's due as its `take` line, a write that failed as it completed as its
 //! `unwritten` line. The input's step is made at that line's time, and only a
-//! later step of the same turn reads the clock (`docs/design/replay-by-types.md`,
-//! "The turn"). The replay, whose [`Turns`] gives those lines back, runs this
+//! later step of the same turn reads the clock (`books/dev/src/explanation/design/replay.md`,
+//! "Turns and time"). The replay, whose [`Turns`] gives those lines back, runs this
 //! same half.
 
 use std::fmt::Debug;

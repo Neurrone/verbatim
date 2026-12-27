@@ -2,8 +2,7 @@
 //! the scenario; departures from the recorded order or content, which are
 //! listed; and notes, each a table of keys other than the recorded one, a key or a
 //! message that its receiver had not taken as its log ended, or where
-//! the replay of a thread stopped at its last recorded line (`docs/design/replay-by-types.md`, "Where a thread's log
-//! ends").
+//! the replay of a thread stopped at its last recorded line (`books/dev/src/explanation/design/replay.md`, "Where a thread's log ends").
 //!
 //! A thread's cursor (`world::cursor`) judges what the replay makes against the
 //! thread's next line: a miss where that is another ([`Judge::wrong`]), and a

@@ -90,6 +90,10 @@ The rewrite's own tests, checks, test tooling and cleanup, which no feature depe
   - `cargo xtask e2e --keep-recording` through to the copied file.
   - A real keyboard hook's records filling half their ring.
   - A disk that stands still under a whole Verbatim.
+  - An application that closed before a dump is taken, and the dump replayed: Core took its outpost's exit, and the dump holds no ring of that outpost. `a_dump_cut_as_core_takes_an_exit_replays` has this for a listener that was ended, and no dump has it for an application.
+  - A child whose pipe Core closed before a root part, and whose exit comes twice. The part does not say whether the exit was taken, so a Core restored from it takes a second one as awaited. The replay then lists a missing read of the exit code, where the live Core logged a defect.
+  - An `AwaitIdle` still owed its answer as Core exits normally. If the replay counted the dropped reply, it would list an `Abandoned` that Core did not answer. By the code it does not, since it discards what Core's end drops (`crates/verbatim-scenario-replay/src/core.rs`).
+  - The dumps that the checkpoint tests wait for, set up on purpose if they can be. `until_whole` (`crates/verbatim-guardian/tests/guardian/dumps.rs`) dumps Core in rounds, for up to 5 seconds, until a dump holds the checkpoints that the test needs.
 - [ ] No scenario deleted without Dickson's approval, naming what still covers it. A standing rule.
 
 Each kept crate is checked for unwritable invalid states, no value standing for a miss, and no hand-written concurrency:

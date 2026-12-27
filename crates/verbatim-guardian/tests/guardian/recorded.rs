@@ -1,7 +1,7 @@
 //! A crash in a recorded run: Core's, whose minidump lies beside the
 //! recording, which lists it (`books/dev/src/explanation/design/dumps.md`, "What
 //! a dump holds"), and a reader's. Each recording replays as a whole
-//! (`docs/design/replay-by-types.md`, "A recording of a crash").
+//! (`books/dev/src/explanation/design/recording.md`, "The replay").
 
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};

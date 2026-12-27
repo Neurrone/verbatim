@@ -159,7 +159,7 @@ What a thread was working on when it panicked is saved, so that a panic caught i
 
 ## Replaying a dump
 
-`cargo xtask scenario replay <dump folder>` replays a dump by the code that replays a recording.
+`cargo xtask scenario replay <dump folder>` replays a dump by the code that [replays a recording](replay.md).
 
 - **Core** starts at its beginning if its ring never wrapped, else at its oldest usable root part. **A reader** whose ring wrapped starts at its newest, or with `--checks` at its oldest.
 - **A reader that cannot be replayed**, because its ring was not copied, does not load, or holds no usable checkpoint, is named and is a miss. The rest still replays, with that reader's messages taken from Core's log. Only Core's own ring being unusable refuses the dump. A reader that Core took nothing from, or that ended before the dump, is named and fails nothing.
