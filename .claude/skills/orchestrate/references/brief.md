@@ -52,7 +52,7 @@ A brief for a live check of what a reader says names the command to use, from `C
 
 ## Commits and cleanup
 
-Commit in the worktree with `git commit --no-gpg-sign`, in commits that each build, ending with the two attribution lines, given here. Never use a bare `git stash`. Name anything to leave in place, such as a worktree or a process. A review brief lets the reviewer commit its fixes of text-only findings, as [the landing guide](main-session.md)'s "Review and land" says.
+Commit in the worktree with `git commit --no-gpg-sign`, in commits that each build, ending with the two attribution lines, given here. Never use a bare `git stash`. Name anything to leave in place, such as a worktree or a process. Name a new folder in the session's scratchpad for the subagent's temporary files, and say that nothing else on drive C is written or deleted, because two agents overwrote files there under names such as `p.py` without looking (2026-12-27). A review brief lets the reviewer commit its fixes of text-only findings, as [the landing guide](main-session.md)'s "Review and land" says.
 
 ## Report
 
