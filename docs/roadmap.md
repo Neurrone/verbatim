@@ -56,6 +56,14 @@ Speech in Core's process on its own thread: one record per utterance, stale focu
 - Exit: the old speech lanes and locks are gone, and the speech scenarios pass.
 - [Speech reducer](roadmap/speech-reducer.md).
 
+### The GUI
+
+The settings dialog and what every later window stands on, ready for windows of extensions, so that each setting of the phases after it arrives with its control.
+
+- Depends on: the speech reducer, whose one message with all the settings changes the synthesizer.
+- Exit: every setting Verbatim reads can be changed in the dialog, or has a stated reason, and a check holds that.
+- [The GUI](roadmap/gui.md).
+
 ### Events and objects
 
 Event intake as NVDA queues it, and MSAA, UI Automation and window objects with sleep mode, built on the skeleton's roles and common reads: states generated from NVDA's list, overlay tables from NVDA's maps, and NVDA's object speech with the phrase macro.

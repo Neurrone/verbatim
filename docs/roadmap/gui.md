@@ -1,0 +1,58 @@
+# The GUI
+
+The settings dialog and what every later window stands on, built before the features whose settings it shows, so that each new setting arrives with its control and is tested with it (Dickson, 2026-12-27). [Verbatim's own windows and everyday settings](own-windows.md) keeps the themes, the old product's other windows and the pages of settings that no feature reads yet.
+
+Rules: [the settings design](../design/settings-owner.md) and [the parity ledger's system entries](../parity/system.md); NVDA's behaviour in [its GUI and settings](../nvda/gui-and-settings.md). Core alone holds the settings; the dialog shows them and asks. Every new settings-file key is Dickson's.
+
+Designs: the messages between the dialog and Core, and how a page is described, reviewed before the build.
+
+Waiting for Dickson: the walkthrough of those messages, each with its fields, before the build.
+
+## The work
+
+### The base
+
+- [ ] Messages between the dialog and Core whose number does not grow with the settings: a setting goes by its name and value. A setting heard at once, such as the rate, is asked for as it changes; the others go together on OK or Apply; Cancel has Core ask for the earlier values again.
+- [ ] A page described as data: its controls, each with its setting, its label and its kind, one of a check box, a choice, a number, a list of check boxes, a text or a button. The dialog builds the controls from it, a synthesizer's own settings among them.
+- [ ] Ready for windows of extensions (Dickson, 2026-12-27): nothing in the description or the messages supposes that a page is Verbatim's. A page and a window each say whose they are, since an installed extension's rules may correct a window made for an extension and never Verbatim's own ([the extension system](../design/extensions.md)); an extension's values are kept apart from Verbatim's settings; and an extension gives a description and is told of answers, with no window calls of its own. The API itself is decided and built with [the extension host](extension-host.md).
+- [ ] A check that every setting of the settings file has a control or a stated reason for none, over the list that the check against NVDA uses (`SETTINGS`, `crates/verbatim-settings/src/nvda.rs`).
+- [ ] The pages of the settings Verbatim has today, together with a control of every kind.
+- [ ] Changing the synthesizer while one runs, from the Select Synthesizer dialog, with the message box when it does not start.
+- [ ] An error box when saving fails on the user's command.
+- [ ] The settings file that fails to load: kept as a backup, the defaults used, and NVDA's Configuration File Error box shown.
+- [ ] After a voice change the other speech controls refresh from the driver, as NVDA's (`nvda/source/gui/settingsDialogs.py:1601`).
+- [ ] Protocol change 14, the GUI's rewiring.
+
+### NVDA's settings dialog
+
+- [ ] `activateGeneralSettingsDialog`: Shows NVDA's general settings. `nvda/source/globalCommands.py:3475`. port: opens a settings panel. Legacy: "Settings dialog keys".
+- [ ] `activateSynthesizerDialog`: Shows the NVDA synthesizer selection dialog. `nvda/source/globalCommands.py:3485`. port: opens a settings panel. Legacy: "Synthesizer switching".
+- [ ] `activateVoiceDialog`: Shows NVDA's speech settings. `nvda/source/globalCommands.py:3495`. port: opens a settings panel. Legacy: "Settings dialog keys".
+- [ ] `activateAudioSettingsDialog`: Shows NVDA's audio settings. `nvda/source/globalCommands.py:3524`. port: opens a settings panel.
+- [ ] `activateKeyboardSettingsDialog`: Shows NVDA's keyboard settings. `nvda/source/globalCommands.py:3552`. port: opens a settings panel.
+- [ ] `saveConfiguration`: Saves the current NVDA configuration. `nvda/source/globalCommands.py:3731`. Legacy: "Settings persistence".
+- [ ] Dialog `MessageDialog` (bases: DpiScalingHelperMixinWithoutInit, ContextHelpMixin, wx.Dialog). `nvda/source/gui/message.py:390`. port: generic message box.
+- [ ] Dialog `MessageDialog` (bases: gui.message.MessageDialog). `nvda/source/gui/nvdaControls.py:274`. port: generic message box.
+- [ ] Dialog `_ContinueCancelDialog` (bases: MessageDialog). `nvda/source/gui/nvdaControls.py:331`. port: generic message box.
+- [ ] Dialog `SettingsDialog`. `nvda/source/gui/settingsDialogs.py:117`. port: settings dialog.
+- [ ] Dialog `MultiCategorySettingsDialog`. `nvda/source/gui/settingsDialogs.py:508`. port: settings dialog.
+- [ ] Settings panel `GeneralSettingsPanel` (General). `nvda/source/gui/settingsDialogs.py:804`. port: settings panel.
+- [ ] Settings panel `SpeechSettingsPanel` (Speech). `nvda/source/gui/settingsDialogs.py:1179`. port: settings panel.
+- [ ] Dialog `SynthesizerSelectionDialog` (Select Synthesizer). `nvda/source/gui/settingsDialogs.py:1262`. port: synthesizer switching. Legacy: "Synthesizer switching".
+- [ ] Settings panel `VoiceSettingsPanel` (Voice). `nvda/source/gui/settingsDialogs.py:1654`. port: settings panel.
+- [ ] Settings panel `KeyboardSettingsPanel` (Keyboard). `nvda/source/gui/settingsDialogs.py:2044`. port: settings panel.
+- [ ] Settings panel `AudioPanel` (Audio). `nvda/source/gui/settingsDialogs.py:3688`. port: settings panel.
+- [ ] Dialog `NVDASettingsDialog` (NVDA Settings). `nvda/source/gui/settingsDialogs.py:6666`. port: settings dialog.
+- [ ] Menu item `Settings...` (NVDA settings). `nvda/source/gui/__init__.py:656`. port: the Verbatim menu.
+- [ ] Menu item `Preferences`. `nvda/source/gui/__init__.py:674`. port: the Verbatim menu.
+- [ ] Menu item `Save configuration` (Write the current configuration to nvda.ini). `nvda/source/gui/__init__.py:834`. port: settings persistence.
+
+## Verification
+
+- Scenarios: a page with a control of every kind by the keyboard, then OK, Apply and Cancel; choosing a synthesizer, and one that does not start; NVDA's own dialog heard beside each.
+- Unit tests: a page built from a description that is not Verbatim's, and a save that fails at each step.
+
+## Exit
+
+- Every setting that Verbatim reads can be changed in the dialog, or has its stated reason.
+- Every item checked or ruled; each difference from NVDA's speech has its parity entry.

@@ -1031,17 +1031,17 @@ control	gui/installerGui.py	_showPostInstallDialog: Exit NVDA	installed-copy
 control	gui/installerGui.py	_showPostInstallDialog: Restart Windows	installed-copy		
 control	gui/installerGui.py	_showPostInstallDialog: Start NVDA	installed-copy		
 control	gui/logViewer.py	LogViewer: outputCtrl	logging-tools	core	logging
-control	gui/message.py	DefaultButton: Apply	own-windows		
-control	gui/message.py	DefaultButton: Cancel	own-windows		
-control	gui/message.py	DefaultButton: Close	own-windows		
-control	gui/message.py	DefaultButton: Help	own-windows		
-control	gui/message.py	DefaultButton: No	own-windows		
-control	gui/message.py	DefaultButton: OK	own-windows		
-control	gui/message.py	DefaultButton: Save	own-windows		
-control	gui/message.py	DefaultButton: Yes	own-windows		
-control	gui/message.py	DefaultButtonSet: Don't save	own-windows		
-control	gui/nvdaControls.py	_ContinueCancelDialog: Cancel	own-windows		
-control	gui/nvdaControls.py	_ContinueCancelDialog: Continue	own-windows		
+control	gui/message.py	DefaultButton: Apply	gui		
+control	gui/message.py	DefaultButton: Cancel	gui		
+control	gui/message.py	DefaultButton: Close	gui		
+control	gui/message.py	DefaultButton: Help	gui		
+control	gui/message.py	DefaultButton: No	gui		
+control	gui/message.py	DefaultButton: OK	gui		
+control	gui/message.py	DefaultButton: Save	gui		
+control	gui/message.py	DefaultButton: Yes	gui		
+control	gui/message.py	DefaultButtonSet: Don't save	gui		
+control	gui/nvdaControls.py	_ContinueCancelDialog: Cancel	gui		
+control	gui/nvdaControls.py	_ContinueCancelDialog: Continue	gui		
 control	gui/settingsDialogs.py	AddSymbolDialog: Symbol:	speech-text	core	symbol pronunciation
 control	gui/settingsDialogs.py	AddonStorePanel: Allow automatic updates to install incompatible add-ons	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 control	gui/settingsDialogs.py	AddonStorePanel: Automatic updates:	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
@@ -1082,8 +1082,8 @@ control	gui/settingsDialogs.py	AudioPanel: Sound split mode:	positional-sound	co
 control	gui/settingsDialogs.py	AudioPanel: Time to keep audio device awake after speech (seconds)	speech-reducer		
 control	gui/settingsDialogs.py	AudioPanel: Volume of NVDA sounds	speech-reducer		
 control	gui/settingsDialogs.py	AudioPanel: Volume of NVDA sounds follows voice volume	speech-reducer		
-control	gui/settingsDialogs.py	AutoSettingsMixin: f'{setting.displayNameWithAccelerator}:'	own-windows		
-control	gui/settingsDialogs.py	AutoSettingsMixin: setting.displayNameWithAccelerator	own-windows		
+control	gui/settingsDialogs.py	AutoSettingsMixin: f'{setting.displayNameWithAccelerator}:'	gui		
+control	gui/settingsDialogs.py	AutoSettingsMixin: setting.displayNameWithAccelerator	gui		
 control	gui/settingsDialogs.py	BrailleDisplaySelectionDialog: Braille display:	braille-core	core	's braille feature; braille display choice
 control	gui/settingsDialogs.py	BrailleDisplaySelectionDialog: Displays to detect automatically:	braille-core	core	's braille feature; braille setting
 control	gui/settingsDialogs.py	BrailleDisplaySelectionDialog: Port:	braille-core	core	's braille feature; braille setting
@@ -1228,7 +1228,7 @@ control	gui/settingsDialogs.py	MouseSettingsPanel: Play audio coordinates when m
 control	gui/settingsDialogs.py	MouseSettingsPanel: Report mouse shape changes	mouse-touch	core	mouse, the rest of input
 control	gui/settingsDialogs.py	MouseSettingsPanel: Report object when mouse enters it	mouse-touch	core	mouse, the rest of input
 control	gui/settingsDialogs.py	MouseSettingsPanel: Text unit resolution:	mouse-touch	core	mouse, the rest of input
-control	gui/settingsDialogs.py	MultiCategorySettingsDialog: catListCtrl	own-windows		
+control	gui/settingsDialogs.py	MultiCategorySettingsDialog: catListCtrl	gui		
 control	gui/settingsDialogs.py	ObjectPresentationPanel: Guess object position information when unavailable	focus		
 control	gui/settingsDialogs.py	ObjectPresentationPanel: Play a sound when auto-suggestions appear	focus		
 control	gui/settingsDialogs.py	ObjectPresentationPanel: Progress bar output:	focus		
@@ -1259,8 +1259,8 @@ control	gui/settingsDialogs.py	ReviewCursorPanel: Follow System Caret	review
 control	gui/settingsDialogs.py	ReviewCursorPanel: Follow mouse cursor	mouse-touch	core	mouse, the rest of input
 control	gui/settingsDialogs.py	ReviewCursorPanel: Follow system focus	review		
 control	gui/settingsDialogs.py	ReviewCursorPanel: Simple review mode	review		
-control	gui/settingsDialogs.py	SpeechSettingsPanel: Change	own-windows		
-control	gui/settingsDialogs.py	SpeechSettingsPanel: synthNameCtrl	own-windows		
+control	gui/settingsDialogs.py	SpeechSettingsPanel: Change	gui		
+control	gui/settingsDialogs.py	SpeechSettingsPanel: synthNameCtrl	gui		
 control	gui/settingsDialogs.py	SpeechSymbolsDialog: Add	speech-text	core	symbol pronunciation
 control	gui/settingsDialogs.py	SpeechSymbolsDialog: Filter by:	speech-text	core	symbol pronunciation
 control	gui/settingsDialogs.py	SpeechSymbolsDialog: Level	speech-text	core	symbol pronunciation
@@ -1268,7 +1268,7 @@ control	gui/settingsDialogs.py	SpeechSymbolsDialog: Remove	speech-text	core	symb
 control	gui/settingsDialogs.py	SpeechSymbolsDialog: Replacement	speech-text	core	symbol pronunciation
 control	gui/settingsDialogs.py	SpeechSymbolsDialog: Send actual symbol to synthesizer	speech-text	core	symbol pronunciation
 control	gui/settingsDialogs.py	SpeechSymbolsDialog: Symbols	speech-text	core	symbol pronunciation
-control	gui/settingsDialogs.py	SynthesizerSelectionDialog: Synthesizer:	own-windows		
+control	gui/settingsDialogs.py	SynthesizerSelectionDialog: Synthesizer:	gui		
 control	gui/settingsDialogs.py	TouchInteractionPanel: Enable edge gestures	mouse-touch	core	touch, the rest of input
 control	gui/settingsDialogs.py	TouchInteractionPanel: Enable touch interaction support	mouse-touch	core	touch, the rest of input
 control	gui/settingsDialogs.py	TouchInteractionPanel: Touch typing mode	mouse-touch	core	touch, the rest of input
@@ -1376,45 +1376,45 @@ dialog	gui/installerGui.py	PortableCopyOverNewerVersionDialog	installed-copy	cor
 dialog	gui/installerGui.py	PortableCreaterDialog	installed-copy	core	portable copy
 dialog	gui/logViewer.py	LogViewer	logging-tools	core	logging
 dialog	gui/message.py	HtmlMessageDialog	browse	core	browseable message, needs browse mode
-dialog	gui/message.py	MessageDialog	own-windows		
+dialog	gui/message.py	MessageDialog	gui		
 dialog	gui/nvdaControls.py	DPIScaledDialog	own-windows		
-dialog	gui/nvdaControls.py	MessageDialog	own-windows		
-dialog	gui/nvdaControls.py	_ContinueCancelDialog	own-windows		
+dialog	gui/nvdaControls.py	MessageDialog	gui		
+dialog	gui/nvdaControls.py	_ContinueCancelDialog	gui		
 dialog	gui/settingsDialogs.py	AddSymbolDialog	speech-text	core	symbol pronunciation
 dialog	gui/settingsDialogs.py	AddonStorePanel	extension-host	out	Add-on Store, out of scope (Dickson, 2026-12-04)
 dialog	gui/settingsDialogs.py	AdvancedPanel	own-windows		
 dialog	gui/settingsDialogs.py	AdvancedPanelControls	own-windows		
-dialog	gui/settingsDialogs.py	AudioPanel	own-windows		
+dialog	gui/settingsDialogs.py	AudioPanel	gui		
 dialog	gui/settingsDialogs.py	BrailleDisplaySelectionDialog	braille-core	core	's braille feature; braille display choice
 dialog	gui/settingsDialogs.py	BrailleSettingsPanel	braille-core	core	's braille feature; settings panel
 dialog	gui/settingsDialogs.py	BrailleSettingsSubPanel	braille-core	core	's braille feature; settings panel
 dialog	gui/settingsDialogs.py	BrowseModePanel	browse	core	settings panel
 dialog	gui/settingsDialogs.py	DocumentFormattingPanel	document-formatting	core	settings panel
 dialog	gui/settingsDialogs.py	DocumentNavigationPanel	document-formatting	core	settings panel
-dialog	gui/settingsDialogs.py	GeneralSettingsPanel	own-windows		
+dialog	gui/settingsDialogs.py	GeneralSettingsPanel	gui		
 dialog	gui/settingsDialogs.py	InputCompositionPanel	ime	core	settings panel
-dialog	gui/settingsDialogs.py	KeyboardSettingsPanel	own-windows		
+dialog	gui/settingsDialogs.py	KeyboardSettingsPanel	gui		
 dialog	gui/settingsDialogs.py	LanguageRestartDialog	input-help	core	localization
 dialog	gui/settingsDialogs.py	MagnifierPanel	magnifier		
 dialog	gui/settingsDialogs.py	MathSettingsPanel	maths		
 dialog	gui/settingsDialogs.py	MouseSettingsPanel	mouse-touch	core	settings panel
-dialog	gui/settingsDialogs.py	MultiCategorySettingsDialog	own-windows		
-dialog	gui/settingsDialogs.py	NVDASettingsDialog	own-windows		
+dialog	gui/settingsDialogs.py	MultiCategorySettingsDialog	gui		
+dialog	gui/settingsDialogs.py	NVDASettingsDialog	gui		
 dialog	gui/settingsDialogs.py	ObjectPresentationPanel	own-windows		
 dialog	gui/settingsDialogs.py	PrivacyAndSecuritySettingsPanel	curtain	core	settings panel
 dialog	gui/settingsDialogs.py	RemoteSettingsPanel	remote	core	settings panel
 dialog	gui/settingsDialogs.py	ReviewCursorPanel	own-windows		
-dialog	gui/settingsDialogs.py	SettingsDialog	own-windows		
-dialog	gui/settingsDialogs.py	SettingsPanel	own-windows		
-dialog	gui/settingsDialogs.py	SpeechSettingsPanel	own-windows		
+dialog	gui/settingsDialogs.py	SettingsDialog	gui		
+dialog	gui/settingsDialogs.py	SettingsPanel	gui		
+dialog	gui/settingsDialogs.py	SpeechSettingsPanel	gui		
 dialog	gui/settingsDialogs.py	SpeechSymbolsDialog	speech-text	core	symbol pronunciation
-dialog	gui/settingsDialogs.py	SynthesizerSelectionDialog	own-windows		
+dialog	gui/settingsDialogs.py	SynthesizerSelectionDialog	gui		
 dialog	gui/settingsDialogs.py	TouchInteractionPanel	mouse-touch	core	settings panel
 dialog	gui/settingsDialogs.py	UwpOcrPanel	ocr		
 dialog	gui/settingsDialogs.py	VisionProviderSubPanel_Settings	curtain	core	settings panel
 dialog	gui/settingsDialogs.py	VisionProviderSubPanel_Wrapper	curtain	core	settings panel
 dialog	gui/settingsDialogs.py	VisionSettingsPanel	curtain	core	settings panel
-dialog	gui/settingsDialogs.py	VoiceSettingsPanel	own-windows		
+dialog	gui/settingsDialogs.py	VoiceSettingsPanel	gui		
 dialog	gui/speechDict.py	DefaultDictionaryDialog	speech-text	core	speech dictionaries
 dialog	gui/speechDict.py	DictionaryDialog	speech-text	core	speech dictionaries
 dialog	gui/speechDict.py	DictionaryEntryDialog	speech-text	core	speech dictionaries
@@ -2883,19 +2883,19 @@ gesture	editableText.py	EditableText.script_caret_nextParagraph: kb:control+down
 gesture	editableText.py	EditableText.script_caret_nextSentence: kb:alt+downArrow	text	core	caret and editing (hot path)
 gesture	editableText.py	EditableText.script_caret_previousParagraph: kb:control+upArrow	text	core	caret and editing (hot path)
 gesture	editableText.py	EditableText.script_caret_previousSentence: kb:alt+upArrow	text	core	caret and editing (hot path)
-gesture	globalCommands.py	GlobalCommands.script_activateAudioSettingsDialog: kb:NVDA+control+u	own-windows		
+gesture	globalCommands.py	GlobalCommands.script_activateAudioSettingsDialog: kb:NVDA+control+u	gui		
 gesture	globalCommands.py	GlobalCommands.script_activateBrailleDisplayDialog: kb:NVDA+control+a	braille-core	core	's braille feature; braille
 gesture	globalCommands.py	GlobalCommands.script_activateBrowseModeDialog: kb:NVDA+control+b	browse	core	opens a settings panel
 gesture	globalCommands.py	GlobalCommands.script_activateConfigProfilesDialog: kb:NVDA+control+p	profiles	core	opens a configurability dialog
 gesture	globalCommands.py	GlobalCommands.script_activateDocumentFormattingDialog: kb:NVDA+control+d	document-formatting	core	opens a configurability dialog
-gesture	globalCommands.py	GlobalCommands.script_activateGeneralSettingsDialog: kb:NVDA+control+g	own-windows		
-gesture	globalCommands.py	GlobalCommands.script_activateKeyboardSettingsDialog: kb:NVDA+control+k	own-windows		
+gesture	globalCommands.py	GlobalCommands.script_activateGeneralSettingsDialog: kb:NVDA+control+g	gui		
+gesture	globalCommands.py	GlobalCommands.script_activateKeyboardSettingsDialog: kb:NVDA+control+k	gui		
 gesture	globalCommands.py	GlobalCommands.script_activateMagnifierSettingsDialog: kb:NVDA+control+w	magnifier		
 gesture	globalCommands.py	GlobalCommands.script_activateMouseSettingsDialog: kb:NVDA+control+m	mouse-touch	core	opens a configurability dialog
 gesture	globalCommands.py	GlobalCommands.script_activateObjectPresentationDialog: kb:NVDA+control+o	own-windows		
 gesture	globalCommands.py	GlobalCommands.script_activatePythonConsole: kb:NVDA+control+z	console	extension	opens the extension console, which takes the Python console's place
-gesture	globalCommands.py	GlobalCommands.script_activateSynthesizerDialog: kb:NVDA+control+s	own-windows		
-gesture	globalCommands.py	GlobalCommands.script_activateVoiceDialog: kb:NVDA+control+v	own-windows		
+gesture	globalCommands.py	GlobalCommands.script_activateSynthesizerDialog: kb:NVDA+control+s	gui		
+gesture	globalCommands.py	GlobalCommands.script_activateVoiceDialog: kb:NVDA+control+v	gui		
 gesture	globalCommands.py	GlobalCommands.script_braille_dots: bk:dots	braille-core	core	braille
 gesture	globalCommands.py	GlobalCommands.script_braille_enter: bk:dot8	braille-core	core	braille
 gesture	globalCommands.py	GlobalCommands.script_braille_eraseLastCell: bk:dot7	braille-core	core	braille
@@ -3044,7 +3044,7 @@ gesture	globalCommands.py	GlobalCommands.script_review_top: kb(laptop):NVDA+cont
 gesture	globalCommands.py	GlobalCommands.script_review_top: kb:shift+numpad7	review	core	review and navigation command; borderline, decided later
 gesture	globalCommands.py	GlobalCommands.script_rightMouseClick: kb(laptop):NVDA+]	mouse-touch	core	mouse, the rest of input; borderline, decided later
 gesture	globalCommands.py	GlobalCommands.script_rightMouseClick: kb:numpadMultiply	mouse-touch	core	mouse, the rest of input; borderline, decided later
-gesture	globalCommands.py	GlobalCommands.script_saveConfiguration: kb:NVDA+control+c	own-windows	core	settings persistence
+gesture	globalCommands.py	GlobalCommands.script_saveConfiguration: kb:NVDA+control+c	gui	core	settings persistence
 gesture	globalCommands.py	GlobalCommands.script_sayAll: kb(desktop):NVDA+downArrow	review	core	say-all command; borderline, decided later
 gesture	globalCommands.py	GlobalCommands.script_sayAll: kb(laptop):NVDA+a	review	core	say-all command; borderline, decided later
 gesture	globalCommands.py	GlobalCommands.script_say_battery_status: kb:NVDA+shift+b	windows-builtins	extension	
@@ -3140,7 +3140,7 @@ menu item	gui/__init__.py	SysTrayIcon.__init__: Donate	installed-copy
 menu item	gui/__init__.py	SysTrayIcon.__init__: Exit	own-windows		
 menu item	gui/__init__.py	SysTrayIcon.__init__: Input gestures	input-help	core	input gestures
 menu item	gui/__init__.py	SysTrayIcon.__init__: Install NVDA	installed-copy	core	installer and updater
-menu item	gui/__init__.py	SysTrayIcon.__init__: Preferences	own-windows		
+menu item	gui/__init__.py	SysTrayIcon.__init__: Preferences	gui		
 menu item	gui/__init__.py	SysTrayIcon.__init__: Punctuation/symbol pronunciation	speech-text	core	symbol pronunciation
 menu item	gui/__init__.py	SysTrayIcon.__init__: Python console	console	extension	opens the extension console, which takes the Python console's place
 menu item	gui/__init__.py	SysTrayIcon.__init__: Reload plugins	extension-host	core	the extension host's own state
@@ -3153,7 +3153,7 @@ menu item	gui/__init__.py	SysTrayIcon.__init__: View log	logging-tools	core	logg
 menu item	gui/__init__.py	SysTrayIcon._appendConfigManagementSection: Configuration profiles	profiles	core	profiles and configuration reset
 menu item	gui/__init__.py	SysTrayIcon._appendConfigManagementSection: Reset configuration to factory defaults	profiles	core	profiles and configuration reset
 menu item	gui/__init__.py	SysTrayIcon._appendConfigManagementSection: Revert to saved configuration	profiles	core	profiles and configuration reset
-menu item	gui/__init__.py	SysTrayIcon._appendConfigManagementSection: Save configuration	own-windows		
+menu item	gui/__init__.py	SysTrayIcon._appendConfigManagementSection: Save configuration	gui		
 menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: About	installed-copy	core	help shipped with the installed copy
 menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: Check for update	installed-copy	core	installer and updater
 menu item	gui/__init__.py	SysTrayIcon._appendHelpSubMenu: Commands Quick Reference	installed-copy	core	help shipped with the installed copy
@@ -3673,17 +3673,17 @@ script	editableText.py	EditableText.script_caret_previousParagraph	text	core	car
 script	editableText.py	EditableText.script_caret_previousSentence	text	core	caret and editing (hot path)
 script	editableText.py	EditableTextWithoutAutoSelectDetection.script_caret_changeSelection	text	core	caret and editing (hot path)
 script	globalCommands.py	GlobalCommands.script_activateAdvancedSettings	own-windows		
-script	globalCommands.py	GlobalCommands.script_activateAudioSettingsDialog	own-windows		
+script	globalCommands.py	GlobalCommands.script_activateAudioSettingsDialog	gui		
 script	globalCommands.py	GlobalCommands.script_activateBrailleDisplayDialog	braille-core	core	's braille feature; braille
 script	globalCommands.py	GlobalCommands.script_activateBrailleSettingsDialog	braille-core	core	's braille feature; braille
 script	globalCommands.py	GlobalCommands.script_activateBrowseModeDialog	browse	core	opens a settings panel
 script	globalCommands.py	GlobalCommands.script_activateConfigProfilesDialog	profiles	core	opens a configurability dialog
 script	globalCommands.py	GlobalCommands.script_activateDefaultDictionaryDialog	speech-text	core	opens a configurability dialog
 script	globalCommands.py	GlobalCommands.script_activateDocumentFormattingDialog	document-formatting	core	opens a configurability dialog
-script	globalCommands.py	GlobalCommands.script_activateGeneralSettingsDialog	own-windows		
+script	globalCommands.py	GlobalCommands.script_activateGeneralSettingsDialog	gui		
 script	globalCommands.py	GlobalCommands.script_activateInputCompositionDialog	ime	core	opens a configurability dialog
 script	globalCommands.py	GlobalCommands.script_activateInputGesturesDialog	input-help	core	opens a configurability dialog
-script	globalCommands.py	GlobalCommands.script_activateKeyboardSettingsDialog	own-windows		
+script	globalCommands.py	GlobalCommands.script_activateKeyboardSettingsDialog	gui		
 script	globalCommands.py	GlobalCommands.script_activateMagnifierSettingsDialog	magnifier		
 script	globalCommands.py	GlobalCommands.script_activateMouseSettingsDialog	mouse-touch	core	opens a configurability dialog
 script	globalCommands.py	GlobalCommands.script_activateObjectPresentationDialog	own-windows		
@@ -3692,10 +3692,10 @@ script	globalCommands.py	GlobalCommands.script_activatePythonConsole	console	ext
 script	globalCommands.py	GlobalCommands.script_activateRemoteAccessSettings	remote	core	Remote
 script	globalCommands.py	GlobalCommands.script_activateReviewCursorDialog	own-windows		
 script	globalCommands.py	GlobalCommands.script_activateSpeechSymbolsDialog	speech-text	core	opens a configurability dialog
-script	globalCommands.py	GlobalCommands.script_activateSynthesizerDialog	own-windows		
+script	globalCommands.py	GlobalCommands.script_activateSynthesizerDialog	gui		
 script	globalCommands.py	GlobalCommands.script_activateTemporaryDictionaryDialog	speech-text	core	opens a configurability dialog
 script	globalCommands.py	GlobalCommands.script_activateVisionSettingsDialog	curtain	core	screen curtain and vision
-script	globalCommands.py	GlobalCommands.script_activateVoiceDialog	own-windows		
+script	globalCommands.py	GlobalCommands.script_activateVoiceDialog	gui		
 script	globalCommands.py	GlobalCommands.script_activateVoiceDictionaryDialog	speech-text	core	opens a configurability dialog
 script	globalCommands.py	GlobalCommands.script_activateWindowsOCRSettings	ocr		
 script	globalCommands.py	GlobalCommands.script_braille_cycleCursorShape	braille-core	core	braille
@@ -3843,7 +3843,7 @@ script	globalCommands.py	GlobalCommands.script_review_startOfLine	review	core	re
 script	globalCommands.py	GlobalCommands.script_review_startOfSelection	review	core	review and navigation command; borderline, decided later
 script	globalCommands.py	GlobalCommands.script_review_top	review	core	review and navigation command; borderline, decided later
 script	globalCommands.py	GlobalCommands.script_rightMouseClick	mouse-touch	core	mouse, the rest of input; borderline, decided later
-script	globalCommands.py	GlobalCommands.script_saveConfiguration	own-windows	core	settings persistence
+script	globalCommands.py	GlobalCommands.script_saveConfiguration	gui	core	settings persistence
 script	globalCommands.py	GlobalCommands.script_sayAll	review	core	say-all command; borderline, decided later
 script	globalCommands.py	GlobalCommands.script_say_battery_status	windows-builtins	extension	
 script	globalCommands.py	GlobalCommands.script_sendKeys	remote	core	Remote
