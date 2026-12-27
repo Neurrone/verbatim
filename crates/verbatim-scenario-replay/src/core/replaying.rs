@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::num::{NonZeroU32, NonZeroU64};
 use std::rc::Rc;
 
-use verbatim_config::dialog::{ChangeNumber, ToDialog};
+use verbatim_config::dialog::{ToDialog, WaitingKeep};
 use verbatim_core_rewrite::Exit;
 use verbatim_core_rewrite::{
     ChildKind, Decision, DumpAnswer, Idleness, LaunchTicket, Reply, ToChild,
@@ -421,7 +421,7 @@ impl Outside for Replaying {
     fn save(
         &mut self,
         _: verbatim_config::Settings,
-        _: Option<ChangeNumber>,
+        _: Option<WaitingKeep>,
         line: Acted,
     ) -> Judged {
         Judged::ByItsLine(line)

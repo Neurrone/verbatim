@@ -23,7 +23,9 @@ use verbatim_model::synth::{RunningSynth, SettingDescriptor, SettingId, SettingV
 use verbatim_model::{ShownValue, TraceId};
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::speech::SpeechAsk;
-use verbatim_settings::dialog::{Change, ChangeNumber, PageId, Problem, SettingAt, ToDialog};
+use verbatim_settings::dialog::{
+    Change, ChangeNumber, PageId, Problem, SettingAt, ToDialog, WaitingKeep,
+};
 use verbatim_settings::{ConfigValue, Rendering, SoundVolume, SpellingConfig};
 
 use super::SettingsFile;
@@ -740,7 +742,7 @@ impl Shared {
         let mut file = self.core.settings.file().clone();
         file.speech.synthesizer = Some(chosen);
         self.replace_file(file);
-        self.save(Some(number));
+        self.save(Some(WaitingKeep::Whole(number)));
     }
 
     /// `running` runs from now on, with nothing laid over the file. The answer is

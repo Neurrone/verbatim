@@ -5,7 +5,7 @@
 use std::convert::Infallible;
 
 use verbatim_config::Settings;
-use verbatim_config::dialog::{ChangeNumber, ToDialog};
+use verbatim_config::dialog::{ToDialog, WaitingKeep};
 use verbatim_control::plane::{Broadcast, Responder};
 use verbatim_core_rewrite::Exit;
 use verbatim_core_rewrite::{ChildKind, DumpAnswer, Idleness, LaunchTicket, Reply, ToChild};
@@ -172,7 +172,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.devices.speak(told, by);
     }
 
-    fn save(&mut self, settings: Settings, keep: Option<ChangeNumber>, _: Acted) {
+    fn save(&mut self, settings: Settings, keep: Option<WaitingKeep>, _: Acted) {
         let waits = keep.map(|keep| Waits::new(keep, self.inbox.outside()));
         self.saver.save(settings, waits);
     }

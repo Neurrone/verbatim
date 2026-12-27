@@ -2,7 +2,7 @@
 
 use super::control_tests::unstarted;
 use super::{Item, Stop};
-use verbatim_config::dialog::{ChangeNumber, FromDialog};
+use verbatim_config::dialog::{ChangeNumber, FromDialog, Problem, SettingAt, WaitingKeep};
 use verbatim_core_shell_logic::recording::ToRecording;
 use verbatim_model::{CallerUtteranceId, SpeechMark};
 use verbatim_protocol::peer::{NonEmpty, Time};
@@ -125,7 +125,13 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
         Item::Dialog(FromDialog::Cancel),
         Item::BlockedByBox,
         Item::Saved {
-            keeps: NonEmpty::one(ChangeNumber(std::num::NonZeroU64::MIN)),
+            keeps: NonEmpty::of(
+                WaitingKeep::Whole(ChangeNumber(std::num::NonZeroU64::MIN)),
+                [WaitingKeep::ButDevice {
+                    number: ChangeNumber(std::num::NonZeroU64::MAX),
+                    device: Box::new(Problem::NotRunning(SettingAt::output_device())),
+                }],
+            ),
             written: true,
         },
         Item::Recording(ToRecording::Guardian(

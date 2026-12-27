@@ -21,7 +21,7 @@ use verbatim_protocol::peer::{
 };
 use verbatim_protocol::speech::{SpeechAnswer, SpeechAsk};
 
-use verbatim_settings::dialog::{ChangeNumber, Problem, ToDialog};
+use verbatim_settings::dialog::{ChangeNumber, Problem, ToDialog, WaitingKeep};
 
 use super::inputs::{reasons, vitals, watched};
 use super::rig::{Did, Rig, Synthesizer, number, stray};
@@ -70,7 +70,11 @@ impl Rig {
                 self.saved.push(*settings);
                 match keep {
                     None => "save".to_owned(),
-                    Some(ChangeNumber(number)) => format!("save for {number}"),
+                    Some(WaitingKeep::Whole(ChangeNumber(number))) => format!("save for {number}"),
+                    Some(WaitingKeep::ButDevice {
+                        number: ChangeNumber(number),
+                        device,
+                    }) => format!("save for {number}, {}", problem(&device)),
                 }
             }
             Effect::Dialog(told) => {

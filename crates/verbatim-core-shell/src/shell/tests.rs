@@ -682,14 +682,18 @@ fn an_exit_waits_for_the_settings_until_its_bound() {
 }
 
 /// A save that a change of the settings dialog waits for comes back to Core's
-/// inbox with the change's number once it is written.
+/// inbox whole, with what went wrong with its device, once it is written.
 #[test]
-fn a_save_the_dialog_waits_for_comes_back_with_its_number() {
+fn a_save_the_dialog_waits_for_comes_back_with_its_change() {
     let (mut shell, _noted) = super::control_tests::noted_shell();
-    let keep = verbatim_config::dialog::ChangeNumber(std::num::NonZeroU64::MIN);
+    let setting = verbatim_config::dialog::SettingAt::output_device();
+    let keep = verbatim_config::dialog::WaitingKeep::ButDevice {
+        number: verbatim_config::dialog::ChangeNumber(std::num::NonZeroU64::MIN),
+        device: Box::new(verbatim_config::dialog::Problem::NotRunning(setting)),
+    };
     let save = verbatim_core_rewrite::Effect::Save {
         settings: Box::default(),
-        keep: Some(keep),
+        keep: Some(keep.clone()),
     };
     let now = verbatim_protocol::peer::Time(0);
     let applied = crate::tests::started(shell.recorder, |turn| {

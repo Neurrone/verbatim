@@ -67,6 +67,22 @@ pub enum ToDialog {
 #[serde(transparent)]
 pub struct ChangeNumber(pub NonZeroU64);
 
+/// A keep that waits for the settings file to be written: what a save carries to
+/// the saver, and the saver's word back.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum WaitingKeep {
+    /// All that it named is in what is saved. Its line is the number alone.
+    Whole(ChangeNumber),
+    /// All but the audio device, which is judged by itself.
+    ButDevice {
+        /// The change.
+        number: ChangeNumber,
+        /// What went wrong with the device.
+        device: Box<Problem>,
+    },
+}
+
 /// What a change asks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum How {

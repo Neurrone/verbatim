@@ -3,7 +3,7 @@
 
 use std::convert::Infallible;
 
-use verbatim_config::dialog::{ChangeNumber, FromDialog, ToDialog};
+use verbatim_config::dialog::{ChangeNumber, FromDialog, ToDialog, WaitingKeep};
 use verbatim_core_rewrite::{
     ChildKind, DumpAnswer, Idleness, Input, LaunchTicket, Leaving, Reply, ToChild,
 };
@@ -366,7 +366,7 @@ impl Outside for Noting {
             .extend(items.into_iter().flatten().filter_map(gain));
     }
 
-    fn save(&mut self, settings: verbatim_config::Settings, keep: Option<ChangeNumber>, _: Acted) {
+    fn save(&mut self, settings: verbatim_config::Settings, keep: Option<WaitingKeep>, _: Acted) {
         self.see(format_args!("save {settings:?} for {keep:?}"));
     }
 
@@ -488,7 +488,9 @@ fn the_dialogs_items_are_the_reducers() {
         ),
         "{inputs:?}"
     );
-    let waited = verbatim_protocol::peer::NonEmpty::one(ChangeNumber(std::num::NonZeroU64::MIN));
+    let waited = verbatim_protocol::peer::NonEmpty::one(WaitingKeep::Whole(ChangeNumber(
+        std::num::NonZeroU64::MIN,
+    )));
     let (inputs, _) = taken(Item::Saved {
         keeps: waited.clone(),
         written: false,

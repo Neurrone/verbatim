@@ -6,7 +6,7 @@ use std::num::NonZeroU64;
 use std::rc::Rc;
 
 use verbatim_config::Settings;
-use verbatim_config::dialog::ChangeNumber;
+use verbatim_config::dialog::{ChangeNumber, Problem, SettingAt, WaitingKeep};
 use verbatim_core_rewrite::{ChildKind, Effect, LaunchTicket};
 use verbatim_core_shell_logic::act::Act;
 use verbatim_core_shell_logic::inbox::{Item, Waking};
@@ -268,7 +268,7 @@ fn saves(recorded: Vec<serde_json::Value>, saves: usize) -> (usize, usize, bool)
 
 /// As [`saves`], each save for the change `keep`.
 fn saves_for(
-    keep: Option<ChangeNumber>,
+    keep: Option<&WaitingKeep>,
     recorded: Vec<serde_json::Value>,
     saves: usize,
 ) -> (usize, usize, bool) {
@@ -281,7 +281,7 @@ fn saves_for(
         for _ in 0..saves {
             let save = Effect::Save {
                 settings: Box::new(german()),
-                keep,
+                keep: keep.cloned(),
             };
             let applied = core
                 .shell
@@ -319,17 +319,30 @@ fn a_save_is_held_against_its_line_as_settings() {
 }
 
 /// The change a save is for is held against its line: another one's number, a
-/// number where the line has none, and none where it has one each depart.
+/// number where the line has none, and none where it has one each depart, as does
+/// one whose device was refused where the line's was not, and the other way round.
 #[test]
 fn a_save_is_held_against_the_change_its_line_is_for() {
     let number = |number| ChangeNumber(NonZeroU64::new(number).unwrap());
+    let (first, second) = (WaitingKeep::Whole(number(1)), WaitingKeep::Whole(number(2)));
+    let refused = WaitingKeep::ButDevice {
+        number: number(1),
+        device: Box::new(Problem::NotRunning(SettingAt::output_device())),
+    };
     let alone = || serde_json::to_value(german()).unwrap();
     let for_first = || serde_json::json!({ "keep": 1, "settings": alone() });
     let (same, departs) = ((0, 0, false), (0, 1, false));
-    assert_eq!(saves_for(Some(number(1)), vec![for_first()], 1), same);
-    assert_eq!(saves_for(Some(number(2)), vec![for_first()], 1), departs);
+    // A keep's line is its number alone, as in recordings from before a device could
+    // be refused.
+    assert_eq!(serde_json::to_value(&first).unwrap(), 1);
+    let for_refused = || serde_json::json!({ "keep": refused, "settings": alone() });
+    assert_eq!(saves_for(Some(&first), vec![for_first()], 1), same);
+    assert_eq!(saves_for(Some(&refused), vec![for_refused()], 1), same);
+    assert_eq!(saves_for(Some(&second), vec![for_first()], 1), departs);
+    assert_eq!(saves_for(Some(&refused), vec![for_first()], 1), departs);
+    assert_eq!(saves_for(Some(&first), vec![for_refused()], 1), departs);
     assert_eq!(saves_for(None, vec![for_first()], 1), departs);
-    assert_eq!(saves_for(Some(number(1)), vec![alone()], 1), departs);
+    assert_eq!(saves_for(Some(&first), vec![alone()], 1), departs);
 }
 
 /// A save the log lacks is listed, and one that only the log has is left

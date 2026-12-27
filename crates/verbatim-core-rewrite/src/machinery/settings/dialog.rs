@@ -32,7 +32,7 @@ use verbatim_model::synth::{SettingId, SettingValue, SynthId, ids};
 use verbatim_protocol::peer::NonEmpty;
 use verbatim_settings::dialog::{
     Change, ChangeNumber, Choice, FromDialog, How, PageId, Problem, SettingAt, Shown, ToDialog,
-    Words,
+    WaitingKeep, Words,
 };
 use verbatim_settings::{ConfigValue, Judge};
 
@@ -215,7 +215,7 @@ impl Shared {
                         put_speech(&mut file, runs.synthesizer(), kept);
                     }
                     self.replace_file(file);
-                    return self.save(Some(number));
+                    return self.save(Some(WaitingKeep::Whole(number)));
                 }
                 Ok(_) => {}
                 Err(more) => problems.extend(more),
@@ -227,14 +227,17 @@ impl Shared {
         self.answer_dialog(number, problems);
     }
 
-    /// The saver's word on the write that `keeps` waited for: each is answered.
-    pub(in crate::machinery) fn saved(&mut self, keeps: NonEmpty<ChangeNumber>, written: bool) {
-        for number in Vec::from(keeps) {
-            let problems = if written {
-                Vec::new()
-            } else {
-                vec![Problem::NotSaved]
+    /// The saver's word on the write that `keeps` waited for: each is answered,
+    /// with what went wrong with its device, if anything did.
+    pub(in crate::machinery) fn saved(&mut self, keeps: NonEmpty<WaitingKeep>, written: bool) {
+        for kept in Vec::from(keeps) {
+            let (number, mut problems) = match kept {
+                WaitingKeep::Whole(number) => (number, Vec::new()),
+                WaitingKeep::ButDevice { number, device } => (number, vec![*device]),
             };
+            if !written {
+                problems.push(Problem::NotSaved);
+            }
             self.answer_dialog(number, problems);
         }
     }

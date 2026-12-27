@@ -7,7 +7,7 @@ use verbatim_model::synth::{SettingDescriptor, SettingId, SettingValue};
 use verbatim_protocol::peer::NonEmpty;
 use verbatim_settings::ConfigValue::{self, Flag, Integer};
 use verbatim_settings::dialog::{
-    Change, ChangeNumber, FromDialog, How, Owner, PageId, SettingAt, Words,
+    Change, ChangeNumber, FromDialog, How, Owner, PageId, SettingAt, WaitingKeep, Words,
 };
 use verbatim_settings::{Settings, SpeechConfig};
 
@@ -55,8 +55,8 @@ pub(super) fn keeps(rig: &mut Rig, of: u64, named: &[(&str, ConfigValue)]) -> Di
 
 /// The saver's word on what `keeps` waited for.
 pub(super) fn saver_says(rig: &mut Rig, keeps: &[u64], written: bool) -> Did {
-    let keeps = keeps.iter().map(|keep| number(*keep)).collect();
-    let keeps = NonEmpty::new(keeps).expect("one waited");
+    let keeps = keeps.iter().map(|keep| WaitingKeep::Whole(number(*keep)));
+    let keeps = NonEmpty::new(keeps.collect()).expect("one waited");
     rig.step(Input::Saved { keeps, written })
 }
 

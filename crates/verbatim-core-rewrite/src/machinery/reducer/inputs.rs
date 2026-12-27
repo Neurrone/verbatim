@@ -15,7 +15,7 @@ use verbatim_protocol::peer::{
 use verbatim_protocol::speech::{SpeechAnswer, SpeechAsk};
 
 use verbatim_settings::Rendering;
-use verbatim_settings::dialog::{ChangeNumber, FromDialog, ToDialog};
+use verbatim_settings::dialog::{FromDialog, ToDialog, WaitingKeep};
 
 use super::Leaving;
 use super::check::InUse;
@@ -93,7 +93,7 @@ pub enum Input {
     /// them, by [`Effect::Save`]'s `keep`, and whether the file was written.
     Saved {
         /// The changes, each answered now.
-        keeps: NonEmpty<ChangeNumber>,
+        keeps: NonEmpty<WaitingKeep>,
         /// Whether the file holds them.
         written: bool,
     },
@@ -213,7 +213,7 @@ pub enum Effect {
         /// The change of the settings dialog that is answered once this, or a
         /// newer save in its place, is written or has failed
         /// ([`Input::Saved`]), if one waits for it.
-        keep: Option<ChangeNumber>,
+        keep: Option<WaitingKeep>,
     },
     /// Tell the settings dialog this.
     Dialog(Box<ToDialog>),

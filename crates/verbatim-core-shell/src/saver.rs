@@ -18,7 +18,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Duration;
 
 use crate::shell::{Item, OutsideInbox};
-use verbatim_config::dialog::ChangeNumber;
+use verbatim_config::dialog::WaitingKeep;
 use verbatim_config::{Disk, FirstAct, Loaded, Settings, Write, first_act};
 use verbatim_log::Category;
 use verbatim_protocol::peer::NonEmpty;
@@ -41,14 +41,14 @@ enum Message {
 /// [`Item::Saved`] tells what became of it.
 #[derive(Debug)]
 pub struct Waits {
-    keep: ChangeNumber,
+    keep: WaitingKeep,
     core: OutsideInbox,
 }
 
 impl Waits {
     /// The change `keep` waits, and `core` is told.
     #[must_use]
-    pub const fn new(keep: ChangeNumber, core: OutsideInbox) -> Self {
+    pub const fn new(keep: WaitingKeep, core: OutsideInbox) -> Self {
         Self { keep, core }
     }
 }
@@ -186,6 +186,7 @@ fn tell(waiting: Vec<Waits>, written: bool) {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use verbatim_config::dialog::ChangeNumber;
     use verbatim_config::{ConfigStore, ScriptedDisk};
     use verbatim_live::core_shell::door::link::{RootPort, Woke};
     use verbatim_recording::line::{Kind, Sent};
@@ -343,7 +344,7 @@ pub(crate) mod tests {
 
         fn waits(&self, keep: u64) -> Waits {
             let keep = ChangeNumber(std::num::NonZeroU64::new(keep).unwrap());
-            Waits::new(keep, self.inbox.clone())
+            Waits::new(WaitingKeep::Whole(keep), self.inbox.clone())
         }
 
         /// The next word of the saver's: which changes, and whether they are
@@ -355,8 +356,11 @@ pub(crate) mod tests {
             let Item::Saved { keeps, written } = TestLines::take(unrecorded(), item) else {
                 panic!("another item came");
             };
-            let keeps = Vec::from(keeps);
-            (keeps.iter().map(|keep| keep.0.get()).collect(), written)
+            let numbers = Vec::from(keeps).into_iter().map(|kept| match kept {
+                WaitingKeep::Whole(number) => number.0.get(),
+                WaitingKeep::ButDevice { .. } => panic!("no test refuses a device"),
+            });
+            (numbers.collect(), written)
         }
     }
 

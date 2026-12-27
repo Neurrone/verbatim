@@ -4,7 +4,7 @@
 //! is written twice.
 
 use verbatim_config::Settings;
-use verbatim_config::dialog::{ChangeNumber, ToDialog};
+use verbatim_config::dialog::{ToDialog, WaitingKeep};
 use verbatim_core_rewrite::{
     ChildKind, Decision, DumpAnswer, Exit, Idleness, LaunchTicket, Reply, Started, ToChild,
 };
@@ -192,8 +192,7 @@ pub trait Outside {
     fn end_child(&mut self, generation: PeerGeneration, why: EndWhy, line: Acted) -> Self::Judged;
 
     /// Hands `settings`, the whole settings file, to the thread that writes it.
-    fn save(&mut self, settings: Settings, keep: Option<ChangeNumber>, line: Acted)
-    -> Self::Judged;
+    fn save(&mut self, settings: Settings, keep: Option<WaitingKeep>, line: Acted) -> Self::Judged;
 
     /// What renders all that Core says and plays.
     fn renderer(&mut self) -> &mut Renderer;

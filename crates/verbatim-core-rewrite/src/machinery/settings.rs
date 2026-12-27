@@ -20,7 +20,7 @@ use verbatim_model::synth::{SettingId, SettingValue, SynthId, SynthRequest, Want
 use verbatim_model::{ReaderSettings, SayAllUnit, TerminalLines, TypingEcho};
 pub(crate) use verbatim_protocol::peer::{AppName, Executable};
 use verbatim_settings::Settings as SettingsFile;
-use verbatim_settings::dialog::ChangeNumber;
+use verbatim_settings::dialog::WaitingKeep;
 #[cfg(test)]
 use verbatim_settings::nvda::{Against, Nvda};
 
@@ -767,7 +767,7 @@ impl crate::Core {
 impl Shared {
     /// Has the settings file saved as it is now. `keep` is the dialog's change
     /// that waits for it, if one does.
-    fn save(&mut self, keep: Option<ChangeNumber>) {
+    fn save(&mut self, keep: Option<WaitingKeep>) {
         let settings = Box::new(self.core.settings.file().clone());
         self.effects.push(Effect::Save { settings, keep });
     }

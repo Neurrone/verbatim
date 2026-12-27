@@ -5,7 +5,7 @@
 use std::collections::VecDeque;
 use std::convert::Infallible;
 
-use verbatim_config::dialog::{ChangeNumber, ToDialog};
+use verbatim_config::dialog::{ToDialog, WaitingKeep};
 use verbatim_core_rewrite::Exit;
 use verbatim_core_rewrite::commands::hook_rules;
 use verbatim_core_rewrite::commands::{Refused, Resolved};
@@ -473,7 +473,7 @@ impl Outside for Commits {
 
     fn speech(&mut self, _: FromCore, _: &impl Hands) {}
 
-    fn save(&mut self, _: verbatim_config::Settings, _: Option<ChangeNumber>, _: Acted) {}
+    fn save(&mut self, _: verbatim_config::Settings, _: Option<WaitingKeep>, _: Acted) {}
 
     fn play(&mut self, _: EventSound) {}
 

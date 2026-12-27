@@ -7,7 +7,7 @@ use std::fmt::Debug;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use verbatim_config::dialog::{ChangeNumber, FromDialog};
+use verbatim_config::dialog::{FromDialog, WaitingKeep};
 use verbatim_core_rewrite::{ChildKind, HarnessNumber};
 use verbatim_input::FromHook;
 use verbatim_model::TraceId;
@@ -105,7 +105,7 @@ pub enum Item<P: Parts> {
     /// for, posted from its thread.
     Saved {
         /// The changes, all that the write covered.
-        keeps: NonEmpty<ChangeNumber>,
+        keeps: NonEmpty<WaitingKeep>,
         /// Whether the file was written.
         written: bool,
     },
