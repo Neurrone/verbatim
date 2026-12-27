@@ -5,23 +5,27 @@
 //! and it is answered at once; otherwise all of it is in the settings file in the
 //! same step, and the answer comes with the saver's word ([`Input::Saved`]), which
 //! names it, so Core keeps no list of those that wait. It is saved though it
-//! changes nothing, so that one after a failed save tries again.
+//! changes nothing, so that one after a failed save tries again. It keeps every
+//! try too, and waits for speech at none.
+//!
+//! A [`Try`](How::Try) is of the running synthesizer's own settings, and is
+//! answered with speech's answer (`settings/speech.rs`); one with a problem has
+//! nothing tried and is answered at once.
 //!
 //! A setting whose value has to be tried first is never written here, since the
 //! file holds none that did not run (`docs/design/settings-owner.md`, "Apply, then
 //! take and save"): the synthesizer, its own settings and the audio device.
 //!
 //! [`Input::Saved`]: crate::Input::Saved
-// TODO(port): each `Try`, and what a cancel undoes, with speech's values in Core;
-// a keep of the synthesizer, with switching; and one of the audio device
-// (docs/roadmap/gui.md). Until then each is refused. A keep of a setting that the
+// TODO(port): a keep of the synthesizer, with switching, and one of the audio
+// device (docs/roadmap/gui.md). Until then each is refused. A keep of a setting that the
 // hook's or the audio thread holds is saved, and that thread is not told yet, so no
 // control may name one before its step.
 
 use std::borrow::Cow;
 
 use verbatim_model::TraceId;
-use verbatim_model::synth::{SynthId, ids};
+use verbatim_model::synth::{SettingId, SettingValue, SynthId, ids};
 use verbatim_protocol::peer::NonEmpty;
 use verbatim_settings::Judge;
 use verbatim_settings::dialog::{
@@ -29,7 +33,7 @@ use verbatim_settings::dialog::{
 };
 
 use super::INSTALLED;
-use super::speech::SpeechSettings;
+use super::speech::{SpeechSettings, put_speech};
 use crate::machinery::cx::Cx;
 use crate::machinery::queue::{Entry, Running};
 use crate::machinery::reducer::{Decision, Effect, Shared};
@@ -74,6 +78,8 @@ fn choice(SynthId(value): SynthId) -> Choice {
 enum Sent {
     /// The file's type judges it.
     ToFile,
+    /// The running synthesizer's setting can have the value.
+    ToTry(SettingId, SettingValue),
     /// It can be neither tried nor kept now.
     Refused(Problem),
     /// Its setting is never sent so: each control sends a synthesizer's own as a
@@ -81,13 +87,16 @@ enum Sent {
     Misrouted(Problem),
 }
 
-/// What is known of `change`, sent as `how`.
-fn sent(change: &Change, how: How) -> Sent {
+/// What `core` knows of `change`, sent as `how`.
+fn sent(core: &crate::Core, change: &Change, how: How) -> Sent {
     let setting = || change.setting.clone();
     let waits = [SettingAt::synthesizer(), SettingAt::output_device()];
     match (change.setting.judge(), how) {
         (None, _) => Sent::Refused(Problem::NoSuchSetting(setting())),
-        (Some(Judge::Synthesizer), How::Try) => Sent::Refused(Problem::NotRunning(setting())),
+        (Some(Judge::Synthesizer), How::Try) => match core.tried(change) {
+            Ok((id, value)) => Sent::ToTry(id, value),
+            Err(problem) => Sent::Refused(problem),
+        },
         (Some(Judge::Synthesizer), How::Keep) | (Some(Judge::File), How::Try) => {
             Sent::Misrouted(Problem::NotAllowed(setting()))
         }
@@ -105,7 +114,7 @@ impl Shared {
     }
 
     /// Answers the change `number` with what its windows are to show now.
-    fn answer_dialog(&mut self, number: ChangeNumber, problems: Vec<Problem>) {
+    pub(super) fn answer_dialog(&mut self, number: ChangeNumber, problems: Vec<Problem>) {
         let shown = self.core.shown();
         self.tell_dialog(ToDialog::Answer {
             number,
@@ -129,8 +138,7 @@ impl Shared {
                 changes,
                 how,
             } => self.change(trace, number, &changes, how),
-            // Nothing is tried yet, so there is nothing to undo.
-            FromDialog::Cancel => {}
+            FromDialog::Cancel => self.cancel_tries(),
         }
     }
 
@@ -138,8 +146,10 @@ impl Shared {
     fn change(&mut self, trace: TraceId, number: ChangeNumber, changes: &[Change], how: How) {
         let mut problems = Vec::new();
         let mut judged = Vec::new();
+        let mut tries = Vec::new();
         for change in changes {
-            match sent(change, how) {
+            match sent(&self.core, change, how) {
+                Sent::ToTry(id, value) => tries.push((id, value)),
                 Sent::ToFile => judged.push(change.clone()),
                 Sent::Refused(problem) => problems.push(problem),
                 Sent::Misrouted(problem) => {
@@ -151,16 +161,24 @@ impl Shared {
                 }
             }
         }
-        // No try is the file's, so only a keep is put to its type.
-        if how == How::Keep {
-            match self.core.settings.file().with(&judged) {
-                Ok(file) if problems.is_empty() => {
+        match how {
+            How::Try if problems.is_empty() && !tries.is_empty() => {
+                return self.try_speech(number, tries);
+            }
+            How::Try => {}
+            // No try is the file's, so only a keep is put to its type.
+            How::Keep => match self.core.settings.file().with(&judged) {
+                Ok(mut file) if problems.is_empty() => {
+                    if let SpeechSettings::Runs(runs) = &mut self.core.reducer.speech_settings {
+                        let kept = runs.keep_tries();
+                        put_speech(&mut file, runs.synthesizer(), kept);
+                    }
                     self.core.settings.base.replace_file(file);
                     return self.save(Some(number));
                 }
                 Ok(_) => {}
                 Err(more) => problems.extend(more),
-            }
+            },
         }
         if !problems.is_empty() {
             self.log_of(trace, Decision::ChangeRefused(number, problems.clone()));

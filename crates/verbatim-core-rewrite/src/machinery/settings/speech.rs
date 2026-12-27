@@ -1,8 +1,13 @@
-//! The running synthesizer's settings: what speech last answered, what is
-//! asked of it and not yet answered, and the save of what was taken.
+//! The running synthesizer's settings: what speech last answered, what is laid
+//! over the file, and the save of what was taken.
 //!
-//! The two are apart because one is in effect and the other in flight. A value
-//! asked is saved only once speech has answered that it runs as asked, the last
+//! A value laid over the file is stepped or tried ([`Claim`]). The ring steps, and
+//! the settings dialog tries. A try is never saved: a keep of the dialog makes it a
+//! step while speech owes an answer, and writes it where none is owed, and a cancel
+//! ends it.
+//!
+//! What was answered and what is asked are apart because one is in effect and the
+//! other in flight. A step is saved only once speech has answered that it runs as asked, the last
 //! step's or an earlier one's that the last did not replace after all. One
 //! refused, clamped or dropped is logged; where what runs was never asked for,
 //! the file keeps what the user had, as it does for any other value that changed
@@ -14,10 +19,10 @@ use verbatim_model::synth::{RunningSynth, SettingDescriptor, SettingId, SettingV
 use verbatim_model::{ShownValue, TraceId};
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::speech::SpeechAsk;
-use verbatim_settings::dialog::{PageId, ToDialog};
+use verbatim_settings::dialog::{Change, ChangeNumber, PageId, Problem, ToDialog};
 use verbatim_settings::{ConfigValue, Rendering, SoundVolume, SpellingConfig};
 
-use super::{Settings, Wrote};
+use super::{Settings, SettingsFile, Wrote};
 use crate::machinery::commands::Pressed;
 use crate::machinery::cx::Cx;
 use crate::machinery::queue::{Entry, Running};
@@ -45,31 +50,127 @@ pub(crate) struct Runs {
     synthesizer: SynthId,
     /// Its settings as speech last answered, in its own order.
     answered: Vec<RingSetting>,
-    /// What is asked and not answered.
-    asked: Option<Asked>,
+    /// What is laid over the file.
+    over: Over,
 }
 
-/// What Core has asked since speech's last answer, which only the answer to
-/// the newest request ends.
+/// The values laid over the file's.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
-struct Asked {
-    request: RequestNumber,
-    /// Each setting asked for and not answered, by this request and those it
-    /// replaced. This one names them all, so its answer tells what became of
-    /// each. It is never empty.
-    steps: BTreeMap<SettingId, Steps>,
+enum Over {
+    /// Speech has answered all it was asked.
+    Answered {
+        /// The dialog's tries, each at the value that runs.
+        tries: BTreeMap<SettingId, SettingValue>,
+    },
+    /// Speech owes an answer, which only the answer to the newest request is.
+    Asked {
+        /// The newest request.
+        request: RequestNumber,
+        /// The dialog's newest try, if speech's answer is to answer one, and every
+        /// earlier one with it.
+        owed: Option<ChangeNumber>,
+        /// Each setting this request and those it replaced named a value of the
+        /// user's for. This one names them all, so its answer tells what became of
+        /// each. There is none where a cancel undid the last.
+        claims: Claims,
+    },
+}
+
+type Claims = BTreeMap<SettingId, Claim>;
+
+/// A setting's value while speech owes an answer.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+enum Claim {
+    /// The ring's, or a try the user kept: saved once it runs.
+    Stepped(Steps),
+    /// The settings dialog's: never saved.
+    Tried(SettingValue),
+}
+
+impl Claim {
+    /// The value wanted.
+    const fn newest(&self) -> &SettingValue {
+        match self {
+            Self::Stepped(steps) => &steps.newest,
+            Self::Tried(value) => value,
+        }
+    }
+
+    /// The ring asks for `value`: alone, where the value before it was a try.
+    fn step(&mut self, value: SettingValue) {
+        match self {
+            Self::Stepped(steps) => steps.step(value),
+            Self::Tried(_) => *self = Self::Stepped(Steps::first(value)),
+        }
+    }
+}
+
+impl Over {
+    const NOTHING: Self = Self::Answered {
+        tries: BTreeMap::new(),
+    };
+
+    /// All it lays over the file, taken out for the next request or for the
+    /// answer, with the try that is owed one.
+    fn take(&mut self) -> (Option<ChangeNumber>, Claims) {
+        match std::mem::replace(self, Self::NOTHING) {
+            Self::Answered { tries } => {
+                let tries = tries.into_iter();
+                let claims = tries.map(|(id, value)| (id, Claim::Tried(value)));
+                (None, claims.collect())
+            }
+            Self::Asked { owed, claims, .. } => (owed, claims),
+        }
+    }
+
+    /// Each setting it lays a value over, with the one wanted.
+    fn wanted(&self) -> Vec<(&SettingId, &SettingValue)> {
+        match self {
+            Self::Answered { tries } => tries.iter().collect(),
+            Self::Asked { claims, .. } => {
+                let claims = claims.iter();
+                claims.map(|(id, claim)| (id, claim.newest())).collect()
+            }
+        }
+    }
+
+    /// Whether the dialog has a try in it.
+    fn has_a_try(&self) -> bool {
+        match self {
+            Self::Answered { tries } => !tries.is_empty(),
+            Self::Asked { claims, .. } => claims
+                .values()
+                .any(|claim| matches!(claim, Claim::Tried(_))),
+        }
+    }
+
+    /// The user keeps every try. Those that run end here, for the file to take. One
+    /// not yet answered becomes a step, so that it is saved only once it runs.
+    fn keep(&mut self) -> BTreeMap<SettingId, SettingValue> {
+        match self {
+            Self::Answered { tries } => std::mem::take(tries),
+            Self::Asked { claims, .. } => {
+                for claim in claims.values_mut() {
+                    if let Claim::Tried(value) = claim {
+                        *claim = Claim::Stepped(Steps::first(value.clone()));
+                    }
+                }
+                BTreeMap::new()
+            }
+        }
+    }
 }
 
 /// The values asked of one setting since the last answer Core took. Each is
 /// here once, so there are never more than the setting can have, however long
 /// a key is held.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub(crate) struct Steps {
+struct Steps {
     /// Those a newer step replaced, in no order that counts. Speech goes back
     /// to one of them where a host ran it and the newest is refused.
     replaced: Vec<SettingValue>,
     /// The one wanted, never among the replaced.
-    pub(super) newest: SettingValue,
+    newest: SettingValue,
 }
 
 impl Steps {
@@ -305,11 +406,28 @@ impl Runs {
         self.answered.iter().find(|setting| setting.which() == id)
     }
 
-    /// `setting` at the value asked of it, if one is.
+    /// The synthesizer that runs.
+    pub(super) const fn synthesizer(&self) -> &SynthId {
+        &self.synthesizer
+    }
+
+    /// Each value laid over the file's, for a request to name.
+    pub(super) fn wanted(&self) -> Vec<(&SettingId, &SettingValue)> {
+        self.over.wanted()
+    }
+
+    /// The user keeps the dialog's tries: those for the file to take now.
+    pub(super) fn keep_tries(&mut self) -> BTreeMap<SettingId, SettingValue> {
+        self.over.keep()
+    }
+
+    /// `setting` at the value asked of it or tried, if one is.
     fn as_wanted(&self, setting: &RingSetting) -> RingSetting {
-        let asked = self.asked.as_ref();
-        let asked = asked.and_then(|asked| asked.steps.get(setting.which()));
-        let wanted = asked.and_then(|steps| setting.clone().holding(&steps.newest));
+        let over = self.over.wanted().into_iter();
+        let mut of = over.filter(|(id, _)| *id == setting.which());
+        let wanted = of
+            .next()
+            .and_then(|(_, value)| setting.clone().holding(value));
         wanted.unwrap_or_else(|| setting.clone())
     }
 
@@ -329,6 +447,19 @@ impl Runs {
     }
 }
 
+/// Puts `values` into `file`'s section of `synthesizer`.
+pub(super) fn put_speech(
+    file: &mut SettingsFile,
+    synthesizer: &SynthId,
+    values: impl IntoIterator<Item = (SettingId, SettingValue)>,
+) {
+    for (id, value) in values {
+        let sections = &mut file.speech.synth_settings;
+        let section = sections.entry(synthesizer.0.clone()).or_default();
+        section.insert(id.0, ConfigValue::from(value));
+    }
+}
+
 impl Settings {
     /// Writes `values` into the base's section of `synthesizer`, since no
     /// profile holds speech's values yet.
@@ -339,11 +470,7 @@ impl Settings {
         values: impl IntoIterator<Item = (SettingId, SettingValue)>,
     ) -> Wrote {
         let mut file = self.file().clone();
-        for (id, value) in values {
-            let sections = &mut file.speech.synth_settings;
-            let section = sections.entry(synthesizer.0.clone()).or_default();
-            section.insert(id.0, ConfigValue::from(value));
-        }
+        put_speech(&mut file, synthesizer, values);
         if file == *self.file() {
             return Wrote::Unchanged;
         }
@@ -387,7 +514,7 @@ impl crate::Core {
     }
 
     /// The running synthesizer's settings, in its own order, each at the value
-    /// last asked of it, or else the one speech last answered; none while no
+    /// last asked of it or tried, or else the one speech last answered; none while no
     /// synthesizer runs yet.
     ///
     /// Core is not told of a value a restart drops, since only a request is
@@ -406,6 +533,29 @@ impl crate::Core {
 }
 
 impl crate::Core {
+    /// What the dialog's try of `change` is, of a synthesizer's own setting.
+    ///
+    /// # Errors
+    ///
+    /// The problem, where the synthesizer does not run, or has no such setting, or
+    /// the setting cannot have the value.
+    pub(super) fn tried(&self, change: &Change) -> Result<(SettingId, SettingValue), Problem> {
+        let not_running = || Problem::NotRunning(change.setting.clone());
+        let SpeechSettings::Runs(runs) = &self.reducer.speech_settings else {
+            return Err(not_running());
+        };
+        let own = change.setting.among(&runs.synthesizer);
+        let own = own.ok_or_else(not_running)?;
+        let mut settings = runs.answered.iter();
+        let setting = settings
+            .find(|setting| setting.which().0 == own)
+            .ok_or_else(|| Problem::NoSuchSetting(change.setting.clone()))?;
+        let value = change.value.taken();
+        let value = value.and_then(|value| setting.clone().holding(&value));
+        let tried = value.ok_or_else(|| Problem::NotAllowed(change.setting.clone()))?;
+        Ok((tried.which().clone(), tried.value()))
+    }
+
     /// The running synthesizer's volume, which sounds may follow
     /// (`verbatim_settings::SoundSettings::heard_at`): none while none runs yet,
     /// or where it has no such setting, as NVDA has none then
@@ -462,21 +612,61 @@ impl Shared {
             let unusable = Decision::UnusableSetting(id.clone(), Some(value.clone()));
             return self.log_of(trace, unusable);
         }
+        self.ask_speech(None, |claims| {
+            claims
+                .entry(id.clone())
+                .and_modify(|claim| claim.step(value.clone()))
+                .or_insert_with(|| Claim::Stepped(Steps::first(value.clone())));
+        });
+    }
+
+    /// Asks speech for the file's values with what is laid over them, once `change`
+    /// has changed that. `tried` is the dialog's try that the answer is to answer,
+    /// if this is one; an earlier one that is owed stays so.
+    fn ask_speech(&mut self, tried: Option<ChangeNumber>, change: impl FnOnce(&mut Claims)) {
         let request = self.core.mint();
-        // One that has a setting runs.
+        // Its callers found a synthesizer that runs.
         let SpeechSettings::Runs(runs) = &mut self.core.reducer.speech_settings else {
             return;
         };
-        let mut steps = runs.asked.take().map_or_else(BTreeMap::new, |it| it.steps);
-        steps
-            .entry(id.clone())
-            .and_modify(|steps| steps.step(value.clone()))
-            .or_insert_with(|| Steps::first(value.clone()));
-        let running = Some((&runs.synthesizer, &steps));
-        let asked = self.core.settings.speech_wanted(running);
-        runs.asked = Some(Asked { request, steps });
+        let (owed, mut claims) = runs.over.take();
+        change(&mut claims);
+        runs.over = Over::Asked {
+            request,
+            owed: tried.or(owed),
+            claims,
+        };
+        let asked = self.core.settings.speech_wanted(Some(runs));
         let ask = SpeechAsk::ApplySpeech { request, asked };
         self.effects.push(Effect::Speech(ask));
+    }
+
+    /// Has `tries` heard, the dialog's change `number`, which speech's answer
+    /// answers. A step not yet answered that one replaces goes unsaved, since no
+    /// answer will tell that it ran.
+    pub(super) fn try_speech(
+        &mut self,
+        number: ChangeNumber,
+        tries: Vec<(SettingId, SettingValue)>,
+    ) {
+        self.ask_speech(Some(number), |claims| {
+            let tries = tries.into_iter();
+            claims.extend(tries.map(|(id, value)| (id, Claim::Tried(value))));
+        });
+    }
+
+    /// The dialog closes: every try the user did not keep ends, and speech is asked
+    /// for what it was laid over. Without one nothing is asked.
+    pub(super) fn cancel_tries(&mut self) {
+        let has = match &self.core.reducer.speech_settings {
+            SpeechSettings::Starting { .. } => false,
+            SpeechSettings::Runs(runs) => runs.over.has_a_try(),
+        };
+        if has {
+            self.ask_speech(None, |claims| {
+                claims.retain(|_, claim| matches!(claim, Claim::Stepped(_)));
+            });
+        }
     }
 
     /// Takes the answer to Core's first request, that `running` runs. Nothing
@@ -489,7 +679,7 @@ impl Shared {
         let runs = SpeechSettings::Runs(Runs {
             synthesizer: running.synthesizer,
             answered,
-            asked: None,
+            over: Over::NOTHING,
         });
         match std::mem::replace(&mut self.core.reducer.speech_settings, runs) {
             SpeechSettings::Starting {
@@ -505,35 +695,53 @@ impl Shared {
     /// Takes a later answer, in its job's turn, and saves each value that runs
     /// and was asked for since the last one taken, though a newer step replaced
     /// it: NVDA's ring puts every step in its configuration
-    /// (`nvda/source/synthSettingsRing.py` 63 to 65). An answer to any but the
-    /// newest request is late, and changes nothing.
+    /// (`nvda/source/synthSettingsRing.py` 63 to 65). A try goes on at the value
+    /// that runs, and the dialog is told, whose control shows it. An answer to any
+    /// but the newest request is late, and changes nothing.
     fn speech_answered(&mut self, trace: TraceId, request: RequestNumber, running: &RunningSynth) {
         let SpeechSettings::Runs(runs) = &mut self.core.reducer.speech_settings else {
             return self.log_of(trace, Decision::Late(request));
         };
-        let Some(asked) = runs.asked.take_if(|asked| asked.request == request) else {
-            return self.log_of(trace, Decision::Late(request));
-        };
+        match &runs.over {
+            Over::Asked {
+                request: newest, ..
+            } if *newest == request => {}
+            Over::Asked { .. } | Over::Answered { .. } => {
+                return self.log_of(trace, Decision::Late(request));
+            }
+        }
+        let (owed, claims) = runs.over.take();
         let (answered, mut logged) = settings_of(running);
         runs.answered = answered;
         let mut taken = Vec::new();
-        for (id, steps) in asked.steps {
+        let mut tries = BTreeMap::new();
+        for (id, claim) in claims {
             let now = runs.answered(&id).map(RingSetting::value);
-            if now.as_ref() != Some(&steps.newest) {
+            if now.as_ref() != Some(claim.newest()) {
                 logged.push(Decision::SettingNotTaken {
                     synthesizer: runs.synthesizer.clone(),
                     setting: id.clone(),
-                    asked: steps.newest.clone(),
+                    asked: claim.newest().clone(),
                     runs: now.clone(),
                 });
             }
-            if let Some(now) = now.filter(|now| steps.asked(now)) {
-                taken.push((id, now));
+            // One that speech tells no usable value of is laid over nothing.
+            let Some(now) = now else { continue };
+            match claim {
+                Claim::Stepped(steps) if steps.asked(&now) => taken.push((id, now)),
+                Claim::Stepped(_) => {}
+                Claim::Tried(_) => {
+                    tries.insert(id, now);
+                }
             }
         }
+        runs.over = Over::Answered { tries };
         let wrote = self.core.settings.write_speech(&runs.synthesizer, taken);
         if wrote == Wrote::Base {
             self.save(None);
+        }
+        if let Some(number) = owed {
+            self.answer_dialog(number, Vec::new());
         }
         for decision in logged {
             self.log_of(trace, decision);

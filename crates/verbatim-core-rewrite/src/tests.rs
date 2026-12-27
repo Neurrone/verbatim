@@ -44,6 +44,7 @@ mod settings;
 mod settings_dialog;
 mod sleep;
 mod speech_settings;
+mod speech_tries;
 mod stale_speech;
 mod started;
 mod startup;

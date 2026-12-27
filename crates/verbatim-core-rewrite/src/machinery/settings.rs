@@ -30,7 +30,7 @@ use super::reducer::{Effect, Shared};
 use crate::core::NotSend;
 
 pub use speech::RingSetting;
-use speech::Steps;
+use speech::Runs;
 
 pub(crate) mod dialog;
 pub(crate) mod speech;
@@ -495,15 +495,12 @@ impl Settings {
     /// synthesizer that runs, if one does, so that another is never started in
     /// its place by a change of a setting; then the one the user chose, eSpeak
     /// NG and Windows `OneCore`. Each has its own settings of the file, with
-    /// the newest asked of the one that runs and not yet answered in their place. A
+    /// those asked of the one that runs, or tried, in their place. A
     /// number beyond what a setting can take is not named, so that the
     /// synthesizer keeps its own value.
     // TODO(port): the synthesizer switched to comes before the one that runs
     // (docs/roadmap/gui.md).
-    pub(crate) fn speech_wanted(
-        &self,
-        runs: Option<(&SynthId, &BTreeMap<SettingId, Steps>)>,
-    ) -> SynthRequest {
+    pub(crate) fn speech_wanted(&self, runs: Option<&Runs>) -> SynthRequest {
         let own = |synthesizer: SynthId| {
             let file = self.file().speech.synth_settings.get(&synthesizer.0);
             let mut settings: BTreeMap<_, _> = file
@@ -511,9 +508,9 @@ impl Settings {
                 .flatten()
                 .filter_map(|(id, value)| Some((SettingId::new(id), value.taken()?)))
                 .collect();
-            if let Some((_, asked)) = runs.filter(|(running, _)| **running == synthesizer) {
-                let newest = |(id, steps): (&SettingId, &Steps)| (id.clone(), steps.newest.clone());
-                settings.extend(asked.iter().map(newest));
+            if let Some(runs) = runs.filter(|runs| *runs.synthesizer() == synthesizer) {
+                let over = runs.wanted().into_iter();
+                settings.extend(over.map(|(id, value)| (id.clone(), value.clone())));
             }
             Wanted {
                 synthesizer,
@@ -521,7 +518,7 @@ impl Settings {
             }
         };
         let chosen = self.first_synthesizer();
-        let first = runs.map_or_else(|| chosen.clone(), |(running, _)| running.clone());
+        let first = runs.map_or_else(|| chosen.clone(), |runs| runs.synthesizer().clone());
         let mut others: Vec<SynthId> = Vec::new();
         for id in std::iter::once(chosen).chain(INSTALLED.map(SynthId::new)) {
             if id != first && !others.contains(&id) {

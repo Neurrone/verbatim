@@ -17,7 +17,7 @@ use crate::Input;
 use crate::machinery::pump::PUMP_MAX_DELAY;
 
 /// What the dialog says, and what its job does in the queue's next round.
-fn says(rig: &mut Rig, said: FromDialog) -> Did {
+pub(super) fn says(rig: &mut Rig, said: FromDialog) -> Did {
     rig.step(Input::Dialog(said)).nothing();
     rig.pass(PUMP_MAX_DELAY)
 }
@@ -32,7 +32,7 @@ fn number(number: u64) -> ChangeNumber {
     ChangeNumber(NonZeroU64::new(number).expect("counted from 1"))
 }
 
-fn changes(rig: &mut Rig, of: u64, how: How, named: &[(&str, ConfigValue)]) -> Did {
+pub(super) fn changes(rig: &mut Rig, of: u64, how: How, named: &[(&str, ConfigValue)]) -> Did {
     let change = |(name, value): &(&str, ConfigValue)| Change {
         setting: SettingAt::own(*name),
         value: value.clone(),
@@ -49,7 +49,7 @@ fn changes(rig: &mut Rig, of: u64, how: How, named: &[(&str, ConfigValue)]) -> D
     )
 }
 
-fn keeps(rig: &mut Rig, of: u64, named: &[(&str, ConfigValue)]) -> Did {
+pub(super) fn keeps(rig: &mut Rig, of: u64, named: &[(&str, ConfigValue)]) -> Did {
     changes(rig, of, How::Keep, named)
 }
 
@@ -60,7 +60,7 @@ fn saver_says(rig: &mut Rig, keeps: &[u64], written: bool) -> Did {
     rig.step(Input::Saved { keeps, written })
 }
 
-fn file(rig: &mut Rig) -> Settings {
+pub(super) fn file(rig: &mut Rig) -> Settings {
     rig.read(|core| core.settings.file().clone())
 }
 
@@ -271,14 +271,13 @@ fn what_has_to_run_first_is_not_kept_untried() {
     assert!(rig.decided().contains(&misrouted));
 }
 
-/// Nothing can be tried yet: a synthesizer's setting cannot be changed now, and
-/// any other is never tried. A cancel has nothing to undo, and no answer.
+/// Only a synthesizer's own setting is tried (`speech_tries.rs`). A cancel then has
+/// nothing to undo, and no answer.
 #[test]
-fn a_try_is_refused_and_a_cancel_does_nothing() {
+fn a_try_of_any_other_setting_is_refused_and_a_cancel_does_nothing() {
     let mut rig = runs(None, &[], &AT_START);
     let before = file(&mut rig);
     for (name, problem) in [
-        ("speech.synth_settings.espeak.rate", "not running"),
         ("reader.follow_caret", "not allowed"),
         ("reader.follow", "no such setting"),
     ] {
@@ -286,7 +285,6 @@ fn a_try_is_refused_and_a_cancel_does_nothing() {
         assert_eq!(did, [format!("dialog answer 4, {problem} {name}")]);
     }
     let refused = [
-        "refused change 4: not running speech.synth_settings.espeak.rate",
         "misrouted reader.follow_caret Try",
         "refused change 4: not allowed reader.follow_caret",
         "refused change 4: no such setting reader.follow",

@@ -142,13 +142,13 @@ pub(super) fn last(rig: &mut Rig) -> u64 {
 }
 
 /// The settings as a command reads them, of the synthesizer that runs.
-fn ring(rig: &mut Rig) -> Vec<(String, SettingValue)> {
+pub(super) fn ring(rig: &mut Rig) -> Vec<(String, SettingValue)> {
     let settings = rig.read(|core| core.ring_settings().expect("one runs"));
     let pair = |setting: &RingSetting| (setting.which().0.clone(), setting.value());
     settings.iter().map(pair).collect()
 }
 
-fn rung(values: &Pairs<'_>) -> Vec<(String, SettingValue)> {
+pub(super) fn rung(values: &Pairs<'_>) -> Vec<(String, SettingValue)> {
     let pair = |(id, text): &(&str, &str)| ((*id).to_owned(), value(text));
     values.iter().map(pair).collect()
 }

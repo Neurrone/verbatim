@@ -225,3 +225,15 @@ fn a_message_reads_back_as_it_was_written() {
     let none = text.replace("\"number\":1", "\"number\":0");
     assert!(serde_json::from_str::<FromDialog>(&none).is_err());
 }
+
+/// A synthesizer's own setting is found whole by the synthesizer's id, dots and
+/// all, and never as another's.
+#[test]
+fn a_synthesizers_own_setting_is_found_among_its_own() {
+    let rate = SettingAt::own("speech.synth_settings.my.synth.rate");
+    assert_eq!(rate.among(&SynthId::new("my.synth")), Some("rate"));
+    assert_eq!(rate.among(&SynthId::new("my.syn")), None);
+    assert_eq!(rate.among(&SynthId::new("espeak")), None);
+    let other = SettingAt::own("speech.synthesizer");
+    assert_eq!(other.among(&SynthId::new("espeak")), None);
+}

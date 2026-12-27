@@ -4,6 +4,7 @@
 use serde::Deserialize;
 use serde_json::{Map, Value};
 use verbatim_log::LevelSetting;
+use verbatim_model::synth::SynthId;
 
 use crate::dialog::{Change, Owner, Problem, SettingAt};
 use crate::nvda::{Against, MANY, SETTINGS};
@@ -97,6 +98,17 @@ impl SettingAt {
     #[must_use]
     pub fn output_device() -> Self {
         Self::own("audio.output_device")
+    }
+
+    /// Its name among the settings of `synthesizer`; none where it is not one of
+    /// that synthesizer's own.
+    #[must_use]
+    pub fn among(&self, SynthId(synthesizer): &SynthId) -> Option<&str> {
+        if self.judge() != Some(Judge::Synthesizer) {
+            return None;
+        }
+        let own = self.name.strip_prefix(OF_SYNTHESIZERS)?.strip_prefix('.')?;
+        own.strip_prefix(synthesizer.as_str())?.strip_prefix('.')
     }
 
     /// Who judges a change of it; none where there is no such setting.

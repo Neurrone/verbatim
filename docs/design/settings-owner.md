@@ -14,7 +14,7 @@ Terms used here:
 - **One thread writes the file**, approved by Dickson: the saver. Core's thread must not wait for a write and a flush, which take milliseconds, or longer under a scan or a lock. The saver also does the start's file work, before any save, so the file has one writer from Core's start.
 - **Apply, then take and save.** A change to a setting that an applier can refuse is sent to it as a request. Its answer, which names what it applied, puts those values in effect and has them saved, so a value that could not be applied is never saved. A setting that nothing can refuse is in effect and saved in the step that changes it.
 - **One function replaces the file in memory**, `Base::replace_file`, for every command, speech's answer and the settings dialog, so what has to follow a change of the file is asked for in one place. It does not save, since a change of the dialog saves once for all it names.
-- **The dialog keeps all of a change or none of it**, as NVDA's checks every panel before it saves one (`nvda/source/gui/settingsDialogs.py`, `_doSave`), and it is answered once the saver has written or failed. `Effect::Save` carries the change's number, the saver hands back every number its write covered in one `Saved`, and Core keeps no list of those that wait ([`machinery/settings/dialog.rs`](../../crates/verbatim-core-rewrite/src/machinery/settings/dialog.rs)). No window sends one yet.
+- **The dialog keeps all of a change or none of it**, as NVDA's checks every panel before it saves one (`nvda/source/gui/settingsDialogs.py`, `_doSave`), and it is answered once the saver has written or failed. `Effect::Save` carries the change's number, the saver hands back every number its write covered in one `Saved`, and Core keeps no list of those that wait ([`machinery/settings/dialog.rs`](../../crates/verbatim-core-rewrite/src/machinery/settings/dialog.rs)). The settings dialog sends one at each OK and Apply.
 - **Every request to speech is one complete form** (Dickson, 2026-12-27): `ApplySpeech`, answered by `SpeechApplied`, messages of Core's protocol that he approved. A change of one setting has no message of its own.
 - **`Effect::Save` is no message of the protocol.** It goes from Core's driver to its own shell (Claude, 2026-12-07).
 - **Rare overlaps get no machinery**, such as a synthesizer replaced while a request is out, or the profile changing again before an answer. They are logged, and cost at most a stale value until the next change.
@@ -35,11 +35,13 @@ One fact is held twice: the time within which a second press counts. Core's `Mul
 
 ### Speech
 
-How a request and its answer work is in [Speech](../../books/dev/src/explanation/design/speech.md), "The messages" and "The synthesizer's hosts"; Core's side is in the docs of [`settings/speech.rs`](../../crates/verbatim-core-rewrite/src/machinery/settings/speech.rs). What a dialog that changes a speech setting stands on:
+How a request and its answer work is in [Speech](../../books/dev/src/explanation/design/speech.md), "The messages" and "The synthesizer's hosts"; Core's side is in the docs of [`settings/speech.rs`](../../crates/verbatim-core-rewrite/src/machinery/settings/speech.rs). What a command or a dialog that changes a speech setting stands on:
 
 - `Core::ring_settings` gives the running synthesizer's settings, each with its label's message, its bounds, its steps and the value last asked of it. The dialog is shown the same, as `RunningSynth`.
 - A command asks for the value, then says it, so the words are heard with it.
 - Only a value the user asked for that the answer gives is saved. One refused, clamped or dropped is logged, and the file keeps the user's.
+- **The dialog tries a value** (`How::Try`), which is heard and never saved, and is answered with speech's answer. A Keep of the dialog writes each try that speech has answered, at the value that runs. One not yet answered becomes a step, as the ring's are, so it is saved only once it runs: a value written untested could end the synthesizer's host at every start. Cancel ends the tries, and speech is asked for what they were laid over. A Keep asks speech for nothing. No page sends a try yet.
+- **The last act on a setting decides.** A step of the ring ends a try of the same setting, so OK and Cancel leave the step, as NVDA's do. A try ends a step not yet answered, which goes unsaved.
 - Before a synthesizer runs there is no setting to change, and the ring's keys say and do nothing (Dickson, 2026-12-27).
 - A change of a synthesizer's settings never writes which synthesizer is chosen, so a fallback never becomes the user's choice.
 - A value that differs and was not asked for is never saved. NVDA's ring saves them all after a voice change (`nvda/source/synthSettingsRing.py` 92 to 98). Here such a value may be one that a restart dropped, of which Core is not told, and saving it would replace the user's. No driver of Verbatim's changes another setting with the voice. The first that does needs the reducer to tell Core which values moved with the voice's own `SettingApplied`.
@@ -70,6 +72,8 @@ None is built.
 A save takes the saver about 1.5 ms at the median and 2.3 ms at the worst, of 20 on the development machine. Core's exit waits at most 2 seconds for it.
 
 - A change to a speech setting is lost where Core dies or quits before it has taken the answer, which waits for the host's start if it is down, for the speech the host has still to finish, and for the jobs ahead in Core's queue. NVDA keeps such a change at a clean quit ([the parity entry](../parity/speech-audio.md)).
+- A try kept by OK or Apply before speech has answered it is lost by a quit at once, as a step is. After an Apply of a value that speech then refuses, the file keeps its older value, though another runs, until that setting is next changed. A step of the ring just after Escape may start from the value tried.
+- A failed save of a try kept that way is only logged, as a step's is. The Keep's own save, a moment before, has told of a disk that fails.
 - Core learns of a speech value that a restart dropped only from the answer to its next request. Until then the ring says the older value, and sounds that follow the voice keep to an older volume.
 - A voice that OneCore no longer has is accepted and saved, since its driver checks against the list it read at its start. Words then fail until another voice is asked for or a host starts again, which refuses it.
 - A value that a host accepts, and then crashes at as it speaks, is saved too, and given again at each start.

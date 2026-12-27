@@ -5,7 +5,8 @@
 //! [`ToDialog`] comes back when it is ready: an [`Open`](FromDialog::Open) is
 //! answered by [`ToDialog::Show`], a [`Change`](FromDialog::Change) by one
 //! [`ToDialog::Answer`] of its number, and [`Cancel`](FromDialog::Cancel) by
-//! nothing.
+//! nothing. A [`Try`](How::Try) that another follows before speech has answered may
+//! have none of its own: the answer of a later one settles it.
 
 use std::borrow::Cow;
 use std::num::NonZeroU64;
