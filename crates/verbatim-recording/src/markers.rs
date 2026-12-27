@@ -3,6 +3,10 @@
 //! step's input is sent, and one for the last step's end. A marker holds the recorded machine's raw
 //! performance counter, since the runner has no reading of the run's
 //! clock; sealing places it there by the recording's header.
+//!
+//! The step that starts the reader is marked with the counter read before the launch,
+//! and its line written once the reader has started, since the guardian refuses a
+//! folder that is not empty.
 
 use std::fmt;
 

@@ -2,8 +2,9 @@
 //!
 //! No table of distinct values carries a unique index: the writer finds each distinct
 //! value by its own map, so no value is stored a second time in an index. It empties the
-//! texts' map as it fills, so a text may have several rows. Every time is in
-//! microseconds on the run's clock.
+//! texts' map as it fills, so a text may have several rows. The lines have no index
+//! beside their key: one more would add a sixth to that table and to the work at a
+//! recording's end. Every time is in microseconds on the run's clock.
 
 use std::num::{NonZeroU32, NonZeroU64};
 

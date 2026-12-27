@@ -5,13 +5,17 @@ A recording is one SQLite database, `recording.sqlite`: every call Verbatim made
 ## Opening one
 
 - `cargo xtask recording print <recording>` writes every line, by time, as JSON Lines. `cargo xtask recording open <recording>` replays it. Both first say which other files belong to it.
-- `open` then lists what the recording holds for debugging, which [no replay compares](../explanation/design/recording.md#the-replay): sounds not played and audio dropped, the audio device running dry, keys that Windows took only some of or that the keyboard hook could not record, synthesizer hosts started and ended, children Windows would not end, requests for a recording, and each Core's exit code. Each line gives the time after the recording's first line, and those alike are one line with their count.
+- `open` then lists what the recording holds for debugging, which [no replay compares](../explanation/design/recording.md#what-is-compared-and-what-is-not): sounds not played and audio dropped, the audio device running dry, keys that Windows took only some of or that the keyboard hook could not record, synthesizer hosts started and ended, children Windows would not end, requests for a recording, and each Core's exit code. Each line gives the time after the recording's first line, and those alike are one line with their count.
 - Any SQLite program opens it for questions. SQLite's own is installed by `winget install SQLite.SQLite`; then `sqlite3 -readonly -json recording.sqlite "<query>"` gives each row as JSON.
 
 Every time is in microseconds since 1970, and every length of time in microseconds. A recording of another version of the format is refused by Verbatim's tools, which say its version; use those of the commit its header names.
 
 - `cargo xtask recording batches <recording>...` lists the ten batches of UI Automation calls, over all the recordings given, that a remote program would have shortened most. A batch is what an outpost called for one input. [When a program is worth it](https://github.com/Neurrone/verbatim/blob/main/experiments/when-a-program-is-worth-it/readme.md) has the rule and its measurements.
 - `cargo xtask recording focus <recording>...` lists the focus events and foreground changes that the listener told Core of, in order: how long after the recording's start each reached the listener, which kind it is, the program and the window. A UI Automation event holds its element's name and role. An event of MSAA or IAccessible2, which Windows reports alike, holds only its window and numbers for its object, so its line has neither, and its process and window class are the answers about that window nearest to it in time. Where Verbatim never asked which program a process runs, the line says so.
+
+## Finishing one that was not sealed
+
+A folder with a `logs` folder and no `recording.sqlite` was not sealed, as when the session ended or the disk was full. Once the cause is gone, delete `recorder.jsonl` if it is there, which says why, and run `verbatim-recorder.exe --finalize <folder>`.
 
 ## Comparing what two say
 

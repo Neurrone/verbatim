@@ -4,6 +4,10 @@
 //! writes `video.jsonl`, sets `video_running` while the video runs, and
 //! resets it first whenever the video stops. Its slots wait on an
 //! [`Alarm`], a high-resolution timer, which a stop wakes at once.
+//!
+//! Limits: a frame is shown up to one interval late, never early, and without the
+//! pointer. On a machine too busy to encode in time the video falls further behind,
+//! which its `VideoLate` lines tell, and ends that much before the stop.
 
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};

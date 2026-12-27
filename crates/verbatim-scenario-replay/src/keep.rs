@@ -2,6 +2,16 @@
 //! recording (`books/dev/src/explanation/design/recording.md`, "Keeping
 //! a recording for a scenario"): [`refusals`] names each reason it may not, and there is no other
 //! way to keep one.
+//!
+//! Limits (Claude, 2026-12-22):
+//!
+//! - An utterance queued after the idle report that ends a step, and before the next
+//!   step's marker, belongs to the earlier step here and to the next one live, so such a
+//!   recording is refused.
+//! - The header's commit says nothing of uncommitted changes, so a recording made from
+//!   a changed working tree is kept as its commit's.
+//! - The live run's `check exit-code` and `check traced` have no counterpart here: only a
+//!   run that passed them is given to be kept.
 
 use std::fmt::{self, Display};
 use std::path::Path;

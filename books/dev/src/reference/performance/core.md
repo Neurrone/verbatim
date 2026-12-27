@@ -44,6 +44,15 @@ A caret key pressed while the focus has text is held by the hook until its turn 
 
 Each pass of the mixer's audio thread must fit one 10 ms device period. Its worst case, the mixer's one format with a full device queue (`DEVICE_QUEUE_MS`) and speech source, and a cut that empties the speech reducer's full ring in one pass, are measured in release by `the_audio_pass_fits_a_device_period_at_its_worst` (`crates/verbatim-audio/src/mixer/measure.rs`), which pins the budget.
 
+## Following and sealing a recording
+
+The recording process saves the logs into the database while Verbatim runs ([recording and replay](../../explanation/design/recording.md#following-the-logs)). Release builds, 2026-12-23; no test pins these.
+
+- Finishing a recording that was followed takes 0.2 to 0.5 s, however long it ran. Most of it is Windows' first open of a file after a write to it, about 10 ms each.
+- Following takes about 2% of a core at 0.8 MiB of logs a second, 6% to 8% at 3 MiB, and at most about 40 MiB of memory.
+- It gives way to every other program, so a machine with no processor to spare leaves more for the stop, up to 3.4 s of work seen. So does a stop in a flood of 20 MiB a second, which leaves what one look had not read.
+- A folder that nobody followed is read whole at its end. Loading a sealed recording holds all its lines, and takes a little over a second for each million.
+
 ## A line of a process's log
 
 Core and every reader write a line for each call, hand-off and message, into their own ring, recording or not ([recording and replay](../../explanation/design/recording.md), "Where a line is written"). Release builds, 2026-12-22.

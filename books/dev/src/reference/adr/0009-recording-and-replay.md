@@ -55,7 +55,12 @@ How each works is [Recording and replay](../../explanation/design/recording.md),
 - **No zip**: a recording is a folder until the user-facing design. (Claude, 2026-12-09)
 - **Extension hosts** record into their own subfolder, with each module's bytes. (2026-12-09)
 - **The speech reducer is re-run**, and the replayed Core hears of its speech from it. The synthesizers' hosts and the audio thread are not: what they told speech is taken from the recording, since a synthesizer's audio and a device's timing are nothing a replay can make again. (Claude, 2026-12-24)
-- **No compatibility for old recordings.** A format change converts the committed ones where every new value can be worked out from the old recording, since a value made up would have a replay test what never happened; else they are made again. The converter is not committed when the recordings are fixed in the same commit. (2026-12-27)
+- **What replayed code decides is compared, with its content; what other code did is recorded for debugging and never fails a replay**, since a replay could only judge the old run by it. An exception is decided by Dickson before it is built. (2026-12-27)
+- **A new command breaks no older recording that does not press its key.** A table of keys that differs is a note. (2026-12-27)
+- **A recording is made complete where a replay would need a guess**, by a change of format if need be, since a rule that guesses leads to more of them. (2026-12-22)
+- **The recorder has no privacy checks**: whoever records keeps the desktop clear. (2026-12-04)
+- **A crash's dump and the video lie beside the database**, which lists them, so that a recording is shared whole. (2026-12-21)
+- **No compatibility for old recordings or dumps.** A format change converts the committed ones where every new value can be worked out from the old recording, since a value made up would have a replay test what never happened; else they are made again. The converter is not committed when the recordings are fixed in the same commit. (2026-12-27)
 
 ## Limits
 
