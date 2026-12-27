@@ -50,6 +50,10 @@ Verbatim, in the rewrite's Core, does as NVDA, reading each entered dialog's tex
 
 **Approved** (Dickson, 2026-12-16): the edit field and the dialog chosen by its window class until they are built ([events and objects](../roadmap/events-objects.md)), the rest as they are. The texts that run out of time were approved apart, above.
 
+A window read through MSAA that is a child of a UI Automation element is entered at its client object, as an MSAA parent's child window is in both readers. NVDA enters it at its window object (`NVDAObjects/IAccessible/__init__.py` 572 to 575) and goes down through its title bar, menus, scroll bars and client, each asked of the application. The text is the same, but for two of NVDA's rules that compare a text with the control beside it (`NVDAObjects/behaviors.py` 150 to 177): a text that is the next control's name, and a text after a grouping, are left out by Verbatim there and said by NVDA, which sees two windows. By the code of both; no recording holds such a dialog.
+
+**Pending** (Claude, 2026-12-27).
+
 ### A value that is not a finite number
 
 NVDA rounds a UI Automation control's range value with Python's `round` (`NVDAObjects/UIA/__init__.py` 2370 to 2375, and for a progress bar 2939 to 2950), which raises for infinity or not a number. `getObjectPropertiesSpeech` catches only `NotImplementedError` (`speech/speech.py` 745 to 750), so `executeEvent` logs the exception and drops the rest of the event (`eventHandler.py` 358 to 359). On a focus, NVDA has said the containers entered by then (417 to 419) and says nothing of the control.
