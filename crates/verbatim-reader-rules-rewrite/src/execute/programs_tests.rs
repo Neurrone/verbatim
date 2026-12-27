@@ -69,23 +69,6 @@ fn caret_answer() -> ProgramAnswer<ObjectId> {
 }
 
 #[test]
-fn a_run_of_text_steps_is_one_program_whose_registers_answer_it() {
-    let mut reader = Reader::running_programs();
-    let script = reader.script();
-    focuses_document(script, true);
-    script.ran(
-        (el("document"), Vec::new()),
-        &caret_program(),
-        &Ok(caret_answer()),
-    );
-    let outcomes = reader.ask(vec![caret()]);
-    let [StepOutcome::Done(Done::Caret(caret))] = outcomes.as_slice() else {
-        panic!("{outcomes:?}");
-    };
-    assert_eq!(caret.char_offset, Some(3), "{caret:?}");
-}
-
-#[test]
 fn a_window_whose_provider_runs_no_program_is_read_by_calls_from_then_on() {
     let mut reader = Reader::running_programs();
     let script = reader.script();

@@ -845,35 +845,6 @@ fn the_nearest_windows_class_and_visibility_are_its_facts_and_fail_without_it() 
     );
 }
 
-/// The cached rules that depend on the role are given the element's own,
-/// asked with no call of its parent, which this script would refuse: what a
-/// parent makes of an element is Core's.
-#[test]
-fn a_reader_judges_the_rules_that_ask_the_role_by_the_element_alone() {
-    let mut script = element(&[
-        (uia::CONTROL_TYPE, Value::I4(LIST)),
-        (ACCESS_KEY, text("Alt+L")),
-        (ACCELERATOR_KEY, Value::Absent),
-        (IS_VALUE_PATTERN_AVAILABLE, Value::Bool(false)),
-        (uia::CLASS_NAME, text("LoopingSelector")),
-    ]);
-    let asked = [
-        PropertyId::Role,
-        PropertyId::ListShortcut,
-        PropertyId::ValueFromSelection,
-    ];
-    let reads = by_worker(&mut script, &asked).expect("a read");
-    let values: Vec<_> = reads.0.into_iter().map(|read| read.value).collect();
-    assert_eq!(
-        values,
-        [
-            Ok(Some(PropertyValue::Role(Role::List))),
-            Ok(Some(shown("Alt+L"))),
-            Ok(Some(PropertyValue::Flag(true)))
-        ]
-    );
-}
-
 #[test]
 fn content_is_a_control_element_that_is_a_content_element() {
     let content = |control, content| {

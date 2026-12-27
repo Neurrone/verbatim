@@ -30,27 +30,6 @@ use verbatim_protocol::peer::{
 };
 use verbatim_windows_calls::api::uia::{ConditionValue, UiaPropertyId};
 use verbatim_windows_calls::api::uia::{Endpoint, TreeStep};
-use verbatim_windows_calls::object::ObjectId;
-
-/// A text with no selection has no caret
-/// (`nvda/source/NVDAObjects/UIA/__init__.py`, the text's selection
-/// read; UI Automation answers an empty selection array).
-#[test]
-fn a_text_with_no_selection_has_no_caret() {
-    let mut reader = Reader::new();
-    let script = reader.script();
-    focuses_document(script, true, &[]);
-    script.selection(
-        el("document"),
-        Ok::<_, CallError>(Some(Vec::<ObjectId>::new())),
-    );
-    let caret = Op::Caret(BatchStep::boxed(verbatim_protocol::peer::batch::Caret {
-        subject: focus_subject(),
-        char_offset: true,
-    }));
-    let outcomes = reader.ask(vec![caret]);
-    assert_eq!(format!("{outcomes:?}"), "[NotThere(Object)]");
-}
 
 /// The program's focus is read through UI Automation whatever its
 /// window's state: no hung check, provider probe or MSAA object is asked

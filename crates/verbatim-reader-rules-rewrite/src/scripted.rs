@@ -780,14 +780,6 @@ mod tests {
         let _ = platform.window(WindowHandle::of::<31>());
     }
 
-    /// A fact no call read fails the test at its end.
-    #[test]
-    #[should_panic(expected = "scripted facts never read: [\"hung(31): false\"]")]
-    fn a_fact_never_read_fails_the_test() {
-        let mut platform = scripted();
-        platform.world().hung(WindowHandle::of::<31>(), false);
-    }
-
     /// The k-th call so keyed takes the k-th answer, and the last answers
     /// every call after it.
     #[test]

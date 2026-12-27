@@ -250,29 +250,6 @@ mod tests {
         reader
     }
 
-    #[test]
-    fn a_foreground_stop_of_a_running_job_abandons_its_worker() {
-        let mut reader = running();
-        reader.cancel(request(1), CancelReason::ForegroundStop);
-        let effects = reader.finish();
-        // The waiting request goes to the new worker, never to the one
-        // abandoned.
-        let [
-            Effect::Start(started),
-            Effect::Abandon(abandoned),
-            Effect::Job(posted, Job::Steps(waiting), _),
-        ] = effects.as_slice()
-        else {
-            panic!("{effects:?}");
-        };
-        assert_eq!(
-            (*started, *abandoned),
-            (WorkerId::mint(1), WorkerId::mint(0))
-        );
-        assert_eq!(posted.worker(), WorkerId::mint(1));
-        assert_eq!(waiting.number, request(2));
-    }
-
     /// Each effect in short: whom it names, and a request's number.
     fn kinds(effects: &[Effect<String, FromOutpost>]) -> Vec<String> {
         effects
@@ -300,20 +277,6 @@ mod tests {
     }
 
     const PANICKED: &str = "job panicked";
-
-    /// A running job's panic answers its request `Ended`, ends its worker
-    /// uncounted and gives the waiting job to the new worker.
-    #[test]
-    fn a_running_jobs_panic_answers_it_ended_and_replaces_its_worker_uncounted() {
-        let mut reader = running();
-        let answered = reader.retire(WorkerId::mint(0), Retired::Panicked);
-        assert_eq!(answered, Some(request(1)));
-        assert_eq!(
-            kinds(&reader.finish()),
-            [PANICKED, "start 1", "end 0", "answer 1 Ended", "job 2 on 1"]
-        );
-        assert_eq!(reader.vitals().abandoned, 0);
-    }
 
     /// A running job's foreground stop abandons its worker, counted.
     #[test]

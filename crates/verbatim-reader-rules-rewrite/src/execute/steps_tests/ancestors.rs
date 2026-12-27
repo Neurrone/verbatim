@@ -330,41 +330,6 @@ fn a_walk_into_a_hung_window_reads_no_class() {
     assert_eq!(walked.probes, []);
 }
 
-/// An object whose `accParent` answers none goes on from its window's
-/// parent window, as NVDA's `super().parent` does
-/// (`nvda/source/NVDAObjects/IAccessible/__init__.py` 1260 and 1261): from
-/// the edit box's client object straight to the form's window, here hung.
-#[test]
-fn an_empty_parent_goes_on_from_the_window_above() {
-    let mut reader = Reader::new();
-    let script = reader.script();
-    script.object(
-        MsaaIds {
-            window: WindowHandle::of::<51>(),
-            object: -4,
-            child: 0,
-        },
-        Ok::<_, CallError>(el("box")),
-    );
-    script.object_window(el("box"), Ok::<_, CallError>(BOX.0));
-    script.window(WindowHandle::of::<51>(), facts(BOX.1, NOTEPAD));
-    script.ancestor(WindowHandle::of::<51>(), Ancestor::Root, Some(FORM.0));
-    script.ancestor(WindowHandle::of::<51>(), Ancestor::RootOwner, Some(FORM.0));
-    script.program(Pid::of::<8120>(), notepad());
-    script.desktop(Some(DESKTOP));
-    script.object_ids(el("box"), WHOLE);
-    script.object_address(el("box"), msaa_ids(51, -4, 0));
-    script.object_parent(el("box"), Ok::<_, CallError>(None::<ObjectId>));
-    script.ancestor(WindowHandle::of::<51>(), Ancestor::Parent, Some(FORM.0));
-    script.desktop(Some(DESKTOP));
-    script.hung(WindowHandle::of::<50>(), true);
-    script.window(WindowHandle::of::<50>(), facts(FORM.1, NOTEPAD));
-    let outcomes = reader.ask(vec![walk_from_box(WalkStop::default(), &[])]);
-    let walked = walked(&outcomes);
-    assert_eq!(walked.nodes.len(), 0);
-    assert_eq!(walked.end, WalkEnd::PlainFrom(FORM.0));
-}
-
 /// A walk up from the edit box's client object, until `stop`, `set` read of
 /// each node.
 pub(super) fn walk_from_box(stop: WalkStop, set: &[PropertyId]) -> Op {

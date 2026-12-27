@@ -243,9 +243,11 @@ impl Source for Silent {
     }
 }
 
-/// An edit's facts answer each send the edit source makes of it.
+/// A scripted edit's facts answer what no other test asks of them: how many
+/// lines it has, that no line follows its last, and the length of its last
+/// line, which has no break, at an offset inside it.
 #[test]
-fn an_edits_facts_answer_its_sends() {
+fn an_edits_facts_answer_its_line_count_and_its_end() {
     let mut platform = scripted();
     platform.world().edit(
         EDIT,
@@ -257,23 +259,10 @@ fn an_edits_facts_answer_its_sends() {
             protected: false,
         },
     );
-    assert_eq!(platform.text_length(EDIT), Ok(11));
-    assert_eq!(platform.edit_line_of(EDIT, 5), Ok(0));
-    assert_eq!(platform.edit_line_of(EDIT, 7), Ok(1));
-    assert_eq!(platform.edit_line_start(EDIT, 1), Ok(LineStart::At(7)));
     assert_eq!(platform.edit_line_start(EDIT, 2), Ok(LineStart::NoSuchLine));
-    assert_eq!(platform.edit_line_length(EDIT, 2), Ok(5));
     assert_eq!(platform.edit_line_length(EDIT, 9), Ok(4));
     assert_eq!(
         platform.edit_line_count(EDIT),
         Ok(LineCount::Lines(NonZeroU32::new(2).unwrap()))
-    );
-    assert_eq!(
-        platform.edit_selection(EDIT),
-        Ok(EditSelection { start: 8, end: 8 })
-    );
-    assert_eq!(
-        platform.window_text(EDIT, 11),
-        Ok(Utf16::from("alpha\r\nbeta"))
     );
 }
