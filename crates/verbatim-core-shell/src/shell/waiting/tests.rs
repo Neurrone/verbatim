@@ -19,7 +19,7 @@ use crate::tests::{Brought, now, opened};
 fn a_sleep_ends_cores_wait_at_its_time() {
     const SLEEP: u64 = 10_000;
     let recorder = verbatim_recording::recorder::unrecorded();
-    let mut shell = detached_into(crate::harness::ReadyEvent::Unnamed, recorder);
+    let mut shell = detached_into(recorder);
     let due = Time(now().0 + SLEEP);
     let came = shell.port.wait(Some(Wake::Sleep(due)), || {});
     let ended = now();
@@ -46,7 +46,7 @@ fn a_sleep_after_an_abandoned_one_ends_at_its_time() {
         Box::new(|| now().0),
     )
     .expect("a memory recorder");
-    let mut shell = detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
+    let mut shell = detached_into(memory.recorder);
     shell.inbox.outside().send(Item::Hooked);
     let woken = shell
         .wait(Some(Wake::Sleep(Time(now().0 + 5_000))))

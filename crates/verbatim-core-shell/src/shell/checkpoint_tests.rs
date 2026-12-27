@@ -5,7 +5,12 @@
 use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::Arc;
 
-use verbatim_core_rewrite::{Input, Reducer, ReducerStart, Restoring, Saved, Unsaved};
+use verbatim_core_rewrite::probe::Job;
+use verbatim_core_rewrite::{
+    Effect, Input, Reducer, ReducerStart, Restoring, Saved, Shell, StartWindow,
+};
+use verbatim_faults::{Fault, arm};
+use verbatim_model::Earcon;
 use verbatim_protocol::peer::Time;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{Checkpoint, Kind, Part};
@@ -13,7 +18,6 @@ use verbatim_recording::memory::Memory;
 use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::testing::by;
 use verbatim_recording::recorder::{Carrier, Checkpoints, Parts as _, Window, carrier};
-use verbatim_windows_calls::api::{Turn, Turns};
 
 use crate::Steps;
 
@@ -57,49 +61,11 @@ fn fill(memory: &Memory) {
     }
 }
 
-/// A reducer that is quiet, giving `saved`, or busy, giving none.
-struct Quietly(Option<Saved>);
-
-impl Steps for Quietly {
-    fn step<T: Turns>(
-        &mut self,
-        input: Input,
-        _: &mut Turn<'_, T>,
-    ) -> Result<(verbatim_core_rewrite::Stepped, Time), T::Miss> {
-        panic!("this test steps no reducer: {input:?}")
-    }
-
-    fn after(&self) -> crate::After<'_> {
-        crate::After {
-            next_due: None,
-            hook: None,
-            of: std::marker::PhantomData,
-        }
-    }
-
-    fn voice_volume(&self) -> Option<verbatim_config::SoundVolume> {
-        None
-    }
-
-    fn key(&self, hooked: &verbatim_input::HookedKey) -> Vec<Input> {
-        panic!("this test takes no key: {hooked:?}")
-    }
-
-    fn status(&self) -> verbatim_core_rewrite::Status {
-        panic!("this test forwards no request")
-    }
-
-    fn focus_report(&self) -> verbatim_core_rewrite::Committed {
-        panic!("this test forwards no request")
-    }
-
-    fn queue_report(&self) -> verbatim_core_rewrite::QueueReport {
-        panic!("this test forwards no request")
-    }
-
-    fn saved(&self) -> Option<Result<Saved, Unsaved>> {
-        self.0.clone().map(Ok)
-    }
+/// A Core's reducer at its first step, which leaves it quiet.
+fn quiet() -> Reducer {
+    let mut reducer = Reducer::new(Time(1_000), ReducerStart::of_test());
+    let _effects = reducer.step(Input::Time, Time(1_000));
+    reducer
 }
 
 /// Below half the window the shell writes no root part; at it, a busy
@@ -108,14 +74,20 @@ impl Steps for Quietly {
 #[test]
 fn a_root_part_is_written_at_half_the_window_at_a_quiet_turn_alone() {
     let memory = memory();
-    let shell =
-        super::super::tests::detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
-    let saved = Saved::from_text(r#"{"objects":[],"core":1}"#.to_owned());
-    let quiet = Quietly(Some(saved));
+    let shell = super::super::tests::detached_into(memory.recorder);
+    let quiet = quiet();
     shell.checkpoint(&quiet);
     assert!(parts(&memory).is_empty(), "below half the window");
     fill(&memory);
-    shell.checkpoint(&Quietly(None));
+    let mut busy = Reducer::new(Time(1_000), ReducerStart::of_test());
+    let reads = Job::new("reads the window in front", |mut cx| async move {
+        let read = cx.blocking(Shell::focus_window(StartWindow::Focus));
+        let _read = read.await;
+        Ok(())
+    });
+    // Its work unanswered, the job is under way for as long as this is held.
+    let _under_way = busy.step(Input::Probe(reads), Time(1_000));
+    shell.checkpoint(&busy);
     assert!(parts(&memory).is_empty(), "a busy reducer");
     shell.checkpoint(&quiet);
     let written = parts(&memory);
@@ -129,11 +101,13 @@ fn a_root_part_is_written_at_half_the_window_at_a_quiet_turn_alone() {
         panic!("one root part: {written:?}");
     };
     assert_ne!(threads.len(), 0, "{threads:?}");
+    let saved = quiet.saved().expect("it is quiet").expect("it saves");
+    let core: serde_json::Value = serde_json::from_str(saved.as_str()).expect("JSON");
     let state: serde_json::Value = serde_json::from_str(state.text()).expect("JSON");
     assert_eq!(
         state,
         serde_json::json!({
-            "core": {"objects": [], "core": 1},
+            "core": core,
             "shell": {"children": [], "recording": "Off", "ignored": {"held": []}, "renderer": {
                 "theme": {
                     "theme": null,
@@ -159,10 +133,8 @@ type Read<'a> =
 #[test]
 fn a_root_part_restores_core_to_the_same_saved_form() {
     let memory = memory();
-    let shell =
-        super::super::tests::detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
-    let mut reducer = Reducer::new(Time(1_000), ReducerStart::of_test());
-    let _effects = reducer.step(Input::Time, Time(1_000));
+    let shell = super::super::tests::detached_into(memory.recorder);
+    let reducer = quiet();
     let saved = reducer
         .saved()
         .expect("a new Core is quiet")
@@ -195,63 +167,6 @@ fn a_root_part_restores_core_to_the_same_saved_form() {
     assert_eq!(again.as_str(), part.as_str());
 }
 
-/// A reducer whose saves fail, a defect, counting its attempts and the
-/// error sounds its steps play.
-struct Failing {
-    reducer: Reducer,
-    attempts: std::cell::Cell<u32>,
-    errors: usize,
-}
-
-impl Steps for Failing {
-    fn step<T: Turns>(
-        &mut self,
-        input: Input,
-        turn: &mut Turn<'_, T>,
-    ) -> Result<(verbatim_core_rewrite::Stepped, Time), T::Miss> {
-        let (stepped, now) = Steps::step(&mut self.reducer, input, turn)?;
-        let error = |effect: &&verbatim_core_rewrite::Effect| {
-            matches!(
-                effect,
-                verbatim_core_rewrite::Effect::Play(verbatim_model::Earcon::Error, _)
-            )
-        };
-        let (effects, end) = stepped.into_parts();
-        self.errors += effects.iter().filter(error).count();
-        Ok((verbatim_core_rewrite::Stepped::made(effects, end), now))
-    }
-
-    fn after(&self) -> crate::After<'_> {
-        self.reducer.after()
-    }
-
-    fn voice_volume(&self) -> Option<verbatim_config::SoundVolume> {
-        self.reducer.voice_volume()
-    }
-
-    fn key(&self, hooked: &verbatim_input::HookedKey) -> Vec<Input> {
-        self.reducer.key(hooked)
-    }
-
-    fn status(&self) -> verbatim_core_rewrite::Status {
-        self.reducer.status()
-    }
-
-    fn focus_report(&self) -> verbatim_core_rewrite::Committed {
-        self.reducer.focus_report()
-    }
-
-    fn queue_report(&self) -> verbatim_core_rewrite::QueueReport {
-        self.reducer.queue_report()
-    }
-
-    /// A saved form that is not JSON, so the root part is not written.
-    fn saved(&self) -> Option<Result<Saved, Unsaved>> {
-        self.attempts.set(self.attempts.get() + 1);
-        Some(Ok(Saved::from_text("not JSON".to_owned())))
-    }
-}
-
 /// A failed attempt logs one defect, whose error sound wakes Core as the
 /// log's hook posts it; the turn after that wake makes no second attempt,
 /// so no second defect and no second error sound: a failure retried at
@@ -260,17 +175,19 @@ impl Steps for Failing {
 fn a_failed_attempt_is_not_made_again_at_the_turn_its_error_sound_wakes() {
     use crate::{Shell as _, Taken, Waits as _};
     let memory = memory();
-    let mut shell =
-        super::super::tests::detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
-    let mut failing = Failing {
-        reducer: Reducer::new(Time(1_000), ReducerStart::of_test()),
-        attempts: std::cell::Cell::new(0),
-        errors: 0,
-    };
+    let mut shell = super::super::tests::detached_into(memory.recorder);
+    let mut reducer = quiet();
+    let thread = std::thread::current().id();
+    let fault = arm(
+        Fault::RootPartUnwritten,
+        move |at: &std::thread::ThreadId| *at == thread,
+        1,
+    );
+    let mut errors = 0;
     fill(&memory);
-    let defects = crate::tests::defect_lines(|| shell.between(&failing));
+    let defects = crate::tests::defect_lines(|| shell.between(&reducer));
     assert_eq!(defects.len(), 1, "{defects:?}");
-    assert_eq!(failing.attempts.get(), 1);
+    assert_eq!(fault.fired(), 1);
     // As the log's hook posts each error line (`shell.rs`).
     shell
         .inbox
@@ -284,20 +201,23 @@ fn a_failed_attempt_is_not_made_again_at_the_turn_its_error_sound_wakes() {
         let crate::tests::Brought::Item(item) = brought else {
             panic!("the wait's bound passed");
         };
-        let Ok(Taken::Inputs(inputs)) = shell.take(item, &failing, &by()) else {
+        let Ok(Taken::Inputs(inputs)) = shell.take(item, &reducer, &by()) else {
             panic!("no thread is lost");
         };
         crate::tests::started(memory.recorder, |mut turn| {
             for input in inputs {
-                let Ok(_stepped) = failing.step(input, &mut turn);
+                let Ok((stepped, _)) = Steps::step(&mut reducer, input, &mut turn);
+                let effects = stepped.into_effects();
+                let error = |effect: &&Effect| matches!(effect, Effect::Play(Earcon::Error, _));
+                errors += effects.iter().filter(error).count();
             }
         });
     }
-    assert_eq!(failing.errors, 1, "the defect's error sound");
-    let defects = crate::tests::defect_lines(|| shell.between(&failing));
+    assert_eq!(errors, 1, "the defect's error sound");
+    let defects = crate::tests::defect_lines(|| shell.between(&reducer));
     assert_eq!(defects, Vec::<String>::new(), "the next turn");
-    assert_eq!(failing.attempts.get(), 1, "no second attempt");
-    assert_eq!(failing.errors, 1, "one error sound");
+    // A second attempt, which no fault meets, would write it.
+    assert!(parts(&memory).is_empty(), "no second attempt");
     assert!(
         matches!(
             Carrier::<carrier::Part>::of(memory.recorder).due(),
@@ -321,8 +241,7 @@ fn a_root_part_names_each_childs_log_writing_or_broken() {
     use super::child_facts;
 
     let memory = memory();
-    let shell =
-        super::super::tests::detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
+    let shell = super::super::tests::detached_into(memory.recorder);
     let reader = |peer: u64| LogId::Reader {
         role: ReaderRole::Outpost,
         pid: NonZeroU32::MIN,

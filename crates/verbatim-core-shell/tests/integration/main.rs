@@ -1,4 +1,4 @@
-//! Core's shell over real pipes and children, and what Core reads at its start.
+//! What Core reads at its start.
 
 // Test code may panic, index, cast and compute freely.
 #![allow(
@@ -16,5 +16,4 @@
     clippy::wildcard_enum_match_arm
 )]
 
-mod children;
 mod first_lines;

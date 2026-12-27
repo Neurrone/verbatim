@@ -1,13 +1,10 @@
 //! What Core's shell starts with, and why a start fails.
 
 use verbatim_config::Settings;
-use verbatim_core_rewrite::Integrity;
 use verbatim_core_shell_logic::start::Reducing;
 use verbatim_gui::MenuHandle;
 use verbatim_live::core_shell::door::guardian::GuardianLink;
-use verbatim_model::Message;
-use verbatim_protocol::peer::ProcessRun;
-use verbatim_recording::recorder::{Carrier, Hands as _, Recorder, Stamped, carrier};
+use verbatim_recording::recorder::{Carrier, Recorder, Stamped, carrier};
 use verbatim_speech::Renderer;
 
 use crate::harness::{Fault, Keyboard, ReadyEvent};
@@ -17,100 +14,76 @@ use crate::saver::Saver;
 use crate::speech::SpeechStart;
 use crate::windows::IgnoredProcesses;
 
-/// Everything Core's run takes at its start, by value.
+/// Everything Core's run takes at its start, by value: what its shell starts
+/// from, and what [`run_core`](super::run_core) gives its reducer, its devices
+/// and its guardian.
 #[derive(Debug)]
-pub struct Start {
-    /// What the reducer starts from, stamped by its `send` line.
-    pub(super) reducing: Stamped<Reducing>,
+pub struct RunStart {
+    /// What the shell starts from.
+    pub shell: ShellStart,
+    /// What the reducer starts from, stamped by its `send` line, which the
+    /// thread that builds this writes by `before`.
+    pub reducing: Stamped<Reducing>,
     /// The settings file's values, the base of Core's.
-    pub(super) settings: Settings,
-    pub(super) saver: Saver,
-    /// What each launch is given.
-    pub(super) launcher: Launcher,
-    /// The processes Verbatim ignores, held open.
-    pub(super) ignored: IgnoredProcesses,
+    pub settings: Settings,
     /// The keyboard hook's settings.
-    pub(super) keys: KeysStart,
-    /// Whether the keyboard hook is installed.
-    pub(super) keyboard: Keyboard,
+    pub keys: KeysStart,
     /// Speech's settings.
-    pub(super) speech: SpeechStart,
-    /// What Core's words are rendered with.
-    pub(super) renderer: Renderer,
-    /// The event set at readiness.
-    pub(super) ready: ReadyEvent,
+    pub speech: SpeechStart,
     /// The handle on the GUI, which the main thread runs.
-    pub(super) menu: MenuHandle,
+    pub menu: MenuHandle,
     /// Core's side of its guardian's link.
-    pub(super) link: GuardianLink,
-    /// The control pipe Core serves.
-    pub(super) pipe: String,
-    /// A test's start fault (`harness::Fault`).
-    pub(super) fault: Fault,
+    pub link: GuardianLink,
     /// What Core hands on by until its first turn, over the process's
     /// recorder, as `verbatim_live::Live::start` handed it.
-    pub(super) before: Carrier<carrier::Start>,
-    /// The process's recorder.
-    pub(super) recorder: &'static Recorder,
-    /// Where its dumps go.
-    pub(super) dumps: super::Dumps,
+    pub before: Carrier<carrier::Start>,
 }
 
-impl Start {
-    /// What Core's run takes: the settings file's values and its saver, what each launch is
-    /// given, the processes Verbatim ignores, Core's own process and its
-    /// integrity level, what it says of its recording at its start, what the
-    /// keyboard hook starts with and whether it is installed, what speech
-    /// starts with, the event set at readiness, the
-    /// handle on the GUI, Core's side of its guardian's link, the control
-    /// pipe it serves, a test's fault, where its dumps go and the
-    /// process's recorder. The
-    /// reducer's part is written in a `send` line here, on the thread that
-    /// builds it.
-    #[must_use]
-    pub fn new(
-        recorder: &'static Recorder,
-        (settings, saver): (Settings, Saver),
-        launcher: Launcher,
-        ignored: IgnoredProcesses,
-        ((own, own_integrity, windows), announcement): (
-            (ProcessRun, Integrity, Option<u32>),
-            Option<Message>,
-        ),
-        ((keys, keyboard), (speech, renderer), ready, menu): (
-            (KeysStart, Keyboard),
-            (SpeechStart, Renderer),
-            ReadyEvent,
-            MenuHandle,
-        ),
-        (link, pipe, fault, dumps): (GuardianLink, String, Fault, super::Dumps),
-    ) -> Self {
-        let before = Carrier::of(recorder);
-        let reducing = before.send(Reducing {
-            own,
-            own_integrity,
-            windows,
-            announcement,
-            recording: dumps.recording.folder().cloned(),
-        });
+/// What Core's shell starts from ([`CoreShell::start`](super::CoreShell::start)),
+/// each named where it is made, but for the guardian's watch, Windows and the
+/// devices, whose types a test chooses.
+#[derive(Debug)]
+pub struct ShellStart {
+    /// What each launch is given.
+    pub launcher: Launcher,
+    /// The processes Verbatim ignores, held open.
+    pub ignored: IgnoredProcesses,
+    /// What Core's words and sounds are rendered with.
+    pub renderer: Renderer,
+    /// The name of the control pipe Core serves.
+    pub pipe: String,
+    /// The event set at readiness.
+    pub ready: ReadyEvent,
+    /// Whether the keyboard hook is installed, which the control plane is told.
+    pub keyboard: Keyboard,
+    /// A test's start fault (`harness::Fault`).
+    pub fault: Fault,
+    /// Where its dumps go, and whether it records.
+    pub dumps: super::Dumps,
+    /// The settings file's one writer.
+    pub saver: Saver,
+    /// The process's recorder.
+    pub recorder: &'static Recorder,
+}
+
+#[cfg(test)]
+impl ShellStart {
+    /// A shell's that runs alone, on a pipe of the test's own: its launcher's
+    /// readers are in no folder of theirs, it ignores no process, sets no event,
+    /// has no hook, fault, dumps or recording, and its settings file is in
+    /// memory. A test sets the fields it is about.
+    pub(crate) fn of_test() -> Self {
         Self {
-            reducing,
-            settings,
-            saver,
-            launcher,
-            ignored,
-            keys,
-            keyboard,
-            speech,
-            renderer,
-            ready,
-            menu,
-            link,
-            pipe,
-            fault,
-            before,
-            recorder,
-            dumps,
+            launcher: super::tests::launcher(&std::env::temp_dir()),
+            ignored: IgnoredProcesses::none(),
+            renderer: Renderer::builtin(),
+            pipe: test_pipe(),
+            ready: ReadyEvent::Unnamed,
+            keyboard: Keyboard::Unhooked,
+            fault: Fault::None,
+            dumps: super::Dumps::untraced(),
+            saver: crate::saver::tests::in_memory(),
+            recorder: verbatim_recording::recorder::unrecorded(),
         }
     }
 }

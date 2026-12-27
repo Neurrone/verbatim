@@ -1,9 +1,9 @@
 //! The shell's tests: its ends, its pipes' failures, and the programs it watches.
 
-use verbatim_core_rewrite::{InUse, Input, commands::hook_gestures};
+use verbatim_core_rewrite::{Input, commands::hook_gestures};
 use verbatim_live::core_shell::door::launch::OutpostOptions;
 use verbatim_live::core_shell::door::link::{PipeWriter, RootPort};
-use verbatim_model::{Pid, WindowHandle};
+use verbatim_model::Pid;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber};
 use verbatim_recording::recorder::route::Route;
 use verbatim_recording::recorder::testing::TestLines as _;
@@ -12,10 +12,10 @@ use verbatim_recording::recorder::{Carrier, carrier};
 use verbatim_windows_calls::json::Body;
 
 use super::to_core::{Writer, WritingEnd};
-use super::{CoreShell, Detached, ToCore};
+use super::{CoreShell, Detached, ShellStart, ToCore};
 use crate::launch::Launcher;
 use crate::tests::Brought;
-use crate::windows::{IgnoredProcesses, Windows};
+use crate::windows::{System, Windows, system};
 use verbatim_core_shell_logic::table::Settles;
 
 /// A child's pipe that breaks: the first write fails, and every later
@@ -47,59 +47,12 @@ fn a_broken_pipe_takes_later_writes_with_no_defect() {
     assert!(writer.settled(), "a failed writer holds no write");
 }
 
-pub(super) struct NoWindows;
-
-impl Windows for NoWindows {
-    type Miss = std::convert::Infallible;
-
-    fn hung(&mut self, _: WindowHandle) -> Result<bool, Self::Miss> {
-        Ok(false)
-    }
-
-    fn in_use(&mut self) -> Result<Option<InUse>, Self::Miss> {
-        Ok(None)
-    }
-
-    fn event_window(
-        &mut self,
-        _: WindowHandle,
-        _: &dyn Fn(verbatim_model::Pid) -> bool,
-    ) -> Result<verbatim_core_rewrite::WindowRead, Self::Miss> {
-        Ok(verbatim_core_rewrite::WindowRead::Gone)
-    }
-
-    fn focus_window(
-        &mut self,
-        _: verbatim_core_rewrite::StartWindow,
-    ) -> Result<verbatim_core_rewrite::FocusWindowRead, Self::Miss> {
-        Ok(verbatim_core_rewrite::FocusWindowRead::Gone)
-    }
-
-    fn foreground_window(&mut self) -> Result<Option<WindowHandle>, Self::Miss> {
-        Ok(None)
-    }
-
-    /// The test's opening is Windows' own, unrecorded.
-    fn open_run(
-        &mut self,
-        run: verbatim_protocol::peer::ProcessRun,
-    ) -> Result<verbatim_core_shell_logic::RunOpened, Self::Miss> {
-        crate::windows::system(verbatim_recording::recorder::unrecorded()).open_run(run)
-    }
-
-    /// The test's read of an exit is Windows' own, unrecorded.
-    fn exit_code(
-        &mut self,
-        pid: verbatim_model::Pid,
-    ) -> Result<verbatim_core_shell_logic::ExitRead, Self::Miss> {
-        crate::windows::system(verbatim_recording::recorder::unrecorded()).exit_code(pid)
-    }
-}
-
-/// A detached shell on a pipe of the test's own, which sets `ready` at
-/// readiness.
-pub(super) fn detached(ready: crate::harness::ReadyEvent) -> CoreShell<NoWindows, Detached> {
-    detached_into(ready, verbatim_recording::recorder::unrecorded())
+/// A shell of `start` with no hook, speech or GUI, which reads Windows' own
+/// windows and processes, unrecorded.
+pub(super) fn detached(start: ShellStart) -> CoreShell<System, Detached> {
+    let windows = system(verbatim_recording::recorder::unrecorded());
+    let watched = super::Watched::unwatched().0;
+    CoreShell::start(start, watched, windows, Detached::attach).expect("the shell starts")
 }
 
 /// A launcher of the readers' executables in `folder`.
@@ -112,39 +65,14 @@ pub(super) fn launcher(folder: &std::path::Path) -> Launcher {
     )
 }
 
-/// A detached shell whose lines are written through `recorder`.
+/// [`detached`], alone, its lines written through `recorder`.
 pub(super) fn detached_into(
-    ready: crate::harness::ReadyEvent,
     recorder: &'static verbatim_recording::recorder::Recorder,
-) -> CoreShell<NoWindows, Detached> {
-    detached_on(&super::test_pipe(), ready, recorder)
-}
-
-/// [`detached_into`], its control pipe named `pipe`.
-fn detached_on(
-    pipe: &str,
-    ready: crate::harness::ReadyEvent,
-    recorder: &'static verbatim_recording::recorder::Recorder,
-) -> CoreShell<NoWindows, Detached> {
-    let launcher = launcher(&std::env::temp_dir());
-    CoreShell::start(
-        launcher,
-        (
-            IgnoredProcesses::none(),
-            verbatim_speech::Renderer::builtin(),
-        ),
-        NoWindows,
-        (pipe, ready, crate::harness::Keyboard::Unhooked),
-        (
-            super::Watched::unwatched().0,
-            crate::harness::Fault::None,
-            super::Dumps::untraced(),
-            crate::saver::tests::in_memory(),
-        ),
+) -> CoreShell<System, Detached> {
+    detached(ShellStart {
         recorder,
-        Detached::attach,
-    )
-    .expect("the shell starts")
+        ..ShellStart::of_test()
+    })
 }
 
 /// The shell I/O thread's failed wait, and the control plane's failure,
@@ -159,7 +87,7 @@ fn the_io_threads_or_the_planes_failure_fails_cores_wait() {
         (ToCore::PlaneFailed, "the control plane failed"),
     ];
     for (failure, message) in failures {
-        let mut shell = detached(crate::harness::ReadyEvent::Unnamed);
+        let mut shell = detached(ShellStart::of_test());
         shell
             .inbox
             .outside()
@@ -180,7 +108,10 @@ fn readiness_sets_the_named_event() {
         std::thread::current().id()
     );
     let event = verbatim_process::event::Event::named(&name).expect("the event");
-    let mut shell = detached(crate::harness::ReadyEvent::Named(name));
+    let mut shell = detached(ShellStart {
+        ready: crate::harness::ReadyEvent::Named(name),
+        ..ShellStart::of_test()
+    });
     assert!(!event.is_set());
     assert!(apply(&mut shell, verbatim_core_rewrite::Effect::Ready).is_empty());
     assert!(event.is_set());
@@ -238,7 +169,7 @@ fn a_request_for_a_recording_is_written() {
     };
     let memory = verbatim_recording::memory::Memory::start(core).expect("a log");
     let pipe = super::test_pipe();
-    let mut shell = detached_on(&pipe, crate::harness::ReadyEvent::Unnamed, memory.recorder);
+    let mut shell = detached_into(memory.recorder);
     let start = Request::StartRecording {
         folder: r"C:\r".into(),
         video: true,
@@ -267,7 +198,7 @@ fn a_request_for_a_recording_is_written() {
 /// `Item::Unjoined`, so the end reaches the reducer stamped.
 #[test]
 fn a_pipe_that_cannot_join_cores_port_ends() {
-    let mut shell = detached(crate::harness::ReadyEvent::Unnamed);
+    let mut shell = detached(ShellStart::of_test());
     let (commands, messages, child) = pinging();
     let mut other = RootPort::<ToCore>::new().expect("another port");
     let _joined = other
@@ -281,9 +212,12 @@ fn a_pipe_that_cannot_join_cores_port_ends() {
     );
     let ticket = verbatim_core_rewrite::LaunchTicket::fixture(GENERATION);
     let launched = super::Woken::Item(super::Item::Launched(ticket, resources));
-    let Ok(crate::Taken::Inputs(launched)) =
-        crate::Shell::take(&mut shell, launched, &NoSteps, &by())
-    else {
+    let Ok(crate::Taken::Inputs(launched)) = crate::Shell::take(
+        &mut shell,
+        launched,
+        &super::control_tests::reducer(),
+        &by(),
+    ) else {
         panic!("a launch is an input");
     };
     let [Input::Launched(open, _)] = <[Input; 1]>::try_from(launched).expect("one input") else {
@@ -312,8 +246,8 @@ fn a_pipe_that_cannot_join_cores_port_ends() {
 }
 
 /// Applies `effect`: the inputs it gives at once.
-fn apply(
-    shell: &mut CoreShell<NoWindows, Detached>,
+pub(super) fn apply(
+    shell: &mut CoreShell<System, Detached>,
     effect: verbatim_core_rewrite::Effect,
 ) -> Vec<Input> {
     let mut inline = Vec::new();
@@ -324,7 +258,7 @@ fn apply(
 
 /// The inputs the shell takes from the items of what a wait brought.
 fn inputs_of(
-    shell: &mut CoreShell<NoWindows, Detached>,
+    shell: &mut CoreShell<System, Detached>,
     recorder: &'static verbatim_recording::recorder::Recorder,
     woken: verbatim_windows_calls::api::Untaken<super::Woken>,
 ) -> Vec<Input> {
@@ -333,7 +267,7 @@ fn inputs_of(
         let Brought::Item(item) = brought else {
             panic!("no timer is due");
         };
-        match crate::Shell::take(shell, item, &NoSteps, &by()) {
+        match crate::Shell::take(shell, item, &super::control_tests::reducer(), &by()) {
             Ok(crate::Taken::Inputs(taken)) => inputs.extend(taken),
             Ok(other) => panic!("no end of Core's: {other:?}"),
             Err(asked) => panic!("no exit is asked: {asked:?}"),
@@ -351,7 +285,7 @@ fn an_exit_of_a_run_not_watched_is_stepped_and_logged() {
         generation: std::num::NonZeroU32::MIN,
     })
     .expect("a recorder");
-    let mut shell = detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
+    let mut shell = detached_into(memory.recorder);
     let run = ProcessRun {
         pid: Pid::of::<4>(),
         created: 1,
@@ -371,64 +305,11 @@ fn an_exit_of_a_run_not_watched_is_stepped_and_logged() {
     );
 }
 
-/// The reducer the shell's takes are given in a test that steps none.
-struct NoSteps;
-
-impl crate::Steps for NoSteps {
-    fn step<T: verbatim_windows_calls::api::Turns>(
-        &mut self,
-        input: Input,
-        _: &mut verbatim_windows_calls::api::Turn<'_, T>,
-    ) -> Result<
-        (
-            verbatim_core_rewrite::Stepped,
-            verbatim_protocol::peer::Time,
-        ),
-        T::Miss,
-    > {
-        panic!("this test steps no reducer: {input:?}")
-    }
-
-    fn after(&self) -> crate::After<'_> {
-        crate::After {
-            next_due: None,
-            hook: None,
-            of: std::marker::PhantomData,
-        }
-    }
-
-    fn voice_volume(&self) -> Option<verbatim_config::SoundVolume> {
-        None
-    }
-
-    fn key(&self, hooked: &verbatim_input::HookedKey) -> Vec<Input> {
-        panic!("a detached shell takes no key: {hooked:?}")
-    }
-
-    fn status(&self) -> verbatim_core_rewrite::Status {
-        panic!("this test forwards no request")
-    }
-
-    fn focus_report(&self) -> verbatim_core_rewrite::Committed {
-        panic!("this test forwards no request")
-    }
-
-    fn queue_report(&self) -> verbatim_core_rewrite::QueueReport {
-        panic!("this test forwards no request")
-    }
-
-    fn saved(
-        &self,
-    ) -> Option<Result<verbatim_core_rewrite::Saved, verbatim_core_rewrite::Unsaved>> {
-        None
-    }
-}
-
 /// A watched program's process is held until its exit is stepped, so that
 /// its id names no other, and let go before the next wait.
 #[test]
 fn an_exited_programs_process_is_let_go_between_turns() {
-    let mut shell = detached(crate::harness::ReadyEvent::Unnamed);
+    let mut shell = detached(ShellStart::of_test());
     let (_commands, _messages, child) = pinging();
     let verbatim_live::core_shell::door::process::ProcessRead::Running { created, .. } =
         verbatim_live::core_shell::door::process::read_process(child.pid)
@@ -454,7 +335,7 @@ fn an_exited_programs_process_is_let_go_between_turns() {
         "{inputs:?}"
     );
     assert_eq!(shell.stepped_exits.len(), 1, "held until it is stepped");
-    crate::Waits::between(&mut shell, &NoSteps);
+    crate::Waits::between(&mut shell, &super::control_tests::reducer());
     assert!(shell.stepped_exits.is_empty(), "let go");
 }
 
@@ -471,7 +352,7 @@ fn a_writes_completion_ends_no_wait() {
     /// A frame no pipe's buffer takes whole, so that its write waits for
     /// its reader.
     const FRAME: usize = 1 << 20;
-    let mut shell = detached(crate::harness::ReadyEvent::Unnamed);
+    let mut shell = detached(ShellStart::of_test());
     let (_commands, _messages, child) = pinging();
     let (ours, theirs) = pipe(Flow::Outbound, 0, End::Overlapped).expect("a pipe");
     let file = shell.port.port().associate(ours).expect("the pipe joins");
@@ -524,7 +405,7 @@ fn what_waits_on_cores_port_is_taken_in_the_order_it_came() {
         generation: std::num::NonZeroU32::MIN,
     })
     .expect("a memory recorder");
-    let mut shell = detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
+    let mut shell = detached_into(memory.recorder);
     let ended = Arrived::Ended(
         memory
             .recorder
@@ -635,7 +516,7 @@ fn a_message_after_its_pipes_close_has_no_send_line() {
         generation: one,
     })
     .expect("a memory recorder");
-    let mut shell = detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
+    let mut shell = detached_into(memory.recorder);
     let (_commands, _messages, child) = pinging();
     let pipe = PipeId {
         child: LogId::Reader {
@@ -685,7 +566,7 @@ fn an_exit_held_before_the_quit_is_kept() {
         generation: one,
     })
     .expect("a memory recorder");
-    let mut shell = detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
+    let mut shell = detached_into(memory.recorder);
     let (_commands, _messages, child) = pinging();
     child.terminate(1).expect("the child ends");
     let writer = Writer {
@@ -746,7 +627,7 @@ fn an_exit_is_taken_though_the_exit_sound_outlasts_the_bound() {
 fn a_steps_table_of_keys_is_put_in_force() {
     use super::devices::Devices as _;
 
-    let mut shell = super::control_tests::start(&super::start::test_pipe()).unwrap();
+    let mut shell = detached(ShellStart::of_test());
     let mut expected = verbatim_input::TableGeneration::FIRST;
     for _ in 0..2 {
         assert_eq!(shell.devices.table_generation(), expected);
@@ -848,7 +729,7 @@ pub(super) fn readers() -> std::path::PathBuf {
 
 /// The inputs the shell gives until one is wanted, which `wanted` takes.
 pub(super) fn until<T>(
-    shell: &mut CoreShell<NoWindows, Detached>,
+    shell: &mut CoreShell<System, Detached>,
     mut wanted: impl FnMut(Input) -> Option<T>,
 ) -> T {
     let bound = verbatim_protocol::peer::Time(crate::tests::now().0 + 20_000_000);
@@ -873,7 +754,7 @@ fn an_unwanted_outpost_is_ended_and_leaves_no_dump() {
     use verbatim_core_rewrite::{ChildKind, Effect, LaunchTicket};
     use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
     let folder = verbatim_test_temp::TempFolder::new("core-shell-unwanted");
-    let mut shell = detached(crate::harness::ReadyEvent::Unnamed);
+    let mut shell = detached(ShellStart::of_test());
     shell.launcher = launcher(&readers());
     shell.dumps = super::dumping::tests::dumping(&folder);
     let ticket = LaunchTicket::fixture(GENERATION);

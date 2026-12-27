@@ -77,6 +77,12 @@ impl Dumps {
         }
     }
 
+    /// The folder Core records into from its start, if it records.
+    #[must_use]
+    pub const fn recording_folder(&self) -> Option<&Utf16> {
+        self.recording.folder()
+    }
+
     /// A shell's tested alone, which writes no dump.
     #[must_use]
     pub fn untraced() -> Self {

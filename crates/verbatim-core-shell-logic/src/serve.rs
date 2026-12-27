@@ -44,7 +44,7 @@ pub struct After<'a> {
     /// The keyboard hook's view of the window in front.
     pub hook: Option<HookForeground>,
     /// The reducer it is read of.
-    pub of: PhantomData<&'a ()>,
+    of: PhantomData<&'a ()>,
 }
 
 /// What steps Core: its reducer.

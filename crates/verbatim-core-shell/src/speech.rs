@@ -28,7 +28,6 @@ use verbatim_audio::{
     AudioSettings, Lane, Mixer, MixerBuilder, NoiseVolume, PassRecorder, SoundRecorder,
 };
 use verbatim_config::Settings;
-use verbatim_control::plane::PlaneInbox;
 use verbatim_live::core_shell::door::link::Poster;
 use verbatim_live::core_shell::door::process::this_process;
 use verbatim_live::core_shell::door::run as clock;
@@ -43,7 +42,7 @@ use verbatim_speech::EventSound;
 use verbatim_speech::reducer::{SpeechReducer, ToSpeech};
 
 use crate::harness::Audio;
-use crate::shell::{CoreInbox, ToCore};
+use crate::shell::{Inboxes, ToCore};
 use children::{HostChildren, HostInbox, HostItem};
 use reducing::{ForSpeech, post};
 use telling::{Lines, ToOthers};
@@ -137,7 +136,7 @@ impl Speech {
     /// Starts the mixer and speech's thread, which wait for nothing: no
     /// synthesizer is asked for until Core's [`ToSpeech::ApplySpeech`], and no
     /// audio device is opened until something is to be heard. What speech
-    /// reaches is told to `core` and `plane`.
+    /// reaches is told to `inboxes`.
     ///
     /// # Errors
     ///
@@ -146,7 +145,8 @@ impl Speech {
         clippy::disallowed_methods,
         reason = "this is the lane by which `Speech::play` plays"
     )]
-    pub fn start(start: SpeechStart, (core, plane): (&CoreInbox, &PlaneInbox)) -> io::Result<Self> {
+    pub fn start(start: SpeechStart, inboxes: Inboxes<'_>) -> io::Result<Self> {
+        let Inboxes { core, plane } = inboxes;
         let recorder = core.recorder();
         let SpeechStart {
             host,

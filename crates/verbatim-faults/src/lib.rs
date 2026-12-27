@@ -89,6 +89,10 @@ pub enum Fault {
     /// turn and outside its catch, as a defect in the end does
     /// (`verbatim-live`'s shell). Subject: none, a `()`.
     ReaderEndPanics,
+    /// Core's root part is not written, as when Core's saved form is no JSON
+    /// (`verbatim-core-shell`'s `shell::checkpoint`). Subject: the id of Core's
+    /// thread, a `ThreadId`.
+    RootPartUnwritten,
 }
 
 /// Whether a subject is the one a test names: false for a subject of

@@ -32,7 +32,7 @@ fn takes_of(leaving: Leaving) -> Vec<Take> {
         generation: one,
     };
     let memory = Memory::start(core).expect("a memory recorder");
-    let mut shell = detached_into(crate::harness::ReadyEvent::Unnamed, memory.recorder);
+    let mut shell = detached_into(memory.recorder);
     let inbox = shell.inbox.outside();
     for (place, told) in (1..).zip(enter()) {
         inbox.post(ToCore::Hooked(HookStamp.stamp(7, place, told)));

@@ -15,8 +15,9 @@ use verbatim_protocol::peer::Time;
 use verbatim_recording::recorder::testing::by;
 
 use super::CoreShell;
-use super::control_tests::{NoWindows, Noting, reducer, shell, starting_shell, taken};
+use super::control_tests::{Noting, reducer, shell, starting_shell, taken};
 use crate::Shell as _;
+use crate::windows::System;
 
 /// How long a test waits for a frame before it fails.
 const BOUND: Duration = Duration::from_secs(10);
@@ -37,7 +38,7 @@ fn say(id: CallerUtteranceId, text: &str, began: Began) -> Effect {
     Effect::Say(id, key, text.into(), spelling, unsaid, SeenKey::NoneYet)
 }
 
-fn apply(shell: &mut CoreShell<NoWindows, Noting>, effect: Effect) {
+fn apply(shell: &mut CoreShell<System, Noting>, effect: Effect) {
     let mut inline = Vec::new();
     let now = crate::tests::now();
     let applied = shell.apply(effect, now, None, &by(), &mut inline);
@@ -47,7 +48,7 @@ fn apply(shell: &mut CoreShell<NoWindows, Noting>, effect: Effect) {
 
 /// A shell whose devices start each utterance as they are handed it, and a
 /// client subscribed to speech.
-fn heard() -> (CoreShell<NoWindows, Noting>, Client) {
+fn heard() -> (CoreShell<System, Noting>, Client) {
     let (shell, pipe) = starting_shell();
     let mut client = Client::connect_pipe_named(&pipe).expect("the client connects");
     client

@@ -60,7 +60,7 @@ use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 
 use verbatim_live::core_shell::door::process::{ExitWait, Exiting};
 
-use crate::harness::{Acts, Fault, Keyboard, ReadyEvent};
+use crate::harness::{Acts, Fault, ReadyEvent};
 use crate::launch::Launcher;
 use crate::windows::Windows;
 use crate::{Ended, Lost};
@@ -70,13 +70,13 @@ pub use inbox::Stop;
 
 use children::ProgramWatch;
 pub use children::Watched;
-pub use devices::{Attached, Detached, Devices, MenuEnding};
+pub use devices::{Attached, AttachedStart, Detached, Devices, MenuEnding};
 pub use dumping::{Dumps, NOTHING_TRACED};
 #[cfg(test)]
 pub(crate) use start::test_pipe;
-pub use start::{Start, Unstarted};
+pub use start::{RunStart, ShellStart, Unstarted};
 use to_core::{Aside, Writer, WritingEnd};
-pub use to_core::{CoreInbox, Exit, Item, Live, OutsideInbox, ToCore, Woken};
+pub use to_core::{CoreInbox, Exit, Inboxes, Item, Live, OutsideInbox, ToCore, Woken};
 use verbatim_recording::recorder::Recorder;
 use verbatim_speech::Renderer;
 use waiting::{Came, Waiting};
@@ -157,46 +157,36 @@ impl<W, D> std::fmt::Debug for CoreShell<W, D> {
 /// could not start, or of a hook that could not be installed, before Core
 /// runs.
 pub fn run_core(
-    start: Start,
+    start: RunStart,
     windows: impl Windows<Miss = Infallible>,
 ) -> Result<Infallible, Unstarted> {
     prioritize_role(verbatim_recording::threads::CORE, PRIORITY);
-    let Start {
+    let RunStart {
+        shell,
         reducing,
         settings,
-        saver,
-        launcher,
-        ignored,
         keys,
-        keyboard,
         speech,
-        renderer,
-        ready,
         menu,
         link,
-        pipe,
-        fault,
         before,
-        recorder,
-        dumps,
     } = start;
-    fault.hold_start(&mut Acts::new(verbatim_live::core_shell::Shell, recorder));
+    let recorder = shell.recorder;
+    shell
+        .fault
+        .hold_start(&mut Acts::new(verbatim_live::core_shell::Shell, recorder));
     let (stamp, started, exiting, stops, requests) = link.into_parts();
     let watched = Watched::by_guardian(stamp, exiting, requests);
-    let core_thread = watched.reader();
-    let control = (pipe.as_str(), ready, keyboard);
-    let mut shell = CoreShell::start(
-        launcher,
-        (ignored, renderer),
-        windows,
-        control,
-        (watched, fault, dumps, saver),
-        recorder,
-        |core| {
-            let devices = ((keys, keyboard, core_thread), speech, menu);
-            Attached::start(devices, core, &before)
-        },
-    )?;
+    let devices = AttachedStart {
+        keys,
+        keyboard: shell.keyboard,
+        core_thread: watched.reader(),
+        speech,
+        menu,
+    };
+    let mut shell = CoreShell::start(shell, watched, windows, |inboxes| {
+        Attached::start(devices, inboxes, &before)
+    })?;
     crate::core_exit::connect(shell.inbox.outside());
     let errors = shell.inbox.outside();
     verbatim_live::core_shell::door::run::on_error(move |line| {
@@ -301,34 +291,44 @@ pub(crate) fn why_ended(ended: Ended) -> CoreEnd {
 }
 
 impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
-    /// The shell, with its I/O thread started, the control plane serving
-    /// the pipe `control`'s name, setting its event at readiness, told
-    /// whether `attach` installs the keyboard hook, and its
-    /// devices made by `attach` of its inbox and the plane's:
+    /// The shell of `start`, watched by its guardian as `watched` says and
+    /// reading `windows`, with its I/O thread and the control plane started, and
+    /// its devices made by `attach` of its inbox and the plane's:
     /// the plane first, so that speech's first frame is in its history.
-    /// Its lines are written through `recorder`.
     ///
     /// # Errors
     ///
     /// The error of a control pipe another process holds, of a port or a
     /// thread that could not be made, or of devices that could not start.
     pub fn start(
-        launcher: Launcher,
-        (ignored, renderer): (IgnoredProcesses, Renderer),
+        start: ShellStart,
+        mut watched: Watched,
         windows: W,
-        (pipe, ready, keyboard): (&str, ReadyEvent, Keyboard),
-        (mut watched, fault, dumps, saver): (Watched, Fault, Dumps, Saver),
-        recorder: &'static Recorder,
-        attach: impl FnOnce((&CoreInbox, &PlaneInbox)) -> std::io::Result<D>,
+        attach: impl FnOnce(Inboxes<'_>) -> std::io::Result<D>,
     ) -> Result<Self, Unstarted> {
+        let ShellStart {
+            launcher,
+            ignored,
+            renderer,
+            pipe,
+            ready,
+            keyboard,
+            fault,
+            dumps,
+            saver,
+            recorder,
+        } = start;
         let mut port = RootPort::<ToCore>::new()?;
         let inbox = CoreInbox::new(port.inbox(), recorder);
         let io = start_io(inbox.outside())?;
-        let plane = ControlPlane::start_on(pipe, keyboard, forward_to(inbox.outside()))
+        let plane = ControlPlane::start_on(&pipe, keyboard, forward_to(inbox.outside()))
             .map_err(Unstarted::ControlPipe)?;
         let frames = plane.inbox();
         let guardian = recording::Guardian::on(watched.requests.take(), &mut port)?;
-        let devices = attach((&inbox, &frames))?;
+        let devices = attach(Inboxes {
+            core: &inbox,
+            plane: &frames,
+        })?;
         let Dumps { to, recording } = dumps;
         Ok(Self {
             port: Waiting::new(port)?,
@@ -514,6 +514,8 @@ mod control_tests;
 #[path = "item_tests.rs"]
 mod item_tests;
 
+#[cfg(test)]
+mod children_tests;
 #[cfg(test)]
 mod crash_tests;
 #[cfg(test)]

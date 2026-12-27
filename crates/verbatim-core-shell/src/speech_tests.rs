@@ -34,7 +34,7 @@ use verbatim_windows_calls::api::{At, Untaken};
 
 use super::telling::Told;
 use super::*;
-use crate::shell::Item;
+use crate::shell::{CoreInbox, Item};
 
 #[path = "speech/again_tests.rs"]
 mod again;
@@ -95,7 +95,11 @@ impl Rig {
             audio_settings(&Settings::default()),
             (Audio::Silent, record),
         );
-        let speech = Speech::start(start, (&core, &plane.inbox())).expect("speech");
+        let inboxes = Inboxes {
+            core: &core,
+            plane: &plane.inbox(),
+        };
+        let speech = Speech::start(start, inboxes).expect("speech");
         Self {
             speech,
             port,

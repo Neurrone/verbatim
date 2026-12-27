@@ -96,12 +96,6 @@ impl Stepped {
     pub fn into_effects(self) -> Vec<Effect> {
         self.effects
     }
-
-    /// One a test's own reducer gives.
-    #[cfg(any(test, feature = "sim"))]
-    pub const fn made(effects: Vec<Effect>, end: Option<Exit>) -> Self {
-        Self { effects, end }
-    }
 }
 
 /// Core's exit, as the exit rule asked it: no effect, so none of its step comes

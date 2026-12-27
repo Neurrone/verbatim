@@ -64,10 +64,18 @@ const ROOTS: &[&str] = &["Core", "Features"];
 /// The structs a start is given, each its file and its name, made by their
 /// fields' names and taken apart at once: none is a record, and only another
 /// given struct has a field of one.
-const GIVEN: &[(&str, &str)] = &[(
-    "crates/verbatim-core-rewrite/src/machinery/reducer.rs",
-    "ReducerStart",
-)];
+const GIVEN: &[(&str, &str)] = &[
+    (
+        "crates/verbatim-core-rewrite/src/machinery/reducer.rs",
+        "ReducerStart",
+    ),
+    ("crates/verbatim-core-shell/src/shell/start.rs", "RunStart"),
+    (
+        "crates/verbatim-core-shell/src/shell/start.rs",
+        "ShellStart",
+    ),
+    ("crates/verbatim-core-shell/src/shell/to_core.rs", "Inboxes"),
+];
 
 /// The record modules of the owners of kept facts, each its file and the folder
 /// of its parts, and the one module that names its owner's `Seal`: privacy

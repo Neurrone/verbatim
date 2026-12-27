@@ -16,7 +16,7 @@
 
 use std::convert::Infallible;
 
-use verbatim_core_shell_logic::checkpoint::{ChildFacts, ShellFacts, root_state};
+use verbatim_core_shell_logic::checkpoint::{ChildFacts, ShellFacts, Unwritten, root_state};
 use verbatim_log::Category;
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_recording::recorder::{Carrier, Checkpoints, Parts as _, carrier};
@@ -63,7 +63,11 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             renderer: &self.renderer,
             table: self.devices.table_generation(),
         };
-        match root_state(&saved, shell) {
+        let written = match unwritten() {
+            Some(unwritten) => Err(unwritten),
+            None => root_state(&saved, shell),
+        };
+        match written {
             // A lost line starts the count again, as any failed attempt
             // does; a stop is the recorder's to write.
             Ok(state) => {
@@ -76,6 +80,22 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             }
         }
     }
+}
+
+/// The error of a saved form that is no JSON where a test armed the point; never
+/// outside tests.
+#[cfg(test)]
+fn unwritten() -> Option<Unwritten> {
+    let thread = std::thread::current().id();
+    let armed = verbatim_faults::hit(verbatim_faults::Fault::RootPartUnwritten, &thread);
+    let read = |text| serde_json::from_str::<serde::de::IgnoredAny>(text);
+    armed.then(|| Unwritten::NotJson(read("not JSON").expect_err("it is no JSON")))
+}
+
+/// Never outside tests.
+#[cfg(not(test))]
+const fn unwritten() -> Option<Unwritten> {
+    None
 }
 
 /// The facts of the child of `generation` with `writer`, closed or not;

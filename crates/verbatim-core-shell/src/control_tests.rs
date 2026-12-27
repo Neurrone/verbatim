@@ -8,7 +8,6 @@ use std::time::Duration;
 use verbatim_recording::recorder::{Carrier, Stamp, Stamped, testing::by};
 use verbatim_windows_calls::api::{Hands, LiveTurns, MenuAt, MenuEnded, MenuPosted, Turn};
 
-use crate::windows::IgnoredProcesses;
 use verbatim_control::client::Client;
 use verbatim_control::plane::{ABANDONED, Broadcast, PlaneInbox};
 use verbatim_control::protocol::{
@@ -19,9 +18,8 @@ use verbatim_core_rewrite::{
     Reducer, ReducerStart, StartWindow, ToChild, Wake, probe,
 };
 use verbatim_input::RaisedGesture;
-use verbatim_live::core_shell::door::launch::OutpostOptions;
 use verbatim_model::synth::SynthRequest;
-use verbatim_model::{GestureId, Pid, TraceId, WindowHandle};
+use verbatim_model::{GestureId, Pid, TraceId};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::message::{Ask, Handled, HeldView, ListenerAsk, ToListener};
@@ -31,113 +29,34 @@ use verbatim_speech::reducer::ToSpeech;
 use verbatim_test_log::logged;
 
 use crate::control::MENU_ENDED;
-use crate::harness::{Fault, ReadyEvent};
-use crate::launch::Launcher;
 use crate::shell::{
-    CoreShell, Detached, Devices, Dumps, Item, Stop, Unstarted, Watched, test_pipe,
+    CoreShell, Detached, Devices, Dumps, Inboxes, Item, ShellStart, Stop, Unstarted, Watched,
+    test_pipe,
 };
-use crate::windows::Windows;
+use crate::windows::{System, system};
 use crate::{Shell, Taken, Waits};
 
 /// How long a test waits for what it is owed before it fails.
 const BOUND: Duration = Duration::from_secs(10);
 
-pub(super) struct NoWindows;
-
-impl Windows for NoWindows {
-    type Miss = std::convert::Infallible;
-
-    fn hung(&mut self, _: WindowHandle) -> Result<bool, Self::Miss> {
-        Ok(false)
-    }
-
-    fn in_use(&mut self) -> Result<Option<verbatim_core_rewrite::InUse>, Self::Miss> {
-        Ok(None)
-    }
-
-    fn event_window(
-        &mut self,
-        _: WindowHandle,
-        _: &dyn Fn(verbatim_model::Pid) -> bool,
-    ) -> Result<verbatim_core_rewrite::WindowRead, Self::Miss> {
-        Ok(verbatim_core_rewrite::WindowRead::Gone)
-    }
-
-    fn focus_window(
-        &mut self,
-        _: verbatim_core_rewrite::StartWindow,
-    ) -> Result<verbatim_core_rewrite::FocusWindowRead, Self::Miss> {
-        Ok(verbatim_core_rewrite::FocusWindowRead::Gone)
-    }
-
-    fn foreground_window(&mut self) -> Result<Option<WindowHandle>, Self::Miss> {
-        Ok(None)
-    }
-
-    /// The test's opening is Windows' own, unrecorded.
-    fn open_run(
-        &mut self,
-        run: verbatim_protocol::peer::ProcessRun,
-    ) -> Result<verbatim_core_shell_logic::RunOpened, Self::Miss> {
-        crate::windows::system(verbatim_recording::recorder::unrecorded()).open_run(run)
-    }
-
-    /// The test's read of an exit is Windows' own, unrecorded.
-    fn exit_code(
-        &mut self,
-        pid: verbatim_model::Pid,
-    ) -> Result<verbatim_core_shell_logic::ExitRead, Self::Miss> {
-        crate::windows::system(verbatim_recording::recorder::unrecorded()).exit_code(pid)
-    }
-}
-
-pub(super) fn start(pipe: &str) -> Result<CoreShell<NoWindows, Detached>, Unstarted> {
-    start_with(pipe, Dumps::untraced(), Detached::attach)
-}
-
-/// A shell serving `pipe`, writing `dumps`, with the devices `attach`
-/// makes.
+/// A shell of `start` with the devices `attach` makes, which reads Windows' own
+/// windows and processes, unrecorded, and whose sounds are found.
 fn start_with<D: Devices>(
-    pipe: &str,
-    dumps: Dumps,
-    attach: impl FnOnce(
-        (
-            &crate::shell::CoreInbox,
-            &verbatim_control::plane::PlaneInbox,
-        ),
-    ) -> std::io::Result<D>,
-) -> Result<CoreShell<NoWindows, D>, Unstarted> {
-    let launcher = Launcher::beside(
-        &std::env::temp_dir(),
-        (OutpostOptions::default(), false),
-        Vec::new(),
-        std::num::NonZeroU32::MIN,
-    );
-    let control = (
-        pipe,
-        ReadyEvent::Unnamed,
-        crate::harness::Keyboard::Unhooked,
-    );
-    CoreShell::start(
-        launcher,
-        (IgnoredProcesses::none(), super::tests::sounding()),
-        NoWindows,
-        control,
-        (
-            Watched::unwatched().0,
-            Fault::None,
-            dumps,
-            crate::saver::tests::in_memory(),
-        ),
-        verbatim_recording::recorder::unrecorded(),
-        attach,
-    )
+    start: ShellStart,
+    attach: impl FnOnce(Inboxes<'_>) -> std::io::Result<D>,
+) -> Result<CoreShell<System, D>, Unstarted> {
+    let start = ShellStart {
+        renderer: super::tests::sounding(),
+        ..start
+    };
+    let windows = system(verbatim_recording::recorder::unrecorded());
+    CoreShell::start(start, Watched::unwatched().0, windows, attach)
 }
 
 /// A shell serving a pipe of the test's own, and that pipe's name.
-pub(super) fn shell() -> (CoreShell<NoWindows, Detached>, String) {
+pub(super) fn shell() -> (CoreShell<System, Detached>, String) {
     let pipe = test_pipe();
-    let shell = start(&pipe).expect("the shell starts");
+    let shell = super::tests::detached(ShellStart::of_test());
     (shell, pipe)
 }
 
@@ -166,10 +85,7 @@ fn the_item(woken: verbatim_windows_calls::api::Untaken<super::Woken>) -> super:
 
 /// What Core's thread takes from its next wake, which must come by the
 /// bound.
-pub(super) fn taken<D: Devices>(
-    shell: &mut CoreShell<NoWindows, D>,
-    reducer: &Reducer,
-) -> Vec<Input> {
+pub(super) fn taken<D: Devices>(shell: &mut CoreShell<System, D>, reducer: &Reducer) -> Vec<Input> {
     let due = Time(crate::tests::now().0 + u64::try_from(BOUND.as_micros()).expect("fits"));
     let woken = shell.wait(Some(Wake::Timer(due))).expect("the wait");
     let woken = the_item(woken);
@@ -193,7 +109,11 @@ fn ask(pipe: &str, request: Request) -> JoinHandle<Frame> {
 #[test]
 fn a_held_control_pipe_fails_the_start() {
     let (_held, pipe) = shell();
-    let refused = start(&pipe).expect_err("the pipe is held");
+    let second = ShellStart {
+        pipe,
+        ..ShellStart::of_test()
+    };
+    let refused = start_with(second, Detached::attach).expect_err("the pipe is held");
     assert!(
         matches!(&refused, Unstarted::ControlPipe(error) if error.kind() == std::io::ErrorKind::PermissionDenied),
         "{refused:?}"
@@ -506,24 +426,24 @@ impl Devices for Noting {
 
 /// A shell with devices that note what they are asked, serving a pipe of
 /// the test's own, that pipe's name and what the devices noted.
-pub(super) fn noted_shell() -> (CoreShell<NoWindows, Noting>, String, Noted) {
+pub(super) fn noted_shell() -> (CoreShell<System, Noting>, String, Noted) {
     sounding_shell(ExitSound::Heard)
 }
 
 /// A shell whose devices start each utterance as they are handed it, and its
 /// pipe's name.
-pub(super) fn starting_shell() -> (CoreShell<NoWindows, Noting>, String) {
+pub(super) fn starting_shell() -> (CoreShell<System, Noting>, String) {
     let pipe = test_pipe();
     let noted = Noted::default();
-    let shell = start_with(&pipe, Dumps::untraced(), |(_, plane)| {
-        let plane = Some(plane.clone());
+    let shell = start_with(ShellStart::of_test(), |inboxes| {
+        let plane = Some(inboxes.plane.clone());
         Ok(Noting(noted, None, ExitSound::Heard, plane))
     });
     (shell.expect("the shell starts"), pipe)
 }
 
 /// A shell whose exit sound is not heard by its bound.
-pub(super) fn unheard_shell() -> CoreShell<NoWindows, Noting> {
+pub(super) fn unheard_shell() -> CoreShell<System, Noting> {
     let (shell, _, _) = sounding_shell(ExitSound::NotHeard);
     shell
 }
@@ -531,7 +451,7 @@ pub(super) fn unheard_shell() -> CoreShell<NoWindows, Noting> {
 /// A shell whose exit waits until it is told that its sound or words ended, what
 /// is told each time it asks whether to, and what its devices were asked.
 pub(super) fn awaiting_shell() -> (
-    CoreShell<NoWindows, Noting>,
+    CoreShell<System, Noting>,
     std::sync::mpsc::Receiver<()>,
     Noted,
 ) {
@@ -541,11 +461,11 @@ pub(super) fn awaiting_shell() -> (
 }
 
 /// [`noted_shell`], its exit sound as `sound` says.
-fn sounding_shell(sound: ExitSound) -> (CoreShell<NoWindows, Noting>, String, Noted) {
+fn sounding_shell(sound: ExitSound) -> (CoreShell<System, Noting>, String, Noted) {
     let noted = Noted::default();
     let devices = Noting(std::sync::Arc::clone(&noted), None, sound, None);
     let pipe = test_pipe();
-    let shell = start_with(&pipe, Dumps::untraced(), |_| Ok(devices)).expect("the shell starts");
+    let shell = start_with(ShellStart::of_test(), |_| Ok(devices)).expect("the shell starts");
     (shell, pipe, noted)
 }
 
@@ -576,8 +496,11 @@ fn a_dump_asked_drains_the_hooks_ring_before_its_thread_starts() {
         None,
     );
     let pipe = test_pipe();
-    let dumps = Dumps::of(folder.to_path_buf(), None, Some(own));
-    let mut shell = start_with(&pipe, dumps, |_| Ok(devices)).expect("the shell starts");
+    let start = ShellStart {
+        dumps: Dumps::of(folder.to_path_buf(), None, Some(own)),
+        ..ShellStart::of_test()
+    };
+    let mut shell = start_with(start, |_| Ok(devices)).expect("the shell starts");
     let reducer = reducer();
     let client = std::thread::spawn(move || {
         let mut client = Client::connect_pipe_named(&pipe).expect("the client connects");
@@ -835,9 +758,7 @@ fn half_full_key_records_are_written_and_bring_no_turn() {
 fn a_panic_as_core_leaves_ends_it_as_one_in_its_loop_does() {
     let noted = Noted::default();
     let devices = Noting(std::sync::Arc::clone(&noted), None, ExitSound::Panics, None);
-    let pipe = test_pipe();
-    let mut shell =
-        start_with(&pipe, Dumps::untraced(), |_| Ok(devices)).expect("the shell starts");
+    let mut shell = start_with(ShellStart::of_test(), |_| Ok(devices)).expect("the shell starts");
     shell.inbox.outside().send(Item::Stop(Stop::Quit));
     let before = Carrier::of(verbatim_recording::recorder::unrecorded());
     let mut turns = LiveTurns::of_thread(verbatim_live::System, before).expect("the one");

@@ -2011,6 +2011,7 @@ dependencies = [
  "verbatim-control",
  "verbatim-core-rewrite",
  "verbatim-core-shell-logic",
+ "verbatim-faults",
  "verbatim-gui",
  "verbatim-i18n",
  "verbatim-input",

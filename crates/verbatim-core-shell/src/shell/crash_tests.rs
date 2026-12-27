@@ -19,13 +19,14 @@ use verbatim_recording::ids::LogId;
 use verbatim_test_temp::TempFolder;
 
 use super::dumping::tests::{dumping, entries};
-use super::tests::{NoWindows, detached, launcher, pinging, readers, until};
-use super::{CoreShell, Detached, Writer, WritingEnd};
+use super::tests::{detached, launcher, pinging, readers, until};
+use super::{CoreShell, Detached, ShellStart, Writer, WritingEnd};
+use crate::windows::System;
 
 /// How long a test waits for what must come.
 const BOUND: Duration = Duration::from_secs(10);
 
-type TestShell = CoreShell<NoWindows, Detached>;
+type TestShell = CoreShell<System, Detached>;
 
 /// Runs `body` in a process of its own that runs the test `name` alone, its
 /// readers given `fault`.
@@ -51,7 +52,7 @@ fn given(fault: &str, name: &str, body: impl FnOnce()) {
 }
 
 fn shell(folder: &TempFolder) -> TestShell {
-    let mut shell = detached(crate::harness::ReadyEvent::Unnamed);
+    let mut shell = detached(ShellStart::of_test());
     shell.launcher = launcher(&readers());
     shell.dumps = dumping(folder);
     shell
@@ -259,7 +260,7 @@ fn a_launch_that_comes_as_core_exits_holds_it_for_no_snapshot() {
     let (held, holds) = channel();
     let (left, leaves) = channel();
     let core = std::thread::spawn(move || {
-        let mut shell = detached(crate::harness::ReadyEvent::Unnamed);
+        let mut shell = detached(ShellStart::of_test());
         let (commands, messages, mut child) = pinging();
         held.send(hold_its_snapshot(&mut child, false))
             .expect("the test waits");

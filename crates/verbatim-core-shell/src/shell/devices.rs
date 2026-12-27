@@ -6,7 +6,6 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use verbatim_audio::{PassRecorder, SoundClosed};
-use verbatim_control::plane::PlaneInbox;
 use verbatim_core_rewrite::commands::hook_gestures;
 use verbatim_gui::MenuHandle;
 use verbatim_input::{HookTable, TableGeneration};
@@ -22,7 +21,7 @@ use verbatim_speech::EventSound;
 use verbatim_speech::reducer::ToSpeech;
 use verbatim_windows_calls::api::{Held, MenuApi, MenuAt, MenuEnded, MenuPosted, Recorded};
 
-use super::to_core::{CoreInbox, Item};
+use super::to_core::{Inboxes, Item};
 use crate::harness::Keyboard;
 use crate::keys::KeysStart;
 use crate::menu::{Gui, GuiEnding};
@@ -210,6 +209,21 @@ impl Drop for Attached {
     }
 }
 
+/// What [`Attached`] starts from, taken apart as it does.
+#[derive(Debug)]
+pub struct AttachedStart {
+    /// The keyboard hook's settings.
+    pub(super) keys: KeysStart,
+    /// Whether the hook is installed.
+    pub(super) keyboard: Keyboard,
+    /// What the hook reads Core's thread's busy stamp by.
+    pub(super) core_thread: StampReader,
+    /// Speech's settings.
+    pub(super) speech: SpeechStart,
+    /// The handle on the GUI.
+    pub(super) menu: MenuHandle,
+}
+
 impl std::fmt::Debug for Attached {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("Attached")
@@ -217,11 +231,11 @@ impl std::fmt::Debug for Attached {
 }
 
 impl Attached {
-    /// Starts speech, telling Core's inbox `core` what it reaches and
-    /// reporting it to the control plane's `plane`, then writes the line of the
-    /// table of keys by `before` and installs the keyboard hook with it, which posts to Core's port, unless `keyboard` is
+    /// Starts speech, telling Core's inbox what it reaches and
+    /// reporting it to the control plane's, then writes the line of the
+    /// table of keys by `before` and installs the keyboard hook with it, which posts to Core's port, unless `start` says it is
     /// unhooked: speech first, so that the hook's first cut has a port.
-    /// It holds `menu`, the GUI's handle, and the hook's view's publisher,
+    /// It holds the GUI's handle, and the hook's view's publisher,
     /// made here on Core's thread, which it cannot leave. `before` writes
     /// the line of what it hands Core, before Core's first turn.
     ///
@@ -230,15 +244,19 @@ impl Attached {
     /// The error of speech that could
     /// not start or of a hook that could not be installed.
     pub fn start(
-        ((keys, keyboard, stamp), speech, menu): (
-            (KeysStart, Keyboard, StampReader),
-            SpeechStart,
-            MenuHandle,
-        ),
-        (core, plane): (&CoreInbox, &PlaneInbox),
+        start: AttachedStart,
+        inboxes: Inboxes<'_>,
         before: &Carrier<carrier::Start>,
     ) -> std::io::Result<Self> {
-        let speech = Speech::start(speech, (core, plane))?;
+        let AttachedStart {
+            keys,
+            keyboard,
+            core_thread,
+            speech,
+            menu,
+        } = start;
+        let core = inboxes.core;
+        let speech = Speech::start(speech, inboxes)?;
         let (view, reader) = ForegroundView::new();
         // The table's line first, then the hook, which is given it.
         let (config, first) = keys.tell(before);
@@ -248,7 +266,7 @@ impl Attached {
                 let (held, records) = crate::keys::start(
                     config,
                     (core.outside().inbox().clone(), speech.posts()),
-                    (table_reader, reader, stamp),
+                    (table_reader, reader, core_thread),
                     core.recorder(),
                 )?;
                 Hook::Installed { held, records }
@@ -386,11 +404,11 @@ impl Detached {
     /// # Errors
     ///
     /// None: the shape's.
-    pub fn attach((core, _): (&CoreInbox, &PlaneInbox)) -> std::io::Result<Self> {
+    pub fn attach(inboxes: Inboxes<'_>) -> std::io::Result<Self> {
         // The loop is dropped unrun, so the handle's posts are refused.
         let (menu, _gone) = verbatim_gui::menu();
         Ok(Self {
-            menu: Menu::new(menu, core.recorder()),
+            menu: Menu::new(menu, inboxes.core.recorder()),
             passes: None,
             view: ForegroundView::new().0,
             table: TableInForce::new(HookTable::first(hook_gestures(

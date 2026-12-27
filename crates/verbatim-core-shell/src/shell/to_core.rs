@@ -1,7 +1,7 @@
 //! What reaches Core's thread: the messages each of the shell's threads posts
 //! to Core's inbox, and each pipe's writer.
 
-use verbatim_control::plane::Responder;
+use verbatim_control::plane::{PlaneInbox, Responder};
 use verbatim_core_rewrite::{ChildKind, LaunchTicket};
 use verbatim_core_shell_logic::child::{FromChild, child_log};
 use verbatim_core_shell_logic::inbox;
@@ -123,6 +123,15 @@ pub(super) enum Aside {
     EventEnded(UtteranceId),
     /// [`ToCore::IoFailed`] or [`ToCore::PlaneFailed`].
     Failed(std::io::Error),
+}
+
+/// The inboxes a device of Core's shell tells what it does by, as it starts.
+#[derive(Clone, Copy, Debug)]
+pub struct Inboxes<'a> {
+    /// Core's own.
+    pub core: &'a CoreInbox,
+    /// The control plane's.
+    pub plane: &'a PlaneInbox,
 }
 
 /// Core's inbox as Core's own thread posts to it, each item's `send` line

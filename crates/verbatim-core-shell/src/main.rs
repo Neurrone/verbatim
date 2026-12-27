@@ -46,10 +46,11 @@ use verbatim_core_shell::harness::{self, Audio, Fault, ReadyEvent};
 use verbatim_core_shell::keys::KeysStart;
 use verbatim_core_shell::launch::{Launcher, announcement};
 use verbatim_core_shell::saver::Saver;
-use verbatim_core_shell::shell::{Dumps, Item, Start, Unstarted, run_core};
+use verbatim_core_shell::shell::{Dumps, Item, RunStart, ShellStart, Unstarted, run_core};
 use verbatim_core_shell::speech::{SpeechStart, audio_settings};
 use verbatim_core_shell::windows::{IgnoredProcesses, hold_ignored, system};
 use verbatim_core_shell::{Lost, core_exit};
+use verbatim_core_shell_logic::start::Reducing;
 use verbatim_gui::LoopEnd;
 use verbatim_live::Live;
 use verbatim_live::core_shell::door::guardian::{self as crash, park_forever};
@@ -66,7 +67,7 @@ use verbatim_log::Category;
 use verbatim_protocol::peer::ProcessRun;
 use verbatim_protocol::peer::end::CoreEnd;
 use verbatim_recording::files::Disk;
-use verbatim_recording::recorder::Recorder;
+use verbatim_recording::recorder::{Carrier, Hands as _, Recorder};
 use verbatim_recording::start::{CoreStart, Start as Read};
 use verbatim_speech::Renderer;
 use verbatim_windows_calls::api::Recorded;
@@ -219,18 +220,37 @@ fn main() -> ExitCode {
     // uses the handle, so a command it posts before the GUI runs is taken
     // as the GUI starts.
     let (menu, menu_loop) = verbatim_gui::menu();
-    let start = Start::new(
-        recorder,
-        (settings, saver),
-        launcher,
-        ignored,
-        (
-            (own, own_integrity, windows()),
-            announcement(&arguments.recording),
-        ),
-        ((keys, keyboard), (speech, renderer), ready, menu),
-        (link, pipe.clone(), fault, dumps),
-    );
+    // The reducer's part is written in a `send` line here, on the thread that
+    // builds it.
+    let before = Carrier::of(recorder);
+    let reducing = before.send(Reducing {
+        own,
+        own_integrity,
+        windows: windows(),
+        announcement: announcement(&arguments.recording),
+        recording: dumps.recording_folder().cloned(),
+    });
+    let start = RunStart {
+        shell: ShellStart {
+            launcher,
+            ignored,
+            renderer,
+            pipe: pipe.clone(),
+            ready,
+            keyboard,
+            fault,
+            dumps,
+            saver,
+            recorder,
+        },
+        reducing,
+        settings,
+        keys,
+        speech,
+        menu,
+        link,
+        before,
+    };
     let core = std::thread::Builder::new()
         .name(verbatim_recording::threads::CORE.to_owned())
         .spawn(move || {

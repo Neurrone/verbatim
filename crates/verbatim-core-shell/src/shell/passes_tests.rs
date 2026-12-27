@@ -16,6 +16,7 @@ use verbatim_recording::memory::Memory;
 use verbatim_test_temp::TempFolder;
 use verbatim_windows_calls::utf16::Utf16;
 
+use super::ShellStart;
 use super::dumping::tests::dumping;
 use super::tests::detached;
 use crate::speech::audio_settings;
@@ -85,7 +86,7 @@ fn amid_a_sound() -> (Mixer, PassRecorder, Memory, u64) {
 #[test]
 fn an_exit_with_no_sound_has_the_last_passes_written() {
     let (_mixer, passes, memory, played) = amid_a_sound();
-    let mut shell = detached(crate::harness::ReadyEvent::Unnamed);
+    let mut shell = detached(ShellStart::of_test());
     shell.devices.passes = Some(passes);
     let asked = verbatim_core_rewrite::Exit::asked(
         Leaving::Replaced,
@@ -102,7 +103,7 @@ fn an_exit_with_no_sound_has_the_last_passes_written() {
 fn a_recordings_stop_has_the_last_passes_written() {
     let folder = TempFolder::new("passes-at-a-stop");
     let (_mixer, passes, memory, played) = amid_a_sound();
-    let mut shell = detached(crate::harness::ReadyEvent::Unnamed);
+    let mut shell = detached(ShellStart::of_test());
     shell.devices.passes = Some(passes);
     shell.dumps = dumping(&folder);
     shell.save(&Utf16::of_path(&folder).expect("a path"), None);
