@@ -124,10 +124,16 @@ impl Disk for ScriptedDisk {
     }
 
     fn write(&mut self, file: &mut PathBuf, contents: &[u8]) -> io::Result<()> {
-        let mut script = self.called(&format!("write {}", name(file)))?;
+        let call = format!("write {}", name(file));
+        let (mut script, came_to) = match self.called(&call) {
+            Ok(script) => (script, Ok(contents)),
+            Err(error) => (self.script(), Err(error)),
+        };
         let written = script.files.get_mut(file).ok_or_else(none)?;
-        written.extend_from_slice(contents);
-        Ok(())
+        // A disk that fills takes the start of what is written.
+        let half = contents.get(..contents.len() / 2).unwrap_or_default();
+        written.extend_from_slice(came_to.as_ref().map_or(half, |whole| *whole));
+        came_to.map(drop)
     }
 
     fn flush(&mut self, file: &mut PathBuf) -> io::Result<()> {

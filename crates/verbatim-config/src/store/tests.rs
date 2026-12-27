@@ -13,6 +13,9 @@ const WRITE: [&str; 4] = [
     "rename settings.toml.tmp settings.toml",
 ];
 
+/// The file with nothing chosen.
+const DEFAULTS: &str = include_str!("../defaults.toml");
+
 const KEEP: &str = "rename settings.toml settings.toml.corrupted.bak";
 
 fn root() -> &'static Path {
@@ -48,7 +51,69 @@ fn a_save_flushes_the_temporary_file_before_it_replaces_the_target() {
         disk.mend();
         save(&mut disk, root(), &Settings::default()).unwrap();
         assert_eq!(disk.calls()[at + 1..], WRITE);
-        assert_ne!(disk.text(&target).as_deref(), Some("old"));
+        assert_eq!(disk.text(&target).as_deref(), Some(DEFAULTS), "{call}");
+    }
+}
+
+/// A file of no bytes, as a program stopped by a full disk may leave, reads as
+/// the defaults: nothing is written at the start, and a save replaces it.
+#[test]
+fn a_file_of_no_bytes_starts_with_the_defaults() {
+    let loaded = Loaded::of(root(), Ok(Vec::new()));
+    assert!(matches!(loaded, Loaded::File(_)), "{loaded:?}");
+    assert_eq!(loaded.settings(), Settings::default());
+    let mut disk = ScriptedDisk::default();
+    disk.put(&file(), "");
+    let (mut standing, did) = first_act(&mut disk, root(), &loaded);
+    assert!(did.defaults.is_none(), "{did:?}");
+    assert_eq!(disk.calls(), ["make themes"]);
+    let written = standing.write(&mut disk, root(), loaded.settings());
+    assert!(
+        matches!(written.came_to, Written::Whole { backup: None }),
+        "{written:?}"
+    );
+    assert_eq!(disk.text(&file()).as_deref(), Some(DEFAULTS));
+}
+
+/// On a disk that takes nothing at the start, whatever stands there and whichever
+/// step of the write fails, the start goes on with the defaults, a file it could
+/// not read is still there whole, and the first save once the disk takes one works
+/// and keeps that file.
+#[test]
+fn a_start_that_can_write_nothing_runs_with_the_defaults() {
+    for bad_file in [true, false] {
+        for keeps in [true, false] {
+            for step in WRITE {
+                let at = format!("bad {bad_file}, keeps {keeps}, {step}");
+                let mut disk = ScriptedDisk::default();
+                let loaded = if bad_file {
+                    disk.put(&file(), "bad");
+                    bad()
+                } else {
+                    Loaded::Missing
+                };
+                disk.fail(step);
+                disk.fail("make themes");
+                if !keeps {
+                    disk.fail(KEEP);
+                }
+                assert_eq!(loaded.settings(), Settings::default());
+                let (mut standing, did) = first_act(&mut disk, root(), &loaded);
+                let failed = did.defaults.map(|it| it.came_to);
+                assert!(
+                    !matches!(failed, None | Some(Written::Whole { .. })),
+                    "{at}"
+                );
+                let kept = if keeps { backup() } else { file() };
+                let bad_text = bad_file.then_some("bad");
+                assert_eq!(disk.text(&kept).as_deref(), bad_text, "{at}");
+                disk.mend();
+                let written = standing.write(&mut disk, root(), Settings::default());
+                assert!(matches!(written.came_to, Written::Whole { .. }), "{at}");
+                assert_eq!(disk.text(&file()).as_deref(), Some(DEFAULTS), "{at}");
+                assert_eq!(disk.text(&backup()).as_deref(), bad_text, "{at}");
+            }
+        }
     }
 }
 
@@ -102,8 +167,7 @@ fn a_bad_file_is_replaced_only_once_it_is_kept() {
         assert_eq!(log.len(), 1, "{log:?}");
         assert!(log[0].message.contains("is kept"), "{log:?}");
         assert_eq!(disk.text(&backup()).as_deref(), Some("bad"));
-        let defaults = Some(include_str!("../defaults.toml"));
-        assert_eq!(disk.text(&file()).as_deref(), defaults);
+        assert_eq!(disk.text(&file()).as_deref(), Some(DEFAULTS));
     }
 }
 
