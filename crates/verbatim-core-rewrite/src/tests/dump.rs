@@ -5,7 +5,9 @@
 use std::sync::mpsc::{Receiver, channel};
 
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::{HANDLING_DEADLINE, Rect, Role, WindowHandle};
+use verbatim_model::{
+    CellPosition, HANDLING_DEADLINE, Rect, Role, State, StateSet, TableCounts, WindowHandle,
+};
 use verbatim_protocol::peer::batch::{Done, Missing, Results, StepOutcome, StepRefusal};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::walk_answers::{
@@ -315,6 +317,70 @@ fn a_dumped_node_keeps_a_failed_read_apart_from_an_empty_one() {
         (&Ok(None), Location::NotAsked)
     );
     assert_eq!(children, &[]);
+}
+
+/// Each read of a dumped node is its own property's: here each has a value no
+/// other has.
+#[test]
+fn a_dumped_node_gives_each_property_its_own_read() {
+    let mut rig = focused();
+    let (input, replies) = dump_tree(true);
+    assert_eq!(rig.step(input), ["ask 40 Read Subtree"]);
+    let text = |id, text: &str| has(id, PropertyValue::Text(text.to_owned()));
+    let states = StateSet::new().with(State::Focused);
+    let rect = Rect {
+        left: 4,
+        top: 5,
+        width: 6,
+        height: 7,
+    };
+    let at = CellPosition { row: 8, column: 9 };
+    let counts = TableCounts {
+        rows: 10,
+        columns: 11,
+    };
+    let values = answers::<DumpReadAt>([
+        has(PropertyId::Role, PropertyValue::Role(Role::Button)),
+        text(PropertyId::Name, "name"),
+        text(PropertyId::Value, "value"),
+        has(PropertyId::States, PropertyValue::States(states)),
+        text(PropertyId::Description, "description"),
+        text(PropertyId::KeyboardShortcut, "shortcut"),
+        has(PropertyId::PositionInSet, PropertyValue::Count(1)),
+        has(PropertyId::SetSize, PropertyValue::Count(2)),
+        has(PropertyId::Level, PropertyValue::Count(3)),
+        text(PropertyId::ClassName, "class"),
+        has(PropertyId::Cell, PropertyValue::Cell(at)),
+        has(PropertyId::TableCounts, PropertyValue::TableCounts(counts)),
+        has(PropertyId::Rect, PropertyValue::Rect(rect)),
+    ]);
+    let did = rig.answer(
+        APP,
+        descended(element(1, values), Vec::new(), ReaderTreeEnd::Done),
+    );
+    let answer = answered(&replies, &did).expect("a tree");
+    let DumpedNode::Uia {
+        properties,
+        cell,
+        table_counts,
+        ..
+    } = answer.root()
+    else {
+        panic!("an element");
+    };
+    let text = |text: &str| Ok(Some(text.to_owned()));
+    assert_eq!(properties.role(), &Ok(Some(Role::Button)));
+    assert_eq!(properties.name(), &text("name"));
+    assert_eq!(properties.value(), &text("value"));
+    assert_eq!(properties.states(), &Ok(Some(states)));
+    assert_eq!(properties.description(), &text("description"));
+    assert_eq!(properties.keyboard_shortcut(), &text("shortcut"));
+    assert_eq!(properties.position_in_set(), &Ok(Some(1)));
+    assert_eq!(properties.set_size(), &Ok(Some(2)));
+    assert_eq!(properties.level(), &Ok(Some(3)));
+    assert_eq!(properties.class_name(), &text("class"));
+    assert_eq!(properties.location(), Location::Read(Ok(Some(rect))));
+    assert_eq!((cell, table_counts), (&Ok(Some(at)), &Ok(Some(counts))));
 }
 
 /// A node of a window Core reads through MSAA is dumped as an MSAA object,

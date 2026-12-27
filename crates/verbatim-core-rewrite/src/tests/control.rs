@@ -5,21 +5,24 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
 use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_model::{HANDLING_DEADLINE, UtteranceId};
+use verbatim_model::{HANDLING_DEADLINE, Role, State, StateSet, UtteranceId, WindowHandle};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
-use verbatim_protocol::peer::{EventKind, NodeApi, Outcome, RequestNumber, fixtures};
+use verbatim_protocol::peer::{
+    AppName, EventKind, NodeApi, Outcome, ProcessKey, Program, ProgramOf, RequestNumber, ServedBy,
+    fixtures,
+};
 
 use super::effects::Reply as Said;
-use super::inputs::{answers, ask, has, identified, says};
+use super::inputs::{answers, ask, has, identified, says, windowed};
 use super::rig::Rig;
 use super::{APP, CHILD, OTHER};
 use crate::features::FocusedRead;
 use crate::machinery::reducer::SILENT_FOR;
 use crate::probe;
 use crate::{
-    Address, Answered, AskedRequest, Committed, ControlInput, Cx, HarnessNumber, Idleness, Input,
-    Leaving, Peer, PointerMove, PointerMoved, Reply, ScreenPoint, ScreenRect, Shell, Speech,
-    SpeechProgress, WorkDone,
+    Address, Answered, AppOutpost, AskedRequest, Committed, ControlInput, Cx, HarnessNumber,
+    Idleness, Input, Leaving, Peer, PointerMove, PointerMoved, Reply, ScreenPoint, ScreenRect,
+    Shell, Speech, SpeechProgress, WorkDone,
 };
 
 /// A wait for idleness, and where its answer arrives.
@@ -237,6 +240,57 @@ fn a_waiters_due_answers_not_idle_with_what_was_outstanding() {
     );
 }
 
+/// Each count of what was outstanding is of its own records: here each is a
+/// number no other has.
+#[test]
+fn each_count_of_what_was_outstanding_is_its_own() {
+    let mut rig = Rig::listening_with(&[APP]);
+    rig.step(Input::HarnessKey(HarnessNumber::new(6))).nothing();
+    for number in 1..=4 {
+        let said = rig.does(move |cx| {
+            cx.say_marked(Speech::at_mark(probe::spoken(number)).then("text"))
+                .keep(move |core, speech| core.features.probe.keep_speech(number, speech));
+        });
+        assert_eq!(said, ["say text"]);
+    }
+    for pid in [50, 60, 70] {
+        let served = rig.does(move |cx| cx.serve(AppOutpost::of(super::run(pid)).peer()));
+        assert_eq!(served, [format!("open {pid}"), "launch Outpost".to_owned()]);
+    }
+    // One timer is this feature's, the other the held key's.
+    rig.does(|cx| {
+        cx.queue_after(LONG, probe::fired)
+            .keep(|core, due| core.features.probe.keep_due(Some(due)));
+    })
+    .nothing();
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
+    super::keys::press(&mut rig, 1, says("key")).nothing();
+    for _ in 0..3 {
+        rig.probe(|cx| ask(cx, APP, 1)).nothing();
+    }
+    let (input, answers) = await_idle(Some(7), Duration::from_millis(1));
+    rig.step(input).nothing();
+    let did = rig.pass(Duration::from_millis(1));
+    let Some(Answered::Given(Idleness::NotIdle(outstanding))) = answered(&answers) else {
+        panic!("answered not idle");
+    };
+    assert_eq!(did, [format!("answer NotIdle({outstanding:?})")]);
+    let inputs = (
+        outstanding.awaited_input().map(HarnessNumber::get),
+        outstanding.handled_input().map(HarnessNumber::get),
+    );
+    assert_eq!(inputs, (Some(7), Some(6)));
+    assert_eq!(outstanding.front(), Some("probe"));
+    let counts = [
+        outstanding.requests(),
+        outstanding.dues(),
+        outstanding.unsettled(),
+        outstanding.utterances(),
+        outstanding.queue(),
+    ];
+    assert_eq!(counts, [1, 2, 3, 4, 5]);
+}
+
 /// A child starting keeps idle back.
 #[test]
 fn a_child_starting_keeps_idle_back() {
@@ -349,6 +403,83 @@ fn the_focus_report_gives_the_focuss_value() {
     );
     let ancestors: Vec<_> = ancestry.ancestors().iter().map(named).collect();
     assert_eq!(ancestors, [(Ok(Some("c2".to_owned())), NodeApi::Uia)]);
+}
+
+/// The report gives of the focus and of each ancestor what Core read of it
+/// and the window it is in.
+#[test]
+fn the_focus_report_gives_each_field_of_each_entry() {
+    let key = ProcessKey::Run(fixtures::RUN);
+    let read = |number: u64, window, role, state| {
+        let read = answers::<FocusedRead>([
+            has(PropertyId::Name, PropertyValue::Text(format!("c{number}"))),
+            has(PropertyId::Role, PropertyValue::Role(role)),
+            has(
+                PropertyId::States,
+                PropertyValue::States(StateSet::new().with(state)),
+            ),
+        ]);
+        windowed(identified(number, window, read), |window| {
+            window.program = ProgramOf::Owner(Program {
+                key,
+                name: AppName::of(&format!("app {number}")),
+            });
+        })
+    };
+    let focus = read(1, 1, Role::Button, State::Focused);
+    let ancestor = read(2, 5, Role::Pane, State::Focusable);
+    let (rig, _) = super::behaviours::commits_ancestry(focus, vec![ancestor], "c1 Button");
+    let Committed::Live(_, ancestry) = rig.reducer.focus_report() else {
+        panic!("a live focus");
+    };
+    let entry = |entry: &crate::ReportedEntry, number: u64, window, role, state| {
+        assert_eq!(entry.api(), NodeApi::Uia);
+        assert_eq!(entry.name(), &Ok(Some(format!("c{number}"))));
+        assert_eq!(entry.role(), &Ok(Some(role)));
+        assert_eq!(entry.states(), &Ok(Some(StateSet::new().with(state))));
+        assert_eq!(entry.window().handle, window);
+        assert!(matches!(entry.window().process, ServedBy::Process(by) if by == key));
+        assert_eq!(entry.app(), &AppName::of(&format!("app {number}")));
+    };
+    let window = WindowHandle::of::<1>();
+    entry(
+        ancestry.focus().entry(),
+        1,
+        window,
+        Role::Button,
+        State::Focused,
+    );
+    let [ancestor] = &ancestry.ancestors()[..] else {
+        panic!("one ancestor");
+    };
+    let window = WindowHandle::of::<5>();
+    entry(ancestor, 2, window, Role::Pane, State::Focusable);
+}
+
+/// The queue report gives the line where a job started waits, none for one
+/// that has not started, and the ids Core holds by their reader.
+#[test]
+fn the_queue_report_gives_where_a_job_waits_and_the_ids_held() {
+    let named = has(PropertyId::Name, PropertyValue::Text("c1".to_owned()));
+    let focus = identified(1, 1, answers::<FocusedRead>([named]));
+    let (mut rig, _) = super::behaviours::commits_ancestry(focus, Vec::new(), "c1");
+    let mut of = |peer: Peer| (rig.generation(peer), rig.kept(peer));
+    let kept = [of(Peer::Listener), of(APP.peer())];
+    assert!(kept.iter().all(|(_, ids)| !ids.is_empty()), "{kept:?}");
+    assert_eq!(rig.probe(|cx| ask(cx, APP, 1)), ["ask 40 Activate"]);
+    rig.probe(|cx| ask(cx, APP, 1)).nothing();
+    let at = rig.reducer.dump().front().expect("the front waits").at();
+    assert_ne!(at.line(), at.column(), "a swap would show");
+    let report = rig.reducer.queue_report();
+    let [(front, Some(waits)), (next, None)] = report.pending() else {
+        panic!("one waits, one has not started: {report:?}");
+    };
+    assert_eq!((*front, *next), ("probe", "probe"));
+    assert_eq!(
+        (waits.at().file(), waits.at().line(), waits.at().column()),
+        (at.file(), at.line(), at.column())
+    );
+    assert_eq!(report.held(), kept);
 }
 
 /// While a job waits on an outpost's answer, the queue report names that
