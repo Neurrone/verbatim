@@ -81,6 +81,20 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - Cause: outside Verbatim. Windows had set the guardian's exit time within 3 ms of its last line, which it does once a process's last thread begins to exit, so none of its code was left to run; a debugger could no longer attach. That thread stayed in one wait in the kernel, without one switch to it. In a shorter case, 0.45 s, caught with more facts, a request to a file was pending on it, its log file was still open, and 13 threads of Windows Defender, at priority 4, stood ready without a processor. So Windows most likely waited to close the log until Defender had looked at it; that is inferred, since seeing the wait itself needs administrator rights. It was not F: itself: no operation there took 10 s in that hour (event 170 of the ReFS operational log).
 - Fix: none in Verbatim. A recurrence is matched to this entry by the failure's words "its own code ended ... ago, and Windows has yet to finish ending it". The words "its own code still runs" mean something else: with little time in "did not exit within", the test's earlier waits took it, and the log's times say which; with seconds, it is not this entry: the log's times say which step took them, and lines of separate launches stopping together are the entry on every guardian start held at once.
 
+## Core's closing line missing after a stall
+
+- Test: `verbatim-guardian`'s `logs::a_launch_s_folder_holds_every_log`, locally, once in one whole run under heavy load on 2026-12-28.
+- How: Core's log has "Core has quit; the process ends" and no "the log ends" after it.
+- Cause: the log's writer did not write the line within the 1.1 seconds Core waits for it (`finish` in `crates/verbatim-process/src/log.rs`). The guardian saw Core's exit 1.30 s after the line before, and no launch of the run whose log was kept wrote a line for 0.76 s of that. What held the writer is not shown.
+- Fix: none; the bound is what keeps a stuck disk from holding a quit. A recurrence is matched to this entry by more than 1.1 s between "Core has quit" and the guardian's "Core exited". Less than that is not this entry.
+
+## Readers' exits not seen by Core's exit bound
+
+- Test: `verbatim-guardian`'s `recorded::core_leaves_in_order_and_records_each_readers_exit`, locally, once in one whole run under heavy load on 2026-12-28. Another launch of that run reached the same bound.
+- How: the quit's lines hold no "exit code", and Core's log says "a reader had not exited by Core's exit bound".
+- Cause: outside Verbatim for the two readers the log shows. Their logs had ended 2 s before the bound, and the guardian still found them in the job after Core's exit and saw them exit 2.18 s after their last lines, of which their own code can take 1 s. What held Windows is not shown; it may be what the entry on a guardian's exit seen seconds after its last line describes.
+- Fix: none in Verbatim. A recurrence is matched to this entry by the readers' "the log ends" lines standing well over a second before Core's warning. A reader with no such line was still running, and is not this entry.
+
 ## A guardian test's folder kept by an unnamed process
 
 - Test: `verbatim-guardian`'s `logs::the_end_of_the_session_writes_the_guardian_s_last_lines`, once, on GitHub's ARM64 runner (run 51924481993, 2026-12-26, at acadee1e6). Not brought back locally in runs made for it that day, four and eight at once, nor in the runs of the other tests that remove copies of programs.
