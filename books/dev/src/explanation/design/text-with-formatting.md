@@ -8,7 +8,7 @@ Only the text is spoken so far. How the controls and formatting are corrected, c
 
 - **One request.** Core asks `ReadTextWithFormatting` for units of an element's text, naming the formatting its settings report and the properties it wants of each control. UI Automation alone answers it today.
 - **One flat list.** Each unit's answer is its text and a list of pieces in reading order: a control starts, a run of text, a stand-in for a control that has no text, a control ends. An end closes the last control still open, so it names none.
-- **Runs hold no text of their own.** A run is a place where the text's formatting changes, and has the whole formatting up to there. The chunk's text is the one copy, so runs cannot overlap it or leave a gap.
+- **Runs hold no text of their own.** A run is a place where the text's formatting changes, and has the whole formatting up to there. The chunk's text is the one copy, so runs cannot overlap or leave a gap. Controls are pieces of the list and not byte ranges beside the text, since a picture with no text would be an empty range, whose order among what touches it would need a rule of its own.
 - **The list is checked once,** when it is made or decoded: balanced, in order, within its limits. Code that holds one never tests that again.
 - **Raw facts.** The formatting is what the application says, such as a size in hundredths of a point, and a control's properties are read as those of any object. The reader never corrects or words them: corrections need rules, and wording depends on the user's language, and Core has both.
 - **Two ways to read, one list.** A remote program reads a line in one crossing into the application, and goes on in another when it runs out of room. Separate calls are the fallback. Both give the same list, which the API matrix holds them to.
@@ -17,8 +17,8 @@ Only the text is spoken so far. How the controls and formatting are corrected, c
 
 - **The answer is sent as a flat list, "but it should be consumed as a tree by our code and extensions, if needed".** A tree sent as one would fail for a page about 60 controls deep, since the message format stops at 128 levels; types in the component model's interface language cannot be recursive; and NVDA's speech, braille and browse mode all walk the list, some of them backwards.
 - **The read with formatting is a request of its own,** and never a choice on `ReadText`. A request for a plain MSAA object's formatting, or one with the options that only terminals use, then cannot be written. A second, `ReadRangeWithFormatting`, comes with browse mode, which must read a whole link or table cell, and gives extensions the formatting of a range.
-- **Core asks for controls and formatting before it speaks them,** so that the text phase needs no new recording of Notepad. This holds only while what is asked stays as it is, because a replay fails when a call asks for anything else.
-- **Reading with controls and formatting may cost more than a plain read.** What it adds is under "Figures".
+- **Core asks for controls and formatting before it speaks them,** so that the text phase needs no new recording of Notepad. This holds only while what is asked stays as it is, because a replay fails when a call asks for anything else. If the text phase finds a fact missing, Notepad's scenarios are recorded again then.
+- **Reading with controls and formatting may cost more than a plain read.** What it adds is to be measured and reported to him; "Figures" says what was measured and what was not.
 - **Corrections that only Word needs belong to Word's extension,** not to this read, which tests for no application.
 
 ## How each case is represented
@@ -85,7 +85,7 @@ Each of these facts about Windows is pinned by a test under [`contract/facts`](h
 - An element answered in an array keeps the cache that the program filled (`elements_answered_in_an_array_keep_the_cache_the_program_filled`), a cell's grid and headers among it (`a_cells_grid_and_headers_are_kept_in_a_runs_answer`).
 - The children of a range that starts inside a link and goes past it include that link; a range wholly inside the link has the link around it and no child (`a_range_that_starts_inside_a_link_returns_the_link`).
 - A mixed value, a single one and one not supported are told apart (`a_mixed_value_is_told_from_a_single_one`).
-- No message of the application's own window is handled during a run, so nothing it does there takes an element away in the middle of one (`a_run_is_not_interrupted_by_the_windows_messages`).
+- No message of the application's own window is handled during a run, so nothing it does there takes an element away in the middle of one (`a_run_is_not_interrupted_by_the_windows_messages`). Nothing more guards against it: a cell's header that went then all the same would fail the run, and the calls would answer (Claude, 2026-12-25).
 
 By calls, `GetChildrenBuildCache` is never used: when a child has gone it ends the calling process (`a_ranges_children_with_a_cache_end_the_process`, in `uia/facts.rs`).
 
@@ -99,7 +99,7 @@ The outpost reads the clock before each later run and before each call of its ow
 
 ## Not built
 
-- **The list seen as a tree.** It is to be a view that borrows the list, in which a node is a place, so that no fact is held twice. It finds a node's children and parent by counting starts and ends along the list, so that depth costs steps and never stack. What must follow reading order walks the list: speech, braille, browse mode's backward search and the comparison with what was last spoken. The tree answers a question about one control, such as what a cell contains. It comes with its first user, with a unit test of a list 1,024 levels deep, and the extension SDK gives the same view.
+- **The list seen as a tree.** It is to be a view that borrows the list, in which a node is a place, so that no fact is held twice. It finds a node's children and parent by counting starts and ends along the list, so that depth costs steps and never stack. What must follow reading order walks the list: speech, braille, browse mode's backward search and the comparison with what was last spoken. The tree answers a question about one control, such as what a cell contains. It comes with its first user, with unit tests of the children and the parent of each node of a nested list, and of a list 1,024 levels deep, and the extension SDK gives the same view.
 - **Speech, and the memory of what was last spoken:** [the text phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/text.md).
 - **`ReadRangeWithFormatting` and web pages through the helper:** [browse mode](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/browse.md).
 - **IAccessible2's text:** [events and objects](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/events-objects.md).
@@ -108,7 +108,7 @@ The outpost reads the clock before each later run and before each call of its ow
 
 ## Limits
 
-- What is heard differently from NVDA is in [the text parity entries](https://github.com/Neurrone/verbatim/blob/main/docs/parity/text.md), "A line whose controls cannot all be read".
+- What is heard differently from NVDA is in [the text parity entries](https://github.com/Neurrone/verbatim/blob/main/docs/parity/text.md), "A line whose controls cannot all be read" and "A line of a program that answers slowly".
 - An edit during the read can leave the character offset a little out, never past the text or inside a character. The edit's own event follows.
 - A quirk of NVDA is kept: when the walk up ends early, the last control found is still left out, taken for the root.
 - An answer with a control's name of many megabytes could pass the limit of a message, and the step then fails, as any answer that large does.
@@ -116,4 +116,6 @@ The outpost reads the clock before each later run and before each call of its ow
 
 ## Figures
 
-What the read adds to a plain one is in [the performance page for Core](../../reference/performance/core.md), "From a key to its speech". The runs that a line of 1, 30 and 130 links takes are pinned by the step's case of the contract suite (`contract/step_read_text_with_formatting.rs`), and the instructions executed, against those charged, by `a_line_of_many_links_is_read_in_few_runs` (`contract/facts/fields.rs`). Lines of many table cells are not counted.
+What the read adds to a plain one is in [the performance page for Core](../../reference/performance/core.md), "From a key to its speech". The runs that a line of 1, 30 and 130 links takes are pinned by the step's case of the contract suite (`contract/step_read_text_with_formatting.rs`), and the instructions executed, against those charged, by `a_line_of_many_links_is_read_in_few_runs` (`contract/facts/fields.rs`). The instructions for lines of many table cells are not counted.
+
+There is no measurement of the time added for a line in a table, or in a slow application.

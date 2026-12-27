@@ -197,8 +197,8 @@ fn deep(count: usize) -> Vec<Sent> {
     starts.chain([run(END)]).chain(ended).collect()
 }
 
-/// Each value the design's table says decoding refuses, by what it says of
-/// it, and beside a limit the most that passes.
+/// Each value that decoding refuses, by what it says of it, and beside a
+/// limit the most that passes.
 #[test]
 fn an_invalid_text_does_not_decode() {
     let invalid = |pieces: &[Sent], outer_missing: bool, why: &str| {
