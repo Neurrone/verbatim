@@ -39,6 +39,20 @@ Each entry gives the exact name, how it fails, how often and where, the cause wh
 - Fix: none; accepted as Notepad's, as NVDA's (Claude, 2026-12-19). A read cut short logs a handled line, "AccessibleChildren answered fewer children than accChildCount", with both counts, so a recurrence is matched to this entry from the log.
 - Why no wait: a capture on 2026-12-19 over 20 openings each of Notepad's Open and Save As dialogs, a message box and the Font dialog found no WinEvent or UI Automation event that reliably follows layout completion (`EVENT_SYSTEM_DIALOGSTART` came before completeness in 10 of 20 Open runs and after it in all 20 Save As runs; creates continued up to 344 ms after), and NVDA hooks none of `DIALOGSTART`, `REORDER` or `CREATE` (`nvda/source/IAccessibleHandler/internalWinEventHandler.py` 34 to 61), so the decision stands.
 
+## The recorder's trial of Windows' encoder ends at its limit on GitHub's ARM64 runner
+
+- Test: `verbatim-recorder`'s `encoder::tests::the_encoder_is_the_one_a_trial_shows`, once, in `ci-arm64 (units)` (run 52095664915, 2026-12-27).
+- How: `Encoder::here` gave `Ffmpeg` where the test wants `Windows`, with nothing in the trial's log, and the test took 5.25 s.
+- Cause: ffmpeg's trial of `aac_mf` had not ended within `TRIAL_LIMIT`, 5 seconds, beside the other unit tests. What held it is not shown. The recorder then takes ffmpeg's encoder, as it should.
+- Fix: none yet. The product is right; the test holds a busy runner to the product's limit.
+
+## The recording's video tests find no window in front
+
+- Tests: `verbatim-guardian`'s `asked::video::a_crash_leaves_its_sound_and_the_next_cores_in_one_video` and `asked::video::a_video_has_the_sound_of_its_recording`, locally, in two runs on 2026-12-27.
+- How: each fails within 50 ms at `Front::new` with "in front: None".
+- Cause: the Remote Desktop session had no foreground window at all, with no test running either: `GetForegroundWindow` gave 0. Windows then lets no test bring its window to the front. Why the session had none is not shown.
+- Fix: none in Verbatim. They run on GitHub at every push; locally, run them once a window is in front again.
+
 ## Every guardian start held for seconds at once on the development machine
 
 - Tests: any of `verbatim-guardian`'s that waits for a line or an exit, locally, three times on 2026-12-23, each within a minute of a build: at 00:20 about 20 tests of a whole run, at 00:53 three, and at 02:18 `a_video_has_the_sound_of_its_recording`, which saw no "Core started" in its 10 seconds.
