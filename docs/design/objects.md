@@ -1,6 +1,6 @@
 # Object navigation
 
-Scope: the Core lane's rows "base, MSAA, UI Automation and window objects" (2026-12-16) and "the navigator's record" (2026-12-20), with the review and navigation items of `docs/roadmap/review.md` that act on objects: parent, next, previous, first child, next and previous in flow, current object, location, activate, move focus, to focus, and the settings `simpleReviewMode` and `followFocus` with their toggles (lines 393 to 404, 431, 435 to 439, and 517). Review of an object's text is the review row's (2026-12-24); this design gives it the record it reads. Decision row: `docs/roadmap.md` line 217.
+Scope: base, MSAA, UI Automation and window objects, the navigator's record (`docs/roadmap/focus.md`, "The navigator apart from the focus"), and the items of `docs/roadmap/review.md`, "NVDA's review and navigation", that act on objects: the `navigatorObject_` commands, the location commands, `review_activate`, and the settings `simpleReviewMode` and `followFocus` with their toggles. Review of an object's text is the review row's; this design gives it the record it reads.
 
 Every NVDA line cited is of the pinned source (`nvda/source/`, commit 732d1ce2f), and every claim about the rewrite was checked with a grep on 2026-12-09.
 
@@ -37,14 +37,14 @@ Option A, Core judges every object: Core ports `_findSimpleNext`; each tree move
 
 Option B, the reader judges: Core sends a walk with two matchers, one for an unavailable object and one for content, and the reader answers only the object it stops at. One crossing a move. It needs a matcher form for blank strings, in the extension grammar, a public contract.
 
-**Option A: Core judges every object in object navigation and simple review (Dickson, 2026-12-27).** Extension rules correct the control that is judged, and only Core sees the correction ([the rules](extension-rules.md), "Raw or corrected"). A reader judging raw facts would skip or stop at the wrong objects wherever a rule corrects a control: a pane that a rule calls an edit field is content, and the reader would pass it without telling Core. So option B is rejected at any cost, and the walks a reader runs return facts for Core to judge.
+**Option A: Core judges every object in object navigation and simple review (Dickson, 2026-12-27).** Extension rules correct the control that is judged, and only Core sees the correction ([the rules](extension-rules.md), "Raw or corrected"). A reader judging raw facts would skip or stop at the wrong objects wherever a rule corrects a control: a pane that a rule calls an edit field is content, and the reader would pass it without telling Core. So option B is rejected, and the walks a reader runs return facts for Core to judge.
 
 If a measurement at the build misses the budget, 10 ms from event to speech queued, what to try is fetching several candidates in one request, each still judged by Core in order, so that a wrong guess about what to fetch costs calls and never changes what is said. A batch holds up to 16 steps, and one can start from an earlier one's result. A walk of raw siblings (`Siblings::Raw`), for long runs of hidden ones, would be a new kind of request, so Dickson's to approve then. The build measures a plain dialog, a list below five unnamed panes and a long run of hidden siblings.
 
 ## Decisions
 
 - Both trees are ported: the full tree and simple review, chosen by `simpleReviewMode` with NVDA's name, simple review off by default where NVDA's is on; next and previous in flow use the simple tree in either setting, as NVDA's do ([the parity entry](../parity/review.md), "Navigation tree shape").
-- Core judges every object, with no new batch step (Dickson, 2026-12-27); "The simple tree" gives the options and the reason.
+- Core judges every object (Dickson, 2026-12-27), so no batch step is added; "The simple tree" gives the options and the reason.
 - `simpleReviewMode` and `followFocus` join the settings file with NVDA's names when the review row builds them.
 - No new waiting request, queue hook or process placement: Core's reducer runs the navigator commands as event-queue jobs. The navigator below the lock screen rides on the pending lock-screen placement.
 - This work is built from NVDA's pinned source with no captures or recordings; unit tests of Core's walk and classification, whose expected moves and speech cite NVDA's lines, stand in for recordings.
@@ -55,7 +55,7 @@ The decisions this design makes are Claude's, listed in "Claude's decisions" for
 
 NVDA keeps the navigator object as one global (`globalVars.navigatorObject`), written by `setNavigatorObject` (`api.py` 317 to 356), which also drops the review position (332 to 334); `setFocusObject` calls it for every focus while `followFocus` is on (189 to 190). The review position belongs to the navigator: `getReviewPosition` makes one from the navigator when none is stored (235 to 244).
 
-The rewrite keeps the review position in the committed focus's record today (`Reach` and `Review` in `machinery/focus/record.rs` and `NodeFound` in `machinery/focus.rs`, `Reach::Watched { node, watch, review }`), since without object navigation the navigator is the committed focus (`docs/porting/state.md` 75 to 79). This design moves it: the navigator gets its own record, `core.navigator`, in a new `machinery/navigator.rs`, and the review position lives in it, in each variant where one is valid.
+The rewrite keeps the review position in the committed focus's record today (`Reach` and `Review` in `machinery/focus/record.rs` and `NodeFound` in `machinery/focus.rs`, `Reach::Watched { node, watch, review }`), since without object navigation the navigator is the committed focus (`docs/porting/state.md`, "Core: the focus"). This design moves it: the navigator gets its own record, `core.navigator`, in a new `machinery/navigator.rs`, and the review position lives in it, in each variant where one is valid.
 
 ```rust
 /// NVDA's navigator object (`api.py` 294 to 356), with the review position
@@ -73,7 +73,7 @@ pub enum Navigator {
 
 `Unheld` is one variant for both of its causes, since no rule treats them differently: every command finding it says "No navigator object" (or "No focus"), and `followed` and `to_focus` leave it.
 
-The review position's object kept apart from the navigator (`docs/roadmap/own-windows.md` 517) is NVDA's pair of globals: `setReviewPosition` clears the navigator (`api.py` 275 to 278), and `getNavigatorObject` then derives it from the review position's object, or the object at its start (296 to 308). The record holds that with one more variant, added by the review row with its first writer, flat review or document review: `Navigator::FromReview { range: Box<HeldRange> }`, in which no navigator object is held and a command that needs one asks the reader for the range's object (NVDA's `NVDAObjectAtStart`) at its turn, then writes it by `moved`. So the review position and its object are one fact, never two that must agree. This build has no writer for it, so it does not build it.
+The review position's object kept apart from the navigator (`docs/roadmap/focus.md`, "The navigator apart from the focus") is NVDA's pair of globals: `setReviewPosition` clears the navigator (`api.py` 275 to 278), and `getNavigatorObject` then derives it from the review position's object, or the object at its start (296 to 308). The record holds that with one more variant, added by the review row with its first writer, flat review or document review: `Navigator::FromReview { range: Box<HeldRange> }`, in which no navigator object is held and a command that needs one asks the reader for the range's object (NVDA's `NVDAObjectAtStart`) at its turn, then writes it by `moved`. So the review position and its object are one fact, never two that must agree. This build has no writer for it, so it does not build it.
 
 `Review` is the type that exists (`Unset | Text { range: Box<HeldRange> }`, `Review` in `focus/record.rs`), moved; `Reach::Watched` loses its `review` field, and `Focus::review`, `Focus::review_to` and `Shared::review_to` (`Focus::review` and `Focus::review_to` in `focus/record.rs` and `Shared::review_to` in `focus.rs`) move to the navigator's record. `Cx::review_to(&FocusNode, Review)` keeps its signature and its rule: it writes only while the navigator is `Focus` and the focus held is the commit the `FocusNode` names, as NVDA's `handleCaretMove` returns for an object that is not the navigator (`review.py` 172 to 173).
 
@@ -88,11 +88,11 @@ The record's transitions, each a method, each made only in a job at the front of
 | `ended(run)`: `Object` of the run becomes `Unheld`; `Focus` with a range of the run becomes `Focus { review: Unset }` | none: NVDA keeps a dead object, whose calls fail | the peers job (`machinery/peers.rs` 45), beside `focus.ended` |
 | `review_to(of, review)` | `handleCaretMove`'s `setReviewPosition` (`review.py` 159 to 190), and review's commands later | the caret job (`editable_text.rs` 166); the review row |
 
-Later writers, each NVDA's call of `setNavigatorObject`, use `moved` or `to_focus` and are their own rows' work: say-all's object reading (`speech/sayAll.py` 193), the selection in a list the focus controls (`NVDAObjects/__init__.py` 1329; `docs/roadmap/focus.md` 530), the lock's save and restore (`docs/porting/state.md` 189), the status bar (`globalCommands.py` 2997), the mouse (`globalCommands.py` 1440) and the application modules.
+Later writers, each NVDA's call of `setNavigatorObject`, use `moved` or `to_focus` and are their own rows' work: say-all's object reading (`speech/sayAll.py` 193), the selection in a list the focus controls (`NVDAObjects/__init__.py` 1329; `docs/roadmap/focus.md`, "Selection in a list the focus controls"), the lock's save and restore (`docs/porting/state.md`, `Lock`), the status bar (`globalCommands.py` 2997), the mouse (`globalCommands.py` 1440) and the application modules.
 
 Why one record with several writers: every write is a transition of this one record in Core's front job, as NVDA's single global has some twenty callers of `setNavigatorObject`; no writer copies the record or judges another's copy.
 
-The had-focus mark (`eventHandler.py` 196 to 211, 234 to 235) needs no record. NVDA appends a `FocusLossCancellableSpeechCommand` to object speech with reason `FOCUS` (`speech/speech.py` 826 to 830), which a later focus drops only for an object that had focus when it was spoken (`previouslyHadFocus`) and is neither the focus nor its ancestor (208 to 218); navigation makes a new object each move, whose mark is set only when it equals the focus at that moment (196 to 211). So a move speaks the object reached as focus speech when the reader found it equal to the focus, which the next commit judges (`Core::expired`, `focus.rs`), and as plain speech otherwise, which no commit drops. The roadmap item's mark (`docs/roadmap/own-windows.md` 517) is therefore built by this rule, with no field.
+The had-focus mark (`eventHandler.py` 196 to 211, 234 to 235) needs no record. NVDA appends a `FocusLossCancellableSpeechCommand` to object speech with reason `FOCUS` (`speech/speech.py` 826 to 830), which a later focus drops only for an object that had focus when it was spoken (`previouslyHadFocus`) and is neither the focus nor its ancestor (208 to 218); navigation makes a new object each move, whose mark is set only when it equals the focus at that moment (196 to 211). So a move speaks the object reached as focus speech when the reader found it equal to the focus, which the next commit judges (`Core::expired`, `focus.rs`), and as plain speech otherwise, which no commit drops. The roadmap item's mark (`docs/roadmap/focus.md`, "The navigator apart from the focus") is therefore built by this rule, with no field.
 
 The path: `On` has no navigator variant (`machinery/what.rs`), and a global command is given no `FocusHandle` (only a focus-scoped one is, `OnFocus::focus`, `machinery/commands.rs`). The build adds:
 
@@ -190,7 +190,7 @@ The backends' presentation classes, which NVDA chooses before `presentationType`
 | `ListviewPane` | `IAccessible/__init__.py` 2800 to 2805, map 2913 | window class `listview`, MSAA role client | content; its role becomes `List` |
 | `Titlebar` | `IAccessible/__init__.py` 756 to 757, 2778 to 2785 | MSAA object at `OBJID_TITLEBAR`, child 0 | layout; its description becomes empty |
 
-`LiveText` (`behaviors.py` 372 to 383) is content; Verbatim has no such behaviour until the terminal and live text port (`docs/roadmap/focus.md` 114), which adds its rule to the classification's overrides.
+`LiveText` (`behaviors.py` 372 to 383) is content; Verbatim has no such behaviour until the terminal and live text port (`docs/roadmap/focus.md`, class `LiveText`), which adds its rule to the classification's overrides.
 
 The classification, NVDA's `presentationType` (`NVDAObjects/__init__.py` 910 to 980), in order:
 
@@ -237,7 +237,7 @@ A walk visits at most 1,000 nodes, then ends as `Cut`: logged, the navigator unc
 
 A walk holds Core's queue for each of its crossings, as any job holds it while it asks; they can pass 1,000, since the limit counts objects and not the questions that find nothing; the time a long walk holds it is a figure to measure at the build, against the widest layout subtrees the matrix's applications have, and is reported, not a gate.
 
-`Related`'s probes of a window's API (`Finder::api`) are not kept between candidates: each candidate's step probes again a window that neither its class nor Core's standing verdicts decide, at most one probe per such window per step, so a walk across k candidates in one undecided window makes up to k probes where NVDA's half-second verdict makes one. Keeping them would add a field to `Related`'s answer, as `Ancestors` answers its probes (`execute.rs` 750 to 770); it waits for a measurement.
+`Related`'s probes of a window's API (`Finder::api`) are not kept between candidates: each candidate's step probes again a window that neither its class nor Core's standing verdicts decide, at most one probe per such window per step, so a walk across k candidates in one undecided window makes up to k probes where NVDA's half-second verdict makes one. Keeping them would add a field to `Related`'s answer, as `Ancestors` answers its probes (`execute/walks.rs`); it waits for a measurement.
 
 A static text candidate with a text pattern costs one more batch, `ReadRange { start: Start, end: End }`, for its whole text (927 to 929). The node found is then read by one more batch: `Read<Announced>` and, as in the full tree, the `IsOneOf` against the focus.
 
@@ -267,7 +267,7 @@ An object has a text interface when it has a text pattern or the edit field's be
 
 ### Executor changes
 
-The relations are built, with NVDA's API correction, its fallback to the window's parent and Core's standing verdicts: `node/relations.rs` and `node/windows.rs` in `crates/verbatim-reader-rules-rewrite/src`, with their matrix rows (`step_path_from.rs`). So is `SystemMenu`. Left, each with its real-API matrix row before it is trusted:
+The relations are built, with NVDA's API correction, its fallback to the window's parent and Core's standing verdicts: `node/relations.rs` and `node/windows.rs` in `crates/verbatim-reader-rules-rewrite/src`, with their matrix rows (`step_path_from.rs`). So is `SystemMenu`. A relation asked of a held plain window, such as the desktop, is not ("Open for Dickson"). Left, each with its real-API matrix row before it is trusted:
 
 | Change | NVDA | New platform calls | Calls into the application |
 |---|---|---|---|
@@ -283,9 +283,9 @@ The Skype and iTunes parent fix (`IAccessible/__init__.py` 1245 to 1255) is `Fin
 |---|---|---|---|
 | `SimpleReviewMode` | `reviewCursor.simpleReviewMode` (`config/configSpec.py` 296) | off | Core's `settings!` and the settings file's `simple_review_mode` |
 | `FollowFocus` | `reviewCursor.followFocus` (297) | on | Core's `settings!` and the settings file's `follow_focus` |
-| `ReportLandmarks` | `documentFormatting.reportLandmarks` (283) | on | Core's `settings!` only; its file field is `docs/roadmap/document-formatting.md` line 176 |
-| `ReportTables` | `documentFormatting.reportTables` (267) | on | likewise, line 162 |
-| `ReportTableCellCoords` | `documentFormatting.reportTableCellCoords` (271) | on | likewise, line 165 |
+| `ReportLandmarks` | `documentFormatting.reportLandmarks` (283) | on | Core's `settings!` only; its file field is the item of this setting in `docs/roadmap/document-formatting.md` |
+| `ReportTables` | `documentFormatting.reportTables` (267) | on | likewise |
+| `ReportTableCellCoords` | `documentFormatting.reportTableCellCoords` (271) | on | likewise |
 
 A key with no file field takes its default, as `MultiPressTimeout` does (`machinery/settings.rs` 101 to 104 and 128 to 129). The file's two fields follow `follow_caret` (`crates/verbatim-model/src/settings.rs` 117 to 120). The toggles write through `Settings::set_setting` (566), as NVDA writes `config.conf`.
 
@@ -452,13 +452,13 @@ From legacy:old/verbatim-core/src/navigator.rs, its state (`state.rs` 116 to 210
 | Presses `ReviewCommand::Parent`, `NextSibling`, `PreviousSibling`, `FirstChild` | `keys/entry.rs` 207; `crates/verbatim-model/src/event.rs` 736 to 753 | the move commands |
 | `ReviewCommand::Activate`, `ReportObject` with its repeat, `ToFocus` | `keys/entry.rs` 208 to 210 | activate; current object with `Core::press_count`; to focus |
 | Gestures `kb:verbatim+numpad5`, `8`, `6`, `4`, `2`, `numpadminus`, `numpadenter` | the old product's binding tables, now gone: a command states its own gestures, of which `hook_gestures` (`crates/verbatim-core-rewrite/src/machinery/commands.rs`) makes the hook's table | NVDA's gestures on the commands, laptop ones added |
-| `state.navigator: Option<Navigator { at: NavigatorAt, text: ReviewText }>` | `state.rs` 116 to 170 | `core.navigator`; `ReviewText`'s flat, at and point forms are the review row's growth of `Review` (`docs/porting/state.md` 79) |
+| `state.navigator: Option<Navigator { at: NavigatorAt, text: ReviewText }>` | `state.rs` 116 to 170 | `core.navigator`; `ReviewText`'s flat, at and point forms are the review row's growth of `Review` (`docs/porting/state.md`, "Core: the focus") |
 | The committed focus's snapshot and asked window | `navigator.rs` `found` | the focus's plan; a question's reader and window come from its thing (`machinery/thing.rs`) |
 | `details::node_set(ANNOUNCED_SET)` | `navigator.rs` | `Announced`, the announcement's set |
 | Every commit sets `Navigator::on_focus()` | `reduce.rs` 419 | `followed`, under `FollowFocus` |
 | A silent re-take keeps the navigator and drops a review range in the old node | `reduce.rs` 274 to 300 | no re-take: a repeated focus is dropped before any commit (`repeats` in `focus.rs`), and a re-attached focus's review starts unset (`ended`); the build rewrites [the pending entry](../parity/review.md) "Review after a silent re-take" |
-| A controlled selection moves the navigator | `reduce.rs` 1285, `changes.rs` 509 | `moved`, called by `docs/roadmap/focus.md` line 530's work |
-| An outpost's end drops the navigator | `entries.rs` 888 to 895 | `ended`, giving `Unheld`; re-seeding from the focus is `docs/roadmap/own-windows.md` line 654's item |
+| A controlled selection moves the navigator | `reduce.rs` 1285, `changes.rs` 509 | `moved`, called by the work of `docs/roadmap/focus.md`, "Selection in a list the focus controls" |
+| An outpost's end drops the navigator | `entries.rs` 888 to 895 | `ended`, giving `Unheld`; re-seeding from the focus is the work of `docs/roadmap/review.md`, "The review cursor on objects that no longer exist" |
 | Review's commands read the navigator and its text | `review_text.rs` 319 to 381 | the review row reads `core.navigator` |
 | The navigator's announcement text: selection, else the caret's line | `editing.rs` 704 to 805 | the text steps on the navigator's held node, as `Cx::focus_text` reads the focus's |
 | `read_values`, a live read used by selection, changes and the focus report | `selection.rs` 232, 257, 305; `changes.rs` 466, 753; `report_focus.rs` 103 | not the navigator's: a typed `Read` |
@@ -514,4 +514,4 @@ Each recorded as (Claude, 2026-12-09), for Dickson to reverse:
 
 ## Open for Dickson
 
-1. **Which reader reads an object in another program's window, and the desktop.** A parent of a top-level window is the desktop; the desktop's children, and a top-level window's siblings by `GetWindow`, are other programs' windows. Today's executor keeps such a node in the outpost that reached it, which then calls into the other program (`node.rs` `place` reads the other window's program per answer, as `verbatim-core-shell`'s documented limits allow). Kind: which process runs which work, and a trust boundary for a contained outpost. Recommendation: keep today's behaviour, the node with the outpost that reached it, since the reader's abandonment of a hung worker already contains a hung target and no new mechanism is needed; revisit with containment's design if that design forbids an outpost calling into other programs, in which case Core asks the reached window's own program's reader for its object. The build tests only moves within one program until this is answered.
+1. **Which reader reads an object in another program's window, and the desktop.** A parent of a top-level window is the desktop; the desktop's children, and a top-level window's siblings by `GetWindow`, are other programs' windows. Today's executor keeps such a node in the outpost that reached it, which then calls into the other program (`node.rs` `place` reads the other window's program per answer, as `verbatim-core-shell`'s documented limits allow). Kind: which process runs which work. Neither containment nor [the security model](security-model.md) forbids an outpost to call into other programs, so what is open is whose outpost reads such a window: the one that reached it, or its own program's, which Core would ask for the window's object. Recommendation: keep today's behaviour, the outpost that reached it, since the reader's abandonment of a hung worker already contains a hung target and no new mechanism is needed. The build tests only moves within one program until this is answered. With either answer the desktop's children are still to build: the built `PathFrom` answers that a held plain window has no relation (`execute/walks.rs`), so first child from the desktop would say "No objects inside" where NVDA reaches a top-level window (`IAccessible/__init__.py` 1311 to 1333).
