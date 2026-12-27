@@ -149,8 +149,8 @@ captures and troubleshooting.
   - [replay-by-types.md](design/replay-by-types.md) — the skeleton phase: one
     route for every input, live and replayed, and the steps that build it.
   - [objects.md](design/objects.md) — Core's objects and navigator:
-    the batch steps object navigation needs, the full tree and simple review,
-    and the captures made before its build.
+    the batch steps object navigation needs, and the full tree and simple
+    review, whose every object Core judges.
   - [interrupting-announcements.md](design/interrupting-announcements.md) —
     review, navigation and say-all: an announcement said at once while
     say-all reads, which then goes on; not reviewed.

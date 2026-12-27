@@ -8,16 +8,16 @@ Every NVDA line cited is of the pinned source (`nvda/source/`, commit 732d1ce2f)
 
 `Related { .. }` below is `PathFrom::Raw` of that one relation (`docs/design/typed-protocol.md`, section 1), whose answer is a node or the relation that gave none, and whose verdicts the batch carries. The rewrite's step list is `crates/verbatim-protocol/src/peer/batch.rs` (the `steps!` macro), not `src/batch.rs`, which is the old protocol's list (21 kinds, with `FocusRead` and `Follow`). The peer list has 21 kinds: Read, Test, Related, Ancestors, Descendants, IsOneOf, Activate, TakeFocus, Caret, ReadText, ReadRange, CompareSelection, Select, Locate, MoveBySentence, Visible, Move, FindText, ReadColours, ComparePoints. `TakeFocus` was approved on 2026-12-05.
 
-Executors: `crates/verbatim-reader-rules-rewrite/src/execute.rs` (one arm per step) and `node.rs` (`related`, `parent`); `crates/verbatim-reader-rules-rewrite/src/programs/table.rs` runs only the text steps in remote programs: "`Related` and `Descendants` run by calls until they gain rows" (its `PERF(port)` line 28). `Activate` and `Locate` reach `execute/text.rs`, which answers both as unsupported (217 to 233, "TODO(port): ... location ... and the default action").
+Executors: `crates/verbatim-reader-rules-rewrite/src/execute.rs` (one arm per step) and `node/relations.rs`, with `node/windows.rs` (the relations); `crates/verbatim-reader-rules-rewrite/src/programs/table.rs` runs only the text steps in remote programs: "`Related` and `Descendants` run by calls until they gain rows" (its `PERF(port)` line 28). `Activate` and `Locate` reach `execute/text.rs`, which answers both as unsupported (217 to 233, "TODO(port): ... location ... and the default action").
 
 Old code: legacy:old/verbatim-core/src/navigator.rs did parent, first child, next and previous as one `Related` each, reading the announced set, and activate as one `Activate`; review of the navigator's text was `ReadRange` then `ReadText` at the caret. The old `verbatim-uia-rops/src/batch/` had `walk.rs` (a `Descendants` program, about 50 + 20 + the read's properties instructions per child, at most 60 children a run) and `object.rs` (`Read`, `Test`, `IsOneOf`, `Activate`, `Follow` by calls only; its `activate` refused an element with no action so that the dispatcher walked up the parents, 499 to 504). The old code had no simple review.
 
 | Behaviour | NVDA (pinned source) | Existing step | Gap |
 |---|---|---|---|
-| Parent, raw | `NVDAObjects/UIA/__init__.py` 2136; `IAccessible/__init__.py` 1229, 2325; `window/__init__.py` 287 | `Related { Parent }`, with NVDA's API correction (`node.rs` `parent`) | executor: the parent of a gone element or of an object whose `accParent` fails, and the desktop as a parent; see "Executor changes" |
-| Next, previous, first, last child, raw | UIA 2156 to 2210 (raw tree walker, `correctAPIForRelation`); IAccessible 1263 to 1370 (`accNavigate`, `AccessibleChildren` only as first or last child's fallback, descendant-window check); window 255 to 285 (`GetWindow`, `isUsableWindow`) | `Related { FirstChild, LastChild, NextSibling, PreviousSibling }` | executor only: `msaa_related` finds siblings and children by `AccessibleChildren`, not `accNavigate`; UIA siblings and children get no API correction; window objects' `GetWindow` walk is not there. Not a new kind |
-| Simple parent | `NVDAObjects/__init__.py` 982 | `Related { Parent }` repeated, Core classifying each | none |
-| Simple next, previous, first, last child | `_findSimpleNext`, 988 to 1018; `presentationType` 910 to 980, UIA 2121 (content and control element), IAccessible `WindowRoot` 2306 to 2323 (`WS_SYSMENU`) | `Related` repeated, Core classifying each node | see "The simple tree" |
+| Parent, raw | `NVDAObjects/UIA/__init__.py` 2136; `IAccessible/__init__.py` 1229, 2325; `window/__init__.py` 287 | `Related { Parent }`, with NVDA's API correction (`Finder::above`) | none |
+| Next, previous, first, last child, raw | UIA 2156 to 2210 (raw tree walker, `correctAPIForRelation`); IAccessible 1263 to 1370 (`accNavigate`, `AccessibleChildren` only as first or last child's fallback, descendant-window check); window 255 to 285 (`GetWindow`, `isUsableWindow`) | `Related { FirstChild, LastChild, NextSibling, PreviousSibling }` | none |
+| Simple parent | `NVDAObjects/__init__.py` 982 | `Related { Parent }` repeated, Core judging each | see "The simple tree" |
+| Simple next, previous, first, last child | `_findSimpleNext`, 988 to 1018; `presentationType` 910 to 980, UIA 2121 (content and control element), IAccessible `WindowRoot` 2306 to 2323 (`WS_SYSMENU`) | `Related` repeated, Core judging each node | see "The simple tree" |
 | Next and previous in flow | `globalCommands.py` 4616, 4654: compose `simpleFirstChild`, `simpleNext`, `simpleParent` whatever the simple review setting | as the simple tree | as the simple tree |
 | Speech of the object reached | `speech.speakObject(reason=FOCUS)`; position from `UIA` 2417 (`PositionInSet`, `SizeOfSet`, `Level`), IAccessible 1782 | `Read` (or `Related`'s `set`) with the announced set | the object speech itself is the announcement port's (`features/announcement.rs` 259 to 262, "TODO(port): the speech itself") |
 | Object review text, no text interface | `NVDAObjectTextInfo`, `NVDAObjects/__init__.py` 54 | `Read` of name, value, description; Core builds the text | none |
@@ -31,18 +31,20 @@ Status bar commands (`api.py` 438, `objectFromPoint` at the foreground's bottom 
 
 ## The simple tree
 
-Classification needs: states (invisible), role, name and description blank or whitespace, the UI Automation content-and-control flag (`IsContent`), a static text's whole text, a window root's `WS_SYSMENU`, and the settings `reportLandmarks`, `reportTables`, `reportTableCellCoords`. `roleText` and `landmark` are NVDA's base `None` (`NVDAObjects/__init__.py` 503 to 511 and 1224 to 1228) for MSAA and UI Automation; only the web classes override them (`UIA/web.py` 410 and 420, `IAccessible/ia2Web.py` 194 and 226, `IAccessible/MSHTML.py` 756 and 1128), whose steps are a later decision. Everything but `WS_SYSMENU` is readable today; the blank test and the settings are Core's, so a `Matcher` sent to a reader could not express it without a new matcher form (the extension grammar, a public contract).
+Classification needs: states (invisible), role, name and description blank or whitespace, the UI Automation content-and-control flag (`IsContent`), a static text's whole text, a window root's `WS_SYSMENU`, and the settings `reportLandmarks`, `reportTables`, `reportTableCellCoords`. `roleText` and `landmark` are NVDA's base `None` (`NVDAObjects/__init__.py` 503 to 511 and 1224 to 1228) for MSAA and UI Automation; only the web classes override them (`UIA/web.py` 410 and 420, `IAccessible/ia2Web.py` 194 and 226, `IAccessible/MSHTML.py` 756 and 1128), whose steps are a later decision. All of it is readable today; the blank test and the settings are Core's.
 
-Option A, no new step: Core ports `_findSimpleNext` and classifies; each tree move is one `Related` reading the classification set. Cost: one pipe crossing per node visited beyond NVDA's own calls, which are the same calls (one walker call and one cached read per candidate). Adds two properties, the window's system-menu style and the desktop's rectangle, each read from Windows with no call into the application.
+Option A, Core judges every object: Core ports `_findSimpleNext`; each tree move is one `Related` reading the classification set, and Core judges its answer before it chooses the next question. Cost: one pipe crossing for each question, those that find nothing included; the calls into the application are NVDA's own (one walker call and one cached read per candidate).
 
-Option B, a new step `SimpleRelated { subject, relation: Parent | Next | Previous | FirstChild | LastChild, content: Matcher, unavailable: Matcher, nodes, set }`, answering `Found(NodeRead) | Edge | Cut` (a cut walk must not be said as "No next"). One crossing. Needs the matcher form for blank strings, moves the walk's judging into the reader, and as a remote program costs about 100 instructions a node, so at most about 100 nodes per 10,000.
+Option B, the reader judges: Core sends a walk with two matchers, one for an unavailable object and one for content, and the reader answers only the object it stops at. One crossing a move. It needs a matcher form for blank strings, in the extension grammar, a public contract.
 
-Option A was chosen by the design rule that a mechanism is added only after a measurement shows the simpler one misses a budget. `Related` does not gain a filter parameter, since a filter with `ControllerFor` or `FirstSelectedItem` would be an invalid combination and its answer cannot say "cut".
+**Option A: Core judges every object in object navigation and simple review (Dickson, 2026-12-27).** Extension rules correct the control that is judged, and only Core sees the correction ([the rules](extension-rules.md), "Raw or corrected"). A reader judging raw facts would skip or stop at the wrong objects wherever a rule corrects a control: a pane that a rule calls an edit field is content, and the reader would pass it without telling Core. So option B is rejected at any cost, and the walks a reader runs return facts for Core to judge.
+
+If a measurement at the build misses the budget, 10 ms from event to speech queued, what to try is fetching several candidates in one request, each still judged by Core in order, so that a wrong guess about what to fetch costs calls and never changes what is said. A batch holds up to 16 steps, and one can start from an earlier one's result. A walk of raw siblings (`Siblings::Raw`), for long runs of hidden ones, would be a new kind of request, so Dickson's to approve then. The build measures a plain dialog, a list below five unnamed panes and a long run of hidden siblings.
 
 ## Decisions
 
 - Both trees are ported: the full tree and simple review, chosen by `simpleReviewMode` with NVDA's name, simple review off by default where NVDA's is on; next and previous in flow use the simple tree in either setting, as NVDA's do ([the parity entry](../parity/review.md), "Navigation tree shape").
-- Option A: Core classifies each object, with no new batch step; option B returns only with a measurement showing option A misses a budget.
+- Core judges every object, with no new batch step (Dickson, 2026-12-27); "The simple tree" gives the options and the reason.
 - `simpleReviewMode` and `followFocus` join the settings file with NVDA's names when the review row builds them.
 - No new waiting request, queue hook or process placement: Core's reducer runs the navigator commands as event-queue jobs. The navigator below the lock screen rides on the pending lock-screen placement.
 - This work is built from NVDA's pinned source with no captures or recordings; unit tests of Core's walk and classification, whose expected moves and speech cite NVDA's lines, stand in for recordings.
@@ -174,11 +176,11 @@ Cost: one crossing; NVDA's calls (one relation call, the reads of the set) and o
 
 ### The simple tree
 
-Core ports `presentationType` and `_findSimpleNext` as a pure function and a stack machine in `features/navigator/simple.rs`. Each candidate is read by one batch, `Related<Classified> { subject, relation }`, and Core classifies the answer before choosing the next question.
+Core ports `_findSimpleNext` as a stack machine in `features/navigator/simple.rs`. It judges each object, as extension rules correct it, by the one port of `presentationType`, `presentation` in `features/announcement/presentation.rs`, which is built for the focus's ancestors; the three settings, a static text's whole text and the behaviours' presentations below are left to add to it. Each candidate is read by one batch, `Related<Classified> { subject, relation }`, and Core classifies the answer before choosing the next question.
 
-`Classified` is the property set the classification reads: `Role`, `States`, `Name`, `Value`, `Description`, `HasTextPattern`, `WindowClass`, `ClientChildCount` and the identity's properties (so that the presentation classes below are chosen as the focus's behaviours are, by `behaviours::choose` from a `ClassRead`, `features.rs` 59 to 72), `IsContent`, and the new `SystemMenu`. `ClientChildCount` is read only of a client object whose MSAA role is client, one `accChildCount` call for each, as NVDA asks it.
+`Classified` is the property set the classification reads: `Role`, `States`, `Name`, `Value`, `Description`, `HasTextPattern`, `WindowClass`, `ClientChildCount` and the identity's properties (so that the presentation classes below are chosen as the focus's behaviours are, by `behaviours::choose` from a `ClassRead`, `features.rs` 59 to 72), `IsContent` and `SystemMenu`. `ClientChildCount` is read only of a client object whose MSAA role is client, one `accChildCount` call for each, as NVDA asks it.
 
-The backends' presentation classes, which NVDA chooses before `presentationType` is asked and which override it, become behaviours. None exists today: `Is` has only `EditableText` and `TreeViewItem` (`objects/behaviours.rs` 19 to 31), and `split` chooses nothing else. Each is added to `Is`, to `choose`, and to `ClassRead`, which gains `child_count`:
+The backends' presentation classes, which NVDA chooses before `presentationType` is asked and which override it, become behaviours. `Desktop` and `GenericClient` are built, but for their presentation; `WindowRoot`, `ListviewPane` and `Titlebar` are to be added to `Is` and to `choose` (`objects/behaviours.rs`):
 
 | Behaviour | NVDA | Chosen when | Presentation |
 |---|---|---|---|
@@ -193,19 +195,19 @@ The backends' presentation classes, which NVDA chooses before `presentationType`
 The classification, NVDA's `presentationType` (`NVDAObjects/__init__.py` 910 to 980), in order:
 
 1. `INVISIBLE` in the states: unavailable (912 to 913).
-2. The role a landmark or a region, or a landmark, with `reportLandmarks` off: layout (915 to 919). The model has neither role, and no base backend reports a landmark; the step is ported for the web backends.
+2. The role a landmark or a region, or a landmark, with `reportLandmarks` off: layout (915 to 919). No base backend reports a landmark; the step is ported for the web backends.
 3. A `roleText`: content (921 to 924). None for the base backends.
 4. A static text: content when its text is not blank, else layout (927 to 929). Its text is `basicText`, the name, value and description joined (`NVDAObjects/__init__.py` 54 to 69 and 1450 to 1463), unless it has a text pattern (`UIA/__init__.py` 1802 to 1814), when it is the whole document's text.
-5. The roles unknown, pane, text frame, root pane, layered pane, scroll pane, split pane, section, paragraph, title bar, label, whitespace and border: layout (931 to 946). Of these the model has `Unknown`, `Pane`, `TitleBar`, `Whitespace` and `Border` (`crates/verbatim-model/src/tree.rs` 24); the rest come only from other backends and join with them.
+5. The roles unknown, pane, text frame, root pane, layered pane, scroll pane, split pane, section, paragraph, title bar, label, whitespace and border: layout (931 to 946). MSAA and UI Automation report `Unknown`, `Pane`, `TitleBar`, `Whitespace` and `Border` of these; the rest come only from other backends.
 6. A name and a description that are both blank, whitespace counting as blank (951 to 954), and the role window, panel, property page, text frame, grouping, option pane, internal frame, form, table body or region: layout (955 to 967); a table with `reportTables` off: layout (969 to 970); a row, column or cell with `reportTables` or `reportTableCellCoords` off: layout (971 to 979).
 7. Otherwise content (980).
 
 Then the overrides: a behaviour in the table above gives its presentation in place of the steps; a UI Automation element that is content must also be a content and a control element, else it is layout (`UIA/__init__.py` 2121 to 2128).
 
-Two properties can be missed two ways, and each is a variant, never a default:
+Two properties, both built, can have no value, and a read tells a failure apart from none:
 
-- `IsContent`: `NotApplicable` for an object that is not a UI Automation element, `ReadFailed` when the cached read failed. NVDA's cached read raising fails the script, which says nothing, so a candidate whose read failed ends the walk with nothing said, logged.
-- `SystemMenu`: `NotApplicable` for an object that is not a window root, `ReadFailed` when `GetWindowLong` failed. NVDA's failed `GetWindowLong` gives a style of 0 (`winUser.py` 677 to 678), so `ReadFailed` classifies as layout, as NVDA does.
+- `IsContent`: none for an object that is not a UI Automation element, a failure when the cached read failed. NVDA's cached read raising fails the script, which says nothing, so a candidate whose read failed ends the walk with nothing said, logged.
+- `SystemMenu`: read of any MSAA object's window, and used for a window root alone; none only when the window is gone. NVDA's failed `GetWindowLong` gives a style of 0 (`winUser.py` 677 to 678), so a window root without the value is layout, as in NVDA.
 
 The machine holds a stack of frames, each one of NVDA's calls of `_findSimpleNext(useChild, useParent, goPrevious)` (988 to 1018):
 
@@ -233,13 +235,13 @@ Each answer drives one rule: a content node is found; a layout node pushes a fra
 
 A walk visits at most 1,000 nodes, then ends as `Cut`: logged, the navigator unchanged, nothing said (Claude, 2026-12-09). NVDA's walk is bounded only by Python's recursion limit, which stops a deep chain of layout objects but not a wide layout subtree, which NVDA walks to its end; the cut is listed under "Differences from NVDA".
 
-A walk holds Core's queue for each of its crossings, up to 1,000, as any job holds it while it asks; the time a long walk holds it is a figure to measure at the build, against the widest layout subtrees the matrix's applications have, and is reported, not a gate.
+A walk holds Core's queue for each of its crossings, as any job holds it while it asks; they can pass 1,000, since the limit counts objects and not the questions that find nothing; the time a long walk holds it is a figure to measure at the build, against the widest layout subtrees the matrix's applications have, and is reported, not a gate.
 
-`Related`'s probes of a window's API (`node.rs` 583) are not kept between candidates: each candidate's step probes again a window that neither its class nor Core's standing verdicts decide, at most one probe per such window per step, so a walk across k candidates in one undecided window makes up to k probes where NVDA's half-second verdict makes one. Keeping them would add a field to `Related`'s answer, as `Ancestors` answers its probes (`execute.rs` 750 to 770); it waits for a measurement, by the rule that chose option A.
+`Related`'s probes of a window's API (`Finder::api`) are not kept between candidates: each candidate's step probes again a window that neither its class nor Core's standing verdicts decide, at most one probe per such window per step, so a walk across k candidates in one undecided window makes up to k probes where NVDA's half-second verdict makes one. Keeping them would add a field to `Related`'s answer, as `Ancestors` answers its probes (`execute.rs` 750 to 770); it waits for a measurement.
 
 A static text candidate with a text pattern costs one more batch, `ReadRange { start: Start, end: End }`, for its whole text (927 to 929). The node found is then read by one more batch: `Read<Announced>` and, as in the full tree, the `IsOneOf` against the focus.
 
-Cost of a simple move that visits k nodes: k + 1 crossings, plus one for each static text with a text pattern among them; NVDA's calls for each node visited (one relation call, the classification's reads), the arrival's reads and one comparison. Each answer changes the nodes Core holds in the outpost, so each batch is followed by one `NodesHeld` write and the outpost's reader wake (`legacy:books/dev/src/reference/performance.md` 606 to 607).
+Cost of a simple move: one crossing for each question asked, those that find no object included, one more to read the object found, and one for each static text with a text pattern on the way. So a move that finds nothing ends with its last question; and in a plain dialog of classic Windows, a move from one button to the next takes 4 questions and 5 crossings, because the first question finds no sibling and between the buttons lie their two window objects, both layout. The calls into the application are NVDA's for each question (one relation call, the classification's reads), the arrival's reads and one comparison. Each answer changes the nodes Core holds in the outpost, so each batch is followed by one `NodesHeld` write and the outpost's reader wake (`legacy:books/dev/src/reference/performance.md` 606 to 607).
 
 ### The other commands' batches
 
@@ -265,19 +267,10 @@ An object has a text interface when it has a text pattern or the edit field's be
 
 ### Executor changes
 
-All in `crates/verbatim-reader-rules-rewrite/src/node.rs` and the `Platform` trait (`platform.rs` 255 to 380), each with its real-API matrix row before it is trusted.
+The relations are built, with NVDA's API correction, its fallback to the window's parent and Core's standing verdicts: `node/relations.rs` and `node/windows.rs` in `crates/verbatim-reader-rules-rewrite/src`, with their matrix rows (`step_path_from.rs`). So is `SystemMenu`. Left, each with its real-API matrix row before it is trusted:
 
 | Change | NVDA | New platform calls | Calls into the application |
 |---|---|---|---|
-| MSAA next and previous by `accNavigate`, an integer answer read as a child of the same object (or of the parent at child 0) with NVDA's child-id checks, an object answer as a new object, its API corrected | `IAccessible/__init__.py` 1263 to 1309; `IAccessibleHandler/__init__.py` 493 to 515 | `object_navigate(object, direction)` | one, and `accParent` for an integer answer at child 0 |
-| MSAA first and last child by `accNavigate`, falling back at child 0 to `AccessibleChildren` of one child (the last by `accChildCount`), kept only inside the object's window or under the desktop | 1311 to 1370 | `object_children_at(object, start, count)`, `is_child(parent, child)` (no call into the application) | one, two or three |
-| An MSAA window root's next and previous by `GetWindow`, skipping windows that are hidden, ghosts of hung ones or hung, reached as each window's `OBJID_WINDOW` object | `IAccessible/__init__.py` 2330 to 2334; `window/__init__.py` 29 to 45, 255 to 267; `IAccessible/__init__.py` 564 to 567 | `next_window(window, previous)`, `ghost(window)` | none until the window's object is made (`AccessibleObjectFromWindow`, one) |
-| An MSAA window root's parent by `GA_PARENT`, reached in its API with the relation "parent" | 2325 to 2328; `window/__init__.py` 287 to 293 | none (exists: `ancestor`) | one |
-| UI Automation siblings and children whose element is another window's root: the API of that window, as for a parent | `UIA/__init__.py` 2130 to 2134; `window/__init__.py` 319 to 330 | none | the probe when no class or verdict decides |
-| The parent of an element whose walk fails, and of an MSAA object whose `accParent` gives none or fails: its window's parent, in that window's API | `UIA/__init__.py` 2144 to 2145; `IAccessible/__init__.py` 1256 to 1258 | none | one |
-| The desktop reached as a parent (its object, presented "Desktop" by the `Desktop` behaviour, window class `#32769`), where today a parent step ends at it (`node.rs` 557 to 559) | `window/__init__.py` 126 to 127 and 409 to 413 | none | one |
-| `Related` takes Core's standing verdicts, sent as `Ancestors`' are (`crates/verbatim-protocol/src/peer/step.rs` 375 to 379, `with_verdicts` in `peer/plan.rs` 284), where today it probes with none (`execute.rs` 538 to 539); its probes are still not kept, as above | NVDA's API choice reads its half-second verdicts (`docs/parity/backends.md`, "The UIA provider probe") | none | fewer probes |
-| `SystemMenu`: whether a window object's window has `WS_SYSMENU`, absent for any other object | `IAccessible/__init__.py` 2312 to 2315 | `WindowFacts` gains `system_menu` (`GetWindowLong`) | none |
 | `DesktopRect`: the desktop window's rectangle | `NVDAObjects/__init__.py` 656 | none | none |
 | `Activate`: exactly its subject, answering the action's name or, when reading the name failed, no name (a failed name read never fails the step, 1889 to 1892); refused as unsupported when the object has no action, and for MSAA also when `accDoDefaultAction` fails or answers non-zero, as NVDA turns both into `NotImplementedError` (`IAccessible/__init__.py` 1018 to 1030); a UI Automation pattern call that fails stays a failure, nothing said | UIA 2382 to 2402 (Invoke, Toggle, SelectionItem); `IAccessible/__init__.py` 986 to 1030 (`accDefaultAction`, `accDoDefaultAction`) | `invoke`, `toggle`, `select_item`, `default_action`, `do_default_action` | two: the name, then the action |
 | `Locate`: the top left of the first character at the point (`pointAtStart`); refused for an object with no text interface, whose `NVDAObjectTextInfo` has no location text (`NVDAObjects/__init__.py` 59) | `textInfos/__init__.py` 611 to 625 | the text adapter's bounding rectangles | one |
@@ -325,7 +318,7 @@ Core decides the presentation of each object, every move and every word.
 
 ## Mechanisms added to save calls, round trips, wake-ups or time
 
-None. A simple move asks one candidate at a time, with no prefetching and no cache, as option A was chosen; option B returns only with a measurement.
+None. A simple move asks one candidate at a time, with no prefetching and no cache; "The simple tree" says what to try if a measurement misses the budget.
 
 ## States
 
@@ -337,7 +330,7 @@ None. A simple move asks one candidate at a time, with no prefetching and no cac
 | `Frame` | none: the first stage is chosen at the push, `Climbing` carries the node it climbs from, and `Child` can only move to `Sibling { then: Climb::No }` | |
 | `Reached` | none | |
 | The new behaviours | an object whose class facts change after the read that chose them | as the focus's behaviours: chosen per read, held by no record |
-| `IsContent`, `SystemMenu` reads | none: their misses are the `NotApplicable` and `ReadFailed` variants | |
+| `IsContent`, `SystemMenu` reads | none: a read answers a value, none or its failure | |
 | `Next` | none | |
 | `Classified` | an absent property | an absent value reads as NVDA's empty one (no name, no states), as the focus's reads do |
 
@@ -407,7 +400,7 @@ None. A simple move asks one candidate at a time, with no prefetching and no cac
 
 Each expected move and each line of speech cites the NVDA lines it comes from.
 
-Classification (`simple.rs`, pure):
+Classification (`presentation.rs`, pure):
 
 - An invisible object is unavailable (912 to 913); a static text whose name, value and description are blank is layout, and one with text is content (927 to 929); one with a text pattern is judged by its document's text.
 - Each of `Unknown`, `Pane`, `TitleBar`, `Whitespace`, `Border` is layout (931 to 946); a window, property page or group with a blank or whitespace name and description is layout, and with a name is content (951 to 967).
@@ -473,14 +466,14 @@ From legacy:old/verbatim-core/src/navigator.rs, its state (`state.rs` 116 to 210
 | `Effect::CopyToClipboard`, with no confirmation | `navigator.rs` `report_object` | the clipboard's write, read back and confirmed as NVDA's |
 | What was spoken of the focus (`focus_read_spoken`) | `navigator.rs` `report_object`, `to_focus` | the focus's `Reported`, through the announcement's `speak` |
 | The desktop window's kept name | `navigator.rs` `report_object` | the `Desktop` behaviour |
-| The navigator's call counts | legacy:crates/mockapp/tests/call_counts.rs 1045, 1063, 2341 | the matrix rows of "Executor changes" |
+| The navigator's call counts | legacy:crates/mockapp/tests/call_counts.rs 1045, 1063, 2341 | the matrix's rows of `PathFrom` and of "Executor changes" |
 | End-to-end scenarios that navigate | legacy:crates/verbatim-e2e/src/scenarios/object_navigation_over_uia.rs, `review_dead_object.rs`, `system_information_tree.rs`, `crash_recovery.rs` | moved to the announcement port's build: they assert object speech, which is silent until then; they then run on the new Core with the old gestures' keys, and each scenario's expected speech is NVDA's |
 
 Not carried: the old navigator's refresh of a kept snapshot at each report (`navigator.rs` `report_object`), since the new record keeps no read and every command reads live, as NVDA's properties are.
 
 ## Size
 
-NVDA's lines for this behaviour, without blank lines and comments: the scripts 402 (`globalCommands.py`), the simple tree 127, the navigator in `api.py` 109, UI Automation's relations and action 96, IAccessible's relations, window root and action 199, window objects 59, `accNavigate` 23, the had-focus mark 45, the location texts 25: 1,085 in all. NVDA's five presentation classes and their choosing add about 40 lines (`IAccessible/__init__.py` 752 to 777, 2288 to 2291, 2778 to 2785, 2800 to 2805), and its click 15 (`textInfos/__init__.py` 611 to 625, 724 to 738): about 1,140 in all. Verbatim's estimate: the record 150, the commands 480, the classification and walk 250, the five behaviours 80, the click's shell work 60, the executor changes 350, settings and messages 60: about 1,430, 1.25 times NVDA's, a figure to report.
+NVDA's lines for this behaviour, without blank lines and comments: the scripts 402 (`globalCommands.py`), the simple tree 127, the navigator in `api.py` 109, UI Automation's relations and action 96, IAccessible's relations, window root and action 199, window objects 59, `accNavigate` 23, the had-focus mark 45, the location texts 25: 1,085 in all. NVDA's five presentation classes and their choosing add about 40 lines (`IAccessible/__init__.py` 752 to 777, 2288 to 2291, 2778 to 2785, 2800 to 2805), and its click 15 (`textInfos/__init__.py` 611 to 625, 724 to 738): about 1,140 in all. Verbatim's estimate: the record 150, the commands 480, the classification and walk 250, the five behaviours 80, the click's shell work 60, the executor changes 350, settings and messages 60: about 1,430, 1.25 times NVDA's, a figure to report. It counts the executor's relations and the port of `presentationType`, which are built.
 
 ## Differences from NVDA
 
@@ -503,9 +496,9 @@ Each recorded as (Claude, 2026-12-09), for Dickson to reverse:
 - The review position moves from the focus's record into the navigator's.
 - A move decides "the navigator is the focus" by the reader's `IsOneOf` at the move, and speaks through `say_about` or `say` by it; this builds the had-focus mark with no field.
 - A simple walk is cut at 1,000 nodes.
-- `Related` takes Core's standing verdicts, and its probes are not kept between candidates until a measurement; two properties are added, `SystemMenu` and `DesktopRect`, with `NotApplicable` and `ReadFailed` misses; `Activate` acts on exactly its subject and Core walks the parents.
+- `Related`'s probes are not kept between candidates until a measurement; the property `DesktopRect` is added; `Activate` acts on exactly its subject and Core walks the parents.
 - The navigator's record has `Unheld` for both no-navigator causes; the review row adds `FromReview` for a review position whose object is the navigator.
-- The five presentation classes become behaviours; `ClassRead` gains the child count. `GenericClient` and the count are built (Claude, 2026-12-11).
+- The five presentation classes become behaviours. `GenericClient` and `ClassRead`'s child count are built (Claude, 2026-12-11), and so is `Desktop`.
 - Activate's click is a new `Blocking` kind on Core's shell worker, `Shell::click`, which judges the foreground when it runs.
 - `On::Navigator`, `Cx::focus_now` and `announcement::speak_object` carry a move's speech; `FocusNode::candidates` gives the focus's node to an `IsOneOf`.
 - To focus reads the caret, so that the review position is fixed there as NVDA's is.
