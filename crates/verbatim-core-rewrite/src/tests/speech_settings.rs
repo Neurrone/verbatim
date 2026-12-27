@@ -109,9 +109,14 @@ pub(super) fn runs(chosen: Option<&str>, saved: &Pairs<'_>, values: &Pairs<'_>) 
 
 /// Speech's answer to the request `of`.
 pub(super) fn answer(rig: &mut Rig, of: u64, values: &Pairs<'_>) -> Did {
+    runs_as(rig, of, "espeak", values)
+}
+
+/// The same, where `synthesizer` runs.
+pub(super) fn runs_as(rig: &mut Rig, of: u64, synthesizer: &str, values: &Pairs<'_>) -> Did {
     rig.step(Input::Speech(SpeechAnswer::SpeechApplied {
         request: verbatim_protocol::peer::fixtures::request(of),
-        running: running("espeak", values),
+        running: running(synthesizer, values),
     }))
 }
 

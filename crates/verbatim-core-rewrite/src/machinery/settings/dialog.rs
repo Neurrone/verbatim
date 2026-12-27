@@ -12,25 +12,29 @@
 //! answered with speech's answer (`settings/speech.rs`); one with a problem has
 //! nothing tried and is answered at once.
 //!
+//! A keep of the synthesizer names nothing else, keeps no try, and waits for speech:
+//! it is answered at once where another runs in its place, and by the saver's word
+//! where the one chosen does.
+//!
 //! A setting whose value has to be tried first is never written here, since the
 //! file holds none that did not run (`docs/design/settings-owner.md`, "Apply, then
 //! take and save"): the synthesizer, its own settings and the audio device.
 //!
 //! [`Input::Saved`]: crate::Input::Saved
-// TODO(port): a keep of the synthesizer, with switching, and one of the audio
-// device (docs/roadmap/gui.md). Until then each is refused. A keep of a setting that the
-// audio thread holds is saved, and that thread is not told yet, so no control may name
-// one before its step.
+// TODO(port): a keep of the audio device (docs/roadmap/gui.md), which is refused
+// until then. A keep of a setting that the audio thread holds is saved, and that
+// thread is not told yet, so no control may name one before its step.
 
 use std::borrow::Cow;
 
 use verbatim_model::TraceId;
 use verbatim_model::synth::{SettingId, SettingValue, SynthId, ids};
 use verbatim_protocol::peer::NonEmpty;
-use verbatim_settings::Judge;
 use verbatim_settings::dialog::{
-    Change, ChangeNumber, Choice, FromDialog, How, Problem, SettingAt, Shown, ToDialog, Words,
+    Change, ChangeNumber, Choice, FromDialog, How, PageId, Problem, SettingAt, Shown, ToDialog,
+    Words,
 };
+use verbatim_settings::{ConfigValue, Judge};
 
 use super::speech::{SpeechSettings, put_speech};
 use crate::machinery::cx::Cx;
@@ -47,19 +51,43 @@ impl crate::Core {
                 let running = runs.shown();
                 (running.synthesizer.clone(), Some(running))
             }
+            SpeechSettings::Switching(switching) => (switching.to().clone(), None),
         };
-        let mut listed: Vec<SynthId> = ids::ALL.map(SynthId::new).into();
-        for other in [&in_use, &self.settings.first_synthesizer()] {
-            if !listed.contains(other) {
-                listed.push(other.clone());
-            }
-        }
-        let listed = listed.into_iter().map(choice).collect();
+        let listed = self.synthesizers(&in_use).into_iter().map(choice);
+        let listed = listed.collect();
         Shown {
             values: self.settings.file().shown(&in_use.0),
             choices: vec![(SettingAt::synthesizer(), listed)],
             synthesizer,
         }
+    }
+
+    /// The synthesizers to choose from: Verbatim's own, and `in_use` and the one the
+    /// file names, which may be another's.
+    fn synthesizers(&self, in_use: &SynthId) -> Vec<SynthId> {
+        let mut listed: Vec<SynthId> = ids::ALL.map(SynthId::new).into();
+        for other in [in_use, &self.settings.first_synthesizer()] {
+            if !listed.contains(other) {
+                listed.push(other.clone());
+            }
+        }
+        listed
+    }
+
+    /// The synthesizer that `change` chooses.
+    ///
+    /// # Errors
+    ///
+    /// The problem, where none runs, so that one is being started already, or where
+    /// it is not one of the list.
+    fn chosen(&self, change: &Change) -> Result<SynthId, Problem> {
+        let SpeechSettings::Runs(runs) = &self.reducer.speech_settings else {
+            return Err(Problem::NotRunning(change.setting.clone()));
+        };
+        let listed = self.synthesizers(runs.synthesizer()).into_iter();
+        let mut chosen = listed.filter(|one| ConfigValue::Text(one.0.clone()) == change.value);
+        let chosen = chosen.next();
+        chosen.ok_or_else(|| Problem::NotAllowed(change.setting.clone()))
     }
 }
 
@@ -78,17 +106,18 @@ enum Sent {
     ToFile,
     /// The running synthesizer's setting can have the value.
     ToTry(SettingId, SettingValue),
+    /// The keep chooses this synthesizer, and names nothing else.
+    ToSwitch(SynthId),
     /// It can be neither tried nor kept now.
     Refused(Problem),
     /// Its setting is never sent so: each control sends a synthesizer's own as a
-    /// try, and any other as a keep.
+    /// try, any other as a keep, and the synthesizer in a keep of its own.
     Misrouted(Problem),
 }
 
-/// What `core` knows of `change`, sent as `how`.
-fn sent(core: &crate::Core, change: &Change, how: How) -> Sent {
+/// What `core` knows of `change`, sent as `how`, `alone` or with others.
+fn sent(core: &crate::Core, change: &Change, how: How, alone: bool) -> Sent {
     let setting = || change.setting.clone();
-    let waits = [SettingAt::synthesizer(), SettingAt::output_device()];
     match (change.setting.judge(), how) {
         (None, _) => Sent::Refused(Problem::NoSuchSetting(setting())),
         (Some(Judge::Synthesizer), How::Try) => match core.tried(change) {
@@ -98,7 +127,16 @@ fn sent(core: &crate::Core, change: &Change, how: How) -> Sent {
         (Some(Judge::Synthesizer), How::Keep) | (Some(Judge::File), How::Try) => {
             Sent::Misrouted(Problem::NotAllowed(setting()))
         }
-        (Some(Judge::File), How::Keep) if waits.contains(&change.setting) => {
+        (Some(Judge::File), How::Keep) if change.setting == SettingAt::synthesizer() => {
+            if !alone {
+                return Sent::Misrouted(Problem::NotAllowed(setting()));
+            }
+            match core.chosen(change) {
+                Ok(synthesizer) => Sent::ToSwitch(synthesizer),
+                Err(problem) => Sent::Refused(problem),
+            }
+        }
+        (Some(Judge::File), How::Keep) if change.setting == SettingAt::output_device() => {
             Sent::Refused(Problem::NotRunning(setting()))
         }
         (Some(Judge::File), How::Keep) => Sent::ToFile,
@@ -126,7 +164,11 @@ impl Shared {
         match said {
             FromDialog::Open { page } => match &mut self.core.reducer.speech_settings {
                 SpeechSettings::Starting { open, .. } => *open = Some(page),
-                SpeechSettings::Runs(_) => {
+                // Select Synthesizer has no control of the synthesizer that runs.
+                SpeechSettings::Switching(switching) if page != PageId::synthesizer() => {
+                    switching.open = Some(page);
+                }
+                SpeechSettings::Runs(_) | SpeechSettings::Switching(_) => {
                     let shown = self.core.shown();
                     self.tell_dialog(ToDialog::Show { page, shown });
                 }
@@ -146,7 +188,8 @@ impl Shared {
         let mut judged = Vec::new();
         let mut tries = Vec::new();
         for change in changes {
-            match sent(&self.core, change, how) {
+            match sent(&self.core, change, how, changes.len() == 1) {
+                Sent::ToSwitch(to) => return self.choose_synthesizer(number, to),
                 Sent::ToTry(id, value) => tries.push((id, value)),
                 Sent::ToFile => judged.push(change.clone()),
                 Sent::Refused(problem) => problems.push(problem),

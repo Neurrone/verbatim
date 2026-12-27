@@ -28,8 +28,10 @@ use crate::tests::peers::{opening, starts};
 use crate::tests::pool::pooled;
 use crate::tests::rig::Rig;
 use crate::tests::settings::{layers, stack};
+use crate::tests::settings_dialog;
 use crate::tests::speech_settings;
 use crate::tests::speech_tries;
+use crate::tests::switching;
 use crate::tests::{APP, rig};
 use crate::{
     Answered, Cx, HeldRange, Idleness, Input, KeySpeech, Peer, Press, Pressed, Restoring, Speech,
@@ -429,6 +431,29 @@ fn the_messages_owed_and_core_ready() {
     let not = "not taken espeak rate Number(60), runs Some(Number(55))";
     assert_eq!(kept.decided(), [not]);
     assert_eq!(restored.decided(), [not]);
+    ends_alike(&mut kept, &mut restored);
+    // So is a switch, with the page that waits for it.
+    let (mut kept, mut restored) = twins(
+        || {
+            let mut rig = speech_settings::runs(None, &[], &speech_settings::AT_START);
+            assert_eq!(
+                switching::chooses(&mut rig, 1, "onecore"),
+                ["apply speech onecore, espeak"]
+            );
+            settings_dialog::opens(&mut rig, "audio").nothing();
+            rig
+        },
+        &[concat!(
+            r#""speech_settings":{"Switching":{"request":9,"to":"onecore","number":1,"#,
+            r#""open":{"owner":"Verbatim","name":"audio"}}}"#
+        )],
+    );
+    let values = &speech_settings::AT_START;
+    let did = alike(
+        switching::now_runs(&mut kept, "onecore", values),
+        switching::now_runs(&mut restored, "onecore", values),
+    );
+    assert_eq!(did, ["save for 1", "dialog show audio"]);
     ends_alike(&mut kept, &mut restored);
     let ready = || {
         let mut rig = Rig::pooled();

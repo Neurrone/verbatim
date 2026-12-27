@@ -44,11 +44,11 @@ How a request and its answer work is in [Speech](../../books/dev/src/explanation
 - **The last act on a setting decides.** A step of the ring ends a try of the same setting, so OK and Cancel leave the step, as NVDA's do. A try ends a step not yet answered, which goes unsaved.
 - Before a synthesizer runs there is no setting to change, and the ring's keys say and do nothing (Dickson, 2026-12-27).
 - A change of a synthesizer's settings never writes which synthesizer is chosen, so a fallback never becomes the user's choice.
+- **Another synthesizer chosen while one runs** (`Switching`) is listed first, the one that runs next, and then the rest, each with the file's values alone. The steps and tries of the one that ran end unsaved, since no answer will tell that they ran. Until the answer nothing is tried, no second switch begins, and the ring's keys say and do nothing. The choice is saved only where the answer names the one chosen, as NVDA's `isFallback` (`nvda/source/synthDriverHandler.py` 543 and 544); where another runs, the dialog is told that the choice could not be used.
 - A value that differs and was not asked for is never saved. NVDA's ring saves them all after a voice change (`nvda/source/synthSettingsRing.py` 92 to 98). Here such a value may be one that a restart dropped, of which Core is not told, and saving it would replace the user's. No driver of Verbatim's changes another setting with the voice. The first that does needs the reducer to tell Core which values moved with the voice's own `SettingApplied`.
 
 **Not built:**
 
-- **Core's side of another synthesizer while one runs**, with the Select Synthesizer dialog ([the GUI phase](../roadmap/gui.md)). Speech's side is built. Core will list the synthesizer switched to first and the one that runs next. Once a switch begins, it lists only saved values and asks for nothing until the answer. It saves the choice only where the answer names the synthesizer switched to, as NVDA's `isFallback` (`nvda/source/synthDriverHandler.py` 543 and 544). What the old dialog did, with the tests to bring back, is in [the speech reducer's phase](../roadmap/speech-reducer.md), "Moved from the skeleton".
 - **A profile's speech values**, with [configuration profiles](../roadmap/profiles.md). Speech is told of no change of the profile stack, since no profile holds a speech value yet.
 
 ### Keyboard, theme and audio

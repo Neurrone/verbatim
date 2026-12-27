@@ -237,7 +237,7 @@ impl Shared {
         match self.core.reducer.speech_settings {
             SpeechSettings::Starting { request: first, .. } if first == request => {}
             SpeechSettings::Starting { .. } => return self.log_own(Decision::Late(request)),
-            SpeechSettings::Runs(_) => {
+            SpeechSettings::Runs(_) | SpeechSettings::Switching(_) => {
                 return self.queue(speech::Job { request, running }.into());
             }
         }

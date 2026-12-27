@@ -110,6 +110,12 @@ impl PageId {
     pub fn audio() -> Self {
         Self::own("audio")
     }
+
+    /// Select Synthesizer, which is a window of its own.
+    #[must_use]
+    pub fn synthesizer() -> Self {
+        Self::own("synthesizer")
+    }
 }
 
 const fn message(id: &'static str) -> Words {

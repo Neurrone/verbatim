@@ -24,7 +24,7 @@ pub(super) fn tries(rig: &mut Rig, of: u64, values: &Pairs<'_>) -> Did {
 }
 
 /// The same of the rate alone, where nothing else is named.
-fn tries_rate(rig: &mut Rig, of: u64, rate: &str) {
+pub(super) fn tries_rate(rig: &mut Rig, of: u64, rate: &str) {
     let did = tries(rig, of, &[("rate", rate)]);
     assert_eq!(did, asked(&format!(" rate Number({rate})")));
 }

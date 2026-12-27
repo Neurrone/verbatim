@@ -16,7 +16,7 @@ use std::time::Duration;
 #[cfg(test)]
 use verbatim_model::FormatAttribute;
 use verbatim_model::FormatSet;
-use verbatim_model::synth::{SettingId, SynthId, SynthRequest, Wanted, ids};
+use verbatim_model::synth::{SettingId, SettingValue, SynthId, SynthRequest, Wanted, ids};
 use verbatim_model::{ReaderSettings, SayAllUnit, TerminalLines, TypingEcho};
 pub(crate) use verbatim_protocol::peer::{AppName, Executable};
 use verbatim_settings::Settings as SettingsFile;
@@ -30,7 +30,6 @@ use super::reducer::{Effect, Shared};
 use crate::core::NotSend;
 
 pub use speech::RingSetting;
-use speech::Runs;
 
 pub(crate) mod dialog;
 pub(crate) mod speech;
@@ -479,43 +478,44 @@ impl Settings {
         SynthId::new(chosen.map_or(ids::ESPEAK, String::as_str))
     }
 
-    /// All that Core wants of speech, as `runs` has it. Listed each once: the
-    /// synthesizer that runs, if one does, so that another is never started in
-    /// its place by a change of a setting; then the one the user chose, eSpeak
-    /// NG and Windows `OneCore`. Each has its own settings of the file, with
-    /// those asked of the one that runs, or tried, in their place. A
-    /// number beyond what a setting can take is not named, so that the
+    /// All that Core wants of speech. Listed each once: those of `before`, then the
+    /// one the user chose, eSpeak NG and Windows `OneCore`. The one that runs is
+    /// `before` them, so that a change of a setting never starts another in its
+    /// place, and the one switched to is before that. Each has its own settings of
+    /// the file, and the first those of `over` in their place, asked of it or
+    /// tried. A number beyond what a setting can take is not named, so that the
     /// synthesizer keeps its own value.
-    // TODO(port): the synthesizer switched to comes before the one that runs
-    // (docs/roadmap/gui.md).
-    pub(crate) fn speech_wanted(&self, runs: Option<&Runs>) -> SynthRequest {
-        let own = |synthesizer: SynthId| {
+    pub(crate) fn speech_wanted(
+        &self,
+        before: &[&SynthId],
+        over: &[(&SettingId, &SettingValue)],
+    ) -> SynthRequest {
+        let own = |synthesizer: SynthId, over: &[(&SettingId, &SettingValue)]| {
             let file = self.file().speech.synth_settings.get(&synthesizer.0);
             let mut settings: BTreeMap<_, _> = file
                 .into_iter()
                 .flatten()
                 .filter_map(|(id, value)| Some((SettingId::new(id), value.taken()?)))
                 .collect();
-            if let Some(runs) = runs.filter(|runs| *runs.synthesizer() == synthesizer) {
-                let over = runs.wanted().into_iter();
-                settings.extend(over.map(|(id, value)| (id.clone(), value.clone())));
-            }
+            let over = over.iter();
+            settings.extend(over.map(|&(id, value)| (id.clone(), value.clone())));
             Wanted {
                 synthesizer,
                 settings: settings.into_iter().collect(),
             }
         };
         let chosen = self.first_synthesizer();
-        let first = runs.map_or_else(|| chosen.clone(), |runs| runs.synthesizer().clone());
+        let first = before.first().map_or(&chosen, |first| *first).clone();
         let mut others: Vec<SynthId> = Vec::new();
-        for id in std::iter::once(chosen).chain(ids::ALL.map(SynthId::new)) {
+        let before = before.iter().copied().cloned();
+        for id in before.chain([chosen]).chain(ids::ALL.map(SynthId::new)) {
             if id != first && !others.contains(&id) {
                 others.push(id);
             }
         }
         SynthRequest {
-            first: own(first),
-            fallbacks: others.into_iter().map(own).collect(),
+            first: own(first, over),
+            fallbacks: others.into_iter().map(|id| own(id, &[])).collect(),
             whole: self.file().speech.whole(),
         }
     }

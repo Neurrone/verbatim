@@ -54,7 +54,7 @@ pub(super) fn keeps(rig: &mut Rig, of: u64, named: &[(&str, ConfigValue)]) -> Di
 }
 
 /// The saver's word on what `keeps` waited for.
-fn saver_says(rig: &mut Rig, keeps: &[u64], written: bool) -> Did {
+pub(super) fn saver_says(rig: &mut Rig, keeps: &[u64], written: bool) -> Did {
     let keeps = keeps.iter().map(|keep| number(*keep)).collect();
     let keeps = NonEmpty::new(keeps).expect("one waited");
     rig.step(Input::Saved { keeps, written })
@@ -65,7 +65,7 @@ pub(super) fn file(rig: &mut Rig) -> Settings {
 }
 
 /// What the dialog was last told to show of `name`.
-fn shown(rig: &Rig, name: &str) -> Option<ConfigValue> {
+pub(super) fn shown(rig: &Rig, name: &str) -> Option<ConfigValue> {
     let shown = rig.dialog.as_ref().expect("told");
     let mut values = shown.values.iter();
     let of = values.find(|(setting, _)| *setting == SettingAt::own(name));
@@ -244,14 +244,14 @@ fn the_next_sound_is_played_at_a_volume_just_kept() {
 }
 
 /// The file never takes a synthesizer, a setting of one or an audio device that
-/// has not run, whatever the dialog sends.
+/// has not run, whatever the dialog sends beside another setting.
 #[test]
 fn what_has_to_run_first_is_not_kept_untried() {
     let mut rig = runs(None, &[], &AT_START);
     let before = file(&mut rig);
     let text = |text: &str| ConfigValue::Text(text.to_owned());
     for (named, problem) in [
-        (("speech.synthesizer", text("onecore")), "not running"),
+        (("speech.synthesizer", text("onecore")), "not allowed"),
         (("audio.output_device", text("speakers")), "not running"),
         (
             ("speech.synth_settings.espeak.rate", Integer(60)),

@@ -777,7 +777,9 @@ fn problem(problem: &Problem) -> String {
         Problem::NoSuchSetting(at) => format!("no such setting {}", at.name),
         Problem::NotAllowed(at) => format!("not allowed {}", at.name),
         Problem::NotRunning(at) => format!("not running {}", at.name),
-        Problem::CouldNotUse(change) => format!("could not use {}", change.setting.name),
+        Problem::CouldNotUse(change) => {
+            format!("could not use {} {:?}", change.setting.name, change.value)
+        }
         Problem::NotSaved => "not saved".to_owned(),
     }
 }

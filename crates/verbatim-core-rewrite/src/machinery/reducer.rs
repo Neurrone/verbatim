@@ -422,7 +422,7 @@ impl Reducer {
         };
         shared.effects.push(Effect::Speech(SpeechAsk::ApplySpeech {
             request: SPEECH_REQUEST,
-            asked: shared.core.settings.speech_wanted(None),
+            asked: shared.core.settings.speech_wanted(&[], &[]),
         }));
         let started = shared.own_cause().trace();
         let start = shared.start_or_exit(Earcon::Start, started);

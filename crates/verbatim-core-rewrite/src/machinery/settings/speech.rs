@@ -6,6 +6,10 @@
 //! step while speech owes an answer, and writes it where none is owed, and a cancel
 //! ends it.
 //!
+//! While another synthesizer is switched to ([`Switching`]) there is nothing to lay
+//! a value over: the ring's keys and the dialog's tries change nothing, and sounds
+//! that follow the voice are played at their own volume.
+//!
 //! What was answered and what is asked are apart because one is in effect and the
 //! other in flight. A step is saved only once speech has answered that it runs as asked, the last
 //! step's or an earlier one's that the last did not replace after all. One
@@ -19,7 +23,7 @@ use verbatim_model::synth::{RunningSynth, SettingDescriptor, SettingId, SettingV
 use verbatim_model::{ShownValue, TraceId};
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_protocol::speech::SpeechAsk;
-use verbatim_settings::dialog::{Change, ChangeNumber, PageId, Problem, ToDialog};
+use verbatim_settings::dialog::{Change, ChangeNumber, PageId, Problem, SettingAt, ToDialog};
 use verbatim_settings::{ConfigValue, Rendering, SoundVolume, SpellingConfig};
 
 use super::SettingsFile;
@@ -42,6 +46,31 @@ pub(crate) enum SpeechSettings {
     },
     /// A synthesizer runs.
     Runs(Runs),
+    /// The user chose another: the one that ran has ended, and none runs until
+    /// speech answers.
+    Switching(Switching),
+}
+
+/// The switch to another synthesizer. The steps and the tries of the one that ran
+/// ended with it, unsaved, since no answer will tell that they ran.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) struct Switching {
+    /// The number of its request.
+    request: RequestNumber,
+    /// The synthesizer chosen, which is in no file until it runs.
+    to: SynthId,
+    /// The dialog's change that asks for it.
+    number: ChangeNumber,
+    /// The page of the settings dialog last asked for meanwhile, which shows once a
+    /// synthesizer runs, as in `Starting`.
+    pub(super) open: Option<PageId>,
+}
+
+impl Switching {
+    /// The synthesizer chosen.
+    pub(super) const fn to(&self) -> &SynthId {
+        &self.to
+    }
 }
 
 /// The synthesizer that runs.
@@ -428,11 +457,6 @@ impl Runs {
         &self.synthesizer
     }
 
-    /// Each value laid over the file's, for a request to name.
-    pub(super) fn wanted(&self) -> Vec<(&SettingId, &SettingValue)> {
-        self.over.wanted()
-    }
-
     /// The user keeps the dialog's tries: those for the file to take now.
     pub(super) fn keep_tries(&mut self) -> BTreeMap<SettingId, SettingValue> {
         self.over.keep()
@@ -500,7 +524,7 @@ impl crate::Core {
     }
 
     /// How the running synthesizer says characters: before one runs, the first
-    /// listed one, which is the one asked for first.
+    /// listed one, which is the one asked for first, and in a switch the one chosen.
     fn spelling(&self) -> SpellingConfig {
         let speech = &self.settings.file().speech;
         match &self.reducer.speech_settings {
@@ -508,12 +532,13 @@ impl crate::Core {
                 speech.spelling_of(&self.settings.first_synthesizer().0)
             }
             SpeechSettings::Runs(runs) => speech.spelling_of(&runs.synthesizer.0),
+            SpeechSettings::Switching(switching) => speech.spelling_of(&switching.to.0),
         }
     }
 
     /// The running synthesizer's settings, in its own order, each at the value
     /// last asked of it or tried, or else the one speech last answered; none while no
-    /// synthesizer runs yet.
+    /// synthesizer runs, at the start or in a switch.
     ///
     /// Core is not told of a value a restart drops, since only a request is
     /// answered. Until the next one is, such a setting is read here at its
@@ -521,7 +546,7 @@ impl crate::Core {
     #[must_use]
     pub fn ring_settings(&self) -> Option<Vec<RingSetting>> {
         match &self.reducer.speech_settings {
-            SpeechSettings::Starting { .. } => None,
+            SpeechSettings::Starting { .. } | SpeechSettings::Switching(_) => None,
             SpeechSettings::Runs(runs) => {
                 let settings = runs.answered.iter();
                 Some(settings.map(|setting| runs.as_wanted(setting)).collect())
@@ -555,7 +580,7 @@ impl crate::Core {
     }
 
     /// The running synthesizer's volume, which sounds may follow
-    /// (`verbatim_settings::SoundSettings::heard_at`): none while none runs yet,
+    /// (`verbatim_settings::SoundSettings::heard_at`): none while none runs,
     /// or where it has no such setting, as NVDA has none then
     /// (`nvda/source/nvwave.py` 461 to 465).
     ///
@@ -636,7 +661,9 @@ impl Shared {
             owed,
             claims,
         };
-        let asked = self.core.settings.speech_wanted(Some(runs));
+        let over = runs.over.wanted();
+        let settings = &self.core.settings;
+        let asked = settings.speech_wanted(&[&runs.synthesizer], &over);
         let ask = SpeechAsk::ApplySpeech { request, asked };
         self.effects.push(Effect::Speech(ask));
     }
@@ -662,7 +689,7 @@ impl Shared {
     /// answered then, though it was before.
     pub(super) fn cancel_tries(&mut self) {
         let has = match &self.core.reducer.speech_settings {
-            SpeechSettings::Starting { .. } => false,
+            SpeechSettings::Starting { .. } | SpeechSettings::Switching(_) => false,
             SpeechSettings::Runs(runs) => runs.over.has_a_try(),
         };
         if has {
@@ -680,27 +707,102 @@ impl Shared {
         }
     }
 
-    /// Takes the answer to Core's first request, that `running` runs. Nothing
-    /// is saved by it: a value it lacks was dropped as the synthesizer started.
-    /// The page that waited for it shows.
-    pub(in crate::machinery) fn speech_runs(&mut self, running: RunningSynth) {
+    /// The user chooses the synthesizer `to`, in the dialog's change `number`, while
+    /// one runs. The choice is written only once it runs: at once where it is the one
+    /// that does, which goes on as it is.
+    pub(super) fn choose_synthesizer(&mut self, number: ChangeNumber, to: SynthId) {
+        // Its caller found one that runs.
+        let SpeechSettings::Runs(runs) = &self.core.reducer.speech_settings else {
+            return;
+        };
+        if runs.synthesizer == to {
+            return self.keep_synthesizer(number, to);
+        }
+        let asked = self
+            .core
+            .settings
+            .speech_wanted(&[&to, &runs.synthesizer], &[]);
+        let request = self.core.mint();
+        self.core.reducer.speech_settings = SpeechSettings::Switching(Switching {
+            request,
+            to,
+            number,
+            open: None,
+        });
+        let ask = SpeechAsk::ApplySpeech { request, asked };
+        self.effects.push(Effect::Speech(ask));
+    }
+
+    /// Writes `chosen`, which runs, as the user's choice, and answers the change
+    /// `number` once that is saved, though it was the choice before, as any keep.
+    fn keep_synthesizer(&mut self, number: ChangeNumber, SynthId(chosen): SynthId) {
+        let mut file = self.core.settings.file().clone();
+        file.speech.synthesizer = Some(chosen);
+        self.replace_file(file);
+        self.save(Some(number));
+    }
+
+    /// `running` runs from now on, with nothing laid over the file. The answer is
+    /// what was before, and what of `running` cannot be used.
+    fn now_runs(&mut self, running: RunningSynth) -> (SpeechSettings, Vec<Decision>) {
         let (answered, unusable) = settings_of(&running);
-        let logged = unusable.into_iter().map(|each| Effect::Log(None, each));
-        self.effects.extend(logged);
         let runs = SpeechSettings::Runs(Runs {
             synthesizer: running.synthesizer,
             answered,
             over: Over::NOTHING,
         });
-        match std::mem::replace(&mut self.core.reducer.speech_settings, runs) {
-            SpeechSettings::Starting {
-                open: Some(page), ..
-            } => {
-                let shown = self.core.shown();
-                self.tell_dialog(ToDialog::Show { page, shown });
-            }
-            SpeechSettings::Starting { open: None, .. } | SpeechSettings::Runs(_) => {}
+        let before = std::mem::replace(&mut self.core.reducer.speech_settings, runs);
+        (before, unusable)
+    }
+
+    /// Shows the page that waited for a synthesizer to run, if one did.
+    fn show_held(&mut self, held: Option<PageId>) {
+        if let Some(page) = held {
+            let shown = self.core.shown();
+            self.tell_dialog(ToDialog::Show { page, shown });
         }
+    }
+
+    /// Takes the answer to Core's first request, that `running` runs. Nothing
+    /// is saved by it: a value it lacks was dropped as the synthesizer started.
+    /// The page that waited for it shows.
+    pub(in crate::machinery) fn speech_runs(&mut self, running: RunningSynth) {
+        let (before, unusable) = self.now_runs(running);
+        let logged = unusable.into_iter().map(|each| Effect::Log(None, each));
+        self.effects.extend(logged);
+        match before {
+            SpeechSettings::Starting { open, .. } => self.show_held(open),
+            // Its caller found the start.
+            SpeechSettings::Runs(_) | SpeechSettings::Switching(_) => {}
+        }
+    }
+
+    /// Takes the answer to a switch. Only where the synthesizer chosen runs is it
+    /// written, as NVDA's `isFallback` has it (`nvda/source/synthDriverHandler.py`
+    /// 543 and 544); otherwise the dialog is told that it could not be used, before
+    /// the page that waited shows.
+    fn switched(&mut self, trace: TraceId, running: RunningSynth) {
+        let used = running.synthesizer.clone();
+        let (before, unusable) = self.now_runs(running);
+        for decision in unusable {
+            self.log_of(trace, decision);
+        }
+        let SpeechSettings::Switching(Switching {
+            to, number, open, ..
+        }) = before
+        else {
+            // Its caller found the switch.
+            return;
+        };
+        if used == to {
+            self.keep_synthesizer(number, to);
+        } else {
+            let (setting, value) = (SettingAt::synthesizer(), ConfigValue::Text(to.0));
+            let problems = vec![Problem::CouldNotUse(Change { setting, value })];
+            self.log_of(trace, Decision::ChangeRefused(number, problems.clone()));
+            self.answer_dialog(number, problems);
+        }
+        self.show_held(open);
     }
 
     /// Takes a later answer, in its job's turn, and saves each value that runs
@@ -709,9 +811,15 @@ impl Shared {
     /// (`nvda/source/synthSettingsRing.py` 63 to 65). A try goes on at the value
     /// that runs, and the dialog is told, whose control shows it. An answer to any
     /// but the newest request is late, and changes nothing.
-    fn speech_answered(&mut self, trace: TraceId, request: RequestNumber, running: &RunningSynth) {
-        let SpeechSettings::Runs(runs) = &mut self.core.reducer.speech_settings else {
-            return self.log_of(trace, Decision::Late(request));
+    fn speech_answered(&mut self, trace: TraceId, request: RequestNumber, running: RunningSynth) {
+        let runs = match &mut self.core.reducer.speech_settings {
+            SpeechSettings::Runs(runs) => runs,
+            SpeechSettings::Switching(switching) if switching.request == request => {
+                return self.switched(trace, running);
+            }
+            SpeechSettings::Switching(_) | SpeechSettings::Starting { .. } => {
+                return self.log_of(trace, Decision::Late(request));
+            }
         };
         match &runs.over {
             Over::Asked {
@@ -722,7 +830,7 @@ impl Shared {
             }
         }
         let (owed, claims) = runs.over.take();
-        let (answered, mut logged) = settings_of(running);
+        let (answered, mut logged) = settings_of(&running);
         runs.answered = answered;
         let mut taken = Vec::new();
         let mut tries = BTreeMap::new();
@@ -791,7 +899,7 @@ impl Entry for Job {
         Box::pin(async move {
             cx.with_turn(true, |shared, turn| {
                 let trace = turn.borrow().trace();
-                shared.speech_answered(trace, self.request, &self.running);
+                shared.speech_answered(trace, self.request, self.running);
             });
             Ok(())
         })
