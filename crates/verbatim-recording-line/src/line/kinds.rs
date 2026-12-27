@@ -12,7 +12,8 @@ use super::{
 /// Who writes a line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WrittenBy {
-    /// A process, of itself, whichever it is.
+    /// A process, of itself. A kind that only Core or only a reader writes is not
+    /// told apart, since the loader does not check it.
     AnyProcess,
     /// The guardian alone.
     Guardian,

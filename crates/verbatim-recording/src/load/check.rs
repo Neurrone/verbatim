@@ -367,11 +367,16 @@ fn finalizer_line(kind: &Kind) -> Result<Option<Exit>, String> {
             kind.name()
         ));
     }
-    Ok(if let Kind::End(end) = kind {
-        Some(end.exit)
+    if let Kind::End(end) = kind {
+        Ok(Some(end.exit))
+    } else if let Kind::Cut(_) = kind {
+        Ok(None)
     } else {
-        None
-    })
+        Err(format!(
+            "a {} line of the finalizing's, which no loader reads",
+            kind.name()
+        ))
+    }
 }
 
 /// Whether line `n` of `thread`, of `kind`, is the process's line: refused
