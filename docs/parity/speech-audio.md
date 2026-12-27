@@ -126,7 +126,7 @@ With no `exit.wav`, NVDA exits at once and says nothing: opening the file fails 
 
 Verbatim says "Exiting Verbatim", as it says the words of any indication whose sound is missing, and exits once they are heard, or after 2 seconds at the most. Where no synthesizer could start, it exits at once.
 
-**Pending** (Claude, 2026-12-27).
+**Approved**.
 
 ### The audio device kept awake
 

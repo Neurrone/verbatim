@@ -20,8 +20,9 @@
 //! released first if Windows still has it down, the gesture's modifiers not
 //! already down pressed before it and released after. A later transition
 //! waits behind a held key, so its modifiers are as they were when it was
-//! pressed and are not sent, unless a release went ahead of it: one that
-//! passed around a stuck Core, or one after the window in front changed.
+//! pressed and are not sent, unless Windows no longer has one down, as when
+//! its release passed around a stuck Core or after the hook could no longer
+//! hold keys (`key-holding.md`, "The shell").
 
 use verbatim_input::extra::passed_on_info;
 use verbatim_model::stroke::{HeldStroke, Modifier, SentTransition, Stroke};
