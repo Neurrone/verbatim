@@ -164,7 +164,7 @@ pub struct ReducerStart {
 #[cfg(any(test, feature = "sim"))]
 impl ReducerStart {
     /// The start of a test that needs only some reducer: the default
-    /// settings, a process of its own that is no other fixture's, the level
+    /// settings, a process of its own, which is not `fixtures::RUN`, the level
     /// most programs run at, and nothing recorded. A test sets by struct
     /// update the fields that matter to it, and no other.
     #[must_use]

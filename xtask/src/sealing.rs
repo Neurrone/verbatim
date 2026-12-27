@@ -8,7 +8,8 @@
 //!   `pub(super)` in [`MACHINERY`] and [`SHELL`]. So no struct literal of a
 //!   record compiles outside its module, and no flag is set from outside. A
 //!   property set's macro seals the fields it declares. What Core's shell
-//!   starts Core from ([`GIVEN`]) is no record: the shell writes its fields.
+//!   starts Core from ([`GIVEN`]) is no record, and no record keeps one: the
+//!   shell writes its fields.
 //! - Each record of the roots carries the `NotSend` marker.
 //! - Core mints no id.
 //! - Core's code outside its machinery ([`OUTSIDE`]) reads no runtime id and
@@ -39,7 +40,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::Path;
 
-use crate::items::{crate_sources, items, product_code, words};
+use crate::items::{Item, crate_sources, items, product_code, words};
 
 use kept::lends_kept_facts;
 
@@ -60,9 +61,13 @@ const OUTSIDE: &[&str] = &["features", "objects", "handlers"];
 /// The structs whose fields are Core's records.
 const ROOTS: &[&str] = &["Core", "Features"];
 
-/// The structs Core is given by its shell, which makes them by their fields'
-/// names, and which Core takes apart at once: none is a record it keeps.
-const GIVEN: &[&str] = &["ReducerStart"];
+/// The structs a start is given, each its file and its name, made by their
+/// fields' names and taken apart at once: none is a record, and only another
+/// given struct has a field of one.
+const GIVEN: &[(&str, &str)] = &[(
+    "crates/verbatim-core-rewrite/src/machinery/reducer.rs",
+    "ReducerStart",
+)];
 
 /// The record modules of the owners of kept facts, each its file and the folder
 /// of its parts, and the one module that names its owner's `Seal`: privacy
@@ -311,6 +316,24 @@ fn line_findings(path: &str, code: &[String]) -> Vec<String> {
     found
 }
 
+/// The fields of `item`, a struct or an enum of the file `path`, whose type
+/// names a given struct.
+fn keeps_given(path: &str, item: &Item) -> Vec<String> {
+    let mut found = Vec::new();
+    for field in &item.fields {
+        for (_, given) in GIVEN {
+            if words(&field.ty).any(|word| word == *given) {
+                found.push(format!(
+                    "{path}:{}: `{}` keeps a `{given}`, which is taken apart as it is given",
+                    field.line,
+                    field.key()
+                ));
+            }
+        }
+    }
+    found
+}
+
 /// The findings in `sources`, a crate's files by path, each starting with
 /// its file and line.
 fn findings(sources: &BTreeMap<String, String>) -> Vec<String> {
@@ -327,6 +350,10 @@ fn findings(sources: &BTreeMap<String, String>) -> Vec<String> {
                 || (machinery && within_machinery(visibility))
         };
         for item in items(&code) {
+            let given = GIVEN.contains(&(path.as_str(), item.name.as_str()));
+            if !given {
+                found.extend(keeps_given(path, &item));
+            }
             let declared = code.iter().enumerate().find_map(|(line, text)| {
                 let mut named = words(visibility(text).1);
                 let is_struct = named.next() == Some("struct");
@@ -343,7 +370,7 @@ fn findings(sources: &BTreeMap<String, String>) -> Vec<String> {
                 records.extend(fields.map(|field| (path.clone(), field.clone())));
                 continue;
             }
-            if GIVEN.contains(&item.name.as_str()) {
+            if given {
                 continue;
             }
             // A property set's macro seals the fields it declares.

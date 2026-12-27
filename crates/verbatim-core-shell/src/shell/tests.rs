@@ -389,10 +389,11 @@ impl crate::Steps for NoSteps {
         panic!("this test steps no reducer: {input:?}")
     }
 
-    fn after(&self) -> crate::After {
+    fn after(&self) -> crate::After<'_> {
         crate::After {
             next_due: None,
             hook: None,
+            of: std::marker::PhantomData,
         }
     }
 

@@ -69,10 +69,11 @@ impl Steps for Quietly {
         panic!("this test steps no reducer: {input:?}")
     }
 
-    fn after(&self) -> crate::After {
+    fn after(&self) -> crate::After<'_> {
         crate::After {
             next_due: None,
             hook: None,
+            of: std::marker::PhantomData,
         }
     }
 
@@ -220,7 +221,7 @@ impl Steps for Failing {
         Ok((verbatim_core_rewrite::Stepped::made(effects, end), now))
     }
 
-    fn after(&self) -> crate::After {
+    fn after(&self) -> crate::After<'_> {
         self.reducer.after()
     }
 

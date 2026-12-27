@@ -196,7 +196,7 @@ impl Steps for Noted {
         Ok((effects, now))
     }
 
-    fn after(&self) -> After {
+    fn after(&self) -> After<'_> {
         self.reducer.after()
     }
 

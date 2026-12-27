@@ -607,8 +607,10 @@ fn a_dump_asked_drains_the_hooks_ring_before_its_thread_starts() {
 }
 
 /// Core's shell publishes the hook's view to its devices after each step
-/// and before the step's effects: the reducer's view as it is then, which
-/// with no foreground object yet is none. Core's first step also plays the
+/// and before the step's effects. With no foreground object yet each view is
+/// none, so this shows the order alone;
+/// `a_caret_key_in_an_edit_field_core_committed_is_held` shows that the view is
+/// the one its own step left. Core's first step also plays the
 /// start sound; the open of its own program and the answer to the job's work,
 /// both made inline, are stepped last, and the job shows the menu in the step
 /// of its answer.

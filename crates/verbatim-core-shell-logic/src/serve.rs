@@ -8,6 +8,7 @@
 use std::any::Any;
 use std::collections::VecDeque;
 use std::convert::Infallible;
+use std::marker::PhantomData;
 use std::panic::AssertUnwindSafe;
 
 use verbatim_config::SoundVolume;
@@ -31,15 +32,19 @@ use crate::inbox::Waking;
 use crate::outside::Outside;
 use crate::{effects, items};
 
-/// What Core's loop reads of its reducer once a step is made: worked out from
-/// the records as they are now at each read, and never kept.
-#[derive(Clone, Copy, Debug)]
-pub struct After {
+/// What Core's loop reads of its reducer after a step and before a wait: worked
+/// out from the records as they are now at each read. The voice's volume, which
+/// only a step's effects need, is [`Steps::voice_volume`]. It borrows the
+/// reducer, so that none is kept across a step.
+#[derive(Debug)]
+pub struct After<'a> {
     /// When the reducer is next to step `Input::Time`, and whether that ends a
     /// job's sleep: the one record of its wake.
     pub next_due: Option<Wake>,
     /// The keyboard hook's view of the window in front.
     pub hook: Option<HookForeground>,
+    /// The reducer it is read of.
+    pub of: PhantomData<&'a ()>,
 }
 
 /// What steps Core: its reducer.
@@ -57,9 +62,9 @@ pub trait Steps {
         turn: &mut Turn<'_, T>,
     ) -> Result<(Stepped, Time), T::Miss>;
 
-    /// What the loop reads of it after a step, and of a restored one before
-    /// any.
-    fn after(&self) -> After;
+    /// When it is next due and the hook's view, after a step, and of a restored
+    /// one before any.
+    fn after(&self) -> After<'_>;
 
     /// The running synthesizer's volume, which the sounds of a step's effects
     /// may follow, read the same way: none where there is none.
@@ -97,10 +102,11 @@ impl Steps for Reducer {
         Ok((Self::step(self, input, now), now))
     }
 
-    fn after(&self) -> After {
+    fn after(&self) -> After<'_> {
         After {
             next_due: self.next_due(),
             hook: self.hook_view(),
+            of: PhantomData,
         }
     }
 

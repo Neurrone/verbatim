@@ -207,10 +207,11 @@ impl verbatim_core_shell::Steps for NoKeys {
         panic!("these tests step no reducer: {input:?}")
     }
 
-    fn after(&self) -> verbatim_core_shell::After {
+    fn after(&self) -> verbatim_core_shell::After<'_> {
         verbatim_core_shell::After {
             next_due: None,
             hook: None,
+            of: std::marker::PhantomData,
         }
     }
 

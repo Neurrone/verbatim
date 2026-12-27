@@ -304,3 +304,31 @@ fn only_the_crew_mints_a_workers_id() {
         ]
     );
 }
+
+/// A given struct's fields are open in its own file alone, and no record, a
+/// struct or an enum's variant, keeps one.
+#[test]
+fn a_given_struct_is_open_in_its_file_alone_and_kept_by_nothing() {
+    let (file, name) = GIVEN[0];
+    let given = format!("{FOCUS}pub struct {name} {{\n    pub now: Time,\n}}\n");
+    assert_eq!(found_in(file, &given), Vec::<String>::new());
+
+    let elsewhere = found(&given);
+    let open = format!("`{name}.now` is open");
+    assert!(
+        matches!(elsewhere.as_slice(), [one] if one.contains(&open)),
+        "{elsewhere:?}"
+    );
+
+    for kept in [
+        format!("struct Kept {{\n    start: Option<{name}>,\n}}\n"),
+        format!("enum Kept {{\n    Started({name}),\n}}\n"),
+    ] {
+        let kept = found(&format!("{FOCUS}{kept}"));
+        let keeps = format!("keeps a `{name}`");
+        assert!(
+            matches!(kept.as_slice(), [one] if one.contains(&keeps)),
+            "{kept:?}"
+        );
+    }
+}
