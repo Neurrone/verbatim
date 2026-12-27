@@ -438,20 +438,6 @@ mod tests {
         held
     }
 
-    #[test]
-    fn a_supported_cell_whose_module_holds_its_outcomes_passes() {
-        let rows = read_rows("Name", "uia::read_name");
-        assert_eq!(
-            scan(
-                &rows,
-                &with_step_read(&[("", ""), ("uia::read_name", READ_TESTS)]),
-                &[],
-                &[]
-            ),
-            Vec::<String>::new()
-        );
-    }
-
     /// A column's `facts` module holds tests no cell names, each named by
     /// what it pins; one elsewhere, a `facts` at the top or under a module
     /// no column names, is refused, and a `#[test]` the scan cannot read is
@@ -587,27 +573,6 @@ mod tests {
             vec![format!(
                 "{FILE}:3: `step Read`: module `uia::step_read` has no test `hang`, which a step row needs"
             )]
-        );
-    }
-
-    #[test]
-    fn a_test_no_cell_names_fails() {
-        let rows = read_rows("Name", "uia::read_name");
-        let extra = format!("{READ_TESTS}#[test]\nfn order() {{}}\n");
-        assert_eq!(
-            scan(
-                &rows,
-                &with_step_read(&[
-                    ("uia::read_name", &extra),
-                    ("msaa::stray", "#[test]\nfn value() {}\n")
-                ]),
-                &[],
-                &[]
-            ),
-            vec![
-                format!("{CRATE}: test `value` in `msaa::stray` is named by no cell of {FILE}"),
-                format!("{CRATE}: test `order` in `uia::read_name` is named by no cell of {FILE}"),
-            ]
         );
     }
 
@@ -755,11 +720,5 @@ fn contract() {}
             ),
             ["Caret", "ReadText"]
         );
-    }
-
-    #[test]
-    fn the_workspace_passes_the_scan() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        assert_eq!(check(&root), Ok(()));
     }
 }

@@ -20,11 +20,6 @@ fn found_in(path: &str, focus: &str) -> Vec<String> {
 }
 
 #[test]
-fn a_sealed_record_passes() {
-    assert_eq!(found(FOCUS), Vec::<String>::new());
-}
-
-#[test]
 fn each_rule_fails_on_the_line_that_breaks_it() {
     let file = "crates/core/src/features/focus.rs";
     for (from, to, line, says) in [

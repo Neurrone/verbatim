@@ -1,7 +1,8 @@
 //! The program that reads a range with its controls and formatting
-//! (`verbatim_live::fields`), over the lines of mockapp's page: what the calls
-//! read of each (`uia/step_read_text_with_formatting.rs`), and no more
-//! instructions than it charges itself.
+//! (`verbatim_live::fields`), over the lines of mockapp's pages: runs joined
+//! read what one does, each in no more instructions than it charges itself.
+//! That one reads what the calls do is
+//! `contract/step_read_text_with_formatting.rs`'s.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -239,47 +240,6 @@ fn kind_of(value: &Value) -> FieldPiece {
 fn cached_id(element: &windows::Win32::UI::Accessibility::IUIAutomationElement) -> String {
     let id = cached(element, UIA_AutomationIdPropertyId).expect("the id the program cached");
     variant_string(&id).unwrap_or_default()
-}
-
-/// Each line as the calls read it, with the instructions each takes, counted,
-/// within those it charges.
-#[test]
-#[ignore = "the real-API matrix: run under the desktop rules, after `cargo build -p mockapp`"]
-fn each_line_is_read_as_by_calls() {
-    let app = MockApp::start_page();
-    let page = Page::of(app.window());
-    let expected: [&[&str]; 8] = [
-        &["<first", "Read ", "<news", "the news", ">", " and \n", ">~"],
-        &["~<first", "<picture", "\u{fffc}", ">", "\n", ">~"],
-        &[" today.\n"],
-        &["<list", "<fruit", "• Fruit\n", ">~", ">~"],
-        &[
-            "~<list",
-            "~<fruit",
-            "<inner",
-            "<apple",
-            "◦ Apple",
-            ">",
-            "\n",
-            ">~",
-            ">~",
-            ">~",
-        ],
-        &["~<list", "~<fruit", "◦ Pear", ">", "\n", ">~"],
-        &["~<list", "• Bread", ">", "\n"],
-        &["<last", "End ", "<bold", "*bold", " link", ">", ">"],
-    ];
-    let mut wrong = Vec::new();
-    for (line, expected) in TEXT.split_inclusive('\n').zip(expected) {
-        let read = read(&page, span(line), 10_000);
-        println!("RESULT {line:?}: {:?}", read.runs);
-        assert!(read.whole && read.runs.len() == 1);
-        within(&read, 10_000);
-        if read.said != expected {
-            wrong.push(read.said);
-        }
-    }
-    assert_eq!(wrong, Vec::<Vec<String>>::new());
 }
 
 /// That each run executed no more than it charged, and charged no more than it

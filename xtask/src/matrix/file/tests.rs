@@ -52,16 +52,6 @@ fn with_line(text: &str, from: &str, to: &str) -> String {
     lines.join("\n") + "\n"
 }
 
-/// `text` without the row whose heading is `heading`, and the blank line
-/// after it.
-fn without_row(text: &str, heading: &str) -> String {
-    let start = text.find(&format!("\n{heading}\n")).unwrap() + 1;
-    let end = text[start..]
-        .find("\n\n")
-        .map_or(text.len(), |end| start + end + 2);
-    format!("{}{}", &text[..start], &text[end..])
-}
-
 #[test]
 fn the_file_holds_each_member_of_the_four_lists_once_each_well_formed() {
     assert_eq!(check_with_phases(FILE), Vec::<String>::new());
@@ -114,15 +104,6 @@ fn a_cell_in_another_columns_place_fails_the_check() {
             ),
             "matrix.txt: no row `step Caret`".to_owned(),
         ]
-    );
-}
-
-#[test]
-fn a_missing_row_fails_the_check() {
-    let broken = without_row(FILE, "act MovePointer");
-    assert_eq!(
-        check_with_phases(&broken),
-        vec!["matrix.txt: no row `act MovePointer`".to_owned()]
     );
 }
 

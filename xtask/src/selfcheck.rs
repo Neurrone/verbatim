@@ -444,7 +444,7 @@ fn file_hits(
         }
         Some("md") => {
             let reads = Reads {
-                paths: !file.starts_with(EXPERIMENTS) && !file.starts_with(docs::UNCHECKED_PATHS),
+                paths: !file.starts_with(EXPERIMENTS),
                 symbols: !file.starts_with(DESIGNS),
             };
             (

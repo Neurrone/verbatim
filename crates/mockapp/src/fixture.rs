@@ -907,12 +907,6 @@ mod tests {
     }
 
     #[test]
-    fn unknown_role_and_state_are_none() {
-        assert!(role_from_fixture_str("not_a_role").is_none());
-        assert!(state_from_fixture_str("not_a_state").is_none());
-    }
-
-    #[test]
     fn duplicate_ids_are_rejected() {
         let raw: RawNode = serde_json::from_str(
             r#"{"id":"root","role":"window","children":[

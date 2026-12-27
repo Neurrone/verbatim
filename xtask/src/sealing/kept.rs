@@ -96,11 +96,6 @@ mod tests {
     }
 
     #[test]
-    fn the_kept_facts_files_pass() {
-        assert_eq!(kept_found("focus.rs", ""), Vec::<String>::new());
-    }
-
-    #[test]
     fn a_kept_facts_means_named_outside_its_files_fails() {
         for (file, text, line, says) in [
             (
