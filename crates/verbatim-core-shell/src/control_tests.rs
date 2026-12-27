@@ -628,6 +628,20 @@ fn a_job_shows_the_menu_once_its_work_is_answered() {
     );
 }
 
+/// What a step finds no longer worth saying is told to speech.
+#[test]
+fn a_steps_stale_speech_is_dropped_by_speech() {
+    let (mut shell, _menu_loop, memory) = recorded();
+    let stale = verbatim_model::CallerUtteranceId::FIRST.id();
+    let applied = crate::tests::started(memory.recorder, |turn| {
+        let mut inline = Vec::new();
+        let effect = Effect::DropStaleSpeech(vec![stale]);
+        shell.apply(effect, crate::tests::now(), None, &turn, &mut inline)
+    });
+    assert!(applied.is_ok());
+    assert_eq!(did(&memory), ["HookTable", "DropStaleSpeech"]);
+}
+
 /// What the shell writes as it makes an effect shows the effect's trace: a
 /// decision, a gesture, and an ask to a child with no open pipe.
 #[test]
@@ -780,8 +794,9 @@ fn no_synthesizer_ends_core_with_its_own_end() {
     );
 }
 
-/// A quit stops the keyboard hook before it is stepped. The act's line is written
-/// ahead of the act, and so shows nothing of it.
+/// A quit has the devices stop the keyboard hook before it is stepped. The act's
+/// line is written ahead of the act, and so shows nothing of it. That the real
+/// devices then unhook needs an installed hook, which no test here has.
 #[test]
 fn a_quit_stops_the_keyboard_hook() {
     let (mut shell, noted) = noted_shell();

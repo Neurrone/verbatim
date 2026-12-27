@@ -346,10 +346,12 @@ impl WindowsApi for Desk {
     ) -> Result<Option<WindowHandle>, Infallible> {
         Ok(self
             .window("ancestor", *window)
-            .and_then(|there| match which {
-                Ancestor::Parent => (*window != DESKTOP).then_some(DESKTOP),
-                Ancestor::Root => Some(*window),
-                Ancestor::RootOwner => Some(there.root_owner),
+            // The desktop window has none, not even itself.
+            .filter(|_| *window != DESKTOP)
+            .map(|there| match which {
+                Ancestor::Parent => DESKTOP,
+                Ancestor::Root => *window,
+                Ancestor::RootOwner => there.root_owner,
             }))
     }
 
@@ -405,8 +407,9 @@ impl WindowsApi for Desk {
     }
 
     fn hung_of_ghost(&mut self, window: &WindowHandle) -> Result<Option<WindowHandle>, Infallible> {
-        self.window("hung_of_ghost", *window);
-        Ok(self.ghosts.get(window).copied())
+        Ok(self
+            .window("hung_of_ghost", *window)
+            .and_then(|_| self.ghosts.get(window).copied()))
     }
 
     fn hung_app(&mut self, window: &WindowHandle) -> Result<bool, Infallible> {
