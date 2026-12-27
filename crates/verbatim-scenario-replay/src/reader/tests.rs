@@ -263,8 +263,8 @@ fn only_a_write_failed_as_it_completed_begins_a_turn() {
         error: error.clone(),
     });
     let sending = Kind::Unwritten(Unwritten::Sending { at: FIRST, error });
-    assert!(crate::recording::begins_turn(&completing));
-    assert!(!crate::recording::begins_turn(&sending));
+    assert!(completing.opens_a_turn());
+    assert!(!sending.opens_a_turn());
 }
 
 /// A write the log holds failing as it was made, which the replay never

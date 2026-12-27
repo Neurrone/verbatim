@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 
 use crate::ids::ThreadNo;
-use crate::line::{Delivered, Kind, Line, Over, Sent, Unwritten};
+use crate::line::{Delivered, Kind, Line, Over, Sent};
 
 /// Something a thread is inside, the innermost last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -93,7 +93,7 @@ impl Thread {
         may
     }
 
-    /// Takes the callback of line `n`.
+    /// Takes the callback of line `n`, whose turn, where it opens one, has begun.
     fn delivered(
         &mut self,
         n: NonZeroU64,
@@ -101,7 +101,6 @@ impl Thread {
         lost: Lost,
     ) -> Result<(), String> {
         let Some(call) = delivered.inside else {
-            self.open()?;
             self.inside.push(if delivered.is_ended() {
                 Frame::Windows(n)
             } else {
@@ -172,11 +171,10 @@ impl Thread {
                 kind.name()
             ));
         }
+        if kind.opens_a_turn() {
+            self.open()?;
+        }
         match kind {
-            Kind::Take(_)
-            | Kind::Receive(_)
-            | Kind::Halt(_)
-            | Kind::Unwritten(Unwritten::Completing { .. }) => self.open()?,
             Kind::Delivered(delivered) => self.delivered(n, delivered, lost)?,
             Kind::Typed(_) => {
                 if let Some(Frame::Call(open)) = self.inside.last()
@@ -224,6 +222,9 @@ impl Thread {
             // Its thread's first line, so nothing of the thread's was lost.
             Kind::Thread(_) => self.before = false,
             Kind::Process(_)
+            | Kind::Take(_)
+            | Kind::Receive(_)
+            | Kind::Halt(_)
             | Kind::Call(_)
             | Kind::Answer(_)
             | Kind::Send(_)
@@ -243,7 +244,7 @@ impl Thread {
             | Kind::Guardian(_)
             | Kind::Exit(_)
             | Kind::Copy(_)
-            | Kind::Unwritten(Unwritten::Sending { .. })
+            | Kind::Unwritten(_)
             | Kind::Checkpoint(_) => {}
         }
         Ok(())

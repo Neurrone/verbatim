@@ -7,9 +7,7 @@ use std::sync::Arc;
 
 use verbatim_recording::blob::Hash;
 use verbatim_recording::ids::{LogId, PipePlace, ReaderRole, ThreadNo};
-use verbatim_recording::line::{
-    Checkpoint, Delivered, Kind, Line, Origin, Panic, Part, Profile, Sent, Take, Unwritten,
-};
+use verbatim_recording::line::{Checkpoint, Kind, Line, Origin, Panic, Part, Profile, Sent, Take};
 use verbatim_recording::load::Lacks;
 use verbatim_recording::threads;
 
@@ -189,13 +187,12 @@ impl Process {
         })
     }
 
-    /// Whether the line at `place` begins a turn of its thread: a line
-    /// [`begins_turn`] names, but a callback delivered inside a call, which
-    /// runs inside that call's turn.
+    /// Whether the line at `place` begins a turn of its thread
+    /// ([`Kind::opens_a_turn`]).
     #[must_use]
     pub fn begins_turn_at(&self, place: usize) -> bool {
         let line = self.lines.get(place);
-        line.is_some_and(|line| begins_turn(&line.kind))
+        line.is_some_and(|line| line.kind.opens_a_turn())
     }
 
     /// Whether the line at `place` begins a span ([`begins_span`]).
@@ -241,27 +238,11 @@ impl Process {
     }
 }
 
-/// Whether a line of this kind begins a thread's turn: a hand-off it
-/// takes, a pipe message it reads, what ends its root with neither, a callback
-/// that runs on it inside no call, or a reader's write in flight that failed as
-/// it completed, which woke its main thread.
-#[must_use]
-pub const fn begins_turn(kind: &Kind) -> bool {
-    matches!(
-        kind,
-        Kind::Take(_)
-            | Kind::Receive(_)
-            | Kind::Halt(_)
-            | Kind::Delivered(Delivered { inside: None, .. })
-            | Kind::Unwritten(Unwritten::Completing { .. })
-    )
-}
-
 /// Whether a line of this kind begins what its thread does up to its next such
 /// line: a turn, its start, or a part of its state, which is written only between
 /// two turns.
 const fn begins_span(kind: &Kind) -> bool {
-    begins_turn(kind) || matches!(kind, Kind::Thread(_) | Kind::Checkpoint(_))
+    kind.opens_a_turn() || matches!(kind, Kind::Thread(_) | Kind::Checkpoint(_))
 }
 
 /// One Core's part of a recording, indexed.

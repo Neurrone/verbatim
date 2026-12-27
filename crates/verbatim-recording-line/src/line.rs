@@ -36,7 +36,7 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use crate::ids::{LogId, ObjectId, PipePlace, RefId, ThreadNo};
 
-pub use kinds::Kind;
+pub use kinds::{Kind, WrittenBy};
 pub use spans::{CoreStop, Due, Ended, Halt, Over, Refusal};
 pub use text::{Untimed, assemble, header_text};
 
@@ -275,6 +275,17 @@ pub enum Unwritten {
     },
 }
 
+impl Unwritten {
+    /// Whether it begins a turn: one that failed as it was made belongs to the turn
+    /// that made it.
+    const fn opens_a_turn(&self) -> bool {
+        match self {
+            Self::Sending { .. } => false,
+            Self::Completing { .. } => true,
+        }
+    }
+}
+
 /// An I/O error as std gave it, so that a replay rebuilds the error the
 /// live code decided by on any platform.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -395,6 +406,12 @@ impl Delivered {
     pub const fn is_ended(&self) -> bool {
         use verbatim_windows_calls::api::Callback;
         matches!(self.callback, Callback::Uia(_)) && self.inside.is_none()
+    }
+
+    /// Whether it begins a turn: one inside a call belongs to the turn that made the
+    /// call.
+    const fn opens_a_turn(&self) -> bool {
+        self.inside.is_none()
     }
 }
 

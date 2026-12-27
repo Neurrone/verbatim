@@ -14,7 +14,9 @@ use super::spans::{Spans, is_lost};
 use super::{Cuts, Ending, Lacks, LoadError, Log, Numbered};
 use crate::blob::Hash;
 use crate::ids::{LogId, ObjectId, ThreadNo};
-use crate::line::{Exit, Header, Kind, Line, Origin, Part, Release, Returned, Take, Typed};
+use crate::line::{
+    Exit, Header, Kind, Line, Origin, Part, Release, Returned, Take, Typed, WrittenBy,
+};
 use crate::raw::Raw;
 
 /// What one thread has said so far, for the checks.
@@ -230,6 +232,11 @@ pub(super) fn check(
         let gapped = !lost.is_empty();
         (spans.line(thread, (n, &line), &lost)).map_err(rule)?;
         queues.line((n, thread), &line.kind, lost.len());
+        // Core's shell reads its readers' exits through its recorded process calls,
+        // so it writes no `exit` line.
+        if line.kind.written_by() == WrittenBy::Guardian && id != LogId::Guardian {
+            return Err(rule(only_the_guardian(&line.kind)));
+        }
         match &line.kind {
             Kind::Thread(start) => {
                 threads.number(thread, gapped).map_err(rule)?;
@@ -299,7 +306,10 @@ pub(super) fn check(
             | Kind::Key(_)
             | Kind::Speech(_)
             | Kind::Device(_)
-            | Kind::Pass(_) => {
+            | Kind::Pass(_)
+            | Kind::Generation(_)
+            | Kind::Guardian(_)
+            | Kind::Exit(_) => {
                 threads.writer(thread, gapped).map_err(rule)?;
             }
             Kind::Clock(clock) => threads.reads(thread, gapped, clock.us).map_err(rule)?,
@@ -316,14 +326,6 @@ pub(super) fn check(
                 parts
                     .part((n, thread), checkpoint, &given, highest)
                     .map_err(rule)?;
-            }
-            // The guardian writes the exits it learns; Core's shell reads
-            // its readers' through its recorded process calls instead.
-            Kind::Generation(_) | Kind::Guardian(_) | Kind::Exit(_) => {
-                if id != LogId::Guardian {
-                    return Err(rule(only_the_guardian(&line.kind)));
-                }
-                threads.writer(thread, gapped).map_err(rule)?;
             }
             Kind::Process(_) | Kind::Cut(_) | Kind::End(_) => {
                 return Err(rule(format!(
@@ -359,43 +361,17 @@ fn only_the_guardian(kind: &Kind) -> String {
 /// A line the finalizing wrote: `cut`, or `end` with its exit; any other
 /// kind is refused, since only a process writes it.
 fn finalizer_line(kind: &Kind) -> Result<Option<Exit>, String> {
-    match kind {
-        Kind::Cut(_) => Ok(None),
-        Kind::End(end) => Ok(Some(end.exit)),
-        Kind::Process(_)
-        | Kind::Thread(_)
-        | Kind::Call(_)
-        | Kind::Answer(_)
-        | Kind::Release(_)
-        | Kind::Send(_)
-        | Kind::Take(_)
-        | Kind::Receive(_)
-        | Kind::Clock(_)
-        | Kind::Refused(_)
-        | Kind::Unwritten(_)
-        | Kind::Halt(_)
-        | Kind::Due(_)
-        | Kind::Ended(_)
-        | Kind::Over(_)
-        | Kind::Panic(_)
-        | Kind::Gap(_)
-        | Kind::Stopped(_)
-        | Kind::Key(_)
-        | Kind::Speech(_)
-        | Kind::Device(_)
-        | Kind::Pass(_)
-        | Kind::Generation(_)
-        | Kind::Guardian(_)
-        | Kind::Exit(_)
-        | Kind::Typed(_)
-        | Kind::Returned(_)
-        | Kind::Copy(_)
-        | Kind::Delivered(_)
-        | Kind::Checkpoint(_) => Err(format!(
+    if kind.written_by() != WrittenBy::Finalizing {
+        return Err(format!(
             "the finalizing wrote a {} line, which only a process writes",
             kind.name()
-        )),
+        ));
     }
+    Ok(if let Kind::End(end) = kind {
+        Some(end.exit)
+    } else {
+        None
+    })
 }
 
 /// Whether line `n` of `thread`, of `kind`, is the process's line: refused

@@ -12,7 +12,7 @@ use std::time::Instant;
 use verbatim_core_shell_logic::speech::is_shells;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::{
-    End, Exit, Kind, Line, Origin, Over, Part as Saved, Sent, StopWhy, Take, Unwritten,
+    End, Exit, Kind, Line, Origin, Over, Part as Saved, Sent, StopWhy, Take, Unwritten, WrittenBy,
 };
 use verbatim_recording::load::{Ending, Folder, Log, Numbered, load_sealed_log, start_points};
 use verbatim_scenario_replay::parts::{Part, split};
@@ -124,18 +124,7 @@ impl Of<'_> {
 
 /// Whether a line of `kind` begins a span, or ends its thread's loop or log.
 const fn begins(kind: &Kind) -> bool {
-    match kind {
-        Kind::Delivered(delivered) => delivered.inside.is_none(),
-        _ => matches!(
-            kind,
-            Kind::Take(_)
-                | Kind::Receive(_)
-                | Kind::Halt(_)
-                | Kind::Unwritten(Unwritten::Completing { .. })
-                | Kind::Over(_)
-                | Kind::Stopped(_)
-        ),
-    }
+    kind.opens_a_turn() || matches!(kind, Kind::Over(_) | Kind::Stopped(_))
 }
 
 /// Whether a line is one of an entry's of [`MAY_GO`].
@@ -162,15 +151,9 @@ const MAY_GO: [(&str, Is); 12] = [
     (
         "audio's and the guardian's own, a host's process and a sound not played",
         |of| {
-            let others = matches!(
-                of.kind(),
-                Kind::Generation(_)
-                    | Kind::Guardian(_)
-                    | Kind::Exit(_)
-                    | Kind::Device(_)
-                    | Kind::Pass(_)
-            );
-            others || of.is_not_the_reducers()
+            let guardians = of.kind().written_by() == WrittenBy::Guardian;
+            let audios = matches!(of.kind(), Kind::Device(_) | Kind::Pass(_));
+            guardians || audios || of.is_not_the_reducers()
         },
     ),
     ("the end of a loop that its channel's close ends", |of| {

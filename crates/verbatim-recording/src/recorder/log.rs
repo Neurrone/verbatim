@@ -14,7 +14,7 @@ use super::{Appended, ClockFn, InputLine, NumberedLine, Placed, Role, Sink, Stor
 use crate::ids::{LogId, ThreadNo};
 use crate::line::{
     Apartment, Delivered, Gap, Kind, Origin, StopWhy, Stopped, Take, ThreadRole, ThreadStart,
-    Untimed, Unwritten, assemble,
+    Untimed, assemble,
 };
 
 mod checkpoint;
@@ -237,43 +237,14 @@ impl Given {
     }
 }
 
-/// Whether a line of `kind` is an input line, one a thread's turn begins
-/// at, whose place its thread's entry keeps for a panic slot.
-fn role_of(kind: &Kind) -> Role {
-    match kind {
-        Kind::Take(_)
-        | Kind::Receive(_)
-        | Kind::Delivered(_)
-        | Kind::Halt(_)
-        | Kind::Unwritten(Unwritten::Completing { .. }) => Role::Input,
-        Kind::Process(_)
-        | Kind::Thread(_)
-        | Kind::Call(_)
-        | Kind::Answer(_)
-        | Kind::Release(_)
-        | Kind::Send(_)
-        | Kind::Clock(_)
-        | Kind::Panic(_)
-        | Kind::Gap(_)
-        | Kind::Stopped(_)
-        | Kind::Cut(_)
-        | Kind::End(_)
-        | Kind::Key(_)
-        | Kind::Speech(_)
-        | Kind::Device(_)
-        | Kind::Pass(_)
-        | Kind::Generation(_)
-        | Kind::Guardian(_)
-        | Kind::Exit(_)
-        | Kind::Typed(_)
-        | Kind::Returned(_)
-        | Kind::Copy(_)
-        | Kind::Refused(_)
-        | Kind::Unwritten(Unwritten::Sending { .. })
-        | Kind::Due(_)
-        | Kind::Ended(_)
-        | Kind::Over(_)
-        | Kind::Checkpoint(_) => Role::Other,
+/// What a line of `kind` is to its thread: an input line, whose place its thread's
+/// entry keeps for a panic slot, where it opens a turn or is a callback's inside a
+/// call, whose panic names it.
+const fn role_of(kind: &Kind) -> Role {
+    if kind.opens_a_turn() || matches!(kind, Kind::Delivered(_)) {
+        Role::Input
+    } else {
+        Role::Other
     }
 }
 
