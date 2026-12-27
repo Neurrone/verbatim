@@ -101,8 +101,8 @@
   only what stops all speech cuts it, as with NVDA's "Attempt to cancel
   speech for expired focus events" off. `trim_leading_silence`, on by
   default, leaves out the silence a synthesizer starts each part of its
-  speech with, as NVDA's "Trim leading silence in speech audio" does; it
-  holds for a synthesizer as it is started. Of this section Verbatim saves
+  speech with, as NVDA's "Trim leading silence in speech audio" does; a
+  change holds from the next part on. Of this section Verbatim saves
   only a synthesizer's value changed by the settings ring, once it runs: one
   a synthesizer refuses is logged, and the file keeps its own.
 - `SpellingConfig`: the `[speech.spelling.<synthesizer>]` sections, how each

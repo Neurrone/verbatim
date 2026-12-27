@@ -24,10 +24,10 @@ Core's is the only copy that is judged or saved. These parts were given values o
 - **The speech reducer** holds what its host runs, what its next host is given, and whether leading silence is trimmed. Each `ApplySpeech` changes them.
 - **The renderer**, on Core's thread, holds the theme with its options and the settings of the sounds' volume (`ActiveTheme`, `crates/verbatim-speech/src/theme.rs`), and the language. `Renderer::switch` and `Renderer::set_options` change the theme, its options and that volume, but nothing calls them yet.
 - **The audio thread** holds the output device, how long the device is kept awake and the white noise (`AudioSettings`, `crates/verbatim-audio/src/lib.rs`). It never asks for them again.
-- **The hook's thread** holds the Verbatim keys and what a typed character or Enter does to speech (`DecisionConfig`, `crates/verbatim-input/src/state/decision.rs`). The keyboard layout is in its table of keys.
-- **The processes Core launches** have the log level from their launch; the readers have `windows_crash_dumps` too, and the outposts `remote_operations`.
+- **The hook's thread** holds the Verbatim keys and what a typed character or Enter does to speech (`DecisionConfig`, `crates/verbatim-input/src/state/decision.rs`). The keyboard layout decides its table of keys and, while the user has chosen no Verbatim keys, those too (`KeysStart::new`, `crates/verbatim-core-shell-logic/src/start.rs`).
+- **Core's process and those it launches** have the log level from their start, and Core's process `windows_crash_dumps`; the readers have `windows_crash_dumps` too, and the outposts `remote_operations`.
 
-One fact is held twice: the time within which a second press counts. Core's `MultiPressTimeout` and the hook's `multi_press_timeout` each start at 500 ms, and the file has no key for it yet.
+One fact is held twice: the time within which a second press counts. Core's `MultiPressTimeout` and the hook's `multi_press_timeout` each start at 500 ms, and the file has no key for it yet. Core's other settings with no key in the file are declared beside it (`unfiled`, `machinery/settings.rs`).
 
 ## The apply step
 
@@ -35,6 +35,7 @@ One fact is held twice: the time within which a second press counts. Core's `Mul
 
 How a request and its answer work is in [Speech](../../books/dev/src/explanation/design/speech.md), "The messages" and "The synthesizer's hosts"; Core's side is in the docs of [`settings/speech.rs`](../../crates/verbatim-core-rewrite/src/machinery/settings/speech.rs). What a dialog that changes a speech setting stands on:
 
+- `Core::ring_settings` gives the running synthesizer's settings, each with its bounds and the value last asked of it. Core keeps neither a setting's label nor its smallest step, which its `SettingDescriptor` has and a dialog's control needs.
 - A command asks for the value, then says it, so the words are heard with it.
 - Only a value the user asked for that the answer gives is saved. One refused, clamped or dropped is logged, and the file keeps the user's.
 - Before a synthesizer runs there is no setting to change, and the ring's keys say and do nothing (Dickson, 2026-12-27).
@@ -43,16 +44,17 @@ How a request and its answer work is in [Speech](../../books/dev/src/explanation
 
 **Not built:**
 
-- **Core's side of another synthesizer while one runs**, with the Select Synthesizer dialog ([the GUI phase](../roadmap/gui.md)). Speech's side is built. Core will list the synthesizer switched to first and the one that runs next. Once a switch begins, it lists only saved values and asks for nothing until the answer. It saves the choice only where the answer names the synthesizer switched to, as NVDA's `isFallback` (`nvda/source/synthDriverHandler.py` 543 and 544).
+- **Core's side of another synthesizer while one runs**, with the Select Synthesizer dialog ([the GUI phase](../roadmap/gui.md)). Speech's side is built. Core will list the synthesizer switched to first and the one that runs next. Once a switch begins, it lists only saved values and asks for nothing until the answer. It saves the choice only where the answer names the synthesizer switched to, as NVDA's `isFallback` (`nvda/source/synthDriverHandler.py` 543 and 544). What the old dialog did, with the tests to bring back, is in [the speech reducer's phase](../roadmap/speech-reducer.md), "Moved from the skeleton".
 - **A profile's speech values**, with [configuration profiles](../roadmap/profiles.md). Speech is told of no change of the profile stack, since no profile holds a speech value yet.
 
-### Keyboard and theme
+### Keyboard, theme and audio
 
-Neither is built.
+None is built.
 
 - **The keyboard hook** uses its configuration as plain values and cannot refuse them. So Core takes a keyboard change in effect and saves it in its step, and passes it to the hook's thread, which gives no answer.
-  - Open: how it is passed. Core can give the hook a new table of keys while it runs, through `TablePublisher` (`crates/verbatim-input-windows/src/lib.rs`, "The table of keys"), though no step sends one yet (`Effect::KeyTable`). `DecisionConfig` has no such way: the hook is given it once, as it is installed. Whether it goes the same way is for the GUI phase's design. If it needs a new kind of message, that is Dickson's to decide.
+  - Open: how it is passed. Core can give the hook a new table of keys while it runs, through `TablePublisher` (`crates/verbatim-input-windows/src/lib.rs`, "The table of keys"), though no step sends one yet (`Effect::KeyTable`). `DecisionConfig` has no such way: the hook is given it once, as it is installed. Whether it goes the same way is for the GUI phase's design. A change of the keyboard layout can change both, so the design says how the two change together. If it needs a new kind of message, that is Dickson's to decide.
 - **The theme** will be loaded by blocking work on a worker of Core's shell, whose one answer is the apply's. A theme that loads commits the choice and saves it. One that fails leaves the last choice, is logged, and saves nothing.
+- **The audio settings.** The sounds' volume can be changed in Core's own step, through `Renderer::set_options`. The output device, the awake time and the white noise have no way to the audio thread once it runs. Open: how a change of them is passed.
 
 ## Sequences
 
