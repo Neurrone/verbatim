@@ -154,7 +154,7 @@ impl Keys {
         let Some((gesture, (now, then))) = gesture.as_ref().zip(self.tables.get(table)) else {
             return why.to_owned();
         };
-        let now = now.gestures.use_of(gesture);
+        let now = now.rules.gestures.use_of(gesture);
         let now = now.map_or_else(|| "no use".to_owned(), |now: KeyUse| now.to_string());
         let then = then.get(gesture.as_str()).map_or("no use", String::as_str);
         format!("{gesture}: {why}; in table {table} it has {now}, recorded {then}")
@@ -199,8 +199,11 @@ impl Keys {
             Decided::Key(decided) => decided,
         };
         let key = decided.key.get();
-        let gesture = self.decider.machine().gesture_of(event);
-        let pressed = (gesture, decided.read.table);
+        let table = decided.read.table;
+        let rules = self.tables.get(&table).map(|(table, _)| &table.rules);
+        let machine = self.decider.machine();
+        let gesture = rules.and_then(|rules| machine.gesture_of(event, rules));
+        let pressed = (gesture, table);
         let given = decided.for_core().map(|key| Given {
             key,
             pressed: pressed.clone(),
@@ -303,7 +306,7 @@ fn same<T: PartialEq + std::fmt::Debug>(
 pub(crate) mod tests {
     use verbatim_config::{KeysChoice, Settings};
     use verbatim_core_shell_logic::start::KeysStart;
-    use verbatim_input::{FromHook, GestureMap};
+    use verbatim_input::{FromHook, GestureMap, HookRules};
     use verbatim_model::ModifierKeys;
     use verbatim_recording::line::Json;
     use verbatim_recording::recorder::{Carrier, Recorder, carrier};
@@ -315,16 +318,12 @@ pub(crate) mod tests {
     /// The hook as `settings` start it, recorded with the same table.
     pub(crate) fn keys_as(settings: &Settings) -> Keys {
         let off = Carrier::<carrier::Start>::of(&Recorder::Off);
-        let (config, first) = KeysStart::new(settings).tell(&off);
+        let first = KeysStart::new(settings).tell(&off);
         let named = |(gesture, key_use): (&GestureId, KeyUse)| {
             (gesture.as_str().to_owned(), key_use.to_string())
         };
-        let recorded = first.gestures.iter().map(named).collect();
-        Keys::over(
-            KeyDecider::new(config),
-            (first, recorded),
-            (FREQUENCY, true),
-        )
+        let recorded = first.rules.gestures.iter().map(named).collect();
+        Keys::over(KeyDecider::fresh(), (first, recorded), (FREQUENCY, true))
     }
 
     /// Insert's press, numbered `seq`, as the hook recorded it: its
@@ -510,10 +509,12 @@ pub(crate) mod tests {
     /// its use in both tables.
     #[test]
     fn an_observed_key_reaching_core_otherwise_names_both_uses() {
-        let config = verbatim_input::DecisionConfig::default();
-        let first = HookTable::first(GestureMap::of(&[("kb:a", KeyUse::Observed)]));
+        let first = HookTable::first(HookRules::of_test(GestureMap::of(&[(
+            "kb:a",
+            KeyUse::Observed,
+        )])));
         let table = (first, Uses::new());
-        let mut keys = Keys::over(KeyDecider::new(config), table, (FREQUENCY, true));
+        let mut keys = Keys::over(KeyDecider::fresh(), table, (FREQUENCY, true));
         let passed = serde_json::json!({"decision": "pass", "act": "reaches"});
         let mut record = insert(1, CoreReading::Waiting, &passed);
         (record.vk, record.scan, record.flags) = (0x41, 0x1E, 0);

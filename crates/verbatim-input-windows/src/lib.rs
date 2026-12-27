@@ -38,7 +38,8 @@
 //!
 //! # The table of keys
 //!
-//! Core makes the table from its commands, so the hook swallows a key only
+//! Core makes the table from its settings and its commands, with the configuration
+//! keys are judged by in it, so the hook swallows a key only
 //! for a command Core has, and any other key passes. Core's thread writes the
 //! first table's line to the recording, and only then installs the hook, which
 //! cannot be made without a table: every key is decided with a table the
@@ -156,7 +157,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
-use verbatim_input::state::{DecisionConfig, RaisedGesture};
+use verbatim_input::state::RaisedGesture;
 use verbatim_input::{HookTable, KeyDecider, TableGeneration};
 use verbatim_model::stroke::Stroke;
 use verbatim_model::{HookForeground, KeySeq};
@@ -453,8 +454,8 @@ impl InputHook {
     ///
     /// Returns an error if the hook thread cannot be spawned, or
     /// `SetWindowsHookExW` fails.
-    pub fn start(config: DecisionConfig, effects: Effects, restart: Restart) -> io::Result<Self> {
-        Self::start_with(config, (effects, restart), None)
+    pub fn start(effects: Effects, restart: Restart) -> io::Result<Self> {
+        Self::start_with((effects, restart), None)
     }
 
     /// [`InputHook::start`], recording each key the hook receives through
@@ -466,16 +467,14 @@ impl InputHook {
     ///
     /// As [`InputHook::start`].
     pub fn start_recorded(
-        config: DecisionConfig,
         (effects, restart): (Effects, Restart),
         recorder: &'static verbatim_recording::recorder::Recorder,
     ) -> io::Result<(Self, Option<KeyRecords>)> {
         let (ring, records) = records::ends(recorder).unzip();
-        Self::start_with(config, (effects, restart), ring).map(|hook| (hook, records))
+        Self::start_with((effects, restart), ring).map(|hook| (hook, records))
     }
 
     fn start_with(
-        config: DecisionConfig,
         effects: (Effects, Restart),
         records: Option<records::KeyRing>,
     ) -> io::Result<Self> {
@@ -486,7 +485,7 @@ impl InputHook {
         // Marked as the keyboard hook's, so the panic hook runs no
         // handshake on it (`verbatim_process::panics`).
         let join = KeyHookThread::spawn("verbatim-input-hook", move |thread| {
-            hook_thread(&thread, config, effects, records, &ready_tx)
+            hook_thread(&thread, effects, records, &ready_tx)
         })?;
 
         match ready_rx.recv() {
@@ -550,7 +549,6 @@ const HOOK_PRIORITY: ThreadPriority = ThreadPriority::Highest;
 /// panic, unhook and restart.
 fn hook_thread(
     thread: &KeyHookThread,
-    config: DecisionConfig,
     (effects, restart): (Effects, Restart),
     records: Option<records::KeyRing>,
     ready_tx: &mpsc::Sender<io::Result<u32>>,
@@ -586,7 +584,7 @@ fn hook_thread(
     // procedure never runs against an empty thread-local.
     hook::HOOK_STATE.with(|state| {
         let mut hook_state =
-            hook::HookState::new(KeyDecider::new(config), effects, typing, core_restart);
+            hook::HookState::new(KeyDecider::fresh(), effects, typing, core_restart);
         hook_state.records = records;
         *state.borrow_mut() = Some(hook_state);
     });

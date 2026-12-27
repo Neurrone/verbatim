@@ -194,10 +194,10 @@ fn applied<O: Outside>(
         Effect::Press(_) => {
             outside.defect(Defect::PressedChord);
         }
-        Effect::KeyTable(gestures) => {
+        Effect::KeyTable(rules) => {
             let table = HookTable {
                 generation: outside.table_generation().next(),
-                gestures,
+                rules: *rules,
             };
             hook(outside, ToHook::HookTable(table), by);
         }

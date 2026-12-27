@@ -6,9 +6,9 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use verbatim_core_rewrite::Effect;
-use verbatim_core_rewrite::commands::hook_gestures;
+use verbatim_core_rewrite::commands::hook_rules;
 use verbatim_core_shell_logic::serve::Shell as _;
-use verbatim_input::{GestureMap, HookTable, KeyUse, TableGeneration};
+use verbatim_input::{GestureMap, HookRules, HookTable, KeyUse, TableGeneration};
 use verbatim_model::CoreReading;
 use verbatim_protocol::peer::Time;
 use verbatim_recording::line::{Json, Kind};
@@ -23,22 +23,22 @@ use crate::keys::tests::insert;
 
 const MENU: &str = "kb:v+verbatim";
 
-/// Core's gestures but the menu's, as before Core had its command.
-fn without_menu() -> GestureMap {
-    let gestures = hook_gestures(&verbatim_config::Settings::default());
+/// Core's rules but for the menu's gesture, as before Core had its command.
+fn without_menu() -> HookRules {
+    let HookRules { config, gestures } = hook_rules(&verbatim_config::Settings::default());
     let kept = gestures
         .iter()
         .filter(|(gesture, _)| gesture.as_str() != MENU);
-    kept.map(|(gesture, key_use)| (gesture.clone(), key_use))
-        .collect()
+    let gestures = kept.map(|(gesture, key_use)| (gesture.clone(), key_use));
+    HookRules {
+        config,
+        gestures: gestures.collect(),
+    }
 }
 
-/// Writes the line of a table of `gestures`, as Core's shell does.
-fn table(recorder: &'static Recorder, generation: TableGeneration, gestures: GestureMap) {
-    let table = HookTable {
-        generation,
-        gestures,
-    };
+/// Writes the line of a table of `rules`, as Core's shell does.
+fn table(recorder: &'static Recorder, generation: TableGeneration, rules: HookRules) {
+    let table = HookTable { generation, rules };
     recorder.send(Route::CoreToHook, serde_json::json!({ "HookTable": table }));
 }
 
@@ -66,11 +66,11 @@ fn insert_and_v(recorder: &'static Recorder, generation: u32, swallowed: bool) {
 /// is applied and every recorded key decided.
 fn replayed(
     write: impl FnOnce(&'static Recorder) + Send,
-    then: Option<GestureMap>,
+    then: Option<HookRules>,
 ) -> (Core, Rc<RefCell<Judge>>) {
     let (mut core, judge) = running_from(true, write);
-    if let Some(gestures) = then {
-        let effect = Effect::KeyTable(gestures);
+    if let Some(rules) = then {
+        let effect = Effect::KeyTable(Box::new(rules));
         let mut inline = Vec::new();
         let applied = core.shell.apply(effect, Time(0), &core.turns, &mut inline);
         assert!(applied.is_ok() && inline.is_empty());
@@ -112,6 +112,62 @@ fn a_recording_from_before_a_command_replays_with_a_note_naming_it() {
     let named = "table 1 of the hook's keys differs from the recorded one: \
                  kb:v+verbatim added, swallowed, for Gui(ShowGui)";
     assert!(note.ends_with(named), "{note}");
+}
+
+/// A recorded table that lacks a field of the configuration, or all of it, or has one
+/// of another value, replays with no miss and a note that names each such field, while
+/// no key is decided otherwise.
+#[test]
+fn a_recorded_configuration_that_differs_is_a_note_naming_it() {
+    const ENTER: &str = "interrupt_for_enter";
+    let settings = verbatim_config::Settings::default();
+    let table = HookTable::first(hook_rules(&settings));
+    let whole = serde_json::json!({ "HookTable": table });
+    let edited = |edit: fn(&mut serde_json::Map<String, serde_json::Value>)| {
+        let mut line = whole.clone();
+        edit(line["HookTable"].as_object_mut().unwrap());
+        line
+    };
+    for (line, says) in [
+        (
+            edited(|table| table["config"][ENTER] = false.into()),
+            "config interrupt_for_enter changed, false to true",
+        ),
+        (
+            edited(|table| drop(table["config"].as_object_mut().unwrap().remove(ENTER))),
+            "config interrupt_for_enter not recorded, now true",
+        ),
+        (
+            edited(|table| table["config"]["gone"] = 1.into()),
+            "config gone removed, 1",
+        ),
+        (
+            edited(|table| drop(table.remove("config"))),
+            "config interrupt_for_characters not recorded, now true; \
+             config interrupt_for_enter not recorded, now true; \
+             config keys not recorded, now \
+             {\"caps_lock\":false,\"insert\":true,\"numpad_insert\":true}; \
+             config multi_press_timeout_us not recorded, now 500000; \
+             config share_modifier not recorded, now false",
+        ),
+    ] {
+        let write = |recorder: &'static Recorder| {
+            recorder.send(Route::CoreToHook, line);
+            insert_and_v(recorder, 1, true);
+        };
+        let (_core, judge) = replayed(write, None);
+        let judge = judge.borrow();
+        assert!(
+            judge.misses.is_empty() && judge.departures.is_empty(),
+            "{judge:?}"
+        );
+        let [note @ Note::Table(..)] = judge.notes.as_slice() else {
+            panic!("one table's note: {judge:?}");
+        };
+        let note = note.to_string();
+        let whole = format!("differs from the recorded one: {says}");
+        assert!(note.ends_with(&whole), "{note}");
+    }
 }
 
 /// The same recording fails where it presses the key of the command it lacks,
@@ -199,8 +255,10 @@ fn a_table_on_one_side_alone_is_a_miss() {
 /// An empty table is noted with every gesture of the recorded one as removed.
 #[test]
 fn an_empty_table_is_noted_as_every_gesture_removed() {
-    let line =
-        |gestures| serde_json::json!({ "HookTable": HookTable::first(gestures) }).to_string();
+    let line = |gestures| {
+        let table = HookTable::first(HookRules::of_test(gestures));
+        serde_json::json!({ "HookTable": table }).to_string()
+    };
     let recorded = GestureMap::of(&[("kb:a", KeyUse::Held), ("kb:b", KeyUse::Swallowed)]);
     let compared = crate::tables::compared(&line(GestureMap::of(&[])), &line(recorded));
     let crate::tables::Other::Table(differs) = compared else {

@@ -3,20 +3,20 @@
 
 use std::time::Duration;
 
+use serde::{Serialize, Serializer};
+#[cfg(any(test, feature = "fixtures"))]
+use verbatim_model::KeyboardLayout;
 use verbatim_model::{
-    CoreResponsiveness, FocusTextKind, GestureId, HookForeground, KeyboardLayout, ModifierKeys,
-    WindowHandle,
+    CoreResponsiveness, FocusTextKind, GestureId, HookForeground, ModifierKeys, WindowHandle,
 };
 
-use super::VK_RETURN;
+use super::{VK_CAPITAL, VK_INSERT, VK_RETURN};
 use crate::{KeyEvent, ToggleKey};
 
-/// The default multi-press timeout, matching NVDA's default (500 ms).
-pub const DEFAULT_MULTI_PRESS_TIMEOUT: Duration = Duration::from_millis(500);
-
-/// Which physical keys act as the Verbatim modifier, plus the multi-press
-/// timeout that governs the double-tap passthrough.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What the settings say of how keys are judged: which physical keys act as the
+/// Verbatim modifier, how soon a second tap of one passes it on, and what typing does
+/// to speech. It is part of [`HookRules`](crate::HookRules), which Core makes whole.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct DecisionConfig {
     /// The keys that act as the Verbatim modifier.
     pub keys: ModifierKeys,
@@ -24,6 +24,7 @@ pub struct DecisionConfig {
     pub share_modifier: bool,
     /// How quickly a lone Verbatim-modifier tap must be repeated to pass the
     /// key through to the operating system (double-tap passthrough).
+    #[serde(rename = "multi_press_timeout_us", serialize_with = "in_microseconds")]
     pub multi_press_timeout: Duration,
     /// NVDA's "Speech interrupt for typed characters": when false, a typed
     /// character and Shift leave speech alone.
@@ -33,12 +34,26 @@ pub struct DecisionConfig {
     pub interrupt_for_enter: bool,
 }
 
-impl Default for DecisionConfig {
-    fn default() -> Self {
+fn in_microseconds<S: Serializer>(time: &Duration, to: S) -> Result<S::Ok, S::Error> {
+    time.as_micros().serialize(to)
+}
+
+impl DecisionConfig {
+    /// Whether the given key is configured to act as the Verbatim modifier.
+    pub(super) fn is_verbatim_modifier(&self, vk: u16, extended: bool) -> bool {
+        (self.keys.caps_lock() && vk == VK_CAPITAL)
+            || (self.keys.insert() && vk == VK_INSERT && extended)
+            || (self.keys.numpad_insert() && vk == VK_INSERT && !extended)
+    }
+
+    /// That of NVDA's defaults in the desktop layout, for a test.
+    #[cfg(any(test, feature = "fixtures"))]
+    #[must_use]
+    pub fn of_test() -> Self {
         Self {
             keys: ModifierKeys::of_layout(KeyboardLayout::Desktop),
             share_modifier: false,
-            multi_press_timeout: DEFAULT_MULTI_PRESS_TIMEOUT,
+            multi_press_timeout: Duration::from_millis(500),
             interrupt_for_characters: true,
             interrupt_for_enter: true,
         }

@@ -7,7 +7,7 @@ use std::convert::Infallible;
 
 use verbatim_config::dialog::{ChangeNumber, ToDialog};
 use verbatim_core_rewrite::Exit;
-use verbatim_core_rewrite::commands::hook_gestures;
+use verbatim_core_rewrite::commands::hook_rules;
 use verbatim_core_rewrite::commands::{Refused, Resolved};
 use verbatim_core_rewrite::{
     ChildKind, DumpAnswer, Effect, Idleness, Input, Integrity, KeySpeech, LaunchTicket, Peer,
@@ -84,8 +84,8 @@ impl Wiring {
     fn new() -> Self {
         Self {
             machine: TestMachine::new(
-                DecisionConfig::default(),
-                hook_gestures(&verbatim_config::Settings::default()),
+                DecisionConfig::of_test(),
+                hook_rules(&verbatim_config::Settings::default()).gestures,
             ),
             reducer: Reducer::new(Time(1_000), ReducerStart::of_test()),
             last_key: KeySeq::NONE_YET,
@@ -665,8 +665,8 @@ fn a_caret_key_in_an_edit_field_core_committed_is_held() {
         HoldPermit::for_window(view, published.window, 0x28, || Ok::<_, Infallible>(false)).unwrap()
     });
     let mut machine = TestMachine::new(
-        DecisionConfig::default(),
-        hook_gestures(&verbatim_config::Settings::default()),
+        DecisionConfig::of_test(),
+        hook_rules(&verbatim_config::Settings::default()).gestures,
     );
     let down = KeyInput {
         permit,

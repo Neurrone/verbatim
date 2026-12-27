@@ -455,7 +455,7 @@ fn a_command_run_again_within_the_timeout_is_counted() {
 fn typed(keys: &[(u16, bool)]) -> Did {
     let gesture = GestureId::parse("kb:t+verbatim").expect("a gesture");
     let mut machine = TestMachine::new(
-        DecisionConfig::default(),
+        DecisionConfig::of_test(),
         GestureMap::from_iter([(gesture, KeyUse::Swallowed)]),
     );
     let mut rig = Rig::new();
@@ -794,6 +794,48 @@ pub(super) static LAYOUTS: std::sync::LazyLock<[SettingsFile; 2]> =
         })
     });
 
+/// Each field of the hook's configuration is a setting's: a change of that setting
+/// alone changes that field, and no field is left over.
+#[test]
+fn each_field_of_the_hooks_configuration_is_a_settings() {
+    type Change = fn(&mut SettingsFile);
+    let config = |file: &SettingsFile| {
+        let rules = crate::machinery::commands::hook_rules(file);
+        let config = serde_json::to_value(rules.config).unwrap();
+        config.as_object().unwrap().clone()
+    };
+    let changes: [(&str, Change); 5] = [
+        ("keys", |file| {
+            let caps_lock = verbatim_model::ModifierKeys::new(true, false, false).unwrap();
+            file.verbatim_keys.keys = verbatim_settings::KeysChoice::Chosen(caps_lock);
+        }),
+        ("share_modifier", |file| {
+            file.verbatim_keys.share_modifier = true;
+        }),
+        ("multi_press_timeout_us", |file| {
+            file.keyboard.multi_press_timeout_ms = verbatim_settings::MultiPressMs::new(900);
+        }),
+        ("interrupt_for_characters", |file| {
+            file.keyboard.speech_interrupt_for_characters = false;
+        }),
+        ("interrupt_for_enter", |file| {
+            file.keyboard.speech_interrupt_for_enter = false;
+        }),
+    ];
+    let before = config(&SettingsFile::default());
+    let mut fields = std::collections::BTreeSet::new();
+    for (field, change) in changes {
+        let mut file = SettingsFile::default();
+        change(&mut file);
+        let after = config(&file);
+        let changed = before.keys().filter(|name| before[*name] != after[*name]);
+        assert_eq!(changed.collect::<Vec<_>>(), [field]);
+        fields.insert(field);
+    }
+    let all: std::collections::BTreeSet<_> = before.keys().map(String::as_str).collect();
+    assert_eq!(fields, all);
+}
+
 /// In each keyboard layout every command's gesture has the use its command
 /// states, so no gesture has two; the hook's table holds those and no other,
 /// and swallows no key of an edit field's; and keys the old product had
@@ -806,7 +848,7 @@ fn the_hooks_gestures_are_every_commands_each_with_one_use() {
 }
 
 fn one_use_each(file: &SettingsFile) {
-    let hooked = crate::machinery::commands::hook_gestures(file);
+    let hooked = crate::machinery::commands::hook_rules(file).gestures;
     let mut every = std::collections::BTreeSet::new();
     for command in features::COMMANDS.iter().flat_map(|feature| feature.iter()) {
         for raw in command.gestures(file) {
@@ -898,7 +940,7 @@ fn a_gesture_of_one_layout_is_none_in_the_other() {
     ];
     for (own, file) in LAYOUTS.iter().enumerate() {
         let rig = Rig::starting_from(file.clone());
-        let hooked = crate::machinery::commands::hook_gestures(file);
+        let hooked = crate::machinery::commands::hook_rules(file).gestures;
         for (at, raw) in keys.into_iter().enumerate() {
             let resolved = crate::commands::resolve(&rig.reducer.core(), &gesture(raw));
             let (runs, hooks) = match resolved {

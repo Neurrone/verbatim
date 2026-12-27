@@ -11,7 +11,7 @@ use verbatim_core_rewrite::{ChildKind, Effect, LaunchTicket};
 use verbatim_core_shell_logic::act::Act;
 use verbatim_core_shell_logic::inbox::{Item, Waking};
 use verbatim_core_shell_logic::serve::{Shell, Taken};
-use verbatim_input::{GestureMap, HookTable, KeyUse, TableGeneration, ToHook};
+use verbatim_input::{GestureMap, HookRules, HookTable, KeyUse, TableGeneration, ToHook};
 use verbatim_model::{FocusTextKind, HookForeground, Pid, WindowHandle};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{NonEmpty, PeerGeneration, ProcessRun, RequestNumber, Time};
@@ -65,7 +65,7 @@ fn view(focus_text: FocusTextKind) -> Act {
 fn table(gestures: &[(&str, KeyUse)]) -> Act {
     Act::Hook(ToHook::HookTable(HookTable {
         generation: TableGeneration::FIRST.next(),
-        gestures: GestureMap::of(gestures),
+        rules: HookRules::of_test(GestureMap::of(gestures)),
     }))
 }
 
@@ -75,7 +75,7 @@ fn does(core: &mut Core, act: Act) {
         Act::Launch { generation, kind } => Effect::Launch(LaunchTicket::fixture(generation), kind),
         Act::EndChild { generation, why } => Effect::EndChild(generation, why),
         Act::Watch(run) => Effect::Watch(NonEmpty::of(run, [])),
-        Act::Hook(ToHook::HookTable(table)) => Effect::KeyTable(table.gestures),
+        Act::Hook(ToHook::HookTable(table)) => Effect::KeyTable(Box::new(table.rules)),
         Act::Hook(ToHook::HookView(view)) => {
             return Shell::publish(&mut core.shell, view, &core.turns);
         }
@@ -191,7 +191,7 @@ fn each_table_is_numbered_after_the_last() {
     let tables = [second, second.next()].map(|generation| {
         Act::Hook(ToHook::HookTable(HookTable {
             generation,
-            gestures: GestureMap::of(&[]),
+            rules: HookRules::of_test(GestureMap::of(&[])),
         }))
     });
     assert_eq!(listed(&tables, &tables), (0, 0, false));

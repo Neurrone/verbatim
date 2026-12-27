@@ -216,7 +216,7 @@ pub enum Effect {
     ///   that it numbers its next table after that one.
     // TODO(port): sent when extensions or the user's map change the commands,
     // and when a command changes the keyboard layout (docs/roadmap/keys.md).
-    KeyTable(verbatim_input::GestureMap),
+    KeyTable(Box<verbatim_input::HookRules>),
     /// Save the settings file.
     Save {
         /// All of it, as it is to be.

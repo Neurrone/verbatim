@@ -13,7 +13,7 @@ mod binding;
 use std::time::Duration;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use verbatim_input::{GestureMap, KeyUse};
+use verbatim_input::{DecisionConfig, GestureMap, HookRules, KeyUse};
 use verbatim_model::{GestureId, KeyboardLayout};
 use verbatim_protocol::peer::Time;
 use verbatim_settings::Settings as SettingsFile;
@@ -152,12 +152,28 @@ impl Command {
     }
 }
 
+/// What the hook judges keys by, whole, as `settings` say: the one place it is made,
+/// so that what Core does with a key and what the hook does come of one file.
+#[must_use]
+pub fn hook_rules(settings: &SettingsFile) -> HookRules {
+    let (keyboard, modifier) = (&settings.keyboard, &settings.verbatim_keys);
+    HookRules {
+        config: DecisionConfig {
+            keys: modifier.keys.in_layout(keyboard.layout),
+            share_modifier: modifier.share_modifier,
+            multi_press_timeout: keyboard.multi_press_timeout(),
+            interrupt_for_characters: keyboard.speech_interrupt_for_characters,
+            interrupt_for_enter: keyboard.speech_interrupt_for_enter,
+        },
+        gestures: hook_gestures(settings),
+    }
+}
+
 /// The hook's gestures: every command's in the keyboard layout `settings`
 /// choose, with the use the command states, so that the hook acts on no key
 /// Core has no command for. Tests over every command check, in each layout,
 /// that each gesture parses and has one use, and that none means two commands.
-#[must_use]
-pub fn hook_gestures(settings: &SettingsFile) -> GestureMap {
+fn hook_gestures(settings: &SettingsFile) -> GestureMap {
     let commands = features::COMMANDS.iter().flat_map(|layer| layer.iter());
     let gestures = commands.flat_map(|command| {
         let parsed = command.gestures(settings).map(GestureId::parse);

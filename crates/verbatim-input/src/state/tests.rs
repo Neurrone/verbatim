@@ -100,7 +100,7 @@ fn machine(config: DecisionConfig, ids: &[&str]) -> TestMachine {
 fn caps_config() -> DecisionConfig {
     DecisionConfig {
         keys: ModifierKeys::of_layout(KeyboardLayout::Laptop),
-        ..DecisionConfig::default()
+        ..DecisionConfig::of_test()
     }
 }
 

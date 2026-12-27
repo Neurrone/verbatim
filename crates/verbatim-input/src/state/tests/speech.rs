@@ -81,7 +81,7 @@ fn every_key_press_cancels_speech_bound_or_not() {
 fn with_the_typed_character_interrupt_off_typing_and_shift_leave_speech_alone() {
     let config = DecisionConfig {
         interrupt_for_characters: false,
-        ..DecisionConfig::default()
+        ..DecisionConfig::of_test()
     };
     let mut m = machine(config, &[]);
     let t = START;
@@ -137,7 +137,7 @@ fn with_the_typed_character_interrupt_off_typing_and_shift_leave_speech_alone() 
 fn with_the_enter_interrupt_off_enter_leaves_speech_alone() {
     let config = DecisionConfig {
         interrupt_for_enter: false,
-        ..DecisionConfig::default()
+        ..DecisionConfig::of_test()
     };
     let mut m = machine(config, &[]);
     let t = START;
@@ -154,7 +154,7 @@ fn with_the_enter_interrupt_off_enter_leaves_speech_alone() {
 
 #[test]
 fn with_num_lock_on_numpad_plus_types_its_character() {
-    let mut m = machine(DecisionConfig::default(), &["kb:numpadplus"]);
+    let mut m = machine(DecisionConfig::of_test(), &["kb:numpadplus"]);
     let t = START;
     let plus = 0x6B;
     assert_eq!(
@@ -197,7 +197,7 @@ fn an_observed_gesture_passes_and_is_reported() {
         ("kb:v+verbatim", KeyUse::Swallowed),
         ("kb:leftarrow", KeyUse::Observed),
     ]);
-    let mut m = TestMachine::new(DecisionConfig::default(), map);
+    let mut m = TestMachine::new(DecisionConfig::of_test(), map);
     let t = START;
     let left = 0x25;
     let decision = m.on_key(key(down(left, true), t));
@@ -227,7 +227,7 @@ fn an_observed_gesture_passes_and_is_reported() {
 
 #[test]
 fn shift_alone_toggles_pause_once_per_press() {
-    let mut m = machine(DecisionConfig::default(), &[]);
+    let mut m = machine(DecisionConfig::of_test(), &[]);
     let t = START;
     let left_shift = 0xA0;
     assert_eq!(

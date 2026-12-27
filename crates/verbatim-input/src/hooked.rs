@@ -128,7 +128,7 @@ mod tests {
     /// What Core is told of a Left Control press and its release, sent by
     /// `source`, as the hook decides them with no hook view.
     fn control_tap(source: KeySource) -> Vec<Option<HookedKey>> {
-        let mut machine = TestMachine::new(DecisionConfig::default(), GestureMap::of(&[]));
+        let mut machine = TestMachine::new(DecisionConfig::of_test(), GestureMap::of(&[]));
         [true, false]
             .into_iter()
             .map(|pressed| {

@@ -174,10 +174,10 @@ impl Core {
             From::Start => {
                 world.borrow_mut().from_start(thread);
                 let before = ReplayedTurns(Turns(Rc::clone(&world)));
-                let (config, first) = KeysStart::new(&started.settings).tell(&before);
+                let first = KeysStart::new(&started.settings).tell(&before);
                 let recorded = tables::recorded(world.borrow().process(), first.generation);
                 let tables = (first, recorded.unwrap_or_default());
-                let decider = KeyDecider::new(config);
+                let decider = KeyDecider::fresh();
                 let hook = (started.frequency, started.profile == Profile::Debug);
                 Hook::Decided(Box::new(Keys::over(decider, tables, hook)))
             }

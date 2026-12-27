@@ -1,8 +1,9 @@
 //! What the hook does with the keys: [`GestureMap`], the use of each gesture
-//! that has one, [`HookTable`], one such map with its generation, and
+//! that has one, [`HookRules`], one such map with the configuration keys are judged
+//! by, [`HookTable`], the rules with their generation, and
 //! [`ToHook`], what Core tells the hook in its turns, and the line of the table
-//! it is installed with. Core makes every table from its commands, each of which
-//! states its keys' use, and the hook decides each key whole with the table in
+//! it is installed with. Core makes every table from its settings and its commands,
+//! each of which states its keys' use, and the hook decides each key whole with the table in
 //! force as the key came. A gesture with no use is no command's, and its key
 //! passes.
 
@@ -12,6 +13,8 @@ use std::num::NonZeroU32;
 
 use serde::{Deserialize, Serialize};
 use verbatim_model::{GestureId, HookForeground};
+
+use crate::state::DecisionConfig;
 
 /// What the hook does with the key of a gesture that has a use. The Verbatim
 /// modifier's own transitions are the decision machine's to swallow, and no
@@ -122,23 +125,46 @@ impl fmt::Display for TableGeneration {
     }
 }
 
-/// A table the hook decides keys with. Its line in a recording is this,
-/// whole.
+/// What the hook judges keys by. Core makes it whole from its settings, in one place
+/// (`hook_rules` in `verbatim-core-rewrite`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct HookTable {
-    /// Which of Core's tables it is.
-    pub generation: TableGeneration,
+pub struct HookRules {
+    /// What the settings say of how keys are judged.
+    pub config: DecisionConfig,
     /// The gestures it acts on.
     pub gestures: GestureMap,
 }
 
-impl HookTable {
-    /// The one the hook is installed with, acting on `gestures`.
+#[cfg(any(test, feature = "fixtures"))]
+impl HookRules {
+    /// `gestures` with a test's configuration ([`DecisionConfig::of_test`]).
     #[must_use]
-    pub const fn first(gestures: GestureMap) -> Self {
+    pub fn of_test(gestures: GestureMap) -> Self {
+        Self {
+            config: DecisionConfig::of_test(),
+            gestures,
+        }
+    }
+}
+
+/// A table the hook decides keys with: the rules with their number. Its line in a
+/// recording is this, whole.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct HookTable {
+    /// Which of Core's tables it is.
+    pub generation: TableGeneration,
+    /// What it decides them by.
+    #[serde(flatten)]
+    pub rules: HookRules,
+}
+
+impl HookTable {
+    /// The one the hook is installed with, deciding by `rules`.
+    #[must_use]
+    pub const fn first(rules: HookRules) -> Self {
         Self {
             generation: TableGeneration::FIRST,
-            gestures,
+            rules,
         }
     }
 }
@@ -182,17 +208,17 @@ mod tests {
     /// words.
     #[test]
     fn a_table_is_written_whole_in_words() {
-        let table = HookTable::first(GestureMap::of(&[
+        let table = HookTable::first(HookRules::of_test(GestureMap::of(&[
             ("kb:a", KeyUse::Swallowed),
             ("kb:b", KeyUse::Held),
             ("kb:c", KeyUse::HeldOnly),
             ("kb:d", KeyUse::Observed),
-        ]));
+        ])));
         assert_eq!(
             serde_json::to_string(&table).unwrap(),
-            r#"{"generation":1,"gestures":{"kb:a":"swallowed","kb:b":"held","kb:c":"held only","kb:d":"observed"}}"#
+            r#"{"generation":1,"config":{"keys":{"caps_lock":false,"insert":true,"numpad_insert":true},"share_modifier":false,"multi_press_timeout_us":500000,"interrupt_for_characters":true,"interrupt_for_enter":true},"gestures":{"kb:a":"swallowed","kb:b":"held","kb:c":"held only","kb:d":"observed"}}"#
         );
-        for (gesture, key_use) in table.gestures.iter() {
+        for (gesture, key_use) in table.rules.gestures.iter() {
             let written = serde_json::to_value(key_use).unwrap();
             assert_eq!(written, key_use.to_string(), "{gesture:?}");
         }

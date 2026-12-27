@@ -1,6 +1,6 @@
 //! The shell's tests: its ends, its pipes' failures, and the programs it watches.
 
-use verbatim_core_rewrite::{Input, commands::hook_gestures};
+use verbatim_core_rewrite::{Input, commands::hook_rules};
 use verbatim_live::core_shell::door::launch::OutpostOptions;
 use verbatim_live::core_shell::door::link::{PipeWriter, RootPort};
 use verbatim_model::Pid;
@@ -637,8 +637,8 @@ fn puts_tables_in_force<D: super::devices::Devices>(mut shell: CoreShell<System,
     for _ in 0..2 {
         assert_eq!(shell.devices.table_generation(), expected);
         expected = expected.next();
-        let gestures = hook_gestures(&verbatim_config::Settings::default());
-        let table = verbatim_core_rewrite::Effect::KeyTable(gestures);
+        let rules = hook_rules(&verbatim_config::Settings::default());
+        let table = verbatim_core_rewrite::Effect::KeyTable(Box::new(rules));
         let now = verbatim_protocol::peer::Time(0);
         let applied = crate::tests::started(shell.recorder, |turn| {
             let mut inline = Vec::new();

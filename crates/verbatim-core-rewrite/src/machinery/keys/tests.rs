@@ -241,7 +241,7 @@ struct Hook {
 impl Hook {
     fn new(map: GestureMap) -> Self {
         Self {
-            machine: TestMachine::new(DecisionConfig::default(), map),
+            machine: TestMachine::new(DecisionConfig::of_test(), map),
             reducer: Reducer::new(Time(1_000), ReducerStart::of_test()),
             last: KeySeq::NONE_YET,
         }
@@ -308,9 +308,9 @@ const fn stroke_at(event: KeyEvent, place: u32) -> Stroke {
 /// key, the release told without a press.
 #[test]
 fn a_held_key_and_one_deferred_behind_it_reach_core_in_the_hooks_order() {
-    let mut hook = Hook::new(crate::machinery::commands::hook_gestures(
-        &verbatim_settings::Settings::default(),
-    ));
+    let mut hook = Hook::new(
+        crate::machinery::commands::hook_rules(&verbatim_settings::Settings::default()).gestures,
+    );
     let hold = HoldPermit::HoldAndDefer;
     let down = event(0x28, true, true);
     let (inputs, place) = hook.key(input(down, hold, false));
@@ -423,9 +423,9 @@ fn a_masked_gesture_reaches_core_with_its_mask_behind_it() {
 /// it as NVDA's gesture send does.
 #[test]
 fn a_held_key_names_its_modifiers_since_a_release_can_pass_around_core() {
-    let mut hook = Hook::new(crate::machinery::commands::hook_gestures(
-        &verbatim_settings::Settings::default(),
-    ));
+    let mut hook = Hook::new(
+        crate::machinery::commands::hook_rules(&verbatim_settings::Settings::default()).gestures,
+    );
     let hold = |event| input(event, HoldPermit::HoldAndDefer, false);
     let control = |pressed| event(0xA2, false, pressed);
     let (_, place) = hook.key(hold(control(true)));

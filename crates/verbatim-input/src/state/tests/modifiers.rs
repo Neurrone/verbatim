@@ -24,7 +24,7 @@ fn switched(m: &mut TestMachine, switches: u32, left: bool) {
 /// reaches the application and lets it go.
 #[test]
 fn a_switch_keeps_the_alt_physically_down() {
-    let mut m = machine(DecisionConfig::default(), &[]);
+    let mut m = machine(DecisionConfig::of_test(), &[]);
     let t = START;
     assert_eq!(
         m.on_key(key(down(ALT, false), t)),
@@ -244,7 +244,7 @@ fn triple_tap_second_passes_and_third_is_modifier() {
 fn extended_insert_acts_as_modifier() {
     // The modifier always names itself `verbatim` in the gesture, whether
     // caps lock, insert, or numpad insert is the physical key.
-    let mut m = machine(DecisionConfig::default(), &["kb:v+verbatim"]);
+    let mut m = machine(DecisionConfig::of_test(), &["kb:v+verbatim"]);
     let t = START;
     assert_eq!(
         m.on_key(key(down(INSERT, true), t)),
@@ -270,7 +270,7 @@ fn extended_insert_acts_as_modifier() {
 
 #[test]
 fn numpad_insert_acts_as_modifier_and_is_distinct() {
-    let mut m = machine(DecisionConfig::default(), &["kb:v+verbatim"]);
+    let mut m = machine(DecisionConfig::of_test(), &["kb:v+verbatim"]);
     let t = START;
     // Non-extended insert is the numpad insert.
     assert_eq!(
@@ -296,7 +296,7 @@ fn numpad_insert_acts_as_modifier_and_is_distinct() {
     // modifier, the numpad Insert passes and V is an ordinary key.
     let config = DecisionConfig {
         keys: ModifierKeys::new(false, true, false).unwrap(),
-        ..DecisionConfig::default()
+        ..DecisionConfig::of_test()
     };
     let mut m = machine(config, &["kb:v+verbatim"]);
     assert_eq!(
@@ -323,7 +323,7 @@ fn numpad_insert_acts_as_modifier_and_is_distinct() {
 fn insert_disabled_when_only_numpad_configured() {
     let config = DecisionConfig {
         keys: ModifierKeys::new(false, false, true).unwrap(),
-        ..DecisionConfig::default()
+        ..DecisionConfig::of_test()
     };
     let mut m = machine(config, &["kb:v+verbatim"]);
     let t = START;

@@ -15,8 +15,7 @@ use verbatim_model::{CoreReading, HookForeground, KeySeq, WindowHandle};
 
 use crate::extra::{FAULT_TAG, passed_on_sequence, source_of};
 use crate::state::{
-    ActName, Decision, DecisionConfig, DecisionMachine, HoldPermit, KeyInput, KeySource,
-    KeySpeechEffect, Verdict,
+    ActName, Decision, DecisionMachine, HoldPermit, KeyInput, KeySource, KeySpeechEffect, Verdict,
 };
 use crate::{HookTable, HookedKey, KeyDecision, KeyEvent, TableGeneration};
 
@@ -308,12 +307,11 @@ pub struct KeyDecider {
 }
 
 impl KeyDecider {
-    /// A decider with nothing held and no key numbered, configured by
-    /// `config`.
+    /// A decider with nothing held and no key numbered.
     #[must_use]
-    pub fn new(config: DecisionConfig) -> Self {
+    pub const fn fresh() -> Self {
         Self {
-            machine: DecisionMachine::new(config),
+            machine: DecisionMachine::fresh(),
             last: KeySeq::NONE_YET,
         }
     }
@@ -377,7 +375,7 @@ impl KeyDecider {
             may_mask: view.is_some_and(|view| view.holds_keys),
             core: core.responsiveness(reads.frequency()),
         };
-        let decision = self.machine.on_key(input, &table.gestures);
+        let decision = self.machine.on_key(input, &table.rules);
         if event.pressed {
             self.last = KeySeq::after(self.last);
         }

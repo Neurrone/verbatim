@@ -341,7 +341,7 @@ fn a_key_pressed_with_a_modifier_pressed_in_say_all_is_stamped_in_it() {
 fn shared_modifier(rig: &Rig) -> Resolved {
     let config = DecisionConfig {
         share_modifier: true,
-        ..DecisionConfig::default()
+        ..DecisionConfig::of_test()
     };
     let event = KeyEvent {
         vk: 0x2D,

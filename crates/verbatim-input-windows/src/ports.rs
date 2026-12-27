@@ -582,7 +582,7 @@ mod tests {
     /// no hook view: its cut, then the key.
     fn down_arrow(ports: &mut KeyPorts, key: KeySeq) {
         let mut machine = TestMachine::new(
-            verbatim_input::state::DecisionConfig::default(),
+            verbatim_input::state::DecisionConfig::of_test(),
             GestureMap::of(&[("kb:downarrow", KeyUse::Held)]),
         );
         let event = KeyEvent::new(0x28, true, true).scanned(0x50);

@@ -8,7 +8,6 @@
 use std::sync::Arc;
 
 pub use verbatim_core_shell_logic::start::KeysStart;
-use verbatim_input::DecisionConfig;
 use verbatim_input_windows::{ForegroundView, InputHook, KeyPorts, KeyRecords, TableInForce};
 use verbatim_live::core_shell::door::guardian::StampReader;
 use verbatim_live::core_shell::door::link::Poster;
@@ -33,13 +32,11 @@ use crate::speech::reducing::ForSpeech;
 ///
 /// The error of a hook that could not be installed.
 pub fn start(
-    config: DecisionConfig,
     (core, speech): (Poster<ToCore>, Poster<ForSpeech>),
     (table, view, stamp): (Arc<TableInForce>, Arc<ForegroundView>, StampReader),
     recorder: &'static Recorder,
 ) -> std::io::Result<(InputHook, Option<KeyRecords>)> {
     InputHook::start_recorded(
-        config,
         (
             (KeyPorts::to_core(core, speech), table, view, stamp),
             crate::core_exit::restart,

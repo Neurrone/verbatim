@@ -82,7 +82,7 @@ fn a_root_part_is_written_at_half_the_window_at_a_quiet_turn_alone() {
         &mut shell.devices,
         verbatim_input::ToHook::HookTable(verbatim_input::HookTable {
             generation: verbatim_input::TableGeneration::FIRST.next(),
-            gestures: verbatim_core_rewrite::commands::hook_gestures(
+            rules: verbatim_core_rewrite::commands::hook_rules(
                 &verbatim_config::Settings::default(),
             ),
         }),

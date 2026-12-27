@@ -64,7 +64,7 @@ fn masked(id: &str, mask: Option<(u32, u32)>) -> Decision {
 /// masked in its turn.
 #[test]
 fn a_gesture_with_alt_down_is_masked_and_alts_release_waits_behind_it() {
-    let mut m = machine(DecisionConfig::default(), &["kb:verbatim+alt+home"]);
+    let mut m = machine(DecisionConfig::of_test(), &["kb:verbatim+alt+home"]);
     let none = HoldPermit::None;
     let defer = HoldPermit::Defer;
     let mut t = START;
@@ -168,7 +168,7 @@ fn only_alt_a_windows_key_or_control_and_shift_together_are_masked() {
         ),
     ];
     for (keys, last) in cases {
-        let mut m = machine(DecisionConfig::default(), &ids);
+        let mut m = machine(DecisionConfig::of_test(), &ids);
         let (before, _) = keys.split_at(keys.len() - 1);
         let mut expected: Vec<_> = before.iter().map(|&(vk, _)| held_before(vk)).collect();
         expected.push(last);
@@ -185,7 +185,7 @@ fn only_alt_a_windows_key_or_control_and_shift_together_are_masked() {
 #[test]
 fn a_modifier_whose_press_was_swallowed_is_not_masked() {
     let mut m = machine(
-        DecisionConfig::default(),
+        DecisionConfig::of_test(),
         &["kb:verbatim+leftalt", "kb:verbatim+alt+home"],
     );
     let cancel = Some(KeySpeechEffect::Cancel);
@@ -206,7 +206,7 @@ fn a_modifier_whose_press_was_swallowed_is_not_masked() {
         ]
     );
     let mut m = machine(
-        DecisionConfig::default(),
+        DecisionConfig::of_test(),
         &["kb:verbatim+leftcontrol", "kb:verbatim+control+shift+x"],
     );
     let decisions: Vec<Decision> = [
@@ -242,7 +242,7 @@ fn a_modifier_whose_press_was_swallowed_is_not_masked() {
 /// for Verbatim's own key, a gesture gets no mask.
 #[test]
 fn auto_repeat_is_masked_and_no_mask_without_the_view_or_for_own_keys() {
-    let mut m = machine(DecisionConfig::default(), &["kb:verbatim+alt+home"]);
+    let mut m = machine(DecisionConfig::of_test(), &["kb:verbatim+alt+home"]);
     assert_eq!(
         presses(&mut m, &[(ALT, false), (INSERT, true), (HOME, true)]),
         [
@@ -263,7 +263,7 @@ fn auto_repeat_is_masked_and_no_mask_without_the_view_or_for_own_keys() {
             false
         )
     );
-    let mut m = machine(DecisionConfig::default(), &["kb:verbatim+alt+home"]);
+    let mut m = machine(DecisionConfig::of_test(), &["kb:verbatim+alt+home"]);
     let alt = passes(PressReport::Translated);
     for (event, act) in [
         (down(ALT, false), alt),

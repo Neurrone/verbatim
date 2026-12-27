@@ -287,7 +287,7 @@ fn a_gesture_held_only_is_observed_only_when_held() {
         ("kb:rightarrow", KeyUse::Held),
         ("kb:enter", KeyUse::HeldOnly),
     ]);
-    let mut m = TestMachine::new(DecisionConfig::default(), map);
+    let mut m = TestMachine::new(DecisionConfig::of_test(), map);
     let t = START;
     let held = m.on_key(with(HOLD, down(ENTER, false), t));
     assert_eq!(

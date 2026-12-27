@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use verbatim_audio::{PassRecorder, SoundClosed};
 use verbatim_config::dialog::ToDialog;
-use verbatim_core_rewrite::commands::hook_gestures;
+use verbatim_core_rewrite::commands::hook_rules;
 use verbatim_gui::MenuHandle;
 use verbatim_input::{HookTable, TableGeneration, ToHook};
 use verbatim_input_windows::{
@@ -269,12 +269,11 @@ impl Attached {
         let speech = Speech::start(speech, inboxes)?;
         let (view, reader) = ForegroundView::new();
         // The table's line first, then the hook, which is given it.
-        let (config, first) = keys.tell(before);
+        let first = keys.tell(before);
         let (table, table_reader) = TableInForce::new(first);
         let hook = match keyboard {
             Keyboard::Hooked => {
                 let (held, records) = crate::keys::start(
-                    config,
                     (core.outside().inbox().clone(), speech.posts()),
                     (table_reader, reader, core_thread),
                     core.recorder(),
@@ -421,7 +420,7 @@ impl Detached {
             menu: Menu::new(menu, inboxes.core.recorder()),
             passes: None,
             view: ForegroundView::new().0,
-            table: TableInForce::new(HookTable::first(hook_gestures(
+            table: TableInForce::new(HookTable::first(hook_rules(
                 &verbatim_config::Settings::default(),
             )))
             .0,

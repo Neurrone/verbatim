@@ -5,7 +5,7 @@
 use std::sync::Mutex;
 
 use verbatim_input::{
-    GestureMap, HookTable, HookedKey, KeySpeechEffect, KeyUse, SpeechPost, ToldSpeech,
+    GestureMap, HookRules, HookTable, HookedKey, KeySpeechEffect, KeyUse, SpeechPost, ToldSpeech,
 };
 use verbatim_model::{FocusTextKind, WindowHandle};
 use verbatim_recording::memory::Memory;
@@ -45,15 +45,15 @@ const ESCAPE: u16 = 0x1B;
 
 /// The gestures of both hooks: Alt+F and Escape bound, Enter held in a field.
 fn table() -> HookTable {
-    HookTable::first(GestureMap::of(&[
+    HookTable::first(HookRules::of_test(GestureMap::of(&[
         ("kb:alt+f", KeyUse::Swallowed),
         ("kb:escape", KeyUse::Swallowed),
         ("kb:enter", KeyUse::HeldOnly),
-    ]))
+    ])))
 }
 
 fn keys() -> KeyDecider {
-    KeyDecider::new(verbatim_input::DecisionConfig::default())
+    KeyDecider::fresh()
 }
 
 /// Core's view of the window in front, a field where keys may be held.

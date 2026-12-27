@@ -32,7 +32,7 @@ fn main() {
 
     use verbatim_input::FromHook;
     use verbatim_input::state::DecisionConfig;
-    use verbatim_input::{HookTable, KeyUse};
+    use verbatim_input::{HookRules, HookTable, KeyUse};
     use verbatim_input_windows::{
         ForegroundView, InputHook, KeyPorts, RecordsHalfFull, TableInForce,
     };
@@ -62,14 +62,16 @@ fn main() {
         ("kb:escape", KeyUse::Observed),
     ]
     .map(|(raw, key_use)| (GestureId::parse(raw).expect("a gesture"), key_use));
-    let first = HookTable::first(gestures.into_iter().collect());
+    let first = HookTable::first(HookRules {
+        config: DecisionConfig::of_test(),
+        gestures: gestures.into_iter().collect(),
+    });
     // The keys are printed on this thread, not the hook's, which must
     // never block; the speech effects go to a port nothing reads.
     let (core, mut taken) = port_queue::<Took>().expect("Core's port");
     let (speech, _speech_taken) =
         port_queue::<Stamped<verbatim_speech::reducer::ToSpeech>>().expect("speech's port");
     let _hook = InputHook::start(
-        DecisionConfig::default(),
         (
             KeyPorts::to_core(core, speech),
             TableInForce::new(first).1,

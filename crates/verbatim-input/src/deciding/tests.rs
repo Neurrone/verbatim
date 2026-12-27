@@ -8,7 +8,8 @@ use verbatim_model::{FocusTextKind, KeyboardLayout, ModifierKeys};
 use super::*;
 use crate::extra::{FAULT_TAG, OWN_INPUT_TAG, passed_on_info};
 use crate::state::Act;
-use crate::{GestureMap, KeyUse};
+use crate::state::DecisionConfig;
+use crate::{GestureMap, HookRules, KeyUse};
 
 const CAPS: u16 = 0x14;
 const ENTER: u16 = 0x0D;
@@ -98,23 +99,25 @@ impl KeyReads for Script {
     }
 }
 
+/// The first table, of `gestures` in the laptop layout, where Caps Lock is a
+/// Verbatim key.
+fn laptop(gestures: GestureMap) -> HookTable {
+    let config = DecisionConfig {
+        keys: ModifierKeys::of_layout(KeyboardLayout::Laptop),
+        ..DecisionConfig::of_test()
+    };
+    HookTable::first(HookRules { config, gestures })
+}
+
 /// A table binding Verbatim+V and Alt+F, holding Right Arrow, and Enter in a
 /// field.
 fn table() -> HookTable {
-    HookTable::first(GestureMap::of(&[
+    laptop(GestureMap::of(&[
         ("kb:v+verbatim", KeyUse::Swallowed),
         ("kb:alt+f", KeyUse::Swallowed),
         ("kb:rightarrow", KeyUse::Held),
         ("kb:enter", KeyUse::HeldOnly),
     ]))
-}
-
-/// A decider in the laptop layout, where Caps Lock is a Verbatim key.
-fn decider() -> KeyDecider {
-    KeyDecider::new(DecisionConfig {
-        keys: ModifierKeys::of_layout(KeyboardLayout::Laptop),
-        ..DecisionConfig::default()
-    })
 }
 
 /// Core's view of window 7, whose keys may be held, its focus in `text`.
@@ -143,7 +146,7 @@ fn decide(keys: &mut KeyDecider, vk: u16, pressed: bool, reads: &Script) -> Deci
 /// Enter in a field.
 #[test]
 fn each_read_is_asked_in_order_and_only_where_needed() {
-    let mut keys = decider();
+    let mut keys = KeyDecider::fresh();
     let plain = ["table", "now", "view", "num lock", "core"];
     let fronted = ["table", "now", "view", "front", "num lock", "core"];
     let field = FocusTextKind::Field;
@@ -183,7 +186,7 @@ fn each_read_is_asked_in_order_and_only_where_needed() {
 /// forgotten, so the next key is not deferred behind it.
 #[test]
 fn a_key_passed_on_reads_nothing() {
-    let mut keys = decider();
+    let mut keys = KeyDecider::fresh();
     let reads = Script::of(Some(view(FocusTextKind::Field, 0)));
     let held = decide(&mut keys, RIGHT, true, &reads);
     assert!(matches!(held.decision.act, Act::Held { place: 1, .. }));
@@ -208,7 +211,7 @@ fn a_missed_read_ends_the_decision() {
             ..Script::of(Some(view(FocusTextKind::Field, 1)))
         };
         let event = KeyEvent::new(ENTER, false, true);
-        assert_eq!(decider().decide((event, 0), &reads), Err(missed));
+        assert_eq!(KeyDecider::fresh().decide((event, 0), &reads), Err(missed));
         assert_eq!(reads.asked.borrow().last(), Some(&missed));
     }
 }
@@ -225,7 +228,7 @@ fn enter_is_not_held_while_an_input_method_composes() {
             composes,
             ..Script::of(Some(view(text, 0)))
         };
-        let decided = decide(&mut decider(), vk, true, &reads);
+        let decided = decide(&mut KeyDecider::fresh(), vk, true, &reads);
         matches!(decided.decision.act, Act::Held { .. })
     };
     let (field, terminal) = (FocusTextKind::Field, FocusTextKind::Terminal);
@@ -244,7 +247,7 @@ fn enter_is_not_held_while_an_input_method_composes() {
 /// down, and does.
 #[test]
 fn a_switch_away_in_the_view_forgets_all_but_the_alts_physically_down() {
-    let mut keys = decider();
+    let mut keys = KeyDecider::fresh();
     let before = Script::of(None);
     let caps = decide(&mut keys, CAPS, true, &before);
     assert_eq!(caps.told(), KeyDecision::Swallow);
@@ -262,7 +265,7 @@ fn a_switch_away_in_the_view_forgets_all_but_the_alts_physically_down() {
 /// waits, and passes around it past the Core activity limit.
 #[test]
 fn cores_responsiveness_is_judged_from_its_reading() {
-    let mut keys = decider();
+    let mut keys = KeyDecider::fresh();
     let mut reads = Script::of(None);
     let press = decide(&mut keys, CAPS, true, &reads);
     let act = ActName::Swallowed;
@@ -280,7 +283,7 @@ fn cores_responsiveness_is_judged_from_its_reading() {
 /// Verbatim sent itself is numbered, and Core is told nothing of it.
 #[test]
 fn a_press_is_numbered_and_a_release_is_its_presss() {
-    let mut keys = decider();
+    let mut keys = KeyDecider::fresh();
     let reads = Script::of(None);
     let numbered = [(F, true), (F, false), (V, true)]
         .map(|(vk, pressed)| decide(&mut keys, vk, pressed, &reads).key.get());
@@ -339,17 +342,17 @@ fn a_table_replaced_while_a_key_is_down_leaves_its_release_to_its_press() {
     let without = GestureMap::of(&[("kb:f", KeyUse::Swallowed)]);
     let second = |gestures| HookTable {
         generation: TableGeneration::FIRST.next(),
-        gestures,
+        ..laptop(gestures)
     };
     for (first, then, press, repeat) in [
         (&bound, &without, ActName::Gesture, ActName::Reaches),
         (&without, &bound, ActName::Reaches, ActName::Gesture),
     ] {
         let mut reads = Script::of(None);
-        reads.table = HookTable::first(first.clone());
+        reads.table = laptop(first.clone());
         for repeats in [false, true] {
-            let mut keys = decider();
-            reads.table = HookTable::first(first.clone());
+            let mut keys = KeyDecider::fresh();
+            reads.table = laptop(first.clone());
             let pressed = decide(&mut keys, V, true, &reads);
             assert_eq!(
                 (act(&pressed), pressed.read.table),

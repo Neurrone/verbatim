@@ -22,12 +22,14 @@ use verbatim_model::{CoreResponsiveness, GestureId, KeyPart};
 
 use crate::deciding::AltsDown;
 use crate::keys;
-use crate::map::{GestureMap, KeyUse};
+#[cfg(any(test, feature = "fixtures"))]
+use crate::map::GestureMap;
+use crate::map::{HookRules, KeyUse};
 use crate::{KeyEvent, ToggleKey};
 
 pub use decision::{
-    Act, ActName, DEFAULT_MULTI_PRESS_TIMEOUT, Decision, DecisionConfig, HoldPermit, KeyInput,
-    KeySource, KeySpeechEffect, PressReport, RaisedGesture, Verdict,
+    Act, ActName, Decision, DecisionConfig, HoldPermit, KeyInput, KeySource, KeySpeechEffect,
+    PressReport, RaisedGesture, Verdict,
 };
 
 /// Virtual-key code of caps lock.
@@ -242,11 +244,11 @@ impl LoneModifier {
 
 /// The pure keyboard decision state machine.
 ///
-/// Construct one with [`DecisionMachine::new`], then call
+/// Construct one with [`DecisionMachine::fresh`], then call
 /// `on_key` for every raw key transition, which
 /// [`KeyDecider`](crate::KeyDecider) does. The
-/// machine keeps no [`GestureMap`] and reads no clock, trace id or shared
-/// state: the map in force, by which it decides the whole key, and the time,
+/// machine keeps no [`HookRules`] and reads no clock, trace id or shared
+/// state: the rules in force, by which it decides the whole key, and the time,
 /// Num Lock, the key's source and Core's permit ([`KeyInput`]) come with
 /// each key.
 ///
@@ -309,7 +311,6 @@ impl LoneModifier {
 ///   than being described by whatever the keyboard layout would call it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DecisionMachine {
-    config: DecisionConfig,
     /// Every key seen go down and not yet come up, with what its presses
     /// did; the modifiers held are those among them acting as one.
     keys_down: BTreeMap<KeyCode, KeyDown>,
@@ -328,11 +329,10 @@ pub struct DecisionMachine {
 }
 
 impl DecisionMachine {
-    /// Creates a machine with the given configuration.
+    /// A machine with no key down.
     #[must_use]
-    pub fn new(config: DecisionConfig) -> Self {
+    pub const fn fresh() -> Self {
         Self {
-            config,
             keys_down: BTreeMap::new(),
             lone_modifier: LoneModifier::Idle,
             unsent: VecDeque::new(),
@@ -343,7 +343,7 @@ impl DecisionMachine {
 
     /// Decides one key transition whole, and returns its verdict with what
     /// it reports.
-    pub(crate) fn on_key(&mut self, input: KeyInput, map: &GestureMap) -> Decision {
+    pub(crate) fn on_key(&mut self, input: KeyInput, rules: &HookRules) -> Decision {
         let KeyInput {
             event,
             now,
@@ -354,11 +354,11 @@ impl DecisionMachine {
             core,
         } = input;
         if core == CoreResponsiveness::Unresponsive {
-            return self.around_core(event, now, source);
+            return self.around_core((event, now, source), &rules.config);
         }
         let (speech, pressed, modifier) = if event.pressed {
-            let speech = self.speech_effect(event);
-            let (pressed, modifier) = self.on_press(event, (now, num_lock), map);
+            let speech = self.speech_effect(event, &rules.config);
+            let (pressed, modifier) = self.on_press(event, (now, num_lock), rules);
             (speech, pressed, modifier)
         } else {
             self.on_release(event, now);
@@ -433,7 +433,11 @@ impl DecisionMachine {
     /// transition among the unsent keys, when it is deferred behind them,
     /// or its press did not reach the application, when its release is
     /// swallowed. It raises, observes, types and toggles nothing.
-    fn around_core(&mut self, event: KeyEvent, now: u64, source: KeySource) -> Decision {
+    fn around_core(
+        &mut self,
+        (event, now, source): (KeyEvent, u64, KeySource),
+        config: &DecisionConfig,
+    ) -> Decision {
         let key: KeyCode = (event.vk, event.extended);
         let user = source == KeySource::User;
         let waits = user
@@ -442,11 +446,11 @@ impl DecisionMachine {
                 .iter()
                 .any(|waiting| waiting.transition.key() == key);
         let (speech, modifier) = if event.pressed {
-            let speech = self.speech_effect(event).filter(|_| user);
+            let speech = self.speech_effect(event, config).filter(|_| user);
             let hands_to_os =
                 self.lone_modifier
-                    .hands_press_to_os(key, now, self.config.multi_press_timeout);
-            let role = self.role_of(key, hands_to_os);
+                    .hands_press_to_os(key, now, config.multi_press_timeout);
+            let role = Self::role_of(key, hands_to_os, config);
             self.lone_modifier = LoneModifier::after_press(key, hands_to_os, role);
             let modifier = role == KeyRole::Modifier || is_normal_modifier(event.vk);
             let down = self.keys_down.entry(key).or_default();
@@ -645,7 +649,7 @@ impl DecisionMachine {
     /// on its own pauses or resumes speech, but not while held, where
     /// Windows repeats it; every other key cancels it, modifiers included.
     /// Read before the press is recorded as held.
-    fn speech_effect(&self, event: KeyEvent) -> Option<KeySpeechEffect> {
+    fn speech_effect(&self, event: KeyEvent, config: &DecisionConfig) -> Option<KeySpeechEffect> {
         let key: KeyCode = (event.vk, event.extended);
         if (event.extended && (VK_VOLUME_MUTE..=VK_VOLUME_UP).contains(&event.vk))
             || event.vk == VK_UNKNOWN
@@ -653,10 +657,11 @@ impl DecisionMachine {
             return None;
         }
         let is_shift = matches!(event.vk, VK_SHIFT | VK_LSHIFT | VK_RSHIFT);
-        if !self.config.interrupt_for_characters && (is_shift || self.is_typed_character(event)) {
+        if !config.interrupt_for_characters && (is_shift || self.is_typed_character(event, config))
+        {
             return None;
         }
-        if !self.config.interrupt_for_enter && event.vk == VK_RETURN {
+        if !config.interrupt_for_enter && event.vk == VK_RETURN {
             return None;
         }
         if is_shift {
@@ -673,9 +678,9 @@ impl DecisionMachine {
     /// letter, a digit, a punctuation key) or Space, pressed with no
     /// modifier held or with Shift alone; a lock key counts too, unless it
     /// is serving as the Verbatim modifier.
-    fn is_typed_character(&self, event: KeyEvent) -> bool {
+    fn is_typed_character(&self, event: KeyEvent, config: &DecisionConfig) -> bool {
         let vk = event.vk;
-        if self.is_verbatim_modifier(vk, event.extended) {
+        if config.is_verbatim_modifier(vk, event.extended) {
             return false;
         }
         let modifiers_allow = self
@@ -698,7 +703,7 @@ impl DecisionMachine {
         &mut self,
         event: KeyEvent,
         (now, num_lock): (u64, bool),
-        map: &GestureMap,
+        rules: &HookRules,
     ) -> (Pressed, bool) {
         let key: KeyCode = (event.vk, event.extended);
 
@@ -707,8 +712,8 @@ impl DecisionMachine {
         // it is named and treated like any other ordinary key.
         let hands_to_os =
             self.lone_modifier
-                .hands_press_to_os(key, now, self.config.multi_press_timeout);
-        let role = self.role_of(key, hands_to_os);
+                .hands_press_to_os(key, now, rules.config.multi_press_timeout);
+        let role = Self::role_of(key, hands_to_os, &rules.config);
 
         // Step two: advance the lifecycle, whatever this press turns out to
         // mean, so the record of lone taps is right even for keys Verbatim
@@ -716,7 +721,7 @@ impl DecisionMachine {
         self.lone_modifier = LoneModifier::after_press(key, hands_to_os, role);
         let modifier = role == KeyRole::Modifier || is_normal_modifier(event.vk);
         (
-            self.chord((event, key), role, (hands_to_os, num_lock), map),
+            self.chord((event, key), role, (hands_to_os, num_lock), rules),
             modifier,
         )
     }
@@ -728,7 +733,7 @@ impl DecisionMachine {
         (event, key): (KeyEvent, KeyCode),
         role: KeyRole,
         (hands_to_os, num_lock): (bool, bool),
-        map: &GestureMap,
+        rules: &HookRules,
     ) -> Pressed {
         // Step three: name the key, build the chord it completes, and decide.
         let main_name = match role {
@@ -745,8 +750,8 @@ impl DecisionMachine {
             self.keys_down.entry(key).or_default().modifier = true;
         }
 
-        let gesture = self.build_gesture(key, main_name);
-        let watched = match map.use_of(&gesture) {
+        let gesture = self.build_gesture(key, main_name, &rules.config);
+        let watched = match rules.gestures.use_of(&gesture) {
             Some(KeyUse::Swallowed) => return Pressed::Emit(RaisedGesture { gesture }),
             Some(KeyUse::Held) => Some(Watched::Held),
             Some(KeyUse::HeldOnly) => Some(Watched::HeldOnly),
@@ -763,7 +768,7 @@ impl DecisionMachine {
         // transitions go down the hook chain instead, for the screen reader
         // hooked behind Verbatim to see and swallow in its turn.
         if role == KeyRole::Modifier {
-            if self.config.share_modifier {
+            if rules.config.share_modifier {
                 return Pressed::Shared;
             }
             return Pressed::Swallow;
@@ -771,7 +776,7 @@ impl DecisionMachine {
         // A double tap passes the modifier key to the operating system; in
         // share mode the screen reader behind Verbatim decides that press's
         // fate as much as any other.
-        if hands_to_os && self.config.share_modifier {
+        if hands_to_os && rules.config.share_modifier {
             return Pressed::Shared;
         }
         watched.map_or(Pressed::Pass, |watched| Pressed::Watched(gesture, watched))
@@ -788,9 +793,9 @@ impl DecisionMachine {
     /// What part a key plays in the press being decided. A configured
     /// modifier key acts as the modifier unless its press has been handed to
     /// the operating system, in which case it is just the key on the keycap.
-    fn role_of(&self, key: KeyCode, hands_to_os: bool) -> KeyRole {
+    fn role_of(key: KeyCode, hands_to_os: bool, config: &DecisionConfig) -> KeyRole {
         let (vk, extended) = key;
-        if !hands_to_os && self.is_verbatim_modifier(vk, extended) {
+        if !hands_to_os && config.is_verbatim_modifier(vk, extended) {
             KeyRole::Modifier
         } else if let Some(name) = keys::name_from_vk(vk, extended) {
             KeyRole::Named(name)
@@ -799,21 +804,17 @@ impl DecisionMachine {
         }
     }
 
-    /// Whether the given key is configured to act as the Verbatim modifier.
-    fn is_verbatim_modifier(&self, vk: u16, extended: bool) -> bool {
-        (self.config.keys.caps_lock() && vk == VK_CAPITAL)
-            || (self.config.keys.insert() && vk == VK_INSERT && extended)
-            || (self.config.keys.numpad_insert() && vk == VK_INSERT && !extended)
-    }
-
-    /// The gesture `event`'s key completes with the modifiers down, whatever is
-    /// done with it; none for a key with no name.
+    /// The gesture `event`'s key completes with the modifiers down by `rules`,
+    /// whatever is done with it; none for a key with no name.
     #[must_use]
-    pub fn gesture_of(&self, event: KeyEvent) -> Option<GestureId> {
+    pub fn gesture_of(&self, event: KeyEvent, rules: &HookRules) -> Option<GestureId> {
         let key = (event.vk, event.extended);
-        match self.role_of(key, false) {
-            KeyRole::Modifier => Some(self.build_gesture(key, keys::VERBATIM_MODIFIER_NAME)),
-            KeyRole::Named(name) => Some(self.build_gesture(key, name)),
+        let config = &rules.config;
+        match Self::role_of(key, false, config) {
+            KeyRole::Modifier => {
+                Some(self.build_gesture(key, keys::VERBATIM_MODIFIER_NAME, config))
+            }
+            KeyRole::Named(name) => Some(self.build_gesture(key, name, config)),
             KeyRole::Unnamed => None,
         }
     }
@@ -821,7 +822,12 @@ impl DecisionMachine {
     /// Builds the normalized gesture identifier for the key going down, from
     /// the held modifiers (generalized to their generic names) plus the main
     /// key name.
-    fn build_gesture(&self, current_key: KeyCode, main: KeyPart) -> GestureId {
+    fn build_gesture(
+        &self,
+        current_key: KeyCode,
+        main: KeyPart,
+        config: &DecisionConfig,
+    ) -> GestureId {
         let mut parts: Vec<KeyPart> = Vec::new();
         for ((vk, extended), _) in self.held_modifiers() {
             // The key going down is the main key, not one of its own
@@ -829,7 +835,7 @@ impl DecisionMachine {
             if (vk, extended) == current_key {
                 continue;
             }
-            if self.is_verbatim_modifier(vk, extended) {
+            if config.is_verbatim_modifier(vk, extended) {
                 parts.push(keys::VERBATIM_MODIFIER_NAME);
             } else if let Some(name) = generic_modifier_name(vk) {
                 parts.push(name);
@@ -905,29 +911,31 @@ fn is_normal_modifier(vk: u16) -> bool {
     generic_modifier_name(vk).is_some()
 }
 
-/// A machine with the one map it decides every key by, for a test. A test
+/// A machine with the one set of rules it decides every key by, for a test. A test
 /// outside this crate steps a machine by it alone, which only a
 /// dev-dependency's `fixtures` gives.
 #[cfg(any(test, feature = "fixtures"))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TestMachine {
     machine: DecisionMachine,
-    /// The map.
-    pub map: GestureMap,
+    /// The rules.
+    pub rules: HookRules,
 }
 
 #[cfg(any(test, feature = "fixtures"))]
 impl TestMachine {
-    /// A machine configured by `config`, deciding by `map`.
+    /// A fresh machine that decides by `config` and `gestures`.
     #[must_use]
-    pub fn new(config: DecisionConfig, map: GestureMap) -> Self {
-        let machine = DecisionMachine::new(config);
-        Self { machine, map }
+    pub const fn new(config: DecisionConfig, gestures: GestureMap) -> Self {
+        Self {
+            machine: DecisionMachine::fresh(),
+            rules: HookRules { config, gestures },
+        }
     }
 
     /// Decides one key transition.
     pub fn on_key(&mut self, input: KeyInput) -> Decision {
-        self.machine.on_key(input, &self.map)
+        self.machine.on_key(input, &self.rules)
     }
 
     /// A key Verbatim passed on itself, up to `place`, reached the hook.

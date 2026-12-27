@@ -195,7 +195,7 @@ struct World {
 fn laptop() -> DecisionConfig {
     DecisionConfig {
         keys: ModifierKeys::of_layout(KeyboardLayout::Laptop),
-        ..DecisionConfig::default()
+        ..DecisionConfig::of_test()
     }
 }
 

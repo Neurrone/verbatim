@@ -8,9 +8,9 @@ use std::num::NonZeroU32;
 #[cfg(doc)]
 use verbatim_config::{ConfigValue, Loaded};
 use verbatim_config::{FileRead, Settings};
-use verbatim_core_rewrite::commands::hook_gestures;
+use verbatim_core_rewrite::commands::hook_rules;
 use verbatim_core_rewrite::{Integrity, Reducer, ReducerStart};
-use verbatim_input::{DecisionConfig, HookTable, ToHook};
+use verbatim_input::{HookTable, ToHook};
 use verbatim_log::Category;
 use verbatim_model::pids::{BadPids, IGNORE_PIDS_ENV, parse_pids};
 use verbatim_model::{Message, Pid};
@@ -162,36 +162,25 @@ pub enum BadReadyName {
 /// What the keyboard hook is started with, read from the settings at start.
 #[derive(Debug)]
 pub struct KeysStart {
-    config: DecisionConfig,
     table: HookTable,
 }
 
 impl KeysStart {
-    /// The hook as `settings` configure it: the Verbatim modifier keys, NVDA's
-    /// two speech interrupt settings and its multi-press time; and its first table, of
-    /// every command Core has, by the settings' keyboard layout.
+    /// The hook with its first table, by the rules `settings` give
+    /// ([`hook_rules`]).
     #[must_use]
     pub fn new(settings: &Settings) -> Self {
-        let keyboard = &settings.keyboard;
         Self {
-            config: DecisionConfig {
-                keys: settings.verbatim_keys.keys.in_layout(keyboard.layout),
-                share_modifier: settings.verbatim_keys.share_modifier,
-                interrupt_for_characters: keyboard.speech_interrupt_for_characters,
-                interrupt_for_enter: keyboard.speech_interrupt_for_enter,
-                multi_press_timeout: keyboard.multi_press_timeout(),
-            },
-            table: HookTable::first(hook_gestures(settings)),
+            table: HookTable::first(hook_rules(settings)),
         }
     }
 
-    /// The decision machine's configuration and the first table, whose line it
-    /// writes by `by` first: there is no other way to either, so no hook is
-    /// installed with a table the recording lacks.
-    pub fn tell(self, by: &impl Hands) -> (DecisionConfig, HookTable) {
+    /// The first table, whose line it writes by `by` first: there is no other way
+    /// to it, so no hook is installed with a table the recording lacks.
+    pub fn tell(self, by: &impl Hands) -> HookTable {
         // Its line is all that is made of it here: the hook is not there yet.
         let _: Acted = Act::Hook(ToHook::HookTable(self.table.clone())).told(by);
-        (self.config, self.table)
+        self.table
     }
 }
 

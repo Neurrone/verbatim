@@ -62,7 +62,7 @@ impl Rig {
                 self.gestures.push((trace, gesture));
                 return None;
             }
-            Effect::KeyTable(gestures) => format!("key table {gestures:?}"),
+            Effect::KeyTable(rules) => format!("key table {rules:?}"),
             Effect::Save { settings, keep } => {
                 self.saved.push(*settings);
                 match keep {

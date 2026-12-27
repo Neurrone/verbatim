@@ -489,7 +489,7 @@ fn the_hook_starts_with_the_settings_keys_and_interrupts() {
     use crate::start::KeysStart;
     let started = |settings: &verbatim_config::Settings| {
         let off = Carrier::<carrier::Start>::of(&Recorder::Off);
-        KeysStart::new(settings).tell(&off).0
+        KeysStart::new(settings).tell(&off).rules.config
     };
     let mut settings = verbatim_config::Settings::default();
     settings.keyboard.speech_interrupt_for_enter = false;
@@ -525,8 +525,8 @@ fn the_hook_starts_with_the_settings_keys_and_interrupts() {
     }
 }
 
-/// The hook's first table is written whole, as generation 1 with every gesture
-/// of Core's commands, by the one body that gives it to who installs the hook.
+/// The hook's first table is written whole, as generation 1 with the rules
+/// of the settings, by the one body that gives it to who installs the hook.
 #[test]
 fn the_hooks_first_table_is_given_only_with_its_line_written() {
     use verbatim_input::TableGeneration;
@@ -542,13 +542,13 @@ fn the_hooks_first_table_is_given_only_with_its_line_written() {
     .unwrap();
     let before = Carrier::<carrier::Start>::of(memory.recorder);
     let start = crate::start::KeysStart::new(&verbatim_config::Settings::default());
-    let (_config, table) = start.tell(&before);
+    let table = start.tell(&before);
     assert_eq!(table.generation, TableGeneration::FIRST);
     assert_eq!(
-        table.gestures,
-        verbatim_core_rewrite::commands::hook_gestures(&verbatim_config::Settings::default())
+        table.rules,
+        verbatim_core_rewrite::commands::hook_rules(&verbatim_config::Settings::default())
     );
-    assert!(table.gestures.iter().next().is_some());
+    assert!(table.rules.gestures.iter().next().is_some());
     let written = memory.written().unwrap();
     let whole = serde_json::to_string(&table).unwrap();
     let sends: Vec<_> = written.iter().filter(|(kind, _)| *kind == "send").collect();

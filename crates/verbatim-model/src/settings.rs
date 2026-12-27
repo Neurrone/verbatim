@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 /// The keys that act as the Verbatim modifier: at least one of the three, as
 /// NVDA's setting of its modifier keys takes (`nvda/source/config/configSpec.py`
 /// 201), since with none no command of Verbatim's could be given.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct ModifierKeys {
     caps_lock: bool,
     insert: bool,
