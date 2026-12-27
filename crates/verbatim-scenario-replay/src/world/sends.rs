@@ -106,16 +106,18 @@ impl World {
     }
 
     /// Lists the hand-off, or the message, whose `send` is at `place`, which its
-    /// receiver takes now and its replayed thread did not make; the receiver goes
-    /// on with the recorded one. None is listed of a turn the replay does not
-    /// run, nor of a thread whose replay is over at a miss, which it follows from.
-    pub fn unmade(&mut self, place: usize) {
+    /// receiver takes now and was not given by the replay: its replayed thread did
+    /// not make it, or made it and it was lost on the way. The receiver goes on with
+    /// the recorded one. None is listed of a turn the replay does not run, nor one
+    /// not made by a thread whose replay was over before it, at a miss it follows
+    /// from.
+    pub fn not_given(&mut self, place: usize) {
         if !self.runs_line(place) {
             return;
         }
         let thread = self.process.thread_of(place);
         if let Some(cursor) = thread.and_then(|thread| self.cursor(thread)) {
-            cursor.unmade(place);
+            cursor.not_given(place);
         }
     }
 

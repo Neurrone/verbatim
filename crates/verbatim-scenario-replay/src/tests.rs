@@ -6,11 +6,11 @@ use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Parts as _, carrier};
 
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, ReaderRole};
-use verbatim_recording::line::{Gap, Kind, Line, Sent};
+use verbatim_recording::line::{Gap, Kind, Line, Sent, Take};
 use verbatim_recording::load::Lacks;
 use verbatim_recording::memory::Memory;
 
-use super::{Options, Replay, Turn, lost};
+use super::{Options, Replay, Turn, lost, turns};
 use crate::judge::Judge;
 use crate::parts::split;
 use crate::recording::Process;
@@ -202,6 +202,47 @@ fn a_message_from_before_cores_window_is_not_past_its_end() {
     };
     assert!(leaves_out(true), "Core's log ends before the message");
     assert!(!leaves_out(false), "Core's window begins after the message");
+}
+
+/// A message that a replayed sender made, and that is not there when its receiver
+/// takes it, is a miss that names it, each way between Core and a reader.
+#[test]
+fn a_message_made_and_lost_on_the_way_is_a_miss() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../verbatim-core-rewrite/src/features/focus/scenarios/notepad_keys")
+        .join(verbatim_recording_db::DATABASE);
+    let folder = verbatim_recording_db::load(&path).unwrap();
+    let part = split(folder).unwrap().parts.remove(0);
+    for dir in [Dir::ToChild, Dir::ToCore] {
+        let mut replay = Replay::new(part.clone(), Options::default()).unwrap();
+        let lost = turns(&replay.processes).into_iter().find_map(|turn| {
+            let lines = &replay.processes[turn.process].lines;
+            let lost = match &lines[turn.place].kind {
+                Kind::Receive(receive) if dir == Dir::ToChild => {
+                    let at = receive.at;
+                    replay.to_children.remove(&at).map(|_| at)
+                }
+                Kind::Take(Take::Line(sent)) if dir == Dir::ToCore => {
+                    let received = replay.processes[turn.process].place(sent.get());
+                    let lost = received.and_then(|place| replay.to_core.remove(&place));
+                    lost.map(|(at, _)| at)
+                }
+                _ => None,
+            };
+            assert_eq!(replay.judge.borrow().misses, Vec::<String>::new());
+            replay.turn(turn);
+            replay.deliver_core();
+            lost
+        });
+        let lost = lost.expect("a message to lose");
+        let judge = replay.judge.borrow();
+        let [miss] = judge.misses.as_slice() else {
+            panic!("one miss: {:?}", judge.misses);
+        };
+        let named = format!("{:?}", Kind::Send(Sent::Pipe(lost)));
+        assert!(miss.contains("its receiver was not given it"), "{miss}");
+        assert!(miss.contains(&named), "{miss}");
+    }
 }
 
 /// A finished replay gives its memory back: nothing it made is left alive, its

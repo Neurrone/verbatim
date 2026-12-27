@@ -205,7 +205,7 @@ fn taken(
                 Some((place, Kind::Send(Sent::Hand { route, item }))) => {
                     let (made_here, text) = (!route.outside(), item.text().to_owned());
                     if made_here {
-                        world.unmade(place);
+                        world.not_given(place);
                     }
                     text
                 }

@@ -1,7 +1,8 @@
 //! A committed recording, each of its lines that a case names changed in the
 //! test, replays otherwise than it says: a read's answer, a held key as Core
 //! sends it, a cut as speech took it from the hook, the last key Core took, what speech reached of an
-//! utterance that was cut, and a caret that was seen to move. Each case first holds that the recording as it was made
+//! utterance that was cut, a caret that was seen to move, and a message of Core's as
+//! its reader received it. Each case first holds that the recording as it was made
 //! replays the same.
 //!
 //! A line taken out is the removal test's
@@ -11,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use verbatim_recording::ids::LogId;
+use verbatim_recording::ids::{LogId, ReaderRole};
 use verbatim_recording::line::{Kind, Line, Sent, Take};
 use verbatim_recording::load::{Folder, Log, load_sealed_log};
 use verbatim_scenario_replay::judge::Note;
@@ -243,4 +244,26 @@ fn another_value_of_a_changed_speech_setting_is_noticed() {
             },
         );
     }
+}
+
+/// A message of Core's is compared as its reader received it, whose line alone
+/// holds what it said: here the listener's first, with another key handled.
+#[test]
+fn a_changed_message_of_cores_is_noticed() {
+    noticed(
+        "focus/scenarios/notepad_keys",
+        "Core's message at place 1 differs",
+        |log, line, text| {
+            let listener = matches!(
+                log,
+                LogId::Reader {
+                    role: ReaderRole::Listener,
+                    ..
+                }
+            );
+            let first = matches!(&line.kind, Kind::Receive(receive) if receive.at.place.get() == 1);
+            (listener && first)
+                .then(|| instead(text, r#""handled":"NoneYet""#, r#""handled":{"Through":1}"#))?
+        },
+    );
 }

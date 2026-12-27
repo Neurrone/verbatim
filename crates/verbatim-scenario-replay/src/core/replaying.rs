@@ -171,14 +171,15 @@ impl Replaying {
     }
 
     /// The place of the line numbered `number`, whose hand-off or message Core
-    /// takes now. One that speech's replayed thread did not make is listed.
+    /// takes now, and which is nothing that the replayed speech told it. One that
+    /// speech's replayed thread was to tell is listed.
     pub(super) fn sent(&self, number: NonZeroU64) -> Option<usize> {
         let mut world = self.world.borrow_mut();
         let (place, kind) = world.numbered(number)?;
         let told =
             matches!(kind, Kind::Send(Sent::Hand { route, .. }) if *route == Route::SpeechToCore);
         if told {
-            world.unmade(place);
+            world.not_given(place);
         }
         Some(place)
     }

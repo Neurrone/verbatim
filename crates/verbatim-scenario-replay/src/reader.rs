@@ -684,11 +684,11 @@ where
     }
 
     /// The content of the `send` at `sent` that the `take` at `place`
-    /// names, read back, for a hand-off no replayed thread made, which is listed
-    /// where the replay runs its turn ([`World::unmade`]).
+    /// names, read back, for a hand-off no replayed thread gave, which is listed
+    /// where the replay runs its turn ([`World::not_given`]).
     fn recorded_at(&mut self, place: usize, sent: Option<usize>) -> Option<Item<Element, R::Sent>> {
         if let Some(sent) = sent {
-            self.world.borrow_mut().unmade(sent);
+            self.world.borrow_mut().not_given(sent);
         }
         let read = self
             .recorded_send(place)

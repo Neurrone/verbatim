@@ -76,7 +76,7 @@ Each process is judged by its own log, and a thread's replay stops at its last l
 
 ## Hand-offs
 
-- **The receiver's log says what it took** (Dickson, 2026-12-22). It is given the replayed sender's version where there is one, and else the recorded content. Where a sender's turn was run and made nothing, its unused `send` line is a miss. What a worker or the registration thread took, and its replayed root never asked, is a miss too, and is not run.
+- **The receiver's log says what it took** (Dickson, 2026-12-22). It is given the replayed sender's version where there is one, and else the recorded content. Where a sender's turn was run and made nothing, its unused `send` line is a miss, and so is one that was made and never reached its receiver. What a worker or the registration thread took, and its replayed root never asked, is a miss too, and is not run.
 - **A hand-off's route is on its `send` line**, and its type names it, so a type with no route cannot be handed on. One on another route than the next line's is a miss, and one with other content a departure. A job names its worker in its route, so two jobs given the wrong way round are a miss.
 - **What Core does outside its thread is a hand-off too**, written just before the act, though no thread takes it. So a launch too many is a miss.
 - **A message is matched by its place on its pipe**, and any other hand-off by its line's number. Nothing is searched for by content.

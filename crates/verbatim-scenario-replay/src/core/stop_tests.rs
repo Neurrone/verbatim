@@ -208,6 +208,49 @@ fn no_synthesizer_ends_core() {
     assert_eq!(*judge.borrow(), Judge::default());
 }
 
+/// What speech told Core and Core takes past its end, stepping nothing, lists
+/// nothing. Where it was made and is not there to take, it is a miss.
+#[test]
+fn what_speech_told_core_is_taken_past_its_end() {
+    let spoke = serde_json::json!({ "Spoke": { "Ended": { "utterance": 1 } } });
+    for lost in [false, true] {
+        let item = spoke.clone();
+        let (mut core, judge) = running_to(false, move |recorder| {
+            let speech = std::thread::Builder::new().name(threads::SPEECH.to_owned());
+            let tells = move || {
+                taken(recorder, serde_json::json!("StopAllSpeech"));
+                recorder.send(Route::SpeechToCore, item)
+            };
+            recorder.take(speech.spawn(tells).unwrap().join().unwrap());
+        });
+        let State::Running(reducer) = std::mem::replace(&mut core.state, State::Exited) else {
+            unreachable!("running");
+        };
+        core.state = State::Leaving(reducer);
+        let (take, sent) = {
+            let mut world = core.world().borrow_mut();
+            let speech = world.named(threads::SPEECH).unwrap();
+            let thread = |thread| world.process().threads[&thread].lines.clone();
+            let takes = |place: &usize| matches!(world.process().lines[*place].kind, Kind::Take(_));
+            let take = thread(core.thread).into_iter().find(takes).unwrap();
+            let turn = thread(speech).into_iter().find(takes).unwrap();
+            assert!(world.enter(speech, turn));
+            let sent = world.match_send(Route::SpeechToCore, &spoke.to_string());
+            (take, sent.unwrap())
+        };
+        let mut told = BTreeMap::new();
+        if !lost {
+            let item = serde_json::from_value(spoke.clone()).unwrap();
+            told.insert(sent, core.turns.given(item));
+        }
+        core.woken(take, &mut BTreeMap::new(), &mut told);
+        assert!(told.is_empty(), "taken");
+        let judge = judge.borrow();
+        assert_eq!(judge.misses.len(), usize::from(lost), "{judge:?}");
+        assert_eq!(judge.departures, Vec::<String>::new());
+    }
+}
+
 /// A failed wait, Core's last input, ends the replayed Core as it ended the
 /// live one, with nothing listed.
 #[test]

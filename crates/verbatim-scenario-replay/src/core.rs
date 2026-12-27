@@ -319,22 +319,26 @@ impl Core {
                     (None, _) => self.turn(Untaken::items([])),
                 }
             }
-            Some(Kind::Take(Take::Line(number)))
-                if matches!(self.state, State::Running(_))
-                    && let Some(told) = told.remove(&number) =>
-            {
-                self.turn(Untaken::items([told.map(Waking::Item)]));
-            }
             Some(Kind::Take(take)) => {
-                let message = match &take {
+                let (told, message) = match &take {
                     Take::Line(number) => {
-                        let sent = self.shell.sent(*number);
-                        sent.and_then(|sent| received.remove(&sent))
-                            .map(|(_, message)| message)
+                        if let Some(told) = told.remove(number) {
+                            (Some(told), None)
+                        } else {
+                            let sent = self.shell.sent(*number);
+                            let message = sent.and_then(|sent| received.remove(&sent));
+                            (None, message.map(|(_, message)| message))
+                        }
                     }
-                    Take::Key { .. } | Take::Off { .. } | Take::Timer { .. } => None,
+                    Take::Key { .. } | Take::Off { .. } | Take::Timer { .. } => (None, None),
                 };
-                self.take(&take, message);
+                match told {
+                    Some(told) if matches!(self.state, State::Running(_)) => {
+                        self.turn(Untaken::items([told.map(Waking::Item)]));
+                    }
+                    // Past its end Core takes what it was told as recorded.
+                    Some(_) | None => self.take(&take, message),
+                }
             }
             Some(_) | None => {}
         }

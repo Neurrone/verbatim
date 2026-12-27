@@ -214,12 +214,18 @@ impl Cursor {
         ));
     }
 
-    /// Lists the hand-off at `place`, which its receiver took and this thread's
-    /// replay did not make, unless its replay is over, where what it did not make
-    /// follows from a miss listed already.
-    pub(super) fn unmade(&mut self, place: usize) {
+    /// Lists the hand-off or message at `place`, which its receiver takes and was
+    /// not given. One this thread's replay has not made is a line it never used,
+    /// unless its replay is over, where that follows from a miss listed already. One
+    /// it has made was lost on the way, whether or not its replay went on.
+    pub(super) fn not_given(&mut self, place: usize) {
         if self.lines.get(self.at).is_some_and(|next| *next <= place) {
             self.left(place);
+        } else {
+            let named = self.process.describe(place);
+            let what =
+                format_args!("the replay made this and its receiver was not given it: {named}");
+            self.judge.borrow_mut().wrong(&self.process.id, what);
         }
     }
 

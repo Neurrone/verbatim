@@ -165,6 +165,17 @@ impl Process {
         self.dropped.get(&delivered).copied()
     }
 
+    /// Whether the line at `place` is one of a callback whose event a panic dropped
+    /// ([`Process::dropped`]).
+    #[must_use]
+    pub fn in_dropped(&self, place: usize) -> bool {
+        let thread = self.thread_of(place);
+        let mut dropped = self.dropped.iter();
+        dropped.any(|(delivered, panic)| {
+            (*delivered..*panic).contains(&place) && self.thread_of(*delivered) == thread
+        })
+    }
+
     /// Whether the line at `place` begins a turn of its thread: a line
     /// [`begins_turn`] names, but a callback delivered inside a call, which
     /// runs inside that call's turn.

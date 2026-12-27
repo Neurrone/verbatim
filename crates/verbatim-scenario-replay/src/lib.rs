@@ -10,7 +10,7 @@
 //! - A panic a reader contained live is an input taken from the recording: its `panic` line, or, for one inside the recorder's locked section, the line its catch wrote, which the replay names before the contained work (`World::contain`); never decided by whether the replay's own code panics. What the replay's code does past the live panic is a note, and a panic only the replay has is a miss (`World::unwound`). Limit: a callback's panic inside the recorder's locked section writes no line at all, and the loader refuses the log where a later one is heard on that thread.
 //! - A callback delivered inside a call, whose `delivered` line names the call, as UI Automation runs the focus handler inside `AddFocusChangedEventHandler`, is no turn of its own: it is delivered inside that call's turn as the call returns, after a registration's sink is kept, and what it heard is handed on as it runs (`Turns`'s `called_back`).
 //! - Every line and saved part names an object by its one id, whichever clone the live thread held, as the replay's own references do, so calls, hand-offs and parts are compared as they were written.
-//! - Every hand-off a replayed turn makes is held against its thread's next line: other content on the same route is a departure, and another route a miss. What a receiver takes is what its own log says it took: the replayed sender's version where a replayed sender made one, else the recorded content, listed as a miss where the sender's turn is run and made nothing (`World::unmade`). What its log does not say it took is never asked for. As a part loads, each log is checked alone for a message its reader passed over on a pipe, which is a miss (`passed_over`).
+//! - Every hand-off a replayed turn makes is held against its thread's next line: other content on the same route is a departure, and another route a miss. What a receiver takes is what its own log says it took: the replayed sender's version where a replayed sender made one, else the recorded content, listed as a miss where the sender's turn is run, whether it made nothing or what it made never reached the receiver (`World::not_given`). What its log does not say it took is never asked for. As a part loads, each log is checked alone for a message its reader passed over on a pipe, which is a miss (`passed_over`).
 //! - A key the replayed hook gave Core that Core never took is a miss where Core took an item posted after it, by the lines' times (`core/keys_left.rs`), and a note where it may have waited still as Core's log ended.
 //! - A message that its receiver never took is a note with what this build wrote of it, since no replay runs what brings one (`untaken.rs`).
 //! - A defect a replayed reader's root finds is a miss, as one of Core's shell's is, whether or not the recorded reader found it, which no line says.
@@ -409,7 +409,7 @@ impl Replay {
                     && let Some(Kind::Receive(receive)) =
                         process.lines.get(place).map(|line| &line.kind)
                     && !self.to_core.contains_key(&place)
-                    && !self.unmade(receive.at)
+                    && !self.not_given(receive.at)
                 {
                     self.unheard.insert(receive.at.pipe.child);
                 }
@@ -458,7 +458,7 @@ impl Replay {
         }
         // Core's log may lack the turn that sent it: one a dump's window lost,
         // before those it holds, or one after its end.
-        if message.is_some() || self.unmade(at) || self.before_core(turn.time) {
+        if message.is_some() || self.not_given(at) || self.before_core(turn.time) {
             self.past_core.remove(&turn.process);
         } else {
             self.past_core.insert(turn.process);
@@ -485,10 +485,11 @@ impl Replay {
         first.is_some_and(|first| time < first.t)
     }
 
-    /// Lists the message at `at`, which its receiver takes now and its replayed
-    /// sender did not write, where the replay runs the turn that sent it
-    /// ([`World::unmade`]). Whether its sender's log holds its `send`.
-    fn unmade(&self, at: PipePlace) -> bool {
+    /// Lists the message at `at`, which its receiver takes now and was not given,
+    /// where the replay runs the turn that sent it: its replayed sender did not
+    /// write it, or wrote it and it was lost on the way ([`World::not_given`]).
+    /// Whether its sender's log holds its `send`.
+    fn not_given(&self, at: PipePlace) -> bool {
         let sends = |id: LogId| match at.pipe.dir {
             Dir::ToCore => id == at.pipe.child,
             Dir::ToChild => matches!(id, LogId::Core { .. }),
@@ -501,7 +502,7 @@ impl Replay {
             return false;
         };
         if !self.unrun(sender) {
-            self.shared(sender).borrow_mut().unmade(place);
+            self.shared(sender).borrow_mut().not_given(place);
         }
         true
     }

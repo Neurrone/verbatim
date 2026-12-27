@@ -725,3 +725,50 @@ fn a_hand_off_a_replayed_thread_does_not_make_is_listed() {
     };
     assert!(listed.contains(&unused), "{listed}");
 }
+
+/// A hand-off that the replayed thread made, and that its receiver was not given,
+/// is listed, but not one that a callback made before it panicked live, since the
+/// replay does not run it again.
+#[test]
+fn a_hand_off_lost_on_the_way_is_listed_but_not_a_panicked_callbacks() {
+    use verbatim_recording::line::{Backtrace, PanicCatch};
+    use verbatim_recording::recorder::Waits;
+    for panicked in [false, true] {
+        let memory = recorder();
+        let mut threads = Threads::new(memory.recorder);
+        threads.on(EVENTS, move |recorder| {
+            let sink = WinEventSink::new(std::sync::Arc::default(), move |_, _| {
+                drop(recorder.send(Route::CallbackToRoot, content(&heard_focus(1))));
+                if panicked {
+                    let what = ("a defect", "a.rs:1:1");
+                    let backtrace = || Backtrace::NotCaptured;
+                    recorder.panic(what, PanicCatch::Uncaught, backtrace, Waits::ForTheLock);
+                }
+                Ok(())
+            });
+            let mut api = Recorded::new(Fake::default(), recorder);
+            let hook = api.set_win_event_hook(0x8005, HookScope::AllProcesses, sink);
+            // Kept to the process's end, as the live thread keeps it.
+            std::mem::forget(hook.unwrap().unwrap());
+            called_back_here();
+        });
+        let process = Process::of(memory.log().unwrap());
+        let events = process.named(EVENTS).unwrap();
+        let is = |is: fn(&Kind) -> bool| process.lines.iter().position(|line| is(&line.kind));
+        let delivered = is(|kind| matches!(kind, Kind::Delivered(_))).unwrap();
+        let sent = is(|kind| matches!(kind, Kind::Send(_))).unwrap();
+        let judge = Rc::new(RefCell::new(Judge::default()));
+        let mut world = World::new(Rc::new(process), Rc::clone(&judge));
+        world.start_thread(events, delivered);
+        assert!(world.enter(events, delivered));
+        let runs = world.number_of(delivered).is_some();
+        assert_eq!(runs, !panicked);
+        if runs {
+            let made = content(&heard_focus(1)).to_string();
+            assert!(world.match_send(Route::CallbackToRoot, &made).is_some());
+        }
+        world.not_given(sent);
+        let misses = &judge.borrow().misses;
+        assert_eq!(misses.len(), usize::from(!panicked), "{misses:?}");
+    }
+}
