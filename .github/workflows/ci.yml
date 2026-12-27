@@ -186,8 +186,8 @@ jobs:
         if: matrix.part != 'lints'
         run: cargo build --workspace --lib --bin xtask
       # Environment preparation: a fresh runner's first activation of the
-      # Windows speech platform can take seconds (figures in
-      # books/dev/src/how-to/setup.md), and the unit tests start several
+      # Windows speech platform can take seconds (figures at
+      # `warm_speech` in xtask/src/main.rs), and the unit tests start several
       # OneCore hosts at once that would all wait on it. Activating it once
       # here pays that cost before the tests and shows it in the job log.
       - name: Warm the Windows speech platform

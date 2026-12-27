@@ -1,532 +1,145 @@
 # Setup and builds
 
-How to get a fresh clone building: the submodules, CMake and wxWidgets, cargo-hakari and the workspace-hack crate, cargo-nextest, which of `cargo xtask check` and `cargo xtask ci` to run, what `cargo xtask ci` scans, the documentation check, and the build's disk use.
+How to get a fresh clone or a new worktree building, which check to run, and how to keep the build's disk use down. Each check's own rules are in its module's docs under `xtask/src/`, which this page names.
 
 ## First-time setup
 
-eSpeak NG, Verbatim's default synthesizer, is built from source that
-lives in a git submodule, so a fresh clone must fetch it before anything
-builds:
+eSpeak NG, Verbatim's default synthesizer, is built from source in a git submodule, so a fresh clone fetches it before anything builds:
 
 ```
 git submodule update --init third_party/espeak-ng
 ```
 
-A new git worktree is set up by `tools/worktree-setup.sh` instead
-(["Worktrees"](#worktrees)).
+A new worktree is set up by a script instead (["Worktrees"](#worktrees)). The `nvda` submodule is reference material and stays optional.
 
-The `nvda` submodule is reference material and stays optional; the
-command above fetches only eSpeak NG. Building eSpeak NG also needs CMake
-on `PATH` (Visual Studio's own copy, or a standalone install); the
-`cmake` crate drives eSpeak NG's CMake build with Visual Studio's
-generator. The first build of `verbatim-gui` (and so of `verbatim-core-shell`)
-also builds static wxWidgets 3.3.3 for the GUI: it downloads the release's
-source archive, checks its hash, and builds wxWidgets' base and core
-libraries with CMake, using Ninja on x64 when it is on `PATH`. That takes
-about a minute and a half on the development machine and happens once per
-architecture: the result is kept in the main tree's `target/wxwidgets`, or
-under `VERBATIM_WX_DIR` when that is set, and reused by every later build
-(`crates/verbatim-gui/src/lib.rs` has the details). eSpeak NG's own build
-takes about a minute, once per submodule commit and architecture, and is
-kept beside it in `target/espeak-ng` or under `VERBATIM_ESPEAK_DIR` (`crates/verbatim-synth-espeak/src/lib.rs`). GitHub Actions fetches
-the eSpeak NG submodule in every job and caches both builds.
+The first build also needs CMake on `PATH`, Visual Studio's own copy or a standalone install, for two native libraries. Each is built once per version and architecture, and every later build and worktree reuses it:
 
-`cargo xtask ci` also needs `cargo-hakari`, which checks the workspace-hack
-crate described next, and on Windows `cargo-nextest`, which runs the unit
-tests (below, "What cargo xtask ci runs"):
+- eSpeak NG takes about a minute. It is kept in the main tree's `target/espeak-ng`, or under `VERBATIM_ESPEAK_DIR` when that is set (`crates/verbatim-synth-espeak/src/lib.rs`).
+- wxWidgets, for the GUI, takes about a minute and a half. Its source is downloaded and its hash checked, and on x64 it is built with Ninja when that is on `PATH`. It is kept in the main tree's `target/wxwidgets`, or under `VERBATIM_WX_DIR` (`crates/verbatim-gui/build/wx.rs`).
+
+`cargo xtask ci` also needs `cargo-hakari`, for the workspace-hack crate described next, and on Windows `cargo-nextest`, which runs the unit tests:
 
 ```
 cargo install cargo-hakari --locked
 cargo install cargo-nextest --version 0.9.151 --locked
 ```
 
-A check-only build for Linux (below) needs its target, once per machine:
+`.config/nextest.toml` pins nextest's version (`nextest-version`). A newer one is taken by moving that pin and the version in each job of `.github/workflows/ci.yml` that installs it.
+
+A check-only build for Linux ([below](#checking-xtasks-linux-build-from-windows)) needs its target, once per machine:
 
 ```
 rustup target add x86_64-unknown-linux-gnu
 ```
 
-GitHub Actions installs each in the jobs of `ci` and `ci-arm64` that use it, and cargo-nextest
-in `api-matrix` too, at the version `.config/nextest.toml` requires (`nextest-version`), so a
-new nextest release changes nothing until the pin is moved there and in each job.
-
 ### The workspace-hack crate
 
-Cargo decides each dependency's features from the packages one command
-selects, so commands that select different packages (the whole workspace
-in `cargo xtask ci`, six packages for every end-to-end scenario, one crate
-for a quick `cargo test -p`) would build `syn` with different features.
-Each of those gives the `windows` crate, and everything built on it, a new
-identity, so `target\debug` would hold a full build per combination, which
-cargo never deletes when a newer build replaces it. Cargo's
-own fix, `resolver.feature-unification = "workspace"`, is still unstable.
+Cargo decides each dependency's features from the packages one command selects, so commands that select different packages would build `syn`, and with it the `windows` crate and everything above it, several times over. Cargo never deletes the copies. Its own fix, `resolver.feature-unification = "workspace"`, is still unstable.
 
-`crates/workspace-hack` is the standard workaround: generated by
-`cargo-hakari`, it depends on every third-party crate with the union of the
-features the workspace uses, and every package depends on it, so every
-command builds each dependency the same way. The `windows-rs` crates are
-left out of it (`.config/hakari.toml`), because the vocabulary crates
-depend on it too and must never pull in the Windows bindings; the root
-`Cargo.toml` asks for `windows-core` and `windows-future` exactly as
-`windows` does, so they cannot split either. One dependency in it is kept by
-hand, `strsim`, for the reason its `Cargo.toml` gives. The workspace's own crates are built
-with line tables only, not full debug info, so backtraces keep file and line,
-and third-party crates with none. In a backtrace, a function compiled in a
-third-party crate has no file and line, a private one may show the name of
-another function, even another crate's, and one inlined within the crate is
-missing.
-Where that matters, or to step through the code in a debugger, build with more:
+`crates/workspace-hack`, generated by `cargo-hakari`, is the standard workaround: it depends on every third-party crate with all the features the workspace uses, and every package depends on it, so every command builds each dependency the same way. The `windows-rs` crates are left out of it, because the vocabulary crates depend on it and must never pull in the Windows bindings; the root `Cargo.toml` keeps their features the same instead.
 
-- `CARGO_PROFILE_DEV_DEBUG=full` in the environment gives our own crates full
-  debug info, and third-party crates still none.
-- `--config profile.dev.package.<crate>.debug=2` on the cargo command gives it
-  to one third-party crate.
-- `--config 'profile.dev.package."*".debug=2'` gives it to all of them. In
-  Windows PowerShell, write `\"*\"` for `"*"`.
-
-After adding a package or changing a third-party dependency or its
-features, run:
+After adding a package, or changing a third-party dependency or its features, run these, or `cargo xtask ci` fails:
 
 ```
 cargo hakari generate
 cargo hakari manage-deps
 ```
 
-`cargo xtask ci` fails until the crate is up to date.
+The workspace's own crates are built with line tables only, and third-party crates with no debug information, so a backtrace may leave out a third-party crate's private function or give it another function's name (the root `Cargo.toml`, `[profile.dev.package."*"]`). Where that matters, or to step through code in a debugger, build with more:
+
+- `CARGO_PROFILE_DEV_DEBUG=full` in the environment gives our own crates full debug information.
+- `--config profile.dev.package.<crate>.debug=2` on the cargo command gives it to one third-party crate.
+- `--config 'profile.dev.package."*".debug=2'` gives it to all of them. In Windows PowerShell, write `\"*\"` for `"*"`.
 
 ### Which check to run
 
-Two commands check a change. `cargo xtask check` is the quick local check,
-run by a builder before the review and again before a landing pushes to
-`main`; most take about a minute.
-`cargo xtask ci` is the full run, which GitHub Actions makes on every push,
-and its result is read before the next push. Locally `ci` is for a change
-of build settings or of third-party dependencies, for which `check` runs it
-by itself.
+- `cargo xtask check` is the quick local check of what a branch changed, run before the review and again before a landing pushes to `main`. Most runs take about a minute. It runs the repository checks, rustfmt and Clippy of the whole workspace, the tests of only the packages that hold or read a changed file, and the replay of the recordings when the change reaches it. It leaves the tests of packages that only depend on the change to GitHub. A change of build settings or third-party dependencies has it run the whole of `ci`. What it runs is in `xtask/src/check.rs`, and how it places each file in `xtask/src/reach.rs`.
+- `cargo xtask ci` is the full run, which GitHub Actions makes on every push. Its result is read before the next push.
+- `cargo xtask selfcheck` is run by a builder before handing a branch back. It takes a few seconds, runs the repository checks, and finds patterns in the added lines that the repository's rules name and no lint catches. An exact hit fails it and is fixed; a prompt is fixed or answered in the builder's report, and so is the checklist it ends with (`xtask/src/selfcheck.rs`).
 
-`cargo xtask check` (`xtask/src/check.rs`) first writes one map file per
-crate, `target/map/<crate>.txt`, each line a file's path, line count and
-first `//!` line (the output of `cargo xtask map <crate>`); agents read it
-before searching for where something lives. It then checks what the branch changed
-(`xtask/src/reach.rs`). The change is every file that differs from the
-branch's merge base with `origin/main`, committed, staged or not, and
-every untracked file git does not ignore; `--base <commit>` measures it
-from another commit. A stale `origin/main` gives an older merge base, so
-`check` tests more, never less; fetching narrows it.
+`check` and `selfcheck` measure the change from the merge base with `origin/main`, or with the commit `--base` names. A stale `origin/main` makes them read more, never less, and a fetch narrows it. `cargo xtask check --commit <commit>` prints the plan for one commit and runs nothing.
 
-Each changed file is placed in one class. A change to any manifest runs
-the whole of `ci`, since a member's features reach every package sharing
-the third-party dependency they turn on, through cargo's feature unification, which no
-edge shows; so does a change to the root `Cargo.lock`,
-`rust-toolchain.toml`, the root `clippy.toml` or `rustfmt.toml`,
-`.cargo/`, `.config/` or `crates/workspace-hack`. A manifest that differs only in
-comments, or in dependencies between the workspace's own packages that were added
-or removed, with what those change in `Cargo.lock`, is instead a file of its package
-(`xtask/src/reach/manifests.rs`). A file in a package's
-folder that is no document, its Rust source, build script, fixture,
-snapshot, recording or C++ source, reaches that package; `xtask/` is a
-package like any other. A file a package reads reaches it wherever
-it lies: a package reads what its Rust code names in a string literal, a
-`#[path]`, `include!`, `include_str!` or `include_bytes!` from the source
-file's folder, any other literal from the package's folder or the
-workspace root when the repository holds the file or folder it names (the
-package's own folder and the folders holding it aside). A document,
-Markdown anywhere or any file of `books/`, `docs/` or `experiments/`,
-reaches a package only when a literal names that document itself, so a
-change of documents alone runs only the repository checks, the documents'
-links and paths among them. A file the plan cannot place, held and read by
-no package and no document, runs the whole of `ci`, and `check` names it.
-A folder holding whole packages, `crates` itself, counts as
-read by none: xtask's repository checks walk it on every change. A read no
-literal names, such as a path read from another file, is not
-seen, and is left to `ci`. `cargo xtask check --commit <commit>` prints the plan for
-one commit's files and runs nothing. A package whose code starts another package's program declares it in its manifest,
-for example `[package.metadata.verbatim] runs = ["verbatim-core-rewrite", "verbatim-recorder"]`
-in the guardian's, since no
-cargo edge records it; the repository check "the programs each package
-runs" fails when a package names another's program as `<program>.exe`,
-alone or as the last part of a path, without declaring it, or declares a name that is no other package's
-program.
+A package whose code starts another package's program declares that program in its manifest, under `[package.metadata.verbatim] runs`, so that it is built before the tests; a repository check fails when it does not.
 
-`check` prints the packages it tests first, those holding or reading a changed
-file, then runs the repository checks below and, when there is such a package, the steps
-below. When no package holds a changed file, and what some only read is no Rust, the lints and
-the doctests are left out, and the replay runs only when the replay program reads the file,
-or when a package it is built from reads one that is no document:
-
-- rustfmt and Clippy of the whole workspace, as `ci` runs them, so every package
-  that depends on the change is still compiled;
-- Clippy of Core without its `sim` feature when Core changed;
-- those packages' own tests and doctests, after the programs they run are built;
-- the replay of every recording, when the replay program is built from one of them.
-
-The tests of packages that only depend on the change and the workspace-hack
-checks are left to GitHub's run.
-
-A cargo command over some packages turns on only the features those ask for, so
-it would build the packages below them again, apart from the whole workspace's
-build. `check` therefore passes `crates/verbatim-test-features` beside them,
-whose manifest turns on every feature a package declares for tests or the
-replay. The repository check "the features of verbatim-test-features" fails when
-a new one is missing there.
-
-`check` and `ci` print one line per step: its name, passed or failed,
-and its time. A failed step also prints the tests that failed, or else
-its first error with its file and line, or for a repository check every
-finding, and then the path of its log: every
-step writes its whole output to a file of its own in target\logs, named
-after the step and overwritten each run. Where the `GITHUB_ACTIONS`
-environment variable is set, as on GitHub's runners, a failed step's
-whole log is printed too, which for a repository check is its findings, so
-they are not printed above it as well.
-
-A builder also runs `cargo xtask selfcheck` (`xtask/src/selfcheck.rs`)
-before handing a branch back. It first runs the repository checks, as
-`check` does, and a failed one fails it. It then reads the same change as `check`, with
-the same `--base`, but only the lines the change adds, and finds the
-patterns the repository's rules name that no Clippy lint catches. It
-prints one line per hit, with the file, the line and the pattern, and
-says whether the hit is exact or a prompt. Exact hits fail it: a
-merge-conflict marker in any tracked file, a catch-all error arm such as
-`Err(_)`, a backticked repository path that does not exist, a dated
-amendment note, and an arrow or a box-drawing character in prose. Prompts never fail it, since only
-a reader can judge them: a default such as `unwrap_or` outside tests,
-expected speech in a `snapshot.txt` or an end-to-end scenario that no
-`nvda.txt` or experiment holds, a backticked symbol no Rust or Python
-file names, a hand-written `unsafe impl` of `Send` or `Sync`, and a citation of a
-crate the roadmap's "Replaced and removed" list deletes. An exact hit is
-fixed; a prompt is fixed or answered in the builder's report. A moved
-line counts as added, so moving a file asks its mover to fix what the
-exact patterns find in it, but gives no prompt for a default or a symbol. Every run ends with the builder's checklist, the
-faults no pattern can find, which the builder answers in its report's
-evidence and which never fails the command; the list is `CHECKLIST` in
-[`xtask/src/selfcheck.rs`](https://github.com/Neurrone/verbatim/blob/main/xtask/src/selfcheck.rs). It builds nothing beyond
-xtask and takes a few seconds.
+`check` and `ci` print one line per step, and a failed step's errors with the path of its log. Every step writes its whole output to a file named after it in `target\logs`, overwritten each run.
 
 ### What cargo xtask ci runs
 
-`cargo xtask ci` is exactly what GitHub Actions
-runs, in its `ci`, `ci-arm64` and `ci-linux` jobs. On Windows it has three
-parts (`xtask/src/parts.rs`), which a plain `cargo xtask ci` runs one after
-another and `cargo xtask ci <part>` alone:
+`cargo xtask ci` is exactly what GitHub Actions runs, in its `ci`, `ci-arm64` and `ci-linux` jobs. Everything is built for the host's own architecture. On Windows it has three parts (`xtask/src/parts.rs`), which run one after another, or one alone with `cargo xtask ci <part>`; GitHub runs each in a job of its own, at once:
 
-- `lints`: the crate tier check, the scans below, the documentation
-  check, the workspace-hack check above, rustfmt, and pedantic Clippy with
-  warnings denied.
-- `units`: the unit tests (below) of every package that declares no programs
-  under `runs` in its manifest.
-- `programs`: the build of every program a package declares there, the unit
-  tests of the packages that declare any, the guardian's of whole Verbatims
-  among them, the replay of every scenario's recording
-  (`cargo xtask scenario replay`, which the Linux job runs with `--checks`),
-  and every package's doctests.
+- `lints`: the repository checks, the workspace-hack check, rustfmt, and Clippy with warnings denied.
+- `units`: the unit tests of the packages that declare no programs under `runs`.
+- `programs`: the build of the declared programs, the unit tests of the packages that declare them, the replay of every scenario's recording, and every package's doctests.
 
-`ci` and `ci-arm64` run each part in a job of its own, at once, so that a push
-waits for the longest part. A unit test holds the workflow to every part on
-both architectures, and each package's tests are in one part by construction.
-The `units` jobs build the recording crates unoptimized, by a setting written to
-the runner's own cargo home: `Cargo.toml` raises them so that a development
-build finishes a recording quickly, which no test of that part needs and the
-guardian's tests do. `verbatim-audio` stays optimized there, because its
-tests across threads would show, on ARM64, a wrong memory ordering that only
-optimized code brings out. Everything is built for the host's
-own architecture into `target/debug`; no build names a target, so an ARM64
-machine checks ARM64.
+The repository checks read the sources and documents, build nothing and run at once. Each names the file and line of what it finds:
 
-The third-party crates' build is cached
-(`.github/actions/cargo-cache/action.yml`); our own crates are built by every
-job. On Linux, where the `ci-linux` job runs it on
-`ubuntu-latest`, it runs the tier check, the scans and the
-documentation check, then Clippy and unit tests only for the crates of
-`linux_crates` (`xtask/src/ci.rs`), those of the vocabulary and logic tiers and three tools, the tests instrumented as the
-unit level's coverage gate (`books/dev/src/how-to/coverage.md`, "The unit level's
-gate"), so the Linux job also installs cargo-llvm-cov, and replays every scenario's
-recording.
-rustfmt and the workspace-hack checks run only on Windows, since they read
-source and metadata the same way on every host. On Linux xtask builds only
-its portable part, so `ci`, `docs`, `map`, `parity`, `scenario replay`,
-`recording` with each of its verbs, `e2e-plan`, `coverage` and
-`ownership` are its only commands there (`scenario replay` runs the
-`verbatim-scenario-replay` binary, so xtask itself builds no Core); the
-documentation-only `docs` job runs on Linux for that reason, as it builds
-less. To check xtask's Linux build from Windows, run a check-only build, which
-produces no binary: `cargo clippy -p xtask --all-targets --target
-x86_64-unknown-linux-gnu --target-dir <scratch> -- -D warnings`, with
-the target added at the [first-time setup](#first-time-setup). xtask reaches `zstd-sys`, whose build
-script compiles C, so this needs a C compiler and archiver for Linux, named by
-`CC_x86_64_unknown_linux_gnu` and `AR_x86_64_unknown_linux_gnu`; nothing is
-linked, so stand-ins that only write the files asked for are enough. Without
-them, GitHub's `ci-linux` run is the check, for xtask as for every crate that
-reaches `verbatim-text`.
+- the crate tiers (`xtask/src/tiers.rs`), in which every new crate is classed;
+- no fixed sleep or retry counter in test code (`waits.rs`);
+- UI Automation caches read in one place (`cached_reads.rs`);
+- what the keyboard hook's, the audio thread's and the reducers' code may name (`ownership.rs`);
+- shared state against its committed list (`shared_state.rs`);
+- the length of Rust files (`file_length.rs`);
+- the programs each package runs, and no test in a target left out of the tests (`reach.rs`);
+- every feature turned on in `crates/verbatim-test-features` (`test_features.rs`);
+- the sealed records of Core (`sealing.rs`);
+- the documentation check below (`docs.rs`).
 
-On Windows the unit tests run under cargo-nextest, which runs every test
-as a process of its own, as many at once as the machine has processors,
-and reports a failed test once, with no retry, and ends one that hangs
-(`.config/nextest.toml`).
-After each of these runs `ci` and `check` print its five slowest tests with
-their seconds, since a test that passed near its limit is not seen otherwise.
-One set is left out of that run and run before it in its part, one at a time
-(`.config/nextest.toml` names each test and why): the synthesizer host's
-`protocol`, which uses the real Windows speech platform,
-`verbatim-audio`'s `mixer`, which failed under load, the unit tests of
-`verbatim-agent`, `verbatim-ia2` and `verbatim-win32`, and the fault tests
-of `verbatim-gui`, which make windows
-on the desktop the run was started from, and those of
-`verbatim-guardian`'s `guardian` that start a Verbatim on the desktop that is
-shown (`SERIAL_TESTS` in `xtask/src/ci.rs`). The rest of `guardian`'s tests run
-among the others, each counted as two tests, so half as many at once as the
-machine has processors, and at most eight. The doctests,
-which nextest does not run, end the `programs` part, as `cargo test --workspace --doc`.
-The test binaries that run themselves as stand-in processes
-(`harness = false`) answer libtest's command line, which nextest uses to
-list their tests and run each one, through `libtest-mimic`, which runs
-their tests one after another on the main thread under `cargo test`.
+`repository_checks` in `xtask/src/ci.rs` has the whole list.
 
-The tier check (`xtask/src/tiers.rs`) reads `cargo metadata` once, with no
-platform filter, over normal and build edges, so a dependency gated on
-`cfg(windows)` counts on Linux too. Every workspace member must be classed
-in one of its tiers, vocabulary, logic, Windows or tool, so a new
-crate is classed when it is added. It fails naming every offence and its
-path: a vocabulary crate that reaches a workspace crate of another
-tier, a logic crate that reaches a Windows or tool crate, either that
-reaches the `windows` or `windows-core` bindings by any path or reaches
-`windows-sys` or `winapi` through a workspace crate that names it
-directly, and a role's crate (the outpost's logic or the listener's
-logic) that reaches another role's. `windows-sys` beneath
-third-party libraries and the workspace-hack crate is allowed, since
-those libraries are cross-platform.
+The unit tests run under cargo-nextest, each in a process of its own, many at once, with no retry and a limit that ends one that hangs. A few that use the desktop, the real speech platform or real audio run before the rest, one at a time; `.config/nextest.toml` names them and says why.
 
-Before it builds anything, `cargo xtask ci` also scans the sources with
-checks of its own, each failing the run with the file and line of every
-finding. These repository checks, the tier check above and the
-documentation check below build nothing and run at once, each on a
-thread of its own:
+On Linux `ci` runs the repository checks, then Clippy and the unit tests of the crates that build there (`linux_crates` in `xtask/src/ci.rs`), as [the unit level's coverage gate](coverage.md#the-unit-levels-gate), and the replay. xtask has only some of its commands there (`xtask/src/main.rs`).
 
-- Waits in test code (`xtask/src/waits.rs`): a fixed sleep or a retry
-  counter anywhere in test code fails it (`books/dev/src/reference/testing.md`, "Waits are
-  for evidence").
-- UI Automation cached reads (`xtask/src/cached_reads.rs`): every cached
-  read of an element is `ById::cached`
-  (`crates/verbatim-uia/src/by_id.rs`), which refuses a property its
-  request did not hold. A raw cached read (an identifier starting
-  `GetCached`, or a `.Cached` getter such as `.CachedName(`) fails the
-  check anywhere else. Comments and strings
-  are not scanned, and tests are scanned like everything else.
-- Owners' rules (`xtask/src/ownership.rs`), rules over named modules,
-  each module allowed to `use` only its own allow-list:
-  - The hook rule: the modules whose code runs on the keyboard hook's
-    thread (`crates/verbatim-input-windows/src/hook.rs`, `typed.rs` and
-    `ports.rs`) may name nothing that takes a lock, waits, logs, does I/O
-    or dispatches sent messages.
-  - The hook start-up rule: the hook thread's start-up, `hook_thread` in
-    `crates/verbatim-input-windows/src/lib.rs`, is held to the hook rule,
-    but may report on a channel and log once before its loop, and may not
-    run a message loop of its own.
-  - The audio rule: the audio thread's pass
-    (`crates/verbatim-audio/src/mixer/run.rs`) may name nothing that takes
-    a lock, waits, allocates, formats or logs.
-  - The determinism rule: every crate on a reducer's path, and Core's
-    shell's neutral half (`verbatim-core-shell-logic`), keeps a
-    `clippy.toml` identical to `verbatim-core-rewrite`'s, so Clippy
-    rejects hash collections, clocks, files, processes, the network,
-    threads, the environment and the platform's floating-point
-    functions.
+#### Checking xtask's Linux build from Windows
 
-  Comments and strings are not scanned; it reads text, so the modules'
-  own tests are the real check.
-- Shared state against its baseline (`xtask/src/shared_state.rs`), which
-  holds CLAUDE.md's rule of one owner per fact: in every crate's `src`
-  folder, but the test harness, its agent, the stand-ins
-  (`verbatim-term-sim`, `verbatim-test-console`), `verbatim-faults`, the developer tools
-  (`verbatim-inspect`, `verbatim-event-record`, `verbatim-trace-waits`)
-  and `workspace-hack`, it lists by file and name the fields and statics, a
-  `thread_local!`'s among them, whose type names an atomic, `Cell`,
-  `RefCell`, `Mutex`, `RwLock`, `OnceLock`, `OnceCell`, `LazyLock`,
-  `Lock` or `CheckedLock`, test items and test files left out. A new one, which
-  `xtask/ownership-baseline/shared-state.txt` does not list, fails it by name.
-  One gone, one moved to another file of its crate under its name, and one
-  that takes another's place in its file, which it names with the one it
-  replaces, are written into the list by the check itself, which then fails
-  until it is run again, so that the list is committed before a push; on GitHub
-  a list to be rewritten fails. A
-  genuinely new handle is added in the same commit, by
-  `cargo xtask ownership --update-baseline`, with a `# reason` line
-  above its file's entry. `cargo xtask ownership` runs this check and that of the
-  pure owners' names alone, and lets the first pass once it has written the list.
-- The length of Rust files (`xtask/src/file_length.rs`): no `.rs` file
-  under `crates/` or `xtask/` is over 1,000 lines, tests included. The
-  file's list of exceptions names what removes each, and one that no
-  longer holds fails too.
-- The programs each package runs (`xtask/src/reach.rs`): every package
-  that names another package's program as `<program>.exe` declares it in
-  its manifest's `[package.metadata.verbatim] runs`, and declares nothing
-  else ("Which check to run" above).
-- Sealed records (`xtask/src/sealing.rs`), which holds the rewrite's Core to
-  private fields, to the marker
-  that stops a job keeping a record across a wait, and to no future made
-  outside a job's context (`machinery/cx.rs`): no `Future` or `IntoFuture`
-  implemented and no path into `std::future` or `core::future`, so a job
-  awaits only the waits Core sees.
-- Documents' links and paths (`xtask/src/docs.rs`): the documentation
-  check below.
+A check-only build shows whether xtask still builds on Linux:
 
-`cargo xtask warm-speech` activates the Windows speech platform once and synthesizes one short utterance to its end, prints how long each took and the default voice's name, and fails if either fails; GitHub's `units` and `programs` jobs run it before their part, so that the platform's cold start is paid once, before the tests start several OneCore hosts at once, and is shown in the job's log. In the runs read on 2026-12-23 the activation usually took 0.7 to 1.4 seconds on x64 and 1.2 to 2.3 on ARM64, and in a few runs up to 5 on either.
+```
+cargo clippy -p xtask --all-targets --target x86_64-unknown-linux-gnu --target-dir <scratch> -- -D warnings
+```
+
+xtask reaches `zstd-sys`, whose build script compiles C, so this needs a C compiler and archiver for Linux, named by `CC_x86_64_unknown_linux_gnu` and `AR_x86_64_unknown_linux_gnu`. Nothing is linked, so stand-ins that only write the files asked for are enough. Without them, GitHub's `ci-linux` run is the check, for xtask as for every crate that reaches `verbatim-text`.
 
 ### The documentation check
 
-`cargo xtask docs` (`xtask/src/docs.rs`) checks every Markdown file of
-the repository except those under `nvda/`, `third_party/`, `.git/`,
-the worktrees in .claude/worktrees, a top-level directory whose name starts with
-`target`, and `experiments/` (which records code as it was when each
-experiment ran). Fenced code blocks are not read.
-It prints each violation as the file, line, and what is wrong, and
-fails if there is any:
-
-- Every relative Markdown link resolves to an existing file or directory,
-  relative to the linking file. Links to `http:`, `https:`, and `mailto:`
-  addresses and bare anchors are not checked.
-- Every backticked repository path exists relative to the repository
-  root: a code span starting with one of the folders books, crates, docs, xtask,
-  vm, experiments, tools, sounds, videos, extensions, or .claude and a
-  slash, with no spaces (a span with spaces is a command) and none of
-  the characters star, question mark, angle brackets, braces, or vertical
-  bar (a glob or a placeholder), read without a trailing anchor, line, or
-  line range. A path that deliberately names something not there yet is
-  followed directly by a space and the word planned in parentheses, as in
-  `crates/verbatim-braille` (planned), which exempts that span alone and
-  tells the reader why it is absent.
-- `docs/readme.md` links every Markdown file under `docs/`, directly or
-  through one of the indexes it links: `docs/parity/readme.md` and
-  `docs/nvda/readme.md`.
-- Each book's `SUMMARY.md` links every Markdown file under that book's
-  `src/` folder, because mdBook publishes only the pages its summary lists.
-- A relative link in a book's page stays inside that book's `src/`
-  folder, because the published site carries nothing else; a page names
-  an agent-only document, a source file or another book by its full
-  address.
-- The port list is the one its generator makes from the pinned NVDA
-  source, and each of its rulings names an item
-  ([the port list](https://github.com/Neurrone/verbatim/blob/main/docs/porting/port-list/readme.md)).
-- Every checklist box in a phase file under `docs/roadmap/` is `[ ]` or
-  `[x]`, so that `cargo xtask parity` can count it (`xtask/src/parity.rs`).
-
-Names are compared with their letter case, as GitHub compares them.
+`cargo xtask docs` checks every Markdown file's relative links and backticked repository paths, that `docs/readme.md` and each book's `SUMMARY.md` list every page, that a book's page links nothing outside its book, the port list, and the phase files' checklists. A backticked path that names something not there yet is followed by a space and "(planned)", as in `crates/verbatim-braille` (planned). The rules, and the folders left out, are in `xtask/src/docs.rs`.
 
 ### The published books
 
-The books under `books/` are built with mdBook 0.5.4, the version the
-Pages workflow (`.github/workflows/pages.yml`) installs, and published to
-GitHub Pages from `main`; every push or pull request that changes
-`books/` builds them. To read a book locally as it will be published,
-install mdBook once with `cargo install mdbook --version 0.5.4 --locked`,
-then run `mdbook serve books/dev` and open the address it prints. A new
-page is listed in its book's `SUMMARY.md`, or `cargo xtask docs` fails.
+Every push or pull request that changes `books/` builds the books with mdBook 0.5.4, and a push to `main` publishes them to GitHub Pages (`.github/workflows/pages.yml`). To read one locally as it will be published, install mdBook once with `cargo install mdbook --version 0.5.4 --locked`, run `mdbook serve books/dev`, and open the address it prints.
 
 ### Build disk use
 
-Most of a debug build is debug information (PDBs) and incremental
-compilation state, and every test binary carries its own PDB holding
-everything it links. Three choices keep that down. The debug information
-kept is only line tables, and none for third-party crates (above). A
-package's integration tests are one program: with several subjects, each is a
-module of `tests/integration/main.rs`, and a single test file keeps its own
-name. A library or program with no unit test has `test = false` in its
-manifest, which `cargo xtask ci` refuses once one is added to it; a test has a
-program of its own only where it sets something of the whole process, runs
-without libtest, or is run by its program's name.
-The end-to-end suite is one test binary,
-`crates/verbatim-e2e/tests/e2e.rs`, rather than one per scenario, since
-each one linked the whole harness; it makes one test of each scenario
-file, so a new scenario is a scenario file, never a test file of its own
-under `tests/`.
+Every test program links everything it uses and carries its own debug information, so there are few of them:
 
-On x64, a clean build of everything the tests run (`cargo build --workspace
---tests` with the programs they start), after a few edits, is about 9.3 GB,
-4.1 GB of it incremental state and 2.9 GB PDBs. Without incremental state it
-would be half that, but a build after an edit took two and a half times as
-long, so local builds keep it. GitHub's have none: they restore third-party
-crates from a cache and compile the workspace's own afresh, and the action that
-restores them, `rust-cache`, sets `CARGO_INCREMENTAL=0`.
+- A package's integration tests are one program. With several subjects, each is a module of `tests/integration/main.rs`; a single test file keeps its own name. A test has a program of its own only where it sets something of the whole process, runs without libtest, or is run by its program's name.
+- A library or program with no unit test has `test = false` in its manifest. `cargo xtask ci` fails if a test is then added to it.
+- The end-to-end suite is one program, `crates/verbatim-e2e/tests/e2e.rs`, which makes a test of each scenario file, so a new scenario is never a test file of its own.
+
+On x64, `target` holds about 9.3 GB after a clean build of everything the tests run and a few edits. Nearly half is incremental state, which local builds keep because a build after an edit takes about two and a half times as long without it. GitHub's builds have none, since the action that restores their cache, `rust-cache`, turns it off.
 
 ### Worktrees
 
-A new worktree is set up by `sh tools/worktree-setup.sh`, run in it
-before its first build. The script clones the eSpeak NG submodule from
-the main tree's copy and copies the main tree's builds of third-party
-crates, so that Cargo compiles only this repository's own. On a Dev Drive
-the copies take seconds and share their disk space with the originals.
-It is safe to run again at any time, in a worktree or the main checkout:
-the submodule update does nothing once it is checked out, and a worktree whose `target\debug` already holds a build gets no
-copies, because copies laid over a build replace its third-party crates
-under its own crates, which then fail to load (`can't find crate`). A
-build that needs eSpeak NG in a worktree that was never set up fails,
-naming the script.
+Set up a new worktree by running `sh tools/worktree-setup.sh` in it before its first build. The script clones the eSpeak NG submodule from the main tree's copy and copies the main tree's builds of third-party crates, so that cargo compiles only this repository's own. On a Dev Drive the copies take seconds and share their disk space with the originals. It is safe to run again at any time, in a worktree or the main checkout, and copies nothing into a `target` that already has a build.
 
-Git's post-checkout hook runs the script when `git worktree add` checks
-out a new worktree. Install it once per clone, by adding this line to
-`.git/hooks/post-checkout`:
+Git's post-checkout hook runs the script when `git worktree add` checks out a new worktree. Install it once per clone, by adding this line to `.git/hooks/post-checkout`:
 
 ```
 [ ! -f tools/worktree-setup.sh ] || sh tools/worktree-setup.sh "$@"
 ```
 
-Claude Code's agent worktrees never run it: Claude Code makes each with
-`git worktree add --no-checkout` and fills it with `git reset --hard`, and
-neither runs post-checkout. A subagent in its own worktree therefore runs
-the script itself, first.
+Claude Code's agent worktrees never run the hook, because Claude Code makes them with `git worktree add --no-checkout` and `git reset --hard`. A subagent in its own worktree runs the script itself, first.
 
-wxWidgets and eSpeak NG are built once, in the main tree's `target`, and
-every worktree uses them.
+Building in a worktree:
 
-- Each worktree builds into its own `target`. On a shared
-  `CARGO_TARGET_DIR`, crates from different checkouts overwrite each
-  other's output, and the suite stages Verbatim from the worktree's own
-  `target\debug`.
-- This repository's own crates are never copied, because some hold their
-  tree's path, and their tests would read the main tree's files.
-- If a copied crate fails to load, the main tree was building it during
-  the copy: run `cargo clean -p <crate>`.
-- Build incrementally, as the main tree does, and never mix the two
-  settings in one `target`, since cargo keeps a full copy of each.
-- `cargo xtask clean-targets` deletes the `target` of every worktree whose
-  work is on main, its branch's tip (or a detached HEAD) being on `main`
-  or `origin/main`, or whose branch no longer exists. It keeps the one it
-  runs from, a locked worktree's (`git worktree lock`; Claude Code locks
-  each agent's), and any worktree with commits not on main, deletes no
-  worktree or branch, and prints the space it freed;
-  `--dry-run` lists what it would delete. An unlocked worktree whose
-  branch is still at main's tip, such as a fresh one with no commits,
-  counts as merged, so a builder keeps its worktree locked while it builds.
-- The same command clears the main checkout's stale build output: cargo
-  never prunes old units, so each profile folder (`target\debug` and the
-  like) is emptied except eSpeak NG's output (`espeak-ng-data` and its
-  package's unit folders), cargo's locks and the running command. It keeps
-  the shared `target\espeak-ng` and `target\wxwidgets` builds, slow to
-  redo, and everything outside the profile folders, such as logs
-  and maps. It skips the main checkout while cargo builds there or an
-  end-to-end run holds `target\e2e-run.lock`. Until the main checkout builds
-  again, a new worktree gets no third-party builds copied from it.
-- It also deletes the folders tests left in the system's temp folder and in
-  this checkout's `target\tmp`, a failed test's among them, once they are two days old and nothing in them is
-  open, and prints how many. One to keep longer is moved elsewhere.
-- `cargo xtask clean-targets --unused` is for a worktree whose `target` has
-  grown, such as after changes of dependencies or features, with nothing
-  building or running there. It does none of the above, and works in a locked worktree:
-  from the `target\debug` of the worktree it is run from it deletes the
-  `build` and `incremental` folders that the usual commands no longer use,
-  those of `cargo xtask ci`, `cargo xtask` and `cargo verbatim-build`. It asks
-  cargo by running their builds, so it first builds whatever is stale, with
-  `--dry-run` too, and deletes nothing when one fails. Those commands are
-  as quick after it as before. Any other command compiles again, once, what
-  only it had built: a test of one package (`-p`) without
-  `-p verbatim-test-features` beside it, Clippy of one package, an end-to-end
-  scenario or a coverage run. So run it between pieces of work, not during
-  one. Which folders it keeps, and why, is in
-  `xtask/src/clean_targets/unused.rs`.
-- Git removes a worktree that has a submodule only with
-  `git worktree remove --force`, which also deletes its `target`.
-- Never build while end-to-end scenarios run: a build alongside a run once
-  ran memory out and the run was killed. On a 16 GB machine cargo's default of
-  one job per processor fits when nothing else large runs (12 jobs took up to
-  10 GB); beside anything large build with `-j 6`, which takes about 6 GB and, in a clean
-  build, a fifth longer.
+- Each worktree builds into its own `target`. With a shared `CARGO_TARGET_DIR`, crates from different checkouts overwrite each other's output, and the end-to-end suite stages Verbatim from the worktree's own `target\debug`.
+- If a copied crate fails to load (`can't find crate`), the main tree was building it during the copy: run `cargo clean -p <crate>`.
+- Build incrementally, as the main tree does, and never mix the two settings in one `target`, since cargo keeps a full copy of each.
+- Never build while end-to-end scenarios run, since the two together can run out of memory. On a 16 GB machine cargo's default of one job per processor fits when nothing else large runs: 12 jobs take up to 10 GB. Beside anything large build with `-j 6`, which takes about 6 GB and, in a clean build, a fifth longer.
+
+Freeing disk space:
+
+- `cargo xtask clean-targets` deletes the `target` of every worktree whose work is on `main`, the main checkout's stale build output, and test folders over two days old in the system's temp folder and `target\tmp`. It deletes no worktree or branch, and `--dry-run` lists what it would delete. The rules are in `xtask/src/clean_targets.rs` and `xtask/src/clean_targets/main_tree.rs`.
+- It counts an unlocked worktree with no commits yet as merged, so a builder keeps its worktree locked (`git worktree lock`) while it builds; Claude Code locks each agent's. After it, a new worktree gets no third-party builds copied until the main checkout builds again.
+- `cargo xtask clean-targets --unused` is for one worktree whose `target` has grown, such as after changes of dependencies, with nothing building or running there. Run in that worktree, it deletes only what `cargo xtask ci`, `cargo xtask` and `cargo verbatim-build` no longer use. It first builds whatever of theirs is stale, with `--dry-run` too. Anything else compiles again, once: a test of one package without `-p verbatim-test-features` beside it, Clippy of one package, an end-to-end scenario or a coverage run. So run it between pieces of work, not during one (`xtask/src/clean_targets/unused.rs`).
+- Git removes a worktree that has a submodule only with `git worktree remove --force`, which also deletes its `target`.

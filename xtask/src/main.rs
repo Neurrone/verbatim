@@ -413,6 +413,10 @@ fn usage() {
 /// nothing for the host's ten-second hang bound (runs 41267826098 and
 /// 41853488071): `verbatim-synth-onecore` gets no audio until a whole
 /// utterance is synthesized, so the first synthesis carries the cold cost.
+///
+/// On GitHub's runners the activation usually takes 0.7 to 1.4 seconds on
+/// x64 and 1.2 to 2.3 on ARM64, and in a few runs up to 5 on either (runs
+/// read on 2026-12-23).
 #[cfg(windows)]
 fn warm_speech() -> ExitCode {
     let started = Instant::now();
