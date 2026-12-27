@@ -48,10 +48,8 @@ pub use text::{Untimed, assemble, header_text};
 /// held such an event (Claude, 2026-12-27). The change of 2026-12-27 to what a
 /// checkpoint holds, the sounds' two settings in and the profile stack out, did not
 /// raise it: no kept recording holds a checkpoint, and an older dump is not kept
-/// readable (Claude, 2026-12-27). Nor did the change of the same day to what
-/// Core asks of speech: every kept recording was converted, and an older one
-/// departs at its first such line (Claude, 2026-12-27).
-pub const VERSION: u32 = 4;
+/// readable (Claude, 2026-12-27).
+pub const VERSION: u32 = 5;
 
 /// The header: what made the recording, and the clock its times are on.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
