@@ -1,8 +1,8 @@
-//! The reader shell, run as the real listener executable over real pipes
-//! from a test's end of Core's: its start, a ping its root answers, a watched
-//! run's exit, its
-//! clean end at the end of Core's pipe, and its end at a frame it cannot
-//! decode, each told by its exit code.
+//! The reader shell, run as the real listener and outpost executables over
+//! real pipes from a test's end of Core's: a ping each root answers, a clean
+//! end at the end of Core's pipe, an outpost with a bad crash link, and an
+//! outpost's end at a program that is another run and at a request before its
+//! program, each end told by its exit code.
 
 // Test code may panic, index, cast and compute freely.
 #![allow(

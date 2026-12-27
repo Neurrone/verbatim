@@ -447,6 +447,36 @@ fn sixty_four_messages_wait_to_be_stepped_at_most() {
     assert_eq!(served.did(), [told(20, changed, 0, followed())]);
 }
 
+/// A barrier asked while an event waits in a full outbox is answered once Core
+/// makes room, after that event and before one heard later.
+#[test]
+fn a_barrier_asked_behind_a_waiting_event_is_answered_in_its_place() {
+    let (mut served, node) = following();
+    let (property, changed) = (EventKind::UiaPropertyChanged, EventKind::UiaTextChanged);
+    for heard in 1..64 {
+        served.heard(20, property);
+        let release = gave(READING, Given::Release(0, 1));
+        let did = [told(20, property, 0, followed()), release];
+        assert_eq!(served.did(), did, "event {heard}");
+        assert_eq!(served.release(), (vec![], vec!["document"]));
+    }
+    served.heard(20, changed);
+    assert_eq!(served.did(), [gave(READING, Given::Release(0, 1))]);
+    assert_eq!(served.release(), (vec![], vec!["document"]));
+    served.ask_for(2, OutpostAsk::Barrier);
+    assert_eq!(served.did(), []);
+    served.heard(20, changed);
+    assert_eq!(served.did(), [gave(READING, Given::Release(0, 1))]);
+    assert_eq!(served.release(), (vec![], vec!["document"]));
+    served.hold(64, &[node.id()]);
+    let sent = [
+        told(20, changed, 0, followed()),
+        idle(2),
+        told(20, changed, 0, followed()),
+    ];
+    assert_eq!(served.did(), sent);
+}
+
 #[test]
 fn a_barrier_waits_for_a_read_and_a_registration_and_a_ping_for_nothing() {
     let mut served = Served::new(0);
