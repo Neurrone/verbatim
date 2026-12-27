@@ -10,6 +10,7 @@ use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{EffectTest, PointOf};
 #[cfg(test)]
 use verbatim_settings::nvda::{Against, Nvda};
+use verbatim_text::one_character;
 
 use super::CommandName;
 use super::announcement::focus_text::is_blank;
@@ -318,8 +319,8 @@ pub async fn value_change(cx: &mut Cx, on: &On, _change: &ValueChange) -> Result
 }
 
 /// How a unit of text is spoken (`speech/speech.py` 1755 to 1762, and
-/// `isBlank`): a character or a word of one character is spelt, and blank
-/// text is "blank".
+/// `isBlank`): a character or a word of one character is spelt, however many
+/// code points it is written as, and blank text is "blank".
 // TODO(port): `speakTextInfo`'s formatting and its other units.
 fn spoken(text: &str, unit: TextUnit) -> Span {
     let one = if text.trim().is_empty() {
@@ -327,11 +328,31 @@ fn spoken(text: &str, unit: TextUnit) -> Span {
     } else {
         text.trim()
     };
-    if matches!(unit, TextUnit::Character | TextUnit::Word) && one.chars().count() == 1 {
+    let spelt = matches!(unit, TextUnit::Character | TextUnit::Word);
+    if let Some(one) = one_character(one).filter(|_| spelt) {
         Span::character(one)
     } else if is_blank(text) {
         Span::message(Message::Blank)
     } else {
         Span::text(text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A letter written as two code points is spelt as the one it is, and a
+    /// letter with an accent Unicode has no single one for is text, as NVDA's
+    /// test on the normalized text has it.
+    #[test]
+    fn a_letter_of_two_code_points_is_spelt_as_one_character() {
+        for unit in [TextUnit::Character, TextUnit::Word] {
+            assert_eq!(spoken("E\u{301}", unit), Span::character('\u{C9}'));
+            assert_eq!(spoken("e\u{301} ", unit), Span::character('\u{E9}'));
+            assert_eq!(spoken("x\u{302}", unit), Span::text("x\u{302}"));
+        }
+        let line = spoken("E\u{301}", TextUnit::Line);
+        assert_eq!(line, Span::text("E\u{301}"));
     }
 }

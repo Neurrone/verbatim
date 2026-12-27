@@ -178,6 +178,14 @@ What users hear: selecting text with Shift and the arrows is silent in NVDA. Ver
 
 **Pending** (Claude, 2026-12-24).
 
+### A character that Unicode normalization changes
+
+NVDA spells the character at the caret normalized to its compatibility form and says so, by default (`unicodeNormalization` and `reportNormalizedForCharacterNavigation`, `config/configSpec.py` 40 and 41; `_getSpellingSpeechWithoutCharMode`, `speech/speech.py` 487 to 549): "é" written as "e" and a combining accent is "é normalized", and "①" is "1 normalized".
+
+Verbatim spells a character written as several code points as the one it normalizes to, raised when it is a capital, and says only "é". One written as a single code point is given to the synthesizer as it is, so "①" is said as the synthesizer says it. Both NVDA settings are on the roadmap ([speech text processing](../roadmap/speech-text.md)).
+
+**Pending** (Claude, 2026-12-27), temporary: until those settings are built.
+
 ### A line break reached by a character key
 
 NVDA names the character under the caret, and forces Uniscribe for a classic edit control, where a line's carriage return is a character of its own: End on a line of the Windows Forms text box that another follows says "carriage return" (`locale/en/symbols.dic` 40).

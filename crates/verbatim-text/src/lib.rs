@@ -173,6 +173,20 @@ pub fn composed(text: &str) -> Cow<'_, str> {
     ComposingNormalizerBorrowed::new_nfc().normalize(text)
 }
 
+/// The one character `text` is said as, if it is one: as it is written, or once
+/// composed in the compatibility form (NFKC), so that a letter and the accent
+/// after it are one. It is NVDA's test of what is spelled
+/// (`nvda/source/speech/speech.py` 1755 to 1762), and the character it then
+/// spells (487 to 492).
+#[must_use]
+pub fn one_character(text: &str) -> Option<char> {
+    let only = |text: &str| {
+        let mut characters = text.chars();
+        characters.next().filter(|_| characters.next().is_none())
+    };
+    only(text).or_else(|| only(&ComposingNormalizerBorrowed::new_nfkc().normalize(text)))
+}
+
 /// Whether the grapheme cluster `grapheme` is a capital, raised in pitch
 /// when it is spoken on its own: in its composed form ([`composed`]) some
 /// code point is uppercase and none is lowercase, so a capital with
@@ -815,6 +829,24 @@ mod tests {
         assert!(!is_capital("e\u{301}"));
         assert!(!is_capital("7"));
         assert!(!is_capital(","));
+    }
+
+    /// As it is written, or once composed: a letter and its accent, and a
+    /// half-width kana and its voicing mark, which only the compatibility form
+    /// makes one.
+    #[test]
+    fn a_text_is_one_character_as_written_or_once_composed() {
+        for (text, one) in [
+            ("a", Some('a')),
+            ("\u{FB01}", Some('\u{FB01}')),
+            ("E\u{301}", Some('\u{C9}')),
+            ("\u{FF76}\u{FF9E}", Some('\u{30AC}')),
+            ("x\u{302}", None),
+            ("ab", None),
+            ("", None),
+        ] {
+            assert_eq!(one_character(text), one, "{text:?}");
+        }
     }
 
     #[test]
