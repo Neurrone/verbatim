@@ -463,7 +463,7 @@ fn too_large_to_take() -> FromListener {
 
 /// A message that does not encode, being longer than a frame may be, ends the
 /// reader as a failed write does, and has no line, nor what its step made after
-/// it. The replay's (`verbatim-scenario-replay`'s reader tests) ends so too.
+/// it. The replay's ends so too, by the same `make`.
 #[test]
 fn a_message_that_does_not_encode_ends_the_reader_unwritten() {
     use verbatim_protocol::peer::WorkerId;

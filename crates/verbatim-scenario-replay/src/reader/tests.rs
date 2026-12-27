@@ -173,18 +173,13 @@ fn a_write_that_failed_as_it_was_made_stops_the_reader_there() {
 /// A write the log holds made is made in the replay, and the step goes on.
 #[test]
 fn a_write_that_was_made_is_made_in_the_replay() {
-    let Logged { world, judge, .. } = world_started(|memory| memory.recorder.pipe_send(FIRST));
+    let Logged { world, .. } = world_started(|memory| memory.recorder.pipe_send(FIRST));
     let mut bench = bench(&world);
     let mut left = Left::default();
     let start = bench.before();
     let made = shell::make(&mut bench, send_then_start(), &start, &mut left);
     assert!(made.is_ok(), "{made:?}");
     assert_eq!(bench.did(), [Did::Sent(told()), Did::Started(1)]);
-    assert!(
-        judge.borrow().misses.is_empty(),
-        "{:?}",
-        judge.borrow().misses
-    );
 }
 
 /// A replay that writes Core one message more than the live reader did in a

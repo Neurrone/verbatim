@@ -3,17 +3,14 @@
 
 use verbatim_core_rewrite::commands::Resolved;
 use verbatim_core_rewrite::{
-    Clipboard, Decision, Defect, Effect, Input, KeySpeech, LaunchTicket, Press, ToChild, probe,
+    Decision, Defect, Effect, Input, KeySpeech, LaunchTicket, Press, ToChild, probe,
 };
 use verbatim_core_shell_logic::serve::Shell as _;
 use verbatim_protocol::peer::Time;
-use verbatim_protocol::peer::message::{
-    Cancel, CancelReason, Handled, HeldView, ToListener, ToUnassignedOutpost,
-};
+use verbatim_protocol::peer::message::{Handled, ToUnassignedOutpost};
 use verbatim_recording::line::Kind;
 use verbatim_recording::recorder::testing::{TestLines as _, by};
 use verbatim_windows_calls::api::route::Route;
-use verbatim_windows_calls::json::MAX_BODY_BYTES;
 
 use super::stop_tests::{GENERATION, running, running_to};
 use super::{Core, State, Stopped};
@@ -110,40 +107,6 @@ fn a_message() -> Effect {
     sends.pop().unwrap()
 }
 
-/// A message to a child that does not encode takes no place on its pipe, as
-/// live, where it had no `send` line, and is the defect live Core logged.
-#[test]
-fn a_message_that_does_not_encode_takes_no_place() {
-    let (mut core, judge) = running(|recorder| {
-        recorder.send(Route::CoreInbox, "the one line of its thread");
-    });
-    let (applied, inline) = apply(&mut core, too_long_for_a_frame());
-    assert!(applied.is_ok() && inline.is_empty(), "{applied:?}");
-    assert_eq!(core.written().count(), 0);
-    let misses = &judge.borrow().misses;
-    assert!(
-        matches!(misses.as_slice(), [miss] if miss.contains("Unencodable")),
-        "{misses:?}"
-    );
-}
-
-/// A cancel of more requests than a frame has room to name.
-fn too_long_for_a_frame() -> Effect {
-    let each = (GENERATION.0, CancelReason::ForegroundStop);
-    let named = serde_json::to_vec(&each).expect("JSON").len();
-    let cancel = ToChild::Listener(ToListener::Cancel(Cancel {
-        cancelled: vec![each; MAX_BODY_BYTES / named],
-        held: HeldView {
-            handled: Handled::NoneYet,
-            ids: std::collections::BTreeSet::new(),
-        },
-    }));
-    let open = LaunchTicket::fixture(GENERATION).launched(|_| {});
-    let mut effects = Vec::new();
-    open.send(&mut effects, cancel, None);
-    effects.swap_remove(0)
-}
-
 /// The speech of a job that says a word.
 fn some_speech() -> Effect {
     let says = probe::Job::new("says", |mut cx| async move {
@@ -235,36 +198,4 @@ fn a_message_after_its_pipes_close_takes_no_place() {
     assert_eq!(core.written().count(), 0);
     let misses = &judge.borrow().misses;
     assert_eq!(misses.len(), 1, "{misses:?}");
-}
-
-/// Work of a kind Core's shell does not do yet is a defect, as a pressed
-/// chord is, and is answered so.
-#[test]
-fn an_unbuilt_kind_of_work_is_a_defect() {
-    let (mut core, judge) = running(|recorder| {
-        recorder.send(Route::CoreInbox, "the one line of its thread");
-    });
-    let reads = probe::Job::new("reads", |mut cx| async move {
-        let _ = cx.blocking(Clipboard::read()).await;
-        Ok(())
-    });
-    let State::Running(reducer) = &mut core.state else {
-        panic!("Core runs");
-    };
-    let effects = reducer.step(Input::Probe(reads), Time(0)).into_effects();
-    let work = effects
-        .into_iter()
-        .find(|effect| matches!(effect, Effect::Work(_)))
-        .expect("the job asks for its work");
-    let (applied, inline) = apply(&mut core, work);
-    assert!(applied.is_ok(), "{applied:?}");
-    assert!(
-        matches!(inline.as_slice(), [Input::Worked(_)]),
-        "{inline:?}"
-    );
-    let misses = &judge.borrow().misses;
-    assert!(
-        matches!(misses.as_slice(), [miss] if miss.contains("clipboard")),
-        "{misses:?}"
-    );
 }

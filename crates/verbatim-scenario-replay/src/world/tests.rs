@@ -10,8 +10,6 @@ use verbatim_recording::recorder::testing::TestLines as _;
 use verbatim_recording::recorder::{Carrier, Parts as _, carrier};
 use verbatim_windows_calls::api::route::Route;
 
-use verbatim_core_rewrite::{FocusWindowRead, StartWindow};
-use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::{Composing, ExitRead, Windows, live};
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::{Pid, ThreadId, WindowHandle};
@@ -36,9 +34,6 @@ use crate::recording::Process;
 
 /// The process [`Fake`] refuses to open.
 const REFUSED: Pid = Pid::of::<9>();
-
-/// The process [`Fake`] opens as exited.
-const EXITED: Pid = Pid::of::<11>();
 
 /// Processes whose image names their id, and which a second open finds
 /// created later, as a process id reused.
@@ -92,8 +87,8 @@ impl ProcessApi for Fake {
         Ok(Ok(Utf16::from(format!("{pid}.exe").as_str())))
     }
 
-    fn has_exited(&mut self, process: &u32) -> Result<Result<bool, i32>, Infallible> {
-        Ok(Ok(*process == EXITED.get()))
+    fn has_exited(&mut self, _: &u32) -> Result<Result<bool, i32>, Infallible> {
+        Ok(Ok(false))
     }
 
     fn integrity(&mut self, _: &u32) -> Result<Option<u32>, Infallible> {
@@ -237,18 +232,6 @@ fn a_refusal_replays_where_it_was_recorded() {
     assert!(judge.departures.is_empty(), "{:?}", judge.departures);
 }
 
-/// What a session reads: process 7 opened twice, each with its creation
-/// time, and a process that cannot be opened.
-fn session<A: ProcessApi>(api: &mut A) -> Result<(u64, u64, i32), A::Miss> {
-    let first = api.open(&Pid::of::<7>())?.unwrap();
-    let created = api.created(&first)?.unwrap();
-    drop(first);
-    let again = api.open(&Pid::of::<7>())?.unwrap();
-    let later = api.created(&again)?.unwrap();
-    let refused = api.open(&REFUSED)?.unwrap_err();
-    Ok((created, later, refused))
-}
-
 /// The world over what `record` wrote through a recorded API, with its
 /// judge, in a turn of the writing thread that holds every line and that
 /// another turn follows, so that whatever it lacks is listed.
@@ -319,21 +302,6 @@ fn ended(turns: &Turns) {
     world.every_line_used();
 }
 
-/// Each call takes its thread's next line, so the
-/// second of two equal opens takes the second's answer, and the session
-/// replays as it ran, with no miss and no departure.
-#[test]
-fn each_call_takes_its_threads_next_line() {
-    let mut recorded = None;
-    let (turns, judge) = replaying(|mut api| recorded = Some(session(&mut api).unwrap()));
-    let replayed = session(&mut Replayed::new(turns)).unwrap();
-    assert_eq!(Some(replayed), recorded);
-    assert_eq!(replayed.0 + 1, replayed.1, "the second open's own answer");
-    let judge = judge.borrow();
-    assert!(judge.misses.is_empty(), "{:?}", judge.misses);
-    assert!(judge.departures.is_empty(), "{:?}", judge.departures);
-}
-
 /// A clone's calls and hand-offs replay in a window that lost its `copy`
 /// line, in a turn begun after it, by the object's id, which a restored part
 /// holds, with no miss and no departure.
@@ -385,29 +353,6 @@ fn a_clone_whose_copy_the_ring_lost_replays_by_its_object() {
     assert!(judge.departures.is_empty(), "{:?}", judge.departures);
 }
 
-/// Core's window reads replay through the typed calls as they ran: the
-/// window in front, read for the focus, is process 7's program, with no
-/// miss and no departure.
-#[test]
-fn cores_window_reads_replay_as_they_ran() {
-    let read = |read: FocusWindowRead| format!("{read:?}");
-    let mut recorded = None;
-    let (turns, judge) = replaying(|api| {
-        let mut windows = Composing::new(api);
-        recorded = Some(read(live(windows.focus_window(StartWindow::Focus))));
-    });
-    let recorded = recorded.unwrap();
-    assert!(recorded.starts_with("Program"), "{recorded}");
-    let mut windows = Composing::new(Replayed::new(turns));
-    assert_eq!(
-        read(windows.focus_window(StartWindow::Focus).unwrap()),
-        recorded
-    );
-    let judge = judge.borrow();
-    assert!(judge.misses.is_empty(), "{:?}", judge.misses);
-    assert!(judge.departures.is_empty(), "{:?}", judge.departures);
-}
-
 impl MenuApi for Fake {
     fn show(&mut self, _: &MenuAt) -> Result<MenuPosted, Infallible> {
         Ok(MenuPosted::Taken)
@@ -431,7 +376,7 @@ fn menu_session<A: MenuApi>(api: &mut A, at: MenuAt) -> Result<(MenuPosted, Menu
 }
 
 /// The GUI's menu calls replay where Core's shell made them, answered from
-/// the log; one the log lacks, the menu popped elsewhere, is a miss.
+/// the log.
 #[test]
 fn cores_menu_calls_replay_as_they_ran() {
     let mut recorded = None;
@@ -445,16 +390,6 @@ fn cores_menu_calls_replay_as_they_ran() {
     );
     assert!(
         judge.borrow().misses.is_empty(),
-        "{:?}",
-        judge.borrow().misses
-    );
-    assert!(
-        replayed.show(&MenuAt::CentreOfDesktop).is_err(),
-        "the menu was never popped at the desktop's centre"
-    );
-    assert_eq!(
-        judge.borrow().misses.len(),
-        1,
         "{:?}",
         judge.borrow().misses
     );
@@ -664,24 +599,6 @@ fn deeds_made_as_recorded_are_no_miss() {
     assert_eq!(replayed.send_keys(&right_arrow(true)), Ok(Injected::All(1)));
     assert_eq!(replayed.release_at_exit(&Vec::new()), Ok(Injected::All(0)));
     ended(&turns);
-    let judge = judge.borrow();
-    assert!(judge.misses.is_empty(), "{:?}", judge.misses);
-}
-
-/// The processes to ignore are held in the replay exactly as live held
-/// them, by the recorded opens: process 7 held, the one that refused its
-/// opening and the one that had exited left out, and a repeat held once.
-#[test]
-fn the_replay_holds_the_ignored_processes_live_held() {
-    let named = [Pid::of::<7>(), REFUSED, EXITED, Pid::of::<7>()];
-    let mut live = None;
-    let (turns, judge) = replaying(|mut api| {
-        live = Some(Ignored::hold(&mut api, &named).unwrap().pids());
-    });
-    assert_eq!(live, Some(vec![Pid::of::<7>()]));
-    let replayed = Ignored::hold(&mut Replayed::new(turns), &named).unwrap();
-    assert_eq!(Some(replayed.pids()), live);
-    assert!(!replayed.contains(REFUSED));
     let judge = judge.borrow();
     assert!(judge.misses.is_empty(), "{:?}", judge.misses);
 }

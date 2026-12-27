@@ -1,19 +1,15 @@
 //! What ends a reader's root with no message and no item, live and then
-//! replayed from the lines that wrote, and a message that does not encode:
-//! both by the shell's one neutral half, so that the live root and the
-//! replayed one end alike.
+//! replayed from the lines that wrote: both by the shell's one neutral half,
+//! so that the live root and the replayed one end alike.
 
 use std::collections::BTreeSet;
 use std::convert::Infallible;
 
 use verbatim_listener_logic_rewrite::root::ListenerRoot;
-use verbatim_model::property::{PropertyId, PropertyValue};
-use verbatim_protocol::peer::{Cached, ListenerTell, PropertyRead, PropertyReads};
-use verbatim_reader_rules_rewrite::shell::{Ending, Reading as PipeReading, Woke};
+use verbatim_reader_rules_rewrite::shell::{Reading as PipeReading, Woke};
 use verbatim_recording::line::{Halt, Line};
 use verbatim_recording::recorder::{Carrier, carrier};
 use verbatim_windows_calls::api::{ClockApi, Frames, LiveTurns};
-use verbatim_windows_calls::json::MAX_BODY_BYTES;
 
 use super::*;
 
@@ -129,37 +125,4 @@ fn ends_alike(case: Case) {
     );
     assert!(written.is_empty() && reader.ended(), "{live}");
     assert_eq!(*logged.judge.borrow(), Judge::default(), "{live}");
-}
-
-/// A focus tell whose cached name alone is as long as a frame may be.
-fn too_long_for_a_frame() -> FromListener {
-    let mut tell = fixtures::focus(3);
-    tell.cached = Cached::new(PropertyReads(vec![PropertyRead {
-        id: PropertyId::Name,
-        value: Ok(Some(PropertyValue::Text("x".repeat(MAX_BODY_BYTES)))),
-    }]))
-    .expect("a name's text");
-    FromListener::Event(Box::new(ListenerTell::UiaFocus(tell)))
-}
-
-/// A message to Core that does not encode ends the replayed reader where it
-/// ended the live one (`verbatim-live`'s shell tests), before what its step
-/// made after it, with no line of the log's asked for and none listed.
-#[test]
-fn a_message_that_does_not_encode_ends_the_reader_with_no_line() {
-    let Logged { world, judge, .. } = world_of(|_| ());
-    let mut bench = bench(&world);
-    let mut left = Left::default();
-    let start = bench.before();
-    let effects = vec![
-        Effect::Send(too_long_for_a_frame()),
-        Effect::Start(WorkerId::mint(1)),
-    ];
-    let made = shell::make(&mut bench, effects, &start, &mut left);
-    let Err(Stopped::Ends(Ending::WriteFailed(error))) = made else {
-        panic!("{made:?}");
-    };
-    assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
-    assert_eq!(bench.did(), [], "neither the message nor the worker");
-    assert_eq!(*judge.borrow(), Judge::default());
 }

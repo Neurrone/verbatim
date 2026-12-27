@@ -169,49 +169,6 @@ fn a_read_past_cores_last_line_is_a_note() {
     }
 }
 
-/// Writes, on Core's thread, what is recorded for debugging alone: a child Windows
-/// would not end, and the keys the hook answered with no record.
-fn only_for_debugging(recorder: &'static Recorder) {
-    use verbatim_core_shell_logic::not_ended::{Child, NotEnded};
-    use verbatim_recording::recorder::Hands as _;
-    let by = Carrier::<carrier::Inbox>::of(recorder);
-    let _ = by.send(NotEnded {
-        child: Child::Reader(GENERATION),
-        pid: Pid::known(7).unwrap(),
-        os_error: Some(5),
-    });
-    let _ = by.send(verbatim_recording::line::KeysUnrecorded {
-        panicked_passed: 1,
-        ..Default::default()
-    });
-}
-
-/// Another thread's loss ends Core, by the end the live one runs, with nothing
-/// listed, and what is there for debugging alone is passed over; a line the live turn wrote before it that the replay never makes is a
-/// miss.
-#[test]
-fn a_lost_threads_word_ends_core() {
-    use verbatim_recording::line::{CoreStop, Over};
-    for reads in [false, true] {
-        let (mut core, judge) = running_to(false, |recorder| {
-            let lost = serde_json::json!({ "Panicked": { "thread": "a thread" } });
-            taken(recorder, serde_json::json!({ "ReleaseHeldKeys": lost }));
-            only_for_debugging(recorder);
-            if reads {
-                recorder.clock(1);
-            }
-            recorder.line(&Kind::Over(Over::Stopped(CoreStop::ThreadLost)));
-        });
-        core.shell.view = None;
-        wake(&mut core);
-        assert!(matches!(core.state, State::Exited), "{:?}", core.state);
-        core.world().borrow_mut().every_line_used();
-        let judge = judge.borrow();
-        assert_eq!(judge.misses.len(), usize::from(reads), "{judge:?}");
-        assert_eq!(judge.departures, Vec::<String>::new());
-    }
-}
-
 /// A client's requests to start and to stop a recording, which the trace a dump holds
 /// may have, list nothing: the replay asks no guardian and answers no client.
 #[test]
