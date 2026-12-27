@@ -12,6 +12,10 @@
 //!   `general` or `audio`, or `synthesizer` for Select Synthesizer.
 //! - The second is what each change comes to: `taken`, the default, `refused`,
 //!   `unsaved`, or `unstarted`, as of a synthesizer that does not start.
+//!
+//! The program ends as the settings dialog is cancelled. Select Synthesizer tells
+//! Core nothing as it closes, so a program opened at it goes on with no window, and
+//! is to be stopped by its process id.
 
 #![allow(
     clippy::print_stderr,

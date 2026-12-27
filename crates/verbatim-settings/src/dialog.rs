@@ -129,7 +129,8 @@ pub struct Shown {
     /// The lists that only Core knows.
     pub choices: Vec<(SettingAt, Vec<Choice>)>,
     /// The synthesizer that runs, each of its settings at the value commands
-    /// read; none while none runs yet.
+    /// read; none while none runs, at the start or in a switch, where the value of
+    /// `speech.synthesizer` is the one on its way.
     pub synthesizer: Option<RunningSynth>,
 }
 

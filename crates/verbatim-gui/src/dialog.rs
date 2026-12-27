@@ -48,9 +48,9 @@ pub(crate) struct Dialog {
 /// What an open Select Synthesizer holds.
 #[derive(Debug)]
 struct Select {
-    /// The list, whose change is what the user chose last, sent or not. It stays
-    /// where that could not be used, as NVDA's does.
-    list: Held,
+    /// The list, whose change is what the user chose last, sent or not, which is
+    /// for `switch` to say. It stays where that could not be used, as NVDA's does.
+    list: Held<ConfigValue>,
     switch: Switch,
 }
 
@@ -101,9 +101,9 @@ enum Then {
     Close,
 }
 
-/// A control and what it holds.
+/// A control and what it holds, its change as a `C`.
 #[derive(Debug)]
-struct Held {
+struct Held<C = Waiting> {
     control: Control,
     /// What there is to choose from, where it is a list.
     options: Vec<Choice>,
@@ -111,7 +111,7 @@ struct Held {
     /// this control can show.
     core: Option<ConfigValue>,
     /// The user's change of it, which the control shows instead.
-    change: Option<Waiting>,
+    change: Option<C>,
 }
 
 /// A change Core has not answered.
@@ -275,7 +275,7 @@ fn value(kind: &Kind, options: &[Choice], position: i32) -> Option<ConfigValue> 
     }
 }
 
-impl Held {
+impl<C> Held<C> {
     /// `control` with what Core has `shown` of it.
     fn new(control: &Control, shown: &Shown) -> Self {
         let mut held = Self {
@@ -288,15 +288,16 @@ impl Held {
         held
     }
 
-    /// The place its widget is to be at.
-    fn position(&self) -> Option<i32> {
-        position(&self.control.kind, &self.options, self.value()?)
+    /// The place its widget is to be at, to show `value`.
+    fn position(&self, value: Option<&ConfigValue>) -> Option<i32> {
+        position(&self.control.kind, &self.options, value?)
     }
 
-    /// The user moved its widget to `position`.
-    fn edit(&mut self, position: i32) {
+    /// The user moved its widget to `position`, whose value is its change as `made`
+    /// has it.
+    fn edit(&mut self, position: i32, made: impl FnOnce(ConfigValue) -> C) {
         if let Some(value) = value(&self.control.kind, &self.options, position) {
-            self.change = Some(Waiting::Edited(value, Said::Nothing));
+            self.change = Some(made(value));
         } else {
             log::defect!(
                 Category::Gui,
@@ -305,31 +306,6 @@ impl Held {
                 "a window told of a value its control does not have"
             );
         }
-    }
-
-    /// The value the control shows.
-    const fn value(&self) -> Option<&ConfigValue> {
-        match &self.change {
-            Some(Waiting::Edited(value, _) | Waiting::Sent(_, value)) => Some(value),
-            None => self.core.as_ref(),
-        }
-    }
-
-    /// What is to be asked before its change is sent.
-    fn question(&self) -> Option<&Question> {
-        let Some(Waiting::Edited(value, Said::Nothing)) = &self.change else {
-            return None;
-        };
-        let asks = self.control.asks.as_ref();
-        asks.filter(|asks| asks.before.contains(value) && self.core.as_ref() != Some(value))
-    }
-
-    /// Whether its change is yet to be sent, which a no keeps it from.
-    const fn to_send(&self) -> bool {
-        matches!(
-            self.change,
-            Some(Waiting::Edited(_, Said::Nothing | Said::Yes))
-        )
     }
 
     /// Takes the value `shown` has for it as Core's.
@@ -356,6 +332,40 @@ impl Held {
     }
 }
 
+impl Held {
+    /// The value the control shows.
+    const fn value(&self) -> Option<&ConfigValue> {
+        match &self.change {
+            Some(Waiting::Edited(value, _) | Waiting::Sent(_, value)) => Some(value),
+            None => self.core.as_ref(),
+        }
+    }
+
+    /// What is to be asked before its change is sent.
+    fn question(&self) -> Option<&Question> {
+        let Some(Waiting::Edited(value, Said::Nothing)) = &self.change else {
+            return None;
+        };
+        let asks = self.control.asks.as_ref();
+        asks.filter(|asks| asks.before.contains(value) && self.core.as_ref() != Some(value))
+    }
+
+    /// Whether its change is yet to be sent, which a no keeps it from.
+    const fn to_send(&self) -> bool {
+        matches!(
+            self.change,
+            Some(Waiting::Edited(_, Said::Nothing | Said::Yes))
+        )
+    }
+}
+
+impl Held<ConfigValue> {
+    /// The value the control shows.
+    fn value(&self) -> Option<&ConfigValue> {
+        self.change.as_ref().or(self.core.as_ref())
+    }
+}
+
 impl Window {
     fn held(&self, setting: &SettingAt) -> Option<&Held> {
         self.controls
@@ -368,7 +378,7 @@ impl Window {
             self.held(check).and_then(|held| held.value()) == Some(&ConfigValue::Flag(true))
         });
         View {
-            position: held.position(),
+            position: held.position(held.value()),
             available: held.value().is_some() && !off,
         }
     }
@@ -542,7 +552,7 @@ impl Dialog {
     /// What Select Synthesizer is to show; none where it is not open.
     pub(crate) fn select_view(&self) -> Option<SelectView> {
         self.select.as_ref().map(|select| SelectView {
-            position: select.list.position(),
+            position: select.list.position(select.list.value()),
             switching: select.switch != Switch::No,
         })
     }
@@ -553,7 +563,7 @@ impl Dialog {
         if let Some(select) = &mut self.select
             && select.switch == Switch::No
         {
-            select.list.edit(position);
+            select.list.edit(position, |value| value);
         }
     }
 
@@ -566,7 +576,7 @@ impl Dialog {
         }
         let value = select.list.value()?.clone();
         let number = next(&mut self.sent);
-        select.list.change = Some(Waiting::Sent(number, value.clone()));
+        select.list.change = Some(value.clone());
         select.switch = Switch::Asked(number);
         let setting = select.list.control.setting.clone();
         Some(FromDialog::Change {
@@ -616,7 +626,7 @@ impl Dialog {
             return;
         };
         if let Some(held) = window.controls.get_mut(control) {
-            held.edit(position);
+            held.edit(position, |value| Waiting::Edited(value, Said::Nothing));
         } else {
             log::defect!(
                 Category::Gui,

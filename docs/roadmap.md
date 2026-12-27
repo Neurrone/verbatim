@@ -53,7 +53,7 @@ What an audit of the recording and its replay found missing: decisions the repla
 
 ### Speech reducer
 
-Speech in Core's process on its own thread: one record per utterance, stale focus speech dropped at each commit, say-all's resumption, and audio containment. Its first part and the synthesizer settings ring are built; changing the synthesizer while one runs and the settings dialog's side are among what is left.
+Speech in Core's process on its own thread: one record per utterance, stale focus speech dropped at each commit, say-all's resumption, and audio containment. Its first part, the synthesizer settings ring and changing the synthesizer while one runs are built; the settings dialog's Speech page is among what is left.
 
 - Depends on: the skeleton's shells, and Dickson's walkthrough of the protocol's change 11.
 - Exit: the old speech lanes and locks are gone, and the speech scenarios pass.
