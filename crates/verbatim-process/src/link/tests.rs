@@ -660,11 +660,22 @@ fn close_cancels_the_read_in_flight_and_the_set_no_longer_holds_the_pipe() {
 /// thread does not go on without it, and its panic ends Core.
 #[test]
 fn a_pipes_end_cores_port_refuses_ends_the_reading_thread() {
-    let mut end = CoreEnd::<Note>::new();
+    /// This test's alone, since the refusal it arms is of a type, for the
+    /// whole process: another test's post would take it.
+    #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+    struct Unshared(u32);
+
+    impl verbatim_recording::recorder::HandOff for Unshared {
+        fn route(&self) -> verbatim_recording::recorder::route::Route {
+            verbatim_recording::recorder::route::Route::ReaderToCore
+        }
+    }
+
+    let mut end = CoreEnd::<Unshared>::new();
     let (ours, theirs) = pipe(Flow::Inbound, 0, End::Synchronous).expect("a pipe");
     end.control(ReadControl::Open(generation(1), ours, decode, None));
     drop(theirs);
-    let refused = port_queue::refused::<Read<Note>>(1);
+    let refused = port_queue::refused::<Read<Unshared>>(1);
     let Woke::Io(completion) = end.io.wait(Some(BOUND)).expect("waited") else {
         panic!("the pipe's first wake or end");
     };
