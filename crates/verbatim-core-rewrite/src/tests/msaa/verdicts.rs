@@ -193,7 +193,7 @@ fn a_verdict_stands_from_its_probes_start() {
         ),
         object_committed("c20")
     );
-    assert_eq!(msaa_focus(&mut rig, client(4), UNDECIDED), ["ask 40 Read"]);
+    no_verdict_stands(&mut rig);
 }
 
 /// A verdict that ends while a UI Automation focus's read waits changes
@@ -266,7 +266,7 @@ fn a_provider_read_answered_without_its_probe_ends_the_job_and_writes_no_verdict
         };
         let read = fixtures::msaa_read(50, WINDOW, PropertyReads(vec![missing]));
         answers(&mut rig, vec![Done::Read(read)]).nothing();
-        assert_eq!(msaa_focus(&mut rig, client(0), UNDECIDED), ["ask 40 Read"]);
+        no_verdict_stands(&mut rig);
         assert_eq!(rig.decided(), ["refused Unread(Unanswered(Malformed))"]);
     }
 }
@@ -284,8 +284,24 @@ fn probed_walk(rig: &Rig, ancestors: Vec<NodeRead>, end: ReaderCrossingWalkEnd) 
 
 /// An MSAA focus in [`WINDOW`], whose class decides nothing, is read with no
 /// provider read of its own: a verdict on the window stands.
+#[track_caller]
 fn a_verdict_stands(rig: &mut Rig) {
     assert_eq!(msaa_focus(rig, client(5), UNDECIDED), ["ask 40 Read"]);
+    assert!(!asked_the_provider(rig));
+}
+
+/// The same focus's window is asked for its provider: no verdict on it stands.
+#[track_caller]
+fn no_verdict_stands(rig: &mut Rig) {
+    assert_eq!(msaa_focus(rig, client(5), UNDECIDED), ["ask 40 Read"]);
+    assert!(asked_the_provider(rig));
+}
+
+/// Whether the last read asked was a window's provider read, rather than the read
+/// of an MSAA focus's candidate, whose line is the same.
+fn asked_the_provider(rig: &mut Rig) -> bool {
+    let asked = rig.read.take().expect("a read");
+    asked.contains("UiaProvider")
 }
 
 /// The listener's walk carries a probe of a window it crossed: Core writes
@@ -530,6 +546,7 @@ fn a_burst_of_msaa_focuses_in_one_window_asks_one_provider_read() {
     .concat();
     assert_eq!(answers(&mut rig, taken), second);
     assert_eq!(rig.accepts(vec![undecided()]), ["ask 40 Read"]);
+    assert!(!asked_the_provider(&mut rig));
 }
 
 /// Sequence D: a UI Automation focus whose listener's probe found a provider
