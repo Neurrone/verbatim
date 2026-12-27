@@ -203,6 +203,13 @@ that it is silent (`VERBATIM_TEST_AUDIO=null`; see "The desktop each run starts 
 its menu with `--open-menu`, and move through the menu with plain keys,
 which both screen readers let through.
 
+Verbatim's settings dialog is heard without Verbatim running, through a
+program of the GUI's crate that shows it alone, over fixed values:
+`cargo build -p verbatim-gui --example settings_dialog`, then
+`--launch <repository>\target\debug\examples\settings_dialog.exe --arg general
+--arg taken --await-front "settings_dialog.exe=Verbatim Settings"`. Its module
+comment names the other pages and what else its changes can come to.
+
 Captures are working material and are not kept: they serve exploratory
 testing and comparing what Verbatim says with what NVDA says.
 

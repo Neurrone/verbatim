@@ -14,7 +14,7 @@ Designs: how a page is described, reviewed before the build. The messages betwee
 - [ ] A page described as data: its controls, each with its setting, its label and its kind, one of a check box, a choice, a number, a list of check boxes, a text or a button. The dialog builds the controls from it, a synthesizer's own settings among them.
 - [ ] Explanations, which NVDA's dialogs do not have (Dickson, 2026-12-27): a paragraph may introduce a page or a group of settings, and a control may have a text that says what changing it does. Both are part of the page's description, an extension's page included, and both are shown on the screen as well as spoken. A control's text is its accessible description, so any screen reader says it with the control. The design settles how a paragraph is heard by someone who moves through the page with Tab.
 - [ ] Ready for extensions' pages and windows (Dickson, 2026-12-27). An extension can add its own pages to Verbatim's settings dialog, so that users control it where they control everything else, and later show windows of its own. It gives a page's description and is told of answers, with no window calls; it has only the kinds of control Verbatim offers, as intended. So nothing in the description or the messages supposes that a page is Verbatim's: each page and window says whose it is, and an extension's values are kept apart from Verbatim's settings. A page in the settings dialog is part of Verbatim's own window, which no installed extension's rules or hooks change; a window made for an extension may be corrected ([the extension system](../design/extensions.md)). OK, Apply and Cancel never wait for an extension. The API itself is decided and built with [the extension host](extension-host.md).
-- [ ] A check that every setting of the settings file has a control or a stated reason for none, over the list that the check against NVDA uses (`SETTINGS`, `crates/verbatim-settings/src/nvda.rs`).
+- [x] A check that every setting of the settings file has a control or a stated reason for none, over the list that the check against NVDA uses (`SETTINGS`, `crates/verbatim-settings/src/nvda.rs`).
 - [ ] The pages of the settings Verbatim has today, together with a control of every kind.
 - [ ] Changing the synthesizer while one runs, from the Select Synthesizer dialog, with the message box when it does not start.
 - [ ] An error box when saving fails on the user's command.
@@ -24,10 +24,10 @@ Designs: how a page is described, reviewed before the build. The messages betwee
 
 ### NVDA's settings dialog
 
-- [ ] `activateGeneralSettingsDialog`: Shows NVDA's general settings. `nvda/source/globalCommands.py:3475`. port: opens a settings panel. Legacy: "Settings dialog keys".
+- [x] `activateGeneralSettingsDialog`: Shows NVDA's general settings. `nvda/source/globalCommands.py:3475`. port: opens a settings panel. Legacy: "Settings dialog keys".
 - [ ] `activateSynthesizerDialog`: Shows the NVDA synthesizer selection dialog. `nvda/source/globalCommands.py:3485`. port: opens a settings panel. Legacy: "Synthesizer switching".
 - [ ] `activateVoiceDialog`: Shows NVDA's speech settings. `nvda/source/globalCommands.py:3495`. port: opens a settings panel. Legacy: "Settings dialog keys".
-- [ ] `activateAudioSettingsDialog`: Shows NVDA's audio settings. `nvda/source/globalCommands.py:3524`. port: opens a settings panel.
+- [x] `activateAudioSettingsDialog`: Shows NVDA's audio settings. `nvda/source/globalCommands.py:3524`. port: opens a settings panel.
 - [ ] `activateKeyboardSettingsDialog`: Shows NVDA's keyboard settings. `nvda/source/globalCommands.py:3552`. port: opens a settings panel.
 - [ ] `saveConfiguration`: Saves the current NVDA configuration. `nvda/source/globalCommands.py:3731`. Legacy: "Settings persistence".
 - [ ] Dialog `MessageDialog` (bases: DpiScalingHelperMixinWithoutInit, ContextHelpMixin, wx.Dialog). `nvda/source/gui/message.py:390`. port: generic message box.
@@ -42,7 +42,7 @@ Designs: how a page is described, reviewed before the build. The messages betwee
 - [ ] Settings panel `KeyboardSettingsPanel` (Keyboard). `nvda/source/gui/settingsDialogs.py:2044`. port: settings panel.
 - [ ] Settings panel `AudioPanel` (Audio). `nvda/source/gui/settingsDialogs.py:3688`. port: settings panel.
 - [ ] Dialog `NVDASettingsDialog` (NVDA Settings). `nvda/source/gui/settingsDialogs.py:6666`. port: settings dialog.
-- [ ] Menu item `Settings...` (NVDA settings). `nvda/source/gui/__init__.py:656`. port: the Verbatim menu.
+- [x] Menu item `Settings...` (NVDA settings). `nvda/source/gui/__init__.py:656`. port: the Verbatim menu.
 - [ ] Menu item `Preferences`. `nvda/source/gui/__init__.py:674`. port: the Verbatim menu.
 - [ ] Menu item `Save configuration` (Write the current configuration to nvda.ini). `nvda/source/gui/__init__.py:834`. port: settings persistence.
 

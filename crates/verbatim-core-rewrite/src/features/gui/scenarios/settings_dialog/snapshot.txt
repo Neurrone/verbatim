@@ -1,0 +1,38 @@
+# Verbatim's expected speech for settings_dialog.
+
+step 1: start-reader
+sound start
+say Text edit multi line alpha
+
+step 2: press verbatim+control+g
+say Verbatim Settings: General dialog
+say General property page
+say Play sounds when starting or exiting Verbatim check box checked Alt+ p
+
+step 3: press space
+say not checked
+
+step 4: press tab
+say Logging level: combo box info collapsed The logging level takes effect the next time Verbatim starts. Alt+ o
+
+step 5: press downarrow
+say debug warning
+
+step 6: press control+tab
+say Audio property page These settings are for the sounds Verbatim plays. The volume of speech is a setting of each synthesizer.
+say Volume of Verbatim sounds follows voice volume check box not checked
+
+step 7: press tab
+say Volume of Verbatim sounds slider 100
+
+step 8: press downarrow
+say 99
+
+step 9: press shift+tab
+say Volume of Verbatim sounds follows voice volume check box not checked
+
+step 10: press verbatim+control+g
+nothing
+
+step 11: quit-reader
+sound exit

@@ -17,7 +17,7 @@ Verbatim:
 
 NVDA's menu's Exit, with `askToExit` on, its default (`config/configSpec.py` 26), shows its Exit dialog, and NVDA exits only from that dialog; with it off, Exit exits at once (`gui/__init__.py` 331 to 340).
 
-Verbatim's Exit, in the rewrite's exit-only menu as in the old app's, cuts speech, plays the exit sound and exits at once, with no Exit dialog. The Exit dialog and `askToExit` are items of [the phase of Verbatim's own windows](../roadmap/own-windows.md).
+Verbatim's Exit, the last item of its menu after Settings, cuts speech, plays the exit sound and exits at once, with no Exit dialog. The Exit dialog and `askToExit` are items of [the phase of Verbatim's own windows](../roadmap/own-windows.md).
 
 **Pending** (Claude, 2026-12-10).
 
@@ -89,6 +89,38 @@ NVDA: Enter anywhere activates OK, even on Cancel or Apply; Control+S applies ([
 Verbatim: Enter on a focused button activates that button, so Enter on Cancel cancels and Enter on Apply applies and keeps the dialog open; Enter on the synthesizer's name opens Change; Enter elsewhere is OK. Control+S, Control+Tab and Control+Shift+Tab work from every control, as NVDA's do.
 
 **Approved**.
+
+### The Audio page's introduction
+
+NVDA's Audio panel has no text before its controls: the focus entering it is said as "Audio  property page" and then the control (captured, 2026-12-28; `AudioPanel`, `gui/settingsDialogs.py` 3688 to 3760). Nothing there says that the volume of speech is on another panel.
+
+Verbatim's Audio page begins with a paragraph, shown on the page and said once as the focus enters it, by Tab, Control+Tab, Alt+Tab or the page's key: "Audio property page These settings are for the sounds Verbatim plays. The volume of speech is a setting of each synthesizer." It is the page's accessible description, so NVDA, which was heard with this dialog entering by Tab, Control+Tab and the page's key, says it in the same words, and Tab does not stop on it. Dickson asked for such explanations (2026-12-27); that this page has one, and its words, are Claude's.
+
+**Pending** (Claude, 2026-12-28).
+
+### The logging level's page and when it takes effect
+
+NVDA has "Logging level:" in the "General" group of its Privacy and Security panel (`gui/settingsDialogs.py` 6522 to 6527), and a level saved there is used at once (`onSave`, 6568 to 6588). It also offers "debug (unredacted)", after a warning.
+
+Verbatim has it on the General page, after the start and exit sounds, since it has no Privacy and Security page yet, and a new level is used at the next start. The control says so each time it is focused: "Logging level: combo box info collapsed The logging level takes effect the next time Verbatim starts. Alt+ o". Verbatim has no unredacted level.
+
+**Pending** (Claude, 2026-12-28).
+
+### OK after a failed save
+
+NVDA's OK and Apply change the settings in use and write no file: the file is written as NVDA exits, or by the menu's "Save configuration", which shows the box "Could not save configuration - probably read only file system" when it cannot (`gui/settingsDialogs.py` 767 to 801; `gui/__init__.py` 241 to 254).
+
+Verbatim's OK and Apply write the file too. When that fails, the changes are in use, and Verbatim shows a box with NVDA's words, titled "Error", over the dialog, which stays open with the focus where it was: "Error dialog Could not save configuration - probably read only file system", "OK button". A further OK tries the save again, so the user is never left to think that a change was kept.
+
+**Pending** (Claude, 2026-12-28).
+
+### A setting a command changes while the dialog is open
+
+NVDA's OK and Apply write every control of each panel that was opened, changed or not (`_saveAllPanels`, `gui/settingsDialogs.py` 767 to 769; `AudioPanel.onSave`, 3791 to 3822), so a value that a command changed after its panel was built goes back to what the control shows.
+
+Verbatim sends only what the user changed in the dialog, so a value that a command changed meanwhile stays.
+
+**Pending** (Claude, 2026-12-28).
 
 ### The terminal settings
 

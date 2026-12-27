@@ -6,7 +6,7 @@ Design for the item of that name under "Rules for corrections" in [events and ob
 
 - **The check is not needed before the rules are judged.** Without it a control marked `allow-repeat` is never a repeat, which is exactly what NVDA does. The matcher can be built without it.
 - **Neither this check nor NVDA's Explorer rule is built,** as [the parity ledger](../parity/focus-events.md) says under "Duplicate focus suppression". A unit test pins today's behaviour (`a_focus_redirected_to_the_child_last_accepted_is_no_repeat`, `tests/msaa/repeats.rs`). If Explorer still raises two focuses, Verbatim says the item twice where NVDA says it once.
-- **No recording shows a case.** None of the 14 has an item accepted twice at the same ids. The only recorded one I found evidence of is the old product's settings dialog, which the rewrite does not have.
+- **No recording shows a case.** None of the 14 has an item accepted twice at the same ids. The rewrite's own settings dialog has two, heard in live runs of 2026-12-28 and left out of its scenario for that reason ([the parity ledger](../parity/focus-events.md), "Duplicate focus suppression").
 - **It does not change the Notepad case.** See "Notepad's text said twice".
 - **ADR 0004's mechanism does not fit the rewrite.** It has the outpost compare against values Core names. No such request exists, and one is not needed. This design compares in Core, at the focus's own turn.
 
