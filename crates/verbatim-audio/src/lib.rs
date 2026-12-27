@@ -271,9 +271,10 @@ pub trait DeviceEvents: Send + Sync {
 /// many of the frames it wrote are no longer queued.
 pub trait AudioDevice {
     /// Opens a stream in the mixer's format on the device it was made for, or on the
-    /// default one while that is not there, letting go of the one before, and returns how many frames its buffer holds. Nothing is
-    /// queued after opening, and playback is stopped. The audio thread opens one
-    /// only when something wants to play, and never again for the same.
+    /// default one while that is not there, letting go of the one before, and
+    /// returns how many frames its buffer holds. Nothing is queued after opening,
+    /// and playback is stopped. The audio thread opens one only when something wants
+    /// to play, and never again for the same.
     ///
     /// # Errors
     ///
@@ -325,9 +326,9 @@ pub trait AudioDevice {
         false
     }
 
-    /// Which device the last [`open`](Self::open) that succeeded was on, for the
-    /// log and the recording alone. By default the default one, for a device that
-    /// is the only one.
+    /// Which device the last [`open`](Self::open) was for, whether or not it
+    /// succeeded: read after one that did, for the log and the recording alone. By
+    /// default the default one, for a device that is the only one.
     fn opened_on(&self) -> OpenedOn {
         OpenedOn::Default
     }

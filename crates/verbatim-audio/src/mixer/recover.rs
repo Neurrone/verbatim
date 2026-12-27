@@ -13,9 +13,9 @@ use super::timed::Timed;
 use crate::{AudioDevice, AudioError, Until};
 
 /// How long after a stream failed while it played another is opened, unless the
-/// device asks for another first ([`AudioDevice::needs_reopen`]): NVDA's longest look, half its 400 ms buffer
-/// waited for before it asks the device again (`nvda/nvdaHelper/local/wasapi.cpp`,
-/// 409 to 415). Windows may tell of a lost device before it has named the next
+/// device asks for another first ([`AudioDevice::needs_reopen`]): NVDA's longest
+/// look, half its 400 ms buffer waited for before it asks the device again
+/// (`nvda/nvdaHelper/local/wasapi.cpp`, 409 to 415). Windows may tell of a lost device before it has named the next
 /// default, and a device reconfigured in place refuses a stream for some 60 ms.
 pub(crate) const REOPEN_WAIT: Duration = Duration::from_millis(200);
 

@@ -126,6 +126,7 @@ Each is a case of the mixer's [`absent.rs`](https://github.com/Neurrone/verbatim
 - How long after an unplugged device fails Windows names the next default was not measured. If it is longer than the wait, what was being said is lost. NVDA has the same limit, and may lose less of a long line. A recording's lines show it: each stream opened or closed, and each change of the default.
 - A sound whose open fails takes unpaused speech with it, and speech a sound, since both play through one stream.
 - While another program holds the chosen device alone, everything said is lost, as in NVDA.
+- A chosen device that returns and then refuses a stream, or goes again before it has played, takes with it what the default one was playing in its place. The next thing said tries again.
 - Where Windows refuses its notices, the chosen device's return is found only by the next open, which something else must bring.
 - On a device not at 48 kHz speech is converted twice, by Verbatim and by Windows. On a device of more than two channels Windows places the two.
 - Windows refuses the shorter periods of `IAudioClient3` to a stream it converts (tried 2026-12-23), so they could serve only devices at 48 kHz stereo.
