@@ -9,6 +9,7 @@ use verbatim_core_rewrite::probe::Job;
 use verbatim_core_rewrite::{
     Effect, Input, Reducer, ReducerStart, Restoring, Saved, Shell, StartWindow,
 };
+use verbatim_core_shell_logic::checkpoint::{RootState, ShellFacts};
 use verbatim_faults::{Fault, arm};
 use verbatim_model::Earcon;
 use verbatim_protocol::peer::Time;
@@ -74,7 +75,18 @@ fn quiet() -> Reducer {
 #[test]
 fn a_root_part_is_written_at_half_the_window_at_a_quiet_turn_alone() {
     let memory = memory();
-    let shell = super::super::tests::detached_into(memory.recorder);
+    let mut shell = super::super::tests::detached_into(memory.recorder);
+    // A table after the first, so that the part's number is seen to be the one in
+    // force.
+    super::super::Devices::hook(
+        &mut shell.devices,
+        verbatim_input::ToHook::HookTable(verbatim_input::HookTable {
+            generation: verbatim_input::TableGeneration::FIRST.next(),
+            gestures: verbatim_core_rewrite::commands::hook_gestures(
+                &verbatim_config::Settings::default(),
+            ),
+        }),
+    );
     let quiet = quiet();
     shell.checkpoint(&quiet);
     assert!(parts(&memory).is_empty(), "below half the window");
@@ -108,14 +120,16 @@ fn a_root_part_is_written_at_half_the_window_at_a_quiet_turn_alone() {
         state,
         serde_json::json!({
             "core": core,
-            "shell": {"children": [], "recording": "Off", "ignored": {"held": []}, "renderer": {
+            "children": [],
+            "shell": {"recording": "Off", "ignored": {"held": []}, "renderer": {
                 "theme": {
                     "theme": null,
                     "sounds": {},
                 },
                 "language": null,
                 "next": verbatim_model::UtteranceId::PIPELINE_FIRST,
-            }, "table": 1},
+            }},
+            "table": 2,
         })
     );
     shell.checkpoint(&quiet);
@@ -123,8 +137,7 @@ fn a_root_part_is_written_at_half_the_window_at_a_quiet_turn_alone() {
 }
 
 /// The state Core's root part holds, read back.
-type Read<'a> =
-    verbatim_core_shell_logic::checkpoint::RootRead<'a, verbatim_recording::ids::ObjectId>;
+type Read<'a> = RootState<'a, ShellFacts<verbatim_recording::ids::ObjectId, (), ()>>;
 
 /// A real Core's root part loads back, and Core restored from it saves to
 /// the same bytes.
@@ -150,7 +163,7 @@ fn a_root_part_restores_core_to_the_same_saved_form() {
         panic!("one root part: {written:?}");
     };
     let read: Read<'_> = serde_json::from_str(state.text()).expect("the state reads back");
-    assert_eq!(read.shell.children, []);
+    assert_eq!(read.children, []);
     assert_eq!(read.shell.ignored.pids(), []);
     let part = read.saved();
     assert_eq!(part, saved);
@@ -275,18 +288,13 @@ fn a_root_part_names_each_childs_log_writing_or_broken() {
     let saved = Saved::from_text(r#"{"core":1}"#.to_owned());
     let state = verbatim_core_shell_logic::checkpoint::root_state(
         &saved,
-        verbatim_core_shell_logic::checkpoint::ShellFacts {
-            recording: &verbatim_core_shell_logic::recording::Recording::<(), ()>::Off,
-            children,
-            ignored: &shell.ignored,
-            renderer: &shell.renderer,
-            table: verbatim_input::TableGeneration::FIRST,
-        },
+        children,
+        &shell.facts,
+        verbatim_input::TableGeneration::FIRST,
     )
     .expect("written");
     let read: Read<'_> = serde_json::from_str(state.text()).expect("the state reads back");
     let pipes: Vec<(LogId, u32, bool)> = read
-        .shell
         .children
         .into_iter()
         .map(|child| (child.log, child.next.get(), child.closed))

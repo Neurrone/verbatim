@@ -314,7 +314,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             drop(Asked::new(request, inbox, why));
             return;
         }
-        let unanswered = match &self.recording {
+        let unanswered = match &self.facts.recording {
             // Its guardian still records then, and would refuse another start.
             Recording::Stopping { folder, .. } => format!(
                 "Verbatim's guardian did not answer; quit or restart Verbatim to have the \
@@ -396,7 +396,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     /// file's disk is full or stands still, or a line was lost, and asks once
     /// for the whole recording's stop: a few loads, and nothing here waits.
     pub(super) fn look(&mut self) {
-        if let Recording::On { copying, .. } = &mut self.recording
+        if let Recording::On { copying, .. } = &mut self.facts.recording
             && let Some(why) = copying.as_ref().and_then(|own| own.ended(self.recorder))
         {
             *copying = copying.take().map(|OwnCopying(own)| match own {

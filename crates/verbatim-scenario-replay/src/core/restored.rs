@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use verbatim_core_rewrite::{Answered, Idleness, Reducer, Restoring, Saved, Unrestorable};
-use verbatim_core_shell_logic::checkpoint::RootRead;
+use verbatim_core_shell_logic::checkpoint::{RootState, ShellFacts};
 use verbatim_core_shell_logic::serve::Steps as _;
 use verbatim_protocol::peer::RequestNumber;
 use verbatim_recording::line::{Checkpoint, Kind, Part};
@@ -31,18 +31,20 @@ impl Core {
             self.state = State::Unread;
             return;
         };
-        let read = match serde_json::from_str::<RootRead<'_, ObjectId>>(state.text()) {
-            Ok(read) => read,
-            Err(error) => {
-                self.shell
-                    .wrong(format_args!("Core's root part does not read back: {error}"));
-                self.state = State::Unread;
-                return;
-            }
-        };
+        let read =
+            match serde_json::from_str::<RootState<'_, ShellFacts<ObjectId, (), ()>>>(state.text())
+            {
+                Ok(read) => read,
+                Err(error) => {
+                    self.shell
+                        .wrong(format_args!("Core's root part does not read back: {error}"));
+                    self.state = State::Unread;
+                    return;
+                }
+            };
         let saved = read.saved();
         let shell = &mut self.shell;
-        for child in read.shell.children {
+        for child in read.children {
             let pipe = ToChildPipe::from_next(child.log, child.next);
             shell.children.insert(child.generation, pipe, child.log);
             // The part does not say whether a closed child's exit was
@@ -53,7 +55,7 @@ impl Core {
         }
         shell.ignored = read.shell.ignored;
         shell.renderer = read.shell.renderer;
-        shell.table = read.shell.table;
+        shell.table = read.table;
         shell.recording = read.shell.recording;
         shell.world.borrow_mut().start_at(place);
         shell.begin(self.thread, place);

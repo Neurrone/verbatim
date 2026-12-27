@@ -10,8 +10,11 @@ use verbatim_windows_calls::api::{ProcessObjects, Recorded};
 /// Windows' own answers, recorded.
 pub type System = Composing<Recorded<verbatim_live::System>>;
 
-/// The processes Verbatim ignores, each held by its recorded open.
-pub type IgnoredProcesses = Ignored<<Recorded<verbatim_live::System> as ProcessObjects>::Process>;
+/// A process held by its recorded open.
+pub type HeldProcess = <Recorded<verbatim_live::System> as ProcessObjects>::Process;
+
+/// The processes Verbatim ignores.
+pub type IgnoredProcesses = Ignored<HeldProcess>;
 
 /// The processes `pids` names, held through Windows' own recorded process
 /// calls, as the replay holds them from the recording.

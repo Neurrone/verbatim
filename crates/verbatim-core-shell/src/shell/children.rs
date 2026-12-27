@@ -592,7 +592,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
         self.dumps.child_ended(
             read,
             ended,
-            self.recording.folder().and_then(Utf16::path),
+            self.facts.recording.folder().and_then(Utf16::path),
             || table.each(Some(generation), |child: &Kept| child.ring.clone()),
             || devices.drain_keys(),
         );

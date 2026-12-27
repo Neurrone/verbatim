@@ -25,61 +25,44 @@ use verbatim_speech::Renderer;
 use crate::recording::Recording;
 use crate::start::Ignored;
 
-/// Core's root part's state, as its line holds it: `P` is a held process,
-/// written as its recording id.
-#[derive(Debug, Serialize)]
-pub struct RootState<'a, P, R> {
-    /// Core's saved form.
-    pub core: &'a RawValue,
-    /// The shell's facts.
-    pub shell: ShellFacts<'a, P, R>,
-}
-
-/// The facts of Core's shell a root part holds: `R` is its [`Recording`], with
-/// what its line does not hold.
-#[derive(Debug, Serialize)]
-pub struct ShellFacts<'a, P, R> {
-    /// Each launched child the shell holds the resources of, by generation.
-    pub children: Vec<ChildFacts>,
-    /// Whether it records.
-    pub recording: &'a R,
-    /// The processes Core ignores, held from Core's start.
-    pub ignored: &'a Ignored<P>,
-    /// What Core's words are rendered with.
-    pub renderer: &'a Renderer,
-    /// The generation of the table the keyboard hook decides keys with.
-    pub table: TableGeneration,
-}
-
-/// Core's root part's state read back, as the replay restores from it:
-/// `P` is a held process, read as its recording id.
-#[derive(Debug, Deserialize)]
+/// Core's root part's state, as its line holds it: the live shell writes it with
+/// its own facts borrowed, and the replay reads it with facts it then holds.
+#[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct RootRead<'a, P> {
+pub struct RootState<'a, F> {
     /// Core's saved form.
     #[serde(borrow)]
     pub core: &'a RawValue,
-    /// The shell's facts.
-    pub shell: ShellRead<P>,
-}
-
-/// The facts of Core's shell a root part holds, read back.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ShellRead<P> {
-    /// Each launched child the shell holds the resources of.
+    /// Each launched child the shell holds the resources of, by generation.
     pub children: Vec<ChildFacts>,
-    /// Whether it records.
-    pub recording: Recording<(), ()>,
-    /// The processes Core ignores.
-    pub ignored: Ignored<P>,
-    /// What Core's words are rendered with.
-    pub renderer: Renderer,
-    /// The generation of the table the keyboard hook decides keys with.
+    /// The shell's [`ShellFacts`].
+    pub shell: F,
+    /// The generation of the table the keyboard hook decides keys with. The
+    /// table in force owns it, so the shell's facts do not hold it.
     pub table: TableGeneration,
 }
 
-impl<P> RootRead<'_, P> {
+/// The facts Core's shell holds that a root part keeps whole: `P` is a held
+/// process, written as its recording id, and `C` and `R` are what a
+/// [`Recording`] holds that no line does.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(
+    deny_unknown_fields,
+    bound(
+        serialize = "P: Serialize",
+        deserialize = "P: Deserialize<'de>, C: Default, R: Default"
+    )
+)]
+pub struct ShellFacts<P, C, R> {
+    /// Whether it records.
+    pub recording: Recording<C, R>,
+    /// The processes Core ignores, held from Core's start.
+    pub ignored: Ignored<P>,
+    /// What Core's words and sounds are rendered with.
+    pub renderer: Renderer,
+}
+
+impl<F> RootState<'_, F> {
     /// Core's saved form.
     #[must_use]
     pub fn saved(&self) -> Saved {
@@ -123,18 +106,26 @@ impl std::fmt::Display for Unwritten {
     }
 }
 
-/// The JSON text of Core's root part: `saved` and the shell's facts.
+/// The JSON text of Core's root part: `saved`, the children's facts, the shell's
+/// and the generation of the hook's table.
 ///
 /// # Errors
 ///
 /// [`Unwritten`], a defect.
-pub fn root_state<P: Serialize, R: Serialize>(
+pub fn root_state<P: Serialize, C, R>(
     saved: &Saved,
-    shell: ShellFacts<'_, P, R>,
+    children: Vec<ChildFacts>,
+    shell: &ShellFacts<P, C, R>,
+    table: TableGeneration,
 ) -> Result<verbatim_windows_calls::json::Json, Unwritten> {
     let core: &RawValue = serde_json::from_str(saved.as_str()).map_err(Unwritten::NotJson)?;
-    verbatim_windows_calls::json::Json::of(&RootState { core, shell })
-        .map_err(Unwritten::Unwritable)
+    let state = RootState {
+        core,
+        children,
+        shell,
+        table,
+    };
+    verbatim_windows_calls::json::Json::of(&state).map_err(Unwritten::Unwritable)
 }
 
 #[cfg(test)]
@@ -144,23 +135,21 @@ mod tests {
     use verbatim_speech::Renderer;
 
     use super::{ShellFacts, Unwritten, root_state};
+    use crate::recording::Recording;
     use crate::start::Ignored;
 
     /// A saved form that is no JSON is told as Core's own defect, and one that is
     /// makes the part.
     #[test]
     fn a_saved_form_that_is_no_json_writes_no_root_part() {
-        let ignored = Ignored::<()>::none();
-        let renderer = Renderer::builtin();
+        let facts = ShellFacts::<(), (), ()> {
+            recording: Recording::Off,
+            ignored: Ignored::none(),
+            renderer: Renderer::builtin(),
+        };
         let written = |saved: &str| {
-            let facts = ShellFacts {
-                children: Vec::new(),
-                recording: &(),
-                ignored: &ignored,
-                renderer: &renderer,
-                table: TableGeneration::FIRST,
-            };
-            root_state(&Saved::from_text(saved.to_owned()), facts)
+            let saved = Saved::from_text(saved.to_owned());
+            root_state(&saved, Vec::new(), &facts, TableGeneration::FIRST)
         };
         let unwritten = written("not JSON");
         assert!(

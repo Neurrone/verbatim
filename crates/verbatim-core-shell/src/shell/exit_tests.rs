@@ -85,7 +85,7 @@ fn a_host_is_served_until_the_exits_words_end() {
     let (mut shell, menu_loop, memory) = super::control_tests::recorded();
     drop(menu_loop);
     // Its theme has no sound file, so the exit's words are said.
-    shell.renderer = verbatim_speech::Renderer::builtin();
+    shell.facts.renderer = verbatim_speech::Renderer::builtin();
     let one = verbatim_protocol::peer::fixtures::request(1);
     let asked = crate::speech::tests::asking(one, &["espeak"]);
     shell.devices.speak(asked, &by());

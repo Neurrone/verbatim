@@ -97,7 +97,7 @@ fn an_utterances_frame_comes_before_its_start_with_its_keys_time() {
     let (mut shell, pipe) = starting_shell();
     let sent = sent(heard(&pipe));
     // Its theme has no sound file, so an event's words are said.
-    shell.renderer = verbatim_speech::Renderer::builtin();
+    shell.facts.renderer = verbatim_speech::Renderer::builtin();
     let first = CallerUtteranceId::FIRST;
     let second = UtteranceId(first.id().0 + 1).caller().expect("Core's");
     apply(

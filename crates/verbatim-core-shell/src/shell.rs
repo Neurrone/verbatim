@@ -44,11 +44,12 @@ use verbatim_windows_calls::api::{LiveTurns, Stamped, Turn, Untaken};
 use verbatim_live::core_shell::door::guardian::{Started, Stops};
 use verbatim_protocol::peer::end::CoreEnd;
 
-use verbatim_control::plane::{ControlPlane, CoreSink, PlaneInbox};
+use verbatim_control::plane::{ControlPlane, CoreSink, PlaneInbox, Responder};
 use verbatim_core_rewrite::{Reducer, Wake};
 
 use crate::saver::Saver;
-use crate::windows::IgnoredProcesses;
+use crate::windows::HeldProcess;
+use verbatim_core_shell_logic::checkpoint::ShellFacts;
 use verbatim_core_shell_logic::child::FromChild;
 use verbatim_live::core_shell::door::launch::Kept;
 use verbatim_live::core_shell::door::link::Completion;
@@ -78,7 +79,6 @@ pub use start::{RunStart, ShellStart, Unstarted};
 use to_core::{Aside, Writer, WritingEnd};
 pub use to_core::{CoreInbox, Exit, Inboxes, Item, Live, OutsideInbox, ToCore, Woken};
 use verbatim_recording::recorder::Recorder;
-use verbatim_speech::Renderer;
 use waiting::{Came, Waiting};
 
 /// The priority of the threads that move messages: Core's thread and the
@@ -90,6 +90,9 @@ pub const PRIORITY: ThreadPriority = ThreadPriority::Highest;
 const PLANE_FINISH: Duration = Duration::from_secs(1);
 
 pub use verbatim_core_shell_logic::items::EXIT_LIMIT;
+
+/// The facts Core's shell holds that a root part keeps whole.
+type Facts = ShellFacts<HeldProcess, Option<recording::OwnCopying>, Responder>;
 
 /// Core's shell, on Core's thread.
 pub struct CoreShell<W, D> {
@@ -105,11 +108,10 @@ pub struct CoreShell<W, D> {
     /// takes the id while Core still holds a record of the run.
     stepped_exits: Vec<ExitWait>,
     launcher: Launcher,
-    ignored: IgnoredProcesses,
+    /// What it holds that a root part keeps whole.
+    facts: Facts,
     windows: W,
     devices: D,
-    /// What Core's words and sounds are rendered with.
-    renderer: Renderer,
     /// The control plane, served until Core exits.
     plane: ControlPlane,
     /// Where the frames Core broadcasts are posted.
@@ -127,8 +129,6 @@ pub struct CoreShell<W, D> {
     recorder: &'static Recorder,
     /// Its dumps, and the thread writing them.
     dumps: dumping::Dumping,
-    /// Whether it records.
-    recording: recording::Records,
     /// The pipe it asks its guardian for a recording on.
     guardian: recording::Guardian,
     /// The settings file's one writer.
@@ -338,10 +338,13 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             programs: std::collections::BTreeMap::new(),
             stepped_exits: Vec::new(),
             launcher,
-            ignored,
+            facts: Facts {
+                recording,
+                ignored,
+                renderer,
+            },
             windows,
             devices,
-            renderer,
             plane,
             frames,
             ready,
@@ -350,7 +353,6 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             acts: Acts::new(verbatim_live::core_shell::Shell, recorder),
             recorder,
             dumps: dumping::Dumping::new(to).holding(fault),
-            recording,
             guardian,
             saver,
         })

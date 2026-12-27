@@ -71,7 +71,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     }
 
     fn windows(&mut self) -> (&mut W, &Ignored<Self::Process>) {
-        (&mut self.windows, &self.ignored)
+        (&mut self.windows, &self.facts.ignored)
     }
 
     fn acts(&mut self) -> &mut Acts {
@@ -137,7 +137,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     }
 
     fn launch(&mut self, ticket: LaunchTicket, kind: ChildKind, _: Acted) {
-        let recording = self.recording.folder().cloned();
+        let recording = self.facts.recording.folder().cloned();
         (self.launcher).launch(ticket, kind, recording, self.inbox.outside());
     }
 
@@ -152,7 +152,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     }
 
     fn renderer(&mut self) -> &mut Renderer {
-        &mut self.renderer
+        &mut self.facts.renderer
     }
 
     /// An utterance's frame first: speech's threads post its start and its end,
@@ -207,7 +207,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
     }
 
     fn recording(&mut self) -> &mut Records {
-        &mut self.recording
+        &mut self.facts.recording
     }
 
     fn open_readers(&self) -> Vec<PeerGeneration> {

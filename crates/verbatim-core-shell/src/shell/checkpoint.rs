@@ -16,7 +16,7 @@
 
 use std::convert::Infallible;
 
-use verbatim_core_shell_logic::checkpoint::{ChildFacts, ShellFacts, Unwritten, root_state};
+use verbatim_core_shell_logic::checkpoint::{ChildFacts, Unwritten, root_state};
 use verbatim_log::Category;
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_recording::recorder::{Carrier, Checkpoints, Parts as _, carrier};
@@ -56,16 +56,14 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
             };
             children.push(facts);
         }
-        let shell = ShellFacts {
-            children,
-            recording: &self.recording,
-            ignored: &self.ignored,
-            renderer: &self.renderer,
-            table: self.devices.table_generation(),
-        };
         let written = match unwritten() {
             Some(unwritten) => Err(unwritten),
-            None => root_state(&saved, shell),
+            None => root_state(
+                &saved,
+                children,
+                &self.facts,
+                self.devices.table_generation(),
+            ),
         };
         match written {
             // A lost line starts the count again, as any failed attempt
