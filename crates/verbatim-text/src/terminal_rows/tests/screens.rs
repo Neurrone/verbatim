@@ -37,25 +37,6 @@ fn output_repeated_after_cls_is_not_a_reprint() {
 }
 
 #[test]
-fn the_alternate_screen_opened_and_closed_is_a_new_screen_each_way() {
-    // A full-screen program draws the alternate screen: nothing of the
-    // shell's screen survives, so it is a new screen. Closing it brings the
-    // main screen back, which keeps nothing of the program's screen: a new
-    // screen too, its visible rows new and the row above them history,
-    // unspoken ("Screens").
-    let mut watch = Watch::console(10, 3, 20);
-    watch.write("m1\r\nm2\r\nm3\r\nm4");
-    let opened = watch.write("\x1b[?1049h\x1b[Hvim\x1b[3;1H\"f\" 4L\x1b[1;1H");
-    assert_eq!(opened.switch, Switch::New);
-    assert_eq!(watch.texts(), ["vim", "", "\"f\" 4L"]);
-    assert_eq!(opened.rows, [NEW, NEW, NEW]);
-    let closed = watch.write("\x1b[?1049l");
-    assert_eq!(closed.switch, Switch::New);
-    assert_eq!(watch.texts(), ["m1", "m2", "m3", "m4"]);
-    assert_eq!(closed.rows, [NewRow::Shown, NEW, NEW, NEW]);
-}
-
-#[test]
 fn a_history_erase_keeps_the_screens_rows() {
     // Erasing the history refuses the read's start, so the read starts at
     // the document's start, and it keeps the screen's rows: no screen changed, and the

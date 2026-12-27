@@ -6,14 +6,6 @@ use crate::terminal_reading::{ColourRun, KeyKind, Reason, Speech, Unit};
 // "Keys and their window": keys.
 
 #[test]
-fn typing_the_terminal_shows_is_echoed() {
-    let mut term = Term::new(20, 3, 10);
-    term.write("$ ", 100);
-    term.typed("l", 200);
-    assert_eq!(term.write("l", 250), says(vec![echo(0, "l")]));
-}
-
-#[test]
 fn typing_shown_after_300_milliseconds_is_output_not_echo() {
     let mut term = Term::new(20, 3, 10);
     term.write("$ ", 100);

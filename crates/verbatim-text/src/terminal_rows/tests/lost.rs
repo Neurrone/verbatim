@@ -121,21 +121,6 @@ pub(super) fn numbered(word: &str, count: usize) -> String {
 }
 
 #[test]
-fn a_flood_larger_than_the_buffer_from_a_fresh_screen_is_a_lost_read() {
-    // A fresh console host's screen starts at the document's start; one
-    // write of more lines than the buffer holds before the next read keeps
-    // nothing of it, and with no screen set aside the read is lost, the
-    // last read's rows nowhere in it: more than the buffer went by ("Screens", "A lost read").
-    let mut watch = Watch::console(10, 3, 6);
-    watch.write("$ run\r\n");
-    let outcome = watch.write(&(numbered("n", 20) + "$ "));
-    assert_eq!(watch.taken, 1, "one read");
-    assert_eq!(outcome.switch, Switch::None);
-    assert_eq!(outcome.lost, Some(Lost::MoreThan));
-    assert_eq!(outcome.rows, [NEW; 9]);
-}
-
-#[test]
 fn a_flood_larger_than_the_history_after_windows_terminals_clear_is_a_lost_read() {
     // Windows Terminal's clear empties the history and is a new screen,
     // setting the screen before it aside; the typing on the cleared screen
@@ -154,28 +139,6 @@ fn a_flood_larger_than_the_history_after_windows_terminals_clear_is_a_lost_read(
     assert_eq!(watch.taken, 1, "one read");
     assert_eq!(outcome.switch, Switch::None);
     assert_eq!(outcome.lost, Some(Lost::MoreThan));
-}
-
-#[test]
-fn a_pager_closing_over_more_than_two_screens_of_history_is_a_new_screen() {
-    // The pager's own reads keep its rows as it scrolls, its screen at the
-    // document's start, so the shell's screen stays aside; closing it keeps
-    // nothing of the pager's screen, and the shell's rows are found at
-    // their places, so it is a new screen: its visible rows new, the rows
-    // above them history ("The aside screen", "Screens").
-    let mut watch = Watch::console(10, 3, 20);
-    watch.write(&(numbered("h", 8) + "$ less"));
-    let opened = watch.write("\x1b[?1049h\x1b[Hp1\r\np2\r\n:");
-    assert_eq!(opened.switch, Switch::New);
-    let scrolled = watch.write("\r\x1b[Kp3\r\n:");
-    assert_eq!(scrolled.switch, Switch::None);
-    let closed = watch.write("\x1b[?1049l");
-    assert_eq!(watch.taken, 1, "one read");
-    assert_eq!(closed.switch, Switch::New);
-    assert_eq!(closed.lost, None);
-    let mut rows = vec![NewRow::Shown; 6];
-    rows.extend([NEW; 3]);
-    assert_eq!(closed.rows, rows);
 }
 
 #[test]

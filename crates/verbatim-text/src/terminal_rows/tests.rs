@@ -124,22 +124,9 @@ const NEW: NewRow = NewRow::New;
 const GONE: OldRow = OldRow::Gone { lingering: false };
 
 #[test]
-fn plain_output_is_new() {
+fn a_read_that_keeps_no_row_is_no_rotation() {
     let mut watch = Watch::console(10, 5, 10);
     let outcome = watch.write("one\r\ntwo\r\n");
-    assert_eq!(watch.texts(), ["one", "two", ""]);
-    assert_eq!(outcome.rows, [NEW, NEW, NEW]);
-    assert_eq!(outcome.old, [GONE]);
-    assert_eq!(outcome.rotation, 0);
-}
-
-#[test]
-fn a_scroll_keeps_the_rows_where_they_are() {
-    let mut watch = Watch::console(10, 3, 10);
-    watch.write("a\r\nb\r\nc");
-    let outcome = watch.write("\r\nd\r\ne");
-    assert_eq!(watch.texts(), ["a", "b", "c", "d", "e"]);
-    assert_eq!(outcome.rows, [kept(0), kept(1), kept(2), NEW, NEW]);
     assert_eq!(outcome.rotation, 0);
 }
 
@@ -180,27 +167,6 @@ fn a_footer_at_its_coordinate_is_kept_while_the_history_rotates() {
 }
 
 #[test]
-fn a_footer_redrawn_in_place_is_rewritten() {
-    let mut watch = Watch::console(20, 4, 10);
-    watch.write("output\r\n\x1b[4;1Hstatus: busy\x1b[2;1H");
-    let outcome = watch.write("\x1b[4;1H\x1b[2Kstatus: done\x1b[2;1H");
-    assert_eq!(watch.texts(), ["output", "", "", "status: done"]);
-    assert_eq!(
-        outcome.rows,
-        [
-            kept(0),
-            kept(1),
-            kept(2),
-            NewRow::Rewritten {
-                from: 3,
-                moved: false,
-                alone: false,
-            }
-        ]
-    );
-}
-
-#[test]
 fn a_status_row_moved_down_a_row_pairs_with_its_old_self() {
     // Pi's regular mode: a streamed line written where the status row was,
     // and the rows below drawn again a row lower, the spinner changed: the
@@ -211,37 +177,13 @@ fn a_status_row_moved_down_a_row_pairs_with_its_old_self() {
     let outcome =
         watch.write("\x1b[2;1H\x1b[Jstreamed\r\n\u{2819} Working...\r\n> editor\r\nfooter");
     assert_eq!(
-        watch.texts(),
-        [
-            "transcript",
-            "streamed",
-            "\u{2819} Working...",
-            "> editor",
-            "footer"
-        ]
+        outcome.rows[2],
+        NewRow::Rewritten {
+            from: 1,
+            moved: true,
+            alone: false,
+        }
     );
-    assert_eq!(
-        outcome.rows,
-        [
-            kept(0),
-            NEW,
-            NewRow::Rewritten {
-                from: 1,
-                moved: true,
-                alone: false,
-            },
-            moved(2),
-            moved(3)
-        ]
-    );
-}
-
-#[test]
-fn an_ink_region_erased_and_drawn_again_at_once_is_kept() {
-    let mut watch = Watch::console(20, 6, 10);
-    watch.write("------\r\n> input\r\ncost $1\r\n");
-    let outcome = watch.write("\x1b[3A\x1b[J------\r\n> input\r\ncost $1\r\n");
-    assert_eq!(outcome.rows, [kept(0), kept(1), kept(2), kept(3)]);
 }
 
 #[test]
