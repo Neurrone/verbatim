@@ -377,6 +377,18 @@ fn the_device_is_kept_awake_for_the_settings_seconds() {
     assert_eq!(awake(&settings), Duration::ZERO);
 }
 
+/// The audio thread is made with the settings file's own volume of white noise, none
+/// by default.
+#[test]
+fn the_white_noise_is_as_loud_as_the_settings_say() {
+    let mut settings = Settings::default();
+    assert_eq!(audio_settings(&settings).noise, None);
+    settings.audio.white_noise_volume = verbatim_config::WhiteNoiseVolume::new(35);
+    let noise = audio_settings(&settings).noise;
+    assert!(noise.is_some());
+    assert_eq!(noise, verbatim_audio::NoiseVolume::new(35));
+}
+
 /// The audio thread is made with the settings file's own output device, the default
 /// one unless another is chosen.
 #[test]

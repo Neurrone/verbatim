@@ -374,14 +374,15 @@ mod tests {
     fn a_number_out_of_range_is_warned_of_by_its_setting() {
         let text = "[speech.spelling.onecore]\ncapital_pitch_change = -101\n\
                     say_cap_for_capitals = true\n\
-                    [audio]\nsound_volume = 300\nawake_seconds = 3601\n[reader]\n\
+                    [audio]\nsound_volume = 300\nawake_seconds = 3601\n\
+                    white_noise_volume = 101\n[reader]\n\
                     terminal_full_lines = 0\nfollow_caret = false\n";
         let settings = file(text);
         assert!(!settings.reader.follow_caret);
         let ((), log) = verbatim_test_log::logged(|| warn_of_numbers(&settings));
         let fields = log.iter().map(|line| format!("{line:?}"));
         let fields: Vec<_> = fields.collect();
-        assert_eq!(fields.len(), 4, "{fields:?}");
+        assert_eq!(fields.len(), 5, "{fields:?}");
         let spelling = settings.speech.spelling_of("onecore");
         assert_eq!(spelling.capital_pitch_change.get(), -100);
         assert!(spelling.say_cap_for_capitals && spelling.use_spelling_functionality);
@@ -392,8 +393,9 @@ mod tests {
         assert_eq!(settings.audio.awake_seconds.get(), 3_600);
         assert!(fields[1].contains("audio.sound_volume"), "{fields:?}");
         assert!(fields[2].contains("audio.awake_seconds"), "{fields:?}");
+        assert!(fields[3].contains("audio.white_noise_volume"), "{fields:?}");
         assert!(
-            fields[3].contains("reader.terminal_full_lines"),
+            fields[4].contains("reader.terminal_full_lines"),
             "{fields:?}"
         );
     }

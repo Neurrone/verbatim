@@ -241,6 +241,7 @@ pub const SETTINGS: &[(&str, Against)] = &[
         same("audio.soundVolumeFollowsVoice"),
     ),
     ("audio.awake_seconds", same("audio.audioAwakeTime")),
+    ("audio.white_noise_volume", same("audio.whiteNoiseVolume")),
     (
         "reader.speak_typed_characters",
         Against::Nvda(Nvda::matched("keyboard.speakTypedCharacters", TYPING_ECHO)),

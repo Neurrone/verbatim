@@ -133,6 +133,11 @@
   awake after the last sound, from 0 to 3600 seconds, 30 by default, as NVDA's
   "Time to keep audio device awake after speech"; with 0 it never is. It is
   read as Verbatim starts.
+  `white_noise_volume`, a `WhiteNoiseVolume`, is how loud white noise is, from 0
+  to 100, as NVDA's `whiteNoiseVolume`, which its settings dialog does not show.
+  Above 0, the noise is played from speech or a sound to the end of
+  `awake_seconds`, for a device that sleeps through silence; at 0, the default,
+  or with `awake_seconds` 0, there is none. It is read as Verbatim starts.
 - `ThemeConfig` — the `[theme]` section (the theme's `id`, `default` for
   the built-in default theme, and the `ThemeOptions` flattened beside it).
 

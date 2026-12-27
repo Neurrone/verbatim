@@ -23,6 +23,7 @@
 //! - The stream's own running state and the mixer's `Device` record of what it asked are two facts, and neither judges the other's.
 //! - `WasapiEvents::signal` makes auto-reset events, whose set stays until the next wait takes it, so no wake is lost; a wait Windows answers `WAIT_FAILED` is an `AudioError::Device`, never taken for a wake; when Windows cannot make an event the mixer does not build, so no thread waits on a lock in its place.
 //! - The default device's change and the chosen one's return or loss wake the audio thread, which may be waiting for one with no stream open (`Stream::Reopening`), or to keep the device awake.
+//! - White noise is a second stream on the same device, written by the audio thread too (`noise`), so it goes on through a cut and holds up no speech; its failures are its own.
 //! - The mixer reopens with its shared state unlocked, so speech is never held up behind the device.
 
 // Unit tests may panic, index, cast and compute freely.
@@ -47,6 +48,7 @@
 // its unsafe code is allowed here and denied in every crate that uses it.
 #![allow(unsafe_code)]
 
+mod noise;
 mod watcher;
 
 use std::marker::PhantomData;
@@ -57,6 +59,7 @@ use std::time::Duration;
 use verbatim_log::{self as log, Category};
 use verbatim_recording::recorder::{Carrier, Observed, Recorder, SpeechLines as _, carrier};
 
+use noise::Noise;
 use verbatim_audio::{
     AudioDevice, AudioError, AudioSettings, ClockReading, DEVICE_QUEUE_MS, DeviceEvents, LastOpen,
     MIX, MixerBuilder, OpenedOn, OutputNotices, Signal, Until, Waker,
@@ -323,9 +326,9 @@ pub fn mixer(
     settings: AudioSettings,
 ) -> Result<MixerBuilder, AudioError> {
     let events = WasapiEvents::new()?;
-    let device = events.clone();
+    let (device, noise) = (events.clone(), settings.white_noise());
     let make = move |output| -> Box<dyn AudioDevice> {
-        Box::new(WasapiDevice::new(&device, output, recorder))
+        Box::new(WasapiDevice::new(&device, output, noise, recorder))
     };
     Ok(MixerBuilder::new(Box::new(events), MIX, settings, make))
 }
@@ -372,6 +375,8 @@ pub struct WasapiDevice {
     /// The notification client, once registered with `enumerator`.
     watcher: Option<IMMNotificationClient>,
     stream: Option<Stream>,
+    /// What plays the settings' white noise, if they have any.
+    noise: Option<Noise>,
     notices: Arc<Notices>,
     last_open: LastOpen,
     events: WasapiEvents,
@@ -382,13 +387,20 @@ pub struct WasapiDevice {
 
 impl WasapiDevice {
     /// A device that opens `output`, or the default one while that is not there,
-    /// when the mixer asks, woken by `events`' waker, the notices it counts written to `recorder`.
+    /// when the mixer asks, woken by `events`' waker, and plays the white `noise` of
+    /// [`AudioSettings::white_noise`], the notices it counts written to `recorder`.
     #[must_use]
-    pub fn new(events: &WasapiEvents, output: OutputDevice, recorder: &'static Recorder) -> Self {
+    pub fn new(
+        events: &WasapiEvents,
+        output: OutputDevice,
+        noise: Option<Vec<i16>>,
+        recorder: &'static Recorder,
+    ) -> Self {
         Self {
             enumerator: None,
             watcher: None,
             stream: None,
+            noise: noise.map(Noise::new),
             notices: Arc::new(Notices {
                 counts: OutputNotices::new(output),
                 waker: waker(&events.wake),
@@ -522,6 +534,9 @@ impl WasapiDevice {
         let clock_frequency = unsafe { clock.GetFrequency() }
             .map_err(|error| device_error("read the clock's frequency", &error))?;
         self.lowering = self.lowering.answered(never_lowered(&device));
+        if let Some(noise) = &mut self.noise {
+            noise.open(&device);
+        }
         Ok((
             Stream {
                 client,
@@ -621,6 +636,9 @@ impl AudioDevice for WasapiDevice {
     fn open(&mut self) -> Result<NonZeroU32, AudioError> {
         self.stop();
         self.stream = None;
+        if let Some(noise) = &mut self.noise {
+            noise.close();
+        }
         let (stream, buffer) = self.open_stream()?;
         self.stream = Some(stream);
         Ok(buffer)
@@ -716,6 +734,10 @@ impl AudioDevice for WasapiDevice {
         })
     }
 
+    fn noise(&mut self, on: bool) -> Option<Duration> {
+        self.noise.as_mut()?.play(on)
+    }
+
     fn wait(&mut self, until: Until, timeout: Duration) -> Result<(), AudioError> {
         // Rounded up, so that a wait for a time does not end just before it.
         let timeout_ms = u32::try_from(timeout.as_micros().div_ceil(1_000)).unwrap_or(INFINITE);
@@ -763,7 +785,7 @@ mod tests {
     fn a_change_of_the_default_device_asks_for_one_open_and_wakes() {
         let events = WasapiEvents::new().expect("an event");
         let recorder = verbatim_recording::recorder::unrecorded();
-        let mut device = WasapiDevice::new(&events, OutputDevice::Default, recorder);
+        let mut device = WasapiDevice::new(&events, OutputDevice::Default, None, recorder);
         assert!(!device.needs_reopen());
         device.notices.default_changed();
         device.notices.default_changed();
@@ -788,7 +810,7 @@ mod tests {
         let events = WasapiEvents::new().expect("an event");
         let recorder = verbatim_recording::recorder::unrecorded();
         let chosen = OutputDevice::Chosen(CHOSEN.to_owned());
-        let mut device = WasapiDevice::new(&events, chosen, recorder);
+        let mut device = WasapiDevice::new(&events, chosen, None, recorder);
         // Whether it opened does not matter.
         let _ = device.open();
         assert_eq!(device.opened_on(), OpenedOn::InPlaceOfChosen);
@@ -827,7 +849,7 @@ mod tests {
     fn only_an_output_device_that_is_there_is_found_by_its_id() {
         let events = WasapiEvents::new().expect("an event");
         let recorder = verbatim_recording::recorder::unrecorded();
-        let mut device = WasapiDevice::new(&events, OutputDevice::Default, recorder);
+        let mut device = WasapiDevice::new(&events, OutputDevice::Default, None, recorder);
         let devices = device.enumerator().expect("an enumerator");
         let id = |endpoint: &IMMDevice| {
             // SAFETY: a plain COM call on this thread, which has joined COM.
@@ -886,7 +908,7 @@ mod tests {
     fn opening_a_stream_opts_out_of_being_lowered_in_a_call() {
         let events = WasapiEvents::new().expect("an event");
         let recorder = verbatim_recording::recorder::unrecorded();
-        let mut device = WasapiDevice::new(&events, OutputDevice::Default, recorder);
+        let mut device = WasapiDevice::new(&events, OutputDevice::Default, None, recorder);
         assert_eq!(device.lowering, Lowering::NotAsked);
         let buffer = device.open().expect("a sound device");
         assert_eq!(device.lowering, Lowering::OptedOut);

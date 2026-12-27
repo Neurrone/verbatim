@@ -225,7 +225,13 @@ impl MixerBuilder {
     pub fn start(self) -> Result<Mixer, AudioError> {
         let Self {
             events,
-            settings: AudioSettings { output, awake },
+            // The device plays the noise, and `make` has it.
+            settings:
+                AudioSettings {
+                    output,
+                    awake,
+                    noise: _,
+                },
             make,
             shared,
             sources,
@@ -362,6 +368,7 @@ mod tests {
     const SETTINGS: AudioSettings = AudioSettings {
         output: OutputDevice::Default,
         awake: Duration::ZERO,
+        noise: None,
     };
 
     /// A silent device whose wait fails.

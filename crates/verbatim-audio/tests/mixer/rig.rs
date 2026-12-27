@@ -101,6 +101,14 @@ pub(super) enum Stream {
     Started,
 }
 
+/// Whether the device plays white noise.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Noise {
+    #[default]
+    Off,
+    On,
+}
+
 #[derive(Default)]
 pub(super) struct DeviceState {
     pub(super) queued: u32,
@@ -124,6 +132,8 @@ pub(super) struct DeviceState {
     pub(super) opens: u32,
     /// Whether an open that has begun returns.
     opening: Opening,
+    /// Whether it plays white noise, as the mixer last said.
+    pub(super) noise: Noise,
 }
 
 impl DeviceState {
@@ -167,6 +177,8 @@ pub(super) struct ManualDevice {
     pub(super) fail_wait: Arc<AtomicBool>,
     /// What the device's clock reads, if it has one.
     pub(super) clock: Arc<Mutex<Option<ClockReading>>>,
+    /// How soon more white noise is due while it plays, where the settings have it.
+    pub(super) noise_again: Option<Duration>,
     /// The device has no clock, as the silent device has none.
     pub(super) clockless: bool,
     /// Why the next opens fail, in order.
@@ -218,6 +230,7 @@ impl ManualDevice {
         AudioSettings {
             output: self.output.clone(),
             awake,
+            noise: None,
         }
     }
 
@@ -472,6 +485,11 @@ impl AudioDevice for ManualDevice {
         condvar.notify_all();
     }
 
+    fn noise(&mut self, on: bool) -> Option<Duration> {
+        self.state.0.lock().unwrap().noise = if on { Noise::On } else { Noise::Off };
+        self.noise_again.filter(|_| on)
+    }
+
     fn wait(&mut self, until: Until, timeout: Duration) -> Result<(), AudioError> {
         self.count_allocations();
         let (state, condvar) = &*self.state;
@@ -645,6 +663,7 @@ pub(super) fn harness_awake(device: ManualDevice, awake: Duration) -> Harness {
 pub(super) const NEVER_AWAKE: AudioSettings = AudioSettings {
     output: OutputDevice::Default,
     awake: Duration::ZERO,
+    noise: None,
 };
 
 /// A harness whose mixer records through `recorder`, when given.

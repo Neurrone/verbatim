@@ -24,7 +24,9 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
-use verbatim_audio::{AudioSettings, Lane, Mixer, MixerBuilder, PassRecorder, SoundRecorder};
+use verbatim_audio::{
+    AudioSettings, Lane, Mixer, MixerBuilder, NoiseVolume, PassRecorder, SoundRecorder,
+};
 use verbatim_config::Settings;
 use verbatim_control::plane::PlaneInbox;
 use verbatim_live::core_shell::door::link::Poster;
@@ -63,6 +65,10 @@ pub fn audio_settings(settings: &Settings) -> AudioSettings {
     AudioSettings {
         output: settings.audio.output_device.clone(),
         awake: Duration::from_secs(settings.audio.awake_seconds.get().unsigned_abs().into()),
+        // No more than 100, by its type.
+        noise: u8::try_from(settings.audio.white_noise_volume.get())
+            .ok()
+            .and_then(NoiseVolume::new),
     }
 }
 

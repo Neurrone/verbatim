@@ -57,7 +57,7 @@ A failed wait of the audio thread or the delivery thread, which only a broken ha
 
 Some devices, wireless ones above all, sleep when nothing plays and lose the start of what comes next. So the stream stays started for `awake_seconds` of `[audio]` after the last sound, 30 by default and at most an hour, as NVDA's "Time to keep audio device awake after speech". With 0 it stops as soon as it has nothing to play.
 
-NVDA has a second player write silence for that time (`SilencePlayer`, 723 to 836). Verbatim leaves its one stream started and writes nothing. Windows gives the device silence for a started stream that has none, and nothing for one that is stopped. Tried on 2026-12-27 on a virtual machine's sound device, for up to 30 seconds without a write:
+NVDA has a second player write silence for that time (`SilencePlayer`, 723 to 836). Verbatim leaves its stream started and writes nothing. Windows gives the device silence for a started stream that has none, and nothing for one that is stopped. Tried on 2026-12-27 on a virtual machine's sound device, for up to 30 seconds without a write:
 
 - the engine went on giving the device a period every 10 ms, all of it silence, with no error, and the sound before and after was captured frame for frame as given;
 - the stream's clock stood at what had been written and went on from there with the next write, so what has been heard is worked out as before;
@@ -76,12 +76,23 @@ The rules:
 - **Once the time is over nothing is opened** until something is said. If it ends as a device is opened, that one stays open and stopped.
 - **A part's first 10 ms are waited for** as on a stopped device, so that a few frames do not play and run dry.
 
+### White noise
+
+Some devices sleep through silence too. With `white_noise_volume` of `[audio]` above 0, faint white noise takes the place of silence, as with NVDA's `audio.whiteNoiseVolume`, which its settings dialog does not show. It is 0 by default, up to 100, and is played only where the device is kept awake.
+
+- **It is on from the first frame played to the awake time's end**, under speech and sounds and through every cut and pause. NVDA asks its player for more at each piece of audio fed (`nvda/source/nvwave.py` 364 to 368), so it does the same.
+- **It has a stream of its own**, as in NVDA, on the device the mixer's stream was just opened on. In one stream each cut would break it off, and what is said next would wait behind the noise already queued (Claude, 2026-12-27).
+- **The audio thread writes it**, where NVDA has another thread: 400 ms are held, and more is written every 200 ms while nothing plays. So it wakes five times a second while awake, for well under a millisecond of processor time each. At 0 there is no such stream, wake or write.
+- **It is as loud as NVDA's**: samples of the same spread, in the same format of one channel, which Windows spreads over the device's.
+- **If it fails, only the noise ends**, until a device is next opened. The failure has the audio thread look at the mixer's stream, so a lost device is found within 200 ms.
+- **It is not in a recording's sound**, which holds what the mixer played.
+
 ## The queue
 
 The device is asked to hold 80 ms (`DEVICE_QUEUE_MS`), and the silent device of the tests holds as much. NVDA asks for 400 (30). The length weighs two things, measured on 2026-12-24 on a silent and a real device, at least 20 runs a case, the lengths side by side:
 
 - **Gaps.** With every processor busy, Windows at times does not run the audio thread for 40 to 60 ms, though it has Pro Audio priority and more speech at hand; a thread at the same priority that did nothing else was held up as long, in part at the same moments. At 40 ms, 11 of 80 runs had a gap, of at most 16 ms. None of 40 had one at 80 ms, nor any at 100, 200 or 400. The longest time between two passes was 113 ms, in a run of a longer queue, so 80 makes a gap rare, not impossible. An idle machine had none at 40.
-- **A sound that starts while speech plays.** All sources share one stream, so what is queued plays first: such a sound is late by the queue's length, 35 ms at 40, 77 at 80 and 395 at 400. NVDA gives sounds a player of their own.
+- **A sound that starts while speech plays.** All sources share the mixer's stream, so what is queued plays first: such a sound is late by the queue's length, 35 ms at 40, 77 at 80 and 395 at 400. NVDA gives sounds a player of their own.
 
 A key's cut stops and resets the device, so silence takes the same at every length, 0.4 ms at the median, and what is said next is given to the device as soon.
 
@@ -132,7 +143,7 @@ Each is a case of the mixer's [`absent.rs`](https://github.com/Neurrone/verbatim
 - A sound whose open fails takes unpaused speech with it, and speech a sound, since both play through one stream.
 - While another program holds the chosen device alone, everything said is lost, as in NVDA.
 - A chosen device that returns and then refuses a stream, or goes again before it has played, takes with it what the default one was playing in its place. The next thing said tries again.
-- A device kept awake whose stream Windows ends without one of the three notices, as when the format of the chosen one is changed, is found lost only by the next thing said, and may lose the start of that if it sleeps.
+- A device kept awake whose stream Windows ends without one of the three notices, as when the format of the chosen one is changed, is found lost only by the next thing said, and may lose the start of that if it sleeps. With white noise it is found within 200 ms.
 - Where Windows refuses its notices, the chosen device's return is found only by the next open, which something else must bring.
 - On a device not at 48 kHz speech is converted twice, by Verbatim and by Windows. On a device of more than two channels Windows places the two.
 - Windows refuses the shorter periods of `IAudioClient3` to a stream it converts (tried 2026-12-23), so they could serve only devices at 48 kHz stereo.

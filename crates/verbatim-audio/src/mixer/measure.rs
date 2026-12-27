@@ -48,6 +48,7 @@ enum Sound {
 const SETTINGS: AudioSettings = AudioSettings {
     output: OutputDevice::Default,
     awake: Duration::from_secs(30),
+    noise: None,
 };
 
 /// A device that has played everything written by each pass's start.

@@ -44,7 +44,7 @@ pub use verbatim_model::{
 pub use verbatim_settings::{
     AudioConfig, AwakeSeconds, ConfigValue, E2E_RATE, KeyboardConfig, PitchChange, Settings,
     SoundSettings, SoundVolume, SpeechConfig, SpellingConfig, ThemeConfig, ThemeOptions, UiaConfig,
-    nvda,
+    WhiteNoiseVolume, nvda,
 };
 
 mod files;
@@ -354,7 +354,7 @@ mod tests {
             assert_eq!(saved, file);
             found += 1;
         }
-        assert_eq!(found, 4 * 4);
+        assert_eq!(found, 5 * 4);
     }
 
     /// The end-to-end suite's settings are the defaults with the named

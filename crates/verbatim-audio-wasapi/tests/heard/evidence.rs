@@ -209,6 +209,10 @@ impl<D: AudioDevice> AudioDevice for Logged<D> {
         self.logged(D::stop, |()| "stop".to_owned());
     }
 
+    fn noise(&mut self, on: bool) -> Option<Duration> {
+        self.device.noise(on)
+    }
+
     fn wait(&mut self, until: Until, timeout: Duration) -> Result<(), AudioError> {
         self.logged(
             |device| device.wait(until, timeout),

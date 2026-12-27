@@ -11,8 +11,8 @@ use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
 
 use crate::rig::{
-    Harness, ManualDevice, SPOKEN, Stream, clockless, finished, harness_awake, harness_of, marked,
-    part, started,
+    Harness, ManualDevice, Noise, SPOKEN, Stream, clockless, finished, harness_awake, harness_of,
+    marked, part, started,
 };
 
 /// Longer than any test runs.
@@ -145,6 +145,7 @@ fn a_device_falls_asleep_once_when_its_time_is_over() {
         let settings = verbatim_audio::AudioSettings {
             output: OutputDevice::Default,
             awake,
+            noise: None,
         };
         let mut harness = harness_of(clockless(), None, Some(memory.recorder), settings);
         harness.say(1, 10);
@@ -434,6 +435,40 @@ fn what_is_said_as_a_device_opens_to_be_kept_awake_is_heard() {
         assert_eq!([harness.next(), harness.next()], [started(2), finished(2)]);
         assert_eq!(harness.device.opens(), opens);
     }
+}
+
+/// White noise is on from the first frame written to the awake time's end, through a
+/// cut and a move to another device, and the audio thread wakes for it. The noise
+/// brings it no frame to write.
+#[test]
+fn white_noise_is_on_until_the_awake_time_is_over() {
+    const AGAIN: Duration = Duration::from_millis(1);
+    let noisy = || ManualDevice {
+        noise_again: Some(AGAIN),
+        ..clockless()
+    };
+    let on = |harness: &Harness| harness.device.state.0.lock().unwrap().noise == Noise::On;
+    let harness = harness_awake(noisy(), LONG);
+    harness.device.settle();
+    assert!(!on(&harness), "nothing has played");
+    let harness = running_on(noisy());
+    assert!(on(&harness));
+    assert_eq!(harness.last_wait(), (Until::Played, AGAIN));
+    let written = harness.device.written().len();
+    harness.control.lowest(part(2));
+    harness.device.settle();
+    assert_eq!((harness.playing(), harness.stops()), (true, 1));
+    assert!(on(&harness));
+    assert_eq!(harness.last_wait(), (Until::Woken, AGAIN));
+    harness.device.change_default();
+    harness.device.wait_opened(2, "it is opened on the change");
+    harness.device.settle();
+    assert!(on(&harness));
+    assert_eq!(harness.device.written().len(), written);
+
+    let harness = asleep_on(noisy());
+    assert!(!on(&harness));
+    assert_eq!(harness.last_wait(), (Until::Woken, Duration::MAX));
 }
 
 /// The mixer's end stops the device, whatever it does, and waits for no time of

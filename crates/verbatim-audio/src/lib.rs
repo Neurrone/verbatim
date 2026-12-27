@@ -22,7 +22,7 @@
 //! Tier: vocabulary. The audio thread is the mixer's, and its delivery thread reports playback events; each thread that plays on a source has a lane of its own. Start reading at `mixer`, then [`AudioDevice`].
 //!
 //! - A pass of the audio thread makes no allocation, takes no lock and converts nothing; a test counts its allocations over 200 passes. Only where a stream opens or fails, on the recovery path, does that thread allocate.
-//! - Everything audible, speech and sounds alike, goes through the one mixer, so each part and index mark is reported as heard whichever synthesizer made it.
+//! - Everything audible, speech and sounds alike, goes through the one mixer, but the white noise that may keep a device awake, which the device plays beside it ([`AudioDevice::noise`]), so each part and index mark is reported as heard whichever synthesizer made it.
 //! - Nothing is ever told as heard that was not: a stream is opened for what wants to play only once, and what one that does not open leaves unheard ends as failed, with no mark reached (`mixer`, "The device").
 //! - Only the audio thread waits for the device, and nothing waits for the audio thread without a bound but the drop of the [`Mixer`], which Core never drops before its process ends. No push into a lane waits: one that finds it full is refused.
 //! - A failed wait of the audio thread's or the delivery thread's panics, which has Core started again. A call into the device that takes over 50 ms is logged.
@@ -52,6 +52,7 @@
 
 mod convert;
 mod mixer;
+mod noise;
 mod numbers;
 mod output;
 mod silent;
@@ -70,6 +71,7 @@ pub use mixer::{
     PassRecorder, Played, PlayedListener, RING, RoomNumber, SoundEnded, SoundListener, SourceKey,
     records_of,
 };
+pub use noise::NoiseVolume;
 pub use output::{LastOpen, OpenedOn, OutputNotices};
 pub use silent::{SilentDevice, SilentWake};
 pub use sound::{Sound, SoundId};
@@ -141,6 +143,18 @@ pub struct AudioSettings {
     /// How long the device is kept awake once nothing is left to play: its
     /// stream stays started and is given nothing. Zero stops it at once.
     pub awake: Duration,
+    /// How loud white noise is in place of that silence; `None` for silence.
+    pub noise: Option<NoiseVolume>,
+}
+
+impl AudioSettings {
+    /// The white noise to play, over and over, while the device is kept awake: mono,
+    /// in 16 bits at [`MIX`]'s rate. `None` for none, as where it never is.
+    #[must_use]
+    pub fn white_noise(&self) -> Option<Vec<i16>> {
+        let volume = self.noise.filter(|_| !self.awake.is_zero())?;
+        Some(noise::white_noise(volume))
+    }
 }
 
 /// What ends a device's [`wait`](AudioDevice::wait) before its timeout.
@@ -305,6 +319,17 @@ pub trait AudioDevice {
 
     /// Stops playback and discards everything queued.
     fn stop(&mut self);
+
+    /// Plays white noise beside what is written, or none from now on, and returns how
+    /// soon to call this again for the noise to go on, if at all. It is on from the
+    /// first frame written to the awake time's end, through every
+    /// [`stop`](Self::stop) between, and what is written neither waits for it nor
+    /// counts it. A noise that fails ends by itself. Nothing by default, for a
+    /// device whose settings have none.
+    fn noise(&mut self, on: bool) -> Option<Duration> {
+        let _ = on;
+        None
+    }
 
     /// Blocks until what `until` names, of which its [`DeviceEvents::waker`] is
     /// always one, or until `timeout` passes.

@@ -39,7 +39,8 @@ const PLAYING_WAIT: Duration = Duration::from_millis(100);
 
 /// The audio thread's wait while the device is stopped: until a producer, a cut,
 /// a pause or a notice of the output devices wakes it, so idle the thread does not
-/// wake to look. Awake, it waits as well for the awake time's end, and for nothing
+/// wake to look. Awake, it waits as well for the awake time's end, and where white
+/// noise plays until more of it is due ([`AudioDevice::noise`]), and for nothing
 /// else.
 const IDLE_WAIT: Duration = Duration::MAX;
 
@@ -272,8 +273,10 @@ impl AudioLoop {
         if awake && device.needs_reopen() {
             return Pass::Open;
         }
-        if self.queue.device.running() {
-            return Pass::Wait(Until::Played, PLAYING_WAIT);
+        let running = self.queue.device.running();
+        let more_noise = device.noise(running || awake).unwrap_or(IDLE_WAIT);
+        if running {
+            return Pass::Wait(Until::Played, PLAYING_WAIT.min(more_noise));
         }
         let timeout = if self.more_to_take() {
             Duration::ZERO
@@ -285,7 +288,7 @@ impl AudioLoop {
         } else {
             IDLE_WAIT
         };
-        Pass::Wait(Until::Woken, timeout)
+        Pass::Wait(Until::Woken, timeout.min(more_noise))
     }
 
     /// When a device that has nothing to play from `at` on is kept awake until;

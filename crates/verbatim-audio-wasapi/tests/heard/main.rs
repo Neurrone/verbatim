@@ -32,7 +32,7 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use evidence::{Calls, Logged, busy, difference, now};
-use verbatim_audio::{AudioSettings, MIX, MixerBuilder, OutputGeneration, Sound};
+use verbatim_audio::{AudioSettings, MIX, MixerBuilder, NoiseVolume, OutputGeneration, Sound};
 use verbatim_audio_wasapi::{WasapiDevice, WasapiEvents};
 use verbatim_model::{OutputDevice, UtteranceId};
 use windows::Win32::Foundation::HANDLE;
@@ -346,15 +346,25 @@ fn a_sound_on_a_device_kept_awake_is_heard_from_its_first_frame() {
     sounds_after_pauses_are_heard_whole(Duration::from_secs(30));
 }
 
-/// A mixer that plays on `output`, kept awake for `awake`, and what it calls in
-/// `calls`.
-fn mixer(output: OutputDevice, awake: Duration, calls: &Calls) -> MixerBuilder {
-    let settings = AudioSettings { output, awake };
+/// A mixer that plays on `output`, kept awake for `awake` with `noise`, and what it
+/// calls in `calls`.
+fn mixer(
+    output: OutputDevice,
+    awake: Duration,
+    noise: Option<NoiseVolume>,
+    calls: &Calls,
+) -> MixerBuilder {
+    let settings = AudioSettings {
+        output,
+        awake,
+        noise,
+    };
     let events = WasapiEvents::new().unwrap();
     let (made_with, log) = (events.clone(), calls.clone());
+    let noise = settings.white_noise();
     MixerBuilder::new(Box::new(events), MIX, settings, move |output| {
         let recorder = verbatim_recording::recorder::unrecorded();
-        let device = WasapiDevice::new(&made_with, output, recorder);
+        let device = WasapiDevice::new(&made_with, output, noise, recorder);
         Box::new(Logged::new(device, log))
     })
 }
@@ -395,7 +405,7 @@ fn id(device: &IMMDevice) -> String {
 fn a_sound_is_heard_on(output: &str, on: &IMMDevice, not_on: Option<&IMMDevice>) {
     let calls = Calls::default();
     let chosen = OutputDevice::Chosen(output.to_owned());
-    let mut builder = mixer(chosen, Duration::ZERO, &calls);
+    let mut builder = mixer(chosen, Duration::ZERO, None, &calls);
     let source = builder.source(Box::new(|_ended| {}));
     let mut lane = builder.lane(source);
     let _mixer = builder.start().unwrap();
@@ -450,7 +460,7 @@ fn with_the_chosen_device_not_there_the_default_one_is_played_on() {
 /// Four sounds with a pause before each, on a device kept awake for `awake`.
 fn sounds_after_pauses_are_heard_whole(awake: Duration) {
     let calls = Calls::default();
-    let mut builder = mixer(OutputDevice::Default, awake, &calls);
+    let mut builder = mixer(OutputDevice::Default, awake, None, &calls);
     let (mut speech, control) = builder.parts(Box::new(|_played| {}));
     let source = builder.source(Box::new(|_ended| {}));
     let mut lane = builder.lane(source);
@@ -513,5 +523,61 @@ fn sounds_after_pauses_are_heard_whole(awake: Duration) {
                 ),
             );
         }
+    }
+}
+
+/// What this process plays while the device is kept awake after a quiet sound: white
+/// noise at a tenth of the loudest, at the level the samples have, which are NVDA's
+/// format and level, through a cut too, and silence once the awake time is over; and
+/// silence all along with none set.
+#[test]
+#[ignore = "needs a sound device (Claude, 2026-12-27): cargo nextest run -p verbatim-audio-wasapi --run-ignored only"]
+fn white_noise_is_heard_while_the_device_is_kept_awake() {
+    /// Half a second.
+    const LOOKED_AT: usize = 24_000;
+    let level = |samples: &[f32]| {
+        let square: f32 = samples.iter().map(|sample| sample * sample).sum();
+        (square / f32::from(u16::try_from(samples.len()).unwrap())).sqrt()
+    };
+    for noise in [None, NoiseVolume::new(10)] {
+        let calls = Calls::default();
+        let mut builder = mixer(OutputDevice::Default, Duration::from_secs(2), noise, &calls);
+        let (mut speech, control) = builder.parts(Box::new(|_played| {}));
+        let _mixer = builder.start().unwrap();
+        let mut capture = Capture::start();
+        // Longer than is looked at: the cut takes back the most of it.
+        speech.register(OutputGeneration(1)).unwrap();
+        speech
+            .frames(OutputGeneration(1), MIX, &vec![800; PAUSE * 2])
+            .unwrap();
+        heard(&mut capture);
+        control.lowest(OutputGeneration(2));
+        // The cut and what was captured before it are over.
+        let after = capture.left.len() + PAUSE * 2;
+        let stretch = capture.until("the time awake", |left| {
+            left.get(after..after + LOOKED_AT).map(<[f32]>::to_vec)
+        });
+        let heard = level(&stretch);
+        if let Some(volume) = noise {
+            let settings = AudioSettings {
+                output: OutputDevice::Default,
+                awake: Duration::from_secs(1),
+                noise: Some(volume),
+            };
+            let given = settings.white_noise().unwrap();
+            let given: Vec<f32> = given.iter().map(|s| f32::from(*s) / 32_768.0).collect();
+            let off = heard / level(&given);
+            assert!((0.95..1.05).contains(&off), "{off} of what was given");
+        } else {
+            assert!(heard < 1.0 / 32_768.0, "{heard}");
+        }
+        capture.clear();
+        capture.until("silence once the time is over", |left| {
+            let end = left.len().checked_sub(PAUSE)?;
+            left[end..]
+                .iter()
+                .all(|sample| *sample == 0.0)
+                .then_some(())
+        });
     }
 }

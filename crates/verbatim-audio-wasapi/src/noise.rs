@@ -1,0 +1,190 @@
+//! White noise beside what the mixer plays: a stream of its own on the same device,
+//! as NVDA's `SilencePlayer` has (`nvda/nvdaHelper/local/wasapi.cpp` 716 to 836). So
+//! a cut leaves it playing and what is said next does not wait behind it. NVDA
+//! writes it on a thread of its own, and here the audio thread does, between its
+//! passes. Its failure ends the noise alone.
+
+use std::time::Duration;
+
+use verbatim_audio::MIX;
+use verbatim_log::{self as log, Category};
+use windows::Win32::Media::Audio::{
+    AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+    AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, IAudioClient, IAudioRenderClient, IMMDevice,
+    WAVE_FORMAT_PCM, WAVEFORMATEX,
+};
+use windows::Win32::System::Com::CLSCTX_ALL;
+
+use super::UNITS_PER_MS;
+
+/// How much noise the stream is asked to hold, in milliseconds: NVDA's `BUFFER_MS`.
+const HELD_MS: i64 = 400;
+
+/// How soon more is written: once half of that has played, as NVDA waits.
+const AGAIN: Duration = Duration::from_millis(200);
+
+/// The noise and the stream that plays it.
+pub(crate) struct Noise {
+    /// What is played over and over: samples of one channel.
+    stretch: Vec<i16>,
+    /// `None` before the device opens, and once the noise has failed.
+    stream: Option<NoiseStream>,
+}
+
+struct NoiseStream {
+    client: IAudioClient,
+    render: IAudioRenderClient,
+    /// The frames its buffer holds.
+    buffer: u32,
+    playing: Playing,
+}
+
+/// What the stream does.
+#[derive(Clone, Copy)]
+enum Playing {
+    /// It is stopped, with nothing queued.
+    Stopped,
+    /// It is started, and this sample of the stretch is written next.
+    From(usize),
+}
+
+impl Noise {
+    pub(crate) fn new(stretch: Vec<i16>) -> Self {
+        Self {
+            stretch,
+            stream: None,
+        }
+    }
+
+    /// Opens a stream on `device`, stopped.
+    pub(crate) fn open(&mut self, device: &IMMDevice) {
+        self.stream = NoiseStream::open(device).inspect_err(failed).ok();
+    }
+
+    /// Lets go of the stream.
+    pub(crate) fn close(&mut self) {
+        self.stream = None;
+    }
+
+    /// Keeps the noise playing, or stops it; and how soon to do so again. At once
+    /// where it has just failed, since the device has then most likely gone, which
+    /// the mixer finds as it looks.
+    pub(crate) fn play(&mut self, on: bool) -> Option<Duration> {
+        let stream = self.stream.as_mut()?;
+        if !on {
+            stream.stop();
+            return None;
+        }
+        match stream.fill(&self.stretch) {
+            Ok(()) => Some(AGAIN),
+            Err(error) => {
+                failed(&error);
+                self.stream = None;
+                Some(Duration::ZERO)
+            }
+        }
+    }
+}
+
+fn failed(error: &windows::core::Error) {
+    log::warning!(
+        Category::Audio,
+        %error, "the white noise ended; none is played until an audio device is opened again"
+    );
+}
+
+impl NoiseStream {
+    fn open(device: &IMMDevice) -> windows::core::Result<Self> {
+        // SAFETY: a plain COM call on an object this thread owns.
+        let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }?;
+        // NVDA's own format, so that Windows makes of it for the device what it
+        // makes of NVDA's: one channel of 16 bits.
+        let format = WAVEFORMATEX {
+            wFormatTag: u16::try_from(WAVE_FORMAT_PCM)?,
+            nChannels: 1,
+            nSamplesPerSec: MIX.sample_rate.get(),
+            nAvgBytesPerSec: MIX.sample_rate.get().saturating_mul(2),
+            nBlockAlign: 2,
+            wBitsPerSample: 16,
+            cbSize: 0,
+        };
+        // SAFETY: as above; `format` outlives the call, which copies it.
+        unsafe {
+            client.Initialize(
+                AUDCLNT_SHAREMODE_SHARED,
+                AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+                HELD_MS.saturating_mul(UNITS_PER_MS),
+                0,
+                &raw const format,
+                None,
+            )
+        }?;
+        // SAFETY: as above.
+        let buffer = unsafe { client.GetBufferSize() }?;
+        // SAFETY: as above.
+        let render = unsafe { client.GetService() }?;
+        Ok(Self {
+            client,
+            render,
+            buffer,
+            playing: Playing::Stopped,
+        })
+    }
+
+    /// Writes as much of `stretch`, over and over, as there is room for, and starts
+    /// the stream if it is stopped.
+    fn fill(&mut self, stretch: &[i16]) -> windows::core::Result<()> {
+        let mut next = match self.playing {
+            Playing::Stopped => 0,
+            Playing::From(next) => next,
+        };
+        // SAFETY: a plain COM call on the stream this owns.
+        let queued = unsafe { self.client.GetCurrentPadding() }?;
+        let room = self.buffer.saturating_sub(queued);
+        if room > 0 {
+            // SAFETY: as above; the buffer is released below with the same count.
+            let buffer = unsafe { self.render.GetBuffer(room) }?;
+            let room_samples = usize::try_from(room)?;
+            let mut written = 0_usize;
+            while written < room_samples {
+                if next >= stretch.len() {
+                    next = 0;
+                }
+                let left = stretch.get(next..).unwrap_or_default();
+                let count = left.len().min(room_samples.saturating_sub(written));
+                if count == 0 {
+                    break;
+                }
+                let bytes = count.saturating_mul(size_of::<i16>());
+                // SAFETY: the buffer has room for `room` frames of one sample, and
+                // `written` is less.
+                let to = unsafe { buffer.add(written.saturating_mul(size_of::<i16>())) };
+                // SAFETY: as above, with `count` more within it; `left` holds as many.
+                // Bytes need no alignment.
+                unsafe { std::ptr::copy_nonoverlapping(left.as_ptr().cast::<u8>(), to, bytes) };
+                written = written.saturating_add(count);
+                next = next.saturating_add(count);
+            }
+            // SAFETY: as above.
+            unsafe { self.render.ReleaseBuffer(room, 0) }?;
+        }
+        if let Playing::Stopped = self.playing {
+            // SAFETY: as above.
+            unsafe { self.client.Start() }?;
+        }
+        self.playing = Playing::From(next);
+        Ok(())
+    }
+
+    /// Stops the stream, if it is started, and discards what it holds.
+    fn stop(&mut self) {
+        if let Playing::From(_) = self.playing {
+            // One that fails these is broken, and fails when it is next filled.
+            // SAFETY: a plain COM call on the stream this owns.
+            let _ = unsafe { self.client.Stop() };
+            // SAFETY: as above.
+            let _ = unsafe { self.client.Reset() };
+            self.playing = Playing::Stopped;
+        }
+    }
+}

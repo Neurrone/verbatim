@@ -95,6 +95,10 @@ impl AudioDevice for Timed {
         self.timed("stop", |device| device.stop());
     }
 
+    fn noise(&mut self, on: bool) -> Option<Duration> {
+        self.timed("play noise", |device| device.noise(on))
+    }
+
     /// Not timed: it is where the audio thread rests.
     fn wait(&mut self, until: Until, timeout: Duration) -> Result<(), AudioError> {
         self.device.wait(until, timeout)
@@ -159,6 +163,10 @@ mod tests {
         fn stop(&mut self) {
             hold();
         }
+        fn noise(&mut self, _: bool) -> Option<Duration> {
+            hold();
+            None
+        }
         fn wait(&mut self, _: Until, _: Duration) -> Result<(), AudioError> {
             hold();
             Ok(())
@@ -210,6 +218,7 @@ mod tests {
             device.start().unwrap();
             assert_eq!(device.clock_position(), None);
             device.stop();
+            assert_eq!(device.noise(true), None);
             device.wait(Until::Woken, Duration::ZERO).unwrap();
             let mut calls = Vec::new();
             while let Ok(report) = told.pop() {
@@ -229,7 +238,8 @@ mod tests {
                 "write",
                 "start",
                 "read the clock",
-                "stop"
+                "stop",
+                "play noise"
             ]
         );
     }

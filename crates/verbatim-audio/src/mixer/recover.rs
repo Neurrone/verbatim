@@ -176,6 +176,7 @@ pub(crate) fn wait(device: &mut Timed, until: Until, timeout: Duration) {
 /// thread makes room.
 pub(crate) fn shut_down(audio: &mut AudioLoop, device: &mut Timed) {
     device.stop();
+    device.noise(false);
     audio.queue.device = audio.queue.device.stopped();
     for run in &mut audio.sources {
         run.store.end_all(SoundEnd::Cancelled);
@@ -280,6 +281,7 @@ mod tests {
     const SETTINGS: AudioSettings = AudioSettings {
         output: OutputDevice::Default,
         awake: Duration::ZERO,
+        noise: None,
     };
 
     impl Bench {

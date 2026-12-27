@@ -32,7 +32,9 @@
 //! device. With nothing left to play the stream stays
 //! started for [`AudioSettings::awake`](crate::AudioSettings::awake), given
 //! nothing, so that a device that sleeps does not (`run.rs`, `Device`), and so is
-//! another opened in that time; its end is the other timer. The rules are NVDA's, as
+//! another opened in that time; its end is the other timer. White noise may be
+//! played for that time beside what is mixed, by the device itself
+//! ([`AudioDevice::noise`](crate::AudioDevice::noise)). The rules are NVDA's, as
 //! `books/dev/src/explanation/design/audio-device.md` tells.
 //!
 //! Wakes are plain events. A producer sets the audio thread's wake event

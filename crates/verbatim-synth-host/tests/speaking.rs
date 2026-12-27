@@ -66,6 +66,7 @@ const BOUND: Duration = Duration::from_secs(20);
 const SETTINGS: AudioSettings = AudioSettings {
     output: OutputDevice::Default,
     awake: Duration::from_secs(30),
+    noise: None,
 };
 
 /// A named manual-reset event, which the stand-in and its test share.

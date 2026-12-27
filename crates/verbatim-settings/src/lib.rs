@@ -246,6 +246,11 @@ pub struct AudioConfig {
     /// that sleeps does not lose the start of what is said next. 0 never keeps
     /// it awake.
     pub awake_seconds: AwakeSeconds,
+    /// NVDA's `whiteNoiseVolume` (`nvda/source/config/configSpec.py`), which its
+    /// settings dialog does not show: how loud white noise is, from speech or a
+    /// sound to the end of the time the audio device is kept awake, for a device
+    /// that sleeps through silence. 0 is silence.
+    pub white_noise_volume: WhiteNoiseVolume,
 }
 
 impl Default for AudioConfig {
@@ -255,6 +260,7 @@ impl Default for AudioConfig {
             sound_volume: SoundVolume::new(100),
             sound_volume_follows_voice: false,
             awake_seconds: AwakeSeconds::new(30),
+            white_noise_volume: WhiteNoiseVolume::new(0),
         }
     }
 }
@@ -303,6 +309,9 @@ pub type SoundVolume = Bounded<0, 100>;
 
 /// How long the audio device is kept awake after the last sound, in seconds.
 pub type AwakeSeconds = Bounded<0, 3600>;
+
+/// How loud the white noise that keeps the audio device awake is, in percent.
+pub type WhiteNoiseVolume = Bounded<0, 100>;
 
 /// The theme in use and the settings that go with it, the `[theme]`
 /// section of `settings.toml`:
@@ -425,6 +434,7 @@ impl Settings {
         let sections = [
             judged("audio.sound_volume", audio.sound_volume),
             judged("audio.awake_seconds", audio.awake_seconds),
+            judged("audio.white_noise_volume", audio.white_noise_volume),
             judged("reader.terminal_full_lines", reader.terminal_full_lines),
             judged("reader.terminal_last_lines", reader.terminal_last_lines),
         ];
