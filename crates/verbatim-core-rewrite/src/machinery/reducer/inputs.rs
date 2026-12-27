@@ -245,7 +245,7 @@ pub enum Effect {
     ///   holds the table it decides a key with, so it can be left its last holder
     ///   and free it within Windows' time limit for a hook (`TableInForce::get` in
     ///   `verbatim-input-windows`).
-    /// - A test of the live publishing, `Attached::publish_table` in
+    /// - A test of the live publishing, `Attached::hook` in
     ///   `verbatim-core-shell`, by a key that a running hook decides with the
     ///   second table.
     /// - A test of a Core restored from a checkpoint written after a second table,

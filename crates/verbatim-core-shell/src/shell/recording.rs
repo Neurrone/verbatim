@@ -12,7 +12,7 @@ use std::time::Duration;
 use verbatim_audio::PassRecorder;
 use verbatim_control::plane::{Answer, Responder};
 use verbatim_control::protocol::ReplyPayload;
-use verbatim_core_shell_logic::recording::{Answered, Recording};
+use verbatim_core_shell_logic::recording::{Answered, Recording, RecordingAct, ToRecording};
 use verbatim_live::core_shell::door::dump::{Copier, View};
 use verbatim_live::core_shell::door::launch::Kept;
 use verbatim_live::core_shell::door::link::{
@@ -148,7 +148,8 @@ impl Asked {
 
 impl Drop for Asked {
     fn drop(&mut self) {
-        self.inbox.send(Item::Guardian(self.answer.clone()));
+        self.inbox
+            .send(Item::Recording(ToRecording::Guardian(self.answer.clone())));
     }
 }
 
@@ -247,13 +248,14 @@ impl Drop for Saving {
         let name = self.file.file_name().unwrap_or_default();
         let log = name.to_string_lossy().into_owned();
         let lacks = told.err().map(|why| ShortLog { log, why });
-        self.inbox.send(Item::RestsSaved(lacks));
+        self.inbox
+            .send(Item::Recording(ToRecording::RestsSaved(lacks)));
     }
 }
 
 /// Answers a client's request about a recording, or logs what became of one that no
 /// client stopped.
-pub(super) fn answer(reply: Option<Responder>, answered: Answered) {
+fn answer(reply: Option<Responder>, answered: Answered) {
     let Some(reply) = reply else {
         return match answered {
             Answered::Refused(why) => log::warning!(
@@ -289,7 +291,22 @@ fn path(folder: &Utf16) -> PathBuf {
 }
 
 impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
-    pub(super) fn ask(&mut self, request: &ToGuardian) {
+    /// Does `act`, which the recording asks for.
+    pub(super) fn carry_out(&mut self, act: RecordingAct<Option<OwnCopying>, Responder>) {
+        match act {
+            RecordingAct::AskGuardian(request) => self.ask(&request),
+            RecordingAct::RecordSound(folder) => {
+                self.devices.record_sound(self.sound_in(&folder));
+            }
+            RecordingAct::SaveRests { folder, copying } => self.save(&folder, copying),
+            RecordingAct::Told {
+                reply,
+                answer: told,
+            } => answer(reply, told),
+        }
+    }
+
+    fn ask(&mut self, request: &ToGuardian) {
         let inbox = self.inbox.outside();
         let starts = matches!(request, ToGuardian::StartRecording { .. });
         if starts && self.dumps.own().is_none() {
@@ -316,7 +333,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     pub(super) fn begin(&self, folder: &Utf16, by: &impl Hands) -> Option<OwnCopying> {
         let mut broken = 0;
         let post = || {
-            self.inbox.send(Item::RecordingBegun, by);
+            let begun = Item::Recording(ToRecording::RecordingBegun);
+            self.inbox.send(begun, by);
             // A line lost before is counted by a `gap` ahead of the item's, which
             // the file then lacks.
             broken = self.recorder.broken();
@@ -326,7 +344,7 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
     }
 
     /// Core's sound file in `folder`.
-    pub(super) fn sound_in(&self, folder: &Utf16) -> PathBuf {
+    fn sound_in(&self, folder: &Utf16) -> PathBuf {
         sound_file(&path(folder), self.launcher.generation())
     }
 
@@ -387,7 +405,8 @@ impl<W: Windows<Miss = Infallible>, D: Devices> CoreShell<W, D> {
                 }
             });
             log::warning!(Category::Recording, %why, "Core's recording ended before Core");
-            self.inbox.outside().send(Item::CopyingEnded);
+            let ended = Item::Recording(ToRecording::CopyingEnded);
+            self.inbox.outside().send(ended);
         }
     }
 }

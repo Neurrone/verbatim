@@ -15,20 +15,18 @@ use verbatim_core_shell_logic::child::child_log;
 use verbatim_core_shell_logic::effects;
 use verbatim_core_shell_logic::inbox::{LaunchedChild, Read};
 use verbatim_core_shell_logic::outside::{Defect, Judged, NotOpen, Outside, Told, Why};
-use verbatim_core_shell_logic::recording::{Answered, Recording};
+use verbatim_core_shell_logic::recording::{Recording, RecordingAct};
 use verbatim_core_shell_logic::serve::{Lost, Steps};
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::table::{Closed, Settles, Table};
 use verbatim_core_shell_logic::{Composing, ExitRead};
-use verbatim_input::{HookTable, TableGeneration};
-use verbatim_model::synth::SynthRequest;
-use verbatim_model::{HookForeground, Pid, TraceId, UtteranceId};
+use verbatim_input::{TableGeneration, ToHook};
+use verbatim_model::{HookForeground, Pid, TraceId};
 use verbatim_protocol::peer::end::EndWhy;
-use verbatim_protocol::peer::recording::ToGuardian;
-use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber};
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_recording::ids::{Dir, LogId, PipeId, PipePlace, Places, ThreadNo};
 use verbatim_recording::line::{Kind, Sent};
-use verbatim_speech::reducer::{Say, ToSpeech};
+use verbatim_speech::reducer::ToSpeech;
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::route::Route;
 use verbatim_windows_calls::api::{
@@ -207,6 +205,21 @@ impl Replaying {
         }
     }
 
+    /// The utterance `id`, which `said` hands to speech, held against its line:
+    /// its words, its voice, its sounds, and what its latency is measured from.
+    fn says(&mut self, id: u64, said: ToSpeech) {
+        match serde_json::to_value(&said) {
+            Ok(content) => {
+                let sent = self.world.borrow_mut().says(id, &content);
+                if let Some(sent) = sent {
+                    self.to_speech.push((sent, said));
+                    self.spoken.push((self.at, Spoken::Say(id, content)));
+                }
+            }
+            Err(error) => self.wrong(format_args!("an utterance: {error}")),
+        }
+    }
+
     /// The work under way finished: lists each open pipe it dropped.
     pub(super) fn settle(&mut self) {
         for strayed in self.finished.settle() {
@@ -240,24 +253,25 @@ impl Outside for Replaying {
         self.view
     }
 
-    /// Kept for the next step alone: the replayed hook decides each key by the
-    /// view the key's line holds, as the live hook read it.
-    fn publish(&mut self, view: Option<HookForeground>, line: Acted) -> Judged {
-        self.view = view;
-        Judged::ByItsLine(line)
-    }
-
     fn table_generation(&self) -> TableGeneration {
         self.table
     }
 
-    /// Kept for the keys whose lines name it.
-    fn publish_table(&mut self, table: HookTable, line: Acted) -> Judged {
-        self.table = table.generation;
-        if let Hook::Decided(keys) = &mut self.hook {
-            let world = self.world.borrow();
-            let recorded = tables::recorded(world.process(), table.generation);
-            keys.publish(table, recorded.unwrap_or_default());
+    /// A view is kept for the next step alone: the replayed hook decides each key
+    /// by the view the key's line holds, as the live hook read it. A table is kept
+    /// for the keys whose lines name it. The hook's keys come as recorded.
+    fn hook(&mut self, told: ToHook, line: Acted) -> Judged {
+        match told {
+            ToHook::HookView(view) => self.view = view,
+            ToHook::HookTable(table) => {
+                self.table = table.generation;
+                if let Hook::Decided(keys) = &mut self.hook {
+                    let world = self.world.borrow();
+                    let recorded = tables::recorded(world.process(), table.generation);
+                    keys.publish(table, recorded.unwrap_or_default());
+                }
+            }
+            ToHook::StopKeys => {}
         }
         Judged::ByItsLine(line)
     }
@@ -386,21 +400,32 @@ impl Outside for Replaying {
         &mut self.renderer
     }
 
-    /// Held whole against its line: its words, its voice, its sounds, and
-    /// what its latency is measured from.
-    fn say(&mut self, said: Say, _: &impl Hands) -> Judged {
-        let id = said.handed.id().0;
-        let said = ToSpeech::Say(Box::new(said));
-        match serde_json::to_value(&said) {
-            Ok(content) => {
-                let sent = self.world.borrow_mut().says(id, &content);
-                if let Some(sent) = sent {
-                    self.to_speech.push((sent, said));
-                    self.spoken.push((self.at, Spoken::Say(id, content)));
-                }
+    /// Each is held whole against its line.
+    fn speech(&mut self, told: ToSpeech, _: &impl Hands) -> Judged {
+        let kept = match &told {
+            ToSpeech::Say(said) => {
+                let id = said.handed.id().0;
+                self.says(id, told);
+                return Judged::Here;
             }
-            Err(error) => self.wrong(format_args!("an utterance: {error}")),
-        }
+            ToSpeech::StopAllSpeech => Some(Spoken::StopAll),
+            ToSpeech::DropStaleSpeech(ids) => {
+                Some(Spoken::DropStale(ids.iter().map(|each| each.0).collect()))
+            }
+            ToSpeech::ApplySpeech { .. }
+            // Told by others than Core's thread, so its log holds no such line.
+            | ToSpeech::Launched(_)
+            | ToSpeech::LaunchFailed { .. }
+            | ToSpeech::Exited { .. }
+            | ToSpeech::Quitting
+            | ToSpeech::KeyPressed(_)
+            | ToSpeech::TogglePause
+            | ToSpeech::Played(_)
+            | ToSpeech::Read { .. }
+            | ToSpeech::Lost { .. } => None,
+        };
+        self.handed(told);
+        self.spoken.extend(kept.map(|spoken| (self.at, spoken)));
         Judged::Here
     }
 
@@ -408,29 +433,6 @@ impl Outside for Replaying {
     /// replayed.
     fn save(&mut self, _: verbatim_config::Settings, line: Acted) -> Judged {
         Judged::ByItsLine(line)
-    }
-
-    fn stop_speech(&mut self, _: &impl Hands) -> Judged {
-        self.handed(ToSpeech::StopAllSpeech);
-        self.spoken.push((self.at, Spoken::StopAll));
-        Judged::Here
-    }
-
-    fn apply_speech(
-        &mut self,
-        request: RequestNumber,
-        asked: SynthRequest,
-        _: &impl Hands,
-    ) -> Judged {
-        self.handed(ToSpeech::ApplySpeech { request, asked });
-        Judged::Here
-    }
-
-    fn drop_speech(&mut self, ids: Vec<UtteranceId>, _: &impl Hands) -> Judged {
-        let dropped: Vec<u64> = ids.iter().map(|each| each.0).collect();
-        self.handed(ToSpeech::DropStaleSpeech(ids));
-        self.spoken.push((self.at, Spoken::DropStale(dropped)));
-        Judged::Here
     }
 
     /// Its event's own line is held where it is made, just before this, and the sound
@@ -450,11 +452,6 @@ impl Outside for Replaying {
 
     /// The child's exit comes as recorded.
     fn end_child(&mut self, _: PeerGeneration, _: EndWhy, line: Acted) -> Judged {
-        Judged::ByItsLine(line)
-    }
-
-    /// The hook's keys come as recorded.
-    fn stop_keys(&mut self, line: Acted) -> Judged {
         Judged::ByItsLine(line)
     }
 
@@ -491,28 +488,20 @@ impl Outside for Replaying {
         self.children.open()
     }
 
-    /// The guardian's answer comes as recorded.
-    fn ask_guardian(&mut self, _: ToGuardian) -> Judged {
-        Judged::Not(Why::MakesTheRecording)
-    }
-
     /// A replayed Core copies nothing, and the item its start posted comes as
     /// recorded.
     fn begin_copying(&mut self, _: &Utf16, _: &impl Hands) -> ((), Judged) {
         ((), Judged::Not(Why::MakesTheRecording))
     }
 
-    fn record_sound(&mut self, _: &Utf16) -> Judged {
-        Judged::Not(Why::MakesTheRecording)
-    }
-
-    /// Their end comes as recorded.
-    fn save_rests(&mut self, _: &Utf16, (): ()) -> Judged {
-        Judged::Not(Why::MakesTheRecording)
-    }
-
-    fn recording_told(&mut self, _: Option<()>, _: Answered) -> Judged {
-        Judged::Not(Why::AnswersAClient)
+    /// The guardian's answer and the rests' end come as recorded.
+    fn record(&mut self, act: RecordingAct<(), ()>) -> Judged {
+        Judged::Not(match act {
+            RecordingAct::AskGuardian { .. }
+            | RecordingAct::RecordSound { .. }
+            | RecordingAct::SaveRests { .. } => Why::MakesTheRecording,
+            RecordingAct::Told { .. } => Why::AnswersAClient,
+        })
     }
 
     /// A fault that ended Core is a call it never left, which stops its turn

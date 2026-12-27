@@ -33,6 +33,8 @@ use verbatim_windows_calls::api::{Hands, Sends};
 use verbatim_windows_calls::utf16::Utf16;
 
 use crate::effects;
+#[cfg(doc)]
+use crate::inbox::Item;
 use crate::inbox::Parts;
 use crate::items;
 use crate::outside::{Defect, Outside};
@@ -151,6 +153,53 @@ impl<C, R> Recording<C, R> {
     }
 }
 
+/// What the recording is told in Core's inbox, each an [`Item`] whose line is its
+/// own.
+#[derive(Debug, Serialize, Deserialize)]
+pub enum ToRecording {
+    /// The guardian answered a request of Core's about a recording, or cannot.
+    Guardian(FromGuardian),
+    /// Each rest a recording's stop saves is written or has failed, and Core's
+    /// sound file is closed: what that lacks, if anything.
+    RestsSaved(Option<ShortLog>),
+    /// Core's copying began in this run: posted by Core's thread to itself
+    /// behind all that waits, and taking it makes the first checkpoint due.
+    RecordingBegun,
+    /// Core's own copying ended before Core: posted by Core's thread to itself,
+    /// once, so that the recording stops with nobody asking.
+    CopyingEnded,
+}
+
+/// What the recording has [`Outside::record`] do. `C` and `R` are as
+/// [`Recording`]'s. To begin Core's own copying is none of these, since its body
+/// needs the copying back ([`Outside::begin_copying`]).
+#[derive(Debug)]
+pub enum RecordingAct<C, R> {
+    /// Ask the guardian, whose answer comes as [`ToRecording::Guardian`],
+    /// whatever fails.
+    AskGuardian(ToGuardian),
+    /// Record what Core plays from now on to its sound file in this folder, for
+    /// the recording's video.
+    RecordSound(Utf16),
+    /// Save, away from Core's thread, the rest of Core's log and of each
+    /// reader's, ending each, and close Core's sound file, if it writes one;
+    /// [`ToRecording::RestsSaved`] comes then, whatever fails.
+    SaveRests {
+        /// The recording's folder.
+        folder: Utf16,
+        /// Core's own copying, which ends there and then.
+        copying: C,
+    },
+    /// Answer a request about a recording.
+    Told {
+        /// Who asked; none for one that no client stopped, which ended early or at
+        /// a quit, and is only logged.
+        reply: Option<R>,
+        /// The answer.
+        answer: Answered,
+    },
+}
+
 /// What a client is answered.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Answered {
@@ -180,26 +229,45 @@ pub const QUIT_WAITS: Duration = Duration::from_secs(10);
 
 type Reply<O> = <<O as Outside>::Parts as Parts>::Reply;
 
+/// What the recording is `told` comes to.
+pub(crate) fn take<O: Outside>(outside: &mut O, told: ToRecording, by: &impl Sends) -> Vec<Input> {
+    match told {
+        ToRecording::Guardian(answer) => guardian_answered(outside, answer, by),
+        ToRecording::RestsSaved(lacks) => said(rests_saved(outside, lacks, by)),
+        ToRecording::CopyingEnded => said(copying_ended(outside)),
+        // Its taking is what makes Core's first checkpoint due.
+        ToRecording::RecordingBegun => Vec::new(),
+    }
+}
+
+/// The input that has `message` said, if there is one.
+fn said(message: Option<Message>) -> Vec<Input> {
+    message.map(Input::Say).into_iter().collect()
+}
+
 /// A client asks for a recording into `folder`, with a `video` or without.
 pub(crate) fn start<O: Outside>(outside: &mut O, folder: String, video: bool, reply: Reply<O>) {
     let recording = outside.recording();
     if !matches!(recording, Recording::Off) {
         let refused = recording.refuses();
-        outside.recording_told(Some(reply), refused);
+        outside.record(RecordingAct::Told {
+            reply: Some(reply),
+            answer: refused,
+        });
         return;
     }
     *recording = Recording::Starting {
         folder: Utf16::from(folder.as_str()),
         reply,
     };
-    outside.ask_guardian(ToGuardian::StartRecording {
+    outside.record(RecordingAct::AskGuardian(ToGuardian::StartRecording {
         level: if video {
             RecordingLevel::Video
         } else {
             RecordingLevel::Detailed
         },
         folder,
-    });
+    }));
 }
 
 /// A client asks for the recording's end.
@@ -208,7 +276,10 @@ pub(crate) fn stop<O: Outside>(outside: &mut O, reply: Reply<O>) {
         return stopping(outside, folder, copying, Then::Answer(reply));
     }
     let refused = outside.recording().refuses();
-    outside.recording_told(Some(reply), refused);
+    outside.record(RecordingAct::Told {
+        reply: Some(reply),
+        answer: refused,
+    });
 }
 
 /// The recording that runs, taken to be stopped; none, and nothing taken, where none
@@ -227,7 +298,7 @@ fn running<O: Outside>(outside: &mut O) -> Option<(Utf16, O::Copying)> {
 
 /// Core's own copying ended before Core: the recording stops, unless it has
 /// been asked to.
-pub(crate) fn copying_ended<O: Outside>(outside: &mut O) -> Option<Message> {
+fn copying_ended<O: Outside>(outside: &mut O) -> Option<Message> {
     let (folder, copying) = running(outside)?;
     stopping(outside, folder, copying, Then::Nothing);
     Some(Message::RecordingStopped)
@@ -298,7 +369,10 @@ pub(crate) fn reminded(outside: &mut impl Outside, by: &impl Hands) -> Vec<Input
             ..
         } => {
             let reply = reply.take();
-            outside.recording_told(reply, Answered::Refused(STILL_SAVING.to_owned()));
+            outside.record(RecordingAct::Told {
+                reply,
+                answer: Answered::Refused(STILL_SAVING.to_owned()),
+            });
             last_said(outside, Message::RecordingStillSaving)
         }
         Recording::Quitting(_) => items::quit(outside, Leaving::Quit, by),
@@ -312,7 +386,10 @@ pub(crate) fn reminded(outside: &mut impl Outside, by: &impl Hands) -> Vec<Input
 
 /// The recording into `folder` begins to stop, which `then` follows.
 fn stopping<O: Outside>(outside: &mut O, folder: Utf16, copying: O::Copying, then: Then<Reply<O>>) {
-    outside.save_rests(&folder, copying);
+    outside.record(RecordingAct::SaveRests {
+        folder: folder.clone(),
+        copying,
+    });
     *outside.recording() = Recording::Stopping {
         folder,
         sound: None,
@@ -321,7 +398,7 @@ fn stopping<O: Outside>(outside: &mut O, folder: Utf16, copying: O::Copying, the
 }
 
 /// The guardian answered.
-pub(crate) fn guardian_answered<O: Outside>(
+fn guardian_answered<O: Outside>(
     outside: &mut O,
     answer: FromGuardian,
     by: &impl Sends,
@@ -339,10 +416,13 @@ pub(crate) fn guardian_answered<O: Outside>(
             };
             // Only where the video runs, by whose start the sound is placed.
             if video == VideoOf::Running {
-                outside.record_sound(&folder);
+                outside.record(RecordingAct::RecordSound(folder.clone()));
             }
             tell_readers(outside, &ToReader::StartRecording(folder.clone()), by);
-            outside.recording_told(Some(reply), Answered::Started(folder, video));
+            outside.record(RecordingAct::Told {
+                reply: Some(reply),
+                answer: Answered::Started(folder, video),
+            });
             match video {
                 VideoOf::NotAsked => Message::RecordingEnabled,
                 VideoOf::Running => Message::RecordingVideoEnabled,
@@ -353,7 +433,10 @@ pub(crate) fn guardian_answered<O: Outside>(
             Recording::Starting { reply, .. },
             FromGuardian::RecordingStarted(Started::Refused(why)),
         ) => {
-            outside.recording_told(Some(reply), Answered::Refused(why));
+            outside.record(RecordingAct::Told {
+                reply: Some(reply),
+                answer: Answered::Refused(why),
+            });
             Message::RecordingFailed
         }
         (
@@ -378,7 +461,10 @@ pub(crate) fn guardian_answered<O: Outside>(
                 }
             };
             let quits = matches!(then, Then::Quit(_));
-            outside.recording_told(then.reply(), answer);
+            outside.record(RecordingAct::Told {
+                reply: then.reply(),
+                answer,
+            });
             if quits {
                 return last_said(outside, came);
             }
@@ -400,7 +486,7 @@ pub(crate) fn guardian_answered<O: Outside>(
 
 /// Every rest a stop saves is written or has failed, and Core's sound file is
 /// closed, lacking `lacks`: each reader and the guardian are told.
-pub(crate) fn rests_saved<O: Outside>(
+fn rests_saved<O: Outside>(
     outside: &mut O,
     lacks: Option<ShortLog>,
     by: &impl Sends,
@@ -418,7 +504,7 @@ pub(crate) fn rests_saved<O: Outside>(
         }
     };
     tell_readers(outside, &ToReader::StopRecording, by);
-    outside.ask_guardian(ToGuardian::StopRecording);
+    outside.record(RecordingAct::AskGuardian(ToGuardian::StopRecording));
     said.then_some(Message::RecordingSaving)
 }
 

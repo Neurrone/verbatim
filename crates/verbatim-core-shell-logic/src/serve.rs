@@ -16,7 +16,7 @@ use verbatim_core_rewrite::commands;
 use verbatim_core_rewrite::{
     Effect, Exit, Input, Reducer, Saved, Spent, Status, Stepped, Unsaved, Wake,
 };
-use verbatim_input::HookedKey;
+use verbatim_input::{HookedKey, ToHook};
 use verbatim_model::HookForeground;
 use verbatim_model::synth::Unstarted;
 use verbatim_protocol::peer::Time;
@@ -26,7 +26,6 @@ use verbatim_windows_calls::api::{
     Untaken, Witnessed,
 };
 
-use crate::act::Act;
 use crate::inbox::Waking;
 use crate::outside::Outside;
 use crate::{effects, items};
@@ -192,8 +191,7 @@ impl<O: Outside> Shell for O {
     fn publish(&mut self, view: Option<HookForeground>, by: &impl Hands) {
         self.stepped();
         if self.published() != view {
-            let line = Act::HookView(view).told(by);
-            Outside::publish(self, view, line);
+            effects::hook(self, ToHook::HookView(view), by);
         }
     }
 

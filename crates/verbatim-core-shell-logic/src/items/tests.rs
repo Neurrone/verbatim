@@ -7,16 +7,14 @@ use verbatim_core_rewrite::{
     ChildKind, DumpAnswer, Idleness, Input, LaunchTicket, Leaving, Reply, ToChild,
 };
 use verbatim_input::FromHook;
-use verbatim_input::{HookTable, TableGeneration};
+use verbatim_input::{TableGeneration, ToHook};
 use verbatim_model::stroke::{SentTransition, Stroke};
-use verbatim_model::synth::SynthRequest;
-use verbatim_model::{HookForeground, Pid, ThreadId, TraceId, UtteranceId, WindowHandle};
+use verbatim_model::{HookForeground, Pid, ThreadId, TraceId, WindowHandle};
 use verbatim_protocol::peer::end::EndWhy;
-use verbatim_protocol::peer::recording::ToGuardian;
-use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber};
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_recording::recorder::testing::by;
 use verbatim_recording::recorder::unrecorded;
-use verbatim_speech::reducer::Say;
+use verbatim_speech::reducer::ToSpeech;
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::desk::{Desk, Process, Window};
 use verbatim_windows_calls::api::{
@@ -30,7 +28,7 @@ use super::take;
 use crate::act::Acted;
 use crate::inbox::{Control, Item, LaunchedChild, Parts, Read, Stop, Waking};
 use crate::outside::{Defect, NotOpen, Outside, Told};
-use crate::recording::{Answered, Recording};
+use crate::recording::{Recording, RecordingAct};
 use crate::serve::{Lost, Steps, Taken};
 use crate::start::Ignored;
 use crate::{Composing, ExitRead};
@@ -248,16 +246,16 @@ impl Outside for Noting {
         None
     }
 
-    fn publish(&mut self, _: Option<HookForeground>, _: Acted) {
-        panic!("no item or effect publishes")
-    }
-
     fn table_generation(&self) -> TableGeneration {
         TableGeneration::FIRST
     }
 
-    fn publish_table(&mut self, table: HookTable, _: Acted) {
-        self.see(format_args!("table {}", table.generation));
+    fn hook(&mut self, told: ToHook, _: Acted) {
+        match told {
+            ToHook::HookView(_) => panic!("no item or effect publishes"),
+            ToHook::HookTable(table) => self.see(format_args!("table {}", table.generation)),
+            ToHook::StopKeys => self.see(format_args!("stop keys")),
+        }
     }
 
     fn applying(
@@ -349,7 +347,11 @@ impl Outside for Noting {
         &mut self.renderer
     }
 
-    fn say(&mut self, said: Say, _: &impl Hands) {
+    fn speech(&mut self, told: ToSpeech, _: &impl Hands) {
+        let ToSpeech::Say(said) = told else {
+            self.see(told);
+            return;
+        };
         self.see(said.handed.id());
         let said = serde_json::to_value(&said.handed).expect("plain data");
         let items = said.pointer("/sequence/items").and_then(|it| it.as_array());
@@ -362,18 +364,6 @@ impl Outside for Noting {
         self.see(format_args!("save {settings:?}"));
     }
 
-    fn stop_speech(&mut self, _: &impl Hands) {
-        self.see(format_args!("stop speech"));
-    }
-
-    fn drop_speech(&mut self, ids: Vec<UtteranceId>, _: &impl Hands) {
-        self.see(ids);
-    }
-
-    fn apply_speech(&mut self, request: RequestNumber, asked: SynthRequest, _: &impl Hands) {
-        self.see((request, asked));
-    }
-
     fn play(&mut self, sound: EventSound) {
         self.see(sound.indication());
         self.gains.push(sound.cue().gain.into());
@@ -381,10 +371,6 @@ impl Outside for Noting {
 
     fn end_child(&mut self, _: PeerGeneration, why: EndWhy, _: Acted) {
         self.see(why);
-    }
-
-    fn stop_keys(&mut self, _: Acted) {
-        self.see(format_args!("stop keys"));
     }
 
     fn lost(&mut self, _: Lost) -> Result<Lost, Exit> {
@@ -415,27 +401,20 @@ impl Outside for Noting {
         vec![generation()]
     }
 
-    fn ask_guardian(&mut self, request: ToGuardian) {
-        self.see(request);
-    }
-
     fn begin_copying(&mut self, _: &Utf16, _: &impl Hands) -> ((), ()) {
         self.see(format_args!("begin copying"));
         ((), ())
     }
 
-    fn record_sound(&mut self, _: &Utf16) {
-        self.see(format_args!("record sound"));
-    }
-
-    fn save_rests(&mut self, _: &Utf16, (): ()) {
-        self.see(format_args!("save rests"));
-    }
-
-    fn recording_told(&mut self, reply: Option<()>, answer: Answered) {
-        match reply {
-            Some(()) => self.see(answer),
-            None => self.see(format_args!("log {answer:?}")),
+    fn record(&mut self, act: RecordingAct<(), ()>) {
+        match act {
+            RecordingAct::AskGuardian(request) => self.see(request),
+            RecordingAct::RecordSound(_) => self.see(format_args!("record sound")),
+            RecordingAct::SaveRests { .. } => self.see(format_args!("save rests")),
+            RecordingAct::Told { reply, answer } => match reply {
+                Some(()) => self.see(answer),
+                None => self.see(format_args!("log {answer:?}")),
+            },
         }
     }
 

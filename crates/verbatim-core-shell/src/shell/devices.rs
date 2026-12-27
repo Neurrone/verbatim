@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use verbatim_audio::{PassRecorder, SoundClosed};
 use verbatim_core_rewrite::commands::hook_gestures;
 use verbatim_gui::MenuHandle;
-use verbatim_input::{HookTable, TableGeneration};
+use verbatim_input::{HookTable, TableGeneration, ToHook};
 use verbatim_input_windows::{
     ForegroundView, InputHook, KeyRecords, TableInForce, TablePublisher, ViewPublisher,
 };
@@ -47,22 +47,16 @@ pub trait Devices {
     /// every key decided so far; and when the hook says half its ring is full.
     fn drain_keys(&mut self);
 
-    /// The view the keyboard hook has, as [`Devices::publish`] gave it.
+    /// The view the keyboard hook has, as [`Devices::hook`] gave it.
     fn published(&self) -> Option<HookForeground>;
-
-    /// Publishes the keyboard hook's view of the window in front, as a step
-    /// changed it, before the step's effects.
-    fn publish(&self, view: Option<HookForeground>);
 
     /// The generation of the table the keyboard hook decides keys with.
     fn table_generation(&self) -> TableGeneration;
 
-    /// Has the keyboard hook decide keys with `table` from its next one on.
-    fn publish_table(&self, table: HookTable);
-
-    /// Stops the keyboard hook, at a quit, so that no key joins Core's
-    /// unsent keys after it. The keys behind the quit on Core's port are dropped.
-    fn stop_keys(&mut self);
+    /// Tells the keyboard hook `told`: the view of the window in front, as a step
+    /// changed it, before the step's effects; a table; or its stop, at a quit,
+    /// behind which the keys on Core's port are dropped.
+    fn hook(&mut self, told: ToHook);
 
     /// Plays an event's sound outside any utterance.
     fn play(&mut self, sound: EventSound);
@@ -315,20 +309,16 @@ impl Devices for Attached {
         self.view.published()
     }
 
-    fn publish(&self, view: Option<HookForeground>) {
-        self.view.set(view);
-    }
-
     fn table_generation(&self) -> TableGeneration {
         self.table.generation()
     }
 
-    fn publish_table(&self, table: HookTable) {
-        self.table.set(table);
-    }
-
-    fn stop_keys(&mut self) {
-        self.hook.stop();
+    fn hook(&mut self, told: ToHook) {
+        match told {
+            ToHook::HookView(view) => self.view.set(view),
+            ToHook::HookTable(table) => self.table.set(table),
+            ToHook::StopKeys => self.hook.stop(),
+        }
     }
 
     fn play(&mut self, sound: EventSound) {
@@ -438,19 +428,17 @@ impl Devices for Detached {
         self.view.published()
     }
 
-    fn publish(&self, view: Option<HookForeground>) {
-        self.view.set(view);
-    }
-
     fn table_generation(&self) -> TableGeneration {
         self.table.generation()
     }
 
-    fn publish_table(&self, table: HookTable) {
-        self.table.set(table);
+    fn hook(&mut self, told: ToHook) {
+        match told {
+            ToHook::HookView(view) => self.view.set(view),
+            ToHook::HookTable(table) => self.table.set(table),
+            ToHook::StopKeys => {}
+        }
     }
-
-    fn stop_keys(&mut self) {}
 
     fn play(&mut self, sound: EventSound) {
         log::debug!(

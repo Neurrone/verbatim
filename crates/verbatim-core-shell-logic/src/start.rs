@@ -10,7 +10,7 @@ use verbatim_config::{ConfigValue, Loaded};
 use verbatim_config::{FileRead, Settings};
 use verbatim_core_rewrite::commands::hook_gestures;
 use verbatim_core_rewrite::{Integrity, Reducer, ReducerStart};
-use verbatim_input::{DecisionConfig, HookTable};
+use verbatim_input::{DecisionConfig, HookTable, ToHook};
 use verbatim_log::Category;
 use verbatim_model::pids::{BadPids, IGNORE_PIDS_ENV, parse_pids};
 use verbatim_model::{Message, Pid};
@@ -190,7 +190,7 @@ impl KeysStart {
     /// installed with a table the recording lacks.
     pub fn tell(self, by: &impl Hands) -> (DecisionConfig, HookTable) {
         // Its line is all that is made of it here: the hook is not there yet.
-        let _: Acted = Act::HookTable(self.table.clone()).told(by);
+        let _: Acted = Act::Hook(ToHook::HookTable(self.table.clone())).told(by);
         (self.config, self.table)
     }
 }

@@ -10,8 +10,7 @@
 
 use verbatim_config::Settings;
 use verbatim_core_rewrite::ChildKind;
-use verbatim_input::HookTable;
-use verbatim_model::HookForeground;
+use verbatim_input::ToHook;
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
 use verbatim_windows_calls::api::route::Route;
@@ -40,18 +39,13 @@ pub enum Act {
     /// application's reader: written of one with no open pipe too, whose close is
     /// a defect.
     ClosePipe(PeerGeneration),
-    /// The keyboard hook is given this view, another than it had.
-    HookView(Option<HookForeground>),
-    /// The keyboard hook is to decide keys with this table, whole: the one it
-    /// is installed with, or one in place of it.
-    HookTable(HookTable),
-    /// The keyboard hook is to stop, so that a key pressed as Core quits reaches
-    /// the application.
-    StopKeys,
     /// The exit of this program is to be watched for.
     Watch(ProcessRun),
     /// The exit of this program is watched for no more, since Core takes it.
     Unwatch(ProcessRun),
+    /// The keyboard hook is to be told this, whose line is its own.
+    #[serde(untagged)]
+    Hook(ToHook),
 }
 
 /// That an act's line is written: only [`Act::told`] and [`saving`] make one, and each method
@@ -64,7 +58,7 @@ impl HandOff for Act {
         match self {
             Self::Launch { .. } => Route::CoreToLauncher,
             Self::ClosePipe(_) | Self::EndChild { .. } => Route::CoreEndsChild,
-            Self::HookView(_) | Self::HookTable(_) | Self::StopKeys => Route::CoreToHook,
+            Self::Hook(_) => Route::CoreToHook,
             Self::Watch(_) | Self::Unwatch(_) => Route::CoreWatches,
         }
     }

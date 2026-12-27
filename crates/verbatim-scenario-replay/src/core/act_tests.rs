@@ -10,7 +10,7 @@ use verbatim_core_rewrite::{ChildKind, Effect, LaunchTicket};
 use verbatim_core_shell_logic::act::Act;
 use verbatim_core_shell_logic::inbox::{Item, Waking};
 use verbatim_core_shell_logic::serve::{Shell, Taken};
-use verbatim_input::{GestureMap, HookTable, KeyUse, TableGeneration};
+use verbatim_input::{GestureMap, HookTable, KeyUse, TableGeneration, ToHook};
 use verbatim_model::{FocusTextKind, HookForeground, Pid, WindowHandle};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{NonEmpty, PeerGeneration, ProcessRun, RequestNumber, Time};
@@ -51,21 +51,21 @@ fn unwatch(created: u64) -> Act {
 }
 
 fn view(focus_text: FocusTextKind) -> Act {
-    Act::HookView(Some(HookForeground {
+    Act::Hook(ToHook::HookView(Some(HookForeground {
         window: WindowHandle::of::<1>(),
         holds_keys: true,
         focus_text,
         keyboard_thread: None,
         desktop_switches: 0,
-    }))
+    })))
 }
 
 /// The hook's second table, of `gestures`.
 fn table(gestures: &[(&str, KeyUse)]) -> Act {
-    Act::HookTable(HookTable {
+    Act::Hook(ToHook::HookTable(HookTable {
         generation: TableGeneration::FIRST.next(),
         gestures: GestureMap::of(gestures),
-    })
+    }))
 }
 
 /// Has `core` do `act` by its shell's shared body, as a step of its loop does.
@@ -74,15 +74,17 @@ fn does(core: &mut Core, act: Act) {
         Act::Launch { generation, kind } => Effect::Launch(LaunchTicket::fixture(generation), kind),
         Act::EndChild { generation, why } => Effect::EndChild(generation, why),
         Act::Watch(run) => Effect::Watch(NonEmpty::of(run, [])),
-        Act::HookTable(table) => Effect::KeyTable(table.gestures),
-        Act::HookView(view) => return Shell::publish(&mut core.shell, view, &core.turns),
+        Act::Hook(ToHook::HookTable(table)) => Effect::KeyTable(table.gestures),
+        Act::Hook(ToHook::HookView(view)) => {
+            return Shell::publish(&mut core.shell, view, &core.turns);
+        }
         Act::ClosePipe(generation) => {
             // Its own child, so that the close is of an open pipe.
             core.shell.launched(generation, CHILD);
             Effect::ClosePipe(LaunchTicket::fixture(generation).launched(|_| ()))
         }
         Act::Unwatch(run) => return takes(core, Item::ProgramExited(run)),
-        Act::StopKeys => return takes(core, Item::Quit),
+        Act::Hook(ToHook::StopKeys) => return takes(core, Item::Quit),
     };
     let applied = core
         .shell
@@ -168,7 +170,7 @@ fn acts_done_as_recorded_list_nothing() {
         unwatch(1),
         Act::ClosePipe(OTHER),
         table(&[("kb:a", KeyUse::Held)]),
-        Act::StopKeys,
+        Act::Hook(ToHook::StopKeys),
     ];
     assert_eq!(listed(&recorded, &recorded), (0, 0, false));
     let [first, ..] = recorded;
@@ -195,7 +197,7 @@ fn an_act_that_differs_departs() {
         ),
         (launch(ChildKind::Listener), launch(ChildKind::Outpost)),
         (view(FocusTextKind::Field), view(FocusTextKind::None)),
-        (view(FocusTextKind::Field), Act::StopKeys),
+        (view(FocusTextKind::Field), Act::Hook(ToHook::StopKeys)),
         (watch(1), watch(2)),
         (unwatch(1), unwatch(2)),
         (watch(1), unwatch(1)),
@@ -222,7 +224,7 @@ fn an_extra_or_a_missing_act_is_listed() {
         unwatch(1),
         Act::ClosePipe(GENERATION),
         table(&[]),
-        Act::StopKeys,
+        Act::Hook(ToHook::StopKeys),
     ] {
         let (misses, departures, unused) = listed(&[], std::slice::from_ref(&act));
         assert_eq!((misses + departures, unused), (1, false), "{act:?}");

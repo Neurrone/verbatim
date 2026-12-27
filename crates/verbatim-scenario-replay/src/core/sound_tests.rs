@@ -213,7 +213,8 @@ fn does(core: &mut Core, it: Given) {
         }
         Cause::Span(content) => {
             let said = said(&core.shell.renderer, content);
-            core.shell.say(said, &core.turns);
+            core.shell
+                .speech(ToSpeech::Say(Box::new(said)), &core.turns);
         }
     }
 }

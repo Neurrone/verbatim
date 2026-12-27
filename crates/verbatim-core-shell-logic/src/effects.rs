@@ -2,11 +2,11 @@
 //! shell and the replay both run over their [`Outside`].
 
 use verbatim_core_rewrite::{Effect, Exit, Input, Sounded, ToChild};
-use verbatim_input::HookTable;
+use verbatim_input::{HookTable, ToHook};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, Time};
 use verbatim_speech::Event;
-use verbatim_speech::reducer::{Measured, Say};
+use verbatim_speech::reducer::{Measured, Say, ToSpeech};
 use verbatim_windows_calls::api::{Hands, MenuAt, Sends, ShellApi as _};
 use verbatim_windows_calls::json::Body;
 
@@ -64,8 +64,19 @@ fn report<O: Outside>(outside: &mut O, sounded: Sounded, by: &impl Hands) {
     }
     if let Some(handed) = words {
         let measured = None;
-        outside.say(Say { handed, measured }, by);
+        say(outside, Say { handed, measured }, by);
     }
+}
+
+/// Hands `said` to speech.
+fn say<O: Outside>(outside: &mut O, said: Say, by: &impl Hands) {
+    outside.speech(ToSpeech::Say(Box::new(said)), by);
+}
+
+/// Tells the keyboard hook `told`, whose line is written first.
+pub(crate) fn hook<O: Outside>(outside: &mut O, told: ToHook, by: &impl Hands) {
+    let line = Act::Hook(told.clone()).told(by);
+    outside.hook(told, line);
 }
 
 /// What Core reports as it leaves, as `asked`, once its loop is over: that it
@@ -147,14 +158,14 @@ fn applied<O: Outside>(
                     path,
                     last_key: saying.last_key(),
                 });
-                outside.say(Say { handed, measured }, by);
+                say(outside, Say { handed, measured }, by);
             }
         }
         Effect::StopAllSpeech => {
-            outside.stop_speech(by);
+            outside.speech(ToSpeech::StopAllSpeech, by);
         }
         Effect::DropStaleSpeech(ids) => {
-            outside.drop_speech(ids, by);
+            outside.speech(ToSpeech::DropStaleSpeech(ids), by);
         }
         Effect::Play(sounded) => report(outside, sounded, by),
         Effect::Answer(answer) => answer.give(),
@@ -190,8 +201,7 @@ fn applied<O: Outside>(
                 generation: outside.table_generation().next(),
                 gestures,
             };
-            let line = Act::HookTable(table.clone()).told(by);
-            outside.publish_table(table, line);
+            hook(outside, ToHook::HookTable(table), by);
         }
         Effect::Save(settings) => {
             let line = act::saving(&settings, by);
@@ -202,7 +212,7 @@ fn applied<O: Outside>(
         Effect::OutpostEnded(program, end) => tell(outside, Told::OutpostEnded(program, end)),
         Effect::Started(started) => tell(outside, Told::Started(started)),
         Effect::ApplySpeech { request, asked } => {
-            outside.apply_speech(request, asked, by);
+            outside.speech(ToSpeech::ApplySpeech { request, asked }, by);
         }
     }
     Ok(())

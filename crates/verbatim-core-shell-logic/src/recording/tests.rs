@@ -14,7 +14,7 @@ use verbatim_windows_calls::utf16::Utf16;
 
 use super::{
     Answered, Began, LastWords, NOT_RECORDING, QUIT_WAITS, RECORDING_ALREADY, RECORDING_STARTS,
-    RECORDING_STOPS, Recording, STILL_SAVING, Then,
+    RECORDING_STOPS, Recording, STILL_SAVING, Then, ToRecording,
 };
 use crate::ExitRead;
 use crate::inbox::{Control, Item, LaunchedChild, Stop, Waking};
@@ -41,14 +41,22 @@ fn stop() -> Item<Noted> {
     Item::Control(Control::StopRecording(()))
 }
 
+fn guardian(answer: FromGuardian) -> Item<Noted> {
+    Item::Recording(ToRecording::Guardian(answer))
+}
+
+fn rests_saved(lacks: Option<ShortLog>) -> Item<Noted> {
+    Item::Recording(ToRecording::RestsSaved(lacks))
+}
+
 fn ready() -> Item<Noted> {
-    Item::Guardian(Started::Ready(VideoOf::NotAsked).into())
+    guardian(Started::Ready(VideoOf::NotAsked).into())
 }
 
 /// The guardian sealed it, these lacking a part.
 fn sealed(short: Vec<ShortLog>) -> Item<Noted> {
     let named = short.into_iter().map(Named::Lacking);
-    Item::Guardian(Stopped::Sealed(named.collect()).into())
+    guardian(Stopped::Sealed(named.collect()).into())
 }
 
 /// Every state; the third is one Core was launched to make, the fifth one asked for.
@@ -154,7 +162,7 @@ fn a_recording_starts_with_core_and_stops_after_its_rests() {
         assert_eq!(state, is_stopping);
         assert_eq!(asked, ["save rests"]);
     }
-    let (state, asked) = takes(stopping, Item::RestsSaved(None));
+    let (state, asked) = takes(stopping, rests_saved(None));
     assert_eq!(state, is_stopping);
     let told = ["tell StopRecording", "StopRecording"];
     assert_eq!(asked, [told[0], told[1], "say RecordingSaving"]);
@@ -184,7 +192,7 @@ fn a_video_has_cores_sound_while_it_runs() {
     let request = format!("StartRecording {{ level: Video, folder: {FOLDER:?} }}");
     assert_eq!(asked, [request]);
 
-    let running = Item::Guardian(Started::Ready(VideoOf::Running).into());
+    let running = guardian(Started::Ready(VideoOf::Running).into());
     let (_, asked) = takes(starting, running);
     assert_eq!(asked[..2], ["begin copying", "record sound"]);
 
@@ -199,7 +207,7 @@ fn a_video_has_cores_sound_while_it_runs() {
         assert!(taken.is_ok(), "no thread is lost");
         outside.seen()
     };
-    take(Item::RestsSaved(Some(named("speech-core-1-1.wav"))));
+    take(rests_saved(Some(named("speech-core-1-1.wav"))));
     let short = vec![named("core-1-1"), named("speech-core-1-1.wav")];
     let answer = format!("{:?}", Answered::Stopped(folder(), short));
     assert_eq!(take(sealed(vec![named("core-1-1")])).last(), Some(&answer));
@@ -214,7 +222,7 @@ fn a_start_says_what_became_of_its_video() {
         (VideoOf::Failed, "say RecordingVideoFailed"),
     ] {
         let [_, starting, ..] = states();
-        let (_, asked) = takes(starting, Item::Guardian(Started::Ready(video).into()));
+        let (_, asked) = takes(starting, guardian(Started::Ready(video).into()));
         assert_eq!(asked.last().map(String::as_str), Some(said));
         let sound = asked.iter().any(|asked| asked == "record sound");
         assert_eq!(sound, video == VideoOf::Running);
@@ -228,7 +236,7 @@ fn a_start_says_what_became_of_its_video() {
 fn a_recording_that_ends_early_stops_by_itself_and_is_said_once() {
     for (at, state) in states().into_iter().enumerate() {
         let was = named(&state);
-        let taken = takes(state, Item::CopyingEnded);
+        let taken = takes(state, Item::Recording(ToRecording::CopyingEnded));
         if [2, 4].contains(&at) {
             let asked = ["save rests", "say RecordingStopped"].map(str::to_owned);
             assert_eq!(taken, (named(&stopping_itself()), asked.to_vec()));
@@ -244,7 +252,7 @@ fn a_recording_that_ends_early_stops_by_itself_and_is_said_once() {
             Answered::Refused(RECORDING_STOPS.to_owned())
         )]
     );
-    let (state, asked) = takes(stopping_itself(), Item::RestsSaved(None));
+    let (state, asked) = takes(stopping_itself(), rests_saved(None));
     assert_eq!(state, named(&stopping_itself()));
     assert_eq!(asked, ["tell StopRecording", "StopRecording"]);
     let answers = [
@@ -254,7 +262,7 @@ fn a_recording_that_ends_early_stops_by_itself_and_is_said_once() {
             "say RecordingSaved",
         ),
         (
-            Item::Guardian(Stopped::Unsealed("why".to_owned()).into()),
+            guardian(Stopped::Unsealed("why".to_owned()).into()),
             Answered::Refused("why".to_owned()),
             "say RecordingNotSaved",
         ),
@@ -295,11 +303,11 @@ fn a_request_out_of_its_state_is_refused() {
     let why = || "why".to_owned();
     let [_, starting, _, stopping, ..] = states();
     let off = "Off".to_owned();
-    let ended = takes(starting, Item::Guardian(Started::Refused(why()).into()));
+    let ended = takes(starting, guardian(Started::Refused(why()).into()));
     let [answer] = refused("why");
     let said = "say RecordingFailed".to_owned();
     assert_eq!(ended, (off.clone(), vec![answer, said]));
-    let ended = takes(stopping, Item::Guardian(Stopped::Unsealed(why()).into()));
+    let ended = takes(stopping, guardian(Stopped::Unsealed(why()).into()));
     let [answer] = refused("why");
     let said = "say RecordingNotSaved".to_owned();
     assert_eq!(ended, (off, vec![answer, said]));
@@ -365,7 +373,7 @@ fn an_exit_saves_a_recording_that_was_asked_for_first() {
 /// answers who asked for the stop before it.
 #[test]
 fn a_quit_says_what_came_of_the_recording() {
-    let (_, asked) = takes(stopping(Then::Quit(None)), Item::RestsSaved(None));
+    let (_, asked) = takes(stopping(Then::Quit(None)), rests_saved(None));
     let told = ["tell StopRecording", "StopRecording", "say RecordingSaving"];
     assert_eq!(asked, told);
     let short = || ShortLog {
@@ -396,14 +404,14 @@ fn a_quit_says_what_came_of_the_recording() {
             (None, format!("log {answer:?}")),
             (Some(()), format!("{answer:?}")),
         ] {
-            let item = Item::Guardian(stopped.clone().into());
+            let item = guardian(stopped.clone().into());
             let (state, asked) = takes(stopping(Then::Quit(reply)), item);
             assert_eq!(state, format!("Quitting(Queued({said:?}))"));
             assert_eq!(asked, [answer, remind(), format!("say {said:?}")]);
         }
     }
     // It waits no longer: the rests are still for the guardian to seal, unsaid.
-    let (_, asked) = takes(quitting(), Item::RestsSaved(None));
+    let (_, asked) = takes(quitting(), rests_saved(None));
     assert_eq!(asked, told[..2]);
 }
 
@@ -518,14 +526,14 @@ fn what_nothing_asked_for_is_a_defect() {
         for (at, state) in states().into_iter().enumerate() {
             let was = format!("{state:?}");
             let defect = format!("{:?}", Defect::UnaskedAnswer(answer.clone()));
-            let taken = takes(state, Item::Guardian(answer.clone()));
+            let taken = takes(state, guardian(answer.clone()));
             let is_defect = taken == (was, vec![defect]);
             assert_eq!(is_defect, !asked.contains(&at), "{at}: {taken:?}");
         }
     }
     let [off, ..] = states();
     let defect = format!("{:?}", Defect::UnaskedRests);
-    let taken = takes(off, Item::RestsSaved(None));
+    let taken = takes(off, rests_saved(None));
     assert_eq!(taken, ("Off".to_owned(), vec![defect]));
 }
 

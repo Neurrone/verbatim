@@ -1,5 +1,6 @@
 //! What the hook does with the keys: [`GestureMap`], the use of each gesture
-//! that has one, and [`HookTable`], one such map with its generation. Core
+//! that has one, [`HookTable`], one such map with its generation, and
+//! [`ToHook`], all that Core tells the hook. Core
 //! makes every table from its commands, each of which states its keys' use,
 //! and the hook decides each key whole with the table in force as the key
 //! came. A gesture with no use is no command's, and its key passes.
@@ -9,7 +10,7 @@ use std::fmt;
 use std::num::NonZeroU32;
 
 use serde::{Deserialize, Serialize};
-use verbatim_model::GestureId;
+use verbatim_model::{GestureId, HookForeground};
 
 /// What the hook does with the key of a gesture that has a use. The Verbatim
 /// modifier's own transitions are the decision machine's to swallow, and no
@@ -139,6 +140,19 @@ impl HookTable {
             gestures,
         }
     }
+}
+
+/// What Core tells the keyboard hook. Its line in a recording is this, whole.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub enum ToHook {
+    /// This view is the hook's from now on, another than it had.
+    HookView(Option<HookForeground>),
+    /// It is to decide keys with this table from its next one on: the one it is
+    /// installed with, or one in place of it.
+    HookTable(HookTable),
+    /// It is to stop, so that a key pressed as Core quits reaches the
+    /// application, and none is told to Core after it.
+    StopKeys,
 }
 
 #[cfg(test)]

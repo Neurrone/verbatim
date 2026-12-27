@@ -54,7 +54,7 @@ pub use deciding::{
     AltsDown, Decided, DecidedAs, DecidedKey, KeyDecider, KeyRead, KeyReads, SpeechPost, ToldSpeech,
 };
 pub use hooked::{FromHook, HookedKey};
-pub use map::{GestureMap, HookTable, KeyUse, TableGeneration};
+pub use map::{GestureMap, HookTable, KeyUse, TableGeneration, ToHook};
 #[cfg(any(test, feature = "fixtures"))]
 pub use state::TestMachine;
 pub use state::{

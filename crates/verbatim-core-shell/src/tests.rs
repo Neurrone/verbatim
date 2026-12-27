@@ -16,30 +16,28 @@ use verbatim_core_shell_logic::act::Acted;
 use verbatim_core_shell_logic::child::FromChild;
 use verbatim_core_shell_logic::inbox::{Item, LaunchedChild, Parts, Read, Waking};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
-use verbatim_core_shell_logic::recording::{Answered, Recording};
+use verbatim_core_shell_logic::recording::{Recording, RecordingAct};
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::{Composing, ExitRead};
 use verbatim_input::{
-    Act, DecisionConfig, HoldPermit, HookTable, HookedKey, KeyEvent, KeyInput, KeySource,
-    RaisedGesture, TableGeneration, TestMachine,
+    Act, DecisionConfig, HoldPermit, HookedKey, KeyEvent, KeyInput, KeySource, RaisedGesture,
+    TableGeneration, TestMachine, ToHook,
 };
 use verbatim_input_windows::{ForegroundView, ViewPublisher};
 use verbatim_log::LineKind;
-use verbatim_model::synth::SynthRequest;
-use verbatim_model::{HookForeground, KeySeq, Pid, Role, TraceId, UtteranceId, WindowHandle};
+use verbatim_model::{HookForeground, KeySeq, Pid, Role, TraceId, WindowHandle};
 use verbatim_protocol::peer::batch::{Done, StepOutcome, Vitals};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::message::{
     ListenerAsk, ListenerResult, OutpostAsk, OutpostResult, ToAssignedOutpost, ToListener,
     ToUnassignedOutpost,
 };
-use verbatim_protocol::peer::recording::ToGuardian;
 use verbatim_protocol::peer::walk_answers::ReaderCrossingWalkEnd;
 use verbatim_protocol::peer::{
     FromListener, ListenerTell, PeerGeneration, ProcessRun, RequestNumber, Time, fixtures,
 };
 use verbatim_recording::recorder::{Carrier, Recorder, unrecorded};
-use verbatim_speech::reducer::Say;
+use verbatim_speech::reducer::ToSpeech;
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_test_log::{Line, logged};
 use verbatim_windows_calls::api::carrier::AfterTurns;
@@ -366,16 +364,18 @@ impl Outside for Commits {
         self.publisher.published()
     }
 
-    fn publish(&mut self, view: Option<HookForeground>, _: Acted) {
-        self.publisher.set(view);
-    }
-
     fn table_generation(&self) -> TableGeneration {
         TableGeneration::FIRST
     }
 
-    fn publish_table(&mut self, table: HookTable, _: Acted) {
-        panic!("no step of these gives the hook a table: {table:?}")
+    fn hook(&mut self, told: ToHook, _: Acted) {
+        match told {
+            ToHook::HookView(view) => self.publisher.set(view),
+            ToHook::HookTable(table) => {
+                panic!("no step of these gives the hook a table: {table:?}")
+            }
+            ToHook::StopKeys => {}
+        }
     }
 
     fn applying(
@@ -466,19 +466,11 @@ impl Outside for Commits {
         &mut self.renderer
     }
 
-    fn say(&mut self, _: Say, _: &impl Hands) {}
+    fn speech(&mut self, _: ToSpeech, _: &impl Hands) {}
 
     fn save(&mut self, _: verbatim_config::Settings, _: Acted) {}
 
-    fn stop_speech(&mut self, _: &impl Hands) {}
-
-    fn drop_speech(&mut self, _: Vec<UtteranceId>, _: &impl Hands) {}
-
-    fn apply_speech(&mut self, _: RequestNumber, _: SynthRequest, _: &impl Hands) {}
-
     fn play(&mut self, _: EventSound) {}
-
-    fn stop_keys(&mut self, _: Acted) {}
 
     fn lost(&mut self, _: Lost) -> Result<Lost, Exit> {
         panic!("no thread is lost")
@@ -506,19 +498,20 @@ impl Outside for Commits {
         Vec::new()
     }
 
-    fn ask_guardian(&mut self, request: ToGuardian) {
-        panic!("no recording is asked for: {request:?}")
-    }
-
     fn begin_copying(&mut self, _: &Utf16, _: &impl Hands) -> ((), ()) {
         ((), ())
     }
 
-    fn record_sound(&mut self, _: &Utf16) {}
-
-    fn save_rests(&mut self, _: &Utf16, (): ()) {}
-
-    fn recording_told(&mut self, _: Option<()>, _: Answered) {}
+    fn record(&mut self, act: RecordingAct<(), ()>) {
+        match act {
+            RecordingAct::AskGuardian(request) => {
+                panic!("no recording is asked for: {request:?}")
+            }
+            RecordingAct::RecordSound(_)
+            | RecordingAct::SaveRests { .. }
+            | RecordingAct::Told { .. } => {}
+        }
+    }
 
     fn fault(&mut self, fault: &TestFault) -> Result<(), Exit> {
         panic!("no fault is asked for: {fault:?}")

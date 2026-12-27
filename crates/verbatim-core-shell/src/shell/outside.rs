@@ -10,18 +10,16 @@ use verbatim_core_rewrite::{ChildKind, DumpAnswer, Idleness, LaunchTicket, Reply
 use verbatim_core_shell_logic::act::Acted;
 use verbatim_core_shell_logic::inbox::{Read, Stop};
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
-use verbatim_core_shell_logic::recording::Answered;
+use verbatim_core_shell_logic::recording::RecordingAct;
 use verbatim_core_shell_logic::start::Ignored;
 use verbatim_core_shell_logic::{ExitRead, RunOpened};
-use verbatim_input::{HookTable, TableGeneration};
+use verbatim_input::{TableGeneration, ToHook};
 use verbatim_live::core_shell::door::launch::Kept;
 use verbatim_log::{Category, SpanKind};
-use verbatim_model::synth::SynthRequest;
-use verbatim_model::{HookForeground, Pid, TraceId, UtteranceId};
+use verbatim_model::{HookForeground, Pid, TraceId};
 use verbatim_protocol::peer::end::EndWhy;
-use verbatim_protocol::peer::recording::ToGuardian;
-use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber};
-use verbatim_speech::reducer::{Say, ToSpeech};
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
+use verbatim_speech::reducer::ToSpeech;
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::{
     Hands, MenuAt, MenuPosted, ProcessObjects, Recorded, Sends, ShellApi as _, Signalled, TestFault,
@@ -53,16 +51,12 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.devices.published()
     }
 
-    fn publish(&mut self, view: Option<HookForeground>, _: Acted) {
-        self.devices.publish(view);
-    }
-
     fn table_generation(&self) -> TableGeneration {
         self.devices.table_generation()
     }
 
-    fn publish_table(&mut self, table: HookTable, _: Acted) {
-        self.devices.publish_table(table);
+    fn hook(&mut self, told: ToHook, _: Acted) {
+        self.devices.hook(told);
     }
 
     /// Each effect of a trace's is made under it, so that every line its
@@ -161,29 +155,18 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         &mut self.renderer
     }
 
-    /// The frame first: speech's threads post its start and its end, which
-    /// may come before this returns. A plane gone means the process is
+    /// An utterance's frame first: speech's threads post its start and its end,
+    /// which may come before this returns. A plane gone means the process is
     /// ending.
-    fn say(&mut self, said: Say, by: &impl Hands) {
-        let _ = self.frames.post(crate::control::speech_frame(&said));
-        self.devices.speak(ToSpeech::Say(Box::new(said)), by);
+    fn speech(&mut self, told: ToSpeech, by: &impl Hands) {
+        if let ToSpeech::Say(said) = &told {
+            let _ = self.frames.post(crate::control::speech_frame(said));
+        }
+        self.devices.speak(told, by);
     }
 
     fn save(&mut self, settings: verbatim_config::Settings, _: Acted) {
         self.saver.save(settings);
-    }
-
-    fn stop_speech(&mut self, by: &impl Hands) {
-        self.devices.speak(ToSpeech::StopAllSpeech, by);
-    }
-
-    fn drop_speech(&mut self, ids: Vec<UtteranceId>, by: &impl Hands) {
-        self.devices.speak(ToSpeech::DropStaleSpeech(ids), by);
-    }
-
-    fn apply_speech(&mut self, request: RequestNumber, asked: SynthRequest, by: &impl Hands) {
-        let applied = ToSpeech::ApplySpeech { request, asked };
-        self.devices.speak(applied, by);
     }
 
     fn play(&mut self, sound: EventSound) {
@@ -192,10 +175,6 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
 
     fn end_child(&mut self, generation: PeerGeneration, why: EndWhy, _: Acted) {
         self.end_process(generation, why);
-    }
-
-    fn stop_keys(&mut self, _: Acted) {
-        self.devices.stop_keys();
     }
 
     /// Core ends now with none of its exit's drains: the hook's records are written
@@ -235,24 +214,12 @@ impl<W: Windows<Miss = Infallible>, D: Devices> Outside for CoreShell<W, D> {
         self.table.open()
     }
 
-    fn ask_guardian(&mut self, request: ToGuardian) {
-        self.ask(&request);
-    }
-
     fn begin_copying(&mut self, folder: &Utf16, by: &impl Hands) -> (Option<OwnCopying>, ()) {
         (self.begin(folder, by), ())
     }
 
-    fn record_sound(&mut self, folder: &Utf16) {
-        self.devices.record_sound(self.sound_in(folder));
-    }
-
-    fn save_rests(&mut self, folder: &Utf16, copying: Option<OwnCopying>) {
-        self.save(folder, copying);
-    }
-
-    fn recording_told(&mut self, reply: Option<Responder>, answer: Answered) {
-        super::recording::answer(reply, answer);
+    fn record(&mut self, act: RecordingAct<Option<OwnCopying>, Responder>) {
+        self.carry_out(act);
     }
 
     fn fault(&mut self, fault: &TestFault) -> Result<(), Exit> {

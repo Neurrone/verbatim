@@ -8,13 +8,12 @@ use verbatim_core_rewrite::{
     ChildKind, Decision, DumpAnswer, Exit, Idleness, LaunchTicket, Reply, Started, ToChild,
 };
 use verbatim_input::RaisedGesture;
-use verbatim_input::{HookTable, TableGeneration};
-use verbatim_model::synth::SynthRequest;
-use verbatim_model::{HookForeground, Pid, TraceId, UtteranceId};
+use verbatim_input::{TableGeneration, ToHook};
+use verbatim_model::{HookForeground, Pid, TraceId};
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
-use verbatim_protocol::peer::recording::{FromGuardian, ToGuardian};
-use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber};
-use verbatim_speech::reducer::Say;
+use verbatim_protocol::peer::recording::FromGuardian;
+use verbatim_protocol::peer::{PeerGeneration, ProcessRun};
+use verbatim_speech::reducer::ToSpeech;
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_windows_calls::api::{
     Hands, Injected, MenuAt, MenuPosted, Sends, ShellApi, Signalled, TestFault, Witnessed,
@@ -26,7 +25,9 @@ use crate::act::Acted;
 #[cfg(doc)]
 use crate::inbox::Item;
 use crate::inbox::{Parts, Read, Stop};
-use crate::recording::{Answered, Recording};
+#[cfg(doc)]
+use crate::recording::ToRecording;
+use crate::recording::{Recording, RecordingAct};
 use crate::serve::{Lost, Steps};
 use crate::start::Ignored;
 use crate::{ExitRead, RunOpened, Windows};
@@ -72,14 +73,11 @@ pub trait Outside {
     /// the first.
     fn published(&self) -> Option<HookForeground>;
 
-    /// Gives the keyboard hook `view`, another than it has.
-    fn publish(&mut self, view: Option<HookForeground>, line: Acted) -> Self::Judged;
-
     /// The generation of the table the keyboard hook decides keys with.
     fn table_generation(&self) -> TableGeneration;
 
-    /// Has the keyboard hook decide keys with `table` from its next one on.
-    fn publish_table(&mut self, table: HookTable, line: Acted) -> Self::Judged;
+    /// Tells the keyboard hook `told`, whose line is written.
+    fn hook(&mut self, told: ToHook, line: Acted) -> Self::Judged;
 
     /// Runs `apply`, which applies one effect, made for `trace` when it is
     /// of one: live, all that it writes shows the trace, and in the replay,
@@ -191,31 +189,13 @@ pub trait Outside {
     /// What renders all that Core says and plays.
     fn renderer(&mut self) -> &mut Renderer;
 
-    /// Posts the control plane the speech frame of `said`, and hands it to
-    /// speech: what is posted to the plane after this, by any thread that
-    /// follows it, is behind the frame.
-    fn say(&mut self, said: Say, by: &impl Hands) -> Self::Judged;
-
-    /// Has speech stop all it says.
-    fn stop_speech(&mut self, by: &impl Hands) -> Self::Judged;
-
-    /// Has speech drop each of these utterances it still holds.
-    fn drop_speech(&mut self, ids: Vec<UtteranceId>, by: &impl Hands) -> Self::Judged;
-
-    /// Has speech run the synthesizer and the settings `asked`, its answer
-    /// naming `request`.
-    fn apply_speech(
-        &mut self,
-        request: RequestNumber,
-        asked: SynthRequest,
-        by: &impl Hands,
-    ) -> Self::Judged;
+    /// Hands `told` to speech. Of an utterance, the control plane is posted the
+    /// speech frame first: what is posted to the plane after this, by any thread
+    /// that follows it, is behind the frame.
+    fn speech(&mut self, told: ToSpeech, by: &impl Hands) -> Self::Judged;
 
     /// Plays an event's sound, whose line is written.
     fn play(&mut self, sound: EventSound) -> Self::Judged;
-
-    /// Stops the keyboard hook, so that it tells Core no later key.
-    fn stop_keys(&mut self, line: Acted) -> Self::Judged;
 
     /// The thread of Core's an item says is lost.
     ///
@@ -253,30 +233,14 @@ pub trait Outside {
     /// The readers whose pipes are open, in the order of their generations.
     fn open_readers(&self) -> Vec<PeerGeneration>;
 
-    /// Asks the guardian, whose answer comes as [`Item::Guardian`], whatever
-    /// fails.
-    fn ask_guardian(&mut self, request: ToGuardian) -> Self::Judged;
-
     /// Begins copying Core's own log into the recording in `folder`: `by`
-    /// posts [`Item::RecordingBegun`] first.
+    /// posts [`ToRecording::RecordingBegun`] first.
     fn begin_copying(&mut self, folder: &Utf16, by: &impl Hands) -> (Self::Copying, Self::Judged);
 
-    /// Records what Core plays from now on to its sound file in `folder`, for the
-    /// recording's video.
-    fn record_sound(&mut self, folder: &Utf16) -> Self::Judged;
-
-    /// Saves, away from Core's thread, the rest of Core's log, whose `copying`
-    /// ends there and then, and of each reader's, ending each, and closes Core's
-    /// sound file, if it writes one; [`Item::RestsSaved`] comes then, whatever
-    /// fails.
-    fn save_rests(&mut self, folder: &Utf16, copying: Self::Copying) -> Self::Judged;
-
-    /// Answers a request about a recording; one that no client stopped, which
-    /// ended early or at a quit, is only logged.
-    fn recording_told(
+    /// Does `act`, which the recording asks for.
+    fn record(
         &mut self,
-        reply: Option<<Self::Parts as Parts>::Reply>,
-        answer: Answered,
+        act: RecordingAct<Self::Copying, <Self::Parts as Parts>::Reply>,
     ) -> Self::Judged;
 
     /// Acts `fault` on Core's process.
@@ -328,7 +292,7 @@ pub enum Why {
     /// What a client asked, with its level and folder, and what the guardian answered
     /// are items of Core's inbox, so their lines show both. What Core tells its
     /// readers of one is held as messages ([`Outside::write`]), and what it says as
-    /// utterances ([`Outside::say`]). A scenario's recording, made from Core's launch
+    /// utterances ([`Outside::speech`]). A scenario's recording, made from Core's launch
     /// to its end, holds no such asking; the trace a dump holds may.
     ///
     /// Not noticed: the guardian asked for another level or folder, or never asked,

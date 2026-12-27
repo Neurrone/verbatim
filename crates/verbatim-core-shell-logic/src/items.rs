@@ -4,8 +4,7 @@
 use std::time::Duration;
 
 use verbatim_core_rewrite::{ControlInput, HarnessNumber, Input, Leaving, SpeechProgress};
-use verbatim_input::FromHook;
-use verbatim_model::Message;
+use verbatim_input::{FromHook, ToHook};
 use verbatim_protocol::peer::PeerGeneration;
 use verbatim_protocol::peer::end::{ChildEnd, EndWhy};
 use verbatim_windows_calls::api::{Hands, MenuAt, Sends};
@@ -113,20 +112,11 @@ fn item_taken<O: Outside, D: Steps>(
             outside.tell(Told::ExitChosen);
             exit(outside, by)
         }
-        Item::Guardian(answer) => recording::guardian_answered(outside, answer, by),
-        Item::RestsSaved(sound) => said(recording::rests_saved(outside, sound, by)),
-        Item::CopyingEnded => said(recording::copying_ended(outside)),
-        // Its taking is what makes Core's first checkpoint due.
-        Item::RecordingBegun => Vec::new(),
+        Item::Recording(told) => recording::take(outside, told, by),
         Item::ErrorLogged { line } => vec![Input::ErrorLogged(line)],
         Item::ReleaseHeldKeys(lost) => return Ok(Taken::Release(outside.lost(lost)?)),
     };
     Ok(Taken::Inputs(inputs))
-}
-
-/// The input that has `message` said, if there is one.
-fn said(message: Option<Message>) -> Vec<Input> {
-    message.map(Input::Say).into_iter().collect()
 }
 
 /// The user's exit, by the menu or a client: a recording that was asked for is saved
@@ -138,8 +128,7 @@ fn exit(outside: &mut impl Outside, by: &impl Hands) -> Vec<Input> {
 /// Each quit: the hook stops before it is stepped, so that no key joins the
 /// unsent keys after it.
 pub(crate) fn quit(outside: &mut impl Outside, leaving: Leaving, by: &impl Hands) -> Vec<Input> {
-    let line = Act::StopKeys.told(by);
-    outside.stop_keys(line);
+    effects::hook(outside, ToHook::StopKeys, by);
     vec![Input::Quit(leaving)]
 }
 

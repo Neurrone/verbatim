@@ -2,6 +2,7 @@
 
 use super::control_tests::unstarted;
 use super::{Item, Stop};
+use verbatim_core_shell_logic::recording::ToRecording;
 
 /// What the replay reads of an item's live parts, as its own `Parts` says
 /// (`verbatim-scenario-replay`'s `core/read_back.rs`).
@@ -36,11 +37,15 @@ const fn in_a_run(item: &Item) -> bool {
         | Item::Control(_)
         | Item::Stop(_)
         | Item::Quit
-        | Item::Guardian(_)
-        | Item::RestsSaved(_)
-        | Item::RecordingBegun
-        | Item::CopyingEnded
         | Item::ErrorLogged { .. } => false,
+        // Each by its name, since one that an item above has too would be read
+        // back as that item, which only its place in the list below shows.
+        Item::Recording(told) => match told {
+            ToRecording::Guardian(_)
+            | ToRecording::RestsSaved(_)
+            | ToRecording::RecordingBegun
+            | ToRecording::CopyingEnded => false,
+        },
     }
 }
 
@@ -81,16 +86,18 @@ fn an_item_core_writes_is_read_back_in_the_same_form() {
         Item::Stop(Stop::Replaced),
         Item::Control(crate::control::Control::Quit),
         Item::Quit,
-        Item::Guardian(
+        Item::Recording(ToRecording::Guardian(
             verbatim_protocol::peer::recording::Started::Refused("why".to_owned()).into(),
-        ),
-        Item::RestsSaved(None),
-        Item::RestsSaved(Some(verbatim_protocol::peer::recording::ShortLog {
-            log: "speech-core-1-1.wav".to_owned(),
-            why: "why".to_owned(),
-        })),
-        Item::RecordingBegun,
-        Item::CopyingEnded,
+        )),
+        Item::Recording(ToRecording::RestsSaved(None)),
+        Item::Recording(ToRecording::RestsSaved(Some(
+            verbatim_protocol::peer::recording::ShortLog {
+                log: "speech-core-1-1.wav".to_owned(),
+                why: "why".to_owned(),
+            },
+        ))),
+        Item::Recording(ToRecording::RecordingBegun),
+        Item::Recording(ToRecording::CopyingEnded),
         Item::ErrorLogged {
             line: Some("listener-1.1:7".parse().expect("a trace id")),
         },

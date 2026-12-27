@@ -11,11 +11,11 @@ use verbatim_core_rewrite::{ChildKind, HarnessNumber, SpeechProgress};
 use verbatim_input::FromHook;
 use verbatim_model::TraceId;
 use verbatim_model::synth::{RunningSynth, Unstarted};
-use verbatim_protocol::peer::recording::{FromGuardian, ShortLog};
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber, UndecodedFrame};
 use verbatim_windows_calls::utf16::Utf16;
 
 use crate::child::FromChild;
+use crate::recording::ToRecording;
 
 /// The parts of an item that differ between Core's shell, which holds
 /// them live, and the replay, which reads what a line holds of them.
@@ -108,23 +108,16 @@ pub enum Item<P: Parts> {
     /// The menu's Exit was chosen, posted from the GUI's thread: Verbatim
     /// quits.
     Quit,
-    /// The guardian answered a request of Core's about a recording, or cannot.
-    Guardian(FromGuardian),
-    /// Each rest a recording's stop saves is written or has failed, and Core's
-    /// sound file is closed: what that lacks, if anything.
-    RestsSaved(Option<ShortLog>),
-    /// Core's copying began in this run: posted by Core's thread to itself
-    /// behind all that waits, and taking it makes the first checkpoint due.
-    RecordingBegun,
-    /// Core's own copying ended before Core: posted by Core's thread to itself,
-    /// once, so that the recording stops with nobody asking.
-    CopyingEnded,
     /// An error was logged on some thread of Core's process, for which the
     /// reducer plays the error sound, as NVDA plays it for a logged error.
     ErrorLogged {
         /// The trace the line was written in.
         line: Option<TraceId>,
     },
+    /// What the recording is told, whose line is its own. No variant above may
+    /// have the name of one of its, which would be read back as that one.
+    #[serde(untagged)]
+    Recording(ToRecording),
 }
 
 /// Each kind of item by the thread that posts it.
@@ -147,11 +140,8 @@ impl<P: Parts> verbatim_windows_calls::api::HandOff for Item<P> {
             | Self::Stop(_)
             | Self::ReleaseHeldKeys(_)
             | Self::Quit
-            | Self::Guardian(_)
-            | Self::RestsSaved(_)
-            | Self::RecordingBegun
-            | Self::CopyingEnded
-            | Self::ErrorLogged { .. } => verbatim_windows_calls::api::route::Route::CoreInbox,
+            | Self::ErrorLogged { .. }
+            | Self::Recording(_) => verbatim_windows_calls::api::route::Route::CoreInbox,
         }
     }
 }

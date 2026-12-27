@@ -20,7 +20,7 @@ use verbatim_core_rewrite::{
     Reducer, ReducerStart, StartWindow, ToChild, Wake, probe,
 };
 use verbatim_faults::{Fault, Guard, arm};
-use verbatim_input::RaisedGesture;
+use verbatim_input::{RaisedGesture, ToHook};
 use verbatim_model::{GestureId, Pid, TraceId};
 use verbatim_protocol::peer::end::{ChildEnd, ReaderEnd};
 use verbatim_protocol::peer::fixtures::request;
@@ -340,20 +340,17 @@ impl Devices for Noting {
         panic!("no test publishes a view");
     }
 
-    fn publish(&self, view: Option<verbatim_model::HookForeground>) {
-        panic!("no test publishes a view: {view:?}");
-    }
-
     fn table_generation(&self) -> verbatim_input::TableGeneration {
         panic!("no test asks for the table");
     }
 
-    fn publish_table(&self, table: verbatim_input::HookTable) {
-        panic!("no test publishes a table: {table:?}");
-    }
-
-    fn stop_keys(&mut self) {
-        self.note("stop keys".to_owned());
+    fn hook(&mut self, told: ToHook) {
+        match told {
+            ToHook::StopKeys => self.note("stop keys".to_owned()),
+            ToHook::HookView(_) | ToHook::HookTable(_) => {
+                panic!("no test has it do this: {told:?}")
+            }
+        }
     }
 
     fn play(&mut self, sound: EventSound) {
