@@ -88,6 +88,16 @@ impl WindowsApi for System {
         Ok(previous.and_then(WindowHandle::new))
     }
 
+    fn next_window(&mut self, window: &WindowHandle) -> Result<Option<WindowHandle>, Infallible> {
+        let next = verbatim_win32::window::next(isize::from(*window));
+        Ok(next.and_then(WindowHandle::new))
+    }
+
+    fn top_child(&mut self, window: &WindowHandle) -> Result<Option<WindowHandle>, Infallible> {
+        let child = verbatim_win32::window::top_child(isize::from(*window));
+        Ok(child.and_then(WindowHandle::new))
+    }
+
     fn desktop(&mut self) -> Result<Option<WindowHandle>, Infallible> {
         Ok(verbatim_win32::window::desktop_window().and_then(WindowHandle::new))
     }

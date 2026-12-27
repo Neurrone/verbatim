@@ -811,6 +811,12 @@ api! {
         /// `GetWindow(GW_HWNDPREV)`: the window before it among its
         /// siblings, none for none or for no window.
         PreviousWindow => fn previous_window(window: P<WindowHandle>) -> P<Option<WindowHandle>>, reads;
+        /// `GetWindow(GW_HWNDNEXT)`: the window after it among its siblings,
+        /// none for none or for no window.
+        NextWindow => fn next_window(window: P<WindowHandle>) -> P<Option<WindowHandle>>, reads;
+        /// `GetWindow(GW_CHILD)`: the first of its child windows, none for none or
+        /// for no window.
+        TopChild => fn top_child(window: P<WindowHandle>) -> P<Option<WindowHandle>>, reads;
         /// `GetDesktopWindow`, none for none.
         Desktop => fn desktop() -> P<Option<WindowHandle>>, reads;
         /// `GetForegroundWindow`, none for none.

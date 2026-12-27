@@ -316,6 +316,8 @@ forward!(WindowsApi {
     fn text(&mut self, window: &WindowHandle) -> Result<Result<Utf16, i32>, Infallible>;
     fn ancestor(&mut self, window: &WindowHandle, which: &Ancestor) -> Result<Option<WindowHandle>, Infallible>;
     fn previous_window(&mut self, window: &WindowHandle) -> Result<Option<WindowHandle>, Infallible>;
+    fn next_window(&mut self, window: &WindowHandle) -> Result<Option<WindowHandle>, Infallible>;
+    fn top_child(&mut self, window: &WindowHandle) -> Result<Option<WindowHandle>, Infallible>;
     fn desktop(&mut self) -> Result<Option<WindowHandle>, Infallible>;
     fn foreground(&mut self) -> Result<Option<WindowHandle>, Infallible>;
     fn gui_thread(&mut self, thread: &GuiThreadOf) -> Result<Option<ThreadWindows>, Infallible>;

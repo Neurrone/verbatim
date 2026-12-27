@@ -15,10 +15,10 @@ use windows::Win32::Foundation::{GetLastError, HWND, LPARAM, RECT, SetLastError,
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GA_PARENT, GA_ROOT, GA_ROOTOWNER, GET_ANCESTOR_FLAGS, GET_WINDOW_CMD,
-    GUI_CARETBLINKING, GUITHREADINFO, GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, GetAncestor,
-    GetClassNameW, GetDesktopWindow, GetDlgCtrlID, GetForegroundWindow, GetGUIThreadInfo,
-    GetWindow, GetWindowLongPtrW, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId,
-    InternalGetWindowText, IsHungAppWindow, IsWindow, IsWindowVisible,
+    GUI_CARETBLINKING, GUITHREADINFO, GW_CHILD, GW_HWNDNEXT, GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE,
+    GetAncestor, GetClassNameW, GetDesktopWindow, GetDlgCtrlID, GetForegroundWindow,
+    GetGUIThreadInfo, GetWindow, GetWindowLongPtrW, GetWindowLongW, GetWindowRect,
+    GetWindowThreadProcessId, InternalGetWindowText, IsHungAppWindow, IsWindow, IsWindowVisible,
 };
 use windows::core::{BOOL, s, w};
 
@@ -148,6 +148,20 @@ pub fn related(handle: isize, command: GET_WINDOW_CMD) -> Option<isize> {
 #[must_use]
 pub fn previous(handle: isize) -> Option<isize> {
     related(handle, GW_HWNDPREV)
+}
+
+/// The window after `handle` among its siblings (`GetWindow` with
+/// `GW_HWNDNEXT`), `None` for none.
+#[must_use]
+pub fn next(handle: isize) -> Option<isize> {
+    related(handle, GW_HWNDNEXT)
+}
+
+/// The first of `handle`'s child windows (`GetWindow` with `GW_CHILD`),
+/// `None` for none.
+#[must_use]
+pub fn top_child(handle: isize) -> Option<isize> {
+    related(handle, GW_CHILD)
 }
 
 /// `handle`'s ancestor by `flags` (`GetAncestor`), `None` for none.
