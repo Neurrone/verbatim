@@ -6,10 +6,11 @@ Rules: [the terminal rebuild study](../design/terminal-rebuild.md), [the termina
 
 Designs: the rebuild on NVDA's loop, with its state table, one adversarial review and Dickson's approval. It decides the `owed` field's shape (Claude's), how the monitor learns that one Windows Terminal tab has ended, and how what an outpost sends Core about a terminal's text is kept small in the run recording.
 
-Ruled: skip counts, memory across focus changes, how much of a terminal is read, and a read out when a key is pressed or the focus moves ([the terminal rebuild](../design/terminal-rebuild.md), "Rulings so far" and "The questions, as ruled").
+Ruled: skip counts, memory across focus changes, and a read out when a key is pressed or the focus moves ([the terminal rebuild](../design/terminal-rebuild.md), "Rulings so far" and "The questions, as ruled").
 
 Waiting for Dickson:
 
+- Reading only the last two screens, which the design assumes ("Who does what").
 - Whether a key's ownership of output rests on firmer evidence than its time window ([the evidence](../../experiments/a-redraw-in-a-keys-window-is-spoken-as-its-answer/readme.md)); and Windows Terminal's typed "." shown 472 ms late and spoken "." rather than echoed "dot" (Claude, 2026-11-04, pending Dickson's acceptance).
 
 ## The work
