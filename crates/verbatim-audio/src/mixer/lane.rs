@@ -65,8 +65,8 @@ impl Lane {
         self.push(Record::Device(DeviceChoice { output, answer }))
     }
 
-    /// Keeps the device awake for `seconds` after what is played from here on. A time
-    /// that runs already keeps its end.
+    /// Keeps the device awake for `seconds` once what plays now, or is played from here
+    /// on, has ended. A time that runs already keeps its end.
     ///
     /// # Errors
     ///

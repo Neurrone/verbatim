@@ -76,7 +76,6 @@ pub(crate) fn change_over(
     ran: bool,
 ) {
     let DeviceChoice { output, answer } = choice;
-    let clocked = device.has_clock();
     let kept_awake = match device.change_to(output) {
         Ok(ChangedOver { buffer, unplayed }) => {
             let now = Instant::now();
@@ -88,7 +87,7 @@ pub(crate) fn change_over(
                     audio.has_played(unplayed.into());
                 }
                 audio.feed_tap();
-                take_back(audio, clocked);
+                take_back(audio);
                 let why = "another output device was chosen".to_owned();
                 changed(audio, device, Change::Closed(why));
             }
@@ -187,15 +186,14 @@ pub(crate) fn failed(audio: &mut AudioLoop, device: &mut Timed, error: &AudioErr
 /// Lets go of the open stream: what it had queued is discarded, every source
 /// rewound to what had played and what is due reported.
 fn close(audio: &mut AudioLoop, device: &mut Timed) {
-    let clocked = device.has_clock();
     device.stop();
-    take_back(audio, clocked);
+    take_back(audio);
 }
 
 /// The stream that was open is stopped, and holds nothing any more: every source goes
-/// back to what had played, and what is due is told, on a device with a clock if
-/// `clocked`.
-fn take_back(audio: &mut AudioLoop, clocked: bool) {
+/// back to what had played, and what is due is told. A start among it waits for no
+/// clock: the stream's can no longer be read, and the next one's says nothing of it.
+fn take_back(audio: &mut AudioLoop) {
     let queue = &mut audio.queue;
     queue.device = queue.device.stopped();
     queue.written = queue.played;
@@ -204,7 +202,7 @@ fn take_back(audio: &mut AudioLoop, clocked: bool) {
     for run in &mut audio.sources {
         run.store.discarded(played, true);
     }
-    audio.fire(clocked, Instant::now());
+    audio.fire(false, Instant::now());
     audio.stream = Stream::Closed;
 }
 

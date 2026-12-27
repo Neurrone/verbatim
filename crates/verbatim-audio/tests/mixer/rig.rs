@@ -25,7 +25,8 @@ use crate::sounds::{assert_frames, level};
 /// follow. A source may then hold 80 frames unplayed.
 pub(super) const PCM: PcmFormat = PcmFormat::mono(NonZeroU32::new(1_000).unwrap());
 
-/// The device's queue, in frames.
+/// The device's queue, in frames, where the test gives a device changed over to no
+/// other.
 const BUFFER: NonZeroU32 = NonZeroU32::new(10).unwrap();
 
 pub(super) const WAIT: Duration = Duration::from_secs(5);
@@ -67,6 +68,8 @@ pub(super) enum Noise {
 #[derive(Default)]
 pub(super) struct DeviceState {
     pub(super) queued: u32,
+    /// How many frames the open stream's buffer holds.
+    buffer: u32,
     /// Every frame the mixer has written, in order.
     pub(super) written: Vec<f32>,
     pub(super) stops: u32,
@@ -138,6 +141,8 @@ pub(super) struct ManualDevice {
     pub(super) noise_again: Option<Duration>,
     /// The device has no clock, as the silent device has none.
     pub(super) clockless: bool,
+    /// The buffer of the next device changed over to, where it is not [`BUFFER`].
+    pub(super) changed_buffer: Option<NonZeroU32>,
     /// Why the next opens fail, in order.
     pub(super) open_failures: Arc<Mutex<VecDeque<&'static str>>>,
     /// The audio thread's allocations and frees, as counted at its last
@@ -219,7 +224,7 @@ impl ManualDevice {
     }
 
     /// Counts an open that begins as `count` does, and stands until it may return.
-    fn begin_open(&self, count: impl FnOnce(&mut DeviceState)) -> Result<NonZeroU32, AudioError> {
+    fn begin_open(&self, count: impl FnOnce(&mut DeviceState)) -> Result<(), AudioError> {
         {
             let (state, condvar) = &*self.state;
             let mut state = state.lock().unwrap();
@@ -233,7 +238,7 @@ impl ManualDevice {
         }
         match self.open_failures.lock().unwrap().pop_front() {
             Some(why) => Err(AudioError::Device(why.to_owned())),
-            None => Ok(BUFFER),
+            None => Ok(()),
         }
     }
 
@@ -416,7 +421,9 @@ impl AudioDevice for ManualDevice {
             state.queued = 0;
             state.stream = Stream::Stopped;
             state.opens += 1;
-        })
+        })?;
+        self.state.0.lock().unwrap().buffer = BUFFER.get();
+        Ok(BUFFER)
     }
 
     /// The old stream plays on, by [`play`](Self::play), until the open returns.
@@ -433,11 +440,13 @@ impl AudioDevice for ManualDevice {
             Arc::clone(&old)
         };
         *self.notices.0.lock().unwrap() = vec![stays];
-        let buffer = opened?;
+        opened?;
+        let buffer = self.changed_buffer.unwrap_or(BUFFER);
         let was = std::mem::replace(&mut *self.last_open.lock().unwrap(), last);
         let failed = self.fail.swap(false, Ordering::SeqCst) || old.lost(was);
         let mut state = self.state.0.lock().unwrap();
         state.stream = Stream::Stopped;
+        state.buffer = buffer.get();
         let queued = std::mem::take(&mut state.queued);
         let unplayed = (!failed).then_some(queued);
         Ok(ChangedOver { buffer, unplayed })
@@ -451,6 +460,7 @@ impl AudioDevice for ManualDevice {
         Ok(self.state.0.lock().unwrap().queued)
     }
 
+    /// Refuses more than the buffer has room for, as Windows does.
     fn write(&mut self, samples: &[f32]) -> Result<(), AudioError> {
         self.count_allocations();
         if self.fail_write.swap(false, Ordering::SeqCst) {
@@ -458,7 +468,11 @@ impl AudioDevice for ManualDevice {
         }
         let (state, condvar) = &*self.state;
         let mut state = state.lock().unwrap();
-        state.queued += u32::try_from(samples.len()).unwrap();
+        let queued = state.queued + u32::try_from(samples.len()).unwrap();
+        if queued > state.buffer {
+            return Err(AudioError::Device("the buffer is too small".to_owned()));
+        }
+        state.queued = queued;
         state.written.extend_from_slice(samples);
         // For `wait_written`, which waits on the same condition variable.
         condvar.notify_all();

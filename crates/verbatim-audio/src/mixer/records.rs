@@ -45,8 +45,8 @@ pub(crate) enum Record {
     Room(RoomNumber),
     /// Another output device is to be played on.
     Device(DeviceChoice),
-    /// How long the device is kept awake from here on. A time that runs keeps its
-    /// end, as NVDA's does (`nvda/source/nvwave.py` 364 to 368).
+    /// How long the device is kept awake once it has nothing left to play. A time that
+    /// runs keeps its end, as NVDA's does (`nvda/source/nvwave.py` 364 to 368).
     Awake(Duration),
 }
 

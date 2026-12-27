@@ -3,12 +3,15 @@
 //! paused, lost, and never opened.
 
 use std::collections::BTreeSet;
+use std::num::NonZeroU32;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use verbatim_audio::{AudioDevice as _, DeviceOpened, NotPushed, OpenedOn, Until};
+use verbatim_audio::{
+    AudioDevice as _, ClockReading, DeviceOpened, NotPushed, OpenedOn, Played, Until,
+};
 use verbatim_model::{OutputDevice, UtteranceEnding};
 use verbatim_recording::ids::LogId;
 use verbatim_recording::memory::Memory;
@@ -245,6 +248,13 @@ fn held_in_its_open(opens: bool) -> (Harness, Receiver<DeviceOpened>, Arc<Mutex<
     harness.say(1, 10);
     harness.play(2);
     assert_eq!(harness.next(), started(1));
+    let answered = choice_in_its_open(&mut harness, opens);
+    (harness, answered, heard)
+}
+
+/// [`CHOSEN`] is chosen on `harness`, and its open, which succeeds if it `opens`,
+/// has begun and stands.
+fn choice_in_its_open(harness: &mut Harness, opens: bool) -> Receiver<DeviceOpened> {
     harness.device.settle();
     harness.device.hold_open();
     if !opens {
@@ -253,7 +263,7 @@ fn held_in_its_open(opens: bool) -> (Harness, Receiver<DeviceOpened>, Arc<Mutex<
     let answered = harness.choose(chosen(CHOSEN));
     let begun = |state: &crate::rig::DeviceState| state.changes == 1;
     harness.device.wait_until("the open begins", begun);
-    (harness, answered, heard)
+    answered
 }
 
 /// What the old device plays as the new one opens is heard once, and is on the tap
@@ -278,6 +288,64 @@ fn what_plays_as_the_device_opens_is_heard_once() {
         let (_, awake) = harness.last_wait();
         assert!(awake <= LONG && awake > LONG / 2, "{awake:?}");
     }
+}
+
+/// A part whose first frame the old device plays as the new one opens has started, and
+/// the new one's clock, which says nothing of that frame, is not asked when. Where the
+/// new one does not open, the old one's clock tells.
+#[test]
+fn a_part_first_heard_as_the_device_opens_is_not_timed_by_the_new_ones_clock() {
+    for opens in [true, false] {
+        let device = ManualDevice {
+            clockless: false,
+            ..beside()
+        };
+        let mut harness = harness_awake(device, LONG);
+        harness.say(1, 10);
+        harness.device.wait_written(10, "part 1");
+        let answered = choice_in_its_open(&mut harness, opens);
+        harness.device.play(3);
+        *harness.device.clock.lock().unwrap() = Some(ClockReading {
+            frames: 3,
+            age: Duration::ZERO,
+        });
+        harness.device.let_open();
+        is_answered(&answered, opens);
+        let clocked = Played::Started {
+            generation: part(1),
+            at: (),
+            clocked: true,
+        };
+        let heard = Played::Heard {
+            generation: part(1),
+            at: Some(()),
+        };
+        let expected = if opens {
+            vec![started(1), finished(1)]
+        } else {
+            vec![clocked, heard, finished(1)]
+        };
+        harness.play(7);
+        let told: Vec<_> = expected.iter().map(|_| harness.next()).collect();
+        assert_eq!(told, expected);
+        harness.nothing_more();
+    }
+}
+
+/// The new device's buffer is smaller than the old one's, and is given no more than it
+/// has room for.
+#[test]
+fn the_new_device_is_written_to_by_its_own_buffer() {
+    let device = ManualDevice {
+        changed_buffer: NonZeroU32::new(4),
+        ..beside()
+    };
+    let mut harness = running_on(device);
+    assert_eq!(choose(&mut harness, true), (1, 1, OpenedOn::Chosen));
+    harness.device.settle();
+    assert_eq!(harness.device.written().len(), 14 + 4);
+    the_rest_is_heard(&mut harness);
+    assert_eq!(so_far(&harness), (1, 1, OpenedOn::Chosen));
 }
 
 /// The old device is lost as the new one opens, and cannot say what it still held:
@@ -505,7 +573,7 @@ fn the_recording_says_what_became_of_a_choice() {
     }
 }
 
-/// The awake time changes from what is played next: one that runs keeps its end, and
+/// The awake time changes at once: one that runs keeps its end, and
 /// white noise plays only where a time follows, or runs.
 #[test]
 fn the_awake_time_changes_alone() {

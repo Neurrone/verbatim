@@ -21,8 +21,8 @@
 //! part or a sound, and none is open, or the device asks for another: the default
 //! one has changed and is played on, or the chosen one has returned (`run.rs`,
 //! `should_open`); never at the start, nor while idle but to go on keeping the
-//! device awake. What wants to play has one try: when the open fails, or its
-//! stream does before it has played a frame, all that wanted to play is lost,
+//! device awake or for another device chosen. What wants to play has one try: when
+//! the open fails, or its stream does before it has played a frame, all that wanted to play is lost,
 //! with no mark reached, and what stands in the lanes with it, so that nothing
 //! seems heard that was not and nothing is heard late; the next thing said tries
 //! again. One more try follows by itself, for the device alone, where it is to be
