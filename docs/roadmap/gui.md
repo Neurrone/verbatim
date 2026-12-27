@@ -14,7 +14,7 @@ Waiting for Dickson: the walkthrough of those messages, each with its fields, be
 
 - [ ] Messages between the dialog and Core whose number does not grow with the settings: a setting goes by its name and value. A setting heard at once, such as the rate, is asked for as it changes; the others go together on OK or Apply; Cancel has Core ask for the earlier values again.
 - [ ] A page described as data: its controls, each with its setting, its label and its kind, one of a check box, a choice, a number, a list of check boxes, a text or a button. The dialog builds the controls from it, a synthesizer's own settings among them.
-- [ ] Ready for windows of extensions (Dickson, 2026-12-27): nothing in the description or the messages supposes that a page is Verbatim's. A page and a window each say whose they are, since an installed extension's rules may correct a window made for an extension and never Verbatim's own ([the extension system](../design/extensions.md)); an extension's values are kept apart from Verbatim's settings; and an extension gives a description and is told of answers, with no window calls of its own. The API itself is decided and built with [the extension host](extension-host.md).
+- [ ] Ready for extensions' pages and windows (Dickson, 2026-12-27). An extension can add its own pages to Verbatim's settings dialog, so that users control it where they control everything else, and later show windows of its own. It gives a page's description and is told of answers, with no window calls; it has only the kinds of control Verbatim offers, as intended. So nothing in the description or the messages supposes that a page is Verbatim's: each page and window says whose it is, and an extension's values are kept apart from Verbatim's settings. A page in the settings dialog is part of Verbatim's own window, which no installed extension's rules or hooks change; a window made for an extension may be corrected ([the extension system](../design/extensions.md)). OK, Apply and Cancel never wait for an extension. The API itself is decided and built with [the extension host](extension-host.md).
 - [ ] A check that every setting of the settings file has a control or a stated reason for none, over the list that the check against NVDA uses (`SETTINGS`, `crates/verbatim-settings/src/nvda.rs`).
 - [ ] The pages of the settings Verbatim has today, together with a control of every kind.
 - [ ] Changing the synthesizer while one runs, from the Select Synthesizer dialog, with the message box when it does not start.
@@ -50,7 +50,7 @@ Waiting for Dickson: the walkthrough of those messages, each with its fields, be
 ## Verification
 
 - Scenarios: a page with a control of every kind by the keyboard, then OK, Apply and Cancel; choosing a synthesizer, and one that does not start; NVDA's own dialog heard beside each.
-- Unit tests: a page built from a description that is not Verbatim's, and a save that fails at each step.
+- Unit tests: a page of another owner in the settings dialog beside Verbatim's, with OK, Apply and Cancel, and its owner gone or not answering; and a save that fails at each step.
 
 ## Exit
 
