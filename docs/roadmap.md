@@ -2,7 +2,7 @@
 
 The rewrite is the plan: Verbatim is rebuilt on main, and the product before it is kept on the `legacy` branch with a `pre-rewrite` tag. The old product's code is deleted from main; each of its features returns in the piece that owns its area, as a re-add item with its tests from `legacy`. The decisions and their reasons are in [ADR 0007](../books/dev/src/reference/adr/0007-the-rewrite.md) and [the extensions design](design/extensions.md), and every port of NVDA's behaviour follows [the porting guide](porting/readme.md).
 
-Each piece's file under `docs/roadmap/` holds its designs, the decisions waiting for Dickson, its work as checklists, its verification, its exit and its parity as one number. The pieces below run in order, one at a time, with two exceptions: the [speech reducer](roadmap/speech-reducer.md)'s first part, built, came before the rest of the skeleton; and [checks and cleanup](roadmap/logging-tools.md#checks-and-cleanup), the tests, checks and cleanup no feature depends on, are done between pieces or when something needs one. Commands stay in Core. Every piece follows the porting guide, [the state plan](porting/state.md), ADR 0007 and [the testing standard](../books/dev/src/reference/testing.md).
+Each piece's file under `docs/roadmap/`, which the closed skeleton no longer has, holds its designs, the decisions waiting for Dickson, its work as checklists, its verification, its exit and its parity as one number. The pieces below run in order, one at a time, with two exceptions: the [speech reducer](roadmap/speech-reducer.md)'s first part, built, came before the rest of the skeleton; and [checks and cleanup](roadmap/logging-tools.md#checks-and-cleanup), the tests, checks and cleanup no feature depends on, are done between pieces or when something needs one. Commands stay in Core. Every piece follows the porting guide, [the state plan](porting/state.md), ADR 0007 and [the testing standard](../books/dev/src/reference/testing.md).
 
 In an NVDA entry `Legacy: "X"`, and in a "Re-add:" item "Legacy rows:", names the row of [the old product's test coverage table](https://github.com/Neurrone/verbatim/blob/legacy/books/dev/src/reference/test-coverage.md), on the `legacy` branch, whose tests return with it, and "Generated." (or "Local layouts generated") marks a setting or binding that is work of the feature it stands under and lands with the code that reads it, or never where the entry says "covered:" or "not applicable:" ([what a ported item carries](porting/verification.md#what-a-ported-item-carries)); whether a behaviour goes to Core or a built-in extension is in the port list's rulings ([the port list](porting/port-list/readme.md)). A "Re-add:" item brings back a feature of the old product with the tests it names, where a test of the port does not already cover it.
 
@@ -18,7 +18,7 @@ Full web, with every feature of the old product restored, by 2027-01-31.
 
 ### Skeleton
 
-A narrow slice that shows whether the rewrite meets its goals, and the foundation for everything else. It is closed, with the 2-times target missed (Dickson, 2026-12-26): three of its features take 2.6 to 3.3 times NVDA's lines ([the count](../experiments/feature-size/readme.md)).
+A narrow slice that shows whether the rewrite meets its goals, and the foundation for everything else. It is closed, with the 2-times target missed (Dickson, 2026-12-26): the code that only one feature uses is 2.6 to 3.3 times NVDA's lines in the three features counted ([the count](../experiments/feature-size/readme.md)).
 
 - Built: the processes and their protocol; Core's queue, records and jobs; the guardian and containment; logging and latency; recordings, dumps and their replay; the scenarios and the real-API matrix; the lints and the porting tools.
 - Built for speech: the focus and the caret keys, NVDA's `gainFocus` and `caret_moveByLine` among them; the common reads; text read with its controls and formatting, of which only the text is spoken so far; and the changes of a focused classic control.
@@ -433,7 +433,6 @@ Each is Dickson's, asked before the piece it blocks (Claude, 2026-12-12).
 | Decision | Kind | Blocks |
 |---|---|---|
 | The walkthrough of the protocol's change 11; a long utterance's piece size and OneCore's first activation | A new kind of request; a budget | The speech reducer |
-| The text answer's new shape, with controls and formatting | A new kind of request | The skeleton's text read |
 | The extension API's gaps | Public contracts | The extension host and its built-ins |
 | The wait of a holding call ([the extension host phase](roadmap/extension-host.md), "Waiting for Dickson") | A new kind of waiting request | Core's side of an extension call |
 | The terminal rebuild study's questions | What users hear | Terminals |

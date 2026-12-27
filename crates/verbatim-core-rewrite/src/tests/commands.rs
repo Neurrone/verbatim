@@ -133,7 +133,8 @@ fn edit_field() -> Rig {
 }
 
 /// A plain control focused in two tree view items, MSAA objects as every item
-/// of a `SysTreeView32` is, then an edit field, then a plain control.
+/// of a `SysTreeView32` is, then an edit field, then a plain control. No
+/// recording has a focused tree view item inside another.
 fn in_tree() -> Rig {
     let item = |number| {
         let item = control(number, Role::TreeItem, "SysTreeView32", None);
