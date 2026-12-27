@@ -10,17 +10,19 @@
 //! - **Not held here**: a stretch with no words, which goes to the audio thread
 //!   and to no host; and an utterance said before the log's window, of which some
 //!   parts may be missing.
+//! - **A line that does not read** is found, and never passed over: each message is
+//!   read as one of those its route carries, by name, so that a name or a content
+//!   that changed cannot make the check do less.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::ops::Range;
 
 use serde::Deserialize;
-use serde_json::Value;
+use serde::de::IgnoredAny;
 use verbatim_model::{SpeechMark, TraceId, UtteranceId};
-use verbatim_recording::line::{Kind, Sent, Take};
+use verbatim_recording::line::{Kind, Recorded, Sent, Take};
 use verbatim_speech::hosting::ToHost;
-use verbatim_speech::reducer::{OutputGeneration, Played, ToSpeech};
+use verbatim_speech::reducer::{Control, OutputGeneration, Played, ToSpeech};
 use verbatim_speech::{IndexMark, SpeechItem, SpeechSequence};
 use verbatim_windows_calls::api::route::Route;
 
@@ -234,11 +236,34 @@ impl Said {
     }
 }
 
-/// What the audio thread is told, of what decides which parts are given again.
+/// What Core tells speech, by the names of [`ToSpeech`]: only what is said is read.
 #[derive(Deserialize)]
-enum Control {
-    Lowest(OutputGeneration),
-    Dropped(Range<OutputGeneration>),
+enum Told {
+    Say { sequence: SpeechSequence },
+    ApplySpeech(IgnoredAny),
+    StopAllSpeech,
+    DropStaleSpeech(IgnoredAny),
+}
+
+/// What speech's thread does for a host, by the names of
+/// [`Effect`](verbatim_speech::reducer::Effect).
+#[derive(Deserialize)]
+enum ForHost {
+    Host(IgnoredAny, ToHost),
+    ReadOn(IgnoredAny),
+}
+
+/// What speech's thread does for the audio thread, by the same names.
+#[derive(Deserialize)]
+enum ForAudio {
+    Control(Control),
+    Lane(IgnoredAny),
+}
+
+/// What an "end", "cut" or "failed" line of speech's names.
+#[derive(Deserialize)]
+struct Ended {
+    utterance: UtteranceId,
 }
 
 /// What Core said and the hosts were given of it, as a log is read in its order.
@@ -285,6 +310,8 @@ impl Reading {
             match control {
                 Control::Lowest(lowest) => said.drop_parts(|part| part < *lowest),
                 Control::Dropped(range) => said.drop_parts(|part| range.contains(&part)),
+                // It drops nothing.
+                Control::Pause(_) => {}
             }
         }
     }
@@ -307,77 +334,107 @@ impl Reading {
         self.found.extend(heard.then(|| said.heard()).flatten());
         said.next = Next::Nowhere;
     }
+
+    /// `item` was handed on by `route`, in a log that lacks lines where `windowed`.
+    fn sent(&mut self, route: Route, item: &str, windowed: bool) -> Result<(), serde_json::Error> {
+        if route == Route::ToSpeech {
+            match serde_json::from_str(item)? {
+                Told::Say { sequence } => self.say(sequence),
+                Told::ApplySpeech(IgnoredAny)
+                | Told::StopAllSpeech
+                | Told::DropStaleSpeech(IgnoredAny) => {}
+            }
+        } else if route == Route::SpeechToHost {
+            match serde_json::from_str(item)? {
+                ForHost::Host(
+                    IgnoredAny,
+                    ToHost::Speak {
+                        generation,
+                        sequence,
+                    },
+                ) => self.give(generation, &sequence, windowed),
+                ForHost::Host(IgnoredAny, ToHost::Cancel(_) | ToHost::SetSetting { .. })
+                | ForHost::ReadOn(IgnoredAny) => {}
+            }
+        } else if route == Route::SpeechToAudio {
+            match serde_json::from_str(item)? {
+                ForAudio::Control(control) => self.control(&control),
+                ForAudio::Lane(IgnoredAny) => {}
+            }
+        }
+        Ok(())
+    }
+
+    /// Speech wrote `speech` of what it did.
+    fn observed(&mut self, speech: &Recorded) -> Result<(), serde_json::Error> {
+        if ["end", "cut", "failed"].contains(&&*speech.what) {
+            let ended: Ended = serde_json::from_str(speech.item.text())?;
+            self.ended(ended.utterance, speech.what == "end");
+        }
+        Ok(())
+    }
 }
 
-/// Each way in which what the hosts were given is not what Core said.
+/// Each way in which what the hosts were given is not what Core said, and each line
+/// this reads whose content does not read as what it names.
 pub(super) fn unlike(process: &Process) -> Vec<String> {
     let mut reading = Reading::default();
     let window = process.window_start();
-    let lines = process.lines.iter().skip(window.unwrap_or_default());
-    for line in lines {
-        if let Kind::Send(Sent::Hand { route, item }) = &line.kind {
-            let sent = || serde_json::from_str::<Value>(item.text()).unwrap_or_default();
-            if *route == Route::ToSpeech {
-                let sequence = sent()
-                    .pointer("/Say/sequence")
-                    .map(Deserialize::deserialize);
-                if let Some(Ok(sequence)) = sequence {
-                    reading.say(sequence);
-                }
-            } else if *route == Route::SpeechToHost {
-                if let Some(Ok(ToHost::Speak {
-                    generation,
-                    sequence,
-                })) = sent().pointer("/Host/1").map(ToHost::deserialize)
-                {
-                    reading.give(generation, &sequence, window.is_some());
-                }
-            } else if *route == Route::SpeechToAudio
-                // A record, and a pause, drop nothing.
-                && let Some(Ok(control)) = sent().get("Control").map(Control::deserialize)
-            {
-                reading.control(&control);
-            }
+    let lines = process.numbers.iter().zip(&process.lines);
+    for (number, line) in lines.skip(window.unwrap_or_default()) {
+        let (number, read) = if let Kind::Send(Sent::Hand { route, item }) = &line.kind {
+            let read = reading.sent(*route, item.text(), window.is_some());
+            (*number, read)
         } else if let Kind::Take(Take::Line(sent)) = &line.kind {
-            if let Some((generation, fate)) = done(process, sent.get()) {
-                reading.done(generation, fate);
-            }
-        } else if let Kind::Speech(speech) = &line.kind
-            && ["end", "cut", "failed"].contains(&&*speech.what)
-        {
-            let ended: Value = serde_json::from_str(speech.item.text()).unwrap_or_default();
-            if let Some(Ok(id)) = ended.get("utterance").map(UtteranceId::deserialize) {
-                reading.ended(id, speech.what == "end");
-            }
+            let done = done(process, sent.get()).map(|done| {
+                if let Some((generation, fate)) = done {
+                    reading.done(generation, fate);
+                }
+            });
+            (sent.get(), done)
+        } else if let Kind::Speech(speech) = &line.kind {
+            (*number, reading.observed(speech))
+        } else {
+            continue;
+        };
+        if let Err(error) = read {
+            reading.found.push(format!(
+                "line {number} does not read as what it names: {error}"
+            ));
         }
     }
     reading.found
 }
 
 /// What became of a part, where the line numbered `sent` says that the audio
-/// thread reached a mark of it or its end.
-fn done(process: &Process, sent: u64) -> Option<(OutputGeneration, Fate)> {
-    let line = process.lines.get(process.place(sent)?)?;
-    let Kind::Send(Sent::Hand {
+/// thread reached a mark of it or its end. None for a line the log's window cut
+/// off, which the loader refuses where the log lacks none.
+fn done(
+    process: &Process,
+    sent: u64,
+) -> Result<Option<(OutputGeneration, Fate)>, serde_json::Error> {
+    let line = process.place(sent).and_then(|at| process.lines.get(at));
+    let Some(Kind::Send(Sent::Hand {
         route: Route::SpeechInbox,
         item,
-    }) = &line.kind
+    })) = line.map(|line| &line.kind)
     else {
-        return None;
+        return Ok(None);
     };
-    let ToSpeech::Played(played) = serde_json::from_str(item.text()).ok()? else {
-        return None;
+    let ToSpeech::Played(played) = serde_json::from_str(item.text())? else {
+        return Ok(None);
     };
-    if let Played::Mark {
-        generation, mark, ..
-    } = played
-    {
-        Some((generation, Fate::Given(Some(mark))))
-    } else if let Played::Finished { generation, .. } = played {
-        Some((generation, Fate::Played))
-    } else {
-        None
-    }
+    Ok(match played {
+        Played::Mark {
+            generation, mark, ..
+        } => Some((generation, Fate::Given(Some(mark)))),
+        Played::Finished { generation, .. } => Some((generation, Fate::Played)),
+        Played::Started { .. }
+        | Played::Heard { .. }
+        | Played::Room(_)
+        | Played::SoundEnded(_)
+        | Played::Lost { .. } => None,
+    })
 }
 
 #[cfg(test)]

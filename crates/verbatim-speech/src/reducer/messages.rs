@@ -328,7 +328,7 @@ pub enum Record {
 }
 
 /// A control the audio thread reads at each pass.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Control {
     /// Every part below this one is dropped.
     Lowest(OutputGeneration),

@@ -3,7 +3,7 @@
 
 use std::num::NonZeroU32;
 
-use serde_json::json;
+use serde_json::{Value, json};
 use verbatim_protocol::peer::Time;
 use verbatim_recording::ids::LogId;
 use verbatim_recording::line::Recorded;
@@ -30,8 +30,12 @@ enum Step {
     Played(u32),
     /// This utterance was heard to its end.
     Heard(u64),
+    /// This was handed on by this route, and taken.
+    Handed(Route, &'static str),
+    /// Speech wrote this of what it did, with this content.
+    Wrote(&'static str, &'static str),
 }
-use Step::{Dropped, Given, Heard, Lowest, Played as Done, Reached, Said as Says};
+use Step::{Dropped, Given, Handed, Heard, Lowest, Played as Done, Reached, Said as Says, Wrote};
 
 const MARK: SpeechItem = SpeechItem::Mark(IndexMark::Speech(SpeechMark(7)));
 const SOUND: SpeechItem = SpeechItem::Mark(IndexMark::Sound(0));
@@ -67,6 +71,11 @@ fn items() -> Vec<SpeechItem> {
 
 /// What is found of a log whose lines are `steps`.
 fn found(steps: &[Step]) -> Vec<String> {
+    unlike(&log(steps))
+}
+
+/// A log whose lines are `steps`.
+fn log(steps: &[Step]) -> Process {
     let memory = Memory::start(LogId::Core {
         pid: NonZeroU32::MIN,
         generation: NonZeroU32::MIN,
@@ -111,9 +120,19 @@ fn found(steps: &[Step]) -> Vec<String> {
             }),
             Heard(id) => Carrier::<carrier::Speech>::of(recorder)
                 .observe(|| Recorded::of("end", &json!({"utterance": id})).map(Observed::Speech)),
+            Handed(route, item) => {
+                let item: Value = serde_json::from_str(item).unwrap();
+                let sent = recorder.send(route, item);
+                recorder.take(sent);
+            }
+            Wrote(what, item) => {
+                let item: Value = serde_json::from_str(item).unwrap();
+                Carrier::<carrier::Speech>::of(recorder)
+                    .observe(|| Recorded::of(what, &item).map(Observed::Speech));
+            }
         }
     }
-    unlike(&Process::of(memory.log().unwrap()))
+    Process::of(memory.log().unwrap())
 }
 
 /// An utterance is given whole, in one part or cut anywhere in its texts, its
@@ -280,4 +299,72 @@ fn what_was_given_otherwise_is_found() {
             "{at}, {what}: {found:?}"
         );
     }
+}
+
+/// A line whose name or content the check does not know is found, by its number,
+/// whichever of the messages it reads the line holds.
+#[test]
+fn a_line_that_does_not_read_is_found() {
+    let wrong = [
+        Handed(Route::ToSpeech, r#"{"Say": {"utterance": {}}}"#),
+        Handed(Route::ToSpeech, r#"{"Speak": 1}"#),
+        Handed(Route::SpeechToHost, r#"{"Host": [1, {"Speak": {}}]}"#),
+        Handed(Route::SpeechToHost, r#"{"Host": [1, {"Utter": {}}]}"#),
+        Handed(Route::SpeechToHost, r#"{"ToHost": [1, {"Cancel": 1}]}"#),
+        Handed(Route::SpeechToAudio, r#"{"Control": {"Lowest": "one"}}"#),
+        Handed(Route::SpeechToAudio, r#"{"Control": {"Least": 1}}"#),
+        Handed(Route::SpeechToAudio, r#"{"Controls": {"Lowest": 1}}"#),
+        Handed(Route::SpeechInbox, r#"{"Played": {"Mark": {"mark": 1}}}"#),
+        Handed(Route::SpeechInbox, r#"{"Played": {"Reached": {}}}"#),
+        Handed(Route::SpeechInbox, r#"{"Playing": {}}"#),
+        Wrote("end", r#"{"id": 1}"#),
+        Wrote("cut", r#"{"utterance": "one"}"#),
+        Wrote("failed", "null"),
+    ];
+    let mut missed = Vec::new();
+    for step in wrong {
+        let (Handed(_, item) | Wrote(_, item)) = step else {
+            unreachable!("each is one of these");
+        };
+        let item: Value = serde_json::from_str(item).unwrap();
+        let process = log(&[step]);
+        let at = process.lines.iter().position(|line| {
+            let text = match &line.kind {
+                Kind::Send(Sent::Hand { item, .. }) => item.text(),
+                Kind::Speech(speech) => speech.item.text(),
+                _ => return false,
+            };
+            serde_json::from_str::<Value>(text).unwrap() == item
+        });
+        let line = format!("line {} does not read", process.numbers[at.unwrap()]);
+        let found = unlike(&process);
+        if !matches!(found.as_slice(), [only] if only.starts_with(&line)) {
+            missed.push(format!("{item}: {found:?}"));
+        }
+    }
+    assert_eq!(missed, Vec::<String>::new());
+}
+
+/// A message the check has no use for is passed over by its name.
+#[test]
+fn a_message_of_no_use_here_is_passed_over() {
+    let steps = [
+        Handed(Route::ToSpeech, r#"{"ApplySpeech": {"request": 1}}"#),
+        Handed(Route::ToSpeech, r#""StopAllSpeech""#),
+        Handed(Route::ToSpeech, r#"{"DropStaleSpeech": [1]}"#),
+        Handed(Route::SpeechToHost, r#"{"Host": [1, {"Cancel": 1}]}"#),
+        Handed(Route::SpeechToHost, r#"{"ReadOn": 1}"#),
+        Handed(Route::SpeechToAudio, r#"{"Control": {"Pause": true}}"#),
+        Handed(
+            Route::SpeechToAudio,
+            r#"{"Lane": {"Register": {"generation": 1}}}"#,
+        ),
+        Handed(Route::SpeechInbox, r#""Quitting""#),
+        Handed(
+            Route::SpeechInbox,
+            r#"{"Played": {"Lost": {"through": 1}}}"#,
+        ),
+        Wrote("paused", r#"{"paused": true}"#),
+    ];
+    assert_eq!(found(&steps), Vec::<String>::new());
 }
