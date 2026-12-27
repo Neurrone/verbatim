@@ -21,6 +21,14 @@ Verbatim's Exit, in the rewrite's exit-only menu as in the old app's, cuts speec
 
 **Pending** (Claude, 2026-12-10).
 
+### A file dialog of the reader's own
+
+While NVDA's add-on store asks for a file, quitting and opening the settings are refused as for a message box, since that dialog is counted as one (`gui/addonStoreGui/controls/storeDialog.py` 446 to 455; `displayDialogAsModal`, `gui/message.py` 78). Its log viewer's Save As is not counted, and refuses nothing (`gui/logViewer.py` 94).
+
+Verbatim counts every file dialog of its own, so one rule holds for all.
+
+**Approved**.
+
 ### The error sound
 
 NVDA plays its error sound for a logged error only in its test versions: `playErrorSound` defaults to "only in test versions" (`config/configSpec.py` 373), and `shouldPlayErrorSound` then returns `buildVersion.isTestVersion` (`logHandler.py` 185 to 203), so a release plays nothing.
