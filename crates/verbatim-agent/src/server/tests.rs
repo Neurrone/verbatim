@@ -153,22 +153,23 @@ fn the_runner_s_load_is_read_over_the_wire() {
 #[test]
 fn hello_version_mismatch_is_refused() {
     let addr = start_agent(r"\\.\pipe\verbatim-agent-test-unused-b");
-    let mut client = TestClient::connect(addr);
-    let frame = client.request(Request::Hello {
-        protocol_version: AGENT_PROTOCOL_VERSION + 1,
-    });
-    assert_eq!(
-        frame,
-        Frame::Error {
-            to: 1,
-            message: format!(
-                "agent speaks protocol version {AGENT_PROTOCOL_VERSION}, \
-                     client offered {}",
-                AGENT_PROTOCOL_VERSION + 1
-            ),
-        }
-    );
-    client.assert_closed();
+    for offered in [AGENT_PROTOCOL_VERSION - 1, AGENT_PROTOCOL_VERSION + 1] {
+        let mut client = TestClient::connect(addr);
+        let frame = client.request(Request::Hello {
+            protocol_version: offered,
+        });
+        assert_eq!(
+            frame,
+            Frame::Error {
+                to: 1,
+                message: format!(
+                    "agent speaks protocol version {AGENT_PROTOCOL_VERSION}, \
+                     client offered {offered}"
+                ),
+            }
+        );
+        client.assert_closed();
+    }
 }
 
 #[test]
