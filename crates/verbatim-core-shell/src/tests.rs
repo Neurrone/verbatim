@@ -9,8 +9,8 @@ use verbatim_core_rewrite::Exit;
 use verbatim_core_rewrite::commands::hook_gestures;
 use verbatim_core_rewrite::commands::{Refused, Resolved};
 use verbatim_core_rewrite::{
-    ChildKind, DumpAnswer, Effect, FocusWindowRead, Idleness, InUse, Input, Integrity, KeySpeech,
-    LaunchTicket, Peer, Press, Reducer, ReducerStart, Reply, StartWindow, ToChild, WindowRead, sim,
+    ChildKind, DumpAnswer, Effect, Idleness, Input, Integrity, KeySpeech, LaunchTicket, Peer,
+    Press, Reducer, ReducerStart, Reply, ToChild, sim,
 };
 use verbatim_core_shell_logic::act::Acted;
 use verbatim_core_shell_logic::child::FromChild;
@@ -18,7 +18,7 @@ use verbatim_core_shell_logic::inbox::{Item, LaunchedChild, Parts, Read, Waking}
 use verbatim_core_shell_logic::outside::{Defect, NotOpen, Outside, Told};
 use verbatim_core_shell_logic::recording::{Answered, Recording};
 use verbatim_core_shell_logic::start::Ignored;
-use verbatim_core_shell_logic::{ExitRead, RunOpened};
+use verbatim_core_shell_logic::{Composing, ExitRead};
 use verbatim_input::{
     Act, DecisionConfig, HoldPermit, HookTable, HookedKey, KeyEvent, KeyInput, KeySource,
     RaisedGesture, TableGeneration, TestMachine,
@@ -43,8 +43,10 @@ use verbatim_speech::reducer::Say;
 use verbatim_speech::{EventSound, Renderer};
 use verbatim_test_log::{Line, logged};
 use verbatim_windows_calls::api::carrier::AfterTurns;
+use verbatim_windows_calls::api::desk::{Desk, NO_PROCESS, Process};
 use verbatim_windows_calls::api::{
-    Hands, LiveTurns, MenuAt, MenuPosted, Opened, Sends, Stamp, Stamped, TestFault, Turn, Untaken,
+    Hands, LiveTurns, MenuAt, MenuPosted, Opened, Recorded, Sends, Stamp, Stamped, TestFault, Turn,
+    Untaken,
 };
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
@@ -307,10 +309,12 @@ impl Parts for Rigged {
 /// Core's children and Windows as the gap test meets them: each launch
 /// answered as Core next wakes, a ping or a `Barrier` answered by itself so,
 /// each other request noted for the test to answer, and each published view
-/// stored through the hook's own publisher.
+/// stored through the hook's own publisher. It stands for the real shell in
+/// `a_caret_key_in_an_edit_field_core_committed_is_held` alone, since that one's
+/// children are readers of applications on the desktop, in processes of their own.
 struct Commits {
     publisher: ViewPublisher,
-    windows: Unfronted,
+    windows: Reads,
     ignored: Ignored<()>,
     acts: Acts,
     renderer: Renderer,
@@ -322,49 +326,24 @@ struct Commits {
     asked: Vec<(PeerGeneration, RequestNumber)>,
 }
 
+/// Core's reads over a scripted desktop.
+type Reads = Composing<Recorded<Desk>>;
+
 /// Windows with the window in front gone, so that the foreground object is
-/// the focus's outermost entry, with no window hung, and with Core's own
-/// program found gone as the Core rig's shell finds it.
-struct Unfronted;
-
-impl crate::windows::Windows for Unfronted {
-    type Miss = Infallible;
-
-    fn hung(&mut self, _: WindowHandle) -> Result<bool, Infallible> {
-        Ok(false)
-    }
-
-    fn in_use(&mut self) -> Result<Option<InUse>, Infallible> {
-        Ok(None)
-    }
-
-    fn event_window(
-        &mut self,
-        _: WindowHandle,
-        _: &dyn Fn(Pid) -> bool,
-    ) -> Result<WindowRead, Infallible> {
-        panic!("only the window in front is asked for")
-    }
-
-    fn focus_window(&mut self, _: StartWindow) -> Result<FocusWindowRead, Infallible> {
-        Ok(FocusWindowRead::Gone)
-    }
-
-    fn foreground_window(&mut self) -> Result<Option<WindowHandle>, Infallible> {
-        panic!("only the focus's window is asked for")
-    }
-
-    fn open_run(&mut self, run: ProcessRun) -> Result<RunOpened, Infallible> {
-        Ok(if run == OWN {
-            RunOpened::Gone
-        } else {
-            RunOpened::Running(Some(CORES_LEVEL))
-        })
-    }
-
-    fn exit_code(&mut self, _: Pid) -> Result<ExitRead, Infallible> {
-        panic!("no child exits")
-    }
+/// the focus's outermost entry, with Core's own program gone, as the Core rig's
+/// shell finds it, and the application running at Core's level.
+fn unfronted() -> Reads {
+    let front = WindowHandle::of::<1>();
+    let application = Process {
+        integrity: Some(CORES_LEVEL),
+        ..Process::runs(fixtures::RUN.created)
+    };
+    let desk = Desk::new()
+        .in_front(Some(front))
+        .gone(front)
+        .running(OWN.pid, Process::refused(NO_PROCESS))
+        .running(fixtures::RUN.pid, application);
+    Composing::new(Recorded::new(desk, unrecorded()))
 }
 
 /// What the test's Core reaches: nothing but its children and the hook's
@@ -372,7 +351,7 @@ impl crate::windows::Windows for Unfronted {
 impl Outside for Commits {
     type Parts = Rigged;
     type Miss = Infallible;
-    type Windows = Unfronted;
+    type Windows = Reads;
     type Process = ();
     type Acts = Acts;
     type Copying = ();
@@ -405,7 +384,7 @@ impl Outside for Commits {
         apply(self)
     }
 
-    fn windows(&mut self) -> (&mut Unfronted, &Ignored<()>) {
+    fn windows(&mut self) -> (&mut Reads, &Ignored<()>) {
         (&mut self.windows, &self.ignored)
     }
 
@@ -619,7 +598,7 @@ fn a_caret_key_in_an_edit_field_core_committed_is_held() {
     let (writer, reader) = ForegroundView::new();
     let mut world = Commits {
         publisher: writer,
-        windows: Unfronted,
+        windows: unfronted(),
         ignored: Ignored::none(),
         renderer: Renderer::builtin(),
         acts: Acts::new(verbatim_live::core_shell::Shell, unrecorded()),

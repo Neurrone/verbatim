@@ -32,6 +32,8 @@
 
 mod call;
 pub mod carrier;
+#[cfg(feature = "test-support")]
+pub mod desk;
 mod ends;
 mod gate;
 mod replay;

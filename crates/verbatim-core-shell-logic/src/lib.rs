@@ -8,8 +8,8 @@
 //! local call that sends no application a message, so a hung application cannot
 //! hold Core's thread. A ghost window, which Windows shows in place of a hung
 //! one and which belongs to another process, is judged as the hung window it
-//! stands for. Tests replace the reads, as a reader's tests replace its judge
-//! of a hung window.
+//! stands for. Tests run the same rules over a scripted desktop
+//! (`verbatim_windows_calls::api::desk`).
 //!
 //! Tier: logic: it depends on no Windows crate, so the replay (`verbatim-scenario-replay`) runs the same rules over a recording's answers that Core's shell runs over Windows'. It runs on Core's thread. Start reading at `serve`.
 //!

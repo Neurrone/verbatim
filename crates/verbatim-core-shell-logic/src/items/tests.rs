@@ -4,14 +4,13 @@
 use std::convert::Infallible;
 
 use verbatim_core_rewrite::{
-    ChildKind, DumpAnswer, FocusWindowRead, Idleness, InUse, Input, LaunchTicket, Leaving, Reply,
-    StartWindow, ToChild, WindowRead,
+    ChildKind, DumpAnswer, Idleness, Input, LaunchTicket, Leaving, Reply, ToChild,
 };
 use verbatim_input::FromHook;
 use verbatim_input::{HookTable, TableGeneration};
 use verbatim_model::stroke::{SentTransition, Stroke};
 use verbatim_model::synth::SynthRequest;
-use verbatim_model::{HookForeground, Pid, TraceId, UtteranceId, WindowHandle};
+use verbatim_model::{HookForeground, Pid, ThreadId, TraceId, UtteranceId, WindowHandle};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::recording::ToGuardian;
 use verbatim_protocol::peer::{PeerGeneration, ProcessRun, RequestNumber};
@@ -19,8 +18,10 @@ use verbatim_recording::recorder::testing::by;
 use verbatim_recording::recorder::unrecorded;
 use verbatim_speech::reducer::Say;
 use verbatim_speech::{EventSound, Renderer};
+use verbatim_windows_calls::api::desk::{Desk, Process, Window};
 use verbatim_windows_calls::api::{
     Hands, Injected, MenuAt, MenuPosted, Misses, Recorded, Sends, ShellApi, Signalled, TestFault,
+    WindowOwner,
 };
 use verbatim_windows_calls::json::Body;
 use verbatim_windows_calls::utf16::Utf16;
@@ -32,7 +33,7 @@ use crate::outside::{Defect, NotOpen, Outside, Told};
 use crate::recording::{Answered, Recording};
 use crate::serve::{Lost, Steps, Taken};
 use crate::start::Ignored;
-use crate::{ExitRead, RunOpened, Windows};
+use crate::{Composing, ExitRead};
 use verbatim_core_rewrite::Exit;
 
 #[derive(Debug)]
@@ -47,12 +48,11 @@ impl Parts for Noted {
 }
 
 /// An outside whose one closing child is process 4, its code read as `code`,
-/// whose windows are all `hung` or none, and whose children's pipes are all
+/// whose window [`WINDOW`] is not hung, and whose children's pipes are all
 /// `open` or none.
 pub(crate) struct Noting {
     code: ExitRead,
     closing: bool,
-    pub(crate) hung: bool,
     pub(crate) open: bool,
     pub(crate) ready: Option<Utf16>,
     pub(crate) recording: Recording<(), ()>,
@@ -62,7 +62,7 @@ pub(crate) struct Noting {
     /// The gain of each sound played or said, in order.
     pub(crate) gains: Vec<f64>,
     seen: Seen,
-    windows: Codes,
+    windows: Reads,
     acts: Recorded<Acts>,
 }
 
@@ -78,10 +78,47 @@ pub(crate) enum Given {
 /// What an outside was asked, in order.
 type Seen = std::rc::Rc<std::cell::RefCell<Vec<String>>>;
 
-pub(crate) struct Codes {
-    code: ExitRead,
-    hung: bool,
-    seen: Seen,
+/// Core's reads over a scripted desktop.
+type Reads = Composing<Recorded<Desk>>;
+
+/// The window a test's request is on.
+pub(crate) const WINDOW: WindowHandle = WindowHandle::of::<7>();
+
+/// A desktop of [`WINDOW`], hung or not, and of the closing child, its code read
+/// as `code`, whose opening is noted in `seen`; Core's own program is refused.
+fn desk(code: ExitRead, hung: bool, seen: &Seen) -> Reads {
+    let owner = WindowOwner {
+        thread: ThreadId::new(5).expect("not zero"),
+        process: RUN.pid,
+    };
+    let window = Window {
+        hung,
+        ..Window::top("Notepad", owner, WINDOW)
+    };
+    let runs = Process::runs(1);
+    let child = match code {
+        ExitRead::Code(code) => Process {
+            exited: true,
+            code: Ok(code),
+            ..runs
+        },
+        ExitRead::Unopened(code) => Process::refused(code),
+        ExitRead::Unread(code) => Process {
+            code: Err(code),
+            ..runs
+        },
+    };
+    let seen = Seen::clone(seen);
+    let desk = Desk::new()
+        .with(WINDOW, window)
+        .running(CHILD, child)
+        .running(RUN.pid, Process::refused(ACCESS_DENIED))
+        .telling_opened(move |pid| {
+            if pid == CHILD {
+                seen.borrow_mut().push(format!("read {}", pid.get()));
+            }
+        });
+    Composing::new(Recorded::new(desk, unrecorded()))
 }
 
 /// Acts that note each, and of which Windows takes one key.
@@ -123,7 +160,6 @@ impl Noting {
         Self {
             code,
             closing,
-            hung: false,
             open: true,
             ready: None,
             recording: Recording::Off,
@@ -131,11 +167,7 @@ impl Noting {
             renderer: Renderer::builtin(),
             given: Given::Singly,
             gains: Vec::new(),
-            windows: Codes {
-                code,
-                hung: false,
-                seen: Seen::clone(&seen),
-            },
+            windows: desk(code, false, &seen),
             acts: Recorded::new(
                 Acts {
                     seen: Seen::clone(&seen),
@@ -144,6 +176,12 @@ impl Noting {
             ),
             seen,
         }
+    }
+
+    /// With [`WINDOW`] hung or not.
+    pub(crate) fn hung(mut self, hung: bool) -> Self {
+        self.windows = desk(self.code, hung, &self.seen);
+        self
     }
 
     fn see(&self, what: impl std::fmt::Debug) {
@@ -171,6 +209,12 @@ pub(crate) fn reducer() -> verbatim_core_rewrite::Reducer {
     )
 }
 
+/// `E_ACCESSDENIED`.
+const ACCESS_DENIED: i32 = 0x8007_0005_u32.cast_signed();
+
+/// The closing child's process.
+const CHILD: Pid = Pid::of::<4>();
+
 const RUN: ProcessRun = ProcessRun {
     pid: Pid::of::<7>(),
     created: 1,
@@ -180,47 +224,10 @@ pub(crate) fn generation() -> PeerGeneration {
     PeerGeneration(verbatim_protocol::peer::fixtures::request(1))
 }
 
-impl Windows for Codes {
-    type Miss = Infallible;
-
-    fn hung(&mut self, _: WindowHandle) -> Result<bool, Infallible> {
-        Ok(self.hung)
-    }
-
-    fn in_use(&mut self) -> Result<Option<InUse>, Infallible> {
-        panic!("no item asks")
-    }
-
-    fn event_window(
-        &mut self,
-        _: WindowHandle,
-        _: &dyn Fn(Pid) -> bool,
-    ) -> Result<WindowRead, Infallible> {
-        panic!("no item asks")
-    }
-
-    fn focus_window(&mut self, _: StartWindow) -> Result<FocusWindowRead, Infallible> {
-        panic!("no item asks")
-    }
-
-    fn foreground_window(&mut self) -> Result<Option<WindowHandle>, Infallible> {
-        panic!("no item asks")
-    }
-
-    fn open_run(&mut self, _: ProcessRun) -> Result<RunOpened, Infallible> {
-        Ok(RunOpened::Refused)
-    }
-
-    fn exit_code(&mut self, pid: Pid) -> Result<ExitRead, Infallible> {
-        self.seen.borrow_mut().push(format!("read {}", pid.get()));
-        Ok(self.code)
-    }
-}
-
 impl Outside for Noting {
     type Parts = Noted;
     type Miss = Infallible;
-    type Windows = Codes;
+    type Windows = Reads;
     type Process = ();
     type Acts = Recorded<Acts>;
     type Copying = ();
@@ -265,8 +272,7 @@ impl Outside for Noting {
         self.ready.clone()
     }
 
-    fn windows(&mut self) -> (&mut Codes, &Ignored<()>) {
-        self.windows.hung = self.hung;
+    fn windows(&mut self) -> (&mut Reads, &Ignored<()>) {
         (&mut self.windows, &self.ignored)
     }
 
@@ -293,7 +299,7 @@ impl Outside for Noting {
     }
 
     fn exiting(&self, _: PeerGeneration) -> Option<Pid> {
-        self.closing.then_some(Pid::of::<4>())
+        self.closing.then_some(CHILD)
     }
 
     fn ended(&mut self, _: PeerGeneration, pid: Pid, read: ExitRead) {

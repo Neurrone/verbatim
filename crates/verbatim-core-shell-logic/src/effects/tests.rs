@@ -2,7 +2,6 @@
 //! asked, in order.
 
 use verbatim_core_rewrite::{Clipboard, Effect, Input, LaunchTicket, Reducer, ToChild, probe};
-use verbatim_model::WindowHandle;
 use verbatim_protocol::peer::fixtures::{TRACE, request};
 use verbatim_protocol::peer::message::{
     Cancel, CancelReason, Handled, HeldView, ToListener, ToUnassignedOutpost,
@@ -13,7 +12,7 @@ use verbatim_windows_calls::json::MAX_BODY_BYTES;
 
 use super::apply;
 use crate::ExitRead;
-use crate::items::tests::{Noting, reducer};
+use crate::items::tests::{Noting, WINDOW, reducer};
 
 /// An outside with nothing exiting, no window hung and each pipe open.
 fn noting() -> Noting {
@@ -41,7 +40,7 @@ fn ping() -> Vec<Effect> {
         trace: TRACE,
     });
     let mut effects = Vec::new();
-    open.send(&mut effects, ping, Some(WindowHandle::of::<7>()));
+    open.send(&mut effects, ping, Some(WINDOW));
     effects.push(Effect::ClosePipe(open));
     effects
 }
@@ -80,8 +79,7 @@ fn too_long_for_a_frame() -> Effect {
 #[test]
 fn a_request_to_a_hung_window_is_refused_unwritten() {
     for hung in [false, true] {
-        let mut outside = noting();
-        outside.hung = hung;
+        let mut outside = noting().hung(hung);
         let (inline, seen) = applied(&mut outside, ping().swap_remove(0));
         if hung {
             assert!(

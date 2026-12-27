@@ -1,10 +1,5 @@
-//! Core's shell's reads composed over a stand-in for Windows' window and
-//! process reads: a desktop of windows and processes that answers each raw
-//! call from its state, as Windows does, so each test names the desktop
-//! and the read it makes of it.
-
-use std::collections::BTreeMap;
-use std::convert::Infallible;
+//! Core's shell's reads composed over a scripted desktop, so each test names the
+//! desktop and the read it makes of it.
 
 use verbatim_core_rewrite::{
     FocusWindowRead, InUse, Input, Integrity, StartWindow, Unopened, WindowRead,
@@ -15,274 +10,29 @@ use verbatim_protocol::peer::end::ChildEnd;
 use verbatim_protocol::peer::fixtures::request;
 use verbatim_protocol::peer::{PeerGeneration, ProcessKey, ProcessRun};
 use verbatim_recording::recorder::unrecorded;
-use verbatim_windows_calls::api::{
-    Ancestor, GuiThreadOf, Misses, ProcessApi, ProcessObjects, Recorded, ThreadWindows,
-    WindowOwner, WindowsApi,
-};
+use verbatim_windows_calls::api::desk::{DESKTOP, Desk, NO_PROCESS, Process, Window};
+use verbatim_windows_calls::api::{Recorded, WindowOwner};
 use verbatim_windows_calls::utf16::Utf16;
 
 use super::{Composing, ExitRead, RunOpened, Windows, check, live};
 
 /// `E_ACCESSDENIED`.
 const ACCESS_DENIED: i32 = 0x8007_0005_u32.cast_signed();
-/// `ERROR_INVALID_PARAMETER` as an `HRESULT`: no process has the id.
-const NO_PROCESS: i32 = 0x8007_0057_u32.cast_signed();
 /// `ERROR_GEN_FAILURE` as an `HRESULT`: a failure that says nothing of
 /// whether the process runs.
 const GEN_FAILURE: i32 = 0x8007_001F_u32.cast_signed();
-
-const DESKTOP: WindowHandle = WindowHandle::of::<0x10>();
 
 fn thread(id: u32) -> ThreadId {
     ThreadId::new(id).unwrap()
 }
 
-/// A window on the stand-in desktop.
-#[derive(Clone, Debug)]
-struct Window {
-    class: &'static str,
-    owner: WindowOwner,
-    root: WindowHandle,
-    root_owner: WindowHandle,
-    /// The ghost Windows shows in its place, when its application is hung.
-    ghost: Option<WindowHandle>,
-    hung: bool,
-}
-
-/// A process on the stand-in desktop.
-#[derive(Clone, Copy, Debug)]
-struct Process {
-    /// `OpenProcess`'s failure, when it fails.
-    refused: Option<i32>,
-    created: u64,
-    exited: bool,
-    code: Result<u32, i32>,
-    integrity: Option<u32>,
-}
-
-/// The stand-in desktop: the windows, the ghosts standing for hung ones,
-/// the window in front, each thread's focus window, and the processes.
-#[derive(Debug, Default)]
-struct Desk {
-    windows: BTreeMap<WindowHandle, Window>,
-    /// Each ghost window and the hung window it stands for.
-    ghosts: BTreeMap<WindowHandle, WindowHandle>,
-    foreground: Option<WindowHandle>,
-    focus: BTreeMap<ThreadId, WindowHandle>,
-    processes: BTreeMap<Pid, Process>,
-}
-
-impl Desk {
-    /// A desktop whose desktop window exists, owned by thread 1 of
-    /// process 1.
-    fn new() -> Self {
-        let mut desk = Self::default();
-        desk.windows.insert(DESKTOP, top("#32769", 1, 1, DESKTOP));
-        desk
-    }
-
-    fn with(mut self, handle: WindowHandle, window: Window) -> Self {
-        self.windows.insert(handle, window);
-        self
-    }
-
-    fn in_front(mut self, window: WindowHandle) -> Self {
-        self.foreground = Some(window);
-        self
-    }
-
-    fn focused(mut self, on: ThreadId, window: WindowHandle) -> Self {
-        self.focus.insert(on, window);
-        self
-    }
-
-    fn ghosted(mut self, ghost: WindowHandle, hung: WindowHandle) -> Self {
-        self.windows.get_mut(&hung).unwrap().ghost = Some(ghost);
-        self.ghosts.insert(ghost, hung);
-        self
-    }
-
-    fn running(mut self, pid: Pid, process: Process) -> Self {
-        self.processes.insert(pid, process);
-        self
-    }
-
-    fn window(&self, window: WindowHandle) -> Option<&Window> {
-        self.windows.get(&window)
-    }
-}
-
 /// A top-level window of class `class`, owned by `thread` of `process`.
 fn top(class: &'static str, thread_id: u32, process: u32, handle: WindowHandle) -> Window {
-    Window {
-        class,
-        owner: WindowOwner {
-            thread: thread(thread_id),
-            process: Pid::try_from(process).expect("a process"),
-        },
-        root: handle,
-        root_owner: handle,
-        ghost: None,
-        hung: false,
-    }
-}
-
-/// A process created at `created` that runs.
-const fn runs(created: u64) -> Process {
-    Process {
-        refused: None,
-        created,
-        exited: false,
-        code: Ok(259),
-        integrity: Some(0x2000),
-    }
-}
-
-impl Misses for Desk {
-    type Miss = Infallible;
-}
-
-impl verbatim_windows_calls::api::Live for Desk {}
-
-impl ProcessObjects for Desk {
-    type Process = Pid;
-}
-
-impl WindowsApi for Desk {
-    fn is_window(&mut self, window: &WindowHandle) -> Result<bool, Infallible> {
-        Ok(self.windows.contains_key(window))
-    }
-
-    fn class_name(&mut self, window: &WindowHandle) -> Result<Result<Utf16, i32>, Infallible> {
-        Ok(Ok(Utf16::from(self.window(*window).unwrap().class)))
-    }
-
-    fn owner(&mut self, window: &WindowHandle) -> Result<Option<WindowOwner>, Infallible> {
-        Ok(self.window(*window).map(|window| window.owner))
-    }
-
-    fn console_host(&mut self, _: &Pid) -> Result<Option<Pid>, Infallible> {
-        // A console host no client's read can name.
-        Ok(None)
-    }
-
-    fn visible(&mut self, _: &WindowHandle) -> Result<bool, Infallible> {
-        Ok(true)
-    }
-
-    fn ex_style(&mut self, _: &WindowHandle) -> Result<Result<u32, i32>, Infallible> {
-        Ok(Ok(0))
-    }
-
-    fn style(&mut self, _: &WindowHandle) -> Result<Result<isize, i32>, Infallible> {
-        Ok(Ok(0x1000_0000))
-    }
-
-    fn control_id(&mut self, _: &WindowHandle) -> Result<i32, Infallible> {
-        Ok(0)
-    }
-
-    fn text(&mut self, _: &WindowHandle) -> Result<Result<Utf16, i32>, Infallible> {
-        Ok(Ok(Utf16::from("")))
-    }
-
-    fn ancestor(
-        &mut self,
-        window: &WindowHandle,
-        which: &Ancestor,
-    ) -> Result<Option<WindowHandle>, Infallible> {
-        Ok(self.window(*window).and_then(|window| match which {
-            Ancestor::Parent => (window.root != DESKTOP).then_some(DESKTOP),
-            Ancestor::Root => Some(window.root),
-            Ancestor::RootOwner => Some(window.root_owner),
-        }))
-    }
-
-    fn previous_window(&mut self, _: &WindowHandle) -> Result<Option<WindowHandle>, Infallible> {
-        Ok(None)
-    }
-
-    fn next_window(&mut self, _: &WindowHandle) -> Result<Option<WindowHandle>, Infallible> {
-        Ok(None)
-    }
-
-    fn top_child(&mut self, _: &WindowHandle) -> Result<Option<WindowHandle>, Infallible> {
-        Ok(None)
-    }
-
-    fn desktop(&mut self) -> Result<Option<WindowHandle>, Infallible> {
-        Ok(Some(DESKTOP))
-    }
-
-    fn foreground(&mut self) -> Result<Option<WindowHandle>, Infallible> {
-        Ok(self.foreground)
-    }
-
-    fn gui_thread(&mut self, of: &GuiThreadOf) -> Result<Option<ThreadWindows>, Infallible> {
-        let on = match of {
-            GuiThreadOf::Of(on) => Some(*on),
-            GuiThreadOf::Foreground => self
-                .foreground
-                .and_then(|front| self.window(front))
-                .map(|front| front.owner.thread),
-        };
-        Ok(on.map(|on| ThreadWindows {
-            active: self.foreground,
-            focus: self.focus.get(&on).copied(),
-            blinking_caret: None,
-        }))
-    }
-
-    fn ghost_of(&mut self, window: &WindowHandle) -> Result<Option<WindowHandle>, Infallible> {
-        Ok(self.window(*window).and_then(|window| window.ghost))
-    }
-
-    fn hung_of_ghost(&mut self, window: &WindowHandle) -> Result<Option<WindowHandle>, Infallible> {
-        Ok(self.ghosts.get(window).copied())
-    }
-
-    fn hung_app(&mut self, window: &WindowHandle) -> Result<bool, Infallible> {
-        Ok(self.window(*window).is_some_and(|window| window.hung))
-    }
-
-    fn input_desktop_opens(&mut self) -> Result<bool, Infallible> {
-        Ok(true)
-    }
-}
-
-impl ProcessApi for Desk {
-    fn open(&mut self, pid: &Pid) -> Result<Result<Pid, i32>, Infallible> {
-        Ok(match self.processes.get(pid) {
-            None => Err(NO_PROCESS),
-            Some(Process {
-                refused: Some(code),
-                ..
-            }) => Err(*code),
-            Some(_) => Ok(*pid),
-        })
-    }
-
-    fn exit_code(&mut self, pid: &Pid) -> Result<Result<u32, i32>, Infallible> {
-        Ok(self.processes[pid].code)
-    }
-
-    fn created(&mut self, pid: &Pid) -> Result<Result<u64, i32>, Infallible> {
-        Ok(Ok(self.processes[pid].created))
-    }
-
-    fn image(&mut self, pid: &Pid) -> Result<Result<Utf16, i32>, Infallible> {
-        Ok(Ok(Utf16::from(
-            format!("C:\\Programs\\App{}.exe", pid.get()).as_str(),
-        )))
-    }
-
-    fn has_exited(&mut self, pid: &Pid) -> Result<Result<bool, i32>, Infallible> {
-        Ok(Ok(self.processes[pid].exited))
-    }
-
-    fn integrity(&mut self, pid: &Pid) -> Result<Option<u32>, Infallible> {
-        Ok(self.processes[pid].integrity)
-    }
+    let owner = WindowOwner {
+        thread: thread(thread_id),
+        process: Pid::try_from(process).expect("a process"),
+    };
+    Window::top(class, owner, handle)
 }
 
 const EDITOR: WindowHandle = WindowHandle::of::<0x100>();
@@ -304,9 +54,9 @@ fn editor_with_dialog() -> Desk {
     Desk::new()
         .with(EDITOR, top("Notepad", 5, 7, EDITOR))
         .with(DIALOG, dialog)
-        .in_front(DIALOG)
+        .in_front(Some(DIALOG))
         .focused(thread(5), DIALOG)
-        .running(Pid::of::<7>(), runs(70))
+        .running(Pid::of::<7>(), Process::runs(70))
 }
 
 /// A hung window is hung whether it is asked of itself or of the ghost
@@ -316,6 +66,7 @@ fn a_ghost_is_judged_hung_as_the_window_it_stands_for() {
     let mut hung = top("Notepad", 5, 7, EDITOR);
     hung.hung = true;
     let desk = Desk::new()
+        .gone(GONE)
         .with(EDITOR, hung)
         .with(GHOST, top("Ghost", 2, 1, GHOST))
         .ghosted(GHOST, EDITOR)
@@ -346,14 +97,12 @@ fn in_use_is_the_front_windows_root_owner_and_the_focus_thread() {
 /// no window in front, nothing is in use.
 #[test]
 fn in_use_with_no_focus_window_is_the_front_windows_thread() {
-    let mut desk = editor_with_dialog();
-    desk.focus.clear();
+    let desk = editor_with_dialog().unfocused(thread(5));
     assert_eq!(
         live(composing(desk).in_use()),
         Some(InUse::new(EDITOR, thread(5)))
     );
-    let mut desk = editor_with_dialog();
-    desk.foreground = None;
+    let desk = editor_with_dialog().in_front(None);
     assert_eq!(live(composing(desk).in_use()), None);
 }
 
@@ -364,7 +113,7 @@ fn a_ghost_in_front_is_in_use_as_its_hung_window() {
         .with(EDITOR, top("Notepad", 5, 7, EDITOR))
         .with(GHOST, top("Ghost", 2, 1, GHOST))
         .ghosted(GHOST, EDITOR)
-        .in_front(GHOST);
+        .in_front(Some(GHOST));
     assert_eq!(
         live(composing(desk).in_use()),
         Some(InUse::new(EDITOR, thread(5)))
@@ -381,7 +130,8 @@ fn a_check_names_the_requests_whose_windows_are_hung() {
     let desk = Desk::new()
         .with(EDITOR, top("Notepad", 5, 7, EDITOR))
         .with(DIALOG, dialog)
-        .in_front(EDITOR);
+        .gone(GONE)
+        .in_front(Some(EDITOR));
     let asked = vec![
         (request(1), EDITOR),
         (request(2), DIALOG),
@@ -414,34 +164,35 @@ fn run(created: u64) -> ProcessRun {
 #[test]
 fn an_opening_tells_each_way_a_run_stands() {
     let open = |process: Option<Process>, created| {
-        let mut desk = Desk::new();
-        if let Some(process) = process {
-            desk = desk.running(Pid::of::<7>(), process);
-        }
+        let process = process.unwrap_or(Process::refused(NO_PROCESS));
+        let desk = Desk::new().running(Pid::of::<7>(), process);
         live(composing(desk).open_run(run(created)))
     };
-    assert_eq!(open(Some(runs(70)), 70), RunOpened::Running(Some(0x2000)));
+    assert_eq!(
+        open(Some(Process::runs(70)), 70),
+        RunOpened::Running(Some(0x2000))
+    );
     let unreadable = Process {
         integrity: None,
-        ..runs(70)
+        ..Process::runs(70)
     };
     assert_eq!(open(Some(unreadable), 70), RunOpened::Running(None));
     // The id is held by a later run.
-    assert_eq!(open(Some(runs(71)), 70), RunOpened::Gone);
+    assert_eq!(open(Some(Process::runs(71)), 70), RunOpened::Gone);
     let exited = Process {
         exited: true,
-        ..runs(70)
+        ..Process::runs(70)
     };
     assert_eq!(open(Some(exited), 70), RunOpened::Gone);
     assert_eq!(open(None, 70), RunOpened::Gone);
     let refused = Process {
         refused: Some(ACCESS_DENIED),
-        ..runs(70)
+        ..Process::runs(70)
     };
     assert_eq!(open(Some(refused), 70), RunOpened::Refused);
     let failed = Process {
         refused: Some(GEN_FAILURE),
-        ..runs(70)
+        ..Process::runs(70)
     };
     assert_eq!(open(Some(failed), 70), RunOpened::Failed(GEN_FAILURE));
 }
@@ -479,16 +230,14 @@ fn an_opening_is_the_reducers_input() {
 #[test]
 fn a_childs_exit_code_is_read_or_its_failure_told() {
     let exit = |process: Option<Process>| {
-        let mut desk = Desk::new();
-        if let Some(process) = process {
-            desk = desk.running(Pid::of::<7>(), process);
-        }
+        let process = process.unwrap_or(Process::refused(NO_PROCESS));
+        let desk = Desk::new().running(Pid::of::<7>(), process);
         live(composing(desk).exit_code(Pid::of::<7>()))
     };
     let exited = Process {
         exited: true,
         code: Ok(3),
-        ..runs(70)
+        ..Process::runs(70)
     };
     assert_eq!(exit(Some(exited)), ExitRead::Code(3));
     assert_eq!(exit(None), ExitRead::Unopened(NO_PROCESS));
@@ -542,7 +291,7 @@ fn the_focus_window_is_the_front_threads_focus_with_its_program() {
 #[test]
 fn the_foreground_start_is_the_front_window() {
     let desk = editor_with_dialog()
-        .in_front(EDITOR)
+        .in_front(Some(EDITOR))
         .focused(thread(5), DIALOG);
     let read = live(composing(desk).focus_window(StartWindow::Foreground));
     let FocusWindowRead::Program { facts, .. } = read else {
@@ -556,7 +305,7 @@ fn the_foreground_start_is_the_front_window() {
 #[test]
 fn the_focus_window_tells_the_desktop_a_ghost_and_a_hung_window() {
     let read = |desk: Desk| live(composing(desk).focus_window(StartWindow::Focus));
-    let desktop = read(Desk::new());
+    let desktop = read(Desk::new().in_front(None));
     assert!(
         matches!(desktop, FocusWindowRead::Desktop(DESKTOP)),
         "{desktop:?}"
@@ -565,7 +314,7 @@ fn the_focus_window_tells_the_desktop_a_ghost_and_a_hung_window() {
         .with(EDITOR, top("Notepad", 5, 7, EDITOR))
         .with(GHOST, top("Ghost", 2, 1, GHOST))
         .ghosted(GHOST, EDITOR)
-        .in_front(GHOST);
+        .in_front(Some(GHOST));
     let ghost = read(ghosted);
     assert!(
         matches!(
@@ -577,8 +326,7 @@ fn the_focus_window_tells_the_desktop_a_ghost_and_a_hung_window() {
         ),
         "{ghost:?}"
     );
-    let mut hung = editor_with_dialog();
-    hung.windows.get_mut(&DIALOG).unwrap().hung = true;
+    let hung = editor_with_dialog().hanging(DIALOG);
     let hung = read(hung);
     assert!(matches!(hung, FocusWindowRead::Hung(DIALOG)), "{hung:?}");
 }
@@ -588,14 +336,13 @@ fn the_focus_window_tells_the_desktop_a_ghost_and_a_hung_window() {
 #[test]
 fn the_focus_window_of_an_ended_program_or_unread_console_host() {
     let read = |desk: Desk| live(composing(desk).focus_window(StartWindow::Focus));
-    let mut ended = editor_with_dialog();
-    ended.processes.clear();
+    let ended = editor_with_dialog().running(Pid::of::<7>(), Process::refused(NO_PROCESS));
     let gone = read(ended);
     assert!(matches!(gone, FocusWindowRead::Gone), "{gone:?}");
     let console = Desk::new()
         .with(EDITOR, top("ConsoleWindowClass", 5, 7, EDITOR))
-        .in_front(EDITOR)
-        .running(Pid::of::<7>(), runs(70));
+        .in_front(Some(EDITOR))
+        .running(Pid::of::<7>(), Process::runs(70));
     let unread = read(console);
     assert!(
         matches!(unread, FocusWindowRead::ConsoleHostUnread(EDITOR)),
@@ -607,7 +354,7 @@ fn the_focus_window_of_an_ended_program_or_unread_console_host() {
 /// or is ignored.
 #[test]
 fn an_event_window_reads_its_facts_and_program_or_its_end() {
-    let mut windows = composing(editor_with_dialog());
+    let mut windows = composing(editor_with_dialog().gone(GONE));
     let none = |_| false;
     let found = live(windows.event_window(DIALOG, &none));
     let WindowRead::Found { facts, program } = found else {
@@ -631,21 +378,20 @@ fn an_event_window_reads_its_facts_and_program_or_its_end() {
 #[test]
 fn an_event_window_hung_or_of_no_program_is_told_so() {
     let none = |_| false;
-    let mut hung = editor_with_dialog();
-    hung.windows.get_mut(&DIALOG).unwrap().hung = true;
+    let hung = editor_with_dialog().hanging(DIALOG);
     let read = live(composing(hung).event_window(DIALOG, &none));
     let WindowRead::Hung { facts, program } = read else {
         panic!("{read:?}");
     };
     assert_eq!(facts.window.handle, DIALOG);
     assert!(matches!(program, ProcessKey::Run(_)), "{program:?}");
-    let mut ended = editor_with_dialog();
-    ended.processes.clear();
+    let ended = editor_with_dialog().running(Pid::of::<7>(), Process::refused(NO_PROCESS));
     let unserved = live(composing(ended).event_window(DIALOG, &none));
     assert!(matches!(unserved, WindowRead::Unserved), "{unserved:?}");
     let console = Desk::new()
         .with(EDITOR, top("ConsoleWindowClass", 5, 7, EDITOR))
-        .running(Pid::of::<7>(), runs(70));
+        .in_front(None)
+        .running(Pid::of::<7>(), Process::runs(70));
     let unread = live(composing(console).event_window(EDITOR, &none));
     assert!(matches!(unread, WindowRead::Unserved), "{unread:?}");
 }
@@ -657,22 +403,22 @@ fn an_event_window_hung_or_of_no_program_is_told_so() {
 fn the_ignored_processes_held_are_those_that_run() {
     use crate::start::Ignored;
     let desk = Desk::new()
-        .running(Pid::of::<7>(), runs(70))
+        .running(Pid::of::<7>(), Process::runs(70))
         .running(
             Pid::of::<8>(),
             Process {
                 exited: true,
-                ..runs(80)
+                ..Process::runs(80)
             },
         )
         .running(
             Pid::of::<9>(),
             Process {
                 refused: Some(ACCESS_DENIED),
-                ..runs(90)
+                ..Process::runs(90)
             },
         )
-        .running(Pid::of::<10>(), runs(100));
+        .running(Pid::of::<10>(), Process::runs(100));
     let mut desk = Recorded::new(desk, unrecorded());
     let Ok(ignored) = Ignored::hold(
         &mut desk,
