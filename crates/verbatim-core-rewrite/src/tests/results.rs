@@ -19,7 +19,7 @@ use super::rig::Did;
 use super::rig::Rig;
 use super::{APP, OTHER};
 use crate::probe::{self, Job, Nothing, Woke};
-use crate::{Core, Cx, Effect, Input, Peer, Span, Speech, SpeechProgress, Ticket, Unkept};
+use crate::{Core, Cx, Effect, Input, Peer, Saying, Span, Speech, SpeechProgress, Ticket, Unkept};
 
 /// What a result comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -403,7 +403,7 @@ fn speech_in_parts_comes_after_its_mark() {
     });
     // The speech is the step's one effect after the job's start.
     let effects = rig.reducer.step(Input::Probe(says), rig.now).into_effects();
-    let [Effect::Started(_), Effect::Say(_, _, said, ..)] =
+    let [Effect::Started(_), Effect::Say(Saying { speech: said, .. })] =
         <[Effect; 2]>::try_from(effects).expect("two effects")
     else {
         panic!("it starts, then speaks");

@@ -9,7 +9,6 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use verbatim_config::SoundVolume;
 use verbatim_control_protocol::{CommittedFocus, QueueReport};
 use verbatim_core_rewrite::{
     ChildKind, Effect, Exit, Input, Integrity, Leaving, Reducer, ReducerStart, Status, Wake, probe,
@@ -100,7 +99,6 @@ impl Shell for Recording {
         &mut self,
         effect: Effect,
         _: Time,
-        _: Option<SoundVolume>,
         _: &impl Sends,
         inline: &mut Vec<Input>,
     ) -> Result<(), Exit> {
@@ -175,10 +173,6 @@ impl Steps for Noted {
 
     fn after(&self) -> After<'_> {
         self.reducer.after()
-    }
-
-    fn voice_volume(&self) -> Option<verbatim_config::SoundVolume> {
-        self.reducer.voice_volume()
     }
 
     fn key(&self, hooked: &HookedKey) -> Vec<Input> {
@@ -335,7 +329,6 @@ impl Shell for Launching {
         &mut self,
         effect: Effect,
         _: Time,
-        _: Option<SoundVolume>,
         _: &impl Sends,
         inline: &mut Vec<Input>,
     ) -> Result<(), Exit> {
@@ -417,7 +410,6 @@ impl Shell for Releasing {
         &mut self,
         effect: Effect,
         _: Time,
-        _: Option<SoundVolume>,
         _: &impl Sends,
         _: &mut Vec<Input>,
     ) -> Result<(), Exits> {
@@ -539,11 +531,12 @@ impl Shell for PanicsAtTheErrorSound {
         &mut self,
         effect: Effect,
         _: Time,
-        _: Option<SoundVolume>,
         _: &impl Sends,
         _: &mut Vec<Input>,
     ) -> Result<(), Exit> {
-        if let Effect::Play(verbatim_model::Earcon::Error, _) = effect {
+        if let Effect::Play(sounded) = effect
+            && sounded.earcon == verbatim_model::Earcon::Error
+        {
             panic!("the test's panic in an effect's apply");
         }
         Ok(())

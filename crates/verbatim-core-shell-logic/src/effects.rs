@@ -1,10 +1,8 @@
 //! What each effect Core's reducer gives does: the one body, which the live
 //! shell and the replay both run over their [`Outside`].
 
-use verbatim_config::SoundVolume;
-use verbatim_core_rewrite::{Effect, Exit, Input, Leaving, ToChild};
+use verbatim_core_rewrite::{Effect, Exit, Input, Saying, Sounded, ToChild};
 use verbatim_input::HookTable;
-use verbatim_model::{Earcon, TraceId};
 use verbatim_protocol::peer::end::EndWhy;
 use verbatim_protocol::peer::{PeerGeneration, Time};
 use verbatim_speech::Event;
@@ -18,8 +16,7 @@ use crate::child::Carried;
 use crate::outside::{Defect, NotOpen, Outside, Told};
 use crate::recording;
 
-/// Applies one effect of the step made at `now`, `voice` the synthesizer's
-/// volume after it, as
+/// Applies one effect of the step made at `now`, as
 /// [`crate::serve::Shell::apply`] says.
 ///
 /// # Errors
@@ -29,12 +26,11 @@ pub fn apply<O: Outside>(
     outside: &mut O,
     effect: Effect,
     now: Time,
-    voice: Option<SoundVolume>,
     by: &impl Sends,
     inline: &mut Vec<Input>,
 ) -> Result<(), O::Exited> {
     outside.applying(effect.trace(), |outside| {
-        applied(outside, effect, now, voice, by, inline)
+        applied(outside, effect, now, by, inline)
     })
 }
 
@@ -57,17 +53,15 @@ pub(crate) fn write<O: Outside>(
     }
 }
 
-/// Reports `earcon` on `trace` as the theme does, by its sound, its words or
-/// neither: the one way Core's shell plays a sound outside an utterance. `voice`
-/// is the synthesizer's volume.
-fn report<O: Outside>(
-    outside: &mut O,
-    earcon: Earcon,
-    trace: TraceId,
-    voice: Option<SoundVolume>,
-    by: &impl Hands,
-) {
-    let Event { sound, words } = outside.renderer().event(earcon, trace, voice, by);
+/// Reports what `sounded` tells of as the theme does, by its sound, its words or
+/// neither: the one way Core's shell plays a sound outside an utterance.
+fn report<O: Outside>(outside: &mut O, sounded: Sounded, by: &impl Hands) {
+    let Sounded {
+        earcon,
+        trace,
+        rendering,
+    } = sounded;
+    let Event { sound, words } = outside.renderer().event(earcon, trace, rendering, by);
     if let Some(sound) = sound {
         outside.play(sound);
     }
@@ -78,13 +72,11 @@ fn report<O: Outside>(
 }
 
 /// What Core reports as it leaves, as `asked`, once its loop is over: that it
-/// exits, unless another Core takes its place. Its sound follows no voice, as
-/// NVDA's does not: NVDA has ended its synthesizer by then
-/// (`nvda/source/core.py` 1128 and 1138 to 1145).
+/// exits, unless another Core takes its place.
 pub fn farewell<O: Outside>(outside: &mut O, asked: Exit, by: &impl Hands) {
-    match asked.leaving() {
-        Leaving::Quit => report(outside, Earcon::Exit, asked.trace(), None, by),
-        Leaving::Replaced => verbatim_log::info!(
+    match asked {
+        Exit::Quit(sounded) => report(outside, sounded, by),
+        Exit::Replaced(_) => verbatim_log::info!(
             verbatim_log::Category::Processes,
             "Core is replaced, and plays no exit sound"
         ),
@@ -96,7 +88,6 @@ fn applied<O: Outside>(
     outside: &mut O,
     effect: Effect,
     now: Time,
-    voice: Option<SoundVolume>,
     by: &impl Sends,
     inline: &mut Vec<Input>,
 ) -> Result<(), O::Exited> {
@@ -144,12 +135,19 @@ fn applied<O: Outside>(
         // Every `Work` is answered at once.
         Effect::AbandonWork(_) => {}
         // Stamped by the step's own time, so that no clock is read for it.
-        Effect::Say(id, key, speech, spelling, unsaid, last_key) => {
+        Effect::Say(Saying {
+            id,
+            key,
+            speech,
+            rendering,
+            unsaid,
+            last_key,
+        }) => {
             let path = unsaid.said(now);
             let said = (key, path.cause().trace());
             recording::saying(outside, id.id(), &speech);
             let segments = speech.segments().to_vec();
-            let handed = outside.renderer().say(id, segments, spelling, said, voice);
+            let handed = outside.renderer().say(id, segments, rendering, said);
             // Core keeps nothing of one that is not handed on, which has no
             // mark and no subject, so no end of it is owed.
             if let Some(handed) = handed {
@@ -163,9 +161,7 @@ fn applied<O: Outside>(
         Effect::DropStaleSpeech(ids) => {
             outside.drop_speech(ids, by);
         }
-        Effect::Play(earcon, trace) => {
-            report(outside, earcon, trace, voice, by);
-        }
+        Effect::Play(sounded) => report(outside, sounded, by),
         Effect::Answer(answer) => answer.give(),
         Effect::Ready => {
             outside.tell(Told::Ready);

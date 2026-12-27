@@ -167,12 +167,7 @@ impl ThemePanel {
         match Sound::tone(SAMPLE_TONE.frequency_hz, SAMPLE_TONE.duration_ms) {
             Ok(sound) => self.host.play(
                 &sound,
-                verbatim_config::sound_gain(
-                    &theme,
-                    &IndicationSetting::default(),
-                    self.settings.sounds,
-                    self.host.voice_volume(),
-                ),
+                verbatim_config::sound_gain(&theme, &IndicationSetting::default(), self.loudness()),
             ),
             Err(error) => log::warning!(
                 Category::Gui,

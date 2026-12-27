@@ -6,10 +6,7 @@ use std::rc::Rc;
 
 use serde_json::{Value, json};
 use verbatim_audio::Sound;
-use verbatim_config::{
-    Indication, IndicationSetting, Presentation, SoundSettings, SoundSource, SpellingConfig, Theme,
-    ThemeOptions,
-};
+use verbatim_config::{Indication, IndicationSetting, Presentation, Rendering, SoundSource, Theme};
 use verbatim_core_shell_logic::speech::{CUT, END, FAILED, SOUND, START, UNPLAYED};
 use verbatim_model::{
     Earcon, KeySeq, Role, SegmentContent, TraceId, UtteranceId, UtteranceSegment,
@@ -74,12 +71,7 @@ fn recorded(steps: &[Step]) -> Log {
         theme.indications.insert(sounded, sounds.clone());
     }
     let sound = |_: &str| Some(Sound::tone(440, 1));
-    let theme = ActiveTheme::new(
-        theme,
-        sound,
-        ThemeOptions::default(),
-        SoundSettings::default(),
-    );
+    let theme = ActiveTheme::new(theme, sound);
     let mut renderer = Renderer::new(theme, None);
     let trace: TraceId = "core-1:1".parse().unwrap();
 
@@ -100,7 +92,7 @@ fn recorded(steps: &[Step]) -> Log {
                 ];
                 let id = UtteranceId(id).caller().unwrap();
                 let said = (KeySeq::new(1), trace);
-                let handed = renderer.say(id, segments, SpellingConfig::default(), said, None);
+                let handed = renderer.say(id, segments, Rendering::fixture(), said);
                 let handed = handed.unwrap();
                 let content = ToSpeech::Say(Box::new(Say {
                     handed,
@@ -133,7 +125,7 @@ fn recorded(steps: &[Step]) -> Log {
                 .observe(|| Recorded::of(what, &json!({"utterance": id})).map(Observed::Speech)),
             Started => assert!(
                 renderer
-                    .event(Earcon::Start, trace, None, &events)
+                    .event(Earcon::Start, trace, Rendering::fixture(), &events)
                     .sound
                     .is_some()
             ),

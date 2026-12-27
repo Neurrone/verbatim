@@ -60,7 +60,7 @@ fn shell(folder: &TempFolder) -> TestShell {
 
 fn apply(shell: &mut TestShell, effect: Effect) {
     let mut inline = Vec::new();
-    crate::Shell::apply(shell, effect, crate::tests::now(), None, &by(), &mut inline)
+    crate::Shell::apply(shell, effect, crate::tests::now(), &by(), &mut inline)
         .expect("Core goes on");
     assert!(inline.is_empty(), "{inline:?}");
 }

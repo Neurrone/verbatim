@@ -597,7 +597,8 @@ fn what_is_said_has_the_running_synthesizer_s_settings_for_characters() {
     let of = |synth: &str, pitch| (synth.to_owned(), at(pitch));
     let says = |rig: &mut Rig| {
         assert_eq!(rig.does(|cx| cx.say("said")).said(), ["say said"]);
-        rig.spelling.take().expect("something was said")
+        let said = rig.renderings.pop().expect("something was said");
+        said.spelling
     };
     for (espeaks, runs, expected) in [
         (Some(20), "espeak", at(20)),

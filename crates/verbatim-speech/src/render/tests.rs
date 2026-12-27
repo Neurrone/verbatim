@@ -6,7 +6,7 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::path::Path;
 
 use verbatim_audio::SoundId;
-use verbatim_config::{Presentation, SoundSource, SoundVolume, SpellingConfig, Theme};
+use verbatim_config::{Presentation, SoundSource, SoundVolume, Theme};
 use verbatim_model::{Message, Origin, Role, SegmentContent, TextFormat};
 use verbatim_recording::files::Disk;
 use verbatim_recording::recorder::testing::by;
@@ -60,7 +60,6 @@ fn settings() -> Settings {
         ..Settings::default()
     };
     settings.theme.id = "marked".to_owned();
-    settings.audio.sound_volume = SoundVolume::new(40);
     settings
 }
 
@@ -72,8 +71,12 @@ fn said(renderer: &Renderer) -> (String, serde_json::Value) {
         UtteranceSegment::new(SegmentContent::Role(Role::List)),
         UtteranceSegment::new(SegmentContent::Format(TextFormat::SpellingError)),
     ];
-    let (spelling, said) = (SpellingConfig::default(), (KeySeq::new(3), TRACE));
-    let handed = renderer.say(CallerUtteranceId::FIRST, segments, spelling, said, None);
+    let rendering = Rendering {
+        loudness: SoundVolume::new(40),
+        ..Rendering::fixture()
+    };
+    let said = (KeySeq::new(3), TRACE);
+    let handed = renderer.say(CallerUtteranceId::FIRST, segments, rendering, said);
     let handed = handed.expect("it has words");
     let text = handed.sequence.text();
     let said = ToSpeech::Say(Box::new(Say {
@@ -86,7 +89,7 @@ fn said(renderer: &Renderer) -> (String, serde_json::Value) {
 
 /// The words of the locale folder's language, with English for the message it
 /// lacks, and the theme's own sound, are what the renderer hands on, and its
-/// line names the sound by its file's bytes, at the settings' volume.
+/// line names the sound by its file's bytes, at the volume given.
 #[test]
 fn a_renderer_speaks_the_folders_language_and_theme() {
     let folder = folder("reads", "message-no-caret = Keine Einfügemarke\n");
@@ -112,47 +115,76 @@ fn a_renderer_speaks_the_folders_language_and_theme() {
     );
 }
 
-/// Sounds that follow the voice are as loud as it, in an utterance and of an
-/// event, and as their own volume says where it has none, in a renderer read
-/// back too.
+/// A sound is as loud as it is asked to be, in an utterance and of an event, in
+/// a renderer read back too.
 #[test]
-fn sounds_follow_the_voices_volume_where_it_has_one() {
+fn a_sound_is_as_loud_as_its_rendering_says() {
     let folder = folder("follows", "message-no-caret = Kein\n");
     let sounds = folder.join(ConfigStore::SOUNDS_DIR);
     fs::create_dir(&sounds).expect("the shared sounds");
     for name in ["ding.wav", "start.wav"] {
         wav(&sounds.join(name), 7);
     }
-    let gains = |renderer: &mut Renderer, voice: Option<i64>| {
-        let voice = voice.map(SoundVolume::new);
+    let gains = |renderer: &mut Renderer, loudness: i64| {
+        let rendering = Rendering {
+            loudness: SoundVolume::new(loudness),
+            ..Rendering::fixture()
+        };
         let error = SegmentContent::Format(TextFormat::SpellingError);
         let segments = vec![UtteranceSegment::new(error)];
         let said = renderer.say(
             CallerUtteranceId::FIRST,
             segments,
-            SpellingConfig::default(),
+            rendering,
             (KeySeq::new(3), TRACE),
-            voice,
         );
         let said = said.expect("it has a sound");
         let [crate::driver::SpeechItem::Sound(within)] = &said.sequence.items[..] else {
             panic!("one sound: {said:?}");
         };
-        let start = renderer.event(Earcon::Start, TRACE, voice, &by());
+        let start = renderer.event(Earcon::Start, TRACE, rendering, &by());
         let start = start.sound.expect("it has a sound");
         [within.gain, start.cue.gain].map(|gain| (gain * 100.0).round())
     };
-    let mut settings = settings();
-    let mut own = Renderer::read(&mut Disk, &folder, &settings);
-    assert_eq!(gains(&mut own, Some(70)), [40.0; 2], "it is off by default");
-    settings.audio.sound_volume_follows_voice = true;
-    let mut follows = Renderer::read(&mut Disk, &folder, &settings);
-    let saved = serde_json::to_string(&follows).expect("plain data");
+    let mut renderer = Renderer::read(&mut Disk, &folder, &settings());
+    let saved = serde_json::to_string(&renderer).expect("plain data");
     let mut back: Renderer = serde_json::from_str(&saved).expect("reads back");
-    for renderer in [&mut follows, &mut back] {
-        assert_eq!(gains(renderer, Some(70)), [70.0; 2]);
-        assert_eq!(gains(renderer, Some(0)), [0.0; 2]);
-        assert_eq!(gains(renderer, None), [40.0; 2]);
+    for renderer in [&mut renderer, &mut back] {
+        assert_eq!(gains(renderer, 70), [70.0; 2]);
+        assert_eq!(gains(renderer, 0), [0.0; 2]);
+    }
+}
+
+/// An utterance is told of as say-all's where its rendering says so, which is
+/// what the theme's option for say-all's sounds is judged by.
+#[test]
+fn say_alls_reading_is_told_of_in_the_utterance_and_heard_by_the_option() {
+    let folder = folder("say-all", "message-no-caret = Kein\n");
+    let sounds = folder.join(ConfigStore::SOUNDS_DIR);
+    fs::create_dir(&sounds).expect("the shared sounds");
+    wav(&sounds.join("ding.wav"), 7);
+    let renderer = Renderer::read(&mut Disk, &folder, &settings());
+    for (say_all, during, text) in [
+        (false, false, "sound: spelling-error"),
+        (true, true, "sound: spelling-error"),
+        (true, false, "spelling error"),
+    ] {
+        let error = SegmentContent::Format(TextFormat::SpellingError);
+        let segments = vec![UtteranceSegment::new(error)];
+        let options = verbatim_config::ThemeOptions {
+            sounds_during_say_all: during,
+            speak_sounded_indications: false,
+        };
+        let rendering = Rendering {
+            options,
+            say_all,
+            ..Rendering::fixture()
+        };
+        let said = (KeySeq::new(3), TRACE);
+        let handed = renderer.say(CallerUtteranceId::FIRST, segments, rendering, said);
+        let handed = handed.expect("it is told of");
+        assert_eq!(handed.utterance.say_all, say_all);
+        assert_eq!(handed.text(), text);
     }
 }
 
@@ -168,7 +200,7 @@ fn what_cannot_be_read_leaves_english_and_the_default_theme() {
         let mut renderer = Renderer::read(&mut Disk, &empty, &settings);
         assert_eq!(renderer.language(), None, "{locale}");
         assert!(renderer.theme().theme().is_builtin());
-        let start = renderer.event(Earcon::Start, TRACE, None, &by());
+        let start = renderer.event(Earcon::Start, TRACE, Rendering::fixture(), &by());
         assert_eq!(start.sound, None);
         let words = start.words.expect("it is spoken");
         assert_eq!(words.sequence.text(), "Verbatim started");
@@ -187,7 +219,7 @@ fn a_renderer_read_back_renders_alike() {
         wav(&folder.join(ConfigStore::SOUNDS_DIR).join(name), value);
     }
     let mut renderer = Renderer::read(&mut Disk, &folder, &settings());
-    let started = renderer.event(Earcon::Start, TRACE, None, &by());
+    let started = renderer.event(Earcon::Start, TRACE, Rendering::fixture(), &by());
     assert!(started.sound.is_some() && started.words.is_none());
 
     let saved = serde_json::to_string(&renderer).expect("plain data");
@@ -197,8 +229,8 @@ fn a_renderer_read_back_renders_alike() {
     // a tone.
     for earcon in [Earcon::Exit, Earcon::Error, Earcon::Progress(40)] {
         assert_eq!(
-            back.event(earcon, TRACE, None, &by()),
-            renderer.event(earcon, TRACE, None, &by())
+            back.event(earcon, TRACE, Rendering::fixture(), &by()),
+            renderer.event(earcon, TRACE, Rendering::fixture(), &by())
         );
     }
 }
@@ -278,14 +310,7 @@ fn an_utterances_line_holds_what_it_is_measured_from() {
     let line = |measured| {
         let segments = vec![UtteranceSegment::text("words")];
         let said = (KeySeq::new(3), TRACE);
-        let handed = Renderer::builtin().say(
-            CallerUtteranceId::FIRST,
-            segments,
-            SpellingConfig::default(),
-            said,
-            None,
-        );
-        let handed = handed.expect("it has words");
+        let handed = Handed::fixture(CallerUtteranceId::FIRST, segments, said);
         let said = ToSpeech::Say(Box::new(Say { handed, measured }));
         serde_json::to_value(said).expect("plain data")
     };

@@ -62,7 +62,7 @@ Core decides, in its one job, from facts it owns. It sends no wish such as "inte
 
 **The way to speech.** No message, request or thread is added:
 
-- `Cx::say_now` sits beside `Cx::say`. Core's internal `Effect::Say` gains the priority, and `Renderer::say` puts it in the utterance.
+- `Cx::say_now` sits beside `Cx::say`. Core's internal `Effect::Say` gains the priority in its `Saying`, and `Renderer::say` puts it in the utterance.
 - `Utterance.priority` already crosses in each `Say` and is in each recorded line, always as `Queued`. The reducer does not read it today. It will.
 - `SpeechPriority` becomes `Now` and `Queued`. `Interrupt`, which meant "cut everything, then speak", and `Next` are deleted, since no speech uses either. Cutting everything is `StopAllSpeech`. The theme page's preview builds an utterance with `Interrupt` that is only presented, and takes `Queued`.
 

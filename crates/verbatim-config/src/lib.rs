@@ -43,8 +43,8 @@ pub use verbatim_model::{
 };
 pub use verbatim_settings::{
     AudioConfig, AwakeSeconds, ConfigValue, E2E_RATE, FileRead, KeyboardConfig, KeysChoice,
-    PitchChange, Settings, SoundSettings, SoundVolume, SpeechConfig, SpellingConfig, ThemeConfig,
-    ThemeOptions, UiaConfig, VerbatimKeys, WhiteNoiseVolume, nvda,
+    PitchChange, Rendering, Settings, SoundSettings, SoundVolume, SpeechConfig, SpellingConfig,
+    ThemeConfig, ThemeOptions, UiaConfig, VerbatimKeys, WhiteNoiseVolume, nvda,
 };
 
 mod files;

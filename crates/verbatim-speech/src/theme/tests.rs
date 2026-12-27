@@ -2,7 +2,7 @@
 
 use std::num::{NonZeroU32, NonZeroU64};
 use verbatim_audio::PcmFormat;
-use verbatim_config::{SpellingConfig, Tone, VoiceStyle};
+use verbatim_config::{SoundVolume, ThemeOptions, Tone, VoiceStyle};
 use verbatim_model::{
     BulletStyle, LineStyle, Message, Origin, Role, SegmentContent, SpeechPriority, State,
     TextFormat, TraceId, Utterance, UtteranceId, UtteranceSegment,
@@ -12,9 +12,6 @@ use super::*;
 use crate::render::Renderer;
 
 mod spelling;
-
-/// Sounds as loud as their theme has them.
-const FULL: SoundSettings = at(100);
 
 /// The trace of every utterance here: no test reads it.
 const TRACE: TraceId = TraceId::new(Origin::Core(NonZeroU32::MIN), NonZeroU64::MIN);
@@ -36,23 +33,10 @@ fn utterance_of(segments: Vec<UtteranceSegment>) -> Utterance {
     }
 }
 
-/// Sounds at `volume`, which follow no voice.
-const fn at(volume: i64) -> SoundSettings {
-    SoundSettings {
-        volume: SoundVolume::new(volume),
-        follows_voice: false,
-    }
-}
-
 /// The built-in default theme with no sound files: every indication
 /// whose sound is a file is spoken.
 fn without_sounds() -> ActiveTheme {
-    ActiveTheme::new(
-        Theme::builtin_default(),
-        |_| None,
-        ThemeOptions::default(),
-        FULL,
-    )
+    ActiveTheme::new(Theme::builtin_default(), |_| None)
 }
 
 fn plain() -> Renderer {
@@ -61,12 +45,7 @@ fn plain() -> Renderer {
 
 /// A presenter of `theme`, with every sound file it names present as a
 /// short WAV.
-fn presenter_of(theme: Theme, options: ThemeOptions) -> Renderer {
-    presenter_at(theme, options, FULL)
-}
-
-/// The same, with sounds as loud as `volume` says.
-fn presenter_at(theme: Theme, options: ThemeOptions, volume: SoundSettings) -> Renderer {
+fn presenter_of(theme: Theme) -> Renderer {
     // A folder of its own for each presenter, removed once the theme
     // has decoded its sounds.
     let dir = verbatim_test_temp::TempFolder::new("speech-theme");
@@ -80,12 +59,7 @@ fn presenter_at(theme: Theme, options: ThemeOptions, volume: SoundSettings) -> R
     let mut writer = hound::WavWriter::create(&wav, spec).expect("create the WAV");
     writer.write_sample(1_000_i16).expect("write a sample");
     writer.finalize().expect("finish the WAV");
-    let active = ActiveTheme::new(
-        theme,
-        |file| (file != "absent.wav").then(|| decode(&wav)),
-        options,
-        volume,
-    );
+    let active = ActiveTheme::new(theme, |file| (file != "absent.wav").then(|| decode(&wav)));
     drop(dir);
     Renderer::new(active, None)
 }
@@ -121,7 +95,7 @@ fn a_spelled_capital_is_raised_in_pitch_and_the_pitch_restored() {
         UtteranceSegment::new(SegmentContent::SpelledCapital("B".to_owned())),
         UtteranceSegment::text("c"),
     ]);
-    let sequence = plain().flatten(&utterance, UtteranceId(1), SpellingConfig::default(), None);
+    let sequence = plain().flatten(&utterance, UtteranceId(1), Rendering::fixture());
     assert_eq!(
         sequence.items,
         vec![
@@ -145,7 +119,7 @@ fn characters_are_spoken_by_name_description_or_raised_pitch() {
         UtteranceSegment::new(SegmentContent::CharacterDescription("b".to_owned())),
         UtteranceSegment::new(SegmentContent::Character("Q".to_owned())),
     ]);
-    let sequence = plain().flatten(&utterance, UtteranceId(1), SpellingConfig::default(), None);
+    let sequence = plain().flatten(&utterance, UtteranceId(1), Rendering::fixture());
     assert_eq!(
         sequence.items,
         vec![
@@ -170,7 +144,7 @@ fn a_selected_capital_is_raised_in_pitch_alone() {
         let content = SegmentContent::Phrase(phrase);
         let utterance = utterance_of(vec![UtteranceSegment::new(content)]);
         plain()
-            .flatten(&utterance, UtteranceId(1), SpellingConfig::default(), None)
+            .flatten(&utterance, UtteranceId(1), Rendering::fixture())
             .items
     };
     let character = |text: &str| SelectionText::Character(text.to_owned());
@@ -208,7 +182,7 @@ fn a_decomposed_capital_is_raised_in_pitch_composed() {
     let utterance = utterance_of(vec![UtteranceSegment::new(SegmentContent::Character(
         "E\u{301}".to_owned(),
     ))]);
-    let sequence = plain().flatten(&utterance, UtteranceId(1), SpellingConfig::default(), None);
+    let sequence = plain().flatten(&utterance, UtteranceId(1), Rendering::fixture());
     assert_eq!(
         sequence.items,
         vec![
@@ -225,7 +199,7 @@ fn renders_text_and_role_joined_with_spaces() {
         UtteranceSegment::text("Settings"),
         UtteranceSegment::new(SegmentContent::Role(Role::MenuItem)),
     ]);
-    let sequence = plain().flatten(&utterance, UtteranceId(1), SpellingConfig::default(), None);
+    let sequence = plain().flatten(&utterance, UtteranceId(1), Rendering::fixture());
     assert_eq!(sequence.text(), "Settings menu item");
     assert!(!sequence.has_marks());
 }
@@ -236,7 +210,7 @@ fn line_breaks_inside_text_are_spoken_as_spaces() {
         UtteranceSegment::text("gamma\rdelta\r\nepsilon\u{2028}zeta"),
         UtteranceSegment::value("one\ntwo"),
     ]);
-    let sequence = plain().flatten(&utterance, UtteranceId(1), SpellingConfig::default(), None);
+    let sequence = plain().flatten(&utterance, UtteranceId(1), Rendering::fixture());
     assert_eq!(sequence.text(), "gamma delta  epsilon zeta one two");
 }
 
@@ -248,7 +222,7 @@ fn labels_values_and_descriptions_render_as_their_text() {
         UtteranceSegment::value("50"),
         UtteranceSegment::new(SegmentContent::Description("Speech rate".to_owned())),
     ]);
-    let sequence = plain().flatten(&utterance, UtteranceId(1), SpellingConfig::default(), None);
+    let sequence = plain().flatten(&utterance, UtteranceId(1), Rendering::fixture());
     assert_eq!(sequence.text(), "Rate slider 50 Speech rate");
 }
 
@@ -260,7 +234,7 @@ fn drops_silent_states_and_keeps_announced_ones() {
         UtteranceSegment::new(SegmentContent::State(State::Focusable)),
         UtteranceSegment::new(SegmentContent::NegatedState(State::Checked)),
     ]);
-    let sequence = plain().flatten(&utterance, UtteranceId(1), SpellingConfig::default(), None);
+    let sequence = plain().flatten(&utterance, UtteranceId(1), Rendering::fixture());
     assert_eq!(sequence.text(), "Bold not checked");
 }
 
@@ -272,7 +246,7 @@ fn position_renders_with_a_set_size_and_not_without() {
     })]);
     assert_eq!(
         plain()
-            .flatten(&with_size, UtteranceId(1), SpellingConfig::default(), None)
+            .flatten(&with_size, UtteranceId(1), Rendering::fixture())
             .text(),
         "2 of 5"
     );
@@ -283,12 +257,7 @@ fn position_renders_with_a_set_size_and_not_without() {
     })]);
     assert_eq!(
         plain()
-            .flatten(
-                &without_size,
-                UtteranceId(1),
-                SpellingConfig::default(),
-                None
-            )
+            .flatten(&without_size, UtteranceId(1), Rendering::fixture())
             .text(),
         ""
     );
@@ -303,7 +272,7 @@ fn a_cells_row_and_column_render_their_localized_phrases() {
     ]);
     assert_eq!(
         plain()
-            .flatten(&utterance, UtteranceId(1), SpellingConfig::default(), None)
+            .flatten(&utterance, UtteranceId(1), Rendering::fixture())
             .text(),
         "Nvda Sw B row 1 column 2"
     );
@@ -314,7 +283,7 @@ fn level_renders_its_localized_phrase() {
     let utterance = utterance_of(vec![UtteranceSegment::new(SegmentContent::Level(3))]);
     assert_eq!(
         plain()
-            .flatten(&utterance, UtteranceId(1), SpellingConfig::default(), None)
+            .flatten(&utterance, UtteranceId(1), Rendering::fixture())
             .text(),
         "level 3"
     );
@@ -325,7 +294,7 @@ fn language_override_flows_from_first_tagged_segment() {
     let mut segment = UtteranceSegment::text("hola");
     segment.language = Some("es".to_owned());
     let utterance = utterance_of(vec![segment]);
-    let sequence = plain().flatten(&utterance, UtteranceId(1), SpellingConfig::default(), None);
+    let sequence = plain().flatten(&utterance, UtteranceId(1), Rendering::fixture());
     assert_eq!(sequence.language.as_deref(), Some("es"));
 }
 
@@ -343,13 +312,8 @@ fn misspelled() -> Utterance {
 
 #[test]
 fn the_default_theme_plays_the_spelling_sound_at_its_place() {
-    let presenter = presenter_of(Theme::builtin_default(), ThemeOptions::default());
-    let sequence = presenter.flatten(
-        &misspelled(),
-        UtteranceId(1),
-        SpellingConfig::default(),
-        None,
-    );
+    let presenter = presenter_of(Theme::builtin_default());
+    let sequence = presenter.flatten(&misspelled(), UtteranceId(1), Rendering::fixture());
     assert_eq!(
         shape(&sequence),
         [
@@ -384,13 +348,8 @@ fn formatted() -> Utterance {
 
 #[test]
 fn the_default_theme_speaks_links_and_leaves_the_new_formatting_off() {
-    let presenter = presenter_of(Theme::builtin_default(), ThemeOptions::default());
-    let sequence = presenter.flatten(
-        &formatted(),
-        UtteranceId(1),
-        SpellingConfig::default(),
-        None,
-    );
+    let presenter = presenter_of(Theme::builtin_default());
+    let sequence = presenter.flatten(&formatted(), UtteranceId(1), Rendering::fixture());
     assert_eq!(shape(&sequence), ["link home out of link page"]);
 }
 
@@ -408,13 +367,8 @@ fn every_new_formatting_indication_is_spoken_when_on() {
             .indications
             .insert(indication, setting(Presentation::Speech, None));
     }
-    let presenter = presenter_of(theme, ThemeOptions::default());
-    let sequence = presenter.flatten(
-        &formatted(),
-        UtteranceId(1),
-        SpellingConfig::default(),
-        None,
-    );
+    let presenter = presenter_of(theme);
+    let sequence = presenter.flatten(&formatted(), UtteranceId(1), Rendering::fixture());
     assert_eq!(
         shape(&sequence),
         [
@@ -431,13 +385,8 @@ fn a_link_sounds_where_it_starts_and_not_where_it_ends() {
         Indication::Link,
         setting(Presentation::SpeechAndSound, Some("textError.wav")),
     );
-    let presenter = presenter_of(theme, ThemeOptions::default());
-    let sequence = presenter.flatten(
-        &formatted(),
-        UtteranceId(1),
-        SpellingConfig::default(),
-        None,
-    );
+    let presenter = presenter_of(theme);
+    let sequence = presenter.flatten(&formatted(), UtteranceId(1), Rendering::fixture());
     assert_eq!(
         shape(&sequence),
         ["sound: link", "link home out of link page"]
@@ -451,7 +400,7 @@ fn a_missing_sound_is_spoken_instead() {
         Indication::SpellingError,
         setting(Presentation::Sound, Some("absent.wav")),
     );
-    let presenter = presenter_of(theme, ThemeOptions::default());
+    let presenter = presenter_of(theme);
     assert_eq!(
         presenter.theme().problems(),
         [ThemeProblem::MissingSound {
@@ -459,12 +408,7 @@ fn a_missing_sound_is_spoken_instead() {
             file: "absent.wav".to_owned()
         }]
     );
-    let sequence = presenter.flatten(
-        &misspelled(),
-        UtteranceId(1),
-        SpellingConfig::default(),
-        None,
-    );
+    let sequence = presenter.flatten(&misspelled(), UtteranceId(1), Rendering::fixture());
     assert_eq!(
         shape(&sequence),
         ["the spelling error wrold out of spelling error turns"]
@@ -482,38 +426,25 @@ fn say_all_plays_sounds_only_when_the_option_allows() {
         say_all: true,
         ..misspelled()
     };
-    let allowed = presenter_of(theme.clone(), ThemeOptions::default());
+    let presenter = presenter_of(theme);
     assert_eq!(
-        shape(&allowed.flatten(
-            &read_by_say_all,
-            UtteranceId(1),
-            SpellingConfig::default(),
-            None
-        )),
+        shape(&presenter.flatten(&read_by_say_all, UtteranceId(1), Rendering::fixture())),
         ["the", "sound: spelling-error", "wrold turns"]
     );
-    let options = ThemeOptions {
-        sounds_during_say_all: false,
-        ..ThemeOptions::default()
+    let silenced = Rendering {
+        options: ThemeOptions {
+            sounds_during_say_all: false,
+            ..ThemeOptions::default()
+        },
+        ..Rendering::fixture()
     };
-    let silenced = presenter_of(theme, options);
     assert_eq!(
-        shape(&silenced.flatten(
-            &read_by_say_all,
-            UtteranceId(1),
-            SpellingConfig::default(),
-            None
-        )),
+        shape(&presenter.flatten(&read_by_say_all, UtteranceId(1), silenced)),
         ["the spelling error wrold out of spelling error turns"],
         "with sounds off during say-all, a sounded indication is spoken"
     );
     assert_eq!(
-        shape(&silenced.flatten(
-            &misspelled(),
-            UtteranceId(1),
-            SpellingConfig::default(),
-            None
-        )),
+        shape(&presenter.flatten(&misspelled(), UtteranceId(1), silenced)),
         ["the", "sound: spelling-error", "wrold turns"],
         "outside say-all the sound still plays"
     );
@@ -533,7 +464,7 @@ fn sound_alone_off_and_speech_alone_are_each_honoured() {
         Indication::SpellingError,
         setting(Presentation::Speech, Some("textError.wav")),
     );
-    let presenter = presenter_of(theme.clone(), ThemeOptions::default());
+    let presenter = presenter_of(theme);
     let utterance = utterance_of(vec![
         UtteranceSegment::label("Home"),
         UtteranceSegment::new(SegmentContent::Role(Role::Link)),
@@ -541,20 +472,20 @@ fn sound_alone_off_and_speech_alone_are_each_honoured() {
         UtteranceSegment::new(SegmentContent::Format(TextFormat::SpellingError)),
     ]);
     assert_eq!(
-        shape(&presenter.flatten(&utterance, UtteranceId(1), SpellingConfig::default(), None)),
+        shape(&presenter.flatten(&utterance, UtteranceId(1), Rendering::fixture())),
         ["Home", "sound: role-link", "spelling error"]
     );
 
     // Learning a theme: sounded indications are spoken as well.
-    let learning = presenter_of(
-        theme,
-        ThemeOptions {
+    let learning = Rendering {
+        options: ThemeOptions {
             speak_sounded_indications: true,
             ..ThemeOptions::default()
         },
-    );
+        ..Rendering::fixture()
+    };
     assert_eq!(
-        shape(&learning.flatten(&utterance, UtteranceId(1), SpellingConfig::default(), None)),
+        shape(&presenter.flatten(&utterance, UtteranceId(1), learning)),
         ["Home", "sound: role-link", "link spelling error"]
     );
 }
@@ -584,7 +515,7 @@ fn words_replace_or_precede_and_a_voice_style_changes_the_pitch() {
             ..IndicationSetting::default()
         },
     );
-    let presenter = presenter_of(theme, ThemeOptions::default());
+    let presenter = presenter_of(theme);
     let utterance = utterance_of(vec![
         UtteranceSegment::label("OK"),
         UtteranceSegment::new(SegmentContent::Role(Role::Button)),
@@ -594,7 +525,7 @@ fn words_replace_or_precede_and_a_voice_style_changes_the_pitch() {
         }),
     ]);
     assert_eq!(
-        shape(&presenter.flatten(&utterance, UtteranceId(1), SpellingConfig::default(), None)),
+        shape(&presenter.flatten(&utterance, UtteranceId(1), Rendering::fixture())),
         ["OK", "pitch -20", "btn", "pitch 0", "item 1 of 2"]
     );
 }
@@ -613,12 +544,12 @@ fn a_capital_can_beep_instead_of_rising() {
             ..IndicationSetting::default()
         },
     );
-    let presenter = presenter_of(theme, ThemeOptions::default());
+    let presenter = presenter_of(theme);
     let utterance = utterance_of(vec![UtteranceSegment::new(SegmentContent::SpelledCapital(
         "B".to_owned(),
     ))]);
     assert_eq!(
-        shape(&presenter.flatten(&utterance, UtteranceId(1), SpellingConfig::default(), None)),
+        shape(&presenter.flatten(&utterance, UtteranceId(1), Rendering::fixture())),
         ["sound: capital", "character B"]
     );
 }
@@ -636,11 +567,15 @@ fn gains_multiply_and_switching_themes_applies_at_once() {
             ..IndicationSetting::default()
         },
     );
-    let mut presenter = presenter_at(theme, ThemeOptions::default(), at(40));
+    let mut presenter = presenter_of(theme);
+    let rendering = Rendering {
+        loudness: SoundVolume::new(40),
+        ..Rendering::fixture()
+    };
     let blank = utterance_of(vec![UtteranceSegment::new(SegmentContent::Message(
         Message::Blank,
     ))]);
-    let sequence = presenter.flatten(&blank, UtteranceId(1), SpellingConfig::default(), None);
+    let sequence = presenter.flatten(&blank, UtteranceId(1), rendering);
     assert_eq!(shape(&sequence), ["sound: blank"]);
     let [SpeechItem::Sound(cue)] = sequence.items.as_slice() else {
         panic!("the sound alone: {sequence:?}");
@@ -654,7 +589,7 @@ fn gains_multiply_and_switching_themes_applies_at_once() {
 
     presenter.switch(without_sounds());
     assert_eq!(
-        shape(&presenter.flatten(&blank, UtteranceId(2), SpellingConfig::default(), None)),
+        shape(&presenter.flatten(&blank, UtteranceId(2), Rendering::fixture())),
         ["blank"]
     );
 }
@@ -670,12 +605,12 @@ fn progress_tone(frequency_hz: u32) -> Vec<i16> {
 
 #[test]
 fn an_event_is_reported_by_its_sound_or_its_words() {
-    let presenter = presenter_of(Theme::builtin_default(), ThemeOptions::default());
+    let presenter = presenter_of(Theme::builtin_default());
     let active = presenter.theme();
     let loader = &verbatim_i18n::new_loader();
     // Browse mode plays the theme's own decoded file, at full gain, and
     // says nothing.
-    let (sound, words) = active.earcon(Earcon::BrowseMode, None, loader);
+    let (sound, words) = active.earcon(Earcon::BrowseMode, Rendering::fixture(), loader);
     let (sound, gain) = sound.expect("browse mode has a sound");
     let decoded = active
         .sounds
@@ -686,7 +621,7 @@ fn an_event_is_reported_by_its_sound_or_its_words() {
     assert_eq!(words, None);
     // A progress tone rises three octaves from 220 Hz at 0 percent.
     let tone_of = |active: &ActiveTheme, percent| {
-        let (sound, words) = active.earcon(Earcon::Progress(percent), None, loader);
+        let (sound, words) = active.earcon(Earcon::Progress(percent), Rendering::fixture(), loader);
         assert_eq!(words, None);
         sound.expect("a progress tone").0.samples().to_vec()
     };
@@ -696,7 +631,7 @@ fn an_event_is_reported_by_its_sound_or_its_words() {
     // With no sound files loaded, an event whose sound is a file is
     // spoken; tones need no files.
     let silent = without_sounds();
-    let (sound, words) = silent.earcon(Earcon::BrowseMode, None, loader);
+    let (sound, words) = silent.earcon(Earcon::BrowseMode, Rendering::fixture(), loader);
     assert!(sound.is_none());
     assert_eq!(words.as_deref(), Some("browse mode"));
     // 40 percent is 1.2 octaves up: 220 Hz times 2 to the 1.2, 505 Hz.
@@ -706,8 +641,8 @@ fn an_event_is_reported_by_its_sound_or_its_words() {
     spoken
         .indications
         .insert(Indication::Progress, setting(Presentation::Speech, None));
-    let spoken = ActiveTheme::new(spoken, |_| None, ThemeOptions::default(), FULL);
-    let (sound, words) = spoken.earcon(Earcon::Progress(40), None, loader);
+    let spoken = ActiveTheme::new(spoken, |_| None);
+    let (sound, words) = spoken.earcon(Earcon::Progress(40), Rendering::fixture(), loader);
     assert!(sound.is_none());
     assert_eq!(words.as_deref(), Some("40 percent"));
 }
@@ -728,12 +663,12 @@ fn a_progress_tone_too_high_to_sound_is_spoken() {
             ..IndicationSetting::default()
         },
     );
-    let high = ActiveTheme::new(high, |_| None, ThemeOptions::default(), FULL);
+    let high = ActiveTheme::new(high, |_| None);
     let loader = &verbatim_i18n::new_loader();
-    let (sound, words) = high.earcon(Earcon::Progress(0), None, loader);
+    let (sound, words) = high.earcon(Earcon::Progress(0), Rendering::fixture(), loader);
     assert!(sound.is_some());
     assert_eq!(words, None);
-    let (sound, words) = high.earcon(Earcon::Progress(100), None, loader);
+    let (sound, words) = high.earcon(Earcon::Progress(100), Rendering::fixture(), loader);
     assert!(sound.is_none());
     assert_eq!(words.as_deref(), Some("100 percent"));
 }
@@ -741,16 +676,11 @@ fn a_progress_tone_too_high_to_sound_is_spoken() {
 #[test]
 fn the_shipped_sounds_all_decode() {
     let sounds = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../sounds");
-    let active = ActiveTheme::new(
-        Theme::builtin_default(),
-        |file| {
-            Some(sounds.join(file))
-                .filter(|path| path.is_file())
-                .map(|path| decode(&path))
-        },
-        ThemeOptions::default(),
-        FULL,
-    );
+    let active = ActiveTheme::new(Theme::builtin_default(), |file| {
+        Some(sounds.join(file))
+            .filter(|path| path.is_file())
+            .map(|path| decode(&path))
+    });
     assert_eq!(active.problems(), []);
 }
 

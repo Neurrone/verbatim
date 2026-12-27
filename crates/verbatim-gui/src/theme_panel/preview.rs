@@ -1,7 +1,7 @@
 //! An event or a piece of text as the edited theme would present it.
 
 use verbatim_audio::Sound;
-use verbatim_config::{Indication, SoundSource, Tone};
+use verbatim_config::{Indication, SoundSource, SoundVolume, Tone};
 use verbatim_i18n::messages;
 use verbatim_log::{self as log, Category};
 use verbatim_model::{
@@ -31,6 +31,11 @@ impl ThemePanel {
         }
     }
 
+    /// How loud a sound is by the page's settings as edited, saved or not.
+    pub(super) fn loudness(&self) -> SoundVolume {
+        self.settings.sounds.heard_at(self.host.voice_volume())
+    }
+
     /// Plays the selected indication's sound, as the sound choice shows
     /// it.
     pub(crate) fn play_sound(&self) {
@@ -56,12 +61,7 @@ impl ThemePanel {
         match sound {
             Ok(sound) => self.host.play(
                 &sound,
-                verbatim_config::sound_gain(
-                    &current.theme,
-                    &setting,
-                    self.settings.sounds,
-                    self.host.voice_volume(),
-                ),
+                verbatim_config::sound_gain(&current.theme, &setting, self.loudness()),
             ),
             Err(error) => log::warning!(Category::Gui, %error, "a theme sound cannot be played"),
         }

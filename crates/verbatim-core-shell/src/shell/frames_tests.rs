@@ -5,10 +5,10 @@
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
-use verbatim_config::SpellingConfig;
+use verbatim_config::Rendering;
 use verbatim_control::client::Client;
 use verbatim_control::protocol::{Frame, ReplyPayload, Request};
-use verbatim_core_rewrite::{ControlInput, Effect, Idleness, Input, Span, Unsaid};
+use verbatim_core_rewrite::{ControlInput, Effect, Idleness, Input, Saying, Sounded, Span, Unsaid};
 use verbatim_model::{CallerUtteranceId, Earcon, KeySeq, Pid, TraceId, UtteranceId};
 use verbatim_protocol::cause::{Began, Cause, SeenKey};
 use verbatim_protocol::peer::Time;
@@ -30,18 +30,24 @@ fn trace() -> TraceId {
 }
 
 /// Core says `text` as utterance `id`, for a trace begun as `began`.
-fn say(id: CallerUtteranceId, text: &str, began: Began) -> Effect {
+fn say(id: CallerUtteranceId, text: &str, began: Began) -> Saying {
     let cause = Cause::new(trace(), began, Time(5_000_100));
     let ran = (Time(5_000_100), Time(5_000_100));
     let unsaid = Unsaid::fixture(cause, ran, (0, 0, (0, 0, 0)), (0, 0), [0; 4]);
-    let (key, spelling) = (KeySeq::new(1), SpellingConfig::default());
-    Effect::Say(id, key, text.into(), spelling, unsaid, SeenKey::NoneYet)
+    Saying {
+        id,
+        key: KeySeq::new(1),
+        speech: text.into(),
+        rendering: Rendering::fixture(),
+        unsaid,
+        last_key: SeenKey::NoneYet,
+    }
 }
 
 fn apply<D: Devices>(shell: &mut CoreShell<System, D>, effect: Effect) {
     let mut inline = Vec::new();
     let now = crate::tests::now();
-    let applied = shell.apply(effect, now, None, &by(), &mut inline);
+    let applied = shell.apply(effect, now, &by(), &mut inline);
     applied.expect("Core goes on");
     assert!(inline.is_empty(), "{inline:?}");
 }
@@ -101,9 +107,20 @@ fn an_utterances_frame_comes_before_its_start_with_its_keys_time() {
     shell.renderer = verbatim_speech::Renderer::builtin();
     let first = CallerUtteranceId::FIRST;
     let second = UtteranceId(first.id().0 + 1).caller().expect("Core's");
-    apply(&mut shell, say(first, "one", Began::Key(PRESSED)));
-    apply(&mut shell, say(second, "two", Began::Core(PRESSED)));
-    apply(&mut shell, Effect::Play(Earcon::BrowseMode, trace()));
+    apply(
+        &mut shell,
+        Effect::Say(say(first, "one", Began::Key(PRESSED))),
+    );
+    apply(
+        &mut shell,
+        Effect::Say(say(second, "two", Began::Core(PRESSED))),
+    );
+    let browses = Sounded {
+        earcon: Earcon::BrowseMode,
+        trace: trace(),
+        rendering: Rendering::fixture(),
+    };
+    apply(&mut shell, Effect::Play(browses));
     let said = |text: &str, observed| Some((text.to_owned(), observed));
     assert_eq!(next(&sent), (first.id(), said("one", Some(PRESSED))));
     assert_eq!(next(&sent), (first.id(), None));
@@ -123,19 +140,11 @@ fn what_is_said_is_worded_by_the_settings_core_gives_with_it() {
     let (mut shell, pipe) = shell();
     let sent = sent(heard(&pipe));
     let began = Began::Core(PRESSED);
-    let Effect::Say(id, key, _, spelling, unsaid, last) = say(CallerUtteranceId::FIRST, "", began)
-    else {
-        panic!("a thing said");
-    };
-    let spelling = SpellingConfig {
-        say_cap_for_capitals: true,
-        ..spelling
-    };
-    let capital = vec![Span::character('A')].into();
-    apply(
-        &mut shell,
-        Effect::Say(id, key, capital, spelling, unsaid, last),
-    );
+    let mut saying = say(CallerUtteranceId::FIRST, "", began);
+    let id = saying.id;
+    saying.rendering.spelling.say_cap_for_capitals = true;
+    saying.speech = vec![Span::character('A')].into();
+    apply(&mut shell, Effect::Say(saying));
     assert_eq!(next(&sent), (id.id(), Some(("cap A".to_owned(), None))));
 }
 
@@ -158,7 +167,7 @@ fn an_idle_answer_follows_the_frame_of_all_said_before_it() {
     assert_eq!(within, Duration::from_millis(250));
     let mut id = CallerUtteranceId::FIRST;
     for text in ["one", "two", "three"] {
-        apply(&mut shell, say(id, text, Began::Key(PRESSED)));
+        apply(&mut shell, Effect::Say(say(id, text, Began::Key(PRESSED))));
         id = UtteranceId(id.id().0 + 1).caller().expect("Core's");
     }
     // What `Effect::Answer` does for an idle wait.
@@ -218,7 +227,7 @@ fn an_entrys_start_reaches_an_event_subscriber() {
         assert_eq!(effect.trace(), Some(trace));
         let mut inline = Vec::new();
         shell
-            .apply(effect, crate::tests::now(), None, &by(), &mut inline)
+            .apply(effect, crate::tests::now(), &by(), &mut inline)
             .expect("Core goes on");
         assert!(inline.is_empty());
         assert_eq!(

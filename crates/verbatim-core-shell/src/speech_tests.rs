@@ -6,9 +6,7 @@ use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use serde_json::json;
-use verbatim_config::{
-    Indication, IndicationSetting, Presentation, SoundSource, SpellingConfig, Theme,
-};
+use verbatim_config::{Indication, IndicationSetting, Presentation, Rendering, SoundSource, Theme};
 use verbatim_control::client::Client;
 use verbatim_control::plane::{Answer, Broadcast, ControlPlane, CoreStatus, Forwarded};
 use verbatim_control::protocol::{Frame, LatencyRecord, ReplyPayload, Request};
@@ -28,7 +26,7 @@ use verbatim_recording::recorder::{Recorder, unrecorded};
 use verbatim_speech::reducer::{
     Control, Effect, HostNumber, Measured, Record, Say, SpeechReducer, ToHosts, ToPlane,
 };
-use verbatim_speech::{ActiveTheme, Renderer};
+use verbatim_speech::{ActiveTheme, Handed, Renderer};
 use verbatim_test_temp::TempFolder;
 use verbatim_windows_calls::api::{At, Untaken};
 
@@ -183,14 +181,7 @@ pub(crate) fn asking(request: RequestNumber, synths: &[&str]) -> ToSpeech {
 /// Core's utterance `id` of `text`, on the trace 17 and measured from a key.
 fn say(id: CallerUtteranceId, text: &str) -> ToSpeech {
     let words = vec![UtteranceSegment::text(text)];
-    let handed = Renderer::builtin().say(
-        id,
-        words,
-        SpellingConfig::default(),
-        (KeySeq::new(1), trace(17)),
-        None,
-    );
-    let handed = handed.expect("it has words");
+    let handed = Handed::fixture(id, words, (KeySeq::new(1), trace(17)));
     let cause = Cause::new(trace(17), Began::Key(Time(5_000_000)), Time(5_000_100));
     let ran = (Time(5_000_100), Time(5_000_100));
     let unsaid =
@@ -319,9 +310,7 @@ fn exits_by_sound(frames: usize) -> Renderer {
     );
     let mono = verbatim_audio::PcmFormat::mono(verbatim_audio::MIX.sample_rate);
     let sound = |_: &str| Some(verbatim_audio::Sound::from_pcm(mono, vec![LOUD; frames]));
-    let options = verbatim_config::ThemeOptions::default();
-    let volume = verbatim_config::SoundSettings::default();
-    Renderer::new(ActiveTheme::new(theme, sound, options, volume), None)
+    Renderer::new(ActiveTheme::new(theme, sound), None)
 }
 
 /// Core's exit waits until its sound has played to its end, the end of an
@@ -334,11 +323,11 @@ fn an_exit_waits_for_its_sounds_end_which_plays_at_its_lines_volume() {
     let memory = memory();
     let mut rig = Rig::start(memory.recorder, Some(wav.clone()));
     let (_client, frames) = subscribed(&rig.pipe);
-    let earlier = exits_by_sound(480).event(Earcon::Exit, TRACE, None, &by());
+    let earlier = exits_by_sound(480).event(Earcon::Exit, TRACE, Rendering::fixture(), &by());
     let mut renderer = exits_by_sound(SOUND_FRAMES);
     // Its own number, which the earlier one has not.
-    let _ = renderer.event(Earcon::Exit, TRACE, None, &by());
-    let exit = renderer.event(Earcon::Exit, TRACE, None, &by());
+    let _ = renderer.event(Earcon::Exit, TRACE, Rendering::fixture(), &by());
+    let exit = renderer.event(Earcon::Exit, TRACE, Rendering::fixture(), &by());
     let (earlier, exit) = (earlier.sound.expect("one"), exit.sound.expect("one"));
     let gain = f64::from(exit.cue().gain);
     assert!(gain < 0.9, "it is quieter than its file: {gain}");
@@ -437,7 +426,7 @@ fn an_events_sound_the_mixer_refuses_is_told_and_not_waited_for() {
         .expect("a mixer");
     drop(std::mem::replace(&mut rig.speech._mixer, stopped));
     let sound = exits_by_sound(480)
-        .event(Earcon::Exit, TRACE, None, &by())
+        .event(Earcon::Exit, TRACE, Rendering::fixture(), &by())
         .sound;
     let sound = sound.expect("a sound");
     // Told of its end, though it is not waited for.
@@ -461,7 +450,7 @@ fn an_events_sound_the_mixer_refuses_is_told_and_not_waited_for() {
 /// their end: how many hosts `memory` says were started for it.
 fn says_its_exit(memory: &Memory, rig: &mut Rig) -> usize {
     let words = Renderer::builtin()
-        .event(Earcon::Exit, TRACE, None, &by())
+        .event(Earcon::Exit, TRACE, Rendering::fixture(), &by())
         .words;
     let handed = words.expect("the exit's words");
     let measured = None;
@@ -505,10 +494,8 @@ fn an_exit_that_is_not_reported_is_not_waited_for() {
         ..IndicationSetting::default()
     };
     theme.indications.insert(Indication::Exit, setting);
-    let options = verbatim_config::ThemeOptions::default();
-    let volume = verbatim_config::SoundSettings::default();
-    let theme = ActiveTheme::new(theme, |_| None, options, volume);
-    let exit = Renderer::new(theme, None).event(Earcon::Exit, TRACE, None, &by());
+    let theme = ActiveTheme::new(theme, |_| None);
+    let exit = Renderer::new(theme, None).event(Earcon::Exit, TRACE, Rendering::fixture(), &by());
     assert!(exit.sound.is_none() && exit.words.is_none(), "{exit:?}");
     let mut rig = Rig::start(unrecorded(), None);
     rig.speech.await_events();

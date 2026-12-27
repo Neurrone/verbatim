@@ -702,14 +702,11 @@ mod tests {
         }));
         let ready = shell.wait(&reducer, || Time(START)).unwrap();
         step(&mut shell, &mut reducer, ready);
-        let handed = verbatim_speech::Renderer::builtin().say(
+        let handed = verbatim_speech::Handed::fixture(
             UtteranceId(1).caller().unwrap(),
             vec![UtteranceSegment::text("one")],
-            verbatim_config::SpellingConfig::default(),
             (KeySeq::new(1), "core-1:1".parse().unwrap()),
-            None,
         );
-        let handed = handed.unwrap();
         let say = ToSpeech::Say(Box::new(Say {
             handed,
             measured: None,

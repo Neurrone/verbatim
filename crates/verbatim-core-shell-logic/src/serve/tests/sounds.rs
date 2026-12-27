@@ -5,8 +5,7 @@
 use std::time::Duration;
 
 use verbatim_config::{
-    Indication, IndicationSetting, Presentation, Settings, SoundSettings, SoundSource, Theme,
-    ThemeOptions, Tone,
+    Indication, IndicationSetting, Presentation, Settings, SoundSource, Theme, Tone,
 };
 use verbatim_core_rewrite::commands::Pressed;
 use verbatim_core_rewrite::{Span, probe};
@@ -24,7 +23,7 @@ use crate::items::tests::{Given, Noting};
 
 /// A renderer whose start, error and exit, and whose blank within an utterance,
 /// are each a tone alone.
-fn renderer(sounds: SoundSettings) -> Renderer {
+fn renderer() -> Renderer {
     let mut theme = Theme::new("tones", "Tones");
     let tone = IndicationSetting {
         report: Presentation::Sound,
@@ -38,7 +37,7 @@ fn renderer(sounds: SoundSettings) -> Renderer {
     for indication in events.into_iter().chain([Indication::Blank]) {
         theme.indications.insert(indication, tone.clone());
     }
-    let theme = ActiveTheme::new(theme, |_| None, ThemeOptions::default(), sounds);
+    let theme = ActiveTheme::new(theme, |_| None);
     Renderer::new(theme, None)
 }
 
@@ -100,9 +99,9 @@ fn heard(follows_voice: bool, answer: Input, inputs: Vec<Input>) -> (Vec<f64>, V
     settings.audio.sound_volume = verbatim_config::SoundVolume::new(90);
     settings.audio.sound_volume_follows_voice = follows_voice;
     let mut shell = Noting::new(ExitRead::Code(0), false);
-    shell.renderer = renderer(settings.audio.sounds());
+    shell.renderer = renderer();
     shell.given = Given::InSteps;
-    let mut reducer = crate::items::tests::reducer();
+    let mut reducer = crate::items::tests::reducer_of(settings);
     let error = || Input::ErrorLogged(None);
     let run = [Input::Time, error(), answer, error()];
     let run = run.into_iter().chain(inputs);
@@ -149,15 +148,18 @@ fn a_step_of_the_volume_reaches_speech_before_its_words() {
     assert_eq!(gains, [90.0, 90.0, 60.0, 30.0, 90.0]);
     let asks = |line: &&String| line.contains("Number(30)");
     let asked = seen.iter().position(|line| asks(&line));
-    let said = seen.iter().position(|line| line.starts_with("UtteranceId("));
+    let said = seen
+        .iter()
+        .position(|line| line.starts_with("UtteranceId("));
     assert!(asked.is_some() && asked < said, "{seen:#?}");
 }
 
-/// A sound that a ring command follows in the same step is as loud as the
-/// command leaves the voice.
+/// A sound that a ring command follows in the same step keeps the volume it was
+/// asked at, as NVDA sets a sound's as it opens its player (`open`,
+/// `nvda/source/nvwave.py` 293 to 307).
 #[test]
 fn a_sound_before_a_step_of_the_volume_in_its_own_step() {
     let inputs = vec![step_volume_next(30), Input::ErrorLogged(None)];
     let run = gains(true, applied(first(), "espeak", Some(60)), inputs);
-    assert_eq!(run, [90.0, 90.0, 60.0, 30.0, 30.0, 90.0]);
+    assert_eq!(run, [90.0, 90.0, 60.0, 60.0, 30.0, 90.0]);
 }

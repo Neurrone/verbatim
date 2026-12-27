@@ -4,7 +4,7 @@
 //! `Test_getSpellingCharAddCapNotification` (131 to 262).
 //! Copyright (C) 2021-2024 NV Access Limited, Cyrille Bougot, Leonard de Ruijter.
 
-use verbatim_config::PitchChange;
+use verbatim_config::{PitchChange, SpellingConfig};
 use verbatim_model::{Phrase, SelectionText, SpeechMark};
 
 use super::*;
@@ -26,6 +26,14 @@ fn as_text(spelling: SpellingConfig) -> SpellingConfig {
     }
 }
 
+/// Rendered with characters said as `spelling` says.
+fn spelt(spelling: SpellingConfig) -> Rendering {
+    Rendering {
+        spelling,
+        ..Rendering::fixture()
+    }
+}
+
 fn character(text: &str) -> SegmentContent {
     SegmentContent::Character(text.to_owned())
 }
@@ -37,7 +45,8 @@ fn said(
     contents: impl IntoIterator<Item = SegmentContent>,
 ) -> Vec<String> {
     let segments = contents.into_iter().map(UtteranceSegment::new).collect();
-    shape(&renderer.flatten(&utterance_of(segments), UtteranceId(1), spelling, None))
+    let utterance = utterance_of(segments);
+    shape(&renderer.flatten(&utterance, UtteranceId(1), spelt(spelling)))
 }
 
 /// The capital A, told of as `spelling` says.
@@ -49,7 +58,7 @@ fn capital_a(spelling: SpellingConfig) -> Vec<String> {
 fn capitals_by(setting: IndicationSetting) -> Renderer {
     let mut theme = Theme::builtin_default();
     theme.indications.insert(Indication::Capital, setting);
-    presenter_of(theme, ThemeOptions::default())
+    presenter_of(theme)
 }
 
 /// `test_noNotifications`, `test_pitchNotifications`, `test_capNotifications`
@@ -248,7 +257,7 @@ fn the_words_reported_are_the_same_with_and_without_a_character_s_item() {
     let utterance = utterance_of(segments.map(UtteranceSegment::new).into());
     let spelling = told(30, true);
     let text = |spelling| {
-        let sequence = plain().flatten(&utterance, UtteranceId(1), spelling, None);
+        let sequence = plain().flatten(&utterance, UtteranceId(1), spelt(spelling));
         assert!(sequence.has_text());
         sequence.text()
     };
@@ -291,12 +300,11 @@ fn a_description_there_is_none_of_is_not_handed_on() {
             .say(
                 verbatim_model::CallerUtteranceId::FIRST,
                 vec![UtteranceSegment::new(content)],
-                SpellingConfig::default(),
+                Rendering::fixture(),
                 (
                     verbatim_model::KeySeq::new(1),
                     utterance_of(vec![]).trace_id,
                 ),
-                None,
             )
             .is_some()
     };

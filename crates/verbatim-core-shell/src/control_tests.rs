@@ -268,7 +268,6 @@ fn an_outposts_end_reaches_an_event_subscriber() {
         .apply(
             Effect::OutpostEnded(program, end),
             crate::tests::now(),
-            None,
             &by(),
             &mut inline,
         )
@@ -636,7 +635,7 @@ fn a_steps_stale_speech_is_dropped_by_speech() {
     let applied = crate::tests::started(memory.recorder, |turn| {
         let mut inline = Vec::new();
         let effect = Effect::DropStaleSpeech(vec![stale]);
-        shell.apply(effect, crate::tests::now(), None, &turn, &mut inline)
+        shell.apply(effect, crate::tests::now(), &turn, &mut inline)
     });
     assert!(applied.is_ok());
     assert_eq!(did(&memory), ["HookTable", "DropStaleSpeech"]);
@@ -673,7 +672,7 @@ fn a_line_written_making_an_effect_shows_its_trace() {
     for effect in effects {
         let ((), lines) = logged(|| {
             shell
-                .apply(effect, crate::tests::now(), None, &by(), &mut Vec::new())
+                .apply(effect, crate::tests::now(), &by(), &mut Vec::new())
                 .expect("Core goes on");
         });
         let traces: Vec<_> = lines.iter().map(|line| line.trace).collect();

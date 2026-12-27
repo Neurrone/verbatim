@@ -251,7 +251,7 @@ pub(super) fn apply(
     effect: verbatim_core_rewrite::Effect,
 ) -> Vec<Input> {
     let mut inline = Vec::new();
-    crate::Shell::apply(shell, effect, crate::tests::now(), None, &by(), &mut inline)
+    crate::Shell::apply(shell, effect, crate::tests::now(), &by(), &mut inline)
         .expect("Core goes on");
     inline
 }
@@ -639,14 +639,7 @@ fn a_steps_table_of_keys_is_put_in_force() {
         let now = verbatim_protocol::peer::Time(0);
         let applied = crate::tests::started(shell.recorder, |turn| {
             let mut inline = Vec::new();
-            verbatim_core_shell_logic::effects::apply(
-                &mut shell,
-                table,
-                now,
-                None,
-                &turn,
-                &mut inline,
-            )
+            verbatim_core_shell_logic::effects::apply(&mut shell, table, now, &turn, &mut inline)
         });
         assert!(applied.is_ok());
     }
@@ -667,14 +660,7 @@ fn an_exit_waits_for_the_settings_until_its_bound() {
     let save = verbatim_core_rewrite::Effect::Save(Box::default());
     let now = verbatim_protocol::peer::Time(0);
     let applied = crate::tests::started(shell.recorder, |turn| {
-        verbatim_core_shell_logic::effects::apply(
-            &mut shell,
-            save,
-            now,
-            None,
-            &turn,
-            &mut Vec::new(),
-        )
+        verbatim_core_shell_logic::effects::apply(&mut shell, save, now, &turn, &mut Vec::new())
     });
     assert!(applied.is_ok(), "a save ends nothing");
     assert!(disk.came(RENAME, 1), "the save reaches the disk");
@@ -792,8 +778,6 @@ fn an_unwanted_outpost_is_ended_and_leaves_no_dump() {
 pub(super) fn sounding() -> verbatim_speech::Renderer {
     let theme = verbatim_config::Theme::builtin_default();
     let sound = |_: &str| verbatim_audio::Sound::tone(440, 1).ok().map(Ok);
-    let options = verbatim_config::ThemeOptions::default();
-    let volume = verbatim_config::SoundSettings::default();
-    let theme = verbatim_speech::ActiveTheme::new(theme, sound, options, volume);
+    let theme = verbatim_speech::ActiveTheme::new(theme, sound);
     verbatim_speech::Renderer::new(theme, None)
 }

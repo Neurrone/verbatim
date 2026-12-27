@@ -22,7 +22,7 @@ use crate::machinery::pump::PUMP_MAX_DELAY;
 use crate::probe::Job;
 use crate::{
     Clipboard, ControlInput, Cx, Decision, Effect, GaveUp, Input, KeySpeech, Peer, Press, Reducer,
-    ReducerStart, Reply, Speech, SpeechProgress,
+    ReducerStart, Reply, Sounded, Speech, SpeechProgress,
 };
 
 /// Core, as the rig's guardian ran it.
@@ -138,7 +138,7 @@ fn a_gestures_line_carries_its_keys_trace() {
         .into_effects();
     let place = |wanted: fn(&Effect) -> bool| effects.iter().position(wanted);
     let line = place(|effect| matches!(effect, Effect::Gesture(..)));
-    let speech = place(|effect| matches!(effect, Effect::Say(..)));
+    let speech = place(|effect| matches!(effect, Effect::Say(_)));
     assert!(line.is_some() && line < speech, "{effects:?}");
     let press = named(&rig, KeySpeech::Untouched);
     let runs = Resolved::Runs(says("again").into());
@@ -172,7 +172,7 @@ fn an_effect_answers_the_trace_of_its_work() {
     let [
         Effect::Gesture(Some(job), _),
         Effect::Started(_),
-        Effect::Say(..),
+        Effect::Say(_),
         Effect::Send(_),
         Effect::Work(_),
     ] = effects[..]
@@ -181,7 +181,11 @@ fn an_effect_answers_the_trace_of_its_work() {
     };
     let answered: Vec<_> = effects.iter().map(Effect::trace).collect();
     assert_eq!(answered, [Some(job); 5]);
-    let sound = Effect::Play(Earcon::Error, job);
+    let sound = Effect::Play(Sounded {
+        earcon: Earcon::Error,
+        trace: job,
+        rendering: verbatim_settings::Rendering::fixture(),
+    });
     let line = Effect::Log(Some(job), Decision::Joined(Vec::new()));
     assert_eq!([sound.trace(), line.trace()], [Some(job); 2]);
 }
@@ -343,8 +347,24 @@ fn the_synthesizer_is_asked_for_first_and_then_the_start_sound() {
     let [Effect::ApplySpeech { .. }, first, ..] = &effects[..] else {
         panic!("{effects:?}");
     };
-    let started = matches!(first, Effect::Play(Earcon::Start, trace) if trace.origin() == CORE);
+    let started = matches!(first, Effect::Play(Sounded { earcon: Earcon::Start, trace, .. })
+        if trace.origin() == CORE);
     assert!(started, "{effects:?}");
+}
+
+/// The trace of the error sound that `effects` are.
+fn one_error(effects: &[Effect]) -> TraceId {
+    let [
+        Effect::Play(Sounded {
+            earcon: Earcon::Error,
+            trace,
+            ..
+        }),
+    ] = effects
+    else {
+        panic!("one sound: {effects:?}");
+    };
+    *trace
 }
 
 /// An error line plays one sound on an idle Core and does nothing else, so
@@ -358,17 +378,13 @@ fn an_error_line_plays_one_sound_and_nothing_else() {
         .reducer
         .step(Input::ErrorLogged(Some(line)), rig.now)
         .into_effects();
-    let [Effect::Play(Earcon::Error, played)] = effects[..] else {
-        panic!("one sound: {effects:?}");
-    };
+    let played = one_error(&effects);
     assert_eq!(played, line);
     let effects = rig
         .reducer
         .step(Input::ErrorLogged(None), rig.now)
         .into_effects();
-    let [Effect::Play(Earcon::Error, played)] = effects[..] else {
-        panic!("one sound: {effects:?}");
-    };
+    let played = one_error(&effects);
     assert_eq!(played.origin(), CORE);
     let peer = Peer::Listener;
     assert!(rig.reducer.serving(peer).is_some(), "Core runs on");

@@ -215,6 +215,66 @@ pub enum SegmentContent {
     Format(TextFormat),
 }
 
+impl SegmentContent {
+    /// The text it holds, as it was given; none for content that the
+    /// presentation stage words by itself.
+    #[must_use]
+    pub fn text(&self) -> Option<&str> {
+        match self {
+            Self::Text(text)
+            | Self::Label(text)
+            | Self::Value(text)
+            | Self::Description(text)
+            | Self::Shortcut(text)
+            | Self::SpelledCapital(text)
+            | Self::Character(text)
+            | Self::CharacterDescription(text)
+            | Self::DelayedDescription(text) => Some(text),
+            Self::Role(_)
+            | Self::State(_)
+            | Self::NegatedState(_)
+            | Self::Position { .. }
+            | Self::Level(_)
+            | Self::Row(_)
+            | Self::Column(_)
+            | Self::Message(_)
+            | Self::ShortcutKey(_)
+            | Self::Mark(_)
+            | Self::Phrase(_)
+            | Self::Format(_) => None,
+        }
+    }
+
+    /// Whether it is said as words, as all is but one character said on its
+    /// own, by its name, its description or as itself.
+    #[must_use]
+    pub const fn is_words(&self) -> bool {
+        match self {
+            Self::SpelledCapital(_)
+            | Self::Character(_)
+            | Self::CharacterDescription(_)
+            | Self::ShortcutKey(_) => false,
+            Self::Text(_)
+            | Self::Label(_)
+            | Self::Value(_)
+            | Self::Description(_)
+            | Self::Shortcut(_)
+            | Self::Role(_)
+            | Self::State(_)
+            | Self::NegatedState(_)
+            | Self::Position { .. }
+            | Self::Level(_)
+            | Self::Row(_)
+            | Self::Column(_)
+            | Self::Message(_)
+            | Self::DelayedDescription(_)
+            | Self::Mark(_)
+            | Self::Phrase(_)
+            | Self::Format(_) => true,
+        }
+    }
+}
+
 /// A formatting fact at a point in text, named by
 /// [`SegmentContent::Format`]. Formatting is reported as it changes, as
 /// NVDA does: "spelling error" where an error starts and "out of spelling

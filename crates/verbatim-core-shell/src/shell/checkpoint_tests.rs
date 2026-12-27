@@ -111,8 +111,6 @@ fn a_root_part_is_written_at_half_the_window_at_a_quiet_turn_alone() {
             "shell": {"children": [], "recording": "Off", "ignored": {"held": []}, "renderer": {
                 "theme": {
                     "theme": null,
-                    "options": verbatim_config::ThemeOptions::default(),
-                    "volume": verbatim_config::SoundSettings::default(),
                     "sounds": {},
                 },
                 "language": null,
@@ -208,7 +206,7 @@ fn a_failed_attempt_is_not_made_again_at_the_turn_its_error_sound_wakes() {
             for input in inputs {
                 let Ok((stepped, _)) = Steps::step(&mut reducer, input, &mut turn);
                 let effects = stepped.into_effects();
-                let error = |effect: &&Effect| matches!(effect, Effect::Play(Earcon::Error, _));
+                let error = |effect: &&Effect| matches!(effect, Effect::Play(played) if played.earcon == Earcon::Error);
                 errors += effects.iter().filter(error).count();
             }
         });

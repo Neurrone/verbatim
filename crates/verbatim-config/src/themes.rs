@@ -518,12 +518,8 @@ mod tests {
         let link = Indication::Role(Role::Link);
         let too_high = |indication| ThemeProblem::GainTooHigh { indication };
         assert_eq!(problems, [too_high(None), too_high(Some(link))]);
-        let gain = crate::sound_gain(
-            &theme,
-            &theme.setting(link),
-            crate::SoundSettings::default(),
-            None,
-        );
+        let full = crate::SoundVolume::new(100);
+        let gain = crate::sound_gain(&theme, &theme.setting(link), full);
         assert!((gain - 16.0).abs() < 1e-6, "{gain}");
         let written = theme_to_toml(&theme).expect("TOML");
         assert_eq!(parse_theme(&written).expect("a theme").0, theme);

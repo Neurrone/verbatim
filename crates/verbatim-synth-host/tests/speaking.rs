@@ -48,8 +48,8 @@ use verbatim_recording::recorder::{Carrier, Stamped, carrier};
 use verbatim_scenario_replay::speech::replay_alone;
 use verbatim_speech::reducer::{HostNumber, Say, SpeechReducer, ToHosts, ToSpeech};
 use verbatim_speech::{
-    Renderer, SettingDescriptor, SettingId, SettingValue, SpeechSequence, SynthDriver, SynthError,
-    SynthId, SynthSink,
+    SettingDescriptor, SettingId, SettingValue, SpeechSequence, SynthDriver, SynthError, SynthId,
+    SynthSink,
 };
 use verbatim_synth_host::{parse_args, serve};
 use windows::Win32::Foundation::{CloseHandle, HANDLE};
@@ -342,7 +342,6 @@ struct Rig {
     heard: Receiver<Heard>,
     /// Everything taken from `heard`.
     all: Vec<Heard>,
-    renderer: Renderer,
     memory: Memory,
     /// What makes the reducer of the run, and of its replay.
     reducer: fn() -> SpeechReducer,
@@ -385,7 +384,6 @@ impl Rig {
             sounds,
             heard,
             all: Vec::new(),
-            renderer: Renderer::builtin(),
             memory,
             reducer,
             _mixer: mixer.start().expect("the mixer"),
@@ -414,14 +412,11 @@ impl Rig {
     }
 
     fn say(&self, id: u64, text: &str, key: u64) {
-        let handed = self.renderer.say(
+        let handed = verbatim_speech::Handed::fixture(
             UtteranceId(id).caller().expect("an id of Core's"),
             vec![UtteranceSegment::text(text)],
-            verbatim_config::SpellingConfig::default(),
             (KeySeq::new(key), TRACE),
-            None,
         );
-        let handed = handed.expect("it has words");
         self.post(ToSpeech::Say(Box::new(Say {
             handed,
             measured: None,

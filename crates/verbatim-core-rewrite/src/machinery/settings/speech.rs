@@ -13,13 +13,13 @@ use std::collections::BTreeMap;
 use verbatim_model::synth::{RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId};
 use verbatim_model::{ShownValue, TraceId};
 use verbatim_protocol::peer::{EventKind, RequestNumber};
-use verbatim_settings::{ConfigValue, SoundVolume, SpellingConfig};
+use verbatim_settings::{ConfigValue, Rendering, SoundVolume, SpellingConfig};
 
 use super::{Settings, Wrote};
 use crate::machinery::commands::Pressed;
 use crate::machinery::cx::Cx;
 use crate::machinery::queue::{Entry, Running};
-use crate::machinery::reducer::{Decision, Effect, Shared};
+use crate::machinery::reducer::{Decision, Effect, Lifetime, Shared};
 use crate::machinery::started::StartedPlace;
 
 /// Speech's synthesizer, as Core knows it.
@@ -267,9 +267,31 @@ impl Settings {
 }
 
 impl crate::Core {
+    /// What the settings say, as they are now, of rendering what is said or
+    /// played now: the one maker of a [`Rendering`].
+    ///
+    /// The exit sound follows no voice, as NVDA's does not: NVDA has ended its
+    /// synthesizer by then (`nvda/source/core.py` 1128 and 1138 to 1145).
+    #[must_use]
+    pub fn rendering(&self) -> Rendering {
+        let file = self.settings.file();
+        let voice = match self.reducer.lifetime {
+            Lifetime::Running | Lifetime::Quitting(_) => self.voice_volume(),
+            Lifetime::Exiting => None,
+        };
+        Rendering {
+            spelling: self.spelling(),
+            options: file.theme.options,
+            loudness: file.audio.sounds().heard_at(voice),
+            // TODO(port): say-all's record answers here once its reading
+            // is back (docs/roadmap/text.md).
+            say_all: false,
+        }
+    }
+
     /// How the running synthesizer says characters: before one runs, the first
     /// listed one, which is the one asked for first.
-    pub(in crate::machinery) fn spelling(&self) -> SpellingConfig {
+    fn spelling(&self) -> SpellingConfig {
         let speech = &self.settings.file().speech;
         match &self.reducer.speech_settings {
             SpeechSettings::Starting(_) => speech.spelling_of(&self.settings.first_synthesizer().0),

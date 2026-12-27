@@ -51,7 +51,7 @@ pub use decisions::{
     Decision, Defect, Dropped, NoDialogText, NoObject, NotKept, PlanFault, Refusal, Severity,
     WatchEnd,
 };
-pub use inputs::{Effect, Input, SpeechProgress, Unopened};
+pub use inputs::{Effect, Input, Saying, Sounded, SpeechProgress, Unopened};
 use launches::EndedBy;
 pub use quiet::{Busy, NotQuiet, Quiet, Restored};
 pub use reports::Dump;
@@ -101,30 +101,35 @@ impl Stepped {
 /// Core's exit, as the exit rule asked it: no effect, so none of its step comes
 /// after it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Exit {
-    leaving: Leaving,
-    trace: TraceId,
+pub enum Exit {
+    /// Core quits, and plays its exit sound.
+    Quit(Sounded),
+    /// Another Core takes its place, so it plays none. Its end is on this
+    /// trace.
+    Replaced(TraceId),
 }
 
 impl Exit {
-    /// How Core leaves: after the exit sound for `Leaving::Quit`, with none for
-    /// `Leaving::Replaced`.
-    #[must_use]
-    pub const fn leaving(self) -> Leaving {
-        self.leaving
-    }
-
     /// The trace of its farewell.
     #[must_use]
     pub const fn trace(self) -> TraceId {
-        self.trace
+        match self {
+            Self::Quit(Sounded { trace, .. }) | Self::Replaced(trace) => trace,
+        }
     }
 
     /// One a test asks.
     #[cfg(any(test, feature = "sim"))]
     #[must_use]
-    pub const fn asked(leaving: Leaving, trace: TraceId) -> Self {
-        Self { leaving, trace }
+    pub fn asked(leaving: Leaving, trace: TraceId) -> Self {
+        match leaving {
+            Leaving::Quit => Self::Quit(Sounded {
+                earcon: Earcon::Exit,
+                trace,
+                rendering: verbatim_settings::Rendering::fixture(),
+            }),
+            Leaving::Replaced => Self::Replaced(trace),
+        }
     }
 }
 
@@ -347,7 +352,19 @@ impl Shared {
         }
         // The farewell begins a trace of its own.
         let trace = self.own_cause().trace();
-        self.end = Some(Exit { leaving, trace });
+        self.end = Some(match leaving {
+            Leaving::Quit => Exit::Quit(self.sounded(Earcon::Exit, trace)),
+            Leaving::Replaced => Exit::Replaced(trace),
+        });
+    }
+
+    /// `earcon` on `trace`, heard as the settings are now.
+    fn sounded(&self, earcon: Earcon, trace: TraceId) -> Sounded {
+        Sounded {
+            earcon,
+            trace,
+            rendering: self.core.rendering(),
+        }
     }
 }
 
@@ -390,7 +407,8 @@ impl Reducer {
             asked: shared.core.settings.speech_wanted(None),
         });
         let started = shared.own_cause().trace();
-        shared.effects.push(Effect::Play(Earcon::Start, started));
+        let start = shared.sounded(Earcon::Start, started);
+        shared.effects.push(Effect::Play(start));
         shared.core.peers.served(Peer::UnassignedOutpost, now);
         shared.run_peer(Peer::Listener);
         let recorded = applications::Job(applications::Told::Started(ProcessKey::Run(own)));
@@ -651,7 +669,8 @@ impl Shared {
             // error line never raises another.
             Input::ErrorLogged(line) => {
                 let trace = line.unwrap_or_else(|| self.own_cause().trace());
-                self.effects.push(Effect::Play(Earcon::Error, trace));
+                let error = self.sounded(Earcon::Error, trace);
+                self.effects.push(Effect::Play(error));
             }
             Input::Say(message) => {
                 self.queue(message::Job(SegmentContent::Message(message)).into());

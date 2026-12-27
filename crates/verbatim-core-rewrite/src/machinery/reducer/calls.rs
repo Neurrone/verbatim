@@ -15,7 +15,7 @@ use verbatim_protocol::peer::{
 };
 
 use super::decisions::{Decision, Defect, NotKept};
-use super::inputs::Effect;
+use super::inputs::{Effect, Saying};
 use super::requests::tell_held;
 use super::{PROBED_FOR, Shared};
 use crate::features::Job;
@@ -131,14 +131,14 @@ impl Shared {
     /// said, which may have come since the entry arrived.
     pub(in crate::machinery) fn say(&mut self, turn: &Turn, speech: Speech) -> UtteranceId {
         let utterance = self.core.utterances.mint();
-        self.effects.push(Effect::Say(
-            utterance,
-            turn.latest_key,
+        self.effects.push(Effect::Say(Saying {
+            id: utterance,
+            key: turn.latest_key,
             speech,
-            self.core.spelling(),
-            turn.unsaid(),
-            self.core.queue.last_key(),
-        ));
+            rendering: self.core.rendering(),
+            unsaid: turn.unsaid(),
+            last_key: self.core.queue.last_key(),
+        }));
         utterance.id()
     }
 

@@ -72,9 +72,7 @@ fn replayed(
     if let Some(gestures) = then {
         let effect = Effect::KeyTable(gestures);
         let mut inline = Vec::new();
-        let applied = core
-            .shell
-            .apply(effect, Time(0), None, &core.turns, &mut inline);
+        let applied = core.shell.apply(effect, Time(0), &core.turns, &mut inline);
         assert!(applied.is_ok() && inline.is_empty());
     }
     let keys: Vec<usize> = {

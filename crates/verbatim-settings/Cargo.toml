@@ -6,6 +6,10 @@ edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
+[features]
+# `Rendering::fixture`, for other crates' tests.
+fixtures = []
+
 [dependencies]
 serde.workspace = true
 verbatim-log.workspace = true

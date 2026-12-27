@@ -86,7 +86,7 @@ fn does(core: &mut Core, act: Act) {
     };
     let applied = core
         .shell
-        .apply(effect, Time(0), None, &core.turns, &mut Vec::new());
+        .apply(effect, Time(0), &core.turns, &mut Vec::new());
     assert!(applied.is_ok(), "{applied:?}");
 }
 
@@ -257,7 +257,7 @@ fn saves(recorded: Vec<serde_json::Value>, saves: usize) -> (usize, usize, bool)
             let save = Effect::Save(Box::new(german()));
             let applied = core
                 .shell
-                .apply(save, Time(0), None, &core.turns, &mut Vec::new());
+                .apply(save, Time(0), &core.turns, &mut Vec::new());
             assert!(applied.is_ok(), "{applied:?}");
         }
     })

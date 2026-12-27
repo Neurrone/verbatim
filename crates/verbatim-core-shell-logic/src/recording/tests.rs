@@ -464,14 +464,8 @@ fn a_quit_ends_with_its_last_words_or_its_time() {
         outside.recording = state;
         let mut inline = Vec::new();
         let now = Time(0);
-        let applied = crate::effects::apply(
-            &mut outside,
-            Effect::Reminded,
-            now,
-            None,
-            &by(),
-            &mut inline,
-        );
+        let applied =
+            crate::effects::apply(&mut outside, Effect::Reminded, now, &by(), &mut inline);
         assert!(applied.is_ok(), "Core goes on");
         let mut seen = outside.seen();
         seen.retain(|seen| !seen.contains("effect of"));

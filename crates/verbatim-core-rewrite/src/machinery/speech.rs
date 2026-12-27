@@ -148,29 +148,8 @@ impl Speech {
     /// Whether it has nothing but empty text, which NVDA's `speak` drops
     /// (`speech/speech.py` 1195 to 1207).
     pub(super) fn is_empty(&self) -> bool {
-        self.0.iter().all(|part| match &part.content {
-            SegmentContent::Text(text)
-            | SegmentContent::Label(text)
-            | SegmentContent::Value(text)
-            | SegmentContent::Description(text)
-            | SegmentContent::Shortcut(text)
-            | SegmentContent::Character(text)
-            | SegmentContent::DelayedDescription(text) => text.is_empty(),
-            SegmentContent::Role(_)
-            | SegmentContent::State(_)
-            | SegmentContent::NegatedState(_)
-            | SegmentContent::Position { .. }
-            | SegmentContent::Level(_)
-            | SegmentContent::Row(_)
-            | SegmentContent::Column(_)
-            | SegmentContent::Message(_)
-            | SegmentContent::SpelledCapital(_)
-            | SegmentContent::ShortcutKey(_)
-            | SegmentContent::CharacterDescription(_)
-            | SegmentContent::Mark(_)
-            | SegmentContent::Phrase(_)
-            | SegmentContent::Format(_) => false,
-        })
+        let empty = |part: &UtteranceSegment| part.content.text().is_some_and(str::is_empty);
+        self.0.iter().all(empty)
     }
 }
 

@@ -202,10 +202,16 @@ impl Noting {
 }
 
 pub(crate) fn reducer() -> verbatim_core_rewrite::Reducer {
-    verbatim_core_rewrite::Reducer::new(
-        verbatim_protocol::peer::Time(0),
-        verbatim_core_rewrite::ReducerStart::of_test(),
-    )
+    reducer_of(verbatim_config::Settings::default())
+}
+
+/// Core with the settings file `settings`.
+pub(crate) fn reducer_of(settings: verbatim_config::Settings) -> verbatim_core_rewrite::Reducer {
+    let start = verbatim_core_rewrite::ReducerStart {
+        settings,
+        ..verbatim_core_rewrite::ReducerStart::of_test()
+    };
+    verbatim_core_rewrite::Reducer::new(verbatim_protocol::peer::Time(0), start)
 }
 
 /// `E_ACCESSDENIED`.

@@ -396,13 +396,9 @@ fn a_pipe_dropped_by_a_step_whose_first_effect_misses_is_listed_alone() {
     // effects are applied.
     drop(stepped);
     Shell::publish(&mut core.shell, None, &by());
-    let ran = core.shell.apply(
-        Effect::Check(Vec::new()),
-        Time(0),
-        None,
-        &by(),
-        &mut Vec::new(),
-    );
+    let ran = core
+        .shell
+        .apply(Effect::Check(Vec::new()), Time(0), &by(), &mut Vec::new());
     assert!(matches!(ran, Err(Stopped::Missed(_))), "{ran:?}");
     drop(unfinished);
     core.ended(&ran);

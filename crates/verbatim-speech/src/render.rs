@@ -12,10 +12,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize, Serializer};
 use verbatim_config::themes::{self, LoadedTheme};
-use verbatim_config::{
-    AudioConfig, ConfigStore, Indication, Settings, SoundSettings, SoundVolume, SpellingConfig,
-    ThemeOptions,
-};
+use verbatim_config::{ConfigStore, Indication, Rendering, Settings};
 use verbatim_i18n::{FluentLanguageLoader, Language};
 use verbatim_log::{self as log, Category};
 use verbatim_model::{
@@ -35,8 +32,8 @@ const LOCALE_DIR: &str = "locale";
 /// The theme and the language that Core's words are rendered with, and the
 /// number of the next utterance that Core does not number itself.
 ///
-/// It does not hold the volume of the voice, which its sounds may follow: Core
-/// has that one, and gives it with each thing to render.
+/// It holds none of the user's settings: Core has them, and gives a
+/// [`Rendering`] of them with each thing to render.
 pub struct Renderer {
     theme: ActiveTheme,
     loader: FluentLanguageLoader,
@@ -72,6 +69,21 @@ pub struct Handed {
 }
 
 impl Handed {
+    /// The utterance `id` of `segments` with the built-in theme in English, as
+    /// Core has it said on a trace while a key was the newest, for a test of
+    /// what is done with one.
+    #[cfg(any(test, feature = "test-support"))]
+    #[must_use]
+    pub fn fixture(
+        id: CallerUtteranceId,
+        segments: Vec<UtteranceSegment>,
+        (key, trace): (KeySeq, TraceId),
+    ) -> Self {
+        let rendering = Rendering::fixture();
+        let utterance = queued(segments, trace, rendering);
+        Renderer::builtin().handed(id.id(), utterance, Some(key), rendering)
+    }
+
     /// Its number.
     #[must_use]
     pub const fn id(&self) -> UtteranceId {
@@ -185,9 +197,7 @@ impl Renderer {
     #[must_use]
     pub fn builtin() -> Self {
         let LoadedTheme { theme, .. } = LoadedTheme::builtin();
-        let (options, audio) = (ThemeOptions::default(), AudioConfig::default());
-        let theme = ActiveTheme::new(theme, |_| None, options, audio.sounds());
-        Self::new(theme, None)
+        Self::new(ActiveTheme::new(theme, |_| None), None)
     }
 
     fn numbering_from(next: UtteranceId, theme: ActiveTheme, language: Option<Language>) -> Self {
@@ -249,13 +259,7 @@ impl Renderer {
             log::warning!(Category::Speech, theme = %loaded.theme.id, %problem, "theme problem");
         }
         let sounds = under(folder, ConfigStore::SOUNDS_DIR);
-        let theme = ActiveTheme::load(
-            files,
-            &loaded,
-            &sounds,
-            settings.theme.options,
-            settings.audio.sounds(),
-        );
+        let theme = ActiveTheme::load(files, &loaded, &sounds);
         Self::new(theme, language)
     }
 
@@ -276,29 +280,17 @@ impl Renderer {
         self.theme = theme;
     }
 
-    /// Changes the settings that go with the theme, and those of how loud its
-    /// sounds are.
-    pub fn set_options(&mut self, options: ThemeOptions, volume: SoundSettings) {
-        self.theme = self.theme.with_options(options, volume);
-    }
-
     /// Core's utterance `id` of `segments`, said on `trace` while `key` was the
     /// newest key press. It waits behind what is said, as NVDA's speech does
-    /// unless it is cancelled, and is no say-all's: Core's say-all speaks plain
-    /// text, which no theme gives a sound. Its characters are said as
-    /// `spelling` says, which is Core's to know, since it knows which
-    /// synthesizer runs. `voice` is the synthesizer's volume as it is said, here
-    /// and below: none where no synthesizer runs, or the running one has no
-    /// volume. None where nothing is to be said: it only describes a character
+    /// unless it is cancelled. None where nothing is to be said: it only describes a character
     /// ([`SegmentContent::DelayedDescription`]) that has no description.
     #[must_use]
     pub fn say(
         &self,
         id: CallerUtteranceId,
         segments: Vec<UtteranceSegment>,
-        spelling: SpellingConfig,
+        rendering: Rendering,
         (key, trace): (KeySeq, TraceId),
-        voice: Option<SoundVolume>,
     ) -> Option<Handed> {
         let describes = matches!(
             segments.as_slice(),
@@ -307,20 +299,21 @@ impl Renderer {
                 ..
             }]
         );
-        let handed = self.handed(id.id(), queued(segments, trace), spelling, Some(key), voice);
+        let utterance = queued(segments, trace, rendering);
+        let handed = self.handed(id.id(), utterance, Some(key), rendering);
         (!describes || handed.sequence.has_text()).then_some(handed)
     }
 
     /// `utterance`, which its caller does not number, caused by the key press
-    /// `key` if one caused it. It is an event's words, which spell nothing.
+    /// `key` if one caused it.
     pub fn speak(
         &mut self,
         utterance: Utterance,
         key: Option<KeySeq>,
-        voice: Option<SoundVolume>,
+        rendering: Rendering,
     ) -> Handed {
         let id = self.mint();
-        self.handed(id, utterance, SpellingConfig::default(), key, voice)
+        self.handed(id, utterance, key, rendering)
     }
 
     /// `earcon` as the theme reports it, on `trace`, its line written by `by`:
@@ -329,10 +322,10 @@ impl Renderer {
         &mut self,
         earcon: Earcon,
         trace: TraceId,
-        voice: Option<SoundVolume>,
+        rendering: Rendering,
         by: &impl Hands,
     ) -> Event {
-        let (sound, words) = self.theme.earcon(earcon, voice, &self.loader);
+        let (sound, words) = self.theme.earcon(earcon, rendering, &self.loader);
         let indication = Indication::of_earcon(earcon);
         let sound = sound.map(|(sound, gain)| EventSound {
             id: self.mint(),
@@ -351,35 +344,31 @@ impl Renderer {
             sound: sound.as_ref(),
         });
         let words = words.map(|words| {
-            let words = queued(vec![UtteranceSegment::text(words)], trace);
-            self.speak(words, None, voice)
+            let words = queued(vec![UtteranceSegment::text(words)], trace, rendering);
+            self.speak(words, None, rendering)
         });
         Event { sound, words }
     }
 
-    /// The sequence of `utterance`, numbered `id`, its characters said as
-    /// `spelling` says.
+    /// The sequence of `utterance`, numbered `id`.
     pub(crate) fn flatten(
         &self,
         utterance: &Utterance,
         id: UtteranceId,
-        spelling: SpellingConfig,
-        voice: Option<SoundVolume>,
+        rendering: Rendering,
     ) -> SpeechSequence {
-        self.theme
-            .flatten(utterance, id, spelling, voice, &self.loader)
+        self.theme.flatten(utterance, id, rendering, &self.loader)
     }
 
     fn handed(
         &self,
         id: UtteranceId,
         utterance: Utterance,
-        spelling: SpellingConfig,
         key: Option<KeySeq>,
-        voice: Option<SoundVolume>,
+        rendering: Rendering,
     ) -> Handed {
         Handed {
-            sequence: self.flatten(&utterance, id, spelling, voice),
+            sequence: self.flatten(&utterance, id, rendering),
             utterance,
             key,
         }
@@ -392,14 +381,15 @@ impl Renderer {
     }
 }
 
-/// `segments` said on `trace`, behind what is said.
-fn queued(segments: Vec<UtteranceSegment>, trace_id: TraceId) -> Utterance {
+/// `segments` said on `trace`, behind what is said, by say-all or not as
+/// `rendering` says.
+fn queued(segments: Vec<UtteranceSegment>, trace_id: TraceId, rendering: Rendering) -> Utterance {
     Utterance {
         trace_id,
         priority: SpeechPriority::Queued,
         segments,
         source: None,
-        say_all: false,
+        say_all: rendering.say_all,
     }
 }
 

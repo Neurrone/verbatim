@@ -447,7 +447,7 @@ fn starts(recorder: &'static Recorder) {
     let start = renderer.event(
         verbatim_model::Earcon::Start,
         trace,
-        None,
+        verbatim_config::Rendering::fixture(),
         &Carrier::<carrier::Start>::of(recorder),
     );
     let words = verbatim_speech::reducer::ToSpeech::Say(Box::new(verbatim_speech::reducer::Say {

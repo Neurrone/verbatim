@@ -22,7 +22,7 @@ Terms used here:
 Core's is the only copy that is judged or saved. These parts were given values of the file as Core started:
 
 - **The speech reducer** holds what its host runs, what its next host is given, and whether leading silence is trimmed. Each `ApplySpeech` changes them.
-- **The renderer**, on Core's thread, holds the theme with its options and the settings of the sounds' volume (`ActiveTheme`, `crates/verbatim-speech/src/theme.rs`), and the language. `Renderer::switch` and `Renderer::set_options` change the theme, its options and that volume, but nothing calls them yet.
+- **The renderer**, on Core's thread, holds the theme (`ActiveTheme`, `crates/verbatim-speech/src/theme.rs`) and the language, and no setting. How characters are said, the options that go with the theme and how loud sounds are come from Core with each thing said or played, in its `Rendering` (`Core::rendering`), so a change of one in Core's records is heard from the next. `Renderer::switch` changes the theme, but nothing calls it yet.
 - **The audio thread** holds the output device, how long the device is kept awake and the white noise (`AudioSettings`, `crates/verbatim-audio/src/lib.rs`). It never asks for them again.
 - **The hook's thread** holds the Verbatim keys and what a typed character or Enter does to speech (`DecisionConfig`, `crates/verbatim-input/src/state/decision.rs`). The keyboard layout decides its table of keys and, while the user has chosen no Verbatim keys, those too (`KeysStart::new`, `crates/verbatim-core-shell-logic/src/start.rs`).
 - **Core's process and those it launches** have the log level from their start, and Core's process `windows_crash_dumps`; the readers have `windows_crash_dumps` too, and the outposts `remote_operations`.
@@ -54,7 +54,7 @@ None is built.
 - **The keyboard hook** uses its configuration as plain values and cannot refuse them. So Core takes a keyboard change in effect and saves it in its step, and passes it to the hook's thread, which gives no answer.
   - Open: how it is passed. Core can give the hook a new table of keys while it runs, through `TablePublisher` (`crates/verbatim-input-windows/src/lib.rs`, "The table of keys"), though no step sends one yet (`Effect::KeyTable`). `DecisionConfig` has no such way: the hook is given it once, as it is installed. Whether it goes the same way is for the GUI phase's design. A change of the keyboard layout can change both, so the design says how the two change together. If it needs a new kind of message, that is Dickson's to decide.
 - **The theme** will be loaded by blocking work on a worker of Core's shell, whose one answer is the apply's. A theme that loads commits the choice and saves it. One that fails leaves the last choice, is logged, and saves nothing.
-- **The audio settings.** The sounds' volume can be changed in Core's own step, through `Renderer::set_options`. The output device, the awake time and the white noise have no way to the audio thread once it runs. Open: how a change of them is passed.
+- **The audio settings.** The sounds' volume needs no applier: once Core's step has changed it, `Core::rendering` gives it. The output device, the awake time and the white noise have no way to the audio thread once it runs. Open: how a change of them is passed.
 
 ## Sequences
 

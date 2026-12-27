@@ -16,7 +16,7 @@ use verbatim_protocol::peer::{
     FromListener, FromOutpost, NonEmpty, PeerGeneration, ProcessRun, RequestNumber, Time,
 };
 
-use verbatim_settings::SpellingConfig;
+use verbatim_settings::Rendering;
 
 use super::Leaving;
 use super::check::InUse;
@@ -185,21 +185,10 @@ pub enum Effect {
     Open(PeerGeneration, ProcessRun),
     /// End a child, for this reason.
     EndChild(PeerGeneration, EndWhy),
-    /// Speak, with what the saying job hands speech: its cause, times and
-    /// figures, which Core's shell completes as it applies this
-    /// (ADR 0011, "Logging and latency"), and the last key Core took. How the
-    /// synthesizer says characters goes with it, so that whoever puts the
-    /// speech into words keeps no copy of those settings. As it
-    /// applies this, Core's shell posts the control plane the utterance's
-    /// speech frame, so one is posted ahead of whatever a later effect posts.
-    Say(
-        CallerUtteranceId,
-        KeySeq,
-        Speech,
-        SpellingConfig,
-        Unsaid,
-        SeenKey,
-    ),
+    /// Speak. As it applies this, Core's shell posts the control plane the
+    /// utterance's speech frame, so one is posted ahead of whatever a later
+    /// effect posts.
+    Say(Saying),
     /// Core's first effect, and one at each change of a speech setting: have
     /// speech run the first of some synthesizers, or the next that starts, with
     /// the settings it names, which are always all Core has. The newest is
@@ -268,8 +257,8 @@ pub enum Effect {
     Save(Box<verbatim_settings::Settings>),
     /// What the shell asked to be reminded of by [`Input::Remind`] is due.
     Reminded,
-    /// Play this sound, on this trace.
-    Play(Earcon, TraceId),
+    /// Play this sound.
+    Play(Sounded),
     /// Log this gesture, which the user made, with the trace of what it
     /// began, none when it began nothing, as when it only passes.
     Gesture(Option<TraceId>, RaisedGesture),
@@ -278,16 +267,47 @@ pub enum Effect {
     Log(Option<TraceId>, Decision),
 }
 
+/// An utterance to speak, with all that rendering, speech and the measure of
+/// its latency take of Core.
+#[derive(Debug)]
+pub struct Saying {
+    /// Its number.
+    pub id: CallerUtteranceId,
+    /// The newest key press as its job was queued, which a later one's cut
+    /// fences off.
+    pub key: KeySeq,
+    /// What it says.
+    pub speech: Speech,
+    /// How it is to sound.
+    pub rendering: Rendering,
+    /// Its cause, times and figures, which Core's shell completes as it applies
+    /// this (ADR 0011, "Logging and latency").
+    pub unsaid: Unsaid,
+    /// The last key Core took.
+    pub last_key: SeenKey,
+}
+
+/// A sound to play outside an utterance, or what the theme has in its place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sounded {
+    /// The event it tells of.
+    pub earcon: Earcon,
+    /// The trace it is played on.
+    pub trace: TraceId,
+    /// How it is to sound.
+    pub rendering: Rendering,
+}
+
 impl Effect {
     /// The trace it is made for, none for one that is of no one trace.
     #[must_use]
     pub const fn trace(&self) -> Option<TraceId> {
         match self {
             Self::Log(trace, _) | Self::Gesture(trace, _) => *trace,
-            Self::Say(_, _, _, _, unsaid, _) => Some(unsaid.trace()),
+            Self::Say(saying) => Some(saying.unsaid.trace()),
             Self::Work(work) => Some(work.trace()),
             Self::Started(started) => Some(started.trace()),
-            Self::Play(_, trace) => Some(*trace),
+            Self::Play(sounded) => Some(sounded.trace),
             Self::Send(sending) => sending.message().trace(),
             Self::Watch(_)
             | Self::ClosePipe(_)
@@ -335,7 +355,7 @@ impl Effect {
             | Self::Launch(..)
             | Self::Open(..)
             | Self::EndChild(..)
-            | Self::Say(..)
+            | Self::Say(_)
             | Self::ApplySpeech { .. }
             | Self::StopAllSpeech
             | Self::DropStaleSpeech(_)
@@ -349,7 +369,7 @@ impl Effect {
             | Self::KeyTable(_)
             | Self::Save(_)
             | Self::Reminded
-            | Self::Play(..)
+            | Self::Play(_)
             | Self::Gesture(..)
             | Self::Log(..) => None,
         }

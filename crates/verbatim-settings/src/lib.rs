@@ -410,6 +410,37 @@ impl Default for ThemeOptions {
     }
 }
 
+/// What the user's settings say of rendering one utterance or sound, as they
+/// are when it is said or played. Core makes each, and it goes with what it is
+/// of, so that whoever renders keeps no copy of a setting. It has no default,
+/// so that a setting left out does not pass unnoticed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rendering {
+    /// How the running synthesizer says characters.
+    pub spelling: SpellingConfig,
+    /// The settings that go with the theme.
+    pub options: ThemeOptions,
+    /// How loud its sounds are, as [`SoundSettings::heard_at`] gives it.
+    pub loudness: SoundVolume,
+    /// Whether say-all is reading this.
+    pub say_all: bool,
+}
+
+#[cfg(any(test, feature = "fixtures"))]
+impl Rendering {
+    /// That of a file with nothing changed, its sounds as loud as they are
+    /// recorded, and not say-all's.
+    #[must_use]
+    pub fn fixture() -> Self {
+        Self {
+            spelling: SpellingConfig::default(),
+            options: ThemeOptions::default(),
+            loudness: SoundVolume::new(100),
+            say_all: false,
+        }
+    }
+}
+
 /// A number the settings file holds beyond its setting's range.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OutOfRange {

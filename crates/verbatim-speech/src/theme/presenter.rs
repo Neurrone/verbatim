@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use verbatim_audio::Sound;
-use verbatim_config::{Indication, SoundVolume, SpellingConfig};
+use verbatim_config::{Indication, Rendering};
 use verbatim_i18n::{
     FluentLanguageLoader, capital_letter, cell_column, cell_row, character_description,
     character_name, format_text, level, message_text, negated_state_name, phrase_text,
@@ -37,7 +37,7 @@ impl ActiveTheme {
     /// A delayed description is a pause and then the description, or nothing.
     ///
     /// The sequence is text items, or none when nothing is spoken; a
-    /// character item for a character spoken as itself, unless `spelling` or
+    /// character item for a character spoken as itself, unless `rendering` or
     /// its place has it said as text; a sound item before the words of an
     /// indication that plays one; a raised capital stands between two pitch
     /// changes, the second back to the configured pitch, as do the words of an
@@ -50,16 +50,14 @@ impl ActiveTheme {
         &self,
         utterance: &Utterance,
         id: UtteranceId,
-        spelling: SpellingConfig,
-        voice: Option<SoundVolume>,
+        rendering: Rendering,
         loader: &FluentLanguageLoader,
     ) -> SpeechSequence {
         let mut out = Output {
-            sounds: !utterance.say_all || self.options().sounds_during_say_all,
+            sounds: !utterance.say_all || rendering.options.sounds_during_say_all,
             items: Vec::new(),
             parts: Vec::new(),
-            spelling,
-            voice,
+            rendering,
             loader,
         };
         for segment in &utterance.segments {
@@ -110,9 +108,7 @@ struct Output<'a> {
     /// Whether indications may play their sounds: not while say-all reads
     /// with "play sounds during say all" off.
     sounds: bool,
-    spelling: SpellingConfig,
-    /// The synthesizer's volume, which sounds may follow.
-    voice: Option<SoundVolume>,
+    rendering: Rendering,
     /// The words' language.
     loader: &'a FluentLanguageLoader,
 }
@@ -147,7 +143,8 @@ impl Output<'_> {
         let mut characters = letter.chars();
         match (characters.next(), characters.next(), mode) {
             (Some(one), None, Mode::Character)
-                if self.spelling.use_spelling_functionality && is_letter_or_digit(one) =>
+                if self.rendering.spelling.use_spelling_functionality
+                    && is_letter_or_digit(one) =>
             {
                 if self.parts.is_empty() {
                     if self.after_a_character() {
@@ -210,7 +207,7 @@ impl Output<'_> {
         let Some(own) = spoken_form(content, language, self.loader) else {
             return;
         };
-        let decision = active.decide(indication, self.sounds, self.voice);
+        let decision = active.decide(indication, self.sounds, self.rendering);
         // An error's or a link's sound marks where it starts, not where it
         // ends.
         let ending = matches!(
@@ -246,7 +243,7 @@ impl Output<'_> {
     /// (`_getSpellingCharAddCapNotification`,
     /// `nvda/source/speech/speech.py` 389 to 434).
     fn capital(&mut self, active: &ActiveTheme, letter: String, mode: Mode) {
-        let decision = active.decide(Indication::Capital, self.sounds, self.voice);
+        let decision = active.decide(Indication::Capital, self.sounds, self.rendering);
         if let Some((_, sound)) = decision.sound {
             self.sound(Indication::Capital, sound, decision.gain);
         }
@@ -255,12 +252,12 @@ impl Output<'_> {
         }
         let (before, after) = match &decision.setting.words {
             Some(words) => (words.clone(), String::new()),
-            None if self.spelling.say_cap_for_capitals => {
+            None if self.rendering.spelling.say_cap_for_capitals => {
                 around(&capital_letter(self.loader, PLACE)).unwrap_or_default()
             }
             None => Default::default(),
         };
-        let pitch = self.spelling.capital_pitch_change.get().into();
+        let pitch = self.rendering.spelling.capital_pitch_change.get().into();
         self.pitched(pitch, |out| {
             out.words(before);
             out.letter(letter, mode);
@@ -281,9 +278,9 @@ impl Output<'_> {
         self.items.push(SpeechItem::Break {
             milliseconds: DESCRIPTION_DELAY_MS,
         });
-        let capital = active.decide(Indication::Capital, self.sounds, self.voice);
+        let capital = active.decide(Indication::Capital, self.sounds, self.rendering);
         let raised = is_capital(text) && capital.speaks(capital.sound.is_some());
-        let pitch = self.spelling.capital_pitch_change.get().into();
+        let pitch = self.rendering.spelling.capital_pitch_change.get().into();
         self.pitched(if raised { pitch } else { 0 }, |out| out.words(description));
     }
 }
@@ -396,33 +393,16 @@ fn letter_of(
     language: Option<&str>,
     loader: &FluentLanguageLoader,
 ) -> Option<(String, Case)> {
-    let case = match content {
-        SegmentContent::SpelledCapital(text) => return Some((text.clone(), Case::Capital)),
-        SegmentContent::Character(text) => {
-            let named = character_name(loader, text, language).is_some();
-            let capital = is_capital(text) && !named;
-            if capital { Case::Capital } else { Case::Other }
-        }
-        SegmentContent::CharacterDescription(text) if is_capital(text) => Case::Capital,
-        SegmentContent::CharacterDescription(_) | SegmentContent::ShortcutKey(_) => Case::Other,
-        SegmentContent::Text(_)
-        | SegmentContent::Label(_)
-        | SegmentContent::Value(_)
-        | SegmentContent::Description(_)
-        | SegmentContent::Shortcut(_)
-        | SegmentContent::Role(_)
-        | SegmentContent::State(_)
-        | SegmentContent::NegatedState(_)
-        | SegmentContent::Position { .. }
-        | SegmentContent::Level(_)
-        | SegmentContent::Row(_)
-        | SegmentContent::Column(_)
-        | SegmentContent::Message(_)
-        | SegmentContent::DelayedDescription(_)
-        | SegmentContent::Mark(_)
-        | SegmentContent::Phrase(_)
-        | SegmentContent::Format(_) => return None,
-    };
+    if content.is_words() {
+        return None;
+    }
+    if let SegmentContent::SpelledCapital(text) = content {
+        return Some((text.clone(), Case::Capital));
+    }
+    let named = matches!(content, SegmentContent::Character(text)
+        if character_name(loader, text, language).is_some());
+    let capital = content.text().is_some_and(is_capital) && !named;
+    let case = if capital { Case::Capital } else { Case::Other };
     let words = spoken_form(content, language, loader)?;
     Some((composed(&words).into_owned(), case))
 }

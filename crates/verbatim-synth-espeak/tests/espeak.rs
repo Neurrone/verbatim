@@ -38,12 +38,11 @@ use std::ops::ControlFlow;
 use std::process::{Command, Stdio};
 
 use verbatim_audio::PcmFormat;
-use verbatim_config::SpellingConfig;
 use verbatim_model::{
     KeySeq, Origin, SegmentContent, SpeechMark, TraceId, UtteranceId, UtteranceSegment,
 };
 use verbatim_speech::{
-    IndexMark, Renderer, SettingId, SettingValue, SpeechItem, SpeechSequence, SynthDriver,
+    Handed, IndexMark, SettingId, SettingValue, SpeechItem, SpeechSequence, SynthDriver,
     SynthError, SynthSink, quiet_frames,
 };
 
@@ -418,14 +417,11 @@ fn under_the_caret(character: &str) -> Vec<SpeechItem> {
 /// What it makes of `content`.
 fn rendered(content: SegmentContent) -> Vec<SpeechItem> {
     let segment = UtteranceSegment::new(content);
-    let handed = Renderer::builtin().say(
+    let handed = Handed::fixture(
         UtteranceId(1).caller().expect("an id of Core's"),
         vec![segment],
-        SpellingConfig::default(),
         (KeySeq::new(1), TRACE),
-        None,
     );
-    let handed = handed.expect("it is said");
     handed.into_sequence().items
 }
 

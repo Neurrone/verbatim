@@ -7,8 +7,8 @@ publish.workspace = true
 license.workspace = true
 
 [features]
-# `ScriptedDisk`, for other crates' tests.
-fixtures = []
+# `ScriptedDisk`, and the settings' fixtures, for other crates' tests.
+fixtures = ["verbatim-settings/fixtures"]
 
 [dependencies]
 serde.workspace = true

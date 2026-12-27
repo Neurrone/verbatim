@@ -50,9 +50,10 @@ impl Rig {
             }
             Effect::ShowMenu => "show menu".to_owned(),
             Effect::Reminded => "reminded".to_owned(),
-            Effect::Play(sound, trace) => {
-                self.played.push(trace);
-                format!("play {sound:?}")
+            Effect::Play(sounded) => {
+                self.played.push(sounded.trace);
+                self.renderings.push(sounded.rendering);
+                format!("play {:?}", sounded.earcon)
             }
             Effect::Gesture(trace, gesture) => {
                 self.gestures.push((trace, gesture));
@@ -79,12 +80,12 @@ impl Rig {
                 }
                 applied
             }
-            Effect::Say(_, latest_key, speech, spelling, unsaid, last_key) => {
-                self.spelling = Some(spelling);
-                self.latest_key = latest_key;
-                self.last_key = last_key;
-                self.unsaid.push(unsaid);
-                format!("say {}", text(&speech))
+            Effect::Say(saying) => {
+                self.renderings.push(saying.rendering);
+                self.latest_key = saying.key;
+                self.last_key = saying.last_key;
+                self.unsaid.push(saying.unsaid);
+                format!("say {}", text(&saying.speech))
             }
             Effect::Press(chord) => format!("press {chord:?}"),
             Effect::SendKeys(keys) => {

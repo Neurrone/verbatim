@@ -28,7 +28,7 @@ use crate::machinery::reducer::SILENT_FOR;
 use crate::machinery::tickets::{Wake, after};
 use crate::probe::{self, Nothing};
 use crate::{
-    AppOutpost, Decision, Defect, InUse, Input, LaunchTicket, Leaving, Peer, Reducer, ReducerStart,
+    AppOutpost, Decision, Defect, Exit, InUse, Input, LaunchTicket, Peer, Reducer, ReducerStart,
 };
 
 /// The run of process `pid`, created first: every run a test names but
@@ -146,8 +146,9 @@ pub(super) struct Rig {
     pub(super) latest_key: KeySeq,
     /// Its last key, as the latency line times it.
     pub(super) last_key: SeenKey,
-    /// How it has characters said.
-    pub(super) spelling: Option<verbatim_settings::SpellingConfig>,
+    /// How each thing said or played was to be heard, in order, the exit sound
+    /// last.
+    pub(super) renderings: Vec<verbatim_settings::Rendering>,
     /// What each utterance's saying job handed speech, in order.
     pub(super) unsaid: Vec<crate::Unsaid>,
     /// Each decision logged with its trace, in order.
@@ -374,7 +375,7 @@ impl Rig {
             stalled: false,
             latest_key: KeySeq::NONE_YET,
             last_key: SeenKey::NoneYet,
-            spelling: None,
+            renderings: Vec::new(),
             unsaid: Vec::new(),
             logged: Vec::new(),
             played: Vec::new(),
@@ -426,9 +427,13 @@ impl Rig {
                 self.did.push(line);
             }
         }
-        let exits = end.map(|exit| match exit.leaving() {
-            Leaving::Quit => "exit with the exit sound",
-            Leaving::Replaced => "exit silently",
+        let exits = end.map(|exit| match exit {
+            Exit::Quit(sounded) => {
+                assert_eq!(sounded.earcon, verbatim_model::Earcon::Exit);
+                self.renderings.push(sounded.rendering);
+                "exit with the exit sound"
+            }
+            Exit::Replaced(_) => "exit silently",
         });
         self.did.extend(exits.map(str::to_owned));
         // The count is modular by intent: only its change is read.

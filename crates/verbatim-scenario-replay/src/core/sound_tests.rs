@@ -5,10 +5,7 @@
 use std::rc::Rc;
 
 use verbatim_audio::Sound;
-use verbatim_config::{
-    Indication, IndicationSetting, Presentation, SoundSettings, SoundSource, SpellingConfig, Theme,
-    ThemeOptions,
-};
+use verbatim_config::{Indication, IndicationSetting, Presentation, Rendering, SoundSource, Theme};
 use verbatim_core_rewrite::Effect;
 use verbatim_core_shell_logic::outside::Outside as _;
 use verbatim_core_shell_logic::serve::Shell as _;
@@ -94,15 +91,7 @@ fn renderer(indication: Indication, by: By) -> Renderer {
         theme.indications.insert(each, setting);
     }
     let sound = |_: &str| Some(Sound::tone(by.tone, 1));
-    Renderer::new(
-        ActiveTheme::new(
-            theme,
-            sound,
-            ThemeOptions::default(),
-            SoundSettings::default(),
-        ),
-        None,
-    )
+    Renderer::new(ActiveTheme::new(theme, sound), None)
 }
 
 fn trace() -> TraceId {
@@ -119,8 +108,13 @@ const fn unmeasured(handed: verbatim_speech::Handed) -> Say {
 
 fn said(renderer: &Renderer, content: SegmentContent) -> Say {
     let segments = vec![UtteranceSegment::new(content), UtteranceSegment::text("it")];
-    let (spelling, said) = (SpellingConfig::default(), (KeySeq::new(1), trace()));
-    let handed = renderer.say(CallerUtteranceId::FIRST, segments, spelling, said, None);
+    let said = (KeySeq::new(1), trace());
+    let handed = renderer.say(
+        CallerUtteranceId::FIRST,
+        segments,
+        Rendering::fixture(),
+        said,
+    );
     unmeasured(handed.expect("it has words"))
 }
 
@@ -148,7 +142,7 @@ fn judged(it: Given, (recorded, then): (&[Given], Then), (done, with): (&[Given]
         for each in of {
             let words = match each.cause() {
                 Cause::Event(earcon) => renderer
-                    .event(earcon, trace(), None, &by)
+                    .event(earcon, trace(), Rendering::fixture(), &by)
                     .words
                     .map(unmeasured),
                 Cause::Span(content) => Some(said(&renderer, content)),
@@ -211,10 +205,14 @@ fn judged(it: Given, (recorded, then): (&[Given], Then), (done, with): (&[Given]
 fn does(core: &mut Core, it: Given) {
     match it.cause() {
         Cause::Event(earcon) => {
-            let play = Effect::Play(earcon, trace());
+            let play = Effect::Play(verbatim_core_rewrite::Sounded {
+                earcon,
+                trace: trace(),
+                rendering: Rendering::fixture(),
+            });
             let applied = core
                 .shell
-                .apply(play, Time(0), None, &core.turns, &mut Vec::new());
+                .apply(play, Time(0), &core.turns, &mut Vec::new());
             assert!(applied.is_ok(), "{applied:?}");
         }
         Cause::Span(content) => {

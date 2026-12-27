@@ -85,6 +85,56 @@ fn a_step_of_the_volume_is_followed_before_its_answer() {
     assert_eq!(rig.decided(), [format!("late {first}").as_str(), not]);
 }
 
+/// The loudness of what a run says and plays at `sound_volume` 90: the start's
+/// sound, an error's, one's once eSpeak NG runs at 60, words before and after
+/// a step to 30 in one job, and the exit's.
+fn loudnesses(follows_voice: bool) -> Vec<i16> {
+    let mut file = verbatim_settings::Settings::default();
+    file.audio.sound_volume = SoundVolume::new(90);
+    file.audio.sound_volume_follows_voice = follows_voice;
+    let mut rig = Rig::starting_from(file);
+    rig.synthesizer = super::rig::Synthesizer::Awaited;
+    let mut rig = rig.pool_up("apply speech espeak, onecore");
+    assert_eq!(rig.step(Input::ErrorLogged(None)), ["play Error"]);
+    answer(&mut rig, 1, "espeak", &[("volume", 60)]);
+    assert_eq!(rig.step(Input::ErrorLogged(None)), ["play Error"]);
+    let did = rig.does(|cx| {
+        cx.say("before");
+        let to = SettingValue::Number(30);
+        cx.ask_speech_setting(&SettingId::new("volume"), &to, &Pressed::fixture());
+        cx.say("after");
+    });
+    let steps = [
+        "say before",
+        "apply speech espeak volume Number(30), onecore",
+        "say after",
+    ];
+    assert_eq!(did, steps);
+    let exits = [
+        "close gone",
+        "close unassigned",
+        "close unassigned",
+        "stop all speech",
+        "exit with the exit sound",
+    ];
+    assert_eq!(rig.step(Input::Quit(crate::Leaving::Quit)), exits);
+    // Its children, which are other tests'.
+    rig.decided();
+    rig.ended();
+    let renderings = std::mem::take(&mut rig.renderings);
+    renderings.iter().map(|it| it.loudness.get()).collect()
+}
+
+/// Each sound and utterance has the loudness of the moment it is asked in: the
+/// sounds' own before a synthesizer runs and once Core exits, and the voice's
+/// between, where sounds follow it. A change asked later in the same job does
+/// not reach back.
+#[test]
+fn what_is_heard_is_as_loud_as_when_it_was_asked() {
+    assert_eq!(loudnesses(true), [90, 90, 60, 60, 30, 90]);
+    assert_eq!(loudnesses(false), [90; 6]);
+}
+
 /// A volume that a restart dropped with nothing asked is known from the next
 /// answer, that of another setting: until then it is the older one.
 #[test]
