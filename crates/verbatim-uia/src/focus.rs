@@ -5,8 +5,7 @@
 //! registration's event handler group, as NVDA registers its focus handler
 //! on the client that holds its global group. Under decision D13 the one
 //! process that holds it is the focus listener, which watches every
-//! application at once and forwards each focus fact to the target's own
-//! outpost.
+//! application at once and tells Core of each focus fact.
 
 use std::sync::Arc;
 
@@ -16,7 +15,7 @@ pub(crate) use handler::FocusHandler;
 
 /// Invoked on the UIA callback thread for each desktop-wide focus change.
 /// Receives the cached element; the listener reads its cached process id,
-/// window handle, and snapshot parts and forwards a focus fact. Must be
+/// window handle, and snapshot parts, for its tell to Core. Must be
 /// `Send + Sync` because UIA delivers on library-managed apartment threads.
 pub type FocusCallback = Arc<dyn Fn(&IUIAutomationElement) + Send + Sync>;
 

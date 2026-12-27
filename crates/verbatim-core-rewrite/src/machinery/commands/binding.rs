@@ -158,7 +158,7 @@ impl UserMap {
 /// What a press of `gesture` runs, as it arrives: the features' commands,
 /// checked at each layer against the user's map first.
 // TODO(port): the user's map, read from the settings file once its format
-// holds one (the configurability phase); until then no gesture is remapped.
+// holds one (`docs/roadmap/input-help.md`); until then no gesture is remapped.
 pub fn resolve(core: &Core, gesture: &GestureId) -> Resolved {
     resolve_in(
         core,

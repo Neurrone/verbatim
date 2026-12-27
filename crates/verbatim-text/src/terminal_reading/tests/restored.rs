@@ -8,8 +8,8 @@ use super::{Term, start_of};
 use crate::terminal_reading::{KeyKind, Settings, Speech, Step, TerminalReader, Unit};
 use crate::terminal_rows::{Read, ReadText};
 
-// The reader restored from its serialized form, as Core's flight recorder
-// dumps and replays it ("Where it runs").
+// The reader restored from its serialized form, as a replay is to
+// restore Core's state from the trace, once Core reads terminals.
 
 /// The steps of a session of typing at a prompt, output, a redrawn row and
 /// a recalled line, in which after `restore_after` inputs the reader is

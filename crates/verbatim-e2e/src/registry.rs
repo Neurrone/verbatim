@@ -381,7 +381,7 @@ fn run(def: &ScenarioDef) {
     // `latency.csv` holds.
     let latency = Some(scenario.speech().latency_rows());
     // The failure's report, made once the logs holding its step's trace
-    // and the flight recorder are collected, reads the timeline after the
+    // are collected, reads the timeline after the
     // scenario is gone.
     let timeline = scenario.timeline().clone();
     drop(scenario);

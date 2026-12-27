@@ -39,7 +39,8 @@ pub use crate::keys::{KeysChoice, VerbatimKeys};
 pub use crate::read::FileRead;
 
 /// Keyboard configuration within `settings.toml`. Exposed only in the file;
-/// a GUI choice arrives with M8.1's gesture-remapping work.
+/// the settings dialog's controls for it come with the keys phase
+/// (`docs/roadmap/keys.md`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct KeyboardConfig {

@@ -90,7 +90,7 @@ What is heard for ordinary output does not change; the existing alignment tests 
 
 ## 8. Generated tests and fuzzing at the parsers
 
-Every parser of data from outside Verbatim gets generated tests (any input: no panic, no read past the end, and its stated round trip or invariant), and fuzzing, highest exposure first: the frame and raw-section decoders, terminal alignment and the control-plane reader, then the configuration and package readers and the synthesizer escapes (the security model's X12). A short run per change and a longer one nightly; each failure is kept as a fixed regression test. Kani proofs are not used; generated tests take their place (Dickson). Settings loading and applying are the configurability phase's.
+Every parser of data from outside Verbatim gets generated tests (any input: no panic, no read past the end, and its stated round trip or invariant), and fuzzing, highest exposure first: the frame and raw-section decoders, terminal alignment and the control-plane reader, then the configuration and package readers and the synthesizer escapes (the security model's X12). A short run per change and a longer one nightly; each failure is kept as a fixed regression test. Kani proofs are not used; generated tests take their place (Dickson). Settings loading and applying are [the configuration profiles phase](../roadmap/profiles.md)'s.
 
 ## Limitations
 

@@ -18,7 +18,7 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 
 [features]
 # Serialization of the terminal reading rules' state, for Core's state,
-# which the flight recorder clones, compares and dumps.
+# which the trace saves and a replay restores, once Core reads terminals.
 serde = ["dep:serde"]
 
 [dev-dependencies]

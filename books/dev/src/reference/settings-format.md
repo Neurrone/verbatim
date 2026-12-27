@@ -84,8 +84,9 @@
   `speech_interrupt_for_characters` (a typed character, or Shift, cuts
   speech off) and `speech_interrupt_for_enter` (Enter cuts speech off),
   which the app maps to `verbatim-input`'s `DecisionConfig`. Exposed
-  only in `settings.toml`; a GUI choice arrives with the configurability phase's
-  gesture remapping. The layout chooses the gestures of the commands whose
+  only in `settings.toml`: the settings dialog's Keyboard panel is built in
+  [the GUI phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/gui.md), and the controls for these three in
+  [the keys phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/keys.md). The layout chooses the gestures of the commands whose
   gestures differ by it, and the default keys of `verbatim_keys`.
 - `UiaConfig` — the `uia` section, developer settings for the UIA client:
   `remote_operations` (on by default) lets outposts read a UIA focus's
@@ -176,7 +177,7 @@ The `[theme]` section of `settings.toml`, each key optional:
   alone are spoken as well, for learning a theme's sounds, `false` by
   default.
 
-Configuration profiles (the configurability phase) are to name a different theme, such as a
+Configuration profiles ([their phase](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/profiles.md)) are to name a different theme, such as a
 proofreading theme for a word processor, and change the two settings
 beside it, a profile that names none using the theme of `settings.toml`.
 They are to hold no per-indication settings: to present something

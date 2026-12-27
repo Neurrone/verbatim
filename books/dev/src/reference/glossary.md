@@ -95,9 +95,8 @@ their NVDA meanings and are documented in [docs/nvda](https://github.com/Neurron
   a tell. [verbatim-uia](https://github.com/Neurrone/verbatim/blob/main/crates/verbatim-uia/src/focus.rs).
 - **Flight recorder** — the old product's record of its reducer's last inputs,
   which a dump wrote out. Each reducer's ring of recent inputs replaces it,
-  designed in [the crash trace](https://github.com/Neurrone/verbatim/blob/main/docs/design/trace.md); dumping it on request
-  or after a death is not built yet
-  ([logging tools](https://github.com/Neurrone/verbatim/blob/main/docs/roadmap/logging-tools.md)).
+  dumped on request or after a death
+  ([the crash trace](https://github.com/Neurrone/verbatim/blob/main/docs/design/trace.md)).
 - **Focus ancestry** — Core's ordered list of the focus's ancestors and
   the focus, from the desktop down, that it speaks from and joins each
   new report against. [Focus in Core](../explanation/design/focus-in-core.md).

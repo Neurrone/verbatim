@@ -127,7 +127,7 @@ impl ScenarioRun {
 
     /// Whether Verbatim exited by itself at a step's keys
     /// ([`ScenarioRun::send_keys_exiting`]), so that neither its focus nor
-    /// its flight recorder can be dumped and it needs no quit.
+    /// a dump can be asked of it and it needs no quit.
     #[must_use]
     pub fn exited(&self) -> bool {
         matches!(
