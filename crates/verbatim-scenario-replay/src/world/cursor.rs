@@ -95,6 +95,12 @@ impl Cursor {
         self.stopped
     }
 
+    /// Whether what is asked for is still held against its lines: not once its
+    /// thread's replay is over, nor past the live panic, until the thread's catch.
+    pub(super) const fn goes_on(&self) -> bool {
+        !self.stopped && !self.unwinding
+    }
+
     /// Whether its thread's replay is over before its last line.
     pub(super) fn cut_short(&mut self) -> bool {
         self.stopped && self.ahead().is_some()
@@ -301,7 +307,7 @@ impl Cursor {
         lack: impl FnOnce() -> Lack,
         is: impl FnOnce(NonZeroU64, &Kind) -> Option<T>,
     ) -> Option<T> {
-        if self.stopped || self.unwinding {
+        if !self.goes_on() {
             return None;
         }
         let process = Rc::clone(&self.process);
@@ -330,7 +336,7 @@ impl Cursor {
     /// The next line, where `is` gives something of it: one written only where
     /// something happened.
     fn optional<T>(&mut self, is: impl FnOnce(&Kind) -> Option<T>) -> Option<T> {
-        if self.stopped || self.unwinding {
+        if !self.goes_on() {
             return None;
         }
         let place = self.ahead()?;

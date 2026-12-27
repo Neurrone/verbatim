@@ -184,6 +184,12 @@ impl World {
             .map_or(caught.is_some(), |cursor| cursor.unwound(caught))
     }
 
+    /// Whether the current turn is still held against its thread's lines: false from what
+    /// was asked for and not given, a miss or a note, to the turn's end.
+    pub fn goes_on(&mut self) -> bool {
+        self.now_at().is_some_and(|cursor| cursor.goes_on())
+    }
+
     /// Whether the replay of the reader's root is over at a miss, from which
     /// what its other threads never got of it follows.
     #[must_use]

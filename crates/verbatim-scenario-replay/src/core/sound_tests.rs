@@ -16,9 +16,9 @@ use verbatim_model::{
     CallerUtteranceId, Earcon, KeySeq, SegmentContent, TextFormat, TraceId, UtteranceSegment,
 };
 use verbatim_protocol::peer::Time;
-use verbatim_recording::line::Kind;
+use verbatim_recording::line::{Backtrace, Kind, PanicCatch};
 use verbatim_recording::recorder::testing::TestLines as _;
-use verbatim_recording::recorder::{Carrier, carrier};
+use verbatim_recording::recorder::{Carrier, Waits, carrier};
 use verbatim_speech::reducer::{Say, ToSpeech};
 use verbatim_speech::{ActiveTheme, Renderer};
 use verbatim_windows_calls::api::route::Route;
@@ -124,10 +124,21 @@ fn said(renderer: &Renderer, content: SegmentContent) -> Say {
     unmeasured(handed.expect("it has words"))
 }
 
+/// What the live thread did after what a test's recording holds.
+#[derive(Clone, Copy, Debug)]
+enum Then {
+    /// It went on to its next turn.
+    WentOn,
+    /// Its turn panicked.
+    Panicked,
+    /// Its log ends.
+    Ended,
+}
+
 /// The verdict on a replay that reports `done`, rendered by `with`, over a
 /// recording of `recorded` as rendered by [`PLAYED`], each of them `it` or
-/// another.
-fn judged(it: Given, recorded: &[Given], (done, with): (&[Given], By)) -> Verdict {
+/// another, and of what came `then`.
+fn judged(it: Given, (recorded, then): (&[Given], Then), (done, with): (&[Given], By)) -> Verdict {
     let indication = it.indication();
     let of = recorded.to_vec();
     let (mut core, judge) = running_to(false, move |recorder| {
@@ -147,7 +158,16 @@ fn judged(it: Given, recorded: &[Given], (done, with): (&[Given], By)) -> Verdic
                 let _ = recorder.send(Route::ToSpeech, content);
             }
         }
-        recorder.input();
+        match then {
+            Then::WentOn => recorder.input(),
+            Then::Panicked => recorder.panic(
+                ("a defect", "a.rs:1:1"),
+                PanicCatch::Uncaught,
+                || Backtrace::NotCaptured,
+                Waits::ForTheLock,
+            ),
+            Then::Ended => {}
+        }
     });
     core.shell.renderer = renderer(indication, with);
     let world = Rc::clone(core.world());
@@ -162,7 +182,13 @@ fn judged(it: Given, recorded: &[Given], (done, with): (&[Given], By)) -> Verdic
     for each in done {
         does(&mut core, *each);
     }
-    world.borrow_mut().enter(thread, turns[1]);
+    match then {
+        Then::WentOn => drop(world.borrow_mut().enter(thread, turns[1])),
+        // It did not unwind where the replay left a line before the panic unused.
+        Then::Panicked => drop(world.borrow_mut().unwound(None)),
+        Then::Ended => {}
+    }
+    world.borrow_mut().every_line_used();
     let processes = [Rc::clone(world.borrow().process())];
     let recorded = crate::recorded_speech(&processes, |_, _| true);
     let recorded = recorded.into_iter().map(|(_, spoken)| spoken).collect();
@@ -204,7 +230,7 @@ fn does(core: &mut Core, it: Given) {
 fn any_sound_that_differs_fails_the_replay_and_is_named() {
     for (it, other) in [(Given::Link, Given::Start), (Given::Start, Given::Error)] {
         let both = [it, other];
-        let same = judged(it, &both, (&both, PLAYED));
+        let same = judged(it, (&both, Then::WentOn), (&both, PLAYED));
         assert_eq!(same, Verdict::Same, "{it:?}");
         let louder = By { gain: 50, ..PLAYED };
         let another = By {
@@ -225,11 +251,27 @@ fn any_sound_that_differs_fails_the_replay_and_is_named() {
             ("words in its place", &both, &both, spoken),
         ];
         for (what, recorded, done, with) in differing {
-            let Verdict::Differs(text) = judged(it, recorded, (done, with)) else {
+            let Verdict::Differs(text) = judged(it, (recorded, Then::WentOn), (done, with)) else {
                 panic!("{it:?} {what}: nothing noticed it");
             };
             let named = format!("\"{}\"", it.indication().id());
             assert!(text.contains(&named), "{it:?} {what}: {text}");
+        }
+    }
+}
+
+/// A sound that the replay plays past its live turn's panic, or past the log's end, is
+/// a note, as an utterance there is. One that the live turn gave before it, and the
+/// replay does not, still fails the replay.
+#[test]
+fn a_sound_past_the_live_turns_last_line_is_a_note() {
+    for (it, other) in [(Given::Link, Given::Start), (Given::Start, Given::Error)] {
+        for then in [Then::Panicked, Then::Ended] {
+            let (both, first) = ([other, it], [other]);
+            let past = judged(it, (&first, then), (&both, PLAYED));
+            assert_eq!(past, Verdict::Same, "{it:?}, {then:?}");
+            let lacked = judged(it, (&both, then), (&first, PLAYED));
+            assert_ne!(lacked, Verdict::Same, "{it:?}, {then:?}");
         }
     }
 }

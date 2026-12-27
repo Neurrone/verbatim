@@ -433,9 +433,14 @@ impl Outside for Replaying {
         Judged::Here
     }
 
-    /// Its event's own line is held where it is made, and the sound with those
-    /// recorded, at the end, as an utterance is.
+    /// Its event's own line is held where it is made, just before this, and the sound
+    /// with those recorded, at the end, as an utterance is: only where that line was
+    /// the recording's, since what the replay does past a live panic, or past the log's
+    /// end, is a note.
     fn play(&mut self, sound: EventSound) -> Judged {
+        if !self.world.borrow_mut().goes_on() {
+            return Judged::Here;
+        }
         match serde_json::to_value(&sound) {
             Ok(sound) => self.spoken.push((self.at, Spoken::Sound(sound))),
             Err(error) => self.wrong(format_args!("a sound: {error}")),
