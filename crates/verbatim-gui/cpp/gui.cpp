@@ -17,7 +17,7 @@
 // CallAfter only sets an event object that wxWidgets' own loop waits on, so
 // inside a native loop its call waited for some other message to arrive.
 //
-// Reentrancy: popping the menu and showing the Select Synthesizer dialog
+// Reentrancy: popping the menu and showing a message box or a modal dialog
 // run nested event loops, inside which Rust may be called again (a menu
 // choice, a drained command). Rust takes care never to hold a borrow across
 // a call into this file; here, state is re-read after every nested loop.
@@ -115,11 +115,8 @@ struct Shell {
     CategoriesDialog* settings = nullptr;
     ListDialogWindow* list = nullptr;
     SelectDialogWindow* select = nullptr;
-    // The Select Synthesizer dialog while it runs modally.
+    // The dialog that asks for a theme's name, while it runs modally.
     wxDialog* modal = nullptr;
-    // The Select Synthesizer dialog's line saying a switch is under way,
-    // while that dialog is open.
-    wxStaticText* picker_status = nullptr;
     // The question AskYesNo has up, if any.
     const NativeQuestion* question = nullptr;
     // The windows of the message boxes show_message has up, oldest first.
@@ -339,218 +336,6 @@ void ClickButton(wxButton* button) {
 }
 
 void CloseDialog(DialogKind kind);
-
-// The Speech page: the synthesizer group (a read-only field naming the
-// synthesizer and a Change button) above the controls generated from the
-// settings host's descriptors, which live in their own panel so a
-// synthesizer change can replace them wholesale.
-class SpeechPanel : public wxPanel {
-public:
-    SpeechPanel(wxWindow* parent, wxWindow* dialog)
-        : wxPanel(parent), dialog_(dialog) {
-        const SpeechPage page = OpenPages().speech_page();
-        sizer_ = new wxBoxSizer(wxVERTICAL);
-
-        auto* group = new wxStaticBoxSizer(wxVERTICAL, this, Text(page.synthesizer_group));
-        auto* row = new wxBoxSizer(wxHORIZONTAL);
-        name_ = new wxTextCtrl(this, wxID_ANY, Text(page.synthesizer_name), wxDefaultPosition,
-                               wxDefaultSize, wxTE_READONLY);
-        // The field has no label control of its own; the group names it.
-        // Without a name it is announced as a bare "edit".
-        name_->SetName(Text(page.synthesizer_field_name));
-        change_ = new wxButton(this, wxID_ANY, Text(page.change));
-        row->Add(name_, 1, wxEXPAND | wxALL, 5);
-        row->Add(change_, 0, wxALL, 5);
-        group->Add(row, 0, wxEXPAND | wxALL, 5);
-        sizer_->Add(group, 0, wxEXPAND | wxALL, 5);
-
-        controls_ = BuildControls(page);
-        sizer_->Add(controls_, 1, wxEXPAND | wxALL, 5);
-        SetSizer(sizer_);
-
-        change_->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { ChangeSynthesizer(); });
-    }
-
-    wxButton* change() const { return change_; }
-    wxTextCtrl* name() const { return name_; }
-
-    // The active synthesizer changed: rebuilds the generated controls for
-    // it and names it.
-    void Rebuild() {
-        const SpeechPage page = OpenPages().speech_page();
-        // Hidden first so the old controls give up their share of the
-        // sizer at once; destroying a child window detaches it.
-        controls_->Hide();
-        controls_->Destroy();
-        controls_ = BuildControls(page);
-        sizer_->Add(controls_, 1, wxEXPAND | wxALL, 5);
-        name_->SetValue(Text(page.synthesizer_name));
-        Layout();
-    }
-
-    // Sets control `index` of the controls built as `generation` to the
-    // driver's value, after the driver refused or clamped a change. Setting
-    // a value from code reports no change, so nothing is sent back.
-    void SetControl(std::uint32_t generation, std::size_t index, std::int32_t value) {
-        if (generation != generation_ || index >= controls_by_index_.size()) {
-            return;
-        }
-        wxWindow* control = controls_by_index_[index];
-        if (auto* slider = wxDynamicCast(control, wxSlider)) {
-            slider->SetValue(value);
-        } else if (auto* choice = wxDynamicCast(control, wxChoice)) {
-            choice->SetSelection(value);
-        } else if (auto* check = wxDynamicCast(control, wxCheckBox)) {
-            check->SetValue(value != 0);
-        }
-    }
-
-private:
-    wxPanel* BuildControls(const SpeechPage& page) {
-        auto* panel = new wxPanel(this);
-        auto* sizer = new wxBoxSizer(wxVERTICAL);
-        const std::uint32_t generation = page.generation;
-        generation_ = generation;
-        controls_by_index_.assign(page.controls.size(), nullptr);
-        for (std::size_t index = 0; index < page.controls.size(); ++index) {
-            const SettingControl& control = page.controls[index];
-            if (control.kind == ControlKind::Slider) {
-                auto* label = new wxStaticText(panel, wxID_ANY, Text(control.label));
-                auto* slider =
-                    new wxSlider(panel, wxID_ANY, control.value, control.min, control.max);
-                slider->SetLineSize(control.line_size);
-                slider->SetPageSize(control.page_size);
-                sizer->Add(label, 0, wxLEFT | wxTOP, 3);
-                sizer->Add(slider, 0, wxEXPAND | wxALL, 3);
-                controls_by_index_[index] = slider;
-                slider->Bind(wxEVT_SLIDER, [generation, index, slider](wxCommandEvent&) {
-                    OpenPages().slider_changed(generation, index, slider->GetValue());
-                });
-            } else if (control.kind == ControlKind::Choice) {
-                auto* label = new wxStaticText(panel, wxID_ANY, Text(control.label));
-                auto* choice = new wxChoice(panel, wxID_ANY);
-                // Frozen while filled: wxWidgets otherwise resizes the
-                // dropdown after every entry, which took up to half a second
-                // for eSpeak NG's voices. Thawing does not resize it, so it
-                // is resized once, to its own size, afterwards.
-                choice->Freeze();
-                for (const rust::String& option : control.options) {
-                    choice->Append(Text(option));
-                }
-                choice->Thaw();
-                choice->SetSize(choice->GetSize());
-                if (control.selection >= 0) {
-                    choice->SetSelection(control.selection);
-                }
-                sizer->Add(label, 0, wxLEFT | wxTOP, 3);
-                sizer->Add(choice, 0, wxEXPAND | wxALL, 3);
-                controls_by_index_[index] = choice;
-                choice->Bind(wxEVT_CHOICE, [generation, index, choice](wxCommandEvent&) {
-                    const int selection = choice->GetSelection();
-                    if (selection != wxNOT_FOUND) {
-                        OpenPages().choice_changed(generation, index,
-                                                     static_cast<std::size_t>(selection));
-                    }
-                });
-            } else if (control.kind == ControlKind::Toggle) {
-                auto* check = new wxCheckBox(panel, wxID_ANY, Text(control.label));
-                check->SetValue(control.checked);
-                // A check box has no separate label to be named by; without
-                // a name it is announced by wxWidgets' default, "check".
-                check->SetName(Text(control.name));
-                sizer->Add(check, 0, wxALL, 3);
-                controls_by_index_[index] = check;
-                check->Bind(wxEVT_CHECKBOX, [generation, index](wxCommandEvent& event) {
-                    OpenPages().toggle_changed(generation, index, event.IsChecked());
-                });
-            }
-        }
-        panel->SetSizer(sizer);
-        return panel;
-    }
-
-    // Runs the modal Select Synthesizer dialog. OK starts the switch to the
-    // chosen synthesizer without waiting for it, and the dialog says the
-    // switch is under way; synthesizer_switched rebuilds the generated
-    // controls and closes the dialog once it succeeds, or says it failed
-    // and leaves the dialog open, as NVDA's does.
-    void ChangeSynthesizer() {
-        const SynthesizerPicker picker = OpenPages().synthesizer_picker();
-        {
-            wxDialog dialog(dialog_, wxID_ANY, Text(picker.title), wxDefaultPosition,
-                            wxDefaultSize, wxDEFAULT_DIALOG_STYLE);
-            auto* outer = new wxBoxSizer(wxVERTICAL);
-            auto* label = new wxStaticText(&dialog, wxID_ANY, Text(picker.label));
-            auto* choice = new wxChoice(&dialog, wxID_ANY);
-            for (const rust::String& name : picker.names) {
-                choice->Append(Text(name));
-            }
-            if (picker.active < picker.names.size()) {
-                choice->SetSelection(static_cast<int>(picker.active));
-            }
-            outer->Add(label, 0, wxALL, 8);
-            outer->Add(choice, 0, wxEXPAND | wxALL, 8);
-            // Empty, and so not read as the dialog's text, until a switch
-            // starts.
-            auto* status = new wxStaticText(&dialog, wxID_ANY, wxEmptyString);
-            outer->Add(status, 0, wxLEFT | wxRIGHT, 8);
-
-            auto* buttons = new wxStdDialogButtonSizer();
-            auto* ok = new wxButton(&dialog, wxID_OK, Text(picker.ok));
-            auto* cancel = new wxButton(&dialog, wxID_CANCEL, Text(picker.cancel));
-            buttons->AddButton(ok);
-            buttons->AddButton(cancel);
-            buttons->Realize();
-            outer->Add(buttons, 0, wxEXPAND | wxALL, 8);
-
-            dialog.SetSizer(outer);
-            dialog.SetAffirmativeId(wxID_OK);
-            dialog.SetEscapeId(wxID_CANCEL);
-            ok->SetDefault();
-            // Handled here and not passed on, so OK does not close the
-            // dialog by itself.
-            const wxString switching = Text(picker.switching);
-            ok->Bind(wxEVT_BUTTON, [&dialog, choice, status, switching](wxCommandEvent&) {
-                const int selection = choice->GetSelection();
-                if (selection == wxNOT_FOUND) {
-                    dialog.EndModal(wxID_OK);
-                    return;
-                }
-                switch (OpenPages().choose_synthesizer(static_cast<std::size_t>(selection))) {
-                case SynthesizerChoice::Unchanged:
-                    dialog.EndModal(wxID_OK);
-                    break;
-                case SynthesizerChoice::Switching:
-                    status->SetLabel(switching);
-                    dialog.Fit();
-                    break;
-                default:
-                    break;
-                }
-            });
-            dialog.Fit();
-            dialog.Centre();
-
-            g_shell->modal = &dialog;
-            g_shell->picker_status = status;
-            dialog.ShowModal();
-            // Shutdown can arrive during the modal loop; it ends the loop
-            // and destroys the settings dialog, so nothing more is done.
-            g_shell->modal = nullptr;
-            g_shell->picker_status = nullptr;
-        }
-    }
-
-    wxWindow* dialog_;
-    wxBoxSizer* sizer_ = nullptr;
-    wxTextCtrl* name_ = nullptr;
-    wxButton* change_ = nullptr;
-    wxPanel* controls_ = nullptr;
-    // The generation the controls were built for, and each control by its
-    // index in the page, for setting one to the driver's value.
-    std::uint32_t generation_ = 0;
-    std::vector<wxWindow*> controls_by_index_;
-};
 
 // Puts `items` in `choice` and selects `selection` (-1 for none), touching
 // the widget only where it differs, so a focused choice keeps its place and
@@ -1848,7 +1633,7 @@ private:
     wxStaticText* status_ = nullptr;
 };
 
-// The old app's settings dialog. The Speech and Theme pages apply settings
+// The old app's settings dialog. The Theme page applies settings
 // live as they change: OK and Apply keep them, Cancel undoes them. The
 // Terminal page's wait for OK or Apply, and Cancel drops them.
 class SettingsDialogWindow : public CategoriesDialog {
@@ -1859,20 +1644,6 @@ public:
             kinds_.push_back(category.kind);
         }
         Start(0, false);
-    }
-
-    // The active synthesizer changed: the Speech page, if built, follows.
-    void SynthesizerChanged() {
-        if (speech_ != nullptr) {
-            speech_->Rebuild();
-        }
-    }
-
-    // A Speech page control snaps back to the driver's value.
-    void SetSpeechControl(std::uint32_t generation, std::size_t index, std::int32_t value) {
-        if (speech_ != nullptr) {
-            speech_->SetControl(generation, index, value);
-        }
     }
 
 private:
@@ -1898,8 +1669,7 @@ private:
     }
 
     // OK or Apply: keeps the live changes. False when a theme could not be
-    // saved: that is shown in a message box over the dialog, as a
-    // synthesizer that could not start is, and the dialog stays open with
+    // saved: that is shown in a message box over the dialog, which stays open with
     // the Theme page showing the changes that were not saved. The page is
     // brought up to date unless OK is about to close the dialog.
     bool Commit(bool closing) {
@@ -1923,10 +1693,6 @@ private:
 
     wxPanel* BuildPage(std::size_t index, wxWindow* parent) override {
         const CategoryKind kind = kinds_[index];
-        if (kind == CategoryKind::Speech) {
-            speech_ = new SpeechPanel(parent, this);
-            return speech_;
-        }
         if (kind == CategoryKind::Theme) {
             theme_ = new ThemePanel(parent, this);
             return theme_;
@@ -1938,12 +1704,6 @@ private:
     }
 
     SettingsFocus FocusInPages(const wxWindow* focus) const override {
-        if (speech_ != nullptr && focus == speech_->change()) {
-            return SettingsFocus::ChangeSynthesizer;
-        }
-        if (speech_ != nullptr && focus == speech_->name()) {
-            return SettingsFocus::SynthesizerName;
-        }
         if (theme_ != nullptr && focus == theme_->sound()) {
             return SettingsFocus::SoundChoice;
         }
@@ -1951,10 +1711,6 @@ private:
     }
 
     bool ActInPages(SettingsKeyAction action) override {
-        if (action == SettingsKeyAction::ChangeSynthesizer && speech_ != nullptr) {
-            ClickButton(speech_->change());
-            return true;
-        }
         if (action == SettingsKeyAction::PlaySound && theme_ != nullptr) {
             theme_->PlaySound();
             return true;
@@ -1963,7 +1719,6 @@ private:
     }
 
     std::vector<CategoryKind> kinds_;
-    SpeechPanel* speech_ = nullptr;
     ThemePanel* theme_ = nullptr;
 };
 
@@ -2374,32 +2129,6 @@ void focus_dialog(DialogKind dialog) {
     }
 }
 
-void synthesizer_switched(const SynthesizerSwitch& outcome) {
-    if (g_shell == nullptr || g_shell->shutting_down) {
-        return;
-    }
-    wxDialog* picker = g_shell->picker_status != nullptr ? g_shell->modal : nullptr;
-    if (picker != nullptr) {
-        g_shell->picker_status->SetLabel(wxEmptyString);
-    }
-    if (outcome.switched) {
-        if (auto* settings = OpenSettings<SettingsDialogWindow>()) {
-            settings->SynthesizerChanged();
-        }
-        if (picker != nullptr) {
-            picker->EndModal(wxID_OK);
-        }
-        return;
-    }
-    wxWindow* parent = picker;
-    if (parent == nullptr) {
-        parent = g_shell->settings != nullptr ? static_cast<wxWindow*>(g_shell->settings)
-                                              : static_cast<wxWindow*>(g_shell->frame);
-    }
-    const NativeModal box(Text(outcome.error_title));
-    wxMessageBox(Text(outcome.error), Text(outcome.error_title), wxOK | wxICON_WARNING, parent);
-}
-
 void show_message(rust::Str title, rust::Str text) {
     if (g_shell == nullptr || g_shell->shutting_down) {
         return;
@@ -2418,12 +2147,6 @@ std::size_t raise_message_boxes() {
         ::SetWindowPos(box, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
     }
     return reinterpret_cast<std::size_t>(g_shell->message_boxes.back());
-}
-
-void set_speech_control(std::uint32_t generation, std::size_t control, std::int32_t value) {
-    if (auto* settings = OpenSettings<SettingsDialogWindow>()) {
-        settings->SetSpeechControl(generation, control, value);
-    }
 }
 
 void shut_down() {

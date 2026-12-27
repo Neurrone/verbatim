@@ -238,10 +238,6 @@ impl GuiCore {
                 self.gui.show_message(&title, &text);
             }
             PageMessage::ShellItems(kind, items) => self.present_shell_items(pages, kind, items),
-            PageMessage::SynthesizerSwitched(name, outcome) => {
-                pages.synthesizer_switched(&name, &outcome);
-            }
-            PageMessage::SettingsAnswered(answer) => pages.settings_answered(&answer),
         }
     }
 

@@ -313,8 +313,6 @@ pub(crate) mod ffi {
     /// The pages a settings category can show.
     #[derive(Debug)]
     enum CategoryKind {
-        /// The Speech page: the synthesizer and its settings.
-        Speech,
         /// The Theme page: the theme in use and its indications.
         Theme,
         /// The Terminal page: new output and its limits, and passwords.
@@ -517,26 +515,7 @@ pub(crate) mod ffi {
         error: String,
     }
 
-    /// The Speech page: the synthesizer group and the controls generated
-    /// from the settings host's descriptors.
-    struct SpeechPage {
-        /// Identifies this set of controls in the changes C++ reports, so a
-        /// change from a replaced set is ignored.
-        generation: u32,
-        /// The synthesizer group's label.
-        synthesizer_group: String,
-        /// The current synthesizer's name, shown in a read-only field.
-        synthesizer_name: String,
-        /// The read-only field's accessible name: it has no label of its
-        /// own, the group names it.
-        synthesizer_field_name: String,
-        /// The Change button's label, with its mnemonic.
-        change: String,
-        /// The generated controls, in order.
-        controls: Vec<SettingControl>,
-    }
-
-    /// The kind of a generated setting control.
+    /// The kind of a control of a page.
     #[derive(Debug)]
     enum ControlKind {
         /// A slider with a label above it.
@@ -551,83 +530,12 @@ pub(crate) mod ffi {
         Typed,
     }
 
-    /// One generated setting control. Which fields apply depends on
-    /// `kind`; the others are zero or empty.
-    struct SettingControl {
-        /// The kind of control.
-        kind: ControlKind,
-        /// The label, with its mnemonic.
-        label: String,
-        /// The accessible name, for a check box, which has no separate
-        /// label to be named by.
-        name: String,
-        /// A slider's minimum.
-        min: i32,
-        /// A slider's maximum.
-        max: i32,
-        /// A slider's value.
-        value: i32,
-        /// A slider's arrow-key step.
-        line_size: i32,
-        /// A slider's Page Up and Page Down step.
-        page_size: i32,
-        /// A combo box's options, as shown.
-        options: Vec<String>,
-        /// A combo box's selected option, or -1 for none.
-        selection: i32,
-        /// A check box's state.
-        checked: bool,
-    }
-
-    /// The Select Synthesizer dialog.
-    struct SynthesizerPicker {
-        /// The dialog's title.
-        title: String,
-        /// The label above the synthesizer list, with its mnemonic.
-        label: String,
-        /// The OK button's label.
-        ok: String,
-        /// The Cancel button's label.
-        cancel: String,
-        /// The synthesizers' names, in order.
-        names: Vec<String>,
-        /// The index of the active synthesizer.
-        active: usize,
-        /// What the dialog says while the chosen synthesizer starts.
-        switching: String,
-    }
-
-    /// What choosing a synthesizer in the Select Synthesizer dialog did.
-    enum SynthesizerChoice {
-        /// Nothing: the synthesizer chosen is the active one. The dialog
-        /// closes.
-        Unchanged,
-        /// The switch has started; the dialog says so and stays open until
-        /// [`synthesizer_switched`] says how it ended.
-        Switching,
-        /// Nothing: a switch is already under way.
-        Busy,
-    }
-
-    /// How a synthesizer switch ended.
-    struct SynthesizerSwitch {
-        /// The new synthesizer is active: the Speech page is rebuilt for it
-        /// and the Select Synthesizer dialog, if still open, closes.
-        switched: bool,
-        /// When it failed, NVDA's message saying so, and the title of the
-        /// message box that shows it; the previous synthesizer is still
-        /// active and the dialog stays open, as NVDA's does.
-        error: String,
-        error_title: String,
-    }
-
     /// How OK or Apply ended.
     struct SettingsCommit {
         /// Empty when everything was saved, and OK closes the dialog. When
         /// a theme could not be saved, the message saying so, and the title
         /// of the message box that shows it; the dialog stays open with the
-        /// changes that were not saved, as it does for a synthesizer that
-        /// could not start.
+        /// changes that were not saved.
         error: String,
         error_title: String,
     }
@@ -782,25 +690,11 @@ pub(crate) mod ffi {
         /// app's GUI holds, and which their dialogs call.
         type Pages;
 
-        /// The Speech page, built afresh from the settings host.
-        fn speech_page(self: &Pages) -> SpeechPage;
-        /// A slider moved.
-        fn slider_changed(self: &Pages, generation: u32, control: usize, value: i32);
-        /// A combo box selection changed.
-        fn choice_changed(self: &Pages, generation: u32, control: usize, option: usize);
-        /// A check box was toggled.
-        fn toggle_changed(self: &Pages, generation: u32, control: usize, checked: bool);
         /// OK or Apply: keep the live changes, and say whether a theme
         /// could not be saved.
         fn commit_settings(self: &Pages) -> SettingsCommit;
         /// Cancel: undo the live changes.
         fn revert_settings(self: &Pages);
-        /// The Select Synthesizer dialog's contents.
-        fn synthesizer_picker(self: &Pages) -> SynthesizerPicker;
-        /// The user chose a synthesizer: switches to it without waiting
-        /// for it to start.
-        fn choose_synthesizer(self: &Pages, index: usize) -> SynthesizerChoice;
-
         /// The Theme page, built afresh from the theme panel's state.
         fn theme_page(self: &Pages) -> ThemePage;
         /// The indications tree, filtered by the find field.
@@ -950,11 +844,6 @@ pub(crate) mod ffi {
         /// Gives a dialog the keyboard focus.
         unsafe fn focus_dialog(dialog: DialogKind);
 
-        /// A synthesizer switch has finished: on success the Speech page is
-        /// rebuilt and the Select Synthesizer dialog closes; on failure the
-        /// message box says so.
-        unsafe fn synthesizer_switched(outcome: &SynthesizerSwitch);
-
         /// Shows an OK-only warning box over the frame, returning once it
         /// is closed.
         unsafe fn show_message(title: &str, text: &str);
@@ -963,12 +852,6 @@ pub(crate) mod ffi {
         /// `NativeModal` guard, oldest first, and returns the newest's
         /// native window handle, 0 when none is.
         unsafe fn raise_message_boxes() -> usize;
-
-        /// Sets a Speech page control to the driver's value: a slider's
-        /// value, a choice's selection, or a check box's state as 1 or 0,
-        /// without reporting it as a change. Nothing happens when the page
-        /// built as `generation` is gone.
-        unsafe fn set_speech_control(generation: u32, control: usize, value: i32);
 
         /// Removes the tray icon, destroys the dialogs and the frame, and
         /// ends the event loop.

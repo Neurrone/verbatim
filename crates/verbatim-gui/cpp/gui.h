@@ -20,7 +20,6 @@ struct PagesDialog;
 struct SelectDialog;
 struct FailureBox;
 struct ListDialog;
-struct SynthesizerSwitch;
 enum class DialogKind : std::uint8_t;
 enum class PopAt : std::uint8_t;
 enum class GuiThrow : std::uint8_t;
@@ -46,10 +45,8 @@ void open_list_dialog(const ListDialog& dialog);
 std::size_t dialog_handle(DialogKind dialog);
 void raise_dialog(DialogKind dialog);
 void focus_dialog(DialogKind dialog);
-void synthesizer_switched(const SynthesizerSwitch& outcome);
 void show_message(rust::Str title, rust::Str text);
 std::size_t raise_message_boxes();
-void set_speech_control(std::uint32_t generation, std::size_t control, std::int32_t value);
 
 void shut_down();
 

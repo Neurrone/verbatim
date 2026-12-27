@@ -153,21 +153,6 @@ impl GuiThread {
         unsafe { ffi::focus_dialog(dialog) }
     }
 
-    /// A synthesizer switch the Select Synthesizer dialog started has
-    /// finished.
-    pub(crate) fn synthesizer_switched(self, outcome: &ffi::SynthesizerSwitch) {
-        // SAFETY: `self` shows this is the GUI thread.
-        unsafe { ffi::synthesizer_switched(outcome) }
-    }
-
-    /// Sets control `control` of the Speech page built as `generation` to
-    /// `value`: a slider's value, a choice's selection, or a check box's
-    /// state as 1 or 0. Nothing happens when that page is gone.
-    pub(crate) fn set_speech_control(self, generation: u32, control: usize, value: i32) {
-        // SAFETY: `self` shows this is the GUI thread.
-        unsafe { ffi::set_speech_control(generation, control, value) }
-    }
-
     /// Shows an OK-only warning box, returning once it is closed.
     pub(crate) fn show_message(self, title: &str, text: &str) {
         // SAFETY: `self` shows this is the GUI thread.

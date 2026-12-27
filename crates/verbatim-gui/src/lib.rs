@@ -13,9 +13,9 @@
 //!   settings dialog and Select Synthesizer are built from
 //!   `verbatim_settings::pages`; the `dialog` module holds their state.
 //! - [`run_gui`], the old app's: the same menu over its own settings dialog, whose
-//!   Speech, Theme and Terminal pages wait here for the steps that rebuild them
-//!   (docs/roadmap/gui.md, docs/roadmap/own-windows.md), with the settings pages and list dialogs, handing the app a [`GuiHandle`]
-//!   (through the `on_ready` callback) for posting commands back in. No
+//!   Theme and Terminal pages wait here for the steps that rebuild them
+//!   (docs/roadmap/own-windows.md, docs/roadmap/terminals.md), with the list
+//!   dialogs, handing the app a [`GuiHandle`] (through the `on_ready` callback) for posting commands back in. No
 //!   product code calls it.
 //!
 //! wxWidgets accessibility is proven in exactly this role — NVDA's own GUI
@@ -64,14 +64,13 @@
 //!   this thread.
 //! - A modal returns its result, and its action runs afterwards, never from
 //!   inside the modal, as NVDA's message dialogs return a callback to run on
-//!   their result (NVDA's `changes.md`, #17582). Not built for the Select
-//!   Synthesizer dialog, whose OK starts the switch from inside it.
+//!   their result (NVDA's `changes.md`, #17582).
 //! - No new modal opens once shutdown starts. Core's shutdown ends the open
 //!   dialogs, then waits for the GUI thread only within a bound
 //!   ([`Ending::wait`]), so an open dialog cannot hold Verbatim's exit.
 //! - Rebuilds of a panel are debounced, because a rebuild's own value-change
 //!   events flood the outpost reading Verbatim's GUI. Not built: the Speech
-//!   page rebuilds its controls at once when the synthesizer changes.
+//!   page makes its synthesizer's controls anew at once as another runs.
 //! - A failure on this thread ends Core, as a panic on any thread that does
 //!   not catch does, and never unwinds into C++ (the `bridge` module).
 
@@ -114,7 +113,6 @@ mod pages;
 mod plan;
 mod settings;
 pub mod shell_items;
-mod speech_host;
 mod terminal_panel;
 mod theme_panel;
 mod tray;
@@ -128,10 +126,6 @@ use crossbeam_channel::{Sender, bounded, unbounded};
 
 pub use shell_items::{
     ShellAsk, ShellCandidate, ShellCandidates, ShellItem, ShellItemKind, ShellItemsHost,
-};
-pub use speech_host::{
-    Setting, SettingLabel, SettingsAnswer, SettingsAnswered, SpeechSettingsHost, SwitchDone,
-    switch_done,
 };
 pub use terminal_panel::{TerminalChange, TerminalHost};
 pub use theme_panel::{PageSettings, ThemeHost};
@@ -329,8 +323,7 @@ fn run_loop(core: &GuiCore, text: &ffi::ShellText) -> Result<(), GuiError> {
 /// can begin posting commands; `on_ready` runs on the GUI thread during
 /// initialization, so it should hand the handle off rather than block.
 ///
-/// `settings_host` backs the settings dialog's Speech page,
-/// `theme_host` its Theme page, and `terminal_host` its Terminal page;
+/// `theme_host` backs the settings dialog's Theme page, and `terminal_host` its Terminal page;
 /// `shell_host` enumerates the shell's items for the tray and taskbar list
 /// dialogs; `events` carries [`GuiEvent`]s out to the app.
 ///
@@ -339,7 +332,6 @@ fn run_loop(core: &GuiCore, text: &ffi::ShellText) -> Result<(), GuiError> {
 /// Returns [`GuiError`] if wxWidgets fails to initialize, or if the GUI has
 /// already run in this process.
 pub fn run_gui(
-    settings_host: Arc<dyn SpeechSettingsHost>,
     theme_host: Arc<dyn ThemeHost>,
     terminal_host: Arc<dyn TerminalHost>,
     shell_host: Arc<dyn ShellItemsHost>,
@@ -353,25 +345,12 @@ pub fn run_gui(
         sender,
         pages: pages_sender,
     };
-    // Speech's answers come to this thread, which snaps a
-    // control the driver refused or clamped back to the driver's value.
-    let answers = handle.clone();
-    settings_host.answer_to(Box::new(move |answer| {
-        answers.post_page(PageMessage::SettingsAnswered(answer));
-    }));
     let hosts = Hosts {
-        settings: settings_host,
         theme: theme_host,
         terminal: terminal_host,
         shell: shell_host,
     };
-    let pages = Pages::new(
-        gui,
-        hosts,
-        events,
-        (handle, pages_receiver),
-        Box::new(on_ready),
-    );
+    let pages = Pages::new(hosts, events, (handle, pages_receiver), Box::new(on_ready));
     let core = GuiCore {
         gui,
         receiver,

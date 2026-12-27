@@ -53,7 +53,8 @@ thread alongside the core pump ([Main loop and watchdog](main-loop-and-watchdog.
 
 ## Driver settings: GUI from descriptors
 
-The pattern Verbatim's `SpeechSettingsHost` mirrors:
+The pattern the Speech page follows, whose controls Verbatim makes from
+`RunningSynth` (`crates/verbatim-gui/src/dialog/own.rs`):
 `source/autoSettingsUtils/` defines `AutoSettings` (a driver exposes
 `supportedSettings`: typed `DriverSetting` descriptors — numeric with
 range, boolean, string-choice) and `settingsDialogs.AutoSettingsMixin`

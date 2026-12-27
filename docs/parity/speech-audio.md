@@ -171,6 +171,14 @@ Verbatim: the switch does not block the GUI thread, since a synthesizer host can
 
 That the dialog does not wait is **Approved** (Dickson, 2026-12-24). What is saved is **Pending** (Claude, 2026-12-28): it follows NVDA, and replaces his ruling that the settings dialog's OK or Apply saves the synthesizer the switch ended with.
 
+### The Speech page while another synthesizer starts to run
+
+NVDA makes its whole Voice group again from the configuration when the synthesizer changes (`AutoSettingsMixin.refreshGui`, `gui/settingsDialogs.py`), so what the user changed in it and has not kept is lost, "Delayed descriptions for characters on cursor movement" among it.
+
+Verbatim: only what is the synthesizer's own changes: the controls of its settings are made again, and the capital pitch, "cap" and spelling settings show the new synthesizer's values. An edit of any other control stays until OK, Apply or Cancel. The focus stays where it is, or goes to the first of the synthesizer's settings where it was on one of those.
+
+**Pending** (Claude, 2026-12-28).
+
 ### Select Synthesizer while it switches
 
 NVDA's Select Synthesizer cannot answer until the switch has ended (above). A synthesizer that does not load is named by its id: "Could not load the sapi5 synthesizer." (`_synthWarningDialog`, `gui/settingsDialogs.py`). OK with the one that runs starts it again.

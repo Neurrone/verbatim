@@ -275,3 +275,65 @@ fn a_setting_with_no_label_is_called_by_its_id() {
     let inflection = Words::Message("setting-inflection".into());
     assert_eq!(labels, [Words::Text("rate".to_owned()), inflection]);
 }
+
+/// Each kind of setting has NVDA's control of it, with its ends and steps, and is
+/// tried by the value the control has: a voice by its id. A voice that is not among
+/// those there are leaves the control unavailable.
+#[test]
+fn each_kind_of_setting_has_its_control() {
+    let voice = |id: &str| SettingValue::Choice(id.to_owned());
+    let mut shows = shown(ids::ONECORE, Some(50));
+    let synthesizer = shows.synthesizer.as_mut().expect("one runs");
+    synthesizer.settings.extend([
+        SettingDescriptor::Toggle {
+            id: SettingId::new("rate-boost"),
+            label_key: "setting-rate-boost".to_owned(),
+        },
+        SettingDescriptor::Choice {
+            id: SettingId::new("voice"),
+            label_key: "setting-voice".to_owned(),
+            options: ["hazel", "david"]
+                .map(|id| (id.to_owned(), format!("Microsoft {id}")))
+                .into(),
+        },
+    ]);
+    synthesizer.values.extend([
+        (SettingId::new("rate-boost"), SettingValue::Toggle(false)),
+        (SettingId::new("voice"), voice("david")),
+    ]);
+    let mut gone = shows.clone();
+    let mut dialog = Dialog::new();
+    dialog.open(&pages(&SynthId::new(ids::ONECORE)), &shows);
+    let made: Vec<_> = dialog
+        .own_controls()
+        .map(|one| window::control(one, &[]))
+        .collect();
+    let [rate, boost, voices] = &made[..] else {
+        panic!("three controls");
+    };
+    assert_eq!((rate.least, rate.most), (0, 100));
+    assert_eq!((rate.step, rate.large_step), (1, 10));
+    assert_eq!(boost.name, "Rate boost");
+    assert_eq!(voices.options, ["Microsoft hazel", "Microsoft david"]);
+    let positions = |dialog: &Dialog| -> Vec<_> {
+        let views = dialog.own_views().into_iter();
+        views.map(|view| (view.position, view.available)).collect()
+    };
+    let at = |position| (Some(position), true);
+    assert_eq!(positions(&dialog), [at(50), at(0), at(1)]);
+    let mut tries = |place, position| match dialog.tried(place, position) {
+        Some(FromDialog::Change { changes, .. }) => changes[0].value.clone(),
+        other => panic!("not a change: {other:?}"),
+    };
+    assert_eq!(tries(1, 1), ON);
+    assert_eq!(tries(2, 0), ConfigValue::Text("hazel".to_owned()));
+    let values = &mut gone.synthesizer.as_mut().expect("one runs").values;
+    values[2].1 = voice("removed");
+    let page = PageId::settings();
+    let mut dialog = Dialog::new();
+    dialog.open(&pages(&SynthId::new(ids::ONECORE)), &shows);
+    let (_, lines) = logged(|| dialog.take(&[ToDialog::Show { page, shown: gone }]));
+    assert_eq!(positions(&dialog)[2], (None, false));
+    let warned = [verbatim_log::LineKind::Warning];
+    assert_eq!(verbatim_test_log::kinds(&lines), warned);
+}

@@ -2186,7 +2186,6 @@ dependencies = [
  "verbatim-model",
  "verbatim-process",
  "verbatim-recording",
- "verbatim-speech",
  "verbatim-test-log",
  "verbatim-test-temp",
  "windows",

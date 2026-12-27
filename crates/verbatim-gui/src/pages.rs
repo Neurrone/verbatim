@@ -4,22 +4,18 @@
 //! the `dialog` module's. No product
 //! code calls it.
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use crossbeam_channel::{Receiver, Sender};
 use verbatim_log::{self as log, Category};
-use verbatim_speech::{SettingId, SettingValue};
 
 use crate::bridge::ffi;
-use crate::gui_thread::GuiThread;
 use crate::list_dialog::{ButtonVerdict, ListDialogButtons};
-use crate::settings::{self, ControlChange, SpeechControls};
 use crate::terminal_panel::TerminalPanel;
 use crate::theme_panel::ThemePanel;
 use crate::{
-    GuiEvent, GuiHandle, SettingsAnswer, ShellItemKind, ShellItemsHost, SpeechSettingsHost,
-    TerminalHost, ThemeHost, shell_items, switch_done,
+    GuiEvent, GuiHandle, ShellItemKind, ShellItemsHost, TerminalHost, ThemeHost, shell_items,
 };
 
 /// One of the old app's own commands, which only its GUI takes.
@@ -46,12 +42,6 @@ pub(crate) enum PageMessage {
     /// A shell item enumeration finished: `None` when it failed or ran out
     /// of time (already logged).
     ShellItems(ShellItemKind, Option<Vec<shell_items::ShellItem>>),
-    /// The switch to the synthesizer with this display name, started from
-    /// the Select Synthesizer dialog, has ended.
-    SynthesizerSwitched(String, Result<(), verbatim_speech::SynthError>),
-    /// Speech answered a setting change or a revert with the
-    /// driver's values.
-    SettingsAnswered(SettingsAnswer),
 }
 
 /// The callback `run_gui` hands the GUI handle to once the GUI is up.
@@ -60,7 +50,6 @@ pub(crate) type OnReady = Box<dyn FnOnce(GuiHandle) + Send>;
 /// The hosts the settings pages and list dialogs are built on.
 pub(crate) struct Hosts {
     /// What the Speech page reads and changes.
-    pub(crate) settings: Arc<dyn SpeechSettingsHost>,
     /// What the Theme page reads and changes.
     pub(crate) theme: Arc<dyn ThemeHost>,
     /// What the Terminal page reads and changes.
@@ -73,9 +62,6 @@ pub(crate) struct Hosts {
 /// as `GuiCore`'s do, since a call into C++ can run a nested event loop that
 /// calls back in.
 pub(crate) struct Pages {
-    /// The GUI thread's token.
-    gui: GuiThread,
-    host: Arc<dyn SpeechSettingsHost>,
     /// What the Theme page reads and changes.
     theme_host: Arc<dyn ThemeHost>,
     /// The Theme page's state while the settings dialog is open and the
@@ -95,10 +81,6 @@ pub(crate) struct Pages {
     /// The GUI's end of its pages' channel.
     receiver: Receiver<PageMessage>,
     on_ready: RefCell<Option<OnReady>>,
-    /// The Speech page's current controls.
-    speech: RefCell<SpeechControls>,
-    /// Whether a synthesizer switch is under way.
-    switching: Cell<bool>,
     /// The open list dialog's button callbacks.
     pub(crate) list_buttons: RefCell<Option<ListDialogButtons>>,
 }
@@ -108,15 +90,12 @@ impl Pages {
     /// own `handle`, the GUI's end of the pages' channel, and the callback
     /// the handle is given to at the GUI's ready.
     pub(crate) fn new(
-        gui: GuiThread,
         hosts: Hosts,
         events: Sender<GuiEvent>,
         (handle, receiver): (GuiHandle, Receiver<PageMessage>),
         on_ready: OnReady,
     ) -> Self {
         Self {
-            gui,
-            host: hosts.settings,
             theme_host: hosts.theme,
             theme: RefCell::new(None),
             terminal_host: hosts.terminal,
@@ -126,8 +105,6 @@ impl Pages {
             handle,
             receiver,
             on_ready: RefCell::new(Some(on_ready)),
-            speech: RefCell::new(SpeechControls::default()),
-            switching: Cell::new(false),
             list_buttons: RefCell::new(None),
         }
     }
@@ -150,60 +127,9 @@ impl Pages {
         let _ = self.events.send(event);
     }
 
-    pub(crate) fn speech_page(&self) -> ffi::SpeechPage {
-        self.speech.borrow_mut().rebuild(self.host.as_ref())
-    }
-
-    /// Applies a change to one of the Speech page's controls live.
-    pub(crate) fn apply_change(&self, generation: u32, control: usize, change: ControlChange) {
-        let setting = self
-            .speech
-            .borrow()
-            .setting_for(generation, control, change);
-        if let Some((id, value)) = setting {
-            self.set_setting(&id, value);
-        }
-    }
-
-    /// Sends a change, numbered, and keeps it as outstanding until
-    /// speech answers it.
-    pub(crate) fn set_setting(&self, id: &SettingId, value: SettingValue) {
-        let change = self.speech.borrow_mut().sent(id, &value);
-        if let Err(error) = self.host.set_setting(id, value, change) {
-            self.speech.borrow_mut().unsent(change);
-            log::warning!(Category::Gui, %error, setting = %id, "could not apply a setting");
-        }
-    }
-
-    /// Speech answered: each control whose change it answered
-    /// and whose value the driver refused or clamped snaps back to the
-    /// driver's value.
-    pub(crate) fn settings_answered(&self, answer: &SettingsAnswer) {
-        let snaps = self.speech.borrow_mut().answered(answer);
-        for snap in snaps {
-            self.gui
-                .set_speech_control(snap.generation, snap.control, snap.value);
-        }
-    }
-
-    pub(crate) fn slider_changed(&self, generation: u32, control: usize, value: i32) {
-        self.apply_change(generation, control, ControlChange::Number(value));
-    }
-
-    pub(crate) fn choice_changed(&self, generation: u32, control: usize, option: usize) {
-        self.apply_change(generation, control, ControlChange::Option(option));
-    }
-
-    pub(crate) fn toggle_changed(&self, generation: u32, control: usize, checked: bool) {
-        self.apply_change(generation, control, ControlChange::Toggle(checked));
-    }
-
     /// OK or Apply. A theme that could not be saved is reported in a
     /// message box over the dialog, which stays open with its changes.
     pub(crate) fn commit_settings(&self) -> ffi::SettingsCommit {
-        if let Err(error) = self.host.commit() {
-            log::warning!(Category::Gui, %error, "could not save the settings");
-        }
         let mut commit = ffi::SettingsCommit {
             error: String::new(),
             error_title: String::new(),
@@ -224,7 +150,6 @@ impl Pages {
     }
 
     pub(crate) fn revert_settings(&self) {
-        self.host.revert();
         if let Some(theme) = self.theme.borrow_mut().as_mut() {
             theme.cancel();
         }
@@ -358,59 +283,6 @@ impl Pages {
 
     pub(crate) fn terminal_speak_passwords_changed(&self, checked: bool) {
         self.with_terminal(|terminal| terminal.set_speak_passwords(checked));
-    }
-
-    pub(crate) fn synthesizer_picker(&self) -> ffi::SynthesizerPicker {
-        settings::synthesizer_picker(self.host.as_ref())
-    }
-
-    /// Starts the switch to the synthesizer at `index`, without waiting
-    /// for it: the GUI thread never waits on a synthesizer. Its outcome
-    /// comes back through the channel ([`PageMessage::SynthesizerSwitched`]).
-    pub(crate) fn choose_synthesizer(&self, index: usize) -> ffi::SynthesizerChoice {
-        if self.switching.get() {
-            return ffi::SynthesizerChoice::Busy;
-        }
-        let synthesizers = self.host.synthesizers();
-        let active = self.host.active_synthesizer().id;
-        let Some(chosen) = settings::synthesizer_to_switch_to(&synthesizers, &active, index) else {
-            return ffi::SynthesizerChoice::Unchanged;
-        };
-        let name = synthesizers
-            .iter()
-            .find(|synthesizer| synthesizer.id == chosen)
-            .map_or_else(
-                || chosen.0.clone(),
-                |synthesizer| synthesizer.display_name.clone(),
-            );
-        self.switching.set(true);
-        let handle = self.handle.clone();
-        self.host.switch_synthesizer(
-            &chosen,
-            switch_done(move |outcome| {
-                handle.post_page(PageMessage::SynthesizerSwitched(name, outcome));
-            }),
-        );
-        ffi::SynthesizerChoice::Switching
-    }
-
-    /// A synthesizer switch has ended: the C++ layer rebuilds the Speech
-    /// page and closes the Select Synthesizer dialog, or shows why it
-    /// failed.
-    pub(crate) fn synthesizer_switched(
-        &self,
-        name: &str,
-        outcome: &Result<(), verbatim_speech::SynthError>,
-    ) {
-        self.switching.set(false);
-        if let Err(error) = outcome {
-            log::warning!(
-                Category::Gui,
-                %error, synthesizer = name, "failed to switch synthesizer; keeping the current one"
-            );
-        }
-        let outcome = settings::switch_outcome(name, outcome);
-        self.gui.synthesizer_switched(&outcome);
     }
 
     pub(crate) fn list_button(&self, button: usize, item: usize) -> bool {
