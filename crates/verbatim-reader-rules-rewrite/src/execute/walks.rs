@@ -453,11 +453,12 @@ impl<P: Apis> Segment<'_, P> {
     }
 }
 
-/// The role among `values`, `None` where it was not read or its read failed.
+/// The role among `values`, `None` where it was not read or its read failed,
+/// which has whoever needs it ask for it.
 fn role_read(values: &PropertyReads) -> Option<Role> {
     match values.answer(PropertyId::Role)?.value {
         Ok(Some(PropertyValue::Role(role))) => Some(role),
-        Ok(_) | Err(_) => None,
+        Ok(_) | Err(AppFailure::TimedOut | AppFailure::Unreadable | AppFailure::Code(_)) => None,
     }
 }
 
