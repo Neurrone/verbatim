@@ -57,7 +57,7 @@ use super::queue::{Entry, Running};
 use super::reducer::{Decision, NotKept, Shared};
 #[cfg(any(test, feature = "sim"))]
 use super::settings::AppName;
-use super::started::{place_of_event, place_of_node};
+use super::started::{About, place_of_node};
 use super::thing::{KeptElement, Thing};
 use super::tickets::{Awaited, Ticket};
 use super::what::{Carried, Entered, Gained, On};
@@ -507,15 +507,16 @@ impl Entry for Job {
         }
     }
 
-    fn about(&self) -> (Option<EventKind>, JobPlace) {
+    fn about(&self) -> About {
         match &self.0 {
-            Kind::Gain(_, event) => (Some(event.kind()), place_of_event(event)),
-            Kind::Drawn(_, node, event) => (*event, place_of_node(node)),
-            Kind::Reattach(run) => (None, JobPlace::Program(ProcessKey::Run(*run))),
+            Kind::Gain(_, event) => About::event(event),
+            Kind::Drawn(_, node, event) => About {
+                event: *event,
+                place: place_of_node(node),
+            },
+            Kind::Reattach(run) => About::place(JobPlace::Program(ProcessKey::Run(*run))),
             // Each finds the focus at its turn.
-            Kind::Searched(_) | Kind::Initial | Kind::Fake | Kind::Retake => {
-                (None, JobPlace::Nowhere)
-            }
+            Kind::Searched(_) | Kind::Initial | Kind::Fake | Kind::Retake => About::NOTHING,
         }
     }
 

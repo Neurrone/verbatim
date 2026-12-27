@@ -10,7 +10,7 @@ mod raised;
 use std::pin::Pin;
 
 use verbatim_model::objects::EventIds;
-use verbatim_protocol::peer::{EventKind, NodeRef, UiaEvent};
+use verbatim_protocol::peer::{NodeRef, UiaEvent};
 
 use super::commands::AncestryNode;
 use super::cx::Cx;
@@ -20,13 +20,12 @@ use super::focus::WhichControl;
 use super::named::{ChangedProperty, Named};
 use super::queue::{Entry as Queued, Running};
 use super::reducer::{Decision, Defect, Dropped, PlanFault};
-use super::started::place_of_event;
+use super::started::About;
 use super::what::{self, Bare, Carried, On, RunKind, Runnable, kept_behaviours};
 use crate::core::Core;
 use crate::features;
 use crate::features::announcement::Rewrite;
 use crate::objects::behaviours::{Is, Judged};
-use verbatim_control_protocol::JobPlace;
 
 use raised::RaisedOn;
 
@@ -683,10 +682,11 @@ async fn hand_on(cx: &mut Cx, on: &On, handed: HandedOn, start: Start) -> Result
 /// The job of an event: one a reader told, about its control or about the
 /// committed focus at its turn, or one a job queued.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
-pub struct Job(About);
+pub struct Job(Handled);
 
+/// What a job handles.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
-enum About {
+enum Handled {
     On(Box<Event<On>>),
     Focus(Box<Event<()>>, WhichControl),
     /// One [`Cx::raise`] queued: its kind and its object, whose data is read at
@@ -696,7 +696,7 @@ enum About {
 
 impl Job {
     pub(in crate::machinery) fn new(event: Event<On>) -> Self {
-        Self(About::On(Box::new(event)))
+        Self(Handled::On(Box::new(event)))
     }
 
     /// An MSAA caret event the drain sends to the last queued focus, as
@@ -707,7 +707,7 @@ impl Job {
     /// ([`Focus::is_control`](super::focus::Focus::is_control)), as NVDA's caret
     /// handlers act only on the focus object.
     pub(in crate::machinery) fn on_focus(event: Event<()>, to: WhichControl) -> Self {
-        Self(About::Focus(Box::new(event), to))
+        Self(Handled::Focus(Box::new(event), to))
     }
 }
 
@@ -720,28 +720,28 @@ impl From<Job> for features::Job {
 impl Queued for Job {
     fn name(&self) -> &'static str {
         match &self.0 {
-            About::On(event) => event.kind().entry().name,
-            About::Focus(event, _) => event.kind().entry().name,
-            About::Raised(kind, _) => kind.named().text(),
+            Handled::On(event) => event.kind().entry().name,
+            Handled::Focus(event, _) => event.kind().entry().name,
+            Handled::Raised(kind, _) => kind.named().text(),
         }
     }
 
-    fn about(&self) -> (Option<EventKind>, JobPlace) {
+    fn about(&self) -> About {
         match &self.0 {
-            About::On(event) => (Some(event.kind()), place_of_event(event)),
-            About::Focus(event, _) => (Some(event.kind()), place_of_event(event)),
+            Handled::On(event) => About::event(event),
+            Handled::Focus(event, _) => About::event(event),
             // No reader told it.
-            About::Raised(..) => (None, JobPlace::Nowhere),
+            Handled::Raised(..) => About::NOTHING,
         }
     }
 
     fn run(self, cx: Cx) -> Running {
         match self.0 {
-            About::On(event) => {
+            Handled::On(event) => {
                 let event = on_ancestry(&cx, *event);
                 Box::pin(told(cx, event))
             }
-            About::Focus(event, to) => {
+            Handled::Focus(event, to) => {
                 let focus = |core: &crate::core::Core, to: &WhichControl| {
                     let focus = &core.focus;
                     focus.handle().filter(|_| focus.is_control(to))
@@ -752,7 +752,7 @@ impl Queued for Job {
                 };
                 Box::pin(told(cx, event.map(|()| On::Focus(focus))))
             }
-            About::Raised(kind, on) => Box::pin(raised::raised(cx, kind, on)),
+            Handled::Raised(kind, on) => Box::pin(raised::raised(cx, kind, on)),
         }
     }
 }

@@ -6,7 +6,6 @@ pub mod selection;
 
 use verbatim_input::KeyUse;
 use verbatim_model::{Message, TextUnit};
-use verbatim_protocol::peer::EventKind;
 use verbatim_protocol::peer::batch::{EffectTest, PointOf};
 #[cfg(test)]
 use verbatim_settings::nvda::{Against, Nvda};
@@ -26,9 +25,9 @@ use crate::machinery::settings::{
     AllowSkimReadingInSayAll, DelayedCharacterDescriptions, FollowCaret,
 };
 use crate::machinery::speech::Span;
+use crate::machinery::started::About;
 use crate::machinery::what::{On, ValueChange};
 use crate::objects::behaviours::Is;
-use verbatim_control_protocol::JobPlace;
 
 /// An edit field's scripts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -179,8 +178,8 @@ impl Entry for Job {
         "caret"
     }
 
-    fn about(&self) -> (Option<EventKind>, JobPlace) {
-        (None, self.on.started_place())
+    fn about(&self) -> About {
+        About::place(self.on.started_place())
     }
 
     fn run(self, cx: Cx) -> Running {

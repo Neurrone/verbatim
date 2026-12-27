@@ -179,14 +179,13 @@ impl Shared {
     /// starts here and only once, so this is where it is told to have, ahead
     /// of every effect of its job's.
     fn begin_entry(&mut self, entry: Waiting, task: &dyn Fn(Job, SharedTurn) -> Task) {
-        let (event, place) = entry.arrival.job.about();
+        let about = entry.arrival.job.about();
         let (turn, job) = Turn::started(entry, self.core.now);
         self.effects.push(Effect::Started(Started {
             trace: turn.trace(),
             at: turn.ran,
             job: turn.job,
-            event,
-            place,
+            about,
         }));
         let turn = Rc::new(RefCell::new(turn));
         let task = task(job, Rc::clone(&turn));

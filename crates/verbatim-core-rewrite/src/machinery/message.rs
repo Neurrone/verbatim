@@ -3,12 +3,11 @@
 //! called from a queued function speaks in its turn.
 
 use verbatim_model::SegmentContent;
-use verbatim_protocol::peer::EventKind;
 
 use super::cx::Cx;
 use super::queue::{Entry, Running};
 use super::speech::Span;
-use verbatim_control_protocol::JobPlace;
+use super::started::About;
 
 /// The job of one message.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -25,8 +24,8 @@ impl Entry for Job {
         "message"
     }
 
-    fn about(&self) -> (Option<EventKind>, JobPlace) {
-        (None, JobPlace::Nowhere)
+    fn about(&self) -> About {
+        About::NOTHING
     }
 
     fn run(self, mut cx: Cx) -> Running {

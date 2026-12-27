@@ -9,6 +9,42 @@ use verbatim_protocol::peer::{EventKind, NodeRef, NodeWindow, Time};
 use super::event::Event;
 use super::thing::window_of;
 
+/// What a job is about, as far as it holds it as it starts.
+#[derive(Clone, Copy, Debug)]
+pub struct About {
+    /// The kind of the event it came from, `None` for one from no event.
+    pub(super) event: Option<EventKind>,
+    /// The window or program it is about.
+    pub(super) place: JobPlace,
+}
+
+impl About {
+    /// Of a job that came from no event and names no window and no program.
+    pub(crate) const NOTHING: Self = Self::place(JobPlace::Nowhere);
+
+    /// Of a job that came from no event, about `place`.
+    pub(crate) const fn place(place: JobPlace) -> Self {
+        Self { event: None, place }
+    }
+
+    /// Of a job of `event`, which a reader told: its kind, and where it was
+    /// told of.
+    pub(crate) fn event<O>(event: &Event<O>) -> Self {
+        let program = event.program();
+        let place = match event.window() {
+            Err(why) => JobPlace::WindowUnread { program, why: *why },
+            window @ Ok(_) => match window_of(window, program) {
+                Some(window) => place_of_window(&window),
+                None => JobPlace::Program(program),
+            },
+        };
+        Self {
+            event: Some(event.kind()),
+            place,
+        }
+    }
+}
+
 /// An entry whose job starts running: told once, whatever it later waits for
 /// or pauses in. It holds no text of an application.
 #[derive(Clone, Copy, Debug)]
@@ -16,8 +52,7 @@ pub struct Started {
     pub(super) trace: TraceId,
     pub(super) at: Time,
     pub(super) job: &'static str,
-    pub(super) event: Option<EventKind>,
-    pub(super) place: JobPlace,
+    pub(super) about: About,
 }
 
 impl Started {
@@ -35,8 +70,7 @@ impl Started {
             trace,
             at,
             job,
-            event,
-            place,
+            about: About { event, place },
         }
     }
 
@@ -49,8 +83,7 @@ impl Started {
             trace,
             at,
             job,
-            event,
-            place,
+            about: About { event, place },
         } = self;
         (trace, at, job, event, place)
     }
@@ -76,28 +109,13 @@ impl Started {
     /// The kind of the event it came from, `None` for one from no event.
     #[must_use]
     pub const fn event(&self) -> Option<EventKind> {
-        self.event
+        self.about.event
     }
 
     /// What it is about.
     #[must_use]
     pub const fn place(&self) -> JobPlace {
-        self.place
-    }
-}
-
-/// Where `event` was told of.
-pub(crate) fn place_of_event<O>(event: &Event<O>) -> JobPlace {
-    let program = event.program();
-    match event.window() {
-        Err(why) => JobPlace::WindowUnread { program, why: *why },
-        window @ Ok(_) => match window_of(window, program) {
-            Some(window) => JobPlace::Window {
-                served_by: window.process,
-                window: window.handle,
-            },
-            None => JobPlace::Program(program),
-        },
+        self.about.place
     }
 }
 

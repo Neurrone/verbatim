@@ -3,11 +3,12 @@
 
 use std::collections::BTreeSet;
 
-use verbatim_protocol::peer::{EventKind, NonEmpty, ProcessKey};
+use verbatim_protocol::peer::{NonEmpty, ProcessKey};
 
 use super::cx::Cx;
 use super::queue::{Entry, Running};
 use super::reducer::Shared;
+use super::started::About;
 use crate::core::NotSend;
 use verbatim_control_protocol::JobPlace;
 
@@ -58,9 +59,9 @@ impl Entry for Job {
         "applications"
     }
 
-    fn about(&self) -> (Option<EventKind>, JobPlace) {
+    fn about(&self) -> About {
         let (Told::Started(key) | Told::Exited(key)) = self.0;
-        (None, JobPlace::Program(key))
+        About::place(JobPlace::Program(key))
     }
 
     fn run(self, cx: Cx) -> Running {

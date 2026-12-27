@@ -15,7 +15,7 @@ use std::time::Duration;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use verbatim_input::{GestureMap, KeyUse};
 use verbatim_model::{GestureId, KeyboardLayout};
-use verbatim_protocol::peer::{EventKind, Time};
+use verbatim_protocol::peer::Time;
 use verbatim_settings::Settings as SettingsFile;
 
 use super::cx::Cx;
@@ -24,10 +24,10 @@ use super::failure::GaveUp;
 use super::focus::{AncestorNode, FocusHandle};
 use super::queue::{Entry, Running};
 use super::saved::{self, Held};
+use super::started::About;
 use crate::core::{Core, NotSend};
 use crate::features::{self, CommandName};
 use crate::objects::behaviours::{Composed, Is};
-use verbatim_control_protocol::JobPlace;
 
 #[cfg(test)]
 pub(crate) use binding::resolve_in;
@@ -829,8 +829,8 @@ impl Entry for Job {
         }
     }
 
-    fn about(&self) -> (Option<EventKind>, JobPlace) {
-        (None, JobPlace::Nowhere)
+    fn about(&self) -> About {
+        About::NOTHING
     }
 
     fn run(self, mut cx: Cx) -> Running {

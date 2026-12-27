@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 use verbatim_model::synth::{RunningSynth, SettingDescriptor, SettingId, SettingValue, SynthId};
 use verbatim_model::{ShownValue, TraceId};
-use verbatim_protocol::peer::{EventKind, RequestNumber};
+use verbatim_protocol::peer::RequestNumber;
 use verbatim_settings::{ConfigValue, Rendering, SoundVolume, SpellingConfig};
 
 use super::{Settings, Wrote};
@@ -20,7 +20,7 @@ use crate::machinery::commands::Pressed;
 use crate::machinery::cx::Cx;
 use crate::machinery::queue::{Entry, Running};
 use crate::machinery::reducer::{Decision, Effect, Lifetime, Shared};
-use verbatim_control_protocol::JobPlace;
+use crate::machinery::started::About;
 
 /// Speech's synthesizer, as Core knows it.
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -462,8 +462,8 @@ impl Entry for Job {
         "speech answered"
     }
 
-    fn about(&self) -> (Option<EventKind>, JobPlace) {
-        (None, JobPlace::Nowhere)
+    fn about(&self) -> About {
+        About::NOTHING
     }
 
     fn run(self, cx: Cx) -> Running {

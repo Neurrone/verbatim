@@ -4,7 +4,7 @@
 //! ([`Cx::queue_focus`]), and its check is
 //! [`Jobs::focus_waits`](crate::machinery::queue::Jobs::focus_waits).
 
-use super::{About, Ended, Job};
+use super::{Ended, Handled, Job};
 use crate::machinery::cx::Cx;
 use crate::machinery::event::EventObject;
 use crate::machinery::failure::GaveUp;
@@ -65,17 +65,17 @@ impl Job {
     /// the focus's record.
     fn is(&self, named: Named, on: Option<&On>, focus: &Focus) -> bool {
         let named_so = match &self.0 {
-            About::On(event) => event.named() == named,
-            About::Focus(event, _) => event.named() == named,
-            About::Raised(kind, _) => kind.named() == named,
+            Handled::On(event) => event.named() == named,
+            Handled::Focus(event, _) => event.named() == named,
+            Handled::Raised(kind, _) => kind.named() == named,
         };
         named_so
             && on.is_none_or(|on| {
                 let of = match &self.0 {
-                    About::On(event) => which(event.object(), focus),
-                    About::Focus(_, to) => to.clone(),
-                    About::Raised(_, RaisedOn::Ancestry(which)) => which.clone(),
-                    About::Raised(_, RaisedOn::Element(object)) => {
+                    Handled::On(event) => which(event.object(), focus),
+                    Handled::Focus(_, to) => to.clone(),
+                    Handled::Raised(_, RaisedOn::Ancestry(which)) => which.clone(),
+                    Handled::Raised(_, RaisedOn::Element(object)) => {
                         WhichControl::told(object.identity())
                     }
                 };
@@ -96,7 +96,7 @@ impl Cx {
     /// (`sysListView32.py` 436).
     pub fn raise<E: Runnable>(&mut self, on: On) {
         let on = self.with(false, |shared| RaisedOn::of(on, &shared.core.focus));
-        self.queue(Job(About::Raised(E::RUNS, on)));
+        self.queue(Job(Handled::Raised(E::RUNS, on)));
     }
 
     /// Whether an event of kind `E` waits, about `on` when given, as NVDA's

@@ -3,12 +3,13 @@
 //! time.
 
 use verbatim_model::TraceId;
-use verbatim_protocol::peer::{EventKind, PeerGeneration, ProcessKey, ProcessRun, Time};
+use verbatim_protocol::peer::{PeerGeneration, ProcessKey, ProcessRun, Time};
 
 use super::cx::Cx;
 use super::links::Peer;
 use super::queue::{Entry, Running};
 use super::reducer::Shared;
+use super::started::About;
 use verbatim_control_protocol::JobPlace;
 
 /// What became of a peer, which the reducer alone says.
@@ -42,15 +43,14 @@ impl Entry for Job {
         "peers"
     }
 
-    fn about(&self) -> (Option<EventKind>, JobPlace) {
+    fn about(&self) -> About {
         let program = match self.0 {
             Became::Closed(peer, _) | Became::Exited(peer, _) | Became::WaitedOut(peer) => {
                 peer.program()
             }
             Became::Gone(run) => Some(ProcessKey::Run(run)),
         };
-        let place = program.map_or(JobPlace::Nowhere, JobPlace::Program);
-        (None, place)
+        program.map_or(About::NOTHING, |key| About::place(JobPlace::Program(key)))
     }
 
     fn run(self, cx: Cx) -> Running {

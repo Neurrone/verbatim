@@ -18,7 +18,7 @@ pub mod synth_settings_ring;
 use verbatim_model::FocusTextKind;
 use verbatim_protocol::peer::set::{PropertyId, PropertyReads, SetMismatch};
 use verbatim_protocol::peer::{
-    AppFailure, EventKind, Failure, Identity, NodeApi, PropertySet, StepFailed, property_set, props,
+    AppFailure, Failure, Identity, NodeApi, PropertySet, StepFailed, property_set, props,
 };
 
 use crate::core::Core;
@@ -27,10 +27,10 @@ use crate::machinery::cx::Cx;
 use crate::machinery::failure::OrEmpty as _;
 use crate::machinery::focus;
 use crate::machinery::queue::{Entry, Running};
+use crate::machinery::started::About;
 use crate::machinery::{applications, desktop, drain, events as handling, message, peers};
 use crate::objects::{behaviours, uia};
 use crate::settings::speech;
-use verbatim_control_protocol::JobPlace;
 
 property_set! {
     /// What Core keeps of the focus and of each ancestor it enters, in the
@@ -806,7 +806,7 @@ macro_rules! entries {
                 match self { $( $(#[$attr])* Self::$feature(job) => job.name(), )+ }
             }
 
-            fn about(&self) -> (Option<EventKind>, JobPlace) {
+            fn about(&self) -> About {
                 match self { $( $(#[$attr])* Self::$feature(job) => job.about(), )+ }
             }
 
